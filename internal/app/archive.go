@@ -475,7 +475,7 @@ func holdsProse(board, archived string) bool {
 	want := strings.Split(archived, "\n")
 	heading := -1
 	for i, ln := range want {
-		if strings.TrimSpace(ln) == "" || bodyLinkLine.MatchString(ln) {
+		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
 			continue
 		}
 		if strings.HasPrefix(ln, "# ") {

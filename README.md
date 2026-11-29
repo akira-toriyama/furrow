@@ -506,7 +506,10 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   both sides set differently, a `closed` change on a repeating task,
   `meta.json`, or a shard one side deleted. The board is never left with
   markers and your local sync commit survives; `details.paths` and
-  `details.fields` name what needs a decision.
+  `details.fields` name what needs a decision. No command sets `closed`, so
+  for that field the message prints the way out, runnable as it stands: take
+  upstream's shard, `furrow rm` the occurrences your own close minted
+  (`details.occurrences`), sync, redo the work on upstream's task.
 
 A **successful** sync also prints the repo-scoped `revisit` summary — the
 `stale` task count (`furrow revisit` lists them), the box signals on a

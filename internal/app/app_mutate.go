@@ -241,7 +241,7 @@ func retitleHeading(body, title string) (string, bool) {
 	}
 	lines := strings.Split(body, "\n")
 	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || bodyLinkLine.MatchString(ln) {
+		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
 			continue // skip leading blank lines and an occurrence's back-link before the heading
 		}
 		if !strings.HasPrefix(ln, "# ") {

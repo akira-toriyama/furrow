@@ -255,6 +255,19 @@ func (r *Repo) FileAt(ctx context.Context, rev, path string) []byte {
 	return []byte(out)
 }
 
+// MergeBase returns the full sha of the two revs' best common ancestor (`git
+// merge-base a b`) — the point two sides of a diverged branch last agreed on,
+// and so the `from` that makes ChangedFiles answer "what did THIS side do" —
+// or "" when they share no history or either does not resolve. Same
+// best-effort contract as ChangedFiles.
+func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
+	out, _, err := runGit(ctx, r.git, r.top, "merge-base", a, b)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // AddedLine is one line the unpushed commits add to a file: its slash-form path
 // relative to the work-tree toplevel, and the line's text without the leading
 // "+". The parse stays here, in the adapter, so app never sees diff wire format.

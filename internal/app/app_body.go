@@ -279,7 +279,7 @@ func prependedBody(body, text string) string {
 	lines := strings.Split(body, "\n")
 	heading := -1
 	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || bodyLinkLine.MatchString(ln) {
+		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
 			continue
 		}
 		if strings.HasPrefix(ln, "# ") {

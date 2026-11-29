@@ -533,3 +533,41 @@ func TestCommitOfAlreadyCommittedPathsIsNothingToCommit(t *testing.T) {
 		t.Fatalf("a lost commit race must be ErrNothingToCommit, got %v", err)
 	}
 }
+
+// MergeBase names the commit two diverged sides last shared — and "" where
+// there is none to name, by the best-effort contract of the readers beside it.
+func TestMergeBase(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := initRepo(t, git)
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fork := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "HEAD"))
+	commit := func(branch, file string) {
+		t.Helper()
+		gittest.RunGit(t, git, dir, "checkout", "-q", "-B", branch, fork)
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(file+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-q", "-m", file)
+	}
+	commit("left", "l")
+	commit("right", "r")
+	if got := r.MergeBase(ctx, "left", "right"); got != fork {
+		t.Errorf("MergeBase(left, right) = %q, want the fork point %s", got, fork)
+	}
+	if got := r.MergeBase(ctx, "right", "right~1"); got != fork {
+		t.Errorf("MergeBase of a commit and its parent = %q, want the parent %s", got, fork)
+	}
+	if got := r.MergeBase(ctx, "left", "no-such-rev"); got != "" {
+		t.Errorf("MergeBase with an unresolvable rev = %q, want empty", got)
+	}
+	gittest.RunGit(t, git, dir, "checkout", "-q", "--orphan", "island")
+	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "island")
+	if got := r.MergeBase(ctx, "left", "island"); got != "" {
+		t.Errorf("MergeBase of unrelated histories = %q, want empty", got)
+	}
+}

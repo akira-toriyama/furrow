@@ -171,7 +171,17 @@ func newSyncCmd() *cobra.Command {
 			"decision and, per shard refused over a field, those fields (details.fields):\n" +
 			"to take the other side's value, set it on this checkout with a furrow command\n" +
 			"(`git show @{u}:<path>` in the board shows it) and re-run — the merge then\n" +
-			"keeps your other fields; to keep yours, the other side has to take it. A co-writer's\n" +
+			"keeps your other fields; to keep yours, the other side has to take it. No\n" +
+			"command sets `closed`, so a task refused over it is settled by taking\n" +
+			"upstream's shard, and the message prints the steps with the real path and\n" +
+			"ids, runnable as they stand: `git -C <board> checkout @{u} -- <path>`, then\n" +
+			"`furrow rm <ids> --yes` for every occurrence your own close of a repeating\n" +
+			"task minted (the whole chain, when you closed those too), then `furrow sync`,\n" +
+			"then the work redone on the task that carries the series upstream.\n" +
+			"details.occurrences lists, per such task, what each side minted since the two\n" +
+			"diverged ({\"local\": [...], \"upstream\": [...]}; omitted when the histories\n" +
+			"cannot be read, and the message then names no id). sync never removes an\n" +
+			"occurrence itself: it may hold edits and notes no shard shows. A co-writer's\n" +
 			"fetch racing a ref/index lock during the pull is waited out with a bounded\n" +
 			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
 			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +

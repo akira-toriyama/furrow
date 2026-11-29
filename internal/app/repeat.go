@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -35,12 +34,13 @@ type RepeatReport struct {
 	Settled   *time.Time `json:"settled"` // the later day a bare-date close settled, at its 23:59:59; null otherwise
 }
 
-// bodyLinkLine matches a body's leading `[[t-xxxx]]` back-link and nothing else,
-// so an occurrence replaces the previous occurrence's link instead of stacking one
-// more on top of it every cycle. Its group is the id the link names: the line
-// is the only record of which task a close handed the series on FROM, so
-// handedOnTo reads it back through the pattern occurrenceBody writes it by.
-var bodyLinkLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
+// isPreviousLine reports whether ln, ONE line of a body, is an occurrence's
+// `previous: [[id]]` back-link — the line the heading rules (retitleHeading,
+// prependedBody, holdsProse) allow above an H1. The shape is core.PreviousLink's.
+func isPreviousLine(ln string) bool {
+	_, ok := core.PreviousLink(ln)
+	return ok
+}
 
 // planRepeat advances the series when a task carrying a recurrence rule is
 // about to enter the done lane, and reports what it did. It returns (nil, nil)
@@ -476,8 +476,8 @@ func consumeRepeat(t *core.Task) {
 // destroyed their link while leaving the prose that referred to it.
 func occurrenceBody(body, prevID string) string {
 	link := "previous: [[" + prevID + "]]"
-	head, rest, _ := strings.Cut(body, "\n")
-	if bodyLinkLine.MatchString(head) {
+	if _, ok := core.PreviousLink(body); ok {
+		_, rest, _ := strings.Cut(body, "\n")
 		return link + "\n" + rest
 	}
 	if strings.TrimSpace(body) == "" {
@@ -514,10 +514,7 @@ func (p *seriesPool) previousOf(id string) string {
 	}
 	prev := ""
 	if body, err := p.loadBody(id); err == nil {
-		head, _, _ := strings.Cut(body, "\n")
-		if m := bodyLinkLine.FindStringSubmatch(head); m != nil {
-			prev = m[1]
-		}
+		prev, _ = core.PreviousLink(body)
 	}
 	if p.previous == nil {
 		p.previous = map[string]string{}

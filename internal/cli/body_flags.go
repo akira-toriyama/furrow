@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode"
 
+	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/spf13/cobra"
 )
@@ -71,7 +71,7 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if !namesFile(b.body) {
 		return b.body, nil
 	}
-	word := shellQuote(b.body)
+	word := app.ShellQuote(b.body)
 	msg := fmt.Sprintf("--body takes the markdown itself, and %q is an existing file — pass --body-file to read it", b.body)
 	candidates := []string{"--body-file " + word}
 	if stdinFree {
@@ -123,16 +123,4 @@ func namesFile(s string) bool {
 	}
 	fi, err := os.Stat(s)
 	return err == nil && !fi.IsDir()
-}
-
-// shellQuote renders s as one POSIX shell word, so a candidate still names the
-// same path after it is pasted (a space, a `$`, a leading `~`).
-func shellQuote(s string) string {
-	plain := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_@%+=:,./-", r)
-	}
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
