@@ -179,7 +179,7 @@ func unexpandableRule(id string, err error) error {
 // could never spend its count.
 //
 // What a close settles depends on what the operator promised. A bare-date
-// series (its anchor sits at 23:59:59 in the board's calendar) promises
+// series (its anchor is the end of a day in the board's calendar) promises
 // DAYS, so the close settles the whole board-calendar day of the later of
 // now and the due: the day the work was done, or the day it was promised
 // for while that is still ahead. Two failure modes of an instant rule fall out of
@@ -202,12 +202,12 @@ func unexpandableRule(id string, err error) error {
 // WHICH day a close settles depends on the closing machine's zone — the
 // reason `lint` errors repeat-no-timezone on a shared board.
 func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time, settled *time.Time) {
-	// The anchor is expanded in the BOARD's calendar so occurrences keep their
-	// wall clock (23:59:59 stays 23:59:59 across a DST boundary). recur takes
-	// that calendar as its own argument; the conversion here is for the clock
-	// reading below, which decides what this close settles.
-	anchor := t.RepeatAnchor.In(a.loc())
-	if h, m, s := anchor.Clock(); h == 23 && m == 59 && s == 59 {
+	// A bare-date series is one whose anchor is the END of its day in the
+	// board's calendar (recur.DayEnd): 23:59:59, or the earlier second a zone
+	// leaves the day whose last one it skips. Read off the clock 23:59:59 alone,
+	// a series bound on such a day ran as a timed one — no day settled, and a
+	// late close counting the settled day's own occurrence as skipped.
+	if recur.DayEnd(*t.RepeatAnchor, a.loc()) {
 		loc := a.loc()
 		dueDay, settledDay := t.Due.In(loc), t.Due.In(loc)
 		if now.After(*t.Due) {
@@ -215,16 +215,18 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		}
 		// The wall-clock construction parseDueAt binds with — never next-midnight
 		// minus a nanosecond or due+24h-1s, both of which misbehave on the days
-		// a zone skips or repeats an hour.
-		after = time.Date(settledDay.Year(), settledDay.Month(), settledDay.Day(), 23, 59, 59, 0, loc)
-		lo = time.Date(dueDay.Year(), dueDay.Month(), dueDay.Day(), 23, 59, 59, 0, loc)
+		// a zone skips or repeats an hour. recur.Wall, as there: the end of a day
+		// has to be the instant that day's occurrence is read at, or the close
+		// hands the settled day back or steps over the next one.
+		after = recur.Wall(settledDay.Year(), settledDay.Month(), settledDay.Day(), 23, 59, 59, 0, loc)
+		lo = recur.Wall(dueDay.Year(), dueDay.Month(), dueDay.Day(), 23, 59, 59, 0, loc)
 		// dayStart rather than a midnight, for the reason the comment just above
 		// gives: on a day whose local midnight the zone skips, time.Date lands on
 		// 23:00 the day BEFORE, and the lapse window then stops an hour early —
 		// dropping the occurrence that fell at 23:59:59 the previous evening and
 		// under-reporting `skipped` by one.
 		hi = dayStart(settledDay.Year(), settledDay.Month(), settledDay.Day(), loc)
-		// after and lo are the same time.Date of their own days, so they differ
+		// after and lo are the same recur.Wall of their own days, so they differ
 		// exactly when the close settled a later day than the due's.
 		if after.After(lo) {
 			end := after.UTC()

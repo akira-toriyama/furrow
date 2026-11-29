@@ -7,6 +7,7 @@ import (
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/akira-toriyama/furrow/v10/internal/query"
+	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
 
 // The date qualifiers (created/updated/closed/reviewed/due) — the -q
@@ -64,7 +65,10 @@ func (c *queryCompiler) parseDateScalar(field, s string) (dateBound, error) {
 				// resolves that construction onto the day before, and the window
 				// then admits (and `<` then excludes) a task promised for it.
 				lo: dayStart(y, mo, dd, loc),
-				hi: time.Date(y, mo, dd, 23, 59, 59, 0, loc),
+				// recur.Wall, as parseDueAt binds: where the zone skips
+				// 23:59:59 the window ends on the day's last second, not on
+				// whichever side of the gap time.Date takes.
+				hi: recur.Wall(y, mo, dd, 23, 59, 59, 0, loc),
 			}, nil
 		}
 		return dateBound{lo: d, hi: d.Add(24*time.Hour - time.Second)}, nil

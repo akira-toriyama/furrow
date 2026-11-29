@@ -3,6 +3,8 @@ package recur
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -322,9 +324,9 @@ func TestCountBetweenCountsADayWithNoLocalMidnight(t *testing.T) {
 }
 
 // An occurrence whose wall clock is one the zone SKIPS has no instant of its
-// own, and time.Date resolves it BACKWARD, onto the previous day — the same
-// defect one layer down. It is pushed forward out of the gap instead, so the
-// occurrence stays on the day the rule promised.
+// own, and time.Date resolves Santiago's BACKWARD, onto the previous day — the
+// same defect one layer down. It is read the gap's width later instead (Wall),
+// which here is the day the rule promised.
 func TestAnOccurrenceInsideTheSkippedHourKeepsItsDay(t *testing.T) {
 	loc, err := time.LoadLocation("America/Santiago")
 	if err != nil {
@@ -1134,9 +1136,11 @@ func zonedAfter(t *testing.T, line string, anchor, after time.Time, loc *time.Lo
 // naked(after) stepped over it: the close lost that occurrence, a week of a
 // weekly rule and a month of a monthly one, and no `skipped` counted it
 // (t-5w8g). Every minute across each such day gets the oracle's answer. New
-// York and Nuuk read a gap point back EARLIER, which never lost one, and the
-// fall-back nights hold the early walk to the repeated hour's one occurrence;
-// those rows agree with the old walk and stay in as the other direction.
+// York's 02:30 and Nuuk's 23:30 read back later too (Wall, t-qfbx), so their
+// rows lose the occurrence to a walk from naked(after) exactly as London's did.
+// Nuuk's 23:59:59 is a bare date's end of day and reads back EARLIER, which
+// never lost one, and the fall-back nights hold the early walk to the repeated
+// hour's one occurrence; those rows agree with the old walk.
 func TestNextAgreesWithTheCalendarAcrossEveryOffsetChange(t *testing.T) {
 	cases := []struct {
 		zone  string
@@ -1247,6 +1251,356 @@ func TestNextHandsOutTheOccurrenceAMidnightGapMoved(t *testing.T) {
 			t.Errorf("%s: Next = %s, want %s — the occurrence the gap moved past the close", line, got.Format(time.RFC3339), want)
 		}
 	}
+}
+
+// A timed clock the zone skips is read the gap's width LATER, in every zone. New
+// York's daily 02:30 came back an hour EARLIER on its spring-forward day (01:30
+// EST) where London's daily 01:30 came back an hour later (02:30 BST):
+// time.Date's side follows the zone's offset, and zoned kept an earlier reading
+// whenever it stayed on its day (t-qfbx). The day after, each series is back on
+// the clock it named.
+func TestASkippedClockIsReadLaterInEveryZone(t *testing.T) {
+	for _, c := range []struct {
+		zone     string
+		anchor   string // the day before the zone springs forward, at a clock it skips
+		gapDay   string
+		dayAfter string
+	}{
+		{"America/New_York", "2027-03-13T02:30:00", "2027-03-14T03:30:00-04:00", "2027-03-15T02:30:00-04:00"},
+		{"Europe/London", "2027-03-27T01:30:00", "2027-03-28T02:30:00+01:00", "2027-03-29T01:30:00+01:00"},
+		// Where the gap swallows midnight, and where it runs up to it — there the
+		// gap day's occurrence and the next share a calendar day.
+		{"America/Santiago", "2026-09-05T00:30:00", "2026-09-06T01:30:00-03:00", "2026-09-07T00:30:00-03:00"},
+		{"America/Nuuk", "2027-03-26T23:30:00", "2027-03-28T00:30:00-01:00", "2027-03-28T23:30:00-01:00"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Logf("no tzdata for %s: %v", c.zone, err)
+			continue
+		}
+		anchor, err := time.ParseInLocation("2006-01-02T15:04:05", c.anchor, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cur := anchor
+		for _, want := range []string{c.gapDay, c.dayAfter} {
+			next, ok, err := Next("FREQ=DAILY", anchor, cur, loc)
+			if err != nil || !ok {
+				t.Fatalf("%s: Next after %s: ok=%v err=%v", c.zone, cur.Format(time.RFC3339), ok, err)
+			}
+			if got := next.Format(time.RFC3339); got != want {
+				t.Errorf("%s: a daily %s closed at %s hands out %s, want %s", c.zone, c.anchor[11:16], cur.Format(time.RFC3339), got, want)
+			}
+			cur = next
+		}
+	}
+}
+
+// A bare date is the END of its day, and on the day a zone skips its last
+// second that is not the clock 23:59:59: Nuuk's 2027-03-27 ends at 22:59:59.
+// A series bound there is still a bare-date series, on the 23:59:59 lattice
+// one bound the day before sits on — read off its clock, it ran at 22:59:59
+// every day after (t-qfbx).
+func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	sat := Wall(2027, 3, 27, 23, 59, 59, 0, nuuk)
+	if got := sat.Format(time.RFC3339); got != "2027-03-27T22:59:59-02:00" {
+		t.Fatalf("the end of 2027-03-27 in Nuuk = %s, want 22:59:59 -02:00 — the fixture is wrong", got)
+	}
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{sat, true},
+		{sat.UTC(), true},
+		{time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk), true},
+		{time.Date(2027, 3, 26, 22, 59, 59, 0, nuuk), false}, // 22:59:59 on a day that has a 23:59:59
+		{time.Date(2027, 3, 27, 22, 30, 0, 0, nuuk), false},
+		{time.Date(2027, 3, 28, 0, 59, 59, 0, nuuk), false},
+	} {
+		if got := DayEnd(c.at, nuuk); got != c.want {
+			t.Errorf("DayEnd(%s) = %v, want %v", c.at.In(nuuk).Format(time.RFC3339), got, c.want)
+		}
+	}
+	if first, off := OffLattice("FREQ=DAILY", sat, nuuk); off {
+		t.Errorf("a daily rule bound on that Saturday is called off its own dates (first %s)", first.Format(time.RFC3339))
+	}
+	cur := sat
+	for _, want := range []string{"2027-03-28T23:59:59-01:00", "2027-03-29T23:59:59-01:00"} {
+		next, ok, err := Next("FREQ=DAILY", sat, cur, nuuk)
+		if err != nil || !ok {
+			t.Fatalf("Next after %s: ok=%v err=%v", cur.Format(time.RFC3339), ok, err)
+		}
+		if got := next.Format(time.RFC3339); got != want {
+			t.Errorf("after %s the series hands out %s, want %s", cur.Format(time.RFC3339), got, want)
+		}
+		cur = next
+	}
+}
+
+// On the day a zone REPEATS its last hour two instants show 23:59:59, and Wall
+// names one of them. Both end the day: America/Santiago falls back at midnight
+// on 2026-04-05, so Saturday's 23:00 hour runs twice, and held to Wall's
+// instant a due written at the other pass was a timed one (t-qfbx).
+func TestBothPassesOfARepeatedLastSecondEndTheDay(t *testing.T) {
+	scl, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skipf("no tzdata for America/Santiago: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{"the first pass", time.Date(2026, 4, 5, 2, 59, 59, 0, time.UTC), "2026-04-04T23:59:59-03:00"},
+		{"the second pass", time.Date(2026, 4, 5, 3, 59, 59, 0, time.UTC), "2026-04-04T23:59:59-04:00"},
+	} {
+		if got := c.at.In(scl).Format(time.RFC3339); got != c.want {
+			t.Fatalf("%s reads %s in Santiago, want %s — the fixture is wrong", c.name, got, c.want)
+		}
+		if !DayEnd(c.at, scl) {
+			t.Errorf("DayEnd(%s) = false — %s of 23:59:59 is the end of 2026-04-04 too", c.want, c.name)
+		}
+	}
+}
+
+// A bare `until <day>` is that day's end, and on the day a zone skips its last
+// second that sits below the frame's 23:59:59, where the day's own occurrence
+// is built: read by its clock, `daily until 2027-03-27` in Nuuk ended on the
+// 26th, and bound on the 26th it had nothing after its first date (t-qfbx).
+func TestAnUntilOnASkippedEveningKeepsThatDaysOccurrence(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	fri := time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk)
+	sat := Wall(2027, 3, 27, 23, 59, 59, 0, nuuk)
+	line := "FREQ=DAILY;UNTIL=" + sat.UTC().Format("20060102T150405Z")
+	if got := line; got != "FREQ=DAILY;UNTIL=20270328T005959Z" {
+		t.Fatalf("the rule is %s, want its UNTIL at 22:59:59 -02:00 — the fixture is wrong", got)
+	}
+	if err := Bindable(line, fri, nuuk); err != nil {
+		t.Errorf("bound on 2027-03-26, a daily rule until 2027-03-27 is refused: %v", err)
+	}
+	if next, ok, err := Next(line, fri, fri, nuuk); err != nil || !ok || !next.Equal(sat) {
+		t.Errorf("after 2027-03-26 the series hands out %s (ok=%v err=%v), want %s — the day it runs until",
+			next.Format(time.RFC3339), ok, err, sat.Format(time.RFC3339))
+	}
+	if next, ok, err := Next(line, fri, sat, nuuk); err != nil || ok {
+		t.Errorf("after 2027-03-27 the series hands out %s (ok=%v err=%v), want it complete", next.Format(time.RFC3339), ok, err)
+	}
+}
+
+// zoneNames is every zone name this machine's tzdata carries — read off the
+// zoneinfo tree, since package time lists none — behind the zones this file's
+// tests name, so a host with only GOROOT's database still sweeps those. An
+// entry of the tree that is no zone is the caller's LoadLocation error.
+func zoneNames() []string {
+	names := []string{
+		"America/New_York", "America/Santiago", "America/Havana", "America/Nuuk",
+		"Atlantic/Azores", "Europe/London", "Europe/Berlin", "Asia/Beirut",
+		"Australia/Lord_Howe", "Pacific/Apia",
+	}
+	seen := map[string]bool{}
+	for _, n := range names {
+		seen[n] = true
+	}
+	// The directories package time itself searches.
+	for _, dir := range []string{"/usr/share/zoneinfo", "/usr/share/lib/zoneinfo", "/usr/lib/locale/TZ", "/etc/zoneinfo"} {
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue
+		}
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				// posix/ and right/ are the same tree over again.
+				if rel == "posix" || rel == "right" {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if name := filepath.ToSlash(rel); !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+			return nil
+		})
+		break
+	}
+	return names
+}
+
+// Wall's two rules, over every offset change in this machine's tzdata from 1970
+// through 2037.
+//
+// A timed clock a zone skips is read under the offset in force before the gap
+// (RFC 5545 §3.3.5): the instant shows the gap's width LATER than the clock
+// asked for, never earlier, whichever side time.Date takes there — it takes
+// both, by the sign of the zone's offset, and both inside one gap where a zone
+// skipped a whole day across the date line.
+//
+// A skipped 23:59:59, a bare date's end of day, keeps its calendar day: it is
+// the last second before the change, and it is never lost — the days either
+// side of it end strictly before and after it. Only a day the zone skipped
+// whole has no second to keep, and reads later.
+//
+// Each minute of each gap, its last second and every 23:59:59 in it are
+// walked, with the clocks either side of the gap and each minute of each
+// repeated hour — those exist, and stay time.Date's own answer. zoned is held
+// to the same readings, so a series cannot drift from them.
+func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
+	from := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2038, 1, 1, 0, 0, 0, 0, time.UTC)
+	const clock = "2006-01-02T15:04:05"
+	zones, gaps, clocks, wrong := 0, 0, 0, 0
+	// The skipped ends of day: kept on their day, and of those the ones
+	// time.Date alone would have left on it.
+	daysKept, daysKeptByDate, daysGone := 0, 0, 0
+	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd).
+	endPasses := 0
+	fail := func(format string, args ...any) {
+		if wrong++; wrong <= 10 {
+			t.Errorf(format, args...)
+		}
+	}
+	for _, name := range zoneNames() {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			continue
+		}
+		zones++
+		wall := func(w time.Time) time.Time {
+			return Wall(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, loc)
+		}
+		// A clock the zone has: time.Date's answer, showing that very clock.
+		kept := func(w time.Time) {
+			clocks++
+			got := wall(w)
+			if raw := time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, loc); !got.Equal(raw) || !naked(got, loc).Equal(w) {
+				fail("%s: Wall(%s) = %s, want time.Date's %s untouched — the zone has that clock",
+					name, w.Format(clock), got.Format(time.RFC3339), raw.Format(time.RFC3339))
+			}
+		}
+		for at := from; at.Before(to); {
+			_, change := at.In(loc).ZoneBounds()
+			if change.IsZero() || !change.Before(to) {
+				break
+			}
+			// ZoneBounds can return an end that is not after `at`. Past its
+			// table — in the TZ-string rules a slim database, GOROOT's
+			// zoneinfo.zip, leans on — it ends a year 365 days after the year's
+			// start, so the last day of a leap year lies beyond its own
+			// period's end. Step over that day; walking on from `change` stood
+			// still there.
+			if !change.After(at) {
+				at = at.Add(time.Hour)
+				continue
+			}
+			at = change
+			_, before := change.Add(-time.Second).Zone()
+			_, after := change.Zone()
+			// The frame clocks between the two readings of the change: skipped
+			// when the offset grew, repeated when it shrank.
+			lo := time.Unix(change.Unix()+int64(min(before, after)), 0).UTC()
+			hi := time.Unix(change.Unix()+int64(max(before, after)), 0).UTC()
+			if after < before {
+				for w := lo; w.Before(hi); w = w.Add(time.Minute) {
+					kept(w)
+				}
+				// A 23:59:59 the zone shows twice ends its day at both passes.
+				for end := time.Date(lo.Year(), lo.Month(), lo.Day(), 23, 59, 59, 0, time.UTC); end.Before(hi); end = end.AddDate(0, 0, 1) {
+					if end.Before(lo) {
+						continue
+					}
+					for _, off := range []int{before, after} {
+						pass := time.Unix(end.Unix()-int64(off), 0)
+						// Not that clock where a second change sits inside the span.
+						if !naked(pass, loc).Equal(end) {
+							continue
+						}
+						endPasses++
+						if !DayEnd(pass, loc) {
+							fail("%s: DayEnd(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
+								name, pass.In(loc).Format(time.RFC3339))
+						}
+					}
+				}
+				continue
+			}
+			if after == before {
+				continue
+			}
+			gaps++
+			width := hi.Sub(lo)
+			sameDay := func(a, b time.Time) bool {
+				ay, amo, ad := a.Date()
+				by, bmo, bd := b.Date()
+				return ay == by && amo == bmo && ad == bd
+			}
+			// The second before the gap: the last one of its day the zone has.
+			last := lo.Add(-time.Second)
+			skipped := func(w time.Time) {
+				clocks++
+				got := wall(w)
+				if z := zoned(w, loc); !z.Equal(got) {
+					fail("%s: zoned(%s) = %s, but Wall reads that clock %s", name, w.Format(clock), z.Format(time.RFC3339), got.Format(time.RFC3339))
+				}
+				if h, m, s := w.Clock(); h == 23 && m == 59 && s == 59 && sameDay(last, w) {
+					daysKept++
+					if raw := time.Date(w.Year(), w.Month(), w.Day(), 23, 59, 59, 0, loc); sameDay(naked(raw, loc), w) {
+						daysKeptByDate++
+					}
+					if !got.Equal(change.Add(-time.Second)) || !naked(got, loc).Equal(last) {
+						fail("%s: Wall(%s) = %s, want %s — a bare date's end of day keeps its day, on the last second before the gap",
+							name, w.Format(clock), got.Format(time.RFC3339), change.Add(-time.Second).Format(time.RFC3339))
+					}
+					if prev, next := wall(w.AddDate(0, 0, -1)), wall(w.AddDate(0, 0, 1)); !prev.Before(got) || !got.Before(next) {
+						fail("%s: the end of %s is %s, not strictly between the ends of the days either side (%s, %s) — a day is lost",
+							name, w.Format("2006-01-02"), got.Format(time.RFC3339), prev.Format(time.RFC3339), next.Format(time.RFC3339))
+					}
+					return
+				}
+				if h, m, s := w.Clock(); h == 23 && m == 59 && s == 59 {
+					daysGone++
+				}
+				if want := time.Unix(w.Unix()-int64(before), 0); !got.Equal(want) || !naked(got, loc).Equal(w.Add(width)) {
+					fail("%s: Wall(%s) = %s, want %s — the skipped clock under the offset before the gap, %s later and never earlier",
+						name, w.Format(clock), got.Format(time.RFC3339), want.In(loc).Format(time.RFC3339), width)
+				}
+			}
+			for w := lo; w.Before(hi); w = w.Add(time.Minute) {
+				skipped(w)
+			}
+			if end := hi.Add(-time.Second); end.Hour() != 23 || end.Minute() != 59 {
+				skipped(end)
+			}
+			for end := time.Date(lo.Year(), lo.Month(), lo.Day(), 23, 59, 59, 0, time.UTC); end.Before(hi); end = end.AddDate(0, 0, 1) {
+				if !end.Before(lo) {
+					skipped(end)
+				}
+			}
+			kept(lo.Add(-time.Second))
+			kept(hi)
+		}
+	}
+	if gaps == 0 {
+		t.Skip("no tzdata with a spring-forward in it: nothing was swept")
+	}
+	if wrong > 10 {
+		t.Errorf("and %d more", wrong-10)
+	}
+	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day",
+		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses)
 }
 
 // In the hour a zone repeats, both passes of 01:30 are the series' 01:30 — the

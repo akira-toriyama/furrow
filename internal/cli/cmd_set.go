@@ -34,7 +34,8 @@ func newSetCmd() *cobra.Command {
 			"to its neighbours, where one shared --due would flatten them onto a\n" +
 			"single instant. Units m/h/d/w: days and weeks are calendar days in the\n" +
 			"board's zone, so the wall clock survives a DST boundary (a clock the\n" +
-			"target day skips lands the gap's width later, never earlier); minutes\n" +
+			"target day skips lands the gap's width later, never earlier; a bare\n" +
+			"date keeps its day); minutes\n" +
 			"and hours are exact. A task with no due is refused, every undated id\n" +
 			"named in details.undated and nothing written, and it never rides with\n" +
 			"--due/--clear-due; on a repeating task it, too, moves this occurrence\n" +

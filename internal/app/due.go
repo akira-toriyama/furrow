@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
 
 // dueLayouts are the absolute spellings `--due` accepts, tried in order after
@@ -49,10 +50,13 @@ func (a *App) loc() *time.Location {
 //
 // It is NOT time.Date(y, mo, d, 0, 0, 0, 0, loc). Where a zone SKIPS its own
 // midnight — America/Santiago, America/Havana, Atlantic/Azores, Asia/Beirut and
-// Africa/Cairo each do, once a year, through 2036 — Go resolves that
-// construction BACKWARD onto 23:00 the day BEFORE, so a window built from it
-// starts an hour early and admits the previous day's 23:59:59, which is exactly
-// where a bare `--due` lands. On such a day the day begins at the transition,
+// Africa/Cairo each do, once a year, through 2036 — time.Date takes a side by
+// the zone's offset (recur.Wall's doc). From UTC east (Beirut, Cairo) it lands
+// on the transition itself, 01:00 that day, which is the day's first instant.
+// West of UTC (Santiago, Havana, the Azores) it resolves BACKWARD onto 23:00
+// the day BEFORE, so a window built from it starts an hour early and admits the
+// previous day's 23:59:59, which is exactly where a bare `--due` lands. On such
+// a day the day begins at the transition,
 // and the zone's offsets on either side of it name that instant: noon always
 // exists, so its offset is the one in force after the transition.
 func dayStart(y int, mo time.Month, d int, loc *time.Location) time.Time {
@@ -151,8 +155,14 @@ func parseDueInstant(s string, now time.Time, loc *time.Location) (time.Time, er
 		// each March), ParseInLocation normalizes BACKWARD to 23:00 the previous day,
 		// so reading Date() off it silently promises the day before and the task is
 		// overdue for every hour of the day it was promised for.
+		//
+		// And through recur.Wall, not time.Date: where the zone skips 23:59:59
+		// itself the end of the day is the last second that day has, the reading a
+		// bare-date series' occurrences get. time.Date picks a side by the zone's
+		// offset, and from UTC east it is the NEXT day (Asia/Pyongyang's
+		// 2018-05-04 bound 00:29:59 on the 5th).
 		y, mo, d := t.Date()
-		return time.Date(y, mo, d, 23, 59, 59, 0, loc), nil
+		return recur.Wall(y, mo, d, 23, 59, 59, 0, loc), nil
 	}
 	for _, l := range dueLayouts {
 		if l.zoned {
@@ -246,33 +256,27 @@ func parseDueShift(s string) (dueShift, error) {
 //
 // A wall clock the target day SKIPS (02:30 on a spring-forward day; 00:30 where
 // a zone springs forward at midnight — Santiago, Havana, the Azores) is the
-// dayStart hazard again: time.Date's choice of side is not guaranteed, and in
-// most zones it resolves BACKWARD, onto the previous offset, so "+1d" landed an
-// hour early, or on the same calendar day, and a "-1d" did not bring it back.
-// The day begins at the transition, so the promise lands the gap's width AFTER
-// the requested clock — 03:30 for a requested 02:30 — never before it. A
-// backward resolution shows a clock EARLIER than the one asked for and is pushed
-// across by the gap's width (the offsets on either side are read a few hours
-// out, where the clock exists); a forward one (Asia/Beirut, Australia/Lord_Howe)
-// already shows that landing and is left alone — pushing it too overshot by a
-// second gap.
+// dayStart hazard again: time.Date's choice of side is not guaranteed, and west
+// of UTC it resolves BACKWARD, so "+1d" landed an hour early, or on the same
+// calendar day, and a "-1d" did not bring it back. A timed promise lands the
+// gap's width AFTER the requested clock — 03:30 for a requested 02:30 — never
+// before it; a bare date (23:59:59) keeps its day, on the last second that day
+// has, where later would be the day after (America/Nuuk springs forward at
+// 23:00). Both readings are recur.Wall, the ones a series' occurrences get, so
+// a shifted due and an occurrence cannot disagree about one skipped clock.
 func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	if sh.days == 0 {
 		return due.Add(sh.dur)
 	}
 	local := due.In(loc)
 	h, m, s := local.Clock()
-	got := time.Date(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
-	if gh, gm, gs := got.Clock(); gh != h || gm != m || gs != s {
-		asked := time.Date(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, 0, time.UTC)
-		shown := time.Date(got.Year(), got.Month(), got.Day(), gh, gm, gs, 0, time.UTC)
-		if shown.Before(asked) {
-			_, before := got.Add(-3 * time.Hour).Zone()
-			_, after := got.Add(3 * time.Hour).Zone()
-			got = got.Add(time.Duration(after-before) * time.Second)
-		}
+	if recur.DayEnd(due, loc) {
+		// A bare date stays one. On the day a zone skips its last second it
+		// sits at an earlier clock (22:59:59), and shifting THAT clock on left
+		// every later day an hour short: +1d twice was not +2d.
+		h, m, s = 23, 59, 59
 	}
-	return got
+	return recur.Wall(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
 }
 
 // checkDueShift vets a `--due-shift` spelling without a due to apply it to —
