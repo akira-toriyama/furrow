@@ -126,9 +126,10 @@ type closeDispute struct {
 	Carriers []string // the open tasks of Upstream that hold the repeat rule
 
 	// Reverts are the keys this checkout changed on the task since the merge
-	// base, closeWrites aside: upstream's shard replaces them all. RevertsRead
-	// is false when the base's shard could not be compared (the answer is then
-	// "possibly some", never "none").
+	// base AND holds at a value other than upstream's, closeWrites aside: the
+	// ones upstream's shard really takes back (a key both sides set alike
+	// stays as it is). RevertsRead is false when the shards could not be
+	// compared (the answer is then "possibly some", never "none").
 	Reverts     []string
 	RevertsRead bool
 }
@@ -183,8 +184,13 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 	for i := range ds {
 		d := &ds[i]
 		if from := r.FileAt(ctx, base, d.Path); len(from) > 0 {
-			if changed, err := core.ChangedShardFields(from, r.FileAt(ctx, local, d.Path)); err == nil {
-				d.Reverts = slices.DeleteFunc(changed, func(k string) bool { return closeWrites[k] })
+			mine := r.FileAt(ctx, local, d.Path)
+			changed, cerr := core.ChangedShardFields(from, mine)
+			differs, derr := core.ChangedShardFields(r.FileAt(ctx, upstream, d.Path), mine)
+			if cerr == nil && derr == nil {
+				d.Reverts = slices.DeleteFunc(changed, func(k string) bool {
+					return closeWrites[k] || !slices.Contains(differs, k)
+				})
 				d.RevertsRead = true
 			}
 		}
@@ -259,7 +265,9 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 			" goes back to upstream's value and has to be set again after the sync; then delete with furrow rm every " +
 			"occurrence your own close minted (each task whose body opens with a previous: line naming " + named +
 			", and each one minted from those in turn; one you archived has to be restored with furrow unarchive " +
-			"first), which takes anything edited or noted on them with it; then sync, and redo the work on the task " +
+			"first), which takes with it anything edited or noted on them and any change this checkout made to the " +
+			"repeat rule before closing (the carrier upstream keeps its own rule: set it there if the change was " +
+			"meant); then sync, and redo the work on the task " +
 			"that carries the series upstream. sync could not name those tasks from the two sides' histories"
 	}
 
@@ -289,7 +297,9 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		unit = "The steps are one unit: a sync run after the checkout alone publishes two open carriers of the " +
 			"series, and nothing stops it. "
 		steps = append(steps, "`furrow rm "+strings.Join(minted, " ")+" --yes` deletes every occurrence your own "+
-			"close minted, along with anything edited or noted on them — work sync cannot see, which is why it "+
+			"close minted, along with anything edited or noted on them and any change this checkout made to the "+
+			"repeat rule before closing (the carrier upstream keeps its own rule: set it there if the change was "+
+			"meant) — work sync cannot see, which is why it "+
 			"leaves this step to you")
 	}
 	steps = append(steps, "`furrow sync`")

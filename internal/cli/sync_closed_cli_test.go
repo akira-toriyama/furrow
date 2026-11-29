@@ -218,7 +218,8 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 		closedShard(id) + ": closed",
 		"No furrow command sets the closed stamp",
 		"The steps are one unit: a sync run after the checkout alone publishes two open carriers of the series, and nothing stops it. In this order: (1) ",
-		"along with anything edited or noted on them",
+		"along with anything edited or noted on them and any change this checkout made to the repeat rule before " +
+			"closing (the carrier upstream keeps its own rule: set it there if the change was meant) — work sync cannot see",
 		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
@@ -347,28 +348,48 @@ func TestSyncClosedConflictWithNothingMintedPrintsNoRemoval(t *testing.T) {
 // The checkout in step 1 replaces the WHOLE shard, so what this checkout
 // changed on the task before closing it — a retitle, a value — goes back to
 // upstream's. Review of #568 measured it: the title reverted while the body's
-// heading kept the new one, and nothing said so. The message names the fields.
+// heading kept the new one, and nothing said so. The message names the fields
+// — those that really go back: a field both sides set to the same value stays
+// as it is, and naming it sent the operator to set a value already there.
 func TestSyncClosedConflictNamesTheFieldsTheCheckoutTakesBack(t *testing.T) {
-	c := newCloseBoards(t)
-	id := c.seed("weekly")
-	c.on(c.a)
-	theirs := mintedBy(t, "done", id)[0]
-	mustRun(t, "sync")
-	c.on(c.b)
-	mustRun(t, "retitle", id, "water the ferns")
-	mustRun(t, "set", id, "--value", "3")
-	mine := mintedBy(t, "done", id)[0]
+	for _, row := range []struct {
+		name          string
+		upstreamValue bool // upstream set the same value this checkout sets
+		named         string
+	}{
+		{"only this checkout set the value", false, "title, value"},
+		{"both sides set the same value", true, "title"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			c := newCloseBoards(t)
+			id := c.seed("weekly")
+			c.on(c.a)
+			if row.upstreamValue {
+				mustRun(t, "set", id, "--value", "5")
+			}
+			theirs := mintedBy(t, "done", id)[0]
+			mustRun(t, "sync")
+			c.on(c.b)
+			mustRun(t, "retitle", id, "water the ferns")
+			mustRun(t, "set", id, "--value", "5")
+			mine := mintedBy(t, "done", id)[0]
 
-	fe := c.conflict(id)
-	want := "the whole shard, so title, value of " + id + ", changed on this checkout, go back to upstream's " +
-		"values and have to be set again after the sync"
-	if !strings.Contains(fe.Msg, want) {
-		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
-	}
-	c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
-	c.wantSettled([]string{theirs}, mine)
-	if got := c.tasks(c.b)[id]; got.Title != "water the plants" || got.Value != nil {
-		t.Errorf("after the steps the task is title %q value %v; the message said both go back to upstream's", got.Title, got.Value)
+			fe := c.conflict(id)
+			want := "the whole shard, so " + row.named + " of " + id + ", changed on this checkout, go back to " +
+				"upstream's values and have to be set again after the sync"
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("message lacks %q:\n%s", want, fe.Msg)
+			}
+			c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
+			c.wantSettled([]string{theirs}, mine)
+			got := c.tasks(c.b)[id]
+			if got.Title != "water the plants" {
+				t.Errorf("after the steps the title is %q; the message said it goes back to upstream's", got.Title)
+			}
+			if kept := got.Value != nil && *got.Value == 5; kept != row.upstreamValue {
+				t.Errorf("after the steps the value is %v; it stays only where upstream holds it too", got.Value)
+			}
+		})
 	}
 }
 

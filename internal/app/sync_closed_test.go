@@ -49,7 +49,8 @@ func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 		"any other field this checkout changed on t-k3m9p goes back to upstream's value",
 		"every occurrence your own close minted",
 		"restored with furrow unarchive first",
-		"takes anything edited or noted on them with it",
+		"takes with it anything edited or noted on them and any change this checkout made to the repeat rule " +
+			"before closing (the carrier upstream keeps its own rule: set it there if the change was meant)",
 		"publishes both sides' occurrences as open carriers of the one series, and nothing stops it",
 		"sync could not name those tasks",
 	} {
