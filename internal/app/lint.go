@@ -154,11 +154,17 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) 
 	}
 	ps = append(ps, shapePs...)
 
-	bodyPs, err := a.lintBodyContent(hasTask, hasEpic, bodyIDs)
+	bodyPs, previous, err := a.lintBodyContent(hasTask, hasEpic, bodyIDs)
 	if err != nil {
 		return nil, err
 	}
 	ps = append(ps, bodyPs...)
+
+	forkPs, err := a.lintRepeatForks(idx, previous)
+	if err != nil {
+		return nil, err
+	}
+	ps = append(ps, forkPs...)
 
 	ps = append(ps, a.lintConfigProblems()...)
 
@@ -516,8 +522,11 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 // the asset ledger (orphan / oversized). Keep it one pass: the [[id]] link
 // check and the asset-ref check deliberately share the same body read, and the
 // "referenced" set the pass accumulates is what the orphan check consumes.
-func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string) ([]core.Problem, error) {
+// previous rides the same read: the id each body's first line names as its
+// predecessor (core.PreviousLink), for lintRepeatForks.
+func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string) (_ []core.Problem, previous map[string]string, _ error) {
 	var ps []core.Problem
+	previous = map[string]string{}
 	// Dangling [[t-x]] / [[e-x]] links (warn): a body's [[id]] reference to an
 	// id that exists in neither the hot store nor the archive is a typo or a
 	// since-deleted record. It breaks nothing (hence warn), but backlinks
@@ -534,7 +543,7 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 	}
 	arcIDs, err := a.archivedIDs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, id := range arcIDs {
 		known[id] = true
@@ -548,7 +557,7 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 	// before it lands — never a reason to fail an otherwise-clean board.
 	assets, err := a.Store.ListAssets()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	onDisk := make(map[string]bool, len(assets))
 	for _, as := range assets {
@@ -561,7 +570,10 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 	for _, bid := range bodyIDs {
 		body, err := a.Store.LoadBody(bid)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if prev, ok := core.PreviousLink(body); ok {
+			previous[bid] = prev
 		}
 		// Conflict markers (ERROR): a body carrying git's <<<<<<< / ======= / >>>>>>>
 		// is a half-merged progress record — and since the body is where furrow keeps
@@ -612,6 +624,124 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 		if as.Size >= core.DefaultAssetWarnBytes {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "oversized-asset", ID: owner, Msg: fmt.Sprintf("asset %s is %s, over the %s warning threshold — Git-LFS-track it or shrink it", core.AssetPath(as.Name), humanBytes(as.Size), humanBytes(core.DefaultAssetWarnBytes))})
 		}
+	}
+	return ps, previous, nil
+}
+
+// lintRepeatForks is repeat-fork (ERROR): one series carried by more than one
+// live occurrence (liveSeries). Each of them mints its own next occurrence on
+// its close, so the series runs twice from then on and nothing joins it again.
+// `set --repeat` refuses the bind that makes one (seriesForkErr); this is the
+// net under what that guard cannot see — a chain that passes through archive/,
+// a hand-edited shard or body, a merge of two closes of one task, the two
+// occurrences one predecessor mints when it is closed twice — and under the
+// forks made before the guard existed.
+//
+// A series is a LINEAGE: the tasks whose `previous:` back-links
+// (core.PreviousLink) lead up to one origin, read in the hot store
+// (previous, lintBodyContent's pass) and, for a link naming a task that has
+// left it, in archive/. Two carriers that share an origin are a fork whether
+// one descends from the other or both from a third. A link naming an id that
+// exists nowhere still names an origin: two occurrences of a removed task are
+// one series. An equal rule and anchor is NOT the test (considered and
+// rejected in t-e5g4) — two unrelated chores may share both.
+//
+// A hand-written `previous: [[<id>]]` first line is believed, as it is by
+// every reader of the link: a consumed rule leaves nothing on the
+// predecessor's shard to check it against.
+//
+// One finding per lineage, on its first carrier by id, naming all of them and
+// both ways out without ranking them: which carrier is "the" series is the
+// operator's knowledge, not the board's.
+func (a *App) lintRepeatForks(idx *core.Index, previous map[string]string) ([]core.Problem, error) {
+	var carriers []string
+	for i := range idx.Tasks {
+		if liveSeries(&idx.Tasks[i]) {
+			carriers = append(carriers, idx.Tasks[i].ID)
+		}
+	}
+	if len(carriers) < 2 {
+		return nil, nil
+	}
+	// A body in archive/ is read only for an id archive/ holds a shard under:
+	// the id comes off a body's first line, which anyone can write, and it
+	// becomes a file path.
+	archived := map[string]bool{}
+	var loadArchived func(string) (string, error)
+	if a.Dir != "" {
+		arc, err := a.archiveStore()
+		if err != nil {
+			return nil, err
+		}
+		ids, err := arc.ListTaskIDs()
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			archived[id] = true
+		}
+		loadArchived = arc.LoadBody
+	}
+	var readErr error
+	previousOf := func(id string) string {
+		if prev, ok := previous[id]; ok {
+			return prev
+		}
+		if idx.Has(id) || !archived[id] {
+			return ""
+		}
+		body, err := loadArchived(id)
+		if err != nil && readErr == nil {
+			readErr = err
+		}
+		prev, _ := core.PreviousLink(body)
+		return prev
+	}
+	// origin memoizes every task a walk passes, so a board's chains are each
+	// read once however many carriers stand on them. A loop of links (only a
+	// hand edit makes one) is its own origin, at the task the walk re-entered.
+	origin := map[string]string{}
+	originOf := func(id string) string {
+		var path []string
+		onPath := map[string]bool{}
+		for {
+			if o, ok := origin[id]; ok {
+				id = o
+				break
+			}
+			if onPath[id] {
+				break
+			}
+			onPath[id] = true
+			path = append(path, id)
+			prev := previousOf(id)
+			if prev == "" {
+				break
+			}
+			id = prev
+		}
+		for _, p := range path {
+			origin[p] = id
+		}
+		return id
+	}
+	lineages := map[string][]string{}
+	for _, id := range carriers {
+		o := originOf(id)
+		lineages[o] = append(lineages[o], id)
+	}
+	if readErr != nil {
+		return nil, readErr
+	}
+	var ps []core.Problem
+	for o, ids := range lineages {
+		if len(ids) < 2 {
+			continue
+		}
+		slices.Sort(ids)
+		ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-fork", ID: ids[0],
+			Msg: fmt.Sprintf("is one of %d open tasks carrying a repeat rule for ONE series (%s; their `previous:` back-links meet at %s), so every close mints its own next occurrence and the series runs %d times over — keep one carrier: remove another with `furrow rm <id> --yes`, or keep it as a one-off task with `furrow set <id> --clear-repeat`",
+				len(ids), strings.Join(ids, ", "), o, len(ids))})
 	}
 	return ps, nil
 }

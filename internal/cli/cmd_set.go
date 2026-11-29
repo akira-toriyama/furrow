@@ -43,6 +43,12 @@ func newSetCmd() *cobra.Command {
 			"anchored to the due of the same write — so `--due <date> --repeat <rule>`\n" +
 			"in ONE write is how a series is re-anchored, --due alone never is, and\n" +
 			"--repeat alone re-anchors the rule to the due the task already carries;\n" +
+			"a rule is refused, exit 2, on a task whose series already runs on an open\n" +
+			"occurrence further down it — a close hands the rule on, and binding one on\n" +
+			"the task it left would run the series twice: the refusal names that\n" +
+			"occurrence and the `furrow set <it> --repeat <rule>` that changes the\n" +
+			"series where it lives; lint's `repeat-fork` reports a board that got there\n" +
+			"another way;\n" +
 			"--clear-repeat), and mark the due as FOLLOWING a box's day (--anchor <epic>:\n" +
 			"the box must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
 			"that day moves, this due moves with it by the same calendar-day delta —\n" +
@@ -384,14 +390,18 @@ func setPreviewTail(a *app.App, o app.SetOpts) *previewTail {
 		})
 	}
 	if o.Repeat != nil {
-		// The rule's two invariants from the row's side: it counts from
-		// a due, and it cannot sit on a follower.
+		// The rule's invariants from the row's side: it counts from a
+		// due, it cannot sit on a follower, and it cannot be bound above
+		// the open occurrence the row's series already runs on. The last
+		// is the app's to say (the lineage is read off bodies), and no -q
+		// selects it away: the row's tag names the task to set instead.
+		carrier := a.LiveCarrierBelow()
 		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o) },
-			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o) != "" },
+			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o, carrier) },
+			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o, carrier) != "" },
 			key:     "refused",
 			why:     "cannot take the rule",
-			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor') — --yes would exit 2",
+			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor', and not a row whose series runs on another task) — --yes would exit 2",
 		})
 	}
 	if o.ClearDue {

@@ -989,14 +989,19 @@ func clearDuePreviewTag(t *core.Task, o app.SetOpts) string {
 }
 
 // repeatPreviewTag is the verdict on `set -q --repeat`: a rule counts from a
-// due (unless the same write promises one) and cannot sit on a follower
-// (unless the same write drops the pointer).
-func repeatPreviewTag(t *core.Task, o app.SetOpts) string {
+// due (unless the same write promises one), cannot sit on a follower (unless
+// the same write drops the pointer), and cannot be bound above the open
+// occurrence its series already runs on — carrier is the app's answer to that
+// (App.LiveCarrierBelow), "" for none.
+func repeatPreviewTag(t *core.Task, o app.SetOpts, carrier func(*core.Task) string) string {
 	switch {
 	case t.Due == nil && o.Due == nil:
 		return "no due — refused"
 	case t.Anchor != "" && !o.ClearAnchor:
 		return "follows a box — refused"
+	}
+	if c := carrier(t); c != "" {
+		return "its series runs on " + c + " — refused"
 	}
 	return ""
 }

@@ -287,6 +287,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 		report     *RepeatReport
 	)
 	now := a.Clock.Now()
+	forks := a.forkGuardFor(idx, o)
 	// applySet does the whole edit against the task mutateInPostAt hands it (the
 	// repo guard's both sides and the stamp are the skeleton's); the occurrence
 	// a `-s done` mints goes in through the post hook — inserting moves the
@@ -295,7 +296,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	// not-found, both session guards and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
-		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil)
+		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil, forks)
 		return err
 	}, func(idx *core.Index) error {
 		if anchor != "" && !dated {
@@ -375,10 +376,11 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // the lane, the epic and anchor refs, the due and shift spellings, the repeat
 // rule, the flag combinations — so a selection's preview can refuse up front
 // exactly what --yes would refuse. The index-bound refusals (an undated row
-// under --due-shift, a repeating row under --anchor, a follower under
-// --repeat) are the preview tails' to mark per row. The anchor box's missing
-// day is neither: the apply judges it after every row (Set's post hook,
-// SetMany after its loop), and a selection's preview asks VetAnchorDay.
+// under --due-shift, a repeating row under --anchor, a follower or a row
+// above its series' live carrier under --repeat) are the preview tails' to
+// mark per row. The anchor box's missing day is neither: the apply judges it
+// after every row (Set's post hook, SetMany after its loop), and a
+// selection's preview asks VetAnchorDay.
 func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
@@ -499,10 +501,11 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	var occurrences []*pendingOccurrence
 	reports := map[string]*RepeatReport{}
 	reservedIDs := map[string]bool{}
+	forks := a.forkGuardFor(idx, o) // before the first row closes anything
 	for _, id := range order {
 		t, _ := idx.Find(id)
 		reposBefore := append([]string(nil), t.Repos...)
-		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs)
+		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs, forks)
 		if serr != nil {
 			return nil, nil, serr
 		}
@@ -539,11 +542,25 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // resolveEpicOpt) so a batch cannot fan out into N epic reads; now is the
 // write's one instant (the lane's closed stamp, the `created` of the
 // occurrence a close mints and the caller's updated stamp carry it alike).
-func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
+// forks is the caller's forkGuardFor(idx, o), built before any row is applied.
+func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
 	t, _ := idx.Find(id)
 	before, err := core.MarshalTask(t)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if o.Repeat != nil {
+		// Ahead of every refusal about the task's own state, closedRuleErr
+		// above all: "reopen it first" is the step that forks a series whose
+		// occurrence is still open. The rule is compiled first because the
+		// refusal prints it inside a command, which must not be one the rule's
+		// own spelling gets refused.
+		if _, err := a.compileRepeat(id, *o.Repeat); err != nil {
+			return nil, nil, nil, err
+		}
+		if err := a.seriesForkErr(forks, t, *o.Repeat); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	// Pre-flight the relative placement against the DESTINATION lane before any
 	// mutation, so a bad target aborts with nothing half-applied (the plan
@@ -719,9 +736,10 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor s
 // closed cannot carry a live rule. `set -s done --repeat X` is fine — the
 // close consumed it and handed X to the occurrence — but `set <closed-id>
 // --repeat X` would arm a rule on a task nothing will ever close again, the
-// state `add -s done --repeat` already refuses, and it forks a series in two
-// when the predecessor's own occurrence is still running. applySet refuses
-// with it, and SetClosePreview asks it of the same end state.
+// state `add -s done --repeat` already refuses. applySet refuses with it, and
+// SetClosePreview asks it of the same end state. Its remedy — reopen — is
+// only sound because seriesForkErr has already turned away the task whose
+// occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
 	if t.Repeat != "" && t.Status == a.Cfg.DoneLane {
 		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, a.Cfg.DefaultLane)
