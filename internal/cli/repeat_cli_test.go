@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -104,6 +105,66 @@ func TestDoneJSONCarriesTheRepeatKey(t *testing.T) {
 	}
 	if !strings.Contains(out, "FREQ=MONTHLY") {
 		t.Errorf("the occurrence does not carry the rule:\n%s", out)
+	}
+}
+
+// A bare-date close on a later day than its due's settles that day too, so an
+// occurrence the rule has on it is neither created nor counted in `skipped` —
+// and the receipt said only where the series went next: the weekly due
+// 2026-11-10, closed on the 17th, printed `next due 2026-11-24` and nothing
+// about the 17th (t-z2qt). The viewer sits at +12:00, where the settled
+// instant (14:59:59Z) is already the 18th, so a day read anywhere but the
+// board's calendar prints the wrong date.
+func TestACloseSaysWhichDayItSettled(t *testing.T) {
+	cases := []struct {
+		name, due string
+		head      string // the receipt up to the new occurrence's id
+		tail      string // the receipt after it
+		settled   string // the JSON value, verbatim
+	}{
+		{"a bare-date series closed days late", "2026-11-10",
+			"repeat: next due 2026-11-24 23:59 +09:00", " — settled through 2026-11-17", `"2026-11-17T14:59:59Z"`},
+		{"a bare-date series closed on its day", "2026-11-17",
+			"repeat: next due 2026-11-24 23:59 +09:00", "", "null"},
+		{"a timed series closed days late", "2026-11-10T09:00",
+			"repeat: next due 2026-11-24 09:00 +09:00", " — 1 occurrence(s) skipped", "null"},
+	}
+	testClock = instantClock{time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC)} // 14:00 on the 17th in the board's calendar
+	t.Cleanup(func() { testClock = nil })
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			initCalendarBoard(t)
+			human := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
+			machine := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
+
+			out := mustRun(t, "done", human)
+			var line string
+			for _, l := range strings.Split(out, "\n") {
+				if strings.HasPrefix(l, human+"  repeat:") {
+					line = l
+				}
+			}
+			head, tail := human+"  "+c.head+" (", ")"+c.tail
+			id := strings.TrimSuffix(strings.TrimPrefix(line, head), tail)
+			if !strings.HasPrefix(line, head) || !strings.HasSuffix(line, tail) || !strings.HasPrefix(id, "t-") || strings.ContainsAny(id, " ()") {
+				t.Errorf("receipt = %q, want %q<new-id>%q", line, head, tail)
+			}
+
+			out = mustRun(t, "done", machine, "--json")
+			var envs []struct {
+				Repeat map[string]json.RawMessage `json:"repeat"`
+			}
+			if err := json.Unmarshal([]byte(out), &envs); err != nil || len(envs) != 1 {
+				t.Fatalf("done --json: %v\n%s", err, out)
+			}
+			got, ok := envs[0].Repeat["settled"]
+			if !ok {
+				t.Fatalf("the repeat report has no `settled` — null is part of its shape:\n%s", out)
+			}
+			if string(got) != c.settled {
+				t.Errorf("settled = %s, want %s", got, c.settled)
+			}
+		})
 	}
 }
 

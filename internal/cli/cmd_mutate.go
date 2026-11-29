@@ -350,11 +350,16 @@ func newDoneCmd() *cobra.Command {
 			"an on-time or early close advances one step, a snoozed one never hands the\n" +
 			"same day back, and a late one jumps the lapsed cycles and says so:\n" +
 			"`<closed-id>  repeat: next due <when> (<new-id>) — N occurrence(s)\n" +
-			"skipped`, or `repeat: series complete` when the rule is spent. A close\n" +
-			"just past midnight settles the NEW day. --json carries `repeat`\n" +
-			"{created, due, skipped, completed} on the envelope. The calendar is the\n" +
-			"board's [due].timezone — undeclared, the zone of the machine that closes,\n" +
-			"which `furrow lint` errors on, whatever the board's mode (repeat-no-timezone).",
+			"skipped`, or `repeat: series complete` when the rule is spent. A bare-date\n" +
+			"close on a later day than its due's settles that day too, so an occurrence\n" +
+			"on it is neither created nor counted, and the line then ends\n" +
+			"`— settled through <day>`. A close just past midnight settles the NEW day.\n" +
+			"--json carries `repeat` {created, due, skipped, completed, settled} on the\n" +
+			"envelope: `settled` is set ONLY when a bare-date series settled a day\n" +
+			"later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
+			"null otherwise. The calendar is the board's [due].timezone — undeclared,\n" +
+			"the zone of the machine that closes, which `furrow lint` errors on,\n" +
+			"whatever the board's mode (repeat-no-timezone).",
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
@@ -1253,7 +1258,10 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 // seriesLine is the one human line a close's series report renders — shared
 // with `apply`, so the two closes that mint an occurrence say the same thing.
 // A spent series still names what lapsed: a late close is exactly what runs a
-// bounded one out.
+// bounded one out. The settled day closes the line exactly when the report
+// carries one (RepeatReport.Settled has the rule), as a date in the board's
+// calendar: the day it stands for, where the instant read in the viewer's zone
+// can print the next one.
 func seriesLine(a *app.App, r *app.RepeatReport) string {
 	line := "repeat: series complete — no further occurrences"
 	if !r.Completed {
@@ -1261,6 +1269,9 @@ func seriesLine(a *app.App, r *app.RepeatReport) string {
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)
+	}
+	if r.Settled != nil {
+		line += " — settled through " + r.Settled.In(a.Calendar()).Format("2006-01-02")
 	}
 	return line
 }
