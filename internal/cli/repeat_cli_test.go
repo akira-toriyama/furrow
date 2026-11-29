@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -104,6 +105,75 @@ func TestDoneJSONCarriesTheRepeatKey(t *testing.T) {
 	}
 	if !strings.Contains(out, "FREQ=MONTHLY") {
 		t.Errorf("the occurrence does not carry the rule:\n%s", out)
+	}
+}
+
+// A bare-date close on a later day than its due's settles that day too, so an
+// occurrence the rule has on it is neither created nor counted in `skipped` —
+// and the receipt said only where the series went next: the weekly due
+// 2026-11-10, closed on the 17th, printed `next due 2026-11-24` and nothing
+// about the 17th (t-z2qt). Every close runs at 14:00 on the 17th in its
+// board's calendar with the viewer at +12:00, and the day must be read in
+// that calendar: Tokyo's settled instant (14:59:59Z) is the 18th at +12:00,
+// and New York's (04:59:59Z on the 18th) is the 18th in UTC too, so a day
+// read in the viewer's zone fails both boards and one read in UTC fails New
+// York's.
+func TestACloseSaysWhichDayItSettled(t *testing.T) {
+	cases := []struct {
+		name, zone string
+		now        time.Time // 14:00 on 2026-11-17 in the board's calendar
+		due        string
+		head       string // the receipt up to the new occurrence's id
+		tail       string // the receipt after it
+		settled    string // the JSON value, verbatim
+	}{
+		{"a bare-date series closed days late", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-10",
+			"repeat: next due 2026-11-24 23:59 +09:00", " — settled through 2026-11-17", `"2026-11-17T14:59:59Z"`},
+		{"a bare-date series closed days late, west of UTC", "America/New_York", time.Date(2026, 11, 17, 19, 0, 0, 0, time.UTC), "2026-11-10",
+			"repeat: next due 2026-11-24 23:59 -05:00", " — settled through 2026-11-17", `"2026-11-18T04:59:59Z"`},
+		{"a bare-date series closed on its day", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-17",
+			"repeat: next due 2026-11-24 23:59 +09:00", "", "null"},
+		{"a timed series closed days late", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-10T09:00",
+			"repeat: next due 2026-11-24 09:00 +09:00", " — 1 occurrence(s) skipped", "null"},
+	}
+	t.Cleanup(func() { testClock = nil })
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			testClock = instantClock{c.now}
+			pinLocalTZ(t, 12*3600) // the viewer, +12:00
+			initStore(t)
+			mustRun(t, "config", "set", "due.timezone", c.zone)
+			human := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
+			machine := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
+
+			out := mustRun(t, "done", human)
+			var line string
+			for _, l := range strings.Split(out, "\n") {
+				if strings.HasPrefix(l, human+"  repeat:") {
+					line = l
+				}
+			}
+			head, tail := human+"  "+c.head+" (", ")"+c.tail
+			id := strings.TrimSuffix(strings.TrimPrefix(line, head), tail)
+			if !strings.HasPrefix(line, head) || !strings.HasSuffix(line, tail) || !strings.HasPrefix(id, "t-") || strings.ContainsAny(id, " ()") {
+				t.Errorf("receipt = %q, want %q<new-id>%q", line, head, tail)
+			}
+
+			out = mustRun(t, "done", machine, "--json")
+			var envs []struct {
+				Repeat map[string]json.RawMessage `json:"repeat"`
+			}
+			if err := json.Unmarshal([]byte(out), &envs); err != nil || len(envs) != 1 {
+				t.Fatalf("done --json: %v\n%s", err, out)
+			}
+			got, ok := envs[0].Repeat["settled"]
+			if !ok {
+				t.Fatalf("the repeat report has no `settled` — null is part of its shape:\n%s", out)
+			}
+			if string(got) != c.settled {
+				t.Errorf("settled = %s, want %s", got, c.settled)
+			}
+		})
 	}
 }
 
