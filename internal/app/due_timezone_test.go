@@ -223,12 +223,11 @@ func TestALateCloseOnAGapDayCountsEveryLapsedOccurrence(t *testing.T) {
 	}
 }
 
-// A series must move every time it is closed, across the day the zone skips
-// the series' own clock too. Nuuk springs forward at 23:00, so the Saturday of
-// a date-only weekly series has no 23:59:59 that week: its occurrence is due
-// the gap's width later, 00:59:59 on the Sunday (recur.Wall reads a skipped
-// clock later in every zone, never earlier), and the weeks after are Saturdays
-// again.
+// A series must move every time it is closed. An occurrence that lands on a day
+// whose promised wall clock the zone skips is clamped onto that day's last
+// instant, and a search comparing in the expander's gap-free frame read that
+// back as still ahead of the close that had just settled it — so the close
+// minted an occurrence due the same evening, forever.
 func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 	nuuk, err := time.LoadLocation("America/Nuuk")
 	if err != nil {
@@ -238,13 +237,7 @@ func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 	task := mustAddRepeating(t, a, "sat", "2027-03-20", "weekly", AddOpts{})
 
 	id, seen := task.ID, map[string]bool{}
-	for i, want := range []string{
-		"2027-03-28 00:59:59 Sun",
-		"2027-04-03 23:59:59 Sat",
-		"2027-04-10 23:59:59 Sat",
-		"2027-04-17 23:59:59 Sat",
-		"2027-04-24 23:59:59 Sat",
-	} {
+	for i := 0; i < 5; i++ {
 		_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
 		if err != nil {
 			t.Fatal(err)
@@ -257,9 +250,92 @@ func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 			t.Fatalf("close %d produced %s again — the series is standing still", i, day)
 		}
 		seen[day] = true
-		if got := rep.Due.In(nuuk).Format("2006-01-02 15:04:05 Mon"); got != want {
-			t.Errorf("close %d produced %s, want %s", i, got, want)
+		if wd := rep.Due.In(nuuk).Weekday(); wd != time.Saturday {
+			t.Errorf("close %d produced a %s (%s), want a Saturday", i, wd, day)
 		}
 		id = *rep.Created
+	}
+}
+
+// A bare-date daily series has one occurrence on every day, the day whose
+// evening the zone skips included. Read the gap's width later, Saturday's
+// 23:59:59 was due 00:59:59 on the Sunday, beside the Sunday's own point: the
+// close that settled that day took both, and a chore closed every afternoon
+// went Friday, Sunday 00:59, Monday with nothing skipped (t-qfbx). A bare
+// `--due` and a `--due-shift` onto that Saturday name the same instant.
+func TestABareDateDailySeriesLosesNoDayToASkippedEvening(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	a, clk := newAppWith(at(time.Date(2027, 3, 25, 15, 0, 0, 0, nuuk)), zone(nuuk))
+	task := mustAddRepeating(t, a, "chore", "2027-03-25", "daily", AddOpts{})
+	id := task.ID
+	for i, want := range []string{
+		"2027-03-26 23:59:59 Fri",
+		"2027-03-27 22:59:59 Sat",
+		"2027-03-28 23:59:59 Sun",
+		"2027-03-29 23:59:59 Mon",
+	} {
+		// 15:00 on each day in turn, from Thursday the 25th.
+		clk.t = time.Date(2027, 3, 25+i, 15, 0, 0, 0, nuuk)
+		_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep == nil || rep.Created == nil || rep.Due == nil {
+			t.Fatalf("close %d minted nothing: %+v", i, rep)
+		}
+		if got := rep.Due.In(nuuk).Format("2006-01-02 15:04:05 Mon"); got != want || rep.Skipped != 0 {
+			t.Errorf("close %d at %s handed out %s (skipped %d), want %s (skipped 0)",
+				i, clk.t.Format("01-02 15:04"), got, rep.Skipped, want)
+		}
+		id = *rep.Created
+	}
+
+	sat := time.Date(2027, 3, 27, 22, 59, 59, 0, nuuk)
+	bare, err := a.Add("bare", AddOpts{Due: "2027-03-27"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bare.Due.Equal(sat) {
+		t.Errorf("--due 2027-03-27 binds %s, want %s", bare.Due.In(nuuk).Format(time.RFC3339), sat.Format(time.RFC3339))
+	}
+	shifted, err := ShiftDue(time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk), "+1d", nuuk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !shifted.Equal(sat) {
+		t.Errorf("a bare 2027-03-26 shifted +1d = %s, want %s — the day after it, not the one after that", shifted.In(nuuk).Format(time.RFC3339), sat.Format(time.RFC3339))
+	}
+}
+
+// From UTC east time.Date reads a skipped 23:59:59 on the NEXT day, so a bare
+// date bound through it left its day: North Korea moved its clocks from 23:30
+// to midnight on 2018-05-04, and `--due 2018-05-04` bound 00:29:59 on the 5th —
+// where `-q due:2018-05-04` then also reached. The day ends on its last second.
+func TestABareDueKeepsItsDayWhereTheZoneSkipsItsLastSecond(t *testing.T) {
+	pyo, err := time.LoadLocation("Asia/Pyongyang")
+	if err != nil {
+		t.Skipf("no tzdata for Asia/Pyongyang: %v", err)
+	}
+	a, _ := newAppWith(at(time.Date(2018, 5, 1, 12, 0, 0, 0, time.UTC)), zone(pyo))
+	bare, err := a.Add("bare", AddOpts{Due: "2018-05-04"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := bare.Due.In(pyo).Format(time.RFC3339), "2018-05-04T23:29:59+08:30"; got != want {
+		t.Errorf("--due 2018-05-04 binds %s, want %s", got, want)
+	}
+	early, err := a.Add("early", AddOpts{Due: "2018-05-05T00:10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.List(QueryOpts{Query: "due:2018-05-04"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := idsOf(got); !slices.Equal(ids, []string{bare.ID}) {
+		t.Errorf("-q due:2018-05-04 = %v, want [%s] — not %s, due ten past midnight on the 5th", ids, bare.ID, early.ID)
 	}
 }

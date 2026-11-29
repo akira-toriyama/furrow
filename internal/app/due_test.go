@@ -648,8 +648,10 @@ func TestAShiftedDueAndAnOccurrenceAgreeOnASkippedClock(t *testing.T) {
 		{"America/New_York", "2027-03-13T02:30:00", "2027-03-14T03:30:00-04:00"},
 		{"Europe/London", "2027-03-27T01:30:00", "2027-03-28T02:30:00+01:00"},
 		{"America/Santiago", "2026-09-05T00:30:00", "2026-09-06T01:30:00-03:00"},
-		// A date-only due, where the gap runs up to midnight.
-		{"America/Nuuk", "2027-03-26T23:59:59", "2027-03-28T00:59:59-01:00"},
+		// Where the gap runs up to midnight: a timed clock lands on the next
+		// day, a bare date keeps its own, on the last second it has.
+		{"America/Nuuk", "2027-03-26T23:30:00", "2027-03-28T00:30:00-01:00"},
+		{"America/Nuuk", "2027-03-26T23:59:59", "2027-03-27T22:59:59-02:00"},
 	} {
 		loc, err := time.LoadLocation(c.zone)
 		if err != nil {

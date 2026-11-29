@@ -152,8 +152,14 @@ func parseDueInstant(s string, now time.Time, loc *time.Location) (time.Time, er
 		// each March), ParseInLocation normalizes BACKWARD to 23:00 the previous day,
 		// so reading Date() off it silently promises the day before and the task is
 		// overdue for every hour of the day it was promised for.
+		//
+		// And through recur.Wall, not time.Date: where the zone skips 23:59:59
+		// itself the end of the day is the last second that day has, the reading a
+		// bare-date series' occurrences get. time.Date picks a side by the zone's
+		// offset, and from UTC east it is the NEXT day (Asia/Pyongyang's
+		// 2018-05-04 bound 00:29:59 on the 5th).
 		y, mo, d := t.Date()
-		return time.Date(y, mo, d, 23, 59, 59, 0, loc), nil
+		return recur.Wall(y, mo, d, 23, 59, 59, 0, loc), nil
 	}
 	for _, l := range dueLayouts {
 		if l.zoned {
@@ -249,10 +255,12 @@ func parseDueShift(s string) (dueShift, error) {
 // a zone springs forward at midnight — Santiago, Havana, the Azores) is the
 // dayStart hazard again: time.Date's choice of side is not guaranteed, and west
 // of UTC it resolves BACKWARD, so "+1d" landed an hour early, or on the same
-// calendar day, and a "-1d" did not bring it back. The promise lands the gap's
-// width AFTER the requested clock — 03:30 for a requested 02:30 — never before
-// it. That reading is recur.Wall, the one a series' occurrences get, so a
-// shifted due and an occurrence cannot disagree about one skipped clock.
+// calendar day, and a "-1d" did not bring it back. A timed promise lands the
+// gap's width AFTER the requested clock — 03:30 for a requested 02:30 — never
+// before it; a bare date (23:59:59) keeps its day, on the last second that day
+// has, where later would be the day after (America/Nuuk springs forward at
+// 23:00). Both readings are recur.Wall, the ones a series' occurrences get, so
+// a shifted due and an occurrence cannot disagree about one skipped clock.
 func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	if sh.days == 0 {
 		return due.Add(sh.dur)

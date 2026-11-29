@@ -204,9 +204,11 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		}
 		// The wall-clock construction parseDueAt binds with — never next-midnight
 		// minus a nanosecond or due+24h-1s, both of which misbehave on the days
-		// a zone skips or repeats an hour.
-		after = time.Date(settledDay.Year(), settledDay.Month(), settledDay.Day(), 23, 59, 59, 0, loc)
-		lo = time.Date(dueDay.Year(), dueDay.Month(), dueDay.Day(), 23, 59, 59, 0, loc)
+		// a zone skips or repeats an hour. recur.Wall, as there: the end of a day
+		// has to be the instant that day's occurrence is read at, or the close
+		// hands the settled day back or steps over the next one.
+		after = recur.Wall(settledDay.Year(), settledDay.Month(), settledDay.Day(), 23, 59, 59, 0, loc)
+		lo = recur.Wall(dueDay.Year(), dueDay.Month(), dueDay.Day(), 23, 59, 59, 0, loc)
 		// dayStart rather than a midnight, for the reason the comment just above
 		// gives: on a day whose local midnight the zone skips, time.Date lands on
 		// 23:00 the day BEFORE, and the lapse window then stops an hour early —

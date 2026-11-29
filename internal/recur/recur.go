@@ -426,13 +426,19 @@ func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, 
 	}
 	// "Strictly after" is decided in the CALENDAR, which is where `after` was
 	// measured — not in the gap-free frame the library expands in. On the day a
-	// zone skips the rule's clock, zoned() reads the lattice point back the gap's
-	// width LATER, in every zone (Wall): America/New_York's 02:30 as 03:30 EDT,
-	// Europe/London's 01:30 as 02:30 BST, America/Santiago's 00:30 as 01:30,
-	// America/Nuuk's 23:30 as 00:30 the next morning. A walk that started AT
-	// naked(after) stepped over a point moved past `after`, so a close inside the
-	// gap's width lost that occurrence — a week of a weekly rule, a month of a
-	// monthly one — and no `skipped` counted it (t-5w8g).
+	// zone skips the rule's clock, zoned() reads the lattice point back by one of
+	// Wall's two rules, and each direction lost a comparison made in the frame.
+	//
+	//   - EARLIER: a bare-date series' 23:59:59 keeps its day (America/Nuuk's
+	//     reads 22:59:59). Compared in the frame, such an occurrence still looked
+	//     ahead of a close that had just settled it, so the close handed back the
+	//     very day it closed — a weekly series stood on one date forever (t-js5f).
+	//   - LATER: a timed clock lands the gap's width on (America/New_York's 02:30
+	//     reads 03:30 EDT, Europe/London's 01:30 02:30 BST, America/Santiago's
+	//     00:30 01:30, America/Nuuk's 23:30 00:30 the next morning). A walk that
+	//     started AT naked(after) stepped over a point moved past `after`, so a
+	//     close inside the gap's width lost that occurrence — a week of a weekly
+	//     rule, a month of a monthly one — and no `skipped` counted it (t-5w8g).
 	//
 	// So the walk starts one reach early, and a point is handed out only when
 	// its reading is later than `after` both as an instant and as a wall clock.
@@ -618,48 +624,55 @@ func naked(t time.Time, loc *time.Location) time.Time {
 
 // zoned is naked's inverse: the wall clock t carries, read back in loc.
 //
-// A wall clock the zone SKIPS has no instant of its own and is read the gap's
-// width LATER, in every zone (Wall). So a lattice point can come back at a
-// clock the rule never named, and — where the gap runs up to midnight
-// (America/Nuuk and America/Scoresbysund spring forward AT 23:00) — on the
-// NEXT calendar day: 23:59:59, the clock of a date-only series, reads 00:59:59
-// the morning after, so that day holds two points of a daily series and the gap
-// day none. Holding the point on its own day means reading it EARLIER
-// (22:59:59), the one direction Wall never takes; one reading in every zone was
-// chosen over the day (t-qfbx).
+// A wall clock the zone SKIPS has no instant of its own, and Wall's two rules
+// say where its lattice point comes back: a timed clock the gap's width LATER,
+// at a clock the rule never named; 23:59:59, the end of day a bare-date series
+// sits on, EARLIER, on the last second that day has.
 func zoned(t time.Time, loc *time.Location) time.Time {
 	y, mo, d := t.Date()
 	h, mi, s := t.Clock()
 	return Wall(y, mo, d, h, mi, s, 0, loc)
 }
 
-// Wall is time.Date for a wall clock the calendar may not have. Where loc
-// SKIPS the clock asked for, the answer is the instant the gap's width LATER,
-// in every zone and never earlier: America/New_York's 02:30 on a
-// spring-forward day is 03:30 EDT, Europe/London's 01:30 is 02:30 BST,
-// America/Santiago's 00:30 is 01:30. A clock loc has is time.Date's own answer
-// untouched, the hour a zone REPEATS included — which of its two passes that
-// is stays time.Date's choice. A nil loc is UTC (calendar).
+// Wall is time.Date for a wall clock the calendar may not have. A clock loc has
+// is time.Date's own answer untouched, the hour a zone REPEATS included — which
+// of its two passes that is stays time.Date's choice. A clock loc SKIPS is read
+// by one of two rules, the same in every zone. A nil loc is UTC (calendar).
 //
-// time.Date cannot be left to the skipped clock. It promises an instant
-// "correct in one of the two zones involved in the transition" and not which,
-// and the side it takes follows the zone's offset: from UTC east it reads the
-// clock under the offset in force BEFORE the gap, which is this function's
-// answer, and west of UTC under the one after it, which shows the gap's width
-// EARLIER. A daily 02:30 moved an hour back in New York where a daily 01:30
-// moved an hour on in London (t-qfbx).
+//   - A timed clock lands the gap's width LATER, never earlier:
+//     America/New_York's 02:30 on a spring-forward day is 03:30 EDT,
+//     Europe/London's 01:30 is 02:30 BST, America/Santiago's 00:30 is 01:30,
+//     America/Nuuk's 23:30 is 00:30 the next morning.
+//   - 23:59:59 is not a time but the END OF A DAY — what a bare date binds
+//     (app's parseDueAt) and the lattice a bare-date series sits on — and it
+//     keeps its day: the last second of it the zone has. America/Nuuk and
+//     America/Scoresbysund spring forward AT 23:00, so there it is 22:59:59.
+//     The gap's width later is 00:59:59 the NEXT day, which hands a Saturday
+//     chore out on a Sunday (t-1x3s A) and puts two points of a daily series
+//     on one calendar day, where a close that settles the day takes both. A
+//     day the zone skips whole (Pacific/Apia's 2011-12-30) has no second to
+//     keep and reads later, as a timed clock does.
 //
-// RFC 5545 answers the question twice. §3.3.10: recurrence instances with a
+// time.Date cannot be left to either. It promises an instant "correct in one
+// of the two zones involved in the transition" and not which, and the side it
+// takes follows the zone's offset: from UTC east it reads a skipped clock
+// under the offset in force BEFORE the gap, which shows the gap's width later,
+// and west of UTC under the one after it, which shows it EARLIER. A daily 02:30
+// moved an hour back in New York where a daily 01:30 moved an hour on in
+// London (t-qfbx).
+//
+// For "later", RFC 5545 answers twice. §3.3.10: recurrence instances with a
 // "nonexistent local time ... MUST be ignored and MUST NOT be counted as part
 // of the recurrence set". §3.3.5: a local time that "does not occur ... is
 // interpreted using the UTC offset before the gap in local times", so
 // TZID=America/New_York:20070311T023000 "indicates March 11, 2007 at 3:30 A.M.
-// EDT". furrow keeps the occurrence rather than ignoring it (t-1x3s, t-e5g4)
-// and reads it as §3.3.5 does — the gap's width later.
+// EDT". furrow keeps the occurrence rather than ignoring it (t-e5g4) and reads
+// a timed clock as §3.3.5 does, which is the rule `--due-shift` documents
+// ("lands the gap's width later, never earlier; a bare date keeps its day").
 //
-// This is the one implementation of that reading: `--due-shift` documents the
-// same rule ("lands the gap's width later, never earlier") and app's shift
-// calls here, so a series and a shifted due cannot disagree about one clock.
+// This is the one implementation of both rules: a series' occurrences (zoned)
+// and app's bare-date bind, shift and settle window all call here, so no two
+// of them can disagree about one skipped clock.
 func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *time.Location) time.Time {
 	loc = calendar(loc)
 	got := time.Date(year, month, day, hour, minute, sec, nsec, loc)
@@ -671,10 +684,27 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 	_, off := got.Zone()
 	shown := got.Add(time.Duration(off) * time.Second)
 	asked := time.Date(year, month, day, hour, minute, sec, nsec, time.UTC)
-	if short := asked.Sub(shown); short > 0 {
-		return got.Add(short)
+	short := asked.Sub(shown)
+	if short == 0 {
+		return got
 	}
-	return got
+	later := got
+	if short > 0 {
+		later = got.Add(short)
+	}
+	if h, m, s := asked.Clock(); h != 23 || m != 59 || s != 59 {
+		return later
+	}
+	// later sits under the offset the gap opened, which took force at the
+	// transition; the second before that is the last one the zone had, and it
+	// is the asked day's unless the gap swallowed the day whole.
+	change, _ := later.ZoneBounds()
+	last := change.Add(-time.Second)
+	ly, lmo, ld := last.Date()
+	if ay, amo, ad := asked.Date(); change.IsZero() || ly != ay || lmo != amo || ld != ad {
+		return later
+	}
+	return last.Add(time.Duration(asked.Nanosecond()))
 }
 
 // calendar is the zone an expansion is read in. A nil one is UTC, never the
