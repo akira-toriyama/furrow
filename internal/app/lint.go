@@ -22,13 +22,18 @@ import (
 // hand-edit twice and count an occurrence that can never fire.
 func countRepeating(idx *core.Index) int {
 	n := 0
-	for _, t := range idx.Tasks {
-		if t.Repeat != "" && t.Closed == nil {
+	for i := range idx.Tasks {
+		if liveSeries(&idx.Tasks[i]) {
 			n++
 		}
 	}
 	return n
 }
+
+// liveSeries is countRepeating's test for one task, shared with the list a
+// calendar change prints (calendarChangeWarnings) so the two count the same
+// tasks.
+func liveSeries(t *core.Task) bool { return t.Repeat != "" && t.Closed == nil }
 
 // LintErrorSummary counts lint ERRORS by code — the terse ride-along `furrow
 // sync` prints beside its revisit summary. Warnings are deliberately excluded:
@@ -639,7 +644,7 @@ func (a *App) lintBoardRules(idx *core.Index) []core.Problem {
 	if a.Cfg.DueTimezone == nil {
 		if n := countRepeating(idx); n > 0 {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-no-timezone", ID: "config",
-				Msg: fmt.Sprintf("%d repeating task(s) with no [due].timezone — the series is expanded, and the day a close settles is chosen, in the zone of whichever machine closes it (a UTC CI runner lands weekly/monthly occurrences a day off); declare the calendar with `furrow config set due.timezone <IANA zone>`", n)})
+				Msg: fmt.Sprintf("%d repeating task(s) with no [due].timezone — the series is expanded, and the day a close settles is chosen, in the zone of whichever machine closes it (a UTC CI runner lands weekly/monthly occurrences a day off); declare the calendar with `furrow config set due.timezone <IANA zone>` — it rewrites no task, and lists the series whose dates the declared zone moves as this machine read them (one bound from a machine in another zone it cannot tell)", n)})
 		}
 	}
 	// archive-backlog nudge ([lint].archive_done, off by default): warn when the

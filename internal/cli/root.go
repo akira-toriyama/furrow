@@ -257,7 +257,7 @@ func newRootCmd() *cobra.Command {
 			"repo), in this order: release the furrow that ships the schema, bump every\n" +
 			"pinned sync-task-status.yml@vX.Y.Z caller, and only THEN `furrow upgrade\n" +
 			"--yes`. `furrow config set` is the one write that works on an older-layout\n" +
-			"board — it edits config.toml surgically and never touches the store — so a\n" +
+			"board — it edits config.toml surgically and never writes the store — so a\n" +
 			"flag day can be prepared from any binary.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
