@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -43,6 +44,24 @@ func (a *App) loc() *time.Location {
 		return time.Local
 	}
 	return a.Loc
+}
+
+// machineZoneName names the zone an undeclared board is read in on this
+// machine, for a message another machine's operator may read. Go calls the
+// zone it loaded from /etc/localtime "Local", which names nothing; the link's
+// target under zoneinfo/ is its IANA name, and where there is no such link
+// (Windows, a copied file) the offset in force at now stands in. A zone taken
+// from TZ already carries its name.
+func machineZoneName(loc *time.Location, now time.Time) string {
+	if name := loc.String(); name != "Local" {
+		return name
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok && name != "" {
+			return name
+		}
+	}
+	return now.In(loc).Format("UTC-07:00")
 }
 
 // dayStart is the first instant of a calendar day in loc — the lower bound of
