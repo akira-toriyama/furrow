@@ -44,7 +44,7 @@ type SyncProgress struct {
 	Committed bool `json:"committed"` // a board auto-commit was created
 	Pulled    bool `json:"pulled"`    // pull --rebase completed
 	Pushed    bool `json:"pushed"`    // push completed
-	Conflict  bool `json:"conflict"`  // pull hit conflicts (rebase was aborted)
+	Conflict  bool `json:"conflict"`  // pull hit conflicts (rebase aborted), or a series fork stopped it before the rebase
 	// Complete is true when the sync SUCCEEDED and left NOTHING behind: no
 	// PendingBodies and no PendingStash. A sync can report pushed=true at exit 0
 	// and still be incomplete (a modified body deliberately not committed), so
@@ -146,7 +146,9 @@ func interruptError(err error, ctxErr error) error {
 // machine-written shards plus new/opted-in bodies so a co-located operator's
 // in-progress body is never committed under the wrong author; see partitionSync),
 // fetch + rebase --autostash @{u} (onto the tracking ref, not FETCH_HEAD), push
-// (retrying pull→push once on non-fast-forward).
+// (retrying pull→push once on non-fast-forward). Between the fetch and the
+// rebase a read-only check refuses a forked series (refuseSeriesFork): the one
+// sync-conflict that aborts nothing, because nothing was started.
 // It is a thin git wrapper by design — no daemon, no sync server (see
 // docs/non-goals.md).
 //
@@ -469,16 +471,30 @@ func (s *syncRun) pull() error {
 	return nil
 }
 
-// pullOnce is a single pull --rebase attempt. A stop inside the rebase is
-// settled definitively by resolveRebaseStop (merged and finished, or aborted
-// with sync-conflict); a transient race bubbles up as ErrTransientRace for
+// pullOnce is a single pull --rebase attempt: fetch, the series-fork check
+// (refuseSeriesFork: sync-conflict before anything is rebased), rebase. A stop
+// inside the rebase is settled definitively by resolveRebaseStop (merged and
+// finished, or aborted with sync-conflict), and a failed fetch is probed for
+// one exactly as when the two halves were one call — a split that changed
+// which errors reach that probe would change what sync does with nothing to
+// stop; a transient race bubbles up as ErrTransientRace for
 // pull to retry; success sets Pulled. Either way the stash is probed
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
 // on the success path it is the only tell there is.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
 	before := autostashCommits(ctx, r)
-	if err := r.PullRebase(ctx); err != nil {
+	err := r.Fetch(ctx)
+	if err == nil {
+		// Between the two halves, so every pull runs it — the transient
+		// retry's and the push race's re-pull too, which is the one that meets
+		// what a co-writer published a moment ago.
+		if ferr := s.refuseSeriesFork(); ferr != nil {
+			return ferr
+		}
+		err = r.RebaseUpstream(ctx)
+	}
+	if err != nil {
 		if r.RebaseInProgress(ctx) {
 			return s.resolveRebaseStop(before, err)
 		}
@@ -490,6 +506,71 @@ func (s *syncRun) pullOnce() error {
 	s.p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 	s.p.Pulled = true
 	return nil
+}
+
+// refuseSeriesFork stops the pull between its fetch and its rebase when this
+// checkout and upstream each minted a different occurrence from one task
+// (seriesForks): sync-conflict, with the remedy closeRemedy words for either
+// stop and details in resolveRebaseStop's shape — paths (the forked tasks'
+// shards), fields (every field the two tips dispute on one) and occurrences.
+// A disputed field that does not ride with upstream's shard gets the
+// field-wise sentence first (decideFirst), as in the rebase's mixed stop:
+// without it the printed steps would end in a second stop, on that field.
+//
+// The steps settle the FORK. A field disputed on another task is found only
+// by the rebase, and the message says so rather than promise the sync.
+//
+// The check itself writes nothing — no rebase to abort, no autostash to probe
+// for — but the message claims that as a STATE, not a history: on the push
+// race's re-pull an earlier pull of the same run has already rebased.
+func (s *syncRun) refuseSeriesFork() error {
+	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec)
+	if err != nil || len(ds) == 0 {
+		return err
+	}
+	s.p.Conflict = true
+	paths := make([]string, len(ds))
+	minted := make([]string, len(ds))
+	var fields, settable map[string][]string
+	for i, d := range ds {
+		paths[i] = d.Path
+		minted[i] = d.ID
+		if read {
+			minted[i] = fmt.Sprintf("%s: %s here, %s upstream", d.ID, strings.Join(d.Local, ", "), strings.Join(d.Upstream, ", "))
+		}
+		if len(d.Fields) == 0 {
+			continue
+		}
+		if fields == nil {
+			fields, settable = map[string][]string{}, map[string][]string{}
+		}
+		fields[d.Path] = d.Fields
+		if !d.Take {
+			settable[d.Path] = d.Fields
+		}
+	}
+	sort.Strings(paths)
+	details := map[string]any{"paths": paths}
+	msg := "this checkout and upstream each minted an occurrence from the same task (" + strings.Join(minted, "; ") +
+		"), and the rebase would publish both as open carriers of one series, so sync stopped before it"
+	if fields != nil {
+		details["fields"] = fields
+		msg += " (the two sides also dispute " + describeConflictFields(fields) + ")"
+	}
+	if read {
+		details["occurrences"] = occurrencesDetail(ds)
+	}
+	msg += "; no rebase is in progress and nothing is stashed, and your local sync commit is intact. The steps settle " +
+		"the fork: a field the two sides set differently on another task is found only by the rebase, and stops the " +
+		"next sync with its own message. "
+	if len(settable) > 0 {
+		msg += decideFirst(settable)
+	}
+	msg += closeRemedy(s.r.Toplevel(), ds, read)
+	if len(undecoded) > 0 {
+		msg += ": upstream's " + strings.Join(undecoded, ", ") + " does not decode as a task"
+	}
+	return &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Msg: msg, Details: details}
 }
 
 // resolveRebaseStop settles a `pull --rebase` that stopped mid-way (stop is
@@ -596,9 +677,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		case len(settable) == 0:
 			msg += closeRemedy(r.Toplevel(), disputes, read)
 		default:
-			msg += "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
-				"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the " +
-				"other side has to take it. " + closeRemedy(r.Toplevel(), disputes, read)
+			msg += decideFirst(settable) + closeRemedy(r.Toplevel(), disputes, read)
 		}
 	}
 	if s.stranded {
@@ -683,6 +762,15 @@ func (p *SyncProgress) SyncSummary() string {
 		s += fmt.Sprintf(" foreign_files=%d", n)
 	}
 	return s
+}
+
+// decideFirst is the field-wise instruction said in front of closeRemedy when
+// a stop also disputes fields the steps do not take from upstream. One
+// sentence for both stops (the rebase's mixed one, the fork check's).
+func decideFirst(settable map[string][]string) string {
+	return "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
+		"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the " +
+		"other side has to take it. "
 }
 
 // describeConflictFields renders the refused shards for the error line:
