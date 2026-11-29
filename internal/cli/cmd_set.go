@@ -43,12 +43,18 @@ func newSetCmd() *cobra.Command {
 			"anchored to the due of the same write — so `--due <date> --repeat <rule>`\n" +
 			"in ONE write is how a series is re-anchored, --due alone never is, and\n" +
 			"--repeat alone re-anchors the rule to the due the task already carries;\n" +
-			"a rule is refused, exit 2, on a task whose series already runs on an open\n" +
-			"occurrence further down it — a close hands the rule on, and binding one on\n" +
-			"the task it left would run the series twice: the refusal names that\n" +
-			"occurrence and the `furrow set <it> --repeat <rule>` that changes the\n" +
-			"series where it lives; lint's `repeat-fork` reports a board that got there\n" +
-			"another way;\n" +
+			"a rule is refused, exit 2, where the task's series would then run on two\n" +
+			"tasks — a close hands the rule to the occurrence it mints, so a series is\n" +
+			"a chain of `previous:` links with the rule on ONE open task of it: an open\n" +
+			"task already holding the rule above or below this one in its chain refuses\n" +
+			"the bind, and so do two tasks of one chain in one write. That refusal\n" +
+			"comes after the task's own (no due, a pointer, a rule its due cannot\n" +
+			"start), names the holder, and prints `furrow set <it> --repeat <rule>`\n" +
+			"when the rule can be bound from the holder's due. What the write does not\n" +
+			"see, lint's `repeat-fork` reports — on a lint run, never as a note on the\n" +
+			"write: two occurrences of one predecessor, and a chain that passes through\n" +
+			"the archive. Neither sees a chain `rm --force` cut (it de-links it), and\n" +
+			"both believe a hand-written `previous:` line;\n" +
 			"--clear-repeat), and mark the due as FOLLOWING a box's day (--anchor <epic>:\n" +
 			"the box must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
 			"that day moves, this due moves with it by the same calendar-day delta —\n" +
@@ -331,18 +337,18 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if err := a.VetSet(o); err != nil {
 		return nil, false, err
 	}
-	tail := setPreviewTail(a, o)
 	tasks, err := sel.resolve(cmd, a)
 	if err != nil {
 		return nil, false, err
 	}
+	tail := setPreviewTail(a, o, tasks)
 	// The anchor box's missing day is judged after the rows. --yes over a
 	// non-empty selection leaves it to the apply, which refuses the box after
 	// every row's own refusal (Set's post hook, SetMany after its loop) exactly
 	// as the id form does. The preview asks it only when no row is marked
 	// refused, so a marked row shows at exit 0 instead of the box; and a
 	// selection of nothing, which reaches no apply, still exits 2 on it.
-	if len(refusedRows(tail, tasks)) == 0 && (!sel.yes || len(tasks) == 0) {
+	if (!sel.yes || len(tasks) == 0) && len(refusedRows(tail, tasks)) == 0 {
 		if err := a.VetAnchorDay(o); err != nil {
 			return nil, false, err
 		}
@@ -363,8 +369,9 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 
 // setPreviewTail composes the per-row refusals a selection preview shows, one
 // tail per flag that has them; several flags compose, each row carrying every
-// tag and refused by any.
-func setPreviewTail(a *app.App, o app.SetOpts) *previewTail {
+// tag and refused by any. tasks is the resolved selection: one refusal (a
+// rule on two tasks of one series) is about the rows together.
+func setPreviewTail(a *app.App, o app.SetOpts, tasks []core.Task) *previewTail {
 	var tails []*previewTail
 	if o.DueShift != nil {
 		tails = append(tails, &previewTail{
@@ -391,17 +398,26 @@ func setPreviewTail(a *app.App, o app.SetOpts) *previewTail {
 	}
 	if o.Repeat != nil {
 		// The rule's invariants from the row's side: it counts from a
-		// due, it cannot sit on a follower, and it cannot be bound above
-		// the open occurrence the row's series already runs on. The last
-		// is the app's to say (the lineage is read off bodies), and no -q
-		// selects it away: the row's tag names the task to set instead.
-		carrier := a.LiveCarrierBelow()
+		// due, it cannot sit on a follower, and it cannot be bound where
+		// the row's series would then run on two tasks. The last is the
+		// app's to say (the chain is read off bodies) and no -q selects it
+		// away: the row's tag names the other task. Asked on the first
+		// row that needs it, so a --yes over rows, which leaves every
+		// refusal to the apply, never pays for the answer twice.
+		var asked bool
+		var answer map[string]app.SeriesClash
+		clashes := func() map[string]app.SeriesClash {
+			if !asked {
+				asked, answer = true, a.SetSeriesClashes(tasks, o)
+			}
+			return answer
+		}
 		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o, carrier) },
-			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o, carrier) != "" },
+			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o, clashes) },
+			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o, clashes) != "" },
 			key:     "refused",
 			why:     "cannot take the rule",
-			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor', and not a row whose series runs on another task) — --yes would exit 2",
+			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor', and not a row whose series another task holds) — --yes would exit 2",
 		})
 	}
 	if o.ClearDue {

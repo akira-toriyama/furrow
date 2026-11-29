@@ -93,6 +93,9 @@ func wantForkRefusal(t *testing.T, fe *core.Error, carrier, rule string, offersR
 	if rm := "`furrow rm " + carrier + " --yes`"; strings.Contains(fe.Msg, rm) != offersRm {
 		t.Errorf("refusal prints %s = %v, want %v:\n%s", rm, !offersRm, offersRm, fe.Msg)
 	}
+	if cond := "(refused while another body links to " + carrier + ")"; offersRm && !strings.Contains(fe.Msg, cond) {
+		t.Errorf("the rm offer does not say when rm refuses, %q:\n%s", cond, fe.Msg)
+	}
 	if strings.Contains(fe.Msg, "reopen it first") {
 		t.Errorf("refusal sends the operator to the reopen that forks the series:\n%s", fe.Msg)
 	}
@@ -400,6 +403,12 @@ func TestLintReportsASeriesCarriedByMoreThanOneTask(t *testing.T) {
 			addSeries(t, "a")
 			return nil, ""
 		}},
+		{"a carrier another task depends on", func(t *testing.T) ([]string, string) {
+			a, b := addSeries(t, "a"), addSeries(t, "b")
+			linkPrevious(t, b, a)
+			addDanglingDep(t, addTask(t, "waits"), b)
+			return []string{a, b}, a
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initStore(t)
@@ -426,9 +435,34 @@ func TestLintReportsASeriesCarriedByMoreThanOneTask(t *testing.T) {
 			if origin != "" && !strings.Contains(p.Msg, "meet at "+origin) {
 				t.Errorf("finding does not name where the links meet (%s):\n%s", origin, p.Msg)
 			}
-			for _, way := range []string{"`furrow rm <id> --yes`", "`furrow set <id> --clear-repeat`"} {
-				if !strings.Contains(p.Msg, way) {
-					t.Errorf("finding does not print %s:\n%s", way, p.Msg)
+			if way := "`furrow set <id> --clear-repeat`"; !strings.Contains(p.Msg, way) {
+				t.Errorf("finding does not print %s:\n%s", way, p.Msg)
+			}
+			// The removals it prints are the ones rm takes — no more, no
+			// fewer: rm's own preview is asked of every carrier, then the
+			// first printed command is run as printed.
+			var offered []string
+			for _, argv := range printedFurrow(p.Msg) {
+				if argv[0] == "rm" {
+					offered = append(offered, argv[1])
+				}
+			}
+			for _, id := range carriers {
+				_, code := run(t, "rm", id)
+				if takes := code == int(core.CodeOK); takes != slices.Contains(offered, id) {
+					t.Errorf("rm %s exits %d, but the finding offers it = %v:\n%s", id, code, !takes, p.Msg)
+				}
+			}
+			if len(offered) == 0 {
+				if !strings.Contains(p.Msg, "none can be removed") {
+					t.Errorf("finding offers no removal and does not say so:\n%s", p.Msg)
+				}
+				return
+			}
+			mustRun(t, "rm", offered[0], "--yes")
+			if len(carriers) == 2 {
+				if ps, code := forkFindings(t); len(ps) != 0 || code != int(core.CodeOK) {
+					t.Errorf("after the printed rm, lint --code repeat-fork = %v (exit %d), want nothing", ps, code)
 				}
 			}
 		})
@@ -457,4 +491,188 @@ func TestLintRepeatForkFollowsTheFiltersAndTheBoardsSeverity(t *testing.T) {
 	if len(ps) != 1 || ps[0].Severity != core.SevWarn || code != int(core.CodeOK) {
 		t.Errorf("under [lint.severity] repeat-fork = warn: %v (exit %d), want one warn and exit 0", ps, code)
 	}
+}
+
+// printedFurrow is the furrow commands a message prints to be run as they
+// stand (printedCommands), each as the arguments a shell would hand furrow.
+func printedFurrow(msg string) [][]string {
+	var out [][]string
+	for _, line := range printedCommands(msg) {
+		if words := shellWords(line); len(words) > 2 && words[0] == "furrow" {
+			out = append(out, words[1:])
+		}
+	}
+	return out
+}
+
+// dropped returns a predecessor that holds the rule again and its occurrence
+// that no longer does: closed, the occurrence's rule cleared, the predecessor
+// reopened — with rebind, bound again; without, neither holds a rule.
+func dropped(t *testing.T, rebind bool) (pred, next string) {
+	t.Helper()
+	initStore(t)
+	pred = addSeries(t, "chore")
+	next = mintedBy(t, "done", pred)[0]
+	mustRun(t, "set", next, "--clear-repeat")
+	mustRun(t, "move", pred, "inbox")
+	if rebind {
+		mustRun(t, "set", pred, "--repeat", "weekly")
+	}
+	return pred, next
+}
+
+// The guard looked down the chain only: with the occurrence's rule dropped
+// and the predecessor bound again, a rule on the occurrence went through and
+// the series ran on both. A live carrier ABOVE the task refuses the bind too,
+// and both commands the refusal prints work as printed.
+func TestSetRepeatRefusesARuleBelowTheLiveCarrier(t *testing.T) {
+	pred, next := dropped(t, true)
+
+	fe, _ := runErr(t, "set", next, "--repeat", "weekly")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "already runs on "+pred+", an open task further up it") {
+		t.Fatalf("want an exit-2 refusal naming %s above %s, got %+v", pred, next, fe)
+	}
+	wantCarriers(t, pred)
+
+	cmds := printedFurrow(fe.Msg)
+	want := [][]string{{"set", pred, "--repeat", "weekly"}, {"set", pred, "--clear-repeat"}}
+	if len(cmds) != 2 || !slices.Equal(cmds[0], want[0]) || !slices.Equal(cmds[1], want[1]) {
+		t.Fatalf("refusal prints %v, want %v:\n%s", cmds, want, fe.Msg)
+	}
+	for _, argv := range cmds {
+		mustRun(t, argv...)
+	}
+	mustRun(t, "set", next, "--repeat", "weekly")
+	wantCarriers(t, next)
+}
+
+// Two rows of one write that stand in one chain would both end holding the
+// rule, though neither holds it yet — in either order, closed in the same
+// write or not. Nothing is written, and the preview marks the lower row.
+func TestSetRepeatRefusesTwoRowsOfOneSeriesInOneWrite(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args func(pred, next string) []string
+	}{
+		{"predecessor first, closing", func(p, n string) []string { return []string{"set", p, n, "--repeat", "weekly", "-s", "done"} }},
+		{"occurrence first, closing", func(p, n string) []string { return []string{"set", n, p, "--repeat", "weekly", "-s", "done"} }},
+		{"bound and left open", func(p, n string) []string { return []string{"set", p, n, "--repeat", "weekly"} }},
+		{"a selection applied with --yes", func(string, string) []string {
+			return []string{"set", "-q", "has:due", "--repeat", "weekly", "--yes"}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pred, next := dropped(t, false)
+
+			fe, _ := runErr(t, c.args(pred, next)...)
+			if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "tasks "+pred+" and "+next+" are one series") {
+				t.Fatalf("want an exit-2 refusal naming %s and %s as one series, got %+v", pred, next, fe)
+			}
+			wantCarriers(t)
+			for _, id := range []string{pred, next} {
+				if _, lane := ruleOf(t, id); lane != "inbox" {
+					t.Errorf("the refused write closed %s (lane %s)", id, lane)
+				}
+			}
+		})
+	}
+
+	pred, next := dropped(t, false)
+	human := mustRun(t, "set", "-q", "has:due", "--repeat", "weekly")
+	if want := "would set 0 of 2 task(s)"; !strings.Contains(human, want) {
+		t.Errorf("preview does not say %q:\n%s", want, human)
+	}
+	if want := "one series with " + pred + ", also in this write — refused"; !strings.Contains(human, want) {
+		t.Errorf("preview does not tag %s with %q:\n%s", next, want, human)
+	}
+}
+
+// What is wrong with the task alone is said first — the write can cure it,
+// or it denies the request outright — and the series' other holder, which
+// only a write to ANOTHER task settles, after: the order origin/main gave
+// these refusals before the fork one was put ahead of them.
+func TestSetRepeatForkRefusalComesAfterTheTasksOwn(t *testing.T) {
+	// reopened returns a reopened predecessor whose occurrence carries the
+	// series, on dues no clock has passed.
+	reopened := func(t *testing.T) string {
+		t.Helper()
+		initStore(t)
+		pred := addTask(t, "chore", "--due", "2099-01-01", "--repeat", "weekly")
+		mintedBy(t, "done", pred)
+		mustRun(t, "move", pred, "inbox")
+		return pred
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, pred string)
+		rule  string
+		want  string
+	}{
+		{"no due to count from", func(t *testing.T, pred string) { mustRun(t, "set", pred, "--clear-due") }, "weekly", "--repeat needs a --due"},
+		{"a rule that ends before the due", func(*testing.T, string) {}, "weekly until 2098-12-01", "before the series starts"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pred := reopened(t)
+			c.setup(t, pred)
+			fe, _ := runErr(t, "set", pred, "--repeat", c.rule)
+			if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.want) {
+				t.Fatalf("want the task's own refusal (%q), got %+v", c.want, fe)
+			}
+			if strings.Contains(fe.Msg, "already runs on") {
+				t.Errorf("the fork refusal was put ahead of the task's own:\n%s", fe.Msg)
+			}
+		})
+	}
+}
+
+// A refusal must not print a command furrow refuses in turn. The set on the
+// holder is printed only when the rule can start from the HOLDER's due; the
+// rm offer stays, carrying the one condition it is refused under.
+func TestSetRepeatForkRefusalPrintsOnlyCommandsThatWork(t *testing.T) {
+	// forked returns a reopened predecessor due 2099-01-01 and its occurrence,
+	// due a week later.
+	forked := func(t *testing.T) (pred, next string) {
+		t.Helper()
+		initStore(t)
+		pred = addTask(t, "chore", "--due", "2099-01-01", "--repeat", "weekly")
+		next = mintedBy(t, "done", pred)[0]
+		mustRun(t, "move", pred, "inbox")
+		return pred, next
+	}
+
+	t.Run("a rule the holder's due can start", func(t *testing.T) {
+		pred, next := forked(t)
+		fe, _ := runErr(t, "set", pred, "--repeat", "every 2 weeks")
+		wantForkRefusal(t, fe, next, `"every 2 weeks"`, true)
+		cmds := printedFurrow(fe.Msg)
+		want := [][]string{{"set", next, "--repeat", "every 2 weeks"}, {"rm", next, "--yes"}}
+		if len(cmds) != 2 || !slices.Equal(cmds[0], want[0]) || !slices.Equal(cmds[1], want[1]) {
+			t.Fatalf("refusal prints %v, want %v:\n%s", cmds, want, fe.Msg)
+		}
+		for _, argv := range cmds {
+			mustRun(t, argv...)
+		}
+	})
+
+	t.Run("a rule only the predecessor's due can start", func(t *testing.T) {
+		pred, next := forked(t)
+		// One occurrence after 2099-01-01, none after the holder's 2099-01-08.
+		const rule = "weekly until 2099-01-10"
+		fe, _ := runErr(t, "set", pred, "--repeat", rule)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "already runs on "+next) {
+			t.Fatalf("want the fork refusal naming %s, got %+v", next, fe)
+		}
+		if !strings.Contains(fe.Msg, "cannot be bound there") {
+			t.Errorf("refusal does not say why it prints no set for %s:\n%s", next, fe.Msg)
+		}
+		for _, argv := range printedFurrow(fe.Msg) {
+			if argv[0] == "set" {
+				t.Errorf("refusal prints `furrow %s`, which is refused:\n%s", strings.Join(argv, " "), fe.Msg)
+			}
+		}
+		if bound, _ := runErr(t, "set", next, "--repeat", rule); bound == nil {
+			t.Fatalf("set %s --repeat %q went through; the case no longer tests an unbindable rule", next, rule)
+		}
+		wantCarriers(t, next)
+	})
 }

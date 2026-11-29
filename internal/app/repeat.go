@@ -3,10 +3,8 @@ package app
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -332,8 +330,8 @@ func (a *App) ClosePreview(tasks []core.Task, lane string) []SeriesPreview {
 // close — and then through the close's own decision.
 //
 // The answers follow the write's all-or-nothing rule, as ClosePreview's do:
-// when ANY task makes the write refuse — a rule bound above a live carrier
-// (seriesForkErr), in the schedule step, in the close's own decision, or by
+// when ANY task makes the write refuse — a rule its series already holds
+// elsewhere (seriesForkErr), in the schedule step, in the close's own decision, or by
 // ending closed with a live rule (closedRuleErr) — --yes writes nothing, so no
 // task has an entry. Nor has any when the flags themselves do not resolve.
 // With --anchor none can: the pointer never sits beside a rule.
@@ -359,12 +357,12 @@ func (a *App) SetClosePreview(tasks []core.Task, o SetOpts) []SeriesPreview {
 		if err != nil {
 			return nil
 		}
-		forks = a.forkGuardFor(idx, o)
+		forks = a.forkGuardFor(idx, o, taskIDsOf(tasks))
 	}
 	now := a.Clock.Now()
 	var out []SeriesPreview
 	for i := range tasks {
-		if len(forks.downstream(&tasks[i])) > 0 {
+		if forks.clash(&tasks[i]).any() {
 			return nil
 		}
 		// The caller's row must come back untouched, and the two instants are
@@ -584,157 +582,6 @@ func (a *App) handedOnTo(t *core.Task, p *seriesPool) *TaskRef {
 		}
 	}
 	return nil
-}
-
-// forkGuard is what a write that binds a rule asks before it binds: does the
-// series of the task it binds onto already run on a task DOWNSTREAM of it — a
-// live occurrence (liveSeries) whose `previous:` back-links lead up to it?
-// Binding there leaves two carriers, each minting its own next occurrence on
-// its close, and nothing joins them again (t-08ee: close, reopen, `set
-// --repeat`, close — exit 0 at every step and a clean lint).
-//
-// It walks UP from each live carrier, never down from the task. handedOnTo's
-// walk down starts from `closed`, and a reopen clears that stamp (applyLane) —
-// the reopened predecessor is the very task the fork is made on. A step up is
-// one body read (seriesPool.previous), and only carriers created at or after
-// the task are walked, as far up as links created at or after it: an
-// occurrence is created at its predecessor's close, so nothing older descends
-// from it. That keeps the common binds — a rule changed on the live
-// occurrence, a first rule on a new task — to a read or two per other series.
-//
-// carriers is taken when the guard is built, before the write's first row. A
-// batch row that closes consumes its rule into an occurrence the index does
-// not hold until the flush, so a later row asking the index as that row left
-// it would find no carrier and fork the series in one write.
-//
-// What it cannot see is lint's to report (repeat-fork reads archive/ and
-// applies no clock test):
-//   - a chain that passes through an archived task — the write reads the hot
-//     store alone, handedOnTo's limit, so the bind goes through;
-//   - a link whose `created` runs behind its predecessor's (two machines'
-//     clocks, a hand-edited stamp).
-//
-// And a hand-written `previous: [[<id>]]` first line is BELIEVED, here and in
-// lint: a consumed rule leaves no trace on the predecessor's shard to check
-// the claim against (handedOnTo's last limit).
-type forkGuard struct {
-	pool     *seriesPool
-	carriers []core.Task
-}
-
-// forkGuardFor builds the guard for a set that binds a rule; nil for one that
-// does not, which downstream answers with nothing.
-func (a *App) forkGuardFor(idx *core.Index, o SetOpts) *forkGuard {
-	if o.Repeat == nil {
-		return nil
-	}
-	return a.newForkGuard(idx)
-}
-
-func (a *App) newForkGuard(idx *core.Index) *forkGuard {
-	g := &forkGuard{pool: &seriesPool{idx: idx, loadBody: a.Store.LoadBody}}
-	for i := range idx.Tasks {
-		if liveSeries(&idx.Tasks[i]) {
-			g.carriers = append(g.carriers, idx.Tasks[i])
-		}
-	}
-	return g
-}
-
-// downstream returns the live carriers whose back-links lead up to t, in the
-// index's order. Only t's id and `created` are read, so a listing's copy of
-// the task asks as well as the index's own.
-func (g *forkGuard) downstream(t *core.Task) []string {
-	if g == nil {
-		return nil
-	}
-	var out []string
-	for i := range g.carriers {
-		c := &g.carriers[i]
-		if c.ID == t.ID || c.Created.Before(t.Created) {
-			continue
-		}
-		seen := map[string]bool{c.ID: true}
-		for x := c.ID; ; {
-			prev := g.pool.previousOf(x)
-			if prev == t.ID {
-				out = append(out, c.ID)
-				break
-			}
-			p, at := g.pool.idx.Find(prev)
-			if at < 0 || seen[prev] || p.Created.Before(t.Created) {
-				break
-			}
-			seen[prev] = true
-			x = prev
-		}
-	}
-	return out
-}
-
-// seriesForkErr refuses a rule (spec, as typed and already compiled) bound
-// onto t while a live carrier runs downstream of it, naming the carrier and
-// the write that changes the series where it lives. Removing the carrier is
-// offered only when it is t's own occurrence: further down, the tasks between
-// link to each other, `rm` refuses a task another body links to, and --force
-// leaves that link dangling.
-func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
-	carriers := g.downstream(t)
-	switch len(carriers) {
-	case 0:
-		return nil
-	case 1:
-	default:
-		return core.Validationf(t.ID, "task %s's series already runs on %d open tasks further down it (%s), each holding a repeat rule — a fork, and a rule here would add to it; `furrow lint --code repeat-fork` names the ways out",
-			t.ID, len(carriers), strings.Join(carriers, ", "))
-	}
-	c := carriers[0]
-	msg := fmt.Sprintf("task %s's series already runs on %s, an open occurrence further down it that holds the repeat rule, so a rule here would fork the series — two tasks, each minting its own next occurrence; change the rule where the series lives: `furrow set %s --repeat %s`",
-		t.ID, c, c, shellWord(spec))
-	if g.pool.previousOf(c) == t.ID {
-		msg += fmt.Sprintf(" — or, if the series should run from %s again, remove that occurrence first: `furrow rm %s --yes`", t.ID, c)
-	}
-	return core.Validationf(t.ID, "%s", msg)
-}
-
-// LiveCarrierBelow returns the question a `set --repeat` selection preview
-// asks of each row — the first live carrier downstream of it, "" when the
-// apply's fork refusal (seriesForkErr) would let the row through — so the
-// preview marks the row instead of promising the write. The index is loaded
-// on the first ask and the answers kept per id; a board that cannot be loaded
-// answers "" and leaves the failure to the apply.
-func (a *App) LiveCarrierBelow() func(*core.Task) string {
-	var g *forkGuard
-	asked := map[string]string{}
-	return func(t *core.Task) string {
-		if c, ok := asked[t.ID]; ok {
-			return c
-		}
-		if g == nil {
-			g = &forkGuard{}
-			if idx, err := a.load(); err == nil {
-				g = a.newForkGuard(idx)
-			}
-		}
-		c := ""
-		if carriers := g.downstream(t); len(carriers) > 0 {
-			c = carriers[0]
-		}
-		asked[t.ID] = c
-		return c
-	}
-}
-
-// shellWord spells a value as one shell word for a command a message prints:
-// bare when it is plainly one already, double-quoted otherwise.
-func shellWord(s string) string {
-	plain := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_,.:+", r)
-	}
-	if s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !plain(r) }) {
-		return s
-	}
-	return strconv.Quote(s)
 }
 
 // resetChecklist copies the items with every box unchecked: the steps are the
