@@ -24,6 +24,11 @@ type ConfigEdit struct {
 	Before  any      `json:"before"`
 	After   any      `json:"after"`
 	Changed []string `json:"changed"`
+	// RepeatWarnings names each series a change of the board's calendar turned
+	// from bare-date into timed (calendarChangeWarnings): the bare messages, as
+	// the task writes carry theirs under the same key, and absent when there are
+	// none — which is every write that is not a board's due.timezone changing.
+	RepeatWarnings []string `json:"repeat_warnings,omitempty"`
 }
 
 // ConfigSetBoard sets one key of the resolved BOARD's .furrow/config.toml —
@@ -35,6 +40,11 @@ type ConfigEdit struct {
 // warning is refused BEFORE the write — the edited document is re-parsed with
 // the real loader, and any warning the old document did not carry aborts the
 // set. What you wrote is exactly what a read will honor, or nothing changed.
+//
+// It writes config.toml and never a shard. A due.timezone change therefore
+// re-reads every stored date in another calendar, and the edit lists the series
+// that turns from bare-date into timed (ConfigEdit.RepeatWarnings) instead of
+// rewriting them: which day each was meant for is the operator's to say.
 func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if a.Dir == "" {
 		return nil, core.Internalf("config", "this store is not file-backed; there is no config.toml to edit")
@@ -67,7 +77,20 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if err := guardConfigRegression(path, []byte(baseline), []byte(res.Doc), boardWarnings); err != nil {
 		return nil, err
 	}
-	return finishConfigEdit(path, dotted, typed, res)
+	// Read before the write, while this App still holds the calendar the board
+	// was read under. A no-op changes nothing and owes nothing.
+	var warns []string
+	if !res.Unchanged {
+		if next, _, err := config.LoadBytes([]byte(res.Doc), path); err == nil {
+			warns = a.calendarChangeWarnings(next)
+		}
+	}
+	edit, err := finishConfigEdit(path, dotted, typed, res)
+	if err != nil {
+		return nil, err
+	}
+	edit.RepeatWarnings = warns
+	return edit, nil
 }
 
 // ConfigSetUser sets one key of the user-level config

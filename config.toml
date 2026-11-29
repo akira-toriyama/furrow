@@ -131,6 +131,9 @@ older_than_days = 30
 # also the zone every calendar-bound value is PRINTED in — a due, a repeat
 # anchor — so a row carries the date the board promised wherever it is read;
 # event stamps (created/updated/closed) stay in the reader's own zone.
+# Declaring or changing it rewrites no task: the stored instants are read in
+# the new zone, and furrow config set lists each bare-date series that zone
+# turns into a timed one, with the write that binds it on a bare date again.
 # timezone = "Asia/Tokyo"
 
 [revisit]

@@ -63,7 +63,18 @@ func newConfigSetCmd() *cobra.Command {
 			"lenient: an unknown key is exit 2 with the vocabulary in candidates, and a\n" +
 			"value the reader would clamp away with a warning is refused before the\n" +
 			"write — what you set is exactly what a read will honor, or nothing changed.\n" +
-			"A board write rides the next `furrow sync` like every machine-written file.",
+			"A board write rides the next `furrow sync` like every machine-written file.\n\n" +
+			"A write changes the config and never a task. Declaring or changing\n" +
+			"due.timezone therefore reads every stored due and repeat anchor in the new\n" +
+			"calendar from the next command on, and a series bound on a bare date whose\n" +
+			"anchor is not a day's end there is a timed series from then on: a close\n" +
+			"settles that instant, not a day. The write lists each one — a stderr note,\n" +
+			"and the same messages in --json's `repeat_warnings` (absent when there are\n" +
+			"none) — with the `furrow set <id> --due <day> --repeat '<rule>'` that binds\n" +
+			"it on a bare date again, where the rule can be bound from the day its due\n" +
+			"stood on (a COUNT starts over). An undeclared board was read in each\n" +
+			"machine's own zone, so the list is this machine's reading; declaring the\n" +
+			"zone the dates were typed in lists nothing.",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
 			"  furrow config set alias.triage \"ls -s inbox\"\n" +
@@ -95,6 +106,9 @@ func newConfigSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Both modes, as the task writes say theirs: stderr for the operator,
+			// `repeat_warnings` for a front-end that reads only stdout.
+			noteOnce(edit.RepeatWarnings)
 			if jsonMode() {
 				emitObject(edit)
 				return nil

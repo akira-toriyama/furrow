@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
@@ -610,25 +611,137 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 	if lands {
 		return note
 	}
-	// A zoneless datetime may be spelled with a space; nothing else an absolute
-	// due can carry needs quoting.
-	due := spelling
-	if strings.ContainsAny(due, " \t") {
-		due = "'" + due + "'"
-	}
-	if _, off := recur.OffLattice(t.Repeat, *t.Due, loc); off {
-		return note + fmt.Sprintf("; to move the series, bind a rule that lands on this date in the same write (`furrow set %s --due %s --repeat <rule>`) — the one it carries, %s, does not",
-			t.ID, due, t.Repeat)
-	}
-	if recur.Bindable(t.Repeat, *t.Due, loc) != nil {
+	offer := offerRebind(t, *t.Due, spelling, loc)
+	switch {
+	case offer.offLattice:
+		return note + fmt.Sprintf("; to move the series, bind a rule that lands on this date in the same write (`%s`) — the one it carries, %s, does not",
+			offer.command, t.Repeat)
+	case offer.refused != nil:
 		return note
 	}
-	note += fmt.Sprintf("; to move the series here instead, bind the rule again in the same write: `furrow set %s --due %s --repeat '%s'`",
-		t.ID, due, t.Repeat)
-	if _, ok := recur.Count(t.Repeat); ok {
-		note += " (its COUNT starts over from that date)"
+	return note + fmt.Sprintf("; to move the series here instead, bind the rule again in the same write: `%s`", offer.command) + offer.count
+}
+
+// rebindOffer is the write that binds a task's rule again from a date, as a
+// note may print it. Exactly one of three: command alone (the rule lands on
+// the date; count is the clause a COUNT owes, since it starts over from the
+// new anchor), command with offLattice (the rule names its own days and does
+// not land there — binding it would leave that date outside the series, so
+// the command carries `<rule>` where a rule that lands has to go), or refused
+// (recur.Bindable's error — the command would be an exit 2, so there is none).
+type rebindOffer struct {
+	command    string
+	count      string
+	offLattice bool
+	refused    error
+}
+
+// offerRebind is the one judgment behind every printed rebind — a re-dated
+// occurrence's (reDatedNote) and a series a calendar change turned timed
+// (calendarChangeWarnings) — so the two cannot disagree about which rule a
+// date takes. due is the instant the write would bind and spelling the `--due`
+// that binds it, both in loc, the calendar the write will run in.
+func offerRebind(t *core.Task, due time.Time, spelling string, loc *time.Location) rebindOffer {
+	// A zoneless datetime may be spelled with a space; nothing else an absolute
+	// due can carry needs quoting.
+	if strings.ContainsAny(spelling, " \t") {
+		spelling = "'" + spelling + "'"
 	}
-	return note
+	if _, off := recur.OffLattice(t.Repeat, due, loc); off {
+		return rebindOffer{offLattice: true, command: fmt.Sprintf("furrow set %s --due %s --repeat <rule>", t.ID, spelling)}
+	}
+	if err := recur.Bindable(t.Repeat, due, loc); err != nil {
+		return rebindOffer{refused: err}
+	}
+	offer := rebindOffer{command: fmt.Sprintf("furrow set %s --due %s --repeat '%s'", t.ID, spelling, t.Repeat)}
+	if _, ok := recur.Count(t.Repeat); ok {
+		offer.count = " (its COUNT starts over from that date)"
+	}
+	return offer
+}
+
+// calendarChangeWarnings is what a config write that changes the board's
+// calendar owes about the series it reclassified: one message per series, and
+// nothing when it reclassified none. next is the config as the write leaves it;
+// this App still holds the one the board was read under.
+//
+// The write changes config.toml and no shard, so every anchor is the same
+// stored instant read in another zone. A series is bare-date when its anchor
+// is a day's end in the board's calendar (recur.DayEnd — the test repeatWindow
+// settles by, and not the clock 23:59:59, which a zone can skip). One that was
+// a day's end and is not one in the new calendar became a timed series with no
+// write to it: a close settles an instant where it settled a day, `show`
+// prints a clock nobody typed, and lint has nothing to say, because a timed
+// series is legal. The reverse is not reported: a timed anchor reads as a
+// day's end elsewhere only when its clock was given to the second.
+//
+// An undeclared board is read in each machine's own zone, so on either side of
+// the change that reading is this machine's alone, and the message says so.
+//
+// The rebind names the day the task's DUE stood on in the old calendar — the
+// occurrence the operator is looking at — not the anchor's, which on a series
+// that has advanced is a date long settled. offerRebind judges it in the NEW
+// calendar, the one the printed command will run in.
+//
+// A board whose tasks cannot be read (a layout newer than this binary, a
+// shard that does not parse) still takes the write — `config set` is the one
+// write that works there — and is told the list could not be made.
+func (a *App) calendarChangeWarnings(next *config.Config) []string {
+	if next.DueTimezoneName == a.Cfg.DueTimezoneName {
+		return nil
+	}
+	was, now := a.loc(), next.DueTimezone
+	if now == nil {
+		now = time.Local
+	}
+	idx, err := a.load()
+	if err != nil {
+		return []string{fmt.Sprintf("the board's tasks could not be read (%v), so the bare-date series this calendar change turns into timed ones are not listed — `furrow show <id>` prints a series' anchor in the new calendar", err)}
+	}
+	var out []string
+	for i := range idx.Tasks {
+		t := &idx.Tasks[i]
+		if !liveSeries(t) || t.RepeatAnchor == nil {
+			continue
+		}
+		if !recur.DayEnd(*t.RepeatAnchor, was) || recur.DayEnd(*t.RepeatAnchor, now) {
+			continue
+		}
+		read := fmt.Sprintf("%s read as the end of %s", a.Cfg.DueTimezoneName, t.RepeatAnchor.In(was).Format(dueDateLayout))
+		if a.Cfg.DueTimezone == nil {
+			read = fmt.Sprintf("this machine's zone read as the end of %s (the board declared no [due].timezone, so another machine may have read it differently)",
+				t.RepeatAnchor.In(was).Format(dueDateLayout))
+		}
+		reads := fmt.Sprintf("%s reads as %s", next.DueTimezoneName, t.RepeatAnchor.In(now).Format(core.TimeLayout))
+		if next.DueTimezone == nil {
+			reads = fmt.Sprintf("this machine's zone reads as %s (the board declares no [due].timezone now, so another machine may read it differently)",
+				t.RepeatAnchor.In(now).Format(core.TimeLayout))
+		}
+		note := fmt.Sprintf("%s was bound on a bare date and is now a timed series: its anchor is a stored instant, which %s and %s, so a close settles that instant instead of a day",
+			t.ID, read, reads)
+		if t.Due == nil {
+			out = append(out, note)
+			continue
+		}
+		day := t.Due.In(was).Format(dueDateLayout)
+		offer := rebindOffer{}
+		if due, err := parseDueAt(day, a.Clock.Now(), now); err != nil {
+			offer.refused = err
+		} else {
+			offer = offerRebind(t, due, day, now)
+		}
+		switch {
+		case offer.offLattice:
+			note += fmt.Sprintf("; its due stood on %s, which the rule it carries (%s) does not land on, so the write that binds a bare date there needs a rule that does: `%s`",
+				day, t.Repeat, offer.command)
+		case offer.refused != nil:
+			note += fmt.Sprintf("; no rebind from the day its due stood on (%s) is offered: %v", day, offer.refused)
+		default:
+			note += fmt.Sprintf("; to bind it on a bare date again, from the day its due stood on: `%s`", offer.command) + offer.count
+		}
+		out = append(out, note)
+	}
+	return out
 }
 
 // skipNote words the skip by the PERIOD that lacks the day, because the remedy
