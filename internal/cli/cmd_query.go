@@ -279,6 +279,21 @@ func newShowCmd() *cobra.Command {
 			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
 			"shape, and a dep's title and status are one `show <deps...> --no-body\n" +
 			"--json` away. --no-body trims the PROSE, never the facts.\n" +
+			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
+			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
+			"handed_on_to {id, title, status} — always present beside body_text, null\n" +
+			"when nothing took over. Nothing stores it: the close creates the next\n" +
+			"occurrence at the instant it stamps `closed` and opens its body with\n" +
+			"`previous: [[id]]`, and show reads that back from the tasks created at\n" +
+			"that instant, one body each. So --no-body, which opens no body file,\n" +
+			"omits the line and the key with body_text; and there is no pointer once\n" +
+			"the closed task is reopened (or closed again: a re-close creates\n" +
+			"nothing), the successor is removed or loses its first line, or for a\n" +
+			"`set -s done` an older furrow wrote across a second boundary —\n" +
+			"--backlinks still lists a successor whose body links here. --archived\n" +
+			"looks in the archive and then in the live store, where a series' open\n" +
+			"occurrence always is; the plain read never opens the archive, so a\n" +
+			"successor archived ahead of its predecessor is not named.\n" +
 			"An id may name an EPIC: store membership routes each one (never the id's\n" +
 			"prefix), and a box is rendered as the box view `furrow epic show` prints —\n" +
 			"goal, member roll-up, body — so a mixed batch's --json array carries one\n" +

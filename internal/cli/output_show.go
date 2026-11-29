@@ -63,10 +63,40 @@ type taskView struct {
 // showTaskView is `show`'s default shape: taskView's fields plus the derived
 // facts. core.Task is EMBEDDED, so it must never grow a MarshalJSON — body_text
 // and the showFacts siblings would silently vanish (the listItemView discipline).
+//
+// handed_on_to is the occurrence this task's close handed its series on to
+// (app.ShowItem.HandedOnTo), and it rides exactly where body_text rides — this
+// shape and backlinkView:
+//   - ALWAYS present there, null when there is no successor. Omitting it would
+//     leave a reader unable to tell "nothing took over" from a binary that
+//     predates the key (RepeatReport's reasoning, and `closed`'s own null).
+//   - ABSENT from both --no-body shapes, as body_text is. The pointer is read
+//     off a body, --no-body is the read that opens no body file, and metaView
+//     has to stay key-for-key an `ls` row — which cannot carry it.
+//   - Never on taskView: brief's picks are open tasks.
+//
+// Its value is mentionRef, not a bare id like deps and epic: those repeat an id
+// the shard stores, while this one — like mentioned_by, whose links include the
+// successor's `previous: [[id]]` line — is a relation read off ANOTHER task's
+// body, so the reader has no stored id to resolve and gets what mentioned_by
+// gives.
+//
+// It goes after the showFacts embed, for showFacts' own reason: a new key
+// appends, and every key before it keeps its place.
 type showTaskView struct {
 	core.Task
 	BodyText string `json:"body_text"`
 	showFacts
+	HandedOnTo *mentionRef `json:"handed_on_to"`
+}
+
+// handedOnRef trims the successor to handed_on_to's value; nil stays nil, which
+// is the key's null.
+func handedOnRef(r *app.TaskRef) *mentionRef {
+	if r == nil {
+		return nil
+	}
+	return &mentionRef{ID: r.ID, Title: r.Title, Status: r.Status}
 }
 
 // metaBacklinkView is `show --no-body --backlinks`: metadata plus mentioned_by,
@@ -98,9 +128,9 @@ func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any
 	case noBody:
 		return metaView{Task: it.Task, showFacts: factsOf(it)}
 	case backlinks:
-		return backlinkView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body, MentionedBy: toMentionRefs(mentions)}
+		return backlinkView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
 	default:
-		return showTaskView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body}
+		return showTaskView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
 	}
 }
 
@@ -313,6 +343,13 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	if t.Repeat != "" {
 		fmt.Fprintf(out, "repeat:   %s%s\n", t.Repeat, repeatAnchorNote(a, t))
 	}
+	if it.HandedOnTo != nil {
+		// The `repeat:` line of a task whose close consumed the rule: it says
+		// where the series went, in taskRefRow's shape (the deps block's reason —
+		// one drawing of a resolved task). Not an else: a closed task still
+		// carrying a rule is lint's repeat-on-closed, and both lines are true.
+		fmt.Fprintf(out, "repeat:   handed on to %s\n", strings.TrimLeft(taskRefRow(*it.HandedOnTo), " "))
+	}
 	if d := dueDetail(a, t); d != "" {
 		fmt.Fprintf(out, "due:      %s\n", d)
 	}
@@ -332,7 +369,8 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	}
 }
 
-// mentionRef is one entry of `show --backlinks`' mentioned_by: the referencing
+// mentionRef is a task named by a relation read off bodies — one entry of
+// `show --backlinks`' mentioned_by, and handed_on_to's value: the referencing
 // task trimmed to what an agent needs to act (id, title, status) without a
 // second lookup.
 type mentionRef struct {
@@ -349,6 +387,7 @@ type backlinkView struct {
 	BodyText    string       `json:"body_text"`
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts
+	HandedOnTo *mentionRef `json:"handed_on_to"`
 }
 
 // toMentionRefs trims mentioning tasks to the id/title/status an agent needs

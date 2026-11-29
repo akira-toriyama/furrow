@@ -337,9 +337,10 @@ func newDoneCmd() *cobra.Command {
 			"same `appended` key. Pass `-` to read the note from stdin; an empty note is\n" +
 			"exit 2, never a silent plain close.\n\n" +
 			"Closing a REPEATING task is what advances its series: the next occurrence\n" +
-			"is written in the same all-or-nothing write and the rule handed over to\n" +
+			"is written in the same all-or-nothing write and the rule handed on to\n" +
 			"it, so exactly one live task carries a series and re-closing (or reopen\n" +
-			"then close) mints nothing. The occurrence is born in the default lane with\n" +
+			"then close) mints nothing; `furrow show <closed-id>` names the occurrence\n" +
+			"it was handed on to. The occurrence is born in the default lane with\n" +
 			"the body and checklist copied (boxes unchecked, the body as it stood before\n" +
 			"this close's --note) under a `previous: [[id]]` line, inheriting everything\n" +
 			"but what the close settled (closed, reviewed), what the rule computes\n" +

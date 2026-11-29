@@ -37,8 +37,10 @@ type RepeatReport struct {
 
 // bodyLinkLine matches a body's leading `[[t-xxxx]]` back-link and nothing else,
 // so an occurrence replaces the previous occurrence's link instead of stacking one
-// more on top of it every cycle.
-var bodyLinkLine = regexp.MustCompile(`^previous: \[\[[^\]\s]+\]\]\s*$`)
+// more on top of it every cycle. Its group is the id the link names: the line
+// is the only record of which task a close handed the series on FROM, so
+// handedOnTo reads it back through the pattern occurrenceBody writes it by.
+var bodyLinkLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
 
 // repeatOnClose advances the series when a task carrying a recurrence rule is
 // about to enter the done lane, and reports what it did. It returns (nil, nil)
@@ -351,6 +353,65 @@ func occurrenceBody(body, prevID string) string {
 		return link + "\n"
 	}
 	return link + "\n\n" + body
+}
+
+// seriesPool is one store a successor is looked for in: its index, how its
+// bodies are read, and its done set (TaskRef.BlockedBy is the referenced
+// task's own, so it is computed in the store that task lives in).
+type seriesPool struct {
+	idx      *core.Index
+	loadBody func(string) (string, error)
+	doneIDs  map[string]bool
+}
+
+// handedOnTo is the occurrence the close of t handed its series on to, as p
+// holds it; nil when p names none.
+//
+// NOTHING stores that pointer (e-j658's decision D: the rule sits on one task
+// at a time and the task it left keeps no field for where it went), so it is
+// derived from the two facts a close does leave. It mints the occurrence at
+// the instant it stamps `closed` — every close path hands planRepeat and
+// applyLane the write's one `now` — and it opens the occurrence's body with
+// `previous: [[<t>]]` (occurrenceBody).
+//
+// The stamp only NOMINATES; the body decides. A batch close mints several
+// occurrences in one instant, stamps are second-granular so an unrelated add
+// shares one, and a series closed twice within a second has both of its links
+// created at it — each a candidate naming another task, or none. A candidate
+// costs one body read and nothing else is opened: no candidate, no IO.
+//
+// What that cannot find is the price of storing nothing, and none of it is
+// worth a scan of every body (`show --backlinks` is that scan, opt-in):
+//   - a predecessor that was reopened has no `closed`, and closed AGAIN it
+//     carries a new one that no task was created at (a re-close mints nothing);
+//   - an occurrence that was removed, or whose first line was edited away;
+//   - a close `set -s done` wrote before t-ss27, when applySet read the clock
+//     a second time for the occurrence: created and closed differ there
+//     whenever a second boundary fell between the two reads.
+//
+// A candidate body that cannot be read confirms nothing and fails nothing: the
+// pointer is a legibility gain on ANOTHER task's read (ShowBatch's rule for
+// the epic title), and the unreadable body is its own task's read to report.
+func (a *App) handedOnTo(t *core.Task, p seriesPool) *TaskRef {
+	if t.Closed == nil {
+		return nil
+	}
+	for i := range p.idx.Tasks {
+		c := &p.idx.Tasks[i]
+		if c.ID == t.ID || !c.Created.Equal(*t.Closed) {
+			continue
+		}
+		body, err := p.loadBody(c.ID)
+		if err != nil {
+			continue
+		}
+		head, _, _ := strings.Cut(body, "\n")
+		if m := bodyLinkLine.FindStringSubmatch(head); m != nil && m[1] == t.ID {
+			ref := resolveTaskRef(p.idx, c.ID, p.doneIDs)
+			return &ref
+		}
+	}
+	return nil
 }
 
 // resetChecklist copies the items with every box unchecked: the steps are the
