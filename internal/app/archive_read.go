@@ -100,7 +100,8 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 	if err != nil {
 		return nil, nil, err
 	}
-	// The box title is the one fact that DOES cross the line, and for a reason
+	// The box title DOES cross the line (fillHandedOnTo's pointer is the only
+	// other fact that does), and for a reason
 	// the deps do not share: boxes are never archived, so the live epic store is
 	// not "the other snapshot" — it is the only store a box has ever lived in,
 	// and no listing read renders a box title to disagree with. Read at most
@@ -120,7 +121,52 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 		}
 		items[i].EpicRef = epicRefFor(epics, items[i].Task.Epic)
 	}
+	if withBody {
+		a.fillHandedOnTo(items, &seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: a.doneSet(idx)})
+	}
 	return items, missing, nil
+}
+
+// fillHandedOnTo names each archived item's successor: from the archive when
+// it holds it, else from the HOT store — the second fact that crosses the
+// line, on the box title's own grounds. No listing read renders the pointer,
+// so no two reads can disagree about it; and a series runs out of the archive
+// toward the hot store, never back: archive/ takes done tasks only, so the
+// open occurrence is never in it, and the age sweep retires a predecessor no
+// later than its successor (its closed is the successor's created). Stopping
+// at the archive's edge would end every retired chain one step short of the
+// task that is still running.
+//
+// "Never back" is the age sweep's rule, not the archive's: `archive <id>`
+// takes explicit ids and can put a successor in the archive ahead of its
+// predecessor, which is the one combination the hot read does not name
+// (ShowBatch).
+//
+// The hot index is loaded at most once per batch, and only when some item's
+// successor is not in the archive; each pool reads a candidate body at most
+// once per batch (seriesPool.previous). Best effort, as the box title is: an
+// unreadable hot store must not turn a retired task's read into an error.
+func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
+	var hot *seriesPool
+	tried := false
+	for i := range items {
+		t := &items[i].Task
+		if t.Closed == nil {
+			continue
+		}
+		if items[i].HandedOnTo = a.handedOnTo(t, archive); items[i].HandedOnTo != nil {
+			continue
+		}
+		if !tried {
+			tried = true
+			if idx, err := a.load(); err == nil {
+				hot = &seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: a.doneSet(idx)}
+			}
+		}
+		if hot != nil {
+			items[i].HandedOnTo = a.handedOnTo(t, hot)
+		}
+	}
 }
 
 // notFoundTask builds the single-id task not-found error, enriched when the id

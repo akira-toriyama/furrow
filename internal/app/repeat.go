@@ -37,8 +37,10 @@ type RepeatReport struct {
 
 // bodyLinkLine matches a body's leading `[[t-xxxx]]` back-link and nothing else,
 // so an occurrence replaces the previous occurrence's link instead of stacking one
-// more on top of it every cycle.
-var bodyLinkLine = regexp.MustCompile(`^previous: \[\[[^\]\s]+\]\]\s*$`)
+// more on top of it every cycle. Its group is the id the link names: the line
+// is the only record of which task a close handed the series on FROM, so
+// handedOnTo reads it back through the pattern occurrenceBody writes it by.
+var bodyLinkLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
 
 // repeatOnClose advances the series when a task carrying a recurrence rule is
 // about to enter the done lane, and reports what it did. It returns (nil, nil)
@@ -351,6 +353,95 @@ func occurrenceBody(body, prevID string) string {
 		return link + "\n"
 	}
 	return link + "\n\n" + body
+}
+
+// seriesPool is one store a successor is looked for in, for the length of ONE
+// batch read: its index, how its bodies are read, and its done set
+// (TaskRef.BlockedBy is the referenced task's own, so it is computed in the
+// store that task lives in).
+//
+// previous memoizes what each candidate's first line names, so a batch reads a
+// candidate body at most once however many of its items nominate it. Series
+// closed in one write are each other's candidates, and unmemoized a show of N
+// of them read N(N+1)/2 candidate bodies. A pool is built per call and dropped
+// with it — never kept on the App, where it would outlive a body edit.
+type seriesPool struct {
+	idx      *core.Index
+	loadBody func(string) (string, error)
+	doneIDs  map[string]bool
+	previous map[string]string
+}
+
+// previousOf is the id the first line of id's body names as its predecessor,
+// "" when it names none. A body that cannot be read names none and fails
+// nothing: the pointer is a legibility gain on ANOTHER task's read (ShowBatch's
+// rule for the epic title), and the unreadable body is its own task's read to
+// report.
+func (p *seriesPool) previousOf(id string) string {
+	if prev, ok := p.previous[id]; ok {
+		return prev
+	}
+	prev := ""
+	if body, err := p.loadBody(id); err == nil {
+		head, _, _ := strings.Cut(body, "\n")
+		if m := bodyLinkLine.FindStringSubmatch(head); m != nil {
+			prev = m[1]
+		}
+	}
+	if p.previous == nil {
+		p.previous = map[string]string{}
+	}
+	p.previous[id] = prev
+	return prev
+}
+
+// handedOnTo is the occurrence the close of t handed its series on to, as p
+// holds it; nil when p names none.
+//
+// NOTHING stores that pointer (e-j658's decision D: the rule sits on one task
+// at a time and the task it left keeps no field for where it went), so it is
+// derived from the two facts a close does leave. It mints the occurrence at
+// the instant it stamps `closed` — every close path hands planRepeat and
+// applyLane the write's one `now` — and it opens the occurrence's body with
+// `previous: [[<t>]]` (occurrenceBody).
+//
+// The stamp only NOMINATES; the body decides. A batch close mints several
+// occurrences in one instant, stamps are second-granular so an unrelated add
+// shares one, and a series closed twice within a second has both of its links
+// created at it — each a candidate naming another task, or none. A candidate
+// costs one body read, once per batch (seriesPool.previous), and nothing else
+// is opened: no candidate, no IO.
+//
+// What that cannot find, or believes wrongly, is the price of storing nothing,
+// and none of it is worth a scan of every body (`show --backlinks` is that
+// scan, opt-in):
+//   - a predecessor that was reopened has no `closed`, and closed AGAIN it
+//     carries a new one that no task was created at (a re-close mints nothing);
+//   - an occurrence that was removed, or whose first line was edited away — a
+//     UTF-8 BOM ahead of the line counts, since the pattern is anchored at the
+//     body's first byte;
+//   - a close whose `closed` and whose occurrence came from two clock reads —
+//     every close path before v10.0.0, `set -s done` until t-ss27 — whenever a
+//     second boundary fell between the two;
+//   - the other way round, a body HAND-WRITTEN to open with `previous: [[N]]`
+//     on a task created in N's closing second is believed, even when N never
+//     repeated: a consumed rule leaves no trace on N's shard to check the
+//     claim against.
+func (a *App) handedOnTo(t *core.Task, p *seriesPool) *TaskRef {
+	if t.Closed == nil {
+		return nil
+	}
+	for i := range p.idx.Tasks {
+		c := &p.idx.Tasks[i]
+		if c.ID == t.ID || !c.Created.Equal(*t.Closed) {
+			continue
+		}
+		if p.previousOf(c.ID) == t.ID {
+			ref := resolveTaskRef(p.idx, c.ID, p.doneIDs)
+			return &ref
+		}
+	}
+	return nil
 }
 
 // resetChecklist copies the items with every box unchecked: the steps are the
