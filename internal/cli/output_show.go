@@ -32,9 +32,9 @@ import (
 // CONCLUSION, which is what a caller of `show` lacked.
 //
 // All four view shapes carry the pair, --no-body included: that flag trims the
-// PROSE and the one key read off it (handed_on_to — showTaskView says why),
-// never the facts the index holds, and the lean metadata read is precisely the
-// one an agent uses to decide what to pick up.
+// PROSE and handed_on_to with it (showTaskView says why), never the facts the
+// index holds, and the lean metadata read is precisely the one an agent uses
+// to decide what to pick up.
 //
 // The embed goes LAST in every shape but metaView, so each keeps the key ORDER
 // it had and the new keys append — the shard rule's reasoning (a new field goes
@@ -71,9 +71,12 @@ type taskView struct {
 //   - ALWAYS present there, null when there is no successor. Omitting it would
 //     leave a reader unable to tell "nothing took over" from a binary that
 //     predates the key (RepeatReport's reasoning, and `closed`'s own null).
-//   - ABSENT from both --no-body shapes, as body_text is. The pointer is read
-//     off a body, --no-body is the read that opens no body file, and metaView
-//     has to stay key-for-key an `ls` row — which cannot carry it.
+//   - ABSENT from both --no-body shapes, as body_text is. metaView has to stay
+//     key-for-key an `ls` row, which cannot carry it, and the app derives the
+//     pointer only on a read that loads bodies. metaBacklinkView goes without
+//     it for that second reason alone: its mentioned_by comes from a separate
+//     scan of every body, so "--no-body reads no body" is NOT the rule — the
+//     key is absent exactly where body_text is.
 //   - Never on taskView: brief's picks are open tasks.
 //
 // Its value is mentionRef, not a bare id like deps and epic: those repeat an id

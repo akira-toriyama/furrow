@@ -278,16 +278,16 @@ func newShowCmd() *cobra.Command {
 			"computed by the same helper, which makes --no-body --json key-for-key an\n" +
 			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
 			"shape, and a dep's title and status are one `show <deps...> --no-body\n" +
-			"--json` away. --no-body trims the PROSE and the one key read off it\n" +
-			"(handed_on_to, below), never the facts the index holds.\n" +
+			"--json` away. --no-body trims the PROSE and, with it, handed_on_to\n" +
+			"(below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
 			"handed_on_to {id, title, status} — always present beside body_text, null\n" +
 			"when nothing took over. Nothing stores it: the close creates the next\n" +
 			"occurrence at the instant it stamps `closed` and opens its body with\n" +
 			"`previous: [[id]]`, and show reads that back from the tasks created at\n" +
-			"that instant, one body each. So --no-body, which opens no body file,\n" +
-			"omits the line and the key with body_text; and there is no pointer once\n" +
+			"that instant, one body each. --no-body omits the line and the key along\n" +
+			"with body_text, in every form of it; and there is no pointer once\n" +
 			"the closed task is reopened (or closed again: a re-close creates\n" +
 			"nothing), the successor is removed or loses its first line, or for a\n" +
 			"close an older furrow wrote across a second boundary — --backlinks still\n" +
