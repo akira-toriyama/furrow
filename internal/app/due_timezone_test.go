@@ -223,11 +223,12 @@ func TestALateCloseOnAGapDayCountsEveryLapsedOccurrence(t *testing.T) {
 	}
 }
 
-// A series must move every time it is closed. An occurrence that lands on a day
-// whose promised wall clock the zone skips is clamped onto that day's last
-// instant, and a search comparing in the expander's gap-free frame read that
-// back as still ahead of the close that had just settled it — so the close
-// minted an occurrence due the same evening, forever.
+// A series must move every time it is closed, across the day the zone skips
+// the series' own clock too. Nuuk springs forward at 23:00, so the Saturday of
+// a date-only weekly series has no 23:59:59 that week: its occurrence is due
+// the gap's width later, 00:59:59 on the Sunday (recur.Wall reads a skipped
+// clock later in every zone, never earlier), and the weeks after are Saturdays
+// again.
 func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 	nuuk, err := time.LoadLocation("America/Nuuk")
 	if err != nil {
@@ -237,7 +238,13 @@ func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 	task := mustAddRepeating(t, a, "sat", "2027-03-20", "weekly", AddOpts{})
 
 	id, seen := task.ID, map[string]bool{}
-	for i := 0; i < 5; i++ {
+	for i, want := range []string{
+		"2027-03-28 00:59:59 Sun",
+		"2027-04-03 23:59:59 Sat",
+		"2027-04-10 23:59:59 Sat",
+		"2027-04-17 23:59:59 Sat",
+		"2027-04-24 23:59:59 Sat",
+	} {
 		_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
 		if err != nil {
 			t.Fatal(err)
@@ -250,8 +257,8 @@ func TestASeriesAdvancesAcrossADayWithASkippedEvening(t *testing.T) {
 			t.Fatalf("close %d produced %s again — the series is standing still", i, day)
 		}
 		seen[day] = true
-		if wd := rep.Due.In(nuuk).Weekday(); wd != time.Saturday {
-			t.Errorf("close %d produced a %s (%s), want a Saturday", i, wd, day)
+		if got := rep.Due.In(nuuk).Format("2006-01-02 15:04:05 Mon"); got != want {
+			t.Errorf("close %d produced %s, want %s", i, got, want)
 		}
 		id = *rep.Created
 	}

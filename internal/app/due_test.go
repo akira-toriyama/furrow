@@ -9,6 +9,7 @@ import (
 
 	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
 
 // jst is the operator zone these tests read wall-clock dates in — FIXED, never
@@ -610,6 +611,10 @@ func TestShiftDueSkippedWallClock(t *testing.T) {
 		// so no second gap is added on top.
 		{"Asia/Beirut", "2026-03-28T00:30:00", "+1d", "2026-03-29 01:30"},
 		{"Australia/Lord_Howe", "2026-10-03T02:15:00", "+1d", "2026-10-04 02:45"},
+		// A whole day skipped (Apia crossed the date line over 2011-12-30): the
+		// backward resolution shows the very clock asked for, a day EARLY, so a
+		// check of the clock alone left "+1d" standing on the day it started from.
+		{"Pacific/Apia", "2011-12-29T05:00:00", "+1d", "2011-12-31 05:00"},
 	}
 	for _, c := range cases {
 		loc, err := time.LoadLocation(c.zone)
@@ -629,6 +634,44 @@ func TestShiftDueSkippedWallClock(t *testing.T) {
 		}
 		if !got.After(due) == (c.in[0] == '+') {
 			t.Errorf("%s: %s %s moved the wrong way: %s", c.zone, c.due, c.in, got.In(loc))
+		}
+	}
+}
+
+// One skipped clock has one reading: the due `--due-shift +1d` lands on and the
+// occurrence a daily series hands out for that day are the same instant, in
+// every zone. West of UTC they were not — the shift landed New York's 02:30 at
+// 03:30 EDT while the series handed out 01:30 EST — because each resolved the
+// clock on its own (t-qfbx); both read it through recur.Wall now.
+func TestAShiftedDueAndAnOccurrenceAgreeOnASkippedClock(t *testing.T) {
+	for _, c := range []struct{ zone, due, want string }{
+		{"America/New_York", "2027-03-13T02:30:00", "2027-03-14T03:30:00-04:00"},
+		{"Europe/London", "2027-03-27T01:30:00", "2027-03-28T02:30:00+01:00"},
+		{"America/Santiago", "2026-09-05T00:30:00", "2026-09-06T01:30:00-03:00"},
+		// A date-only due, where the gap runs up to midnight.
+		{"America/Nuuk", "2027-03-26T23:59:59", "2027-03-28T00:59:59-01:00"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s", c.zone)
+		}
+		due, err := time.ParseInLocation("2006-01-02T15:04:05", c.due, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shifted, err := ShiftDue(due, "+1d", loc)
+		if err != nil {
+			t.Fatalf("ShiftDue(%s %s): %v", c.zone, c.due, err)
+		}
+		next, ok, err := recur.Next("FREQ=DAILY", due, due, loc)
+		if err != nil || !ok {
+			t.Fatalf("recur.Next(%s %s): ok=%v err=%v", c.zone, c.due, ok, err)
+		}
+		if got := shifted.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: %s shifted +1d = %s, want %s", c.zone, c.due, got, c.want)
+		}
+		if got := next.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: a daily series from %s hands out %s, want %s — where the +1d shift lands", c.zone, c.due, got, c.want)
 		}
 	}
 }

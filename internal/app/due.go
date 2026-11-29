@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
 
 // dueLayouts are the absolute spellings `--due` accepts, tried in order after
@@ -246,33 +247,19 @@ func parseDueShift(s string) (dueShift, error) {
 //
 // A wall clock the target day SKIPS (02:30 on a spring-forward day; 00:30 where
 // a zone springs forward at midnight — Santiago, Havana, the Azores) is the
-// dayStart hazard again: time.Date's choice of side is not guaranteed, and in
-// most zones it resolves BACKWARD, onto the previous offset, so "+1d" landed an
-// hour early, or on the same calendar day, and a "-1d" did not bring it back.
-// The day begins at the transition, so the promise lands the gap's width AFTER
-// the requested clock — 03:30 for a requested 02:30 — never before it. A
-// backward resolution shows a clock EARLIER than the one asked for and is pushed
-// across by the gap's width (the offsets on either side are read a few hours
-// out, where the clock exists); a forward one (Asia/Beirut, Australia/Lord_Howe)
-// already shows that landing and is left alone — pushing it too overshot by a
-// second gap.
+// dayStart hazard again: time.Date's choice of side is not guaranteed, and west
+// of UTC it resolves BACKWARD, so "+1d" landed an hour early, or on the same
+// calendar day, and a "-1d" did not bring it back. The promise lands the gap's
+// width AFTER the requested clock — 03:30 for a requested 02:30 — never before
+// it. That reading is recur.Wall, the one a series' occurrences get, so a
+// shifted due and an occurrence cannot disagree about one skipped clock.
 func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	if sh.days == 0 {
 		return due.Add(sh.dur)
 	}
 	local := due.In(loc)
 	h, m, s := local.Clock()
-	got := time.Date(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
-	if gh, gm, gs := got.Clock(); gh != h || gm != m || gs != s {
-		asked := time.Date(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, 0, time.UTC)
-		shown := time.Date(got.Year(), got.Month(), got.Day(), gh, gm, gs, 0, time.UTC)
-		if shown.Before(asked) {
-			_, before := got.Add(-3 * time.Hour).Zone()
-			_, after := got.Add(3 * time.Hour).Zone()
-			got = got.Add(time.Duration(after-before) * time.Second)
-		}
-	}
-	return got
+	return recur.Wall(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
 }
 
 // checkDueShift vets a `--due-shift` spelling without a due to apply it to —
