@@ -582,7 +582,7 @@ func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, err
 	// never honoured, which is why Compile and the refusal above turn one away.
 	// It enters the library in the gap-free frame, so every occurrence comes back
 	// in that frame too.
-	opt.Dtstart = naked(anchor, loc)
+	opt.Dtstart = anchorFrame(anchor, loc)
 	if !opt.Until.IsZero() {
 		// UNTIL is stored as a true instant and the library compares it against
 		// the occurrences it builds, so it is read in the same frame as they are —
@@ -705,6 +705,31 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 		return later
 	}
 	return last.Add(time.Duration(asked.Nanosecond()))
+}
+
+// DayEnd reports whether t is the END of its calendar day in loc: the instant a
+// bare date binds, Wall of that day's 23:59:59, read at the whole second. It is
+// how a bare date is told from a timed one, and the clock alone does not say.
+// On the day a zone skips its last second the end of day sits at an earlier
+// clock (22:59:59 in America/Nuuk), and a reader that asked for 23:59:59
+// stopped seeing a bare date there: a due shifted onto that day and on again
+// kept 22:59:59, and a series bound on it ran as a timed one (t-qfbx).
+func DayEnd(t time.Time, loc *time.Location) bool {
+	loc = calendar(loc)
+	y, mo, d := t.In(loc).Date()
+	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 23, 59, 59, 0, loc))
+}
+
+// anchorFrame is the anchor in the frame: naked, except that a bare date's end
+// of day (DayEnd) is the frame's 23:59:59 whatever clock the zone left that
+// day. A series bound on the day its last second is skipped then sits on the
+// lattice of one bound the day before, not on a 22:59:59 of its own.
+func anchorFrame(anchor time.Time, loc *time.Location) time.Time {
+	if !DayEnd(anchor, loc) {
+		return naked(anchor, loc)
+	}
+	y, mo, d := anchor.In(loc).Date()
+	return time.Date(y, mo, d, 23, 59, 59, 0, time.UTC)
 }
 
 // calendar is the zone an expansion is read in. A nil one is UTC, never the
@@ -902,7 +927,7 @@ func OffLattice(line string, anchor time.Time, loc *time.Location) (first time.T
 		return time.Time{}, false
 	}
 	// Inclusive: an anchor ON the lattice is the rule's own first occurrence.
-	bare := naked(anchor, loc)
+	bare := anchorFrame(anchor, loc)
 	next := r.After(bare, true)
 	if next.IsZero() || next.Equal(bare) {
 		return time.Time{}, false

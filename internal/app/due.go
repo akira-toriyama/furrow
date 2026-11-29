@@ -50,10 +50,13 @@ func (a *App) loc() *time.Location {
 //
 // It is NOT time.Date(y, mo, d, 0, 0, 0, 0, loc). Where a zone SKIPS its own
 // midnight — America/Santiago, America/Havana, Atlantic/Azores, Asia/Beirut and
-// Africa/Cairo each do, once a year, through 2036 — Go resolves that
-// construction BACKWARD onto 23:00 the day BEFORE, so a window built from it
-// starts an hour early and admits the previous day's 23:59:59, which is exactly
-// where a bare `--due` lands. On such a day the day begins at the transition,
+// Africa/Cairo each do, once a year, through 2036 — time.Date takes a side by
+// the zone's offset (recur.Wall's doc). From UTC east (Beirut, Cairo) it lands
+// on the transition itself, 01:00 that day, which is the day's first instant.
+// West of UTC (Santiago, Havana, the Azores) it resolves BACKWARD onto 23:00
+// the day BEFORE, so a window built from it starts an hour early and admits the
+// previous day's 23:59:59, which is exactly where a bare `--due` lands. On such
+// a day the day begins at the transition,
 // and the zone's offsets on either side of it name that instant: noon always
 // exists, so its offset is the one in force after the transition.
 func dayStart(y int, mo time.Month, d int, loc *time.Location) time.Time {
@@ -267,6 +270,12 @@ func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	}
 	local := due.In(loc)
 	h, m, s := local.Clock()
+	if recur.DayEnd(due, loc) {
+		// A bare date stays one. On the day a zone skips its last second it
+		// sits at an earlier clock (22:59:59), and shifting THAT clock on left
+		// every later day an hour short: +1d twice was not +2d.
+		h, m, s = 23, 59, 59
+	}
 	return recur.Wall(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
 }
 

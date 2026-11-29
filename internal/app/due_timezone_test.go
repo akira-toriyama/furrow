@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -307,6 +308,114 @@ func TestABareDateDailySeriesLosesNoDayToASkippedEvening(t *testing.T) {
 	}
 	if !shifted.Equal(sat) {
 		t.Errorf("a bare 2027-03-26 shifted +1d = %s, want %s — the day after it, not the one after that", shifted.In(nuuk).Format(time.RFC3339), sat.Format(time.RFC3339))
+	}
+}
+
+// A bare date on the day a zone skips its last second sits at an earlier clock
+// (Nuuk's 2027-03-27 ends 22:59:59) and is a bare date all the same. Told by
+// the clock 23:59:59 alone it was not: shifted on by a day it kept 22:59:59, so
+// +1d twice was not +2d, and a series bound on it ran timed — settling no day,
+// its occurrences at 22:59:59, a late close counting the settled day's own
+// occurrence as skipped (t-qfbx).
+func TestABareDateOnASkippedEveningIsStillABareDate(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	fri := time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk)
+	once, err := ShiftDue(fri, "+1d", nuuk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, err := ShiftDue(once, "+1d", nuuk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, err := ShiftDue(fri, "+2d", nuuk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "2027-03-28T23:59:59-01:00"; twice.In(nuuk).Format(time.RFC3339) != want || !twice.Equal(both) {
+		t.Errorf("2027-03-26 shifted +1d twice = %s, +2d = %s; want both %s",
+			twice.In(nuuk).Format(time.RFC3339), both.In(nuuk).Format(time.RFC3339), want)
+	}
+	if back, err := ShiftDue(once, "-1d", nuuk); err != nil || !back.Equal(fri) {
+		t.Errorf("+1d then -1d = %s (err=%v), want the Friday it started from", back.In(nuuk).Format(time.RFC3339), err)
+	}
+
+	// The same closes of a daily series bound the day before the gap day and
+	// on it: Saturday's and Sunday's each afternoon, Monday's late, at 23:30 on
+	// the Tuesday.
+	fri15 := time.Date(2027, 3, 26, 15, 0, 0, 0, nuuk)
+	sat15 := time.Date(2027, 3, 27, 15, 0, 0, 0, nuuk)
+	sun15 := time.Date(2027, 3, 28, 15, 0, 0, 0, nuuk)
+	tueLate := time.Date(2027, 3, 30, 23, 30, 0, 0, nuuk)
+	closes := func(first string, when ...time.Time) []string {
+		a, clk := newAppWith(at(time.Date(2027, 3, 20, 15, 0, 0, 0, nuuk)), zone(nuuk))
+		task := mustAddRepeating(t, a, "chore", first, "daily", AddOpts{})
+		id := task.ID
+		var out []string
+		for _, now := range when {
+			cur, _, err := a.Get(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clk.t = now
+			_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep == nil || rep.Created == nil || rep.Due == nil {
+				t.Fatalf("the close at %s minted nothing: %+v", now.Format(time.RFC3339), rep)
+			}
+			settled := "nil"
+			if rep.Settled != nil {
+				settled = rep.Settled.In(nuuk).Format("2006-01-02")
+			}
+			out = append(out, fmt.Sprintf("%s closed %s: next %s, skipped %d, settled %s",
+				cur.Due.In(nuuk).Format("01-02 15:04:05"), now.Format("01-02 15:04"), rep.Due.In(nuuk).Format("01-02 15:04:05"), rep.Skipped, settled))
+			id = *rep.Created
+		}
+		return out
+	}
+	want := []string{
+		"03-27 22:59:59 closed 03-27 15:00: next 03-28 23:59:59, skipped 0, settled nil",
+		"03-28 23:59:59 closed 03-28 15:00: next 03-29 23:59:59, skipped 0, settled nil",
+		"03-29 23:59:59 closed 03-30 23:30: next 03-31 23:59:59, skipped 0, settled 2027-03-30",
+	}
+	onGapDay := closes("2027-03-27", sat15, sun15, tueLate)
+	if !slices.Equal(onGapDay, want) {
+		t.Errorf("a daily series bound on the gap day:\n got %q\nwant %q", onGapDay, want)
+	}
+	if dayBefore := closes("2027-03-26", fri15, sat15, sun15, tueLate); len(dayBefore) != 4 || !slices.Equal(dayBefore[1:], want) {
+		t.Errorf("a daily series bound the day before:\n got %q\nwant its last three closes to be %q", dayBefore, want)
+	}
+}
+
+// The day a late close settles is named by its end, and from UTC east
+// time.Date reads a skipped end of day on the NEXT day: closed on 2018-05-04,
+// the day North Korea's clocks went from 23:30 to midnight, a bare-date series
+// said "settled through 2018-05-05".
+func TestALateCloseNamesTheDayItSettledWhereThatDaysEndIsSkipped(t *testing.T) {
+	pyo, err := time.LoadLocation("Asia/Pyongyang")
+	if err != nil {
+		t.Skipf("no tzdata for Asia/Pyongyang: %v", err)
+	}
+	a, clk := newAppWith(at(time.Date(2018, 5, 1, 12, 0, 0, 0, pyo)), zone(pyo))
+	task := mustAddRepeating(t, a, "chore", "2018-05-02", "daily", AddOpts{})
+	clk.t = time.Date(2018, 5, 4, 15, 0, 0, 0, pyo)
+	_, rep, err := a.moveOne(task.ID, a.Cfg.DoneLane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep == nil || rep.Settled == nil || rep.Due == nil {
+		t.Fatalf("a close two days late settled nothing: %+v", rep)
+	}
+	if got := rep.Settled.In(pyo).Format("2006-01-02"); got != "2018-05-04" {
+		t.Errorf("settled through %s, want 2018-05-04 — the day of the close", got)
+	}
+	if got, want := rep.Due.In(pyo).Format(time.RFC3339), "2018-05-05T23:59:59+09:00"; got != want || rep.Skipped != 1 {
+		t.Errorf("next %s, skipped %d; want %s and 1 (2018-05-03)", got, rep.Skipped, want)
 	}
 }
 

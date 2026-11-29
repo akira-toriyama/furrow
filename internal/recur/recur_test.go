@@ -1296,6 +1296,51 @@ func TestASkippedClockIsReadLaterInEveryZone(t *testing.T) {
 	}
 }
 
+// A bare date is the END of its day, and on the day a zone skips its last
+// second that is not the clock 23:59:59: Nuuk's 2027-03-27 ends at 22:59:59.
+// A series bound there is still a bare-date series, on the 23:59:59 lattice
+// one bound the day before sits on — read off its clock, it ran at 22:59:59
+// every day after (t-qfbx).
+func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	sat := Wall(2027, 3, 27, 23, 59, 59, 0, nuuk)
+	if got := sat.Format(time.RFC3339); got != "2027-03-27T22:59:59-02:00" {
+		t.Fatalf("the end of 2027-03-27 in Nuuk = %s, want 22:59:59 -02:00 — the fixture is wrong", got)
+	}
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{sat, true},
+		{sat.UTC(), true},
+		{time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk), true},
+		{time.Date(2027, 3, 26, 22, 59, 59, 0, nuuk), false}, // 22:59:59 on a day that has a 23:59:59
+		{time.Date(2027, 3, 27, 22, 30, 0, 0, nuuk), false},
+		{time.Date(2027, 3, 28, 0, 59, 59, 0, nuuk), false},
+	} {
+		if got := DayEnd(c.at, nuuk); got != c.want {
+			t.Errorf("DayEnd(%s) = %v, want %v", c.at.In(nuuk).Format(time.RFC3339), got, c.want)
+		}
+	}
+	if first, off := OffLattice("FREQ=DAILY", sat, nuuk); off {
+		t.Errorf("a daily rule bound on that Saturday is called off its own dates (first %s)", first.Format(time.RFC3339))
+	}
+	cur := sat
+	for _, want := range []string{"2027-03-28T23:59:59-01:00", "2027-03-29T23:59:59-01:00"} {
+		next, ok, err := Next("FREQ=DAILY", sat, cur, nuuk)
+		if err != nil || !ok {
+			t.Fatalf("Next after %s: ok=%v err=%v", cur.Format(time.RFC3339), ok, err)
+		}
+		if got := next.Format(time.RFC3339); got != want {
+			t.Errorf("after %s the series hands out %s, want %s", cur.Format(time.RFC3339), got, want)
+		}
+		cur = next
+	}
+}
+
 // zoneNames is every zone name this machine's tzdata carries — read off the
 // zoneinfo tree, since package time lists none — behind the zones this file's
 // tests name, so a host with only GOROOT's database still sweeps those. An
@@ -1391,10 +1436,20 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 					name, w.Format(clock), got.Format(time.RFC3339), raw.Format(time.RFC3339))
 			}
 		}
-		for at := from; ; {
+		for at := from; at.Before(to); {
 			_, change := at.In(loc).ZoneBounds()
 			if change.IsZero() || !change.Before(to) {
 				break
+			}
+			// ZoneBounds can return an end that is not after `at`. Past its
+			// table — in the TZ-string rules a slim database, GOROOT's
+			// zoneinfo.zip, leans on — it ends a year 365 days after the year's
+			// start, so the last day of a leap year lies beyond its own
+			// period's end. Step over that day; walking on from `change` stood
+			// still there.
+			if !change.After(at) {
+				at = at.Add(time.Hour)
+				continue
 			}
 			at = change
 			_, before := change.Add(-time.Second).Zone()
