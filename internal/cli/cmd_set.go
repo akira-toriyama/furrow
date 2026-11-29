@@ -96,7 +96,14 @@ func newSetCmd() *cobra.Command {
 			"spelled out in `furrow done --help`. With --due-shift the human preview\n" +
 			"prints each row's current due and the one it would get (→); a row with\n" +
 			"no due is marked refused, the count line then says 0 will be written\n" +
-			"and JSON adds `refused`, since --yes would exit 2. An explicit id list\n" +
+			"and JSON adds `refused`, since --yes would exit 2. With -s naming the\n" +
+			"done lane the preview also says what each close would do to its series\n" +
+			"(the row tag and JSON `series` of `furrow done --help`), answered from\n" +
+			"the task as THIS write would leave it: --clear-repeat ends the series\n" +
+			"and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
+			"from a row that carried none, too — a --due or --due-shift moves the\n" +
+			"due the next occurrence is counted from, and a refused row says\n" +
+			"nothing. An explicit id list\n" +
 			"gets that preview through `-q 'id:<a>,<b>'` — under the board scope,\n" +
 			"so add -r '' to see every id the id form would write; there is no\n" +
 			"dry-run flag on the id form. A `set` that wrote a due echoes it on the\n" +
@@ -331,7 +338,10 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 		}
 	}
 	if !sel.yes {
-		emitSelectPreview(a, "set", tasks, tail)
+		// `-s done` closes like `done` does, so its preview owes the same
+		// answer about each series — from the task as THIS write would leave
+		// it, which only the app can say (SetClosePreview).
+		emitSelectPreview(a, "set", tasks, withSeries(tail, tasks, a.SetClosePreview(tasks, o)))
 		return nil, true, nil
 	}
 	if len(tasks) == 0 {

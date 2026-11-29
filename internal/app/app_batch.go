@@ -599,10 +599,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	case o.Effort != nil:
 		t.Effort = cloneIntp(o.Effort)
 	}
-	if err := a.applySetDue(t, o, due); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := a.applySetSeries(t, o, anchor); err != nil {
+	if err := a.applySetSchedule(t, o, due, anchor); err != nil {
 		return nil, nil, nil, err
 	}
 	if epic != nil {
@@ -704,6 +701,18 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 		return changes, nil
 	}
 	return nil, nil
+}
+
+// applySetSchedule is everything a set does to what a close reads — the due,
+// then the rule and the pointer bound to it — in the one order the write uses.
+// applySet runs it on the task and SetClosePreview on a copy, so the preview
+// of `set -s done` is answered from the same end state the close will see; an
+// edit that can change what a close does to a series belongs in here.
+func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor string) error {
+	if err := a.applySetDue(t, o, due); err != nil {
+		return err
+	}
+	return a.applySetSeries(t, o, anchor)
 }
 
 // applySetDue is the due half of applySet: clear, the caller's one resolved

@@ -326,7 +326,8 @@ func newDoneCmd() *cobra.Command {
 			"previews precisely what `furrow done <flags>` would close. A selection and\n" +
 			"an id list refuse to combine (exit 2). A selection only PREVIEWS the\n" +
 			"matched tasks until --yes (the archive/tidy destructive-op guard; the\n" +
-			"preview is {dry_run: true, tasks} in JSON), the close itself is the same\n" +
+			"preview is {dry_run: true, tasks} in JSON, plus `series` where a close\n" +
+			"would advance one — the last paragraph), the close itself is the same\n" +
 			"single all-or-nothing write as the id form — no jq, no xargs, no ARG_MAX\n" +
 			"split — and a selection matching nothing is exit 0 with a stderr note, like\n" +
 			"every empty read. --expect-updated cannot ride a selection (one stamp\n" +
@@ -359,7 +360,16 @@ func newDoneCmd() *cobra.Command {
 			"later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
 			"null otherwise. The calendar is the board's [due].timezone — undeclared,\n" +
 			"the zone of the machine that closes, which `furrow lint` errors on,\n" +
-			"whatever the board's mode (repeat-no-timezone).",
+			"whatever the board's mode (repeat-no-timezone).\n\n" +
+			"A selection's preview says which of the two a close would be, before\n" +
+			"anything is written: the row is tagged `would also create the next\n" +
+			"occurrence` or `would complete the series` (apply --dry-run's words), and\n" +
+			"the JSON preview carries `series` — one {id, will_repeat: true} or\n" +
+			"{id, will_complete: true} per such row, in selection order, the key absent\n" +
+			"when no row has one. Only a real close counts: a row already in the done\n" +
+			"lane says nothing, and neither does a close the write would refuse. The\n" +
+			"`move` and `set` previews answer the same way when their lane is the done\n" +
+			"lane.",
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
@@ -380,7 +390,7 @@ func newDoneCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "close", tasks, nil)
+					emitSelectPreview(a, "close", tasks, withSeries(nil, tasks, a.ClosePreview(tasks, a.Cfg.DoneLane)))
 					return nil
 				}
 				if len(tasks) == 0 {
@@ -447,7 +457,9 @@ func newMoveCmd() *cobra.Command {
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
-			"--yes ({dry_run: true, tasks} in JSON), applies as the same single\n" +
+			"--yes ({dry_run: true, tasks} in JSON — plus, when <lane> is the done\n" +
+			"lane, what each close would do to its series: the row tag and `series`\n" +
+			"of `furrow done --help`), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
 			"refuses to combine with ids or --expect-updated (exit 2) — the full\n" +
 			"contract is spelled out in `furrow done --help`.",
@@ -482,7 +494,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "move to "+lane, tasks, nil)
+					emitSelectPreview(a, "move to "+lane, tasks, withSeries(nil, tasks, a.ClosePreview(tasks, lane)))
 					return nil
 				}
 				if len(tasks) == 0 {

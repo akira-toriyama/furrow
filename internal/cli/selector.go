@@ -128,7 +128,8 @@ func taskIDs(tasks []core.Task) []string {
 // apply would REFUSE. A preview must not promise a write the apply will not
 // make, so with any refused row the count line says 0 will be written, the
 // closing line names the remedy instead of the re-run, and the JSON object
-// carries the refused ids under key beside {dry_run, tasks}.
+// carries the refused ids under key beside {dry_run, tasks}. A tail need not
+// refuse anything: the one a close carries (withSeries) only tags.
 type previewTail struct {
 	tag     func(*core.Task) string // per-row tag, after the due; "" for none
 	refused func(*core.Task) bool   // a row that makes --yes exit 2
@@ -136,10 +137,71 @@ type previewTail struct {
 	// before and after the write (a shifted due), emitted under `moves` as
 	// {id, from, to} — the human tag's arrow was the only place the preview
 	// said where a row would land, and an agent reads the object.
-	move   func(*core.Task) (from, to string, ok bool)
+	move func(*core.Task) (from, to string, ok bool)
+	// series is what the write would do to the series its rows carry, in
+	// selection order, emitted under `series` — the JSON twin of the sentence
+	// withSeries (its only writer) adds to tag.
+	series []app.SeriesPreview
 	key    string // JSON key for the refused ids
 	why    string // what such a row lacks ("carry no due to shift")
 	remedy string // the human closing line when any row is refused
+}
+
+// The two answers a preview gives about a series, in `apply --dry-run`'s words.
+const (
+	tagWillRepeat   = "would also create the next occurrence"
+	tagWillComplete = "would complete the series"
+)
+
+// withSeries rides the app's series answers (ClosePreview, SetClosePreview)
+// on tail, which is nil for a write with no tail of its own: each answered
+// row's tag gains the sentence after the tail's own, and the answers go out
+// under `series`. It is applied LAST, to the composed tail — composeTails
+// does not carry series.
+//
+// The answer of a row tail refuses is dropped. The app judges the same
+// refusals for `set`, but a refused row claiming an outcome is what a preview
+// must never print, so the renderer does not take that on trust.
+func withSeries(tail *previewTail, tasks []core.Task, series []app.SeriesPreview) *previewTail {
+	refused := map[string]bool{}
+	for _, id := range refusedRows(tail, tasks) {
+		refused[id] = true
+	}
+	var kept []app.SeriesPreview
+	said := map[string]string{}
+	for _, s := range series {
+		if refused[s.ID] {
+			continue
+		}
+		kept = append(kept, s)
+		said[s.ID] = tagWillRepeat
+		if s.WillComplete {
+			said[s.ID] = tagWillComplete
+		}
+	}
+	if len(kept) == 0 {
+		return tail
+	}
+	out := previewTail{}
+	if tail != nil {
+		out = *tail
+	}
+	own := out.tag
+	out.series = kept
+	out.tag = func(t *core.Task) string {
+		tag := ""
+		if own != nil {
+			tag = own(t)
+		}
+		switch {
+		case said[t.ID] == "":
+			return tag
+		case tag == "":
+			return said[t.ID]
+		}
+		return tag + "  " + said[t.ID]
+	}
+	return &out
 }
 
 // composeTails folds several flags' tails into one: every tag rides the row,
@@ -219,6 +281,9 @@ func emitSelectPreview(a *app.App, action string, tasks []core.Task, tail *previ
 			if len(moves) > 0 {
 				obj["moves"] = moves
 			}
+		}
+		if tail != nil && len(tail.series) > 0 {
+			obj["series"] = tail.series
 		}
 		emitObject(obj)
 		return
