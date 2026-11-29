@@ -112,28 +112,37 @@ func TestDoneJSONCarriesTheRepeatKey(t *testing.T) {
 // occurrence the rule has on it is neither created nor counted in `skipped` —
 // and the receipt said only where the series went next: the weekly due
 // 2026-11-10, closed on the 17th, printed `next due 2026-11-24` and nothing
-// about the 17th (t-z2qt). The viewer sits at +12:00, where the settled
-// instant (14:59:59Z) is already the 18th, so a day read anywhere but the
-// board's calendar prints the wrong date.
+// about the 17th (t-z2qt). Every close runs at 14:00 on the 17th in its
+// board's calendar with the viewer at +12:00, and the day must be read in
+// that calendar: Tokyo's settled instant (14:59:59Z) is the 18th at +12:00,
+// and New York's (04:59:59Z on the 18th) is the 18th in UTC too, so a day
+// read in the viewer's zone fails both boards and one read in UTC fails New
+// York's.
 func TestACloseSaysWhichDayItSettled(t *testing.T) {
 	cases := []struct {
-		name, due string
-		head      string // the receipt up to the new occurrence's id
-		tail      string // the receipt after it
-		settled   string // the JSON value, verbatim
+		name, zone string
+		now        time.Time // 14:00 on 2026-11-17 in the board's calendar
+		due        string
+		head       string // the receipt up to the new occurrence's id
+		tail       string // the receipt after it
+		settled    string // the JSON value, verbatim
 	}{
-		{"a bare-date series closed days late", "2026-11-10",
+		{"a bare-date series closed days late", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-10",
 			"repeat: next due 2026-11-24 23:59 +09:00", " — settled through 2026-11-17", `"2026-11-17T14:59:59Z"`},
-		{"a bare-date series closed on its day", "2026-11-17",
+		{"a bare-date series closed days late, west of UTC", "America/New_York", time.Date(2026, 11, 17, 19, 0, 0, 0, time.UTC), "2026-11-10",
+			"repeat: next due 2026-11-24 23:59 -05:00", " — settled through 2026-11-17", `"2026-11-18T04:59:59Z"`},
+		{"a bare-date series closed on its day", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-17",
 			"repeat: next due 2026-11-24 23:59 +09:00", "", "null"},
-		{"a timed series closed days late", "2026-11-10T09:00",
+		{"a timed series closed days late", "Asia/Tokyo", time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC), "2026-11-10T09:00",
 			"repeat: next due 2026-11-24 09:00 +09:00", " — 1 occurrence(s) skipped", "null"},
 	}
-	testClock = instantClock{time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC)} // 14:00 on the 17th in the board's calendar
 	t.Cleanup(func() { testClock = nil })
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			initCalendarBoard(t)
+			testClock = instantClock{c.now}
+			pinLocalTZ(t, 12*3600) // the viewer, +12:00
+			initStore(t)
+			mustRun(t, "config", "set", "due.timezone", c.zone)
 			human := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
 			machine := addTask(t, "wk", "--due", c.due, "--repeat", "weekly")
 
