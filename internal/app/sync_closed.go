@@ -54,21 +54,29 @@ import (
 //     is in neither tree, so what was minted beyond the cut is not found — a
 //     remedy built on this leaves that fork standing.
 //
-// Best-effort by ChangedFiles' and FileAt's contract: a diff or body git
+// Best-effort by ChangedBlobs' and Blobs' contract: a diff or body git
 // cannot produce contributes nothing. A caller for whom "minted nothing" is a
 // CLAIM, not a display, must rule that out itself (base resolved, ctx alive).
 func mintedSince(ctx context.Context, r *gitrepo.Repo, spec, base, rev string) map[string][]string {
 	bodyOf := map[string]string{} // added id -> its body's path at rev
 	moved := map[string]bool{}    // ids a store lost since base
-	for _, store := range []string{"", "archive/"} {
-		prefix := specJoin(spec, store+"tasks/")
-		for _, fc := range r.ChangedFiles(ctx, base, rev, prefix) {
-			name, ok := strings.CutPrefix(fc.Path, prefix)
+	blobAt := map[string]string{} // changed path -> the blob rev holds there
+	stores := []string{"", "archive/"}
+	var specs []string
+	for _, store := range stores {
+		specs = append(specs, specJoin(spec, store+"tasks/"), specJoin(spec, store+"bodies/"))
+	}
+	for _, c := range r.ChangedBlobs(ctx, base, rev, specs...) {
+		if c.Blob != "" {
+			blobAt[c.Path] = c.Blob
+		}
+		for _, store := range stores {
+			name, ok := strings.CutPrefix(c.Path, specJoin(spec, store+"tasks/"))
 			if !ok || !strings.HasSuffix(name, ".json") || strings.Contains(name, "/") {
 				continue
 			}
 			id := strings.TrimSuffix(name, ".json")
-			switch fc.Status {
+			switch c.Status {
 			case 'A':
 				bodyOf[id] = specJoin(spec, store+core.BodyPath(id))
 			case 'D':
@@ -76,12 +84,29 @@ func mintedSince(ctx context.Context, r *gitrepo.Repo, spec, base, rev string) m
 			}
 		}
 	}
-	minted := map[string][]string{}
+	// Every added task's body in ONE read, by the blob the diff already
+	// named. This runs on each pull with commits on both sides, and a read
+	// per task — a process each, or a tree walk each for rev:path — made the
+	// sync's cost grow with what a side ADDED, repeating or not. Only a body
+	// the diff does not hold (it sat at base before its shard did, or there
+	// is none) is asked for by path, in the same read.
+	nameOf := make(map[string]string, len(bodyOf))
+	names := make([]string, 0, len(bodyOf))
 	for id, path := range bodyOf {
 		if moved[id] {
 			continue
 		}
-		if prev, ok := core.PreviousLink(string(r.FileAt(ctx, rev, path))); ok && prev != id {
+		name, changed := blobAt[path]
+		if !changed {
+			name = rev + ":" + path
+		}
+		nameOf[id] = name
+		names = append(names, name)
+	}
+	bodies := r.Blobs(ctx, names)
+	minted := map[string][]string{}
+	for id, name := range nameOf {
+		if prev, ok := core.PreviousLink(string(bodies[name])); ok && prev != id {
 			minted[prev] = append(minted[prev], id)
 		}
 	}
@@ -180,9 +205,11 @@ type closeDispute struct {
 	// Its shard then meets the other side's as delete-against-change, a path
 	// conflict no step printed here settles.
 	Apart bool
-	// Fields are the keys the two tips dispute on the shard (MergeShard's
-	// verdict, sorted), set by seriesForks for a Take: the envelope's
-	// details.fields, which a rebase that never ran cannot report.
+	// Fields are EVERY key the two tips dispute on the shard (MergeShard's
+	// verdict, sorted), set by seriesForks: the envelope's details.fields,
+	// which a rebase that never ran cannot report. With a Take they ride with
+	// upstream's shard; without one they are the operator's to set first —
+	// the removal and the sync alone would stop again, on them.
 	Fields []string
 
 	Local    []string // lineageOf on this checkout's side, ownMints only: what `furrow rm` must be given
@@ -242,7 +269,8 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 	if base == "" {
 		return ds, false
 	}
-	return ds, readDisputes(ctx, r, spec, base, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
+	read, _ = readDisputes(ctx, r, spec, base, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
+	return ds, read
 }
 
 // seriesForks is the check between the fetch and the rebase: the tasks this
@@ -256,25 +284,31 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 // rev-list when either side has nothing new: a fork takes a mint on each, so
 // with no commit ahead, or none behind, neither tree is read.
 //
-// Fails OPEN: a count or merge base git cannot give returns no dispute, and
-// the rebase reports what is wrong in its own words. What it does not see is
-// mintedSince's limits (a chain cut by `rm --force`, an occurrence whose body
-// opens with no `previous:` line) and anything a third clone publishes after
-// this fetch — the next sync from any clone sees that one, already published.
-// err is only ctx's: a cancelled read is not "no fork".
-func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeDispute, read bool, err error) {
+// What it does when it cannot read, case by case. An ahead/behind count or a
+// merge base git cannot give returns no dispute, and the pull goes on as it
+// did before the check existed (the rebase reports what is wrong in its own
+// words). An upstream occurrence shard that does not decode does NOT let the
+// pull through: the fork is known from the bodies and only who carries the
+// rule is not, so it is a stop with read false — a remedy without ids — and
+// undecoded names the shards. A cancelled ctx is err: not "no fork".
+//
+// What it does not see is mintedSince's limits (a chain cut by `rm --force`,
+// an occurrence whose body opens with no `previous:` line) and anything a
+// third clone publishes after this fetch — the next sync from any clone sees
+// that one, already published.
+func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeDispute, read bool, undecoded []string, err error) {
 	const local, upstream = "HEAD", "@{u}"
 	ahead, behind, tracked, aerr := r.AheadBehind(ctx)
 	if aerr != nil || !tracked || ahead == 0 || behind == 0 {
-		return nil, false, nil
+		return nil, false, nil, nil
 	}
 	base := r.MergeBase(ctx, local, upstream)
 	if base == "" {
-		return nil, false, nil
+		return nil, false, nil, nil
 	}
 	mintedLocal := mintedSince(ctx, r, spec, base, local)
 	if len(mintedLocal) == 0 {
-		return nil, false, nil
+		return nil, false, nil, nil
 	}
 	mintedUpstream := mintedSince(ctx, r, spec, base, upstream)
 	for _, id := range forkedFrom(mintedLocal, mintedUpstream) {
@@ -289,20 +323,19 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeD
 			}
 		default:
 			// The rebase's own test, on the two tips: ours is upstream's side.
-			_, fields, merr := core.MergeShard(core.ShardTask, r.FileAt(ctx, base, d.Path), theirs, mine)
-			if merr == nil && slices.Contains(fields, "closed") {
-				d.Take, d.Fields = true, fields
+			if _, fields, merr := core.MergeShard(core.ShardTask, r.FileAt(ctx, base, d.Path), theirs, mine); merr == nil {
+				d.Take, d.Fields = slices.Contains(fields, "closed"), fields
 			}
 		}
 		ds = append(ds, d)
 	}
 	if len(ds) > 0 {
-		read = readDisputes(ctx, r, spec, base, mintedLocal, mintedUpstream, ds)
+		read, undecoded = readDisputes(ctx, r, spec, base, mintedLocal, mintedUpstream, ds)
 	}
 	if ctx.Err() != nil {
-		return nil, false, ctx.Err()
+		return nil, false, nil, ctx.Err()
 	}
-	return ds, read, nil
+	return ds, read, undecoded, nil
 }
 
 // readDisputes fills in, for each dispute, what the two sides minted from the
@@ -311,8 +344,9 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeD
 //
 // read is false when the lineage would be a guess, and every field it sets is
 // then left empty: a cancelled ctx, or an upstream occurrence whose shard does
-// not decode (who carries the rule is unknown).
-func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool) {
+// not decode (who carries the rule is unknown) — undecoded lists those shards,
+// repo-relative, for the stop to name.
+func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool, undecoded []string) {
 	const local, upstream = "HEAD", "@{u}"
 	mintedLocal = ownMints(ctx, r, spec, upstream, mintedLocal)
 	read = true
@@ -338,10 +372,17 @@ func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, minte
 		}
 		d.Upstream = lineageOf(mintedUpstream, d.ID)
 		for _, id := range d.Upstream {
-			data, _ := taskShardAt(ctx, r, spec, upstream, id)
+			data, hot := taskShardAt(ctx, r, spec, upstream, id)
 			t, err := core.UnmarshalTask(data)
 			if data == nil || err != nil {
 				read = false
+				if data != nil {
+					path := core.TaskPath(id)
+					if !hot {
+						path = "archive/" + path
+					}
+					undecoded = append(undecoded, specJoin(spec, path))
+				}
 				continue
 			}
 			if t.Repeat != "" && t.Closed == nil {
@@ -357,7 +398,7 @@ func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, minte
 			ds[i] = closeDispute{ID: ds[i].ID, Path: ds[i].Path, Take: ds[i].Take, Apart: ds[i].Apart, Fields: ds[i].Fields}
 		}
 	}
-	return read
+	return read, undecoded
 }
 
 // occurrencesDetail is the sync-conflict envelope's `details.occurrences`: per

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -119,4 +120,97 @@ func TestFetchClassifiesItsFailures(t *testing.T) {
 			t.Errorf("Fetch from a remote that is gone = %v, want a terminal git-failed naming the fetch", err)
 		}
 	})
+}
+
+// ChangedBlobs names the blob behind every path a range touched, over several
+// pathspecs in one diff, and Blobs reads them in one process: the same bytes
+// FileAt gives per path (a file without a final newline, an empty one, a name
+// with a space), and a name git does not hold simply absent — it must not
+// shift the answers that follow it.
+func TestChangedBlobsAndBlobsReadWhatARangeAdded(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := initRepo(t, git)
+	write := func(name, content string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(msg string) string {
+		t.Helper()
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-q", "-m", msg)
+		return strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "HEAD"))
+	}
+	write("docs/old.md", "old\n")
+	write("docs/gone.md", "gone\n")
+	write("other/x.txt", "x\n")
+	base := commit("base")
+
+	added := map[string]string{
+		"docs/a.md":       "previous: [[t-x]]\n\n# a\n",
+		"docs/no newline": "tail",
+		"docs/empty.md":   "",
+		"notes/deep.txt":  "one\ntwo\n",
+	}
+	for name, content := range added {
+		write(name, content)
+	}
+	write("docs/old.md", "new\n")
+	write("other/x.txt", "y\n")
+	if err := os.Remove(filepath.Join(dir, "docs", "gone.md")); err != nil {
+		t.Fatal(err)
+	}
+	commit("one side's work")
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status := map[string]byte{}
+	missing := strings.Repeat("0", 40)
+	names := []string{missing}
+	changes := r.ChangedBlobs(ctx, base, "HEAD", "docs/", "notes/")
+	for _, c := range changes {
+		status[c.Path] = c.Status
+		if (c.Blob == "") != (c.Status == 'D') {
+			t.Errorf("%s (%c) carries blob %q; only a deletion has none", c.Path, c.Status, c.Blob)
+		}
+		if c.Blob != "" {
+			names = append(names, c.Blob)
+		}
+	}
+	wantStatus := map[string]byte{
+		"docs/a.md": 'A', "docs/no newline": 'A', "docs/empty.md": 'A', "notes/deep.txt": 'A', "docs/old.md": 'M', "docs/gone.md": 'D',
+	}
+	if !reflect.DeepEqual(status, wantStatus) {
+		t.Errorf("ChangedBlobs over docs/ and notes/ = %v, want %v", status, wantStatus)
+	}
+
+	blobs := r.Blobs(ctx, append(names, "HEAD:docs/gone.md", "HEAD:other/x.txt"))
+	for _, c := range changes {
+		if c.Status == 'D' {
+			continue
+		}
+		got, ok := blobs[c.Blob]
+		if !ok || string(got) != string(r.FileAt(ctx, "HEAD", c.Path)) {
+			t.Errorf("Blobs[%s] = %q (present %v), want what FileAt reads", c.Path, got, ok)
+		}
+		if want, isAdded := added[c.Path]; isAdded && string(got) != want {
+			t.Errorf("Blobs[%s] = %q, want %q", c.Path, got, want)
+		}
+	}
+	if got := string(blobs["HEAD:other/x.txt"]); got != "y\n" {
+		t.Errorf("Blobs by rev:path, after two names git does not hold = %q, want the file", got)
+	}
+	for _, name := range []string{missing, "HEAD:docs/gone.md"} {
+		if got, ok := blobs[name]; ok {
+			t.Errorf("Blobs[%s] = %q, want it absent", name, got)
+		}
+	}
 }

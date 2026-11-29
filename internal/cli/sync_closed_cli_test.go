@@ -221,7 +221,7 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 	for _, want := range []string{
 		"each minted an occurrence from the same task (" + id + ": " + mine + " here, " + theirs + " upstream)",
 		closedShard(id) + ": closed",
-		"nothing was rebased or stashed",
+		"no rebase is in progress and nothing is stashed",
 		"No furrow command sets the closed stamp",
 		"The steps are one unit, and sync holds to it: run after the checkout alone it stops again before rebasing, " +
 			"on the occurrences both sides still hold, and publishes nothing. In this order: (1) ",

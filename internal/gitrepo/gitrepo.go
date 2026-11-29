@@ -255,6 +255,89 @@ func (r *Repo) FileAt(ctx context.Context, rev, path string) []byte {
 	return []byte(out)
 }
 
+// BlobChange is one path that differs between two commits, with the id of the
+// blob the later one holds there ("" for a deletion).
+type BlobChange struct {
+	Status byte
+	Path   string
+	Blob   string
+}
+
+// ChangedBlobs is ChangedFiles over several pathspecs in one diff that also
+// names the blob `to` holds at each path (`git diff --raw`), so a caller that
+// has to READ what a side added can ask for it by object id (Blobs). Asking by
+// rev:path makes git walk the directory's whole tree once per name: on a board
+// of thousands of bodies that walk, not the process count, was what 300 added
+// tasks still cost. Same tree-diff semantics, --no-renames and best-effort
+// contract as ChangedFiles.
+func (r *Repo) ChangedBlobs(ctx context.Context, from, to string, pathspecs ...string) []BlobChange {
+	args := append([]string{"diff", "--raw", "--no-abbrev", "--no-renames", from + ".." + to, "--"}, pathspecs...)
+	out, _, err := runGit(ctx, r.git, r.top, args...)
+	if err != nil {
+		return nil
+	}
+	var changes []BlobChange
+	for _, l := range strings.Split(out, "\n") {
+		// ":<mode> <mode> <oid> <oid> <status>", a tab, the path.
+		meta, path, found := strings.Cut(l, "\t")
+		fields := strings.Fields(meta)
+		if !found || len(fields) != 5 || fields[4] == "" {
+			continue
+		}
+		c := BlobChange{Status: fields[4][0], Path: filepath.ToSlash(path)}
+		if c.Status != 'D' {
+			c.Blob = fields[3]
+		}
+		changes = append(changes, c)
+	}
+	return changes
+}
+
+// Blobs returns the bytes behind each name from ONE git process (`git
+// cat-file --batch`), keyed by the name as given: an object id (ChangedBlobs),
+// or anything git resolves to a blob, such as rev:path. For a read whose
+// count grows with what a side added — a FileAt per path is a process per
+// path (measured: 300 added tasks put 2 s on a sync). A name git cannot
+// resolve, or one that is no blob, is absent from the map. Same best-effort
+// contract as FileAt: a git failure returns nil, and output that does not
+// parse ends the read with what came before it.
+func (r *Repo) Blobs(ctx context.Context, names []string) map[string][]byte {
+	if len(names) == 0 {
+		return nil
+	}
+	out, err := runGitStdin(ctx, r.git, r.top, strings.Join(names, "\n")+"\n", "cat-file", "--batch")
+	if err != nil {
+		return nil
+	}
+	blobs := make(map[string][]byte, len(names))
+	for _, name := range names {
+		header, rest, found := strings.Cut(out, "\n")
+		if !found {
+			break
+		}
+		out = rest
+		// A name git cannot resolve answers "<name> missing" and no payload;
+		// the name may hold spaces, so the suffix is the test.
+		if strings.HasSuffix(header, " missing") {
+			continue
+		}
+		// "<oid> <type> <size>", then the bytes and one newline.
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			break
+		}
+		size, serr := strconv.Atoi(fields[2])
+		if serr != nil || size < 0 || size >= len(out) {
+			break
+		}
+		if fields[1] == "blob" {
+			blobs[name] = []byte(out[:size])
+		}
+		out = out[size+1:]
+	}
+	return blobs
+}
+
 // MergeBase returns the full sha of the two revs' best common ancestor (`git
 // merge-base a b`) — the point two sides of a diverged branch last agreed on,
 // and so the `from` that makes ChangedFiles answer "what did THIS side do" —
@@ -747,6 +830,20 @@ func runGitEnv(ctx context.Context, git, dir string, env []string, args ...strin
 	cmd.Stderr = &se
 	err = cmd.Run()
 	return so.String(), se.String(), err
+}
+
+// runGitStdin is runGit fed from a string on stdin, for the batch reads
+// (cat-file --batch takes its object names there). Only stdout comes back.
+func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (stdout string, err error) {
+	// #nosec G204 -- as runGitEnv: git from PATH, furrow-built arguments.
+	cmd := exec.CommandContext(ctx, git, append(gitConfig(), args...)...)
+	cmd.Dir = dir
+	cmd.Env = gitEnv()
+	cmd.Stdin = strings.NewReader(stdin)
+	var so strings.Builder
+	cmd.Stdout = &so
+	err = cmd.Run()
+	return so.String(), err
 }
 
 // gitConfig is the `-c` prelude every git call runs under: the operator's git

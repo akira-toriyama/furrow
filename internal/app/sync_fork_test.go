@@ -2,11 +2,16 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/gitrepo"
 	"github.com/akira-toriyama/furrow/v10/internal/gittest"
 )
 
@@ -116,5 +121,66 @@ func TestSyncUnreachableRemoteFailsInTheFetch(t *testing.T) {
 	}
 	if out := gittest.RunGit(t, git, cloneA, "status"); strings.Contains(out, "rebase") {
 		t.Errorf("a rebase is in progress after a failed fetch:\n%s", out)
+	}
+}
+
+// The fork check runs mintedSince on every pull with commits on both sides,
+// so its cost must not grow with what a side ADDED: it read each added body
+// with a git process of its own, and 300 local adds put two seconds on the
+// sync (review of #570). Counted here through a git that logs its calls: one
+// diff and one batched read, whatever the number of tasks.
+func TestMintedSinceSpawnsNoGitPerAddedTask(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the call-counting git is a POSIX shell script")
+	}
+	git := gittest.GitOrSkip(t)
+	dir := t.TempDir()
+	gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
+	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	const added = 40
+	for i := range added {
+		id := fmt.Sprintf("t-%05d", i)
+		body := "# task\n"
+		if i == 7 {
+			body = "previous: [[t-root]]\n\n# task\n"
+		}
+		for rel, content := range map[string]string{core.TaskPath(id): "{}\n", core.BodyPath(id): body} {
+			p := filepath.Join(dir, ".furrow", filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	gittest.RunGit(t, git, dir, "add", "-A")
+	gittest.RunGit(t, git, dir, "commit", "-q", "-m", "adds")
+
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	script := "#!/bin/sh\necho \"$*\" >>'" + calls + "'\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil { // #nosec G306 -- a test's executable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, err := gitrepo.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(calls, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	minted := mintedSince(context.Background(), r, ".furrow", "HEAD~1", "HEAD")
+	if len(minted) != 1 || !slices.Equal(minted["t-root"], []string{"t-00007"}) {
+		t.Errorf("mintedSince = %v, want the one occurrence among the %d adds", minted, added)
+	}
+	log, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(log), "\n"); n != 2 {
+		t.Errorf("mintedSince over %d added tasks ran git %d times, want 2 (one diff, one batched read):\n%s", added, n, log)
 	}
 }

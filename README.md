@@ -515,8 +515,11 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   and upstream each minted a different occurrence from one task — two closes
   of a repeating task, even in the same second, where nothing conflicts — a
   read-only check between the fetch and the rebase refuses with the same
-  `sync-conflict` and steps, having written nothing; a sync with the steps
-  half done stops again. What it cannot see: `furrow sync --help`.
+  `sync-conflict` and steps, leaving no rebase in progress and nothing
+  stashed; `details.fields` names every field the two sides dispute on that
+  task. The steps settle the fork — a field disputed on another task stops
+  the next sync with its own message — and a sync with them half done stops
+  again. What the check cannot see: `furrow sync --help`.
 
 A **successful** sync also prints the repo-scoped `revisit` summary — the
 `stale` task count (`furrow revisit` lists them), the box signals on a

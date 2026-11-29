@@ -87,7 +87,9 @@ func TestSyncSameSecondDoubleCloseStopsBeforeTheRebase(t *testing.T) {
 	}
 	for _, want := range []string{
 		"each minted an occurrence from the same task (" + id + ": " + mine + " here, " + theirs + " upstream)",
-		"so sync stopped before it; nothing was rebased or stashed, and your local sync commit is intact. Settle " + id + " on upstream's side. In this order: (1) ",
+		"so sync stopped before it; no rebase is in progress and nothing is stashed, and your local sync commit is intact. " +
+			"The steps settle the fork: a field the two sides set differently on another task is found only by the " +
+			"rebase, and stops the next sync with its own message. Settle " + id + " on upstream's side. In this order: (1) ",
 		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
 	} {
 		if !strings.Contains(fe.Msg, want) {
@@ -157,6 +159,78 @@ func TestSyncAfterTheCheckoutAloneStopsAgain(t *testing.T) {
 	}
 	c.follow(fe.Msg, "furrow rm "+mine+" --yes", "furrow sync")
 	c.wantSettled([]string{theirs}, mine)
+}
+
+// Both sides retitle the task differently and then close it in the same
+// second. The closes agree, so the shard is not taken from upstream — and the
+// stop named no field, so its steps (the removal, the sync) ran into a second
+// stop on the title (review of #570). The fork stop now reports every field
+// the two tips dispute on the forked task and says the field-wise sentence
+// first, as the rebase's mixed stop does; followed, it settles in one pass.
+func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
+	c := newCloseBoards(t)
+	id := c.seed("weekly")
+	c.on(c.a)
+	mustRun(t, "retitle", id, "plants upstream")
+	theirs := mintedBy(t, "done", id)[0]
+	mustRun(t, "sync")
+	c.sameInstant(c.b)
+	mustRun(t, "retitle", id, "plants mine")
+	mine := mintedBy(t, "done", id)[0]
+
+	fe := c.stop()
+	details, _ := fe.Details.(map[string]any)
+	fields, _ := details["fields"].(map[string][]string)
+	if len(fields) != 1 || !slices.Equal(fields[closedShard(id)], []string{"title"}) {
+		t.Errorf("details.fields = %v, want the title the two sides dispute on %s", details["fields"], id)
+	}
+	if want := "Decide " + closedShard(id) + ": title first: to take the other side's value, set it with a furrow " +
+		"command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the other side has " +
+		"to take it. Settle " + id + " on upstream's side. In this order: (1) "; !strings.Contains(fe.Msg, want) {
+		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
+	}
+	if strings.Contains(fe.Msg, "checkout @{u}") {
+		t.Errorf("the closes agree, and the message takes upstream's shard:\n%s", fe.Msg)
+	}
+
+	c.on(c.b)
+	mustRun(t, "retitle", id, "plants upstream")
+	c.follow(fe.Msg, "furrow rm "+mine+" --yes", "furrow sync")
+	c.wantSettled([]string{theirs}, mine)
+	if got := c.tasks(c.b)[id].Title; got != "plants upstream" {
+		t.Errorf("the title = %q, want the value both sides now agree on", got)
+	}
+}
+
+// Upstream's occurrence shard does not decode. The fork is still known — the
+// bodies say who minted what — so the sync stops rather than pull the fork
+// in; but who carries the rule upstream is not, so the remedy names no id.
+// It has to name the shard that is in the way: "could not name those tasks"
+// alone left the operator nothing to look at.
+func TestSyncForkStopNamesAnUpstreamShardThatDoesNotDecode(t *testing.T) {
+	c := newCloseBoards(t)
+	id := c.seed("weekly")
+	c.on(c.a)
+	theirs := mintedBy(t, "done", id)[0]
+	if err := os.WriteFile(filepath.Join(c.a, app.DirName, filepath.FromSlash(core.TaskPath(theirs))), []byte("{ not json\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, c.git, c.a, "add", "-A")
+	gittest.RunGit(t, c.git, c.a, "commit", "-q", "-m", "a close whose occurrence shard is broken")
+	gittest.RunGit(t, c.git, c.a, "push", "-q")
+	c.on(c.b)
+	mine := mintedBy(t, "done", id)[0]
+
+	fe := c.stop()
+	if want := "upstream's " + closedShard(theirs) + " does not decode as a task"; !strings.HasSuffix(fe.Msg, want) {
+		t.Errorf("message does not end by naming the shard (%q):\n%s", want, fe.Msg)
+	}
+	if strings.Contains(fe.Msg, "furrow rm "+mine) || occurrences(t, fe) != nil {
+		t.Errorf("the remedy names ids, or details carry occurrences, though upstream's side was not read:\n%s\n%s", fe.Msg, mustJSON(fe.Details))
+	}
+	if tree := gittest.RunGit(t, c.git, c.b, "ls-tree", "-r", "--name-only", "HEAD"); strings.Contains(tree, theirs) {
+		t.Errorf("the stopped sync pulled upstream's broken %s in", theirs)
+	}
 }
 
 // A forked double close beside a title both sides set on ANOTHER task. The

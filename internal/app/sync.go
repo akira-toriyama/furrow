@@ -512,29 +512,41 @@ func (s *syncRun) pullOnce() error {
 // checkout and upstream each minted a different occurrence from one task
 // (seriesForks): sync-conflict, with the remedy closeRemedy words for either
 // stop and details in resolveRebaseStop's shape — paths (the forked tasks'
-// shards), fields (where the two tips dispute one, `closed` among them) and
-// occurrences. Nothing has been touched when it returns: no rebase to abort,
-// no autostash to probe for.
+// shards), fields (every field the two tips dispute on one) and occurrences.
+// A disputed field that does not ride with upstream's shard gets the
+// field-wise sentence first (decideFirst), as in the rebase's mixed stop:
+// without it the printed steps would end in a second stop, on that field.
+//
+// The steps settle the FORK. A field disputed on another task is found only
+// by the rebase, and the message says so rather than promise the sync.
+//
+// The check itself writes nothing — no rebase to abort, no autostash to probe
+// for — but the message claims that as a STATE, not a history: on the push
+// race's re-pull an earlier pull of the same run has already rebased.
 func (s *syncRun) refuseSeriesFork() error {
-	ds, read, err := seriesForks(s.ctx, s.r, s.spec)
+	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec)
 	if err != nil || len(ds) == 0 {
 		return err
 	}
 	s.p.Conflict = true
 	paths := make([]string, len(ds))
 	minted := make([]string, len(ds))
-	var fields map[string][]string
+	var fields, settable map[string][]string
 	for i, d := range ds {
 		paths[i] = d.Path
 		minted[i] = d.ID
 		if read {
 			minted[i] = fmt.Sprintf("%s: %s here, %s upstream", d.ID, strings.Join(d.Local, ", "), strings.Join(d.Upstream, ", "))
 		}
-		if len(d.Fields) > 0 {
-			if fields == nil {
-				fields = map[string][]string{}
-			}
-			fields[d.Path] = d.Fields
+		if len(d.Fields) == 0 {
+			continue
+		}
+		if fields == nil {
+			fields, settable = map[string][]string{}, map[string][]string{}
+		}
+		fields[d.Path] = d.Fields
+		if !d.Take {
+			settable[d.Path] = d.Fields
 		}
 	}
 	sort.Strings(paths)
@@ -548,13 +560,17 @@ func (s *syncRun) refuseSeriesFork() error {
 	if read {
 		details["occurrences"] = occurrencesDetail(ds)
 	}
-	return &core.Error{
-		Code: core.CodeInternal,
-		Kind: core.KindSyncConflict,
-		Msg: msg + "; nothing was rebased or stashed, and your local sync commit is intact. " +
-			closeRemedy(s.r.Toplevel(), ds, read),
-		Details: details,
+	msg += "; no rebase is in progress and nothing is stashed, and your local sync commit is intact. The steps settle " +
+		"the fork: a field the two sides set differently on another task is found only by the rebase, and stops the " +
+		"next sync with its own message. "
+	if len(settable) > 0 {
+		msg += decideFirst(settable)
 	}
+	msg += closeRemedy(s.r.Toplevel(), ds, read)
+	if len(undecoded) > 0 {
+		msg += ": upstream's " + strings.Join(undecoded, ", ") + " does not decode as a task"
+	}
+	return &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Msg: msg, Details: details}
 }
 
 // resolveRebaseStop settles a `pull --rebase` that stopped mid-way (stop is
@@ -661,9 +677,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		case len(settable) == 0:
 			msg += closeRemedy(r.Toplevel(), disputes, read)
 		default:
-			msg += "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
-				"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the " +
-				"other side has to take it. " + closeRemedy(r.Toplevel(), disputes, read)
+			msg += decideFirst(settable) + closeRemedy(r.Toplevel(), disputes, read)
 		}
 	}
 	if s.stranded {
@@ -748,6 +762,15 @@ func (p *SyncProgress) SyncSummary() string {
 		s += fmt.Sprintf(" foreign_files=%d", n)
 	}
 	return s
+}
+
+// decideFirst is the field-wise instruction said in front of closeRemedy when
+// a stop also disputes fields the steps do not take from upstream. One
+// sentence for both stops (the rebase's mixed one, the fork check's).
+func decideFirst(settable map[string][]string) string {
+	return "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
+		"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the " +
+		"other side has to take it. "
 }
 
 // describeConflictFields renders the refused shards for the error line:

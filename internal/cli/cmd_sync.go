@@ -186,13 +186,19 @@ func newSyncCmd() *cobra.Command {
 			"whole chain; `furrow unarchive <ids>` first for any you archived), then\n" +
 			"`furrow sync`, then the work redone on the task that carries the series\n" +
 			"upstream. When each side minted its own occurrence, this is the stop of step\n" +
-			"2's check: the same kind \"sync-conflict\" (exit 3), BEFORE the rebase —\n" +
-			"nothing rebased, stashed or written, details.paths the forked task's shard —\n" +
-			"and a sync run with the steps half done stops there again instead of\n" +
-			"publishing both. The check reads the `previous:` line furrow writes atop each\n" +
-			"minted body, since the two sides' merge base: it cannot see a chain cut by\n" +
-			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +
-			"later (lint is the net behind it). details.occurrences lists, per such task,\n" +
+			"2's check: the same kind \"sync-conflict\" (exit 3), BEFORE the rebase — no\n" +
+			"rebase in progress, nothing stashed, details.paths the forked task's shard,\n" +
+			"details.fields every field the two sides dispute on it (set those first, as\n" +
+			"above, unless the message takes the shard whole) — and a sync run with the\n" +
+			"steps half done stops there again instead of publishing both. The steps\n" +
+			"settle the FORK: a field disputed on another task is found only by the\n" +
+			"rebase, and stops the next sync with its own message. The check reads the\n" +
+			"`previous:` line furrow writes atop each minted body, since the two sides'\n" +
+			"merge base: it cannot see a chain cut by `rm --force`, an occurrence with no\n" +
+			"such line, or what a third clone pushes later (lint is the net behind it).\n" +
+			"With no merge base it does not run and the pull goes on as before; an\n" +
+			"occurrence shard upstream that does not decode still stops, the message\n" +
+			"naming that shard and no id. details.occurrences lists, per such task,\n" +
 			"what each side minted\n" +
 			"since the two diverged ({\"local\": [...], \"upstream\": [...]}; omitted when\n" +
 			"the histories cannot be read, and the message then names no id). sync never\n" +
