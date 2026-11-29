@@ -226,6 +226,11 @@ func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 			dropShardKey(t, broken, "due")
 			return []string{"done", "-q", "id:" + sound + "," + broken}
 		}},
+		{"set: a rule with no anchor to expand from", func(t *testing.T) []string {
+			sound, broken := weekly(t, "sound"), weekly(t, "broken")
+			dropShardKey(t, broken, "repeat_anchor")
+			return []string{"set", "-q", "id:" + sound + "," + broken, "-s", "done"}
+		}},
 		{"set: a row a preview tail marks refused", func(t *testing.T) []string {
 			open, undated := weekly(t, "weekly"), addTask(t, "undated")
 			return []string{"set", "-q", "id:" + open + "," + undated, "-s", "done", "--due-shift", "+7d"}
@@ -257,7 +262,8 @@ func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 }
 
 // dropShardKey hand-edits id's shard to lose key: the way to a state no write
-// path produces (a rule with no due), which a close refuses.
+// path produces (a rule with no due, or with no anchor), which a close
+// refuses.
 func dropShardKey(t *testing.T, id, key string) {
 	t.Helper()
 	path := filepath.Join(os.Getenv(app.EnvDir), "tasks", id+".json")
