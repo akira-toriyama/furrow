@@ -43,8 +43,9 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 // rides in Epic.Deps beside EpicDetail.Deps.
 //
 // Every field here is derived from the index the task was found in, so it costs
-// map lookups, not IO — EpicRef is the one exception (the epic store is a
-// separate read) and is filled only by the callers that hold it.
+// map lookups, not IO — with two exceptions, each filled only by the callers
+// that own the extra read: EpicRef and AnchorRef (the epic store) and
+// HandedOnTo (one body per candidate).
 type ShowItem struct {
 	Task core.Task
 	Body string
@@ -66,6 +67,12 @@ type ShowItem struct {
 	// BlockedBy is always non-nil ([] not null).
 	Actionable bool
 	BlockedBy  []string
+	// HandedOnTo is the occurrence this task's close handed its series on to
+	// (handedOnTo owns the derivation and its limits); nil when there is none.
+	// Filled only by the two reads behind `show` (ShowBatch, GetBatchArchived)
+	// and only when they carry bodies: the pointer is read off a body, and a
+	// body-less read is the one that opens no body file.
+	HandedOnTo *TaskRef
 }
 
 // GetBatch resolves a set of ids in one index load: the found tasks come back
@@ -197,6 +204,8 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 	}
 	out, missing := []ShowEntry{}, []string{}
 	doneIDs := a.doneSet(idx)
+	// One pool for the whole batch: it memoizes the candidate bodies it reads.
+	series := &seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: doneIDs}
 	seenRef, seenID := map[string]bool{}, map[string]bool{}
 	for _, ref := range refs {
 		if seenRef[ref] {
@@ -215,6 +224,13 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 				}
 			}
 			item := a.showItem(idx, t, body, doneIDs)
+			if withBody {
+				// The hot store alone, as the deps are: an occurrence archived
+				// ahead of its predecessor is not named, because finding it would
+				// cost every read of a closed task that never repeated a parse of
+				// the whole archive.
+				item.HandedOnTo = a.handedOnTo(t, series)
+			}
 			if t.Anchor != "" {
 				// Same best-effort rule as the epic title below.
 				if es, eerr := loadEpicsOnce(); eerr == nil {

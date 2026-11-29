@@ -537,8 +537,8 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // an undated box after this returns) and epic the resolved `-e` (nil =
 // untouched, "" = unfile), both resolved once by the caller (resolveAnchor,
 // resolveEpicOpt) so a batch cannot fan out into N epic reads; now is the
-// write's one instant (the lane's closed stamp and the caller's updated stamp
-// carry it alike).
+// write's one instant (the lane's closed stamp, the `created` of the
+// occurrence a close mints and the caller's updated stamp carry it alike).
 func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
 	t, _ := idx.Find(id)
 	before, err := core.MarshalTask(t)
@@ -615,10 +615,15 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	// instead of binding it onto the task it just closed, and an occurrence born
 	// beside `--add-label`/`-e` inherits the edited values rather than a
 	// pre-edit snapshot (which could leave it violating `epic-required`).
+	//
+	// At `now`, the instant applyLane stamped `closed` with above, never a
+	// second clock read: the occurrence's `created` equalling its predecessor's
+	// `closed` is what handedOnTo finds the occurrence by, and a second read
+	// broke it whenever a second boundary fell between the two.
 	var occurrence *pendingOccurrence
 	var report *RepeatReport
 	if o.Status != nil {
-		r, succ, rerr := a.planRepeat(idx, t, laneBefore, *o.Status, a.Clock.Now(), reserved)
+		r, succ, rerr := a.planRepeat(idx, t, laneBefore, *o.Status, now, reserved)
 		if rerr != nil {
 			return renumbered, nil, nil, rerr
 		}
