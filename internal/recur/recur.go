@@ -587,9 +587,14 @@ func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, err
 		// UNTIL is stored as a true instant and the library compares it against
 		// the occurrences it builds, so it is read in the same frame as they are —
 		// otherwise a bounded series loses (or gains) its last occurrence by the
-		// board zone's whole offset. The line on disk is untouched: it is rendered
+		// board zone's whole offset. Through anchorFrame, as the anchor is: a bare
+		// `until <day>` is that day's end, and on the day a zone skips its last
+		// second its clock (22:59:59 on America/Nuuk's 2027-03-27) is below the
+		// frame's 23:59:59 that day's occurrence is built at — read naked, the
+		// series ended a day short, and one bound the day before was refused as
+		// having nothing left. The line on disk is untouched: it is rendered
 		// from OrigOptions in Compile, never from a built rule.
-		opt.Until = naked(opt.Until, loc)
+		opt.Until = anchorFrame(opt.Until, loc)
 	}
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
@@ -714,16 +719,30 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 // clock (22:59:59 in America/Nuuk), and a reader that asked for 23:59:59
 // stopped seeing a bare date there: a due shifted onto that day and on again
 // kept 22:59:59, and a series bound on it ran as a timed one (t-qfbx).
+//
+// Wall's instant alone does not say either. On the day a zone REPEATS its last
+// hour (America/Santiago's 2026-04-04 runs 23:00 twice) two instants show
+// 23:59:59 and Wall names one of them, time.Date's choice. Both end that day —
+// the two passes of a repeated hour are one occurrence (naked) — so a clock of
+// 23:59:59 is an end of day at either pass, and Wall is asked only about the
+// clocks that are not: held to its instant, a due written at the other pass
+// (`--due 2026-04-04T23:59:59-04:00`) ran as a timed series.
 func DayEnd(t time.Time, loc *time.Location) bool {
 	loc = calendar(loc)
-	y, mo, d := t.In(loc).Date()
+	w := t.In(loc)
+	if h, m, s := w.Clock(); h == 23 && m == 59 && s == 59 {
+		return true
+	}
+	y, mo, d := w.Date()
 	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 23, 59, 59, 0, loc))
 }
 
 // anchorFrame is the anchor in the frame: naked, except that a bare date's end
 // of day (DayEnd) is the frame's 23:59:59 whatever clock the zone left that
 // day. A series bound on the day its last second is skipped then sits on the
-// lattice of one bound the day before, not on a 22:59:59 of its own.
+// lattice of one bound the day before, not on a 22:59:59 of its own. build
+// reads a rule's UNTIL through it too, so a bare `until <day>` is the frame
+// point that day's own occurrence is built at.
 func anchorFrame(anchor time.Time, loc *time.Location) time.Time {
 	if !DayEnd(anchor, loc) {
 		return naked(anchor, loc)

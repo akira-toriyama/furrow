@@ -392,6 +392,86 @@ func TestABareDateOnASkippedEveningIsStillABareDate(t *testing.T) {
 	}
 }
 
+// On the day a zone repeats its last hour two instants show 23:59:59 —
+// America/Santiago falls back at midnight on 2026-04-05, so Saturday's 23:00
+// hour runs twice — and a due written at either is that day's end. Told from
+// the one instant recur.Wall names, a series bound at the other ran timed: a
+// late close settled no day and handed the close's own day out (t-qfbx).
+func TestABareDateOnARepeatedEveningIsABareDateAtBothPasses(t *testing.T) {
+	scl, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skipf("no tzdata for America/Santiago: %v", err)
+	}
+	for _, due := range []string{"2026-04-04T23:59:59-03:00", "2026-04-04T23:59:59-04:00"} {
+		a, clk := newAppWith(at(time.Date(2026, 4, 1, 12, 0, 0, 0, scl)), zone(scl))
+		task := mustAddRepeating(t, a, "p", due, "daily", AddOpts{})
+		if got := task.Due.In(scl).Format(time.RFC3339); got != due {
+			t.Fatalf("--due %s binds %s — the fixture is wrong", due, got)
+		}
+		clk.t = time.Date(2026, 4, 7, 15, 0, 0, 0, scl)
+		_, rep, err := a.moveOne(task.ID, a.Cfg.DoneLane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep == nil || rep.Due == nil {
+			t.Fatalf("--due %s: the close minted nothing: %+v", due, rep)
+		}
+		settled := "nil"
+		if rep.Settled != nil {
+			settled = rep.Settled.In(scl).Format("2006-01-02")
+		}
+		if got, want := rep.Due.In(scl).Format(time.RFC3339), "2026-04-08T23:59:59-04:00"; got != want || settled != "2026-04-07" || rep.Skipped != 2 {
+			t.Errorf("--due %s closed 04-07 15:00: next %s, settled %s, skipped %d; want next %s, settled 2026-04-07, skipped 2",
+				due, got, settled, rep.Skipped, want)
+		}
+	}
+}
+
+// A bare `until <day>` runs through that day, the day a zone skips its last
+// second included: Nuuk's 2027-03-27 ends 22:59:59, and read by that clock the
+// until sat below the day's own occurrence — a daily series until that
+// Saturday completed on the Friday, and bound on the Friday it was refused as
+// having no occurrence after the first (t-qfbx).
+func TestAnUntilOnASkippedEveningRunsThroughThatDay(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	for _, c := range []struct {
+		first string
+		want  []string
+	}{
+		{"2027-03-25", []string{"03-25 23:59:59", "03-26 23:59:59", "03-27 22:59:59", "complete"}},
+		{"2027-03-26", []string{"03-26 23:59:59", "03-27 22:59:59", "complete"}},
+	} {
+		a, _ := newAppWith(at(time.Date(2027, 3, 20, 15, 0, 0, 0, nuuk)), zone(nuuk))
+		task, err := a.Add("u", AddOpts{Due: c.first, Repeat: "daily until 2027-03-27"})
+		if err != nil {
+			t.Errorf("--due %s --repeat 'daily until 2027-03-27' is refused: %v", c.first, err)
+			continue
+		}
+		got := []string{task.Due.In(nuuk).Format("01-02 15:04:05")}
+		for id := task.ID; len(got) < 6; {
+			_, rep, err := a.moveOne(id, a.Cfg.DoneLane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rep == nil || (!rep.Completed && (rep.Created == nil || rep.Due == nil)) {
+				t.Fatalf("--due %s: closing %s neither advanced nor completed the series: %+v", c.first, id, rep)
+			}
+			if rep.Completed {
+				got = append(got, "complete")
+				break
+			}
+			got = append(got, rep.Due.In(nuuk).Format("01-02 15:04:05"))
+			id = *rep.Created
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("--due %s --repeat 'daily until 2027-03-27':\n got %q\nwant %q", c.first, got, c.want)
+		}
+	}
+}
+
 // The day a late close settles is named by its end, and from UTC east
 // time.Date reads a skipped end of day on the NEXT day: closed on 2018-05-04,
 // the day North Korea's clocks went from 23:30 to midnight, a bare-date series

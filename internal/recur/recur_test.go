@@ -1341,6 +1341,59 @@ func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
 	}
 }
 
+// On the day a zone REPEATS its last hour two instants show 23:59:59, and Wall
+// names one of them. Both end the day: America/Santiago falls back at midnight
+// on 2026-04-05, so Saturday's 23:00 hour runs twice, and held to Wall's
+// instant a due written at the other pass was a timed one (t-qfbx).
+func TestBothPassesOfARepeatedLastSecondEndTheDay(t *testing.T) {
+	scl, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skipf("no tzdata for America/Santiago: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{"the first pass", time.Date(2026, 4, 5, 2, 59, 59, 0, time.UTC), "2026-04-04T23:59:59-03:00"},
+		{"the second pass", time.Date(2026, 4, 5, 3, 59, 59, 0, time.UTC), "2026-04-04T23:59:59-04:00"},
+	} {
+		if got := c.at.In(scl).Format(time.RFC3339); got != c.want {
+			t.Fatalf("%s reads %s in Santiago, want %s — the fixture is wrong", c.name, got, c.want)
+		}
+		if !DayEnd(c.at, scl) {
+			t.Errorf("DayEnd(%s) = false — %s of 23:59:59 is the end of 2026-04-04 too", c.want, c.name)
+		}
+	}
+}
+
+// A bare `until <day>` is that day's end, and on the day a zone skips its last
+// second that sits below the frame's 23:59:59, where the day's own occurrence
+// is built: read by its clock, `daily until 2027-03-27` in Nuuk ended on the
+// 26th, and bound on the 26th it had nothing after its first date (t-qfbx).
+func TestAnUntilOnASkippedEveningKeepsThatDaysOccurrence(t *testing.T) {
+	nuuk, err := time.LoadLocation("America/Nuuk")
+	if err != nil {
+		t.Skipf("no tzdata for America/Nuuk: %v", err)
+	}
+	fri := time.Date(2027, 3, 26, 23, 59, 59, 0, nuuk)
+	sat := Wall(2027, 3, 27, 23, 59, 59, 0, nuuk)
+	line := "FREQ=DAILY;UNTIL=" + sat.UTC().Format("20060102T150405Z")
+	if got := line; got != "FREQ=DAILY;UNTIL=20270328T005959Z" {
+		t.Fatalf("the rule is %s, want its UNTIL at 22:59:59 -02:00 — the fixture is wrong", got)
+	}
+	if err := Bindable(line, fri, nuuk); err != nil {
+		t.Errorf("bound on 2027-03-26, a daily rule until 2027-03-27 is refused: %v", err)
+	}
+	if next, ok, err := Next(line, fri, fri, nuuk); err != nil || !ok || !next.Equal(sat) {
+		t.Errorf("after 2027-03-26 the series hands out %s (ok=%v err=%v), want %s — the day it runs until",
+			next.Format(time.RFC3339), ok, err, sat.Format(time.RFC3339))
+	}
+	if next, ok, err := Next(line, fri, sat, nuuk); err != nil || ok {
+		t.Errorf("after 2027-03-27 the series hands out %s (ok=%v err=%v), want it complete", next.Format(time.RFC3339), ok, err)
+	}
+}
+
 // zoneNames is every zone name this machine's tzdata carries — read off the
 // zoneinfo tree, since package time lists none — behind the zones this file's
 // tests name, so a host with only GOROOT's database still sweeps those. An
@@ -1413,6 +1466,8 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	// The skipped ends of day: kept on their day, and of those the ones
 	// time.Date alone would have left on it.
 	daysKept, daysKeptByDate, daysGone := 0, 0, 0
+	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd).
+	endPasses := 0
 	fail := func(format string, args ...any) {
 		if wrong++; wrong <= 10 {
 			t.Errorf(format, args...)
@@ -1461,6 +1516,24 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 			if after < before {
 				for w := lo; w.Before(hi); w = w.Add(time.Minute) {
 					kept(w)
+				}
+				// A 23:59:59 the zone shows twice ends its day at both passes.
+				for end := time.Date(lo.Year(), lo.Month(), lo.Day(), 23, 59, 59, 0, time.UTC); end.Before(hi); end = end.AddDate(0, 0, 1) {
+					if end.Before(lo) {
+						continue
+					}
+					for _, off := range []int{before, after} {
+						pass := time.Unix(end.Unix()-int64(off), 0)
+						// Not that clock where a second change sits inside the span.
+						if !naked(pass, loc).Equal(end) {
+							continue
+						}
+						endPasses++
+						if !DayEnd(pass, loc) {
+							fail("%s: DayEnd(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
+								name, pass.In(loc).Format(time.RFC3339))
+						}
+					}
 				}
 				continue
 			}
@@ -1526,8 +1599,8 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	if wrong > 10 {
 		t.Errorf("and %d more", wrong-10)
 	}
-	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole",
-		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone)
+	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day",
+		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses)
 }
 
 // In the hour a zone repeats, both passes of 01:30 are the series' 01:30 — the
