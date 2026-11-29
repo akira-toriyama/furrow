@@ -39,10 +39,12 @@ var backticked = regexp.MustCompile("`[^`]*`")
 // guessed `furrow rm` list would delete the wrong tasks or leave a fork — but
 // what it still says has to be true and enough to act on: the checkout with
 // the real path, which tasks the removal is for, that an archived one is
-// restored first, and that none of it may be synced half done.
+// restored first, and that none of it may be synced half done — the fork check
+// stops a half-done sync only where it can read the histories, which is
+// exactly what failed here.
 func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 	t.Parallel()
-	ds := []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json"}}
+	ds := []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true}}
 	msg := closeRemedy("/boards/my board", ds, false)
 	for _, want := range []string{
 		"`git -C '/boards/my board' checkout @{u} -- .furrow/tasks/t-k3m9p.json`",
@@ -51,7 +53,8 @@ func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 		"restored with furrow unarchive first",
 		"takes with it anything edited or noted on them and any change this checkout made to the repeat rule " +
 			"before closing (the carrier upstream keeps its own rule: set it there if the change was meant)",
-		"publishes both sides' occurrences as open carriers of the one series, and nothing stops it",
+		"a run in between can publish both sides' occurrences as open carriers of the one series, which sync " +
+			"stops only where it can read what each side minted",
 		"sync could not name those tasks",
 	} {
 		if !strings.Contains(msg, want) {
@@ -72,15 +75,17 @@ func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 func TestCloseRemedyBackticksOnlyRunnableCommands(t *testing.T) {
 	t.Parallel()
 	full := closeDispute{
-		ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json",
+		ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true,
 		Local: []string{"t-own1", "t-own2"}, Archived: []string{"t-own1"}, Upstream: []string{"t-up"}, Carriers: []string{"t-up"},
 		Reverts: []string{"title"}, RevertsRead: true,
 	}
-	unread := closeDispute{ID: "t-other", Path: ".furrow/tasks/t-other.json"}
+	unread := closeDispute{ID: "t-other", Path: ".furrow/tasks/t-other.json", Take: true}
 	for name, msg := range map[string]string{
 		"read":           closeRemedy("/boards/my board", []closeDispute{full, unread}, true),
 		"not read":       closeRemedy("/boards/my board", []closeDispute{full, unread}, false),
-		"nothing minted": closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", RevertsRead: true}}, true),
+		"nothing minted": closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true, RevertsRead: true}}, true),
+		"shards agree":   closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Local: []string{"t-own1"}, Upstream: []string{"t-up"}}}, true),
+		"archived":       closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/archive/tasks/t-k3m9p.json", Apart: true}}, false),
 	} {
 		spans := backticked.FindAllString(msg, -1)
 		if len(spans) == 0 {

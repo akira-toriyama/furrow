@@ -4,10 +4,16 @@
 // upstream's shard, remove what the local close minted, sync, redo the work on
 // the task that carries the series upstream.
 //
-// Scope: a hot task that holds a `closed` stamp on BOTH sides. Every other
-// refusal over `closed` (one side reopened it, or bound a rule to it) is a
-// different race whose answer is not "upstream's shard", and keeps the
-// field-wise sentence.
+// Two stops feed the one remedy (closeRemedy), and neither words its own:
+//   - seriesForks, BEFORE the rebase: both sides minted different occurrences
+//     from one task. It is the only stop two closes in the SAME second get —
+//     their shards agree byte for byte and the two occurrences, shards with
+//     distinct random ids, rebase without a murmur.
+//   - closeDisputes, after a rebase stopped on `closed`: a hot task that holds
+//     a stamp on BOTH sides and did not fork (a side minted nothing). Every
+//     other refusal over `closed` (one side reopened it, or bound a rule to
+//     it) is a different race whose answer is not "upstream's shard", and
+//     keeps the field-wise sentence.
 //
 // Everything here READS — both sides as git has them committed, never the
 // working tree or the store — and words the result. Nothing is removed for the
@@ -113,14 +119,73 @@ var closeWrites = map[string]bool{
 	"status": true, "closed": true, "updated": true, "priority": true, "repeat": true, "repeat_anchor": true,
 }
 
-// closeDispute is one hot task both sides closed, read as what each side did
-// with it since the two diverged. Everything below Path is set only when
-// closeDisputes could read both sides.
+// forkedFrom lists the tasks both sides minted DIFFERENT occurrences from:
+// under one predecessor, local holds an id upstream lacks AND upstream holds
+// one local lacks. An occurrence both sides hold under the same id (a
+// cherry-pick) is no fork, nor is a predecessor only one side minted from.
+// Sorted.
+func forkedFrom(local, upstream map[string][]string) []string {
+	var out []string
+	for from, mine := range local {
+		theirs := upstream[from]
+		if slices.ContainsFunc(mine, func(id string) bool { return !slices.Contains(theirs, id) }) &&
+			slices.ContainsFunc(theirs, func(id string) bool { return !slices.Contains(mine, id) }) {
+			out = append(out, from)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// taskShardAt returns id's shard as rev holds it — the hot one, else the
+// archive's copy — and whether it is the hot one; nil when rev holds neither.
+func taskShardAt(ctx context.Context, r *gitrepo.Repo, spec, rev, id string) (data []byte, hot bool) {
+	if data = r.FileAt(ctx, rev, specJoin(spec, core.TaskPath(id))); data != nil {
+		return data, true
+	}
+	return r.FileAt(ctx, rev, specJoin(spec, "archive/"+core.TaskPath(id))), false
+}
+
+// ownMints is minted without the occurrences rev's tree holds too (a
+// cherry-pick, a commit both sides took from a third clone). Those are not
+// this side's to remove — a `furrow rm` of one would delete it for everyone —
+// and with them gone from the map lineageOf does not walk through them: what
+// was minted from a shared occurrence is that occurrence's own series.
+func ownMints(ctx context.Context, r *gitrepo.Repo, spec, rev string, minted map[string][]string) map[string][]string {
+	own := make(map[string][]string, len(minted))
+	for from, ids := range minted {
+		for _, id := range ids {
+			if data, _ := taskShardAt(ctx, r, spec, rev, id); data == nil {
+				own[from] = append(own[from], id)
+			}
+		}
+	}
+	return own
+}
+
+// closeDispute is one task both sides closed, read as what each side did with
+// it since the two diverged. ID, Path, Take, Apart and Fields are the stop's
+// own finding; everything below them is set only when readDisputes could read
+// both sides.
 type closeDispute struct {
 	ID   string
-	Path string // the conflicted shard, repo-relative
+	Path string // the task's shard, repo-relative
 
-	Local    []string // lineageOf on this checkout's side: what `furrow rm` must be given
+	// Take says upstream's shard has to be taken: both sides hold it hot and
+	// dispute `closed`, which no command sets. False for two closes in one
+	// second — the shards agree, and a checkout would only take back the
+	// other fields this checkout wrote.
+	Take bool
+	// Apart says a side archived or removed the task since the two diverged.
+	// Its shard then meets the other side's as delete-against-change, a path
+	// conflict no step printed here settles.
+	Apart bool
+	// Fields are the keys the two tips dispute on the shard (MergeShard's
+	// verdict, sorted), set by seriesForks for a Take: the envelope's
+	// details.fields, which a rebase that never ran cannot report.
+	Fields []string
+
+	Local    []string // lineageOf on this checkout's side, ownMints only: what `furrow rm` must be given
 	Archived []string // those of Local sitting in archive/: `furrow rm` refuses them until restored
 	Upstream []string // lineageOf on upstream's side
 	Carriers []string // the open tasks of Upstream that hold the repeat rule
@@ -140,10 +205,9 @@ type closeDispute struct {
 // upstream = @{u}. A shard that does not decode on a side is not known to be
 // closed there and is left to the field-wise sentence.
 //
-// read is false when the lineage would be a guess, and every field below Path
-// is then left empty: no merge base, a cancelled ctx, or an upstream occurrence
-// whose shard does not decode (who carries the rule is unknown). The caller
-// words the remedy without ids and omits details.occurrences.
+// read is false when the lineage would be a guess (readDisputes), and with no
+// merge base at all. The caller words the remedy without ids and omits
+// details.occurrences.
 func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shardConflict) (ds []closeDispute, read bool) {
 	const local, upstream = "HEAD", "@{u}"
 	taskAt := func(rev, path string) *core.Task {
@@ -167,7 +231,7 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 		if mine == nil || theirs == nil || mine.Closed == nil || theirs.Closed == nil {
 			continue
 		}
-		ds = append(ds, closeDispute{ID: strings.TrimSuffix(name, ".json"), Path: c.Path})
+		ds = append(ds, closeDispute{ID: strings.TrimSuffix(name, ".json"), Path: c.Path, Take: true})
 	}
 	if len(ds) == 0 {
 		return nil, false
@@ -178,12 +242,83 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 	if base == "" {
 		return ds, false
 	}
+	return ds, readDisputes(ctx, r, spec, base, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
+}
+
+// seriesForks is the check between the fetch and the rebase: the tasks this
+// checkout and upstream each minted a DIFFERENT occurrence from (forkedFrom)
+// since the two diverged, as disputes closeRemedy words. The rebase would
+// replay them into two open carriers of one series, and say nothing: the
+// occurrences are separate shards, and two closes in the same second leave the
+// closed task's own shard identical on both sides.
+//
+// It only reads; nothing is written, stashed or started. And it costs one
+// rev-list when either side has nothing new: a fork takes a mint on each, so
+// with no commit ahead, or none behind, neither tree is read.
+//
+// Fails OPEN: a count or merge base git cannot give returns no dispute, and
+// the rebase reports what is wrong in its own words. What it does not see is
+// mintedSince's limits (a chain cut by `rm --force`, an occurrence whose body
+// opens with no `previous:` line) and anything a third clone publishes after
+// this fetch — the next sync from any clone sees that one, already published.
+// err is only ctx's: a cancelled read is not "no fork".
+func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeDispute, read bool, err error) {
+	const local, upstream = "HEAD", "@{u}"
+	ahead, behind, tracked, aerr := r.AheadBehind(ctx)
+	if aerr != nil || !tracked || ahead == 0 || behind == 0 {
+		return nil, false, nil
+	}
+	base := r.MergeBase(ctx, local, upstream)
+	if base == "" {
+		return nil, false, nil
+	}
 	mintedLocal := mintedSince(ctx, r, spec, base, local)
+	if len(mintedLocal) == 0 {
+		return nil, false, nil
+	}
 	mintedUpstream := mintedSince(ctx, r, spec, base, upstream)
+	for _, id := range forkedFrom(mintedLocal, mintedUpstream) {
+		d := closeDispute{ID: id, Path: specJoin(spec, core.TaskPath(id))}
+		mine, mineHot := taskShardAt(ctx, r, spec, local, id)
+		theirs, theirsHot := taskShardAt(ctx, r, spec, upstream, id)
+		switch {
+		case !mineHot || !theirsHot:
+			d.Apart = true
+			if mine != nil && !mineHot {
+				d.Path = specJoin(spec, "archive/"+core.TaskPath(id))
+			}
+		default:
+			// The rebase's own test, on the two tips: ours is upstream's side.
+			_, fields, merr := core.MergeShard(core.ShardTask, r.FileAt(ctx, base, d.Path), theirs, mine)
+			if merr == nil && slices.Contains(fields, "closed") {
+				d.Take, d.Fields = true, fields
+			}
+		}
+		ds = append(ds, d)
+	}
+	if len(ds) > 0 {
+		read = readDisputes(ctx, r, spec, base, mintedLocal, mintedUpstream, ds)
+	}
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	return ds, read, nil
+}
+
+// readDisputes fills in, for each dispute, what the two sides minted from the
+// task since base and what taking upstream's shard would undo: local = HEAD
+// against upstream = @{u}, both as git has them committed.
+//
+// read is false when the lineage would be a guess, and every field it sets is
+// then left empty: a cancelled ctx, or an upstream occurrence whose shard does
+// not decode (who carries the rule is unknown).
+func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool) {
+	const local, upstream = "HEAD", "@{u}"
+	mintedLocal = ownMints(ctx, r, spec, upstream, mintedLocal)
 	read = true
 	for i := range ds {
 		d := &ds[i]
-		if from := r.FileAt(ctx, base, d.Path); len(from) > 0 {
+		if from := r.FileAt(ctx, base, d.Path); d.Take && len(from) > 0 {
 			mine := r.FileAt(ctx, local, d.Path)
 			changed, cerr := core.ChangedShardFields(from, mine)
 			differs, derr := core.ChangedShardFields(r.FileAt(ctx, upstream, d.Path), mine)
@@ -203,11 +338,9 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 		}
 		d.Upstream = lineageOf(mintedUpstream, d.ID)
 		for _, id := range d.Upstream {
-			t := taskAt(upstream, specJoin(spec, core.TaskPath(id)))
-			if t == nil {
-				t = taskAt(upstream, specJoin(spec, "archive/"+core.TaskPath(id)))
-			}
-			if t == nil {
+			data, _ := taskShardAt(ctx, r, spec, upstream, id)
+			t, err := core.UnmarshalTask(data)
+			if data == nil || err != nil {
 				read = false
 				continue
 			}
@@ -221,10 +354,10 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 	}
 	if !read {
 		for i := range ds {
-			ds[i] = closeDispute{ID: ds[i].ID, Path: ds[i].Path}
+			ds[i] = closeDispute{ID: ds[i].ID, Path: ds[i].Path, Take: ds[i].Take, Apart: ds[i].Apart, Fields: ds[i].Fields}
 		}
 	}
-	return ds, read
+	return read
 }
 
 // occurrencesDetail is the sync-conflict envelope's `details.occurrences`: per
@@ -239,41 +372,64 @@ func occurrencesDetail(ds []closeDispute) map[string]map[string][]string {
 	return out
 }
 
-// closeRemedy words the way out of ds. A backtick in its output opens a
-// command and nothing else: every backticked span is printed to be run as it
-// stands — the real toplevel, paths and ids, each one shell word (ShellQuote)
-// — so field names and patterns are written bare. The steps are in the only
-// order that works: upstream's shard first (the resolver settles a dispute
-// once the local tip agrees with upstream on it, SettleFromTip), an archived
-// occurrence restored before the removal that would otherwise refuse it, then
-// the sync that publishes it all. With read false no id can be named, and the
-// same way out is described in words that stay true without them.
+// closeRemedy words the way out of ds, for either stop (seriesForks,
+// closeDisputes). A backtick in its output opens a command and nothing else:
+// every backticked span is printed to be run as it stands — the real toplevel,
+// paths and ids, each one shell word (ShellQuote) — so field names and
+// patterns are written bare. The steps are in the only order that works:
+// upstream's shard first, for the tasks that need it (Take: the resolver
+// settles a dispute once the local tip agrees with upstream on it,
+// SettleFromTip), an archived occurrence restored before the removal that
+// would otherwise refuse it, then the sync that publishes it all. With read
+// false no id can be named, and the same way out is described in words that
+// stay true without them.
 func closeRemedy(top string, ds []closeDispute, read bool) string {
 	ids := make([]string, len(ds))
-	paths := make([]string, len(ds))
+	var paths, taken, apart []string
 	for i, d := range ds {
 		ids[i] = d.ID
-		paths[i] = ShellQuote(d.Path)
+		if d.Take {
+			paths = append(paths, ShellQuote(d.Path))
+			taken = append(taken, d.ID)
+		}
+		if d.Apart {
+			apart = append(apart, d.ID)
+		}
 	}
 	named := strings.Join(ids, ", ")
 	checkout := fmt.Sprintf("`git -C %s checkout @{u} -- %s`", ShellQuote(top), strings.Join(paths, " "))
-	intro := "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"
+	intro := "Settle " + named + " on upstream's side"
+	if len(taken) > 0 {
+		intro = "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"
+	}
+	sync := "`furrow sync`"
+	if len(apart) > 0 {
+		sync += " — which can still stop on " + strings.Join(apart, ", ") + ": a side archived or removed it, and its " +
+			"shard then conflicts as a path no step here settles, to resolve by hand"
+	}
 	if !read {
-		return intro + ". Do all of this before the next sync — one run after the checkout alone publishes both " +
-			"sides' occurrences as open carriers of the one series, and nothing stops it: " + checkout +
-			" puts upstream's shard in place of yours, whole, so any other field this checkout changed on " + named +
-			" goes back to upstream's value and has to be set again after the sync; then delete with furrow rm every " +
+		msg := intro + ". Do all of this before the next sync — a run in between can publish both sides' occurrences " +
+			"as open carriers of the one series, which sync stops only where it can read what each side minted: "
+		if len(taken) > 0 {
+			msg += checkout + " puts upstream's shard in place of yours, whole, so any other field this checkout " +
+				"changed on " + strings.Join(taken, ", ") + " goes back to upstream's value and has to be set again " +
+				"after the sync; then "
+		}
+		return msg + "delete with furrow rm every " +
 			"occurrence your own close minted (each task whose body opens with a previous: line naming " + named +
 			", and each one minted from those in turn; one you archived has to be restored with furrow unarchive " +
 			"first), which takes with it anything edited or noted on them and any change this checkout made to the " +
 			"repeat rule before closing (the carrier upstream keeps its own rule: set it there if the change was " +
-			"meant); then sync, and redo the work on the task " +
+			"meant); then " + sync + ", and redo the work on the task " +
 			"that carries the series upstream. sync could not name those tasks from the two sides' histories"
 	}
 
 	take := checkout + " puts upstream's shard in place of yours"
+	forked := false
 	for _, d := range ds {
+		forked = forked || len(d.Local) > 0 && len(d.Upstream) > 0
 		switch {
+		case !d.Take:
 		case !d.RevertsRead:
 			take += fmt.Sprintf(" — the whole shard, so any other field this checkout changed on %s goes back to "+
 				"upstream's value and has to be set again after the sync", d.ID)
@@ -282,8 +438,10 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 				"values and have to be set again after the sync", strings.Join(d.Reverts, ", "), d.ID)
 		}
 	}
-	steps := []string{take}
-	var minted, archived []string
+	var steps, minted, archived []string
+	if len(taken) > 0 {
+		steps = append(steps, take)
+	}
 	for _, d := range ds {
 		minted = append(minted, d.Local...)
 		archived = append(archived, d.Archived...)
@@ -292,17 +450,27 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		steps = append(steps, "`furrow unarchive "+strings.Join(archived, " ")+"` restores the ones you archived, "+
 			"which the removal refuses while they are archived")
 	}
+	// What a sync between the checkout and the removal does. With an occurrence
+	// minted on both sides seriesForks stops it; with upstream's side minting
+	// none there is no fork to see, and the local one is published.
 	unit := ""
+	switch {
+	case len(taken) == 0 || len(minted) == 0:
+	case forked:
+		unit = "The steps are one unit, and sync holds to it: run after the checkout alone it stops again before " +
+			"rebasing, on the occurrences both sides still hold, and publishes nothing. "
+	default:
+		unit = "The steps are one unit: a sync run after the checkout alone publishes the occurrences your own close " +
+			"minted, still open, and nothing stops it. "
+	}
 	if len(minted) > 0 {
-		unit = "The steps are one unit: a sync run after the checkout alone publishes two open carriers of the " +
-			"series, and nothing stops it. "
 		steps = append(steps, "`furrow rm "+strings.Join(minted, " ")+" --yes` deletes every occurrence your own "+
 			"close minted, along with anything edited or noted on them and any change this checkout made to the "+
 			"repeat rule before closing (the carrier upstream keeps its own rule: set it there if the change was "+
 			"meant) — work sync cannot see, which is why it "+
 			"leaves this step to you")
 	}
-	steps = append(steps, "`furrow sync`")
+	steps = append(steps, sync)
 	redo := make([]string, len(ds))
 	for i, d := range ds {
 		switch len(d.Carriers) {

@@ -508,9 +508,15 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   markers and your local sync commit survives; `details.paths` and
   `details.fields` name what needs a decision. No command sets `closed`, so
   for a task both sides closed the message prints the way out, runnable as it
-  stands and one unit: take upstream's whole shard, `furrow rm` the
-  occurrences your own close minted (`details.occurrences`), sync, redo the
-  work on upstream's task.
+  stands: take upstream's whole shard (when the closes differ), `furrow rm`
+  the occurrences your own close minted (`details.occurrences`), sync, redo
+  the work on upstream's task.
+- **A forked series stops the sync before the rebase.** When this checkout
+  and upstream each minted a different occurrence from one task — two closes
+  of a repeating task, even in the same second, where nothing conflicts — a
+  read-only check between the fetch and the rebase refuses with the same
+  `sync-conflict` and steps, having written nothing; a sync with the steps
+  half done stops again. What it cannot see: `furrow sync --help`.
 
 A **successful** sync also prints the repo-scoped `revisit` summary — the
 `stale` task count (`furrow revisit` lists them), the box signals on a
