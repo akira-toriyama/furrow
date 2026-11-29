@@ -74,9 +74,11 @@ func newConfigSetCmd() *cobra.Command {
 			"per series, and the same messages in --json's `repeat_warnings` (absent\n" +
 			"when there are none). Where one write puts the date back the note prints\n" +
 			"it: `furrow set <id> --due <day>` when only the due moved, and with\n" +
-			"`--repeat '<rule>'` when the anchor did (a COUNT starts over). It prints\n" +
-			"none, and says why, where the rule cannot be bound from that day or the\n" +
-			"board's layout needs `furrow upgrade` before this furrow may write a task.\n" +
+			"`--repeat '<rule>'` when the anchor did (a COUNT starts over). A rule that\n" +
+			"names its own days and does not land on that day gets the command with a\n" +
+			"`--repeat <rule>` placeholder to fill. It prints none, and says why, where\n" +
+			"the rule cannot be bound from that day or the board's layout needs\n" +
+			"`furrow upgrade` before this furrow may write a task.\n" +
 			"The list is read from the calendar the change replaces. On a board that\n" +
 			"declared none that is this machine's zone, which the notes name: a series\n" +
 			"bound from a machine in another zone cannot be told from here, and a\n" +
