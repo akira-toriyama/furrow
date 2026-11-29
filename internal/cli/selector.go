@@ -147,7 +147,8 @@ type previewTail struct {
 	remedy string // the human closing line when any row is refused
 }
 
-// The two answers a preview gives about a series, in `apply --dry-run`'s words.
+// The two answers a preview gives about a series: `apply --dry-run`'s
+// will_repeat / will_complete, worded for a row tag.
 const (
 	tagWillRepeat   = "would also create the next occurrence"
 	tagWillComplete = "would complete the series"
@@ -159,35 +160,26 @@ const (
 // under `series`. It is applied LAST, to the composed tail — composeTails
 // does not carry series.
 //
-// The answer of a row tail refuses is dropped. The app judges the same
-// refusals for `set`, but a refused row claiming an outcome is what a preview
-// must never print, so the renderer does not take that on trust.
-func withSeries(tail *previewTail, tasks []core.Task, series []app.SeriesPreview) *previewTail {
-	refused := map[string]bool{}
-	for _, id := range refusedRows(tail, tasks) {
-		refused[id] = true
+// Which rows answer is the app's call alone: the answers follow the write's
+// all-or-nothing rule there, so a write it can tell --yes would refuse arrives
+// here with none, and nothing is filtered again on this side.
+func withSeries(tail *previewTail, series []app.SeriesPreview) *previewTail {
+	if len(series) == 0 {
+		return tail
 	}
-	var kept []app.SeriesPreview
-	said := map[string]string{}
+	said := make(map[string]string, len(series))
 	for _, s := range series {
-		if refused[s.ID] {
-			continue
-		}
-		kept = append(kept, s)
 		said[s.ID] = tagWillRepeat
 		if s.WillComplete {
 			said[s.ID] = tagWillComplete
 		}
-	}
-	if len(kept) == 0 {
-		return tail
 	}
 	out := previewTail{}
 	if tail != nil {
 		out = *tail
 	}
 	own := out.tag
-	out.series = kept
+	out.series = series
 	out.tag = func(t *core.Task) string {
 		tag := ""
 		if own != nil {
@@ -257,10 +249,11 @@ func composeTails(tails ...*previewTail) *previewTail {
 
 // emitSelectPreview renders the would-be write without performing it —
 // archive's preview contract: JSON/NDJSON emit {dry_run: true, tasks} (an
-// OBJECT, distinguishable by dry_run from the apply's envelope array), human
-// mode lists the matches and names the re-run. action is the whole verb
-// phrase ("close", "move to ready", "set"); tail is nil for a write that has
-// nothing to add to the generic rendering.
+// OBJECT, distinguishable by dry_run from the apply's envelope array) plus
+// what the tail adds — the refused ids under its key, `moves`, `series` —
+// and human mode lists the matches and names the re-run. action is the whole
+// verb phrase ("close", "move to ready", "set"); tail is nil for a write that
+// has nothing to add to the generic rendering.
 func emitSelectPreview(a *app.App, action string, tasks []core.Task, tail *previewTail) {
 	if tasks == nil {
 		tasks = []core.Task{} // array shape, never null

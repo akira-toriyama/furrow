@@ -2,10 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
@@ -42,9 +45,9 @@ func closeBoard(t *testing.T) map[string]string {
 //
 // The set rows are the ones that can lie: the close rides edits that change
 // the answer in the same write, so each is answered from the task as that
-// write would leave it. A row the write refuses claims nothing; a write that
-// is refused (exit 2) mints nothing, and its other rows still say what they
-// would get, as a --due-shift row still names its landing.
+// write would leave it. A write the preview can tell --yes would refuse
+// (exit 2) makes nothing, so none of its rows answers — the rule
+// TestARefusedWriteAnnouncesNoSeriesOutcome pins.
 func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 	done := []string{"done", "-q", "SEL"}
 	set := func(flags ...string) []string {
@@ -90,14 +93,8 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 			map[string]string{"until": "complete", "weekly": "repeat"}, 0,
 		},
 		{"set: --clear-due on a repeating row is refused", []string{"weekly", "plain"}, set("--clear-due"), nil, 2},
-		{
-			"set: --repeat on an undated row is refused", []string{"undated", "plain"}, set("--repeat", "weekly"),
-			map[string]string{"plain": "repeat"}, 2,
-		},
-		{
-			"set: --due-shift on an undated row is refused", []string{"undated", "weekly"}, set("--due-shift", "+7d"),
-			map[string]string{"weekly": "repeat"}, 2,
-		},
+		{"set: --repeat on an undated row is refused", []string{"undated", "plain"}, set("--repeat", "weekly"), nil, 2},
+		{"set: --due-shift on an undated row is refused", []string{"undated", "weekly"}, set("--due-shift", "+7d"), nil, 2},
 		{"set: --anchor on a repeating row is refused", []string{"weekly"}, set("--anchor", "会場"), nil, 2},
 		{"set: --repeat on a closed row is refused", []string{"closed"}, set("--repeat", "weekly"), nil, 2},
 	}
@@ -196,6 +193,113 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The series answers follow the write's all-or-nothing rule: when any row of
+// the selection makes --yes refuse the write, nothing is written and nothing
+// minted, so NO row carries a tag and `series` is absent — whether or not a
+// preview tail marks the refusing row. The preview used to skip that row and
+// keep the others' answers: `set -s done --repeat "daily until <day>"` over a
+// row due after that day tagged its neighbour with a series outcome, and
+// --yes exited 2.
+func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
+	weekly := func(t *testing.T, title string) string {
+		return addTask(t, title, "--due", "2026-10-01", "--repeat", "weekly")
+	}
+	cases := []struct {
+		name string
+		seed func(t *testing.T) []string // seeds the board; returns the write, without --yes
+	}{
+		{"set: a rule one row cannot take", func(t *testing.T) []string {
+			late := addTask(t, "late", "--due", "2026-11-20", "--repeat", "daily")
+			ahead := addTask(t, "ahead", "--due", "2026-11-30", "--repeat", "daily")
+			return []string{"set", "-q", "id:" + late + "," + ahead, "-s", "done", "--repeat", "daily until 2026-11-29"}
+		}},
+		{"set: a rule bound onto a row already closed", func(t *testing.T) []string {
+			open, plain := weekly(t, "weekly"), addTask(t, "plain", "--due", "2026-10-01")
+			closed := addTask(t, "closed", "--due", "2026-10-01")
+			mustRun(t, "done", closed)
+			return []string{"set", "-q", "id:" + open + "," + plain + "," + closed, "-s", "done", "--repeat", "weekly"}
+		}},
+		{"done: a rule with no due to advance from", func(t *testing.T) []string {
+			sound, broken := weekly(t, "sound"), weekly(t, "broken")
+			dropShardKey(t, broken, "due")
+			return []string{"done", "-q", "id:" + sound + "," + broken}
+		}},
+		{"set: a row a preview tail marks refused", func(t *testing.T) []string {
+			open, undated := weekly(t, "weekly"), addTask(t, "undated")
+			return []string{"set", "-q", "id:" + open + "," + undated, "-s", "done", "--due-shift", "+7d"}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			freezeClock(t)
+			initStore(t)
+			args := c.seed(t)
+
+			human := mustRun(t, args...)
+			if strings.Contains(human, "would also create") || strings.Contains(human, "would complete the series") {
+				t.Errorf("a row of a write --yes refuses is tagged with a series outcome:\n%s", human)
+			}
+			if out := mustRun(t, append([]string{"--json"}, args...)...); strings.Contains(out, `"series"`) {
+				t.Errorf("a write --yes refuses carries `series`:\n%s", out)
+			}
+
+			before := shardSnapshot(t)
+			if fe, out := runErr(t, append(args, "--yes")...); fe == nil || fe.Code != core.CodeValidation {
+				t.Fatalf("--yes = %+v, want the write refused (exit 2):\n%s", fe, out)
+			}
+			if after := shardSnapshot(t); !reflect.DeepEqual(before, after) {
+				t.Errorf("the refused write changed the board:\nbefore %v\nafter  %v", before, after)
+			}
+		})
+	}
+}
+
+// dropShardKey hand-edits id's shard to lose key: the way to a state no write
+// path produces (a rule with no due), which a close refuses.
+func dropShardKey(t *testing.T, id, key string) {
+	t.Helper()
+	path := filepath.Join(os.Getenv(app.EnvDir), "tasks", id+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shard map[string]any
+	if err := json.Unmarshal(raw, &shard); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := shard[key]; !ok {
+		t.Fatalf("shard %s carries no %q:\n%s", id, key, raw)
+	}
+	delete(shard, key)
+	out, err := json.MarshalIndent(shard, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// shardSnapshot reads every task shard, by file name — what "nothing written"
+// is compared against: a changed shard and a minted one both show.
+func shardSnapshot(t *testing.T) map[string]string {
+	t.Helper()
+	dir := filepath.Join(os.Getenv(app.EnvDir), "tasks")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := make(map[string]string, len(entries))
+	for _, e := range entries {
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap[e.Name()] = string(raw)
+	}
+	return snap
 }
 
 // A close the write REFUSES announces no occurrence, on any surface that

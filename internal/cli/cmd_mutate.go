@@ -363,11 +363,14 @@ func newDoneCmd() *cobra.Command {
 			"whatever the board's mode (repeat-no-timezone).\n\n" +
 			"A selection's preview says which of the two a close would be, before\n" +
 			"anything is written: the row is tagged `would also create the next\n" +
-			"occurrence` or `would complete the series` (apply --dry-run's words), and\n" +
-			"the JSON preview carries `series` — one {id, will_repeat: true} or\n" +
-			"{id, will_complete: true} per such row, in selection order, the key absent\n" +
-			"when no row has one. Only a real close counts: a row already in the done\n" +
-			"lane says nothing, and neither does a close the write would refuse. The\n" +
+			"occurrence` or `would complete the series` (the answer apply --dry-run\n" +
+			"gives as will_repeat / will_complete), and the JSON preview carries\n" +
+			"`series` — one {id, will_repeat: true} or {id, will_complete: true} per\n" +
+			"such row, in selection order, the key absent when no row has one. Only a\n" +
+			"real close counts: a row already in the done lane says nothing. The\n" +
+			"answers follow the write's all-or-nothing rule: when the preview can tell\n" +
+			"that any selected row would make --yes refuse the write, no row is tagged\n" +
+			"and `series` is absent — a write that will not happen makes nothing. The\n" +
 			"`move` and `set` previews answer the same way when their lane is the done\n" +
 			"lane.",
 		Example: "  furrow done t-k3m9p\n" +
@@ -390,7 +393,7 @@ func newDoneCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "close", tasks, withSeries(nil, tasks, a.ClosePreview(tasks, a.Cfg.DoneLane)))
+					emitSelectPreview(a, "close", tasks, withSeries(nil, a.ClosePreview(tasks, a.Cfg.DoneLane)))
 					return nil
 				}
 				if len(tasks) == 0 {
@@ -459,7 +462,8 @@ func newMoveCmd() *cobra.Command {
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
 			"--yes ({dry_run: true, tasks} in JSON — plus, when <lane> is the done\n" +
 			"lane, what each close would do to its series: the row tag and `series`\n" +
-			"of `furrow done --help`), applies as the same single\n" +
+			"of `furrow done --help`, neither on any row when one row's close would\n" +
+			"make --yes refuse the write), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
 			"refuses to combine with ids or --expect-updated (exit 2) — the full\n" +
 			"contract is spelled out in `furrow done --help`.",
@@ -494,7 +498,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "move to "+lane, tasks, withSeries(nil, tasks, a.ClosePreview(tasks, lane)))
+					emitSelectPreview(a, "move to "+lane, tasks, withSeries(nil, a.ClosePreview(tasks, lane)))
 					return nil
 				}
 				if len(tasks) == 0 {

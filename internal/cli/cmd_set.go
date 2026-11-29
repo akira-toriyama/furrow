@@ -85,9 +85,11 @@ func newSetCmd() *cobra.Command {
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls. The\n" +
 			"selection previews until --yes ({dry_run: true, tasks} in JSON — plus the\n" +
-			"rows the apply would refuse under `refused`, and with --due-shift each\n" +
-			"landing under `moves` {id, from, to}; a flag the apply would refuse on its\n" +
-			"own, like a box or rule that does not resolve, is exit 2 before any\n" +
+			"rows the apply would refuse under `refused`, with --due-shift each\n" +
+			"landing under `moves` {id, from, to}, and with -s naming the done lane\n" +
+			"what each close would do to its series under `series`; a flag the apply\n" +
+			"would refuse on its own, like a box or rule that does not resolve, is\n" +
+			"exit 2 before any\n" +
 			"preview — except an --anchor box with no day yet, which the apply judges\n" +
 			"after every row, so a row the preview marks refused shows first), applies\n" +
 			"as the same single all-or-nothing write, matches-nothing is exit 0 with a\n" +
@@ -101,9 +103,11 @@ func newSetCmd() *cobra.Command {
 			"(the row tag and JSON `series` of `furrow done --help`), answered from\n" +
 			"the task as THIS write would leave it: --clear-repeat ends the series\n" +
 			"and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
-			"from a row that carried none, too — a --due or --due-shift moves the\n" +
-			"due the next occurrence is counted from, and a refused row says\n" +
-			"nothing. An explicit id list\n" +
+			"from a row that carried none, too — and a --due or --due-shift moves\n" +
+			"the due the next occurrence is counted from. The answers follow the\n" +
+			"write's all-or-nothing rule: when the preview can tell that any row\n" +
+			"would make --yes refuse the write, no row is tagged and `series` is\n" +
+			"absent. An explicit id list\n" +
 			"gets that preview through `-q 'id:<a>,<b>'` — under the board scope,\n" +
 			"so add -r '' to see every id the id form would write; there is no\n" +
 			"dry-run flag on the id form. A `set` that wrote a due echoes it on the\n" +
@@ -341,7 +345,7 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 		// `-s done` closes like `done` does, so its preview owes the same
 		// answer about each series — from the task as THIS write would leave
 		// it, which only the app can say (SetClosePreview).
-		emitSelectPreview(a, "set", tasks, withSeries(tail, tasks, a.SetClosePreview(tasks, o)))
+		emitSelectPreview(a, "set", tasks, withSeries(tail, a.SetClosePreview(tasks, o)))
 		return nil, true, nil
 	}
 	if len(tasks) == 0 {
