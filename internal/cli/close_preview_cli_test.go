@@ -202,6 +202,11 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 // keep the others' answers: `set -s done --repeat "daily until <day>"` over a
 // row due after that day tagged its neighbour with a series outcome, and
 // --yes exited 2.
+//
+// bite-exempt: against the pull request's base every row passes — the base
+// previews no series outcome at all, so silence is what it already did. What
+// this pins is a regression inside the change: it fails on the branch's first
+// commit, and its no-anchor row under a `continue` in SetClosePreview.
 func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 	weekly := func(t *testing.T, title string) string {
 		return addTask(t, title, "--due", "2026-10-01", "--repeat", "weekly")
