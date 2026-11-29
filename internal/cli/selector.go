@@ -128,7 +128,8 @@ func taskIDs(tasks []core.Task) []string {
 // apply would REFUSE. A preview must not promise a write the apply will not
 // make, so with any refused row the count line says 0 will be written, the
 // closing line names the remedy instead of the re-run, and the JSON object
-// carries the refused ids under key beside {dry_run, tasks}.
+// carries the refused ids under key beside {dry_run, tasks}. A tail need not
+// refuse anything: the one a close carries (withSeries) only tags.
 type previewTail struct {
 	tag     func(*core.Task) string // per-row tag, after the due; "" for none
 	refused func(*core.Task) bool   // a row that makes --yes exit 2
@@ -136,10 +137,63 @@ type previewTail struct {
 	// before and after the write (a shifted due), emitted under `moves` as
 	// {id, from, to} — the human tag's arrow was the only place the preview
 	// said where a row would land, and an agent reads the object.
-	move   func(*core.Task) (from, to string, ok bool)
+	move func(*core.Task) (from, to string, ok bool)
+	// series is what the write would do to the series its rows carry, in
+	// selection order, emitted under `series` — the JSON twin of the sentence
+	// withSeries (its only writer) adds to tag.
+	series []app.SeriesPreview
 	key    string // JSON key for the refused ids
 	why    string // what such a row lacks ("carry no due to shift")
 	remedy string // the human closing line when any row is refused
+}
+
+// The two answers a preview gives about a series: `apply --dry-run`'s
+// will_repeat / will_complete, worded for a row tag.
+const (
+	tagWillRepeat   = "would also create the next occurrence"
+	tagWillComplete = "would complete the series"
+)
+
+// withSeries rides the app's series answers (ClosePreview, SetClosePreview)
+// on tail, which is nil for a write with no tail of its own: each answered
+// row's tag gains the sentence after the tail's own, and the answers go out
+// under `series`. It is applied LAST, to the composed tail — composeTails
+// does not carry series.
+//
+// Which rows answer is the app's call alone: the answers follow the write's
+// all-or-nothing rule there, so a write it can tell --yes would refuse arrives
+// here with none, and nothing is filtered again on this side.
+func withSeries(tail *previewTail, series []app.SeriesPreview) *previewTail {
+	if len(series) == 0 {
+		return tail
+	}
+	said := make(map[string]string, len(series))
+	for _, s := range series {
+		said[s.ID] = tagWillRepeat
+		if s.WillComplete {
+			said[s.ID] = tagWillComplete
+		}
+	}
+	out := previewTail{}
+	if tail != nil {
+		out = *tail
+	}
+	own := out.tag
+	out.series = series
+	out.tag = func(t *core.Task) string {
+		tag := ""
+		if own != nil {
+			tag = own(t)
+		}
+		switch {
+		case said[t.ID] == "":
+			return tag
+		case tag == "":
+			return said[t.ID]
+		}
+		return tag + "  " + said[t.ID]
+	}
+	return &out
 }
 
 // composeTails folds several flags' tails into one: every tag rides the row,
@@ -195,10 +249,11 @@ func composeTails(tails ...*previewTail) *previewTail {
 
 // emitSelectPreview renders the would-be write without performing it —
 // archive's preview contract: JSON/NDJSON emit {dry_run: true, tasks} (an
-// OBJECT, distinguishable by dry_run from the apply's envelope array), human
-// mode lists the matches and names the re-run. action is the whole verb
-// phrase ("close", "move to ready", "set"); tail is nil for a write that has
-// nothing to add to the generic rendering.
+// OBJECT, distinguishable by dry_run from the apply's envelope array) plus
+// what the tail adds — the refused ids under its key, `moves`, `series` —
+// and human mode lists the matches and names the re-run. action is the whole
+// verb phrase ("close", "move to ready", "set"); tail is nil for a write that
+// has nothing to add to the generic rendering.
 func emitSelectPreview(a *app.App, action string, tasks []core.Task, tail *previewTail) {
 	if tasks == nil {
 		tasks = []core.Task{} // array shape, never null
@@ -219,6 +274,9 @@ func emitSelectPreview(a *app.App, action string, tasks []core.Task, tail *previ
 			if len(moves) > 0 {
 				obj["moves"] = moves
 			}
+		}
+		if tail != nil && len(tail.series) > 0 {
+			obj["series"] = tail.series
 		}
 		emitObject(obj)
 		return
