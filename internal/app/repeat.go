@@ -19,11 +19,20 @@ import (
 // was the last occurrence". Created and Due are null exactly when Completed;
 // Skipped is reported either way, since a late close is what runs a bounded
 // series out.
+//
+// Settled is set ONLY when a bare-date series settled a day later than the
+// due's day, as that day's 23:59:59 in RFC 3339 UTC, and is null otherwise: a
+// close on or before the due's own day, and every timed series. That later
+// day is the day of the close (repeatWindow owns the rule; this only reports
+// it), so an occurrence on it is neither created nor counted in Skipped —
+// without the field a late close consumed it in silence (t-z2qt). The human
+// receipt ends `— settled through <day>` on the same condition.
 type RepeatReport struct {
 	Created   *string    `json:"created"` // the occurrence's id; null when the series ended
 	Due       *time.Time `json:"due"`     // the occurrence's promised instant; null when the series ended
 	Skipped   int        `json:"skipped"` // occurrences that lapsed between the one this close settled and the close
 	Completed bool       `json:"completed"`
+	Settled   *time.Time `json:"settled"` // the later day a bare-date close settled, at its 23:59:59; null otherwise
 }
 
 // bodyLinkLine matches a body's leading `[[t-xxxx]]` back-link and nothing else,
@@ -84,7 +93,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 	rule := t.Repeat
 	anchorUTC := *t.RepeatAnchor
 
-	after, lo, hi := a.repeatWindow(t, now)
+	after, lo, hi, settled := a.repeatWindow(t, now)
 	// What lapsed while the task sat open: the occurrences strictly between the
 	// one this close settles and the day (or instant) of the close — never the
 	// settled day's own point, never one still ahead. Reported on completion
@@ -98,7 +107,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 		return nil, nil, unexpandableRule(t.ID, err)
 	}
 	if !ok {
-		return &RepeatReport{Completed: true, Skipped: skipped}, nil, nil
+		return &RepeatReport{Completed: true, Skipped: skipped, Settled: settled}, nil, nil
 	}
 
 	// `reserved` carries the ids the SAME batch already handed out. The draw
@@ -143,7 +152,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 	// every blob into the shared board's git history once per occurrence,
 	// forever. `archive` leaves behind any asset a live body still references
 	// instead, so one copy serves the whole series.
-	return &RepeatReport{Created: &id, Due: &due, Skipped: skipped},
+	return &RepeatReport{Created: &id, Due: &due, Skipped: skipped, Settled: settled},
 		&pendingOccurrence{task: occurrence, body: occurrenceBody(body, t.ID)}, nil
 }
 
@@ -156,9 +165,11 @@ func unexpandableRule(id string, err error) error {
 }
 
 // repeatWindow is what a close settles and what it jumped: the instant the
-// search for the next occurrence starts from, and the open interval (lo, hi)
-// whose occurrences lapsed while the task sat open. It EXPANDS nothing and
-// writes nothing, so a dry run can ask the same question a close does.
+// search for the next occurrence starts from, the open interval (lo, hi)
+// whose occurrences lapsed while the task sat open, and settled — the later
+// day a bare-date close settled, nil whenever RepeatReport.Settled is null. It
+// EXPANDS nothing and writes nothing, so a dry run can ask the same question a
+// close does.
 //
 // Search from the occurrence being SETTLED, not from the wall clock. A bare
 // `--due 2026-09-11` binds 23:59:59 local, so a close at 14:32 that asked for
@@ -190,7 +201,7 @@ func unexpandableRule(id string, err error) error {
 // Day boundaries are the board's calendar. On a board that declares none,
 // WHICH day a close settles depends on the closing machine's zone — the
 // reason `lint` errors repeat-no-timezone on a shared board.
-func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time) {
+func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time, settled *time.Time) {
 	// The anchor is expanded in the BOARD's calendar so occurrences keep their
 	// wall clock (23:59:59 stays 23:59:59 across a DST boundary). recur takes
 	// that calendar as its own argument; the conversion here is for the clock
@@ -215,6 +226,12 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		// dropping the occurrence that fell at 23:59:59 the previous evening and
 		// under-reporting `skipped` by one.
 		hi = dayStart(settledDay.Year(), settledDay.Month(), settledDay.Day(), loc)
+		// after and lo are the same time.Date of their own days, so they differ
+		// exactly when the close settled a later day than the due's.
+		if after.After(lo) {
+			end := after.UTC()
+			settled = &end
+		}
 	} else {
 		after = now
 		if t.Due.After(after) {
@@ -222,7 +239,7 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		}
 		lo, hi = *t.Due, after
 	}
-	return after, lo, hi
+	return after, lo, hi, settled
 }
 
 // repeatPreview is what a DRY RUN can say about the series a close would
@@ -240,7 +257,7 @@ func (a *App) repeatPreview(t *core.Task, now time.Time) (creates, completes boo
 	if t.Repeat == "" || t.Due == nil || t.RepeatAnchor == nil {
 		return false, false
 	}
-	after, _, _ := a.repeatWindow(t, now)
+	after, _, _, _ := a.repeatWindow(t, now)
 	_, ok, err := recur.Next(t.Repeat, *t.RepeatAnchor, after, a.loc())
 	if err != nil {
 		return false, false
@@ -564,7 +581,7 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 		// for is not one it passed, and a date moved EARLIER passes nothing.
 		before := *t
 		before.Due = was
-		_, from, _ := a.repeatWindow(&before, now)
+		_, from, _, _ := a.repeatWindow(&before, now)
 		if passed, err = recur.CountBetween(t.Repeat, *t.RepeatAnchor, from, *t.Due, loc); err != nil {
 			return ""
 		}
@@ -572,7 +589,7 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 	if lands && passed == 0 {
 		return ""
 	}
-	after, _, _ := a.repeatWindow(t, now)
+	after, _, _, _ := a.repeatWindow(t, now)
 	next, more, err := recur.Next(t.Repeat, *t.RepeatAnchor, after, loc)
 	if err != nil {
 		return ""

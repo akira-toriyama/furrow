@@ -20,6 +20,12 @@ import (
 // which is deliberate and documented; the variant that also settled a timed
 // slot later that day, and the one that counted the settled day as skipped,
 // were refuted.
+//
+// Every case also pins what the report says it settled (t-z2qt): the close's
+// day exactly when a bare-date close falls on a later day than the due's —
+// the occurrence that day is neither created nor counted, so the report is
+// the only place it shows — and null for a close on or before the due's day
+// and for every timed series.
 func TestACloseSettlesTheWholeDayOfABareDateSeries(t *testing.T) {
 	at := func(y int, mo time.Month, d, h, m int) time.Time { return time.Date(y, mo, d, h, m, 0, 0, jst) }
 	eod := func(y int, mo time.Month, d int) time.Time { return time.Date(y, mo, d, 23, 59, 59, 0, jst) }
@@ -32,29 +38,32 @@ func TestACloseSettlesTheWholeDayOfABareDateSeries(t *testing.T) {
 		want        time.Time
 		wantSkipped int
 		completed   bool
+		settled     time.Time // the report's Settled; zero = null
 	}{
+		{"on time: the due's own day, so the report names no settled day", at(2026, 9, 11, 12, 0),
+			"2026-09-11", "daily", "", at(2026, 9, 11, 17, 0), eod(2026, 9, 12), 0, false, time.Time{}},
 		{"snoozed to earlier today, closed this afternoon", at(2026, 9, 11, 17, 20),
-			"2026-09-10", "daily", "2026-09-11T08:00", at(2026, 9, 11, 17, 20), eod(2026, 9, 12), 0, false},
+			"2026-09-10", "daily", "2026-09-11T08:00", at(2026, 9, 11, 17, 20), eod(2026, 9, 12), 0, false, time.Time{}},
 		{"the printed remedy: +1d, closed the next day", at(2026, 9, 11, 17, 20),
-			"2026-09-10", "daily", "+1d", at(2026, 9, 12, 18, 0), eod(2026, 9, 13), 0, false},
+			"2026-09-10", "daily", "+1d", at(2026, 9, 12, 18, 0), eod(2026, 9, 13), 0, false, time.Time{}},
 		{"+3d, closed early the same day: the snoozed-to day is the one settled", at(2026, 9, 11, 17, 19),
-			"2026-09-11", "daily", "+3d", at(2026, 9, 11, 17, 30), eod(2026, 9, 15), 0, false},
+			"2026-09-11", "daily", "+3d", at(2026, 9, 11, 17, 30), eod(2026, 9, 15), 0, false, time.Time{}},
 		{"snoozed, then late again: the snoozed day is settled, not skipped", at(2026, 9, 11, 17, 20),
-			"2026-09-10", "daily", "2026-09-12T17:20", at(2026, 9, 13, 10, 0), eod(2026, 9, 14), 0, false},
+			"2026-09-10", "daily", "2026-09-12T17:20", at(2026, 9, 13, 10, 0), eod(2026, 9, 14), 0, false, eod(2026, 9, 13)},
 		{"one afternoon late: tomorrow's, so the next afternoon is on time", at(2026, 9, 10, 12, 0),
-			"2026-09-10", "daily", "", at(2026, 9, 11, 16, 0), eod(2026, 9, 12), 0, false},
+			"2026-09-10", "daily", "", at(2026, 9, 11, 16, 0), eod(2026, 9, 12), 0, false, eod(2026, 9, 11)},
 		{"just past midnight settles the new day (deliberate, documented)", at(2026, 9, 10, 12, 0),
-			"2026-09-10", "daily", "", at(2026, 9, 11, 0, 10), eod(2026, 9, 12), 0, false},
+			"2026-09-10", "daily", "", at(2026, 9, 11, 0, 10), eod(2026, 9, 12), 0, false, eod(2026, 9, 11)},
 		{"weekly closed three Fridays late: next Friday, two lapsed", at(2026, 8, 21, 12, 0),
-			"2026-08-21", "weekly on fri", "", at(2026, 9, 11, 17, 25), eod(2026, 9, 18), 2, false},
+			"2026-08-21", "weekly on fri", "", at(2026, 9, 11, 17, 25), eod(2026, 9, 18), 2, false, eod(2026, 9, 11)},
 		{"yearly closed on the anniversary settles this year's", at(2025, 9, 13, 12, 0),
-			"2025-09-13", "yearly", "", at(2026, 9, 13, 16, 2), eod(2027, 9, 13), 0, false},
+			"2025-09-13", "yearly", "", at(2026, 9, 13, 16, 2), eod(2027, 9, 13), 0, false, eod(2026, 9, 13)},
 		{"a timed series is settled as written: tonight's slot stands", at(2026, 9, 11, 7, 0),
-			"2026-09-10T21:00", "daily", "2026-09-11T08:00", at(2026, 9, 11, 9, 0), at(2026, 9, 11, 21, 0), 0, false},
+			"2026-09-10T21:00", "daily", "2026-09-11T08:00", at(2026, 9, 11, 9, 0), at(2026, 9, 11, 21, 0), 0, false, time.Time{}},
 		{"a timed series closed late counts the slots that passed", at(2026, 9, 10, 8, 0),
-			"2026-09-10T09:00", "daily", "", at(2026, 9, 11, 16, 0), at(2026, 9, 12, 9, 0), 1, false},
+			"2026-09-10T09:00", "daily", "", at(2026, 9, 11, 16, 0), at(2026, 9, 12, 9, 0), 1, false, time.Time{}},
 		{"completion reports what lapsed", at(2026, 9, 11, 17, 20),
-			"2026-09-11", "daily until 2026-09-13", "", at(2026, 9, 15, 17, 0), time.Time{}, 2, true},
+			"2026-09-11", "daily until 2026-09-13", "", at(2026, 9, 15, 17, 0), time.Time{}, 2, true, eod(2026, 9, 15)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -82,6 +91,12 @@ func TestACloseSettlesTheWholeDayOfABareDateSeries(t *testing.T) {
 			}
 			if rep.Skipped != c.wantSkipped {
 				t.Errorf("skipped = %d, want %d", rep.Skipped, c.wantSkipped)
+			}
+			switch {
+			case c.settled.IsZero() && rep.Settled != nil:
+				t.Errorf("settled = %s, want null", rep.Settled.Format(time.RFC3339))
+			case !c.settled.IsZero() && (rep.Settled == nil || !rep.Settled.Equal(c.settled)):
+				t.Errorf("settled = %v, want %s", rep.Settled, c.settled.Format(time.RFC3339))
 			}
 		})
 	}
