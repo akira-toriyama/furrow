@@ -65,11 +65,7 @@ func closedShard(id string) string { return ".furrow/tasks/" + id + ".json" }
 // conflict syncs b, which must stop on id's `closed`, and returns the error.
 func (c *closeBoards) conflict(id string) *core.Error {
 	c.t.Helper()
-	c.on(c.b)
-	fe, stdout, stderr := execCLI(c.t, "", "sync")
-	if fe == nil || fe.Kind != core.KindSyncConflict {
-		c.t.Fatalf("sync = %+v, want sync-conflict\n%s%s", fe, stdout, stderr)
-	}
+	fe := c.stop()
 	details, _ := fe.Details.(map[string]any)
 	fields, _ := details["fields"].(map[string][]string)
 	if !slices.Contains(fields[closedShard(id)], "closed") {
@@ -203,6 +199,10 @@ func occurrences(t *testing.T, fe *core.Error) map[string]map[string][]string {
 // the real path and ids, and this runs them AS PRINTED: the sync goes through,
 // upstream's occurrence is the one live series, the local one — noted on,
 // which the message warns is lost — is gone.
+//
+// Since t-rkww the stop comes from the fork check, BEFORE the rebase: no
+// rebase is started to be aborted, and the one-unit sentence says what a
+// half-run now does (it stops again) instead of "nothing stops it".
 func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 	c := newCloseBoards(t)
 	id := c.seed("weekly")
@@ -213,11 +213,18 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 	mine := mintedBy(t, "done", id)[0]
 	mustRun(t, "note", mine, "half done on this machine")
 
+	rebases := c.rebases()
 	fe := c.conflict(id)
+	if got := c.rebases(); got != rebases {
+		t.Errorf("the stop left %d rebase entries in b's reflog; the check runs before any rebase", got-rebases)
+	}
 	for _, want := range []string{
+		"each minted an occurrence from the same task (" + id + ": " + mine + " here, " + theirs + " upstream)",
 		closedShard(id) + ": closed",
+		"no rebase is in progress and nothing is stashed",
 		"No furrow command sets the closed stamp",
-		"The steps are one unit: a sync run after the checkout alone publishes two open carriers of the series, and nothing stops it. In this order: (1) ",
+		"The steps are one unit, and sync holds to it: run after the checkout alone it stops again before rebasing, " +
+			"on the occurrences both sides still hold, and publishes nothing. In this order: (1) ",
 		"along with anything edited or noted on them and any change this checkout made to the repeat rule before " +
 			"closing (the carrier upstream keeps its own rule: set it there if the change was meant) — work sync cannot see",
 		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
@@ -268,24 +275,31 @@ func TestSyncClosedConflictRemovesTheWholeLocalLineage(t *testing.T) {
 	c.wantSettled([]string{theirs2}, mine1, mine2)
 }
 
-// The same stop also disputes a title on another task and on the closed one.
-// The field-wise instruction still stands for the other task and is said
-// first; the closed task's own title rides with upstream's shard, and the
-// message says so instead of asking for both.
+// bite-exempt: pins the rebase stop's unchanged message, on a double close
+// that forks nothing (both closes ran a bounded series out) now that a forked
+// one stops earlier. The same stop also disputes a title on another task and
+// on the closed one. The field-wise instruction still stands for the other
+// task and is said first; the closed task's own title rides with upstream's
+// shard, and the message says so instead of asking for both.
 func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 	c := newCloseBoards(t)
 	c.on(c.a)
 	other := addTask(t, "other")
-	id := c.seed("weekly")
+	first := c.seed("weekly for 2 times")
+	c.on(c.a)
+	id := mintedBy(t, "done", first)[0]
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "sync")
 	c.on(c.a)
 	mustRun(t, "retitle", other, "other upstream")
 	mustRun(t, "retitle", id, "plants upstream")
-	theirs := mintedBy(t, "done", id)[0]
+	mustRun(t, "done", id)
 	mustRun(t, "sync")
 	c.on(c.b)
 	mustRun(t, "retitle", other, "other mine")
 	mustRun(t, "retitle", id, "plants mine")
-	mine := mintedBy(t, "done", id)[0]
+	mustRun(t, "done", id)
 
 	fe := c.conflict(id)
 	for _, want := range []string{
@@ -296,14 +310,14 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 		}
 	}
-	if got := occurrences(t, fe); len(got) != 1 || !slices.Equal(got[id]["local"], []string{mine}) {
-		t.Errorf("details.occurrences = %v, want only the closed task's, local [%s]", got, mine)
+	if got := occurrences(t, fe); len(got) != 1 || got[id] == nil {
+		t.Errorf("details.occurrences = %v, want only the closed task's", got)
 	}
 
 	c.on(c.b)
 	mustRun(t, "retitle", other, "other upstream")
-	c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
-	c.wantSettled([]string{theirs}, mine)
+	c.follow(fe.Msg, c.checkout(id), "furrow sync")
+	c.wantSettled(nil)
 	tasks := c.tasks(c.b)
 	if got := tasks[other].Title; got != "other upstream" {
 		t.Errorf("other's title = %q, want the value both sides now agree on", got)

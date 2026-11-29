@@ -52,7 +52,7 @@ type shardConflict struct {
 	Fields []string
 }
 
-// resolveShardConflicts drives a rebase that PullRebase left stopped on
+// resolveShardConflicts drives a rebase that RebaseUpstream left stopped on
 // conflicts to completion, one stop at a time: every conflicted path must be a
 // shard whose two sides merge cleanly, or the whole attempt is given up (the
 // caller aborts the rebase, restoring the pre-pull board — a merge is

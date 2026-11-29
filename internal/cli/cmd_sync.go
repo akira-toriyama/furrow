@@ -155,7 +155,11 @@ func newSyncCmd() *cobra.Command {
 			"     (via = the parent-process chain), so a shared board's history says\n" +
 			"     which execution wrote it.\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
-			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
+			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it). Between\n" +
+			"     the two, a read-only check: when this checkout and upstream each minted\n" +
+			"     a DIFFERENT occurrence from the same repeating task, sync stops here\n" +
+			"     (see below) — the rebase would publish both as open carriers of one\n" +
+			"     series, and with two closes in the same second nothing in it conflicts\n" +
 			"  3. git push (one pull→push retry on non-fast-forward)\n\n" +
 			"A rebase stop on machine-written shards (tasks/, epics/, repos/ *.json, hot or\n" +
 			"archived) that both sides wrote in DIFFERENT fields is merged field by field —\n" +
@@ -173,15 +177,29 @@ func newSyncCmd() *cobra.Command {
 			"(`git show @{u}:<path>` in the board shows it) and re-run — the merge then\n" +
 			"keeps your other fields; to keep yours, the other side has to take it. The\n" +
 			"one exception is a task BOTH sides closed: no command sets `closed`, so it is\n" +
-			"settled by taking upstream's shard, and the message prints the steps with the\n" +
-			"real path and ids, runnable as they stand and to be run as ONE unit (a sync\n" +
-			"after the first alone publishes two open carriers of the series):\n" +
+			"settled on upstream's side, and the message prints the steps with the real\n" +
+			"path and ids, runnable as they stand:\n" +
 			"`git -C <board> checkout @{u} -- <path>` — the WHOLE shard, so the message\n" +
-			"names the fields you changed on the task that go back to upstream's values —\n" +
+			"names the fields you changed on the task that go back to upstream's values;\n" +
+			"printed only when the two closes differ (two in one second agree) —\n" +
 			"then `furrow rm <ids> --yes` for every occurrence your own close minted (the\n" +
 			"whole chain; `furrow unarchive <ids>` first for any you archived), then\n" +
 			"`furrow sync`, then the work redone on the task that carries the series\n" +
-			"upstream. details.occurrences lists, per such task, what each side minted\n" +
+			"upstream. When each side minted its own occurrence, this is the stop of step\n" +
+			"2's check: the same kind \"sync-conflict\" (exit 3), BEFORE the rebase — no\n" +
+			"rebase in progress, nothing stashed, details.paths the forked task's shard,\n" +
+			"details.fields every field the two sides dispute on it (set those first, as\n" +
+			"above, unless the message takes the shard whole) — and a sync run with the\n" +
+			"steps half done stops there again instead of publishing both. The steps\n" +
+			"settle the FORK: a field disputed on another task is found only by the\n" +
+			"rebase, and stops the next sync with its own message. The check reads the\n" +
+			"`previous:` line furrow writes atop each minted body, since the two sides'\n" +
+			"merge base: it cannot see a chain cut by `rm --force`, an occurrence with no\n" +
+			"such line, or what a third clone pushes later (lint is the net behind it).\n" +
+			"With no merge base it does not run and the pull goes on as before; an\n" +
+			"occurrence shard upstream that does not decode still stops, the message\n" +
+			"naming that shard and no id. details.occurrences lists, per such task,\n" +
+			"what each side minted\n" +
 			"since the two diverged ({\"local\": [...], \"upstream\": [...]}; omitted when\n" +
 			"the histories cannot be read, and the message then names no id). sync never\n" +
 			"removes an occurrence itself: it may hold edits and notes no shard shows. A\n" +
