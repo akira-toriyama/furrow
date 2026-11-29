@@ -563,6 +563,12 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	if len(p.PendingStash) > 0 {
 		details["pending_stash"] = p.PendingStash
 	}
+	// Read only now: the lineage is HEAD against @{u}, and until the abort
+	// HEAD was detached mid-rebase (no upstream to name, not the local tip).
+	disputes, read := closeDisputes(ctx, r, s.spec, unresolved)
+	if read {
+		details["occurrences"] = occurrencesDetail(disputes)
+	}
 	// Only claim the board was restored when it WAS. With the autostash
 	// stranded, the most dangerous moment is the one where the old wording
 	// was the most reassuring — the working tree is missing the very edits
@@ -571,10 +577,29 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		"(your local sync commit is intact). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictFields(fields) +
-			"); the rebase was aborted and the board restored (your local sync commit is intact). " +
-			"Decide those fields: to take the other side's value, set it with a furrow command on this checkout " +
-			"(`git -C <board> show @{u}:<path>` shows it) and re-run furrow sync — the merge then keeps your other " +
-			"fields; to keep yours, the other side has to take it. Shards that differ in other fields merge on their own"
+			"); the rebase was aborted and the board restored (your local sync commit is intact). "
+		// A task both sides closed is settled whole, by closeRemedy (no command
+		// sets `closed`); every other shard gets the field-wise sentence — and
+		// with no such task in the stop, the message is that sentence alone.
+		settable := make(map[string][]string, len(fields))
+		for path, fs := range fields {
+			settable[path] = fs
+		}
+		for _, d := range disputes {
+			delete(settable, d.Path)
+		}
+		switch {
+		case len(disputes) == 0:
+			msg += "Decide those fields: to take the other side's value, set it with a furrow command on this checkout " +
+				"(`git -C <board> show @{u}:<path>` shows it) and re-run furrow sync — the merge then keeps your other " +
+				"fields; to keep yours, the other side has to take it. Shards that differ in other fields merge on their own"
+		case len(settable) == 0:
+			msg += closeRemedy(r.Toplevel(), disputes, read)
+		default:
+			msg += "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
+				"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the " +
+				"other side has to take it. " + closeRemedy(r.Toplevel(), disputes, read)
+		}
 	}
 	if s.stranded {
 		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (your local sync commit is "+

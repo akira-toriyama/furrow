@@ -81,3 +81,31 @@ func TestUnlinkIDs(t *testing.T) {
 		t.Errorf("UnlinkIDs after a stray run = %q (n=%d), want %q (n=1)", got, n, want)
 	}
 }
+
+// bite-exempt: characterization. The pattern moved here from internal/app
+// unchanged (t-w8vh); this pins what its readers already relied on.
+func TestPreviousLink(t *testing.T) {
+	cases := []struct {
+		name, body, id string
+		ok             bool
+	}{
+		{"the link alone", "previous: [[t-k3m9p]]", "t-k3m9p", true},
+		{"above the prose", "previous: [[t-k3m9p]]\n\n# Chore\n", "t-k3m9p", true},
+		{"CRLF line ending", "previous: [[t-k3m9p]]\r\n# Chore\r\n", "t-k3m9p", true},
+		{"trailing blanks", "previous: [[t-k3m9p]] \t\n", "t-k3m9p", true},
+		{"a legacy numeric id", "previous: [[t-0042]]\n", "t-0042", true},
+		{"below the first line", "# Chore\nprevious: [[t-k3m9p]]\n", "", false},
+		{"after a blank first line", "\nprevious: [[t-k3m9p]]\n", "", false},
+		{"a bare leading link is the operator's", "[[t-k3m9p]]\n", "", false},
+		{"words after the link", "previous: [[t-k3m9p]] and more\n", "", false},
+		{"indented", " previous: [[t-k3m9p]]\n", "", false},
+		{"a BOM ahead of it", "\xef\xbb\xbfprevious: [[t-k3m9p]]\n", "", false},
+		{"an empty link", "previous: [[]]\n", "", false},
+		{"an empty body", "", "", false},
+	}
+	for _, c := range cases {
+		if id, ok := PreviousLink(c.body); id != c.id || ok != c.ok {
+			t.Errorf("%s: PreviousLink(%q) = %q, %v; want %q, %v", c.name, c.body, id, ok, c.id, c.ok)
+		}
+	}
+}

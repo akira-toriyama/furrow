@@ -17,6 +17,29 @@ func LinkPattern(idPrefix string) *regexp.Regexp {
 	return regexp.MustCompile(`\[\[(` + regexp.QuoteMeta(idPrefix) + `[0-9a-z]+)\]\]`)
 }
 
+// previousLine is the whole-line shape of the back-link a repeating task's
+// close opens its occurrence's body with. internal/app's occurrenceBody is the
+// only writer; every reader goes through PreviousLink, so the two cannot
+// disagree on what the line looks like.
+var previousLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
+
+// PreviousLink returns the id a body's leading `previous: [[<id>]]` line names
+// — the task whose close minted this occurrence. Only the FIRST line is read:
+// the same words further down are prose, and a bare leading `[[id]]` is an
+// operator's own pointer, not this link. The line is the only record of the
+// series' order (no shard field stores it), so it is matched whole and
+// anchored at the body's first byte: a UTF-8 BOM ahead of it reads as no link,
+// while a trailing CR (a CRLF checkout) is tolerated. The id is not checked
+// against [ids].prefix — a link that names nothing resolves to nothing.
+func PreviousLink(body string) (id string, ok bool) {
+	head, _, _ := strings.Cut(body, "\n")
+	m := previousLine.FindStringSubmatch(head)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // ExtractLinks returns the ids referenced via [[<id>]] in text, in first-seen
 // order and de-duplicated. re must be a LinkPattern. A bare id (no brackets) is
 // deliberately NOT a link — only the explicit [[...]] notation counts, so an
