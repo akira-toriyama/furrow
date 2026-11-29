@@ -42,7 +42,7 @@ type RepeatReport struct {
 // handedOnTo reads it back through the pattern occurrenceBody writes it by.
 var bodyLinkLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
 
-// repeatOnClose advances the series when a task carrying a recurrence rule is
+// planRepeat advances the series when a task carrying a recurrence rule is
 // about to enter the done lane, and reports what it did. It returns (nil, nil)
 // for every other write, which is almost all of them.
 //
@@ -65,52 +65,14 @@ var bodyLinkLine = regexp.MustCompile(`^previous: \[\[([^\]\s]+)\]\]\s*$`)
 // occurrence and its prose therefore come back PENDING, for the caller to flush
 // once the whole write is known to succeed.
 func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now time.Time, reserved map[string]bool) (*RepeatReport, *pendingOccurrence, error) {
-	// A TRANSITION into the done lane, not the mere fact of ending there. A task
-	// that is ALREADY closed cannot be closed again, and `set <closed-id> -s done
-	// --repeat X` would otherwise arm a rule and immediately spend it — minting a
-	// fresh occurrence on every invocation, from a task nothing is working on.
-	if lane != a.Cfg.DoneLane || was == a.Cfg.DoneLane || t.Repeat == "" {
-		return nil, nil, nil
+	step, err := a.planSeriesStep(t, was, lane, now)
+	if step == nil || err != nil {
+		return nil, nil, err
 	}
-	if a.Cfg.DefaultLane == a.Cfg.DoneLane {
-		// bindRepeat refuses this at bind time, but the board's config can change
-		// afterwards — and an occurrence born in the done lane is closed at birth
-		// holding a live rule, which kills the series in silence.
-		return nil, nil, core.Validationf(t.ID, "this board's default lane (%q) is its done lane, so the next occurrence would be closed at birth — fix [lanes].default, or drop the rule with `furrow set %s --clear-repeat`", a.Cfg.DefaultLane, t.ID)
+	if !step.more {
+		return &RepeatReport{Completed: true, Skipped: step.skipped, Settled: step.settled}, nil, nil
 	}
-	if t.Due == nil {
-		// Without a due there is nothing to advance FROM: the search would fall
-		// back to the wall clock and hand back the occurrence just closed, which
-		// is defect #1's failure mode with no signal at all. Only a shard furrow
-		// did not write can reach this; `lint` names it as repeat-invalid.
-		return nil, nil, core.Validationf(t.ID, "task %s carries a repeat rule with no due, so the occurrence being closed has no date to advance from — rebind it with `furrow set %s --repeat <rule> --due <date>`, or drop it with `furrow set %s --clear-repeat`", t.ID, t.ID, t.ID)
-	}
-	if t.RepeatAnchor == nil {
-		// Only reachable from a shard furrow did not write: every write path
-		// binds the two together. Refusing beats inventing an anchor, which
-		// would silently re-lattice the whole series on a guess.
-		return nil, nil, core.Validationf(t.ID, "task %s carries a repeat rule with no repeat_anchor, so the series has no start to expand from — rebind it with `furrow set %s --repeat <rule> --due <date>`, or drop it with `furrow set %s --clear-repeat`", t.ID, t.ID, t.ID)
-	}
-
-	rule := t.Repeat
-	anchorUTC := *t.RepeatAnchor
-
-	after, lo, hi, settled := a.repeatWindow(t, now)
-	// What lapsed while the task sat open: the occurrences strictly between the
-	// one this close settles and the day (or instant) of the close — never the
-	// settled day's own point, never one still ahead. Reported on completion
-	// too, since a late close is exactly what runs a bounded series out.
-	skipped, err := recur.CountBetween(rule, anchorUTC, lo, hi, a.loc())
-	if err != nil {
-		return nil, nil, unexpandableRule(t.ID, err)
-	}
-	next, ok, err := recur.Next(rule, anchorUTC, after, a.loc())
-	if err != nil {
-		return nil, nil, unexpandableRule(t.ID, err)
-	}
-	if !ok {
-		return &RepeatReport{Completed: true, Skipped: skipped, Settled: settled}, nil, nil
-	}
+	rule, anchorUTC := t.Repeat, *t.RepeatAnchor
 
 	// `reserved` carries the ids the SAME batch already handed out. The draw
 	// (uniqueIDExcluding) consults only stored ids — the index and archive/ — and
@@ -129,7 +91,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 		return nil, nil, err
 	}
 
-	due := next.UTC()
+	due := step.next.UTC()
 	// Everything carries over except what the close settles (closed, reviewed),
 	// what the rule computes (due), what belonged to THIS occurrence's run
 	// (deps — a satisfied edge is not a promise about the next cycle), and its
@@ -154,8 +116,72 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 	// every blob into the shared board's git history once per occurrence,
 	// forever. `archive` leaves behind any asset a live body still references
 	// instead, so one copy serves the whole series.
-	return &RepeatReport{Created: &id, Due: &due, Skipped: skipped, Settled: settled},
+	return &RepeatReport{Created: &id, Due: &due, Skipped: step.skipped, Settled: step.settled},
 		&pendingOccurrence{task: occurrence, body: occurrenceBody(body, t.ID)}, nil
+}
+
+// seriesStep is the DECISION a close makes about the series its task carries,
+// with nothing minted and nothing read from the store: whether an occurrence
+// follows and for when, and what lapsed on the way.
+type seriesStep struct {
+	more    bool       // an occurrence follows; false = the rule is spent and the close completes the series
+	next    time.Time  // that occurrence's promised instant; zero when !more
+	skipped int        // RepeatReport.Skipped
+	settled *time.Time // RepeatReport.Settled
+}
+
+// planSeriesStep decides what moving t from was into lane does to its series:
+// (nil, nil) when the write is not the close of a repeating task, an error
+// when the close is REFUSED. It is the ONE decision — planRepeat mints from it
+// and every preview reads it (repeatPreview for `apply --dry-run`,
+// ClosePreview and SetClosePreview for a selection) — so a preview and the
+// write it previews cannot disagree, a refusal included. A check added to the
+// close goes here, never beside a caller.
+func (a *App) planSeriesStep(t *core.Task, was, lane string, now time.Time) (*seriesStep, error) {
+	// A TRANSITION into the done lane, not the mere fact of ending there. A task
+	// that is ALREADY closed cannot be closed again, and `set <closed-id> -s done
+	// --repeat X` would otherwise arm a rule and immediately spend it — minting a
+	// fresh occurrence on every invocation, from a task nothing is working on.
+	if lane != a.Cfg.DoneLane || was == a.Cfg.DoneLane || t.Repeat == "" {
+		return nil, nil
+	}
+	if a.Cfg.DefaultLane == a.Cfg.DoneLane {
+		// bindRepeat refuses this at bind time, but the board's config can change
+		// afterwards — and an occurrence born in the done lane is closed at birth
+		// holding a live rule, which kills the series in silence.
+		return nil, core.Validationf(t.ID, "this board's default lane (%q) is its done lane, so the next occurrence would be closed at birth — fix [lanes].default, or drop the rule with `furrow set %s --clear-repeat`", a.Cfg.DefaultLane, t.ID)
+	}
+	if t.Due == nil {
+		// Without a due there is nothing to advance FROM: the search would fall
+		// back to the wall clock and hand back the occurrence just closed, which
+		// is defect #1's failure mode with no signal at all. Only a shard furrow
+		// did not write can reach this; `lint` names it as repeat-invalid.
+		return nil, core.Validationf(t.ID, "task %s carries a repeat rule with no due, so the occurrence being closed has no date to advance from — rebind it with `furrow set %s --repeat <rule> --due <date>`, or drop it with `furrow set %s --clear-repeat`", t.ID, t.ID, t.ID)
+	}
+	if t.RepeatAnchor == nil {
+		// Only reachable from a shard furrow did not write: every write path
+		// binds the two together. Refusing beats inventing an anchor, which
+		// would silently re-lattice the whole series on a guess.
+		return nil, core.Validationf(t.ID, "task %s carries a repeat rule with no repeat_anchor, so the series has no start to expand from — rebind it with `furrow set %s --repeat <rule> --due <date>`, or drop it with `furrow set %s --clear-repeat`", t.ID, t.ID, t.ID)
+	}
+
+	rule := t.Repeat
+	anchorUTC := *t.RepeatAnchor
+
+	after, lo, hi, settled := a.repeatWindow(t, now)
+	// What lapsed while the task sat open: the occurrences strictly between the
+	// one this close settles and the day (or instant) of the close — never the
+	// settled day's own point, never one still ahead. Reported on completion
+	// too, since a late close is exactly what runs a bounded series out.
+	skipped, err := recur.CountBetween(rule, anchorUTC, lo, hi, a.loc())
+	if err != nil {
+		return nil, unexpandableRule(t.ID, err)
+	}
+	next, ok, err := recur.Next(rule, anchorUTC, after, a.loc())
+	if err != nil {
+		return nil, unexpandableRule(t.ID, err)
+	}
+	return &seriesStep{more: ok, next: next, skipped: skipped, settled: settled}, nil
 }
 
 // unexpandableRule is the close's refusal of a stored rule the expander turns
@@ -244,27 +270,132 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 	return after, lo, hi, settled
 }
 
-// repeatPreview is what a DRY RUN can say about the series a close would
-// advance: whether an occurrence follows, or whether the series would end
-// there. Both false means there is nothing to say — the task does not repeat,
-// or its rule is one the close would REFUSE, and a preview promises nothing it
-// cannot expand.
+// repeatPreview is what a DRY RUN can say about the series a move of t from
+// was into lane would advance: whether an occurrence follows, or whether the
+// series would end there. Both false means there is nothing to say — the move
+// is not a close, the task does not repeat, or the close would be REFUSED, and
+// a preview promises nothing the write will not do.
 //
-// The presence of a rule is not the question, though it reads like one: a
-// bounded rule's LAST occurrence carries `repeat` exactly like every other, so
-// a preview that tested the field announced an occurrence the apply then did not
-// create. Expanding is free — recur.Next is pure, and the close runs the same
-// call over the same window.
-func (a *App) repeatPreview(t *core.Task, now time.Time) (creates, completes bool) {
-	if t.Repeat == "" || t.Due == nil || t.RepeatAnchor == nil {
+// It is the close's own decision (planSeriesStep), never a reading of the
+// fields: a bounded rule's LAST occurrence carries `repeat` exactly like every
+// other, so a preview that tested the field announced an occurrence the apply
+// then did not create.
+func (a *App) repeatPreview(t *core.Task, was, lane string, now time.Time) (creates, completes bool) {
+	step, err := a.planSeriesStep(t, was, lane, now)
+	if step == nil || err != nil {
 		return false, false
 	}
-	after, _, _, _ := a.repeatWindow(t, now)
-	_, ok, err := recur.Next(t.Repeat, *t.RepeatAnchor, after, a.loc())
+	return step.more, !step.more
+}
+
+// SeriesPreview is one entry of a selection preview's `series`: what the
+// previewed write would do to the series task ID carries. Exactly one of the
+// two is true; a task with nothing to say has no entry. The keys are
+// ApplyOutcome's, so `apply --dry-run` and a selection preview answer in one
+// vocabulary.
+type SeriesPreview struct {
+	ID           string `json:"id"`
+	WillRepeat   bool   `json:"will_repeat,omitempty"`
+	WillComplete bool   `json:"will_complete,omitempty"`
+}
+
+// ClosePreview is what moving tasks into lane (`done`, `move`) would do to the
+// series they carry: one entry per task whose series the write would advance
+// or end, in the order given. A lane that is not the done lane, a task already
+// in it and a task with no rule say nothing.
+//
+// The answers follow the write's all-or-nothing rule. When the close of ANY
+// task would be refused (planSeriesStep's error) --yes writes nothing, so no
+// task has an entry: a write that will not happen makes nothing.
+func (a *App) ClosePreview(tasks []core.Task, lane string) []SeriesPreview {
+	now := a.Clock.Now()
+	var out []SeriesPreview
+	for i := range tasks {
+		step, err := a.planSeriesStep(&tasks[i], tasks[i].Status, lane, now)
+		if err != nil {
+			return nil
+		}
+		out = appendSeriesStep(out, tasks[i].ID, step)
+	}
+	return out
+}
+
+// SetClosePreview is ClosePreview for a `set`, whose close can ride edits that
+// change the answer in the SAME write: --clear-repeat ends the series with
+// nothing minted, --repeat hands the NEW rule on (from a task that carried
+// none, too), and --due / --due-shift move the due the next occurrence is
+// counted from. So each task is answered AS THE WRITE WOULD LEAVE IT: a copy
+// goes through applySetSchedule — the step applySet itself runs before its
+// close — and then through the close's own decision.
+//
+// The answers follow the write's all-or-nothing rule, as ClosePreview's do:
+// when ANY task makes the write refuse — in the schedule step, in the close's
+// own decision, or by ending closed with a live rule (closedRuleErr) — --yes
+// writes nothing, so no task has an entry. Nor has any when the flags
+// themselves do not resolve. With --anchor none can: the pointer never sits
+// beside a rule.
+//
+// What is NOT judged is every refusal outside those three — a required label
+// stripped, a repo that does not resolve, a session guard. No selection
+// preview models them; they refuse the whole write, series included.
+func (a *App) SetClosePreview(tasks []core.Task, o SetOpts) []SeriesPreview {
+	if o.Status == nil {
+		return nil
+	}
+	due, err := a.resolveDue(o)
 	if err != nil {
-		return false, false
+		return nil
 	}
-	return ok, !ok
+	anchor, _, err := a.resolveAnchor(o)
+	if err != nil {
+		return nil
+	}
+	now := a.Clock.Now()
+	var out []SeriesPreview
+	for i := range tasks {
+		// The caller's row must come back untouched, and the two instants are
+		// the only fields the schedule step could reach through the copy.
+		t := tasks[i]
+		t.Due, t.RepeatAnchor = cloneTimep(t.Due), cloneTimep(t.RepeatAnchor)
+		// What applySet does that a close reads, in its order: the lane lands,
+		// the schedule is edited, the close consumes the rule it hands on, and
+		// the end state is judged.
+		t.Status = *o.Status
+		if a.applySetSchedule(&t, o, due, anchor) != nil {
+			return nil
+		}
+		step, err := a.planSeriesStep(&t, tasks[i].Status, *o.Status, now)
+		if err != nil {
+			return nil
+		}
+		if step != nil {
+			consumeRepeat(&t)
+		}
+		if a.closedRuleErr(&t) != nil {
+			return nil
+		}
+		out = appendSeriesStep(out, t.ID, step)
+	}
+	return out
+}
+
+// appendSeriesStep adds id's entry when its close decided something about a
+// series; step is nil for a write that is not the close of a repeating task.
+func appendSeriesStep(out []SeriesPreview, id string, step *seriesStep) []SeriesPreview {
+	if step == nil {
+		return out
+	}
+	return append(out, SeriesPreview{ID: id, WillRepeat: step.more, WillComplete: !step.more})
+}
+
+// cloneTimep copies an optional instant, so a scratch task shares no pointer
+// with the one it was copied from.
+func cloneTimep(p *time.Time) *time.Time {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // pendingOccurrence is a generated occurrence that has not been committed yet:

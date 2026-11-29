@@ -599,10 +599,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	case o.Effort != nil:
 		t.Effort = cloneIntp(o.Effort)
 	}
-	if err := a.applySetDue(t, o, due); err != nil {
-		return nil, nil, nil, err
-	}
-	if err := a.applySetSeries(t, o, anchor); err != nil {
+	if err := a.applySetSchedule(t, o, due, anchor); err != nil {
 		return nil, nil, nil, err
 	}
 	if epic != nil {
@@ -635,14 +632,8 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		}
 		report, occurrence = r, succ
 	}
-	// The end-state invariant, checked where the end state is known: a task that
-	// is closed cannot carry a live rule. `set -s done --repeat X` is fine — the
-	// close above consumed it and handed X to the occurrence — but `set
-	// <closed-id> --repeat X` would arm a rule on a task nothing will ever close
-	// again, the state `add -s done --repeat` already refuses, and it forks a
-	// series in two when the predecessor's own occurrence is still running.
-	if t.Repeat != "" && t.Status == a.Cfg.DoneLane {
-		return renumbered, nil, nil, core.Validationf(id, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", id, id, a.Cfg.DefaultLane)
+	if err := a.closedRuleErr(t); err != nil {
+		return renumbered, nil, nil, err
 	}
 	if err := a.stampIfChanged(t, before); err != nil {
 		return renumbered, nil, nil, err
@@ -709,6 +700,33 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 		return changes, nil
 	}
 	return nil, nil
+}
+
+// applySetSchedule is everything a set does to what a close reads — the due,
+// then the rule and the pointer bound to it — in the one order the write uses.
+// applySet runs it on the task and SetClosePreview on a copy, so the preview
+// of `set -s done` is answered from the same end state the close will see; an
+// edit that can change what a close does to a series belongs in here.
+func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor string) error {
+	if err := a.applySetDue(t, o, due); err != nil {
+		return err
+	}
+	return a.applySetSeries(t, o, anchor)
+}
+
+// closedRuleErr is a set's end-state invariant, asked where the end state is
+// known — after the close, which consumes the rule it hands on: a task that is
+// closed cannot carry a live rule. `set -s done --repeat X` is fine — the
+// close consumed it and handed X to the occurrence — but `set <closed-id>
+// --repeat X` would arm a rule on a task nothing will ever close again, the
+// state `add -s done --repeat` already refuses, and it forks a series in two
+// when the predecessor's own occurrence is still running. applySet refuses
+// with it, and SetClosePreview asks it of the same end state.
+func (a *App) closedRuleErr(t *core.Task) error {
+	if t.Repeat != "" && t.Status == a.Cfg.DoneLane {
+		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, a.Cfg.DefaultLane)
+	}
+	return nil
 }
 
 // applySetDue is the due half of applySet: clear, the caller's one resolved

@@ -266,9 +266,7 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		}
 	case dryRun:
 		out.Action, out.To = "moved", target
-		if target == a.Cfg.DoneLane && t.Status != a.Cfg.DoneLane {
-			out.WillRepeat, out.WillComplete = a.repeatPreview(t, a.Clock.Now())
-		}
+		out.WillRepeat, out.WillComplete = a.repeatPreview(t, t.Status, target, a.Clock.Now())
 	default:
 		moved, rep, err := a.moveOne(d.ID, target)
 		if err != nil {
