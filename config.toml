@@ -132,8 +132,10 @@ older_than_days = 30
 # anchor — so a row carries the date the board promised wherever it is read;
 # event stamps (created/updated/closed) stay in the reader's own zone.
 # Declaring or changing it rewrites no task: the stored instants are read in
-# the new zone, and furrow config set lists each bare-date series that zone
-# turns into a timed one, with the write that binds it on a bare date again.
+# the new zone, and furrow config set lists the series whose dates that moves,
+# as the calendar it replaces read them. On a board that declared none that is
+# the zone of the machine running the command, so a series bound from a machine
+# in another zone is not among them.
 # timezone = "Asia/Tokyo"
 
 [revisit]

@@ -66,15 +66,22 @@ func newConfigSetCmd() *cobra.Command {
 			"A board write rides the next `furrow sync` like every machine-written file.\n\n" +
 			"A write changes the config and never a task. Declaring or changing\n" +
 			"due.timezone therefore reads every stored due and repeat anchor in the new\n" +
-			"calendar from the next command on, and a series bound on a bare date whose\n" +
-			"anchor is not a day's end there is a timed series from then on: a close\n" +
-			"settles that instant, not a day. The write lists each one — a stderr note,\n" +
-			"and the same messages in --json's `repeat_warnings` (absent when there are\n" +
-			"none) — with the `furrow set <id> --due <day> --repeat '<rule>'` that binds\n" +
-			"it on a bare date again, where the rule can be bound from the day its due\n" +
-			"stood on (a COUNT starts over). An undeclared board was read in each\n" +
-			"machine's own zone, so the list is this machine's reading; declaring the\n" +
-			"zone the dates were typed in lists nothing.",
+			"calendar from the next command on, and the write lists the live series\n" +
+			"whose bare dates that moves: an anchor or a due that was a day's end and is\n" +
+			"now a clock, or the end of another day. A moved anchor makes the series a\n" +
+			"timed one (a close settles an instant, not a day) or counts it from another\n" +
+			"day; a moved due makes a close settle the day it reads now. One stderr note\n" +
+			"per series, and the same messages in --json's `repeat_warnings` (absent\n" +
+			"when there are none). Where one write puts the date back the note prints\n" +
+			"it: `furrow set <id> --due <day>` when only the due moved, and with\n" +
+			"`--repeat '<rule>'` when the anchor did (a COUNT starts over). It prints\n" +
+			"none, and says why, where the rule cannot be bound from that day or the\n" +
+			"board's layout needs `furrow upgrade` before this furrow may write a task.\n" +
+			"The list is read from the calendar the change replaces. On a board that\n" +
+			"declared none that is this machine's zone, which the notes name: a series\n" +
+			"bound from a machine in another zone cannot be told from here, and a\n" +
+			"declaration that lists nothing says so. Dropping the declaration says the\n" +
+			"series are read per machine again.",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
 			"  furrow config set alias.triage \"ls -s inbox\"\n" +

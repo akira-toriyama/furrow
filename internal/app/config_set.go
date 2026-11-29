@@ -24,10 +24,11 @@ type ConfigEdit struct {
 	Before  any      `json:"before"`
 	After   any      `json:"after"`
 	Changed []string `json:"changed"`
-	// RepeatWarnings names each series a change of the board's calendar turned
-	// from bare-date into timed (calendarChangeWarnings): the bare messages, as
-	// the task writes carry theirs under the same key, and absent when there are
-	// none — which is every write that is not a board's due.timezone changing.
+	// RepeatWarnings is what a change of the board's calendar owes about its
+	// series (calendarChangeWarnings): the ones whose dates moved, and what this
+	// machine could not tell. The bare messages, as the task writes carry theirs
+	// under the same key, and absent when there are none — which is every write
+	// that is not a board's due.timezone changing.
 	RepeatWarnings []string `json:"repeat_warnings,omitempty"`
 }
 
@@ -43,8 +44,8 @@ type ConfigEdit struct {
 //
 // It writes config.toml and never a shard. A due.timezone change therefore
 // re-reads every stored date in another calendar, and the edit lists the series
-// that turns from bare-date into timed (ConfigEdit.RepeatWarnings) instead of
-// rewriting them: which day each was meant for is the operator's to say.
+// whose bare dates that moves (ConfigEdit.RepeatWarnings) instead of rewriting
+// them: which day each was meant for is the operator's to say.
 func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if a.Dir == "" {
 		return nil, core.Internalf("config", "this store is not file-backed; there is no config.toml to edit")
@@ -78,12 +79,10 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 		return nil, err
 	}
 	// Read before the write, while this App still holds the calendar the board
-	// was read under. A no-op changes nothing and owes nothing.
+	// was read under.
 	var warns []string
-	if !res.Unchanged {
-		if next, _, err := config.LoadBytes([]byte(res.Doc), path); err == nil {
-			warns = a.calendarChangeWarnings(next)
-		}
+	if next, _, err := config.LoadBytes([]byte(res.Doc), path); err == nil {
+		warns = a.calendarChangeWarnings(next)
 	}
 	edit, err := finishConfigEdit(path, dotted, typed, res)
 	if err != nil {
