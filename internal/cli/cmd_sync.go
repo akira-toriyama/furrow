@@ -171,17 +171,22 @@ func newSyncCmd() *cobra.Command {
 			"decision and, per shard refused over a field, those fields (details.fields):\n" +
 			"to take the other side's value, set it on this checkout with a furrow command\n" +
 			"(`git show @{u}:<path>` in the board shows it) and re-run — the merge then\n" +
-			"keeps your other fields; to keep yours, the other side has to take it. No\n" +
-			"command sets `closed`, so a task refused over it is settled by taking\n" +
-			"upstream's shard, and the message prints the steps with the real path and\n" +
-			"ids, runnable as they stand: `git -C <board> checkout @{u} -- <path>`, then\n" +
-			"`furrow rm <ids> --yes` for every occurrence your own close of a repeating\n" +
-			"task minted (the whole chain, when you closed those too), then `furrow sync`,\n" +
-			"then the work redone on the task that carries the series upstream.\n" +
-			"details.occurrences lists, per such task, what each side minted since the two\n" +
-			"diverged ({\"local\": [...], \"upstream\": [...]}; omitted when the histories\n" +
-			"cannot be read, and the message then names no id). sync never removes an\n" +
-			"occurrence itself: it may hold edits and notes no shard shows. A co-writer's\n" +
+			"keeps your other fields; to keep yours, the other side has to take it. The\n" +
+			"one exception is a task BOTH sides closed: no command sets `closed`, so it is\n" +
+			"settled by taking upstream's shard, and the message prints the steps with the\n" +
+			"real path and ids, runnable as they stand and to be run as ONE unit (a sync\n" +
+			"after the first alone publishes two open carriers of the series):\n" +
+			"`git -C <board> checkout @{u} -- <path>` — the WHOLE shard, so the message\n" +
+			"names the fields you changed on the task that go back to upstream's values —\n" +
+			"then `furrow rm <ids> --yes` for every occurrence your own close minted (the\n" +
+			"whole chain; `furrow unarchive <ids>` first for any you archived), then\n" +
+			"`furrow sync`, then the work redone on the task that carries the series\n" +
+			"upstream. details.occurrences lists, per such task, what each side minted\n" +
+			"since the two diverged ({\"local\": [...], \"upstream\": [...]}; omitted when\n" +
+			"the histories cannot be read, and the message then names no id). sync never\n" +
+			"removes an occurrence itself: it may hold edits and notes no shard shows. A\n" +
+			"`closed` refused with a stamp on one side only (a close against a reopen, or\n" +
+			"against a newly bound rule) is not this case. A co-writer's\n" +
 			"fetch racing a ref/index lock during the pull is waited out with a bounded\n" +
 			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
 			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +

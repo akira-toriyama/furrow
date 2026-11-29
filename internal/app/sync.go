@@ -578,9 +578,9 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictFields(fields) +
 			"); the rebase was aborted and the board restored (your local sync commit is intact). "
-		// "Set it with a furrow command" holds for every field but `closed`,
-		// which no command sets: a shard disputed over it is settled whole, by
-		// closeRemedy, and only the other shards get the field-wise sentence.
+		// A task both sides closed is settled whole, by closeRemedy (no command
+		// sets `closed`); every other shard gets the field-wise sentence — and
+		// with no such task in the stop, the message is that sentence alone.
 		settable := make(map[string][]string, len(fields))
 		for path, fs := range fields {
 			settable[path] = fs

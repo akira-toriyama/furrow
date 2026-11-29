@@ -246,6 +246,36 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 	return out, true, nil
 }
 
+// ChangedShardFields lists the top-level keys whose value differs between two
+// versions of one shard — set, changed or removed — sorted. It is MergeShard's
+// own test for "this side changed the key" (compactValue), exposed for the
+// caller that must say what replacing a shard WHOLE takes with it. Both
+// versions must be given: an empty one reads as an object with no keys, and
+// every key of the other would be listed.
+func ChangedShardFields(from, to []byte) ([]string, error) {
+	f, err := rawObject(from)
+	if err != nil {
+		return nil, Validationf("", "shard is not a JSON object: %v", err)
+	}
+	t, err := rawObject(to)
+	if err != nil {
+		return nil, Validationf("", "shard is not a JSON object: %v", err)
+	}
+	var changed []string
+	for k := range t {
+		if !bytes.Equal(compactValue(f[k]), compactValue(t[k])) {
+			changed = append(changed, k)
+		}
+	}
+	for k := range f {
+		if _, kept := t[k]; !kept {
+			changed = append(changed, k)
+		}
+	}
+	sort.Strings(changed)
+	return changed, nil
+}
+
 // compactValue normalises a raw value for comparison: a hand-edit's whitespace
 // must not read as a change. nil (absent) stays nil; a value json cannot
 // compact is compared verbatim — it fails the canonicalizer later anyway.

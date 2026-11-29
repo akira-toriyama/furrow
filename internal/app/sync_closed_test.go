@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -32,18 +33,24 @@ func TestLineageOf(t *testing.T) {
 	}
 }
 
+var backticked = regexp.MustCompile("`[^`]*`")
+
 // When the two sides' histories cannot be read, the remedy names no id — a
 // guessed `furrow rm` list would delete the wrong tasks or leave a fork — but
 // what it still says has to be true and enough to act on: the checkout with
-// the real path, and which tasks the removal is for.
+// the real path, which tasks the removal is for, that an archived one is
+// restored first, and that none of it may be synced half done.
 func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 	t.Parallel()
 	ds := []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json"}}
 	msg := closeRemedy("/boards/my board", ds, false)
 	for _, want := range []string{
 		"`git -C '/boards/my board' checkout @{u} -- .furrow/tasks/t-k3m9p.json`",
+		"any other field this checkout changed on t-k3m9p goes back to upstream's value",
 		"every occurrence your own close minted",
-		"anything edited or noted on them goes with them",
+		"restored with furrow unarchive first",
+		"takes anything edited or noted on them with it",
+		"publishes both sides' occurrences as open carriers of the one series, and nothing stops it",
 		"sync could not name those tasks",
 	} {
 		if !strings.Contains(msg, want) {
@@ -57,38 +64,88 @@ func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 	}
 }
 
-// With no merge base to read the two sides from, closeDisputes still names
-// the disputed shard and says it could not read the rest — the envelope then
-// omits details.occurrences rather than carrying a guess. Only a HOT task
-// refused over `closed` is a dispute: `furrow rm` and the checkout are worded
-// for that store.
-func TestCloseDisputesWithoutAMergeBaseGuessesNothing(t *testing.T) {
+// A backtick in the remedy opens a command to run as it stands, and nothing
+// else: the first cut backticked a bare `furrow rm` and a `previous:` pattern
+// in the fallback, which a reader (or a script) lifting the backticked spans
+// would have run.
+func TestCloseRemedyBackticksOnlyRunnableCommands(t *testing.T) {
+	t.Parallel()
+	full := closeDispute{
+		ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json",
+		Local: []string{"t-own1", "t-own2"}, Archived: []string{"t-own1"}, Upstream: []string{"t-up"}, Carriers: []string{"t-up"},
+		Reverts: []string{"title"}, RevertsRead: true,
+	}
+	unread := closeDispute{ID: "t-other", Path: ".furrow/tasks/t-other.json"}
+	for name, msg := range map[string]string{
+		"read":           closeRemedy("/boards/my board", []closeDispute{full, unread}, true),
+		"not read":       closeRemedy("/boards/my board", []closeDispute{full, unread}, false),
+		"nothing minted": closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", RevertsRead: true}}, true),
+	} {
+		spans := backticked.FindAllString(msg, -1)
+		if len(spans) == 0 {
+			t.Errorf("%s: the remedy prints no command at all:\n%s", name, msg)
+		}
+		for _, span := range spans {
+			cmd := strings.Trim(span, "`")
+			runnable := (strings.HasPrefix(cmd, "git -C ") || strings.HasPrefix(cmd, "furrow ")) &&
+				!strings.ContainsAny(cmd, "<>") && len(strings.Fields(cmd)) > 2 || cmd == "furrow sync"
+			if !runnable {
+				t.Errorf("%s: %s is backticked and is not a command to run as it stands:\n%s", name, span, msg)
+			}
+		}
+	}
+}
+
+// closeDisputes takes only a HOT task that holds a `closed` stamp on BOTH
+// sides: a task one side reopened is a different race, an archived shard is
+// not what the steps are worded for. And with no merge base to read the two
+// sides from, it still names the dispute and says it read nothing — the
+// envelope then omits details.occurrences rather than carrying a guess.
+func TestCloseDisputesTakesOnlyADoubleCloseAndGuessesNothing(t *testing.T) {
 	t.Parallel()
 	git := gittest.GitOrSkip(t)
 	dir := t.TempDir()
 	gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
 	gittest.RunGit(t, git, dir, "config", "user.name", "t")
 	gittest.RunGit(t, git, dir, "config", "user.email", "t@e")
-	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	side := func(closedBoth, closedOneSide string) {
+		t.Helper()
+		for name, closed := range map[string]string{"t-k3m9p": closedBoth, "t-reopened": closedOneSide} {
+			p := filepath.Join(dir, ".furrow", "tasks", name+".json")
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(`{"id": "`+name+`", "closed": `+closed+"}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-q", "-m", "side")
+	}
+	// Upstream is an unrelated history: both tips resolve, no merge base.
+	gittest.RunGit(t, git, dir, "checkout", "-q", "--orphan", "up")
+	side(`"2026-11-02T09:00:00Z"`, `"2026-11-02T09:00:00Z"`)
+	gittest.RunGit(t, git, dir, "checkout", "-q", "--orphan", "main")
+	side(`"2026-11-02T09:05:00Z"`, "null")
+	gittest.RunGit(t, git, dir, "branch", "-q", "--set-upstream-to=up")
+
 	r, err := gitrepo.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cs := []shardConflict{
 		{Path: ".furrow/tasks/t-k3m9p.json", Fields: []string{"closed", "title"}},
+		{Path: ".furrow/tasks/t-reopened.json", Fields: []string{"closed"}},
 		{Path: ".furrow/tasks/t-other.json", Fields: []string{"title"}},
 		{Path: ".furrow/archive/tasks/t-old.json", Fields: []string{"closed"}},
 		{Path: ".furrow/bodies/t-k3m9p.md"},
 	}
 	ds, read := closeDisputes(context.Background(), r, ".furrow", cs)
-	if read {
-		t.Error("a branch with no upstream has no merge base: nothing was read")
+	if len(ds) != 1 || ds[0].ID != "t-k3m9p" {
+		t.Fatalf("disputes = %+v, want only the hot task closed on both sides", ds)
 	}
-	if len(ds) != 1 || ds[0].ID != "t-k3m9p" || !slices.Equal(ds[0].Others, []string{"title"}) {
-		t.Fatalf("disputes = %+v, want the one hot task refused over closed, with its other field", ds)
-	}
-	if ds[0].Local != nil || ds[0].Upstream != nil || ds[0].Carriers != nil {
-		t.Errorf("an unread dispute carries a lineage: %+v", ds[0])
+	if read || ds[0].Local != nil || ds[0].Upstream != nil || ds[0].Carriers != nil || ds[0].RevertsRead {
+		t.Errorf("unrelated histories have no merge base, yet read = %v and the dispute carries %+v", read, ds[0])
 	}
 }
 

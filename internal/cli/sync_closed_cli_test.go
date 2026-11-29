@@ -150,7 +150,8 @@ func (c *closeBoards) tasks(dir string) map[string]*core.Task {
 
 // wantSettled is the state the printed steps must leave: b level with origin,
 // carriers the only open tasks still holding a repeat rule — on b and, once it
-// pulls, on a — and nothing of b's own lineage left, shard or body.
+// pulls, on a — and nothing of b's own lineage left, shard or body, hot or
+// archived.
 func (c *closeBoards) wantSettled(carriers []string, gone ...string) {
 	c.t.Helper()
 	if s := strings.TrimSpace(gittest.RunGit(c.t, c.git, c.b, "status", "--porcelain")); s != "" {
@@ -174,7 +175,7 @@ func (c *closeBoards) wantSettled(carriers []string, gone ...string) {
 			c.t.Errorf("%s: open tasks carrying a series = %v, want %v", name, live, want)
 		}
 		for _, id := range gone {
-			for _, rel := range []string{core.TaskPath(id), core.BodyPath(id)} {
+			for _, rel := range []string{core.TaskPath(id), core.BodyPath(id), "archive/" + core.TaskPath(id), "archive/" + core.BodyPath(id)} {
 				if _, err := os.Stat(filepath.Join(dir, app.DirName, rel)); err == nil {
 					c.t.Errorf("%s: %s of the removed lineage is still there", name, rel)
 				}
@@ -215,7 +216,8 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 	fe := c.conflict(id)
 	for _, want := range []string{
 		closedShard(id) + ": closed",
-		"No furrow command sets `closed`",
+		"No furrow command sets the closed stamp",
+		"The steps are one unit: a sync run after the checkout alone publishes two open carriers of the series, and nothing stops it. In this order: (1) ",
 		"along with anything edited or noted on them",
 		"redo the work on " + theirs + ", the live task that carries " + id + "'s series upstream",
 	} {
@@ -223,8 +225,8 @@ func TestSyncClosedConflictPrintsTheStepsThatSettleIt(t *testing.T) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 		}
 	}
-	if strings.Contains(fe.Msg, "set it with a furrow command") {
-		t.Errorf("message still offers a command for `closed`, and there is none:\n%s", fe.Msg)
+	if strings.Contains(fe.Msg, "set it with a furrow command") || strings.Contains(fe.Msg, "the whole shard") {
+		t.Errorf("message offers a command for `closed`, or names fields to set again when the close changed none:\n%s", fe.Msg)
 	}
 	got := occurrences(t, fe)
 	if len(got) != 1 || !slices.Equal(got[id]["local"], []string{mine}) || !slices.Equal(got[id]["upstream"], []string{theirs}) {
@@ -287,7 +289,7 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 	fe := c.conflict(id)
 	for _, want := range []string{
 		"Decide " + closedShard(other) + ": title first: to take the other side's value, set it with a furrow command",
-		"upstream's title of " + id + " with it",
+		"the whole shard, so title of " + id + ", changed on this checkout, go back to upstream's values and have to be set again after the sync",
 	} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
@@ -328,11 +330,11 @@ func TestSyncClosedConflictWithNothingMintedPrintsNoRemoval(t *testing.T) {
 	mustRun(t, "done", id)
 
 	fe := c.conflict(id)
-	if want := "nothing upstream carries a series on from " + id; !strings.Contains(fe.Msg, want) {
+	if want := "upstream links no occurrence to " + id + " that still repeats"; !strings.Contains(fe.Msg, want) {
 		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 	}
-	if strings.Contains(fe.Msg, "furrow rm") {
-		t.Errorf("message prints a removal with nothing to remove:\n%s", fe.Msg)
+	if strings.Contains(fe.Msg, "furrow rm") || strings.Contains(fe.Msg, "one unit") {
+		t.Errorf("message prints a removal, or warns of two carriers, with nothing minted:\n%s", fe.Msg)
 	}
 	if js := string(mustJSON(fe.Details)); !strings.Contains(js, `"local": []`) || !strings.Contains(js, `"upstream": []`) {
 		t.Errorf("details.occurrences must say [] for a side that minted nothing:\n%s", js)
@@ -342,41 +344,111 @@ func TestSyncClosedConflictWithNothingMintedPrintsNoRemoval(t *testing.T) {
 	c.wantSettled(nil)
 }
 
-// `closed` also conflicts when only ONE side closed a repeating task and the
-// other edited it. The steps are the same; what differs is where the work is
-// redone, and whether there is anything to remove.
-func TestSyncClosedConflictAgainstAnEdit(t *testing.T) {
-	t.Run("upstream edited, this checkout closed", func(t *testing.T) {
+// The checkout in step 1 replaces the WHOLE shard, so what this checkout
+// changed on the task before closing it — a retitle, a value — goes back to
+// upstream's. Review of #568 measured it: the title reverted while the body's
+// heading kept the new one, and nothing said so. The message names the fields.
+func TestSyncClosedConflictNamesTheFieldsTheCheckoutTakesBack(t *testing.T) {
+	c := newCloseBoards(t)
+	id := c.seed("weekly")
+	c.on(c.a)
+	theirs := mintedBy(t, "done", id)[0]
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "retitle", id, "water the ferns")
+	mustRun(t, "set", id, "--value", "3")
+	mine := mintedBy(t, "done", id)[0]
+
+	fe := c.conflict(id)
+	want := "the whole shard, so title, value of " + id + ", changed on this checkout, go back to upstream's " +
+		"values and have to be set again after the sync"
+	if !strings.Contains(fe.Msg, want) {
+		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
+	}
+	c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
+	c.wantSettled([]string{theirs}, mine)
+	if got := c.tasks(c.b)[id]; got.Title != "water the plants" || got.Value != nil {
+		t.Errorf("after the steps the task is title %q value %v; the message said both go back to upstream's", got.Title, got.Value)
+	}
+}
+
+// This checkout closed its own occurrence too and ARCHIVED it. `furrow rm`
+// refuses an archived id, so the steps restore it first — and running them
+// proves the restore sound for an occurrence no sync ever published.
+func TestSyncClosedConflictRestoresAnArchivedOccurrenceBeforeRemovingIt(t *testing.T) {
+	c := newCloseBoards(t)
+	id := c.seed("weekly")
+	c.on(c.a)
+	theirs := mintedBy(t, "done", id)[0]
+	mustRun(t, "sync")
+	c.on(c.b)
+	mine1 := mintedBy(t, "done", id)[0]
+	c.on(c.b)
+	mine2 := mintedBy(t, "done", mine1)[0]
+	mustRun(t, "archive", mine1, "--yes")
+
+	fe := c.conflict(id)
+	if got := occurrences(t, fe); !slices.Equal(got[id]["local"], []string{mine1, mine2}) {
+		t.Errorf("details.occurrences = %v, want the archived occurrence listed with the hot one", got)
+	}
+	c.follow(fe.Msg, c.checkout(id), "furrow unarchive "+mine1, "furrow rm "+mine1+" "+mine2+" --yes", "furrow sync")
+	c.wantSettled([]string{theirs}, mine1, mine2)
+}
+
+// bite-exempt: pins unchanged behavior. `closed` is also refused when only ONE
+// side holds a stamp — a close against a newly bound rule, a close against a
+// reopen. Upstream's shard is not the answer to those races (it would throw
+// away the rule, or the reopen), so they keep the message they had, byte for
+// byte, and carry no details.occurrences.
+func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
+	want := func(t *testing.T, fe *core.Error, id string) {
+		t.Helper()
+		details, _ := fe.Details.(map[string]any)
+		fields, _ := details["fields"].(map[string][]string)
+		msg := "pull --rebase hit conflicts that no field-wise merge resolves (" + closedShard(id) + ": " +
+			strings.Join(fields[closedShard(id)], ", ") + "); the rebase was aborted and the board restored " +
+			"(your local sync commit is intact). Decide those fields: to take the other side's value, set it with " +
+			"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it) and re-run furrow sync " +
+			"— the merge then keeps your other fields; to keep yours, the other side has to take it. Shards that " +
+			"differ in other fields merge on their own"
+		if fe.Msg != msg {
+			t.Errorf("message changed:\n got %s\nwant %s", fe.Msg, msg)
+		}
+		if got := occurrences(t, fe); got != nil {
+			t.Errorf("details.occurrences = %v, want none outside a double close", got)
+		}
+	}
+
+	t.Run("upstream closed it, this checkout bound a rule to it", func(t *testing.T) {
 		c := newCloseBoards(t)
-		id := c.seed("weekly")
 		c.on(c.a)
-		mustRun(t, "retitle", id, "plants upstream")
+		id := addTask(t, "water the plants", "--due", "2026-11-03")
 		mustRun(t, "sync")
 		c.on(c.b)
-		mine := mintedBy(t, "done", id)[0]
-
-		fe := c.conflict(id)
-		if want := "redo the work on " + id + " itself: it still carries its series upstream"; !strings.Contains(fe.Msg, want) {
-			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
-		}
-		c.follow(fe.Msg, c.checkout(id), "furrow rm "+mine+" --yes", "furrow sync")
-		c.wantSettled([]string{id}, mine)
+		mustRun(t, "sync")
+		c.on(c.a)
+		mustRun(t, "done", id)
+		mustRun(t, "sync")
+		c.on(c.b)
+		mustRun(t, "set", id, "--repeat", "daily")
+		want(t, c.conflict(id), id)
 	})
 
-	t.Run("upstream closed, this checkout edited", func(t *testing.T) {
+	t.Run("upstream closed it again, this checkout reopened it", func(t *testing.T) {
 		c := newCloseBoards(t)
-		id := c.seed("weekly")
 		c.on(c.a)
-		theirs := mintedBy(t, "done", id)[0]
+		id := addTask(t, "water the plants")
+		mustRun(t, "done", id)
 		mustRun(t, "sync")
 		c.on(c.b)
-		mustRun(t, "retitle", id, "plants mine")
-
-		fe := c.conflict(id)
-		if want := "redo the work on " + theirs + ", the live task"; !strings.Contains(fe.Msg, want) {
-			t.Errorf("message lacks %q:\n%s", want, fe.Msg)
-		}
-		c.follow(fe.Msg, c.checkout(id), "furrow sync")
-		c.wantSettled([]string{theirs})
+		mustRun(t, "sync")
+		c.on(c.a)
+		mustRun(t, "move", id, "inbox")
+		c.on(c.a)
+		mustRun(t, "done", id)
+		mustRun(t, "sync")
+		c.on(c.b)
+		mustRun(t, "move", id, "inbox")
+		want(t, c.conflict(id), id)
 	})
 }
