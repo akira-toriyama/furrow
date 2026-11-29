@@ -330,13 +330,13 @@ func (a *App) ClosePreview(tasks []core.Task, lane string) []SeriesPreview {
 // close — and then through the close's own decision.
 //
 // The answers follow the write's all-or-nothing rule, as ClosePreview's do:
-// when ANY task makes the write refuse — in the schedule step, in the close's
-// own decision, or by ending closed with a live rule (closedRuleErr) — --yes
-// writes nothing, so no task has an entry. Nor has any when the flags
-// themselves do not resolve. With --anchor none can: the pointer never sits
-// beside a rule.
+// when ANY task makes the write refuse — a rule its series already holds
+// elsewhere (seriesForkErr), in the schedule step, in the close's own decision, or by
+// ending closed with a live rule (closedRuleErr) — --yes writes nothing, so no
+// task has an entry. Nor has any when the flags themselves do not resolve.
+// With --anchor none can: the pointer never sits beside a rule.
 //
-// What is NOT judged is every refusal outside those three — a required label
+// What is NOT judged is every refusal outside those four — a required label
 // stripped, a repo that does not resolve, a session guard. No selection
 // preview models them; they refuse the whole write, series included.
 func (a *App) SetClosePreview(tasks []core.Task, o SetOpts) []SeriesPreview {
@@ -351,9 +351,20 @@ func (a *App) SetClosePreview(tasks []core.Task, o SetOpts) []SeriesPreview {
 	if err != nil {
 		return nil
 	}
+	var forks *forkGuard
+	if o.Repeat != nil {
+		idx, err := a.load()
+		if err != nil {
+			return nil
+		}
+		forks = a.forkGuardFor(idx, o, taskIDsOf(tasks))
+	}
 	now := a.Clock.Now()
 	var out []SeriesPreview
 	for i := range tasks {
+		if forks.clash(&tasks[i]).any() {
+			return nil
+		}
 		// The caller's row must come back untouched, and the two instants are
 		// the only fields the schedule step could reach through the copy.
 		t := tasks[i]

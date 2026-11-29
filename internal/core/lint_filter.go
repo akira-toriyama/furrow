@@ -70,6 +70,7 @@ var lintCodes = map[string]bool{
 	"provenance-missing":      true,
 	"ready-blocked":           true,
 	"reconcile-gap":           true,
+	"repeat-fork":             true,
 	"repeat-invalid":          true,
 	"repeat-no-timezone":      true,
 	"repeat-on-closed":        true,

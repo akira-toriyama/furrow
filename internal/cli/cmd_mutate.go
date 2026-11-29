@@ -989,16 +989,26 @@ func clearDuePreviewTag(t *core.Task, o app.SetOpts) string {
 }
 
 // repeatPreviewTag is the verdict on `set -q --repeat`: a rule counts from a
-// due (unless the same write promises one) and cannot sit on a follower
-// (unless the same write drops the pointer).
-func repeatPreviewTag(t *core.Task, o app.SetOpts) string {
+// due (unless the same write promises one), cannot sit on a follower (unless
+// the same write drops the pointer), and cannot be bound where the row's
+// series would then run on two tasks — clashes is the app's answer to that
+// for the whole selection (App.SetSeriesClashes). The row's own lacks come
+// first, as the apply refuses them first.
+func repeatPreviewTag(t *core.Task, o app.SetOpts, clashes func() map[string]app.SeriesClash) string {
 	switch {
 	case t.Due == nil && o.Due == nil:
 		return "no due — refused"
 	case t.Anchor != "" && !o.ClearAnchor:
 		return "follows a box — refused"
 	}
-	return ""
+	switch c, ok := clashes()[t.ID]; {
+	case !ok:
+		return ""
+	case c.Row:
+		return "one series with " + c.With + ", also in this write — refused"
+	default:
+		return "its series runs on " + c.With + " — refused"
+	}
 }
 
 // emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a
