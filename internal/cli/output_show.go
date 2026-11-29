@@ -32,8 +32,9 @@ import (
 // CONCLUSION, which is what a caller of `show` lacked.
 //
 // All four view shapes carry the pair, --no-body included: that flag trims the
-// PROSE, never the facts, and the lean metadata read is precisely the one an
-// agent uses to decide what to pick up.
+// PROSE and the one key read off it (handed_on_to — showTaskView says why),
+// never the facts the index holds, and the lean metadata read is precisely the
+// one an agent uses to decide what to pick up.
 //
 // The embed goes LAST in every shape but metaView, so each keeps the key ORDER
 // it had and the new keys append — the shard rule's reasoning (a new field goes

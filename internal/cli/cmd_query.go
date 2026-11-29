@@ -278,7 +278,8 @@ func newShowCmd() *cobra.Command {
 			"computed by the same helper, which makes --no-body --json key-for-key an\n" +
 			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
 			"shape, and a dep's title and status are one `show <deps...> --no-body\n" +
-			"--json` away. --no-body trims the PROSE, never the facts.\n" +
+			"--json` away. --no-body trims the PROSE and the one key read off it\n" +
+			"(handed_on_to, below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
 			"handed_on_to {id, title, status} — always present beside body_text, null\n" +
@@ -289,11 +290,11 @@ func newShowCmd() *cobra.Command {
 			"omits the line and the key with body_text; and there is no pointer once\n" +
 			"the closed task is reopened (or closed again: a re-close creates\n" +
 			"nothing), the successor is removed or loses its first line, or for a\n" +
-			"`set -s done` an older furrow wrote across a second boundary —\n" +
-			"--backlinks still lists a successor whose body links here. --archived\n" +
-			"looks in the archive and then in the live store, where a series' open\n" +
-			"occurrence always is; the plain read never opens the archive, so a\n" +
-			"successor archived ahead of its predecessor is not named.\n" +
+			"close an older furrow wrote across a second boundary — --backlinks still\n" +
+			"lists a successor whose body links here. --archived looks in the archive\n" +
+			"and then in the live store, where a series' open occurrence always is;\n" +
+			"the plain read never opens the archive, so a successor archived ahead of\n" +
+			"its predecessor is not named.\n" +
 			"An id may name an EPIC: store membership routes each one (never the id's\n" +
 			"prefix), and a box is rendered as the box view `furrow epic show` prints —\n" +
 			"goal, member roll-up, body — so a mixed batch's --json array carries one\n" +

@@ -204,6 +204,8 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 	}
 	out, missing := []ShowEntry{}, []string{}
 	doneIDs := a.doneSet(idx)
+	// One pool for the whole batch: it memoizes the candidate bodies it reads.
+	series := &seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: doneIDs}
 	seenRef, seenID := map[string]bool{}, map[string]bool{}
 	for _, ref := range refs {
 		if seenRef[ref] {
@@ -227,7 +229,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 				// ahead of its predecessor is not named, because finding it would
 				// cost every read of a closed task that never repeated a parse of
 				// the whole archive.
-				item.HandedOnTo = a.handedOnTo(t, seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: doneIDs})
+				item.HandedOnTo = a.handedOnTo(t, series)
 			}
 			if t.Anchor != "" {
 				// Same best-effort rule as the epic title below.

@@ -53,3 +53,42 @@ func TestHandedOnToReadsOneBodyPerCandidate(t *testing.T) {
 		t.Errorf("the body-less read: HandedOnTo %+v after %d body reads; want nil and none", ref, loads)
 	}
 }
+
+// One batch reads a candidate body at most once. Series closed in one write
+// are each other's candidates — every occurrence is created at the instant
+// every predecessor closed — and a show of all N predecessors re-read, for
+// each item, every candidate ahead of its own: N(N+1)/2 candidate reads.
+func TestHandedOnToReadsEachCandidateOncePerBatch(t *testing.T) {
+	const n = 20
+	a, clk := newAppWith(zone(jst))
+	ids := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		ids = append(ids, mustAddRepeating(t, a, "水やり", "2026-07-01", "monthly", AddOpts{}).ID)
+	}
+	// Past the instant the predecessors were created at, so the occurrences
+	// are the only candidates.
+	clk.t = clk.t.Add(time.Hour)
+	_, reps, err := a.DoneMany(ids, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cs := &countingStore{Store: a.Store}
+	a.Store = cs
+	entries, missing, err := a.ShowBatch(ids, true)
+	if err != nil || len(missing) != 0 || len(entries) != n {
+		t.Fatalf("ShowBatch of %d = %d entries, missing %v, err %v", n, len(entries), missing, err)
+	}
+	for i, e := range entries {
+		if e.Task == nil || e.Task.HandedOnTo == nil {
+			t.Fatalf("entry %d (%s) names no successor", i, ids[i])
+		}
+		if got, want := e.Task.HandedOnTo.ID, *reps[i].Created; got != want {
+			t.Errorf("%s handed on to %s, want %s", ids[i], got, want)
+		}
+	}
+	if cs.loads > 2*n {
+		t.Errorf("one show of %d predecessors closed in one write read %d bodies; want at most %d — each item's own, and each candidate once",
+			n, cs.loads, 2*n)
+	}
+}

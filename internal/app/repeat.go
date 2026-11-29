@@ -355,13 +355,44 @@ func occurrenceBody(body, prevID string) string {
 	return link + "\n\n" + body
 }
 
-// seriesPool is one store a successor is looked for in: its index, how its
-// bodies are read, and its done set (TaskRef.BlockedBy is the referenced
-// task's own, so it is computed in the store that task lives in).
+// seriesPool is one store a successor is looked for in, for the length of ONE
+// batch read: its index, how its bodies are read, and its done set
+// (TaskRef.BlockedBy is the referenced task's own, so it is computed in the
+// store that task lives in).
+//
+// previous memoizes what each candidate's first line names, so a batch reads a
+// candidate body at most once however many of its items nominate it. Series
+// closed in one write are each other's candidates, and unmemoized a show of N
+// of them read N(N+1)/2 candidate bodies. A pool is built per call and dropped
+// with it — never kept on the App, where it would outlive a body edit.
 type seriesPool struct {
 	idx      *core.Index
 	loadBody func(string) (string, error)
 	doneIDs  map[string]bool
+	previous map[string]string
+}
+
+// previousOf is the id the first line of id's body names as its predecessor,
+// "" when it names none. A body that cannot be read names none and fails
+// nothing: the pointer is a legibility gain on ANOTHER task's read (ShowBatch's
+// rule for the epic title), and the unreadable body is its own task's read to
+// report.
+func (p *seriesPool) previousOf(id string) string {
+	if prev, ok := p.previous[id]; ok {
+		return prev
+	}
+	prev := ""
+	if body, err := p.loadBody(id); err == nil {
+		head, _, _ := strings.Cut(body, "\n")
+		if m := bodyLinkLine.FindStringSubmatch(head); m != nil {
+			prev = m[1]
+		}
+	}
+	if p.previous == nil {
+		p.previous = map[string]string{}
+	}
+	p.previous[id] = prev
+	return prev
 }
 
 // handedOnTo is the occurrence the close of t handed its series on to, as p
@@ -378,21 +409,25 @@ type seriesPool struct {
 // occurrences in one instant, stamps are second-granular so an unrelated add
 // shares one, and a series closed twice within a second has both of its links
 // created at it — each a candidate naming another task, or none. A candidate
-// costs one body read and nothing else is opened: no candidate, no IO.
+// costs one body read, once per batch (seriesPool.previous), and nothing else
+// is opened: no candidate, no IO.
 //
-// What that cannot find is the price of storing nothing, and none of it is
-// worth a scan of every body (`show --backlinks` is that scan, opt-in):
+// What that cannot find, or believes wrongly, is the price of storing nothing,
+// and none of it is worth a scan of every body (`show --backlinks` is that
+// scan, opt-in):
 //   - a predecessor that was reopened has no `closed`, and closed AGAIN it
 //     carries a new one that no task was created at (a re-close mints nothing);
-//   - an occurrence that was removed, or whose first line was edited away;
-//   - a close `set -s done` wrote before t-ss27, when applySet read the clock
-//     a second time for the occurrence: created and closed differ there
-//     whenever a second boundary fell between the two reads.
-//
-// A candidate body that cannot be read confirms nothing and fails nothing: the
-// pointer is a legibility gain on ANOTHER task's read (ShowBatch's rule for
-// the epic title), and the unreadable body is its own task's read to report.
-func (a *App) handedOnTo(t *core.Task, p seriesPool) *TaskRef {
+//   - an occurrence that was removed, or whose first line was edited away — a
+//     UTF-8 BOM ahead of the line counts, since the pattern is anchored at the
+//     body's first byte;
+//   - a close whose `closed` and whose occurrence came from two clock reads —
+//     every close path before v10.0.0, `set -s done` until t-ss27 — whenever a
+//     second boundary fell between the two;
+//   - the other way round, a body HAND-WRITTEN to open with `previous: [[N]]`
+//     on a task created in N's closing second is believed, even when N never
+//     repeated: a consumed rule leaves no trace on N's shard to check the
+//     claim against.
+func (a *App) handedOnTo(t *core.Task, p *seriesPool) *TaskRef {
 	if t.Closed == nil {
 		return nil
 	}
@@ -401,12 +436,7 @@ func (a *App) handedOnTo(t *core.Task, p seriesPool) *TaskRef {
 		if c.ID == t.ID || !c.Created.Equal(*t.Closed) {
 			continue
 		}
-		body, err := p.loadBody(c.ID)
-		if err != nil {
-			continue
-		}
-		head, _, _ := strings.Cut(body, "\n")
-		if m := bodyLinkLine.FindStringSubmatch(head); m != nil && m[1] == t.ID {
+		if p.previousOf(c.ID) == t.ID {
 			ref := resolveTaskRef(p.idx, c.ID, p.doneIDs)
 			return &ref
 		}

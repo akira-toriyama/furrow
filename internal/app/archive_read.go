@@ -122,7 +122,7 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 		items[i].EpicRef = epicRefFor(epics, items[i].Task.Epic)
 	}
 	if withBody {
-		a.fillHandedOnTo(items, seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: a.doneSet(idx)})
+		a.fillHandedOnTo(items, &seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: a.doneSet(idx)})
 	}
 	return items, missing, nil
 }
@@ -137,10 +137,16 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 // at the archive's edge would end every retired chain one step short of the
 // task that is still running.
 //
+// "Never back" is the age sweep's rule, not the archive's: `archive <id>`
+// takes explicit ids and can put a successor in the archive ahead of its
+// predecessor, which is the one combination the hot read does not name
+// (ShowBatch).
+//
 // The hot index is loaded at most once per batch, and only when some item's
-// successor is not in the archive. Best effort, as the box title is: an
+// successor is not in the archive; each pool reads a candidate body at most
+// once per batch (seriesPool.previous). Best effort, as the box title is: an
 // unreadable hot store must not turn a retired task's read into an error.
-func (a *App) fillHandedOnTo(items []ShowItem, archive seriesPool) {
+func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
 	var hot *seriesPool
 	tried := false
 	for i := range items {
@@ -158,7 +164,7 @@ func (a *App) fillHandedOnTo(items []ShowItem, archive seriesPool) {
 			}
 		}
 		if hot != nil {
-			items[i].HandedOnTo = a.handedOnTo(t, *hot)
+			items[i].HandedOnTo = a.handedOnTo(t, hot)
 		}
 	}
 }
