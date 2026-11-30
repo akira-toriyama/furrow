@@ -33,7 +33,7 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("parse epic ls --json: %v\n%s", err, out)
 	}
-	if len(rows) != 1 || rows[0].Waiting == nil || rows[0].Waiting.Task != watch || !strings.HasPrefix(rows[0].Waiting.Until, "2126-10-01T") {
+	if len(rows) != 1 || rows[0].Waiting == nil || rows[0].Waiting.Task != watch || !endOfLocalDay(t, rows[0].Waiting.Until, 2126, 10, 1) {
 		t.Fatalf("epic ls --json must carry waiting {until, task}:\n%s", out)
 	}
 

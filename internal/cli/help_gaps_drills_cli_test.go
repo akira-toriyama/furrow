@@ -23,7 +23,7 @@ func TestSetDueWithRepeatReanchorsTheSeries(t *testing.T) {
 	if err := json.Unmarshal([]byte(show), &tasks); err != nil || len(tasks) != 1 {
 		t.Fatalf("show: %v\n%s", err, show)
 	}
-	if !strings.HasPrefix(tasks[0].RepeatAnchor, "2026-03-09") || !strings.HasPrefix(tasks[0].Due, "2026-03-09") {
+	if !endOfLocalDay(t, tasks[0].RepeatAnchor, 2026, 3, 9) || !endOfLocalDay(t, tasks[0].Due, 2026, 3, 9) {
 		t.Errorf("anchor %q due %q, want both on 2026-03-09 (the due of the same write)", tasks[0].RepeatAnchor, tasks[0].Due)
 	}
 
@@ -35,7 +35,7 @@ func TestSetDueWithRepeatReanchorsTheSeries(t *testing.T) {
 	if err := json.Unmarshal([]byte(show), &tasks); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(tasks[0].RepeatAnchor, "2026-03-09") {
+	if !endOfLocalDay(t, tasks[0].RepeatAnchor, 2026, 3, 9) {
 		t.Errorf("--due alone must not move the anchor: %q", tasks[0].RepeatAnchor)
 	}
 }
