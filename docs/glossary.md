@@ -56,7 +56,7 @@
 | **revisit** | The read-only re-evaluation query, the counterpart to `next`: tasks whose metadata may be out of date, each with its signals (`furrow vocab revisit-codes`); `--boxes` lists the epics with a signal instead. An empty result is healthy (`furrow revisit --help`). |
 | **stale** | The revisit signal for a task whose `updated` is older than `[revisit].stale_days` — the one keyed on elapsed time: open tasks, and parked ones in a `[revisit].watch_lanes` lane (`furrow revisit --help`). |
 | **review / reviewed / unreviewed** | `furrow review` stamps a review clock on a repo, a task or a **standing** box; **unreviewed** is the repo nudge `sync`/`brief` raise once the last human review is stale. Never-reviewed stays quiet (`furrow review --help`). |
-| **archive** | Cold storage for aged done tasks at `.furrow/archive/`, a sibling sharded store (`furrow archive`; `unarchive` is the way back). A done task a staying task depends on is **held** (`furrow archive --help`). An archived id stays taken: no new task draws it. Deletion is a different verb: **rm**. |
+| **archive** | Cold storage for aged done tasks at `.furrow/archive/`, a sibling sharded store (`furrow archive`; `unarchive` is the way back). A done task a staying task depends on is **held** (`furrow archive --help`). An archived id is never redrawn. Deletion is **rm**. |
 | **the store** | The `.furrow/` directory as a whole, in a git repo next to the code or in a tracker repo of its own (its files: [`architecture.md`](architecture.md#the-store)). |
 | **central board** | A `.furrow` **outside** the repos it backs, reached by configuration (`[[board]]`, a **pointer**, `FURROW_BOARD`, `FURROW_DIR`) — the **layout** opposite of a **repo-local board**, orthogonal to the **mode**. It can back many repos (README, "Central board"). |
 | **repo-local board** | A `.furrow/` inside the repo it serves, found by walking up from cwd. It declares no **repo scope**, so a board's **default_repo** is the fallback (README, "Discovery precedence"). |
@@ -75,7 +75,7 @@
 | **kind** | The error envelope's stable kebab-case failure class — branch on it, never on the message or exit code (`furrow vocab error-kinds`). |
 | **retryable** | The error envelope's flag: `true` means re-running the same command is the documented recovery; anything else is terminal (`furrow --help`). |
 | **candidates** | The array an error envelope adds when an input *almost* resolved, so a caller picks an alternative instead of parsing prose (README, "Claude Code / agent integration"). |
-| **preview** | Without `--yes`, a destructive operation reports what would change, writes nothing; a selection's runs the write (`furrow done --help`). List: `furrow --help`. |
+| **preview** | Without `--yes`, a destructive operation reports what would change and writes nothing. A selection's preview runs the write itself where nothing lands (`furrow done --help`). List: `furrow --help`. |
 | **alias** | A board `[alias]` entry naming a frequent command string, expanded git-style; a real command always wins (README, "Configuration"). |
 
 ## The determinism contract (why "never hand-edit a shard")

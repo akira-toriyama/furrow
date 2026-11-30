@@ -195,12 +195,12 @@ func TestApplyNoDirectivesIsCleanNoop(t *testing.T) {
 	}
 }
 
-// TestPreviewDirectivesProjectsWithoutWriting pins the dry-run contract: the
+// TestPreviewDirectivesMatchesTheApplyWithoutWriting pins the dry-run contract: the
 // preview's outcomes are the real apply's outcomes (id, lane, action, to, note,
 // error, code, candidates — everything but dry_run), and the store is untouched
 // by the preview. Both halves on one fixture: the preview only proves
 // something because the same text then applies for real and matches.
-func TestPreviewDirectivesProjectsWithoutWriting(t *testing.T) {
+func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 	a := newSeededApp()
 	good, _ := a.Add("ship", AddOpts{Status: "ready"})
 	same, _ := a.Add("already there", AddOpts{Status: "done"})
@@ -238,7 +238,7 @@ func TestPreviewDirectivesProjectsWithoutWriting(t *testing.T) {
 	}
 }
 
-// A second preview after the real apply projects "no change": the lane is
+// A second preview after the real apply reports "no change": the lane is
 // already reached and the annotation line is already in the body.
 func TestPreviewDirectivesIsIdempotentLikeApply(t *testing.T) {
 	a := newSeededApp()

@@ -373,20 +373,33 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	return nil
 }
 
-// VetSet judges a SetOpts the way SetMany does BEFORE it loads the index —
-// the lane, the epic and anchor refs, the due and shift spellings, the repeat
-// rule, the flag combinations — so a selection's preview refuses up front,
-// whatever the selection's size, what --yes would refuse for the flags alone
-// (SetWrite's vet). The index-bound refusals (an undated row under
-// --due-shift, a repeating row under --anchor, a follower or a row whose
-// series another task holds under --repeat) are the previewed write's own,
-// named per row by PreviewWrite. The anchor box's missing day is neither: the
-// apply judges it after every row (Set's post hook, SetMany after its loop),
-// so a preview over rows gets it from the write, and an empty selection asks
-// VetAnchorDay.
+// VetSet judges what a SetOpts says apart from any row — the lane, the epic
+// and anchor refs, the due and shift spellings, the repeat rule, the flag
+// combinations, and the --add-repo/--rm-repo pair, which resolves against the
+// board's repo universe (so it loads the index), not against a row — so a
+// selection's preview refuses up front, whatever the selection's size, what
+// --yes would refuse for the flags alone (SetWrite's vet). The row-bound
+// refusals (an undated row under --due-shift, a repeating row under --anchor,
+// a follower or a row whose series another task holds under --repeat) are the
+// previewed write's own, named per row by PreviewWrite. The anchor box's
+// missing day is neither: the apply judges it after every row (Set's post
+// hook, SetMany after its loop), so a preview over rows gets it from the
+// write, and an empty selection asks VetAnchorDay.
 func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
+	}
+	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 {
+		idx, err := a.load()
+		if err != nil {
+			return err
+		}
+		universe := repoUniverse(idx, a.BoardRepos)
+		for _, args := range [][]string{o.AddRepos, o.RmRepos} {
+			if _, err := resolveRepoArgs(args, "", universe); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := a.resolveDue(o); err != nil {
 		return err

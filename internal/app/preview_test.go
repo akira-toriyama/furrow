@@ -378,6 +378,52 @@ func TestPreviewPassDropsWhatARefusedPassStaged(t *testing.T) {
 	}
 }
 
+// An option the write refuses is the preview's error whatever the selection's
+// size, never a refusal of its row — though the one-id apply judges it under
+// the row's id, and the repo pair is resolved per row.
+func TestPreviewWriteVetsOptionsBeforeAnyRow(t *testing.T) {
+	a := newApp()
+	ids := plainRows(3)(t, a)
+	for name, o := range map[string]SetOpts{
+		"unknown lane":      {Status: ptr("nope")},
+		"unresolvable repo": {AddRepos: []string{"nosuchrepo"}},
+	} {
+		for _, sel := range [][]string{ids[:1], ids} {
+			pv, err := a.PreviewWrite(SetWrite(o), sel)
+			if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation || ce.Subject != "" || pv != nil {
+				t.Errorf("%s over %d row(s): want the error with no subject, got %+v, %v", name, len(sel), pv, err)
+			}
+		}
+	}
+}
+
+// The board is read once per preview: a pass after a refused one answers from
+// the snapshot the first pass read, though the board moved in between.
+func TestPreviewReadsTheBoardOnce(t *testing.T) {
+	a := newApp()
+	kept := mustAdd(t, a, "kept", AddOpts{}).ID
+	bad := mustAdd(t, a, "bad", AddOpts{}).ID
+	var perPass []int
+	w := Write{run: func(f *App, ids []string) (WriteResult, error) {
+		idx, err := f.Store.Load()
+		if err != nil {
+			return WriteResult{}, err
+		}
+		perPass = append(perPass, len(idx.Tasks))
+		if len(perPass) == 1 {
+			mustAdd(t, a, "landed meanwhile", AddOpts{})
+			return WriteResult{}, core.Validationf(bad, "refused")
+		}
+		return WriteResult{}, nil
+	}}
+	if _, err := a.PreviewWrite(w, []string{kept, bad}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(perPass, []int{2, 2}) {
+		t.Errorf("tasks seen per pass %v, want the first snapshot's 2 on both", perPass)
+	}
+}
+
 // countingRegistry counts the reads that reach the registry it wraps.
 type countingRegistry struct {
 	inner core.SessionRegistry
@@ -641,6 +687,9 @@ func TestPreviewStoreSaveRefusesLikeFsstore(t *testing.T) {
 	same("read-only board: SaveBody", ps.SaveBody("t-0002", "x"), real.SaveBody("t-0002", "x"))
 	bodies := map[string]string{"t-0002": "x"}
 	same("read-only board: SaveBodies", ps.SaveBodies(bodies), real.SaveBodies(bodies))
+	if got, want := ps.SaveBodies(map[string]string{}), real.SaveBodies(map[string]string{}); (got == nil) != (want == nil) {
+		t.Errorf("read-only board: SaveBodies of nothing: preview %v, fsstore %v", got, want)
+	}
 }
 
 // Read-your-writes, with nothing reaching the real store: a later read in the

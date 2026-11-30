@@ -25,6 +25,8 @@ type previewFixture struct {
 	build func(t *testing.T) (args []string, refused []string)
 	want  string // "row" | "error" | "pass"
 	kind  string // want "error": the error kind
+	// candidates: want "error" whose envelope must carry the did-you-mean list.
+	candidates bool
 }
 
 func storeTree(t *testing.T) map[string]string {
@@ -72,7 +74,8 @@ func editShard(t *testing.T, rel string, edit func(map[string]any)) {
 }
 
 // The eight shapes a preview used to promise and --yes then refused (t-ns53):
-// C1–C6 refuse rows, C7–C8 refuse the whole write.
+// C1–C3 and C5–C6 refuse rows; C4 (a repo pair resolves against the board,
+// not a row), C7 and C8 refuse the whole write.
 func refusalFixtures() []previewFixture {
 	c6 := func(cmd ...string) func(t *testing.T) ([]string, []string) {
 		return func(t *testing.T) ([]string, []string) {
@@ -114,13 +117,15 @@ func refusalFixtures() []previewFixture {
 			addTask(t, "c3 b", "-l", "c3,keep")
 			return []string{"set", "-l", "c3", "--rm-label", "c3"}, []string{a}
 		}},
-		{name: "C4 set --add-repo that does not resolve", want: "row", build: func(t *testing.T) ([]string, []string) {
-			a, b := addTask(t, "c4 a", "-l", "c4"), addTask(t, "c4 b", "-l", "c4")
-			return []string{"set", "-l", "c4", "--add-repo", "nosuchrepo"}, []string{a, b}
+		{name: "C4 set --add-repo that does not resolve", want: "error", kind: core.KindRepoUnknown, candidates: true, build: func(t *testing.T) ([]string, []string) {
+			addTask(t, "c4 a", "-l", "c4", "-r", "o/glyph")
+			addTask(t, "c4 b", "-l", "c4")
+			return []string{"set", "-l", "c4", "--add-repo", "nosuchrepo"}, nil
 		}},
-		{name: "C4 set --rm-repo that does not resolve", want: "row", build: func(t *testing.T) ([]string, []string) {
-			a, b := addTask(t, "c4 a", "-l", "c4"), addTask(t, "c4 b", "-l", "c4")
-			return []string{"set", "-l", "c4", "--rm-repo", "nosuchrepo"}, []string{a, b}
+		{name: "C4 set --rm-repo that does not resolve", want: "error", kind: core.KindRepoUnknown, candidates: true, build: func(t *testing.T) ([]string, []string) {
+			addTask(t, "c4 a", "-l", "c4", "-r", "o/glyph")
+			addTask(t, "c4 b", "-l", "c4")
+			return []string{"set", "-l", "c4", "--rm-repo", "nosuchrepo"}, nil
 		}},
 		{name: "C5 set beside a busy session", want: "row", build: c5("set", "--value", "3")},
 		{name: "C5 done beside a busy session", want: "row", build: c5("done")},
@@ -157,6 +162,9 @@ func TestPreviewRefusalsCLI(t *testing.T) {
 				pfe, _ := runErr(t, args...)
 				if code != 2 || pfe == nil || pfe.Kind != f.kind || yes == nil || yes.Kind != f.kind {
 					t.Errorf("preview exit %d (%v), --yes %v; want both exit 2 kind %s\n%s", code, pfe, yes, f.kind, out)
+				}
+				if f.candidates && (pfe == nil || len(pfe.Candidates) == 0) {
+					t.Errorf("the preview's envelope lost the candidates: %+v", pfe)
 				}
 			} else {
 				if code != 0 || !strings.Contains(out, "refused") || !strings.Contains(out, " 0 of ") {

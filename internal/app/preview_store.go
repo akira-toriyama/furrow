@@ -73,17 +73,17 @@ func (s *previewStore) Load() (*core.Index, error) {
 
 // Save refuses what fsstore.Save refuses (core.CheckSave over the real
 // Writable), canonicalizes idx in place as every Save does — callers return
-// tasks straight out of it — and stages a copy instead of writing.
+// tasks straight out of it — and stages a copy instead of writing. idx's Seen
+// is left as it came: only a store's Save reads Seen, this one never does, and
+// the staged copy drops it.
 func (s *previewStore) Save(idx *core.Index) error {
 	if err := core.CheckSave(idx, s.real.Writable); err != nil {
 		return err
 	}
 	for i := range idx.Tasks {
-		data, err := core.MarshalTask(&idx.Tasks[i])
-		if err != nil {
+		if _, err := core.MarshalTask(&idx.Tasks[i]); err != nil {
 			return err
 		}
-		idx.MarkSeen(idx.Tasks[i].ID, data)
 	}
 	s.staged = core.CloneIndex(idx)
 	return nil

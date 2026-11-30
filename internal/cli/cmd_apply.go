@@ -48,14 +48,15 @@ func newApplyCmd() *cobra.Command {
 			"`would annotate`, `no change`, `error`) — the local gate before\n" +
 			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
 			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
-			"the write raises (session-busy, a refused close, a board that needs\n" +
+			"of a directive's move (session-busy, a refused close, a board that needs\n" +
 			"`furrow upgrade`) is `action: \"error\"` with `error` and `code`, and the\n" +
-			"exit code is the real apply's. The JSON report is the same shape plus\n" +
-			"`dry_run: true`, except that a close reports `will_repeat` /\n" +
-			"`will_complete` in place of `repeat` (the occurrence id a dry run draws\n" +
-			"is not the one the apply will draw). The verdict is as of the dry run:\n" +
-			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
-			"change before the apply.",
+			"exit code is the real apply's; a refusal of the annotation aborts the run\n" +
+			"with that error, in the dry run as in the apply. The JSON report is the\n" +
+			"same shape plus `dry_run: true`, except that a close reports\n" +
+			"`will_repeat` / `will_complete` in place of `repeat` (the occurrence id a\n" +
+			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
+			"the dry run: `session-busy`, and whether a bounded rule repeats or\n" +
+			"completes, can change before the apply.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)

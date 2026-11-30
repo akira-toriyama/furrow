@@ -334,17 +334,20 @@ func newDoneCmd() *cobra.Command {
 			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
 			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
 			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
-			"write's own message>` line follows per refusal (`(the whole write)` for\n" +
-			"one left naming no row once the named rows are set aside), and the count\n" +
-			"line reads `would <verb> 0 of N task(s): K refused, and the write is\n" +
+			"write's own message>` line follows per refusal, and the count line reads\n" +
+			"`would <verb> 0 of N task(s): K refused, and the write is\n" +
 			"all-or-nothing`. JSON is {dry_run: true, tasks}, plus on a refusal\n" +
 			"`refused` [ids] and `refusals` [{ids, kind, message}] and then no `moves`\n" +
 			"and no `series`; otherwise `moves` [{id, from, to}] holds every dated row\n" +
 			"whose due the write would move, and `series` is the last paragraph's. A\n" +
 			"refusal that names no row — a bad option, an empty --note, a board that\n" +
 			"needs `furrow upgrade` — ends the preview with the write's own error\n" +
-			"envelope and exit code. The verdict is as of the preview: `session-busy`,\n" +
-			"and whether a bounded rule repeats or completes, can change before --yes.\n\n" +
+			"envelope and exit code when the write raises it first; raised once the\n" +
+			"refused rows are set aside, it is one more line, `refused (the whole\n" +
+			"write): <message>`, at exit 0. The verdict is as of the preview —\n" +
+			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
+			"change before --yes — and covers refusals (exit 2) only: an I/O failure\n" +
+			"of the real write (exit 3) is not previewed.\n\n" +
 			"--note \"<text>\" records the closing word in the same command: the text is\n" +
 			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
 			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
