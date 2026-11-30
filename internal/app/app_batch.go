@@ -5,6 +5,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -769,6 +770,14 @@ func (a *App) applySetDue(t *core.Task, o SetOpts, due *time.Time) error {
 		}
 		shifted, err := ShiftDue(*t.Due, *o.DueShift, a.loc())
 		if err != nil {
+			// ShiftDue judges an instant, not a task, so its refusal names none;
+			// the row is named here, where a selection can narrow by it.
+			var ce *core.Error
+			if errors.As(err, &ce) && ce.Subject == "" {
+				named := *ce
+				named.Subject = t.ID
+				return &named
+			}
 			return err
 		}
 		t.Due = &shifted

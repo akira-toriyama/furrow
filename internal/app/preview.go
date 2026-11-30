@@ -1,0 +1,240 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
+)
+
+// A selection preview runs the write itself on a fork whose store absorbs it
+// (previewStore), so what the preview promises is what the apply does — every
+// refusal included — instead of a second copy of the apply's rules. The fork
+// never leaves this package: a caller holds a Write and asks Do or
+// PreviewWrite for it.
+
+// Write is one selection write as a value. Only this package builds one (the
+// runner is unexported), so a preview can only run a real apply path.
+type Write struct {
+	run func(a *App, ids []string) (WriteResult, error)
+}
+
+// WriteResult is what an apply returns: the saved tasks and their series
+// reports in selection order, and the respace a single-id set caused.
+type WriteResult struct {
+	Tasks      []*core.Task
+	Reports    []*RepeatReport
+	Renumbered []core.PriorityChange
+}
+
+// WritePreview is a preview's verdict: the refused rows, or — only when none
+// was refused — the result the apply would return.
+type WritePreview struct {
+	Refusals []Refusal
+	Result   *WriteResult
+}
+
+// Refusal is one refusal the apply raised and the rows it names; IDs is empty
+// for a refusal that named no row once the named ones were narrowed away.
+type Refusal struct {
+	IDs []string
+	Err *core.Error
+}
+
+// SetWrite is `set` over a selection: one id takes Set (which reports the
+// respace), more take SetMany — the CLI's branch, internal/cli/cmd_set.go.
+func SetWrite(o SetOpts) Write {
+	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+		if len(ids) == 1 {
+			t, ch, rep, err := a.Set(ids[0], o)
+			if err != nil {
+				return WriteResult{}, err
+			}
+			return WriteResult{Tasks: []*core.Task{t}, Reports: []*RepeatReport{rep}, Renumbered: ch}, nil
+		}
+		ts, reps, err := a.SetMany(ids, o)
+		if err != nil {
+			return WriteResult{}, err
+		}
+		return WriteResult{Tasks: ts, Reports: reps}, nil
+	}}
+}
+
+// MoveWrite is `move <lane>` over a selection.
+func MoveWrite(lane string, note *string) Write {
+	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+		ts, reps, err := a.MoveMany(ids, lane, note)
+		if err != nil {
+			return WriteResult{}, err
+		}
+		return WriteResult{Tasks: ts, Reports: reps}, nil
+	}}
+}
+
+// DoneWrite is `done` over a selection.
+func DoneWrite(note *string) Write {
+	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+		ts, reps, err := a.DoneMany(ids, note)
+		if err != nil {
+			return WriteResult{}, err
+		}
+		return WriteResult{Tasks: ts, Reports: reps}, nil
+	}}
+}
+
+// Do runs w for real.
+func (a *App) Do(w Write, ids []string) (WriteResult, error) {
+	return w.run(a, ids)
+}
+
+// PreviewWrite runs w on a fork and names every row the apply refuses. The
+// apply stops at its first refusal, so the rows that refusal names are set
+// aside and the write runs again on the rest, until it passes or refuses
+// without naming a row. A refusal that names no row on the first pass is not
+// about the selection (a bad option, the anchor box's missing day over rows
+// that all pass the rest) and comes back as the error, as does any error that
+// is not exit 2: neither is a row the selection can be narrowed by.
+func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
+	fork := a.previewFork()
+	rest := slices.Clone(ids)
+	var refusals []Refusal
+	for pass := 0; ; pass++ {
+		if pass > 0 {
+			fork = fork.previewPass()
+		}
+		res, err := w.run(fork, rest)
+		if err == nil {
+			if len(refusals) > 0 {
+				return &WritePreview{Refusals: refusals}, nil
+			}
+			return &WritePreview{Result: &res}, nil
+		}
+		var ce *core.Error
+		if !errors.As(err, &ce) || ce.Code != core.CodeValidation {
+			return nil, err
+		}
+		rows := refusedRows(ce, rest)
+		if len(rows) == 0 {
+			if pass == 0 {
+				return nil, err
+			}
+			return &WritePreview{Refusals: appendRefusal(refusals, Refusal{Err: ce})}, nil
+		}
+		refusals = appendRefusal(refusals, Refusal{IDs: rows, Err: ce})
+		rest = slices.DeleteFunc(rest, func(id string) bool { return slices.Contains(rows, id) })
+		if len(rest) == 0 {
+			return &WritePreview{Refusals: refusals}, nil
+		}
+	}
+}
+
+// refusedRows is the rows of the selection a refusal names: its Subject when
+// that is one of them, else the id lists in its details (refusedBatchErr's
+// shape, which leaves Subject empty for a batch). Details are read only when
+// the Subject is not a row: a refusal about one row may name others in its
+// details (the series-fork refusals name the task to set instead).
+func refusedRows(ce *core.Error, rows []string) []string {
+	if slices.Contains(rows, ce.Subject) {
+		return []string{ce.Subject}
+	}
+	details, ok := ce.Details.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var named []string
+	for _, v := range details {
+		ids, ok := v.([]string)
+		if !ok {
+			continue
+		}
+		for _, id := range ids {
+			if slices.Contains(rows, id) && !slices.Contains(named, id) {
+				named = append(named, id)
+			}
+		}
+	}
+	// Selection order, whatever order the details map was walked in.
+	slices.SortFunc(named, func(x, y string) int { return slices.Index(rows, x) - slices.Index(rows, y) })
+	return named
+}
+
+// appendRefusal merges r into the last refusal when both say the same thing
+// (kind and message), so a refusal raised one row per pass reads as one.
+func appendRefusal(rs []Refusal, r Refusal) []Refusal {
+	if n := len(rs); n > 0 && rs[n-1].Err.Kind == r.Err.Kind && rs[n-1].Err.Msg == r.Err.Msg {
+		rs[n-1].IDs = append(rs[n-1].IDs, r.IDs...)
+		return rs
+	}
+	return append(rs, r)
+}
+
+// previewFork is a with its Store swapped for a previewStore over a's, its
+// clock frozen at this instant and its session registry read at most once —
+// the snapshot every pass of one preview shares — and with none of a's
+// per-process write state. Built field by field so a field added to App is
+// zero here until it is classified (TestPreviewForkFieldsClassified).
+func (a *App) previewFork() *App {
+	var reg core.SessionRegistry
+	if a.Sessions != nil {
+		reg = &onceRegistry{inner: a.Sessions}
+	}
+	return a.forkOnto(newPreviewStore(a.Store), frozenClock(a.Clock.Now()), reg)
+}
+
+// previewPass is the next pass of the preview f was forked for: the same
+// board snapshot, clock and registry read, with what the last pass staged and
+// queued dropped.
+func (f *App) previewPass() *App {
+	st := f.Store.(*previewStore)
+	st.reset()
+	return f.forkOnto(st, f.Clock, f.Sessions)
+}
+
+func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistry) *App {
+	return &App{
+		// Replaced: the absorbing store, the frozen clock, the read-once
+		// registry.
+		Store:    st,
+		Clock:    clk,
+		Sessions: reg,
+		// Copied: what Open resolved — read by the apply, never written by it.
+		Cfg:           a.Cfg,
+		Dir:           a.Dir,
+		Warnings:      slices.Clone(a.Warnings),
+		Loc:           a.Loc,
+		DefaultLabel:  a.DefaultLabel,
+		DefaultRepo:   a.DefaultRepo,
+		AutoFilter:    a.AutoFilter,
+		ScopeWarnings: slices.Clone(a.ScopeWarnings),
+		BoardRepos:    slices.Clone(a.BoardRepos),
+		Source:        a.Source,
+		Self:          a.Self,
+		Session:       a.Session,
+		sleep:         a.sleep,
+		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
+		// per-process write state — the session snapshot and its queues, notes,
+		// bodiesTouched, the pre/post write snapshots and their box twins.
+	}
+}
+
+type frozenClock time.Time
+
+func (c frozenClock) Now() time.Time { return time.Time(c) }
+
+// onceRegistry reads the registry once per preview: every pass sees the same
+// sessions, as the one apply it previews would.
+type onceRegistry struct {
+	inner    core.SessionRegistry
+	read     bool
+	sessions []core.Session
+	err      error
+}
+
+func (r *onceRegistry) Sessions() ([]core.Session, error) {
+	if !r.read {
+		r.read = true
+		r.sessions, r.err = r.inner.Sessions()
+	}
+	return slices.Clone(r.sessions), r.err
+}

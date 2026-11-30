@@ -182,10 +182,7 @@ func cloneTime(p *time.Time) *time.Time {
 func (s *Store) Save(idx *core.Index) error {
 	// The write gate, same as fsstore: write only a board that already declares
 	// this binary's layout — never raise it as a side effect.
-	if err := s.gateWrite(); err != nil {
-		return err
-	}
-	if err := core.CheckUniqueIDs(idx); err != nil {
+	if err := core.CheckSave(idx, s.gateWrite); err != nil {
 		return err
 	}
 	// fsstore's contract, entry for shard: touch only what THIS index changed.

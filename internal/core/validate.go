@@ -41,6 +41,17 @@ const (
 // names, URLs, spaces), not against every invalid GitHub name.
 var repoShapeRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
 
+// CheckSave is the prelude every Store.Save runs before it touches anything:
+// the write gate (writable, the store's own Writable) and then the duplicate-id
+// refusal. One function so the stores — and the app's preview store, which
+// must refuse exactly what the real Save would — cannot drift apart.
+func CheckSave(idx *Index, writable func() error) error {
+	if err := writable(); err != nil {
+		return err
+	}
+	return CheckUniqueIDs(idx)
+}
+
 // CheckUniqueIDs is the write-side twin of lint's duplicate-id error. Save keys
 // shards by id, so an index carrying one id twice would collapse the two into
 // one file — and the stale-shard sweep then DELETES the loser's file: measured

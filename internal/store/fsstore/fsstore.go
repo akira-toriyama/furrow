@@ -295,10 +295,7 @@ func (s *Store) Save(idx *core.Index) error {
 	// layout. Too new -> refuse (we'd strip fields we don't know). Too old ->
 	// refuse (we'd write fields the board never promised, and silently perform a
 	// flag day that locks out every pinned reader — the 2026-07-13 outage).
-	if err := s.gateWrite(); err != nil {
-		return err
-	}
-	if err := core.CheckUniqueIDs(idx); err != nil {
+	if err := core.CheckSave(idx, s.gateWrite); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.tasksDir(), 0o755); err != nil {
