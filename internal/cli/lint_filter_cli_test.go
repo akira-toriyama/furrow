@@ -22,28 +22,16 @@ func writeConfig(t *testing.T, body string) {
 	}
 }
 
-// lintProblems tells the problem array from the error envelope by JSON shape,
-// never by substring: every error-severity finding carries "severity": "error",
-// so a substring test emptied the list exactly when an error was in it.
+// lintProblems is `lint --json <args>`: stdout decoded as the problem array
+// with the exit code, or the test fails with the output.
 func lintProblems(t *testing.T, args ...string) ([]core.Problem, int) {
 	t.Helper()
 	out, code := run(t, append([]string{"--json", "lint"}, args...)...)
-	trimmed := strings.TrimSpace(out)
-	if strings.HasPrefix(trimmed, "[") {
-		var ps []core.Problem
-		if err := json.Unmarshal([]byte(trimmed), &ps); err != nil {
-			t.Fatalf("parse lint --json: %v\n%s", err, out)
-		}
-		return ps, code
+	var ps []core.Problem
+	if err := json.Unmarshal([]byte(out), &ps); err != nil {
+		t.Fatalf("lint --json printed no problem array (exit %d): %v\n%s", code, err, out)
 	}
-	var env map[string]json.RawMessage
-	if json.Unmarshal([]byte(trimmed), &env) == nil {
-		if _, ok := env["error"]; ok {
-			return nil, code
-		}
-	}
-	t.Fatalf("lint --json printed neither a problem array nor an error envelope (exit %d):\n%s", code, out)
-	return nil, code
+	return ps, code
 }
 
 func hasCode(ps []core.Problem, code string) bool {

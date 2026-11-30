@@ -64,18 +64,10 @@ func linkPrevious(t *testing.T, id, prev string) {
 	}
 }
 
-// forkFindings is `lint --json --code repeat-fork <args>`: the findings and the
-// exit code. Only the array on stdout is decoded — lintProblems takes any
-// output holding the word "error" for an error envelope, which every
-// error-level finding does.
+// forkFindings is `lint --json --code repeat-fork <args>`.
 func forkFindings(t *testing.T, args ...string) ([]core.Problem, int) {
 	t.Helper()
-	stdout, stderr, code := runSplit(t, append([]string{"--json", "lint", "--code", "repeat-fork"}, args...)...)
-	var ps []core.Problem
-	if err := json.NewDecoder(strings.NewReader(stdout)).Decode(&ps); err != nil {
-		t.Fatalf("lint --json --code repeat-fork printed no finding array: %v\n%s%s", err, stdout, stderr)
-	}
-	return ps, code
+	return lintProblems(t, append([]string{"--code", "repeat-fork"}, args...)...)
 }
 
 // wantForkRefusal asserts fe is the exit-2 refusal of a rule bound above
