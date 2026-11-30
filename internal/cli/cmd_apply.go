@@ -43,12 +43,19 @@ func newApplyCmd() *cobra.Command {
 			"Validation is non-blocking: an unknown id or lane is reported per-directive (and\n" +
 			"sets a non-zero exit) while the valid directives still apply. --json prints the\n" +
 			"full per-directive report to stdout.\n\n" +
-			"--dry-run runs the same parse and validation and reports what each directive\n" +
-			"WOULD do (`would move → <lane>`, `would be kept in <lane>`, `would annotate`,\n" +
-			"`no change`, `error`) without writing anything — the local gate before\n" +
+			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
+			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
+			"`would annotate`, `no change`, `error`) — the local gate before\n" +
 			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
-			"otherwise surface only after the merge left the lane untouched. Same exit code\n" +
-			"as a real apply; the JSON report is the same shape plus `dry_run: true`.",
+			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
+			"the write raises (session-busy, a refused close, a board that needs\n" +
+			"`furrow upgrade`) is `action: \"error\"` with `error` and `code`, and the\n" +
+			"exit code is the real apply's. The JSON report is the same shape plus\n" +
+			"`dry_run: true`, except that a close reports `will_repeat` /\n" +
+			"`will_complete` in place of `repeat` (the occurrence id a dry run draws\n" +
+			"is not the one the apply will draw). The verdict is as of the dry run:\n" +
+			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
+			"change before the apply.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)

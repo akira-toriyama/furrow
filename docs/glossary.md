@@ -75,7 +75,7 @@
 | **kind** | The error envelope's stable kebab-case failure class — branch on it, never on the message or exit code (`furrow vocab error-kinds`). |
 | **retryable** | The error envelope's flag: `true` means re-running the same command is the documented recovery; anything else is terminal (`furrow --help`). |
 | **candidates** | The array an error envelope adds when an input *almost* resolved, so a caller picks an alternative instead of parsing prose (README, "Claude Code / agent integration"). |
-| **preview** | What a destructive operation does without `--yes`: report what would change, write nothing. The one list is `furrow --help`'s. |
+| **preview** | Without `--yes`, a destructive operation reports what would change, writes nothing; a selection's runs the write (`furrow done --help`). List: `furrow --help`. |
 | **alias** | A board `[alias]` entry naming a frequent command string, expanded git-style; a real command always wins (README, "Configuration"). |
 
 ## The determinism contract (why "never hand-edit a shard")

@@ -94,34 +94,28 @@ func newSetCmd() *cobra.Command {
 			"more ids.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls. The\n" +
-			"selection previews until --yes ({dry_run: true, tasks} in JSON — plus the\n" +
-			"rows the apply would refuse under `refused`, with --due-shift each\n" +
-			"landing under `moves` {id, from, to}, and with -s naming the done lane\n" +
-			"what each close would do to its series under `series`; a flag the apply\n" +
-			"would refuse on its own, like a box or rule that does not resolve, is\n" +
-			"exit 2 before any\n" +
-			"preview — except an --anchor box with no day yet, which the apply judges\n" +
-			"after every row, so a row the preview marks refused shows first), applies\n" +
-			"as the same single all-or-nothing write, matches-nothing is exit 0 with a\n" +
-			"stderr note, and it refuses to combine with ids, --expect-updated, or the\n" +
-			"position flags (a position places ONE task) — the full contract is\n" +
-			"spelled out in `furrow done --help`. With --due-shift the human preview\n" +
-			"prints each row's current due and the one it would get (→); a row with\n" +
-			"no due is marked refused, the count line then says 0 will be written\n" +
-			"and JSON adds `refused`, since --yes would exit 2. With -s naming the\n" +
-			"done lane the preview also says what each close would do to its series\n" +
-			"(the row tag and JSON `series` of `furrow done --help`), answered from\n" +
-			"the task as THIS write would leave it: --clear-repeat ends the series\n" +
-			"and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
-			"from a row that carried none, too — and a --due or --due-shift moves\n" +
-			"the due the next occurrence is counted from. The answers follow the\n" +
-			"write's all-or-nothing rule: when the preview can tell that any row\n" +
-			"would make --yes refuse the write, no row is tagged and `series` is\n" +
-			"absent. An explicit id list\n" +
-			"gets that preview through `-q 'id:<a>,<b>'` — under the board scope,\n" +
-			"so add -r '' to see every id the id form would write; there is no\n" +
-			"dry-run flag on the id form. A `set` that wrote a due echoes it on the\n" +
-			"human line, in the board's calendar.",
+			"selection previews until --yes by running the write where nothing lands\n" +
+			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
+			"preview contract; a flag the apply would refuse on its own, like a box or\n" +
+			"rule that does not resolve, is exit 2 before any preview — except an\n" +
+			"--anchor box with no day yet, which the apply judges after every row, so\n" +
+			"a row the preview marks refused shows first), applies as the same single\n" +
+			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
+			"refuses to combine with ids, --expect-updated, or the position flags (a\n" +
+			"position places ONE task) — the full contract is spelled out in\n" +
+			"`furrow done --help`. The human preview prints each dated row the write\n" +
+			"would re-date with the due it would get (→); with --due-shift a row with\n" +
+			"no due is one --yes refuses. With -s naming the done lane the preview\n" +
+			"also says what each close would do to its series (the row tag and JSON\n" +
+			"`series` of `furrow done --help`), answered from the task as THIS write\n" +
+			"would leave it: --clear-repeat ends the series and mints nothing (no tag,\n" +
+			"no entry), --repeat hands the new rule on — from a row that carried\n" +
+			"none, too — and a --due or --due-shift moves the due the next occurrence\n" +
+			"is counted from. An explicit id list gets that preview through\n" +
+			"`-q 'id:<a>,<b>'` — under the board scope, so add -r '' to see every id\n" +
+			"the id form would write; there is no dry-run flag on the id form. A\n" +
+			"`set` that wrote a due echoes it on the human line, in the board's\n" +
+			"calendar.",
 		Example: "  furrow set t-k3m9p -s ready --value 4 --effort 2 --add-label bug\n" +
 			"  furrow set t-k3m9p -s ready --before t-x1y2z\n" +
 			"  furrow set t-k3m9p -e e-v0zdq\n" +

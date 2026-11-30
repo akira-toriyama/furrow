@@ -375,13 +375,15 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 
 // VetSet judges a SetOpts the way SetMany does BEFORE it loads the index —
 // the lane, the epic and anchor refs, the due and shift spellings, the repeat
-// rule, the flag combinations — so a selection's preview can refuse up front
-// exactly what --yes would refuse. The index-bound refusals (an undated row
-// under --due-shift, a repeating row under --anchor, a follower or a row
-// whose series another task holds under --repeat) are the preview tails' to
-// mark per row. The anchor box's missing day is neither: the apply judges it
-// after every row (Set's post hook, SetMany after its loop), and a
-// selection's preview asks VetAnchorDay.
+// rule, the flag combinations — so a selection's preview refuses up front,
+// whatever the selection's size, what --yes would refuse for the flags alone
+// (SetWrite's vet). The index-bound refusals (an undated row under
+// --due-shift, a repeating row under --anchor, a follower or a row whose
+// series another task holds under --repeat) are the previewed write's own,
+// named per row by PreviewWrite. The anchor box's missing day is neither: the
+// apply judges it after every row (Set's post hook, SetMany after its loop),
+// so a preview over rows gets it from the write, and an empty selection asks
+// VetAnchorDay.
 func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
@@ -401,10 +403,9 @@ func (a *App) VetSet(o SetOpts) error {
 }
 
 // VetAnchorDay is the refusal VetSet leaves out: `--anchor` naming a box with
-// no day (undatedBoxErr). A selection's preview asks it once the rows are
-// resolved and only when none is marked refused (a marked row shows instead
-// of the box), and so does an empty --yes selection, which reaches no apply;
-// --yes over rows leaves the box to Set and SetMany, after every row.
+// no day (undatedBoxErr). Only an empty selection, preview or --yes, asks it,
+// since it reaches no apply; over rows the preview runs the write and --yes
+// applies it, and both leave the box to Set and SetMany, after every row.
 func (a *App) VetAnchorDay(o SetOpts) error {
 	id, dated, err := a.resolveAnchor(o)
 	if err != nil {

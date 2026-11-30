@@ -133,11 +133,11 @@ type seriesStep struct {
 
 // planSeriesStep decides what moving t from was into lane does to its series:
 // (nil, nil) when the write is not the close of a repeating task, an error
-// when the close is REFUSED. It is the ONE decision — planRepeat mints from it
-// and `apply --dry-run` reads it (repeatPreview; a selection preview runs the
-// write itself, App.PreviewWrite) — so a preview and the
-// write it previews cannot disagree, a refusal included. A check added to the
-// close goes here, never beside a caller.
+// when the close is REFUSED. It is the ONE decision — planRepeat mints from it,
+// and every preview runs the write itself on a fork (App.PreviewWrite,
+// App.PreviewDirectives) rather than reading it — so a preview and the write
+// it previews cannot disagree, a refusal included. A check added to the close
+// goes here, never beside a caller.
 func (a *App) planSeriesStep(t *core.Task, was, lane string, now time.Time) (*seriesStep, error) {
 	// A TRANSITION into the done lane, not the mere fact of ending there. A task
 	// that is ALREADY closed cannot be closed again, and `set <closed-id> -s done
@@ -269,24 +269,6 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		lo, hi = *t.Due, after
 	}
 	return after, lo, hi, settled
-}
-
-// repeatPreview is what a DRY RUN can say about the series a move of t from
-// was into lane would advance: whether an occurrence follows, or whether the
-// series would end there. Both false means there is nothing to say — the move
-// is not a close, the task does not repeat, or the close would be REFUSED, and
-// a preview promises nothing the write will not do.
-//
-// It is the close's own decision (planSeriesStep), never a reading of the
-// fields: a bounded rule's LAST occurrence carries `repeat` exactly like every
-// other, so a preview that tested the field announced an occurrence the apply
-// then did not create.
-func (a *App) repeatPreview(t *core.Task, was, lane string, now time.Time) (creates, completes bool) {
-	step, err := a.planSeriesStep(t, was, lane, now)
-	if step == nil || err != nil {
-		return false, false
-	}
-	return step.more, !step.more
 }
 
 // SeriesPreview is one entry of a selection preview's `series`: what the

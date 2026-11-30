@@ -326,12 +326,25 @@ func newDoneCmd() *cobra.Command {
 			"previews precisely what `furrow done <flags>` would close. A selection and\n" +
 			"an id list refuse to combine (exit 2). A selection only PREVIEWS the\n" +
 			"matched tasks until --yes (the archive/tidy destructive-op guard; the\n" +
-			"preview is {dry_run: true, tasks} in JSON, plus `series` where a close\n" +
-			"would advance one — the last paragraph), the close itself is the same\n" +
-			"single all-or-nothing write as the id form — no jq, no xargs, no ARG_MAX\n" +
-			"split — and a selection matching nothing is exit 0 with a stderr note, like\n" +
-			"every empty read. --expect-updated cannot ride a selection (one stamp\n" +
-			"describes one read of one task).\n\n" +
+			"next paragraph), the close itself is the same single all-or-nothing\n" +
+			"write as the id form — no jq, no xargs, no ARG_MAX split — and a\n" +
+			"selection matching nothing is exit 0 with a stderr note, like every empty\n" +
+			"read. --expect-updated cannot ride a selection (one stamp describes one\n" +
+			"read of one task).\n\n" +
+			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
+			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
+			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
+			"write's own message>` line follows per refusal (`(the whole write)` for\n" +
+			"one left naming no row once the named rows are set aside), and the count\n" +
+			"line reads `would <verb> 0 of N task(s): K refused, and the write is\n" +
+			"all-or-nothing`. JSON is {dry_run: true, tasks}, plus on a refusal\n" +
+			"`refused` [ids] and `refusals` [{ids, kind, message}] and then no `moves`\n" +
+			"and no `series`; otherwise `moves` [{id, from, to}] holds every dated row\n" +
+			"whose due the write would move, and `series` is the last paragraph's. A\n" +
+			"refusal that names no row — a bad option, an empty --note, a board that\n" +
+			"needs `furrow upgrade` — ends the preview with the write's own error\n" +
+			"envelope and exit code. The verdict is as of the preview: `session-busy`,\n" +
+			"and whether a bounded rule repeats or completes, can change before --yes.\n\n" +
 			"--note \"<text>\" records the closing word in the same command: the text is\n" +
 			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
 			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
@@ -368,12 +381,10 @@ func newDoneCmd() *cobra.Command {
 			"gives as will_repeat / will_complete), and the JSON preview carries\n" +
 			"`series` — one {id, will_repeat: true} or {id, will_complete: true} per\n" +
 			"such row, in selection order, the key absent when no row has one. Only a\n" +
-			"real close counts: a row already in the done lane says nothing. The\n" +
-			"answers follow the write's all-or-nothing rule: when the preview can tell\n" +
-			"that any selected row would make --yes refuse the write, no row is tagged\n" +
-			"and `series` is absent — a write that will not happen makes nothing. The\n" +
-			"`move` and `set` previews answer the same way when their lane is the done\n" +
-			"lane.",
+			"real close counts: a row already in the done lane says nothing. With any\n" +
+			"refusal no row carries either tag and `series` is absent — a write that\n" +
+			"will not happen makes nothing. The `move` and `set` previews answer the\n" +
+			"same way when their lane is the done lane.",
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
@@ -462,13 +473,12 @@ func newMoveCmd() *cobra.Command {
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
-			"--yes ({dry_run: true, tasks} in JSON — plus, when <lane> is the done\n" +
-			"lane, what each close would do to its series: the row tag and `series`\n" +
-			"of `furrow done --help`, neither on any row when one row's close would\n" +
-			"make --yes refuse the write), applies as the same single\n" +
-			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
-			"refuses to combine with ids or --expect-updated (exit 2) — the full\n" +
-			"contract is spelled out in `furrow done --help`.",
+			"--yes by running the write where nothing lands (`furrow done --help`'s\n" +
+			"preview contract: `refused` rows and `refusals`, and, when <lane> is the\n" +
+			"done lane, the row tag and `series` of each close), applies as the same\n" +
+			"single all-or-nothing write, matches-nothing is exit 0 with a stderr\n" +
+			"note, and it refuses to combine with ids or --expect-updated (exit 2) —\n" +
+			"the full contract is spelled out in `furrow done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
 			"  furrow move -q 'status:inbox no:value' icebox        # preview\n" +

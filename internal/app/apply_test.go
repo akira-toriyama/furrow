@@ -2,8 +2,11 @@ package app
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
 // newSeededApp builds an App over a memstore with deterministic sequential ids
@@ -195,7 +198,7 @@ func TestApplyNoDirectivesIsCleanNoop(t *testing.T) {
 // TestPreviewDirectivesProjectsWithoutWriting pins the dry-run contract: the
 // preview's outcomes are the real apply's outcomes (id, lane, action, to, note,
 // error, code, candidates — everything but dry_run), and the store is untouched
-// by the preview. Both halves on one fixture: the projection only proves
+// by the preview. Both halves on one fixture: the preview only proves
 // something because the same text then applies for real and matches.
 func TestPreviewDirectivesProjectsWithoutWriting(t *testing.T) {
 	a := newSeededApp()
@@ -342,5 +345,138 @@ func TestApplyLaneIsTheMergeTarget(t *testing.T) {
 				t.Errorf("re-run outcome = %+v; want skipped, kept %q, no note", o, c.kept)
 			}
 		})
+	}
+}
+
+func footer(id, lane string) string {
+	return "SetStatus-task: " + bodyLink(id) + " " + lane + "\n"
+}
+
+// applyTwins builds two boards from one seed under one clock: the dry run
+// goes on pre and the real apply on do, so an id the dry run drew cannot
+// shift the draw of the apply it is compared with.
+func applyTwins(t *testing.T, seed func(t *testing.T, a *App) string) (pre, do *App, text string) {
+	t.Helper()
+	pre, _ = newAppWith(seeded(), zone(jst))
+	do, _ = newAppWith(seeded(), zone(jst))
+	text = seed(t, pre)
+	if again := seed(t, do); again != text {
+		t.Fatalf("twins diverged: %q vs %q", text, again)
+	}
+	return pre, do, text
+}
+
+// asDryRun is the report a dry run of the same text must give: the real
+// apply's, marked, with each close's repeat folded to the two flags.
+func asDryRun(res ApplyResult) ApplyResult {
+	res.DryRun = true
+	res.Outcomes = slices.Clone(res.Outcomes)
+	for i := range res.Outcomes {
+		if o := &res.Outcomes[i]; o.Repeat != nil {
+			o.WillRepeat, o.WillComplete = o.Repeat.Created != nil, o.Repeat.Completed
+			o.Repeat = nil
+		}
+	}
+	return res
+}
+
+// dryThenReal runs text as a dry run on pre, failing if pre's board changed,
+// and for real on do.
+func dryThenReal(t *testing.T, pre, do *App, text string) (dry, real ApplyResult) {
+	t.Helper()
+	before := storeBytes(t, pre)
+	dry, err := pre.PreviewDirectives(text, "x#1", OnMerge, "")
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	if storeBytes(t, pre) != before {
+		t.Fatal("the dry run changed the board it previewed")
+	}
+	if real, err = do.ApplyDirectives(text, "x#1", OnMerge, ""); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	return dry, real
+}
+
+// A write-time refusal is the dry run's outcome too: the projection the dry
+// run replaced reported each of these as "moved", exit 0, over an apply that
+// records an error and exits 2.
+func TestDryRunAgreesWithApplyOnWriteRefusals(t *testing.T) {
+	cases := []struct {
+		name string
+		seed func(t *testing.T, a *App) string
+	}{
+		{"a session-busy task", func(t *testing.T, a *App) string {
+			ids := busyRows(t, a)
+			return footer(ids[0], "ready") + footer(ids[1], "ready")
+		}},
+		{"a refused close of a repeating task", func(t *testing.T, a *App) string {
+			id := mustAdd(t, a, "water", AddOpts{Due: "2026-06-26", Repeat: "weekly"}).ID
+			idx, err := a.Store.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			bt, _ := idx.Find(id)
+			bt.Due = nil // a shard furrow would not write
+			if err := a.Store.Save(idx); err != nil {
+				t.Fatal(err)
+			}
+			return footer(id, "done")
+		}},
+		{"a board one layout behind", func(t *testing.T, a *App) string {
+			id := mustAdd(t, a, "ship", AddOpts{Status: "ready"}).ID
+			if err := a.Store.SetBoardVersion(core.SchemaVersion - 1); err != nil {
+				t.Fatal(err)
+			}
+			return footer(id, "done")
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pre, do, text := applyTwins(t, c.seed)
+			dry, real := dryThenReal(t, pre, do, text)
+			if real.WorstCode() != int(core.CodeValidation) {
+				t.Fatalf("the fixture's apply refused nothing: %+v", real.Outcomes)
+			}
+			if len(dry.Outcomes) != len(real.Outcomes) {
+				t.Fatalf("dry run %d outcomes, apply %d", len(dry.Outcomes), len(real.Outcomes))
+			}
+			for i, r := range real.Outcomes {
+				if d := dry.Outcomes[i]; d.Action != r.Action || d.Code != r.Code || d.Error != r.Error {
+					t.Errorf("row %d: dry run %q code %d %q, apply %q code %d %q", i, d.Action, d.Code, d.Error, r.Action, r.Code, r.Error)
+				}
+			}
+			if dry.WorstCode() != real.WorstCode() {
+				t.Errorf("WorstCode: dry run %d, apply %d", dry.WorstCode(), real.WorstCode())
+			}
+			if want := asDryRun(real); !reflect.DeepEqual(dry, want) {
+				t.Errorf("dry run %+v\nwant    %+v", dry.Outcomes, want.Outcomes)
+			}
+		})
+	}
+}
+
+// One text naming one repeating task twice: the second directive of the dry
+// run reads what its first staged, as the apply's reads what its first wrote,
+// and neither the occurrence the first mints nor the line it appends lands.
+func TestDryRunOfARepeatedFooterAgreesRowByRow(t *testing.T) {
+	pre, do, text := applyTwins(t, func(t *testing.T, a *App) string {
+		id := mustAdd(t, a, "water", AddOpts{Due: "2026-06-26", Repeat: "weekly"}).ID
+		return footer(id, "done") + footer(id, "done")
+	})
+	dry, real := dryThenReal(t, pre, do, text)
+	if len(real.Outcomes) != 2 || real.Outcomes[0].Repeat == nil || real.Outcomes[0].Repeat.Created == nil || real.Outcomes[0].Note == "" {
+		t.Fatalf("the fixture's apply minted or appended nothing: %+v", real.Outcomes)
+	}
+	for i, o := range dry.Outcomes {
+		if o.Repeat != nil {
+			t.Errorf("row %d: a dry run carries repeat %+v", i, o.Repeat)
+		}
+	}
+	if want := asDryRun(real); !reflect.DeepEqual(dry, want) {
+		t.Errorf("dry run %+v\nwant    %+v", dry.Outcomes, want.Outcomes)
+	}
+	if !dry.Outcomes[0].WillRepeat {
+		t.Errorf("the first close does not say it repeats: %+v", dry.Outcomes[0])
 	}
 }
