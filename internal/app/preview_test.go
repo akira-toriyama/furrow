@@ -328,18 +328,197 @@ func TestPreviewWriteNamesEveryRefusedRow(t *testing.T) {
 	}
 }
 
+// A pass starts on the board snapshot alone: an index and a body a refused
+// pass staged are gone when the write runs again on the rest.
+func TestPreviewPassDropsWhatARefusedPassStaged(t *testing.T) {
+	a := newApp()
+	kept := mustAdd(t, a, "kept", AddOpts{}).ID
+	bad := mustAdd(t, a, "bad", AddOpts{}).ID
+	wantBody, _ := a.Store.LoadBody(kept)
+	var passes int
+	var sawTitles []string
+	var sawBody string
+	w := Write{run: func(f *App, ids []string) (WriteResult, error) {
+		passes++
+		idx, err := f.Store.Load()
+		if err != nil {
+			return WriteResult{}, err
+		}
+		if passes > 1 {
+			for _, tk := range idx.Tasks {
+				sawTitles = append(sawTitles, tk.Title)
+			}
+			sawBody, _ = f.Store.LoadBody(kept)
+			return WriteResult{}, nil
+		}
+		for i := range idx.Tasks {
+			idx.Tasks[i].Title = "staged"
+		}
+		if err := f.Store.Save(idx); err != nil {
+			return WriteResult{}, err
+		}
+		if err := f.Store.SaveBody(kept, "staged"); err != nil {
+			return WriteResult{}, err
+		}
+		return WriteResult{}, core.Validationf(bad, "refused after staging")
+	}}
+
+	pv, err := a.PreviewWrite(w, []string{kept, bad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if passes != 2 || len(pv.Refusals) != 1 || !slices.Equal(pv.Refusals[0].IDs, []string{bad}) {
+		t.Fatalf("want the bad row refused on the first of two passes, got %d passes, %+v", passes, pv.Refusals)
+	}
+	if slices.Contains(sawTitles, "staged") || len(sawTitles) != 2 {
+		t.Errorf("the second pass read the refused pass's index: %q", sawTitles)
+	}
+	if sawBody != wantBody {
+		t.Errorf("the second pass read the refused pass's body %q, want %q", sawBody, wantBody)
+	}
+}
+
+// countingRegistry counts the reads that reach the registry it wraps.
+type countingRegistry struct {
+	inner core.SessionRegistry
+	reads int
+}
+
+func (r *countingRegistry) Sessions() ([]core.Session, error) {
+	r.reads++
+	return r.inner.Sessions()
+}
+
+// tickClock answers one second later on every read and counts the reads.
+type tickClock struct {
+	next  time.Time
+	reads int
+}
+
+func (c *tickClock) Now() time.Time {
+	c.reads++
+	now := c.next
+	c.next = now.Add(time.Second)
+	return now
+}
+
+// twoGuardedPasses is busyRows plus a row on an unoccupied repo: the
+// contested row refuses the first pass, and the second still reaches the
+// guard (a row with no repo never does).
+func twoGuardedPasses(t *testing.T, a *App) (ids []string, contested string) {
+	ids = busyRows(t, a)
+	return append(ids, mustAdd(t, a, "elsewhere", AddOpts{Repos: []string{"o/other"}}).ID), ids[1]
+}
+
+// The session registry is read once per preview: every pass judges the
+// sessions the one apply it previews would.
+func TestPreviewReadsTheRegistryOnce(t *testing.T) {
+	a := newApp()
+	ids, contested := twoGuardedPasses(t, a)
+	reg := &countingRegistry{inner: a.Sessions}
+	a.Sessions = reg
+
+	pv, err := a.PreviewWrite(MoveWrite("ready", nil), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pv.Refusals) != 1 || !slices.Equal(pv.Refusals[0].IDs, []string{contested}) {
+		t.Fatalf("want the contested row refused and a second pass on the rest, got %+v", pv.Refusals)
+	}
+	if reg.reads != 1 {
+		t.Errorf("the registry was read %d times by one preview, want 1", reg.reads)
+	}
+}
+
+// The clock is read once per preview: every pass and every stamp sees the
+// instant the preview started at. The rows carry a repo so the guard reads
+// the clock before the stamp does.
+func TestPreviewReadsTheClockOnce(t *testing.T) {
+	cases := []struct {
+		name   string
+		seed   previewSeed
+		passes bool
+	}{
+		{"a refused pass and the next", func(t *testing.T, a *App) []string { ids, _ := twoGuardedPasses(t, a); return ids }, false},
+		{"one pass that stamps", func(t *testing.T, a *App) []string {
+			ids := []string{
+				mustAdd(t, a, "elsewhere", AddOpts{Repos: []string{"o/other"}}).ID,
+				mustAdd(t, a, "elsewhere too", AddOpts{Repos: []string{"o/other"}}).ID,
+			}
+			armGuard(t, a, 30*time.Second)
+			return ids
+		}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a := newApp()
+			ids := c.seed(t, a)
+			// Within the busy window of the occupant armGuard planted, and
+			// after every row's creation stamp.
+			start := a.Clock.Now().Add(time.Minute)
+			clk := &tickClock{next: start}
+			a.Clock = clk
+
+			pv, err := a.PreviewWrite(MoveWrite("ready", nil), ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (pv.Result != nil) != c.passes || (len(pv.Refusals) > 0) == c.passes {
+				t.Fatalf("want passes=%v, got %+v", c.passes, pv)
+			}
+			if clk.reads != 1 {
+				t.Errorf("the clock was read %d times by one preview, want 1", clk.reads)
+			}
+			if pv.Result == nil {
+				return
+			}
+			for _, tk := range pv.Result.Tasks {
+				if !tk.Updated.Equal(start) {
+					t.Errorf("%s stamped %s, want the preview's start %s", tk.ID, tk.Updated, start)
+				}
+			}
+		})
+	}
+}
+
+// The rows a refusal names come back in selection order, not the order its
+// details list them in.
+func TestRefusedRowsInSelectionOrder(t *testing.T) {
+	rows := []string{"t-a", "t-b", "t-c"}
+	cases := []struct {
+		name string
+		ce   *core.Error
+		want []string
+	}{
+		{"a row subject outranks the details", &core.Error{Subject: "t-b", Details: map[string]any{"k": []string{"t-c"}}}, []string{"t-b"}},
+		{"details out of order", &core.Error{Details: map[string]any{"k": []string{"t-c", "t-x", "t-a", "t-c"}}}, []string{"t-a", "t-c"}},
+		{"no row named", &core.Error{Subject: "t-x"}, nil},
+	}
+	for _, c := range cases {
+		if got := refusedRows(c.ce, rows); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // The fork's fields, classified: a field added to App fails here until it is
-// placed, and a zeroed one must not reach the fork.
+// placed, a copied one must reach the fork and a zeroed one must not. Every
+// classified field is set on the source, or its check would pass on a zero.
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock", "Sessions"}
 	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultLabel", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "Self", "Session", "sleep"}
 	zeroed := []string{"AutoCommit", "sessionRead", "sessionSelf", "sessionSelfOK", "sessionOthers", "sessionRepos", "sessionWarn", "sessionNotes", "notes", "bodiesTouched", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten"}
 
 	a := newApp()
-	a.AutoCommit, a.DefaultRepo, a.BoardRepos = true, "o/r", []string{"o/r"}
+	a.Dir, a.Warnings, a.Loc, a.DefaultLabel = "/board/.furrow", []string{"clamped"}, jst, "lbl"
+	a.DefaultRepo, a.AutoFilter, a.ScopeWarnings, a.BoardRepos = "o/r", true, []string{"scoped"}, []string{"o/r"}
+	a.Source, a.sleep, a.AutoCommit = SourceLocal, func(time.Duration) {}, true
 	armGuard(t, a, time.Hour)
 	mustAdd(t, a, "dirty the per-process state", AddOpts{Repos: []string{"o/glyph"}})
 	a.note("queued")
+	a.sessionNotes = []string{"stood down"}
+	a.bodiesTouched = map[string]bool{"t-0001": true}
+	a.preEpics, a.postEpics, a.epicsWritten = []core.Epic{{ID: "e-0001"}}, []core.Epic{{ID: "e-0001"}}, true
 	fork := a.previewFork()
 	if _, ok := fork.Store.(*previewStore); !ok {
 		t.Fatalf("fork store is %T", fork.Store)
@@ -348,14 +527,31 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 	pv, fv := reflect.ValueOf(a).Elem(), reflect.ValueOf(fork).Elem()
 	for i := range pv.NumField() {
 		f := pv.Type().Field(i)
+		src, dst := pv.Field(i), fv.Field(i)
+		if (slices.Contains(copied, f.Name) || slices.Contains(zeroed, f.Name)) && src.IsZero() {
+			t.Errorf("App.%s is zero on the source App, so its classification proves nothing: set it in the fixture", f.Name)
+		}
 		switch {
 		case slices.Contains(replaced, f.Name):
 		case slices.Contains(copied, f.Name):
-			if f.IsExported() && !reflect.DeepEqual(pv.Field(i).Interface(), fv.Field(i).Interface()) {
-				t.Errorf("%s was not copied", f.Name)
+			switch {
+			case f.Type.Kind() == reflect.Func:
+				if dst.IsNil() {
+					t.Errorf("%s was not copied", f.Name)
+				}
+			case f.IsExported():
+				if !reflect.DeepEqual(src.Interface(), dst.Interface()) {
+					t.Errorf("%s was not copied", f.Name)
+				}
+			case f.Type.Comparable():
+				if !src.Equal(dst) {
+					t.Errorf("%s was not copied", f.Name)
+				}
+			default:
+				t.Errorf("copied App.%s is unexported and not comparable: teach this test to compare it", f.Name)
 			}
 		case slices.Contains(zeroed, f.Name):
-			if !fv.Field(i).IsZero() {
+			if !dst.IsZero() {
 				t.Errorf("%s reached the fork", f.Name)
 			}
 		default:
