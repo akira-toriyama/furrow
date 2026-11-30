@@ -22,17 +22,28 @@ func writeConfig(t *testing.T, body string) {
 	}
 }
 
+// lintProblems tells the problem array from the error envelope by JSON shape,
+// never by substring: every error-severity finding carries "severity": "error",
+// so a substring test emptied the list exactly when an error was in it.
 func lintProblems(t *testing.T, args ...string) ([]core.Problem, int) {
 	t.Helper()
 	out, code := run(t, append([]string{"--json", "lint"}, args...)...)
-	if strings.Contains(out, `"error"`) {
-		return nil, code // an error envelope, not a problem array
+	trimmed := strings.TrimSpace(out)
+	if strings.HasPrefix(trimmed, "[") {
+		var ps []core.Problem
+		if err := json.Unmarshal([]byte(trimmed), &ps); err != nil {
+			t.Fatalf("parse lint --json: %v\n%s", err, out)
+		}
+		return ps, code
 	}
-	var ps []core.Problem
-	if err := json.Unmarshal([]byte(out), &ps); err != nil {
-		t.Fatalf("parse lint --json: %v\n%s", err, out)
+	var env map[string]json.RawMessage
+	if json.Unmarshal([]byte(trimmed), &env) == nil {
+		if _, ok := env["error"]; ok {
+			return nil, code
+		}
 	}
-	return ps, code
+	t.Fatalf("lint --json printed neither a problem array nor an error envelope (exit %d):\n%s", code, out)
+	return nil, code
 }
 
 func hasCode(ps []core.Problem, code string) bool {
@@ -87,6 +98,30 @@ func TestCLILintSeverityDrivesExit(t *testing.T) {
 	}
 	if _, code := lintProblems(t, "--severity", "warn"); code != int(core.CodeOK) {
 		t.Fatalf("--severity warn hides errors -> exit 0, got %d", code)
+	}
+}
+
+// TestCLILintProblemsKeepsErrorFindings pins the helper the lint tests read
+// through: a board with an error-severity finding yields that finding beside
+// exit 2. While lintProblems returned nil on any "error" substring, every
+// "this code is absent" assertion run against such a board passed vacuously.
+func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
+	initStore(t)
+	addTask(t, "no labels here")
+	writeConfig(t, "[labels]\nrequired = true\n")
+
+	ps, code := lintProblems(t)
+	if code != int(core.CodeValidation) {
+		t.Fatalf("an error present -> exit 2, got %d", code)
+	}
+	found := false
+	for _, p := range ps {
+		if p.Code == "label-required" && p.Severity == core.SevError {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("lintProblems dropped the error-severity label-required finding: %v", ps)
 	}
 }
 
