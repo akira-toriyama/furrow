@@ -22,15 +22,14 @@ func writeConfig(t *testing.T, body string) {
 	}
 }
 
+// lintProblems is `lint --json <args>`: stdout decoded as the problem array
+// with the exit code, or the test fails with the output.
 func lintProblems(t *testing.T, args ...string) ([]core.Problem, int) {
 	t.Helper()
 	out, code := run(t, append([]string{"--json", "lint"}, args...)...)
-	if strings.Contains(out, `"error"`) {
-		return nil, code // an error envelope, not a problem array
-	}
 	var ps []core.Problem
 	if err := json.Unmarshal([]byte(out), &ps); err != nil {
-		t.Fatalf("parse lint --json: %v\n%s", err, out)
+		t.Fatalf("lint --json printed no problem array (exit %d): %v\n%s", code, err, out)
 	}
 	return ps, code
 }
@@ -87,6 +86,30 @@ func TestCLILintSeverityDrivesExit(t *testing.T) {
 	}
 	if _, code := lintProblems(t, "--severity", "warn"); code != int(core.CodeOK) {
 		t.Fatalf("--severity warn hides errors -> exit 0, got %d", code)
+	}
+}
+
+// TestCLILintProblemsKeepsErrorFindings pins the helper the lint tests read
+// through: a board with an error-severity finding yields that finding beside
+// exit 2. While lintProblems returned nil on any "error" substring, every
+// "this code is absent" assertion run against such a board passed vacuously.
+func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
+	initStore(t)
+	addTask(t, "no labels here")
+	writeConfig(t, "[labels]\nrequired = true\n")
+
+	ps, code := lintProblems(t)
+	if code != int(core.CodeValidation) {
+		t.Fatalf("an error present -> exit 2, got %d", code)
+	}
+	found := false
+	for _, p := range ps {
+		if p.Code == "label-required" && p.Severity == core.SevError {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("lintProblems dropped the error-severity label-required finding: %v", ps)
 	}
 }
 
