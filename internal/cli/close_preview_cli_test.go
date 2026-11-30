@@ -197,8 +197,8 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 
 // The series answers follow the write's all-or-nothing rule: when any row of
 // the selection makes --yes refuse the write, nothing is written and nothing
-// minted, so NO row carries a tag and `series` is absent — whether or not a
-// preview tail marks the refusing row. The preview used to skip that row and
+// minted, so NO row carries a tag and `series` is absent; the refusing row is
+// tagged `refused` and nothing else. The preview used to skip that row and
 // keep the others' answers: `set -s done --repeat "daily until <day>"` over a
 // row due after that day tagged its neighbour with a series outcome, and
 // --yes exited 2.
@@ -206,7 +206,7 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 // bite-exempt: against the pull request's base every row passes — the base
 // previews no series outcome at all, so silence is what it already did. What
 // this pins is a regression inside the change: it fails on the branch's first
-// commit, and its no-anchor row under a `continue` in SetClosePreview.
+// commit.
 func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 	weekly := func(t *testing.T, title string) string {
 		return addTask(t, title, "--due", "2026-10-01", "--repeat", "weekly")
@@ -236,7 +236,7 @@ func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 			dropShardKey(t, broken, "repeat_anchor")
 			return []string{"set", "-q", "id:" + sound + "," + broken, "-s", "done"}
 		}},
-		{"set: a row a preview tail marks refused", func(t *testing.T) []string {
+		{"set: an undated row under --due-shift", func(t *testing.T) []string {
 			open, undated := weekly(t, "weekly"), addTask(t, "undated")
 			return []string{"set", "-q", "id:" + open + "," + undated, "-s", "done", "--due-shift", "+7d"}
 		}},

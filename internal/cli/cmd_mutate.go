@@ -326,12 +326,28 @@ func newDoneCmd() *cobra.Command {
 			"previews precisely what `furrow done <flags>` would close. A selection and\n" +
 			"an id list refuse to combine (exit 2). A selection only PREVIEWS the\n" +
 			"matched tasks until --yes (the archive/tidy destructive-op guard; the\n" +
-			"preview is {dry_run: true, tasks} in JSON, plus `series` where a close\n" +
-			"would advance one — the last paragraph), the close itself is the same\n" +
-			"single all-or-nothing write as the id form — no jq, no xargs, no ARG_MAX\n" +
-			"split — and a selection matching nothing is exit 0 with a stderr note, like\n" +
-			"every empty read. --expect-updated cannot ride a selection (one stamp\n" +
-			"describes one read of one task).\n\n" +
+			"next paragraph), the close itself is the same single all-or-nothing\n" +
+			"write as the id form — no jq, no xargs, no ARG_MAX split — and a\n" +
+			"selection matching nothing is exit 0 with a stderr note, like every empty\n" +
+			"read. --expect-updated cannot ride a selection (one stamp describes one\n" +
+			"read of one task).\n\n" +
+			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
+			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
+			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
+			"write's own message>` line follows per refusal, and the count line reads\n" +
+			"`would <verb> 0 of N task(s): K refused, and the write is\n" +
+			"all-or-nothing`. JSON is {dry_run: true, tasks}, plus on a refusal\n" +
+			"`refused` [ids] and `refusals` [{ids, kind, message}] and then no `moves`\n" +
+			"and no `series`; otherwise `moves` [{id, from, to}] holds every dated row\n" +
+			"whose due the write would move, and `series` is the last paragraph's. A\n" +
+			"refusal that names no row — a bad option, an empty --note, a board that\n" +
+			"needs `furrow upgrade` — ends the preview with the write's own error\n" +
+			"envelope and exit code when the write raises it first; raised once the\n" +
+			"refused rows are set aside, it is one more line, `refused (the whole\n" +
+			"write): <message>`, at exit 0. The verdict is as of the preview —\n" +
+			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
+			"change before --yes — and an I/O failure while the real write lands\n" +
+			"(exit 3) is not previewed.\n\n" +
 			"--note \"<text>\" records the closing word in the same command: the text is\n" +
 			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
 			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
@@ -368,12 +384,10 @@ func newDoneCmd() *cobra.Command {
 			"gives as will_repeat / will_complete), and the JSON preview carries\n" +
 			"`series` — one {id, will_repeat: true} or {id, will_complete: true} per\n" +
 			"such row, in selection order, the key absent when no row has one. Only a\n" +
-			"real close counts: a row already in the done lane says nothing. The\n" +
-			"answers follow the write's all-or-nothing rule: when the preview can tell\n" +
-			"that any selected row would make --yes refuse the write, no row is tagged\n" +
-			"and `series` is absent — a write that will not happen makes nothing. The\n" +
-			"`move` and `set` previews answer the same way when their lane is the done\n" +
-			"lane.",
+			"real close counts: a row already in the done lane says nothing. With any\n" +
+			"refusal no row carries either tag and `series` is absent — a write that\n" +
+			"will not happen makes nothing. The `move` and `set` previews answer the\n" +
+			"same way when their lane is the done lane.",
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
@@ -388,24 +402,11 @@ func newDoneCmd() *cobra.Command {
 			if err := sel.guard(cmd, args); err != nil {
 				return err
 			}
-			if sel.active(cmd) {
-				tasks, err := sel.resolve(cmd, a)
-				if err != nil {
-					return err
-				}
-				if !sel.yes {
-					emitSelectPreview(a, "close", tasks, withSeries(nil, a.ClosePreview(tasks, a.Cfg.DoneLane)))
-					return nil
-				}
-				if len(tasks) == 0 {
-					emitEmptySelection()
-					return nil
-				}
-				args = taskIDs(tasks)
-			}
 			rs, after := newSeriesReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
+			// Read before the preview, so the note the write would carry — an
+			// empty one included, which it refuses — is the one the preview runs.
 			if cmd.Flags().Changed("note") {
 				text, terr := readTextArg(cmd, note)
 				if terr != nil {
@@ -419,11 +420,25 @@ func newDoneCmd() *cobra.Command {
 					return mergeExtra(map[string]any{"appended": trimmed}, rs.annotate(t))
 				}
 			}
+			if sel.active(cmd) {
+				tasks, err := sel.resolve(cmd, a)
+				if err != nil {
+					return err
+				}
+				if !sel.yes {
+					return emitSelectionPreview(a, "close", tasks, app.DoneWrite(notePtr))
+				}
+				if len(tasks) == 0 {
+					emitEmptySelection()
+					return nil
+				}
+				args = taskIDs(tasks)
+			}
 			if err := emitMutationManyWith(cmd, a, "done", args, func() ([]*core.Task, error) {
-				ts, reps, err := a.DoneMany(args, notePtr)
-				rs.collect(ts, reps)
-				after = ts
-				return ts, err
+				res, err := a.Do(app.DoneWrite(notePtr), args)
+				rs.collect(res.Tasks, res.Reports)
+				after = res.Tasks
+				return res.Tasks, err
 			}, annotate); err != nil {
 				return err
 			}
@@ -461,13 +476,12 @@ func newMoveCmd() *cobra.Command {
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
-			"--yes ({dry_run: true, tasks} in JSON — plus, when <lane> is the done\n" +
-			"lane, what each close would do to its series: the row tag and `series`\n" +
-			"of `furrow done --help`, neither on any row when one row's close would\n" +
-			"make --yes refuse the write), applies as the same single\n" +
-			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
-			"refuses to combine with ids or --expect-updated (exit 2) — the full\n" +
-			"contract is spelled out in `furrow done --help`.",
+			"--yes by running the write where nothing lands (`furrow done --help`'s\n" +
+			"preview contract: `refused` rows and `refusals`, and, when <lane> is the\n" +
+			"done lane, the row tag and `series` of each close), applies as the same\n" +
+			"single all-or-nothing write, matches-nothing is exit 0 with a stderr\n" +
+			"note, and it refuses to combine with ids or --expect-updated (exit 2) —\n" +
+			"the full contract is spelled out in `furrow done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
 			"  furrow move -q 'status:inbox no:value' icebox        # preview\n" +
@@ -499,8 +513,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "move to "+lane, tasks, withSeries(nil, a.ClosePreview(tasks, lane)))
-					return nil
+					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, nil))
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -510,10 +523,10 @@ func newMoveCmd() *cobra.Command {
 			}
 			rs, after := newSeriesReports(), []*core.Task(nil)
 			if err := emitMutationManyWith(cmd, a, "moved", ids, func() ([]*core.Task, error) {
-				ts, reps, err := a.MoveMany(ids, lane, nil)
-				rs.collect(ts, reps)
-				after = ts
-				return ts, err
+				res, err := a.Do(app.MoveWrite(lane, nil), ids)
+				rs.collect(res.Tasks, res.Reports)
+				after = res.Tasks
+				return res.Tasks, err
 			}, rs.annotate); err != nil {
 				return err
 			}
@@ -930,85 +943,6 @@ func newDepCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("list", "rm")
 	addExpectUpdatedFlag(cmd)
 	return cmd
-}
-
-// shiftPreviewTag is the preview row's answer to "where does --due-shift land
-// this one": the due it would carry after the write, in the board's calendar
-// like dueTag beside it, so the row reads as one before → after pair. A row
-// the apply would refuse says so instead — no due to shift, or a landing
-// outside the years a due can hold (the spelling itself was vetted before the
-// preview, so that is the one error ShiftDue can still return here) — because
-// the preview must not promise a write the apply will not make. Every refusal
-// starts without the arrow; previewTail.refused reads that.
-func shiftPreviewTag(a *app.App, t *core.Task, spelling string) string {
-	if t.Due == nil {
-		return "no due — refused"
-	}
-	shifted, err := app.ShiftDue(*t.Due, spelling, a.Calendar())
-	if err != nil {
-		return "lands outside years 1..9999 — refused"
-	}
-	return "→ " + shifted.In(a.Calendar()).Format("2006-01-02 15:04")
-}
-
-// shiftPreviewMove is shiftPreviewTag's JSON twin: the due before and after
-// the shift as RFC 3339 instants, for a row the shift can move.
-func shiftPreviewMove(a *app.App, t *core.Task, spelling string) (from, to string, ok bool) {
-	if t.Due == nil {
-		return "", "", false
-	}
-	shifted, err := app.ShiftDue(*t.Due, spelling, a.Calendar())
-	if err != nil {
-		return "", "", false
-	}
-	return t.Due.UTC().Format(time.RFC3339), shifted.UTC().Format(time.RFC3339), true
-}
-
-// anchorPreviewTag is the preview row's verdict on `set -q --anchor`: "" for a
-// row the apply would mark, else why it would be refused — no due (unless the
-// same write promises one) or a repeat rule (unless the same write drops it).
-// previewTail.refused reads the non-empty case. The rule case is worded so it
-// does not repeat the row's own `repeats` tag beside it.
-func anchorPreviewTag(t *core.Task, o app.SetOpts) string {
-	switch {
-	case t.Due == nil && o.Due == nil:
-		return "no due — refused"
-	case t.Repeat != "" && !o.ClearRepeat:
-		return "follows its own rule — refused"
-	}
-	return ""
-}
-
-// clearDuePreviewTag is the verdict on `set -q --clear-due`: a repeating row
-// keeps its due unless the same write drops the rule.
-func clearDuePreviewTag(t *core.Task, o app.SetOpts) string {
-	if t.Repeat != "" && !o.ClearRepeat {
-		return "keeps the due for its rule — refused"
-	}
-	return ""
-}
-
-// repeatPreviewTag is the verdict on `set -q --repeat`: a rule counts from a
-// due (unless the same write promises one), cannot sit on a follower (unless
-// the same write drops the pointer), and cannot be bound where the row's
-// series would then run on two tasks — clashes is the app's answer to that
-// for the whole selection (App.SetSeriesClashes). The row's own lacks come
-// first, as the apply refuses them first.
-func repeatPreviewTag(t *core.Task, o app.SetOpts, clashes func() map[string]app.SeriesClash) string {
-	switch {
-	case t.Due == nil && o.Due == nil:
-		return "no due — refused"
-	case t.Anchor != "" && !o.ClearAnchor:
-		return "follows a box — refused"
-	}
-	switch c, ok := clashes()[t.ID]; {
-	case !ok:
-		return ""
-	case c.Row:
-		return "one series with " + c.With + ", also in this write — refused"
-	default:
-		return "its series runs on " + c.With + " — refused"
-	}
 }
 
 // emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a

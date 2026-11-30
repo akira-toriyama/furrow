@@ -98,7 +98,7 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 // arrow does: `moves` {id, from, to}.
 func TestSetDueShiftPreviewJSONNamesTheLanding(t *testing.T) {
 	d, u, _, _, _ := previewBoard(t)
-	out := mustRun(t, "--json", "set", "-q", "id:"+d+","+u, "--due-shift", "+7d")
+	out := mustRun(t, "--json", "set", "-q", "id:"+d, "--due-shift", "+7d")
 	var preview struct {
 		DryRun  bool     `json:"dry_run"`
 		Refused []string `json:"refused"`
@@ -114,8 +114,17 @@ func TestSetDueShiftPreviewJSONNamesTheLanding(t *testing.T) {
 	if len(preview.Moves) != 1 || preview.Moves[0].ID != d || !endOfLocalDay(t, preview.Moves[0].From, 2026, 10, 12) || !endOfLocalDay(t, preview.Moves[0].To, 2026, 10, 19) {
 		t.Errorf("moves = %+v; want the dated row from 2026-10-12 to 2026-10-19", preview.Moves)
 	}
-	if len(preview.Refused) != 1 || preview.Refused[0] != u {
-		t.Errorf("refused = %v; want the undated row", preview.Refused)
+	if preview.Refused != nil {
+		t.Errorf("refused = %v; want none", preview.Refused)
+	}
+	// A refused write lands nothing: the refused ids, no `moves`.
+	out = mustRun(t, "--json", "set", "-q", "id:"+d+","+u, "--due-shift", "+7d")
+	preview.Moves, preview.Refused = nil, nil
+	if err := json.Unmarshal([]byte(out), &preview); err != nil || !preview.DryRun {
+		t.Fatalf("preview = %s (%v)", out, err)
+	}
+	if len(preview.Refused) != 1 || preview.Refused[0] != u || preview.Moves != nil {
+		t.Errorf("refused = %v, moves = %+v; want the undated row and no moves", preview.Refused, preview.Moves)
 	}
 }
 

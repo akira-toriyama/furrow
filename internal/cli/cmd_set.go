@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"strings"
-
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/spf13/cobra"
@@ -96,34 +94,28 @@ func newSetCmd() *cobra.Command {
 			"more ids.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls. The\n" +
-			"selection previews until --yes ({dry_run: true, tasks} in JSON — plus the\n" +
-			"rows the apply would refuse under `refused`, with --due-shift each\n" +
-			"landing under `moves` {id, from, to}, and with -s naming the done lane\n" +
-			"what each close would do to its series under `series`; a flag the apply\n" +
-			"would refuse on its own, like a box or rule that does not resolve, is\n" +
-			"exit 2 before any\n" +
-			"preview — except an --anchor box with no day yet, which the apply judges\n" +
-			"after every row, so a row the preview marks refused shows first), applies\n" +
-			"as the same single all-or-nothing write, matches-nothing is exit 0 with a\n" +
-			"stderr note, and it refuses to combine with ids, --expect-updated, or the\n" +
-			"position flags (a position places ONE task) — the full contract is\n" +
-			"spelled out in `furrow done --help`. With --due-shift the human preview\n" +
-			"prints each row's current due and the one it would get (→); a row with\n" +
-			"no due is marked refused, the count line then says 0 will be written\n" +
-			"and JSON adds `refused`, since --yes would exit 2. With -s naming the\n" +
-			"done lane the preview also says what each close would do to its series\n" +
-			"(the row tag and JSON `series` of `furrow done --help`), answered from\n" +
-			"the task as THIS write would leave it: --clear-repeat ends the series\n" +
-			"and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
-			"from a row that carried none, too — and a --due or --due-shift moves\n" +
-			"the due the next occurrence is counted from. The answers follow the\n" +
-			"write's all-or-nothing rule: when the preview can tell that any row\n" +
-			"would make --yes refuse the write, no row is tagged and `series` is\n" +
-			"absent. An explicit id list\n" +
-			"gets that preview through `-q 'id:<a>,<b>'` — under the board scope,\n" +
-			"so add -r '' to see every id the id form would write; there is no\n" +
-			"dry-run flag on the id form. A `set` that wrote a due echoes it on the\n" +
-			"human line, in the board's calendar.",
+			"selection previews until --yes by running the write where nothing lands\n" +
+			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
+			"preview contract; a flag the apply would refuse on its own, like a box or\n" +
+			"rule that does not resolve, is exit 2 before any preview — except an\n" +
+			"--anchor box with no day yet, which the apply judges after every row, so\n" +
+			"a row the preview marks refused shows first), applies as the same single\n" +
+			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
+			"refuses to combine with ids, --expect-updated, or the position flags (a\n" +
+			"position places ONE task) — the full contract is spelled out in\n" +
+			"`furrow done --help`. The human preview prints each dated row the write\n" +
+			"would re-date with the due it would get (→); with --due-shift a row with\n" +
+			"no due is one --yes refuses. With -s naming the done lane the preview\n" +
+			"also says what each close would do to its series (the row tag and JSON\n" +
+			"`series` of `furrow done --help`), answered from the task as THIS write\n" +
+			"would leave it: --clear-repeat ends the series and mints nothing (no tag,\n" +
+			"no entry), --repeat hands the new rule on — from a row that carried\n" +
+			"none, too — and a --due or --due-shift moves the due the next occurrence\n" +
+			"is counted from. An explicit id list gets that preview through\n" +
+			"`-q 'id:<a>,<b>'` — under the board scope, so add -r '' to see every id\n" +
+			"the id form would write; there is no dry-run flag on the id form. A\n" +
+			"`set` that wrote a due echoes it on the human line, in the board's\n" +
+			"calendar.",
 		Example: "  furrow set t-k3m9p -s ready --value 4 --effort 2 --add-label bug\n" +
 			"  furrow set t-k3m9p -s ready --before t-x1y2z\n" +
 			"  furrow set t-k3m9p -e e-v0zdq\n" +
@@ -329,11 +321,11 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if !setHasEdit(o) {
 		return nil, false, core.Validationf("", "a selection needs at least one edit flag (-s, --value, --add-label, -e, --due, …) to apply")
 	}
-	// Everything the apply judges WITHOUT the index — the lane, the
-	// epic and anchor refs, the due/shift/repeat spellings, the flag
-	// combinations — is judged here, so the preview never shows a
-	// write that --yes would refuse for its flags alone (a `-e
-	// nosuchbox` used to preview "would set N" at exit 0).
+	// Everything the apply judges apart from any row — the lane, the
+	// epic and anchor refs, the due/shift/repeat spellings, the repo
+	// pair, the flag combinations — is judged here, so the preview
+	// never shows a write that --yes would refuse for its flags alone
+	// (a `-e nosuchbox` used to preview "would set N" at exit 0).
 	if err := a.VetSet(o); err != nil {
 		return nil, false, err
 	}
@@ -341,98 +333,26 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if err != nil {
 		return nil, false, err
 	}
-	tail := setPreviewTail(a, o, tasks)
-	// The anchor box's missing day is judged after the rows. --yes over a
-	// non-empty selection leaves it to the apply, which refuses the box after
-	// every row's own refusal (Set's post hook, SetMany after its loop) exactly
-	// as the id form does. The preview asks it only when no row is marked
-	// refused, so a marked row shows at exit 0 instead of the box; and a
-	// selection of nothing, which reaches no apply, still exits 2 on it.
-	if (!sel.yes || len(tasks) == 0) && len(refusedRows(tail, tasks)) == 0 {
+	if len(tasks) == 0 {
+		// A selection of nothing reaches no apply, so the one refusal the
+		// apply judges after every row — the anchor box's missing day — is
+		// asked here, preview or --yes alike.
 		if err := a.VetAnchorDay(o); err != nil {
 			return nil, false, err
 		}
+		if !sel.yes {
+			emitWritePreview(a, "set", tasks, nil)
+		} else {
+			emitEmptySelection()
+		}
+		return nil, true, nil
 	}
 	if !sel.yes {
-		// `-s done` closes like `done` does, so its preview owes the same
-		// answer about each series — from the task as THIS write would leave
-		// it, which only the app can say (SetClosePreview).
-		emitSelectPreview(a, "set", tasks, withSeries(tail, a.SetClosePreview(tasks, o)))
-		return nil, true, nil
-	}
-	if len(tasks) == 0 {
-		emitEmptySelection()
-		return nil, true, nil
+		// The preview is the write itself, run where nothing lands: every
+		// refusal --yes would raise is the preview's, in the apply's words.
+		return nil, true, emitSelectionPreview(a, "set", tasks, app.SetWrite(o))
 	}
 	return taskIDs(tasks), false, nil
-}
-
-// setPreviewTail composes the per-row refusals a selection preview shows, one
-// tail per flag that has them; several flags compose, each row carrying every
-// tag and refused by any. tasks is the resolved selection: one refusal (a
-// rule on two tasks of one series) is about the rows together.
-func setPreviewTail(a *app.App, o app.SetOpts, tasks []core.Task) *previewTail {
-	var tails []*previewTail
-	if o.DueShift != nil {
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return shiftPreviewTag(a, t, *o.DueShift) },
-			refused: func(t *core.Task) bool { return !strings.HasPrefix(shiftPreviewTag(a, t, *o.DueShift), "→") },
-			move:    func(t *core.Task) (string, string, bool) { return shiftPreviewMove(a, t, *o.DueShift) },
-			key:     "refused",
-			why:     "cannot be shifted",
-			remedy:  "narrow the selection to the rows that can be shifted (-q has:due) — --yes would exit 2",
-		})
-	}
-	if o.Anchor != nil {
-		// The pointer's two invariants, so the preview marks the rows
-		// --yes would refuse (undated unless --due rides along,
-		// repeating unless --clear-repeat does) instead of promising
-		// them; the epic itself was resolved by VetSet.
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return anchorPreviewTag(t, o) },
-			refused: func(t *core.Task) bool { return anchorPreviewTag(t, o) != "" },
-			key:     "refused",
-			why:     "cannot follow an anchor",
-			remedy:  "narrow the selection to the rows that can follow (-q 'has:due no:repeat') — --yes would exit 2",
-		})
-	}
-	if o.Repeat != nil {
-		// The rule's invariants from the row's side: it counts from a
-		// due, it cannot sit on a follower, and it cannot be bound where
-		// the row's series would then run on two tasks. The last is the
-		// app's to say (the chain is read off bodies) and no -q selects it
-		// away: the row's tag names the other task. Asked on the first
-		// row that needs it, so a --yes over rows, which leaves every
-		// refusal to the apply, never pays for the answer twice.
-		var asked bool
-		var answer map[string]app.SeriesClash
-		clashes := func() map[string]app.SeriesClash {
-			if !asked {
-				asked, answer = true, a.SetSeriesClashes(tasks, o)
-			}
-			return answer
-		}
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o, clashes) },
-			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o, clashes) != "" },
-			key:     "refused",
-			why:     "cannot take the rule",
-			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor', and not a row whose series another task holds) — --yes would exit 2",
-		})
-	}
-	if o.ClearDue {
-		// A rule counts from the due, so a repeating row keeps it (the
-		// apply refuses unless the same write drops the rule); the
-		// table test found this one — the preview promised the write.
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return clearDuePreviewTag(t, o) },
-			refused: func(t *core.Task) bool { return clearDuePreviewTag(t, o) != "" },
-			key:     "refused",
-			why:     "cannot lose the due",
-			remedy:  "narrow the selection to the rows that do not repeat (-q no:repeat) or drop the rule in the same write (--clear-repeat) — --yes would exit 2",
-		})
-	}
-	return composeTails(tails...)
 }
 
 // setApply writes o to every id in one all-or-nothing write and renders the
@@ -484,22 +404,13 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 		befores = readBefores(a, ids)
 	}
 	mutate := func() ([]*core.Task, error) {
-		var ts []*core.Task
-		var reps []*app.RepeatReport
-		if len(ids) == 1 {
-			t, ch, rep, err := a.Set(ids[0], o)
-			if err != nil {
-				return nil, err
-			}
-			renumbered = ch
-			ts, reps = []*core.Task{t}, []*app.RepeatReport{rep}
-		} else {
-			var err error
-			if ts, reps, err = a.SetMany(ids, o); err != nil {
-				return nil, err
-			}
+		res, err := a.Do(app.SetWrite(o), ids)
+		if err != nil {
+			return nil, err
 		}
-		rs.collect(ts, reps)
+		ts := res.Tasks
+		renumbered = res.Renumbered
+		rs.collect(ts, res.Reports)
 		rs.warn(a, ts, o, befores)
 		closed = ts
 		return ts, nil

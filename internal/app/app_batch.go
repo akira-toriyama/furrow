@@ -5,6 +5,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -372,18 +373,33 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	return nil
 }
 
-// VetSet judges a SetOpts the way SetMany does BEFORE it loads the index —
-// the lane, the epic and anchor refs, the due and shift spellings, the repeat
-// rule, the flag combinations — so a selection's preview can refuse up front
-// exactly what --yes would refuse. The index-bound refusals (an undated row
-// under --due-shift, a repeating row under --anchor, a follower or a row
-// whose series another task holds under --repeat) are the preview tails' to
-// mark per row. The anchor box's missing day is neither: the apply judges it
-// after every row (Set's post hook, SetMany after its loop), and a
-// selection's preview asks VetAnchorDay.
+// VetSet judges what a SetOpts says apart from any row — the lane, the epic
+// and anchor refs, the due and shift spellings, the repeat rule, the flag
+// combinations, and the --add-repo/--rm-repo pair, which resolves against the
+// board's repo universe (so it loads the index), not against a row — so a
+// selection's preview refuses up front, whatever the selection's size, what
+// --yes would refuse for the flags alone (SetWrite's vet). The row-bound
+// refusals (an undated row under --due-shift, a repeating row under --anchor,
+// a follower or a row whose series another task holds under --repeat) are the
+// previewed write's own, named per row by PreviewWrite. The anchor box's
+// missing day is neither: the apply judges it after every row (Set's post
+// hook, SetMany after its loop), so a preview over rows gets it from the
+// write, and an empty selection asks VetAnchorDay.
 func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
+	}
+	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 {
+		idx, err := a.load()
+		if err != nil {
+			return err
+		}
+		universe := repoUniverse(idx, a.BoardRepos)
+		for _, args := range [][]string{o.AddRepos, o.RmRepos} {
+			if _, err := resolveRepoArgs(args, "", universe); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := a.resolveDue(o); err != nil {
 		return err
@@ -400,10 +416,9 @@ func (a *App) VetSet(o SetOpts) error {
 }
 
 // VetAnchorDay is the refusal VetSet leaves out: `--anchor` naming a box with
-// no day (undatedBoxErr). A selection's preview asks it once the rows are
-// resolved and only when none is marked refused (a marked row shows instead
-// of the box), and so does an empty --yes selection, which reaches no apply;
-// --yes over rows leaves the box to Set and SetMany, after every row.
+// no day (undatedBoxErr). Only an empty selection, preview or --yes, asks it,
+// since it reaches no apply; over rows the preview runs the write and --yes
+// applies it, and both leave the box to Set and SetMany, after every row.
 func (a *App) VetAnchorDay(o SetOpts) error {
 	id, dated, err := a.resolveAnchor(o)
 	if err != nil {
@@ -720,10 +735,8 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 }
 
 // applySetSchedule is everything a set does to what a close reads — the due,
-// then the rule and the pointer bound to it — in the one order the write uses.
-// applySet runs it on the task and SetClosePreview on a copy, so the preview
-// of `set -s done` is answered from the same end state the close will see; an
-// edit that can change what a close does to a series belongs in here.
+// then the rule and the pointer bound to it — in the one order the write uses;
+// an edit that can change what a close does to a series belongs in here.
 func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor string) error {
 	if err := a.applySetDue(t, o, due); err != nil {
 		return err
@@ -736,8 +749,8 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor s
 // closed cannot carry a live rule. `set -s done --repeat X` is fine — the
 // close consumed it and handed X to the occurrence — but `set <closed-id>
 // --repeat X` would arm a rule on a task nothing will ever close again, the
-// state `add -s done --repeat` already refuses. applySet refuses with it, and
-// SetClosePreview asks it of the same end state. Its remedy — reopen — is
+// state `add -s done --repeat` already refuses. applySet refuses with it.
+// Its remedy — reopen — is
 // only sound because seriesForkErr has already turned away the task whose
 // occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
@@ -769,6 +782,14 @@ func (a *App) applySetDue(t *core.Task, o SetOpts, due *time.Time) error {
 		}
 		shifted, err := ShiftDue(*t.Due, *o.DueShift, a.loc())
 		if err != nil {
+			// ShiftDue judges an instant, not a task, so its refusal names none;
+			// the row is named here, where a selection can narrow by it.
+			var ce *core.Error
+			if errors.As(err, &ce) && ce.Subject == "" {
+				named := *ce
+				named.Subject = t.ID
+				return &named
+			}
 			return err
 		}
 		t.Due = &shifted

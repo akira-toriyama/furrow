@@ -43,12 +43,20 @@ func newApplyCmd() *cobra.Command {
 			"Validation is non-blocking: an unknown id or lane is reported per-directive (and\n" +
 			"sets a non-zero exit) while the valid directives still apply. --json prints the\n" +
 			"full per-directive report to stdout.\n\n" +
-			"--dry-run runs the same parse and validation and reports what each directive\n" +
-			"WOULD do (`would move → <lane>`, `would be kept in <lane>`, `would annotate`,\n" +
-			"`no change`, `error`) without writing anything — the local gate before\n" +
+			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
+			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
+			"`would annotate`, `no change`, `error`) — the local gate before\n" +
 			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
-			"otherwise surface only after the merge left the lane untouched. Same exit code\n" +
-			"as a real apply; the JSON report is the same shape plus `dry_run: true`.",
+			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
+			"of a directive's move (session-busy, a refused close, a board that needs\n" +
+			"`furrow upgrade`) is `action: \"error\"` with `error` and `code`, and the\n" +
+			"exit code is the real apply's; a refusal of the annotation aborts the run\n" +
+			"with that error, in the dry run as in the apply. The JSON report is the\n" +
+			"same shape plus `dry_run: true`, except that a close reports\n" +
+			"`will_repeat` / `will_complete` in place of `repeat` (the occurrence id a\n" +
+			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
+			"the dry run: `session-busy`, and whether a bounded rule repeats or\n" +
+			"completes, can change before the apply.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)

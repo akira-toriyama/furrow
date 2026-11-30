@@ -41,7 +41,7 @@ library.
               v                  v                  v                      v
      internal/config   internal/store/fsstore  internal/store/memstore  internal/gitrepo
      read config.toml  the store's FS adapter   in-memory fake           git subprocess
-     (clamp, no write) (atomic write,           (tests, dry-runs)        adapter (git ops;
+     (clamp, no write) (atomic write,           (tests)                  adapter (git ops;
                          lazy body load,                                 implements no
                          random ids)                                     core port)
                                  |                  |

@@ -84,16 +84,17 @@ type ApplyOutcome struct {
 	// task on merge would create the next occurrence and say nothing, and the
 	// only trace would be a task appearing out of nowhere in someone's next sync.
 	Repeat *RepeatReport `json:"repeat,omitempty"`
-	// WillRepeat marks a DRY-RUN directive that would also create the next
-	// occurrence. The preview cannot name an id — nothing is generated — but
-	// reporting the close as a plain lane move hid that a task is coming. It is
-	// the EXPANDED answer, not "does this shard carry a rule": a bounded
-	// series' last occurrence carries one and creates nothing.
+	// WillRepeat is a DRY-RUN close's Repeat folded to a flag: the close the
+	// fork ran minted an occurrence. A dry run never carries Repeat — the id the
+	// fork drew is not the id the real apply will draw — but reporting the close
+	// as a plain lane move hid that a task is coming. It is the close's own
+	// answer, not "does this shard carry a rule": a bounded series' last
+	// occurrence carries one and creates nothing.
 	WillRepeat bool `json:"will_repeat,omitempty"`
-	// WillComplete is its other half: a DRY-RUN close that would END the series.
-	// Reported for the same reason RepeatReport.Completed is — without it a
-	// machine cannot tell the last occurrence of a series from a task that never
-	// repeated, since both would carry neither key.
+	// WillComplete is its other half: a DRY-RUN close that ended the series
+	// (Repeat.Completed). Without it a machine cannot tell the last occurrence
+	// of a series from a task that never repeated, since both would carry
+	// neither key.
 	WillComplete bool `json:"will_complete,omitempty"`
 	// Kept is why a directive naming a lane deliberately left its task where it
 	// was (one of the Kept* reasons; empty = nothing was held back). Without it a
@@ -119,9 +120,11 @@ const (
 )
 
 // ApplyResult is the full report — the JSON output of `furrow apply`. DryRun
-// marks a preview: the outcomes are what the same run WOULD do, and nothing
-// was written. It is omitted (not false) on a real apply so the report's shape
-// is byte-identical to what it was before previews existed.
+// marks a preview (PreviewDirectives): the apply ran with its writes absorbed,
+// so the outcomes are the real apply's, write-time refusals included, with
+// Repeat folded to WillRepeat/WillComplete. It is omitted (not false) on a
+// real apply so the report's shape is byte-identical to what it was before
+// previews existed.
 type ApplyResult struct {
 	On       string         `json:"on"`
 	Ref      string         `json:"ref,omitempty"`
@@ -168,27 +171,34 @@ func (r ApplyResult) WorstCode() int {
 // are reported with a non-zero Code while valid ones still apply. A returned
 // error is reserved for IO failures (the store layer).
 func (a *App) ApplyDirectives(text, ref string, mode ApplyMode, openLane string) (ApplyResult, error) {
-	return a.applyDirectives(text, ref, mode, openLane, false)
+	return a.applyDirectives(text, ref, mode, openLane)
 }
 
-// PreviewDirectives is ApplyDirectives without the writes: the same parse and
-// the same per-directive validation (unknown id, unknown lane, unknown
-// --open-lane), with each valid directive's outcome — a Kept reason included —
-// projected from the current store state instead of performed. It exists as a
-// local gate — a PR author validates the footer BEFORE `gh pr create`, where
-// the CI apply is non-blocking and a bad footer is otherwise noticed only after
-// the merge did not move the lane. The projection is exact for everything the
-// validation covers; a write-time refusal inside Move (a store-level
-// invariant) is the one thing a preview cannot see.
+// PreviewDirectives is ApplyDirectives run on a preview fork (previewFork), so
+// a write-time refusal — session-busy, a refused close, a board that needs
+// `furrow upgrade` — is the outcome the real apply records, never a projected
+// "moved"; a second copy of the apply's rules is what let them diverge. It is
+// the local gate a PR author runs BEFORE `gh pr create`, where the CI apply is
+// non-blocking and a bad footer is otherwise noticed only after the merge did
+// not move the lane. The verdict is as of the preview: the session registry
+// and whether a bounded rule repeats or completes can change before the apply.
 func (a *App) PreviewDirectives(text, ref string, mode ApplyMode, openLane string) (ApplyResult, error) {
-	return a.applyDirectives(text, ref, mode, openLane, true)
+	res, err := a.previewFork().applyDirectives(text, ref, mode, openLane)
+	res.DryRun = true
+	for i := range res.Outcomes {
+		if o := &res.Outcomes[i]; o.Repeat != nil {
+			o.WillRepeat, o.WillComplete = o.Repeat.Created != nil, o.Repeat.Completed
+			o.Repeat = nil
+		}
+	}
+	return res, err
 }
 
-func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string, dryRun bool) (ApplyResult, error) {
+func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string) (ApplyResult, error) {
 	if openLane == "" {
 		openLane = DefaultOpenLane
 	}
-	res := ApplyResult{On: string(mode), Ref: ref, DryRun: dryRun, Outcomes: []ApplyOutcome{}}
+	res := ApplyResult{On: string(mode), Ref: ref, Outcomes: []ApplyOutcome{}}
 
 	// ONE snapshot for every directive's lookup. A per-directive load answered
 	// "task not found" for ANY load failure — a board newer than this binary
@@ -212,7 +222,7 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string,
 		case d.Lane != "" && !a.Cfg.IsLane(d.Lane):
 			fail(&out, a.unknownLaneErr(d.ID, d.Lane))
 		default:
-			if err := a.applyOne(&out, t, d, ref, mode, openLane, dryRun); err != nil {
+			if err := a.applyOne(&out, t, d, ref, mode, openLane); err != nil {
 				return res, err // IO failure: abort
 			}
 		}
@@ -222,11 +232,13 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string,
 }
 
 // applyOne performs the status move (if any) and body annotation for a single
-// validated directive, recording the result in out. It returns an error only on
-// an IO failure (which aborts the whole run); per-directive validation problems
-// are recorded in out, not returned. With dryRun the same decisions are made
-// and recorded, but no store write happens — the outcome is the projection.
-func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string, mode ApplyMode, openLane string, dryRun bool) error {
+// validated directive, recording the result in out. A refusal of the move —
+// validation, or one the write raises (session-busy, a refused close, a
+// read-only board) — is recorded in out and skips the annotation; any other
+// error, and any error of the annotation, is returned and aborts the run.
+// There is no dry-run branch here: PreviewDirectives runs this same code on a
+// fork, which is what keeps a preview from promising a move the write refuses.
+func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string, mode ApplyMode, openLane string) error {
 	target := ""
 	switch {
 	case d.Lane == "":
@@ -264,9 +276,6 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		if target != "" {
 			out.To = t.Status
 		}
-	case dryRun:
-		out.Action, out.To = "moved", target
-		out.WillRepeat, out.WillComplete = a.repeatPreview(t, t.Status, target, a.Clock.Now())
 	default:
 		moved, rep, err := a.moveOne(d.ID, target)
 		if err != nil {
@@ -287,13 +296,7 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 			applied = ""
 		}
 		line := annotationLine(mode, ref, applied)
-		var changed bool
-		var err error
-		if dryRun {
-			changed, err = a.wouldAppendBody(d.ID, line)
-		} else {
-			changed, err = a.appendBodyOnce(d.ID, line)
-		}
+		changed, err := a.appendBodyOnce(d.ID, line)
 		if err != nil {
 			return err
 		}
@@ -349,16 +352,6 @@ func annotationLine(mode ApplyMode, ref, lane string) string {
 		}
 		return "- 🔗 `" + ref + "` merged"
 	}
-}
-
-// wouldAppendBody is appendBodyOnce's read-only half: whether the line is absent
-// from the body, i.e. whether a real appendBodyOnce would change it.
-func (a *App) wouldAppendBody(id, line string) (bool, error) {
-	body, err := a.Store.LoadBody(id)
-	if err != nil {
-		return false, err
-	}
-	return !strings.Contains(body, line), nil
 }
 
 // appendBodyOnce appends line (plus a newline) to a task's body, unless an identical

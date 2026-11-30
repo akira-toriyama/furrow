@@ -232,8 +232,10 @@ func TestSetAnchorRefusals(t *testing.T) {
 		t.Fatalf("batch with an undated id: %v", fe)
 	}
 	preview := mustRun(t, "set", "-q", "epic:"+epic, "-r", "", "--anchor", epic)
-	if !strings.Contains(preview, "would set 0 of") || !strings.Contains(preview, fresh+"  [inbox] fresh  no due — refused") ||
-		!strings.Contains(preview, repeating+"  [inbox] weekly  due 2026-10-05 23:59  follows its own rule — refused  repeats") {
+	if !strings.Contains(preview, "would set 0 of") || !strings.Contains(preview, fresh+"  [inbox] fresh  refused") ||
+		!strings.Contains(preview, repeating+"  [inbox] weekly  due 2026-10-05 23:59  refused  repeats") ||
+		!strings.Contains(preview, "refused "+fresh+": 1 of 6 task(s) carry no due to follow the anchor with") ||
+		!strings.Contains(preview, "refused "+repeating+": 1 of 5 task(s) repeat") {
 		t.Errorf("preview must mark the rows --yes would refuse:\n%s", preview)
 	}
 }
@@ -438,7 +440,7 @@ func TestSetSelectAnchorUndatedBoxPreviewsRefusedRows(t *testing.T) {
 	addTask(t, "plain", "-e", box, "--due", "2026-10-06")
 
 	out, code := run(t, "set", "-q", "has:repeat", "-r", "", "--anchor", box)
-	if code != 0 || !strings.Contains(out, "would set 0 of 1") || !strings.Contains(out, repeating+"  [inbox] weekly  due 2026-10-05 23:59  follows its own rule — refused") {
+	if code != 0 || !strings.Contains(out, "would set 0 of 1") || !strings.Contains(out, repeating+"  [inbox] weekly  due 2026-10-05 23:59  refused") {
 		t.Errorf("preview exit %d must mark the repeating row:\n%s", code, out)
 	}
 	fe, _ := runErr(t, "set", "-q", "has:repeat", "-r", "", "--anchor", box, "--yes")
