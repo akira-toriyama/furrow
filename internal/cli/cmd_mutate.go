@@ -346,8 +346,8 @@ func newDoneCmd() *cobra.Command {
 			"refused rows are set aside, it is one more line, `refused (the whole\n" +
 			"write): <message>`, at exit 0. The verdict is as of the preview —\n" +
 			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
-			"change before --yes — and covers refusals (exit 2) only: an I/O failure\n" +
-			"of the real write (exit 3) is not previewed.\n\n" +
+			"change before --yes — and an I/O failure while the real write lands\n" +
+			"(exit 3) is not previewed.\n\n" +
 			"--note \"<text>\" records the closing word in the same command: the text is\n" +
 			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
 			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
