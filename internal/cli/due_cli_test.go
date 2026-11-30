@@ -41,6 +41,20 @@ func dayOffset(t *testing.T, n int) string {
 	return now.AddDate(0, 0, n).Format("2006-01-02")
 }
 
+// localDay is the calendar day the RFC 3339 instant s falls on in the machine
+// zone — the zone a bare date binds in on a board that declares no
+// due.timezone. Compare it, never the prefix of the stored UTC text: west of
+// UTC a bare date's 23:59:59 is already the next day in UTC.
+func localDay(t *testing.T, s string) string {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Errorf("not an RFC 3339 instant: %q", s)
+		return ""
+	}
+	return at.In(time.Local).Format("2006-01-02")
+}
+
 func TestCLIDueRoundTrip(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "check the nightly run", "-s", "waiting", "-r", "o/r", "--due", "2126-08-04T10:30")

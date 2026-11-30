@@ -283,7 +283,13 @@ func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	if strings.Contains(shown, box) {
 		t.Errorf("anchor survived epic rm --force:\n%s", shown)
 	}
-	if !strings.Contains(shown, "2026-11-14") {
+	var rows []struct {
+		Due string `json:"due"`
+	}
+	if err := json.Unmarshal([]byte(shown), &rows); err != nil || len(rows) != 1 {
+		t.Fatalf("show --json: %v\n%s", err, shown)
+	}
+	if localDay(t, rows[0].Due) != "2026-11-14" {
 		t.Errorf("severing moved the due:\n%s", shown)
 	}
 }

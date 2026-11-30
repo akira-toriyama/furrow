@@ -43,7 +43,7 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id)), &rows); err != nil || len(rows) != 1 {
 		t.Fatalf("show: %v", err)
 	}
-	if !strings.Contains(rows[0].Repeat, "INTERVAL=2") || !strings.HasPrefix(rows[0].RepeatAnchor, "2026-03-02") {
+	if !strings.Contains(rows[0].Repeat, "INTERVAL=2") || localDay(t, rows[0].RepeatAnchor) != "2026-03-02" {
 		t.Errorf("repeat %q anchor %q, want the new rule bound to the existing due", rows[0].Repeat, rows[0].RepeatAnchor)
 	}
 	if help, _ := run(t, "set", "--help"); !strings.Contains(help, "--repeat alone re-anchors the rule to the due the task already carries") {
