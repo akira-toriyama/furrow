@@ -209,7 +209,7 @@ func newSyncCmd() *cobra.Command {
 			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
 			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
 			"\"sync-lock-stale\"; a pre-flight\n" +
-			"foreign rebase that stays stuck instead exits with the retryable kind\n" +
+			"foreign rebase or git am that stays stuck instead exits with the retryable kind\n" +
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or\n" +
 			"aborts only a rebase it started, and leaves another as it stopped). A\n" +
 			"co-writer that keeps winning the push race is the retryable\n" +

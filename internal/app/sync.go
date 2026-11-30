@@ -256,18 +256,19 @@ type syncRun struct {
 	stranded bool
 }
 
-// rebaseBusy is sync-busy for a rebase this sync did not start: preflight's,
-// when one outlasts the backoff, and pullOnce's, when RebaseUpstream finds one
-// begun after the pre-flight. One constructor, so the two cannot drift; the
-// wording must stay true at both — neither has touched the rebase.
+// rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
+// preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
+// am keeps its state in rebase-apply), and pullOnce's, when RebaseUpstream
+// finds one begun after the pre-flight. One constructor, so the two cannot
+// drift; the wording must stay true at both — neither has touched it.
 func rebaseBusy(top string) *core.Error {
 	return &core.Error{
 		Code:      core.CodeInternal,
 		Kind:      core.KindSyncBusy,
 		Retryable: true,
-		Msg: fmt.Sprintf("a git rebase that this sync did not start is in progress in %s, and sync left it "+
-			"untouched — this is usually a concurrent writer that clears within a second, so re-running "+
-			"'furrow sync' typically succeeds. If it persists a rebase here may be stuck: check "+
+		Msg: fmt.Sprintf("a git rebase or git am that this sync did not start is in progress in %s, and sync left "+
+			"it untouched — this is usually a concurrent writer that clears within a second, so re-running "+
+			"'furrow sync' typically succeeds. If it persists it may be stuck: check "+
 			"'git -C %s status' and finish or abort it, then re-run", top, top),
 	}
 }
@@ -485,7 +486,7 @@ func (s *syncRun) pull() error {
 // rebase its own RebaseUpstream call started — settling another writer's
 // aborts their half-resolved conflict (t-z704). So a failed fetch is returned
 // as is, never probed (sync's rebase begins only inside RebaseUpstream), and a
-// RebaseUpstream that git refused to start over a rebase already midway
+// RebaseUpstream that git refused to start over a rebase or am already midway
 // (ErrRebaseAlreadyInProgress) is preflight's sync-busy, unprobed.
 // A transient race bubbles up as ErrTransientRace for pull to retry; success
 // sets Pulled. The rebase's stop and its success both probe the stash
