@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -37,6 +38,72 @@ func behindClone(t *testing.T, git string) (clone string) {
 	}
 	gittest.RunGit(t, git, seed, "push", "-q")
 	return clone
+}
+
+// RebaseUpstream over a rebase or a git am that another writer left stopped
+// is git's refusal to start: ErrRebaseAlreadyInProgress, with the operation's
+// state, HEAD, the index, the writer's dirty file and the stash exactly as
+// they were (the refusal takes no autostash) — what lets the caller answer
+// sync-busy instead of settling a rebase it did not start (t-z704).
+func TestRebaseUpstreamRefusesOverAForeignOperation(t *testing.T) {
+	for _, tc := range []struct{ name, dir, marker string }{
+		{"rebase", "rebase-merge", "head-name"},
+		{"am", "rebase-apply", "applying"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			git := gittest.GitOrSkip(t)
+			ctx := context.Background()
+			clone := behindClone(t, git)
+			r, err := Open(ctx, clone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Fetch(ctx); err != nil {
+				t.Fatal(err)
+			}
+			write := func(file, content string) {
+				if err := os.WriteFile(filepath.Join(clone, file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gittest.RunGit(t, git, clone, "checkout", "-q", "-b", "side")
+			write("c.txt", "side\n")
+			gittest.RunGit(t, git, clone, "add", "-A")
+			gittest.RunGit(t, git, clone, "commit", "-qm", "side")
+			gittest.RunGit(t, git, clone, "checkout", "-q", "main")
+			write("c.txt", "main\n")
+			gittest.RunGit(t, git, clone, "add", "-A")
+			gittest.RunGit(t, git, clone, "commit", "-qm", "main")
+			args := []string{"-C", clone, "rebase", "side"}
+			if tc.name == "am" {
+				patch := strings.TrimSpace(gittest.RunGit(t, git, clone, "format-patch", "-1", "side", "-o", t.TempDir()))
+				args = []string{"-C", clone, "am", patch}
+			}
+			if exec.Command(git, args...).Run() == nil { //nolint:gosec // the test's own git and arguments
+				t.Fatalf("git %v must stop midway", args[2:])
+			}
+			if _, serr := os.Stat(filepath.Join(clone, ".git", tc.dir, tc.marker)); serr != nil {
+				t.Fatalf("the foreign %s is not midway: %v", tc.name, serr)
+			}
+			write("local.txt", "local.txt\nwip\n")
+			state := func() string {
+				return gittest.RunGit(t, git, clone, "rev-parse", "HEAD") + gittest.RunGit(t, git, clone, "ls-files", "-s") +
+					gittest.RunGit(t, git, clone, "status", "--porcelain") + gittest.RunGit(t, git, clone, "stash", "list")
+			}
+			before := state()
+
+			err = r.RebaseUpstream(ctx)
+			if !errors.Is(err, ErrRebaseAlreadyInProgress) {
+				t.Errorf("RebaseUpstream over a foreign %s = %v, want ErrRebaseAlreadyInProgress", tc.name, err)
+			}
+			if after := state(); after != before {
+				t.Errorf("RebaseUpstream changed the checkout:\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+			if _, serr := os.Stat(filepath.Join(clone, ".git", tc.dir, tc.marker)); serr != nil {
+				t.Errorf("the foreign %s's state must be intact: %v", tc.name, serr)
+			}
+		})
+	}
 }
 
 // The pull is two calls so the caller can read both sides in between. That

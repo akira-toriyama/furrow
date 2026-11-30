@@ -235,6 +235,42 @@ func TestMidOperationDetectsMerge(t *testing.T) {
 	}
 }
 
+// isRebaseRefusedToStart fires only on git's refusal to begin over a rebase
+// or am already midway (exit 128, a line starting "fatal: ..."), never on a
+// conflict stop of the call's own rebase whose commit subject quotes the
+// phrase (exit 1, "error: could not apply ...").
+func TestIsRebaseRefusedToStart(t *testing.T) {
+	const merge = "fatal: It seems that there is already a rebase-merge directory, and\nI wonder if you are in the middle of another rebase.  If that is the\n"
+	const apply = "fatal: It seems that there is already a rebase-apply directory, and\nI wonder if you are in the middle of another rebase.  If that is the\n"
+	const am = "fatal: It looks like 'git am' is in progress. Cannot rebase.\n"
+	const stop = "error: could not apply 1a2b3c4... docs: explain 'there is already a rebase-merge directory'\n" +
+		"hint: Resolve all conflicts manually, mark them as resolved with\n"
+	tests := []struct {
+		name   string
+		exit   int
+		stderr string
+		want   bool
+	}{
+		{"rebase-merge refusal", 128, merge, true},
+		{"rebase-apply refusal", 128, apply, true},
+		{"git am refusal", 128, am, true},
+		{"own conflict stop quoting the phrase in a subject", 1, stop, false},
+		{"own conflict stop quoting a fatal line in a subject", 1, "error: could not apply 1a2b3c4... " + am, false},
+		{"a refusal line with exit 1", 1, merge, false},
+		{"exit 128 without a refusal line", 128, "fatal: invalid upstream '@{u}'\n", false},
+		{"a refusal prefix on a later line with exit 128", 128,
+			"error: The following untracked working tree files would be overwritten by reset:\n\tx\n" + merge, false},
+		{"empty stderr", 128, "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isRebaseRefusedToStart(tc.exit, tc.stderr); got != tc.want {
+				t.Errorf("isRebaseRefusedToStart(%d, %q) = %v, want %v", tc.exit, tc.stderr, got, tc.want)
+			}
+		})
+	}
+}
+
 // isTransientRace must fire on the concurrent-writer signatures a shared
 // checkout produces (a co-writer's fetch clobbering FETCH_HEAD or contending a
 // ref/index lock) and NOT on a genuine conflict, a non-fast-forward, or an

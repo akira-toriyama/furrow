@@ -256,6 +256,24 @@ type syncRun struct {
 	stranded bool
 }
 
+// rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
+// preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
+// am keeps its state in rebase-apply), and pullOnce's, for one begun after the
+// pre-flight (its probe before RebaseUpstream, or git refusing to start). One
+// constructor, so the two cannot drift; the wording must stay true at both —
+// neither has touched it.
+func rebaseBusy(top string) *core.Error {
+	return &core.Error{
+		Code:      core.CodeInternal,
+		Kind:      core.KindSyncBusy,
+		Retryable: true,
+		Msg: fmt.Sprintf("a git rebase or git am that this sync did not start is in progress in %s, and sync left "+
+			"it untouched — this is usually a concurrent writer that clears within a second, so re-running "+
+			"'furrow sync' typically succeeds. If it persists it may be stuck: check "+
+			"'git -C %s status' and finish or abort it, then re-run", top, top),
+	}
+}
+
 // preflight refuses the repository states a sync cannot or must not run in,
 // BEFORE anything is committed: an operation in progress (a concurrent
 // writer's rebase is waited out first), unmerged paths, a detached HEAD, a
@@ -272,16 +290,7 @@ func (s *syncRun) preflight() error {
 			// Still rebasing after the budget: transient in the common case, so
 			// classify as retryable (exit 3, not the do-not-retry exit 2) and say
 			// how to recover if it's actually a stuck rebase.
-			top := r.Toplevel()
-			return &core.Error{
-				Code:      core.CodeInternal,
-				Kind:      core.KindSyncBusy,
-				Retryable: true,
-				Msg: fmt.Sprintf("a git rebase has stayed in progress in %s through several retries — "+
-					"this is usually a concurrent writer that clears within a second, so re-running "+
-					"'furrow sync' typically succeeds. If it persists a rebase here may be stuck: check "+
-					"'git -C %s status' and finish or abort it, then re-run", top, top),
-			}
+			return rebaseBusy(r.Toplevel())
 		}
 		// Any other in-progress op (a merge/cherry-pick/revert/bisect the
 		// operator started) is theirs to resolve — name the exact way out, so
@@ -474,27 +483,40 @@ func (s *syncRun) pull() error {
 // pullOnce is a single pull --rebase attempt: fetch, the series-fork check
 // (refuseSeriesFork: sync-conflict before anything is rebased), rebase. A stop
 // inside the rebase is settled definitively by resolveRebaseStop (merged and
-// finished, or aborted with sync-conflict), and a failed fetch is probed for
-// one exactly as when the two halves were one call — a split that changed
-// which errors reach that probe would change what sync does with nothing to
-// stop; a transient race bubbles up as ErrTransientRace for
-// pull to retry; success sets Pulled. Either way the stash is probed
+// finished, or aborted with sync-conflict). Sync settles or aborts only a
+// rebase its own RebaseUpstream call started — settling another writer's
+// aborts their half-resolved conflict (t-z704). So a failed fetch is returned
+// as is, never probed (sync's rebase begins only inside RebaseUpstream), and a
+// rebase or am already midway just before RebaseUpstream — RebaseInProgress,
+// probed first, since sync cannot have started it yet — is preflight's
+// sync-busy without calling git. ErrRebaseAlreadyInProgress (git refusing to
+// start) covers only one begun between that probe and git's own check, and
+// answers the same. Both detectors stay: the text rule alone would fall back
+// to aborting the other writer's rebase whenever git printed a warning first,
+// and the probe alone leaves that window open.
+// A transient race bubbles up as ErrTransientRace for pull to retry; success
+// sets Pulled. The rebase's stop and its success both probe the stash
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
 // on the success path it is the only tell there is.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
 	before := autostashCommits(ctx, r)
-	err := r.Fetch(ctx)
-	if err == nil {
-		// Between the two halves, so every pull runs it — the transient
-		// retry's and the push race's re-pull too, which is the one that meets
-		// what a co-writer published a moment ago.
-		if ferr := s.refuseSeriesFork(); ferr != nil {
-			return ferr
-		}
-		err = r.RebaseUpstream(ctx)
+	if err := r.Fetch(ctx); err != nil {
+		return err
 	}
-	if err != nil {
+	// Between the two halves, so every pull runs it — the transient
+	// retry's and the push race's re-pull too, which is the one that meets
+	// what a co-writer published a moment ago.
+	if ferr := s.refuseSeriesFork(); ferr != nil {
+		return ferr
+	}
+	if r.RebaseInProgress(ctx) {
+		return rebaseBusy(r.Toplevel())
+	}
+	if err := r.RebaseUpstream(ctx); err != nil {
+		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
+			return rebaseBusy(r.Toplevel())
+		}
 		if r.RebaseInProgress(ctx) {
 			return s.resolveRebaseStop(before, err)
 		}

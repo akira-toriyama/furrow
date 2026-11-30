@@ -497,8 +497,9 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   probes for that and fails with `sync-stash-stranded` (exit 3, nothing
   pushed — `git stash pop`, then re-run), re-reporting the leftover in
   `pending_stash` until it is popped.
-- **A concurrent writer is waited out, then retried.** A foreign rebase that
-  outlasts the backoff is `sync-busy` (exit 3), a push race lost again is
+- **A concurrent writer is waited out, then retried.** A foreign rebase or
+  `git am` that outlasts the backoff, or that begins while sync pulls, is
+  `sync-busy` (exit 3) and is left as it stopped, a push race lost again is
   `sync-push-rejected`, an interrupted run is `sync-interrupted` — all
   retryable, and `sync-task-status.yml` retries exactly those; a lock still
   held past the budget is the terminal `sync-lock-stale`, naming the lock.
