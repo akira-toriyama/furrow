@@ -40,6 +40,12 @@ var ErrNonFastForward = errors.New("push rejected: non-fast-forward")
 // the very index.lock the stale-lock guidance names (t-cdx9).
 var ErrTransientRace = errors.New("git: transient concurrent-writer lock/ref race")
 
+// ErrRebaseAlreadyInProgress marks a RebaseUpstream that git refused to START
+// because another rebase was already midway: nothing was rebased, stashed or
+// written, and the rebase in progress belongs to whoever started it. A caller
+// must not settle or abort that rebase (t-z704).
+var ErrRebaseAlreadyInProgress = errors.New("git: another rebase is already in progress")
+
 // ErrNothingToCommit is Commit's answer when the pathspecs hold no change
 // against HEAD by the time `git commit` runs: a co-writer in the same checkout
 // committed them first (two syncs racing, autocommits in parallel). The
@@ -483,7 +489,11 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // the in-progress rebase, collects the paths, and aborts. A transient
 // concurrent-access race (a co-writer clobbering a ref/index lock, or the
 // residual multiple-branches window) leaves NO rebase in progress and is
-// returned wrapped in ErrTransientRace so app.Sync retries it.
+// returned wrapped in ErrTransientRace so app.Sync retries it. A rebase ALREADY
+// in progress when this call runs makes git refuse to start (exit 128, no
+// autostash taken), returned wrapped in ErrRebaseAlreadyInProgress: the
+// in-progress rebase is then not this call's, so the caller settles or aborts
+// a rebase only when this call started it.
 //
 // A THIRD shape hides inside SUCCESS, and it is why the caller must probe the
 // stash afterwards (see app.Sync / StashEntries). git re-applies the autostash at
@@ -503,6 +513,9 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // reports as the conflict it is.
 func (r *Repo) RebaseUpstream(ctx context.Context) error {
 	if _, stderr, err := runGit(ctx, r.git, r.top, "rebase", "--autostash", "--strategy-option=no-renames", "-q", "@{u}"); err != nil {
+		if isRebaseRefusedToStart(stderr) {
+			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, firstLine(stderr))
+		}
 		if !r.RebaseInProgress(ctx) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
@@ -526,6 +539,17 @@ func isTransientRace(stderr string) bool {
 		strings.Contains(s, "unable to update local ref") ||
 		strings.Contains(s, "index.lock") ||
 		strings.Contains(s, "another git process")
+}
+
+// isRebaseRefusedToStart classifies a rebase stderr as git's refusal to begin
+// over a rebase already midway — "It seems that there is already a
+// rebase-merge directory" (rebase-apply for an apply-backed one), git 2.54
+// under the LC_ALL=C gitEnv pins. A stop inside a rebase this call started
+// never prints it.
+func isRebaseRefusedToStart(stderr string) bool {
+	s := strings.ToLower(stderr)
+	return strings.Contains(s, "there is already a rebase-merge directory") ||
+		strings.Contains(s, "there is already a rebase-apply directory")
 }
 
 // ConflictedPaths lists the paths currently in conflict (diff filter U),
