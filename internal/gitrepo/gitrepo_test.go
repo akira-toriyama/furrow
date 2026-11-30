@@ -258,6 +258,8 @@ func TestIsRebaseRefusedToStart(t *testing.T) {
 		{"own conflict stop quoting a fatal line in a subject", 1, "error: could not apply 1a2b3c4... " + am, false},
 		{"a refusal line with exit 1", 1, merge, false},
 		{"exit 128 without a refusal line", 128, "fatal: invalid upstream '@{u}'\n", false},
+		{"a refusal prefix on a later line with exit 128", 128,
+			"error: The following untracked working tree files would be overwritten by reset:\n\tx\n" + merge, false},
 		{"empty stderr", 128, "", false},
 	}
 	for _, tc := range tests {

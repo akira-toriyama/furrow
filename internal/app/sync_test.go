@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -419,9 +420,9 @@ func assertRebaseBusy(t *testing.T, p *SyncProgress, err error) {
 }
 
 // The fetch succeeds, but another writer's rebase began inside it, so it is
-// midway when sync's own rebase runs: git refuses to start, and sync answers
-// sync-busy and leaves the rebase as it stopped. It used to take the refusal
-// for a stop of its own rebase and abort the other writer's as sync-conflict.
+// midway when sync's own rebase is due: sync answers sync-busy and leaves the
+// rebase as it stopped. It used to take git's refusal to start for a stop of
+// its own rebase and abort the other writer's as sync-conflict.
 func TestSyncRebaseMeetingAForeignRebaseIsBusy(t *testing.T) {
 	t.Parallel()
 	git, cloneA := foreignRebaseClone(t, "", func(git string) string {
@@ -453,12 +454,12 @@ func TestSyncTransientFetchThenForeignRebaseIsBusy(t *testing.T) {
 	assertForeignRebaseIntact(t, git, cloneA)
 }
 
-// A git am that stops, begun inside the fetch, is refused by git's own
-// rebase ("It looks like 'git am' is in progress", exit 128): sync answers
-// sync-busy as for a rebase, with no probe — the probe saw am's rebase-apply,
-// ran an abort git refused, and reported "hit conflicts AND the automatic
-// abort failed" (the only abort path, resolveRebaseStop, reports
-// sync-conflict, so the kind shows it was not taken).
+// A git am that stops, begun inside the fetch, gets the same sync-busy as a
+// rebase. Sync used to run its rebase, which git refused ("It looks like 'git
+// am' is in progress", exit 128), then ran an abort git refused too, and
+// reported "hit conflicts AND the automatic abort failed" (the only abort
+// path, resolveRebaseStop, reports sync-conflict, so the kind shows it was
+// not taken).
 func TestSyncRebaseMeetingAForeignAmIsBusy(t *testing.T) {
 	t.Parallel()
 	_, cloneA := foreignRebaseClone(t, `"$G" -C "$W" format-patch -1 --stdout side | "$G" -C "$W" am`, func(git string) string {
@@ -480,6 +481,56 @@ func TestSyncRebaseMeetingAForeignAmIsBusy(t *testing.T) {
 	}
 	if b, rerr := os.ReadFile(filepath.Join(cloneA, "outside.txt")); rerr != nil || string(b) != "clean\nwip\n" {
 		t.Errorf("outside.txt = %q (%v); want the foreign writer's dirty edit in place", b, rerr)
+	}
+}
+
+// Sync's OWN rebase dying with exit 128 after it took the autostash is not a
+// refusal to start, even when git prints a path that forges the refusal on a
+// later stderr line: a tracked file whose name holds a newline, removed from
+// the index with `git rm --cached`, makes the rebase's reset --hard fail. The
+// first-line rule took it for sync-busy and walked away; the outcome pinned is
+// origin/main's from before t-z704 — git-failed naming the failed automatic
+// abort (git's own abort cannot read the half-written state), with the
+// staged removal still in the index and no stash entry.
+func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file name cannot hold a newline on Windows")
+	}
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	name := "x\nfatal: It seems that there is already a rebase-merge directory"
+	write := func(dir, file, content string) {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(cloneA, name, "base\n")
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "base")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	gittest.RunGit(t, git, cloneB, "pull", "-q")
+	write(cloneB, "u.txt", "u\n")
+	gittest.RunGit(t, git, cloneB, "add", "-A")
+	gittest.RunGit(t, git, cloneB, "commit", "-qm", "up")
+	gittest.RunGit(t, git, cloneB, "push", "-q")
+	write(cloneA, "l.txt", "l\n")
+	gittest.RunGit(t, git, cloneA, "add", "l.txt")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "local")
+	gittest.RunGit(t, git, cloneA, "rm", "-q", "--cached", "--", name)
+
+	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "the automatic abort failed") {
+		t.Errorf("want origin/main's git-failed naming the failed automatic abort, got %+v", err)
+	}
+	if p.Conflict || p.Pulled || p.Pushed {
+		t.Errorf("progress = %+v; want no conflict, nothing pulled or pushed", p)
+	}
+	if got := gittest.RunGit(t, git, cloneA, "diff", "--cached", "--name-only", "-z", "--diff-filter=D"); got != name+"\x00" {
+		t.Errorf("staged removals = %q; want the operator's removal of %q still in the index", got, name)
+	}
+	if got := strings.TrimSpace(gittest.RunGit(t, git, cloneA, "stash", "list")); got != "" {
+		t.Errorf("stash = %q; want none", got)
 	}
 }
 

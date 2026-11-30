@@ -494,7 +494,8 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // (exit 128, no autostash taken; isRebaseRefusedToStart), returned wrapped in
 // ErrRebaseAlreadyInProgress: the operation in progress is then not this
 // call's, so the caller settles or aborts a rebase only when this call
-// started it.
+// started it. app.Sync probes RebaseInProgress before calling this, so the
+// sentinel covers only one begun between that probe and git's own check.
 //
 // A THIRD shape hides inside SUCCESS, and it is why the caller must probe the
 // stash afterwards (see app.Sync / StashEntries). git re-applies the autostash at
@@ -544,25 +545,24 @@ func isTransientRace(stderr string) bool {
 }
 
 // isRebaseRefusedToStart classifies a failed rebase as git's refusal to begin
-// over an operation already midway: exit 128 AND a stderr line that STARTS
+// over an operation already midway: exit 128 AND stderr's FIRST line starts
 // with "fatal: It seems that there is already a rebase-" (rebase-merge or
 // rebase-apply directory) or "fatal: It looks like 'git am' is in progress"
-// — git 2.54, under the LC_ALL=C gitEnv pins. Both halves are load-bearing: a
-// conflict stop of this call's own rebase exits 1 and prints "error: could not
-// apply <sha>... <subject>", and a commit subject may quote either phrase; a
-// substring match took that stop for a refusal and walked away from sync's
+// — git 2.54, under the LC_ALL=C gitEnv pins, where every refusal measured
+// prints that line first. Each condition is load-bearing. A conflict stop of
+// this call's own rebase exits 1 and prints "error: could not apply <sha>...
+// <subject>", and a subject may quote either phrase. A die of this call's own
+// rebase after it took the autostash (a failed reset --hard) exits 128 too,
+// and prints a path raw on a later line, so a file name holding a newline can
+// forge the prefix there. Taking either for a refusal walked away from sync's
 // own half-done rebase.
 func isRebaseRefusedToStart(exit int, stderr string) bool {
 	if exit != 128 {
 		return false
 	}
-	for _, line := range strings.Split(stderr, "\n") {
-		if strings.HasPrefix(line, "fatal: It seems that there is already a rebase-") ||
-			strings.HasPrefix(line, "fatal: It looks like 'git am' is in progress") {
-			return true
-		}
-	}
-	return false
+	first, _, _ := strings.Cut(stderr, "\n")
+	return strings.HasPrefix(first, "fatal: It seems that there is already a rebase-") ||
+		strings.HasPrefix(first, "fatal: It looks like 'git am' is in progress")
 }
 
 // ConflictedPaths lists the paths currently in conflict (diff filter U),
