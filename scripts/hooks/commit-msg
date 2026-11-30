@@ -1,11 +1,11 @@
 #!/bin/sh
 # glyph commit-msg hook — installed-by: glyph hook install
 #
-# Lints the message being written against the repository's glyph.toml convention by calling
-# glyph, which holds the rules. Do not add a regex here: a local copy of the
+# Lints the message being written by calling glyph, which reads the repository's
+# glyph.toml at run time. Do not add a regex here: a local copy of the
 # convention is exactly what drifts out of lockstep when the rules move.
 #
-# Regenerate with: glyph hook install --force
+# Regenerate with: glyph hook install commit-msg
 if ! command -v glyph >/dev/null 2>&1; then
 	echo "glyph: not on PATH — skipping the commit-msg lint (CI still enforces it)" >&2
 	exit 0
