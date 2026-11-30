@@ -720,10 +720,6 @@ func TestPreviewStoreReadsItsOwnWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := core.MarshalTask(&again.Tasks[0])
-	if seen, ok := again.Seen(kept); !ok || !bytes.Equal(seen, data) {
-		t.Error("Load after Save lost Seen")
-	}
 	if !slices.Equal(again.Tasks[0].Labels, []string{"a", "b"}) {
 		t.Errorf("Load after Save reads %v", again.Tasks[0].Labels)
 	}

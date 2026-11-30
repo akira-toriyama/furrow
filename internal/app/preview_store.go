@@ -45,9 +45,9 @@ func refused(subject, method string) error {
 }
 
 // Load returns a private copy of the staged index (read-your-writes), else of
-// the board as first read. core.CloneIndex drops Seen, so it is redone the way
-// memstore's Load does: the copy's own bytes, which is what the absorbed Save
-// would compare against.
+// the board as first read. The copy carries no Seen (core.CloneIndex drops
+// it): Seen is what a store's Save diffs against, and the only Save a fork's
+// index reaches is this store's, which stages whole and diffs nothing.
 func (s *previewStore) Load() (*core.Index, error) {
 	if !s.loaded {
 		s.loaded = true
@@ -60,15 +60,7 @@ func (s *previewStore) Load() (*core.Index, error) {
 	if from == nil {
 		from = s.base
 	}
-	idx := core.CloneIndex(from)
-	for i := range idx.Tasks {
-		data, err := core.MarshalTask(&idx.Tasks[i])
-		if err != nil {
-			return nil, err
-		}
-		idx.MarkSeen(idx.Tasks[i].ID, data)
-	}
-	return idx, nil
+	return core.CloneIndex(from), nil
 }
 
 // Save refuses what fsstore.Save refuses (core.CheckSave over the real

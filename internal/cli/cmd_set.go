@@ -321,11 +321,11 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if !setHasEdit(o) {
 		return nil, false, core.Validationf("", "a selection needs at least one edit flag (-s, --value, --add-label, -e, --due, …) to apply")
 	}
-	// Everything the apply judges WITHOUT the index — the lane, the
-	// epic and anchor refs, the due/shift/repeat spellings, the flag
-	// combinations — is judged here, so the preview never shows a
-	// write that --yes would refuse for its flags alone (a `-e
-	// nosuchbox` used to preview "would set N" at exit 0).
+	// Everything the apply judges apart from any row — the lane, the
+	// epic and anchor refs, the due/shift/repeat spellings, the repo
+	// pair, the flag combinations — is judged here, so the preview
+	// never shows a write that --yes would refuse for its flags alone
+	// (a `-e nosuchbox` used to preview "would set N" at exit 0).
 	if err := a.VetSet(o); err != nil {
 		return nil, false, err
 	}
