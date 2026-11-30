@@ -260,8 +260,8 @@ type syncRun struct {
 // preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
 // am keeps its state in rebase-apply), and pullOnce's, for one begun after the
 // pre-flight (its probe before RebaseUpstream, or git refusing to start). One
-// constructor, so the two cannot
-// drift; the wording must stay true at both — neither has touched it.
+// constructor, so the two cannot drift; the wording must stay true at both —
+// neither has touched it.
 func rebaseBusy(top string) *core.Error {
 	return &core.Error{
 		Code:      core.CodeInternal,

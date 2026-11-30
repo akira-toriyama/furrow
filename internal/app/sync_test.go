@@ -434,6 +434,27 @@ func TestSyncRebaseMeetingAForeignRebaseIsBusy(t *testing.T) {
 	assertForeignRebaseIntact(t, git, cloneA)
 }
 
+// The probe before sync's own rebase is the only detector when git prints
+// anything ahead of its refusal: GIT_TRACE=1 (gitEnv keeps it) puts a trace
+// line first, so ErrRebaseAlreadyInProgress's first-line rule misses and the
+// refusal comes back as a plain git-failed with a rebase in progress — which
+// resolveRebaseStop would take for its own and abort. Serial: t.Setenv.
+func TestSyncProbeCatchesAForeignRebaseGitPrefacesItsRefusal(t *testing.T) {
+	git, cloneA := foreignRebaseClone(t, "", func(git string) string {
+		return "exec " + strconv.Quote(git) + " upload-pack \"$@\"\n"
+	})
+	a := openBoard(t, cloneA)
+
+	t.Setenv("GIT_TRACE", "1")
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	// Off again before reading the state: RunGit returns CombinedOutput, where
+	// trace lines would land.
+	t.Setenv("GIT_TRACE", "")
+
+	assertRebaseBusy(t, p, err)
+	assertForeignRebaseIntact(t, git, cloneA)
+}
+
 // The first fetch loses a lock race (ErrTransientRace) after the foreign
 // rebase began; the retry's fetch succeeds and its rebase meets that rebase:
 // the same sync-busy, the same rebase left alone.
