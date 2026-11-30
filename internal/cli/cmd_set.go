@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"strings"
-
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/spf13/cobra"
@@ -341,98 +339,26 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	if err != nil {
 		return nil, false, err
 	}
-	tail := setPreviewTail(a, o, tasks)
-	// The anchor box's missing day is judged after the rows. --yes over a
-	// non-empty selection leaves it to the apply, which refuses the box after
-	// every row's own refusal (Set's post hook, SetMany after its loop) exactly
-	// as the id form does. The preview asks it only when no row is marked
-	// refused, so a marked row shows at exit 0 instead of the box; and a
-	// selection of nothing, which reaches no apply, still exits 2 on it.
-	if (!sel.yes || len(tasks) == 0) && len(refusedRows(tail, tasks)) == 0 {
+	if len(tasks) == 0 {
+		// A selection of nothing reaches no apply, so the one refusal the
+		// apply judges after every row — the anchor box's missing day — is
+		// asked here, preview or --yes alike.
 		if err := a.VetAnchorDay(o); err != nil {
 			return nil, false, err
 		}
+		if !sel.yes {
+			emitWritePreview(a, "set", tasks, nil)
+		} else {
+			emitEmptySelection()
+		}
+		return nil, true, nil
 	}
 	if !sel.yes {
-		// `-s done` closes like `done` does, so its preview owes the same
-		// answer about each series — from the task as THIS write would leave
-		// it, which only the app can say (SetClosePreview).
-		emitSelectPreview(a, "set", tasks, withSeries(tail, a.SetClosePreview(tasks, o)))
-		return nil, true, nil
-	}
-	if len(tasks) == 0 {
-		emitEmptySelection()
-		return nil, true, nil
+		// The preview is the write itself, run where nothing lands: every
+		// refusal --yes would raise is the preview's, in the apply's words.
+		return nil, true, emitSelectionPreview(a, "set", tasks, app.SetWrite(o))
 	}
 	return taskIDs(tasks), false, nil
-}
-
-// setPreviewTail composes the per-row refusals a selection preview shows, one
-// tail per flag that has them; several flags compose, each row carrying every
-// tag and refused by any. tasks is the resolved selection: one refusal (a
-// rule on two tasks of one series) is about the rows together.
-func setPreviewTail(a *app.App, o app.SetOpts, tasks []core.Task) *previewTail {
-	var tails []*previewTail
-	if o.DueShift != nil {
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return shiftPreviewTag(a, t, *o.DueShift) },
-			refused: func(t *core.Task) bool { return !strings.HasPrefix(shiftPreviewTag(a, t, *o.DueShift), "→") },
-			move:    func(t *core.Task) (string, string, bool) { return shiftPreviewMove(a, t, *o.DueShift) },
-			key:     "refused",
-			why:     "cannot be shifted",
-			remedy:  "narrow the selection to the rows that can be shifted (-q has:due) — --yes would exit 2",
-		})
-	}
-	if o.Anchor != nil {
-		// The pointer's two invariants, so the preview marks the rows
-		// --yes would refuse (undated unless --due rides along,
-		// repeating unless --clear-repeat does) instead of promising
-		// them; the epic itself was resolved by VetSet.
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return anchorPreviewTag(t, o) },
-			refused: func(t *core.Task) bool { return anchorPreviewTag(t, o) != "" },
-			key:     "refused",
-			why:     "cannot follow an anchor",
-			remedy:  "narrow the selection to the rows that can follow (-q 'has:due no:repeat') — --yes would exit 2",
-		})
-	}
-	if o.Repeat != nil {
-		// The rule's invariants from the row's side: it counts from a
-		// due, it cannot sit on a follower, and it cannot be bound where
-		// the row's series would then run on two tasks. The last is the
-		// app's to say (the chain is read off bodies) and no -q selects it
-		// away: the row's tag names the other task. Asked on the first
-		// row that needs it, so a --yes over rows, which leaves every
-		// refusal to the apply, never pays for the answer twice.
-		var asked bool
-		var answer map[string]app.SeriesClash
-		clashes := func() map[string]app.SeriesClash {
-			if !asked {
-				asked, answer = true, a.SetSeriesClashes(tasks, o)
-			}
-			return answer
-		}
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return repeatPreviewTag(t, o, clashes) },
-			refused: func(t *core.Task) bool { return repeatPreviewTag(t, o, clashes) != "" },
-			key:     "refused",
-			why:     "cannot take the rule",
-			remedy:  "narrow the selection to the rows that can repeat (-q 'has:due no:anchor', and not a row whose series another task holds) — --yes would exit 2",
-		})
-	}
-	if o.ClearDue {
-		// A rule counts from the due, so a repeating row keeps it (the
-		// apply refuses unless the same write drops the rule); the
-		// table test found this one — the preview promised the write.
-		tails = append(tails, &previewTail{
-			tag:     func(t *core.Task) string { return clearDuePreviewTag(t, o) },
-			refused: func(t *core.Task) bool { return clearDuePreviewTag(t, o) != "" },
-			key:     "refused",
-			why:     "cannot lose the due",
-			remedy:  "narrow the selection to the rows that do not repeat (-q no:repeat) or drop the rule in the same write (--clear-repeat) — --yes would exit 2",
-		})
-	}
-	return composeTails(tails...)
 }
 
 // setApply writes o to every id in one all-or-nothing write and renders the
@@ -484,22 +410,13 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 		befores = readBefores(a, ids)
 	}
 	mutate := func() ([]*core.Task, error) {
-		var ts []*core.Task
-		var reps []*app.RepeatReport
-		if len(ids) == 1 {
-			t, ch, rep, err := a.Set(ids[0], o)
-			if err != nil {
-				return nil, err
-			}
-			renumbered = ch
-			ts, reps = []*core.Task{t}, []*app.RepeatReport{rep}
-		} else {
-			var err error
-			if ts, reps, err = a.SetMany(ids, o); err != nil {
-				return nil, err
-			}
+		res, err := a.Do(app.SetWrite(o), ids)
+		if err != nil {
+			return nil, err
 		}
-		rs.collect(ts, reps)
+		ts := res.Tasks
+		renumbered = res.Renumbered
+		rs.collect(ts, res.Reports)
 		rs.warn(a, ts, o, befores)
 		closed = ts
 		return ts, nil

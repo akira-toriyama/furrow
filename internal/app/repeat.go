@@ -134,8 +134,8 @@ type seriesStep struct {
 // planSeriesStep decides what moving t from was into lane does to its series:
 // (nil, nil) when the write is not the close of a repeating task, an error
 // when the close is REFUSED. It is the ONE decision — planRepeat mints from it
-// and every preview reads it (repeatPreview for `apply --dry-run`,
-// ClosePreview and SetClosePreview for a selection) — so a preview and the
+// and `apply --dry-run` reads it (repeatPreview; a selection preview runs the
+// write itself, App.PreviewWrite) — so a preview and the
 // write it previews cannot disagree, a refusal included. A check added to the
 // close goes here, never beside a caller.
 func (a *App) planSeriesStep(t *core.Task, was, lane string, now time.Time) (*seriesStep, error) {
@@ -298,116 +298,6 @@ type SeriesPreview struct {
 	ID           string `json:"id"`
 	WillRepeat   bool   `json:"will_repeat,omitempty"`
 	WillComplete bool   `json:"will_complete,omitempty"`
-}
-
-// ClosePreview is what moving tasks into lane (`done`, `move`) would do to the
-// series they carry: one entry per task whose series the write would advance
-// or end, in the order given. A lane that is not the done lane, a task already
-// in it and a task with no rule say nothing.
-//
-// The answers follow the write's all-or-nothing rule. When the close of ANY
-// task would be refused (planSeriesStep's error) --yes writes nothing, so no
-// task has an entry: a write that will not happen makes nothing.
-func (a *App) ClosePreview(tasks []core.Task, lane string) []SeriesPreview {
-	now := a.Clock.Now()
-	var out []SeriesPreview
-	for i := range tasks {
-		step, err := a.planSeriesStep(&tasks[i], tasks[i].Status, lane, now)
-		if err != nil {
-			return nil
-		}
-		out = appendSeriesStep(out, tasks[i].ID, step)
-	}
-	return out
-}
-
-// SetClosePreview is ClosePreview for a `set`, whose close can ride edits that
-// change the answer in the SAME write: --clear-repeat ends the series with
-// nothing minted, --repeat hands the NEW rule on (from a task that carried
-// none, too), and --due / --due-shift move the due the next occurrence is
-// counted from. So each task is answered AS THE WRITE WOULD LEAVE IT: a copy
-// goes through applySetSchedule — the step applySet itself runs before its
-// close — and then through the close's own decision.
-//
-// The answers follow the write's all-or-nothing rule, as ClosePreview's do:
-// when ANY task makes the write refuse — a rule its series already holds
-// elsewhere (seriesForkErr), in the schedule step, in the close's own decision, or by
-// ending closed with a live rule (closedRuleErr) — --yes writes nothing, so no
-// task has an entry. Nor has any when the flags themselves do not resolve.
-// With --anchor none can: the pointer never sits beside a rule.
-//
-// What is NOT judged is every refusal outside those four — a required label
-// stripped, a repo that does not resolve, a session guard. No selection
-// preview models them; they refuse the whole write, series included.
-func (a *App) SetClosePreview(tasks []core.Task, o SetOpts) []SeriesPreview {
-	if o.Status == nil {
-		return nil
-	}
-	due, err := a.resolveDue(o)
-	if err != nil {
-		return nil
-	}
-	anchor, _, err := a.resolveAnchor(o)
-	if err != nil {
-		return nil
-	}
-	var forks *forkGuard
-	if o.Repeat != nil {
-		idx, err := a.load()
-		if err != nil {
-			return nil
-		}
-		forks = a.forkGuardFor(idx, o, taskIDsOf(tasks))
-	}
-	now := a.Clock.Now()
-	var out []SeriesPreview
-	for i := range tasks {
-		if forks.clash(&tasks[i]).any() {
-			return nil
-		}
-		// The caller's row must come back untouched, and the two instants are
-		// the only fields the schedule step could reach through the copy.
-		t := tasks[i]
-		t.Due, t.RepeatAnchor = cloneTimep(t.Due), cloneTimep(t.RepeatAnchor)
-		// What applySet does that a close reads, in its order: the lane lands,
-		// the schedule is edited, the close consumes the rule it hands on, and
-		// the end state is judged.
-		t.Status = *o.Status
-		if a.applySetSchedule(&t, o, due, anchor) != nil {
-			return nil
-		}
-		step, err := a.planSeriesStep(&t, tasks[i].Status, *o.Status, now)
-		if err != nil {
-			return nil
-		}
-		if step != nil {
-			consumeRepeat(&t)
-		}
-		if a.closedRuleErr(&t) != nil {
-			return nil
-		}
-		out = appendSeriesStep(out, t.ID, step)
-	}
-	return out
-}
-
-// appendSeriesStep adds id's entry when its close decided something about a
-// series; step is nil for a write that is not the close of a repeating task.
-func appendSeriesStep(out []SeriesPreview, id string, step *seriesStep) []SeriesPreview {
-	if step == nil {
-		return out
-	}
-	return append(out, SeriesPreview{ID: id, WillRepeat: step.more, WillComplete: !step.more})
-}
-
-// cloneTimep copies an optional instant, so a scratch task shares no pointer
-// with the one it was copied from.
-func cloneTimep(p *time.Time) *time.Time {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
 }
 
 // pendingOccurrence is a generated occurrence that has not been committed yet:

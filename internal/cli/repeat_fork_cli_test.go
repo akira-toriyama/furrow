@@ -303,7 +303,7 @@ func TestSetRepeatPreviewMarksTheRowAboveALiveCarrier(t *testing.T) {
 	if want := "would set 0 of 2 task(s)"; !strings.Contains(human, want) {
 		t.Errorf("preview does not say %q:\n%s", want, human)
 	}
-	if want := "its series runs on " + next + " — refused"; !strings.Contains(human, want) {
+	if want := "refused " + pred + ": task " + pred + "'s series already runs on " + next; !strings.Contains(human, want) {
 		t.Errorf("preview does not tag %s with %q:\n%s", pred, want, human)
 	}
 
@@ -574,7 +574,7 @@ func TestSetRepeatRefusesTwoRowsOfOneSeriesInOneWrite(t *testing.T) {
 	if want := "would set 0 of 2 task(s)"; !strings.Contains(human, want) {
 		t.Errorf("preview does not say %q:\n%s", want, human)
 	}
-	if want := "one series with " + pred + ", also in this write — refused"; !strings.Contains(human, want) {
+	if want := "refused " + next + ": tasks " + pred + " and " + next + " are one series"; !strings.Contains(human, want) {
 		t.Errorf("preview does not tag %s with %q:\n%s", next, want, human)
 	}
 }

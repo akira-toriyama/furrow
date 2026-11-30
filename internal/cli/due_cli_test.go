@@ -616,24 +616,36 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 	b := addTask(t, "menu tasting", "-s", "ready", "-r", "o/r", "--due", "2126-11-20")
 	c := addTask(t, "undated", "-s", "ready", "-r", "o/r")
 
-	// With an undated row in the selection the preview must not promise the
-	// write: the count line says 0 will be written, the row is marked, and the
-	// closing line is the remedy rather than the re-run.
-	sel := "id:" + a + "," + b + "," + c
-	stdout, stderr := mustSplit(t, "set", "-q", sel, "--due-shift", "+7d")
+	// The dated rows alone: each row names where the shift lands it.
+	stdout, stderr := mustSplit(t, "set", "-q", "id:"+a+","+b, "--due-shift", "+7d")
 	for _, want := range []string{
-		"would set 0 of 3 task(s): 1 cannot be shifted, and the write is all-or-nothing",
+		"would set 2 task(s)",
 		"due 2126-11-21 21:30  → 2126-11-28 21:30",
 		"due 2126-11-20 23:59  → 2126-11-27 23:59",
-		c + "  [ready] undated  no due — refused",
-		"narrow the selection to the rows that can be shifted (-q has:due) — --yes would exit 2",
+		"re-run with --yes to apply",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("preview lacks %q:\n%s%s", want, stdout, stderr)
 		}
 	}
-	if strings.Contains(stdout, "re-run with --yes") {
-		t.Errorf("a preview the apply would refuse must not invite the re-run:\n%s", stdout)
+	// With an undated row in the selection the preview must not promise the
+	// write: the count line says 0 will be written, the row is marked, the
+	// write's own refusal is quoted, and the closing line is the remedy
+	// rather than the re-run.
+	sel := "id:" + a + "," + b + "," + c
+	stdout, stderr = mustSplit(t, "set", "-q", sel, "--due-shift", "+7d")
+	for _, want := range []string{
+		"would set 0 of 3 task(s): 1 refused, and the write is all-or-nothing",
+		c + "  [ready] undated  refused",
+		"refused " + c + ": 1 of 3 task(s) carry no due to shift",
+		"narrow the selection to the rows not refused — --yes would exit 2",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("preview lacks %q:\n%s%s", want, stdout, stderr)
+		}
+	}
+	if strings.Contains(stdout, "re-run with --yes") || strings.Contains(stdout, "→") {
+		t.Errorf("a preview the apply would refuse must not invite the re-run or draw a landing:\n%s", stdout)
 	}
 	out := mustRun(t, "--json", "show", a)
 	var shown struct {
@@ -666,7 +678,7 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 	// every machine zone the suite may run in; the shift still lands past it.
 	far := addTask(t, "far", "-s", "ready", "-r", "o/r", "--due", "9999-12-31T09:00")
 	stdout = mustRun(t, "set", "-q", "id:"+far, "--due-shift", "+1d")
-	if !strings.Contains(stdout, "lands outside years 1..9999 — refused") || strings.Contains(stdout, "re-run with --yes") {
+	if !strings.Contains(stdout, far+"  [ready] far  due 9999-12-31 09:00  refused") || !strings.Contains(stdout, "refused "+far+": --due-shift \"+1d\" lands in year 10000") || strings.Contains(stdout, "re-run with --yes") {
 		t.Errorf("an out-of-range landing should be marked refused:\n%s", stdout)
 	}
 	if fe, _ := runErr(t, "set", far, "--due-shift", "+1d"); fe == nil || fe.Code != 2 {

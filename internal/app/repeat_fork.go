@@ -301,47 +301,6 @@ func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
 	return core.Validationf(t.ID, "%s", msg)
 }
 
-// SeriesClash is why a row of a `set --repeat` selection would be refused for
-// its series: the task in its way — the live carrier above or below it, or
-// (Row) another row of the same selection further up its chain.
-type SeriesClash struct {
-	With string
-	Row  bool
-}
-
-// SetSeriesClashes returns, by id, the rows of a selection the apply would
-// refuse with seriesForkErr, so the preview marks them instead of promising
-// the write. Nil for a set that binds no rule, and for a board that cannot be
-// loaded (the apply reports that).
-func (a *App) SetSeriesClashes(tasks []core.Task, o SetOpts) map[string]SeriesClash {
-	if o.Repeat == nil || len(tasks) == 0 {
-		return nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil
-	}
-	g := a.forkGuardFor(idx, o, taskIDsOf(tasks))
-	out := map[string]SeriesClash{}
-	for i := range tasks {
-		switch c := g.clash(&tasks[i]); {
-		case c.row != "":
-			out[tasks[i].ID] = SeriesClash{With: c.row, Row: true}
-		case c.any():
-			out[tasks[i].ID] = SeriesClash{With: c.carriers[0]}
-		}
-	}
-	return out
-}
-
-func taskIDsOf(tasks []core.Task) []string {
-	ids := make([]string, len(tasks))
-	for i := range tasks {
-		ids[i] = tasks[i].ID
-	}
-	return ids
-}
-
 // shellWord spells a value as one shell word for a command a message prints:
 // bare when it is plainly one already, double-quoted otherwise.
 func shellWord(s string) string {

@@ -18,6 +18,12 @@ import (
 // runner is unexported), so a preview can only run a real apply path.
 type Write struct {
 	run func(a *App, ids []string) (WriteResult, error)
+	// vet judges the write's options alone, before any row: PreviewWrite
+	// returns its refusal as the error whatever the selection's size, so an
+	// option the one-id apply would refuse under the row's id (Set's
+	// validateSetOpts) never reads as a refusal of that row. nil = nothing to
+	// judge apart from the rows.
+	vet func(a *App) error
 }
 
 // WriteResult is what an apply returns: the saved tasks and their series
@@ -45,7 +51,7 @@ type Refusal struct {
 // SetWrite is `set` over a selection: one id takes Set (which reports the
 // respace), more take SetMany — the CLI's branch, internal/cli/cmd_set.go.
 func SetWrite(o SetOpts) Write {
-	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.VetSet(o) }, run: func(a *App, ids []string) (WriteResult, error) {
 		if len(ids) == 1 {
 			t, ch, rep, err := a.Set(ids[0], o)
 			if err != nil {
@@ -97,6 +103,11 @@ func (a *App) Do(w Write, ids []string) (WriteResult, error) {
 // is not exit 2: neither is a row the selection can be narrowed by.
 func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 	fork := a.previewFork()
+	if w.vet != nil {
+		if err := w.vet(fork); err != nil {
+			return nil, err
+		}
+	}
 	rest := slices.Clone(ids)
 	var refusals []Refusal
 	for pass := 0; ; pass++ {

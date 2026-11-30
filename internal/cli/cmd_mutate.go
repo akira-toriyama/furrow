@@ -388,24 +388,11 @@ func newDoneCmd() *cobra.Command {
 			if err := sel.guard(cmd, args); err != nil {
 				return err
 			}
-			if sel.active(cmd) {
-				tasks, err := sel.resolve(cmd, a)
-				if err != nil {
-					return err
-				}
-				if !sel.yes {
-					emitSelectPreview(a, "close", tasks, withSeries(nil, a.ClosePreview(tasks, a.Cfg.DoneLane)))
-					return nil
-				}
-				if len(tasks) == 0 {
-					emitEmptySelection()
-					return nil
-				}
-				args = taskIDs(tasks)
-			}
 			rs, after := newSeriesReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
+			// Read before the preview, so the note the write would carry — an
+			// empty one included, which it refuses — is the one the preview runs.
 			if cmd.Flags().Changed("note") {
 				text, terr := readTextArg(cmd, note)
 				if terr != nil {
@@ -419,11 +406,25 @@ func newDoneCmd() *cobra.Command {
 					return mergeExtra(map[string]any{"appended": trimmed}, rs.annotate(t))
 				}
 			}
+			if sel.active(cmd) {
+				tasks, err := sel.resolve(cmd, a)
+				if err != nil {
+					return err
+				}
+				if !sel.yes {
+					return emitSelectionPreview(a, "close", tasks, app.DoneWrite(notePtr))
+				}
+				if len(tasks) == 0 {
+					emitEmptySelection()
+					return nil
+				}
+				args = taskIDs(tasks)
+			}
 			if err := emitMutationManyWith(cmd, a, "done", args, func() ([]*core.Task, error) {
-				ts, reps, err := a.DoneMany(args, notePtr)
-				rs.collect(ts, reps)
-				after = ts
-				return ts, err
+				res, err := a.Do(app.DoneWrite(notePtr), args)
+				rs.collect(res.Tasks, res.Reports)
+				after = res.Tasks
+				return res.Tasks, err
 			}, annotate); err != nil {
 				return err
 			}
@@ -499,8 +500,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					emitSelectPreview(a, "move to "+lane, tasks, withSeries(nil, a.ClosePreview(tasks, lane)))
-					return nil
+					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, nil))
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -510,10 +510,10 @@ func newMoveCmd() *cobra.Command {
 			}
 			rs, after := newSeriesReports(), []*core.Task(nil)
 			if err := emitMutationManyWith(cmd, a, "moved", ids, func() ([]*core.Task, error) {
-				ts, reps, err := a.MoveMany(ids, lane, nil)
-				rs.collect(ts, reps)
-				after = ts
-				return ts, err
+				res, err := a.Do(app.MoveWrite(lane, nil), ids)
+				rs.collect(res.Tasks, res.Reports)
+				after = res.Tasks
+				return res.Tasks, err
 			}, rs.annotate); err != nil {
 				return err
 			}
@@ -930,85 +930,6 @@ func newDepCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("list", "rm")
 	addExpectUpdatedFlag(cmd)
 	return cmd
-}
-
-// shiftPreviewTag is the preview row's answer to "where does --due-shift land
-// this one": the due it would carry after the write, in the board's calendar
-// like dueTag beside it, so the row reads as one before → after pair. A row
-// the apply would refuse says so instead — no due to shift, or a landing
-// outside the years a due can hold (the spelling itself was vetted before the
-// preview, so that is the one error ShiftDue can still return here) — because
-// the preview must not promise a write the apply will not make. Every refusal
-// starts without the arrow; previewTail.refused reads that.
-func shiftPreviewTag(a *app.App, t *core.Task, spelling string) string {
-	if t.Due == nil {
-		return "no due — refused"
-	}
-	shifted, err := app.ShiftDue(*t.Due, spelling, a.Calendar())
-	if err != nil {
-		return "lands outside years 1..9999 — refused"
-	}
-	return "→ " + shifted.In(a.Calendar()).Format("2006-01-02 15:04")
-}
-
-// shiftPreviewMove is shiftPreviewTag's JSON twin: the due before and after
-// the shift as RFC 3339 instants, for a row the shift can move.
-func shiftPreviewMove(a *app.App, t *core.Task, spelling string) (from, to string, ok bool) {
-	if t.Due == nil {
-		return "", "", false
-	}
-	shifted, err := app.ShiftDue(*t.Due, spelling, a.Calendar())
-	if err != nil {
-		return "", "", false
-	}
-	return t.Due.UTC().Format(time.RFC3339), shifted.UTC().Format(time.RFC3339), true
-}
-
-// anchorPreviewTag is the preview row's verdict on `set -q --anchor`: "" for a
-// row the apply would mark, else why it would be refused — no due (unless the
-// same write promises one) or a repeat rule (unless the same write drops it).
-// previewTail.refused reads the non-empty case. The rule case is worded so it
-// does not repeat the row's own `repeats` tag beside it.
-func anchorPreviewTag(t *core.Task, o app.SetOpts) string {
-	switch {
-	case t.Due == nil && o.Due == nil:
-		return "no due — refused"
-	case t.Repeat != "" && !o.ClearRepeat:
-		return "follows its own rule — refused"
-	}
-	return ""
-}
-
-// clearDuePreviewTag is the verdict on `set -q --clear-due`: a repeating row
-// keeps its due unless the same write drops the rule.
-func clearDuePreviewTag(t *core.Task, o app.SetOpts) string {
-	if t.Repeat != "" && !o.ClearRepeat {
-		return "keeps the due for its rule — refused"
-	}
-	return ""
-}
-
-// repeatPreviewTag is the verdict on `set -q --repeat`: a rule counts from a
-// due (unless the same write promises one), cannot sit on a follower (unless
-// the same write drops the pointer), and cannot be bound where the row's
-// series would then run on two tasks — clashes is the app's answer to that
-// for the whole selection (App.SetSeriesClashes). The row's own lacks come
-// first, as the apply refuses them first.
-func repeatPreviewTag(t *core.Task, o app.SetOpts, clashes func() map[string]app.SeriesClash) string {
-	switch {
-	case t.Due == nil && o.Due == nil:
-		return "no due — refused"
-	case t.Anchor != "" && !o.ClearAnchor:
-		return "follows a box — refused"
-	}
-	switch c, ok := clashes()[t.ID]; {
-	case !ok:
-		return ""
-	case c.Row:
-		return "one series with " + c.With + ", also in this write — refused"
-	default:
-		return "its series runs on " + c.With + " — refused"
-	}
 }
 
 // emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a

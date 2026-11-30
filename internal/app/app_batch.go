@@ -721,10 +721,8 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 }
 
 // applySetSchedule is everything a set does to what a close reads — the due,
-// then the rule and the pointer bound to it — in the one order the write uses.
-// applySet runs it on the task and SetClosePreview on a copy, so the preview
-// of `set -s done` is answered from the same end state the close will see; an
-// edit that can change what a close does to a series belongs in here.
+// then the rule and the pointer bound to it — in the one order the write uses;
+// an edit that can change what a close does to a series belongs in here.
 func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor string) error {
 	if err := a.applySetDue(t, o, due); err != nil {
 		return err
@@ -737,8 +735,8 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor s
 // closed cannot carry a live rule. `set -s done --repeat X` is fine — the
 // close consumed it and handed X to the occurrence — but `set <closed-id>
 // --repeat X` would arm a rule on a task nothing will ever close again, the
-// state `add -s done --repeat` already refuses. applySet refuses with it, and
-// SetClosePreview asks it of the same end state. Its remedy — reopen — is
+// state `add -s done --repeat` already refuses. applySet refuses with it.
+// Its remedy — reopen — is
 // only sound because seriesForkErr has already turned away the task whose
 // occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
