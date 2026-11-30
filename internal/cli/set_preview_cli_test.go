@@ -111,7 +111,7 @@ func TestSetDueShiftPreviewJSONNamesTheLanding(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &preview); err != nil || !preview.DryRun {
 		t.Fatalf("preview = %s (%v)", out, err)
 	}
-	if len(preview.Moves) != 1 || preview.Moves[0].ID != d || !strings.HasPrefix(preview.Moves[0].From, "2026-10-12") || !strings.HasPrefix(preview.Moves[0].To, "2026-10-19") {
+	if len(preview.Moves) != 1 || preview.Moves[0].ID != d || !endOfLocalDay(t, preview.Moves[0].From, 2026, 10, 12) || !endOfLocalDay(t, preview.Moves[0].To, 2026, 10, 19) {
 		t.Errorf("moves = %+v; want the dated row from 2026-10-12 to 2026-10-19", preview.Moves)
 	}
 	if len(preview.Refused) != 1 || preview.Refused[0] != u {
