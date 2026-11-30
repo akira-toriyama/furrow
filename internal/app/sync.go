@@ -474,27 +474,27 @@ func (s *syncRun) pull() error {
 // pullOnce is a single pull --rebase attempt: fetch, the series-fork check
 // (refuseSeriesFork: sync-conflict before anything is rebased), rebase. A stop
 // inside the rebase is settled definitively by resolveRebaseStop (merged and
-// finished, or aborted with sync-conflict), and a failed fetch is probed for
-// one exactly as when the two halves were one call — a split that changed
-// which errors reach that probe would change what sync does with nothing to
-// stop; a transient race bubbles up as ErrTransientRace for
-// pull to retry; success sets Pulled. Either way the stash is probed
+// finished, or aborted with sync-conflict). A failed fetch is returned as is,
+// never probed for a rebase: sync's own rebase begins only inside
+// RebaseUpstream, so one in progress when the fetch fails belongs to another
+// writer, and settling it would abort their half-resolved conflict (t-z704).
+// A transient race bubbles up as ErrTransientRace for pull to retry; success
+// sets Pulled. The rebase's stop and its success both probe the stash
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
 // on the success path it is the only tell there is.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
 	before := autostashCommits(ctx, r)
-	err := r.Fetch(ctx)
-	if err == nil {
-		// Between the two halves, so every pull runs it — the transient
-		// retry's and the push race's re-pull too, which is the one that meets
-		// what a co-writer published a moment ago.
-		if ferr := s.refuseSeriesFork(); ferr != nil {
-			return ferr
-		}
-		err = r.RebaseUpstream(ctx)
+	if err := r.Fetch(ctx); err != nil {
+		return err
 	}
-	if err != nil {
+	// Between the two halves, so every pull runs it — the transient
+	// retry's and the push race's re-pull too, which is the one that meets
+	// what a co-writer published a moment ago.
+	if ferr := s.refuseSeriesFork(); ferr != nil {
+		return ferr
+	}
+	if err := r.RebaseUpstream(ctx); err != nil {
 		if r.RebaseInProgress(ctx) {
 			return s.resolveRebaseStop(before, err)
 		}

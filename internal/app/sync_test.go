@@ -319,6 +319,56 @@ func TestSyncRebaseBusyIsRetryableNotValidation(t *testing.T) {
 	}
 }
 
+// A rebase that another writer starts AFTER sync's pre-flight is not sync's
+// to settle. Here the fetch's own transport starts it — remote.origin.uploadpack
+// is a script that rebases the checkout onto a conflicting branch and exits 1 —
+// so the foreign rebase is midway, stopped on a conflict, at the moment the
+// fetch fails. Sync used to probe RebaseInProgress after the failed fetch, take
+// the rebase for its own and abort it as sync-conflict, discarding the other
+// writer's half-resolved conflict (t-z704). It must report the fetch's failure
+// and leave the rebase exactly as it stopped.
+func TestSyncFailedFetchLeavesAForeignRebaseAlone(t *testing.T) {
+	t.Parallel()
+	git, cloneA, _ := setupClones(t)
+	write := func(content string) {
+		if err := os.WriteFile(filepath.Join(cloneA, "c.txt"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.RunGit(t, git, cloneA, "checkout", "-q", "-b", "side")
+	write("side\n")
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "side change")
+	gittest.RunGit(t, git, cloneA, "checkout", "-q", "main")
+	write("main\n")
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "main change")
+
+	// git exports the repository-local variables to the transport; left set,
+	// they would point the foreign rebase at origin instead of the checkout.
+	script := filepath.Join(t.TempDir(), "upload-pack")
+	body := "#!/bin/sh\nunset " + strings.Join(gittest.GitLocalEnvVars, " ") + "\n" +
+		strconv.Quote(git) + " -C " + strconv.Quote(cloneA) + " rebase side >/dev/null 2>&1\nexit 1\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil { //nolint:gosec // the transport script must be executable
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, cloneA, "config", "remote.origin.uploadpack", script)
+
+	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "git fetch") {
+		t.Errorf("want the fetch's git-failed, got %+v", err)
+	}
+	if p.Conflict || p.Pulled || p.Pushed {
+		t.Errorf("progress = %+v; want no conflict, nothing pulled or pushed", p)
+	}
+	if _, serr := os.Stat(filepath.Join(cloneA, ".git", "rebase-merge")); serr != nil {
+		t.Errorf("the foreign rebase must still be in progress: %v", serr)
+	}
+	if got := strings.TrimSpace(gittest.RunGit(t, git, cloneA, "diff", "--name-only", "--diff-filter=U")); got != "c.txt" {
+		t.Errorf("unmerged paths = %q; want the foreign rebase's c.txt", got)
+	}
+}
+
 // The class-split: a co-located operator's merely-modified body is NOT swept
 // into another session's sync (it is left dirty and surfaced in PendingBodies),
 // while machine-written shards and brand-new bodies still flow, and -b names the
