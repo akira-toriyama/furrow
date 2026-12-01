@@ -39,21 +39,26 @@ var autoCommitApp *app.App
 // they are absent; so are, deliberately, `migrate` (a rare, possibly
 // cross-board rewrite to commit deliberately), `init` (it creates the store
 // this hook would commit INTO, and never opens an App, so an entry for it
-// could not fire), `config` (`config set` edits config.toml, a machine path
-// the NEXT mutator's commit carries; its siblings are reads), and `sync`
-// itself (its own git ritual). `edit` is in: its --body/--body-file arm is a
-// store write like note's (it was missing here, so that arm's body landed
-// neither committed nor journaled while `furrow note` beside it was —
-// t-m0v2); its $EDITOR / print-the-path arms write nothing in-process and
-// disarm the hook themselves (disarmAutoCommit). A command missing here
-// simply does not autocommit its own change — it rides in on the next
-// mutating command's commit — a graceful degradation, never data loss.
+// could not fire), and `sync` itself (its own git ritual). `edit` is in: its
+// --body/--body-file arm is a store write like note's (it was missing here, so
+// that arm's body landed neither committed nor journaled while `furrow note`
+// beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
+// in-process and disarm the hook themselves (disarmAutoCommit). `config` is in
+// for the one arm that writes the board, `config set` on the board's
+// config.toml (t-cjtb: left out, the edit stayed uncommitted until the next
+// mutator's commit carried it under that mutator's subject). The entry covers
+// the whole `config` subtree, and the other arms (`set --user`, `path`,
+// `init`) stay out of the hook only because they never call openApp: an arm
+// added to `config` that opens the App for anything other than that write
+// must disarm. A command missing here simply does not autocommit its own
+// change — it rides in on the next mutating command's commit — a graceful
+// degradation, never data loss.
 var mutatingCommands = map[string]bool{
 	"add": true, "note": true, "attach": true, "edit": true, "done": true,
 	"move": true, "reorder": true, "retitle": true, "set": true, "value": true,
 	"effort": true, "check": true, "dep": true, "epic": true, "label": true,
 	"repo": true, "ref": true, "review": true, "apply": true, "archive": true,
-	"unarchive": true, "rm": true, "tidy": true, "upgrade": true,
+	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
 }
 
 // disarmAutoCommit tells the root PersistentPostRunE that the command which
