@@ -63,7 +63,10 @@ func newConfigSetCmd() *cobra.Command {
 			"lenient: an unknown key is exit 2 with the vocabulary in candidates, and a\n" +
 			"value the reader would clamp away with a warning is refused before the\n" +
 			"write — what you set is exactly what a read will honor, or nothing changed.\n" +
-			"A board write rides the next `furrow sync` like every machine-written file.\n\n" +
+			"Where autocommit is on for the board (this machine's [[board]] entry), a\n" +
+			"board write is committed right after the command. Elsewhere it stays\n" +
+			"uncommitted, like every machine-written file, until `furrow sync` or a\n" +
+			"commit by hand.\n\n" +
 			"A write changes the config and never a task. Declaring or changing\n" +
 			"due.timezone therefore reads every stored due and repeat anchor in the new\n" +
 			"calendar from the next command on, and the write lists the live series\n" +

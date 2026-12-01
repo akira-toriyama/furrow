@@ -4,8 +4,8 @@ import "testing"
 
 // The autocommit post-run hook fires only for commands in mutatingCommands.
 // Three invariants keep it honest: every name in the set is a REAL registered
-// command (a typo would silently never autocommit), no READ/diagnostic
-// command is in it (a read must never autocommit a pre-dirty tree — that is
+// command (a typo would silently never autocommit), no command that only
+// reads is in it (a read must never autocommit a pre-dirty tree — that is
 // how a co-located operator's WIP body would get swept in on a plain `furrow
 // ls`), and EVERY registered command is classified one way or the other — a
 // store writer missing from the set leaves its own change uncommitted while
@@ -23,12 +23,11 @@ func TestMutatingCommandsAreRealAndExcludeReads(t *testing.T) {
 			t.Errorf("mutatingCommands has %q, which is not a registered command (typo? renamed?)", name)
 		}
 	}
-	// Reads, diagnostics, sync (its own git ritual), config (set's config.toml
-	// rides on the next mutator; its siblings are reads), migrate (a rare,
+	// Reads, diagnostics, sync (its own git ritual), migrate (a rare,
 	// deliberately hand-committed rewrite) and vocab must NEVER autocommit.
 	reads := map[string]bool{
 		"ls": true, "show": true, "next": true, "brief": true, "revisit": true, "search": true, "stats": true,
-		"board": true, "boards": true, "doctor": true, "lint": true, "config": true, "schema": true, "version": true,
+		"board": true, "boards": true, "doctor": true, "lint": true, "schema": true, "version": true,
 		"sync": true, "migrate": true, "vocab": true, "commands": true,
 	}
 	// Commands that open no App at all, so the hook has nothing to flush:
