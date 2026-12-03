@@ -154,7 +154,7 @@ jobs:
       # Same pin as release.yml — syft is not preinstalled, and without it the
       # `sboms:` pipe (the thing that broke v0.8.0) would not run at all here.
       - name: install syft (SBOM generator)
-        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       - name: GoReleaser (snapshot — build + SBOM, no publish)
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
