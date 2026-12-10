@@ -19,6 +19,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/akira-toriyama/furrow/v10/internal/version"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // global flags
@@ -68,6 +69,26 @@ var mutatingCommands = map[string]bool{
 // for its --body arm, and firing the flush here would sweep a pre-dirty tree
 // into a commit named after a command that changed nothing.
 func disarmAutoCommit() { autoCommitApp = nil }
+
+// operandAnnotation marks a flag whose value is an operand of its command, as
+// a positional arg is: `epic done --activate` names the box the command opens.
+// The autocommit subject echoes a marked flag (app's autoCommitMessage says
+// how) and no other. The subject names operands, not the files a commit
+// holds: a command can write shards it does not name (reorder respacing a
+// lane), and a named box can need no write (a next box already active).
+const operandAnnotation = "furrow-operand"
+
+// autoCommitOperands is the set flags marked operandAnnotation, for the
+// autocommit subject.
+func autoCommitOperands(cmd *cobra.Command) []app.FlagOperand {
+	var ops []app.FlagOperand
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if _, ok := f.Annotations[operandAnnotation]; ok {
+			ops = append(ops, app.FlagOperand{Flag: f.Name, Value: f.Value.String()})
+		}
+	})
+	return ops
+}
 
 // Execute builds the root command, runs it, and maps the result to furrow's
 // exit-code contract:
@@ -314,7 +335,7 @@ func newRootCmd() *cobra.Command {
 				return nil
 			}
 			if a.AutoCommit {
-				for _, w := range a.AutoCommitFlush(cmd.Context(), path, args).Warnings {
+				for _, w := range a.AutoCommitFlush(cmd.Context(), path, args, autoCommitOperands(cmd)).Warnings {
 					stderrWarn(w)
 				}
 			}

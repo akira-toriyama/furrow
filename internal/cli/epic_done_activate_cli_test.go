@@ -1,0 +1,330 @@
+package cli
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
+)
+
+// clockAt stops every App's clock at hour h of 2026-12-01 UTC for the rest of
+// the test, so activation records order by the hour each one was written.
+func clockAt(t *testing.T, h int) {
+	t.Helper()
+	testClock = instantClock{time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC)}
+	t.Cleanup(func() { testClock = nil })
+}
+
+// `epic done --activate` prints done's line and the opened box, then done's
+// successor and previous lines for the freed repos the opened box does not
+// span. Here the plan spans only me/r1, which the opened box took, so it gets
+// no line, and me/r2 gets the previous line. An inactive closing box freed
+// nothing, so it prints neither, though its plan spans a repo the opened box
+// does not.
+func TestEpicDoneActivateHumanLines(t *testing.T) {
+	initStore(t)
+	older := addEpic(t, "older", "-r", "me/r2")
+	mustRun(t, "epic", "activate", older)
+	mustRun(t, "epic", "deactivate", older)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	planned := addEpic(t, "planned", "-r", "me/r1")
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "set", from, "--successor", planned)
+	mustRun(t, "epic", "activate", from)
+
+	got := mustRun(t, "epic", "done", from, "--activate", to, "--reason", "user: from is finished")
+	if !strings.HasPrefix(got, from+"  from\n") {
+		t.Errorf("the first line is done's own:\n%s", got)
+	}
+	if !strings.Contains(got, "activated: "+to+` "to"`+"\n") {
+		t.Errorf("the opened box must be named:\n%s", got)
+	}
+	if strings.Contains(got, "successor") {
+		t.Errorf("the plan spans only me/r1, which %s took, so no successor line:\n%s", to, got)
+	}
+	if !strings.Contains(got, "previous: "+older) {
+		t.Errorf("me/r2, which %s does not span, gets the previous line:\n%s", to, got)
+	}
+
+	next := addEpic(t, "next", "-r", "me/r1")
+	got = mustRun(t, "epic", "done", to, "--activate", next)
+	if strings.Contains(got, "previous") {
+		t.Errorf("the opened box spans every freed repo, so no previous line:\n%s", got)
+	}
+
+	parked := addEpic(t, "parked", "-r", "me/r1,me/r5")
+	parkedPlan := addEpic(t, "parked plan", "-r", "me/r5")
+	mustRun(t, "epic", "set", parked, "--successor", parkedPlan)
+	got = mustRun(t, "epic", "done", parked, "--activate", next)
+	if !strings.Contains(got, "activated: "+next+` "next" was already active — no switch to make`) {
+		t.Errorf("an already-active next box is said to be so:\n%s", got)
+	}
+	if strings.Contains(got, "successor") || strings.Contains(got, "previous") {
+		t.Errorf("an inactive closing box freed no slot, so neither its plan's line nor a previous line:\n%s", got)
+	}
+}
+
+// A plan gets no successor line, whatever its state, when the box that line
+// would name spans none of the freed repos the opened box leaves: here a box
+// with no repo, and a spent plan whose closed box spans another repo.
+func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
+	initStore(t)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	unplaced := addEpic(t, "unplaced")
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "set", from, "--successor", unplaced)
+	mustRun(t, "epic", "activate", from)
+	if got := mustRun(t, "epic", "done", from, "--activate", to); strings.Contains(got, "successor") {
+		t.Errorf("a plan with no repo spans none of me/r2, so no successor line:\n%s", got)
+	}
+
+	again := addEpic(t, "again", "-r", "me/r3,me/r4")
+	spent := addEpic(t, "spent", "-r", "me/r9")
+	next := addEpic(t, "next", "-r", "me/r3")
+	mustRun(t, "epic", "set", again, "--successor", spent)
+	mustRun(t, "epic", "done", spent)
+	mustRun(t, "epic", "activate", again)
+	if got := mustRun(t, "epic", "done", again, "--activate", next); strings.Contains(got, "successor") {
+		t.Errorf("the spent plan's closed box spans only me/r9, none of me/r4, so no successor line:\n%s", got)
+	}
+}
+
+// A freed repo the opened box does not take keeps done's own answer: the
+// declared plan where it spans that repo, and the previous box only for the
+// rest — not the newest box of a repo the plan covers.
+func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
+	initStore(t)
+	clockAt(t, 1)
+	older := addEpic(t, "older", "-r", "me/r2")
+	mustRun(t, "epic", "activate", older)
+	mustRun(t, "epic", "deactivate", older)
+	clockAt(t, 2)
+	recent := addEpic(t, "recent", "-r", "me/r1")
+	mustRun(t, "epic", "activate", recent)
+	mustRun(t, "epic", "deactivate", recent)
+	clockAt(t, 3)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	planned := addEpic(t, "planned", "-r", "me/r1")
+	elsewhere := addEpic(t, "elsewhere", "-r", "me/r9")
+	mustRun(t, "epic", "set", from, "--successor", planned)
+	mustRun(t, "epic", "activate", from)
+
+	got := mustRun(t, "epic", "done", from, "--activate", elsewhere)
+	if !strings.Contains(got, "successor: "+planned+` "planned" — open with`) {
+		t.Errorf("me/r1, which %s does not take, keeps the plan's line:\n%s", elsewhere, got)
+	}
+	if !strings.Contains(got, "previous: "+older) || strings.Contains(got, recent) {
+		t.Errorf("the previous line answers for me/r2 alone (%s), never for the planned me/r1 (%s):\n%s", older, recent, got)
+	}
+}
+
+// A plan that cannot open yet keeps its line for the freed repo it spans, and
+// covers nothing, so the previous line answers for that repo too.
+func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
+	initStore(t)
+	older := addEpic(t, "older", "-r", "me/r2")
+	mustRun(t, "epic", "activate", older)
+	mustRun(t, "epic", "deactivate", older)
+	holder := addEpic(t, "holder", "-r", "me/r3")
+	mustRun(t, "epic", "activate", holder)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	planned := addEpic(t, "planned", "-r", "me/r2,me/r3")
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "set", from, "--successor", planned)
+	mustRun(t, "epic", "activate", from)
+
+	got := mustRun(t, "epic", "done", from, "--activate", to)
+	if !strings.Contains(got, "successor: "+planned+` "planned" cannot open yet — its slot is held (me/r3 by `+holder+")") {
+		t.Errorf("me/r2, which %s does not take, keeps the plan's line, held as it is:\n%s", to, got)
+	}
+	if !strings.Contains(got, "previous: "+older) {
+		t.Errorf("a plan that cannot open covers nothing, so me/r2 gets the previous line too:\n%s", got)
+	}
+}
+
+// A plan that can open covers the freed repo it spans, so with the opened box
+// taking the other, no repo is left for the previous line, though a box with
+// a record shares one.
+func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing.T) {
+	initStore(t)
+	older := addEpic(t, "older", "-r", "me/r2")
+	mustRun(t, "epic", "activate", older)
+	mustRun(t, "epic", "deactivate", older)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	planned := addEpic(t, "planned", "-r", "me/r2")
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "set", from, "--successor", planned)
+	mustRun(t, "epic", "activate", from)
+
+	got := mustRun(t, "epic", "done", from, "--activate", to)
+	if !strings.Contains(got, "successor: "+planned+` "planned" — open with`) {
+		t.Errorf("me/r2, which %s does not take, gets the plan's line:\n%s", to, got)
+	}
+	if strings.Contains(got, "previous") {
+		t.Errorf("the plan covers me/r2 and %s took me/r1, so no previous line:\n%s", to, got)
+	}
+}
+
+// --json is done's envelope — previous, successor and open_members computed
+// after both writes — plus `activated`, the opened box's before/after/changed
+// with its open_deps; done's and activate's warnings go to stderr as each
+// command's own do. `epic done` alone carries no `activated` key.
+func TestEpicDoneActivateJSON(t *testing.T) {
+	initStore(t)
+	clockAt(t, 1)
+	older := addEpic(t, "older", "-r", "me/r2")
+	mustRun(t, "epic", "activate", older)
+	mustRun(t, "epic", "deactivate", older)
+	// to's record is newer than older's, so a previous computed before the
+	// switch, while to was still open and idle, would name to.
+	clockAt(t, 2)
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "activate", to)
+	mustRun(t, "epic", "deactivate", to)
+	clockAt(t, 3)
+	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	planned := addEpic(t, "planned", "-r", "me/r1")
+	other := addEpic(t, "other", "-r", "me/r9")
+	mustRun(t, "epic", "set", from, "--successor", planned)
+	mustRun(t, "epic", "dep", to, other)
+	member := addTask(t, "member", "-e", from)
+	mustRun(t, "epic", "activate", from)
+
+	stdout, stderr, code := runSplit(t, "--json", "epic", "done", from, "--activate", to)
+	if code != 0 {
+		t.Fatalf("exit = %d:\n%s%s", code, stdout, stderr)
+	}
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("parse envelope: %v\n%s", err, stdout)
+	}
+	for _, k := range []string{"before", "after", "changed", "previous", "successor", "open_members", "activated"} {
+		if _, ok := env[k]; !ok {
+			t.Errorf("key %q missing:\n%s", k, stdout)
+		}
+	}
+	var prev struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(env["previous"], &prev); err != nil || prev.ID != older {
+		t.Errorf("previous = %s, want %s: computed after the switch, the active %s is out of the running", env["previous"], older, to)
+	}
+	var succ struct {
+		ID     string            `json:"id"`
+		Reason string            `json:"reason"`
+		Held   map[string]string `json:"held"`
+	}
+	if err := json.Unmarshal(env["successor"], &succ); err != nil || succ.ID != planned || succ.Reason != "slot-held" || succ.Held["me/r1"] != to {
+		t.Errorf("successor = %s, want %s with me/r1 held by the opened %s", env["successor"], planned, to)
+	}
+	var members []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(env["open_members"], &members); err != nil || len(members) != 1 || members[0].ID != member {
+		t.Errorf("open_members = %s, want [%s]", env["open_members"], member)
+	}
+	if !strings.Contains(stderr, "note: "+from+" closed with 1 open member(s): "+member) {
+		t.Errorf("the open-members note goes to stderr:\n%s", stderr)
+	}
+	var closed struct {
+		Active bool    `json:"active"`
+		Closed *string `json:"closed"`
+	}
+	if err := json.Unmarshal(env["after"], &closed); err != nil || closed.Active || closed.Closed == nil {
+		t.Errorf("after is the closed box: %s (%v)", env["after"], err)
+	}
+	var activated struct {
+		Before struct{ Active bool } `json:"before"`
+		After  struct {
+			ID     string
+			Active bool
+		} `json:"after"`
+		Changed  []string `json:"changed"`
+		OpenDeps []string `json:"open_deps"`
+	}
+	if err := json.Unmarshal(env["activated"], &activated); err != nil {
+		t.Fatalf("parse activated: %v\n%s", err, env["activated"])
+	}
+	if activated.Before.Active || !activated.After.Active || activated.After.ID != to {
+		t.Errorf("activated = %s, want %s going from inactive to active", env["activated"], to)
+	}
+	if strings.Join(activated.Changed, ",") != "active" || strings.Join(activated.OpenDeps, ",") != other {
+		t.Errorf("activated changed=%v open_deps=%v, want [active] and [%s]", activated.Changed, activated.OpenDeps, other)
+	}
+	if !strings.Contains(stderr, "note: "+to+" still waits on open epic(s) "+other) {
+		t.Errorf("the open-deps warning goes to stderr:\n%s", stderr)
+	}
+
+	alone := addEpic(t, "alone", "-r", "me/r3")
+	var plain map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "done", alone)), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain["activated"]; ok {
+		t.Error("`epic done` alone must not carry an activated key")
+	}
+}
+
+// --reason alone is refused before anything is written, so `epic done`
+// without --activate keeps its one behaviour; an empty --activate is refused
+// the same way, with --reason or without — never run as a plain close.
+func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
+	initStore(t)
+	box := addEpic(t, "box", "-r", "me/r1")
+	mustRun(t, "epic", "activate", box)
+	before := mustRun(t, "--json", "epic", "show", box)
+
+	for _, args := range [][]string{
+		{"epic", "done", box, "--reason", "why"},
+		{"epic", "done", box, "--activate", "", "--reason", "why"},
+		{"epic", "done", box, "--activate", ""},
+	} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "--activate") {
+			t.Errorf("%v: want exit 2 naming --activate, got %+v", args, fe)
+		}
+		if after := mustRun(t, "--json", "epic", "show", box); after != before {
+			t.Errorf("%v wrote the box:\n%s\nwant\n%s", args, after, before)
+		}
+	}
+}
+
+// On an autocommit board the switch is one commit whose subject names both
+// boxes, the opened one after its flag; for a box named by its title, the
+// subject echoes the flag alone. A flag the command does not mark as an
+// operand stays out of the subject, and so does free text shaped like one.
+func TestEpicDoneActivateAutoCommitNamesBothBoxes(t *testing.T) {
+	gitAt, commitCount := autoCommitBoard(t)
+	subjectEndsWith := func(want, why string) {
+		t.Helper()
+		if subj := strings.TrimSpace(gitAt("log", "-1", "--format=%s")); !strings.HasSuffix(subj, want) {
+			t.Errorf("commit subject = %q, want it to end with %q%s", subj, want, why)
+		}
+	}
+	from := addEpic(t, "from", "-r", "o/r")
+	to := addEpic(t, "to", "-r", "o/r")
+	mustRun(t, "epic", "activate", from)
+
+	before := commitCount()
+	mustRun(t, "epic", "done", from, "--activate", to, "--reason", "why")
+	if got := commitCount(); got != before+1 {
+		t.Errorf("want one autocommit for the switch, commit count %d -> %d", before, got)
+	}
+	if s := strings.TrimSpace(gitAt("status", "--porcelain")); s != "" {
+		t.Errorf("the board must be clean after the switch:\n%s", s)
+	}
+	subjectEndsWith("furrow epic done "+from+" --activate "+to, "")
+
+	next := addEpic(t, "next box", "-r", "o/r")
+	mustRun(t, "epic", "done", to, "--activate", "next box")
+	subjectEndsWith("furrow epic done "+to+" --activate", ": for the box named by its title, the subject echoes the flag alone")
+
+	later := addEpic(t, "later", "-r", "o/r")
+	mustRun(t, "epic", "set", next, "--successor", later)
+	subjectEndsWith("furrow epic set "+next, ": --successor is no operand")
+
+	mustRun(t, "note", next, "--", "--see="+later)
+	subjectEndsWith("furrow note "+next, ": free text after -- is no operand")
+}
