@@ -255,8 +255,9 @@ func newEpicShowCmd() *cobra.Command {
 // its -e filters a box's members, not the epics this read returns.
 func newEpicSearchCmd() *cobra.Command {
 	var (
-		f     filterFlags
-		regex bool
+		f          filterFlags
+		regex      bool
+		allMatches bool
 	)
 	cmd := &cobra.Command{
 		Use:   "search <term>",
@@ -268,9 +269,14 @@ func newEpicSearchCmd() *cobra.Command {
 			"search`. Each hit reports the first field that matched (title, goal, meta\n" +
 			"or body) and a one-line snippet: a title, goal or meta line whole, a body\n" +
 			"as an excerpt with the term in context; --json/--ndjson emit the\n" +
-			"`epic ls --json` row plus matched_field and snippet. A title, goal or meta\n" +
-			"hit never reads the body. Several words are one literal phrase. An empty\n" +
-			"result is healthy (exit 0), not a miss.\n\n" +
+			"`epic ls --json` row plus matched_field and snippet. Without\n" +
+			"--all-matches, a title, goal or meta hit never reads the body. Several\n" +
+			"words are one literal phrase. An empty result is healthy (exit 0), not a\n" +
+			"miss.\n\n" +
+			"--all-matches lists every match in each hit, as on `furrow search`: the\n" +
+			"title, the goal and each meta line that holds the term, then each body\n" +
+			"line a match starts on, under the Markdown heading path in force there;\n" +
+			"--json/--ndjson add the matches array. -n still counts epics.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, as on\n" +
 			"`furrow search`: case-insensitive unless the pattern clears it with (?-i),\n" +
 			"`.` stops at a newline, and a pattern that matches the empty string is\n" +
@@ -284,6 +290,7 @@ func newEpicSearchCmd() *cobra.Command {
 		Example: "  furrow epic search handover\n" +
 			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
 			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
+			"  furrow epic search handover --all-matches               # every hit line, under its headings\n" +
 			"  furrow epic search sync -e e-k3m9p                       # only that epic",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -301,7 +308,7 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
-			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics}
+			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
 			term := strings.Join(args, " ")
 			// One uncapped read; -n is a slice of it, so the cap note needs no
 			// second search.
@@ -318,17 +325,18 @@ func newEpicSearchCmd() *cobra.Command {
 			// "epic" (the user's call for this command, 2026-12-11).
 			if repo != "" {
 				u := o
-				u.Repo = ""
+				u.Repo, u.AllMatches = "", false
 				if board, err := a.EpicSearch(u, term, regex); err == nil && len(board) > len(matched) {
 					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... -r ''\n", len(board)-len(matched), repo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
-			return emitEpicSearch(hits)
+			return emitEpicSearch(hits, allMatches)
 		},
 	}
 	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epics"))
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
+	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
 	return cmd
 }
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -106,6 +107,35 @@ func TestPreviousLink(t *testing.T) {
 	for _, c := range cases {
 		if id, ok := PreviousLink(c.body); id != c.id || ok != c.ok {
 			t.Errorf("%s: PreviousLink(%q) = %q, %v; want %q, %v", c.name, c.body, id, ok, c.id, c.ok)
+		}
+	}
+}
+
+// Fences close as CommonMark closes them: on the opening character, at least
+// as long, with nothing after it. A ``` line inside a ```` or ~~~ fence is
+// code, and a line that opens with ```x``` is an inline code span, not a fence.
+func TestEachProseLineFences(t *testing.T) {
+	cases := []struct {
+		name, md string
+		prose    []int
+	}{
+		{"backtick pair", "a\n```\nb\n```\nc", []int{0, 4}},
+		{"tilde pair", "a\n~~~\nb\n~~~\nc", []int{0, 4}},
+		{"``` inside ````", "a\n````md\n```sh\nb\n```\n````\nc", []int{0, 6}},
+		{"``` inside ~~~", "a\n~~~\n```\nb\n~~~\nc", []int{0, 5}},
+		{"a longer run closes", "a\n```\nb\n`````\nc", []int{0, 4}},
+		{"a run with text after it does not close", "a\n```\n```go\nb\n```\nc", []int{0, 5}},
+		{"```x``` opens nothing", "```x``` is code\nb", []int{0, 1}},
+		{"a ~~~ info string may hold a `", "a\n~~~ `x`\nb\n~~~\nc", []int{0, 4}},
+		{"a run of two opens nothing", "~~gone~~ now\nb", []int{0, 1}},
+		{"an indented fence", "- item\n  ```\n  b\n  ```\nc", []int{0, 4}},
+		{"an unclosed fence runs to the end", "a\n```\nb\nc", []int{0}},
+	}
+	for _, c := range cases {
+		var got []int
+		eachProseLine(c.md, func(i int, _ string) { got = append(got, i) })
+		if !slices.Equal(got, c.prose) {
+			t.Errorf("%s: prose lines %v, want %v", c.name, got, c.prose)
 		}
 	}
 }

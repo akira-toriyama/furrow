@@ -248,3 +248,99 @@ func TestSearchRegexFlag(t *testing.T) {
 		t.Errorf("a bad pattern is a validation error quoting the caller's pattern, got %+v", fe)
 	}
 }
+
+// sameJSON reports whether a and b encode to the same JSON.
+func sameJSON(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+// --all-matches adds one key, matches — each entry field, headings (an array,
+// [] off the body) and snippet — to the row a plain search prints, which is
+// otherwise unchanged; without the flag the key is absent.
+func TestSearchAllMatchesJSON(t *testing.T) {
+	initStore(t)
+	addTask(t, "otter den", "--body", "# otter den\n\n## Plan\nthe otter swims\n")
+
+	plainOut := mustRun(t, "--json", "search", "otter")
+	if strings.Contains(plainOut, `"matches"`) {
+		t.Errorf("without --all-matches there is no matches key:\n%s", plainOut)
+	}
+	var plain, rows []map[string]any
+	if err := json.Unmarshal([]byte(plainOut), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "search", "otter", "--all-matches")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(plain) != 1 {
+		t.Fatalf("want one hit each, got %d and %d", len(rows), len(plain))
+	}
+	matches := rows[0]["matches"]
+	want := `[{"field":"title","headings":[],"snippet":"otter den"},{"field":"body","headings":[],"snippet":"# otter den"},{"field":"body","headings":["## Plan"],"snippet":"the otter swims"}]`
+	if got, _ := json.Marshal(matches); string(got) != want {
+		t.Errorf("matches = %s\nwant      %s", got, want)
+	}
+	delete(rows[0], "matches")
+	if !sameJSON(rows[0], plain[0]) {
+		t.Errorf("a hit minus matches must equal the plain hit:\n got: %v\nwant: %v", rows[0], plain[0])
+	}
+
+	nd := strings.Split(strings.TrimRight(mustRun(t, "--ndjson", "search", "otter", "--all-matches"), "\n"), "\n")
+	if len(nd) != 1 || !strings.Contains(nd[0], `"matches":[{"field":"title"`) {
+		t.Errorf("--ndjson carries the matches on the hit's one line, got:\n%s", strings.Join(nd, "\n"))
+	}
+}
+
+// The text view: per hit its id and title, then one `field › path` line for
+// each run of matches sharing a field and a heading path, every excerpt
+// indented under it. A run never carries over into the next hit, even one
+// that opens under the same field and path.
+func TestSearchAllMatchesText(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "otter den", "--body", "# otter den\n\n## Plan\nthe otter swims\nan otter dives\n## Log\n- otter seen\n")
+	next := addTask(t, "river", "--body", "## Log\nan otter here\n")
+	want := id + "  otter den\n" +
+		"  title\n" +
+		"    otter den\n" +
+		"  body\n" +
+		"    # otter den\n" +
+		"  body › ## Plan\n" +
+		"    the otter swims\n" +
+		"    an otter dives\n" +
+		"  body › ## Log\n" +
+		"    - otter seen\n" +
+		next + "  river\n" +
+		"  body › ## Log\n" +
+		"    an otter here\n"
+	if got := mustRun(t, "search", "otter", "--all-matches"); got != want {
+		t.Errorf("text view:\n%s\nwant:\n%s", got, want)
+	}
+	if got := strings.TrimSpace(mustRun(t, "search", "nothing like it", "--all-matches")); got != "(no matches)" {
+		t.Errorf("zero matches must print (no matches), got %q", got)
+	}
+}
+
+// -n counts tasks, not matches, and the cap note counts hits.
+func TestSearchAllMatchesLimitCountsTasks(t *testing.T) {
+	initStore(t)
+	addTask(t, "otter one", "--body", "an otter\nanother otter\n")
+	addTask(t, "otter two", "--body", "an otter\n")
+	stdout, stderr, code := runSplit(t, "--json", "search", "otter", "--all-matches", "-n", "1")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	var rows []struct {
+		Matches []json.RawMessage `json:"matches"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || len(rows[0].Matches) != 3 {
+		t.Errorf("-n 1 must keep one task with its three matches, got %s", stdout)
+	}
+	if !strings.Contains(stderr, "showing 1 of 2 (-n)") {
+		t.Errorf("the cap note counts hits, got stderr %q", stderr)
+	}
+}

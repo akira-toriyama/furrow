@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -253,5 +254,296 @@ func TestFindEpicTextBodyError(t *testing.T) {
 	e.Meta = map[string]string{"k": "zz"}
 	if f, _, err := FindEpicText(e, SubstringNeedle("zz"), func() (string, error) { return "", boom }); err != nil || f != FieldMeta {
 		t.Errorf("a meta hit must not read the body: field=%q err=%v", f, err)
+	}
+}
+
+func TestAtxHeading(t *testing.T) {
+	cases := []struct {
+		line  string
+		level int
+		text  string
+	}{
+		{"## Plan B", 2, "## Plan B"},
+		{"##  Plan   B ##", 2, "## Plan B"},
+		{"   ### three-space indent", 3, "### three-space indent"},
+		{"##\tafter a tab", 2, "## after a tab"},
+		{"## crlf ##\r", 2, "## crlf"},
+		{"##\r", 2, "##"},
+		{"##", 2, "##"},
+		{"## #", 2, "##"},
+		{"## C#", 2, "## C#"},
+		{"# title", 1, "# title"},
+		{"###### six", 6, "###### six"},
+		{"####### seven", 0, ""},
+		{"#5 no space", 0, ""},
+		{"    ## four-space indent is code", 0, ""},
+		{"prose ## not at the start", 0, ""},
+	}
+	for _, c := range cases {
+		if level, text := atxHeading(c.line); level != c.level || text != c.text {
+			t.Errorf("atxHeading(%q) = (%d, %q), want (%d, %q)", c.line, level, text, c.level, c.text)
+		}
+	}
+}
+
+type pathMatch struct {
+	path    []string
+	snippet string
+}
+
+func checkBodyMatches(t *testing.T, got []Match, want []pathMatch) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got %d matches, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if got[i].Field != FieldBody || !slices.Equal(got[i].Headings, w.path) || got[i].Snippet != w.snippet {
+			t.Errorf("match %d = %+v, want body %q under %q", i, got[i], w.snippet, w.path)
+		}
+	}
+}
+
+// The heading path: the title H1 (behind an occurrence's back-link) is left
+// out, a heading line ends its own path, a shallower heading closes the deeper
+// ones, and a `## ` line inside a ``` or ~~~ fence is no heading — while a hit
+// inside the fence still counts, under the section around it.
+func TestBodyMatchesHeadingPath(t *testing.T) {
+	body := strings.Join([]string{
+		"previous: [[t-k3m9p]]",
+		"",
+		"# fox title",
+		"a fox before any section",
+		"## Plan A",
+		"### Measured",
+		"the fox ran 3 km",
+		"```",
+		"## fox in a fence",
+		"```",
+		"#### deep fox",
+		"~~~",
+		"## also fenced",
+		"fox in tilde code",
+		"~~~",
+		"## Plan B fox",
+		"fox fox fox, one line",
+		"# Appendix",
+		"last fox",
+	}, "\n")
+	planA := []string{"## Plan A", "### Measured"}
+	deep := append(slices.Clone(planA), "#### deep fox")
+	checkBodyMatches(t, bodyMatches(body, SubstringNeedle("fox"), 60), []pathMatch{
+		{nil, "# fox title"},
+		{nil, "a fox before any section"},
+		{planA, "the fox ran 3 km"},
+		{planA, "## fox in a fence"},
+		{deep, "#### deep fox"},
+		{deep, "fox in tilde code"},
+		{[]string{"## Plan B fox"}, "## Plan B fox"},
+		{[]string{"## Plan B fox"}, "fox fox fox, one line"},
+		{[]string{"# Appendix"}, "last fox"},
+	})
+	// Without a title line the first H1 is a heading like any other.
+	checkBodyMatches(t, bodyMatches("intro\n# Part\nfox", SubstringNeedle("fox"), 60), []pathMatch{
+		{[]string{"# Part"}, "fox"},
+	})
+}
+
+// A match counts once, on the line its text begins: a regex match that spans
+// lines on its first line, its excerpt running over every line it covers; one
+// led by white space past it, so `\nfoo` sits on the foo line and `\n## A` on
+// the heading it reaches, with that heading in its path; one of white space
+// alone on the line it stands on.
+func TestBodyMatchesAcrossLines(t *testing.T) {
+	regex := func(p string) Needle {
+		n, err := RegexNeedle(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	body := "## H\nthe end\nstart here\nend start"
+	checkBodyMatches(t, bodyMatches(body, regex(`end\s+start`), 60), []pathMatch{
+		{[]string{"## H"}, "the end start here"},
+		{[]string{"## H"}, "end start"},
+	})
+	checkBodyMatches(t, bodyMatches(body, regex(`\nstart`), 60), []pathMatch{
+		{[]string{"## H"}, "start here"},
+	})
+	// A substring term carrying a newline is located on the raw body too.
+	checkBodyMatches(t, bodyMatches(body, SubstringNeedle("END\nSTART"), 60), []pathMatch{
+		{[]string{"## H"}, "the end start here"},
+	})
+	checkBodyMatches(t, bodyMatches(body, regex(`here\n`), 60), []pathMatch{
+		{[]string{"## H"}, "start here"},
+	})
+	checkBodyMatches(t, bodyMatches("alpha line one\nfoo two\n\nfoo three", regex(`\nfoo`), 60), []pathMatch{
+		{nil, "foo two"},
+		{nil, "foo three"},
+	})
+	checkBodyMatches(t, bodyMatches("# T\nintro\n\n## A\nfox", regex(`\n## A`), 60), []pathMatch{
+		{[]string{"## A"}, "## A"},
+	})
+	checkBodyMatches(t, bodyMatches("# T\n## A\nfox\n\n\nend", regex(`(?m)^\n`), 60), []pathMatch{
+		{[]string{"## A"}, ""},
+		{[]string{"## A"}, ""},
+	})
+}
+
+// Nested and look-alike fences hide what CommonMark hides: a ``` block inside
+// a ```` or ~~~ fence is code to its own end, and a line that opens with
+// ```x``` is prose, so no heading inside them enters a path and none after
+// them is lost.
+func TestBodyMatchesNestedFences(t *testing.T) {
+	want := []pathMatch{{[]string{"## Real"}, "fox one"}, {[]string{"## Real 2"}, "fox two"}}
+	for _, body := range []string{
+		"# T\n## Real\n````md\n```sh\n## Inside 4\n```\n````\nfox one\n## Real 2\nfox two",
+		"# T\n## Real\n~~~\n```\n## Inside tilde\n~~~\nfox one\n## Real 2\nfox two",
+		"# T\n## Real\n```x``` is inline code\nfox one\n## Real 2\nfox two",
+	} {
+		checkBodyMatches(t, bodyMatches(body, SubstringNeedle("fox"), 60), want)
+	}
+}
+
+// A body line's excerpt is the one Snippet draws on that line, for both
+// needles: windowed, with an ellipsis at each cut end.
+func TestBodyMatchesExcerptIsSnippet(t *testing.T) {
+	line := strings.Repeat("a", 30) + " needle " + strings.Repeat("b", 30)
+	re, _ := RegexNeedle(`need\w+`)
+	for _, n := range []Needle{SubstringNeedle("NEEDLE"), re} {
+		got := bodyMatches("## H\n"+line, n, 2)
+		if want := n.Snippet(line, 2); len(got) != 1 || got[0].Snippet != want || !strings.HasPrefix(want, "…") {
+			t.Errorf("excerpt = %+v, want the line's Snippet %q", got, want)
+		}
+	}
+}
+
+// The substring needle folds as ContainsFold does; a rune whose lowered form
+// has another byte length (the Kelvin sign lowers to a one-byte k, an invalid
+// byte to a three-byte U+FFFD) leaves every later offset on text's own bytes.
+func TestLocateMapsFoldedOffsets(t *testing.T) {
+	text := "\u212A-\xff then Fox, fox"
+	var spans []string
+	for _, l := range SubstringNeedle("FOX").locate(text) {
+		spans = append(spans, text[l[0]:l[1]])
+	}
+	if want := []string{"Fox", "fox"}; !slices.Equal(spans, want) {
+		t.Errorf("located %q, want %q", spans, want)
+	}
+	if got := SubstringNeedle("k").locate(text); len(got) != 1 || text[got[0][0]:got[0][1]] != "\u212A" {
+		t.Errorf("k must locate the Kelvin sign, as ContainsFold matches it: %v", got)
+	}
+	// Matches do not overlap, as the regex needle's FindAll's do not.
+	if got := SubstringNeedle("aa").locate("aaa"); len(got) != 1 || got[0] != [2]int{0, 2} {
+		t.Errorf("located %v, want the one leftmost match [0 2]", got)
+	}
+}
+
+// FindAllText lists every field FindText would try, in its order, each shard
+// field whole on one line, then the body lines; a title hit still reads the
+// body, and a field without the term is skipped.
+func TestFindAllText(t *testing.T) {
+	task := &Task{
+		Title:     "fox den",
+		Checklist: []ChecklistItem{{Text: "feed the fox"}, {Text: "sweep"}, {Text: "fox\n  again"}},
+		Refs:      []string{"docs/hound.md", "docs/fox.md"},
+		Labels:    []string{"fox"},
+	}
+	body := func() (string, error) { return "# fox den\n\n## Notes\nthe fox sleeps\n", nil }
+	got, err := FindAllText(task, SubstringNeedle("FOX"), body, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Match{
+		{Field: FieldTitle, Snippet: "fox den"},
+		{Field: FieldChecklist, Snippet: "feed the fox"},
+		{Field: FieldChecklist, Snippet: "fox again"},
+		{Field: FieldRefs, Snippet: "docs/fox.md"},
+		{Field: FieldBody, Headings: []string{}, Snippet: "# fox den"},
+		{Field: FieldBody, Headings: []string{"## Notes"}, Snippet: "the fox sleeps"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d matches, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i].Field != want[i].Field || got[i].Snippet != want[i].Snippet || !slices.Equal(got[i].Headings, want[i].Headings) {
+			t.Errorf("match %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// FindAllEpicText: title, goal, each meta line in key order, then the body;
+// labels and repos are not read.
+func TestFindAllEpicText(t *testing.T) {
+	e := &Epic{
+		Title:  "the fox box",
+		Goal:   "every fox is home",
+		Meta:   map[string]string{"zeta": "fox den", "alpha": "fox run", "mid": "hound"},
+		Labels: []string{"fox"},
+		Repos:  []string{"me/fox"},
+	}
+	body := func() (string, error) { return "# the fox box\n## Log\na fox came\n", nil }
+	got, err := FindAllEpicText(e, SubstringNeedle("fox"), body, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields, snippets []string
+	for _, m := range got {
+		fields, snippets = append(fields, m.Field), append(snippets, m.Snippet)
+	}
+	wantFields := []string{FieldTitle, FieldGoal, FieldMeta, FieldMeta, FieldBody, FieldBody}
+	wantSnippets := []string{"the fox box", "every fox is home", "alpha=fox run", "zeta=fox den", "# the fox box", "a fox came"}
+	if !slices.Equal(fields, wantFields) || !slices.Equal(snippets, wantSnippets) {
+		t.Errorf("got fields %q snippets %q, want %q %q", fields, snippets, wantFields, wantSnippets)
+	}
+}
+
+// Whatever the needle, FindAllText finds something exactly when FindText does,
+// and its first match is FindText's field: --all-matches never drops a hit nor
+// adds one, so the flag cannot change which items a search returns.
+func TestFindAllTextAgreesWithFindText(t *testing.T) {
+	regex := func(p string) Needle {
+		n, err := RegexNeedle(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	needles := []Needle{
+		SubstringNeedle("k"), SubstringNeedle("KELVIN"), SubstringNeedle("b\nc"), SubstringNeedle("ß"),
+		SubstringNeedle("fox"), SubstringNeedle("## a"),
+		regex(`b\s+c`), regex(`\bfox\b`), regex(`(?m)^##`), regex(`\b`), regex(`\Afox`), regex(`fox\z`),
+	}
+	tasks := []*Task{
+		{Title: "Straße"},
+		{Title: "x", Refs: []string{"\u212A"}},
+		{Title: "y", Checklist: []ChecklistItem{{Text: "the FOX"}}},
+		{Title: "z"},
+	}
+	bodies := []string{"", "ab\ncd", "\u212Aelvin", "\xff fox", "# t\n```\n## a\n```\n", "fox"}
+	for _, task := range tasks {
+		for _, b := range bodies {
+			read := func() (string, error) { return b, nil }
+			for _, n := range needles {
+				field, _, err := FindText(task, n, read)
+				if err != nil {
+					t.Fatal(err)
+				}
+				all, err := FindAllText(task, n, read, 60)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if (field != "") != (len(all) > 0) || (field != "" && all[0].Field != field) {
+					t.Errorf("task %q body %q needle %+v: FindText %q, FindAllText %+v", task.Title, b, n, field, all)
+				}
+			}
+		}
+	}
+}
+
+func TestFindAllTextBodyError(t *testing.T) {
+	boom := Internalf("", "boom")
+	// The body is read even when the title already matched.
+	if _, err := FindAllText(&Task{Title: "zz"}, SubstringNeedle("zz"), func() (string, error) { return "", boom }, 60); err != boom {
+		t.Errorf("a body load failure must surface, got %v", err)
 	}
 }

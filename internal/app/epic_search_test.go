@@ -203,3 +203,42 @@ func TestSearchesWindowABodyHitOnly(t *testing.T) {
 		t.Errorf("a goal hit must come back whole on one line:\n got  %q\n want %q", got, want)
 	}
 }
+
+// AllMatches on epics: each field in FindAllEpicText's order, each meta line on
+// its own; the scope re-read and -n count epics, not matches.
+func TestEpicSearchAllMatches(t *testing.T) {
+	a := newApp()
+	id := mustEpic(t, a, "otter box", EpicAddOpts{
+		Goal: "every otter is home",
+		Meta: map[string]string{"origin": "otter-triage", "kind": "otter"},
+		Body: "# otter box\n## Log\nan otter came\n```\n## otter in code\n```\n",
+	})
+	mustEpic(t, a, "unrelated", EpicAddOpts{Body: "# unrelated\n\nbeaver\n"})
+
+	hits, err := a.EpicSearch(EpicSearchOpts{AllMatches: true}, "otter", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"title||otter box",
+		"goal||every otter is home",
+		"meta||kind=otter",
+		"meta||origin=otter-triage",
+		"body||# otter box",
+		"body|## Log|an otter came",
+		"body|## Log|## otter in code",
+	}
+	if len(hits) != 1 || hits[0].Item.Epic.ID != id {
+		t.Fatalf("want one hit on %s, got %+v", id, hits)
+	}
+	if got := matchLines(hits[0].Matches); !slices.Equal(got, want) {
+		t.Errorf("matches = %q, want %q", got, want)
+	}
+	plain, err := a.EpicSearch(EpicSearchOpts{}, "otter", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plain) != 1 || plain[0].Matches != nil {
+		t.Errorf("without AllMatches no matches are listed, got %+v", plain)
+	}
+}
