@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -203,4 +207,177 @@ func TestEpicLs_LabelCommaOR(t *testing.T) {
 	}
 }
 
-// mustRun is run() asserting exit 0 (for setup steps whose output is noise).
+// elsewhereBoard is a scoped board (me/demo) whose term, otter, sits in every
+// place a search can leave it: a task in scope, two in me/other (one labelled
+// river), a draft, an archived task in each repo (the me/other one labelled
+// river), and an epic in each repo (crate in me/demo; barge in me/other,
+// labelled river).
+func elsewhereBoard(t *testing.T) {
+	t.Helper()
+	a, board := pointerRepoLayout(t)
+	add := func(on *app.App, title string, o app.AddOpts) string {
+		t.Helper()
+		tk, err := on.Add(title, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk.ID
+	}
+	add(a, "otter demo", app.AddOpts{})
+	add(board, "otter other one", app.AddOpts{Repos: []string{"me/other"}, Labels: []string{"river"}})
+	add(board, "otter other two", app.AddOpts{Repos: []string{"me/other"}})
+	add(a, "otter draft", app.AddOpts{Draft: true})
+	for _, o := range []app.AddOpts{{Repos: []string{"me/demo"}}, {Repos: []string{"me/other"}, Labels: []string{"river"}}} {
+		id := add(board, "otter retired from "+o.Repos[0], o)
+		mustRun(t, "done", id)
+		mustRun(t, "archive", id, "--yes")
+	}
+	mustRun(t, "epic", "add", "otter crate", "-r", "me/demo")
+	mustRun(t, "epic", "add", "otter barge", "-r", "me/other", "-l", "river")
+}
+
+// elsewhereScoped is the stderr of a scoped `search otter` on elsewhereBoard.
+const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... -r '' includes them\n" +
+	"note: 2 task(s) outside me/demo hidden — furrow search ... -r ''\n" +
+	"note: 2 archived task(s) also match — furrow search ... -r '' --archived\n" +
+	"note: 2 epic(s) also match — furrow epic search ... -r ''\n"
+
+// A search counts on stderr the hits it left elsewhere (t-dn3g): the tasks the
+// repo scope hid (drafts keep their own note), the other task store, and the
+// epics, each on the whole board. The order is pinned with the notes that came
+// before: drafts, scope, the -n cap, then the other stores.
+func TestSearch_CountsHitsElsewhere(t *testing.T) {
+	elsewhereBoard(t)
+	const (
+		drafts   = "note: 1 draft(s) hidden — furrow search ... -r '' includes them\n"
+		archived = "note: 2 archived task(s) also match — furrow search ... -r '' --archived\n"
+		epics    = "note: 2 epic(s) also match — furrow epic search ... -r ''\n"
+	)
+	cases := []struct {
+		name   string
+		args   []string
+		stdout []string // the titles the read lists
+		stderr string
+	}{
+		{"scoped", []string{"search", "otter"}, []string{"otter demo"}, elsewhereScoped},
+		{"the whole board", []string{"search", "otter", "-r", ""},
+			[]string{"otter demo", "otter other one", "otter other two", "otter draft"}, archived + epics},
+		{"the archive, which notes the hot board", []string{"search", "otter", "--archived"}, []string{"otter retired from me/demo"},
+			"note: 1 archived task(s) outside me/demo hidden — furrow search ... -r ''\n" +
+				"note: 4 task(s) on the hot board also match — furrow search ... -r '' without --archived\n" +
+				"note: 2 epic(s) also match — furrow epic search ... -r '' without --archived\n"},
+		{"the scope count is uncapped", []string{"search", "otter", "-r", "me/other", "-n", "1"}, []string{"otter other one"},
+			drafts + "note: 1 task(s) outside me/other hidden — furrow search ... -r ''\n" + "note: showing 1 of 2 (-n)\n" + archived + epics},
+		{"-l applies to every store", []string{"search", "otter", "-l", "river"}, nil,
+			"note: 1 task(s) outside me/demo hidden — furrow search ... -r ''\n" +
+				"note: 1 archived task(s) also match — furrow search ... -r '' --archived\n" +
+				"note: 1 epic(s) also match — furrow epic search ... -r ''\n"},
+		{"-s narrows the archive and drops the epics", []string{"search", "otter", "-s", "done"}, nil, archived},
+		{"-q narrows the archive and drops the epics", []string{"search", "otter", "-q", "is:open"}, []string{"otter demo"},
+			drafts + "note: 2 task(s) outside me/demo hidden — furrow search ... -r ''\n"},
+		{"-e drops the epics", []string{"search", "otter", "-e", "crate"}, nil, ""},
+		{"a term found nowhere", []string{"search", "zzqx"}, nil, ""},
+	}
+	for _, c := range cases {
+		so, se := mustSplit(t, append([]string{"--json"}, c.args...)...)
+		var rows []struct {
+			Title string `json:"title"`
+		}
+		if err := json.Unmarshal([]byte(so), &rows); err != nil {
+			t.Fatalf("%s: stdout is not a JSON array: %v\n%s", c.name, err, so)
+		}
+		var titles []string
+		for _, r := range rows {
+			titles = append(titles, r.Title)
+		}
+		slices.Sort(titles)
+		want := slices.Clone(c.stdout)
+		slices.Sort(want)
+		if !slices.Equal(titles, want) {
+			t.Errorf("%s: listed %q, want %q", c.name, titles, want)
+		}
+		if se != c.stderr {
+			t.Errorf("%s: stderr\n%s\nwant\n%s", c.name, se, c.stderr)
+		}
+		if _, textErr := mustSplit(t, c.args...); textErr != se {
+			t.Errorf("%s: the text view's stderr differs from --json's:\n%s", c.name, textErr)
+		}
+	}
+}
+
+// The counts read as a plain search reads and never walk a hit's matches: under
+// --all-matches, a hit whose title holds the term is counted even when its body
+// cannot be read, while the read that walks that body fails.
+func TestSearch_CountsSkipTheMatchWalk(t *testing.T) {
+	cases := []struct {
+		name, title, dir string
+		walk             []string // the flags of the read that walks the broken body
+	}{
+		{"outside the scope", "otter other one", "bodies", []string{"-r", ""}},
+		{"in the archive", "otter retired from me/other", filepath.Join("archive", "bodies"), []string{"-r", "", "--archived"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			elsewhereBoard(t)
+			so, _ := mustSplit(t, append([]string{"--json", "search", "otter"}, c.walk...)...)
+			var rows []struct{ ID, Title string }
+			if err := json.Unmarshal([]byte(so), &rows); err != nil {
+				t.Fatal(err)
+			}
+			id := ""
+			for _, r := range rows {
+				if r.Title == c.title {
+					id = r.ID
+				}
+			}
+			bo, _ := mustSplit(t, "--json", "board")
+			var b struct{ Store string }
+			if err := json.Unmarshal([]byte(bo), &b); err != nil || id == "" || b.Store == "" {
+				t.Fatalf("no id for %q or no store (%v):\n%s\n%s", c.title, err, so, bo)
+			}
+			// A directory where the body file was: reading the body fails.
+			body := filepath.Join(b.Store, c.dir, id+".md")
+			if err := os.Remove(body); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(body, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, code := runSplit(t, append([]string{"search", "otter", "--all-matches"}, c.walk...)...); code == 0 {
+				t.Fatal("the read that walks the broken body succeeded, so the fault is not live")
+			}
+			if _, se := mustSplit(t, "search", "otter", "--all-matches"); se != elsewhereScoped {
+				t.Errorf("stderr\n%s\nwant\n%s", se, elsewhereScoped)
+			}
+		})
+	}
+}
+
+// epic search counts the tasks that also hold its term, on the whole hot board
+// under -l alone, after its own scope note and the -n cap note; -e names the
+// epics the reader asks about, so it drops the count.
+func TestEpicSearch_CountsTaskHits(t *testing.T) {
+	elsewhereBoard(t)
+	cases := []struct {
+		name   string
+		args   []string
+		stderr string
+	}{
+		{"scoped", []string{"epic", "search", "otter"},
+			"note: 1 epic(s) outside me/demo hidden — furrow epic search ... -r ''\n" +
+				"note: 4 task(s) also match — furrow search ... -r ''\n"},
+		{"the cap note comes first", []string{"epic", "search", "otter", "-r", "", "-n", "1"},
+			"note: showing 1 of 2 (-n)\n" +
+				"note: 4 task(s) also match — furrow search ... -r ''\n"},
+		{"-l applies to the tasks", []string{"epic", "search", "otter", "-l", "river"},
+			"note: 1 epic(s) outside me/demo hidden — furrow epic search ... -r ''\n" +
+				"note: 1 task(s) also match — furrow search ... -r ''\n"},
+		{"-e drops the count", []string{"epic", "search", "otter", "-e", "crate"}, ""},
+		{"a term found nowhere", []string{"epic", "search", "zzqx"}, ""},
+	}
+	for _, c := range cases {
+		if _, se := mustSplit(t, c.args...); se != c.stderr {
+			t.Errorf("%s: stderr\n%s\nwant\n%s", c.name, se, c.stderr)
+		}
+	}
+}

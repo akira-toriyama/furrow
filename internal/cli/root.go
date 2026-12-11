@@ -262,9 +262,13 @@ func newRootCmd() *cobra.Command {
 			"that session, or file it with `add --draft`. There is no force flag.\n\n" +
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
-			"\"showing N of M\"), and an explicit filter that matched nothing while almost\n" +
-			"resolving — an unknown lane, an unknown repo short name, a label uniquely\n" +
-			"naming a repo — is exit 2 with candidates, never a confident empty result.\n\n" +
+			"\"showing N of M\"). `search` also counts the hits it left outside the scope,\n" +
+			"in the archive (the hot board under --archived) and, unless -s, -e or -q\n" +
+			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
+			"unless -e names the epics to read. An explicit filter that matched nothing\n" +
+			"while almost resolving — an unknown lane, an unknown repo short name, a label\n" +
+			"uniquely naming a repo — is exit 2 with candidates, never a confident empty\n" +
+			"result.\n\n" +
 			"The board's layout version gates writes, and it is an INPUT — an ordinary write\n" +
 			"never raises it (only `furrow upgrade` does). Two kinds say which side is\n" +
 			"stale — branch on the kind; the exit codes differ too (2 and 3), but the\n" +

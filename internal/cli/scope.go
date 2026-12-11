@@ -196,6 +196,106 @@ func hintCapped(shown, limit int, noun string, total func() (int, error)) {
 	fmt.Fprintf(errOut, "note: showing %d of %d%s (-n)\n", shown, n, noun)
 }
 
+// uncappedCount is a read's uncapped hit count, for the notes that need it:
+// shown itself when the -n cap did not bite, else one recount, run at most
+// once however many notes ask.
+func uncappedCount(shown, limit int, recount func() (int, error)) func() (int, error) {
+	var (
+		n    int
+		err  error
+		done bool
+	)
+	return func() (int, error) {
+		if !done {
+			n, done = shown, true
+			if limit > 0 && shown >= limit {
+				n, err = recount()
+			}
+		}
+		return n, err
+	}
+}
+
+// The search notes count, on stderr, the hits a search left in the places it
+// did not read, so that an empty result with no note means the term is nowhere
+// on the board under the same filters (t-dn3g; a session read a scoped zero as
+// "the board has no record"). Each count lifts the repo scope, so it is the
+// whole board's, the count the note's remedy prints. A failed count prints
+// nothing: the notes are advisory, and the read already succeeded.
+
+// hintSearchOutsideScope counts the tasks the repo scope hid from a search,
+// drafts excepted: a draft has no repo, and hintHiddenDrafts counts it. Every
+// other filter rides along, so the count is what -r "" adds beyond the drafts.
+// scoped is the read's uncapped hit count.
+func hintSearchOutsideScope(a *app.App, o app.QueryOpts, term string, regex bool, scoped func() (int, error)) {
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	if repo == "" {
+		return
+	}
+	w := o
+	w.Repo, w.ScopeRepo, w.Limit, w.AllMatches = "", "", 0, false
+	board, err := a.Search(w, term, regex)
+	if err != nil {
+		return
+	}
+	in, err := scoped()
+	if err != nil {
+		return
+	}
+	n := -in // every scoped hit has the repo, so is no draft
+	for i := range board {
+		if len(board[i].Task.Repos) > 0 {
+			n++
+		}
+	}
+	if n <= 0 {
+		return
+	}
+	what := "task(s)"
+	if o.Archived {
+		what = "archived task(s)"
+	}
+	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow search ... -r ''\n", n, what, repo)
+}
+
+// hintSearchOtherStores counts a search's hits in the other task store (the
+// archive, or the hot board under --archived) with every filter but the repo
+// scope, then in the epics with -l alone. A search narrowed by a task-only
+// filter (-s, -e, -q) gets no epic count: its question is about tasks.
+func hintSearchOtherStores(a *app.App, o app.QueryOpts, term string, regex bool) {
+	w := o
+	w.Repo, w.ScopeRepo, w.Limit, w.AllMatches = "", "", 0, false
+	w.Archived = !o.Archived
+	if hs, err := a.Search(w, term, regex); err == nil && len(hs) > 0 {
+		if o.Archived {
+			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... -r '' without --archived\n", len(hs))
+		} else {
+			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... -r '' --archived\n", len(hs))
+		}
+	}
+	if o.Status != "" || o.Epic != "" || o.Query != "" {
+		return
+	}
+	if es, err := a.EpicSearch(app.EpicSearchOpts{Label: o.Label}, term, regex); err == nil && len(es) > 0 {
+		without := ""
+		if o.Archived {
+			without = " without --archived" // epic search has no such flag
+		}
+		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... -r ''%s\n", len(es), without)
+	}
+}
+
+// hintEpicSearchTasks counts the hot board's tasks that hold an `epic search`
+// term, under the read's -l alone.
+func hintEpicSearchTasks(a *app.App, label, term string, regex bool) {
+	if hs, err := a.Search(app.QueryOpts{Label: label}, term, regex); err == nil && len(hs) > 0 {
+		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... -r ''\n", len(hs))
+	}
+}
+
 // warnReadOnly is the read-side disclosure of a board this binary cannot
 // write. Reads deliberately keep answering on an OUTDATED board (that is the
 // gate's design), so before t-cx64 NOTHING said the board was read-only until
