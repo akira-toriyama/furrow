@@ -28,6 +28,7 @@ type filterFlags struct {
 	label    []string
 	repo     []string // at most one value — see singleFlag
 	epic     []string // at most one value — see singleFlag
+	epics    []string // every -e given, under want("epics")
 	limit    int
 	archived bool
 	since    string
@@ -50,12 +51,21 @@ func firstOf(vs []string) string {
 // o/b alone, and a write selector `-r a -r b` previewed — and with --yes
 // applied — a narrower set than the operator had asked for. One repo and one
 // box is what a read scopes to; an OR over several is -q's job, and the
-// refusal names that spelling.
+// refusal names that spelling where the command has -q. Where it has none
+// (brief, epic ls, epic search) a -q remedy is exit 2 again, so a repeated -r
+// names -r "" instead.
 func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier string) error {
 	if len(vals) <= 1 {
 		return nil
 	}
-	return core.Validationf("", "-%s given %d times — a read scopes to one %s; for an OR over several use -q '%s:%s'", short, len(vals), name, qualifier, strings.Join(vals, ","))
+	remedy := ""
+	switch {
+	case cmd.Flags().Lookup("query") != nil:
+		remedy = fmt.Sprintf("; for an OR over several use -q '%s:%s'", qualifier, strings.Join(vals, ","))
+	case name == "repo":
+		remedy = "; -r '' reads the whole board"
+	}
+	return core.Validationf("", "-%s given %d times — a read scopes to one %s%s", short, len(vals), name, remedy)
 }
 
 // joinQuery ANDs repeated -q values: the grammar ANDs terms by juxtaposition,
@@ -96,6 +106,7 @@ const (
 	usageLabel    = "filter by label (OR; comma-separated or repeated -l, e.g. -l bug,urgent or -l bug -l urgent); a pure tag that ANDs with the board scope"
 	usageRepo     = "filter by repo (owner/repo or a unique short name; '' = whole board)"
 	usageEpic     = "only that epic's members (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
+	usageEpics    = "read only this epic (id, unique id prefix, or unique title substring); repeat -e to read several"
 	usageLimit    = "max rows (0 = all)"
 	usageArchived = "read from the archive store (.furrow/archive/) instead of the hot board"
 	usageSince    = "only tasks updated on/after this date (YYYY-MM-DD or RFC3339)"
@@ -125,6 +136,11 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 		case "epic":
 			cmd.Flags().StringArrayVarP(&f.epic, "epic", "e", nil, use(usageEpic))
 			guardSingle(cmd, "epic", "e", &f.epic, "epic")
+		case "epics":
+			// -e on a read OF epics: it names the epics read, not a box whose
+			// members are read, and it repeats — such a read has no -q for
+			// singleFlag's "an OR over several".
+			cmd.Flags().StringArrayVarP(&f.epics, "epic", "e", nil, use(usageEpics))
 		case "limit":
 			cmd.Flags().IntVarP(&f.limit, "limit", "n", f.limit, use(usageLimit))
 			// A negative cap read as "all" (every consumer treats <= 0 as

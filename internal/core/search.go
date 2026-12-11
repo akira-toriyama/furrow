@@ -3,8 +3,10 @@ package core
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -89,8 +91,8 @@ func SubstringNeedle(term string) Needle { return Needle{term: term} }
 // clears the flag itself (`(?-i)`), so --regex folds case as the substring
 // default does. Matching runs on the raw field text: `.` stops at a newline and
 // `(?m)` makes ^/$ line anchors. A pattern that matches the empty string is
-// refused, as the empty term is: it matches every field of every task. A
-// pattern that merely matches almost everything (`\b`, `.`) is the caller's
+// refused, as the empty term is: it matches every field of every task or epic.
+// A pattern that merely matches almost everything (`\b`, `.`) is the caller's
 // query, as a one-letter substring is.
 func RegexNeedle(pattern string) (Needle, error) {
 	re, err := regexp.Compile("(?i)" + pattern)
@@ -105,7 +107,7 @@ func RegexNeedle(pattern string) (Needle, error) {
 		return Needle{}, Validationf("", "--regex %q is not an RE2 pattern: %s", pattern, msg)
 	}
 	if re.MatchString("") {
-		return Needle{}, Validationf("", "--regex %q matches the empty string, so it would match every task — anchor it to at least one character", pattern)
+		return Needle{}, Validationf("", "--regex %q matches the empty string, so it would match everything — anchor it to at least one character", pattern)
 	}
 	return Needle{re: re}, nil
 }
@@ -168,11 +170,13 @@ func collapseIndexed(text string) ([]rune, []int) {
 }
 
 // The fields a text search reads, named by their shard JSON keys — the values
-// search reports as matched_field.
+// search and epic search report as matched_field.
 const (
 	FieldTitle     = "title"
 	FieldChecklist = "checklist"
 	FieldRefs      = "refs"
+	FieldGoal      = "goal"
+	FieldMeta      = "meta"
 	FieldBody      = "body"
 )
 
@@ -194,6 +198,35 @@ func FindText(t *Task, n Needle, body func() (string, error)) (field, text strin
 	for _, r := range t.Refs {
 		if n.In(r) {
 			return FieldRefs, r, nil
+		}
+	}
+	b, err := body()
+	if err != nil {
+		return "", "", err
+	}
+	if n.In(b) {
+		return FieldBody, b, nil
+	}
+	return "", "", nil
+}
+
+// FindEpicText is FindText for an epic: the first field of e that holds n, in
+// the order title, goal, each meta entry, body, with the text that matched —
+// the title, the goal, the one entry as its `key=value` line, or the whole
+// body. Entries are tried in sorted key order (a map has none), and the line
+// is what is matched, so a pattern may span the `=`. Labels and repos are not
+// read: they are what -l and -r filter on, as on a task. The shard fields are
+// tried first so a hit there never calls body.
+func FindEpicText(e *Epic, n Needle, body func() (string, error)) (field, text string, err error) {
+	if n.In(e.Title) {
+		return FieldTitle, e.Title, nil
+	}
+	if n.In(e.Goal) {
+		return FieldGoal, e.Goal, nil
+	}
+	for _, k := range slices.Sorted(maps.Keys(e.Meta)) {
+		if line := k + "=" + e.Meta[k]; n.In(line) {
+			return FieldMeta, line, nil
 		}
 	}
 	b, err := body()

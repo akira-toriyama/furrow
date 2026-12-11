@@ -184,3 +184,74 @@ func TestFindTextBodyError(t *testing.T) {
 		t.Errorf("a ref hit must not read the body: field=%q err=%v", f, err)
 	}
 }
+
+// FindEpicText's walk: title, goal, each meta entry in key order as its
+// key=value line, then body — and never the labels or repos, which are what
+// -l and -r filter on.
+func TestFindEpicText(t *testing.T) {
+	e := &Epic{
+		Title:  "ship the fox",
+		Goal:   "the fox and the hound are both out",
+		Meta:   map[string]string{"zeta": "hound fox", "alpha": "fox den"},
+		Labels: []string{"cub"},
+		Repos:  []string{"me/burrow"},
+	}
+	body := func() (string, error) { return "# ship the fox\n\nthe hound sleeps; a cub waits\n", nil }
+	regex := func(p string) Needle {
+		n, err := RegexNeedle(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	cases := []struct {
+		name        string
+		n           Needle
+		field, text string
+	}{
+		{"title first", SubstringNeedle("fox"), FieldTitle, "ship the fox"},
+		{"goal before meta and body", SubstringNeedle("hound"), FieldGoal, "the fox and the hound are both out"},
+		{"meta in key order, as its line", SubstringNeedle("den"), FieldMeta, "alpha=fox den"},
+		{"a pattern spans the =", regex(`a=f`), FieldMeta, "alpha=fox den"},
+		{"the key is read", SubstringNeedle("zeta"), FieldMeta, "zeta=hound fox"},
+		{"body last", SubstringNeedle("sleeps"), FieldBody, "# ship the fox\n\nthe hound sleeps; a cub waits\n"},
+		{"repos are not read", SubstringNeedle("burrow"), "", ""},
+	}
+	for _, c := range cases {
+		field, text, err := FindEpicText(e, c.n, body)
+		if err != nil || field != c.field || text != c.text {
+			t.Errorf("%s: got (%q, %q, %v), want (%q, %q)", c.name, field, text, err, c.field, c.text)
+		}
+	}
+	// Several entries hold the term: the first key in sorted order is the hit,
+	// on every call — a map's own order differs from call to call.
+	many := &Epic{Title: "t", Meta: map[string]string{}}
+	for _, k := range []string{"hotel", "echo", "charlie", "golf", "alpha", "delta", "foxtrot", "bravo"} {
+		many.Meta[k] = "v"
+	}
+	for range 20 {
+		if _, text, _ := FindEpicText(many, SubstringNeedle("=v"), body); text != "alpha=v" {
+			t.Fatalf("the first key in sorted order must win, got %q", text)
+		}
+	}
+	// A label is not read: "cub" is a hit only because the body holds it.
+	if field, _, _ := FindEpicText(e, SubstringNeedle("cub"), body); field != FieldBody {
+		t.Errorf("a label-only term must not hit the label, got field %q", field)
+	}
+	if field, _, _ := FindEpicText(e, SubstringNeedle("cub"), func() (string, error) { return "", nil }); field != "" {
+		t.Errorf("a term only the labels hold must not match, got field %q", field)
+	}
+}
+
+func TestFindEpicTextBodyError(t *testing.T) {
+	boom := Internalf("", "boom")
+	e := &Epic{Title: "x"}
+	if _, _, err := FindEpicText(e, SubstringNeedle("zz"), func() (string, error) { return "", boom }); err != boom {
+		t.Errorf("a body load failure must surface, got %v", err)
+	}
+	// A shard-field hit never calls body, so a broken body cannot fail it.
+	e.Meta = map[string]string{"k": "zz"}
+	if f, _, err := FindEpicText(e, SubstringNeedle("zz"), func() (string, error) { return "", boom }); err != nil || f != FieldMeta {
+		t.Errorf("a meta hit must not read the body: field=%q err=%v", f, err)
+	}
+}

@@ -263,6 +263,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `epic add <title>` | Create an epic (never active — open it with `epic activate`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--meta`, `-r/--repo` |
 | `epic ls` (alias `list`) | List epics (open only by default), active first | `--all`, `-l/--label`, `-n/--limit`, `-r/--repo` |
 | `epic show <epic>` | Show one epic: goal, meta, progress, member tasks, and its body | `--no-body` |
+| `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
 | `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, anchor day, successor, or its standing/pinned declarations | `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-successor`, `--goal`, `--meta`, `--pinned`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--standing`, `--successor`, `--title`, `--yes` |
 | `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--reason` |
 | `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | — |
@@ -305,7 +306,7 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`next`** — actionable = lane in `[next].lanes` **and** every dep done; on a board with epics it is scoped to the pinned boxes, then the active box, then the unfiled pile (with nothing active, only the pinned band remains), and what the scope leaves out is counted on stderr: `furrow next --help`.
 - **`brief`** — the session-orient read, `furrow sync && furrow brief`: **`due` leads and no automatic scope narrows it**, then the epic header, `next`'s top picks (with bodies in `--json`), `blocked`, the `revisit` summary, drafts, and `sync`'s lint ride-along. Read-only and git-free: `furrow brief --help`.
 - **`revisit`** — read-only; every row ends `← code: detail` and `--json` carries the same as a `revisit` array of `{code, detail}`, so an agent knows what to fix (the task and box codes: `App.Revisit` in `internal/app/revisit.go`); `--boxes` lists the epics with a signal instead — the ones `sync`/`brief` count on their `boxes:` line — as an array of boxes carrying the same `revisit` array, never mixed into the task rows. The contract is `furrow revisit --help`.
-- **`search`** — a case-insensitive substring, or with `--regex` an RE2 pattern, over each task's title, checklist items, refs, then body, under `ls`'s scope and `-q`; each hit names its `matched_field` and a `snippet`: `furrow search --help`.
+- **`search`** — a case-insensitive substring, or with `--regex` an RE2 pattern, over each task's title, checklist items, refs, then body, under `ls`'s scope and `-q`; each hit names its `matched_field` and a `snippet`: `furrow search --help`. **`epic search`** reads each epic's title, goal, meta (one `key=value` line per entry), then body, under `epic ls`'s repo scope. It reads closed epics too: `furrow epic search --help`.
 - **`stats`** — the board's shape (`total`, the board-wide `drafts`, `by_lane`, `by_repo`, `by_label`; `-r ''` for the whole board), and with `--since`/`--until` a `window` of the ids created and closed inside the bounds, archive included — the machine side of a session's `created ≤ closed − 1` budget check; `furrow stats --help`.
 - **`board`** — the introspection snapshot (store, discovery source, mode/layout, scope, lanes, schema state) that **never fails on a version mismatch — it reports one**; `furrow board --help`.
 - **`boards`** — every user-level `[[board]]`, **without resolving against cwd** (exit 0, possibly empty — the diagnosis for a machine whose scopes were never configured); `furrow boards --help`.
@@ -443,7 +444,7 @@ a `[[board]]` answers it (including with "none"); `FURROW_DIR` and a local
 [`default_repo`](#configuration). With a scope in effect, `add` unions the
 scope repo into `repos` (`--draft` suppresses exactly that; an explicit `-r`
 adds), `epic add` falls back to it, and
-the filtering reads (`ls`/`next`/`revisit`/`search`/`stats`/`brief`, `epic ls`)
+the filtering reads (`ls`/`next`/`revisit`/`search`/`stats`/`brief`, `epic ls`/`epic search`)
 filter to it — never silently *hiding*: a hidden draft or box gets one stderr
 hint. `auto_filter = false` shows the whole board while `add` still attaches;
 `-r ''` is the per-command escape.

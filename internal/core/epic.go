@@ -61,11 +61,13 @@ type Epic struct {
 	// encoding/json sorts map keys, and a string value cannot reintroduce the
 	// float-precision churn an `any` would.
 	//
-	// It is not queryable, and that is a scoping decision, not an oversight: a
-	// board carries a handful of epics, so `furrow epic ls --json | jq` is the
-	// access path, and a query grammar for it would be machinery in service of a
-	// dozen rows. Promoting a meta key to a first-class field later is a schema
-	// bump — so anything load-bearing belongs in a real field from the start.
+	// It has no query grammar, and that is a scoping decision, not an
+	// oversight: a board carries a handful of epics, so
+	// `furrow epic ls --json | jq` is the access path to a value, and a query
+	// grammar for it would be machinery in service of a dozen rows.
+	// `epic search` reads each entry only as text, its key=value line.
+	// Promoting a meta key to a first-class field later is a schema bump — so
+	// anything load-bearing belongs in a real field from the start.
 	Meta map[string]string `json:"meta"`
 
 	Created time.Time  `json:"created"`

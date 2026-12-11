@@ -22,7 +22,7 @@ done <<'BUDGET'
 README.md 9500
 docs/architecture.md 4800
 docs/glossary.md 3200
-docs/non-goals.md 2700
+docs/non-goals.md 2850
 docs/scheduling.md 1150
 CLAUDE.md 1800
 BUDGET

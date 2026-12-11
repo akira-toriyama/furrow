@@ -27,7 +27,7 @@ func TestFilterFlagUsagesAreUniform(t *testing.T) {
 	}
 	// Every command that carries filter flags, all held to the canonical lines.
 	reads := []string{"furrow ls", "furrow next", "furrow brief", "furrow revisit",
-		"furrow stats", "furrow search", "furrow show", "furrow epic ls"}
+		"furrow stats", "furrow search", "furrow show", "furrow epic ls", "furrow epic search"}
 	// The allowed overrides: "command path/flag". Adding one requires a
 	// wantUsage call whose comment says why the meaning differs.
 	overridden := map[string]bool{
@@ -36,6 +36,11 @@ func TestFilterFlagUsagesAreUniform(t *testing.T) {
 		"furrow brief/limit": true, // caps body-attached picks; next_total uncapped
 		"furrow stats/since": true, // adds the created/closed flow section
 		"furrow stats/until": true, // the flow window's other bound
+	}
+	// A flag registered by an entry of its own, not by a wantUsage override,
+	// is held to that entry's canonical line.
+	canonicalAt := map[string]string{
+		"furrow epic search/epic": usageEpics, // want("epics"): the epics read, repeatable
 	}
 
 	want := map[string]bool{}
@@ -48,6 +53,9 @@ func TestFilterFlagUsagesAreUniform(t *testing.T) {
 		if want[c.CommandPath()] {
 			found[c.CommandPath()] = true
 			for name, canon := range canonical {
+				if at, ok := canonicalAt[c.CommandPath()+"/"+name]; ok {
+					canon = at
+				}
 				fl := c.LocalFlags().Lookup(name)
 				if fl == nil || overridden[c.CommandPath()+"/"+name] {
 					continue
