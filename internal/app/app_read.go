@@ -383,6 +383,9 @@ type QueryOpts struct {
 	// lanes instead of the config's, leaving config untouched (non-destructive).
 	// nil/empty = use the configured next-lanes. Only Next reads it.
 	Lanes []string
+	// AllMatches has Search list every match in each hit (SearchHit.Matches),
+	// not only the first. Only Search reads it.
+	AllMatches bool
 	// Query is the raw `-q` typed-query string (empty = no query filter). It is
 	// parsed (internal/query) and compiled ONCE against the loaded index
 	// (queryPred, the shared match layer) into a per-task predicate that ANDs

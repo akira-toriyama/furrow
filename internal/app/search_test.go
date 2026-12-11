@@ -343,3 +343,94 @@ func TestSearchShardFieldSnippetIsWholeAndOneLine(t *testing.T) {
 		}
 	}
 }
+
+// matchLines renders matches as "field|heading › heading|snippet" lines.
+func matchLines(ms []core.Match) []string {
+	out := make([]string, len(ms))
+	for i, m := range ms {
+		out[i] = m.Field + "|" + strings.Join(m.Headings, " › ") + "|" + m.Snippet
+	}
+	return out
+}
+
+// AllMatches lists every match in each hit, the first being the hit's own
+// matched field, and reads each candidate's body exactly once — a title hit's
+// too. The hit set and -n's count of tasks stay what they are without it.
+func TestSearchAllMatches(t *testing.T) {
+	a := newApp()
+	both := mustAdd(t, a, "otter den", AddOpts{Body: "# otter den\n\n## Plan\nthe otter swims\nan otter dives\n"})
+	inBody := mustAdd(t, a, "river", AddOpts{Body: "## Log\nan OTTER passed\n"})
+	mustAdd(t, a, "unrelated", AddOpts{Body: "beaver\n"})
+	cs := &countingStore{Store: a.Store}
+	a.Store = cs
+
+	hits, err := a.Search(QueryOpts{AllMatches: true}, "otter", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs.loads != 3 {
+		t.Errorf("%d body loads, want 3: one per candidate, the title hit's included, never two", cs.loads)
+	}
+	want := map[string][]string{
+		both.ID:   {"title||otter den", "body||# otter den", "body|## Plan|the otter swims", "body|## Plan|an otter dives"},
+		inBody.ID: {"body|## Log|an OTTER passed"},
+	}
+	if len(hits) != len(want) {
+		t.Fatalf("want %d hits, got %+v", len(want), hits)
+	}
+	for _, h := range hits {
+		if got := matchLines(h.Matches); !slices.Equal(got, want[h.Task.ID]) {
+			t.Errorf("%s matches = %q, want %q", h.Task.ID, got, want[h.Task.ID])
+		}
+		if h.Matches[0].Field != h.MatchedField {
+			t.Errorf("%s: first match %q is not the hit's matched_field %q", h.Task.ID, h.Matches[0].Field, h.MatchedField)
+		}
+	}
+
+	plain, err := a.Search(QueryOpts{}, "otter", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plain) != len(hits) {
+		t.Errorf("AllMatches changed the hit set: %d hits without, %d with", len(plain), len(hits))
+	}
+	for _, h := range plain {
+		if h.Matches != nil {
+			t.Errorf("%s: matches listed without AllMatches: %+v", h.Task.ID, h.Matches)
+		}
+	}
+
+	capped, err := a.Search(QueryOpts{AllMatches: true, Limit: 1}, "otter", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(capped) != 1 || len(capped[0].Matches) != 4 {
+		t.Errorf("-n 1 must keep one task with all its matches, got %+v", capped)
+	}
+}
+
+// A body excerpt keeps the snippet's context, snippetRadius runes a side: on a
+// one-line body the one match's excerpt is the hit's own snippet, cut at both
+// ends.
+func TestSearchAllMatchesExcerptRadius(t *testing.T) {
+	a := newApp()
+	long := strings.Repeat("calm ", 16) + "otter" + strings.Repeat(" swims", 14)
+	mustAdd(t, a, "river", AddOpts{Body: long})
+	mustEpic(t, a, "box", EpicAddOpts{Body: long})
+	check := func(what, snippet string, ms []core.Match) {
+		t.Helper()
+		if len(ms) != 1 || ms[0].Snippet != snippet || !strings.HasPrefix(snippet, "…") || !strings.HasSuffix(snippet, "…") {
+			t.Errorf("%s: matches %+v, want one excerpt equal to the cut snippet %q", what, ms, snippet)
+		}
+	}
+	hits, err := a.Search(QueryOpts{AllMatches: true}, "otter", false)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search: %v, %+v", err, hits)
+	}
+	check("search", hits[0].Snippet, hits[0].Matches)
+	epics, err := a.EpicSearch(EpicSearchOpts{AllMatches: true}, "otter", false)
+	if err != nil || len(epics) != 1 {
+		t.Fatalf("epic search: %v, %+v", err, epics)
+	}
+	check("epic search", epics[0].Snippet, epics[0].Matches)
+}

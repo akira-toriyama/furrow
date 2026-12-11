@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"regexp/syntax"
@@ -136,12 +137,58 @@ func (n Needle) Snippet(text string, radius int) string {
 	if loc == nil {
 		return ""
 	}
+	return excerpt(text, loc[0], loc[1], radius, true)
+}
+
+// excerpt is the window Snippet draws around text[start:end] (byte offsets at
+// rune starts): context counted in the whitespace-collapsed text and, with
+// capLong, a match longer than the two context windows cut at that length.
+func excerpt(text string, start, end, radius int, capLong bool) string {
 	runes, at := collapseIndexed(text)
-	start, end := at[loc[0]], at[loc[1]]
-	if radius > 0 && end-start > 2*radius {
-		end = start + 2*radius
+	s, e := at[start], at[end]
+	if capLong && radius > 0 && e-s > 2*radius {
+		e = s + 2*radius
 	}
-	return window(runes, start, end, radius)
+	return window(runes, s, e, radius)
+}
+
+// locate returns the [start, end) byte offsets in text of the needle's
+// matches, leftmost first and non-overlapping, under In's own matching: the
+// regex on the raw text, the substring under ContainsFold's strings.ToLower on
+// both sides. ToLower maps rune for rune, so an offset found in the lowered
+// text names the same rune of text even where a rune's lowered form has
+// another byte length.
+func (n Needle) locate(text string) [][2]int {
+	if n.re != nil {
+		locs := n.re.FindAllStringIndex(text, -1)
+		out := make([][2]int, len(locs))
+		for i, l := range locs {
+			out[i] = [2]int{l[0], l[1]}
+		}
+		return out
+	}
+	if n.term == "" {
+		return nil
+	}
+	lower, term := strings.ToLower(text), strings.ToLower(n.term)
+	orig := make([]int, len(lower)+1) // a rune start in lower -> the same rune's start in text
+	lb := 0
+	for ob := range text {
+		orig[lb] = ob
+		_, w := utf8.DecodeRuneInString(lower[lb:])
+		lb += w
+	}
+	orig[len(lower)] = len(text)
+	var out [][2]int
+	for i := 0; ; {
+		j := strings.Index(lower[i:], term)
+		if j < 0 {
+			return out
+		}
+		s, e := i+j, i+j+len(term)
+		out = append(out, [2]int{orig[s], orig[e]})
+		i = e
+	}
 }
 
 // collapseIndexed is strings.Join(strings.Fields(text), " ") as runes, plus,
@@ -187,17 +234,84 @@ const (
 // the one walk behind both `search` and `-q` free text, so the two can never
 // disagree about which tasks a term reaches.
 func FindText(t *Task, n Needle, body func() (string, error)) (field, text string, err error) {
-	if n.In(t.Title) {
-		return FieldTitle, t.Title, nil
-	}
-	for _, it := range t.Checklist {
-		if n.In(it.Text) {
-			return FieldChecklist, it.Text, nil
+	return findFirst(taskTexts(t), n, body)
+}
+
+// FindEpicText is FindText for an epic: the first field of e that holds n, in
+// the order title, goal, each meta entry, body, with the text that matched —
+// the title, the goal, the one entry as its `key=value` line, or the whole
+// body. Entries are tried in sorted key order (a map has none), and the line
+// is what is matched, so a pattern may span the `=`. Labels and repos are not
+// read: they are what -l and -r filter on, as on a task. The shard fields are
+// tried first so a hit there never calls body.
+func FindEpicText(e *Epic, n Needle, body func() (string, error)) (field, text string, err error) {
+	return findFirst(epicTexts(e), n, body)
+}
+
+// Match is one place a needle occurs in a task's or an epic's text: one entry
+// of a search's --all-matches list.
+type Match struct {
+	Field string
+	// Headings is the ATX heading path in force at a body line, shallowest
+	// first, each heading in its one-line `## text` form; empty off the body.
+	Headings []string
+	// Snippet is a shard field whole, or a body line windowed around its
+	// first match, over every line that match covers: one line either way.
+	Snippet string
+}
+
+// FindAllText is FindText listing every match rather than the first: each
+// shard field that holds n, in FindText's order, then one Match per body line
+// a match starts on (a regex match that spans lines counts on its first). The
+// body is always read. radius is a body excerpt's context on each side.
+func FindAllText(t *Task, n Needle, body func() (string, error), radius int) ([]Match, error) {
+	return findAll(taskTexts(t), n, body, radius)
+}
+
+// FindAllEpicText is FindAllText for an epic, in FindEpicText's order.
+func FindAllEpicText(e *Epic, n Needle, body func() (string, error), radius int) ([]Match, error) {
+	return findAll(epicTexts(e), n, body, radius)
+}
+
+// taskTexts yields t's shard fields in the order both task walks read them,
+// so FindText's first hit is always FindAllText's first shard match.
+func taskTexts(t *Task) iter.Seq2[string, string] {
+	return func(yield func(field, text string) bool) {
+		if !yield(FieldTitle, t.Title) {
+			return
+		}
+		for _, it := range t.Checklist {
+			if !yield(FieldChecklist, it.Text) {
+				return
+			}
+		}
+		for _, r := range t.Refs {
+			if !yield(FieldRefs, r) {
+				return
+			}
 		}
 	}
-	for _, r := range t.Refs {
-		if n.In(r) {
-			return FieldRefs, r, nil
+}
+
+// epicTexts is taskTexts for an epic: title, goal, then each meta entry as its
+// key=value line in sorted key order.
+func epicTexts(e *Epic) iter.Seq2[string, string] {
+	return func(yield func(field, text string) bool) {
+		if !yield(FieldTitle, e.Title) || !yield(FieldGoal, e.Goal) {
+			return
+		}
+		for _, k := range slices.Sorted(maps.Keys(e.Meta)) {
+			if !yield(FieldMeta, k+"="+e.Meta[k]) {
+				return
+			}
+		}
+	}
+}
+
+func findFirst(texts iter.Seq2[string, string], n Needle, body func() (string, error)) (field, text string, err error) {
+	for f, s := range texts {
+		if n.In(s) {
+			return f, s, nil
 		}
 	}
 	b, err := body()
@@ -210,31 +324,153 @@ func FindText(t *Task, n Needle, body func() (string, error)) (field, text strin
 	return "", "", nil
 }
 
-// FindEpicText is FindText for an epic: the first field of e that holds n, in
-// the order title, goal, each meta entry, body, with the text that matched —
-// the title, the goal, the one entry as its `key=value` line, or the whole
-// body. Entries are tried in sorted key order (a map has none), and the line
-// is what is matched, so a pattern may span the `=`. Labels and repos are not
-// read: they are what -l and -r filter on, as on a task. The shard fields are
-// tried first so a hit there never calls body.
-func FindEpicText(e *Epic, n Needle, body func() (string, error)) (field, text string, err error) {
-	if n.In(e.Title) {
-		return FieldTitle, e.Title, nil
-	}
-	if n.In(e.Goal) {
-		return FieldGoal, e.Goal, nil
-	}
-	for _, k := range slices.Sorted(maps.Keys(e.Meta)) {
-		if line := k + "=" + e.Meta[k]; n.In(line) {
-			return FieldMeta, line, nil
+func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, error), radius int) ([]Match, error) {
+	var out []Match
+	for f, s := range texts {
+		if n.In(s) {
+			out = append(out, Match{Field: f, Snippet: strings.Join(strings.Fields(s), " ")})
 		}
 	}
 	b, err := body()
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	if n.In(b) {
-		return FieldBody, b, nil
+	return append(out, bodyMatches(b, n, radius)...), nil
+}
+
+// bodyMatches is one Match per line of body that a match of n starts on, in
+// line order. A match starts where its text begins (textStart), so `\nfoo`
+// starts on the foo line; one that starts on a heading line carries that
+// heading last in its path. The excerpt is drawn over every line the match
+// covers.
+func bodyMatches(body string, n Needle, radius int) []Match {
+	locs := n.locate(body)
+	if len(locs) == 0 {
+		return nil
 	}
-	return "", "", nil
+	headings := bodyHeadings(body)
+	var (
+		out        []Match
+		open       []bodyHeading // the path in force, shallowest first
+		next       int           // headings[next] is the first not yet opened
+		line, from int           // the current line's index and first byte
+		last       = -1          // the line of the previous Match
+	)
+	to := lineEnd(body, 0) // the current line's newline byte, or len(body)
+	for _, loc := range locs {
+		at := textStart(body, loc)
+		for at > to {
+			line, from = line+1, to+1
+			to = lineEnd(body, from)
+		}
+		if line == last {
+			continue
+		}
+		last = line
+		for ; next < len(headings) && headings[next].line <= line; next++ {
+			h := headings[next]
+			for len(open) > 0 && open[len(open)-1].level >= h.level {
+				open = open[:len(open)-1]
+			}
+			open = append(open, h)
+		}
+		path := make([]string, len(open))
+		for i, h := range open {
+			path[i] = h.text
+		}
+		stop := lineEnd(body, max(at, loc[1]-1))
+		snip := excerpt(body[from:stop], at-from, min(loc[1], stop)-from, radius, n.re != nil)
+		out = append(out, Match{Field: FieldBody, Headings: path, Snippet: snip})
+	}
+	return out
+}
+
+// textStart is where match m's text begins: past the white space it opens
+// with, a line break included, or m's own start when it is all white space
+// (a blank line's newline starts on that blank line).
+func textStart(body string, m [2]int) int {
+	if t := strings.TrimLeftFunc(body[m[0]:m[1]], unicode.IsSpace); t != "" {
+		return m[1] - len(t)
+	}
+	return m[0]
+}
+
+func lineEnd(body string, from int) int {
+	if i := strings.IndexByte(body[from:], '\n'); i >= 0 {
+		return from + i
+	}
+	return len(body)
+}
+
+// bodyHeading is one ATX heading of a body, at its 0-based line.
+type bodyHeading struct {
+	line, level int
+	text        string // the heading in its one-line `## text` form
+}
+
+// bodyHeadings lists body's ATX headings in line order. Fences are read
+// through eachProseLine, so a `## ` line inside a code block is not one, and
+// the title H1 is left out: every path would repeat it.
+func bodyHeadings(body string) []bodyHeading {
+	title := titleLine(body)
+	var hs []bodyHeading
+	eachProseLine(body, func(i int, line string) {
+		if i == title {
+			return
+		}
+		if level, text := atxHeading(line); level > 0 {
+			hs = append(hs, bodyHeading{line: i, level: level, text: text})
+		}
+	})
+	return hs
+}
+
+// titleLine is the 0-based line of body's title H1, or -1, by app's
+// retitleHeading rule: the first line that is neither blank nor an
+// occurrence's `previous: [[id]]` link, when it begins "# ".
+func titleLine(body string) int {
+	i := 0
+	for ln := range strings.SplitSeq(body, "\n") {
+		if _, prev := PreviousLink(ln); strings.TrimSpace(ln) == "" || prev {
+			i++
+			continue
+		}
+		if strings.HasPrefix(ln, "# ") {
+			return i
+		}
+		break
+	}
+	return -1
+}
+
+// atxHeading reads line as a CommonMark ATX heading: up to three spaces of
+// indent, one to six '#', then a space, a tab or the line's end. It returns the
+// level and the heading in one-line form, the '#' run then the text with its
+// closing '#' run and surrounding whitespace dropped (`##  Plan B ##` is
+// `## Plan B`); level 0 for any other line, such as `#5`, seven '#', or four
+// spaces of indent (a code line).
+func atxHeading(line string) (level int, text string) {
+	s := strings.TrimRight(line, "\r")
+	i := 0
+	for i < 3 && i < len(s) && s[i] == ' ' {
+		i++
+	}
+	j := i
+	for j < len(s) && s[j] == '#' {
+		j++
+	}
+	if level = j - i; level == 0 || level > 6 || (j < len(s) && s[j] != ' ' && s[j] != '\t') {
+		return 0, ""
+	}
+	content := strings.Trim(s[j:], " \t")
+	if bare := strings.TrimRight(content, "#"); bare == "" {
+		content = ""
+	} else if bare != content && strings.TrimRight(bare, " \t") != bare {
+		content = strings.TrimRight(bare, " \t")
+	}
+	text = s[i:j]
+	if content = strings.Join(strings.Fields(content), " "); content != "" {
+		text += " " + content
+	}
+	return level, text
 }

@@ -841,9 +841,10 @@ func newStatsCmd() *cobra.Command {
 
 func newSearchCmd() *cobra.Command {
 	var (
-		f        filterFlags
-		queryStr []string
-		regex    bool
+		f          filterFlags
+		queryStr   []string
+		regex      bool
+		allMatches bool
 	)
 	cmd := &cobra.Command{
 		Use:   "search <term>",
@@ -856,9 +857,20 @@ func newSearchCmd() *cobra.Command {
 			"matched (title, checklist, refs or body) and a one-line snippet: a title,\n" +
 			"checklist item or ref whole, a body as an excerpt with the term in context;\n" +
 			"--json/--ndjson emit the full task plus matched_field and snippet, so an\n" +
-			"agent skips the `grep .furrow` dance. A title, checklist or ref hit never\n" +
-			"reads the body. Several words are one literal phrase. An empty result is\n" +
-			"healthy (exit 0), not a miss — the same contract as ls/next/revisit.\n\n" +
+			"agent skips the `grep .furrow` dance. Without --all-matches, a title,\n" +
+			"checklist or ref hit never reads the body. Several words are one literal\n" +
+			"phrase. An empty result is healthy (exit 0), not a miss — the same\n" +
+			"contract as ls/next/revisit.\n\n" +
+			"--all-matches lists every match in each hit, not only the first: the\n" +
+			"title, each checklist item and each ref that holds the term, then each\n" +
+			"body line a match starts on, under the Markdown heading path in force\n" +
+			"there (`## Plan B › ### Measured`; a match on a heading line ends the path\n" +
+			"with that heading). The body's own title heading is left out, and a `#`\n" +
+			"line inside a code fence is not a heading. A hit prints its id and title,\n" +
+			"then its matches, under one `field › path` line for each run of matches\n" +
+			"that share both; --json/--ndjson add a matches array of {field, headings,\n" +
+			"snippet}, headings always an array. The body is read even for a title\n" +
+			"hit. -n still counts tasks, not matches.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, still\n" +
 			"case-insensitive unless the pattern clears it with (?-i): `\\bB\\b` finds B\n" +
 			"standing alone rather than inside BGM (\\b is ASCII — beside kana, kanji or a\n" +
@@ -883,6 +895,7 @@ func newSearchCmd() *cobra.Command {
 			"  furrow search sync -q 'is:open label:cli'   # only open cli-tagged hits\n" +
 			"  furrow search --regex '\\bB\\b'               # B standing alone, not inside BGM\n" +
 			"  furrow search --regex '2026-11-21|11/21'    # one date, two spellings\n" +
+			"  furrow search handover --all-matches       # every hit line, under its headings\n" +
 			"  furrow search attach -r ''        # whole board, not just this repo\n" +
 			"  furrow search reslice --archived  # the retired tasks, not the hot board",
 		Args: cobra.MinimumNArgs(1),
@@ -899,6 +912,7 @@ func newSearchCmd() *cobra.Command {
 			o.Status, o.Limit = joinOrFilter(f.status), f.limit
 			o.Query = joinQuery(queryStr)
 			o.Archived = f.archived
+			o.AllMatches = allMatches
 			term := strings.Join(args, " ")
 			hits, err := a.Search(o, term, regex)
 			if err != nil {
@@ -911,6 +925,7 @@ func newSearchCmd() *cobra.Command {
 			// flag, so the adapter re-runs the search drafts-only and the remedy
 			// names the escape hatch search does have (-r '').
 			hintHiddenDrafts(o, func(q app.QueryOpts) ([]core.Task, error) {
+				q.AllMatches = false // the hints count hits; matches are not read
 				hs, err := a.Search(q, term, regex)
 				if err != nil {
 					return nil, err
@@ -923,19 +938,23 @@ func newSearchCmd() *cobra.Command {
 			}, "furrow search ... -r '' includes them")
 			hintCapped(len(hits), f.limit, "", func() (int, error) {
 				u := o
-				u.Limit = 0
+				u.Limit, u.AllMatches = 0, false
 				all, err := a.Search(u, term, regex)
 				return len(all), err
 			})
 			// A zero-match search is a valid clean result (exit 0), not a miss.
-			return emitSearch(hits)
+			return emitSearch(hits, allMatches)
 		},
 	}
 	addFilterFlags(cmd, &f, want("status"), want("label"), want("repo"), want("limit"), want("epic"), want("archived"))
 	addQueryFlag(cmd, &queryStr)
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
+	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
 	return cmd
 }
 
 // usageRegex is --regex's line on both searches: one needle, one wording.
 const usageRegex = "read the term as an RE2 pattern (case-insensitive unless (?-i)) instead of a substring"
+
+// usageAllMatches is --all-matches's line on both searches.
+const usageAllMatches = "list every match in each hit, each body line under its heading path, not only the first"

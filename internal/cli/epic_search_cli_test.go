@@ -229,3 +229,39 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 		}
 	}
 }
+
+// epic search --all-matches: the plain hit's row plus matches, each meta line
+// its own entry, and the shared text view.
+func TestEpicSearchAllMatches(t *testing.T) {
+	initStore(t)
+	id := addEpic(t, "otter box", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter box\n## Log\nan otter came\n")
+
+	plain := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter"))
+	rows := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter", "--all-matches"))
+	if len(rows) != 1 || len(plain) != 1 {
+		t.Fatalf("want one hit each, got %d and %d", len(rows), len(plain))
+	}
+	want := `[{"field":"title","headings":[],"snippet":"otter box"},{"field":"goal","headings":[],"snippet":"land the otter"},{"field":"meta","headings":[],"snippet":"origin=otter-triage"},{"field":"body","headings":[],"snippet":"# otter box"},{"field":"body","headings":["## Log"],"snippet":"an otter came"}]`
+	if got, _ := json.Marshal(rows[0]["matches"]); string(got) != want {
+		t.Errorf("matches = %s\nwant      %s", got, want)
+	}
+	delete(rows[0], "matches")
+	if !sameJSON(rows[0], plain[0]) {
+		t.Errorf("a hit minus matches must equal the plain hit:\n got: %v\nwant: %v", rows[0], plain[0])
+	}
+
+	wantText := id + "  otter box\n" +
+		"  title\n" +
+		"    otter box\n" +
+		"  goal\n" +
+		"    land the otter\n" +
+		"  meta\n" +
+		"    origin=otter-triage\n" +
+		"  body\n" +
+		"    # otter box\n" +
+		"  body › ## Log\n" +
+		"    an otter came\n"
+	if got := mustRun(t, "epic", "search", "otter", "--all-matches"); got != wantText {
+		t.Errorf("text view:\n%s\nwant:\n%s", got, wantText)
+	}
+}

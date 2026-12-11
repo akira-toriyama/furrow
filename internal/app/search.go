@@ -12,11 +12,13 @@ const snippetRadius = 60
 
 // SearchHit is one task matched by Search: the task, which field carried the
 // match (core.FindText's title|checklist|refs|body), and a one-line snippet of
-// the matched text in context.
+// the matched text in context. Matches is every match (core.FindAllText) when
+// the search ran with AllMatches, nil otherwise.
 type SearchHit struct {
 	Task         core.Task
 	MatchedField string
 	Snippet      string
+	Matches      []core.Match
 }
 
 // Search returns the tasks whose text holds term, in canonical order, after
@@ -24,12 +26,13 @@ type SearchHit struct {
 // term is a case-insensitive substring, or with regex an RE2 pattern
 // (core.RegexNeedle). The fields are walked by core.FindText — the walk `-q`
 // free text shares — so a title, checklist-item or ref hit reports that field
-// with the matched text whole (whitespace collapsed to one line) and never
-// reads the body; a body hit reports a windowed excerpt. The body scan is O(board) with no
-// index — the same "an index is YAGNI" stance as Backlinks. term is required:
-// an empty/blank term is a validation error, not a match-everything. A -s
-// naming an unknown lane fails fast (validateLaneFilter, symmetric with List).
-// A zero-match result is healthy (exit 0), never a miss.
+// with the matched text whole (whitespace collapsed to one line) and, unless
+// o.AllMatches, never reads the body; a body hit reports a windowed excerpt.
+// The body scan is O(board) with no index — the same "an index is YAGNI"
+// stance as Backlinks. term is required: an empty/blank term is a validation
+// error, not a match-everything. A -s naming an unknown lane fails fast
+// (validateLaneFilter, symmetric with List). A zero-match result is healthy
+// (exit 0), never a miss.
 func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) {
 	needle, err := searchNeedle(term, regex)
 	if err != nil {
@@ -76,14 +79,24 @@ func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) 
 				continue
 			}
 		}
-		field, text, err := core.FindText(t, needle, func() (string, error) { return readBody(t) })
+		read, err := bodyOnce(func() (string, error) { return readBody(t) }, o.AllMatches)
+		if err != nil {
+			return nil, err
+		}
+		field, text, err := core.FindText(t, needle, read)
 		if err != nil {
 			return nil, err
 		}
 		if field == "" {
 			continue
 		}
-		out = append(out, SearchHit{Task: *t, MatchedField: field, Snippet: hitSnippet(needle, field, text)})
+		hit := SearchHit{Task: *t, MatchedField: field, Snippet: hitSnippet(needle, field, text)}
+		if o.AllMatches {
+			if hit.Matches, err = core.FindAllText(t, needle, read, snippetRadius); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, hit)
 		if o.Limit > 0 && len(out) >= o.Limit {
 			break
 		}
@@ -103,6 +116,21 @@ func searchNeedle(term string, regex bool) (core.Needle, error) {
 	return core.SubstringNeedle(term), nil
 }
 
+// bodyOnce is the body reader a search's two walks share. Without all it is
+// load itself, so a shard-field hit never reads the body. With all, the body
+// is read here, once, for both walks: every candidate pays that read anyway,
+// a miss in the first walk and a hit in the second.
+func bodyOnce(load func() (string, error), all bool) (func() (string, error), error) {
+	if !all {
+		return load, nil
+	}
+	b, err := load()
+	if err != nil {
+		return nil, err
+	}
+	return func() (string, error) { return b, nil }, nil
+}
+
 // hitSnippet is a hit's one-line excerpt: a body hit is windowed around the
 // match; any other field is shown whole, still on one line — a checklist item,
 // a ref, a goal or a meta value can carry a newline the shard never refused.
@@ -117,18 +145,21 @@ func hitSnippet(n core.Needle, field, text string) string {
 // filters; Epics are -e's references, each resolved as `epic show` resolves
 // one.
 type EpicSearchOpts struct {
-	Label string   // tag filter — the task reads' -l semantics (comma = OR, exact match)
-	Repo  string   // owner/repo filter, already resolved
-	Epics []string // read only these epics; empty reads every epic
+	Label      string   // tag filter — the task reads' -l semantics (comma = OR, exact match)
+	Repo       string   // owner/repo filter, already resolved
+	Epics      []string // read only these epics; empty reads every epic
+	AllMatches bool     // list every match in each hit (EpicSearchHit.Matches)
 }
 
 // EpicSearchHit is one epic matched by EpicSearch: its `epic ls` row, which
 // field carried the match (core.FindEpicText's title|goal|meta|body), and a
-// one-line snippet of the matched text in context.
+// one-line snippet of the matched text in context. Matches is every match
+// (core.FindAllEpicText) when the search ran with AllMatches, nil otherwise.
 type EpicSearchHit struct {
 	Item         EpicItem
 	MatchedField string
 	Snippet      string
+	Matches      []core.Match
 }
 
 // EpicSearch is Search for epics: the epics whose text holds term, in
@@ -167,14 +198,24 @@ func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearc
 			continue
 		}
 		id := it.Epic.ID
-		field, text, err := core.FindEpicText(&it.Epic, needle, func() (string, error) { return a.Store.LoadBody(id) })
+		read, err := bodyOnce(func() (string, error) { return a.Store.LoadBody(id) }, o.AllMatches)
+		if err != nil {
+			return nil, err
+		}
+		field, text, err := core.FindEpicText(&it.Epic, needle, read)
 		if err != nil {
 			return nil, err
 		}
 		if field == "" {
 			continue
 		}
-		out = append(out, EpicSearchHit{Item: it, MatchedField: field, Snippet: hitSnippet(needle, field, text)})
+		hit := EpicSearchHit{Item: it, MatchedField: field, Snippet: hitSnippet(needle, field, text)}
+		if o.AllMatches {
+			if hit.Matches, err = core.FindAllEpicText(&it.Epic, needle, read, snippetRadius); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, hit)
 	}
 	return out, nil
 }

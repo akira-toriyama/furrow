@@ -83,24 +83,47 @@ func stripCode(md string) string {
 
 // eachProseLine calls fn with every line of md that is OUTSIDE a fenced code
 // block, with its 0-based index; the fence delimiter lines themselves are not
-// prose either. It is the ONE fence scanner: ExtractLinks, RewriteLinks and
-// ConflictMarkerLines all read fences through it, so no two readers of a body
-// can disagree on what a fence hides (three hand-copied toggles did, t-q5fk).
-// A ``` or ~~~ line toggles; an unclosed fence runs to the end, as CommonMark
-// says it does.
+// prose either. It is the ONE fence scanner: ExtractLinks, RewriteLinks,
+// ConflictMarkerLines and bodyHeadings all read fences through it, so no two
+// readers of a body can disagree on what a fence hides (three hand-copied
+// toggles did, t-q5fk).
+// A fence opens on a line of three or more ` or ~, at any indent, and closes,
+// as in CommonMark, only on a line of the same character at least as long
+// with nothing after it: a ``` line inside a ```` or ~~~ fence is code, not
+// its end. A ` run whose info string holds a ` (```x``` at a line's start) is
+// an inline code span, not a fence. An unclosed fence runs to the end.
 func eachProseLine(md string, fn func(i int, line string)) {
-	inFence := false
+	open := "" // the open fence's delimiter run; "" outside a fence
 	for i, line := range strings.Split(md, "\n") {
 		t := strings.TrimSpace(line)
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			inFence = !inFence
+		run := fenceRun(t)
+		if open == "" {
+			if run != "" && (run[0] == '~' || !strings.Contains(t[len(run):], "`")) {
+				open = run
+				continue
+			}
+			fn(i, line)
 			continue
 		}
-		if inFence {
-			continue
+		if run != "" && run[0] == open[0] && len(run) >= len(open) && len(run) == len(t) {
+			open = ""
 		}
-		fn(i, line)
 	}
+}
+
+// fenceRun is the run of three or more ` or ~ that t starts with, or "".
+func fenceRun(t string) string {
+	if len(t) < 3 || (t[0] != '`' && t[0] != '~') {
+		return ""
+	}
+	n := 1
+	for n < len(t) && t[n] == t[0] {
+		n++
+	}
+	if n < 3 {
+		return ""
+	}
+	return t[:n]
 }
 
 // stripInlineCode removes the inline code spans of one line, delimiters
