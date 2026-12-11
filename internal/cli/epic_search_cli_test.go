@@ -1,0 +1,231 @@
+package cli
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
+)
+
+func epicSearchRows(t *testing.T, s string) []map[string]any {
+	t.Helper()
+	var arr []map[string]any
+	if err := json.Unmarshal([]byte(s), &arr); err != nil {
+		t.Fatalf("parse epic search array: %v\n%s", err, s)
+	}
+	return arr
+}
+
+// A hit is the `epic ls --json` row of that epic, key for key and value for
+// value, plus matched_field and snippet — the shape the help promises.
+func TestEpicSearchJSONIsTheEpicLsRowPlusTwoKeys(t *testing.T) {
+	initStore(t)
+	id := addEpic(t, "box a", "--goal", "land the otter", "--meta", "origin=e-zz", "-l", "river")
+	addEpic(t, "box b")
+
+	out := mustRun(t, "--json", "epic", "search", "otter")
+	hits := epicSearchRows(t, out)
+	if len(hits) != 1 {
+		t.Fatalf("want 1 hit, got %d:\n%s", len(hits), out)
+	}
+	hit := hits[0]
+	if hit["matched_field"] != core.FieldGoal || hit["snippet"] != "land the otter" {
+		t.Errorf("want a goal hit with the goal whole, got matched_field=%v snippet=%v", hit["matched_field"], hit["snippet"])
+	}
+	var row map[string]any
+	for _, r := range epicSearchRows(t, mustRun(t, "--json", "epic", "ls", "--all")) {
+		if r["id"] == id {
+			row = r
+		}
+	}
+	if row == nil {
+		t.Fatalf("epic ls --all has no row for %s", id)
+	}
+	delete(hit, "matched_field")
+	delete(hit, "snippet")
+	if !maps.EqualFunc(hit, row, func(x, y any) bool { a, _ := json.Marshal(x); b, _ := json.Marshal(y); return string(a) == string(b) }) {
+		t.Errorf("a hit minus its two keys must equal the epic ls row:\n hit: %v\n row: %v", hit, row)
+	}
+
+	out = mustRun(t, "--json", "epic", "search", "origin=e-zz")
+	if hits := epicSearchRows(t, out); len(hits) != 1 || hits[0]["matched_field"] != core.FieldMeta || hits[0]["snippet"] != "origin=e-zz" {
+		t.Errorf("a meta hit reports its key=value line, got:\n%s", out)
+	}
+}
+
+func TestEpicSearchZeroMatchIsExit0EmptyArray(t *testing.T) {
+	initStore(t)
+	addEpic(t, "box a")
+	if out := strings.TrimSpace(mustRun(t, "--json", "epic", "search", "nothing like it")); out != "[]" {
+		t.Errorf("zero matches must be [], got %q", out)
+	}
+	if out := strings.TrimSpace(mustRun(t, "epic", "search", "nothing like it")); out != "(no matches)" {
+		t.Errorf("zero matches must print (no matches), got %q", out)
+	}
+}
+
+// The table is `search`'s: a title hit shows the title alone, any other hit
+// the title before the snippet.
+func TestEpicSearchHumanTable(t *testing.T) {
+	initStore(t)
+	title := addEpic(t, "otter box")
+	body := addEpic(t, "box b", "--body", "# box b\n\nthe otter returns\n")
+
+	out := mustRun(t, "epic", "search", "otter")
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[0], "FIELD") || !strings.HasSuffix(lines[0], "MATCH") {
+		t.Fatalf("want a header and two rows, got:\n%s", out)
+	}
+	rows := map[string]string{}
+	for _, l := range lines[1:] {
+		rows[strings.Fields(l)[0]] = l
+	}
+	if r := rows[title]; !strings.Contains(r, "title") || !strings.HasSuffix(r, "otter box") || strings.Contains(r, "·") {
+		t.Errorf("a title hit shows the title alone, got %q", r)
+	}
+	if r := rows[body]; !strings.Contains(r, "body") || !strings.Contains(r, "box b  ·  # box b the otter returns") {
+		t.Errorf("a body hit shows the title, then the snippet, got %q", r)
+	}
+}
+
+// The board's repo scope applies as on `epic ls`, the hits it hid are counted
+// on stderr with the escape, and -r "" reads the whole board with no note.
+func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
+	_, _ = pointerRepoLayout(t)
+	mustRun(t, "epic", "add", "demo otter", "-r", "me/demo")
+	mustRun(t, "epic", "add", "other otter", "-r", "me/other")
+	mustRun(t, "epic", "add", "other beaver", "-r", "me/other")
+
+	so, se := mustSplit(t, "epic", "search", "otter")
+	if !strings.Contains(so, "demo otter") || strings.Contains(so, "other otter") {
+		t.Errorf("the scope must keep the in-scope hit only:\n%s", so)
+	}
+	if !strings.Contains(se, "1 epic(s) outside me/demo hidden") || !strings.Contains(se, "-r ''") {
+		t.Errorf("stderr should count the hidden hit (not the hidden epics) with the -r '' escape, got:\n%s", se)
+	}
+
+	so, se = mustSplit(t, "epic", "search", "otter", "-r", "")
+	if !strings.Contains(so, "demo otter") || !strings.Contains(so, "other otter") {
+		t.Errorf("-r '' should search the whole board:\n%s", so)
+	}
+	if se != "" {
+		t.Errorf("-r '' hides nothing, so stderr stays empty, got:\n%s", se)
+	}
+
+	// Scoped, with every hit in scope: no note, not a note counting 0.
+	if _, se = mustSplit(t, "epic", "search", "demo"); se != "" {
+		t.Errorf("a scoped search that hides no hit must keep stderr empty, got:\n%s", se)
+	}
+}
+
+// -l reaches the search: only the epics carrying the label are read.
+func TestEpicSearchLabelFilter(t *testing.T) {
+	initStore(t)
+	tagged := addEpic(t, "otter tagged", "-l", "river")
+	addEpic(t, "otter plain")
+	out := mustRun(t, "--json", "epic", "search", "otter", "-l", "river")
+	if hits := epicSearchRows(t, out); len(hits) != 1 || hits[0]["id"] != tagged {
+		t.Errorf("-l river should keep the labelled epic alone, got:\n%s", out)
+	}
+}
+
+// Several words are one literal phrase, as the help says.
+func TestEpicSearchWordsAreOnePhrase(t *testing.T) {
+	initStore(t)
+	phrase := addEpic(t, "hand over notes")
+	addEpic(t, "hand tools")
+	addEpic(t, "over the hand") // both words, not as the phrase
+	out := mustRun(t, "--json", "epic", "search", "hand", "over")
+	if hits := epicSearchRows(t, out); len(hits) != 1 || hits[0]["id"] != phrase {
+		t.Errorf("`epic search hand over` should hit %s alone, got:\n%s", phrase, out)
+	}
+}
+
+func TestEpicSearchCapNote(t *testing.T) {
+	initStore(t)
+	addEpic(t, "otter one")
+	addEpic(t, "otter two")
+	so, se := mustSplit(t, "--json", "epic", "search", "otter", "-n", "1")
+	if n := len(epicSearchRows(t, so)); n != 1 {
+		t.Errorf("-n 1 should keep 1 hit, got %d", n)
+	}
+	if !strings.Contains(se, "showing 1 of 2 (-n)") {
+		t.Errorf("the cap should be disclosed on stderr, got:\n%s", se)
+	}
+}
+
+// -e repeats (unlike a task read's -e) and reads only the epics it names; an
+// unknown name is exit 2 with the candidates.
+func TestEpicSearchEpicFlagRepeats(t *testing.T) {
+	initStore(t)
+	one := addEpic(t, "otter one")
+	two := addEpic(t, "otter two")
+	addEpic(t, "otter three")
+
+	ids := func(out string) []string {
+		var got []string
+		for _, h := range epicSearchRows(t, out) {
+			got = append(got, h["id"].(string))
+		}
+		slices.Sort(got)
+		return got
+	}
+	if got := ids(mustRun(t, "--json", "epic", "search", "otter", "-e", one)); !slices.Equal(got, []string{one}) {
+		t.Errorf("-e %s = %v, want only it", one, got)
+	}
+	want := []string{one, two}
+	slices.Sort(want)
+	if got := ids(mustRun(t, "--json", "epic", "search", "otter", "-e", one, "-e", "otter two")); !slices.Equal(got, want) {
+		t.Errorf("-e twice = %v, want %v", got, want)
+	}
+	fe, _ := runErr(t, "--json", "epic", "search", "otter", "-e", "no such box")
+	if fe == nil || fe.Kind != core.KindEpicNotFound || len(fe.Candidates) == 0 {
+		t.Errorf("an unknown -e must be epic-not-found with candidates, got %+v", fe)
+	}
+}
+
+func TestEpicSearchRefusalsExit2(t *testing.T) {
+	initStore(t)
+	addEpic(t, "box a")
+	for _, args := range [][]string{
+		{"epic", "search"},
+		{"epic", "search", "  "},
+		{"epic", "search", "--regex", "a*"},
+		{"epic", "search", "--regex", "("},
+		{"epic", "search", "x", "-s", "backlog"},
+		{"epic", "search", "x", "-q", "is:open"},
+		{"epic", "search", "x", "--archived"},
+	} {
+		if _, code := run(t, args...); code != 2 {
+			t.Errorf("%v: exit = %d, want 2", args, code)
+		}
+	}
+}
+
+// A second -r is refused with a remedy the command can run: -q's OR where the
+// command has -q, -r "" where it has none — the -q remedy on a read without -q
+// was exit 2 again.
+func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
+	initStore(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "-q 'repo:o/a,o/b'"},
+		{[]string{"brief", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
+		{[]string{"epic", "ls", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
+		{[]string{"epic", "search", "x", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("%v: want exit 2 naming %q, got %+v", c.args, c.want, fe)
+			continue
+		}
+		if c.want != "-q 'repo:o/a,o/b'" && strings.Contains(fe.Msg, "-q") {
+			t.Errorf("%v: the remedy names -q, which this command does not have: %s", c.args, fe.Msg)
+		}
+	}
+}

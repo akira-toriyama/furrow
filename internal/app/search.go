@@ -6,9 +6,8 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// snippetRadius is the runes of body context Search keeps on each side of a
-// match. A title, checklist item or ref is short and returned whole; a body
-// gets a windowed excerpt.
+// snippetRadius is the runes of body context a search keeps on each side of a
+// match. Every other field is returned whole; a body gets a windowed excerpt.
 const snippetRadius = 60
 
 // SearchHit is one task matched by Search: the task, which field carried the
@@ -32,15 +31,9 @@ type SearchHit struct {
 // naming an unknown lane fails fast (validateLaneFilter, symmetric with List).
 // A zero-match result is healthy (exit 0), never a miss.
 func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) {
-	if strings.TrimSpace(term) == "" {
-		return nil, core.Validationf("", "search term must not be empty")
-	}
-	needle := core.SubstringNeedle(term)
-	if regex {
-		var err error
-		if needle, err = core.RegexNeedle(term); err != nil {
-			return nil, err
-		}
+	needle, err := searchNeedle(term, regex)
+	if err != nil {
+		return nil, err
 	}
 	if err := a.validateLaneFilter(o.Status); err != nil {
 		return nil, err
@@ -90,16 +83,98 @@ func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) 
 		if field == "" {
 			continue
 		}
-		// A title, item or ref is shown whole but still on one line: an item or
-		// a ref can carry a newline the shard never refused.
-		snippet := strings.Join(strings.Fields(text), " ")
-		if field == core.FieldBody {
-			snippet = needle.Snippet(text, snippetRadius)
-		}
-		out = append(out, SearchHit{Task: *t, MatchedField: field, Snippet: snippet})
+		out = append(out, SearchHit{Task: *t, MatchedField: field, Snippet: hitSnippet(needle, field, text)})
 		if o.Limit > 0 && len(out) >= o.Limit {
 			break
 		}
+	}
+	return out, nil
+}
+
+// searchNeedle is the term check and needle both searches share: a blank term
+// is a validation error, not a match-everything.
+func searchNeedle(term string, regex bool) (core.Needle, error) {
+	if strings.TrimSpace(term) == "" {
+		return core.Needle{}, core.Validationf("", "search term must not be empty")
+	}
+	if regex {
+		return core.RegexNeedle(term)
+	}
+	return core.SubstringNeedle(term), nil
+}
+
+// hitSnippet is a hit's one-line excerpt: a body hit is windowed around the
+// match; any other field is shown whole, still on one line — a checklist item,
+// a ref, a goal or a meta value can carry a newline the shard never refused.
+func hitSnippet(n core.Needle, field, text string) string {
+	if field == core.FieldBody {
+		return n.Snippet(text, snippetRadius)
+	}
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// EpicSearchOpts filters `epic search`. Label and Repo are `epic ls`'s
+// filters; Epics are -e's references, each resolved as `epic show` resolves
+// one.
+type EpicSearchOpts struct {
+	Label string   // tag filter — the task reads' -l semantics (comma = OR, exact match)
+	Repo  string   // owner/repo filter, already resolved
+	Epics []string // read only these epics; empty reads every epic
+}
+
+// EpicSearchHit is one epic matched by EpicSearch: its `epic ls` row, which
+// field carried the match (core.FindEpicText's title|goal|meta|body), and a
+// one-line snippet of the matched text in context.
+type EpicSearchHit struct {
+	Item         EpicItem
+	MatchedField string
+	Snippet      string
+}
+
+// EpicSearch is Search for epics: the epics whose text holds term, in
+// `epic ls --all` order — closed epics included, since an epic is never
+// archived and a decision recorded in a closed box is still the record. An
+// unresolvable -e reference is exit 2 with the candidates, never an empty
+// result. No row cap: the caller slices -n off the full result, as `epic ls`
+// does, so the cap note needs no second read.
+func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearchHit, error) {
+	needle, err := searchNeedle(term, regex)
+	if err != nil {
+		return nil, err
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	var only map[string]bool
+	if len(o.Epics) > 0 {
+		only = make(map[string]bool, len(o.Epics))
+		for _, ref := range o.Epics {
+			id, err := a.resolveEpicIn(ref, epics)
+			if err != nil {
+				return nil, err
+			}
+			only[id] = true
+		}
+	}
+	idx, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	var out []EpicSearchHit
+	for _, it := range a.epicListIn(epics, idx, EpicQueryOpts{All: true, Label: o.Label, Repo: o.Repo}) {
+		if only != nil && !only[it.Epic.ID] {
+			continue
+		}
+		id := it.Epic.ID
+		field, text, err := core.FindEpicText(&it.Epic, needle, func() (string, error) { return a.Store.LoadBody(id) })
+		if err != nil {
+			return nil, err
+		}
+		if field == "" {
+			continue
+		}
+		out = append(out, EpicSearchHit{Item: it, MatchedField: field, Snippet: hitSnippet(needle, field, text)})
 	}
 	return out, nil
 }

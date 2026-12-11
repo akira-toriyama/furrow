@@ -154,7 +154,8 @@ carries, read by `revisit`'s `dep_done` and by `N/M` — never a lane.
 ### No free-form meta on a task
 An epic takes `--meta key=value` that furrow never interprets; a task does not,
 and the asymmetry is deliberate. A box's meta labels the box for whoever reads
-it, and nothing ranks or filters boxes by it. A task shard is the other kind of record: each field on it
+it: nothing ranks or filters boxes by it, and `epic search` reads it only as
+text. A task shard is the other kind of record: each field on it
 is something `next`, `ls`, a `-q` qualifier or `lint` reads — which is why a new
 one is a schema bump — and a key/value bag furrow never reads would be a second
 body with a key syntax. The case that asked for one does not need it: two tasks
@@ -164,6 +165,18 @@ amount or a time actual goes in the body. What would reopen this is a reader,
 not a writer — a query, sort or lint rule that needs a value no field carries —
 and that value then gets a field of its own, with the bump. A per-person
 **assignee** is that kind of field, and planned (see the honesty note below).
+
+### No semantic search
+`search` and `epic search` match the term they are given, as a case-insensitive
+substring or an RE2 pattern, and nothing else: no embeddings, no search index,
+no synonym dictionary, and no automatic widening of a term. — *A body is edited
+by hand without passing through furrow, so stored embeddings or a stored index
+would fall out of date. Building embeddings or an index needs a model or a call
+to an outside service. Storing either is a binary store, which
+[No SQLite](#no-sqlite-or-any-binary-store) rules out. Widening a term is the
+caller's job: the caller knows the spellings and synonyms it means and writes
+them as one OR, `furrow search --regex '引き継|handover'`. A synonym dictionary
+would fall out of date as an index would.*
 
 
 ## Storage format

@@ -851,14 +851,14 @@ func newSearchCmd() *cobra.Command {
 		Long: "Search every task's text — its title, each checklist item, each ref, then\n" +
 			"its Markdown body — for a case-insensitive substring, in canonical order,\n" +
 			"honoring the same -s/-l/-r scope and -n limit as `ls` (so a bare `search`\n" +
-			"stays within this repo's board; -r '' searches the whole board). Each hit\n" +
-			"reports the first field that matched (title, checklist, refs or body) and a\n" +
-			"one-line snippet: a title, checklist item or ref whole, a body as an excerpt\n" +
-			"with the term in context; --json/--ndjson emit the full task plus\n" +
-			"matched_field and snippet, so an agent skips the `grep .furrow` dance. A\n" +
-			"title, checklist or ref hit never reads the body. Several words are one\n" +
-			"literal phrase. An empty result is healthy (exit 0), not a miss — the\n" +
-			"same contract as ls/next/revisit.\n\n" +
+			"stays within this repo's board; -r '' searches the whole board). Epics are\n" +
+			"searched by `furrow epic search`. Each hit reports the first field that\n" +
+			"matched (title, checklist, refs or body) and a one-line snippet: a title,\n" +
+			"checklist item or ref whole, a body as an excerpt with the term in context;\n" +
+			"--json/--ndjson emit the full task plus matched_field and snippet, so an\n" +
+			"agent skips the `grep .furrow` dance. A title, checklist or ref hit never\n" +
+			"reads the body. Several words are one literal phrase. An empty result is\n" +
+			"healthy (exit 0), not a miss — the same contract as ls/next/revisit.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, still\n" +
 			"case-insensitive unless the pattern clears it with (?-i): `\\bB\\b` finds B\n" +
 			"standing alone rather than inside BGM (\\b is ASCII — beside kana, kanji or a\n" +
@@ -933,6 +933,9 @@ func newSearchCmd() *cobra.Command {
 	}
 	addFilterFlags(cmd, &f, want("status"), want("label"), want("repo"), want("limit"), want("epic"), want("archived"))
 	addQueryFlag(cmd, &queryStr)
-	cmd.Flags().BoolVar(&regex, "regex", false, "read the term as an RE2 pattern (case-insensitive unless (?-i)) instead of a substring")
+	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	return cmd
 }
+
+// usageRegex is --regex's line on both searches: one needle, one wording.
+const usageRegex = "read the term as an RE2 pattern (case-insensitive unless (?-i)) instead of a substring"

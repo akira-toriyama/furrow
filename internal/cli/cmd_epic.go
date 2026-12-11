@@ -17,7 +17,7 @@ import (
 func newEpicCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "epic",
-		Short: "Manage epics (boxes of work): add, ls, show, set, activate, deactivate, done, reopen, dep, rm",
+		Short: "Manage epics (boxes of work): add, ls, show, search, set, activate, deactivate, done, reopen, dep, rm",
 		Long: "An epic is a box of work: a first-class entity with a goal, free-form\n" +
 			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
 			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
@@ -40,7 +40,7 @@ func newEpicCmd() *cobra.Command {
 			return unknownSubcommandErr(cmd, args[0])
 		},
 	}
-	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSetCmd(),
+	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSearchCmd(), newEpicSetCmd(),
 		newEpicActivateCmd(), newEpicDeactivateCmd(), newEpicDoneCmd(), newEpicReopenCmd(), newEpicDepCmd(), newEpicRmCmd())
 	return cmd
 }
@@ -246,6 +246,89 @@ func newEpicShowCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (body_text under --json)")
+	return cmd
+}
+
+// newEpicSearchCmd is `search` for epics, a command of its own rather than
+// rows mixed into `search`: tasks and epics are different entities (revisit
+// --boxes' rule), search's -s, -q and --archived mean nothing for an epic, and
+// its -e filters a box's members, not the epics this read returns.
+func newEpicSearchCmd() *cobra.Command {
+	var (
+		f     filterFlags
+		regex bool
+	)
+	cmd := &cobra.Command{
+		Use:   "search <term>",
+		Short: "Full-text search over every epic's title, goal, meta and body",
+		Long: "Search every epic's text — its title, its goal, each meta entry as one\n" +
+			"key=value line (in key order), then its Markdown body — for a\n" +
+			"case-insensitive substring, in `epic ls --all` order. Closed epics are\n" +
+			"read too: an epic is never archived. Tasks are searched by `furrow\n" +
+			"search`. Each hit reports the first field that matched (title, goal, meta\n" +
+			"or body) and a one-line snippet: a title, goal or meta line whole, a body\n" +
+			"as an excerpt with the term in context; --json/--ndjson emit the\n" +
+			"`epic ls --json` row plus matched_field and snippet. A title, goal or meta\n" +
+			"hit never reads the body. Several words are one literal phrase. An empty\n" +
+			"result is healthy (exit 0), not a miss.\n\n" +
+			"--regex reads the term as an RE2 pattern over the same fields, as on\n" +
+			"`furrow search`: case-insensitive unless the pattern clears it with (?-i),\n" +
+			"`.` stops at a newline, and a pattern that matches the empty string is\n" +
+			"exit 2, as an empty term is. `|` is an OR: `handover|hand-off` finds both\n" +
+			"spellings in one read.\n\n" +
+			"Labels and repos are not searched: -l and -r filter on them, and the\n" +
+			"board's repo scope applies as on `epic ls` — a bare `epic search` reads\n" +
+			"this repo's epics, -r '' reads the whole board, and a stderr note counts\n" +
+			"the hits the scope hid. -e reads only the epic it names, resolved as\n" +
+			"`epic show` resolves one; repeat it to read several.",
+		Example: "  furrow epic search handover\n" +
+			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
+			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
+			"  furrow epic search sync -e e-k3m9p                       # only that epic",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := openApp()
+			if err != nil {
+				return err
+			}
+			warnReadOnly(a)
+			// epic ls's scope rule: the board scope and an explicit -r
+			// collapse into the one repo filter.
+			scope, repo, err := repoScope(cmd, a, f.repoValue())
+			if err != nil {
+				return err
+			}
+			if repo == "" {
+				repo = scope
+			}
+			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics}
+			term := strings.Join(args, " ")
+			// One uncapped read; -n is a slice of it, so the cap note needs no
+			// second search.
+			matched, err := a.EpicSearch(o, term, regex)
+			if err != nil {
+				return err
+			}
+			hits := matched
+			if f.limit > 0 && len(hits) > f.limit {
+				hits = hits[:f.limit]
+			}
+			// epic ls's scope note, counting hidden hits. It says "epic(s)"
+			// where epic ls's says "box(es)": new notes name the entity
+			// "epic" (the user's call for this command, 2026-12-11).
+			if repo != "" {
+				u := o
+				u.Repo = ""
+				if board, err := a.EpicSearch(u, term, regex); err == nil && len(board) > len(matched) {
+					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... -r ''\n", len(board)-len(matched), repo)
+				}
+			}
+			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
+			return emitEpicSearch(hits)
+		},
+	}
+	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epics"))
+	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	return cmd
 }
 
