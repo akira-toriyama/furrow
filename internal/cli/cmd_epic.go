@@ -286,7 +286,10 @@ func newEpicSearchCmd() *cobra.Command {
 			"board's repo scope applies as on `epic ls` — a bare `epic search` reads\n" +
 			"this repo's epics, -r '' reads the whole board, and a stderr note counts\n" +
 			"the hits the scope hid. -e reads only the epic it names, resolved as\n" +
-			"`epic show` resolves one; repeat it to read several.",
+			"`epic show` resolves one; repeat it to read several.\n\n" +
+			"A second note counts the tasks that also hold the term, over the whole\n" +
+			"hot board under -l alone (`furrow search ... -r ''`). -e, which names the\n" +
+			"epics the reader asks about, leaves it out.",
 		Example: "  furrow epic search handover\n" +
 			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
 			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
@@ -331,6 +334,9 @@ func newEpicSearchCmd() *cobra.Command {
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
+			if len(f.epics) == 0 { // -e names the epics the reader asks about
+				hintEpicSearchTasks(a, o.Label, term, regex)
+			}
 			return emitEpicSearch(hits, allMatches)
 		},
 	}
