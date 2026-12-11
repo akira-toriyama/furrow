@@ -889,15 +889,18 @@ func newSearchCmd() *cobra.Command {
 			"stops falling back to grepping .furrow/archive/bodies by hand. -q's graph\n" +
 			"refs then bind against the archive snapshot alone — the boundary\n" +
 			"`furrow ls --help` spells out under --archived.\n\n" +
-			"A search counts on stderr the hits it left in the places it did not\n" +
+			"A search counts on stderr the hits it left in three places it did not\n" +
 			"read, one note per place, each over the whole board: the tasks the repo\n" +
 			"scope hid (a draft keeps its own note), the other task store (the\n" +
 			"archive, or under --archived the hot board) and the epics (`furrow epic\n" +
 			"search`). Each count keeps the read's other filters, but the epic count\n" +
 			"keeps only -l, and -s, -e or -q, which ask about tasks, leave it out. An\n" +
-			"empty result with no note therefore means that no task on the board, hot\n" +
-			"or archived, holds the term under the read's other filters, and that no\n" +
-			"epic does either unless -s, -e or -q left the epics out.",
+			"empty result with no note therefore means that, under the read's other\n" +
+			"filters, no task on the board, hot or archived, holds the term in a\n" +
+			"searched field, and that no epic does either unless -s, -e or -q left the\n" +
+			"epics out. Neither `search` nor `epic search` reads an asset (a file `furrow\n" +
+			"attach` copied into .furrow/bodies/assets/), even a text file, and no\n" +
+			"note counts one.",
 		Example: "  furrow search teatest\n" +
 			"  furrow search \"single marshaller\" --json\n" +
 			"  furrow search sync -s backlog -n5\n" +

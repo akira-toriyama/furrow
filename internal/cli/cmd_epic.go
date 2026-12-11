@@ -289,7 +289,9 @@ func newEpicSearchCmd() *cobra.Command {
 			"`epic show` resolves one; repeat it to read several.\n\n" +
 			"A second note counts the tasks that also hold the term, over the whole\n" +
 			"hot board under -l alone (`furrow search ... -r ''`). -e, which names the\n" +
-			"epics the reader asks about, leaves it out.",
+			"epics the reader asks about, leaves it out. Neither `search` nor `epic\n" +
+			"search` reads an asset (a file `furrow attach` copied into\n" +
+			".furrow/bodies/assets/), even a text file, and no note counts one.",
 		Example: "  furrow epic search handover\n" +
 			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
 			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
