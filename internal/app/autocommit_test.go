@@ -88,7 +88,7 @@ func TestAutoCommitAddOneCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := a.AutoCommitFlush(context.Background(), "add", []string{task.ID})
+	res := a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil)
 	if !res.Committed {
 		t.Fatalf("want Committed, got %+v", res)
 	}
@@ -127,7 +127,7 @@ func TestAutoCommitDisabledNeverCommits(t *testing.T) {
 	if _, err := a.Add("hello", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	res := a.AutoCommitFlush(context.Background(), "add", nil)
+	res := a.AutoCommitFlush(context.Background(), "add", nil, nil)
 	if res.Attempted || res.Committed {
 		t.Errorf("a board without autocommit must not attempt/commit: %+v", res)
 	}
@@ -150,13 +150,13 @@ func TestAutoCommitNoteCommitsOwnBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.AutoCommitFlush(context.Background(), "add", []string{task.ID}) // body now tracked
+	a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil) // body now tracked
 
 	a2 := openAC(t, dir) // fresh process: appends to the tracked body
 	if _, err := a2.AddNote(task.ID, "progress marker XYZ"); err != nil {
 		t.Fatal(err)
 	}
-	res := a2.AutoCommitFlush(context.Background(), "note", []string{task.ID})
+	res := a2.AutoCommitFlush(context.Background(), "note", []string{task.ID}, nil)
 	if !res.Committed {
 		t.Fatalf("note must autocommit its own body edit: %+v", res)
 	}
@@ -179,7 +179,7 @@ func TestAutoCommitLeavesOtherSessionBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.AutoCommitFlush(context.Background(), "add", []string{task.ID})
+	a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil)
 
 	// Another session hand-edits the body (tracked+dirty), outside this process.
 	bodyPath := filepath.Join(dir, ".furrow", "bodies", task.ID+".md")
@@ -196,7 +196,7 @@ func TestAutoCommitLeavesOtherSessionBody(t *testing.T) {
 	if _, err := a2.Move(task.ID, "backlog"); err != nil {
 		t.Fatal(err)
 	}
-	res := a2.AutoCommitFlush(context.Background(), "move", []string{task.ID})
+	res := a2.AutoCommitFlush(context.Background(), "move", []string{task.ID}, nil)
 	if !res.Committed {
 		t.Fatalf("the shard move should commit: %+v", res)
 	}
@@ -223,20 +223,20 @@ func TestAutoCommitArchiveSingleCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.AutoCommitFlush(context.Background(), "add", []string{task.ID})
+	a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil)
 
 	a2 := openAC(t, dir)
 	if _, err := a2.Done(task.ID); err != nil {
 		t.Fatal(err)
 	}
-	a2.AutoCommitFlush(context.Background(), "done", []string{task.ID})
+	a2.AutoCommitFlush(context.Background(), "done", []string{task.ID}, nil)
 
 	before := headCount(t, git, dir)
 	a3 := openAC(t, dir)
 	if _, err := a3.ArchiveIDs([]string{task.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	res := a3.AutoCommitFlush(context.Background(), "archive", []string{task.ID})
+	res := a3.AutoCommitFlush(context.Background(), "archive", []string{task.ID}, nil)
 	if !res.Committed {
 		t.Fatalf("archive should autocommit: %+v", res)
 	}
@@ -274,7 +274,7 @@ func TestAutoCommitNonGitWarnsNoError(t *testing.T) {
 	if _, err := a.Add("x", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	res := a.AutoCommitFlush(context.Background(), "add", nil)
+	res := a.AutoCommitFlush(context.Background(), "add", nil, nil)
 	if res.Committed {
 		t.Errorf("a non-git board must not commit")
 	}
@@ -303,7 +303,7 @@ func TestAutoCommitOwnershipGuardSkipsEnclosingRepo(t *testing.T) {
 	if _, err := a.Add("x", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	res := a.AutoCommitFlush(context.Background(), "add", nil)
+	res := a.AutoCommitFlush(context.Background(), "add", nil, nil)
 	if res.Committed {
 		t.Errorf("a board nested in an enclosing repo must be skipped, not committed")
 	}
@@ -323,7 +323,7 @@ func TestAutoCommitCleanTreeSilent(t *testing.T) {
 	before := headCount(t, git, dir)
 
 	a := openAC(t, dir)
-	res := a.AutoCommitFlush(context.Background(), "set", nil) // nothing was mutated
+	res := a.AutoCommitFlush(context.Background(), "set", nil, nil) // nothing was mutated
 	if res.Committed {
 		t.Errorf("a clean tree must not create a commit")
 	}
@@ -346,14 +346,14 @@ func TestAutoCommitSkipsConflictMarkerBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.AutoCommitFlush(context.Background(), "add", []string{task.ID})
+	a.AutoCommitFlush(context.Background(), "add", []string{task.ID}, nil)
 
 	a2 := openAC(t, dir)
 	marker := "<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> other"
 	if _, err := a2.AddNote(task.ID, marker); err != nil {
 		t.Fatal(err)
 	}
-	res := a2.AutoCommitFlush(context.Background(), "note", []string{task.ID})
+	res := a2.AutoCommitFlush(context.Background(), "note", []string{task.ID}, nil)
 	if !strings.Contains(strings.Join(res.Warnings, " "), "conflict marker") {
 		t.Errorf("expected a conflict-marker warning, got %v", res.Warnings)
 	}
@@ -423,8 +423,41 @@ func TestAutoCommitMessageEchoesIDsByPattern(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := autoCommitMessage("add", a.targetedID, []string{"t-shirt", "order", task.ID, box.ID, "t-nope0"})
+	got := autoCommitMessage("add", a.targetedID, []string{"t-shirt", "order", task.ID, box.ID, "t-nope0"}, nil)
 	if got != ":card_file_box:(board)= furrow add "+task.ID+" "+box.ID {
 		t.Errorf("subject = %q", got)
+	}
+}
+
+// A flag operand's id is echoed after its flag, so the box `epic done
+// --activate` opens never reads as a second box closed; for a value that is
+// no id (a box named by its title), the subject echoes the flag alone. A
+// positional arg shaped `--<flag>=<id>` is free text after `--`, never an
+// operand.
+func TestAutoCommitMessageEchoesAFlagOperandWithItsFlag(t *testing.T) {
+	a := newApp()
+	from, err := a.EpicAdd("from", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := a.EpicAdd("to", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	activate := func(v string) []FlagOperand { return []FlagOperand{{Flag: "activate", Value: v}} }
+	for _, c := range []struct {
+		name, cmd string
+		args      []string
+		operands  []FlagOperand
+		want      string
+	}{
+		{"both boxes by id", "epic done", []string{from.ID}, activate(to.ID), "furrow epic done " + from.ID + " --activate " + to.ID},
+		{"the opened box by title", "epic done", []string{from.ID}, activate("to"), "furrow epic done " + from.ID + " --activate"},
+		{"the closed box by title", "epic done", []string{"from"}, activate(to.ID), "furrow epic done --activate " + to.ID},
+		{"free text shaped like an operand", "note", []string{from.ID, "--see=" + to.ID}, nil, "furrow note " + from.ID},
+	} {
+		if got, want := autoCommitMessage(c.cmd, a.targetedID, c.args, c.operands), ":card_file_box:(board)= "+c.want; got != want {
+			t.Errorf("%s: subject = %q, want %q", c.name, got, want)
+		}
 	}
 }

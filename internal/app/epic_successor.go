@@ -132,6 +132,17 @@ func (s *SuccessorSuggest) uncoveredRepos(repos []string, epics []core.Epic) []s
 	if e := core.EpicsByID(epics)[s.ID]; e != nil {
 		covers = e.Repos
 	}
+	return reposOutside(repos, covers)
+}
+
+// ReposOutside is the subset of repos (the closed box's) the opened box does
+// not span: the freed slots `epic done --activate` leaves to done's own
+// proposals, the plan and then the previous box.
+func ReposOutside(repos []string, opened *core.Epic) []string {
+	return reposOutside(repos, opened.Repos)
+}
+
+func reposOutside(repos, covers []string) []string {
 	var out []string
 	for _, r := range repos {
 		if !anyRepoMatch(covers, []string{r}) {
@@ -150,6 +161,21 @@ func (a *App) UncoveredRepos(s *SuccessorSuggest, repos []string) []string {
 		return nil
 	}
 	return s.uncoveredRepos(repos, epics)
+}
+
+// SuccessorSpans reports whether the box s names spans one of repos: whether
+// the plan speaks for any of those freed slots at all. A nil suggestion and a
+// missing box span none.
+func (a *App) SuccessorSpans(s *SuccessorSuggest, repos []string) bool {
+	if s == nil {
+		return false
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return false
+	}
+	e := core.EpicsByID(epics)[s.ID]
+	return e != nil && anyRepoMatch(e.Repos, repos)
 }
 
 // NextUp is brief's "nothing active, but a plan says what opens next": the

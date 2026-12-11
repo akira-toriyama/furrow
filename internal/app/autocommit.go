@@ -25,6 +25,16 @@ type AutoCommitResult struct {
 	Warnings        []string // best-effort skips/failures, one line each, for stderr
 }
 
+// FlagOperand is a set flag whose value is an operand of its command, as a
+// positional arg is (`epic done --activate <next>` names the box it opens).
+// It travels apart from the positional args: folded into them as
+// `--<flag>=<value>`, free text of that shape after `--` (`note <id> --
+// --see=<id>`) would read as an operand.
+type FlagOperand struct {
+	Flag  string // the flag's name, without its dashes
+	Value string
+}
+
 // AutoCommitFlush git-commits the board's .furrow/ after a SUCCESSFUL mutating
 // command, when this board opted into autocommit (the user-config [[board]]
 // `autocommit = true` key; a per-machine choice, never the board's committed
@@ -52,7 +62,7 @@ type AutoCommitResult struct {
 //
 // It NEVER fetches or pushes; multi-machine convergence stays `furrow sync`'s
 // job. autocommit is a LOCAL backup/undo guarantee.
-func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string) *AutoCommitResult {
+func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string, operands []FlagOperand) *AutoCommitResult {
 	res := &AutoCommitResult{}
 	if !a.AutoCommit {
 		return res
@@ -125,7 +135,9 @@ func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string) *A
 	// syncs do: the same bounded backoff, and a race lost outright (the other
 	// writer's commit already carries these paths) is silent — the change is
 	// published either way.
-	commit := func() error { return r.Commit(ctx, autoCommitMessage(cmd, a.targetedID, args), commitPaths...) }
+	commit := func() error {
+		return r.Commit(ctx, autoCommitMessage(cmd, a.targetedID, args, operands), commitPaths...)
+	}
 	switch err := retryTransient(commit, func(d time.Duration) error { return a.ctxSleep(ctx, d) }, defaultConcurrentWait, r.Toplevel()); {
 	case errors.Is(err, gitrepo.ErrNothingToCommit):
 		return res
@@ -230,13 +242,24 @@ func (a *App) targetedID(arg string) bool {
 // (never a note's or title's free text) — judged by isID, the board's own id
 // patterns for tasks AND boxes, since a `t-` prefix test read the title word
 // "t-shirt" as an id and no epic id at all — capped so a bulk `done t-a t-b …`
-// never bloats the subject line.
-func autoCommitMessage(cmd string, isID func(string) bool, args []string) string {
+// never bloats the subject line. A flag operand follows the positional ids as
+// `--<flag> <id>`, never bare: bare, the box `epic done --activate` opens
+// would read as a second box closed. One whose value is no id (a box named by
+// its title) is echoed as the flag alone, so the subject never reads as the
+// command without it.
+func autoCommitMessage(cmd string, isID func(string) bool, args []string, operands []FlagOperand) string {
 	subject := "furrow " + cmd
 	var ids []string
 	for _, arg := range args {
 		if isID(arg) {
 			ids = append(ids, arg)
+		}
+	}
+	for _, op := range operands {
+		if isID(op.Value) {
+			ids = append(ids, "--"+op.Flag+" "+op.Value)
+		} else {
+			ids = append(ids, "--"+op.Flag)
 		}
 	}
 	const maxIDs = 5

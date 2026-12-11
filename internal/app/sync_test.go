@@ -914,7 +914,7 @@ func TestAutoCommitSkipsMidOperation(t *testing.T) {
 	if _, err := a.Add("task one", AddOpts{}); err != nil {
 		t.Fatal(err) // the mutation itself must survive
 	}
-	res := a.AutoCommitFlush(context.Background(), "add", nil)
+	res := a.AutoCommitFlush(context.Background(), "add", nil, nil)
 	if !res.Attempted || res.Committed {
 		t.Fatalf("flush must attempt and skip: %+v", res)
 	}

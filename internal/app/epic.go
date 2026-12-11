@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -664,38 +665,54 @@ func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDe
 	if target == nil {
 		return nil, nil, nil, core.NotFound(id)
 	}
-	if !target.IsOpen() {
-		return nil, nil, nil, core.Validationf(id, "epic %s is closed — run `furrow epic reopen %s` first", id, id)
+	if openDeps, err = a.activationCheck(target, epics); err != nil {
+		return nil, nil, nil, err
 	}
-	if len(target.Repos) == 0 {
-		return nil, nil, nil, core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less box would bypass the one-active-per-repo rule", id, id)
-	}
-	openDeps = openEpicDeps(target, epics)
 	if target.Active {
 		// Idempotent: re-activating the open box is a no-op, not an error.
 		b := *target
 		return &b, target, openDeps, nil
 	}
-	if err := a.checkRepoSlots(target, epics); err != nil {
-		return nil, nil, nil, err
-	}
-
-	// The activation record is written INSIDE the mutation, before the shard
-	// lands — EpicNote's shape. Written after it, a failed append returned an
-	// error with Active already true, and the body is the only record
-	// PreviousActiveSuggest and sync's publishedSwitches read, so the box was
-	// open with its "previous" lost for good (t-5n2x).
-	before, after, err = a.mutateEpicLoaded(target, true, func(e *core.Epic) error {
-		if err := a.recordSwitch(id, reason); err != nil {
-			return err
-		}
-		e.Active = true
-		return nil
-	}, nil)
+	before, after, err = a.mutateEpicLoaded(target, true, a.activateFn(a.Clock.Now(), reason), nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return before, after, openDeps, nil
+}
+
+// activationCheck is the one judgment of whether target may be activated
+// against epics: EpicActivate's on the board as loaded, EpicDoneActivate's on
+// the board as it will stand after its close — so the two refuse exactly
+// alike. openDeps is the warning payload, never a refusal. An already-active
+// target skips the slot check, as the idempotent no-op it is.
+func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []string, err error) {
+	id := target.ID
+	if !target.IsOpen() {
+		return nil, core.Validationf(id, "epic %s is closed — run `furrow epic reopen %s` first", id, id)
+	}
+	if len(target.Repos) == 0 {
+		return nil, core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less box would bypass the one-active-per-repo rule", id, id)
+	}
+	openDeps = openEpicDeps(target, epics)
+	if target.Active {
+		return openDeps, nil
+	}
+	return openDeps, a.checkRepoSlots(target, epics)
+}
+
+// activateFn is the activation's mutation. The record is written INSIDE it,
+// before the shard lands — EpicNote's shape. Written after it, a failed
+// append returned an error with Active already true, and the body is the only
+// record PreviousActiveSuggest and sync's publishedSwitches read, so the box
+// was open with its "previous" lost for good (t-5n2x).
+func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
+	return func(e *core.Epic) error {
+		if err := a.recordSwitch(e.ID, reason, at); err != nil {
+			return err
+		}
+		e.Active = true
+		return nil
+	}
 }
 
 // checkRepoSlots refuses an activation that would give a repo two active boxes,
@@ -753,12 +770,20 @@ func heldSlots(target *core.Epic, epics []core.Epic) map[string]string {
 // these lines back as the activation log (switchLineRe, for
 // PreviousActiveSuggest and sync's publishedSwitches), so a line hand-written
 // in the same shape counts as an activation too.
-func (a *App) recordSwitch(id, reason string) error {
-	line := a.Clock.Now().UTC().Format(switchStampLayout) + " activated"
+func (a *App) recordSwitch(id, reason string, at time.Time) error {
+	return a.appendBody(id, stampedLine(at, "activated", reason))
+}
+
+// stampedLine is the body record's one shape, "<stamp> <event>[ — <reason>]"
+// in switchStampLayout: recordSwitch's `activated`, and the `closed` line
+// `epic done --activate --reason` leaves on the box it closes (which no
+// reader parses: switchLineRe matches `activated` only).
+func stampedLine(at time.Time, event, reason string) string {
+	line := at.UTC().Format(switchStampLayout) + " " + event
 	if r := strings.TrimSpace(reason); r != "" {
 		line += " — " + r
 	}
-	return a.appendBody(id, line)
+	return line
 }
 
 // EpicNote appends text as a new paragraph to an EPIC's body AND stamps the
@@ -925,21 +950,149 @@ func (a *App) EpicDeactivate(ref string) (*core.Epic, *core.Epic, error) {
 // kept its flag would hold its repos' slots forever and nothing could be opened
 // after it.
 //
-// It deliberately does NOT open the next box. Choosing what to work on is the
+// It deliberately does NOT pick the next box. Choosing what to work on is the
 // one judgement here that is genuinely the human's; furrow does the bookkeeping,
 // PROPOSES (SuccessorSuggest for the declared plan, PreviousActiveSuggest for
 // the computed return), and then `furrow lint`'s epic-no-active nags until a
-// person decides.
+// person decides. A person who has already decided names the box:
+// EpicDoneActivate.
 func (a *App) EpicDone(ref string) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpic(ref, func(e *core.Epic) error {
 		if !e.IsOpen() {
 			return core.Validationf(e.ID, "epic %s is already closed", e.ID)
 		}
-		now := a.Clock.Now()
-		e.Closed = &now
-		e.Active = false
+		closeFn(a.Clock.Now())(e)
 		return nil
 	})
+}
+
+// closeFn is the one definition of a close. EpicDoneActivate judges its
+// activation on a board closed with it and then writes the close with it, so
+// the board it judged is the board the close leaves.
+func closeFn(at time.Time) func(*core.Epic) {
+	return func(e *core.Epic) {
+		e.Closed = &at
+		e.Active = false
+	}
+}
+
+// DoneActivate is EpicDoneActivate's result: each box as it stood before its
+// write and after it, and the deps the opened box still waits on — the
+// warning EpicActivate returns, computed after the close.
+type DoneActivate struct {
+	ClosedBefore, Closed *core.Epic
+	OpenedBefore, Opened *core.Epic
+	OpenDeps             []string
+}
+
+// EpicDoneActivate is `epic done <ref> --activate <next>`: the close and the
+// switch one human decision made together, as one command — any open box,
+// the declared successor or not.
+//
+// Every refusal either half can meet is judged BEFORE the first byte lands,
+// on one snapshot: the close's (already closed), naming the closing box as
+// its own next, the activation's (activationCheck) on the board as it will
+// stand after the close — so a box sharing the closed one's repo can take the
+// slot it frees, and a dep on the closed box no longer counts as open — and
+// the session guard on the repos of each box it will write. A refused switch
+// therefore leaves both boxes as they were, never one closed with nothing
+// opened. The close lands first, so no instant holds two active boxes for one
+// repo; an already-active next box is activate's idempotent no-op — no write,
+// no record, nothing to guard.
+//
+// reason is stamped with the close's instant: `<stamp> closed — <reason>` on
+// the closed box, and recordSwitch's line on the opened one unless it was
+// already active (no switch, so no record). Without a reason the closed box
+// gets no line, as `epic done` writes none.
+func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	closeID, err := a.resolveEpicIn(ref, epics)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(next) == "" {
+		return nil, core.Validationf(closeID, "--activate needs the box to open next")
+	}
+	openID, err := a.resolveEpicIn(next, epics)
+	if err != nil {
+		return nil, err
+	}
+	closing, target := findEpic(epics, closeID), findEpic(epics, openID)
+	if closing == nil {
+		return nil, core.NotFound(closeID)
+	}
+	if target == nil {
+		return nil, core.NotFound(openID)
+	}
+	if openID == closeID {
+		return nil, core.Validationf(closeID, "--activate names %s, the box being closed — name the box to open next", closeID)
+	}
+	if !closing.IsOpen() {
+		// The hint names `epic activate` only when the next box passes that
+		// command's own checks on this board, which the closed box no longer
+		// changes; the session guard is judged when the command runs.
+		msg := fmt.Sprintf("epic %s is already closed", closeID)
+		if _, err := a.activationCheck(target, epics); err == nil {
+			if target.Active {
+				msg += fmt.Sprintf(", and %s is already active — there is no switch to make", openID)
+			} else {
+				msg += fmt.Sprintf(" — `furrow epic activate %s` opens %s on its own", openID, openID)
+			}
+		}
+		return nil, core.Validationf(closeID, "%s", msg)
+	}
+	now := a.Clock.Now()
+	afterClose := slices.Clone(epics)
+	for i := range afterClose {
+		if afterClose[i].ID == closeID {
+			closeFn(now)(&afterClose[i])
+		}
+	}
+	openDeps, err := a.activationCheck(findEpic(afterClose, openID), afterClose)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.guardRepos(closeID, closing.Repos, ""); err != nil {
+		return nil, err
+	}
+	if !target.Active {
+		if err := a.guardRepos(openID, target.Repos, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	res := &DoneActivate{OpenDeps: openDeps}
+	res.ClosedBefore, res.Closed, err = a.mutateEpicLoaded(closing, false, func(e *core.Epic) error {
+		if strings.TrimSpace(reason) != "" {
+			if err := a.appendBody(e.ID, stampedLine(now, "closed", reason)); err != nil {
+				return err
+			}
+		}
+		closeFn(now)(e)
+		return nil
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if target.Active {
+		b := *target
+		res.OpenedBefore, res.Opened = &b, target
+		return res, nil
+	}
+	res.OpenedBefore, res.Opened, err = a.mutateEpicLoaded(target, true, a.activateFn(now, reason), nil)
+	if err != nil {
+		// Every refusal was judged above, so this is a failed write: name the
+		// state it left and the command that finishes the switch.
+		prefix := fmt.Sprintf("%s closed, but opening %s failed — `furrow epic activate %s` finishes the switch: ", closeID, openID, openID)
+		if ce := core.AsError(err); ce != nil {
+			return nil, ce.WithPrefixf("%s", prefix)
+		}
+		return nil, fmt.Errorf("%s%w", prefix, err)
+	}
+	return res, nil
 }
 
 // EpicReopen clears a closed box's Closed stamp — the inverse of EpicDone, for
