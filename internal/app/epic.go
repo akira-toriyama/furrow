@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -787,12 +788,19 @@ func (a *App) recordReason(id, event, reason string, at time.Time) error {
 	return a.appendBody(id, stampedLine(at, event, reason))
 }
 
+// lineBreakRun is a run of the characters that end a line in a reason.
+var lineBreakRun = regexp.MustCompile(`[\r\n]+`)
+
 // stampedLine is the body record's one shape, "<stamp> <event>[ — <reason>]"
 // in switchStampLayout: recordSwitch's `activated`, and recordReason's
-// `closed` and `deactivated`.
+// `closed` and `deactivated`. Each run of line breaks in the reason becomes
+// one space, and every other character is kept as written (a reason in
+// Japanese keeps its full-width spaces). The activation log splits a body on
+// "\n", so a line break would put the rest of the reason on a line of its
+// own, and one shaped like `<stamp> activated` would read as an activation.
 func stampedLine(at time.Time, event, reason string) string {
 	line := at.UTC().Format(switchStampLayout) + " " + event
-	if r := strings.TrimSpace(reason); r != "" {
+	if r := strings.TrimSpace(lineBreakRun.ReplaceAllString(reason, " ")); r != "" {
 		line += " — " + r
 	}
 	return line

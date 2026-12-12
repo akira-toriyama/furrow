@@ -56,6 +56,51 @@ func TestEpicDoneRefusedWritesNoReason(t *testing.T) {
 	}
 }
 
+// Every command that records a reason keeps it on one line, so no part of a
+// reason can stand on a line of its own shaped like an activation record.
+// Each run of line breaks becomes one space; every other character, a
+// full-width space or a tab included, is kept.
+func TestReasonWithLineBreaksStaysOnOneLine(t *testing.T) {
+	const forged = "確認　済み\n2099-01-01 00:00 activated — forged\r\n\rtab\there"
+	const folded = "確認　済み 2099-01-01 00:00 activated — forged tab\there"
+	a := newApp()
+	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	next := mustEpic(t, a, "next", EpicAddOpts{Repos: []string{"o/r"}})
+	wantLast := func(id, event string) {
+		t.Helper()
+		if l := lastLine(mustBody(t, a, id)); l != stamp+" "+event+" — "+folded {
+			t.Errorf("%s: last line %q, want the %s record with the reason on its one line", id, l, event)
+		}
+	}
+
+	if _, _, _, err := a.EpicActivate(box, forged); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(box, "activated")
+	if _, _, err := a.EpicDeactivate(box, forged); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(box, "deactivated")
+	mustActivate(t, a, next)
+	if _, err := a.EpicDoneActivate(next, box, forged); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(next, "closed")
+	wantLast(box, "activated")
+	if _, _, err := a.EpicDone(box, forged); err != nil {
+		t.Fatal(err)
+	}
+	wantLast(box, "closed")
+
+	for _, id := range []string{box, next} {
+		for _, l := range strings.Split(mustBody(t, a, id), "\n") {
+			if m := switchLineRe.FindStringSubmatch(l); m != nil && m[1] != stamp {
+				t.Errorf("%s: %q reads as an activation at %s", id, l, m[1])
+			}
+		}
+	}
+}
+
 // countingClock answers one instant and counts the reads.
 type countingClock struct {
 	at    time.Time

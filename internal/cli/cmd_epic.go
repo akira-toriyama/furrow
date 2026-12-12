@@ -579,7 +579,9 @@ func newEpicActivateCmd() *cobra.Command {
 			"RECORDS instead: the switch is appended to the epic's body as a\n" +
 			"`YYYY-MM-DD HH:MM activated[ — reason]` line, the time in UTC, and\n" +
 			"`furrow sync` surfaces it, so a misread instruction shows up in the same\n" +
-			"session rather than weeks later. Pass --reason to say who asked and why.\n\n" +
+			"session rather than weeks later. Pass --reason to say who asked and why;\n" +
+			"each run of line breaks in it becomes one space, so the record stays\n" +
+			"one line.\n\n" +
 			"An epic still waiting on open deps (`furrow epic dep`) activates with a\n" +
 			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
 			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
@@ -621,7 +623,8 @@ func newEpicDeactivateCmd() *cobra.Command {
 			"that was not active is left as it was, with no line — no switch, so no\n" +
 			"record, as `epic activate` writes none for a box already active. The\n" +
 			"line is not an activation record: the previous suggestion reads\n" +
-			"`activated` lines only.",
+			"`activated` lines only. As on `epic activate`, each run of line breaks\n" +
+			"in the reason becomes one space.",
 		Example: "  furrow epic deactivate e-k3m9p\n" +
 			"  furrow epic deactivate e-k3m9p --reason \"user: k3m9p waits for the release\"",
 		Args: cobra.ExactArgs(1),
@@ -707,7 +710,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"closed box's body gets a `YYYY-MM-DD HH:MM closed — <reason>` line, the\n" +
 			"time in UTC, and beside --activate the opened box gets the line `epic\n" +
 			"activate --reason` writes — none when it was already active, as `epic\n" +
-			"activate` writes none then. A refused close writes neither.",
+			"activate` writes none then. A refused close writes neither. As on `epic\n" +
+			"activate`, each run of line breaks in the reason becomes one space.",
 		Example: "  furrow epic done e-k3m9p\n" +
 			"  furrow epic done e-k3m9p --reason \"user: k3m9p is finished\"\n" +
 			"  furrow epic done e-k3m9p --activate e-a1b2c --reason \"user: k3m9p is finished; a1b2c next\"",
