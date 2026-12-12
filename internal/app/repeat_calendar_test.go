@@ -159,7 +159,7 @@ func TestOccurrenceInheritsTheEpicEvenWhenItIsClosed(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	eid := mustEpic(t, a, "box", EpicAddOpts{})
 	pred := mustAddRepeating(t, a, "水やり", "2026-03-01", "daily", AddOpts{Epic: eid})
-	if _, _, err := a.EpicDone(eid); err != nil {
+	if _, _, err := a.EpicDone(eid, ""); err != nil {
 		t.Fatalf("epic done: %v", err)
 	}
 

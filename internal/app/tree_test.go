@@ -46,7 +46,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 	if _, _, _, err := a.EpicSet(pinned, EpicSetOpts{Pinned: &on}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDone(closed); err != nil {
+	if _, _, err := a.EpicDone(closed, ""); err != nil {
 		t.Fatal(err)
 	}
 

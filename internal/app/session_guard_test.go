@@ -408,4 +408,14 @@ func TestSessionGuardCoversEpicWrites(t *testing.T) {
 	if _, _, _, err := a.EpicSet(other.ID, EpicSetOpts{Title: &title}); err != nil {
 		t.Fatalf("a box in an unoccupied repo edits freely: %v", err)
 	}
+	// A refused close or deactivation leaves no reason line in the body.
+	offGuard(a, func() { mustActivate(t, a, box.ID) })
+	body := mustBody(t, a, box.ID)
+	_, _, err = a.EpicDeactivate(box.ID, "why")
+	wantSessionBusy(t, err, box.ID)
+	_, _, err = a.EpicDone(box.ID, "why")
+	wantSessionBusy(t, err, box.ID)
+	if got := mustBody(t, a, box.ID); got != body {
+		t.Errorf("a refused close or deactivation wrote the body:\n%q\nwant\n%q", got, body)
+	}
 }

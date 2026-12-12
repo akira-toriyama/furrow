@@ -184,7 +184,7 @@ func TestEpicDoneActivateRefusalsWriteNothing(t *testing.T) {
 	free := mustEpic(t, a, "free", EpicAddOpts{Repos: []string{"o/z"}})
 	mustActivate(t, a, from)
 	mustActivate(t, a, third)
-	if _, _, err := a.EpicDone(shut); err != nil {
+	if _, _, err := a.EpicDone(shut, ""); err != nil {
 		t.Fatal(err)
 	}
 

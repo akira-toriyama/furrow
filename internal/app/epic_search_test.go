@@ -31,7 +31,7 @@ func TestEpicSearchFields(t *testing.T) {
 	meta := mustEpic(t, a, "box c", EpicAddOpts{Meta: map[string]string{"origin": "otter-triage"}})
 	body := mustEpic(t, a, "box d", EpicAddOpts{Body: "# box d\n\nthe river otter returns\n"})
 	closed := mustEpic(t, a, "the otter was shipped", EpicAddOpts{})
-	if _, _, err := a.EpicDone(closed); err != nil {
+	if _, _, err := a.EpicDone(closed, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustEpic(t, a, "unrelated", EpicAddOpts{Body: "# unrelated\n\nbeaver\n"})
@@ -69,7 +69,7 @@ func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 	for _, title := range []string{"otter one", "otter two", "otter three"} {
 		ids = append(ids, mustEpic(t, a, title, EpicAddOpts{Repos: []string{"me/a"}}))
 	}
-	if _, _, err := a.EpicDone(ids[0]); err != nil {
+	if _, _, err := a.EpicDone(ids[0], ""); err != nil {
 		t.Fatal(err)
 	}
 	mustActivate(t, a, ids[2])

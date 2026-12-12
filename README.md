@@ -266,7 +266,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
 | `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, anchor day, successor, or its standing/pinned declarations | `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-successor`, `--goal`, `--meta`, `--pinned`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--standing`, `--successor`, `--title`, `--yes` |
 | `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--reason` |
-| `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | — |
+| `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | `--reason` |
 | `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the box you name) | `--activate`, `--reason` |
 | `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
 | `epic dep <epic> [<dep-epic>...]` | Add/remove an epic's deps (open after those close), or list them both ways with --list | `--list`, `--rm` |

@@ -213,7 +213,7 @@ func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
 	old := mustEpic(t, a, "old focus elsewhere", EpicAddOpts{Repos: []string{"o/other"}})
 	mustActivate(t, a, old)
-	if _, _, err := a.EpicDeactivate(old); err != nil {
+	if _, _, err := a.EpicDeactivate(old, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustSetSuccessor(t, a, ea, eb)
@@ -262,7 +262,7 @@ func TestBriefNextUpNamesTheDeclaredSuccessor(t *testing.T) {
 	if b, _ := a.Brief(QueryOpts{Repo: "o/other"}, 5, 0); b.NextUp == nil || b.NextUp.ID != ed {
 		t.Errorf("next_up in o/other = %+v, want %s", b.NextUp, ed)
 	}
-	if _, _, err := a.EpicDeactivate(eb); err != nil {
+	if _, _, err := a.EpicDeactivate(eb, ""); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := a.Brief(QueryOpts{Repo: "o/r"}, 5, 0); b.NextUp != nil && b.NextUp.ID == ed {

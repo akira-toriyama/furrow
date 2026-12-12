@@ -91,7 +91,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	next := mustEpic(t, a, "next box", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, first)
 
-	_, after, err := a.EpicDone(first)
+	_, after, err := a.EpicDone(first, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 func TestEpicActivateRefusesAClosedBox(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, err := a.EpicDone(box); err != nil {
+	if _, _, err := a.EpicDone(box, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := a.EpicActivate(box, ""); err == nil {
@@ -331,7 +331,7 @@ func TestEpicReopen(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "oops box", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, box)
-	if _, _, err := a.EpicDone(box); err != nil {
+	if _, _, err := a.EpicDone(box, ""); err != nil {
 		t.Fatal(err)
 	}
 
