@@ -541,7 +541,7 @@ func TestFindAllTextAgreesWithFindText(t *testing.T) {
 }
 
 // The body's title H1 is the title again when it reads `# <title>` byte for
-// byte, a CRLF checkout's \r aside: once the title holds the term, no match
+// byte but for trailing \r characters: once the title holds the term, no match
 // whose text starts and ends on that line is listed, behind an occurrence's
 // back-link too, and white space a match runs on over does not count. A
 // heading that says something else stays listed, as do a match the title
@@ -573,6 +573,10 @@ func TestFindAllTextTitleEcho(t *testing.T) {
 			[]string{"title||fox den", "body||# fox den the fox sleeps", "body||the fox sleeps"}},
 		{"a CRLF checkout", "fox den", "# fox den\r\nthe fox sleeps\r\n", SubstringNeedle("fox"),
 			[]string{"title||fox den", "body||the fox sleeps"}},
+		{"a title ending in \\r", "fox den\r", "# fox den\r\nfox", SubstringNeedle("fox"),
+			[]string{"title||fox den", "body||fox"}},
+		{"a heading ending in two \\r", "fox den", "# fox den\r\r\nthe fox", SubstringNeedle("fox"),
+			[]string{"title||fox den", "body||the fox"}},
 		{"white space past the line", "fox den", "# fox den\n\n## Notes\nthe den", regex(`den\s*`),
 			[]string{"title||fox den", "body|## Notes|the den"}},
 		{"a white-space match at its end", "fox den", "# fox den\n\nbody", regex(`fox|\n\n`),

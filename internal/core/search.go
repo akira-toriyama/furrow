@@ -354,13 +354,14 @@ func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, err
 //
 // echo is "" or `# <title>`, the line a title Match already shows. When the
 // body's title H1 is exactly echo, byte for byte as app's retitleHeading and
-// renameHeading compare a heading with a title (a CRLF checkout's trailing
-// \r aside, as atxHeading reads it), a match whose text starts and ends on
-// that line (textStart, textLast) is not listed. findAll passes echo only
-// when the title holds n, so a hit keeps its first match, FindText's field.
-// A heading that says something else is text of its own and stays listed, as
-// does a match whose text runs on past the line: the title Match does not
-// show what it covers there.
+// renameHeading compare a heading with a title, except that trailing \r
+// characters on either side are ignored as atxHeading ignores them (a CRLF
+// checkout), a match whose text starts and ends on that line (textStart,
+// textLast) is not listed. findAll passes echo only when the title holds n,
+// so a hit keeps its first match, FindText's field. A heading that says
+// something else is text of its own and stays listed, as does a match whose
+// text runs on past the line: the title Match does not show what it covers
+// there.
 func bodyMatches(body string, n Needle, radius int, echo string) []Match {
 	locs := n.locate(body)
 	if len(locs) == 0 {
@@ -369,7 +370,7 @@ func bodyMatches(body string, n Needle, radius int, echo string) []Match {
 	title, titleText := titleLine(body)
 	headings := bodyHeadings(body, title)
 	skip := -1 // the line whose matches only repeat the title
-	if echo != "" && strings.TrimSuffix(titleText, "\r") == echo {
+	if echo != "" && strings.TrimRight(titleText, "\r") == strings.TrimRight(echo, "\r") {
 		skip = title
 	}
 	var (

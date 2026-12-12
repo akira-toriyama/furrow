@@ -297,7 +297,7 @@ func newEpicSearchCmd() *cobra.Command {
 		Example: "  furrow epic search handover\n" +
 			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
 			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
-			"  furrow epic search handover --all-matches               # every hit line, under its headings\n" +
+			"  furrow epic search handover --all-matches               # each hit's matches, under their headings\n" +
 			"  furrow epic search sync -e e-k3m9p                       # only that epic",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

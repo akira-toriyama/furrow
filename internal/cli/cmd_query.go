@@ -910,7 +910,7 @@ func newSearchCmd() *cobra.Command {
 			"  furrow search sync -q 'is:open label:cli'   # only open cli-tagged hits\n" +
 			"  furrow search --regex '\\bB\\b'               # B standing alone, not inside BGM\n" +
 			"  furrow search --regex '2026-11-21|11/21'    # one date, two spellings\n" +
-			"  furrow search handover --all-matches       # every hit line, under its headings\n" +
+			"  furrow search handover --all-matches       # each hit's matches, under their headings\n" +
 			"  furrow search attach -r ''        # whole board, not just this repo\n" +
 			"  furrow search reslice --archived  # the retired tasks, not the hot board",
 		Args: cobra.MinimumNArgs(1),
