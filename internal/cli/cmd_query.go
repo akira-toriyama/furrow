@@ -861,19 +861,19 @@ func newSearchCmd() *cobra.Command {
 			"checklist or ref hit never reads the body. Several words are one literal\n" +
 			"phrase. An empty result is healthy (exit 0), not a miss — the same\n" +
 			"contract as ls/next/revisit.\n\n" +
-			"--all-matches lists every match in each hit, not only the first: the\n" +
+			"--all-matches lists each hit's matches, not only the first: the\n" +
 			"title, each checklist item and each ref that holds the term, then each\n" +
 			"body line a match starts on, under the Markdown heading path in force\n" +
 			"there (`## Plan B › ### Measured`; a match on a heading line ends the path\n" +
 			"with that heading). The body's own title heading is left out of every\n" +
 			"path. When that heading reads `# <title>` and the title holds the term, a\n" +
 			"match on the heading line is not listed, because the title's match shows\n" +
-			"the same text; a match that runs on into the next line is still listed. A\n" +
-			"`#` line inside a code fence is not a heading. A hit prints its id and title,\n" +
-			"then its matches, under one `field › path` line for each run of matches\n" +
-			"that share both; --json/--ndjson add a matches array of {field, headings,\n" +
-			"snippet}, headings always an array. The body is read even for a title\n" +
-			"hit. -n still counts tasks, not matches.\n\n" +
+			"the same text; a match whose text runs on into the next line is still\n" +
+			"listed. A `#` line inside a code fence is not a heading. A hit prints its\n" +
+			"id and title, then its matches, under one `field › path` line for each run\n" +
+			"of matches that share both; --json/--ndjson add a matches array of {field,\n" +
+			"headings, snippet}, headings always an array. The body is read even for a\n" +
+			"title hit. -n still counts tasks, not matches.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, still\n" +
 			"case-insensitive unless the pattern clears it with (?-i): `\\bB\\b` finds B\n" +
 			"standing alone rather than inside BGM (\\b is ASCII — beside kana, kanji or a\n" +
@@ -982,4 +982,4 @@ func newSearchCmd() *cobra.Command {
 const usageRegex = "read the term as an RE2 pattern (case-insensitive unless (?-i)) instead of a substring"
 
 // usageAllMatches is --all-matches's line on both searches.
-const usageAllMatches = "list every match in each hit, each body line under its heading path, not only the first"
+const usageAllMatches = "list each hit's matches, not only the first, each body line under its heading path"

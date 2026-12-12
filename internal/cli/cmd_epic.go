@@ -273,10 +273,12 @@ func newEpicSearchCmd() *cobra.Command {
 			"--all-matches, a title, goal or meta hit never reads the body. Several\n" +
 			"words are one literal phrase. An empty result is healthy (exit 0), not a\n" +
 			"miss.\n\n" +
-			"--all-matches lists every match in each hit, as on `furrow search`: the\n" +
-			"title, the goal and each meta line that holds the term, then each body\n" +
-			"line a match starts on, under the Markdown heading path in force there;\n" +
-			"--json/--ndjson add the matches array. -n still counts epics.\n\n" +
+			"--all-matches lists each hit's matches, as on `furrow search`: the title,\n" +
+			"the goal and each meta line that holds the term, then each body line a\n" +
+			"match starts on, under the Markdown heading path in force there. A match\n" +
+			"on the body's own title heading is left out when the heading reads\n" +
+			"`# <title>` and the title holds the term (`furrow search --help` has the\n" +
+			"rule). --json/--ndjson add the matches array. -n still counts epics.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, as on\n" +
 			"`furrow search`: case-insensitive unless the pattern clears it with (?-i),\n" +
 			"`.` stops at a newline, and a pattern that matches the empty string is\n" +

@@ -541,14 +541,18 @@ func TestFindAllTextAgreesWithFindText(t *testing.T) {
 }
 
 // The body's title H1 is the title again when it reads `# <title>` byte for
-// byte: once the title holds the term, no match that stays on that line is
-// listed, behind an occurrence's back-link too. A heading that says something
-// else stays listed, as do a match the title cannot hold and one that runs on
-// past the line.
+// byte, a CRLF checkout's \r aside: once the title holds the term, no match
+// whose text starts and ends on that line is listed, behind an occurrence's
+// back-link too, and white space a match runs on over does not count. A
+// heading that says something else stays listed, as do a match the title
+// cannot hold and one whose text runs on past the line.
 func TestFindAllTextTitleEcho(t *testing.T) {
-	runsPast, err := RegexNeedle(`fox|den\s+the`)
-	if err != nil {
-		t.Fatal(err)
+	regex := func(p string) Needle {
+		n, err := RegexNeedle(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
 	for _, c := range []struct {
 		name, title, body string
@@ -565,8 +569,14 @@ func TestFindAllTextTitleEcho(t *testing.T) {
 			[]string{"title||furrow: fox den", "body||# fox den", "body||the fox sleeps"}},
 		{"a term the title cannot hold", "fox den", "# fox den\nthe fox sleeps", SubstringNeedle("# fox"),
 			[]string{"body||# fox den"}},
-		{"a match running past the line", "fox den", "# fox den\nthe fox sleeps", runsPast,
+		{"a match running past the line", "fox den", "# fox den\nthe fox sleeps", regex(`fox|den\s+the`),
 			[]string{"title||fox den", "body||# fox den the fox sleeps", "body||the fox sleeps"}},
+		{"a CRLF checkout", "fox den", "# fox den\r\nthe fox sleeps\r\n", SubstringNeedle("fox"),
+			[]string{"title||fox den", "body||the fox sleeps"}},
+		{"white space past the line", "fox den", "# fox den\n\n## Notes\nthe den", regex(`den\s*`),
+			[]string{"title||fox den", "body|## Notes|the den"}},
+		{"a white-space match at its end", "fox den", "# fox den\n\nbody", regex(`fox|\n\n`),
+			[]string{"title||fox den"}},
 	} {
 		read := func() (string, error) { return c.body, nil }
 		tasks, err := FindAllText(&Task{Title: c.title}, c.n, read, 60)
