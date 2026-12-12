@@ -59,11 +59,18 @@ type taskPred func(*core.Task) (bool, error)
 // one read that unions two snapshots — stats' --since/--until window scans
 // the hot index and the archive in turn — and names the OTHER one: a ref that
 // snapshot knows is not refused by this pass, since the other pass answers it.
+// loadOther, when set, returns the snapshot the read does not scan (nil when
+// there is none), and loadEpics the epics; unset, the compiler loads each
+// itself, once per compile. A SearchRun sets both to its own snapshots: its
+// reads run on several goroutines, where a load of the compiler's own
+// (App.load) would race.
 type queryRead struct {
 	staleDays int
 	loadBody  func(string) (string, error)
 	archived  bool
 	wider     *core.Index
+	loadOther func() *core.Index
+	loadEpics func() ([]core.Epic, error)
 }
 
 // queryPred compiles a raw `-q` string against the loaded index, or returns
@@ -71,19 +78,8 @@ type queryRead struct {
 // (ls/next/revisit/stats/search) funnels through, so `-q` means the same thing
 // everywhere.
 func (a *App) queryPred(raw string, idx *core.Index, r queryRead) (taskPred, error) {
-	p, _, err := a.queryPredShared(raw, idx, r)
-	return p, err
-}
-
-// queryPredShared is queryPred plus the compiler's own cached body reader —
-// for a caller that reads bodies ITSELF after filtering (Search's snippet
-// scan): reading through the shared per-run cache keeps each body at ONE load
-// even when the query also carried a body term (`search -q body:x term` used
-// to pay two). The reader is nil when there is no query — with no compiler
-// there is no cache to share, and the caller's own loader is already single-read.
-func (a *App) queryPredShared(raw string, idx *core.Index, r queryRead) (taskPred, func(*core.Task) (string, error), error) {
 	if raw == "" {
-		return nil, nil, nil
+		return nil, nil
 	}
 	return a.compileQuery(raw, idx, r)
 }
@@ -103,6 +99,8 @@ type queryCompiler struct {
 	loadBody    func(string) (string, error)
 	archived    bool
 	wider       *core.Index
+	loadOther   func() *core.Index
+	loadEpics   func() ([]core.Epic, error)
 	doneIDs     map[string]bool
 	bodies      map[string]string
 	bodyErr     error
@@ -138,7 +136,7 @@ func (c *queryCompiler) body(t *core.Task) string {
 // an epic ref (epic:/anchor:) pays for the read.
 func (c *queryCompiler) epicList() ([]core.Epic, error) {
 	if !c.epicsLoaded {
-		epics, err := c.app.Store.LoadEpics()
+		epics, err := c.loadEpics()
 		if err != nil {
 			return nil, err
 		}
@@ -501,8 +499,8 @@ func (c *queryCompiler) whereElse(term query.Term, ids []string, extra map[strin
 
 // other returns the snapshot this read is NOT scanning: the union read's other
 // snapshot when the caller passed one (wider), else the archive under a live
-// read or the live board under an archived one, loaded once per compile and
-// only on a miss (a disk read); nil when there is none — an in-memory store
+// read or the live board under an archived one (loadOther), taken once per
+// compile and only on a miss; nil when there is none — an in-memory store
 // has no archive. A snapshot read resolves nothing there: it consults it to
 // SAY where a missed ref lives (whereElse), the way `show`'s not-found hints
 // at the archive. A union read (wider) resolves against both, findTask and
@@ -513,13 +511,7 @@ func (c *queryCompiler) other() *core.Index {
 	}
 	if !c.otherLoaded {
 		c.otherLoaded = true
-		if c.archived {
-			if hot, err := c.app.load(); err == nil {
-				c.otherIdx = hot
-			}
-		} else {
-			c.otherIdx = c.app.archiveIndex()
-		}
+		c.otherIdx = c.loadOther()
 	}
 	return c.otherIdx
 }
@@ -615,9 +607,8 @@ func stampTerm(err error, term query.Term, extra map[string]any) error {
 // resolves to no epic/repo/task) are exit-2 errors carrying a stable kebab id
 // and, where the input almost resolved, candidates. A nil predicate is
 // returned only with a non-nil error; an empty query compiles to a
-// match-everything predicate. The second return is the compiler's cached body
-// reader (see queryPredShared).
-func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, func(*core.Task) (string, error), error) {
+// match-everything predicate.
+func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, error) {
 	q, err := query.Parse(raw)
 	if err != nil {
 		e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
@@ -627,14 +618,22 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 			// underline the offending token without re-lexing the query.
 			e.Details = map[string]any{"term": pe.Term, "offset": pe.Offset}
 		}
-		return nil, nil, e
+		return nil, e
 	}
 
 	loadBody := r.loadBody
 	if loadBody == nil {
 		loadBody = a.Store.LoadBody
 	}
-	c := &queryCompiler{app: a, idx: idx, now: a.Clock.Now(), staleDays: r.staleDays, loadBody: loadBody, archived: r.archived, wider: r.wider}
+	loadOther := r.loadOther
+	if loadOther == nil {
+		loadOther = func() *core.Index { return a.otherIndex(r.archived) }
+	}
+	loadEpics := r.loadEpics
+	if loadEpics == nil {
+		loadEpics = a.Store.LoadEpics
+	}
+	c := &queryCompiler{app: a, idx: idx, now: a.Clock.Now(), staleDays: r.staleDays, loadBody: loadBody, archived: r.archived, wider: r.wider, loadOther: loadOther, loadEpics: loadEpics}
 	// Precompute shared derived state only when a term needs it.
 	for _, t := range q {
 		if t.Kind == query.State {
@@ -651,7 +650,7 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 	for _, term := range q {
 		p, err := c.compileTerm(term)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		preds = append(preds, p)
 	}
@@ -667,18 +666,7 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 		}
 		return true, nil
 	}
-	return pred, c.Body, nil
-}
-
-// Body is the compiler's cached body reader in error-returning form — the
-// per-run cache exposed to a caller that reads bodies after filtering, so a
-// body is loaded once whether the query, the caller, or both need it.
-func (c *queryCompiler) Body(t *core.Task) (string, error) {
-	b := c.body(t)
-	if c.bodyErr != nil {
-		return "", c.bodyErr
-	}
-	return b, nil
+	return pred, nil
 }
 
 // compileTerm builds one term's matcher, with Not already folded in.

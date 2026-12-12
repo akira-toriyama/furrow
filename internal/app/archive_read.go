@@ -214,6 +214,20 @@ func (a *App) archiveIndex() *core.Index {
 	return idx
 }
 
+// otherIndex is the snapshot a read of one task store does not scan: the hot
+// board under an archived read, else the archive; nil when it cannot be
+// loaded or there is none (an in-memory store has no archive).
+func (a *App) otherIndex(archived bool) *core.Index {
+	if !archived {
+		return a.archiveIndex()
+	}
+	idx, err := a.load()
+	if err != nil {
+		return nil
+	}
+	return idx
+}
+
 // archiveSnapshot loads the archive store's index and body loader for a union read — nil, nil, nil when the store is not
 // file-backed (no archive); a missing archive dir loads empty. Unlike
 // archiveIndex it reports a read failure, since a union read that silently

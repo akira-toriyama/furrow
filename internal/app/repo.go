@@ -163,6 +163,11 @@ func (a *App) DidYouMeanRepo(label string) error {
 	if err != nil {
 		return nil // the primary query already surfaced any load error
 	}
+	return a.didYouMeanRepoIn(idx, label)
+}
+
+// didYouMeanRepoIn is DidYouMeanRepo's guard over an index already loaded.
+func (a *App) didYouMeanRepoIn(idx *core.Index, label string) error {
 	for i := range idx.Tasks {
 		if slices.Contains(idx.Tasks[i].Labels, label) {
 			return nil // the label exists as a tag; the empty result is genuine
