@@ -372,7 +372,7 @@ func TestSearchAllMatches(t *testing.T) {
 		t.Errorf("%d body loads, want 3: one per candidate, the title hit's included, never two", cs.loads)
 	}
 	want := map[string][]string{
-		both.ID:   {"title||otter den", "body||# otter den", "body|## Plan|the otter swims", "body|## Plan|an otter dives"},
+		both.ID:   {"title||otter den", "body|## Plan|the otter swims", "body|## Plan|an otter dives"},
 		inBody.ID: {"body|## Log|an OTTER passed"},
 	}
 	if len(hits) != len(want) {
@@ -404,7 +404,7 @@ func TestSearchAllMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(capped) != 1 || len(capped[0].Matches) != 4 {
+	if len(capped) != 1 || len(capped[0].Matches) != 3 {
 		t.Errorf("-n 1 must keep one task with all its matches, got %+v", capped)
 	}
 }

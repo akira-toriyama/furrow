@@ -224,7 +224,6 @@ func TestEpicSearchAllMatches(t *testing.T) {
 		"goal||every otter is home",
 		"meta||kind=otter",
 		"meta||origin=otter-triage",
-		"body||# otter box",
 		"body|## Log|an otter came",
 		"body|## Log|## otter in code",
 	}

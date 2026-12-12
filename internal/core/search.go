@@ -262,8 +262,10 @@ type Match struct {
 
 // FindAllText is FindText listing every match rather than the first: each
 // shard field that holds n, in FindText's order, then one Match per body line
-// a match starts on (a regex match that spans lines counts on its first). The
-// body is always read. radius is a body excerpt's context on each side.
+// a match starts on (a regex match that spans lines counts on its first). When
+// the title holds n, the body's title H1 that reads `# <title>` is the title
+// again, and a match that stays on that line is not listed (bodyMatches' echo).
+// The body is always read. radius is a body excerpt's context on each side.
 func FindAllText(t *Task, n Needle, body func() (string, error), radius int) ([]Match, error) {
 	return findAll(taskTexts(t), n, body, radius)
 }
@@ -325,9 +327,15 @@ func findFirst(texts iter.Seq2[string, string], n Needle, body func() (string, e
 }
 
 func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, error), radius int) ([]Match, error) {
-	var out []Match
+	var (
+		out  []Match
+		echo string
+	)
 	for f, s := range texts {
 		if n.In(s) {
+			if f == FieldTitle {
+				echo = "# " + s
+			}
 			out = append(out, Match{Field: f, Snippet: strings.Join(strings.Fields(s), " ")})
 		}
 	}
@@ -335,7 +343,7 @@ func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, err
 	if err != nil {
 		return nil, err
 	}
-	return append(out, bodyMatches(b, n, radius)...), nil
+	return append(out, bodyMatches(b, n, radius, echo)...), nil
 }
 
 // bodyMatches is one Match per line of body that a match of n starts on, in
@@ -343,12 +351,25 @@ func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, err
 // starts on the foo line; one that starts on a heading line carries that
 // heading last in its path. The excerpt is drawn over every line the match
 // covers.
-func bodyMatches(body string, n Needle, radius int) []Match {
+//
+// echo is "" or `# <title>`, the line a title Match already shows. When the
+// body's title H1 is exactly echo, byte for byte as app's retitleHeading and
+// renameHeading compare a heading with a title, a match that starts and ends
+// on that line is not listed. findAll passes echo only when the title holds
+// n, so a hit keeps its first match, FindText's field. A heading that says
+// something else is text of its own and stays listed, as does a match that
+// runs on past the line: the title Match does not show what it covers there.
+func bodyMatches(body string, n Needle, radius int, echo string) []Match {
 	locs := n.locate(body)
 	if len(locs) == 0 {
 		return nil
 	}
-	headings := bodyHeadings(body)
+	title, titleText := titleLine(body)
+	headings := bodyHeadings(body, title)
+	skip := -1 // the line whose matches only repeat the title
+	if echo != "" && titleText == echo {
+		skip = title
+	}
 	var (
 		out        []Match
 		open       []bodyHeading // the path in force, shallowest first
@@ -366,6 +387,10 @@ func bodyMatches(body string, n Needle, radius int) []Match {
 		if line == last {
 			continue
 		}
+		stop := lineEnd(body, max(at, loc[1]-1))
+		if line == skip && stop == to {
+			continue
+		}
 		last = line
 		for ; next < len(headings) && headings[next].line <= line; next++ {
 			h := headings[next]
@@ -378,7 +403,6 @@ func bodyMatches(body string, n Needle, radius int) []Match {
 		for i, h := range open {
 			path[i] = h.text
 		}
-		stop := lineEnd(body, max(at, loc[1]-1))
 		snip := excerpt(body[from:stop], at-from, min(loc[1], stop)-from, radius, n.re != nil)
 		out = append(out, Match{Field: FieldBody, Headings: path, Snippet: snip})
 	}
@@ -410,9 +434,9 @@ type bodyHeading struct {
 
 // bodyHeadings lists body's ATX headings in line order. Fences are read
 // through eachProseLine, so a `## ` line inside a code block is not one, and
-// the title H1 is left out: every path would repeat it.
-func bodyHeadings(body string) []bodyHeading {
-	title := titleLine(body)
+// the title H1 (line title, -1 for none) is left out: every path would repeat
+// it.
+func bodyHeadings(body string, title int) []bodyHeading {
 	var hs []bodyHeading
 	eachProseLine(body, func(i int, line string) {
 		if i == title {
@@ -425,10 +449,10 @@ func bodyHeadings(body string) []bodyHeading {
 	return hs
 }
 
-// titleLine is the 0-based line of body's title H1, or -1, by app's
-// retitleHeading rule: the first line that is neither blank nor an
-// occurrence's `previous: [[id]]` link, when it begins "# ".
-func titleLine(body string) int {
+// titleLine is the 0-based line of body's title H1 and the line itself, or -1
+// and "", by app's retitleHeading rule: the first line that is neither blank
+// nor an occurrence's `previous: [[id]]` link, when it begins "# ".
+func titleLine(body string) (int, string) {
 	i := 0
 	for ln := range strings.SplitSeq(body, "\n") {
 		if _, prev := PreviousLink(ln); strings.TrimSpace(ln) == "" || prev {
@@ -436,11 +460,11 @@ func titleLine(body string) int {
 			continue
 		}
 		if strings.HasPrefix(ln, "# ") {
-			return i
+			return i, ln
 		}
 		break
 	}
-	return -1
+	return -1, ""
 }
 
 // atxHeading reads line as a CommonMark ATX heading: up to three spaces of

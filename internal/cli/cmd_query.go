@@ -865,8 +865,11 @@ func newSearchCmd() *cobra.Command {
 			"title, each checklist item and each ref that holds the term, then each\n" +
 			"body line a match starts on, under the Markdown heading path in force\n" +
 			"there (`## Plan B › ### Measured`; a match on a heading line ends the path\n" +
-			"with that heading). The body's own title heading is left out, and a `#`\n" +
-			"line inside a code fence is not a heading. A hit prints its id and title,\n" +
+			"with that heading). The body's own title heading is left out of every\n" +
+			"path. When that heading reads `# <title>` and the title holds the term, a\n" +
+			"match on the heading line is not listed, because the title's match shows\n" +
+			"the same text; a match that runs on into the next line is still listed. A\n" +
+			"`#` line inside a code fence is not a heading. A hit prints its id and title,\n" +
 			"then its matches, under one `field › path` line for each run of matches\n" +
 			"that share both; --json/--ndjson add a matches array of {field, headings,\n" +
 			"snippet}, headings always an array. The body is read even for a title\n" +

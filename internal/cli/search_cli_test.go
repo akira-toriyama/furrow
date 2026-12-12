@@ -261,7 +261,7 @@ func sameJSON(a, b any) bool {
 // otherwise unchanged; without the flag the key is absent.
 func TestSearchAllMatchesJSON(t *testing.T) {
 	initStore(t)
-	addTask(t, "otter den", "--body", "# otter den\n\n## Plan\nthe otter swims\n")
+	addTask(t, "otter den", "--body", "# otter den\n\nan otter, no section yet\n## Plan\nthe otter swims\n")
 
 	plainOut := mustRun(t, "--json", "search", "otter")
 	if strings.Contains(plainOut, `"matches"`) {
@@ -278,7 +278,7 @@ func TestSearchAllMatchesJSON(t *testing.T) {
 		t.Fatalf("want one hit each, got %d and %d", len(rows), len(plain))
 	}
 	matches := rows[0]["matches"]
-	want := `[{"field":"title","headings":[],"snippet":"otter den"},{"field":"body","headings":[],"snippet":"# otter den"},{"field":"body","headings":["## Plan"],"snippet":"the otter swims"}]`
+	want := `[{"field":"title","headings":[],"snippet":"otter den"},{"field":"body","headings":[],"snippet":"an otter, no section yet"},{"field":"body","headings":["## Plan"],"snippet":"the otter swims"}]`
 	if got, _ := json.Marshal(matches); string(got) != want {
 		t.Errorf("matches = %s\nwant      %s", got, want)
 	}
@@ -299,13 +299,13 @@ func TestSearchAllMatchesJSON(t *testing.T) {
 // that opens under the same field and path.
 func TestSearchAllMatchesText(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "otter den", "--body", "# otter den\n\n## Plan\nthe otter swims\nan otter dives\n## Log\n- otter seen\n")
+	id := addTask(t, "otter den", "--body", "# otter den\n\nan otter, no section yet\n## Plan\nthe otter swims\nan otter dives\n## Log\n- otter seen\n")
 	next := addTask(t, "river", "--body", "## Log\nan otter here\n")
 	want := id + "  otter den\n" +
 		"  title\n" +
 		"    otter den\n" +
 		"  body\n" +
-		"    # otter den\n" +
+		"    an otter, no section yet\n" +
 		"  body › ## Plan\n" +
 		"    the otter swims\n" +
 		"    an otter dives\n" +
