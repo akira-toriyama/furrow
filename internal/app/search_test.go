@@ -203,8 +203,8 @@ func newFSApp(t *testing.T) *App {
 }
 
 // The text a reschedule or a candidate drop has to find lives in checklist rows
-// and refs too (furrow-test drills: a `docs/<event>/2026-11-21/…` ref and a
-// checklist-only 「下見枠」 were invisible to search and pushed the session to
+// and refs too (furrow-usage-example drills: a `docs/<event>/2026-11-21/…` ref
+// and a checklist-only 「下見枠」 were invisible to search and pushed the session to
 // grep the shards). Search and -q free text walk the same four fields, title
 // first and body last, and a shard-field hit never reads the body.
 func TestSearchReachesChecklistAndRefs(t *testing.T) {

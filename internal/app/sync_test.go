@@ -1103,7 +1103,8 @@ func TestMachineSyncPathSkipsStagingFiles(t *testing.T) {
 // A deleted shard is a change sync must publish: `git add -- <gone path>`
 // refuses a file that no longer exists, so the first `furrow rm` (or a
 // rebuild that empties the store) killed every later sync with "pathspec did
-// not match any files" — the rebuild of furrow-test hit it on 2026-09-24.
+// not match any files" — the rebuild of furrow-usage-example hit it on
+// 2026-09-24.
 func TestSyncCommitsDeletedShards(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)

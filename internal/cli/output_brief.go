@@ -335,8 +335,8 @@ func hiddenByLane(hidden []app.HiddenLane) string {
 // outsideNextTag marks a due row next cannot hand out with the scope that keeps
 // it out (App's outsideNext): the band ignores the epic focus and the board's
 // repo scope while next obeys both, and a pick the band offered that next never
-// listed read as a contradiction until the row said why (t-b8dg, furrow-test
-// drill 7 orient#4). Rows next can reach stay unmarked.
+// listed read as a contradiction until the row said why (t-b8dg,
+// furrow-usage-example drill 7 orient#4). Rows next can reach stay unmarked.
 func outsideNextTag(b *app.BriefData, id string) string {
 	if why := b.OutsideNext[id]; why != "" {
 		return "outside next: " + why

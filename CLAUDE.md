@@ -157,8 +157,9 @@ OLDER board is READ-ONLY: `schema-upgrade-required`) — docs/architecture.md's
 2026-07-13 outage it answers is recorded in docs/non-goals.md). **The only raiser is `furrow
 upgrade`**, a **flag day** whose order (release, bump every pin, THEN upgrade)
 is docs/architecture.md's "`furrow upgrade`" section — run it on the `projects`
-board AND on `akira-toriyama/furrow-test` (README links it as the worked
-example; a stale one is read-only for the reader who follows the link).
+board AND on `akira-toriyama/furrow-usage-example` (README links it as the
+worked example; a stale one is read-only for the reader who follows the link).
+That repo was named `furrow-test` until 2026-12-12.
 
 ## Conventions
 

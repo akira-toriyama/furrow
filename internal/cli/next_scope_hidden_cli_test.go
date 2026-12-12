@@ -6,10 +6,10 @@ import (
 )
 
 // t-ga1k: the active-epic scope is `next`'s definition, but the root contract
-// (a read never narrows silently) still holds for it — on the furrow-test
-// board the scope hid four actionable tasks, one of them the best pick, and
-// two independent sessions read the scoped rows as the whole actionable set.
-// The count rides stderr; stdout stays the scoped rows.
+// (a read never narrows silently) still holds for it — on the
+// furrow-usage-example board the scope hid four actionable tasks, one of them
+// the best pick, and two independent sessions read the scoped rows as the whole
+// actionable set. The count rides stderr; stdout stays the scoped rows.
 func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	initStore(t)
 	focus := addEpic(t, "focus box", "--repo", "o/r")

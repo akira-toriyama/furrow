@@ -179,8 +179,9 @@ func TestFormatDue(t *testing.T) {
 // due-inversion: a dated task waiting on a dep promised LATER than itself. One
 // finding per task naming every such dep; the skip set silences both ends of
 // the edge (a done or parked date is not a live promise) and an undated dep
-// says nothing. The seed of the furrow-test board carried one such edge until
-// a rebuild found it by hand (t-fejrz → t-ehf4f) — the case this check is for.
+// says nothing. The seed of the furrow-usage-example board carried one such
+// edge until a rebuild found it by hand (t-fejrz → t-ehf4f) — the case this
+// check is for.
 func TestDueInversionProblems(t *testing.T) {
 	mar10 := time.Date(2026, 3, 10, 12, 0, 0, 0, jst).UTC()
 	mar15 := time.Date(2026, 3, 15, 12, 0, 0, 0, jst).UTC()

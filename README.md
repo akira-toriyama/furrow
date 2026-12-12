@@ -341,7 +341,7 @@ furrow needs no MCP server and no plugin — the plain CLI **is** the agent inte
 
 **The contract is `furrow --help`**, printed by the binary rather than kept here: `bodies/*.md` are yours to edit, every shard and `meta.json` is furrow's (never hand-edit them), the exit codes, the stderr error envelope (branch on its `kind` — a closed vocabulary `furrow vocab error-kinds` prints — on `retryable`, and on `candidates` when an input almost resolved; never on the message), the JSON shapes, the one list of destructive operations that preview unless `--yes`, and the two schema-gate kinds. Each command's `--help` carries the rest — `furrow board --json` as the write pre-flight (`writable` / `schema_state`), `edit --body` and `note` for body writes that keep `updated` honest, `show <id>... --no-body` for a lean batch read.
 
-**Read a board at working scale before writing one: [furrow-test](https://github.com/akira-toriyama/furrow-test).** A hundred tasks in five boxes with 181 dependency edges, plus the logs of fresh sessions acting on it read-only (its `docs/drills.md`) — where a real board trips an agent, and what removed each trip.
+**Read a board at working scale before writing one: [furrow-usage-example](https://github.com/akira-toriyama/furrow-usage-example).** A hundred tasks in five boxes with 181 dependency edges, plus the logs of fresh sessions acting on it read-only (its `docs/drills.md`) — where a real board trips an agent, and what removed each trip.
 
 ### CI: auto-update a tracker from PRs
 

@@ -116,9 +116,9 @@ func TestCLIAddBatchFromFileHumanTable(t *testing.T) {
 
 // A batch line that names its own epic is the `-e` case: nothing was
 // inherited, so the note must name only the lines that carried no epic — and
-// stay silent when every line filed itself. Caught rebuilding furrow-test:
-// 100 lines, each with an epic, printed "filed under active epic <last
-// line's box> (inherited)".
+// stay silent when every line filed itself. Caught rebuilding
+// furrow-usage-example: 100 lines, each with an epic, printed "filed under
+// active epic <last line's box> (inherited)".
 func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 	initStore(t)
 	var box struct {

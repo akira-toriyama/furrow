@@ -128,11 +128,11 @@ func TestLintDueIgnoresEpicScope(t *testing.T) {
 	}
 }
 
-// The remedy follows the lane (t-8dtm, furrow-test drills 3 and 4): a task
-// parked in a terminal lane is not being worked, so "do it" is the one remedy
-// that is wrong there — its date is a reminder to chase whoever it waits on —
-// while an open lane is offered the work itself. Both name the close, because
-// a finished wait is closed from where it sits.
+// The remedy follows the lane (t-8dtm, furrow-usage-example drills 3 and 4): a
+// task parked in a terminal lane is not being worked, so "do it" is the one
+// remedy that is wrong there — its date is a reminder to chase whoever it waits
+// on — while an open lane is offered the work itself. Both name the close,
+// because a finished wait is closed from where it sits.
 func TestLintDueOverdueRemedyFollowsTheLane(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
 	open, _ := a.Add("open and late", AddOpts{Status: "ready", Due: "2026-08-01"})

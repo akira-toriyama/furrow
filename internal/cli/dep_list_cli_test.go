@@ -38,8 +38,8 @@ func rowOf(out, id string) string {
 
 // TestDepListBlocksSayWhatThisCloseMoves pins t-wwk2: a blocks row answers
 // "what moves if I close this" on its own — its blocked_by (JSON) and a
-// trailing note (human) — instead of one `show` per row. Seven furrow-test
-// drill runs retyped show for exactly this.
+// trailing note (human) — instead of one `show` per row. Seven
+// furrow-usage-example drill runs retyped show for exactly this.
 func TestDepListBlocksSayWhatThisCloseMoves(t *testing.T) {
 	initStore(t)
 	base := addTask(t, "base task", "-s", "ready")

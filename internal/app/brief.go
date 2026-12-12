@@ -60,11 +60,11 @@ type BriefData struct {
 	// order, whose lane order puts in-progress after ready, so a board with -n
 	// or more ready tasks ALWAYS drops its in-flight work off the band, and a
 	// session that stopped at brief started a second task beside the one
-	// already open (t-xzxm, furrow-test 2026-09-15). Naming the lane is what
-	// tells "3 more like these" from "your own started work is below the
-	// fold"; naming the ids is what tells whether the row the due band flagged
-	// is one of them — a lane-and-count note sent four drills in one run back
-	// to `next` to find out (t-fsvt, furrow-test 2026-09-25).
+	// already open (t-xzxm, furrow-usage-example 2026-09-15). Naming the lane
+	// is what tells "3 more like these" from "your own started work is below
+	// the fold"; naming the ids is what tells whether the row the due band
+	// flagged is one of them — a lane-and-count note sent four drills in one
+	// run back to `next` to find out (t-fsvt, furrow-usage-example 2026-09-25).
 	NextHidden []HiddenLane
 	Blocked    []ListItem
 	// BlockedTotal is the same count across every OPEN lane in this scope. The

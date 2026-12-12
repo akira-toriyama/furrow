@@ -143,8 +143,8 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 // date in the done lane or a parked lane is not a live promise, and a parked dep
 // is already ready-blocked's finding. A dep with no date is silent here —
 // nothing says when it lands, so nothing contradicts. The seed of the board at
-// akira-toriyama/furrow-test carried one such edge (t-fejrz → t-ehf4f) until a
-// rebuild found it by hand; this is the check that would have said so.
+// akira-toriyama/furrow-usage-example carried one such edge (t-fejrz → t-ehf4f)
+// until a rebuild found it by hand; this is the check that would have said so.
 func DueInversionProblems(idx *Index, loc *time.Location, skipLanes map[string]bool) []Problem {
 	byID := idx.tasksByID()
 	var out []Problem
