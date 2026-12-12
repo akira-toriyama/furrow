@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func qErr(t *testing.T, a *App, q string) *core.Error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = a.compileQuery(q, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays})
+	_, err = a.compileQuery(q, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays})
 	if err == nil {
 		t.Fatalf("compileQuery(%q) should have failed", q)
 	}
@@ -166,7 +167,7 @@ func TestQueryIsStale(t *testing.T) {
 		days int
 		want int
 	}{{0, 0}, {7, 3}, {35, 1}} {
-		p, _, err := a.compileQuery("is:stale", idx, queryRead{staleDays: tc.days})
+		p, err := a.compileQuery("is:stale", idx, queryRead{staleDays: tc.days})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,14 +314,19 @@ func TestQueryFreeTextAndBody(t *testing.T) {
 }
 
 // countingStore counts LoadBody calls — the probe that a query with no
-// body-reading term never pays for a body.
+// body-reading term never pays for a body. A search reads bodies on several
+// goroutines at once, so the count is locked; a test reads loads only after
+// the read it counts has returned.
 type countingStore struct {
 	Store
+	mu    sync.Mutex
 	loads int
 }
 
 func (c *countingStore) LoadBody(id string) (string, error) {
+	c.mu.Lock()
 	c.loads++
+	c.mu.Unlock()
 	return c.Store.LoadBody(id)
 }
 
@@ -410,7 +416,7 @@ func FuzzCompileQuery(f *testing.F) {
 		if err != nil {
 			t.Skip()
 		}
-		p, _, err := a.compileQuery(s, idx, queryRead{staleDays: 30})
+		p, err := a.compileQuery(s, idx, queryRead{staleDays: 30})
 		if err != nil || p == nil {
 			return
 		}

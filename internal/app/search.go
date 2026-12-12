@@ -1,7 +1,10 @@
 package app
 
 import (
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -32,76 +35,50 @@ type SearchHit struct {
 // stance as Backlinks. term is required: an empty/blank term is a validation
 // error, not a match-everything. A -s naming an unknown lane fails fast
 // (validateLaneFilter, symmetric with List). A zero-match result is healthy
-// (exit 0), never a miss.
+// (exit 0), never a miss. It is one read of a SearchRun; a command that reads
+// more than once for one term opens the run itself (NewSearchRun).
 func (a *App) Search(o QueryOpts, term string, regex bool) ([]SearchHit, error) {
+	r, err := a.NewSearchRun(term, regex)
+	if err != nil {
+		return nil, err
+	}
+	return r.Tasks(o)
+}
+
+// SearchRun answers one command's searches for one term from one snapshot of
+// the board: each store's index is loaded once and each body is read once,
+// however many reads the command makes. `furrow search` makes up to six — its
+// own hits, then the counts its notes print — and each used to load the index
+// and read the bodies again, which made the search five times slower (t-rc81).
+// Each read still applies its own filters, order, -n cap and errors as a read
+// on its own does; only the loads are shared, so no read can see a board
+// another read of the same command did not.
+//
+// A run is safe for concurrent use; the App under it is not, because
+// App.load keeps the first board it reads (preWrite). A run calls App.load
+// only inside its once per store, -q terms included, so while a read of the
+// run may be running on another goroutine, a command asks the run, never the
+// App (DidYouMeanRepo). A run keeps what it read until it is dropped, so it
+// lives for one command, and it never sees a write made after its first
+// read of a store.
+type SearchRun struct {
+	a      *App
+	needle core.Needle
+	hot    taskSource
+	arc    taskSource
+	epics  epicSource
+}
+
+// NewSearchRun checks term and returns the run that searches for it; nothing
+// is loaded until a read needs it. term is a case-insensitive substring, or
+// with regex an RE2 pattern; a blank term, or a pattern that matches the
+// empty string, is a validation error.
+func (a *App) NewSearchRun(term string, regex bool) (*SearchRun, error) {
 	needle, err := searchNeedle(term, regex)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.validateLaneFilter(o.Status); err != nil {
-		return nil, err
-	}
-	// The index AND the body loader must come from the same store. Searching
-	// the archive index with the hot store's LoadBody would match on title and
-	// then silently miss (or error on) every body hit — the failure would look
-	// green in any test that only searches titles.
-	idx, loadBody, err := a.searchSource(o)
-	if err != nil {
-		return nil, err
-	}
-	// Compile -q once; it ANDs with the term like every other filter, and is
-	// evaluated before the term so a query-excluded task never pays for a body
-	// read the text match would otherwise do. The compiler's cached body
-	// reader replaces the raw loader below, so a body the query already read
-	// (body:/free-text terms) is never loaded a second time for the snippet
-	// scan — `ls` pins one-load-per-body (TestQueryBodyLoadIsLazy) and search
-	// holds the same invariant through the same cache.
-	qpred, qbody, err := a.queryPredShared(o.Query, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays, loadBody: loadBody, archived: o.Archived})
-	if err != nil {
-		return nil, err
-	}
-	readBody := func(t *core.Task) (string, error) { return loadBody(t.ID) }
-	if qbody != nil {
-		readBody = qbody
-	}
-	var out []SearchHit
-	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		if !o.match(t) {
-			continue
-		}
-		if qpred != nil {
-			ok, err := qpred(t)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
-		}
-		read, err := bodyOnce(func() (string, error) { return readBody(t) }, o.AllMatches)
-		if err != nil {
-			return nil, err
-		}
-		field, text, err := core.FindText(t, needle, read)
-		if err != nil {
-			return nil, err
-		}
-		if field == "" {
-			continue
-		}
-		hit := SearchHit{Task: *t, MatchedField: field, Snippet: hitSnippet(needle, field, text)}
-		if o.AllMatches {
-			if hit.Matches, err = core.FindAllText(t, needle, read, snippetRadius); err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, hit)
-		if o.Limit > 0 && len(out) >= o.Limit {
-			break
-		}
-	}
-	return out, nil
+	return &SearchRun{a: a, needle: needle}, nil
 }
 
 // searchNeedle is the term check and needle both searches share: a blank term
@@ -116,19 +93,294 @@ func searchNeedle(term string, regex bool) (core.Needle, error) {
 	return core.SubstringNeedle(term), nil
 }
 
-// bodyOnce is the body reader a search's two walks share. Without all it is
-// load itself, so a shard-field hit never reads the body. With all, the body
-// is read here, once, for both walks: every candidate pays that read anyway,
-// a miss in the first walk and a hit in the second.
-func bodyOnce(load func() (string, error), all bool) (func() (string, error), error) {
-	if !all {
-		return load, nil
+// taskSource is one task store as a run reads it: the index and the cache of
+// the bodies that go with it, loaded together by the first read that needs
+// the store (see searchSource).
+type taskSource struct {
+	once   sync.Once
+	idx    *core.Index
+	bodies *bodyCache
+	err    error
+}
+
+// taskStore loads the hot store, or the archive, once for the run.
+func (r *SearchRun) taskStore(archived bool) (*taskSource, error) {
+	s := &r.hot
+	if archived {
+		s = &r.arc
 	}
-	b, err := load()
+	s.once.Do(func() {
+		var load func(string) (string, error)
+		if s.idx, load, s.err = r.a.searchSource(archived); s.err == nil {
+			s.bodies = newBodyCache(load)
+		}
+	})
+	return s, s.err
+}
+
+// searchSource returns the index to scan and the body loader that goes with it.
+// They are returned together on purpose: `--archived` has to switch BOTH, and
+// switching only the index is the bug this signature makes impossible — a title
+// hit would still look right while every body hit read the wrong store.
+func (a *App) searchSource(archived bool) (*core.Index, func(string) (string, error), error) {
+	if !archived {
+		idx, err := a.load()
+		return idx, a.Store.LoadBody, err
+	}
+	arc, idx, err := a.archiveLoad()
+	if err != nil {
+		return nil, nil, err
+	}
+	return idx, arc.LoadBody, nil
+}
+
+// bodyCache reads each body of one store once for a run, whoever asks: the -q
+// compiler, the term walk and the --all-matches walk all read through it, in
+// every read of the run. A failed read is kept as well, so every reader of
+// that body fails the same way.
+type bodyCache struct {
+	load func(string) (string, error)
+	mu   sync.Mutex
+	byID map[string]*cachedBody
+}
+
+type cachedBody struct {
+	once sync.Once
+	text string
+	err  error
+}
+
+func newBodyCache(load func(string) (string, error)) *bodyCache {
+	return &bodyCache{load: load, byID: map[string]*cachedBody{}}
+}
+
+// get returns id's body, loading it on the first ask; a concurrent ask for the
+// same id waits for that one load.
+func (c *bodyCache) get(id string) (string, error) {
+	c.mu.Lock()
+	b := c.byID[id]
+	if b == nil {
+		b = &cachedBody{}
+		c.byID[id] = b
+	}
+	c.mu.Unlock()
+	b.once.Do(func() { b.text, b.err = c.load(id) })
+	return b.text, b.err
+}
+
+// Tasks is Search on the run's snapshot.
+func (r *SearchRun) Tasks(o QueryOpts) ([]SearchHit, error) {
+	return r.tasks(o, true)
+}
+
+// Count is how many tasks Tasks(o) returns, from the same walk with the same
+// errors, without a snippet or a match list for any of them: a note's count
+// needs neither, and a body snippet allocates the whole body over again.
+func (r *SearchRun) Count(o QueryOpts) (int, error) {
+	hits, err := r.tasks(o, false)
+	return len(hits), err
+}
+
+// storeIndex is the run's snapshot of a task store, nil when it cannot be
+// loaded: what the -q compiler takes for the store its read does not scan.
+func (r *SearchRun) storeIndex(archived bool) *core.Index {
+	s, err := r.taskStore(archived)
+	if err != nil {
+		return nil
+	}
+	return s.idx
+}
+
+// epicList is the run's snapshot of the epics, for the -q compiler.
+func (r *SearchRun) epicList() ([]core.Epic, error) {
+	s, err := r.epicStore()
 	if err != nil {
 		return nil, err
 	}
-	return func() (string, error) { return b, nil }, nil
+	return s.epics, nil
+}
+
+// DidYouMeanRepo is App.DidYouMeanRepo on the run's hot snapshot, the board
+// it judges under --archived too. A command whose run may be loading on
+// another goroutine asks the run, not the App: App.load is not safe for
+// concurrent use.
+func (r *SearchRun) DidYouMeanRepo(label string) error {
+	src, err := r.taskStore(false)
+	if err != nil {
+		return nil // App.DidYouMeanRepo's guard stands down on a load error too
+	}
+	return r.a.didYouMeanRepoIn(src.idx, label)
+}
+
+// tasks is the walk behind Tasks and Count; show says whether the hits carry
+// their snippets and, under AllMatches, their match lists.
+//
+// The term walk is CPU work — a regex over every candidate's body — so it runs
+// on all the cores (eachParallel), while the walk's results are kept in index
+// order: a read's first error, and its -n cut, fall where a walk in order puts
+// them. Under -n the candidates go to the walk in batches that double, so a
+// capped read stops soon after its last hit instead of walking the board.
+func (r *SearchRun) tasks(o QueryOpts, show bool) ([]SearchHit, error) {
+	if err := r.a.validateLaneFilter(o.Status); err != nil {
+		return nil, err
+	}
+	src, err := r.taskStore(o.Archived)
+	if err != nil {
+		return nil, err
+	}
+	// Compile -q once; it ANDs with the term like every other filter, and is
+	// evaluated before the term so a query-excluded task never pays for a body
+	// read the text match would otherwise do. The compiler reads bodies
+	// through the run's cache, so a body the query read (body:/free-text
+	// terms) is never loaded a second time for the term walk — `ls` pins
+	// one-load-per-body (TestQueryBodyLoadIsLazy) and search holds the same
+	// invariant through the same cache. Its refs resolve against the run's
+	// other store and epics too, so the query loads nothing the run has not.
+	// The query is evaluated in index order on one goroutine: its compiler
+	// keeps state that is not safe to share.
+	qpred, err := r.a.queryPred(o.Query, src.idx, queryRead{
+		staleDays: r.a.Cfg.RevisitStaleDays,
+		loadBody:  src.bodies.get,
+		archived:  o.Archived,
+		loadOther: func() *core.Index { return r.storeIndex(!o.Archived) },
+		loadEpics: r.epicList,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var (
+		out   []SearchHit
+		cands []*core.Task
+		qerr  error
+	)
+	tasks := src.idx.Tasks
+	for i, size := 0, firstBatch(o.Limit); i < len(tasks) && qerr == nil; size *= 2 {
+		cands = cands[:0]
+		for ; i < len(tasks) && (o.Limit <= 0 || len(cands) < size); i++ {
+			t := &tasks[i]
+			if !o.match(t) {
+				continue
+			}
+			if qpred != nil {
+				ok, err := qpred(t)
+				if err != nil {
+					qerr = err
+					break
+				}
+				if !ok {
+					continue
+				}
+			}
+			cands = append(cands, t)
+		}
+		found := make([]firstMatch, len(cands))
+		eachParallel(len(cands), func(k int) {
+			t := cands[k]
+			found[k] = r.first(func() (string, error) { return src.bodies.get(t.ID) }, o.AllMatches, show,
+				func(body func() (string, error)) (string, string, error) { return core.FindText(t, r.needle, body) })
+		})
+		for k, t := range cands {
+			if found[k].err != nil {
+				return nil, found[k].err
+			}
+			if found[k].field == "" {
+				continue
+			}
+			out = append(out, SearchHit{Task: *t, MatchedField: found[k].field, Snippet: found[k].snippet})
+			if o.Limit > 0 && len(out) >= o.Limit {
+				return r.allTaskMatches(src, out, o.AllMatches && show)
+			}
+		}
+	}
+	if qerr != nil {
+		return nil, qerr
+	}
+	return r.allTaskMatches(src, out, o.AllMatches && show)
+}
+
+// firstBatch is the first batch a read capped at limit walks: enough to keep
+// every core busy, and at least the cap.
+func firstBatch(limit int) int {
+	return max(limit, 4*runtime.GOMAXPROCS(0))
+}
+
+// firstMatch is one candidate's first match: the field that holds the needle
+// ("" = none) and the hit's one-line snippet, or the error its body read
+// returned.
+type firstMatch struct {
+	field, snippet string
+	err            error
+}
+
+// first walks one task's or epic's fields for the needle with find
+// (core.FindText or core.FindEpicText, bound to the candidate), reading the
+// body through read, and cuts the hit's snippet when show. Under
+// --all-matches the body is read first even for a hit in a shard field: that
+// read and the match list share it, and a body that cannot be read fails the
+// read that would list its matches.
+func (r *SearchRun) first(read func() (string, error), all, show bool, find func(body func() (string, error)) (string, string, error)) firstMatch {
+	if all {
+		if _, err := read(); err != nil {
+			return firstMatch{err: err}
+		}
+	}
+	field, text, err := find(read)
+	if err != nil || field == "" {
+		return firstMatch{err: err}
+	}
+	if !show {
+		return firstMatch{field: field}
+	}
+	return firstMatch{field: field, snippet: hitSnippet(r.needle, field, text)}
+}
+
+// allTaskMatches fills each hit's Matches under --all-matches, from the
+// bodies the walk already read.
+func (r *SearchRun) allTaskMatches(src *taskSource, hits []SearchHit, all bool) ([]SearchHit, error) {
+	if !all {
+		return hits, nil
+	}
+	errs := make([]error, len(hits))
+	eachParallel(len(hits), func(k int) {
+		h := &hits[k]
+		h.Matches, errs[k] = core.FindAllText(&h.Task, r.needle, func() (string, error) { return src.bodies.get(h.Task.ID) }, snippetRadius)
+	})
+	if err := firstErr(errs); err != nil {
+		return nil, err
+	}
+	return hits, nil
+}
+
+// eachParallel runs f(k) for every k in [0, n), on up to GOMAXPROCS
+// goroutines, and returns when every call has returned.
+func eachParallel(n int, f func(k int)) {
+	workers := min(runtime.GOMAXPROCS(0), n)
+	if workers <= 1 {
+		for k := range n {
+			f(k)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for k := int(next.Add(1) - 1); k < n; k = int(next.Add(1) - 1) {
+				f(k)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// firstErr is the first non-nil error in index order.
+func firstErr(errs []error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // hitSnippet is a hit's one-line excerpt: a body hit is windowed around the
@@ -167,13 +419,51 @@ type EpicSearchHit struct {
 // archived and a decision recorded in a closed box is still the record. An
 // unresolvable -e reference is exit 2 with the candidates, never an empty
 // result. No row cap: the caller slices -n off the full result, as `epic ls`
-// does, so the cap note needs no second read.
+// does, so the cap note needs no second read. It is one read of a SearchRun,
+// as Search is.
 func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearchHit, error) {
-	needle, err := searchNeedle(term, regex)
+	r, err := a.NewSearchRun(term, regex)
 	if err != nil {
 		return nil, err
 	}
-	epics, err := a.Store.LoadEpics()
+	return r.Epics(o)
+}
+
+// epicSource is the epics as a run reads them: the shards, and the cache of
+// their bodies, loaded by the first epic read.
+type epicSource struct {
+	once   sync.Once
+	epics  []core.Epic
+	bodies *bodyCache
+	err    error
+}
+
+func (r *SearchRun) epicStore() (*epicSource, error) {
+	s := &r.epics
+	s.once.Do(func() {
+		if s.epics, s.err = r.a.Store.LoadEpics(); s.err == nil {
+			s.bodies = newBodyCache(r.a.Store.LoadBody)
+		}
+	})
+	return s, s.err
+}
+
+// Epics is EpicSearch on the run's snapshot. Each row's roll-up reads the
+// run's hot index, the one its task reads see. The walk runs on all the cores,
+// with its results kept in `epic ls --all` order, as Tasks keeps its own.
+func (r *SearchRun) Epics(o EpicSearchOpts) ([]EpicSearchHit, error) {
+	return r.epicHits(o, true)
+}
+
+// CountEpics is how many epics Epics(o) returns, as Count is for Tasks.
+func (r *SearchRun) CountEpics(o EpicSearchOpts) (int, error) {
+	hits, err := r.epicHits(o, false)
+	return len(hits), err
+}
+
+// epicHits is the walk behind Epics and CountEpics, as tasks is for Tasks.
+func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, error) {
+	src, err := r.epicStore()
 	if err != nil {
 		return nil, err
 	}
@@ -181,57 +471,48 @@ func (a *App) EpicSearch(o EpicSearchOpts, term string, regex bool) ([]EpicSearc
 	if len(o.Epics) > 0 {
 		only = make(map[string]bool, len(o.Epics))
 		for _, ref := range o.Epics {
-			id, err := a.resolveEpicIn(ref, epics)
+			id, err := r.a.resolveEpicIn(ref, src.epics)
 			if err != nil {
 				return nil, err
 			}
 			only[id] = true
 		}
 	}
-	idx, err := a.load()
+	hot, err := r.taskStore(false)
 	if err != nil {
 		return nil, err
 	}
+	var cands []EpicItem
+	for _, it := range r.a.epicListIn(src.epics, hot.idx, EpicQueryOpts{All: true, Label: o.Label, Repo: o.Repo}) {
+		if only == nil || only[it.Epic.ID] {
+			cands = append(cands, it)
+		}
+	}
+	found := make([]firstMatch, len(cands))
+	eachParallel(len(cands), func(k int) {
+		e := &cands[k].Epic
+		found[k] = r.first(func() (string, error) { return src.bodies.get(e.ID) }, o.AllMatches, show,
+			func(body func() (string, error)) (string, string, error) { return core.FindEpicText(e, r.needle, body) })
+	})
 	var out []EpicSearchHit
-	for _, it := range a.epicListIn(epics, idx, EpicQueryOpts{All: true, Label: o.Label, Repo: o.Repo}) {
-		if only != nil && !only[it.Epic.ID] {
-			continue
+	for k := range cands {
+		if found[k].err != nil {
+			return nil, found[k].err
 		}
-		id := it.Epic.ID
-		read, err := bodyOnce(func() (string, error) { return a.Store.LoadBody(id) }, o.AllMatches)
-		if err != nil {
-			return nil, err
+		if found[k].field != "" {
+			out = append(out, EpicSearchHit{Item: cands[k], MatchedField: found[k].field, Snippet: found[k].snippet})
 		}
-		field, text, err := core.FindEpicText(&it.Epic, needle, read)
-		if err != nil {
-			return nil, err
-		}
-		if field == "" {
-			continue
-		}
-		hit := EpicSearchHit{Item: it, MatchedField: field, Snippet: hitSnippet(needle, field, text)}
-		if o.AllMatches {
-			if hit.Matches, err = core.FindAllEpicText(&it.Epic, needle, read, snippetRadius); err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, hit)
+	}
+	if !o.AllMatches || !show {
+		return out, nil
+	}
+	errs := make([]error, len(out))
+	eachParallel(len(out), func(k int) {
+		h := &out[k]
+		h.Matches, errs[k] = core.FindAllEpicText(&h.Item.Epic, r.needle, func() (string, error) { return src.bodies.get(h.Item.Epic.ID) }, snippetRadius)
+	})
+	if err := firstErr(errs); err != nil {
+		return nil, err
 	}
 	return out, nil
-}
-
-// searchSource returns the index to scan and the body loader that goes with it.
-// They are returned together on purpose: `--archived` has to switch BOTH, and
-// switching only the index is the bug this signature makes impossible — a title
-// hit would still look right while every body hit read the wrong store.
-func (a *App) searchSource(o QueryOpts) (*core.Index, func(string) (string, error), error) {
-	if !o.Archived {
-		idx, err := a.load()
-		return idx, a.Store.LoadBody, err
-	}
-	arc, idx, err := a.archiveLoad()
-	if err != nil {
-		return nil, nil, err
-	}
-	return idx, arc.LoadBody, nil
 }

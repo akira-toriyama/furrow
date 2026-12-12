@@ -356,7 +356,8 @@ every read, so reads see lane→priority→id order regardless of any hand-edit.
 **Every verb reads the board once** — writes through `App.mutate`/`mutateIn`
 (a verb that validates first applies against the index it already holds), and
 the reads through their own single snapshot (`listMatched`, `epicDetailIn`,
-`epicMemberStats`). A second load is a second snapshot, and the store has no
+`epicMemberStats`; a search and the counts its notes print share one
+`SearchRun`). A second load is a second snapshot, and the store has no
 lock: `check` once range-checked on one and indexed on another, a panic when a
 co-writer shortened the list.
 

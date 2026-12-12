@@ -925,12 +925,20 @@ func newSearchCmd() *cobra.Command {
 			o.Query = joinQuery(queryStr)
 			o.Archived = f.archived
 			o.AllMatches = allMatches
-			term := strings.Join(args, " ")
-			hits, err := a.Search(o, term, regex)
+			// One run answers the read and every note's count, so they load
+			// each store once and read each body once (t-rc81). Resolving -r or
+			// -e before the run is a load of its own.
+			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
 			if err != nil {
 				return err
 			}
-			if err := labelDidYouMean(cmd, a, o, len(hits)); err != nil {
+			others := startOtherStores(run, o)
+			defer others.wait()
+			hits, err := run.Tasks(o)
+			if err != nil {
+				return err
+			}
+			if err := labelDidYouMean(cmd, run, o, len(hits)); err != nil {
 				return err
 			}
 			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
@@ -938,7 +946,7 @@ func newSearchCmd() *cobra.Command {
 			// names the escape hatch search does have (-r '').
 			hintHiddenDrafts(o, func(q app.QueryOpts) ([]core.Task, error) {
 				q.AllMatches = false // the hints count hits; matches are not read
-				hs, err := a.Search(q, term, regex)
+				hs, err := run.Tasks(q)
 				if err != nil {
 					return nil, err
 				}
@@ -951,12 +959,11 @@ func newSearchCmd() *cobra.Command {
 			total := uncappedCount(len(hits), f.limit, func() (int, error) {
 				u := o
 				u.Limit, u.AllMatches = 0, false
-				all, err := a.Search(u, term, regex)
-				return len(all), err
+				return run.Count(u)
 			})
-			hintSearchOutsideScope(a, o, term, regex, total)
+			hintSearchOutsideScope(run, o, total)
 			hintCapped(len(hits), f.limit, "", total)
-			hintSearchOtherStores(a, o, term, regex)
+			hintSearchOtherStores(others)
 			// A zero-match search is a valid clean result (exit 0), not a miss.
 			return emitSearch(hits, allMatches)
 		},

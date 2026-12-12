@@ -314,10 +314,21 @@ func newEpicSearchCmd() *cobra.Command {
 				repo = scope
 			}
 			o := app.EpicSearchOpts{Label: joinOrFilter(f.label), Repo: repo, Epics: f.epics, AllMatches: allMatches}
-			term := strings.Join(args, " ")
+			// One run answers the read and every note's count, so they load
+			// each store once and read each body once (t-rc81). Resolving -r
+			// before the run is a load of its own.
+			run, err := a.NewSearchRun(strings.Join(args, " "), regex)
+			if err != nil {
+				return err
+			}
+			var tasks *count
+			if len(f.epics) == 0 { // -e names the epics the reader asks about
+				tasks = startEpicSearchTasks(run, o.Label)
+				defer tasks.wait()
+			}
 			// One uncapped read; -n is a slice of it, so the cap note needs no
 			// second search.
-			matched, err := a.EpicSearch(o, term, regex)
+			matched, err := run.Epics(o)
 			if err != nil {
 				return err
 			}
@@ -331,13 +342,13 @@ func newEpicSearchCmd() *cobra.Command {
 			if repo != "" {
 				u := o
 				u.Repo, u.AllMatches = "", false
-				if board, err := a.EpicSearch(u, term, regex); err == nil && len(board) > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... -r ''\n", len(board)-len(matched), repo)
+				if board, err := run.CountEpics(u); err == nil && board > len(matched) {
+					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... -r ''\n", board-len(matched), repo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
-			if len(f.epics) == 0 { // -e names the epics the reader asks about
-				hintEpicSearchTasks(a, o.Label, term, regex)
+			if tasks != nil {
+				hintEpicSearchTasks(tasks)
 			}
 			return emitEpicSearch(hits, allMatches)
 		},

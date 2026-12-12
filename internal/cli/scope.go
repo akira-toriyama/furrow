@@ -61,13 +61,17 @@ func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic s
 // explicit tag filter that matched nothing, where the tag uniquely names a
 // repo that has tasks, exits 2 with the repo in candidates (the caller almost
 // certainly wanted -r). It never fires alongside an explicit -r or --drafts,
-// and a tag with >0 matches is unaffected.
-func labelDidYouMean(cmd *cobra.Command, a *app.App, o app.QueryOpts, n int) error {
+// and a tag with >0 matches is unaffected. g is the App, or the SearchRun of
+// a search, whose run may still be loading on another goroutine.
+func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) error {
 	if n > 0 || o.Label == "" || o.Drafts || cmd.Flags().Changed("repo") {
 		return nil
 	}
-	return a.DidYouMeanRepo(o.Label)
+	return g.DidYouMeanRepo(o.Label)
 }
+
+// repoGuard is the board labelDidYouMean reads: *app.App or *app.SearchRun.
+type repoGuard interface{ DidYouMeanRepo(label string) error }
 
 // hintEpicScope explains `furrow next`'s active-epic scope on stderr, in the three
 // states where the data alone misleads:
@@ -221,13 +225,15 @@ func uncappedCount(shown, limit int, recount func() (int, error)) func() (int, e
 // on the board under the same filters (t-dn3g; a session read a scoped zero as
 // "the board has no record"). Each count lifts the repo scope, so it is the
 // whole board's, the count the note's remedy prints. A failed count prints
-// nothing: the notes are advisory, and the read already succeeded.
+// nothing: the notes are advisory, and the read already succeeded. Every count
+// is a read of the command's own app.SearchRun, so the notes cost no second
+// load of a store and no second read of a body (t-rc81).
 
 // hintSearchOutsideScope counts the tasks the repo scope hid from a search,
 // drafts excepted: a draft has no repo, and hintHiddenDrafts counts it. Every
 // other filter rides along, so the count is what -r "" adds beyond the drafts.
 // scoped is the read's uncapped hit count.
-func hintSearchOutsideScope(a *app.App, o app.QueryOpts, term string, regex bool, scoped func() (int, error)) {
+func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (int, error)) {
 	repo := o.Repo
 	if repo == "" {
 		repo = o.ScopeRepo
@@ -237,7 +243,13 @@ func hintSearchOutsideScope(a *app.App, o app.QueryOpts, term string, regex bool
 	}
 	w := o
 	w.Repo, w.ScopeRepo, w.Limit, w.AllMatches = "", "", 0, false
-	board, err := a.Search(w, term, regex)
+	board, err := run.Count(w)
+	if err != nil {
+		return
+	}
+	d := w
+	d.Drafts = true // the board's hits with no repo
+	drafts, err := run.Count(d)
 	if err != nil {
 		return
 	}
@@ -245,12 +257,7 @@ func hintSearchOutsideScope(a *app.App, o app.QueryOpts, term string, regex bool
 	if err != nil {
 		return
 	}
-	n := -in // every scoped hit has the repo, so is no draft
-	for i := range board {
-		if len(board[i].Task.Repos) > 0 {
-			n++
-		}
-	}
+	n := board - drafts - in // every scoped hit has the repo, so is no draft
 	if n <= 0 {
 		return
 	}
@@ -261,40 +268,97 @@ func hintSearchOutsideScope(a *app.App, o app.QueryOpts, term string, regex bool
 	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow search ... -r ''\n", n, what, repo)
 }
 
-// hintSearchOtherStores counts a search's hits in the other task store (the
-// archive, or the hot board under --archived) with every filter but the repo
-// scope, then in the epics with -l alone. A search narrowed by a task-only
-// filter (-s, -e, -q) gets no epic count: its question is about tasks.
-func hintSearchOtherStores(a *app.App, o app.QueryOpts, term string, regex bool) {
+// otherStores is a search's count of its hits in the other task store (the
+// archive, or the hot board under --archived), with every filter but the repo
+// scope, and in the epics, with -l alone. A search narrowed by a task-only
+// filter (-s, -e, -q) gets no epic count: its question is about tasks. Both
+// counts start before the search's own read and run beside it, sharing the
+// run's loads with it; hintSearchOtherStores prints them, last and in order.
+type otherStores struct {
+	archived bool
+	tasks    *count
+	epics    *count // nil: the read asks about tasks
+}
+
+func startOtherStores(run *app.SearchRun, o app.QueryOpts) *otherStores {
 	w := o
 	w.Repo, w.ScopeRepo, w.Limit, w.AllMatches = "", "", 0, false
 	w.Archived = !o.Archived
-	if hs, err := a.Search(w, term, regex); err == nil && len(hs) > 0 {
-		if o.Archived {
-			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... -r '' without --archived\n", len(hs))
-		} else {
-			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... -r '' --archived\n", len(hs))
-		}
+	s := &otherStores{archived: o.Archived, tasks: later(func() (int, error) { return run.Count(w) })}
+	if o.Status == "" && o.Epic == "" && o.Query == "" {
+		s.epics = later(func() (int, error) { return run.CountEpics(app.EpicSearchOpts{Label: o.Label}) })
 	}
-	if o.Status != "" || o.Epic != "" || o.Query != "" {
-		return
-	}
-	if es, err := a.EpicSearch(app.EpicSearchOpts{Label: o.Label}, term, regex); err == nil && len(es) > 0 {
-		without := ""
-		if o.Archived {
-			without = " without --archived" // epic search has no such flag
-		}
-		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... -r ''%s\n", len(es), without)
+	return s
+}
+
+// wait returns when both counts are done, so neither outlives the command,
+// even one that fails before its notes.
+func (s *otherStores) wait() {
+	s.tasks.wait()
+	if s.epics != nil {
+		s.epics.wait()
 	}
 }
 
-// hintEpicSearchTasks counts the hot board's tasks that hold an `epic search`
-// term, under the read's -l alone.
-func hintEpicSearchTasks(a *app.App, label, term string, regex bool) {
-	if hs, err := a.Search(app.QueryOpts{Label: label}, term, regex); err == nil && len(hs) > 0 {
-		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... -r ''\n", len(hs))
+func hintSearchOtherStores(s *otherStores) {
+	if n, err := s.tasks.get(); err == nil && n > 0 {
+		if s.archived {
+			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... -r '' without --archived\n", n)
+		} else {
+			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... -r '' --archived\n", n)
+		}
+	}
+	if s.epics == nil {
+		return
+	}
+	if n, err := s.epics.get(); err == nil && n > 0 {
+		without := ""
+		if s.archived {
+			without = " without --archived" // epic search has no such flag
+		}
+		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... -r ''%s\n", n, without)
 	}
 }
+
+// startEpicSearchTasks counts the hot board's tasks that hold an `epic search`
+// term, under the read's -l alone. It starts before the epic read and runs
+// beside it; hintEpicSearchTasks prints it.
+func startEpicSearchTasks(run *app.SearchRun, label string) *count {
+	return later(func() (int, error) { return run.Count(app.QueryOpts{Label: label}) })
+}
+
+func hintEpicSearchTasks(tasks *count) {
+	if n, err := tasks.get(); err == nil && n > 0 {
+		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... -r ''\n", n)
+	}
+}
+
+// count is a count running in its own goroutine, started by later.
+type count struct {
+	done chan struct{}
+	n    int
+	err  error
+}
+
+// later starts f in its own goroutine and returns its count, to read when it is
+// needed.
+func later(f func() (int, error)) *count {
+	c := &count{done: make(chan struct{})}
+	go func() {
+		defer close(c.done)
+		c.n, c.err = f()
+	}()
+	return c
+}
+
+// get waits for the count and returns it.
+func (c *count) get() (int, error) {
+	<-c.done
+	return c.n, c.err
+}
+
+// wait waits for the count.
+func (c *count) wait() { <-c.done }
 
 // warnReadOnly is the read-side disclosure of a board this binary cannot
 // write. Reads deliberately keep answering on an OUTDATED board (that is the

@@ -66,6 +66,13 @@ func TestSearchStats_LabelDidYouMeanRepo(t *testing.T) {
 	if len(fe.Candidates) != 1 || fe.Candidates[0] != "me/demo" {
 		t.Errorf("search candidates = %v, want [me/demo]", fe.Candidates)
 	}
+	// Under --archived the guard judges the hot board, which the search's notes
+	// load on another goroutine meanwhile: under -race, a guard that loaded the
+	// board itself fails here.
+	fe, _ = runErr(t, "search", "task", "--archived", "-l", "demo")
+	if fe == nil || fe.Code != core.CodeValidation || len(fe.Candidates) != 1 || fe.Candidates[0] != "me/demo" {
+		t.Errorf("search --archived -l <repo> should be exit 2 naming me/demo, got %+v", fe)
+	}
 
 	fe, _ = runErr(t, "stats", "-l", "demo")
 	if fe == nil || fe.Code != core.CodeValidation {
