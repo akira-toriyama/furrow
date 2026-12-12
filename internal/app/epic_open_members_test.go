@@ -24,7 +24,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	}
 	mustAdd(t, a, "another box's member", AddOpts{Epic: mustEpic(t, a, "other box", EpicAddOpts{})})
 
-	if _, _, err := a.EpicDone(eid); err != nil {
+	if _, _, err := a.EpicDone(eid, ""); err != nil {
 		t.Fatalf("epic done: %v", err)
 	}
 	got := a.EpicOpenMembers(eid)

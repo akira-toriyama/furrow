@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -774,13 +775,32 @@ func (a *App) recordSwitch(id, reason string, at time.Time) error {
 	return a.appendBody(id, stampedLine(at, "activated", reason))
 }
 
+// recordReason appends "<stamp> <event> — <reason>" to a box's body when
+// reason is not blank: the `closed` line of a close and the `deactivated`
+// line of a deactivation. Unlike recordSwitch's line, which is the activation
+// log and lands with or without a reason, these lines exist only to say why,
+// so no reason means no line. No reader parses them: switchLineRe matches
+// `activated` only.
+func (a *App) recordReason(id, event, reason string, at time.Time) error {
+	if strings.TrimSpace(reason) == "" {
+		return nil
+	}
+	return a.appendBody(id, stampedLine(at, event, reason))
+}
+
+// lineBreakRun is a run of the characters that end a line in a reason.
+var lineBreakRun = regexp.MustCompile(`[\r\n]+`)
+
 // stampedLine is the body record's one shape, "<stamp> <event>[ — <reason>]"
-// in switchStampLayout: recordSwitch's `activated`, and the `closed` line
-// `epic done --activate --reason` leaves on the box it closes (which no
-// reader parses: switchLineRe matches `activated` only).
+// in switchStampLayout: recordSwitch's `activated`, and recordReason's
+// `closed` and `deactivated`. Each run of line breaks in the reason becomes
+// one space, and every other character is kept as written (a reason in
+// Japanese keeps its full-width spaces). The activation log splits a body on
+// "\n", so a line break would put the rest of the reason on a line of its
+// own, and one shaped like `<stamp> activated` would read as an activation.
 func stampedLine(at time.Time, event, reason string) string {
 	line := at.UTC().Format(switchStampLayout) + " " + event
-	if r := strings.TrimSpace(reason); r != "" {
+	if r := strings.TrimSpace(lineBreakRun.ReplaceAllString(reason, " ")); r != "" {
 		line += " — " + r
 	}
 	return line
@@ -941,9 +961,25 @@ func (a *App) isEpicIDShape(ref string) bool {
 	return true
 }
 
-// EpicDeactivate closes the box for work without closing the box.
-func (a *App) EpicDeactivate(ref string) (*core.Epic, *core.Epic, error) {
-	return a.mutateEpic(ref, func(e *core.Epic) error { e.Active = false; return nil })
+// EpicDeactivate closes the box for work without closing the box. reason is
+// recorded as recordReason's `deactivated` line. A box that was not active is
+// left as it was, with no line: no switch, so no record, as EpicActivate
+// writes none for a box already active. The blank check comes before the
+// clock read, so a deactivation without a reason reads the clock once, for
+// the shard's stamp, as it did before it took a reason.
+func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error) {
+	return a.mutateEpic(ref, func(e *core.Epic) error {
+		if !e.Active {
+			return nil
+		}
+		if strings.TrimSpace(reason) != "" {
+			if err := a.recordReason(e.ID, "deactivated", reason, a.Clock.Now()); err != nil {
+				return err
+			}
+		}
+		e.Active = false
+		return nil
+	})
 }
 
 // EpicDone closes a box, and clears Active in the SAME write — a closed epic that
@@ -956,12 +992,19 @@ func (a *App) EpicDeactivate(ref string) (*core.Epic, *core.Epic, error) {
 // the computed return), and then `furrow lint`'s epic-no-active nags until a
 // person decides. A person who has already decided names the box:
 // EpicDoneActivate.
-func (a *App) EpicDone(ref string) (*core.Epic, *core.Epic, error) {
+//
+// reason is recorded with the close's instant (recordReason's `closed` line),
+// after the already-closed refusal, so a refused close writes nothing.
+func (a *App) EpicDone(ref, reason string) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpic(ref, func(e *core.Epic) error {
 		if !e.IsOpen() {
 			return core.Validationf(e.ID, "epic %s is already closed", e.ID)
 		}
-		closeFn(a.Clock.Now())(e)
+		now := a.Clock.Now()
+		if err := a.recordReason(e.ID, "closed", reason, now); err != nil {
+			return err
+		}
+		closeFn(now)(e)
 		return nil
 	})
 }
@@ -1000,10 +1043,9 @@ type DoneActivate struct {
 // repo; an already-active next box is activate's idempotent no-op — no write,
 // no record, nothing to guard.
 //
-// reason is stamped with the close's instant: `<stamp> closed — <reason>` on
-// the closed box, and recordSwitch's line on the opened one unless it was
-// already active (no switch, so no record). Without a reason the closed box
-// gets no line, as `epic done` writes none.
+// reason is stamped with the close's instant: EpicDone's `closed` line on the
+// closed box, and recordSwitch's line on the opened one unless it was already
+// active (no switch, so no record).
 func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -1066,10 +1108,8 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 
 	res := &DoneActivate{OpenDeps: openDeps}
 	res.ClosedBefore, res.Closed, err = a.mutateEpicLoaded(closing, false, func(e *core.Epic) error {
-		if strings.TrimSpace(reason) != "" {
-			if err := a.appendBody(e.ID, stampedLine(now, "closed", reason)); err != nil {
-				return err
-			}
+		if err := a.recordReason(e.ID, "closed", reason, now); err != nil {
+			return err
 		}
 		closeFn(now)(e)
 		return nil

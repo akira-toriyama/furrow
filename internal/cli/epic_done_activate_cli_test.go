@@ -267,9 +267,8 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	}
 }
 
-// --reason alone is refused before anything is written, so `epic done`
-// without --activate keeps its one behaviour; an empty --activate is refused
-// the same way, with --reason or without — never run as a plain close.
+// An empty --activate is refused before anything is written, with --reason
+// or without — never run as a plain close.
 func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "box", "-r", "me/r1")
@@ -277,7 +276,6 @@ func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
 	before := mustRun(t, "--json", "epic", "show", box)
 
 	for _, args := range [][]string{
-		{"epic", "done", box, "--reason", "why"},
 		{"epic", "done", box, "--activate", "", "--reason", "why"},
 		{"epic", "done", box, "--activate", ""},
 	} {

@@ -11,7 +11,7 @@ import (
 // mustEpicDone closes a box, failing the test on error.
 func mustEpicDone(t *testing.T, a *App, id string) {
 	t.Helper()
-	if _, _, err := a.EpicDone(id); err != nil {
+	if _, _, err := a.EpicDone(id, ""); err != nil {
 		t.Fatalf("epic done %s: %v", id, err)
 	}
 }

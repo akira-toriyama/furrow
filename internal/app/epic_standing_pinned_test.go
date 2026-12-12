@@ -74,7 +74,7 @@ func TestNextPinnedEdgeCases(t *testing.T) {
 		t.Fatalf("pinned+active must show the task exactly once: got %v", idsOf(got))
 	}
 
-	if _, _, err := a.EpicDone(box); err != nil {
+	if _, _, err := a.EpicDone(box, ""); err != nil {
 		t.Fatal(err)
 	}
 	got = mustNext(t, a)

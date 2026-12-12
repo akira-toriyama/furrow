@@ -88,7 +88,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 
 	t.Run("no active box: deliberately empty, never the unfiled pile", func(t *testing.T) {
 		a, eA, _, _, _, _ := setup(t)
-		if _, _, err := a.EpicDeactivate(eA); err != nil {
+		if _, _, err := a.EpicDeactivate(eA, ""); err != nil {
 			t.Fatal(err)
 		}
 		got, err := a.Next(QueryOpts{})
@@ -126,7 +126,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 		// EpicDone clears Active in the same write; the scope must see that, not
 		// the stale flag.
 		a, eA, _, _, _, _ := setup(t)
-		if _, _, err := a.EpicDone(eA); err != nil {
+		if _, _, err := a.EpicDone(eA, ""); err != nil {
 			t.Fatal(err)
 		}
 		got, err := a.Next(QueryOpts{})

@@ -12,7 +12,7 @@ func activateAndLeave(t *testing.T, a *App, id string) {
 	if _, _, _, err := a.EpicActivate(id, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDeactivate(id); err != nil {
+	if _, _, err := a.EpicDeactivate(id, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -124,7 +124,7 @@ func TestPreviousActiveSuggestSkipsClosedAndSelf(t *testing.T) {
 	if _, _, _, err := a.EpicActivate(ed.ID, ""); err != nil { // newer, then CLOSED
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDone(ed.ID); err != nil {
+	if _, _, err := a.EpicDone(ed.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.Add(5 * time.Minute)

@@ -579,7 +579,9 @@ func newEpicActivateCmd() *cobra.Command {
 			"RECORDS instead: the switch is appended to the epic's body as a\n" +
 			"`YYYY-MM-DD HH:MM activated[ — reason]` line, the time in UTC, and\n" +
 			"`furrow sync` surfaces it, so a misread instruction shows up in the same\n" +
-			"session rather than weeks later. Pass --reason to say who asked and why.\n\n" +
+			"session rather than weeks later. Pass --reason to say who asked and why;\n" +
+			"each run of line breaks in it becomes one space, so the record stays\n" +
+			"one line.\n\n" +
 			"An epic still waiting on open deps (`furrow epic dep`) activates with a\n" +
 			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
 			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
@@ -607,27 +609,39 @@ func newEpicActivateCmd() *cobra.Command {
 }
 
 func newEpicDeactivateCmd() *cobra.Command {
-	return &cobra.Command{
+	var reason string
+	cmd := &cobra.Command{
 		Use:   "deactivate <epic>",
 		Short: "Clear the active flag without closing the epic (suggests where to return)",
 		Long: "Step away from a box without closing it. The output carries the\n" +
 			"previous-active SUGGESTION (see `epic done --help` — same mechanism, same\n" +
 			"contract: computed from the activation log, never auto-activated,\n" +
 			"`unknown` when no record decides it). A declared successor is not\n" +
-			"consulted: the box has not closed, so its \"after\" has not come.",
+			"consulted: the box has not closed, so its \"after\" has not come.\n\n" +
+			"--reason says who asked and why: the box's body gets a\n" +
+			"`YYYY-MM-DD HH:MM deactivated — <reason>` line, the time in UTC. A box\n" +
+			"that was not active is left as it was, with no line — no switch, so no\n" +
+			"record, as `epic activate` writes none for a box already active. The\n" +
+			"line is not an activation record: the previous suggestion reads\n" +
+			"`activated` lines only. As on `epic activate`, each run of line breaks\n" +
+			"in the reason becomes one space.",
+		Example: "  furrow epic deactivate e-k3m9p\n" +
+			"  furrow epic deactivate e-k3m9p --reason \"user: k3m9p waits for the release\"",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			before, after, err := a.EpicDeactivate(args[0])
+			before, after, err := a.EpicDeactivate(args[0], reason)
 			if err != nil {
 				return err
 			}
 			return emitWithPreviousSuggest(a, before, after, nil)
 		},
 	}
+	cmd.Flags().StringVar(&reason, "reason", "", "who asked for this and why (a line in the box's body; none when the box was not active)")
+	return cmd
 }
 
 func newEpicDoneCmd() *cobra.Command {
@@ -685,30 +699,29 @@ func newEpicDoneCmd() *cobra.Command {
 			"judged before anything is written, with `epic activate`'s refusals, on\n" +
 			"the board as it stands after the close (the slot this box frees is free;\n" +
 			"a dep on this box no longer waits), so a refused switch closes nothing.\n" +
-			"--reason, accepted only beside --activate, is stamped with the close's\n" +
-			"instant: the closed box's body gets `YYYY-MM-DD HH:MM closed — <reason>`\n" +
-			"(UTC), and the opened box's the line `epic activate --reason` writes — no\n" +
-			"line when it was already active, as `epic activate` writes none then.\n" +
 			"--json keeps every key above and adds `activated`: the opened box's\n" +
 			"before, after and changed, and open_deps when it crosses any. The human\n" +
 			"output adds an `activated:` line, and its successor and previous lines\n" +
 			"answer, by the rules above, only for the freed repos the opened box does\n" +
 			"not span: for the repos it spans, the next box was named, and a plan gets\n" +
 			"no successor line, whatever its state, when the box that line would name\n" +
-			"spans none of the rest.",
+			"spans none of the rest.\n\n" +
+			"--reason says who asked and why, stamped with the close's instant: the\n" +
+			"closed box's body gets a `YYYY-MM-DD HH:MM closed — <reason>` line, the\n" +
+			"time in UTC, and beside --activate the opened box gets the line `epic\n" +
+			"activate --reason` writes — none when it was already active, as `epic\n" +
+			"activate` writes none then. A refused close writes neither. As on `epic\n" +
+			"activate`, each run of line breaks in the reason becomes one space.",
 		Example: "  furrow epic done e-k3m9p\n" +
+			"  furrow epic done e-k3m9p --reason \"user: k3m9p is finished\"\n" +
 			"  furrow epic done e-k3m9p --activate e-a1b2c --reason \"user: k3m9p is finished; a1b2c next\"",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			switching := cmd.Flags().Changed("activate")
-			if cmd.Flags().Changed("reason") && !switching {
-				return core.Validationf(args[0], "--reason is accepted only beside --activate (it records the switch); to note why a box closed, `furrow note %s \"<why>\"`", args[0])
-			}
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			if switching {
+			if cmd.Flags().Changed("activate") {
 				res, err := a.EpicDoneActivate(args[0], next, reason)
 				if err != nil {
 					return err
@@ -720,7 +733,7 @@ func newEpicDoneCmd() *cobra.Command {
 				openDepsNote(res.Opened.ID, res.OpenDeps)
 				return emitEpicDoneActivateResult(a, res, members)
 			}
-			before, after, err := a.EpicDone(args[0])
+			before, after, err := a.EpicDone(args[0], reason)
 			if err != nil {
 				return err
 			}
@@ -736,7 +749,7 @@ func newEpicDoneCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&next, "activate", "", "the box to open right after the close (an epic reference): the close and the switch in one command")
 	_ = cmd.Flags().SetAnnotation("activate", operandAnnotation, []string{"true"})
-	cmd.Flags().StringVar(&reason, "reason", "", "with --activate: who asked for this switch and why (a line in the closed box's body, and in the opened box's unless it was already active)")
+	cmd.Flags().StringVar(&reason, "reason", "", "who asked for this close and why (a line in the closed box's body; with --activate, in the opened box's too unless it was already active)")
 	return cmd
 }
 
