@@ -234,14 +234,14 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 // its own entry, and the shared text view.
 func TestEpicSearchAllMatches(t *testing.T) {
 	initStore(t)
-	id := addEpic(t, "otter box", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter box\n## Log\nan otter came\n")
+	id := addEpic(t, "otter box", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter box\nan otter, no section yet\n## Log\nan otter came\n")
 
 	plain := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter"))
 	rows := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter", "--all-matches"))
 	if len(rows) != 1 || len(plain) != 1 {
 		t.Fatalf("want one hit each, got %d and %d", len(rows), len(plain))
 	}
-	want := `[{"field":"title","headings":[],"snippet":"otter box"},{"field":"goal","headings":[],"snippet":"land the otter"},{"field":"meta","headings":[],"snippet":"origin=otter-triage"},{"field":"body","headings":[],"snippet":"# otter box"},{"field":"body","headings":["## Log"],"snippet":"an otter came"}]`
+	want := `[{"field":"title","headings":[],"snippet":"otter box"},{"field":"goal","headings":[],"snippet":"land the otter"},{"field":"meta","headings":[],"snippet":"origin=otter-triage"},{"field":"body","headings":[],"snippet":"an otter, no section yet"},{"field":"body","headings":["## Log"],"snippet":"an otter came"}]`
 	if got, _ := json.Marshal(rows[0]["matches"]); string(got) != want {
 		t.Errorf("matches = %s\nwant      %s", got, want)
 	}
@@ -258,7 +258,7 @@ func TestEpicSearchAllMatches(t *testing.T) {
 		"  meta\n" +
 		"    origin=otter-triage\n" +
 		"  body\n" +
-		"    # otter box\n" +
+		"    an otter, no section yet\n" +
 		"  body › ## Log\n" +
 		"    an otter came\n"
 	if got := mustRun(t, "epic", "search", "otter", "--all-matches"); got != wantText {
