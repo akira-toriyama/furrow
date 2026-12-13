@@ -18,7 +18,12 @@ import (
 // every later Load, of this pass or the next, answers from it or from the
 // index this pass staged. reset starts the next pass on the same snapshot.
 type previewStore struct {
-	real    Store
+	real Store
+	// refuse is the forked app's worktree-copy refusal (nil outside one). The
+	// real store raises it from its own write gate, which an absorbed write
+	// never reaches, so the preview has to raise it here to answer as the
+	// apply would.
+	refuse  error
 	base    *core.Index
 	baseErr error
 	loaded  bool
@@ -28,8 +33,17 @@ type previewStore struct {
 
 var _ Store = (*previewStore)(nil)
 
-func newPreviewStore(real Store) *previewStore {
-	return &previewStore{real: real, bodies: map[string]string{}}
+func newPreviewStore(real Store, refuse error) *previewStore {
+	return &previewStore{real: real, refuse: refuse, bodies: map[string]string{}}
+}
+
+// writable is the gate an absorbed write passes: the refusal the real store
+// was armed with, then the real store's schema gate.
+func (s *previewStore) writable() error {
+	if s.refuse != nil {
+		return s.refuse
+	}
+	return s.real.Writable()
 }
 
 // reset drops what the last pass staged, keeping the board snapshot.
@@ -69,7 +83,7 @@ func (s *previewStore) Load() (*core.Index, error) {
 // is left as it came: only a store's Save reads Seen, this one never does, and
 // the staged copy drops it.
 func (s *previewStore) Save(idx *core.Index) error {
-	if err := core.CheckSave(idx, s.real.Writable); err != nil {
+	if err := core.CheckSave(idx, s.writable); err != nil {
 		return err
 	}
 	for i := range idx.Tasks {
@@ -82,7 +96,7 @@ func (s *previewStore) Save(idx *core.Index) error {
 }
 
 func (s *previewStore) SaveBody(id, content string) error {
-	if err := s.real.Writable(); err != nil {
+	if err := s.writable(); err != nil {
 		return err
 	}
 	s.bodies[id] = content
@@ -94,7 +108,7 @@ func (s *previewStore) SaveBodies(bodies map[string]string) error {
 	if len(bodies) == 0 {
 		return nil
 	}
-	if err := s.real.Writable(); err != nil {
+	if err := s.writable(); err != nil {
 		return err
 	}
 	maps.Copy(s.bodies, bodies)

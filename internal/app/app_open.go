@@ -36,6 +36,9 @@ type resolution struct {
 	// and not a Source check: Source "env" covers both FURROW_DIR (declares
 	// nothing) and FURROW_BOARD (a synthetic [[board]] that declares "auto").
 	ScopeDeclared bool
+	// CopyOf is the configured board this store is a git worktree's copy of
+	// ("" = it is not one); see worktree_copy.go.
+	CopyOf string
 }
 
 // applyBoardScope lets a board's OWN committed config.toml supply the repo scope

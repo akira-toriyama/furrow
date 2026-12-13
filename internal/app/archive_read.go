@@ -17,7 +17,11 @@ func (a *App) archiveStore() (*fsstore.Store, error) {
 	if a.Dir == "" {
 		return nil, core.Validationf("", "no archive: this store is not file-backed")
 	}
-	return fsstore.New(filepath.Join(a.Dir, "archive"), a.Cfg.Lanes, a.Cfg.IDPrefix, a.Cfg.EpicIDPrefix, a.Cfg.IDWidth), nil
+	arc := fsstore.New(filepath.Join(a.Dir, "archive"), a.Cfg.Lanes, a.Cfg.IDPrefix, a.Cfg.EpicIDPrefix, a.Cfg.IDWidth)
+	if a.CopyOf != "" {
+		arc.RefuseWrites(worktreeCopyErr("write", a.Dir, a.CopyOf))
+	}
+	return arc, nil
 }
 
 // isRetiredID reports whether archive/ holds a task shard named id — the

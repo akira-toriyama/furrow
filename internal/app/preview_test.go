@@ -552,13 +552,13 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 // classified field is set on the source, or its check would pass on a zero.
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock", "Sessions"}
-	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultLabel", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "Self", "Session", "sleep"}
+	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultLabel", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "Self", "Session", "sleep"}
 	zeroed := []string{"AutoCommit", "sessionRead", "sessionSelf", "sessionSelfOK", "sessionOthers", "sessionRepos", "sessionWarn", "sessionNotes", "notes", "bodiesTouched", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc, a.DefaultLabel = "/board/.furrow", []string{"clamped"}, jst, "lbl"
 	a.DefaultRepo, a.AutoFilter, a.ScopeWarnings, a.BoardRepos = "o/r", true, []string{"scoped"}, []string{"o/r"}
-	a.Source, a.sleep, a.AutoCommit = SourceLocal, func(time.Duration) {}, true
+	a.Source, a.CopyOf, a.sleep, a.AutoCommit = SourceLocal, "/main/.furrow", func(time.Duration) {}, true
 	armGuard(t, a, time.Hour)
 	mustAdd(t, a, "dirty the per-process state", AddOpts{Repos: []string{"o/glyph"}})
 	a.note("queued")
@@ -636,7 +636,7 @@ func TestPreviewStorePortClassified(t *testing.T) {
 	a := newApp()
 	mustAdd(t, a, "kept", AddOpts{})
 	before := storeBytes(t, a)
-	ps := reflect.ValueOf(newPreviewStore(a.Store))
+	ps := reflect.ValueOf(newPreviewStore(a.Store, nil))
 	for name, c := range class {
 		if c != "refused" {
 			continue
@@ -666,7 +666,7 @@ func TestPreviewStorePortClassified(t *testing.T) {
 func TestPreviewStoreSaveRefusesLikeFsstore(t *testing.T) {
 	a := newFSApp(t)
 	real := a.Store
-	ps := newPreviewStore(real)
+	ps := newPreviewStore(real, nil)
 	dup := func() *core.Index {
 		return &core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "a"}, {ID: "t-0001", Title: "b"}}}
 	}
@@ -698,7 +698,7 @@ func TestPreviewStoreReadsItsOwnWrites(t *testing.T) {
 	a := newApp()
 	kept := mustAdd(t, a, "kept", AddOpts{}).ID
 	before := storeBytes(t, a)
-	ps := newPreviewStore(a.Store)
+	ps := newPreviewStore(a.Store, nil)
 	idx, err := ps.Load()
 	if err != nil {
 		t.Fatal(err)

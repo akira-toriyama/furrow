@@ -167,6 +167,7 @@ func Doctor(ctx context.Context, cwd string, assertDirs []string) (*DoctorReport
 	}
 
 	sortDoctorProblems(r.Problems)
+	r.Problems = slices.Compact(r.Problems)
 	r.Healthy = true
 	for _, p := range r.Problems {
 		if p.Severity != SevInfo {
@@ -426,7 +427,13 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 				Msg: fmt.Sprintf("scope %q of board %q does not exist on disk — fix the path or remove it", s, db.Store)})
 		}
 	}
-	ps = append(ps, doctorGitProblems(ctx, db)...)
+	// A worktree copy's git state is its topic branch's, and the fix the
+	// freshness findings name (`furrow sync`) is refused there: fill db.Git,
+	// drop the findings. The shadow finding says what to do instead.
+	gitPs := doctorGitProblems(ctx, db)
+	if _, isCopy := worktreeCopyOf(db.Store); !isCopy {
+		ps = append(ps, gitPs...)
+	}
 	ps = append(ps, scanShadows(db.Store, db.Scopes)...)
 	return ps
 }
@@ -545,6 +552,9 @@ func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 			return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
 				Msg: fmt.Sprintf("%s holds the board's own .furrow — commands there run source=local, WITHOUT the board's repo scope (use -r to scope reads, or give the board a default_repo)", d)}, true
 		}
+		if board, ok := worktreeCopyOf(local); ok && canonicalPath(board) == canonStore {
+			return worktreeCopyProblem(d, board), true
+		}
 		return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
 			Msg: fmt.Sprintf("%s holds its own .furrow, which wins over the configured board there (nearest wins) — a deliberate opt-out, or a leftover", d)}, true
 	}
@@ -559,6 +569,15 @@ func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 	}
 	return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
 		Msg: fmt.Sprintf("%s holds a %s redirecting elsewhere, which wins over the configured board there (nearest wins)", d, PointerName)}, true
+}
+
+// worktreeCopyProblem is the shadow finding for a directory whose .furrow is a
+// worktree copy of board. One builder, because the scope scan and the
+// resolution probe can both meet the same directory and Doctor folds the two
+// by equality.
+func worktreeCopyProblem(d, board string) core.Problem {
+	return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
+		Msg: fmt.Sprintf("%s is a git worktree holding a copy of the board %s, which wins over the board there (nearest wins) — reads show the copy, writes and sync are refused (kind worktree-copy); set FURROW_DIR=%s there to reach the board", d, board, board)}
 }
 
 // boardScopesItself reports whether the board at store declares a usable
@@ -596,6 +615,9 @@ func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.
 			}
 			dr.Resolved = true
 			dr.Store, dr.Source, dr.ScopeRepo = res.Dir, res.Source, res.DefaultRepo
+			if applyWorktreeCopy(&res); res.CopyOf != "" {
+				ps = append(ps, worktreeCopyProblem(filepath.Dir(res.Dir), res.CopyOf))
+			}
 		} else if asserted {
 			// "add it to a board's scopes" fits only the walk's plain give-up
 			// with no override set. Otherwise the cause that decided speaks

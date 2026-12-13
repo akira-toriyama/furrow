@@ -60,6 +60,7 @@ const (
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it
 	KindUnknownSubcommand     = "unknown-subcommand"      // an unknown subcommand; candidates carries the known ones
+	KindWorktreeCopy          = "worktree-copy"           // the store is a git worktree's copy of a configured board; candidates carries the board (exit 2)
 )
 
 // errorKinds is the registry ErrorKindList reads. Every Kind*
@@ -100,6 +101,7 @@ var errorKinds = map[string]bool{
 	KindSyncUnmerged:          true,
 	KindUnknownLane:           true,
 	KindUnknownSubcommand:     true,
+	KindWorktreeCopy:          true,
 }
 
 // ErrorKindList returns every registered error kind, sorted — the machine

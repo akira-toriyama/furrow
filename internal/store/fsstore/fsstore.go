@@ -30,6 +30,9 @@ type Store struct {
 	idPrefix   string
 	epicPrefix string
 	idLen      int
+	// refuse, when set, is what every mutating method returns instead of
+	// writing (RefuseWrites).
+	refuse error
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -177,6 +180,13 @@ func (s *Store) Writable() error {
 	return core.CheckWritable(v) // v == 0 here means "shards but no meta" -> refuse
 }
 
+// RefuseWrites makes every mutating method return err and write nothing. It is
+// for a refusal the store cannot derive from its own bytes — the opener knows
+// this directory must not be written (a git worktree's copy of a board). It is
+// kept out of Writable on purpose: that answers the SCHEMA question, and
+// `furrow board` reports a non-nil answer there as an outdated layout.
+func (s *Store) RefuseWrites(err error) { s.refuse = err }
+
 // gateWrite is the check every mutating method runs first, and the enforcement
 // half of Writable: refuse, or (on a genuinely fresh store) stamp meta.json so
 // the board declares the layout it is about to be written in.
@@ -191,6 +201,9 @@ func (s *Store) Writable() error {
 //
 // SetBoardVersion is the sole exemption from this gate; it is the raiser.
 func (s *Store) gateWrite() error {
+	if s.refuse != nil {
+		return s.refuse
+	}
 	if err := s.Writable(); err != nil {
 		return err
 	}
@@ -214,6 +227,9 @@ func (s *Store) gateWrite() error {
 // — every binary still on the old layout (a pinned CI's included) loses write
 // access to this board the moment it lands.
 func (s *Store) SetBoardVersion(v int) error {
+	if s.refuse != nil {
+		return s.refuse
+	}
 	// Read the meta we are about to raise, rather than building a fresh one: a
 	// fresh core.Meta carries no unknown keys, so writing it would EAT anything a
 	// newer furrow had put in meta.json. `furrow upgrade` — the one command whose

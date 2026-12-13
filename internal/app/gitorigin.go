@@ -95,45 +95,60 @@ func originRepo(repoDir string) (string, bool) {
 }
 
 // gitConfigPath resolves repoDir's SHARED git config file. A `.git` directory
-// holds it directly. A `.git` FILE (worktree/submodule) is a `gitdir: <path>`
-// redirect: follow it, then follow that dir's `commondir` file (a worktree's
-// pointer back to the shared .git — this is what makes a worktree named
-// `chord-fix-y` still derive akira-toriyama/chord). A submodule gitdir has no
-// commondir and carries its own config, which is the right one to read.
+// holds it directly. A worktree's lives in the shared .git its `commondir`
+// names — this is what makes a worktree named `chord-fix-y` still derive
+// akira-toriyama/chord. A submodule gitdir has no commondir and carries its
+// own config, which is the right one to read.
 func gitConfigPath(repoDir string) (string, bool) {
+	gitdir, common, ok := gitDirs(repoDir)
+	if !ok {
+		return "", false
+	}
+	if common != "" {
+		return filepath.Join(common, "config"), true
+	}
+	return filepath.Join(gitdir, "config"), true
+}
+
+// gitDirs reads repoDir's `.git` entry without running git. gitdir is the
+// `.git` directory itself, or the target of a `.git` FILE's `gitdir: <path>`
+// redirect (a linked worktree or a submodule). common is the shared .git a
+// linked worktree's `commondir` file points back to, and "" for everything
+// else — so common != "" is the test for "repoDir is a linked worktree".
+func gitDirs(repoDir string) (gitdir, common string, ok bool) {
 	gitPath := filepath.Join(repoDir, ".git")
 	fi, err := os.Stat(gitPath)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	if fi.IsDir() {
-		return filepath.Join(gitPath, "config"), true
+		return gitPath, "", true
 	}
 	// #nosec G304 -- gitPath is repoDir/.git (a git-managed pointer file), read
 	// to follow the worktree gitdir redirect; not attacker-supplied.
 	data, err := os.ReadFile(gitPath)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
 	first, _, _ := strings.Cut(string(data), "\n")
 	target, found := strings.CutPrefix(strings.TrimSpace(first), "gitdir:")
 	if !found {
-		return "", false
+		return "", "", false
 	}
-	gitdir := strings.TrimSpace(target)
+	gitdir = strings.TrimSpace(target)
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(repoDir, gitdir)
 	}
 	// #nosec G304 -- gitdir comes from the .git pointer file above; reading its
 	// commondir follows git's own worktree layout, not attacker-supplied input.
 	if cd, err := os.ReadFile(filepath.Join(gitdir, "commondir")); err == nil {
-		common := strings.TrimSpace(string(cd))
+		common = strings.TrimSpace(string(cd))
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(gitdir, common)
 		}
-		return filepath.Join(common, "config"), true
+		return gitdir, filepath.Clean(common), true
 	}
-	return filepath.Join(gitdir, "config"), true
+	return gitdir, "", true
 }
 
 // originURL extracts the FIRST `url` value of [remote "origin"] from git-config

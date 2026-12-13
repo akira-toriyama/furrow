@@ -449,6 +449,16 @@ filter to it — never silently *hiding*: a hidden draft or box gets one stderr
 hint. `auto_filter = false` shows the whole board while `add` still attaches;
 `-r ''` is the per-command escape.
 
+When a `[[board]]` entry or `FURROW_BOARD` names the `.furrow` of a git repo, a
+linked worktree of that repo checks out its own `.furrow`, and local discovery
+finds that **worktree copy** first. Reads there answer from the copy and print a warning on stderr. Every write, `sync`
+and `config set` is refused (exit 2, kind `worktree-copy`, the board's path in
+`candidates`), because it would land on the worktree's branch and not on the
+board. `FURROW_DIR=<board>` reaches the board from the worktree, and
+`FURROW_DIR=<copy>` writes the copy on purpose. A worktree of a repo-local
+board that no `[[board]]` or `FURROW_BOARD` names is not a worktree copy: it
+writes its own checkout, and its branch carries the change.
+
 ---
 
 ## Multi-machine: `furrow sync`

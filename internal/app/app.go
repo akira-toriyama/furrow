@@ -101,6 +101,11 @@ type App struct {
 	// auto repo from).
 	ScopeWarnings []string
 
+	// CopyOf is the configured board this store is a git worktree's copy of
+	// ("" = it is not one). Non-empty means every write, sync and config edit
+	// is refused (worktree_copy.go).
+	CopyOf string
+
 	// BoardRepos is the repo set the board scopes to (derived from the enclosing
 	// checkout — the owner/repo parsed from the git origin URL — or declared by
 	// the board itself). Open populates it from DefaultRepo; it participates in
@@ -212,6 +217,13 @@ func Open(startDir string) (*App, error) {
 	// Likewise autocommit: it is the store's per-machine property, read off
 	// the user-config entry naming the store, whatever arm reached it.
 	applyStoreAutoCommit(&res)
+	applyWorktreeCopy(&res)
+	if res.CopyOf != "" {
+		a.CopyOf = res.CopyOf
+		// openAt always builds the fsstore; the assertion only keeps the
+		// refusal off the port, which no other store needs.
+		a.Store.(*fsstore.Store).RefuseWrites(worktreeCopyErr("write", a.Dir, a.CopyOf))
+	}
 	a.DefaultLabel = res.DefaultLabel
 	a.DefaultRepo = res.DefaultRepo
 	a.AutoFilter = res.AutoFilter

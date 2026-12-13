@@ -190,7 +190,7 @@ func (a *App) previewFork() *App {
 	if a.Sessions != nil {
 		reg = &onceRegistry{inner: a.Sessions}
 	}
-	return a.forkOnto(newPreviewStore(a.Store), frozenClock(a.Clock.Now()), reg)
+	return a.forkOnto(newPreviewStore(a.Store, a.refuseInCopy("write")), frozenClock(a.Clock.Now()), reg)
 }
 
 // previewPass is the next pass of the preview f was forked for: the same
@@ -220,6 +220,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistr
 		ScopeWarnings: slices.Clone(a.ScopeWarnings),
 		BoardRepos:    slices.Clone(a.BoardRepos),
 		Source:        a.Source,
+		CopyOf:        a.CopyOf,
 		Self:          a.Self,
 		Session:       a.Session,
 		sleep:         a.sleep,

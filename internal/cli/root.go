@@ -260,6 +260,11 @@ func newRootCmd() *cobra.Command {
 			"session-busy (exit 2): under Claude Code, a write that touches a repo an\n" +
 			"earlier, still-working session occupies is refused — wait, hand the write to\n" +
 			"that session, or file it with `add --draft`. There is no force flag.\n\n" +
+			"worktree-copy (exit 2): when a [[board]] or FURROW_BOARD names the .furrow of\n" +
+			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
+			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +
+			"or `config set` is refused, with the board's path in candidates. Re-run\n" +
+			"with FURROW_DIR=<that path> to reach the board.\n\n" +
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
 			"\"showing N of M\"). `search` also counts the hits it left outside the scope,\n" +

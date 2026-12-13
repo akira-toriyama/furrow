@@ -192,6 +192,11 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// far the sync got before the interrupt.
 	defer func() { err = interruptError(err, ctx.Err()) }()
 
+	// A worktree copy has nothing to sync: the ritual would commit the copy to
+	// the worktree's branch, rebase that branch onto its upstream and push it.
+	if err := a.refuseInCopy("sync"); err != nil {
+		return p, err
+	}
 	r, err := gitrepo.Open(ctx, a.Dir)
 	if err != nil {
 		return p, err // non-git board = validation (exit 2), from the adapter

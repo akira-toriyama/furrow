@@ -50,6 +50,9 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if a.Dir == "" {
 		return nil, core.Internalf("config", "this store is not file-backed; there is no config.toml to edit")
 	}
+	if err := a.refuseInCopy("config set"); err != nil {
+		return nil, err
+	}
 	k, name, ok := config.ResolveKey(config.BoardKeys(), dotted)
 	if !ok {
 		return nil, unknownConfigKeyErr(dotted, config.BoardKeys())

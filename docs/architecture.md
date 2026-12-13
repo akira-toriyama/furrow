@@ -531,6 +531,12 @@ the gate is the ARM, not an empty repo; `app.applyBoardScope`'s doc comment
 holds why, and why `"auto"` is refused there. `furrow doctor` runs the same
 function, so its `scope_repo` can never disagree with the real commands.
 
+**Worktree copy.** `app.applyWorktreeCopy` marks a store the walk finds in a
+linked git worktree when a `[[board]]` or `FURROW_BOARD` names the same path
+under the main worktree. What a marked store refuses is README's
+[Discovery precedence](../README.md#discovery-precedence); the rule and its
+limits are `internal/app/worktree_copy.go`'s head comment.
+
 **`autocommit`** is per-machine on purpose (the board config syncs to every
 clone and CI) and keyed by the **store**, not the arm; it commits by `furrow
 sync`'s rule, is best-effort and never fetches or pushes. The contract is
