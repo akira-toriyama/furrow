@@ -56,13 +56,18 @@ type EpicDetail struct {
 	// box declares none); the raw id rides in Epic.Successor.
 	Successor *EpicRef
 	Tasks     []ListItem
-	// Stages is each member's dep stage (core.DepStages): the round in which
-	// it can start, counted from the deps among the members. It holds the
-	// members outside the done lane, and is nil when the members' own edges
-	// hold a dep cycle (StageCycle) — the views then list them unstaged.
+	// Stages is each staged member's dep stage (core.DepStages): the round in
+	// which it can start, counted from the deps among the staged members —
+	// the ones in a lane LaneIsStaged accepts. A done or parked member has no
+	// entry. It is nil when those members' own edges hold a dep cycle
+	// (StageCycle) — the views then list them unstaged.
 	Stages     map[string]int
 	StageCycle bool
-	Body       string
+	// MissingDeps are the unfinished deps of members that name no task on the
+	// board (lint: dep-missing), so a view can say so instead of calling the
+	// id a task outside the box.
+	MissingDeps map[string]bool
+	Body        string
 }
 
 // EpicAddOpts are the creation options for `furrow epic add`.
@@ -341,20 +346,44 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		}
 	}
 	st := a.epicMemberStats(idx, doneIDs, a.Clock.Now())[id]
-	stages, acyclic := core.DepStages(tasks, doneIDs)
+	var staged []core.Task
+	var missing map[string]bool
+	for i := range tasks {
+		if a.LaneIsStaged(tasks[i].Status) {
+			staged = append(staged, tasks[i])
+		}
+		for _, d := range tasks[i].Deps {
+			if !doneIDs[d] && !idx.Has(d) {
+				if missing == nil {
+					missing = map[string]bool{}
+				}
+				missing[d] = true
+			}
+		}
+	}
+	stages, acyclic := core.DepStages(staged, doneIDs)
 	return &EpicDetail{
-		Epic:       *e,
-		Progress:   st.progress(),
-		Stuck:      st.stuck(e),
-		Open:       st.Open,
-		Waiting:    st.waiting(),
-		Deps:       deps,
-		Successor:  successor,
-		Tasks:      a.listItemsIn(idx, tasks, doneIDs),
-		Stages:     stages,
-		StageCycle: !acyclic,
-		Body:       body,
+		Epic:        *e,
+		Progress:    st.progress(),
+		Stuck:       st.stuck(e),
+		Open:        st.Open,
+		Waiting:     st.waiting(),
+		Deps:        deps,
+		Successor:   successor,
+		Tasks:       a.listItemsIn(idx, tasks, doneIDs),
+		Stages:      stages,
+		StageCycle:  !acyclic,
+		MissingDeps: missing,
+		Body:        body,
 	}, nil
+}
+
+// LaneIsStaged reports whether members in lane are listed by dep stage: every
+// lane but done and the parked (terminal) ones. A parked member may never
+// run, so its place in the order says nothing about when the others start —
+// a dep on it counts like a dep outside the box.
+func (a *App) LaneIsStaged(lane string) bool {
+	return !a.Cfg.IsTerminal(lane) && lane != a.Cfg.DoneLane
 }
 
 // EpicSet applies the metadata edits. A no-op request is exit 2 rather than a

@@ -25,9 +25,10 @@ type EpicOpenMember struct {
 }
 
 // EpicOpenMembers lists the box's members still in a non-terminal lane, in the
-// canonical read order `epic show` prints (lane, priority, id) — it goes through
-// ListItems for exactly that reason, so two views of the same members can never
-// disagree about their order. Board-wide: no repo scope narrows it, because the
+// canonical read order (lane, priority, id) every list read uses — it goes
+// through ListItems for exactly that reason, so two views of the same members
+// can never disagree about their order (`epic show --json` keeps it too; its
+// text groups the rows by dep stage). Board-wide: no repo scope narrows it, because the
 // box being closed is not scoped either and a member hidden by the reader's cwd
 // would be left behind in silence.
 //

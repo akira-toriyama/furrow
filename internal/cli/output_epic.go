@@ -140,10 +140,10 @@ type epicDetailView struct {
 
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
 // plus `stage`, the member's dep stage in this box (app.EpicDetail.Stages).
-// The key is always present. It is null for a member in a terminal lane —
-// done, or parked: the text lists those under their lane, not under a stage —
-// and for every member when the box's members form a dep cycle. The array keeps the
-// canonical order every read uses; the stage is a key, never the sort.
+// The key is always present. It is null for a done or parked member — the
+// text lists those under their lane, not under a stage — and for every member
+// when the staged ones form a dep cycle. The array keeps the canonical order
+// every read uses; the stage is a key, never the sort.
 type epicMemberView struct {
 	listItemView
 	Stage *int `json:"stage"`
@@ -164,6 +164,7 @@ type epicMetaView struct {
 }
 
 func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
+	stageCycleNote(d)
 	if jsonMode() {
 		if noBody {
 			emitObject(toEpicDetailView(a, d).meta())
@@ -209,7 +210,7 @@ func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 	v.Tasks = make([]epicMemberView, 0, len(d.Tasks))
 	for _, it := range d.Tasks {
 		row := epicMemberView{listItemView: toListItemView(it)}
-		if s, staged := memberStage(a, d, &it.Task); staged {
+		if s, staged := memberStage(d, &it.Task); staged {
 			row.Stage = &s
 		}
 		v.Tasks = append(v.Tasks, row)
@@ -217,15 +218,21 @@ func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 	return v
 }
 
-// memberStage is the stage a member is LISTED under: its dep stage, unless it
-// sits in a terminal lane (done or parked) or the members form a dep cycle.
-// The text groups and the JSON key both read it, so they cannot disagree.
-func memberStage(a *app.App, d *app.EpicDetail, t *core.Task) (int, bool) {
-	if d.Stages == nil || a.Cfg.IsTerminal(t.Status) || t.Status == a.Cfg.DoneLane {
-		return 0, false
-	}
+// memberStage is the stage a member is LISTED under: its dep stage. A done or
+// parked member has none, and nobody has one when the staged members form a
+// dep cycle. The text groups and the JSON key both read it, so they cannot
+// disagree.
+func memberStage(d *app.EpicDetail, t *core.Task) (int, bool) {
 	s, ok := d.Stages[t.ID]
 	return s, ok
+}
+
+// stageCycleNote says, on stderr and under --json too, why a box's rows carry
+// no stage: without it a null `stage` on every row reads as "all parked".
+func stageCycleNote(d *app.EpicDetail) {
+	if d.StageCycle {
+		stderrNote("this box's members form a dep cycle, so they are listed without stages; `furrow lint --code dep-cycle` names the cycle")
+	}
 }
 
 // epicRefState names a resolved edge's state for a reader: a dangling id
@@ -311,13 +318,15 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 // Then the parked members under their lane, in lane order, and the done ones
 // last. Inside a group the order is the canonical one the rows arrived in.
 //
-// A member names on its row each unfinished dep the stages above do not show:
-// a task OUTSIDE the box (one stage, however deep its own chain) or a member
-// parked in a lane. Without the id the row would sit in a later stage for a
-// reason the listing does not give.
+// A staged member names on its row each unfinished dep the stages above do
+// not show: a task OUTSIDE the box, a member parked in a lane, or an id the
+// board does not hold. Each counts as one stage, however deep its own chain,
+// and without the id the row would sit in a later stage for a reason the
+// listing does not give. A parked row carries no such tag: it is not waiting
+// to start.
 //
-// A box whose members form a dep cycle has no stages; they are listed flat,
-// as before, with a note on stderr naming the lint code.
+// A box whose staged members form a dep cycle has no stages; they are listed
+// flat, as before, and stageCycleNote says why.
 func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	lane := make(map[string]string, len(d.Tasks))
 	for _, it := range d.Tasks {
@@ -326,13 +335,16 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	row := func(it app.ListItem) {
 		line := fmt.Sprintf("  %s %s  [%s]  %s", stateGlyph(a, it.Actionable, it.Task.Status), it.Task.ID, it.Task.Status, it.Task.Title)
 		var unseen []string
-		if !a.Cfg.IsTerminal(it.Task.Status) {
+		if a.LaneIsStaged(it.Task.Status) {
 			for _, dep := range it.BlockedBy {
 				switch l, member := lane[dep]; {
-				case !member:
-					unseen = append(unseen, dep+" (outside this box)")
-				case a.Cfg.IsTerminal(l):
+				case member && a.LaneIsStaged(l):
+				case member:
 					unseen = append(unseen, dep+" ("+l+")")
+				case d.MissingDeps[dep]:
+					unseen = append(unseen, dep+" (missing)")
+				default:
+					unseen = append(unseen, dep+" (outside this box)")
 				}
 			}
 		}
@@ -343,7 +355,6 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 		fmt.Fprintln(out, withTags(line, repeatTag(&it.Task), tag))
 	}
 	if d.StageCycle {
-		stderrNote("this box's members form a dep cycle, so they are listed without stages; `furrow lint --code dep-cycle` names the cycle")
 		for _, it := range d.Tasks {
 			row(it)
 		}
@@ -352,7 +363,7 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	byStage := map[int][]app.ListItem{}
 	byLane := map[string][]app.ListItem{}
 	for _, it := range d.Tasks {
-		if s, staged := memberStage(a, d, &it.Task); staged {
+		if s, staged := memberStage(d, &it.Task); staged {
 			byStage[s] = append(byStage[s], it)
 		} else {
 			byLane[it.Task.Status] = append(byLane[it.Task.Status], it)

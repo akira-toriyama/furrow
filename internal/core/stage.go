@@ -7,16 +7,18 @@ package core
 // waits on is unfinished, since "may it start" and "is it being handed out"
 // are different questions (the second is the app's `actionable`).
 //
-// tasks is the group being staged — a box's members. An unfinished dep
-// OUTSIDE the group counts as one stage, however long its own chain is: it
-// keeps a task that cannot start out of stage 0, and the numbers stay the
-// group's own order, so a write to another box never renumbers this one. A
-// dep the board does not hold counts the same way, which is how `blocked_by`
-// reads it.
+// tasks is the group being staged — a box's members that are neither done nor
+// parked. An unfinished dep OUTSIDE the group counts as one stage, however
+// long its own chain is: it keeps a task that cannot start out of stage 0,
+// and the numbers stay the group's own order, so a write to another box, or
+// to a parked member, never renumbers this one. A dep the board does not hold
+// counts the same way, which is how `blocked_by` reads it. So the stages in
+// use are consecutive: a stage above 1 always has the one before it.
 //
 // The map holds every task that is not in done. ok is false, and the map nil,
 // when the group's own edges hold a dep cycle: no stage is a true answer
-// there, and `furrow lint` reports the cycle (dep-cycle).
+// there, and `furrow lint` reports the cycle (dep-cycle). A cycle that runs
+// through a task outside the group is not seen here; lint reports that too.
 func DepStages(tasks []Task, done map[string]bool) (stages map[string]int, ok bool) {
 	byID := make(map[string]*Task, len(tasks))
 	for i := range tasks {

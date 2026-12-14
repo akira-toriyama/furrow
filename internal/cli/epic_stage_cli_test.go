@@ -257,6 +257,13 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	if !strings.Contains(stderr, "dep cycle") || !strings.Contains(stderr, "furrow lint --code dep-cycle") {
 		t.Errorf("stderr should say why there are no stages and where the cycle is named:\n%s", stderr)
 	}
+	// Under --json too, and through `show <epic>`: a null stage on every row
+	// would otherwise read as "all parked".
+	for _, args := range [][]string{{"--json", "epic", "show", epic}, {"--json", "show", epic}, {"show", epic}} {
+		if _, stderr := mustSplit(t, args...); strings.Count(stderr, "dep cycle") != 1 {
+			t.Errorf("%v should say once on stderr why there are no stages:\n%s", args, stderr)
+		}
+	}
 	block := memberBlock(t, text)
 	if len(block) != len(ids) {
 		t.Fatalf("a cycle box should list its members flat, one row each:\n%s", text)
@@ -265,9 +272,137 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 		if f := strings.Fields(line); len(f) < 2 || f[1] != ids[i] {
 			t.Errorf("row %d = %q, want member %s (canonical order)", i, line, ids[i])
 		}
+		// Every dep here is a member on the list, so no row needs a tag.
+		if strings.Contains(line, "waits on") {
+			t.Errorf("row %d should carry no tag: its dep is a listed member:\n%s", i, line)
+		}
 	}
 	// The note names a real lint code: `lint` reports this board under it.
 	if out, _ := run(t, "lint", "--code", "dep-cycle"); !strings.Contains(out, "dep-cycle") {
 		t.Errorf("lint --code dep-cycle should report the cycle:\n%s", out)
+	}
+}
+
+// groupHeaders is the group header lines of a member block, trimmed.
+func groupHeaders(block []string) []string {
+	var hs []string
+	for _, line := range block {
+		if strings.HasSuffix(line, "):") {
+			hs = append(hs, strings.TrimSpace(line))
+		}
+	}
+	return hs
+}
+
+// rowIn is the member block's row for id.
+func rowIn(t *testing.T, block []string, id string) string {
+	t.Helper()
+	for _, line := range block {
+		if f := strings.Fields(line); len(f) > 1 && f[1] == id {
+			return line
+		}
+	}
+	t.Fatalf("no row for %s:\n%s", id, strings.Join(block, "\n"))
+	return ""
+}
+
+// A parked member has no stage and gives none to what waits on it: a dep on
+// it is one stage, like a dep outside the box, however long the parked chain
+// behind it. Counting the parked members' own stages printed `stage 0, stage
+// 2` with nothing in between. The parked rows come after the stages, lane by
+// lane in lane order, and carry no `waits on` tag.
+func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "a box", "-r", "o/r")
+	p1 := addTask(t, "parked root", "-e", epic, "-s", "icebox")
+	p2 := addTask(t, "parked behind the root", "-e", epic, "-s", "icebox", "--dep", p1)
+	held := addTask(t, "parked in another lane", "-e", epic, "-s", "waiting")
+	start := addTask(t, "can start", "-e", epic, "-s", "ready")
+	b := addTask(t, "behind the parked chain", "-e", epic, "-s", "backlog", "--dep", p2)
+	c := addTask(t, "after b", "-e", epic, "-s", "backlog", "--dep", b)
+
+	ids, stage := stagesOf(t, epic)
+	wantStage(t, stage, start, 0)
+	wantStage(t, stage, b, 1)
+	wantStage(t, stage, c, 2)
+	for _, id := range []string{p1, p2, held} {
+		wantNoStage(t, stage, id)
+	}
+
+	block := memberBlock(t, mustRun(t, "epic", "show", epic))
+	// The parked lanes follow the stages in the order the canonical read
+	// lists them, which is lane order.
+	lanes := map[string]string{p1: "icebox", p2: "icebox", held: "waiting"}
+	want := []string{"stage 0 (1):", "stage 1 (1):", "stage 2 (1):"}
+	for _, id := range ids {
+		if l, parked := lanes[id]; parked {
+			n := 1
+			if l == "icebox" {
+				n = 2
+			}
+			if h := fmt.Sprintf("%s (%d):", l, n); !slices.Contains(want, h) {
+				want = append(want, h)
+			}
+		}
+	}
+	if got := groupHeaders(block); !slices.Equal(got, want) {
+		t.Errorf("groups = %v, want %v\n%s", got, want, strings.Join(block, "\n"))
+	}
+	if row := rowIn(t, block, b); !strings.HasSuffix(row, "← waits on "+p2+" (icebox)") {
+		t.Errorf("the dep on a parked member should be named with its lane:\n%s", row)
+	}
+	if row := rowIn(t, block, p2); strings.Contains(row, "← waits on") {
+		t.Errorf("a parked row is not waiting to start, so it carries no tag:\n%s", row)
+	}
+
+	// A dep loop through a parked member is not a cycle among the staged
+	// members: the box keeps its stages (lint still reports the loop).
+	addDanglingDep(t, p2, b)
+	_, stage = stagesOf(t, epic)
+	wantStage(t, stage, b, 1)
+	wantStage(t, stage, c, 2)
+}
+
+// When every member waits on something the box cannot show, nothing can
+// start, and the list says so by beginning at stage 1. An id the board does
+// not hold is called missing, not a task outside the box.
+func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "a box", "-r", "o/r")
+	other := addEpic(t, "another box", "-r", "o/r")
+	outside := addTask(t, "outside", "-e", other, "-s", "ready")
+	m := addTask(t, "waits outside", "-e", epic, "-s", "backlog", "--dep", outside)
+	lost := addTask(t, "waits on nothing the board holds", "-e", epic, "-s", "backlog")
+	addDanglingDep(t, lost, "t-zzzzz")
+
+	_, stage := stagesOf(t, epic)
+	wantStage(t, stage, m, 1)
+	wantStage(t, stage, lost, 1)
+	block := memberBlock(t, mustRun(t, "epic", "show", epic))
+	if got := groupHeaders(block); !slices.Equal(got, []string{"stage 1 (2):"}) {
+		t.Errorf("groups = %v, want one stage 1 group\n%s", got, strings.Join(block, "\n"))
+	}
+	if row := rowIn(t, block, m); !strings.HasSuffix(row, "← waits on "+outside+" (outside this box)") {
+		t.Errorf("row = %q", row)
+	}
+	if row := rowIn(t, block, lost); !strings.HasSuffix(row, "← waits on t-zzzzz (missing)") {
+		t.Errorf("a dep the board does not hold should be called missing:\n%s", row)
+	}
+}
+
+// The stages are printed in number order, not in the order of their text:
+// stage 10 comes after stage 9.
+func TestEpicShowStagesPastNineStayInOrder(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "a long chain", "-r", "o/r")
+	prev := addTask(t, "link 0", "-e", epic, "-s", "ready")
+	var want []string
+	for i := 1; i <= 11; i++ {
+		want = append(want, fmt.Sprintf("stage %d (1):", i-1))
+		prev = addTask(t, fmt.Sprintf("link %d", i), "-e", epic, "-s", "backlog", "--dep", prev)
+	}
+	want = append(want, "stage 11 (1):")
+	if got := groupHeaders(memberBlock(t, mustRun(t, "epic", "show", epic, "--no-body"))); !slices.Equal(got, want) {
+		t.Errorf("groups = %v\nwant %v", got, want)
 	}
 }

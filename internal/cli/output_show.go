@@ -170,6 +170,9 @@ func emitShow(a *app.App, entries []app.ShowEntry, mentions [][]core.Task, noBod
 	}
 	views := make([]any, 0, len(entries))
 	for i := range entries {
+		if e := entries[i].Epic; e != nil {
+			stageCycleNote(e)
+		}
 		views = append(views, view(i))
 	}
 	emitList(views, func() {
