@@ -53,7 +53,7 @@ func TestCLIRevisitJSONReasons(t *testing.T) {
 		codes[r.Code] = true
 	}
 	if !codes[core.RevisitValueUnset] || !codes[core.RevisitEffortUnset] {
-		t.Errorf("expected value_unset + effort_unset, got %+v", got.Revisit)
+		t.Errorf("expected value-unset + effort-unset, got %+v", got.Revisit)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 // TestCLIRevisitHumanRowsEndWithSignals pins the human table's trailer: every
 // row ends `← code: detail` (several signals joined by `; `), the same reasons
 // --json attaches. The row is still ONE line per task, so `revisit | grep <id>`
-// yields the signal with it. Seven drill runs in a row read a bare `dep_done`
+// yields the signal with it. Seven drill runs in a row read a bare `dep-done`
 // row as "every dep is done" and reached for --json to learn it meant one dep;
 // the row now names that dep.
 func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
@@ -188,10 +188,10 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 		}
 		return hits[0]
 	}
-	if row, want := rowOf(waits), "  ← dep_done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
-		t.Errorf("dep_done row should end %q (naming the ONE done dep), got:\n%s", want, row)
+	if row, want := rowOf(waits), "  ← dep-done: dep "+gate+" is done"; !strings.HasSuffix(row, want) {
+		t.Errorf("dep-done row should end %q (naming the ONE done dep), got:\n%s", want, row)
 	}
-	if row, want := rowOf(unest), "  ← value_unset: value estimate missing; effort_unset: effort estimate missing"; !strings.HasSuffix(row, want) {
+	if row, want := rowOf(unest), "  ← value-unset: value estimate missing; effort-unset: effort estimate missing"; !strings.HasSuffix(row, want) {
 		t.Errorf("multi-signal row should end %q, got:\n%s", want, row)
 	}
 	if strings.Contains(out, other) {

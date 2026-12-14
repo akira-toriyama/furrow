@@ -144,7 +144,7 @@ type revisitView struct {
 // signalTrailer is the human row's rendering of a task's revisit signals:
 // `code: detail` pairs joined by `; ` (a detail is a sentence, so the id
 // separator `, ` would read as part of it), in the order the JSON carries them.
-// The detail rides with the code because the code alone misleads: `dep_done`
+// The detail rides with the code because the code alone misleads: `dep-done`
 // was read as "every dep is done" in seven drill runs running, and only
 // `--json` said it meant one dep — the row now names that dep.
 func signalTrailer(rs []core.RevisitReason) string {

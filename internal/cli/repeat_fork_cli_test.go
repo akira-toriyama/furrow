@@ -414,7 +414,7 @@ func TestLintReportsASeriesCarriedByMoreThanOneTask(t *testing.T) {
 				}
 				return
 			}
-			if len(ps) != 1 || code != int(core.CodeValidation) {
+			if len(ps) != 1 || code != int(core.CodeUnhealthy) {
 				t.Fatalf("lint --code repeat-fork = %v (exit %d), want one error finding", ps, code)
 			}
 			p := ps[0]
@@ -468,11 +468,11 @@ func TestLintRepeatForkFollowsTheFiltersAndTheBoardsSeverity(t *testing.T) {
 	a, b := addSeries(t, "a"), addSeries(t, "b")
 	linkPrevious(t, b, a)
 
-	if ps, code := forkFindings(t); len(ps) != 1 || ps[0].Severity != core.SevError || code != int(core.CodeValidation) {
-		t.Fatalf("lint --code repeat-fork = %v (exit %d), want the one error and exit 2", ps, code)
+	if ps, code := forkFindings(t); len(ps) != 1 || ps[0].Severity != core.SevError || code != int(core.CodeUnhealthy) {
+		t.Fatalf("lint --code repeat-fork = %v (exit %d), want the one error and exit 1", ps, code)
 	}
-	if ps, code := forkFindings(t, "--severity", "error"); len(ps) != 1 || code != int(core.CodeValidation) {
-		t.Errorf("lint --code repeat-fork --severity error = %v (exit %d), want the one error and exit 2", ps, code)
+	if ps, code := forkFindings(t, "--severity", "error"); len(ps) != 1 || code != int(core.CodeUnhealthy) {
+		t.Errorf("lint --code repeat-fork --severity error = %v (exit %d), want the one error and exit 1", ps, code)
 	}
 	if ps, code := forkFindings(t, "--exclude-code", "repeat-fork"); len(ps) != 0 || code != int(core.CodeOK) {
 		t.Errorf("lint --exclude-code repeat-fork = %v (exit %d), want nothing and exit 0", ps, code)

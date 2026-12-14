@@ -12,15 +12,17 @@ type Code int
 
 const (
 	CodeOK         Code = 0 // success (including an empty query result — a match of nothing still succeeded)
-	CodeNotFound   Code = 1 // a specifically requested id was not found (e.g. `show <id>`); NOT an empty list
-	CodeValidation Code = 2 // bad usage or invalid input — fix the args, do not retry
-	CodeInternal   Code = 3 // internal / IO failure
+	CodeNotFound   Code = 1 // the command ran and the answer is negative: a requested task id was not found (e.g. `show <id>`); NOT an empty list
+	CodeValidation Code = 2 // refused — fix the args, the board's state or where the command runs, then run it again; as typed it will not pass
+	CodeInternal   Code = 3 // internal / IO / environment failure
 
-	// CodeUnhealthy is `furrow doctor`'s "problems found" (the health-check
-	// convention: brew doctor, git fsck). It deliberately shares exit 1 with
-	// CodeNotFound — both mean "the thing you asked about is not in the state
-	// you asked for", never bad usage (2) and never an internal failure (3) —
-	// while the error id ("doctor-unhealthy") keeps the two distinguishable.
+	// CodeUnhealthy is "the command ran and what it found is bad" (the
+	// health-check convention: brew doctor, git fsck): `furrow doctor`'s
+	// problems (doctor-unhealthy), `furrow lint`'s errors (lint-errors) and
+	// `furrow apply`'s failed directives (apply-failed). It deliberately shares
+	// exit 1 with CodeNotFound — exit 1 is one sentence, "ran, and the answer is
+	// negative", never a refusal (2) and never an internal failure (3) — while
+	// the kind keeps the four distinguishable.
 	CodeUnhealthy Code = 1
 )
 

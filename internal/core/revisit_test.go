@@ -20,7 +20,7 @@ func TestRevisitReasons(t *testing.T) {
 	old := now.AddDate(0, 0, -47)
 	fresh := now.AddDate(0, 0, -1)
 	done := map[string]bool{"t-d1": true, "t-d2": true}
-	rr := []string{"o/r"} // attached to a repo, so no_repo stays quiet in repo-agnostic cases
+	rr := []string{"o/r"} // attached to a repo, so no-repo stays quiet in repo-agnostic cases
 
 	cases := []struct {
 		name      string
@@ -71,7 +71,7 @@ func TestRevisitReasons(t *testing.T) {
 			want:      []string{},
 		},
 		{
-			name:      "one dep_done per done dep, in dep order",
+			name:      "one dep-done per done dep, in dep order",
 			task:      Task{Repos: rr, Value: p(3), Effort: p(2), Updated: fresh, Deps: []string{"t-open", "t-d2", "t-d1"}},
 			staleDays: 30,
 			want:      []string{RevisitDepDone, RevisitDepDone},
@@ -84,14 +84,14 @@ func TestRevisitReasons(t *testing.T) {
 		},
 		{
 			// A draft (repos == []) surfaces on that alone: fully estimated,
-			// fresh, no deps — no_repo is still reported.
-			name:      "draft -> no_repo fires alone",
+			// fresh, no deps — no-repo is still reported.
+			name:      "draft -> no-repo fires alone",
 			task:      Task{Value: p(3), Effort: p(2), Updated: fresh},
 			staleDays: 30,
 			want:      []string{RevisitNoRepo},
 		},
 		{
-			name:      "no_repo leads the canonical order when combined",
+			name:      "no-repo leads the canonical order when combined",
 			task:      Task{Updated: old, Deps: []string{"t-d1"}},
 			staleDays: 30,
 			want:      []string{RevisitNoRepo, RevisitValueUnset, RevisitEffortUnset, RevisitStale, RevisitDepDone},
@@ -113,7 +113,7 @@ func TestRevisitReasonsDepDoneNamesDep(t *testing.T) {
 	done := map[string]bool{"t-d1": true}
 	rs := RevisitReasons(Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: []string{"t-d1"}}, now, 30, done)
 	if len(rs) != 1 || rs[0].Code != RevisitDepDone {
-		t.Fatalf("want one dep_done, got %v", rs)
+		t.Fatalf("want one dep-done, got %v", rs)
 	}
 	if want := "dep t-d1 is done"; rs[0].Detail != want {
 		t.Errorf("detail = %q, want %q", rs[0].Detail, want)
@@ -171,10 +171,10 @@ func TestParkedRevisitReasons(t *testing.T) {
 		{"a dep frozen out of revisit's sight holds nothing back", Task{Updated: old, Deps: []string{"t-frozen"}}, 30, true, []string{RevisitStale}},
 		{"neither does a dangling one", Task{Updated: old, Deps: []string{"t-gone"}}, 30, true, []string{RevisitStale}},
 		{"one read dep is enough to wait on", Task{Updated: old, Deps: []string{"t-frozen", "t-open"}}, 30, true, []string{}},
-		{"a dep that closed -> stale and dep_done", Task{Updated: old, Deps: []string{"t-d1"}}, 30, true, []string{RevisitStale, RevisitDepDone}},
-		{"one dep closed, one not -> dep_done only", Task{Updated: old, Deps: []string{"t-d1", "t-open"}}, 30, true, []string{RevisitDepDone}},
-		{"dep_done does not wait for the stale window", Task{Updated: fresh, Deps: []string{"t-d1", "t-d2"}}, 30, true, []string{RevisitDepDone, RevisitDepDone}},
-		{"stale_days 0 disables stale, not dep_done", Task{Updated: old, Deps: []string{"t-d1"}}, 0, true, []string{RevisitDepDone}},
+		{"a dep that closed -> stale and dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 30, true, []string{RevisitStale, RevisitDepDone}},
+		{"one dep closed, one not -> dep-done only", Task{Updated: old, Deps: []string{"t-d1", "t-open"}}, 30, true, []string{RevisitDepDone}},
+		{"dep-done does not wait for the stale window", Task{Updated: fresh, Deps: []string{"t-d1", "t-d2"}}, 30, true, []string{RevisitDepDone, RevisitDepDone}},
+		{"stale_days 0 disables stale, not dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 0, true, []string{RevisitDepDone}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

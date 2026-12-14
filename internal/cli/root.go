@@ -143,8 +143,8 @@ func autoCommitOperands(cmd *cobra.Command) []app.FlagOperand {
 // Execute builds the root command, runs it, and maps the result to furrow's
 // exit-code contract:
 //
-//	0 ok / 1 not-found|empty / 2 bad-usage|validation / 3+ internal|IO
-//	(130/143 when a SIGINT/SIGTERM interrupted the run — see below)
+//	0 ok / 1 ran, answer negative / 2 refused, fix and re-run / 3+ internal|environment
+//	(130/143 when a SIGINT/SIGTERM interrupted a sync — see below)
 //
 // On a non-zero exit it prints {"error":{...}} to stderr. It is the only place
 // that calls os.Exit-worthy logic; main is just os.Exit(cli.Execute()).
@@ -327,12 +327,16 @@ func newRootCmd() *cobra.Command {
 			"equal to the stored body, or an annotation already present, writes\n" +
 			"nothing); a hand edit of bodies/<id>.md never advances it, which is what\n" +
 			"lint's reconcile-gap reads.\n\n" +
-			"Exit codes: 0 ok (an empty query result is still 0) · 1 a specifically requested\n" +
-			"id was not found (e.g. show <id>) or `furrow doctor` found problems (kind\n" +
-			"doctor-unhealthy) · 2 bad usage / validation (fix the args, do\n" +
-			"not retry) · 3+ internal / IO (130/143 when a SIGINT/SIGTERM interrupted the\n" +
-			"run — 128+signal by Unix convention). On a non-zero exit an\n" +
-			"{\"error\":{kind,subject,retryable,exit,message[,details][,candidates]}} object is\n" +
+			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
+			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
+			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +
+			"`apply` directive failed (apply-failed) · 2 refused: fix the arguments, the\n" +
+			"board's state or where the command runs, then run it again — as typed it\n" +
+			"will not pass (an epic, repo or lane that names nothing is here, with\n" +
+			"candidates) · 3+ internal or environment: git, IO, a board newer than this\n" +
+			"furrow (a `sync` that a SIGINT/SIGTERM interrupted exits 130/143 —\n" +
+			"128+signal by Unix convention). On a non-zero exit an\n" +
+			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}} object is\n" +
 			"written to stderr; stdout stays pure data (JSON with --json), so piping stdout to\n" +
 			"jq is always clean. Branch on `kind` (a closed kebab-case vocabulary — `furrow\n" +
 			"vocab error-kinds` prints it) and on `retryable` (true = re-running the same\n" +

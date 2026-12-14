@@ -92,12 +92,12 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	var brief struct {
 		Pinned  []flagged `json:"pinned"`
 		Revisit struct {
-			EpicStuck []string `json:"epic_stuck"`
+			EpicStuck []string `json:"epic-stuck"`
 		} `json:"revisit"`
 	}
 	mustJSON(&brief, "brief")
 	if len(brief.Revisit.EpicStuck) != 1 || brief.Revisit.EpicStuck[0] != plain {
-		t.Errorf("brief: revisit.epic_stuck = %v, want only %s", brief.Revisit.EpicStuck, plain)
+		t.Errorf("brief: revisit.epic-stuck = %v, want only %s", brief.Revisit.EpicStuck, plain)
 	}
 	if len(brief.Pinned) != 1 || brief.Pinned[0].ID != standing {
 		t.Fatalf("brief: want the standing box in the pinned band, got %+v", brief.Pinned)

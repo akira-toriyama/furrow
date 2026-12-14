@@ -436,8 +436,8 @@ func TestCLIApplyDryRunWritesNothing(t *testing.T) {
 	}
 
 	out, code = runIn(t, "SetStatus-task: "+id+" ghostlane\n", "--json", "apply", "--on", "merge", "--dry-run")
-	if code != 2 {
-		t.Errorf("a bad lane under --dry-run should exit 2 like a real apply, got %d:\n%s", code, out)
+	if code != 1 {
+		t.Errorf("a bad lane under --dry-run should exit 1 like a real apply, got %d:\n%s", code, out)
 	}
 	if !strings.Contains(out, `"dry_run": true`) || !strings.Contains(out, `"candidates"`) {
 		t.Errorf("dry-run --json should carry dry_run and the lane candidates:\n%s", out)

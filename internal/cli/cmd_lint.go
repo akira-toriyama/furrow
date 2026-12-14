@@ -35,11 +35,13 @@ func newLintCmd() *cobra.Command {
 			"oversized assets (warn; a task's `refs` entries are verbatim pointers —\n" +
 			"file:line or URL — and are NEVER checked for existence), and\n" +
 			"config clamp warnings.\n" +
-			"Exits 2 if any errors are found; warnings alone exit 0. --json prints the\n" +
+			"Exits 1 (kind lint-errors) if any errors are found; warnings alone exit 0.\n" +
+			"Exit 2 is a lint that did not run: an unknown --code, a board that needs\n" +
+			"`furrow upgrade`. --json prints the\n" +
 			"findings as ONE top-level array of {severity, code, id, message} on stdout\n" +
-			"(empty when the board is clean); with an error among them the exit-2\n" +
+			"(empty when the board is clean); with an error among them the lint-errors\n" +
 			"envelope goes to stderr beside it — read stdout for the findings and the\n" +
-			"exit code for the verdict.\n\n" +
+			"kind for the verdict.\n\n" +
 			"Every problem carries a stable kebab-case `code` — branch on that, never on the\n" +
 			"message (the `id` field is contextual: a task id, an epic id, a shard\n" +
 			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
@@ -118,9 +120,12 @@ func newLintCmd() *cobra.Command {
 				}
 			})
 			if hasErrors {
-				// Errors make lint fail (validation), but we already printed the
-				// findings, so return a quiet error that only sets the exit code.
-				return &core.Error{Code: core.CodeValidation, Kind: core.KindValidation, Msg: "lint found errors"}
+				// The lint RAN and its verdict is negative: exit 1 under a kind
+				// of its own, as doctor's is. Exit 2 stays "the lint did not
+				// run" (an unknown --code, an outdated board), so a gate can
+				// tell a board with errors from a call it has to fix. The
+				// findings are already on stdout; this only carries the verdict.
+				return &core.Error{Code: core.CodeUnhealthy, Kind: core.KindLintErrors, Msg: "lint found errors"}
 			}
 			return nil
 		},

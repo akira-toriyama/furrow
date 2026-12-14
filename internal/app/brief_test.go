@@ -61,7 +61,7 @@ func TestBriefComposesTheSessionOrientRead(t *testing.T) {
 	}
 
 	if strings.Join(b.Revisit.DepDone, ",") != ids["revisit-me"] {
-		t.Errorf("revisit.dep_done = %v, want [%s]", b.Revisit.DepDone, ids["revisit-me"])
+		t.Errorf("revisit.dep-done = %v, want [%s]", b.Revisit.DepDone, ids["revisit-me"])
 	}
 
 	if b.Drafts != 1 {

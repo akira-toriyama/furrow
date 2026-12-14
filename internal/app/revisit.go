@@ -21,30 +21,30 @@ type EpicRevisitItem struct {
 
 // epicReasons computes the box-level signals for an OPEN epic.
 //
-// An epic with NO members yields no MEMBER signal (all_done/stuck): declaring
+// An epic with NO members yields no MEMBER signal (all-done/stuck): declaring
 // the box before filling it is a legitimate first step, and nagging about it
-// would teach the reader to ignore the signal. dep_done can still fire for it —
+// would teach the reader to ignore the signal. dep-done can still fire for it —
 // the nudge is about opening order, and an empty box whose turn has come is
 // exactly the one you open and then fill.
 //
 // The member signals name a state the reader can act on, and nothing else:
-// all_done is every member in the done lane (ask for the close — whether the
+// all-done is every member in the done lane (ask for the close — whether the
 // box is active or not), stuck is a box `next` reads handing out nothing (ask
 // for a switch). A box that is neither says nothing: members parked outside
 // the done lane are not "done", and a box waiting its turn is not blocked. The
 // two were once read off "no open member" and "open members, none actionable"
 // alone, so a parked box nagged in every session with no move to make.
 //
-// all_done and stuck are mutually exclusive by construction (all-done short
+// all-done and stuck are mutually exclusive by construction (all-done short
 // circuits), but stale is orthogonal and can accompany either — an active box can
 // be both blocked and forgotten, and that is worth saying twice. A STANDING box
-// (v7) is exempt from all_done, dep_done AND stuck — the nags that assume a box
+// (v7) is exempt from all-done, dep-done AND stuck — the nags that assume a box
 // is meant to finish, open, and drain: its healthy resting states are open 0 (a
 // drained inbox) and open N with none actionable (deposits awaiting triage), and
 // a board with a dozen standing channels would otherwise report a dozen
 // permanent stucks that drown the real one. The review cadence below is the
-// standing box's replacement signal. dep_done is
-// dep_done's box twin and needs the EPIC set (the edges point at boxes, not
+// standing box's replacement signal. dep-done is
+// dep-done's box twin and needs the EPIC set (the edges point at boxes, not
 // members), which is why epics rides in: it fires only for a non-active box
 // with >=1 dep, every one of them existing and closed — never on a broken
 // graph (a dangling dep is lint's epic-dep-missing) and never for the active
@@ -75,7 +75,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	}
 
 	// A standing box also has no "turn to open" — it is always on — so the
-	// dep_done nudge below skips it too.
+	// dep-done nudge below skips it too.
 	if !e.Active && !e.Standing && len(e.Deps) > 0 {
 		satisfied := 0
 		for _, d := range e.Deps {
@@ -182,15 +182,15 @@ type RevisitItem struct {
 
 // Revisit lists the tasks that may need a fresh judgment, in canonical order.
 // It is purely read-only. A task surfaces when it has at least one signal —
-// no_repo, value_unset, effort_unset, stale, or dep_done. The five EPIC signals
-// (epic_all_done, epic_stuck, epic_stale, epic_dep_done, epic_review_due) are
+// no-repo, value-unset, effort-unset, stale, or dep-done. The five EPIC signals
+// (epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due) are
 // about a box rather than a task and are reported separately by RevisitEpics. Terminal-lane tasks
 // (done/icebox/waiting) are skipped — there is nothing to re-evaluate about
 // parked or finished work — except in a parked lane the board named in
 // [revisit].watch_lanes, whose tasks keep the two signals that say a wait may
 // be over (revisitReads, core.ParkedRevisitReasons). The query's filters restrict the result like
 // List/Next, with one carve-out: a draft (repos == []) bypasses the board
-// scope and any repo filter, so open drafts surface (as no_repo) regardless of
+// scope and any repo filter, so open drafts surface (as no-repo) regardless of
 // scope. staleDays of 0 disables the stale signal (the rest still fire).
 func (a *App) Revisit(o QueryOpts, staleDays int) ([]RevisitItem, error) {
 	idx, err := a.load()
@@ -313,17 +313,23 @@ type UnreviewedRepo struct {
 // close), task ids past the stale threshold, and repos whose human review has
 // gone stale. Ids/repos are in canonical order.
 type RevisitSummary struct {
-	DepDone    []string         `json:"dep_done,omitempty"`   // task ids with >=1 dependency in the done lane
+	DepDone    []string         `json:"dep-done,omitempty"`   // task ids with >=1 dependency in the done lane
 	Stale      []string         `json:"stale,omitempty"`      // task ids not updated within staleDays, a parked box's open members left out
 	Unreviewed []UnreviewedRepo `json:"unreviewed,omitempty"` // repos past [review].stale_after_days (omitted when none, so the existing JSON shape is unchanged)
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
 	// and so are their id spaces. omitempty so a board with no boxes keeps a
 	// minimal JSON shape.
-	EpicAllDone   []string `json:"epic_all_done,omitempty"`   // open epic ids whose members are all in the done lane
-	EpicStuck     []string `json:"epic_stuck,omitempty"`      // epic ids `next` reads that hold unfinished members and hand out none
-	EpicStale     []string `json:"epic_stale,omitempty"`      // ACTIVE epic ids untouched for [revisit].stale_days
-	EpicDepDone   []string `json:"epic_dep_done,omitempty"`   // parked epic ids whose deps are all closed — their turn to open
-	EpicReviewDue []string `json:"epic_review_due,omitempty"` // standing epic ids whose last review is past [review].stale_after_days
+	EpicAllDone   []string `json:"epic-all-done,omitempty"`   // open epic ids whose members are all in the done lane
+	EpicStuck     []string `json:"epic-stuck,omitempty"`      // epic ids `next` reads that hold unfinished members and hand out none
+	EpicStale     []string `json:"epic-stale,omitempty"`      // ACTIVE epic ids untouched for [revisit].stale_days
+	EpicDepDone   []string `json:"epic-dep-done,omitempty"`   // parked epic ids whose deps are all closed — their turn to open
+	EpicReviewDue []string `json:"epic-review-due,omitempty"` // standing epic ids whose last review is past [review].stale_after_days
+	// StaleWaiting counts the stale tasks Stale leaves out: open members of an
+	// epic waiting its turn (parkedBox). `furrow revisit` lists them, so the
+	// nudge's count and that read's differ by exactly this number, and the
+	// human line says it — the two were compared and did not add up (t-fy67).
+	// Not in the JSON: Stale already carries the ids the nudge is about.
+	StaleWaiting int `json:"-"`
 }
 
 // Empty reports whether nothing is worth surfacing (a clean board).
@@ -335,12 +341,12 @@ func (s RevisitSummary) Empty() bool {
 
 // RevisitSummary tallies the loop-visible signals over the tasks revisit reads
 // (revisitReads: the open ones, plus those in a [revisit].watch_lanes lane)
-// passing o.match — dep_done and stale — plus the five epic signals
-// (epic_all_done, epic_stuck, epic_stale, epic_dep_done, epic_review_due),
+// passing o.match — dep-done and stale — plus the five epic signals
+// (epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due),
 // plus the repo-level unreviewed clock (unreviewedRepos, which is not a task
 // signal at all). With a scope set (ScopeRepo/Repo),
 // repo-less drafts are excluded — the difference from Revisit, which always
-// surfaces drafts as no_repo; a board-wide o (no scope) counts them.
+// surfaces drafts as no-repo; a board-wide o (no scope) counts them.
 // staleDays <= 0 disables the stale half (matching core.RevisitReasons).
 // The stale half skips a parked box's OPEN members (parkedBox), which Revisit
 // still lists: the summary is a nudge, Revisit the read that answers when
@@ -371,7 +377,7 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 			continue
 		}
 		// A parked box's members are meant to sit untouched until the box
-		// opens, the same reason epic_stale reads active boxes only. Revisit
+		// opens, the same reason epic-stale reads active boxes only. Revisit
 		// and is:stale still list them: core.IsStale stays the one definition.
 		// That is unstarted work waiting for the box's turn. A member in a
 		// parked LANE revisit reads waits on something outside the box, and the
@@ -392,7 +398,10 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 		if depDone {
 			sum.DepDone = append(sum.DepDone, t.ID)
 		}
-		if stale && !boxWaitsItsTurn {
+		switch {
+		case stale && boxWaitsItsTurn:
+			sum.StaleWaiting++
+		case stale:
 			sum.Stale = append(sum.Stale, t.ID)
 		}
 	}

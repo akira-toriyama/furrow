@@ -299,8 +299,10 @@ jobs:
             --body-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/apply.json" || code=$?
           echo '--- furrow apply report ---'
           cat "$RUNNER_TEMP/apply.json"
-          # The report, not the exit code, says which failure this is: codes 1
-          # and 2 mean both. WITH a report the failure is per-directive — the
+          # The report, not the exit code, says which failure this is: a
+          # failed directive is exit 1 (kind apply-failed; 1 or 2 from a v10
+          # binary), and 2 is also an apply that was refused before it
+          # reported. WITH a report the failure is per-directive — the
           # valid directives are applied, and the steps below publish them,
           # comment and warn on a green job. WITHOUT one, apply did not get
           # to report (no board, a load failure, an IO failure part-way

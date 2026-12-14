@@ -67,15 +67,15 @@ func TestCLILintCodeAndExcludeFilter(t *testing.T) {
 }
 
 // TestCLILintSeverityDrivesExit is the load-bearing spec: the filter drives the
-// exit code. A real error (ready-blocked) makes lint exit 2; excluding that code
+// exit code. A real error (ready-blocked) makes lint exit 1; excluding that code
 // — or asking only for warnings — leaves no error in the reported set, so exit 0.
 func TestCLILintSeverityDrivesExit(t *testing.T) {
 	initStore(t)
 	dep := addTask(t, "not done yet", "--lane", "ready")
 	addTask(t, "ready with an open dep", "--lane", "ready", "--dep", dep) // a ready-blocked ERROR
 
-	if _, code := lintProblems(t, "--severity", "error"); code != int(core.CodeValidation) {
-		t.Fatalf("an error present -> exit 2, got %d", code)
+	if _, code := lintProblems(t, "--severity", "error"); code != int(core.CodeUnhealthy) {
+		t.Fatalf("an error present -> exit 1, got %d", code)
 	}
 	ps, code := lintProblems(t, "--exclude-code", "ready-blocked")
 	if code != int(core.CodeOK) {
@@ -99,8 +99,8 @@ func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
 	addTask(t, "ready with an open dep", "--lane", "ready", "--dep", dep)
 
 	ps, code := lintProblems(t)
-	if code != int(core.CodeValidation) {
-		t.Fatalf("an error present -> exit 2, got %d", code)
+	if code != int(core.CodeUnhealthy) {
+		t.Fatalf("an error present -> exit 1, got %d", code)
 	}
 	found := false
 	for _, p := range ps {
