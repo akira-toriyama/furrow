@@ -162,3 +162,82 @@ func TestEpicSetSuccessorRefusals(t *testing.T) {
 		t.Errorf("after the sever nothing dangles:\n%s", lint)
 	}
 }
+
+// `epic set --successor <next> --splice` puts <next> between a box and the
+// successor it already declared, in one command: the chain reads A→B→S in
+// `epic ls`, the second box rides the envelope as `spliced`, and the text
+// output names it on a second line.
+func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
+	initStore(t)
+	ea := addEpic(t, "first", "-r", "me/r1")
+	es := addEpic(t, "last", "-r", "me/r1")
+	eb := addEpic(t, "between", "-r", "me/r1")
+	mustRun(t, "epic", "set", ea, "--successor", es)
+
+	out := mustRun(t, "epic", "set", ea, "--successor", eb, "--splice", "--json")
+	var env struct {
+		Changed []string `json:"changed"`
+		After   struct {
+			Successor string `json:"successor"`
+		} `json:"after"`
+		Spliced *struct {
+			Changed []string `json:"changed"`
+			Before  struct {
+				Successor string `json:"successor"`
+			} `json:"before"`
+			After struct {
+				ID        string `json:"id"`
+				Successor string `json:"successor"`
+			} `json:"after"`
+		} `json:"spliced"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("parse envelope: %v\n%s", err, out)
+	}
+	if env.After.Successor != eb || env.Spliced == nil || env.Spliced.After.ID != eb ||
+		env.Spliced.Before.Successor != "" || env.Spliced.After.Successor != es {
+		t.Errorf("envelope must carry both writes (%s→%s, %s→%s):\n%s", ea, eb, eb, es, out)
+	}
+	if len(env.Spliced.Changed) == 0 || env.Spliced.Changed[0] != "successor" {
+		t.Errorf("spliced.changed = %v, want [successor …]", env.Spliced.Changed)
+	}
+
+	ls := mustRun(t, "epic", "ls")
+	for _, want := range []string{"→ then " + eb, "→ then " + es} {
+		if !strings.Contains(ls, want) {
+			t.Errorf("epic ls must show the chain link %q:\n%s", want, ls)
+		}
+	}
+
+	// Text mode: a second line for the box that went in. A plain --successor
+	// (nothing to hand over) prints no such line.
+	ec := addEpic(t, "another", "-r", "me/r1")
+	text := mustRun(t, "epic", "set", eb, "--successor", ec, "--splice")
+	if !strings.Contains(text, "spliced: "+ec) || !strings.Contains(text, "→ then "+es) {
+		t.Errorf("text output must name the spliced box and what it now leads to:\n%s", text)
+	}
+	ed := addEpic(t, "tail", "-r", "me/r1")
+	if plain := mustRun(t, "epic", "set", es, "--successor", ed, "--splice"); strings.Contains(plain, "spliced:") {
+		t.Errorf("a box with no successor takes --splice as a plain declaration:\n%s", plain)
+	}
+
+	fe, _ := runErr(t, "epic", "set", ea, "--splice", "--title", "x")
+	if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "pass --successor") {
+		t.Errorf("--splice without --successor is exit 2: %+v", fe)
+	}
+	// The box going in already declares another successor: refused, and the
+	// message names the plain command that would replace it.
+	fe, _ = runErr(t, "epic", "set", ea, "--successor", es, "--splice")
+	if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "already declares") {
+		t.Errorf("a successor with its own plan is exit 2: %+v", fe)
+	}
+}
+
+// --yes on `epic set` confirms an --anchor move and nothing else; its usage
+// line says so.
+func TestEpicSetYesUsageNamesTheAnchorMove(t *testing.T) {
+	help := mustRun(t, "epic", "set", "--help")
+	if !strings.Contains(help, "apply a previewed --anchor move") {
+		t.Errorf("epic set --help must tie --yes to the --anchor move:\n%s", help)
+	}
+}

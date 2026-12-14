@@ -370,6 +370,7 @@ func newEpicSetCmd() *cobra.Command {
 		clearAnchor    bool
 		successor      string
 		clearSuccessor bool
+		splice         bool
 		yes            bool
 	)
 	var (
@@ -436,6 +437,14 @@ func newEpicSetCmd() *cobra.Command {
 			"close), several boxes declaring the same successor (the first to close\n" +
 			"proposes it; a real join is `epic dep B A1 A2`), and a standing target\n" +
 			"(a mandate box can be what opens next). --clear-successor drops the plan.\n" +
+			"--splice with --successor puts the named box INTO the chain: when this\n" +
+			"box already declares a successor S, the same write declares S on the\n" +
+			"named box, so A→S becomes A→B→S and S is never left undeclared (the\n" +
+			"second box rides the envelope as `spliced`: {before, after, changed}).\n" +
+			"A box that declares nothing takes --splice as a plain --successor. It\n" +
+			"refuses (exit 2) a named box that already declares another successor —\n" +
+			"replacing a plan is that box's own --successor — and whatever a plain\n" +
+			"declaration of S on the named box would refuse.\n" +
 			"`furrow lint` backstops what a merge lands on an OPEN declarer:\n" +
 			"epic-successor-missing and epic-successor-dep (errors),\n" +
 			"epic-successor-closed and epic-successor-standing (warns); a closed\n" +
@@ -460,6 +469,7 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
 			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +
 			"  furrow epic set e-k3m9p --successor e-a1b2c             # after this box closes, propose that one\n" +
+			"  furrow epic set e-k3m9p --successor e-x7y8z --splice    # put a box between this one and its successor, one write\n" +
 			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -488,6 +498,7 @@ func newEpicSetCmd() *cobra.Command {
 				AddLabels: addLabels, RmLabels: rmLabels,
 				AddRepos: addRepos, RmRepos: rmRepos,
 				ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
+				Splice: splice,
 			}
 			if cmd.Flags().Changed("anchor") {
 				o.Anchor = &anchor
@@ -520,7 +531,7 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "standing", "pinned", "successor", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
@@ -529,7 +540,7 @@ func newEpicSetCmd() *cobra.Command {
 					return nil
 				}
 			}
-			before, after, plan, err := a.EpicSet(args[0], o)
+			before, after, plan, spliced, err := a.EpicSetSpliced(args[0], o)
 			if err != nil {
 				return err
 			}
@@ -537,8 +548,14 @@ func newEpicSetCmd() *cobra.Command {
 			if plan != nil {
 				extra = map[string]any{"anchor": plan}
 			}
+			if spliced != nil {
+				extra = mergeExtra(extra, map[string]any{"spliced": epicMutationEnvelope(spliced.Before, spliced.After, nil)})
+			}
 			if err := emitEpicMutationResult(a, before, after, extra); err != nil {
 				return err
+			}
+			if spliced != nil && !jsonMode() {
+				fmt.Fprintf(out, "spliced: %s %q → then %s\n", spliced.After.ID, spliced.After.Title, spliced.After.Successor)
 			}
 			if plan != nil {
 				printAnchorReport(a, plan)
@@ -560,7 +577,11 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the box's day (followers keep their pointer and are disclosed)")
 	cmd.Flags().StringVar(&successor, "successor", "", "declare the box to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")
 	cmd.Flags().BoolVar(&clearSuccessor, "clear-successor", false, "drop the declared successor")
+	cmd.Flags().BoolVar(&splice, "splice", false, "with --successor: also declare this box's current successor on the named box, in the same write (A→S becomes A→B→S)")
 	addYesFlag(cmd, &yes)
+	// Only an --anchor move previews here, so the shared usage line ("the
+	// previewed write") left --yes reading as a confirmation for any edit.
+	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move (only for an --anchor move: no other edit previews, and --yes without --anchor is refused)"
 	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")
 	return cmd

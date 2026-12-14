@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -104,6 +105,12 @@ type EpicSetOpts struct {
 	// ClearSuccessor drops the plan and is exclusive with Successor.
 	Successor      *string
 	ClearSuccessor bool
+	// Splice puts the Successor box INTO the chain instead of replacing what
+	// followed this one: when this box already declared another successor S,
+	// the same call declares S on the new successor, so A→S becomes A→B→S
+	// with no moment where S is nobody's successor. It needs Successor; on a
+	// box that declares nothing it changes nothing (EpicSetSpliced).
+	Splice bool
 }
 
 // requested is the one table EpicSet's no-op refusal reads, in flag order —
@@ -125,6 +132,7 @@ func (o EpicSetOpts) requested() []optFlag {
 		{"--clear-anchor", o.ClearAnchor},
 		{"--successor", o.Successor != nil},
 		{"--clear-successor", o.ClearSuccessor},
+		{"--splice", o.Splice},
 	}
 }
 
@@ -349,33 +357,55 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 // body's heading between the two; the order, and what each failure leaves
 // behind, are reasoned where the writes are made, below.
 func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, error) {
+	before, after, plan, _, err := a.EpicSetSpliced(ref, o)
+	return before, after, plan, err
+}
+
+// EpicSplice is the second box a --splice wrote: the new successor, before and
+// after it took over the declaration the edited box held (After.Successor).
+type EpicSplice struct {
+	Before, After *core.Epic
+}
+
+// EpicSetSpliced is EpicSet plus the box a --splice wrote: nil unless
+// o.Splice handed the edited box's old successor to the new one.
+//
+// The new successor is written BEFORE the edited box. If the second save then
+// fails, A→S and B→S both stand — two boxes declaring one successor, a state
+// EpicSet allows — and the same command re-run finishes the splice (B already
+// leading to S is not a refusal). The other order would leave A→B with S
+// declared by nobody, the broken chain --splice exists to avoid.
+func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
 	if o.empty() {
-		return nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
+		return nil, nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
 	}
 	if o.Anchor != nil && o.ClearAnchor {
-		return nil, nil, nil, core.Validationf(ref, "--anchor and --clear-anchor say two different things about the box's day; pass one")
+		return nil, nil, nil, nil, core.Validationf(ref, "--anchor and --clear-anchor say two different things about the box's day; pass one")
 	}
 	if o.Successor != nil && o.ClearSuccessor {
-		return nil, nil, nil, core.Validationf(ref, "--successor and --clear-successor say two different things about what opens after this box; pass one")
+		return nil, nil, nil, nil, core.Validationf(ref, "--successor and --clear-successor say two different things about what opens after this box; pass one")
+	}
+	if o.Splice && o.Successor == nil {
+		return nil, nil, nil, nil, core.Validationf(ref, "--splice puts the --successor box into the chain; pass --successor with it")
 	}
 	for _, l := range []struct {
 		flag string
 		vals []string
 	}{{"--add-label", o.AddLabels}, {"--rm-label", o.RmLabels}, {"--add-repo", o.AddRepos}, {"--rm-repo", o.RmRepos}} {
 		if err := requireNonBlank(ref, l.flag, l.vals); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	var universe []string
 	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 {
 		var err error
 		if universe, err = a.epicRepoUniverse(); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	addRepos, err := resolveRepoArgs(o.AddRepos, "", universe)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	var (
 		idx  *core.Index
@@ -383,7 +413,7 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 	)
 	if o.Anchor != nil || o.ClearAnchor {
 		if idx, err = a.load(); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	// A successor is judged against the whole epic set (resolution, the chain
@@ -392,10 +422,10 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 	successor := ""
 	if o.Successor != nil {
 		if epics, err = a.Store.LoadEpics(); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		if successor, err = a.resolveEpicIn(*o.Successor, epics); err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 	}
 	// The followers' index is written BEFORE the box (mutateEpicStamping's
@@ -412,10 +442,24 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 	// hand-written to every later rename.
 	var boxID, titleWas, titleNow, bodyWas string
 	headingSynced := false
+	// --splice: the box that takes over the old successor, and that successor.
+	var (
+		spliceInto *core.Epic
+		spliceTo   string
+		spliced    *EpicSplice
+	)
 	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
+		handOver := e.Successor
 		if err := applyEpicFields(e, o, epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos}); err != nil {
 			return err
+		}
+		if o.Splice {
+			n, err := spliceTarget(e.ID, successor, handOver, epics)
+			if err != nil {
+				return err
+			}
+			spliceInto, spliceTo = n, handOver
 		}
 		titleNow = e.Title
 		p, err := a.applyEpicAnchor(idx, e, o)
@@ -424,7 +468,7 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 		}
 		plan = p
 		return nil
-	}, func() error {
+	}, inOrder(func() error {
 		if plan != nil && len(plan.Moves) > 0 {
 			applyAnchorMoves(idx, plan, a.Clock.Now())
 			if err := a.saveIndex(idx); err != nil {
@@ -448,7 +492,22 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 		}
 		bodyWas, headingSynced = body, true
 		return nil
-	})
+	}, func() error {
+		// Last before the box, so a refusal here undoes the two writes above
+		// (the error path below) and leaves no box changed.
+		if spliceInto == nil {
+			return nil
+		}
+		nb, na, err := a.mutateEpicLoaded(spliceInto, false, func(n *core.Epic) error {
+			n.Successor = spliceTo
+			return nil
+		}, nil)
+		if err != nil {
+			return err
+		}
+		spliced = &EpicSplice{Before: nb, After: na}
+		return nil
+	}))
 	if err != nil {
 		if headingSynced {
 			_ = a.saveBody(boxID, bodyWas)
@@ -457,9 +516,60 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 			revertAnchorMoves(idx, plan)
 			_ = a.saveIndex(idx)
 		}
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return before, after, plan, nil
+	return before, after, plan, spliced, nil
+}
+
+// inOrder runs the steps of one beforeSave in sequence, stopping at the first
+// error.
+func inOrder(steps ...func() error) func() error {
+	return func() error {
+		for _, step := range steps {
+			if err := step(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// spliceTarget judges a --splice on box id: successor is the box going into
+// the chain, handOver the successor id held until now. It returns the box to
+// write (nil when there is nothing to hand over: id declared nothing, or
+// already declared successor, or successor already leads to handOver).
+//
+// A successor that already declares something else is refused — replacing a
+// declaration is what a plain --successor on that box says. The hand-over
+// itself is judged like any declaration (checkSuccessor), so a closed handOver,
+// a loop, a wait and a standing box are refused with the same words.
+func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic, error) {
+	if handOver == "" || handOver == successor {
+		return nil, nil
+	}
+	byID := core.EpicsByID(epics)
+	n := byID[successor]
+	if n == nil {
+		return nil, core.NotFound(successor)
+	}
+	if n.Successor == handOver {
+		return nil, nil
+	}
+	if n.Successor != "" {
+		return nil, core.Validationf(id, "--splice would hand %s (this box's successor until now) to %s, and %s already declares %s — set its plan yourself first (`furrow epic set %s --successor %s`), or drop --splice to leave %s out of the chain", handOver, successor, successor, n.Successor, successor, handOver, handOver)
+	}
+	if n.Standing {
+		return nil, core.Validationf(id, "--splice would declare %s after %s, and %s is standing — a standing box never closes, so nothing opens after it; drop --splice", handOver, successor, successor)
+	}
+	if err := checkSuccessor(n, handOver, epics); err != nil {
+		var fe *core.Error
+		if errors.As(err, &fe) && fe.Code == core.CodeValidation {
+			return nil, core.Validationf(id, "--splice would declare %s after %s, which is refused: %s", handOver, successor, fe.Msg)
+		}
+		return nil, err
+	}
+	cp := *n
+	return &cp, nil
 }
 
 // renameHeading carries a box's rename into its body: the leading H1 becomes
