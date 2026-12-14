@@ -268,7 +268,7 @@ func (c *Config) LaneRank(lane string) (int, bool) {
 	return 0, false
 }
 
-// IsLane reports whether lane is a configured status.
+// IsLane reports whether lane is a configured lane.
 func (c *Config) IsLane(lane string) bool {
 	_, ok := c.LaneRank(lane)
 	return ok

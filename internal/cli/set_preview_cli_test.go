@@ -36,7 +36,7 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 	}
 	all := func(d, u, r, f string) string { return d + "," + u + "," + r + "," + f }
 	rows := []row{
-		{"lane", all, []string{"-s", "ready"}},
+		{"lane", all, []string{"--lane", "ready"}},
 		{"value", all, []string{"--value", "3"}},
 		{"label", all, []string{"--add-label", "x"}},
 		{"due", all, []string{"--due", "2026-12-01"}},
@@ -84,7 +84,7 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 	// Flag-level refusals come before any preview.
 	d, _, _, _, _ := previewBoard(t)
 	for _, flags := range [][]string{
-		{"-e", "nosuchbox"}, {"--repeat", "bogus rule"}, {"--anchor", "nosuchbox"}, {"--due", "2026-13-45"}, {"-s", "nolane"},
+		{"-e", "nosuchbox"}, {"--repeat", "bogus rule"}, {"--anchor", "nosuchbox"}, {"--due", "2026-13-45"}, {"--lane", "nolane"},
 		{"--due-shift", "+7d", "--due", "2026-12-01"}, {"--anchor", "会場", "--repeat", "weekly"},
 	} {
 		fe, out := runErr(t, append([]string{"set", "-q", "id:" + d}, flags...)...)

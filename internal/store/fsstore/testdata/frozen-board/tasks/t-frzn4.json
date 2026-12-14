@@ -1,7 +1,7 @@
 {
   "id": "t-frzn4",
   "title": "a frozen task carrying the v10 and v11 fields",
-  "status": "ready",
+  "lane": "ready",
   "priority": 120,
   "labels": [],
   "repos": [

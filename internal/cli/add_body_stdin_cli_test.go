@@ -52,8 +52,8 @@ func TestAddBodyDashRejectsStdinFlag(t *testing.T) {
 // TestAddStdinErrorsKeepCandidates: a bulk add's closed-vocabulary failure must
 // reach the caller in the SAME shape as the single-item one — exit 2 WITH the
 // vocabulary in `candidates` — plus the context saying which line failed.
-// It used to rebuild the message by hand, so `add --stdin -s ghots` gave an
-// agent a bare sentence to regex while `add -s ghots` handed it the array.
+// It used to rebuild the message by hand, so `add --stdin --lane ghots` gave an
+// agent a bare sentence to regex while `add --lane ghots` handed it the array.
 func TestAddStdinErrorsKeepCandidates(t *testing.T) {
 	initStore(t)
 	// A box has to exist for an unknown -e to have anything to SUGGEST: epic
@@ -66,7 +66,7 @@ func TestAddStdinErrorsKeepCandidates(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"unknown lane", []string{"add", "--stdin", "-s", "ghots"}},
+		{"unknown lane", []string{"add", "--stdin", "--lane", "ghots"}},
 		{"unknown epic", []string{"add", "--stdin", "-e", "no-such-box"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

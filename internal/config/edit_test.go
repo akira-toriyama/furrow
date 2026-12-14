@@ -20,7 +20,7 @@ lanes = [
 ]
 
 [alias]
-triage = "ls -s inbox"
+triage = "ls --lane inbox"
 `
 
 func mustSet(t *testing.T, doc, section, key, rendered string) SetResult {

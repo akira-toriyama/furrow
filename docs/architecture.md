@@ -206,21 +206,23 @@ semantics as labels; a repo is **not** a label; an empty set is a **draft**).
 Promoting it to a schema field is what motivated the **version gate**, whose
 governing idea is: `core.SchemaVersion` is the layout **this binary writes**;
 `meta.json`'s `schema_version` is what **the board declares**. They are two
-different numbers, and the board's is an **INPUT to every write, never an
-output**.
+different numbers, and the board's is an **INPUT to every read and write, never
+an output**. A binary reads and writes only a board declaring *exactly* its own
+layout:
 
-- **`core.CheckSchemaVersion` — the READ gate.** A board declaring a *newer*
-  layout is refused (kind **`schema-too-new`**, exit 3 — fix the binary):
-  preserving (the passthrough) is not understanding.
-- **`core.CheckWritable` — the WRITE gate.** A binary writes only a board
-  declaring *exactly* its own layout; an *older* or unstamped one is
-  **readable** but **read-only** (kind **`schema-upgrade-required`**, exit 2 —
-  the board is stale). The exit code alone says which side is stale.
+- **A *newer* board** is refused (`core.CheckSchemaVersion`, kind
+  **`schema-too-new`**, exit 3 — fix the binary): preserving (the passthrough)
+  is not understanding.
+- **An *older* or unstamped board** is refused too (kind
+  **`schema-upgrade-required`**, exit 2 — run `furrow upgrade`): no code here
+  reads a layout this binary does not write. `core.CheckReadable` is the READ
+  gate, `core.CheckWritable` the WRITE gate.
 
 Their doc comments (`internal/core/task.go`) carry the reasoning and the
-`details`; the stderr "READ-ONLY" note on reads is `warnReadOnly`'s
-(`internal/cli/scope.go`). Both adapters enforce the read gate on `Load` and
-the write gate on `Save`. **No ordinary write raises `meta.json`'s version**:
+`details`. Both adapters gate every load of a shard and every write;
+`Store.ForUpgrade` is the one view that reads an older board, for
+`App.Upgrade`. `furrow sync` still pulls and pushes a stale board (another
+machine's upgrade arrives that way). **No ordinary write raises `meta.json`'s version**:
 only a genuinely fresh, empty store is stamped, and a garbled `meta.json` is an
 error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
 `BoardVersion` say why). This is the fix for the 2026-07-13 outage recorded in
@@ -241,7 +243,7 @@ wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 `TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
 v12 board, upgraded, must be the frozen board. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
-[layout-gate section](../README.md#the-layout-version-gates-writes-and-only-furrow-upgrade-raises-it)
+[layout-gate section](../README.md#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it)
 states that order. `sync-task-status.yml` pre-flights
 `furrow board --json` and fails with one annotated error when
 `.writable != true`.
@@ -251,9 +253,8 @@ states that order. `sync-task-status.yml` pre-flights
 `App.Board` reads the version **ungated** (`Store.BoardVersion`) and
 **reports** the schema fields (`SchemaTriple`, `internal/app/board.go`)
 instead of raising: `board` is the last command that works when board and
-binary disagree, which is what makes it the CI pre-flight. `furrow lint`
-complements it with `schema-outdated` as a **warning**, because a read-only
-board is the legitimate middle of a flag day and must not red every repo's CI.
+binary disagree, which is what makes it the CI pre-flight; a stale board, or
+a stale archive store, refuses `furrow lint` like every read.
 `writable` is also false in a worktree copy, where `copy_of` names the board
 and `schema_state` stays what the layout says (`App.Board`).
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
@@ -441,13 +442,13 @@ command notes (the README table is generated from this tree), never a copy here:
   an array and which one object is read off its signature — the rule is
   `furrow --help`'s. CLI JSON uses the shards' encoding.
 - **Read filters resolve through one path.** Every filtering read (`ls`, `next`,
-  `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`-s` all but
+  `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`--lane` all but
   `next`/`revisit`, `-n` all but `stats`), and the
   batch mutators (`set`/`done`/`move`) take `-q`/`-l`/`-r` as a write-side
   selector resolved through that very path, so `ls <flags>` previews exactly
   what the write would touch. `-r` is the scope control, `-l` a pure tag filter;
   a comma is OR within a flag and repeats union (`StringArray`, never
-  double-split). An unknown `-s` lane fails fast (exit 2 + `candidates`, a
+  double-split). An unknown `--lane` value fails fast (exit 2 + `candidates`, a
   closed vocabulary); an unknown `-l` tag matches nothing (open) — unless it
   uniquely names a repo, the did-you-mean guard. `TestRepeatableFlagNotationFrozen`
   freezes which repeatable flags split on comma (identifiers) and which take
@@ -485,7 +486,7 @@ Sections and their defaults:
 check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to
 `config.TopLevelKeys()`.
 
-`status` is just a lane from `[lanes].order` — the status enum and the sort
+`lane` is just a name from `[lanes].order` — the lane enum and the sort
 rank at once. `mode` is presentation-only (no schema gate, no byte), so it lives
 in `config.toml`, not `meta.json`. `[alias]` expands before cobra dispatch,
 builtin-first (a shadowing alias is inert; `lint` warns `alias-shadow`), and

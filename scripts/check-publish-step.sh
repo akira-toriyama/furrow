@@ -6,7 +6,7 @@
 #
 # The two jobs are two PRs that name the same task and merge seconds apart.
 # Each job applies its footer to the checkout it made, and the later push
-# stops on the task's `status`: `furrow sync` aborts with the terminal
+# stops on the task's `lane`: `furrow sync` aborts with the terminal
 # sync-conflict, since it cannot know which side is right. The publish step
 # can, and applies the PR's directives again on the other job's board. Before
 # it did, the later job failed and the task kept the lane of whichever job
@@ -195,7 +195,7 @@ die() {
 
 # The tracker as the next reader finds it.
 final() { git clone -q "$t/remote.git" "$t/final"; }
-lane() { sed -n 's/.*"status": "\([^"]*\)".*/\1/p' "$t/final/.furrow/tasks/$1.json"; }
+lane() { sed -n 's/.*"lane": "\([^"]*\)".*/\1/p' "$t/final/.furrow/tasks/$1.json"; }
 # $1 = what ran, for the message.
 want_done_with_both_refs() {
   final
@@ -216,7 +216,7 @@ for first in A B; do
   second=B
   [ "$first" = A ] || second=A
   new_tracker
-  seed_task "two PRs, one task" -s in-progress
+  seed_task "two PRs, one task" --lane in-progress
   publish_seed
   checkout A
   checkout B
@@ -237,7 +237,7 @@ done
 # 3: the two jobs whole, at once. Whichever interleaving the machine gives,
 # both succeed and the lane is the same.
 new_tracker
-seed_task "two PRs at once" -s in-progress
+seed_task "two PRs at once" --lane in-progress
 publish_seed
 checkout A
 checkout B
@@ -257,7 +257,7 @@ want_done_with_both_refs "two jobs at once"
 # rebase as a forked series. The second job's round applies to a task that
 # is already closed, so its own occurrence is never published.
 new_tracker
-seed_task "weekly chore" -s in-progress --due +7d --repeat weekly
+seed_task "weekly chore" --lane in-progress --due +7d --repeat weekly
 publish_seed
 checkout A
 checkout B
@@ -278,9 +278,9 @@ count="$(find "$t/final/.furrow/tasks" -name '*.json' | wc -l | tr -d ' ')"
 # and must hand the failed directive to the comment steps: the Apply step's
 # report, which found both tasks, describes a commit that is gone.
 new_tracker
-seed_task "removed by another writer" -s ready
+seed_task "removed by another writer" --lane ready
 gone="$id"
-seed_task "still there" -s ready
+seed_task "still there" --lane ready
 publish_seed
 checkout A
 apply A "SetStatus-task: $gone in-progress
@@ -300,7 +300,7 @@ final
 # leaves a board this furrow cannot read, so `furrow apply` fails with no
 # report: nothing can be published, and the write is lost under apply's kind.
 new_tracker
-seed_task "board raised by another writer" -s ready
+seed_task "board raised by another writer" --lane ready
 publish_seed
 checkout A
 apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
@@ -315,12 +315,12 @@ want_lost A "a second round that cannot report" schema-too-new
 # writer moves the task again, so no round can publish; the step gives up
 # after three and reports the write lost, as it did after one.
 new_tracker
-seed_task "contended" -s ready
+seed_task "contended" --lane ready
 publish_seed
 checkout A
 apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
 other_writer "to=backlog
-grep -q '\"status\": \"backlog\"' .furrow/tasks/$id.json && to=ready
+grep -q '\"lane\": \"backlog\"' .furrow/tasks/$id.json && to=ready
 furrow move $id \$to" again
 rc=0
 publish A "guard-a#1" || rc=$?
@@ -335,7 +335,7 @@ grep -q "^paths=.*tasks/$id.json" "$t/A.published" || die "a write lost after th
 # hook refuses, which no second round can change, and the checkout still has
 # the upstream a second round would reset to: one attempt, reported lost.
 new_tracker
-seed_task "push refused" -s ready
+seed_task "push refused" --lane ready
 publish_seed
 checkout A
 apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"

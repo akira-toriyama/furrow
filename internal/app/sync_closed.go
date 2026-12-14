@@ -141,7 +141,7 @@ func lineageOf(minted map[string][]string, id string) []string {
 // them between the merge base and the local tip says only "this side closed
 // it"; any other key is work the checkout of upstream's shard would undo.
 var closeWrites = map[string]bool{
-	"status": true, "closed": true, "updated": true, "priority": true, "repeat": true, "repeat_anchor": true,
+	"lane": true, "closed": true, "updated": true, "priority": true, "repeat": true, "repeat_anchor": true,
 }
 
 // forkedFrom lists the tasks both sides minted DIFFERENT occurrences from:

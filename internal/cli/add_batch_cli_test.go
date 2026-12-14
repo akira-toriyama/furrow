@@ -16,7 +16,7 @@ func TestCLIAddBatchKeysDepsAndLinks(t *testing.T) {
 	in := strings.Join([]string{
 		`{"key":"serve","title":"serve dinner","deps":["cook"],"body":"needs [[cook]] first","checklist":["clear [[cook]] station"],"value":4,"labels":["day-of"]}`,
 		``,
-		`{"key":"cook","title":"cook the mains","status":"ready","effort":2}`,
+		`{"key":"cook","title":"cook the mains","lane":"ready","effort":2}`,
 		`{"title":"no key, plain line"}`,
 	}, "\n") + "\n"
 	stdout, stderr, code := runSplitIn(t, in, "--json", "add", "--batch", "-", "-l", "batch", "-r", "o/r")
@@ -27,7 +27,7 @@ func TestCLIAddBatchKeysDepsAndLinks(t *testing.T) {
 		ID     string   `json:"id"`
 		Key    string   `json:"key"`
 		Title  string   `json:"title"`
-		Status string   `json:"status"`
+		Status string   `json:"lane"`
 		Deps   []string `json:"deps"`
 		Labels []string `json:"labels"`
 	}
@@ -42,7 +42,7 @@ func TestCLIAddBatchKeysDepsAndLinks(t *testing.T) {
 		t.Errorf("serve.deps = %v, want [%s] (the key resolved to the minted id)", serve.Deps, cook.ID)
 	}
 	if cook.Status != "ready" {
-		t.Errorf("a per-line status must win over the default lane: %q", cook.Status)
+		t.Errorf("a per-line lane must win over the default lane: %q", cook.Status)
 	}
 	// The shared -l unions with the line's own labels.
 	if strings.Join(serve.Labels, ",") != "batch,day-of" {

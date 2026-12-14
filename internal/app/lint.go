@@ -127,7 +127,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) 
 	if len(a.Cfg.LintProvenanceMarkers) > 0 {
 		for i := range idx.Tasks {
 			t := &idx.Tasks[i]
-			if a.Cfg.IsTerminal(t.Status) {
+			if a.Cfg.IsTerminal(t.Lane) {
 				continue
 			}
 			body, err := a.Store.LoadBody(t.ID)
@@ -167,30 +167,6 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) 
 	ps = append(ps, forkPs...)
 
 	ps = append(ps, a.lintConfigProblems()...)
-
-	// A board still on an older layout than this binary is read-only (every write
-	// hits the store's gate). Warn, don't error: that state is the legitimate
-	// middle of a flag day, and erroring would red every repo's board-lint CI for
-	// the whole window. The write gate is already the hard stop — this is just the
-	// thing that makes the state visible before someone runs into it.
-	//
-	// Each store is judged on its own (the archive carries its own meta.json),
-	// and the finding names WHICH one: id `meta` is the board, `archive` its
-	// archive store — one row said "board is schema v3" for either, and an
-	// archive that fell behind read as the whole board being read-only
-	// (t-rns9). An unstamped but EMPTY store is version 0 yet writable, which
-	// Writable already knows.
-	for _, s := range a.boardStores() {
-		if s.Err != nil || s.Version > core.SchemaVersion || s.Store.Writable() == nil {
-			continue
-		}
-		id, what := "meta", "board"
-		if s.Store != a.Store {
-			id, what = "archive", "archive store"
-		}
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "schema-outdated", ID: id,
-			Msg: fmt.Sprintf("%s is schema v%d; this furrow writes v%d — writes are refused until `furrow upgrade` runs (a flag day: bump every pinned caller FIRST)", what, s.Version, core.SchemaVersion)})
-	}
 
 	ps = append(ps, extra...)
 	// [lint.severity] board policy, applied BEFORE the sort so the ordering (and
@@ -248,7 +224,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	doneIDs := map[string]bool{}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Status == a.Cfg.DoneLane {
+		if t.Lane == a.Cfg.DoneLane {
 			doneIDs[t.ID] = true
 		}
 		ps = append(ps, a.lintTaskShard(t)...)
@@ -322,7 +298,7 @@ func (a *App) lintTaskShard(t *core.Task) []core.Problem {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "blank-entry", ID: t.ID, Msg: "an empty string in " + f.field + " (written before blanks were refused); remove it from the shard by hand"})
 		}
 	}
-	if t.Status == a.Cfg.DoneLane {
+	if t.Lane == a.Cfg.DoneLane {
 		// A done task with no closed timestamp is a zombie: `archive` skips it
 		// forever and its close date is lost. New ones can't be created (Add
 		// stamps, Move backfills); this catches pre-fix or hand-edited leaks.
@@ -337,7 +313,7 @@ func (a *App) lintTaskShard(t *core.Task) []core.Problem {
 		// good. And countRepeating counts open carriers only, so this task stops
 		// answering for repeat-no-timezone — one hand-edit turns an ERROR the
 		// board already had OFF. Every write path refuses the state (Set's
-		// end-state invariant, `add -s done --repeat`, planRepeat's consume), so
+		// end-state invariant, `add --lane done --repeat`, planRepeat's consume), so
 		// only a shard furrow did not write can be here.
 		if t.Repeat != "" {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-on-closed", ID: t.ID,
@@ -927,7 +903,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 	if len(a.Cfg.LintTitleScopeMarkers) > 0 {
 		for i := range idx.Tasks {
 			t := &idx.Tasks[i]
-			if a.Cfg.IsTerminal(t.Status) || t.Closed != nil {
+			if a.Cfg.IsTerminal(t.Lane) || t.Closed != nil {
 				continue
 			}
 			for _, m := range a.Cfg.LintTitleScopeMarkers {
@@ -953,12 +929,12 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 		cutoff := a.Clock.Now().AddDate(0, 0, -a.Cfg.LintStaleInboxDays)
 		for i := range idx.Tasks {
 			t := &idx.Tasks[i]
-			if t.Status != a.Cfg.DefaultLane || t.Closed != nil {
+			if t.Lane != a.Cfg.DefaultLane || t.Closed != nil {
 				continue
 			}
 			if t.Updated.Before(cutoff) {
 				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "stale-inbox", ID: t.ID,
-					Msg: fmt.Sprintf("sat in the intake lane %q for over %dd without an update — triage it (`furrow set %s -s <lane>`, value/effort, an epic) or park it",
+					Msg: fmt.Sprintf("sat in the intake lane %q for over %dd without an update — triage it (`furrow set %s --lane <lane>`, value/effort, an epic) or park it",
 						a.Cfg.DefaultLane, a.Cfg.LintStaleInboxDays, t.ID)})
 			}
 		}
@@ -975,7 +951,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 	if len(repoUniverse(idx, a.BoardRepos)) > 0 {
 		for i := range idx.Tasks {
 			t := &idx.Tasks[i]
-			if t.Status == a.Cfg.DoneLane && len(t.Repos) == 0 {
+			if t.Lane == a.Cfg.DoneLane && len(t.Repos) == 0 {
 				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "done-draft", ID: t.ID,
 					Msg: fmt.Sprintf("task is done but attached to no repo — hidden from every repo-scoped read; `furrow repo %s --add <owner/repo>`, or archive it if the gap is deliberate", t.ID)})
 			}
@@ -1080,12 +1056,12 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 			ps = append(ps, crossStoreDuplicate(h, t))
 		}
 		parked(t.ID, "task shard archive/"+core.TaskPath(t.ID), t.ExtraKeys())
-		if t.Status == a.Cfg.DoneLane {
+		if t.Lane == a.Cfg.DoneLane {
 			continue
 		}
-		msg := fmt.Sprintf("is in archive/ but in lane %q — an archive and a reopen crossed in a sync; `furrow unarchive %s` brings it back to the board, or `furrow unarchive %s` then `furrow done %s` if it is finished", t.Status, t.ID, t.ID, t.ID)
+		msg := fmt.Sprintf("is in archive/ but in lane %q — an archive and a reopen crossed in a sync; `furrow unarchive %s` brings it back to the board, or `furrow unarchive %s` then `furrow done %s` if it is finished", t.Lane, t.ID, t.ID, t.ID)
 		if h := hot[t.ID]; h != nil && !core.SameTask(h, t) { // unarchive refuses it until then (refuseIDClash)
-			msg = fmt.Sprintf("is in archive/ but in lane %q, and the board holds a different task under the id — repair the duplicate-id first, then unarchive the open task under the id it keeps", t.Status)
+			msg = fmt.Sprintf("is in archive/ but in lane %q, and the board holds a different task under the id — repair the duplicate-id first, then unarchive the open task under the id it keeps", t.Lane)
 		}
 		ps = append(ps, core.Problem{Severity: core.SevError, Code: "archived-not-done", ID: t.ID, Msg: msg})
 	}
@@ -1230,7 +1206,7 @@ func priorityTies(idx *core.Index) []priorityTie {
 		if t.Closed != nil {
 			continue
 		}
-		k := slot{t.Status, t.Priority}
+		k := slot{t.Lane, t.Priority}
 		ties[k] = append(ties[k], t.ID)
 	}
 	var out []priorityTie

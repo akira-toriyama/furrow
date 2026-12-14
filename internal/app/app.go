@@ -131,7 +131,7 @@ type App struct {
 	// on a lane change, an explicit priority that landed on a tie). Each waits
 	// here, with the index it describes, until saveIndex writes that index:
 	// only then does it join notes. A write that is refused therefore reports
-	// no result — before this, a refused `set -s` printed "placed at the lane's
+	// no result — before this, a refused `set --lane` printed "placed at the lane's
 	// tail" ahead of its error (t-4pvs).
 	writeNotes []writeNote
 
@@ -301,7 +301,7 @@ func cloneIntp(p *int) *int {
 	return &n
 }
 
-// matchAnyLane reports whether lane satisfies the -s filter. A comma splits the
+// matchAnyLane reports whether lane satisfies the --lane filter. A comma splits the
 // filter into an OR-set: an empty filter (or one that trims to no tokens) is no
 // constraint; otherwise lane must equal one of the trimmed, non-empty tokens.
 // Unknown tokens are rejected upstream (validateLaneFilter, called by
@@ -330,7 +330,7 @@ func matchAnyToken(filter string, hit func(tok string) bool) bool {
 }
 
 // unknownLaneErr is the shared "unknown lane" validation error. Every lane gate
-// (add -s, move, ls -s) returns it, so the message is identical and the
+// (add --lane, move, ls --lane) returns it, so the message is identical and the
 // configured lanes ride along in Candidates — an agent branches on the array
 // instead of regexing the prose, the same did-you-mean contract the repo path
 // already honors. id tags the offending task ("" when the lane came from a
@@ -345,11 +345,11 @@ func (a *App) unknownLaneErr(id, lane string) *core.Error {
 	}
 }
 
-// validateLaneFilter checks each comma token of a -s filter against the
+// validateLaneFilter checks each comma token of a --lane filter against the
 // configured lanes, returning unknownLaneErr on the first unknown token.
 // Empty/whitespace tokens are dropped (no constraint). Every read that exposes
-// -s (ls, stats, search) calls this first, so
-// this is its fail-fast guard: a lane is a closed vocabulary, so a typo'd -s
+// --lane (ls, stats, search) calls this first, so
+// this is its fail-fast guard: a lane is a closed vocabulary, so a typo'd --lane
 // must not silently return [] (clamp-don't-reject is a config-file policy, not
 // for an explicit CLI argument — that is symmetric with move/add). Labels stay
 // lenient by design (an open vocabulary), so matchAnyLabel is untouched.

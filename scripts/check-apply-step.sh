@@ -83,7 +83,7 @@ die() {
 
 ( cd "$work/board"
   "$BIN" init >/dev/null
-  "$BIN" --json add "apply-step guard" -s backlog > "$work/add.json"
+  "$BIN" --json add "apply-step guard" --lane backlog > "$work/add.json"
 )
 id="$(sed -n 's/.*"id": "\([^"]*\)".*/\1/p' "$work/add.json" | head -1)"
 [ -n "$id" ] || { echo "✖ could not read the scratch task's id" >&2; cat "$work/add.json" >&2; exit 1; }

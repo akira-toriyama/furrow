@@ -161,7 +161,7 @@ func TestMintSkipsARetiredID(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			tk, err := a.Add("retired", AddOpts{Status: "done"})
+			tk, err := a.Add("retired", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -448,11 +448,11 @@ func TestUnarchiveFinishingAMoveJudgesNoEdge(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			z, err := a.Add("dependency", AddOpts{Status: "done"})
+			z, err := a.Add("dependency", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := a.Add("dependent", AddOpts{Status: "done", Deps: []string{z.ID}})
+			dep, err := a.Add("dependent", AddOpts{Lane: "done", Deps: []string{z.ID}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -506,7 +506,7 @@ func TestMintProbeSurvivesABrokenArchive(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			tk, err := a.Add("retired", AddOpts{Status: "done"})
+			tk, err := a.Add("retired", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -529,7 +529,7 @@ func TestMintProbeSurvivesABrokenArchive(t *testing.T) {
 			t.Skip("needs POSIX permissions enforced on this user")
 		}
 		a := newFSApp(t)
-		tk, err := a.Add("retired", AddOpts{Status: "done"})
+		tk, err := a.Add("retired", AddOpts{Lane: "done"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -612,7 +612,7 @@ func TestArchivedNotDoneAdvisesTheRepairFirst(t *testing.T) {
 				t.Fatal(err)
 			}
 			open, _ := arcIdx.Find(b.archived)
-			open.Status, open.Closed = "backlog", nil
+			open.Lane, open.Closed = "backlog", nil
 			if err := arc.Save(arcIdx); err != nil {
 				t.Fatal(err)
 			}
@@ -638,7 +638,7 @@ func TestArchivedNotDoneAdvisesTheRepairFirst(t *testing.T) {
 func boardWithProse(t *testing.T) (*App, plantable, string, string) {
 	t.Helper()
 	a := newFSApp(t)
-	tk, err := a.Add("prosy", AddOpts{Status: "done"})
+	tk, err := a.Add("prosy", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,7 +758,7 @@ func TestMoveRefusesAnAssetClash(t *testing.T) {
 		for _, verb := range []string{"archive", "unarchive"} {
 			t.Run(c.name+"/"+verb, func(t *testing.T) {
 				a := newFSApp(t)
-				tk, err := a.Add("pictured", AddOpts{Status: "done"})
+				tk, err := a.Add("pictured", AddOpts{Lane: "done"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -841,7 +841,7 @@ func TestMoveRefusesAClashWhileTheOwnerIsInBothStores(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			owner, err := a.Add("owner", AddOpts{Status: "done"})
+			owner, err := a.Add("owner", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -849,7 +849,7 @@ func TestMoveRefusesAClashWhileTheOwnerIsInBothStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+			viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -994,7 +994,7 @@ func TestAssetClashAdviceLetsTheReRunKeepBoth(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			owner, err := a.Add("owner", AddOpts{Status: "done"})
+			owner, err := a.Add("owner", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1006,7 +1006,7 @@ func TestAssetClashAdviceLetsTheReRunKeepBoth(t *testing.T) {
 				}
 				names = append(names, att.Name)
 			}
-			viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+			viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1257,7 +1257,7 @@ func reIDArchived(t *testing.T, arc *fsstore.Store, old, next string) {
 // file back under the new name beside the board task's own.
 func TestTwoTaskAdviceLetsTheReRunKeepBoth(t *testing.T) {
 	a := newFSApp(t)
-	owner, err := a.Add("owner", AddOpts{Status: "done"})
+	owner, err := a.Add("owner", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1265,7 +1265,7 @@ func TestTwoTaskAdviceLetsTheReRunKeepBoth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+	viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1316,7 +1316,7 @@ func TestFinishedMoveCopiesAnAssetOnlyTheSourceHolds(t *testing.T) {
 	for _, verb := range []string{"archive", "unarchive"} {
 		t.Run(verb, func(t *testing.T) {
 			a := newFSApp(t)
-			tk, err := a.Add("pictured", AddOpts{Status: "done"})
+			tk, err := a.Add("pictured", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1376,7 +1376,7 @@ func TestFinishedMoveCopiesAHeldAssetAsBefore(t *testing.T) {
 	for _, verb := range []string{"archive", "unarchive"} {
 		t.Run(verb, func(t *testing.T) {
 			a := newFSApp(t)
-			owner, err := a.Add("owner", AddOpts{Status: "done"})
+			owner, err := a.Add("owner", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1384,7 +1384,7 @@ func TestFinishedMoveCopiesAHeldAssetAsBefore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+			viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1459,7 +1459,7 @@ func TestMoveNeverWritesAGitLFSPointerOverItsFile(t *testing.T) {
 		for _, verb := range []string{"archive", "unarchive"} {
 			t.Run(c.name+"/"+verb, func(t *testing.T) {
 				a := newFSApp(t)
-				owner, err := a.Add("owner", AddOpts{Status: "done"})
+				owner, err := a.Add("owner", AddOpts{Lane: "done"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1467,7 +1467,7 @@ func TestMoveNeverWritesAGitLFSPointerOverItsFile(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+				viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1618,7 +1618,7 @@ func TestMoveCarriesNoLinkTheSourceCannotServe(t *testing.T) {
 	for _, verb := range []string{"archive", "unarchive"} {
 		t.Run(verb, func(t *testing.T) {
 			a := newFSApp(t)
-			tk, err := a.Add("linked", AddOpts{Status: "done"})
+			tk, err := a.Add("linked", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1652,7 +1652,7 @@ func TestFreshMoveCopiesAHeldAssetAsBefore(t *testing.T) {
 	for _, verb := range []string{"archive", "unarchive"} {
 		t.Run(verb, func(t *testing.T) {
 			a := newFSApp(t)
-			owner, err := a.Add("owner", AddOpts{Status: "done"})
+			owner, err := a.Add("owner", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1660,7 +1660,7 @@ func TestFreshMoveCopiesAHeldAssetAsBefore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			viewer, err := a.Add("viewer", AddOpts{Status: "done"})
+			viewer, err := a.Add("viewer", AddOpts{Lane: "done"})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -19,7 +19,7 @@ func newLintCmd() *cobra.Command {
 		Use:   "lint",
 		Short: "Check index<->body consistency, lanes, deps, links, assets, and config",
 		Long: "Validate the store: id shape, id uniqueness within each store and across\n" +
-			"the hot board and archive/, status lanes, body path, the index<->body\n" +
+			"the hot board and archive/, lanes, body path, the index<->body\n" +
 			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
 			"due (due-inversion, warn), the epic linkage — an open task filed under no\n" +
@@ -34,9 +34,7 @@ func newLintCmd() *cobra.Command {
 			"[revisit].watch_lanes lane (warn), asset hygiene — a body's\n" +
 			"asset reference whose file is missing (asset-missing), orphan and\n" +
 			"oversized assets (warn; a task's `refs` entries are verbatim pointers —\n" +
-			"file:line or URL — and are NEVER checked for existence), an outdated board layout —\n" +
-			"schema-outdated, i.e. writes are refused until `furrow upgrade` runs (warn,\n" +
-			"never an error: a read-only board is the legitimate middle of a flag day), and\n" +
+			"file:line or URL — and are NEVER checked for existence), and\n" +
 			"config clamp warnings.\n" +
 			"Exits 2 if any errors are found; warnings alone exit 0. --json prints the\n" +
 			"findings as ONE top-level array of {severity, code, id, message} on stdout\n" +
@@ -135,7 +133,7 @@ func newLintCmd() *cobra.Command {
 }
 
 // splitCSV flattens a repeatable comma-OR flag (--code, --exclude-code) into a
-// trimmed, empty-dropped slice — the same "-s a,b == -s a -s b" union the lane
+// trimmed, empty-dropped slice — the same "--lane a,b == --lane a --lane b" union the lane
 // filter uses, kept here rather than in the app so the code vocabulary check
 // (validateLintCodes) can run on a clean token list before the store is even read.
 func splitCSV(vals []string) []string {

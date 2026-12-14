@@ -63,8 +63,8 @@ func TestCloseGeneratesTheNextOccurrence(t *testing.T) {
 		if closed.Repeat != "" || closed.RepeatAnchor != nil {
 			t.Errorf("predecessor still carries the rule: %q / %v", closed.Repeat, closed.RepeatAnchor)
 		}
-		if closed.Status != a.Cfg.DoneLane || closed.Closed == nil {
-			t.Errorf("predecessor = %s, closed=%v; want the done lane, stamped", closed.Status, closed.Closed)
+		if closed.Lane != a.Cfg.DoneLane || closed.Closed == nil {
+			t.Errorf("predecessor = %s, closed=%v; want the done lane, stamped", closed.Lane, closed.Closed)
 		}
 		if closed.Due == nil || !closed.Due.Equal(time.Date(2026, 3, 1, 14, 59, 59, 0, time.UTC)) {
 			t.Errorf("predecessor due = %v; the close must not re-date the occurrence it settled", closed.Due)
@@ -98,9 +98,9 @@ func TestCloseGeneratesTheNextOccurrence(t *testing.T) {
 	})
 
 	t.Run("it is born where furrow puts a task it creates", func(t *testing.T) {
-		if succ.Status != a.Cfg.DefaultLane {
+		if succ.Lane != a.Cfg.DefaultLane {
 			t.Errorf("occurrence lane = %q, want the default lane %q — `next` does not read due, so a"+
-				" ready-born chore would sit in next for the whole cycle", succ.Status, a.Cfg.DefaultLane)
+				" ready-born chore would sit in next for the whole cycle", succ.Lane, a.Cfg.DefaultLane)
 		}
 		if succ.Closed != nil || succ.Reviewed != nil || len(succ.Deps) != 0 {
 			t.Errorf("occurrence carries settled state: closed=%v reviewed=%v deps=%v",
@@ -254,14 +254,14 @@ func TestSeriesEndReportsCompletionAndMintsNothing(t *testing.T) {
 	})
 }
 
-// `set -s done` is a close like any other: the triage shortcut must not be a
+// `set --lane done` is a close like any other: the triage shortcut must not be a
 // hole in the series.
 func TestSetToDoneAlsoAdvancesTheSeries(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	pred := mustAddRepeating(t, a, "水やり", "2026-03-01", "monthly", AddOpts{})
 
 	done := a.Cfg.DoneLane
-	if _, _, _, err := a.Set(pred.ID, SetOpts{Status: &done}); err != nil {
+	if _, _, _, err := a.Set(pred.ID, SetOpts{Lane: &done}); err != nil {
 		t.Fatal(err)
 	}
 	tasks, err := a.List(QueryOpts{})
@@ -269,7 +269,7 @@ func TestSetToDoneAlsoAdvancesTheSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(tasks) != 2 {
-		t.Fatalf("%d tasks, want 2 — `set -s done` skipped the series", len(tasks))
+		t.Fatalf("%d tasks, want 2 — `set --lane done` skipped the series", len(tasks))
 	}
 }
 

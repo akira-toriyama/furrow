@@ -22,9 +22,9 @@ func newStore(t *testing.T) *Store {
 }
 
 // mkTask builds a minimal well-formed task at a fixed time.
-func mkTask(id, title, status string, prio int) core.Task {
+func mkTask(id, title, lane string, prio int) core.Task {
 	now := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
-	return core.Task{ID: id, Title: title, Status: status, Priority: prio,
+	return core.Task{ID: id, Title: title, Lane: lane, Priority: prio,
 		Created: now, Updated: now, Body: core.BodyPath(id)}
 }
 

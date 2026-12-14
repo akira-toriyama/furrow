@@ -245,10 +245,10 @@ func (a *App) Revisit(o QueryOpts, staleDays int) ([]RevisitItem, error) {
 // eligibility test: the list, the summary `sync` and `brief` print, and lint's
 // reconcile-gap (revisitBlindLanes) all draw the line here.
 func (a *App) revisitReads(t *core.Task) (read, parked bool) {
-	if !a.Cfg.IsTerminal(t.Status) {
+	if !a.Cfg.IsTerminal(t.Lane) {
 		return true, false
 	}
-	return a.Cfg.IsRevisitWatched(t.Status), true
+	return a.Cfg.IsRevisitWatched(t.Lane), true
 }
 
 // revisitBlindLanes is the lanes revisitReads turns away, as the set
@@ -295,7 +295,7 @@ func (a *App) revisitEnvFor(idx *core.Index, now time.Time, staleDays int, doneI
 // while revisit reads it (readIDs).
 func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 	if parked {
-		return core.ParkedRevisitReasons(*t, e.now, e.staleDays, e.doneIDs, e.readIDs, !e.dueSkip[t.Status])
+		return core.ParkedRevisitReasons(*t, e.now, e.staleDays, e.doneIDs, e.readIDs, !e.dueSkip[t.Lane])
 	}
 	return core.RevisitReasons(*t, e.now, e.staleDays, e.doneIDs)
 }

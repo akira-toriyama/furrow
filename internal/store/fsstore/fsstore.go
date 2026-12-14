@@ -33,6 +33,8 @@ type Store struct {
 	// refuse, when set, is what every mutating method returns instead of
 	// writing (RefuseWrites).
 	refuse error
+	// upgrading turns the older-board read refusal off (ForUpgrade).
+	upgrading bool
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -74,14 +76,55 @@ func (s *Store) BodyFile(id string) string {
 // app canonicalizes into display order (lane->priority->id) afterward. The fold
 // keeps every shard as a separate array entry, so a duplicate id introduced by a
 // hand-edit surfaces to `furrow lint` rather than being silently merged.
+//
+// It refuses a board that does not declare this binary's layout
+// (core.CheckReadable): a newer one, and an older one too.
 func (s *Store) Load() (*core.Index, error) {
+	if err := s.readable(); err != nil {
+		return nil, err
+	}
+	return s.load()
+}
+
+// ForUpgrade returns this store as `furrow upgrade` reads it: the same
+// directory with the older-board refusal off, so Load, LoadEpics and the repo
+// loads answer on a board below this binary's layout (a newer one is still
+// refused). What they return is in the OLDER shape wherever that shape
+// differs — a key this layout no longer has is parked in the record's extras —
+// so nothing but the upgrade's conversion may read through it. Writes are
+// gated as ever.
+func (s *Store) ForUpgrade() core.Store {
+	c := *s
+	c.upgrading = true
+	return &c
+}
+
+// readable is the read gate, asked by every load of a shard (tasks, epics,
+// repos): nil for a board on this binary's layout and for a fresh store (no
+// declared version and no task shard — the store the first write stamps),
+// else core.CheckReadable's refusal. Bodies and assets are free text and are
+// not gated; no read reaches one without loading a shard first.
+func (s *Store) readable() error {
 	ver, err := s.BoardVersion()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := core.CheckSchemaVersion(ver); err != nil {
-		return nil, err
+	if s.upgrading {
+		return core.CheckSchemaVersion(ver)
 	}
+	if ver == 0 {
+		ids, err := s.ListTaskIDs()
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+	}
+	return core.CheckReadable(ver)
+}
+
+func (s *Store) load() (*core.Index, error) {
 	entries, err := os.ReadDir(s.tasksDir())
 	if os.IsNotExist(err) {
 		return &core.Index{Tasks: []core.Task{}}, nil
@@ -191,8 +234,8 @@ func (s *Store) RefuseWrites(err error) { s.refuse = err }
 // half of Writable: refuse, or (on a genuinely fresh store) stamp meta.json so
 // the board declares the layout it is about to be written in.
 //
-// It guards the WHOLE store, not just the task shards, because "read-only board"
-// has to mean read-only. repos/<owner>__<repo>.json in particular exists only
+// It guards the WHOLE store, not just the task shards, because a board this
+// binary may not write has to take no write at all. repos/<owner>__<repo>.json in particular exists only
 // from schema v4 (`furrow review`) — writing one onto a v3 board would plant a
 // field that board never promised, which is the very lie the shard gate exists to
 // prevent, just through a different door. And a body/asset write that succeeded
@@ -417,6 +460,9 @@ func (s *Store) writeIfChanged(path string, data []byte) error {
 // exists yet (the repo has never been reviewed). The per-repo twin of loading a
 // task shard.
 func (s *Store) LoadRepo(repo string) (*core.RepoRecord, bool, error) {
+	if err := s.readable(); err != nil {
+		return nil, false, err
+	}
 	// #nosec G304 -- repoPath is a furrow-internal store path (repos/ joined
 	// with an owner/repo-derived stem), not attacker-supplied.
 	b, err := os.ReadFile(s.repoPath(repo))
@@ -454,6 +500,9 @@ func (s *Store) SaveRepo(rec *core.RepoRecord) error {
 // ListRepos returns every repo review record, sorted by Repo. A missing repos/
 // dir yields nil (a board that never reviewed), not an error.
 func (s *Store) ListRepos() ([]core.RepoRecord, error) {
+	if err := s.readable(); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(s.reposDir())
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -484,6 +533,9 @@ func (s *Store) ListRepos() ([]core.RepoRecord, error) {
 // LoadEpic returns the epic with this id, or ok=false when no shard exists. The
 // per-epic twin of loading a task shard.
 func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
+	if err := s.readable(); err != nil {
+		return nil, false, err
+	}
 	// #nosec G304 -- epicPath is a furrow-internal store path (epics/ joined with
 	// an id), not attacker-supplied.
 	b, err := os.ReadFile(s.epicPath(id))
@@ -503,6 +555,9 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 // LoadEpics returns every epic, sorted by ID. A missing epics/ dir yields nil (a
 // board that has never declared a box), not an error.
 func (s *Store) LoadEpics() ([]core.Epic, error) {
+	if err := s.readable(); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(s.epicsDir())
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -534,7 +589,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 // atomically and only when its bytes changed (zero git churn on a no-op).
 //
 // It is gated on the board's layout version for the same reason SaveRepo is:
-// read-only has to mean read-only for EVERY shard kind. A gate that covered
+// an outdated board takes no write of ANY shard kind. A gate that covered
 // tasks but not epics would let a stale board be mutated through its newest
 // entity — the exact shape of the 2026-07-13 outage, one door further along.
 func (s *Store) SaveEpic(e *core.Epic) error {

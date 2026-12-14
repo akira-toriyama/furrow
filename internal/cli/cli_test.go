@@ -175,7 +175,7 @@ func addTask(t *testing.T, args ...string) string {
 func TestCLIAddLsShow(t *testing.T) {
 	initStore(t)
 
-	id := addTask(t, "first task", "-s", "ready")
+	id := addTask(t, "first task", "--lane", "ready")
 	out, code := run(t, "ls", "--json")
 	if code != 0 {
 		t.Fatalf("ls exit = %d", code)
@@ -200,7 +200,7 @@ func TestCLINotFoundExit1(t *testing.T) {
 
 func TestCLIBadUsageExit2(t *testing.T) {
 	initStore(t)
-	_, code := run(t, "add", "x", "-s", "ghost")
+	_, code := run(t, "add", "x", "--lane", "ghost")
 	if code != int(core.CodeValidation) {
 		t.Errorf("unknown lane should exit 2, got %d", code)
 	}
@@ -298,7 +298,7 @@ func TestCLIBoard(t *testing.T) {
 // apply report, and the lint problem stream.
 func TestCLINDJSONEverywhere(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "task one", "-s", "ready")
+	id := addTask(t, "task one", "--lane", "ready")
 
 	// compactLine asserts out's first line parses as JSON and carries no 2-space
 	// indent (i.e. it is the compact form, not the pretty --json form).
@@ -329,7 +329,7 @@ func TestCLINDJSONEverywhere(t *testing.T) {
 	}
 
 	// add --ndjson -> the created task as one compact line.
-	out, _ = run(t, "--ndjson", "add", "task two", "-s", "ready")
+	out, _ = run(t, "--ndjson", "add", "task two", "--lane", "ready")
 	compactLine("add", out)
 
 	// version --ndjson -> the version block, one compact line.
@@ -402,18 +402,18 @@ func TestCLIAliasExpansion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("\ntriage = \"ls -s inbox,backlog\"\nls = \"ls -s ready\"\n")
+	f.WriteString("\ntriage = \"ls --lane inbox,backlog\"\nls = \"ls --lane ready\"\n")
 	f.Close()
 
 	root := newRootCmd()
 	joined := func(args []string) string { return strings.Join(expandAlias(root, args), " ") }
 
 	// a real command is never shadowed by an alias.
-	if got := joined([]string{"ls", "-s", "ready"}); got != "ls -s ready" {
+	if got := joined([]string{"ls", "--lane", "ready"}); got != "ls --lane ready" {
 		t.Errorf("builtin ls must not be aliased, got %q", got)
 	}
 	// an alias expands and appends the remaining args (git-style).
-	if got := joined([]string{"triage", "-r", "furrow"}); got != "ls -s inbox,backlog -r furrow" {
+	if got := joined([]string{"triage", "-r", "furrow"}); got != "ls --lane inbox,backlog -r furrow" {
 		t.Errorf("triage should expand+append, got %q", got)
 	}
 	// an unknown non-alias and a leading flag both pass through untouched.
@@ -448,7 +448,7 @@ func TestCLIAliasExpansion(t *testing.T) {
 
 func TestCLIMutationJSONDiff(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "task", "-s", "ready")
+	id := addTask(t, "task", "--lane", "ready")
 
 	out, code := run(t, "--json", "done", id)
 	if code != 0 {
@@ -466,8 +466,8 @@ func TestCLIMutationJSONDiff(t *testing.T) {
 	if res.Before == nil || res.After == nil {
 		t.Fatalf("mutation --json must carry before+after:\n%s", out)
 	}
-	if res.Before.Status != "ready" || res.After.Status != "done" {
-		t.Errorf("before/after status wrong: %q -> %q", res.Before.Status, res.After.Status)
+	if res.Before.Lane != "ready" || res.After.Lane != "done" {
+		t.Errorf("before/after lane wrong: %q -> %q", res.Before.Lane, res.After.Lane)
 	}
 	has := func(f string) bool {
 		for _, c := range res.Changed {
@@ -477,8 +477,8 @@ func TestCLIMutationJSONDiff(t *testing.T) {
 		}
 		return false
 	}
-	if !has("status") || !has("closed") {
-		t.Errorf("changed should list status+closed, got %v", res.Changed)
+	if !has("lane") || !has("closed") {
+		t.Errorf("changed should list lane+closed, got %v", res.Changed)
 	}
 
 	hout, _ := run(t, "done", id)

@@ -640,7 +640,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// the end, so the stash probe below still holds). Only a board this
 	// binary may write gets the resolver — a merge is re-encoded with
 	// THIS binary's marshaller, and a stale board (schema-upgrade-required)
-	// is read-only for every other writer too.
+	// takes no write from this binary at all.
 	var merged []string
 	var unresolved []shardConflict
 	var merr error
@@ -825,7 +825,7 @@ func decideFirst(settable map[string][]string) string {
 }
 
 // describeConflictFields renders the refused shards for the error line:
-// ".furrow/tasks/t-x.json: title; .furrow/tasks/t-y.json: priority, status".
+// ".furrow/tasks/t-x.json: title; .furrow/tasks/t-y.json: lane, priority".
 func describeConflictFields(fields map[string][]string) string {
 	paths := make([]string, 0, len(fields))
 	for p := range fields {

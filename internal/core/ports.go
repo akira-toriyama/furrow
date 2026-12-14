@@ -17,7 +17,16 @@ type Store interface {
 	// Load folds every task shard into one Index. A fresh store returns an
 	// empty, well-formed Index (Tasks == [], nothing Seen) rather than an error,
 	// so `furrow add` works in a fresh repo; the layout version is LoadMeta's.
+	// A board that does not declare this binary's layout is refused
+	// (CheckReadable), older as well as newer — by this and by every other
+	// load of a shard (LoadEpic, LoadEpics, LoadRepo, ListRepos).
 	Load() (*Index, error)
+	// ForUpgrade returns this store with the older-board read refusal off, for
+	// `furrow upgrade` alone: its loads (tasks, epics, repos) answer on a board
+	// below this binary's layout, in that layout's shape, which only the
+	// upgrade's conversion may read. A newer board is still refused, and writes
+	// are gated as ever.
+	ForUpgrade() Store
 	// Save writes each task as its own shard (via core.MarshalTask) and deletes
 	// the shards this index loaded and no longer holds — all atomically and
 	// touching ONLY what this index changed: a task is rewritten when its bytes
@@ -161,7 +170,7 @@ type Store interface {
 	LoadEpics() ([]Epic, error)
 	// SaveEpic writes one epic shard (via core.MarshalEpic), atomically and only
 	// when its bytes changed — the epics/ twin of SaveRepo, and like it, gated on
-	// the board's layout version: read-only has to mean read-only for every shard
+	// the board's layout version: an outdated board takes no write of any shard
 	// kind, or a stale board could still be mutated through its newest entity.
 	SaveEpic(e *Epic) error
 	// DeleteEpic removes one epic shard (epics/<id>.json). Absent is not an

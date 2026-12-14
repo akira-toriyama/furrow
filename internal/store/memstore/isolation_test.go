@@ -19,7 +19,7 @@ func TestLoadIsDeeplyIsolated(t *testing.T) {
 	v := 4
 	closed := time.Date(2026, 6, 25, 12, 0, 0, 0, time.UTC)
 	seed := &core.Index{Tasks: []core.Task{{
-		ID: "t-00001", Title: "seeded", Status: "inbox",
+		ID: "t-00001", Title: "seeded", Lane: "inbox",
 		Labels: []string{"b", "a"}, Repos: []string{"me/x"}, Deps: []string{"t-00002"},
 		Refs: []string{"a.go:1"}, Checklist: []core.ChecklistItem{{Text: "one"}},
 		Value: &v, Closed: &closed,
@@ -75,7 +75,7 @@ func TestLoadIsDeeplyIsolated(t *testing.T) {
 func TestSaveIsDeeplyIsolated(t *testing.T) {
 	s := New("t-", "e-", 5)
 	idx := &core.Index{Tasks: []core.Task{{
-		ID: "t-00001", Title: "seeded", Status: "inbox", Labels: []string{"keep"},
+		ID: "t-00001", Title: "seeded", Lane: "inbox", Labels: []string{"keep"},
 	}}}
 	if err := s.Save(idx); err != nil {
 		t.Fatal(err)

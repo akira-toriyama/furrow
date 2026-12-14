@@ -10,7 +10,7 @@ import (
 func planIndex(rows ...[3]any) *Index {
 	idx := &Index{}
 	for _, r := range rows {
-		idx.Add(Task{ID: r[0].(string), Status: r[1].(string), Priority: r[2].(int)})
+		idx.Add(Task{ID: r[0].(string), Lane: r[1].(string), Priority: r[2].(int)})
 	}
 	return idx
 }

@@ -22,8 +22,8 @@ func TestDoneNoteClosesAndAppendsInOneCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DoneNote: %v", err)
 	}
-	if after.Status != a.Cfg.DoneLane || after.Closed == nil {
-		t.Errorf("task = %q/closed %v; want done lane with Closed stamped", after.Status, after.Closed)
+	if after.Lane != a.Cfg.DoneLane || after.Closed == nil {
+		t.Errorf("task = %q/closed %v; want done lane with Closed stamped", after.Lane, after.Closed)
 	}
 	if !after.Updated.After(created) || !after.Updated.Equal(clk.Now()) {
 		t.Errorf("Updated should be the close's clock time: got %s want %s", after.Updated, clk.Now())
@@ -44,7 +44,7 @@ func TestDoneNoteValidation(t *testing.T) {
 	if _, err := a.DoneNote(tk.ID, "  \n\t "); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("empty note want CodeValidation, got %v", err)
 	}
-	if cur, _, _ := a.Get(tk.ID); cur.Status == a.Cfg.DoneLane {
+	if cur, _, _ := a.Get(tk.ID); cur.Lane == a.Cfg.DoneLane {
 		t.Errorf("a rejected note must not close the task")
 	}
 
@@ -67,8 +67,8 @@ func TestDoneManyNoteAppendsToEveryTask(t *testing.T) {
 		t.Fatalf("results = %+v; want both tasks", got)
 	}
 	for _, tk := range got {
-		if tk.Status != a.Cfg.DoneLane || tk.Closed == nil {
-			t.Errorf("%s = %q/closed %v; want done lane with Closed stamped", tk.ID, tk.Status, tk.Closed)
+		if tk.Lane != a.Cfg.DoneLane || tk.Closed == nil {
+			t.Errorf("%s = %q/closed %v; want done lane with Closed stamped", tk.ID, tk.Lane, tk.Closed)
 		}
 		body, _ := a.Store.LoadBody(tk.ID)
 		if !strings.Contains(body, "\n\nshipped in furrow#152\n") {
@@ -90,7 +90,7 @@ func TestDoneManyNoteIsAllOrNothing(t *testing.T) {
 	if strings.Join(miss, ",") != "t-nope" {
 		t.Errorf("details.missing = %v, want the miss", fe.Details)
 	}
-	if cur, _, _ := a.Get(t1.ID); cur.Status == a.Cfg.DoneLane {
+	if cur, _, _ := a.Get(t1.ID); cur.Lane == a.Cfg.DoneLane {
 		t.Errorf("t1 closed despite the failed batch; all-or-nothing broken")
 	}
 	if body, _ := a.Store.LoadBody(t1.ID); strings.Contains(body, "note") {

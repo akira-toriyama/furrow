@@ -10,8 +10,8 @@ import "testing"
 func TestReadVerbsLoadTheBoardOnce(t *testing.T) {
 	a, spy := spyApp(t)
 	box := mustEpic(t, a, "box", EpicAddOpts{})
-	gate := mustAdd(t, a, "gate", AddOpts{Status: "backlog"})
-	mustAdd(t, a, "member", AddOpts{Epic: box, Status: "ready", Deps: []string{gate.ID}})
+	gate := mustAdd(t, a, "gate", AddOpts{Lane: "backlog"})
+	mustAdd(t, a, "member", AddOpts{Epic: box, Lane: "ready", Deps: []string{gate.ID}})
 
 	reads := map[string]func() error{
 		"Tree":           func() error { _, err := a.Tree(QueryOpts{}, ""); return err },

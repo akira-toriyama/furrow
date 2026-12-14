@@ -221,9 +221,9 @@ func TestRepoDeltaMatchesLabelAndRefDelta(t *testing.T) {
 func TestShowBatchReadsTheEpicStoreAtMostOncePerBatch(t *testing.T) {
 	a, spy := spyApp(t)
 	box := mustEpic(t, a, "box", EpicAddOpts{})
-	unfiled := mustAdd(t, a, "unfiled", AddOpts{Status: "ready"})
-	filedA := mustAdd(t, a, "filed A", AddOpts{Epic: box, Status: "ready"})
-	filedB := mustAdd(t, a, "filed B", AddOpts{Epic: box, Status: "ready"})
+	unfiled := mustAdd(t, a, "unfiled", AddOpts{Lane: "ready"})
+	filedA := mustAdd(t, a, "filed A", AddOpts{Epic: box, Lane: "ready"})
+	filedB := mustAdd(t, a, "filed B", AddOpts{Epic: box, Lane: "ready"})
 
 	spy.epicLoads = 0
 	if _, _, err := a.ShowBatch([]string{unfiled.ID}, false); err != nil {

@@ -80,7 +80,7 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
 	fresh := addEpic(t, "a box written today")
-	done := addTask(t, "to be archived", "-s", "done")
+	done := addTask(t, "to be archived", "--lane", "done")
 	if out, code := run(t, "archive", done, "--yes"); code != 0 {
 		t.Fatalf("archive: exit %d:\n%s", code, out)
 	}
@@ -205,7 +205,7 @@ func TestUpgradeRefusesATornShardAndNamesIt(t *testing.T) {
 	} {
 		initStore(t)
 		root := os.Getenv(app.EnvDir)
-		done := addTask(t, "to be archived", "-s", "done")
+		done := addTask(t, "to be archived", "--lane", "done")
 		mustRun(t, "archive", done, "--yes")
 		torn := filepath.Join(root, tc.file)
 		if err := os.MkdirAll(filepath.Dir(torn), 0o755); err != nil {

@@ -40,7 +40,7 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 		// The occurrence copies the body as it stood, and a completion note
 		// belongs to the occurrence that earned it — so this reads before the
 		// loop below appends one.
-		rep, succ, rerr := a.planRepeat(idx, t, t.Status, lane, now, reservedIDs)
+		rep, succ, rerr := a.planRepeat(idx, t, t.Lane, lane, now, reservedIDs)
 		if rerr != nil {
 			return nil, nil, rerr
 		}
@@ -133,10 +133,10 @@ func (a *App) DoneMany(ids []string, note *string) ([]*core.Task, []*RepeatRepor
 // alone"; ClearValue/ClearEffort explicitly unset an estimate (distinct from
 // "leave alone"). Priority sets the sparse integer directly; Before/After
 // compute it relative to a lane-mate in the DESTINATION lane (so a cross-column
-// drop — lane plus position — is one write: `-s <lane> --before <ref>`); the
+// drop — lane plus position — is one write: `--lane <lane> --before <ref>`); the
 // three are mutually exclusive. Deps keep their own command.
 type SetOpts struct {
-	Status      *string  // move to this lane (validated like Move)
+	Lane        *string  // move to this lane (validated like Move)
 	Priority    *int     // set the sparse priority directly
 	Before      string   // place immediately before this task (in the destination lane)
 	After       string   // place immediately after this task (in the destination lane)
@@ -222,7 +222,7 @@ func flagNames(fs []optFlag) string {
 // requested is SetOpts' optFlag table, one entry per field, in flag order.
 func (o SetOpts) requested() []optFlag {
 	return []optFlag{
-		{"-s", o.Status != nil},
+		{"--lane", o.Lane != nil},
 		{"--priority", o.Priority != nil},
 		{"--before", o.Before != ""},
 		{"--after", o.After != ""},
@@ -250,7 +250,7 @@ func (o SetOpts) requested() []optFlag {
 func (o SetOpts) empty() bool { return !anyRequested(o.requested()) }
 
 // Set applies the edits to one task and returns the series report a
-// `set -s done` produces when the task carries a recurrence rule (nil for
+// `set --lane done` produces when the task carries a recurrence rule (nil for
 // every other edit).
 func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *RepeatReport, error) {
 	if err := a.validateSetOpts(id, o); err != nil {
@@ -281,7 +281,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	forks := a.forkGuardFor(idx, o, []string{id})
 	// applySet does the whole edit against the task mutateInPostAt hands it (the
 	// stamp is the skeleton's); the occurrence
-	// a `-s done` mints goes in through the post hook — inserting moves the
+	// a `--lane done` mints goes in through the post hook — inserting moves the
 	// index's backing array, so it must wait until every task pointer is dead.
 	// The anchor box's missing day is refused there too, first: after
 	// not-found and every refusal of the task's own, the
@@ -305,8 +305,8 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 // index — so Set and SetMany reject a bad request identically, before either
 // touches the store.
 func (a *App) validateSetOpts(id string, o SetOpts) error {
-	if o.Status != nil && !a.Cfg.IsLane(*o.Status) {
-		return a.unknownLaneErr(id, *o.Status)
+	if o.Lane != nil && !a.Cfg.IsLane(*o.Lane) {
+		return a.unknownLaneErr(id, *o.Lane)
 	}
 	if o.Epic != nil && *o.Epic != "" {
 		if _, err := a.ResolveEpic(*o.Epic); err != nil {
@@ -422,7 +422,7 @@ func (a *App) VetAnchorDay(o SetOpts) error {
 
 // SetMany applies the same edits to every id in one write and returns the
 // per-id series reports, one entry per id in the same order — the batch twin
-// of Set, so a bulk `set -s done` owes the same receipt a single one does. A
+// of Set, so a bulk `set --lane done` owes the same receipt a single one does. A
 // close is a close whatever the arity.
 func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, error) {
 	if err := a.validateSetOpts("", o); err != nil {
@@ -581,12 +581,12 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		}
 		nextRepos = labelDelta(t.Repos, addR, rmR)
 	}
-	laneBefore := t.Status
-	if o.Status != nil {
+	laneBefore := t.Lane
+	if o.Lane != nil {
 		// The lane lands HERE, before the position block: `--before/--after`
 		// resolve against the DESTINATION lane, which is what a cross-column
 		// drop means. Only the series advance waits until the end.
-		a.applyLane(idx, t, *o.Status, now)
+		a.applyLane(idx, t, *o.Lane, now)
 	}
 	renumbered, err := a.applySetPosition(idx, t, o)
 	if err != nil {
@@ -615,8 +615,8 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	t.Labels = nextLabels
 	t.Repos = nextRepos
 	// The close runs LAST, so the occurrence is copied from the task as THIS
-	// write leaves it: `set -s done --clear-repeat` ends the series instead of
-	// handing it on, `set -s done --repeat <rule>` carries the NEW rule forward
+	// write leaves it: `set --lane done --clear-repeat` ends the series instead of
+	// handing it on, `set --lane done --repeat <rule>` carries the NEW rule forward
 	// instead of binding it onto the task it just closed, and an occurrence born
 	// beside `--add-label`/`-e` inherits the edited values rather than a
 	// pre-edit snapshot (which could leave it violating `epic-required`).
@@ -627,8 +627,8 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	// broke it whenever a second boundary fell between the two.
 	var occurrence *pendingOccurrence
 	var report *RepeatReport
-	if o.Status != nil {
-		r, succ, rerr := a.planRepeat(idx, t, laneBefore, *o.Status, now, reserved)
+	if o.Lane != nil {
+		r, succ, rerr := a.planRepeat(idx, t, laneBefore, *o.Lane, now, reserved)
 		if rerr != nil {
 			return renumbered, nil, nil, rerr
 		}
@@ -681,12 +681,12 @@ func (a *App) checkRelativeTarget(idx *core.Index, t *core.Task, o SetOpts) erro
 	if ri < 0 {
 		return a.notFoundTask(relRef)
 	}
-	dest := t.Status
-	if o.Status != nil {
-		dest = *o.Status
+	dest := t.Lane
+	if o.Lane != nil {
+		dest = *o.Lane
 	}
-	if rt.Status != dest {
-		return core.Validationf(t.ID, "relative target %s is in lane %q, not the destination lane %q — relative order only exists within one lane", relRef, rt.Status, dest)
+	if rt.Lane != dest {
+		return core.Validationf(t.ID, "relative target %s is in lane %q, not the destination lane %q — relative order only exists within one lane", relRef, rt.Lane, dest)
 	}
 	return nil
 }
@@ -727,15 +727,15 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor s
 
 // closedRuleErr is a set's end-state invariant, asked where the end state is
 // known — after the close, which consumes the rule it hands on: a task that is
-// closed cannot carry a live rule. `set -s done --repeat X` is fine — the
+// closed cannot carry a live rule. `set --lane done --repeat X` is fine — the
 // close consumed it and handed X to the occurrence — but `set <closed-id>
 // --repeat X` would arm a rule on a task nothing will ever close again, the
-// state `add -s done --repeat` already refuses. applySet refuses with it.
+// state `add --lane done --repeat` already refuses. applySet refuses with it.
 // Its remedy — reopen — is
 // only sound because seriesForkErr has already turned away the task whose
 // occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
-	if t.Repeat != "" && t.Status == a.Cfg.DoneLane {
+	if t.Repeat != "" && t.Lane == a.Cfg.DoneLane {
 		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, a.Cfg.DefaultLane)
 	}
 	return nil

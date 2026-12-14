@@ -40,7 +40,7 @@ func TestParseDirectives(t *testing.T) {
 
 func TestApplyOnMergeMovesToLaneAndAnnotates(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("ship", AddOpts{Status: "ready"})
+	tk, _ := a.Add("ship", AddOpts{Lane: "ready"})
 
 	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#42", OnMerge, "")
 	if err != nil {
@@ -50,7 +50,7 @@ func TestApplyOnMergeMovesToLaneAndAnnotates(t *testing.T) {
 		t.Fatalf("expected one moved->done outcome, got %+v", res.Outcomes)
 	}
 	got, body, _ := a.Get(tk.ID)
-	if got.Status != "done" || got.Closed == nil {
+	if got.Lane != "done" || got.Closed == nil {
 		t.Errorf("merge with done should set lane=done + Closed: %+v", got)
 	}
 	if !strings.Contains(body, "furrow#42") || !strings.Contains(body, "merged") {
@@ -60,7 +60,7 @@ func TestApplyOnMergeMovesToLaneAndAnnotates(t *testing.T) {
 
 func TestApplyOnMergeNoLaneAnnotatesOnly(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("refd", AddOpts{Status: "ready"})
+	tk, _ := a.Add("refd", AddOpts{Lane: "ready"})
 
 	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID), "furrow#7", OnMerge, "")
 	if err != nil {
@@ -70,22 +70,22 @@ func TestApplyOnMergeNoLaneAnnotatesOnly(t *testing.T) {
 		t.Fatalf("no-lane merge should annotate only, got %+v", res.Outcomes[0])
 	}
 	got, _, _ := a.Get(tk.ID)
-	if got.Status != "ready" {
-		t.Errorf("status must be unchanged on a no-lane (referenced) merge, got %q", got.Status)
+	if got.Lane != "ready" {
+		t.Errorf("lane must be unchanged on a no-lane (referenced) merge, got %q", got.Lane)
 	}
 }
 
 func TestApplyOnOpenNudgesToInProgressNotDone(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("wip", AddOpts{Status: "ready"})
+	tk, _ := a.Add("wip", AddOpts{Lane: "ready"})
 
 	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#9", OnOpen, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, body, _ := a.Get(tk.ID)
-	if got.Status != "in-progress" {
-		t.Errorf("open should nudge to in-progress, not the merge target; got %q", got.Status)
+	if got.Lane != "in-progress" {
+		t.Errorf("open should nudge to in-progress, not the merge target; got %q", got.Lane)
 	}
 	if got.Closed != nil {
 		t.Errorf("open must never stamp Closed: %v", got.Closed)
@@ -100,7 +100,7 @@ func TestApplyOnOpenNudgesToInProgressNotDone(t *testing.T) {
 
 func TestApplyOnOpenSkipsTerminalTask(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("already done", AddOpts{Status: "ready"})
+	tk, _ := a.Add("already done", AddOpts{Lane: "ready"})
 	a.Done(tk.ID)
 
 	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#11", OnOpen, "")
@@ -108,8 +108,8 @@ func TestApplyOnOpenSkipsTerminalTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, _ := a.Get(tk.ID)
-	if got.Status != "done" {
-		t.Errorf("opening a PR must not move a terminal task out of done, got %q", got.Status)
+	if got.Lane != "done" {
+		t.Errorf("opening a PR must not move a terminal task out of done, got %q", got.Lane)
 	}
 	// it still records the event (annotation), but does not move.
 	if res.Outcomes[0].Action == "moved" {
@@ -119,7 +119,7 @@ func TestApplyOnOpenSkipsTerminalTask(t *testing.T) {
 
 func TestApplyUnknownIDAndLaneAreNonFatal(t *testing.T) {
 	a := newSeededApp()
-	good, _ := a.Add("good", AddOpts{Status: "ready"})
+	good, _ := a.Add("good", AddOpts{Lane: "ready"})
 
 	text := "SetStatus-task: " + bodyLink("t-99999") + " done\n" + // unknown id -> NotFound (1)
 		"SetStatus-task: " + bodyLink(good.ID) + " ghostlane\n" + // unknown lane -> Validation (2)
@@ -150,14 +150,14 @@ func TestApplyUnknownIDAndLaneAreNonFatal(t *testing.T) {
 		t.Errorf("WorstCode should be 2 (validation), got %d", res.WorstCode())
 	}
 	// the valid one really did move despite the earlier failures.
-	if got, _, _ := a.Get(good.ID); got.Status != "done" {
-		t.Errorf("valid directive should have closed the task, got %q", got.Status)
+	if got, _, _ := a.Get(good.ID); got.Lane != "done" {
+		t.Errorf("valid directive should have closed the task, got %q", got.Lane)
 	}
 }
 
 func TestApplyIsIdempotent(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("idem", AddOpts{Status: "ready"})
+	tk, _ := a.Add("idem", AddOpts{Lane: "ready"})
 	directive := "SetStatus-task: " + bodyLink(tk.ID) + " done"
 
 	if _, err := a.ApplyDirectives(directive, "furrow#5", OnMerge, ""); err != nil {
@@ -202,8 +202,8 @@ func TestApplyNoDirectivesIsCleanNoop(t *testing.T) {
 // something because the same text then applies for real and matches.
 func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 	a := newSeededApp()
-	good, _ := a.Add("ship", AddOpts{Status: "ready"})
-	same, _ := a.Add("already there", AddOpts{Status: "done"})
+	good, _ := a.Add("ship", AddOpts{Lane: "ready"})
+	same, _ := a.Add("already there", AddOpts{Lane: "done"})
 	text := "SetStatus-task: " + bodyLink(good.ID) + " done\n" +
 		"SetStatus-task: " + bodyLink(same.ID) + " done\n" + // already in lane: no change
 		"SetStatus-task: " + bodyLink("t-99999") + " done\n" + // unknown id
@@ -233,8 +233,8 @@ func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 	if !reflect.DeepEqual(preview, real) {
 		t.Errorf("preview should equal the real apply's report:\npreview %+v\nreal    %+v", preview, real)
 	}
-	if got, _, _ := a.Get(good.ID); got.Status != "done" {
-		t.Errorf("the real apply after the preview should still move, got %q", got.Status)
+	if got, _, _ := a.Get(good.ID); got.Lane != "done" {
+		t.Errorf("the real apply after the preview should still move, got %q", got.Lane)
 	}
 }
 
@@ -242,7 +242,7 @@ func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 // already reached and the annotation line is already in the body.
 func TestPreviewDirectivesIsIdempotentLikeApply(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("ship", AddOpts{Status: "ready"})
+	tk, _ := a.Add("ship", AddOpts{Lane: "ready"})
 	text := "SetStatus-task: " + bodyLink(tk.ID) + " done"
 	if _, err := a.ApplyDirectives(text, "furrow#42", OnMerge, ""); err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestApplyLaneIsTheMergeTarget(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newSeededApp()
-			tk, err := a.Add("task", AddOpts{Status: c.from})
+			tk, err := a.Add("task", AddOpts{Lane: c.from})
 			if c.from == "done" {
 				_, err = a.Done(tk.ID)
 			}
@@ -326,8 +326,8 @@ func TestApplyLaneIsTheMergeTarget(t *testing.T) {
 				t.Errorf("a kept directive is not a failure: WorstCode = %d", res.WorstCode())
 			}
 			got, body, _ := a.Get(tk.ID)
-			if got.Status != c.want {
-				t.Errorf("status = %q, want %q", got.Status, c.want)
+			if got.Lane != c.want {
+				t.Errorf("lane = %q, want %q", got.Lane, c.want)
 			}
 			if c.want == "done" && got.Closed == nil {
 				t.Errorf("a task left in done must keep its closed stamp: %+v", got)
@@ -419,13 +419,6 @@ func TestDryRunAgreesWithApplyOnWriteRefusals(t *testing.T) {
 			}
 			return footer(id, "done")
 		}},
-		{"a board one layout behind", func(t *testing.T, a *App) string {
-			id := mustAdd(t, a, "ship", AddOpts{Status: "ready"}).ID
-			if err := a.Store.SetBoardVersion(core.SchemaVersion - 1); err != nil {
-				t.Fatal(err)
-			}
-			return footer(id, "done")
-		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -449,6 +442,27 @@ func TestDryRunAgreesWithApplyOnWriteRefusals(t *testing.T) {
 				t.Errorf("dry run %+v\nwant    %+v", dry.Outcomes, want.Outcomes)
 			}
 		})
+	}
+}
+
+// A board one layout behind refuses the whole run, dry or not, before any
+// directive is looked at: the snapshot the directives resolve against is a
+// read, and an older board is not read. No row is recorded for it — a row
+// would say the task was the problem.
+func TestDryRunAndApplyBothRefuseABoardOneLayoutBehind(t *testing.T) {
+	pre, do, text := applyTwins(t, func(t *testing.T, a *App) string {
+		id := mustAdd(t, a, "ship", AddOpts{Lane: "ready"}).ID
+		if err := a.Store.SetBoardVersion(core.SchemaVersion - 1); err != nil {
+			t.Fatal(err)
+		}
+		return footer(id, "done")
+	})
+	_, dryErr := pre.PreviewDirectives(text, "x#1", OnMerge, "")
+	_, realErr := do.ApplyDirectives(text, "x#1", OnMerge, "")
+	for name, err := range map[string]error{"dry run": dryErr, "apply": realErr} {
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
+			t.Errorf("%s on an outdated board = %v, want schema-upgrade-required", name, err)
+		}
 	}
 }
 

@@ -47,7 +47,7 @@ func checklistTexts(items []core.ChecklistItem) []string {
 // AddOpts are the optional fields for Add. A nil Priority means "auto" (append
 // after the lane's last task using the sparse step).
 type AddOpts struct {
-	Status   string
+	Lane     string
 	Priority *int
 	Value    *int // optional coarse 1..5 estimate; nil = unset
 	Effort   *int // optional coarse 1..5 estimate; nil = unset

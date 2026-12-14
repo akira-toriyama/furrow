@@ -354,8 +354,8 @@ func newDoneCmd() *cobra.Command {
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
-			"  furrow done -q 'label:spike status:waiting'        # preview the selection\n" +
-			"  furrow done -q 'label:spike status:waiting' --yes  # close it, one write",
+			"  furrow done -q 'label:spike lane:waiting'        # preview the selection\n" +
+			"  furrow done -q 'label:spike lane:waiting' --yes  # close it, one write",
 		Args: sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
@@ -438,7 +438,7 @@ func newMoveCmd() *cobra.Command {
 			"its place), but priority only orders WITHIN a lane and each lane respaces on\n" +
 			"its own, so the destination may already hold that value: the mover then\n" +
 			"lands at the destination's tail instead of on the tie, disclosed in a stderr\n" +
-			"note (`furrow reorder` positions it). Set -s does the same.\n\n" +
+			"note (`furrow reorder` positions it). Set --lane does the same.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
@@ -450,8 +450,8 @@ func newMoveCmd() *cobra.Command {
 			"the full contract is spelled out in `furrow done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
-			"  furrow move -q 'status:inbox no:value' icebox        # preview\n" +
-			"  furrow move -q 'status:inbox no:value' icebox --yes  # one write",
+			"  furrow move -q 'lane:inbox no:value' icebox        # preview\n" +
+			"  furrow move -q 'lane:inbox no:value' icebox --yes  # one write",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if sel.active(cmd) || cmd.Flags().Changed("yes") {
 				return cobra.MinimumNArgs(1)(cmd, args) // <lane> only; extra ids get guard's message
@@ -642,7 +642,7 @@ func newReorderCmd() *cobra.Command {
 						changes = ch
 						return t, err
 					},
-					func(t *core.Task) map[string]any { return respaceExtra(changes, t.Status) })
+					func(t *core.Task) map[string]any { return respaceExtra(changes, t.Lane) })
 			default:
 				prio, err := atoiArg("priority", args[1])
 				if err != nil {
@@ -1110,7 +1110,7 @@ func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befo
 		// note is silent exactly when a rule was just bound. The occurrence has no
 		// envelope of its own in this write's output, so its notes ride the
 		// closed task's, beside the `repeat` receipt that names it. Only a bind
-		// is followed: a close that merely re-dated (`-s done --due <date>`)
+		// is followed: a close that merely re-dated (`--lane done --due <date>`)
 		// moved the occurrence it settled, and the one it minted was dated by
 		// the rule — there is nothing about that one for this write to say.
 		if subject.Repeat == "" && o.Repeat != nil {

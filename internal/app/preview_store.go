@@ -129,6 +129,10 @@ func (s *previewStore) BodyExists(id string) bool {
 	return s.real.BodyExists(id)
 }
 
+// ForUpgrade is the board's own, not a view of the staged index: `furrow
+// upgrade` previews itself (apply false) and never runs in a fork.
+func (s *previewStore) ForUpgrade() core.Store { return s.real.ForUpgrade() }
+
 func (s *previewStore) BoardVersion() (int, error)            { return s.real.BoardVersion() }
 func (s *previewStore) LoadMeta() (*core.Meta, error)         { return s.real.LoadMeta() }
 func (s *previewStore) Writable() error                       { return s.real.Writable() }

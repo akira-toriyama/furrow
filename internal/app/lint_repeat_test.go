@@ -168,7 +168,7 @@ func TestLintErrorsAClosedTaskStillCarryingARepeatRule(t *testing.T) {
 		}
 		closed := a.Clock.Now()
 		found, _ := idx.Find(task.ID)
-		found.Status, found.Closed = a.Cfg.DoneLane, &closed
+		found.Lane, found.Closed = a.Cfg.DoneLane, &closed
 		if err := a.Store.Save(idx); err != nil {
 			t.Fatal(err)
 		}

@@ -203,8 +203,7 @@ func TestLintCodeRegistryCoversEmitted(t *testing.T) {
 			// through lint's --code/--exclude-code/ignore_codes filter, so
 			// registering them would make `lint --code board-behind` a valid
 			// filter that can never match — the exact confusion the registry
-			// exists to prevent. (schema-outdated, which lint ALSO emits, is
-			// registered via lint's own emission site.)
+			// exists to prevent.
 			return nil
 		}
 		data, err := os.ReadFile(path) //nolint:gosec // test walks its own repo

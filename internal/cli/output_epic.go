@@ -330,12 +330,12 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	lane := make(map[string]string, len(d.Tasks))
 	for _, it := range d.Tasks {
-		lane[it.Task.ID] = it.Task.Status
+		lane[it.Task.ID] = it.Task.Lane
 	}
 	row := func(it app.ListItem) {
-		line := fmt.Sprintf("  %s %s  [%s]  %s", stateGlyph(a, it.Actionable, it.Task.Status), it.Task.ID, it.Task.Status, it.Task.Title)
+		line := fmt.Sprintf("  %s %s  [%s]  %s", stateGlyph(a, it.Actionable, it.Task.Lane), it.Task.ID, it.Task.Lane, it.Task.Title)
 		var unseen []string
-		if a.LaneIsStaged(it.Task.Status) {
+		if a.LaneIsStaged(it.Task.Lane) {
 			for _, dep := range it.BlockedBy {
 				switch l, member := lane[dep]; {
 				case member && a.LaneIsStaged(l):
@@ -366,7 +366,7 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 		if s, staged := memberStage(d, &it.Task); staged {
 			byStage[s] = append(byStage[s], it)
 		} else {
-			byLane[it.Task.Status] = append(byLane[it.Task.Status], it)
+			byLane[it.Task.Lane] = append(byLane[it.Task.Lane], it)
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(byStage)) {
@@ -379,7 +379,7 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	// goes last whatever its rank.
 	var lanes []string
 	for _, it := range d.Tasks {
-		if l := it.Task.Status; len(byLane[l]) > 0 && l != a.Cfg.DoneLane && !slices.Contains(lanes, l) {
+		if l := it.Task.Lane; len(byLane[l]) > 0 && l != a.Cfg.DoneLane && !slices.Contains(lanes, l) {
 			lanes = append(lanes, l)
 		}
 	}
@@ -513,7 +513,7 @@ func successorTag(e *core.Epic) string {
 // task as a task (id, lane, title) and its due before → after, in the board's
 // calendar, the shape a `set -q --due-shift` preview row has.
 func anchorMoveRow(a *app.App, m app.DueMove) string {
-	return fmt.Sprintf("  %s  [%s] %s  due %s → %s", m.ID, m.Status, m.Title,
+	return fmt.Sprintf("  %s  [%s] %s  due %s → %s", m.ID, m.Lane, m.Title,
 		m.From.In(a.Calendar()).Format("2006-01-02 15:04"), m.To.In(a.Calendar()).Format("2006-01-02 15:04"))
 }
 

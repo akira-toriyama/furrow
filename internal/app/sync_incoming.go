@@ -68,8 +68,8 @@ func classifyIncomingEdit(before, after *core.Task) (kind, from, to string) {
 		return incomingClosed, "", ""
 	case before.Closed != nil && after.Closed == nil:
 		return incomingReopened, "", ""
-	case before.Status != after.Status:
-		return incomingMoved, before.Status, after.Status
+	case before.Lane != after.Lane:
+		return incomingMoved, before.Lane, after.Lane
 	case before.Epic != after.Epic:
 		return incomingRefiled, before.Epic, after.Epic
 	}

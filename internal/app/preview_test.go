@@ -98,14 +98,14 @@ func TestPreviewWriteAgreesWithDo(t *testing.T) {
 		w       Write
 		refuses bool
 	}{
-		{"set over many passes", plainRows(3), SetWrite(SetOpts{AddLabels: []string{"x"}, Status: ptr("ready")}), false},
+		{"set over many passes", plainRows(3), SetWrite(SetOpts{AddLabels: []string{"x"}, Lane: ptr("ready")}), false},
 		{"set over one passes", plainRows(2), SetWrite(SetOpts{Value: ptr(3)}), false},
 		{"set refuses an undated row", mixedDueRows, SetWrite(SetOpts{DueShift: ptr("+1d")}), true},
 		{"move passes with a note", plainRows(2), MoveWrite("ready", &note), false},
 		{"move refuses an unclosable row", unclosableRows, MoveWrite("done", nil), true},
 		{"done mints an occurrence", repeatingRows, DoneWrite(nil), false},
 		{"done refuses an unclosable row", unclosableRows, DoneWrite(&note), true},
-		{"set -s done mints an occurrence", repeatingRows, SetWrite(SetOpts{Status: ptr("done")}), false},
+		{"set --lane done mints an occurrence", repeatingRows, SetWrite(SetOpts{Lane: ptr("done")}), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestPreviewWriteLeavesNoTrace(t *testing.T) {
 		MoveWrite("ready", &note),
 		DoneWrite(&note),
 		DoneWrite(nil),
-		SetWrite(SetOpts{Status: ptr("done")}),
+		SetWrite(SetOpts{Lane: ptr("done")}),
 	}
 	var minted []string
 	for i, w := range writes {
@@ -300,7 +300,7 @@ func TestPreviewWriteNamesEveryRefusedRow(t *testing.T) {
 	}
 
 	// Not about a row: the error itself, on the first pass.
-	if pv, err := a.PreviewWrite(SetWrite(SetOpts{Status: ptr("nope")}), []string{ok1, ok2}); err == nil {
+	if pv, err := a.PreviewWrite(SetWrite(SetOpts{Lane: ptr("nope")}), []string{ok1, ok2}); err == nil {
 		t.Errorf("an unknown lane names no row and must come back as the error, got %+v", pv)
 	}
 	if _, err := a.PreviewWrite(DoneWrite(nil), []string{ok1, "t-zzzzz"}); core.AsError(err) == nil || core.AsError(err).Code != core.CodeNotFound {
@@ -365,7 +365,7 @@ func TestPreviewWriteVetsOptionsBeforeAnyRow(t *testing.T) {
 	a := newApp()
 	ids := plainRows(3)(t, a)
 	for name, o := range map[string]SetOpts{
-		"unknown lane":      {Status: ptr("nope")},
+		"unknown lane":      {Lane: ptr("nope")},
 		"unresolvable repo": {AddRepos: []string{"nosuchrepo"}},
 	} {
 		for _, sel := range [][]string{ids[:1], ids} {
@@ -544,7 +544,7 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 // refuse, as an internal error, touching nothing.
 func TestPreviewStorePortClassified(t *testing.T) {
 	class := map[string]string{
-		"Load": "read", "BoardVersion": "read", "LoadMeta": "read", "Writable": "read",
+		"Load": "read", "ForUpgrade": "read", "BoardVersion": "read", "LoadMeta": "read", "Writable": "read",
 		"LoadBody": "read", "BodyExists": "read", "ListBodyIDs": "read", "ListTaskIDs": "read",
 		"ListAssets": "read", "LoadAsset": "read", "NextID": "read", "LoadRepo": "read",
 		"ListRepos": "read", "LoadEpic": "read", "LoadEpics": "read", "ListEpicIDs": "read",

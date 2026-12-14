@@ -100,7 +100,7 @@ sb="$(mktemp -d)"
 ( cd "$sb"
   export XDG_CONFIG_HOME="$sb/xdg"   # isolate from the dev's real ~/.config/furrow
   "$BIN" init >/dev/null
-  id="$("$BIN" --json add "smoke" -s ready | sed -n 's/.*"id": "\([^"]*\)".*/\1/p' | head -1)"
+  id="$("$BIN" --json add "smoke" --lane ready | sed -n 's/.*"id": "\([^"]*\)".*/\1/p' | head -1)"
   "$BIN" ls --json | grep -q '"smoke"'
   "$BIN" next --json | grep -q '"smoke"'
   "$BIN" done "$id" >/dev/null

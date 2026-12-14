@@ -89,7 +89,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 	if o.DoneDeps {
 		for i := range idx.Tasks {
 			t := &idx.Tasks[i]
-			if t.Closed != nil || t.Status == a.Cfg.DoneLane {
+			if t.Closed != nil || t.Lane == a.Cfg.DoneLane {
 				continue // a finished task's edges are pure history already
 			}
 			var dead []string

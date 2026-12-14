@@ -17,15 +17,15 @@ import (
 // this file owns which tasks move, which are refused, and which are kept.
 
 // DueMove is one follower's due before and after an anchor move — the row a
-// preview prints and the applied envelope carries. Title and Status ride along
+// preview prints and the applied envelope carries. Title and Lane ride along
 // so the row can be read without a second lookup, exactly as a `set -q`
 // preview row is.
 type DueMove struct {
-	ID     string    `json:"id"`
-	Title  string    `json:"title"`
-	Status string    `json:"status"`
-	From   time.Time `json:"from"`
-	To     time.Time `json:"to"`
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Lane  string    `json:"lane"`
+	From  time.Time `json:"from"`
+	To    time.Time `json:"to"`
 }
 
 // AnchorPlan is what an `epic set --anchor` / `--clear-anchor` would do
@@ -108,7 +108,7 @@ func (a *App) planAnchorIn(idx *core.Index, e *core.Epic, date string) (*AnchorP
 			continue
 		}
 		switch {
-		case t.Status == a.Cfg.DoneLane:
+		case t.Lane == a.Cfg.DoneLane:
 			plan.Kept = append(plan.Kept, t.ID)
 		case t.Due == nil:
 			undated = append(undated, t.ID)
@@ -122,7 +122,7 @@ func (a *App) planAnchorIn(idx *core.Index, e *core.Epic, date string) (*AnchorP
 			// UTC on both sides: the plan is emitted as JSON before any Save
 			// normalizes it, and a row whose `to` carried the board zone beside
 			// a UTC `from` read as two calendars.
-			plan.Moves = append(plan.Moves, DueMove{ID: t.ID, Title: t.Title, Status: t.Status, From: t.Due.UTC(), To: shifted.UTC()})
+			plan.Moves = append(plan.Moves, DueMove{ID: t.ID, Title: t.Title, Lane: t.Lane, From: t.Due.UTC(), To: shifted.UTC()})
 		}
 	}
 	if len(undated)+len(repeating) > 0 {
@@ -164,7 +164,7 @@ func (a *App) anchorFollowers(idx *core.Index, epic string) []string {
 	ids := []string{}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Anchor == epic && t.Status != a.Cfg.DoneLane {
+		if t.Anchor == epic && t.Lane != a.Cfg.DoneLane {
 			ids = append(ids, t.ID)
 		}
 	}

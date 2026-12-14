@@ -38,7 +38,7 @@ func StaleDepProblems(idx *Index, skip, doneIDs map[string]bool) []Problem {
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if skip[t.Status] {
+		if skip[t.Lane] {
 			continue
 		}
 		for _, dep := range t.Deps {

@@ -16,7 +16,7 @@ import (
 func TestLintSeverityDemotesAnError(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
 	a.Cfg.LintSeverity = map[string]string{"due-overdue": "warn"}
-	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
+	late, _ := a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"})
 
 	ps, err := a.Lint()
 	if err != nil {

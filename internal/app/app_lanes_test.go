@@ -18,7 +18,7 @@ import (
 func TestDoneBackfillsClosedOnZombie(t *testing.T) {
 	a := newApp()
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-zomb1", Title: "zombie", Status: "done", Priority: 100, Body: core.BodyPath("t-zomb1")})
+	idx.Add(core.Task{ID: "t-zomb1", Title: "zombie", Lane: "done", Priority: 100, Body: core.BodyPath("t-zomb1")})
 	a.Store.Save(idx)
 	a.Store.SaveBody("t-zomb1", "# z\n")
 
@@ -37,7 +37,7 @@ func TestDoneBackfillsClosedOnZombie(t *testing.T) {
 func TestDonePreservesOriginalClosed(t *testing.T) {
 	a, clk := newAppWith()
 
-	tk, _ := a.Add("finish me", AddOpts{Status: "ready"})
+	tk, _ := a.Add("finish me", AddOpts{Lane: "ready"})
 	first, err := a.Done(tk.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -59,12 +59,12 @@ func TestDonePreservesOriginalClosed(t *testing.T) {
 
 func TestDoneStampsClosedAndMoveClears(t *testing.T) {
 	a := newApp()
-	tk, _ := a.Add("ship it", AddOpts{Status: "ready"})
+	tk, _ := a.Add("ship it", AddOpts{Lane: "ready"})
 	done, err := a.Done(tk.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if done.Status != "done" || done.Closed == nil {
+	if done.Lane != "done" || done.Closed == nil {
 		t.Errorf("done should set lane=done + Closed: %+v", done)
 	}
 	back, _ := a.Move(tk.ID, "ready")
@@ -80,9 +80,9 @@ func TestDoneStampsClosedAndMoveClears(t *testing.T) {
 
 func TestNextSkipsBlockedAndTerminal(t *testing.T) {
 	a := newApp()
-	base, _ := a.Add("base", AddOpts{Status: "ready"})
-	a.Add("blocked", AddOpts{Status: "ready", Deps: []string{base.ID}})
-	a.Add("parked", AddOpts{Status: "icebox"})
+	base, _ := a.Add("base", AddOpts{Lane: "ready"})
+	a.Add("blocked", AddOpts{Lane: "ready", Deps: []string{base.ID}})
+	a.Add("parked", AddOpts{Lane: "icebox"})
 
 	next, err := a.Next(QueryOpts{})
 	if err != nil {
@@ -103,10 +103,10 @@ func TestNextSkipsBlockedAndTerminal(t *testing.T) {
 
 func TestNextOnlyConsidersNextLanes(t *testing.T) {
 	a := newApp() // default next-lanes = ready + in-progress
-	a.Add("intake", AddOpts{Status: "inbox"})
-	a.Add("planned", AddOpts{Status: "backlog"})
-	r, _ := a.Add("ready one", AddOpts{Status: "ready"})
-	a.Add("doing", AddOpts{Status: "in-progress"})
+	a.Add("intake", AddOpts{Lane: "inbox"})
+	a.Add("planned", AddOpts{Lane: "backlog"})
+	r, _ := a.Add("ready one", AddOpts{Lane: "ready"})
+	a.Add("doing", AddOpts{Lane: "in-progress"})
 
 	next, err := a.Next(QueryOpts{})
 	if err != nil {
@@ -114,7 +114,7 @@ func TestNextOnlyConsidersNextLanes(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, tk := range next {
-		got[tk.Status] = true
+		got[tk.Lane] = true
 	}
 	if got["inbox"] || got["backlog"] {
 		t.Errorf("next must exclude inbox/backlog by default, got %+v", titlesOf(next))
@@ -130,9 +130,9 @@ func TestNextOnlyConsidersNextLanes(t *testing.T) {
 
 func TestNextFiltersByLabel(t *testing.T) {
 	a := newApp() // default next-lanes = ready + in-progress
-	a.Add("furrow task", AddOpts{Status: "ready", Labels: []string{"furrow"}})
-	a.Add("facet task", AddOpts{Status: "ready", Labels: []string{"facet"}})
-	a.Add("both", AddOpts{Status: "in-progress", Labels: []string{"furrow", "facet"}})
+	a.Add("furrow task", AddOpts{Lane: "ready", Labels: []string{"furrow"}})
+	a.Add("facet task", AddOpts{Lane: "ready", Labels: []string{"facet"}})
+	a.Add("both", AddOpts{Lane: "in-progress", Labels: []string{"furrow", "facet"}})
 
 	if all, _ := a.Next(QueryOpts{}); len(all) != 3 {
 		t.Fatalf("no label filter should return all 3 actionable, got %d", len(all))
@@ -157,29 +157,29 @@ func TestNextFiltersByLabel(t *testing.T) {
 }
 
 // TestListMultiValueOR covers the comma = OR-within-a-field, flags-AND-across
-// semantics for -s and -l: `-s inbox,backlog` matches either lane, `-l a,b`
+// semantics for --lane and -l: `--lane inbox,backlog` matches either lane, `-l a,b`
 // matches either tag, and combining them ANDs. Whitespace is trimmed and empty
 // tokens dropped. Labels stay lenient (an open vocabulary): an unknown tag just
-// matches nothing. Lanes are a closed vocabulary, so an unknown -s token now
+// matches nothing. Lanes are a closed vocabulary, so an unknown --lane token now
 // fails fast — pinned separately below. Regression for t-25qt / t-bec7.
 func TestListMultiValueOR(t *testing.T) {
 	a := newApp()
-	a.Add("i-bug", AddOpts{Status: "inbox", Labels: []string{"bug"}})
-	a.Add("b-urgent", AddOpts{Status: "backlog", Labels: []string{"urgent"}})
-	a.Add("ready-bug", AddOpts{Status: "ready", Labels: []string{"bug"}})
-	a.Add("done-chore", AddOpts{Status: "done", Labels: []string{"chore"}})
+	a.Add("i-bug", AddOpts{Lane: "inbox", Labels: []string{"bug"}})
+	a.Add("b-urgent", AddOpts{Lane: "backlog", Labels: []string{"urgent"}})
+	a.Add("ready-bug", AddOpts{Lane: "ready", Labels: []string{"bug"}})
+	a.Add("done-chore", AddOpts{Lane: "done", Labels: []string{"chore"}})
 
 	cases := []struct {
 		name string
 		q    QueryOpts
 		want []string
 	}{
-		{"status OR", QueryOpts{Status: "inbox,backlog"}, []string{"i-bug", "b-urgent"}},
+		{"lane OR", QueryOpts{Lane: "inbox,backlog"}, []string{"i-bug", "b-urgent"}},
 		{"label OR", QueryOpts{Label: "bug,urgent"}, []string{"i-bug", "b-urgent", "ready-bug"}},
-		{"AND across fields", QueryOpts{Status: "inbox,backlog", Label: "bug"}, []string{"i-bug"}},
-		{"single status unchanged", QueryOpts{Status: "inbox"}, []string{"i-bug"}},
+		{"AND across fields", QueryOpts{Lane: "inbox,backlog", Label: "bug"}, []string{"i-bug"}},
+		{"single lane unchanged", QueryOpts{Lane: "inbox"}, []string{"i-bug"}},
 		{"single label unchanged", QueryOpts{Label: "chore"}, []string{"done-chore"}},
-		{"whitespace + empty tokens", QueryOpts{Status: " inbox , , backlog "}, []string{"i-bug", "b-urgent"}},
+		{"whitespace + empty tokens", QueryOpts{Lane: " inbox , , backlog "}, []string{"i-bug", "b-urgent"}},
 		{"unknown label matches nothing (labels stay lenient)", QueryOpts{Label: "nonexistent"}, nil},
 	}
 	for _, tc := range cases {
@@ -198,31 +198,31 @@ func TestListMultiValueOR(t *testing.T) {
 		})
 	}
 
-	// -s is a closed vocabulary: an unknown token fails fast (exit 2) with the
+	// --lane is a closed vocabulary: an unknown token fails fast (exit 2) with the
 	// configured lanes in Candidates, symmetric with move/add — NOT a silent []
 	// (t-bec7 案B). A comma filter fails on the FIRST unknown token even when a
 	// known token is also present.
 	for _, bad := range []string{"ghost", "inbox,ghost", "ghost,phantom"} {
-		_, err := a.List(QueryOpts{Status: bad})
+		_, err := a.List(QueryOpts{Lane: bad})
 		fe := core.AsError(err)
 		if fe == nil || fe.Code != core.CodeValidation {
-			t.Fatalf("-s %q should be a validation error, got %v", bad, err)
+			t.Fatalf("--lane %q should be a validation error, got %v", bad, err)
 		}
 		if !reflect.DeepEqual(fe.Candidates, a.Cfg.Lanes) {
-			t.Errorf("-s %q error should carry the lanes in candidates, got %v", bad, fe.Candidates)
+			t.Errorf("--lane %q error should carry the lanes in candidates, got %v", bad, fe.Candidates)
 		}
 	}
 }
 
-// TestUnknownLaneCandidates pins that every lane gate (add -s, move) returns the
+// TestUnknownLaneCandidates pins that every lane gate (add --lane, move) returns the
 // same "unknown lane" validation error carrying the configured lanes in
 // Candidates — so an agent branches on the array, never the prose (t-bec7).
 func TestUnknownLaneCandidates(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("t", AddOpts{})
 
-	if _, err := a.Add("x", AddOpts{Status: "ghost"}); !hasLaneCandidates(a, err) {
-		t.Errorf("add -s ghost should carry lane candidates, got %v", err)
+	if _, err := a.Add("x", AddOpts{Lane: "ghost"}); !hasLaneCandidates(a, err) {
+		t.Errorf("add --lane ghost should carry lane candidates, got %v", err)
 	}
 	if _, err := a.Move(tk.ID, "ghost"); !hasLaneCandidates(a, err) {
 		t.Errorf("move to ghost should carry lane candidates, got %v", err)
@@ -268,7 +268,7 @@ func sortedCopy(s []string) []string {
 func titlesOf(ts []core.Task) []string {
 	var out []string
 	for _, t := range ts {
-		out = append(out, t.Status+":"+t.Title)
+		out = append(out, t.Lane+":"+t.Title)
 	}
 	return out
 }
@@ -285,7 +285,7 @@ func TestArchiveCommitsBeforeDeletingBodies(t *testing.T) {
 	// create a done task closed long ago by injecting via the store.
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	idx, _ := ia.Store.Load()
-	idx.Add(core.Task{ID: "t-0001", Title: "old done", Status: "done", Priority: 100,
+	idx.Add(core.Task{ID: "t-0001", Title: "old done", Lane: "done", Priority: 100,
 		Created: old, Updated: old, Closed: &old, Body: core.BodyPath("t-0001")})
 	ia.Store.Save(idx)
 	ia.Store.SaveBody("t-0001", "# old done\n")
@@ -329,10 +329,10 @@ func TestArchivableSelection(t *testing.T) {
 	old := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	recent := time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC)
 	idx := &core.Index{Tasks: []core.Task{
-		{ID: "t-1", Status: "done", Closed: &old},
-		{ID: "t-2", Status: "done", Closed: &recent},
-		{ID: "t-3", Status: "ready"},
-		{ID: "t-4", Status: "icebox"}, // terminal but no Closed -> not archivable
+		{ID: "t-1", Lane: "done", Closed: &old},
+		{ID: "t-2", Lane: "done", Closed: &recent},
+		{ID: "t-3", Lane: "ready"},
+		{ID: "t-4", Lane: "icebox"}, // terminal but no Closed -> not archivable
 	}}
 	cutoff := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
 	ids := archivable(idx, "done", cutoff)
@@ -345,11 +345,11 @@ func TestArchivableRepoFilter(t *testing.T) {
 	old := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	recent := time.Date(2026, 6, 24, 0, 0, 0, 0, time.UTC)
 	idx := &core.Index{Tasks: []core.Task{
-		{ID: "t-a", Status: "done", Closed: &old, Repos: []string{"owner/a"}},
-		{ID: "t-b", Status: "done", Closed: &old, Repos: []string{"owner/b"}},
-		{ID: "t-ab", Status: "done", Closed: &old, Repos: []string{"owner/a", "owner/b"}},
-		{ID: "t-recent", Status: "done", Closed: &recent, Repos: []string{"owner/a"}}, // too new
-		{ID: "t-draft", Status: "done", Closed: &old, Repos: nil},                     // repo-less
+		{ID: "t-a", Lane: "done", Closed: &old, Repos: []string{"owner/a"}},
+		{ID: "t-b", Lane: "done", Closed: &old, Repos: []string{"owner/b"}},
+		{ID: "t-ab", Lane: "done", Closed: &old, Repos: []string{"owner/a", "owner/b"}},
+		{ID: "t-recent", Lane: "done", Closed: &recent, Repos: []string{"owner/a"}}, // too new
+		{ID: "t-draft", Lane: "done", Closed: &old, Repos: nil},                     // repo-less
 	}}
 	cutoff := time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC)
 
@@ -379,9 +379,9 @@ func TestArchiveRepoScope(t *testing.T) {
 	ia.Clock = &fixedClock{t: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)}
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	idx, _ := ia.Store.Load()
-	idx.Add(core.Task{ID: "t-aaa1", Title: "a done", Status: "done", Priority: 100,
+	idx.Add(core.Task{ID: "t-aaa1", Title: "a done", Lane: "done", Priority: 100,
 		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/a"}, Body: core.BodyPath("t-aaa1")})
-	idx.Add(core.Task{ID: "t-bbb1", Title: "b done", Status: "done", Priority: 110,
+	idx.Add(core.Task{ID: "t-bbb1", Title: "b done", Lane: "done", Priority: 110,
 		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/b"}, Body: core.BodyPath("t-bbb1")})
 	ia.Store.Save(idx)
 	ia.Store.SaveBody("t-aaa1", "# a\n")
@@ -425,8 +425,8 @@ func TestMoveManyIsAllOrNothingInOneWrite(t *testing.T) {
 		t.Fatalf("results = %+v; want [t1 t2] in input order, dup collapsed", got)
 	}
 	for _, tk := range got {
-		if tk.Status != "ready" {
-			t.Errorf("%s status = %q, want ready", tk.ID, tk.Status)
+		if tk.Lane != "ready" {
+			t.Errorf("%s lane = %q, want ready", tk.ID, tk.Lane)
 		}
 	}
 
@@ -436,8 +436,8 @@ func TestMoveManyIsAllOrNothingInOneWrite(t *testing.T) {
 		t.Fatalf("DoneMany: %v", err)
 	}
 	for _, tk := range done {
-		if tk.Status != "done" || tk.Closed == nil {
-			t.Errorf("%s = %q/closed %v; want done lane with Closed stamped", tk.ID, tk.Status, tk.Closed)
+		if tk.Lane != "done" || tk.Closed == nil {
+			t.Errorf("%s = %q/closed %v; want done lane with Closed stamped", tk.ID, tk.Lane, tk.Closed)
 		}
 	}
 
@@ -453,8 +453,8 @@ func TestMoveManyIsAllOrNothingInOneWrite(t *testing.T) {
 	if strings.Join(miss, ",") != "t-nope,t-nada" {
 		t.Errorf("details.missing = %v, want both misses", fe.Details)
 	}
-	if cur, _, _ := a.Get(t1.ID); cur.Status != "ready" {
-		t.Errorf("t1 moved to %q despite the failed batch; all-or-nothing broken", cur.Status)
+	if cur, _, _ := a.Get(t1.ID); cur.Lane != "ready" {
+		t.Errorf("t1 moved to %q despite the failed batch; all-or-nothing broken", cur.Lane)
 	}
 
 	// An unknown lane is the usual exit-2 candidates error, nothing written.

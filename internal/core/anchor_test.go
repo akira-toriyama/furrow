@@ -68,13 +68,13 @@ func TestAnchorProblems(t *testing.T) {
 		{ID: "e-bad", Anchor: "someday"},
 	}
 	idx := &Index{Tasks: []Task{
-		{ID: "t-ok", Status: "ready", Anchor: "e-day", Due: &due},
-		{ID: "t-gone", Status: "ready", Anchor: "e-nope", Due: &due},
-		{ID: "t-unset", Status: "ready", Anchor: "e-bare", Due: &due},
-		{ID: "t-undated", Status: "ready", Anchor: "e-day"},
-		{ID: "t-repeats", Status: "ready", Anchor: "e-day", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due},
-		{ID: "t-history", Status: "done", Anchor: "e-nope"},
-		{ID: "t-plain", Status: "ready", Due: &due},
+		{ID: "t-ok", Lane: "ready", Anchor: "e-day", Due: &due},
+		{ID: "t-gone", Lane: "ready", Anchor: "e-nope", Due: &due},
+		{ID: "t-unset", Lane: "ready", Anchor: "e-bare", Due: &due},
+		{ID: "t-undated", Lane: "ready", Anchor: "e-day"},
+		{ID: "t-repeats", Lane: "ready", Anchor: "e-day", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due},
+		{ID: "t-history", Lane: "done", Anchor: "e-nope"},
+		{ID: "t-plain", Lane: "ready", Due: &due},
 	}}
 	ps := AnchorProblems(idx, epics, "done")
 	got := map[string]string{}

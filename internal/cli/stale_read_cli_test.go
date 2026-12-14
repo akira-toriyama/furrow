@@ -100,7 +100,7 @@ func TestCLIExpectUpdatedOnSetSingleID(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "set target")
 
-	stdout, _, code := runSplit(t, "--json", "set", id, "-s", "ready", "--expect-updated", "2020-01-01T00:00:00Z")
+	stdout, _, code := runSplit(t, "--json", "set", id, "--lane", "ready", "--expect-updated", "2020-01-01T00:00:00Z")
 	if code != 0 {
 		t.Fatalf("set exit = %d:\n%s", code, stdout)
 	}

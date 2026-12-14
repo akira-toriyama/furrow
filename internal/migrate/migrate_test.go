@@ -187,8 +187,8 @@ func TestParseRealFacetTaskMd(t *testing.T) {
 		known[l] = true
 	}
 	for _, tk := range res.Tasks {
-		if !known[tk.Status] {
-			t.Errorf("task %q has non-config lane %q", tk.Title, tk.Status)
+		if !known[tk.Lane] {
+			t.Errorf("task %q has non-config lane %q", tk.Title, tk.Lane)
 		}
 		if strings.TrimSpace(tk.Title) == "" {
 			t.Errorf("task with empty title: %+v", tk)
@@ -213,8 +213,8 @@ func titles(ts []Task) []string {
 }
 func checkLane(t *testing.T, got map[string]Task, title, lane string) {
 	t.Helper()
-	if got[title].Status != lane {
-		t.Errorf("task %q lane = %q, want %q", title, got[title].Status, lane)
+	if got[title].Lane != lane {
+		t.Errorf("task %q lane = %q, want %q", title, got[title].Lane, lane)
 	}
 }
 func anyContains(ss []string, sub string) bool {
@@ -227,7 +227,7 @@ func anyContains(ss []string, sub string) bool {
 }
 func anyTaskInLane(ts []Task, lane string) bool {
 	for _, t := range ts {
-		if t.Status == lane {
+		if t.Lane == lane {
 			return true
 		}
 	}

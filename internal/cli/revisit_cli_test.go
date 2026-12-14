@@ -29,7 +29,7 @@ type revisitRow struct {
 
 func TestCLIRevisitJSONReasons(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "needs estimates", "-s", "ready") // fresh, no value/effort
+	id := addTask(t, "needs estimates", "--lane", "ready") // fresh, no value/effort
 
 	out, code := run(t, "--json", "revisit")
 	if code != 0 {
@@ -72,7 +72,7 @@ func TestCLIRevisitEmptyExit0(t *testing.T) {
 
 func TestCLIRevisitStaleDaysFlagParses(t *testing.T) {
 	initStore(t)
-	addTask(t, "estimated", "-s", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
+	addTask(t, "estimated", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	// estimated + repo-attached + fresh + no deps + stale disabled -> nothing surfaces.
 	out, code := run(t, "--json", "revisit", "--stale-days", "0")
 	if code != 0 {
@@ -85,7 +85,7 @@ func TestCLIRevisitStaleDaysFlagParses(t *testing.T) {
 
 func TestCLIRevisitNDJSON(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "needs estimates", "-s", "ready")
+	id := addTask(t, "needs estimates", "--lane", "ready")
 
 	out, code := run(t, "--ndjson", "revisit")
 	if code != 0 {
@@ -138,7 +138,7 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
 	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -30)})
 	v, e := 3, 2
-	old, err := aged.Add("aged task", app.AddOpts{Status: "ready", Value: &v, Effort: &e, Repos: []string{"o/r"}})
+	old, err := aged.Add("aged task", app.AddOpts{Lane: "ready", Value: &v, Effort: &e, Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,16 +160,16 @@ func TestCLIRevisitConfigStaleDaysDefault(t *testing.T) {
 // the row now names that dep.
 func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	initStore(t)
-	gate := addTask(t, "gate", "-s", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	other := addTask(t, "still open", "-s", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	waits := addTask(t, "waits on gate and other", "-s", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
+	gate := addTask(t, "gate", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
+	other := addTask(t, "still open", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
+	waits := addTask(t, "waits on gate and other", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	if _, code := run(t, "dep", waits, gate, other); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
 	if _, code := run(t, "done", gate); code != 0 {
 		t.Fatalf("done exit = %d", code)
 	}
-	unest := addTask(t, "needs estimates", "-s", "ready", "-r", "o/r")
+	unest := addTask(t, "needs estimates", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "revisit")
 	if code != 0 {
@@ -212,7 +212,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 	}
 	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
 	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -45)})
-	old, err := aged.Add("check once the upstream fix ships", app.AddOpts{Status: "waiting", Repos: []string{"o/r"}})
+	old, err := aged.Add("check once the upstream fix ships", app.AddOpts{Lane: "waiting", Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}

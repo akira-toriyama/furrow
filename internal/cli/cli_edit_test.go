@@ -15,15 +15,15 @@ import (
 // command and reports {before,after,changed} under --json.
 func TestCLISetVerb(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "triage", "-s", "inbox")
+	id := addTask(t, "triage", "--lane", "inbox")
 
-	out, code := run(t, "--json", "set", id, "-s", "ready", "--value", "4", "--effort", "2", "--add-label", "bug")
+	out, code := run(t, "--json", "set", id, "--lane", "ready", "--value", "4", "--effort", "2", "--add-label", "bug")
 	if code != 0 {
 		t.Fatalf("set exit %d:\n%s", code, out)
 	}
 	var res struct {
 		After struct {
-			Status string   `json:"status"`
+			Status string   `json:"lane"`
 			Value  int      `json:"value"`
 			Effort int      `json:"effort"`
 			Labels []string `json:"labels"`
@@ -40,7 +40,7 @@ func TestCLISetVerb(t *testing.T) {
 		t.Errorf("set --add-label failed: %v", res.After.Labels)
 	}
 	// unknown lane is exit 2 with candidates, like move.
-	fe, _ := runErr(t, "set", id, "-s", "ghost")
+	fe, _ := runErr(t, "set", id, "--lane", "ghost")
 	if fe == nil || fe.Code != core.CodeValidation || len(fe.Candidates) == 0 {
 		t.Errorf("set to an unknown lane should exit 2 with candidates, got %+v", fe)
 	}
@@ -52,9 +52,9 @@ func TestCLISetVerb(t *testing.T) {
 // TestCLIDepVariadic pins that `dep <id> <d1> <d2>` adds both in one call.
 func TestCLIDepVariadic(t *testing.T) {
 	initStore(t)
-	base := addTask(t, "base", "-s", "ready")
-	d1 := addTask(t, "d1", "-s", "ready")
-	d2 := addTask(t, "d2", "-s", "ready")
+	base := addTask(t, "base", "--lane", "ready")
+	d1 := addTask(t, "d1", "--lane", "ready")
+	d2 := addTask(t, "d2", "--lane", "ready")
 
 	out, code := run(t, "--json", "dep", base, d1, d2)
 	if code != 0 {
@@ -188,7 +188,7 @@ func TestCLICheckAddEmptyIsExit2NotToggle(t *testing.T) {
 
 func TestCLICheckOutOfRangeExit2(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "task", "-s", "ready")
+	id := addTask(t, "task", "--lane", "ready")
 	run(t, "check", id, "--add", "step one")
 	// index 5 is out of range -> validation error exit 2 (not a silent exit 0).
 	if _, code := run(t, "check", id, "5"); code != int(core.CodeValidation) {
@@ -201,8 +201,8 @@ func TestCLICheckOutOfRangeExit2(t *testing.T) {
 
 func TestCLIDepAddRemove(t *testing.T) {
 	initStore(t)
-	base := addTask(t, "base", "-s", "ready")
-	dependent := addTask(t, "dependent", "-s", "ready")
+	base := addTask(t, "base", "--lane", "ready")
+	dependent := addTask(t, "dependent", "--lane", "ready")
 
 	// add a dep, then confirm `next` blocks the dependent until base is done.
 	if _, code := run(t, "dep", dependent, base); code != 0 {
@@ -237,7 +237,7 @@ func TestCLIDepAddRemove(t *testing.T) {
 
 func TestCLILabelAddRemove(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "task", "-s", "ready", "-l", "chord", "-l", "shared")
+	id := addTask(t, "task", "--lane", "ready", "-l", "chord", "-l", "shared")
 
 	out, code := run(t, "--json", "label", id, "--add", "sill", "--rm", "chord")
 	if code != 0 {
@@ -279,7 +279,7 @@ func TestCLILabelAddRemove(t *testing.T) {
 
 func TestCLIBatchAddStdin(t *testing.T) {
 	initStore(t)
-	out, code := runIn(t, "alpha\nbeta\n\ngamma\n", "--ndjson", "add", "--stdin", "-s", "ready")
+	out, code := runIn(t, "alpha\nbeta\n\ngamma\n", "--ndjson", "add", "--stdin", "--lane", "ready")
 	if code != 0 {
 		t.Fatalf("batch add exit = %d:\n%s", code, out)
 	}
@@ -293,7 +293,7 @@ func TestCLIBatchAddStdin(t *testing.T) {
 	if lines != 3 {
 		t.Errorf("expected 3 created tasks, got %d:\n%s", lines, out)
 	}
-	ls, _ := run(t, "--ndjson", "ls", "-s", "ready")
+	ls, _ := run(t, "--ndjson", "ls", "--lane", "ready")
 	for _, want := range []string{"alpha", "beta", "gamma"} {
 		if !strings.Contains(ls, want) {
 			t.Errorf("ready lane should contain %q:\n%s", want, ls)
@@ -307,7 +307,7 @@ func TestCLIBatchAddStdin(t *testing.T) {
 
 func TestCLIValueEffort(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "estimate me", "-s", "ready")
+	id := addTask(t, "estimate me", "--lane", "ready")
 
 	parseAfter := func(out string) (*core.Task, []string) {
 		t.Helper()
@@ -362,7 +362,7 @@ func TestCLIValueEffort(t *testing.T) {
 
 func TestCLIAddWithEstimate(t *testing.T) {
 	initStore(t)
-	out, code := run(t, "--json", "add", "scoped", "-s", "ready", "--value", "3", "--effort", "2")
+	out, code := run(t, "--json", "add", "scoped", "--lane", "ready", "--value", "3", "--effort", "2")
 	if code != 0 {
 		t.Fatalf("add exit = %d:\n%s", code, out)
 	}
@@ -373,7 +373,7 @@ func TestCLIAddWithEstimate(t *testing.T) {
 
 func TestCLIValueRequiresArgOrClear(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "x", "-s", "ready")
+	id := addTask(t, "x", "--lane", "ready")
 	// neither n nor --clear is a usage error.
 	if _, code := run(t, "value", id); code != int(core.CodeValidation) {
 		t.Errorf("value with no score and no --clear should exit 2, got %d", code)
@@ -382,7 +382,7 @@ func TestCLIValueRequiresArgOrClear(t *testing.T) {
 
 func TestCLIRetitle(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "old title", "-s", "ready") // body seeded "# old title\n"
+	id := addTask(t, "old title", "--lane", "ready") // body seeded "# old title\n"
 
 	// A multi-word title need not be quoted — the trailing args are joined.
 	out, code := run(t, "retitle", id, "a", "brand", "new", "title")
@@ -415,7 +415,7 @@ func TestCLIRetitle(t *testing.T) {
 
 func TestCLIShowDisplaysEstimate(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "x", "-s", "ready", "--value", "4", "--effort", "2")
+	id := addTask(t, "x", "--lane", "ready", "--value", "4", "--effort", "2")
 	out, code := run(t, "show", id) // human output (no --json)
 	if code != 0 {
 		t.Fatalf("show exit = %d:\n%s", code, out)

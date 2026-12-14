@@ -18,7 +18,7 @@ import (
 //	verbatim.
 //
 // Comma is the reserved separator for identifier sets everywhere else in the
-// CLI (-s/-l comma-OR, and names containing a comma are documented as
+// CLI (--lane/-l comma-OR, and names containing a comma are documented as
 // unsupported), so a repeatable identifier flag that did NOT split made the
 // same spelling mean different things per command — `label --add "a,b"` was
 // two labels where `set --add-label "a,b"` was one (fixed in #197), and the
@@ -28,7 +28,7 @@ import (
 // it is classified under the rule (and named in the docs' enumerations if the
 // rule itself moves).
 //
-// The filter flags (-s/-l, lint --code/--exclude-code, next --lanes) are
+// The filter flags (--lane/-l, lint --code/--exclude-code, next --lanes) are
 // stringArray by DESIGN and still comma-OR: they join repeats and hand the
 // split to the one filter parser downstream (see joinOrFilter) — splitting at
 // the flag layer too would double-split. The rule is about what a comma MEANS
@@ -86,14 +86,14 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"lint --code":         "stringArray",
 		"lint --exclude-code": "stringArray",
 		"ls --label":          "stringArray",
-		"ls --status":         "stringArray",
+		"ls --lane":           "stringArray",
 		"next --label":        "stringArray",
 		"next --lanes":        "stringArray",
 		"revisit --label":     "stringArray",
 		"search --label":      "stringArray",
-		"search --status":     "stringArray",
+		"search --lane":       "stringArray",
 		"stats --label":       "stringArray",
-		"stats --status":      "stringArray",
+		"stats --lane":        "stringArray",
 
 		// -q is free text (a query may carry commas and quotes), verbatim per
 		// occurrence and ANDed by joinQuery; -r and -e hold ONE identifier

@@ -20,7 +20,7 @@ import (
 // Task is one parsed item, ready to feed to app.Add.
 type Task struct {
 	Title    string   `json:"title"`
-	Status   string   `json:"status"`
+	Lane     string   `json:"lane"`
 	Priority int      `json:"priority"`
 	Body     string   `json:"body"`
 	Refs     []string `json:"refs"`
@@ -206,7 +206,7 @@ func finalize(p parsing, bodyLines []string) Task {
 	if strings.TrimSpace(body) != "" {
 		md += "\n" + body + "\n"
 	}
-	return Task{Title: p.title, Status: p.lane, Priority: p.priority, Body: md, Refs: refs}
+	return Task{Title: p.title, Lane: p.lane, Priority: p.priority, Body: md, Refs: refs}
 }
 
 // extractRefs pulls markdown-link targets and bare URLs (deduped, in order).

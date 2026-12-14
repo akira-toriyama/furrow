@@ -70,8 +70,8 @@ func TestSameTask(t *testing.T) {
 		want bool
 	}{
 		{"one task, edited and reopened since",
-			Task{ID: "t-ksee", Title: "before", Status: "done", Priority: 10, Closed: &at, Created: at, Updated: at},
-			Task{ID: "t-ksee", Title: "after", Status: "backlog", Priority: 20, Epic: "e-aaaa", Labels: []string{"bug"}, Repos: []string{"o/r"}, Deps: []string{"t-aaaa"}, Checklist: []ChecklistItem{{Text: "step"}}, Created: at, Updated: at.Add(time.Hour)},
+			Task{ID: "t-ksee", Title: "before", Lane: "done", Priority: 10, Closed: &at, Created: at, Updated: at},
+			Task{ID: "t-ksee", Title: "after", Lane: "backlog", Priority: 20, Epic: "e-aaaa", Labels: []string{"bug"}, Repos: []string{"o/r"}, Deps: []string{"t-aaaa"}, Checklist: []ChecklistItem{{Text: "step"}}, Created: at, Updated: at.Add(time.Hour)},
 			true},
 		{"two tasks under one id", Task{ID: "t-ksee", Created: at}, Task{ID: "t-ksee", Created: at.AddDate(0, -3, 0)}, false},
 		{"neither stamped", Task{ID: "t-ksee"}, Task{ID: "t-ksee"}, false},

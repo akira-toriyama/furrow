@@ -14,9 +14,9 @@ import (
 // two, and brief's `%-12s` left every lane a trailing blank (t-62c1).
 func TestHumanColumnsPadToTheirLongestCell(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "ready a", "-s", "ready")
+	id := addTask(t, "ready a", "--lane", "ready")
 	brief := mustRun(t, "brief")
-	// The default lane set's longest is in-progress (11): the status column
+	// The default lane set's longest is in-progress (11): the lane column
 	// is exactly that wide, then the single space before the title.
 	if want := fmt.Sprintf("  ★ %s  %-*s %s", id, len("in-progress"), "ready", "ready a"); !strings.Contains(brief, want+"\n") {
 		t.Errorf("brief pads the lane to the longest configured lane; want %q in:\n%s", want, brief)

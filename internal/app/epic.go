@@ -345,7 +345,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	var staged []core.Task
 	var missing map[string]bool
 	for i := range tasks {
-		if a.LaneIsStaged(tasks[i].Status) {
+		if a.LaneIsStaged(tasks[i].Lane) {
 			staged = append(staged, tasks[i])
 		}
 		for _, d := range tasks[i].Deps {

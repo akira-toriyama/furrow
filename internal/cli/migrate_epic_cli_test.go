@@ -105,7 +105,7 @@ func TestCLIMigrateFilesUnderEpic(t *testing.T) {
 	}
 
 	// Every imported task carries the box...
-	out, code := run(t, "--json", "ls", "-s", "ready,done")
+	out, code := run(t, "--json", "ls", "--lane", "ready,done")
 	if code != 0 {
 		t.Fatalf("ls exit %d:\n%s", code, out)
 	}

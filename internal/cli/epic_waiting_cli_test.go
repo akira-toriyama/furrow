@@ -13,9 +13,9 @@ import (
 func TestCLIEpicWaitingUntil(t *testing.T) {
 	initStore(t)
 	run(t, "epic", "add", "feather sku", "-r", "o/r")
-	done := addTask(t, "ship it", "-s", "ready", "-r", "o/r", "-e", "feather")
+	done := addTask(t, "ship it", "--lane", "ready", "-r", "o/r", "-e", "feather")
 	run(t, "done", done)
-	watch := addTask(t, "confirm zero incidents", "-s", "waiting", "-r", "o/r", "-e", "feather", "--due", "2126-10-01")
+	watch := addTask(t, "confirm zero incidents", "--lane", "waiting", "-r", "o/r", "-e", "feather", "--due", "2126-10-01")
 	if _, code := run(t, "epic", "activate", "feather"); code != 0 {
 		t.Fatal("activate")
 	}
@@ -77,8 +77,8 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "leftovers", "-r", "o/r")
-	mustRun(t, "done", addTask(t, "shipped", "-s", "ready", "-r", "o/r", "-e", box))
-	addTask(t, "shelved", "-s", "icebox", "-r", "o/r", "-e", box)
+	mustRun(t, "done", addTask(t, "shipped", "--lane", "ready", "-r", "o/r", "-e", box))
+	addTask(t, "shelved", "--lane", "icebox", "-r", "o/r", "-e", box)
 
 	// Not read by next: no signal, no flag.
 	if out := mustRun(t, "revisit", "--boxes"); strings.Contains(out, box) {

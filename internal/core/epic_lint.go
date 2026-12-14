@@ -67,7 +67,7 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if terminal[t.Status] {
+		if terminal[t.Lane] {
 			continue // a finished task predating its box is not a defect
 		}
 		if t.Epic == "" {
@@ -163,7 +163,7 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 	openRepos := map[string]bool{}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if terminal[t.Status] {
+		if terminal[t.Lane] {
 			continue
 		}
 		for _, r := range t.Repos {

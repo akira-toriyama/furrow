@@ -87,7 +87,7 @@ func newConfigSetCmd() *cobra.Command {
 			"series are read per machine again.",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
-			"  furrow config set alias.triage \"ls -s inbox\"\n" +
+			"  furrow config set alias.triage \"ls --lane inbox\"\n" +
 			"  furrow config set --user --board projects autocommit true",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

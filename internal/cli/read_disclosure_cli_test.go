@@ -108,9 +108,9 @@ func TestUnknownRepoCarriesCandidates(t *testing.T) {
 // (a bare array) is untouched.
 func TestCapDisclosure(t *testing.T) {
 	initStore(t)
-	addTask(t, "alpha", "-s", "ready")
-	addTask(t, "beta", "-s", "ready")
-	addTask(t, "gamma", "-s", "ready")
+	addTask(t, "alpha", "--lane", "ready")
+	addTask(t, "beta", "--lane", "ready")
+	addTask(t, "gamma", "--lane", "ready")
 
 	for _, args := range [][]string{
 		{"ls", "-n", "1"},
@@ -279,7 +279,7 @@ func TestSearch_CountsHitsElsewhere(t *testing.T) {
 			"note: 1 task(s) outside me/demo hidden — furrow search ... -r ''\n" +
 				"note: 1 archived task(s) also match — furrow search ... -r '' --archived\n" +
 				"note: 1 epic(s) also match — furrow epic search ... -r ''\n"},
-		{"-s narrows the archive and drops the epics", []string{"search", "otter", "-s", "done"}, nil, archived},
+		{"--lane narrows the archive and drops the epics", []string{"search", "otter", "--lane", "done"}, nil, archived},
 		{"-q narrows the archive and drops the epics", []string{"search", "otter", "-q", "is:open"}, []string{"otter demo"},
 			drafts + "note: 2 task(s) outside me/demo hidden — furrow search ... -r ''\n"},
 		{"-e drops the epics", []string{"search", "otter", "-e", "crate"}, nil, ""},

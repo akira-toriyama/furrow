@@ -163,7 +163,7 @@ func TestSetSaysWhenAnAbsoluteDueLeavesTheSeries(t *testing.T) {
 			due:  "2026-11-18", rule: weekdays,
 			opts: func(string) SetOpts {
 				d := "2026-11-18T11:00"
-				return SetOpts{Due: &d, Status: &done}
+				return SetOpts{Due: &d, Lane: &done}
 			},
 		},
 		{

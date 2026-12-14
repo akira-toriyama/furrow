@@ -14,8 +14,8 @@ import (
 
 func TestCLIAddAndFilterByRepo(t *testing.T) {
 	initStore(t)
-	fid := addTask(t, "furrow work", "-s", "ready", "-r", "akira-toriyama/furrow")
-	cid := addTask(t, "chord work", "-s", "ready", "-r", "akira-toriyama/chord")
+	fid := addTask(t, "furrow work", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	cid := addTask(t, "chord work", "--lane", "ready", "-r", "akira-toriyama/chord")
 
 	out, code := run(t, "--json", "ls", "-r", "akira-toriyama/furrow")
 	if code != 0 || !strings.Contains(out, fid) || strings.Contains(out, cid) {
@@ -43,8 +43,8 @@ func TestCLIAddAndFilterByRepo(t *testing.T) {
 
 func TestCLIRepoAmbiguousShortNameExit2WithCandidates(t *testing.T) {
 	initStore(t)
-	addTask(t, "one", "-s", "ready", "-r", "akira-toriyama/furrow")
-	addTask(t, "two", "-s", "ready", "-r", "other-org/furrow")
+	addTask(t, "one", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	addTask(t, "two", "--lane", "ready", "-r", "other-org/furrow")
 
 	fe, _ := runErr(t, "ls", "-r", "furrow")
 	if fe == nil || fe.Code != core.CodeValidation {
@@ -92,8 +92,8 @@ func TestRenderErrorCandidatesEnvelope(t *testing.T) {
 
 func TestCLIDidYouMeanGuard(t *testing.T) {
 	initStore(t)
-	addTask(t, "one", "-s", "ready", "-r", "akira-toriyama/furrow")
-	addTask(t, "two", "-s", "ready", "-r", "akira-toriyama/furrow")
+	addTask(t, "one", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	addTask(t, "two", "--lane", "ready", "-r", "akira-toriyama/furrow")
 
 	// Arm 1 (fires): -l furrow matches nothing, but furrow names a repo.
 	fe, _ := runErr(t, "ls", "-l", "furrow")
@@ -116,7 +116,7 @@ func TestCLIDidYouMeanGuard(t *testing.T) {
 	}
 
 	// Arm 2 (unaffected): a pure tag with >0 matches lists normally.
-	tagged := addTask(t, "tagged", "-s", "ready", "-l", "furrow")
+	tagged := addTask(t, "tagged", "--lane", "ready", "-l", "furrow")
 	out, code := run(t, "--json", "ls", "-l", "furrow")
 	if code != 0 || !strings.Contains(out, tagged) {
 		t.Errorf("a matching pure tag must be unaffected (code %d):\n%s", code, out)
@@ -130,8 +130,8 @@ func TestCLIDidYouMeanGuard(t *testing.T) {
 
 func TestCLIDraftsFlag(t *testing.T) {
 	initStore(t)
-	did := addTask(t, "a draft", "-s", "ready", "--draft")
-	rid := addTask(t, "attached", "-s", "ready", "-r", "o/r")
+	did := addTask(t, "a draft", "--lane", "ready", "--draft")
+	rid := addTask(t, "attached", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "--json", "ls", "--drafts")
 	if code != 0 || !strings.Contains(out, did) || strings.Contains(out, rid) {
@@ -148,8 +148,8 @@ func TestCLIDraftsFlag(t *testing.T) {
 
 func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	initStore(t)
-	addTask(t, "a draft", "-s", "ready")
-	addTask(t, "attached", "-s", "ready", "-r", "akira-toriyama/furrow")
+	addTask(t, "a draft", "--lane", "ready")
+	addTask(t, "attached", "--lane", "ready", "-r", "akira-toriyama/furrow")
 
 	// -r hides the draft -> ONE stderr hint line; stdout stays pure data.
 	sout, se, code := runSplit(t, "--json", "ls", "-r", "furrow")
@@ -176,8 +176,8 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 
 func TestCLIRepoCommandMutatesAndReportsChanged(t *testing.T) {
 	initStore(t)
-	seed := addTask(t, "seed", "-s", "ready", "-r", "akira-toriyama/furrow")
-	id := addTask(t, "edit me", "-s", "ready")
+	seed := addTask(t, "seed", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	id := addTask(t, "edit me", "--lane", "ready")
 
 	out, code := run(t, "--json", "repo", id, "--add", "furrow")
 	if code != 0 {
@@ -219,7 +219,7 @@ func TestCLIRepoCommandMutatesAndReportsChanged(t *testing.T) {
 
 func TestCLIAddStdinWithRepo(t *testing.T) {
 	initStore(t)
-	out, code := runIn(t, "alpha\nbeta\n", "--ndjson", "add", "--stdin", "-s", "ready", "-r", "akira-toriyama/furrow")
+	out, code := runIn(t, "alpha\nbeta\n", "--ndjson", "add", "--stdin", "--lane", "ready", "-r", "akira-toriyama/furrow")
 	if code != 0 {
 		t.Fatalf("add --stdin -r exit = %d:\n%s", code, out)
 	}
@@ -240,7 +240,7 @@ func TestCLIAddStdinWithRepo(t *testing.T) {
 
 func TestCLIRevisitNoRepoReason(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "a draft", "-s", "ready", "--value", "3", "--effort", "2")
+	id := addTask(t, "a draft", "--lane", "ready", "--value", "3", "--effort", "2")
 
 	out, code := run(t, "--json", "revisit")
 	if code != 0 {

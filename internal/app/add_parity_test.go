@@ -54,7 +54,7 @@ func TestAddSingleAndBulkStoreTheSameFields(t *testing.T) {
 		{
 			name:  "labels, refs, lane",
 			title: "tagged",
-			opts:  AddOpts{Status: "ready", Labels: []string{"cli", "dx"}, Refs: []string{"https://example.test/1"}},
+			opts:  AddOpts{Lane: "ready", Labels: []string{"cli", "dx"}, Refs: []string{"https://example.test/1"}},
 		},
 		{
 			// A control character must be folded on BOTH paths: the title is
@@ -105,8 +105,8 @@ func TestAddSingleAndBulkStoreTheSameFields(t *testing.T) {
 			if !samePtr(b.Effort, single.Effort) {
 				t.Errorf("effort: bulk %v != single %v", b.Effort, single.Effort)
 			}
-			if b.Status != single.Status {
-				t.Errorf("status: bulk %q != single %q", b.Status, single.Status)
+			if b.Lane != single.Lane {
+				t.Errorf("lane: bulk %q != single %q", b.Lane, single.Lane)
 			}
 			if !slices.Equal(b.Labels, single.Labels) {
 				t.Errorf("labels: bulk %v != single %v", b.Labels, single.Labels)

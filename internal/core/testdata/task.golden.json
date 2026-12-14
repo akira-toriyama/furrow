@@ -1,7 +1,7 @@
 {
   "id": "t-0001",
   "title": "畝を一本進める <b>&amp;</b> 完了",
-  "status": "in-progress",
+  "lane": "in-progress",
   "priority": 110,
   "value": 4,
   "effort": 2,

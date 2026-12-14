@@ -34,7 +34,7 @@ func TestSyncReportsIncomingChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fromLane := t2.Status
+	fromLane := t2.Lane
 	if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,13 +104,13 @@ func TestClassifyIncomingEdit(t *testing.T) {
 		before, after  core.Task
 		kind, from, to string
 	}{
-		{"done closes and moves; closed wins", core.Task{Status: "in-progress"}, core.Task{Status: "done", Closed: &now}, "closed", "", ""},
-		{"reopened", core.Task{Status: "done", Closed: &now}, core.Task{Status: "backlog"}, "reopened", "", ""},
-		{"lane change", core.Task{Status: "backlog"}, core.Task{Status: "ready"}, "moved", "backlog", "ready"},
-		{"lane outranks epic", core.Task{Status: "backlog", Epic: "e-1"}, core.Task{Status: "ready", Epic: "e-2"}, "moved", "backlog", "ready"},
-		{"epic change", core.Task{Status: "backlog", Epic: "e-1"}, core.Task{Status: "backlog", Epic: "e-2"}, "refiled", "e-1", "e-2"},
-		{"filed from unfiled", core.Task{Status: "backlog"}, core.Task{Status: "backlog", Epic: "e-2"}, "refiled", "", "e-2"},
-		{"metadata only", core.Task{Status: "backlog", Priority: 10}, core.Task{Status: "backlog", Priority: 20}, "updated", "", ""},
+		{"done closes and moves; closed wins", core.Task{Lane: "in-progress"}, core.Task{Lane: "done", Closed: &now}, "closed", "", ""},
+		{"reopened", core.Task{Lane: "done", Closed: &now}, core.Task{Lane: "backlog"}, "reopened", "", ""},
+		{"lane change", core.Task{Lane: "backlog"}, core.Task{Lane: "ready"}, "moved", "backlog", "ready"},
+		{"lane outranks epic", core.Task{Lane: "backlog", Epic: "e-1"}, core.Task{Lane: "ready", Epic: "e-2"}, "moved", "backlog", "ready"},
+		{"epic change", core.Task{Lane: "backlog", Epic: "e-1"}, core.Task{Lane: "backlog", Epic: "e-2"}, "refiled", "e-1", "e-2"},
+		{"filed from unfiled", core.Task{Lane: "backlog"}, core.Task{Lane: "backlog", Epic: "e-2"}, "refiled", "", "e-2"},
+		{"metadata only", core.Task{Lane: "backlog", Priority: 10}, core.Task{Lane: "backlog", Priority: 20}, "updated", "", ""},
 	}
 	for _, tc := range cases {
 		kind, from, to := classifyIncomingEdit(&tc.before, &tc.after)

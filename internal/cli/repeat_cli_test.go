@@ -315,7 +315,7 @@ func TestHasRepeatFindsOnlyTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("done: %s", out)
 	}
 
-	out, code = run(t, "ls", "-q", "has:repeat", "-s", "", "--json")
+	out, code = run(t, "ls", "-q", "has:repeat", "--lane", "", "--json")
 	if code != 0 {
 		t.Fatalf("ls exit %d: %s", code, out)
 	}
@@ -344,7 +344,7 @@ func TestRepeatRefusalsAddedAfterReview(t *testing.T) {
 		args []string
 	}{
 		{"an empty --repeat, like an empty --due", []string{"add", "z", "--repeat", ""}},
-		{"a rule on a task closed at birth", []string{"add", "z", "-s", "done", "--due", "2026-10-01", "--repeat", "monthly"}},
+		{"a rule on a task closed at birth", []string{"add", "z", "--lane", "done", "--due", "2026-10-01", "--repeat", "monthly"}},
 		{"rebinding and clearing at once", []string{"set", id, "--repeat", "weekly", "--clear-repeat"}},
 		{"an empty closing note", []string{"done", id, "--note", ""}},
 		{"a sub-daily rule", []string{"add", "z", "--due", "2026-10-01", "--repeat", "FREQ=MINUTELY"}},
@@ -373,18 +373,18 @@ func TestARawRuleKeepsItsOwnTerminator(t *testing.T) {
 	}
 }
 
-// `set -s done` closes like `done` does, so it owes the same receipt.
+// `set --lane done` closes like `done` does, so it owes the same receipt.
 func TestSetToDoneReportsTheSeries(t *testing.T) {
 	initStore(t)
 	out, code := run(t, "add", "水やり", "--due", "2026-10-01", "--repeat", "monthly")
 	id := addedID(t, out, code)
 
-	out, code = run(t, "set", id, "-s", "done")
+	out, code = run(t, "set", id, "--lane", "done")
 	if code != 0 {
 		t.Fatalf("set exit %d: %s", code, out)
 	}
 	if !strings.Contains(out, id+"  repeat: next due ") {
-		t.Errorf("`set -s done` advanced the series in silence:\n%s", out)
+		t.Errorf("`set --lane done` advanced the series in silence:\n%s", out)
 	}
 }
 
@@ -418,7 +418,7 @@ func TestTheBindNoteFollowsTheRuleToTheOccurrence(t *testing.T) {
 	out, code := run(t, "add", "y", "--due", "2026-01-31")
 	id := addedID(t, out, code)
 
-	out, se, code := runSplit(t, "set", id, "-s", "done", "--repeat", "every 3 months")
+	out, se, code := runSplit(t, "set", id, "--lane", "done", "--repeat", "every 3 months")
 	if code != 0 {
 		t.Fatalf("set exit %d: %s", code, out)
 	}
@@ -547,9 +547,9 @@ func assertRepeatTag(t *testing.T, out string, tagged, plain []string) {
 // the same day are the same row until one of them is marked.
 func TestCLILsShowsRepeat(t *testing.T) {
 	initStore(t)
-	series := addTask(t, "water the plants", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
-	dated := addTask(t, "ship the thing", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30))
-	bare := addTask(t, "no dates at all", "-s", "ready", "-r", "o/r")
+	series := addTask(t, "water the plants", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
+	dated := addTask(t, "ship the thing", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30))
+	bare := addTask(t, "no dates at all", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "ls", "-r", "o/r")
 	if code != 0 {
@@ -572,8 +572,8 @@ func TestCLITreeShowsRepeat(t *testing.T) {
 	if err := json.Unmarshal([]byte(epic), &e); err != nil {
 		t.Fatalf("parse epic add: %v\n%s", err, epic)
 	}
-	series := addTask(t, "water the plants", "-s", "ready", "-r", "o/r", "-e", e.ID, "--due", dayOffset(t, 30), "--repeat", "daily")
-	dated := addTask(t, "ship the thing", "-s", "ready", "-r", "o/r", "-e", e.ID, "--due", dayOffset(t, 30))
+	series := addTask(t, "water the plants", "--lane", "ready", "-r", "o/r", "-e", e.ID, "--due", dayOffset(t, 30), "--repeat", "daily")
+	dated := addTask(t, "ship the thing", "--lane", "ready", "-r", "o/r", "-e", e.ID, "--due", dayOffset(t, 30))
 
 	out, code := run(t, "ls", "-r", "o/r", "--tree")
 	if code != 0 {
@@ -594,8 +594,8 @@ func TestCLITreeShowsRepeat(t *testing.T) {
 // off: the row it hands you is the row whose close writes another task.
 func TestCLINextAndRevisitShowRepeat(t *testing.T) {
 	initStore(t)
-	series := addTask(t, "water the plants", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
-	dated := addTask(t, "ship the thing", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30))
+	series := addTask(t, "water the plants", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
+	dated := addTask(t, "ship the thing", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30))
 
 	for _, cmd := range []string{"next", "revisit"} {
 		out, code := run(t, cmd, "-r", "o/r")
@@ -614,12 +614,12 @@ func TestCLIBriefBandsShowRepeat(t *testing.T) {
 	initStore(t)
 	// The blocker sits in no band of its own: it is named only by the ← edge of
 	// the rows that wait on it, which the per-row assert must not read as a row.
-	blocker := addTask(t, "upstream answer", "-s", "waiting", "-r", "o/r")
-	lateSeries := addTask(t, "weekly review", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, -1), "--repeat", "weekly")
-	lateOnce := addTask(t, "one-off overdue", "-s", "waiting", "-r", "o/r", "--due", dayOffset(t, -1))
-	nextSeries := addTask(t, "water the plants", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
-	blockedSeries := addTask(t, "monthly rotation", "-s", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "monthly", "--dep", blocker)
-	blockedOnce := addTask(t, "ship the thing", "-s", "ready", "-r", "o/r", "--dep", blocker)
+	blocker := addTask(t, "upstream answer", "--lane", "waiting", "-r", "o/r")
+	lateSeries := addTask(t, "weekly review", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, -1), "--repeat", "weekly")
+	lateOnce := addTask(t, "one-off overdue", "--lane", "waiting", "-r", "o/r", "--due", dayOffset(t, -1))
+	nextSeries := addTask(t, "water the plants", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "daily")
+	blockedSeries := addTask(t, "monthly rotation", "--lane", "ready", "-r", "o/r", "--due", dayOffset(t, 30), "--repeat", "monthly", "--dep", blocker)
+	blockedOnce := addTask(t, "ship the thing", "--lane", "ready", "-r", "o/r", "--dep", blocker)
 
 	out, code := run(t, "brief")
 	if code != 0 {
@@ -644,7 +644,7 @@ func TestRepeatTagFollowsTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("done exit %d: %s", code, out)
 	}
 
-	out, code = run(t, "ls", "-s", "")
+	out, code = run(t, "ls", "--lane", "")
 	if code != 0 {
 		t.Fatalf("ls exit = %d:\n%s", code, out)
 	}
@@ -971,7 +971,7 @@ func TestABindAndCloseCarriesTheWarningsOnTheClosedEnvelope(t *testing.T) {
 	out, code := run(t, "add", "y", "--due", "2026-01-31")
 	id := addedID(t, out, code)
 
-	stdout, se, code := runSplit(t, "set", id, "-s", "done", "--repeat", "every 3 months", "--json")
+	stdout, se, code := runSplit(t, "set", id, "--lane", "done", "--repeat", "every 3 months", "--json")
 	if code != 0 {
 		t.Fatalf("set exit %d: %s%s", code, stdout, se)
 	}

@@ -58,14 +58,14 @@ func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 		return
 	}
 	wID := max(len("ID"), maxLen(cells(tasks, func(t core.Task) string { return t.ID })))
-	wStatus := max(len("STATUS"), maxLen(cells(tasks, func(t core.Task) string { return t.Status })))
+	wLane := max(len("LANE"), maxLen(cells(tasks, func(t core.Task) string { return t.Lane })))
 	lead := func(g string) string {
 		if glyphs == nil {
 			return ""
 		}
 		return g + "  "
 	}
-	fmt.Fprintf(out, "%s%-*s  %-*s  %5s  %s\n", lead(" "), wID, "ID", wStatus, "STATUS", "PRIO", "TITLE")
+	fmt.Fprintf(out, "%s%-*s  %-*s  %5s  %s\n", lead(" "), wID, "ID", wLane, "LANE", "PRIO", "TITLE")
 	for i, t := range tasks {
 		title := t.Title
 		if len(t.Labels) > 0 {
@@ -82,7 +82,7 @@ func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 		if trail != nil && trail[i] != "" {
 			title += "  ← " + trail[i]
 		}
-		fmt.Fprintf(out, "%s%-*s  %-*s  %5d  %s\n", lead(g), wID, t.ID, wStatus, t.Status, t.Priority, title)
+		fmt.Fprintf(out, "%s%-*s  %-*s  %5d  %s\n", lead(g), wID, t.ID, wLane, t.Lane, t.Priority, title)
 	}
 }
 
@@ -108,9 +108,9 @@ func reasonFor(t core.Task) actionReason {
 	if deps == nil {
 		deps = []string{}
 	}
-	// A task is in `next` only when its status is a next-lane and every dep is
+	// A task is in `next` only when its lane is a next-lane and every dep is
 	// done, so the lane qualifies it and its deps are exactly what it satisfied.
-	return actionReason{InNextLane: t.Status, DepsSatisfied: deps}
+	return actionReason{InNextLane: t.Lane, DepsSatisfied: deps}
 }
 
 // emitActionable renders `next` results. In --json / --ndjson it attaches a

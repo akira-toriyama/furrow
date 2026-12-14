@@ -146,7 +146,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	if scope != "" {
 		fmt.Fprintf(out, "repo: %s\n", scope)
 	}
-	// Lanes pad to the longest the board declares, so every band's status
+	// Lanes pad to the longest the board declares, so every band's lane
 	// column lines up and none overflows a guessed width.
 	wLane := maxLen(a.Cfg.Lanes)
 	printBriefDue(a, b, wLane)
@@ -162,7 +162,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// does carry the repeat tag: a rule has no band of its own, and this is the
 	// row a session actually closes.
 	for _, it := range b.Next {
-		row := fmt.Sprintf("  ★ %s  %-*s %s", it.Task.ID, wLane, it.Task.Status, it.Task.Title)
+		row := fmt.Sprintf("  ★ %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
 		fmt.Fprintln(out, withTags(row, repeatTag(&it.Task)))
 	}
 	// What the cap dropped, one row per lane under the picks: the ids stay
@@ -183,7 +183,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	for _, it := range b.Blocked {
 		// The tag sits before the ← edge, as it does on a tree node: the arrow
 		// terminates the row.
-		row := withTags(fmt.Sprintf("  · %s  %-*s %s", it.Task.ID, wLane, it.Task.Status, it.Task.Title), repeatTag(&it.Task))
+		row := withTags(fmt.Sprintf("  · %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title), repeatTag(&it.Task))
 		fmt.Fprintf(out, "%s  ← %s\n", row, strings.Join(it.BlockedBy, ", "))
 	}
 	// The same split as sync's nudge (revisitLine): the task counts (plus the
@@ -271,11 +271,11 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 		}
 		fmt.Fprintf(out, "due (%d%s):\n", b.Due.Total(), scopeNote)
 		for _, it := range b.Due.Overdue {
-			row := fmt.Sprintf("  ! %s  %-*s %s  (overdue %s)", it.Task.ID, wLane, it.Task.Status, it.Task.Title, calendarTime(a, *it.Task.Due))
+			row := fmt.Sprintf("  ! %s  %-*s %s  (overdue %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 		for _, it := range b.Due.Today {
-			row := fmt.Sprintf("  · %s  %-*s %s  (today %s)", it.Task.ID, wLane, it.Task.Status, it.Task.Title, calendarTime(a, *it.Task.Due))
+			row := fmt.Sprintf("  · %s  %-*s %s  (today %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 	}

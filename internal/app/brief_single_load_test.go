@@ -11,7 +11,7 @@ func TestBriefLoadsTheBoardOnce(t *testing.T) {
 	a, spy := spyApp(t)
 	seedForEdit(t, a)
 	for _, title := range []string{"ready one", "ready two"} {
-		if _, err := a.Add(title, AddOpts{Status: "ready", Repos: []string{"me/x"}}); err != nil {
+		if _, err := a.Add(title, AddOpts{Lane: "ready", Repos: []string{"me/x"}}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -10,8 +10,8 @@ import (
 // board-state ERROR: `furrow next` will never hand it out, so its lane is lying.
 func TestLintErrorsReadyTaskWithOpenDep(t *testing.T) {
 	a := newApp()
-	seedTask(t, a, core.Task{ID: "t-work", Status: "ready", Deps: []string{"t-dep"}}, "# work\n")
-	seedTask(t, a, core.Task{ID: "t-dep", Status: "backlog"}, "# dep\n")
+	seedTask(t, a, core.Task{ID: "t-work", Lane: "ready", Deps: []string{"t-dep"}}, "# work\n")
+	seedTask(t, a, core.Task{ID: "t-dep", Lane: "backlog"}, "# dep\n")
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -30,11 +30,11 @@ func TestLintErrorsReadyTaskWithOpenDep(t *testing.T) {
 // is clean.
 func TestLintReadyBlockedQuietWhenParkedOrSatisfied(t *testing.T) {
 	a := newApp()
-	seedTask(t, a, core.Task{ID: "t-parked", Status: "backlog", Deps: []string{"t-open"}}, "# parked\n")
-	seedTask(t, a, core.Task{ID: "t-open", Status: "backlog"}, "# open\n")
+	seedTask(t, a, core.Task{ID: "t-parked", Lane: "backlog", Deps: []string{"t-open"}}, "# parked\n")
+	seedTask(t, a, core.Task{ID: "t-open", Lane: "backlog"}, "# open\n")
 	closed := a.Clock.Now()
-	seedTask(t, a, core.Task{ID: "t-work", Status: "ready", Deps: []string{"t-shipped"}}, "# work\n")
-	seedTask(t, a, core.Task{ID: "t-shipped", Status: "done", Closed: &closed}, "# shipped\n")
+	seedTask(t, a, core.Task{ID: "t-work", Lane: "ready", Deps: []string{"t-shipped"}}, "# work\n")
+	seedTask(t, a, core.Task{ID: "t-shipped", Lane: "done", Closed: &closed}, "# shipped\n")
 
 	ps, err := a.Lint()
 	if err != nil {

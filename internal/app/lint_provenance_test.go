@@ -18,7 +18,7 @@ func TestLintProvenanceMarkers(t *testing.T) {
 	if _, err := a.AddNote(sourced.ID, "source: measured on HEAD, verified by rerun"); err != nil {
 		t.Fatal(err)
 	}
-	parked, _ := a.Add("parked", AddOpts{Status: "icebox"})
+	parked, _ := a.Add("parked", AddOpts{Lane: "icebox"})
 
 	ps, err := a.Lint()
 	if err != nil {

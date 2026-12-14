@@ -12,7 +12,7 @@ import (
 // the derived facts.
 type lsItemView struct {
 	ID         string   `json:"id"`
-	Status     string   `json:"status"`
+	Status     string   `json:"lane"`
 	Actionable bool     `json:"actionable"`
 	BlockedBy  []string `json:"blocked_by"`
 	Container  bool     `json:"container"`
@@ -36,8 +36,8 @@ func lsJSON(t *testing.T, args ...string) []lsItemView {
 // / stuck on every row (the derived facts were tree-only before).
 func TestCLILsDerivedFactsJSON(t *testing.T) {
 	initStore(t)
-	gate := addTask(t, "gate", "-s", "ready")
-	blocked := addTask(t, "waits on gate", "-s", "ready")
+	gate := addTask(t, "gate", "--lane", "ready")
+	blocked := addTask(t, "waits on gate", "--lane", "ready")
 	if _, code := run(t, "dep", blocked, gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
@@ -60,8 +60,8 @@ func TestCLILsDerivedFactsJSON(t *testing.T) {
 // both), which cobra enforces as exit 2.
 func TestCLILsActionableBlockedFilters(t *testing.T) {
 	initStore(t)
-	gate := addTask(t, "gate", "-s", "ready")
-	blocked := addTask(t, "waits on gate", "-s", "ready")
+	gate := addTask(t, "gate", "--lane", "ready")
+	blocked := addTask(t, "waits on gate", "--lane", "ready")
 	if _, code := run(t, "dep", blocked, gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
@@ -86,8 +86,8 @@ func TestCLILsActionableBlockedFilters(t *testing.T) {
 // ★ for an actionable task, · for one that is merely open (blocked).
 func TestCLILsGlyphColumn(t *testing.T) {
 	initStore(t)
-	gate := addTask(t, "gate", "-s", "ready")
-	blocked := addTask(t, "waits on gate", "-s", "ready")
+	gate := addTask(t, "gate", "--lane", "ready")
+	blocked := addTask(t, "waits on gate", "--lane", "ready")
 	if _, code := run(t, "dep", blocked, gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
@@ -109,8 +109,8 @@ func TestCLILsGlyphColumn(t *testing.T) {
 // matched lane.
 func TestCLINextLanesOverride(t *testing.T) {
 	initStore(t)
-	ready := addTask(t, "ready one", "-s", "ready")
-	back := addTask(t, "backlog one", "-s", "backlog")
+	ready := addTask(t, "ready one", "--lane", "ready")
+	back := addTask(t, "backlog one", "--lane", "backlog")
 
 	out, _ := run(t, "next", "--json")
 	if strings.Contains(out, back) {

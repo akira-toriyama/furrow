@@ -100,11 +100,11 @@ func TestIsSortField(t *testing.T) {
 func TestTaskOrderIsTotalAndReproducesCanonicalize(t *testing.T) {
 	lanes := []string{"inbox", "ready", "done"}
 	tasks := []Task{
-		{ID: "t-c", Status: "ready", Priority: 20},
-		{ID: "t-a", Status: "ready", Priority: 20}, // ties t-c on lane AND priority
-		{ID: "t-b", Status: "inbox", Priority: 90},
-		{ID: "t-d", Status: "retired", Priority: 10}, // unknown lane sorts last
-		{ID: "t-e", Status: "ready", Priority: 10},
+		{ID: "t-c", Lane: "ready", Priority: 20},
+		{ID: "t-a", Lane: "ready", Priority: 20}, // ties t-c on lane AND priority
+		{ID: "t-b", Lane: "inbox", Priority: 90},
+		{ID: "t-d", Lane: "retired", Priority: 10}, // unknown lane sorts last
+		{ID: "t-e", Lane: "ready", Priority: 10},
 	}
 	order := TaskOrder(lanes)
 	for i := range tasks {

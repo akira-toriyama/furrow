@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// `set -s done` runs the repeat edits of the SAME write first, so the operator's
+// `set --lane done` runs the repeat edits of the SAME write first, so the operator's
 // explicit intent wins over the rule the task happened to arrive with.
 func TestSetDoneHonorsTheRepeatEditInTheSameWrite(t *testing.T) {
 	done := "done"
@@ -16,7 +16,7 @@ func TestSetDoneHonorsTheRepeatEditInTheSameWrite(t *testing.T) {
 	t.Run("--clear-repeat ends the series instead of handing it on", func(t *testing.T) {
 		a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 		task := mustAddRepeating(t, a, "水やり", "2026-03-01", "monthly", AddOpts{})
-		if _, _, _, err := a.Set(task.ID, SetOpts{Status: &done, ClearRepeat: true}); err != nil {
+		if _, _, _, err := a.Set(task.ID, SetOpts{Lane: &done, ClearRepeat: true}); err != nil {
 			t.Fatal(err)
 		}
 		tasks, err := a.List(QueryOpts{})
@@ -32,7 +32,7 @@ func TestSetDoneHonorsTheRepeatEditInTheSameWrite(t *testing.T) {
 		a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 		task := mustAddRepeating(t, a, "水やり", "2026-03-01", "monthly", AddOpts{})
 		weekly := "weekly"
-		closed, _, _, err := a.Set(task.ID, SetOpts{Status: &done, Repeat: &weekly})
+		closed, _, _, err := a.Set(task.ID, SetOpts{Lane: &done, Repeat: &weekly})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +48,7 @@ func TestSetDoneHonorsTheRepeatEditInTheSameWrite(t *testing.T) {
 	t.Run("an occurrence born beside other edits inherits the edited values", func(t *testing.T) {
 		a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 		task := mustAddRepeating(t, a, "水やり", "2026-03-01", "monthly", AddOpts{})
-		closed, _, _, err := a.Set(task.ID, SetOpts{Status: &done, AddLabels: []string{"chore"}})
+		closed, _, _, err := a.Set(task.ID, SetOpts{Lane: &done, AddLabels: []string{"chore"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestARefusedBatchLeavesNothingBehind(t *testing.T) {
 // never fire: a series with no live occurrence, and nothing to say so.
 func TestAddRefusesARuleOnATaskClosedAtBirth(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
-	if _, err := a.Add("x", AddOpts{Status: a.Cfg.DoneLane, Due: "2026-03-01", Repeat: "monthly"}); err == nil {
+	if _, err := a.Add("x", AddOpts{Lane: a.Cfg.DoneLane, Due: "2026-03-01", Repeat: "monthly"}); err == nil {
 		t.Error("a rule was parked on a task that can never fire it")
 	}
 }
@@ -164,7 +164,7 @@ func TestBatchSetToDoneReportsEverySeries(t *testing.T) {
 		ids = append(ids, mustAddRepeating(t, a, "chore", "2026-03-01", "monthly", AddOpts{}).ID)
 	}
 	done := a.Cfg.DoneLane
-	_, reps, err := a.SetMany(ids, SetOpts{Status: &done})
+	_, reps, err := a.SetMany(ids, SetOpts{Lane: &done})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestBatchSetToDoneReportsEverySeries(t *testing.T) {
 }
 
 // A closed task can never be closed again, so a rule on it could never fire —
-// the state `add -s done --repeat` refuses, reached the other way round.
+// the state `add --lane done --repeat` refuses, reached the other way round.
 func TestSetRefusesARuleOnAnAlreadyClosedTask(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
 	task, err := a.Add("x", AddOpts{Due: "2026-03-01"})
@@ -195,7 +195,7 @@ func TestSetRefusesARuleOnAnAlreadyClosedTask(t *testing.T) {
 	}
 	// The same edit WITH a reopen is the supported way round.
 	lane := a.Cfg.DefaultLane
-	if _, _, _, err := a.Set(task.ID, SetOpts{Status: &lane, Repeat: &rule}); err != nil {
+	if _, _, _, err := a.Set(task.ID, SetOpts{Lane: &lane, Repeat: &rule}); err != nil {
 		t.Errorf("reopening and binding in one write was refused: %v", err)
 	}
 }
@@ -233,8 +233,8 @@ func TestACloseRefusesTheBindDoorsFourShapes(t *testing.T) {
 			if len(tasks) != 1 {
 				t.Fatalf("%d tasks after a refused close, want the original 1", len(tasks))
 			}
-			if tasks[0].Status == a.Cfg.DoneLane || tasks[0].Repeat != rule {
-				t.Errorf("task = {status %q, repeat %q}, want it open and still carrying %q", tasks[0].Status, tasks[0].Repeat, rule)
+			if tasks[0].Lane == a.Cfg.DoneLane || tasks[0].Repeat != rule {
+				t.Errorf("task = {lane %q, repeat %q}, want it open and still carrying %q", tasks[0].Lane, tasks[0].Repeat, rule)
 			}
 
 			ps, err := a.Lint()
@@ -352,7 +352,7 @@ func TestAnOperatorsOwnLeadingLinkSurvives(t *testing.T) {
 	}
 }
 
-// Only a TRANSITION into the done lane advances a series. `set <closed-id> -s
+// Only a TRANSITION into the done lane advances a series. `set <closed-id> --lane
 // done --repeat X` would otherwise arm a rule and spend it in the same write,
 // minting a fresh occurrence on every invocation.
 func TestReArmingAClosedTaskDoesNotMint(t *testing.T) {
@@ -366,7 +366,7 @@ func TestReArmingAClosedTaskDoesNotMint(t *testing.T) {
 	}
 	done, rule := a.Cfg.DoneLane, "monthly"
 	for i := 0; i < 3; i++ {
-		if _, _, _, err := a.Set(task.ID, SetOpts{Status: &done, Repeat: &rule}); err == nil {
+		if _, _, _, err := a.Set(task.ID, SetOpts{Lane: &done, Repeat: &rule}); err == nil {
 			t.Fatalf("attempt %d: arming a closed task was accepted", i+1)
 		}
 	}
@@ -410,7 +410,7 @@ func TestAOccurrenceIsAppendedToTheDefaultLane(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pred := mustAddRepeating(t, a, "水やり", "2026-03-01", "daily", AddOpts{Status: "ready"})
+	pred := mustAddRepeating(t, a, "水やり", "2026-03-01", "daily", AddOpts{Lane: "ready"})
 	if pred.Priority != a.Cfg.PriorityDefault {
 		t.Fatalf("predecessor priority = %d, want the head of its own lane (%d)", pred.Priority, a.Cfg.PriorityDefault)
 	}
@@ -424,14 +424,14 @@ func TestAOccurrenceIsAppendedToTheDefaultLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantPrio := a.Cfg.PriorityDefault + 2*a.Cfg.PriorityStep // after P1 and P2
-	if succ.Status != a.Cfg.DefaultLane || succ.Priority != wantPrio {
+	if succ.Lane != a.Cfg.DefaultLane || succ.Priority != wantPrio {
 		t.Errorf("occurrence = %s/%d, want appended to %s at %d (not the predecessor's %d)",
-			succ.Status, succ.Priority, a.Cfg.DefaultLane, wantPrio, closed.Priority)
+			succ.Lane, succ.Priority, a.Cfg.DefaultLane, wantPrio, closed.Priority)
 	}
 
 	t.Run("a batch appends each occurrence in turn", func(t *testing.T) {
-		x := mustAddRepeating(t, a, "x", "2026-03-01", "daily", AddOpts{Status: "ready"})
-		y := mustAddRepeating(t, a, "y", "2026-03-01", "daily", AddOpts{Status: "ready"})
+		x := mustAddRepeating(t, a, "x", "2026-03-01", "daily", AddOpts{Lane: "ready"})
+		y := mustAddRepeating(t, a, "y", "2026-03-01", "daily", AddOpts{Lane: "ready"})
 		_, reps, err := a.moveMany([]string{x.ID, y.ID}, a.Cfg.DoneLane, "")
 		if err != nil {
 			t.Fatal(err)

@@ -195,7 +195,7 @@ func TestEpicSearchRefusalsExit2(t *testing.T) {
 		{"epic", "search", "  "},
 		{"epic", "search", "--regex", "a*"},
 		{"epic", "search", "--regex", "("},
-		{"epic", "search", "x", "-s", "backlog"},
+		{"epic", "search", "x", "--lane", "backlog"},
 		{"epic", "search", "x", "-q", "is:open"},
 		{"epic", "search", "x", "--archived"},
 	} {

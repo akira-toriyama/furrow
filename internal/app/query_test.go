@@ -54,15 +54,15 @@ func dateFixtureApp(t *testing.T) (*App, *fixedClock) {
 	a := newApp()
 	clk := a.Clock.(*fixedClock)
 	clk.t = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	mustAdd(t, a, "old", AddOpts{Status: "ready"})
+	mustAdd(t, a, "old", AddOpts{Lane: "ready"})
 	clk.t = clk.t.AddDate(0, 0, 10) // 2026-06-11 12:00
-	mustAdd(t, a, "mid", AddOpts{Status: "ready"})
-	closer := mustAdd(t, a, "closer", AddOpts{Status: "ready"})
+	mustAdd(t, a, "mid", AddOpts{Lane: "ready"})
+	closer := mustAdd(t, a, "closer", AddOpts{Lane: "ready"})
 	if _, err := a.Done(closer.ID); err != nil {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.AddDate(0, 0, 30) // 2026-07-11 12:00 = now
-	mustAdd(t, a, "fresh", AddOpts{Status: "ready"})
+	mustAdd(t, a, "fresh", AddOpts{Lane: "ready"})
 	return a, clk
 }
 
@@ -335,13 +335,13 @@ func (c *countingStore) LoadBody(id string) (string, error) {
 // and each body is read at most once per query run.
 func TestQueryBodyLoadIsLazy(t *testing.T) {
 	a := newApp()
-	mustAdd(t, a, "needle title", AddOpts{Status: "ready"})
-	mustAdd(t, a, "other", AddOpts{Status: "ready"})
+	mustAdd(t, a, "needle title", AddOpts{Lane: "ready"})
+	mustAdd(t, a, "other", AddOpts{Lane: "ready"})
 	mustAdd(t, a, "third", AddOpts{})
 	cs := &countingStore{Store: a.Store}
 	a.Store = cs
 
-	if _, err := a.List(QueryOpts{Query: "status:ready is:open no:value"}); err != nil {
+	if _, err := a.List(QueryOpts{Query: "lane:ready is:open no:value"}); err != nil {
 		t.Fatal(err)
 	}
 	if cs.loads != 0 {
@@ -399,7 +399,7 @@ func TestQueryErrors(t *testing.T) {
 // bar as the parser itself.
 func FuzzCompileQuery(f *testing.F) {
 	for _, s := range []string{
-		"", "status:ready", "is:stale", "updated:>=-2w", "created:2026-07-01..2026-07-15",
+		"", "lane:ready", "is:stale", "updated:>=-2w", "created:2026-07-01..2026-07-15",
 		"closed:<-30d", "reviewed:*..-1d", "blocks:t-x", "depends-on:t-1,t-2",
 		"child-of:t-y", "body:needle", "has:body", `title:'Bug fix'`, "needle",
 		"value:>=4 -label:a,b", "updated:..", "created:-0d", "updated:+1w",
@@ -409,7 +409,7 @@ func FuzzCompileQuery(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		a := newApp()
-		if _, err := a.Add("seed", AddOpts{Status: "ready"}); err != nil {
+		if _, err := a.Add("seed", AddOpts{Lane: "ready"}); err != nil {
 			t.Skip()
 		}
 		idx, err := a.load()
@@ -533,11 +533,11 @@ func TestQueryErrorDetailsCarryPosition(t *testing.T) {
 		term string
 		off  int
 	}{
-		{"status:ready value:..", "value:..", 13}, // parse fault
-		{"status:ready :foo", ":foo", 13},         // empty field = parse fault
-		{"is:open updatd:>=4", "updatd:>=4", 8},   // unknown field (bind)
-		{"is:opeen", "is:opeen", 0},               // unknown flag (bind)
-		{"is:open -title:>x", "-title:>x", 8},     // type fault (bind)
+		{"lane:ready value:..", "value:..", 11}, // parse fault
+		{"lane:ready :foo", ":foo", 11},         // empty field = parse fault
+		{"is:open updatd:>=4", "updatd:>=4", 8}, // unknown field (bind)
+		{"is:opeen", "is:opeen", 0},             // unknown flag (bind)
+		{"is:open -title:>x", "-title:>x", 8},   // type fault (bind)
 		// The value-type faults carried no details at all (README promised
 		// "every fault"): a non-number, a bad range end, a malformed date, a
 		// bare relative offset, a comparison on an equality field.
@@ -546,7 +546,7 @@ func TestQueryErrorDetailsCarryPosition(t *testing.T) {
 		{"is:open created:2026-13-01", "created:2026-13-01", 8},
 		{"is:open updated:-2w", "updated:-2w", 8},
 		{"is:open due:*..nope", "due:*..nope", 8},
-		{"is:open status:>x", "status:>x", 8},
+		{"is:open lane:>x", "lane:>x", 8},
 	}
 	for _, tc := range cases {
 		ce := qErr(t, a, tc.q)
@@ -610,7 +610,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	}
 	// The suffix holds an 'o', which the id alphabet lacks, so it never
 	// collides with a generated id.
-	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Status: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Anchor: "e-ghost1", Body: core.BodyPath("t-carro")})
+	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Lane: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Anchor: "e-ghost1", Body: core.BodyPath("t-carro")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
@@ -649,7 +649,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if idx, err = a.load(); err != nil {
 		t.Fatal(err)
 	}
-	idx.Add(core.Task{ID: "t-ghosto", Title: "points at a title fragment", Status: "ready", Priority: 120, Epic: "ghost1", Body: core.BodyPath("t-ghosto")})
+	idx.Add(core.Task{ID: "t-ghosto", Title: "points at a title fragment", Lane: "ready", Priority: 120, Epic: "ghost1", Body: core.BodyPath("t-ghosto")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +668,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if idx, err = a.load(); err != nil {
 		t.Fatal(err)
 	}
-	idx.Add(core.Task{ID: "t-corro", Title: "corrupt pointer", Status: "ready", Priority: 110, Epic: "会場", Body: core.BodyPath("t-corro")})
+	idx.Add(core.Task{ID: "t-corro", Title: "corrupt pointer", Lane: "ready", Priority: 110, Epic: "会場", Body: core.BodyPath("t-corro")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}

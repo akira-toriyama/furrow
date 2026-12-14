@@ -16,8 +16,8 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	a := newRepeatApp(defaultNow)
 	eid := mustEpic(t, a, "box", EpicAddOpts{})
 	chore := mustAddRepeating(t, a, "daily chore", "2026-06-26", "daily", AddOpts{Epic: eid})
-	plain := mustAdd(t, a, "plain member", AddOpts{Epic: eid, Status: "ready"})
-	parked := mustAdd(t, a, "parked member", AddOpts{Epic: eid, Status: "icebox"})
+	plain := mustAdd(t, a, "plain member", AddOpts{Epic: eid, Lane: "ready"})
+	parked := mustAdd(t, a, "parked member", AddOpts{Epic: eid, Lane: "icebox"})
 	shut := mustAdd(t, a, "finished member", AddOpts{Epic: eid})
 	if _, err := a.Done(shut.ID); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	if m, ok := byID[chore.ID]; !ok || m.Repeat != "FREQ=DAILY" {
 		t.Errorf("repeating member = %+v (present=%v), want its rule carried — it is the one the disclosure calls out", m, ok)
 	}
-	if m, ok := byID[plain.ID]; !ok || m.Repeat != "" || m.Status != "ready" {
+	if m, ok := byID[plain.ID]; !ok || m.Repeat != "" || m.Lane != "ready" {
 		t.Errorf("plain member = %+v (present=%v), want repeat \"\" and its lane", m, ok)
 	}
 

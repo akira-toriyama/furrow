@@ -22,7 +22,7 @@ func sampleTask() *Task {
 	vi := func(n int) *int { return &n }
 	tp := func(t time.Time) *time.Time { return &t }
 	return &Task{
-		ID: "t-0001", Title: "畝を一本進める <b>&amp;</b> 完了", Status: "in-progress",
+		ID: "t-0001", Title: "畝を一本進める <b>&amp;</b> 完了", Lane: "in-progress",
 		Priority: 110, Value: vi(4), Effort: vi(2),
 		Labels:    []string{"zmk", "canon", "zmk"},                                                    // unsorted + duplicated
 		Repos:     []string{"akira-toriyama/furrow", "akira-toriyama/chord", "akira-toriyama/furrow"}, // unsorted + duplicated
@@ -127,7 +127,7 @@ func TestUnmarshalTaskRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != orig.ID || got.Title != orig.Title || got.Status != orig.Status {
+	if got.ID != orig.ID || got.Title != orig.Title || got.Lane != orig.Lane {
 		t.Errorf("round-trip lost scalar fields: got %+v", got)
 	}
 	if got.Value == nil || *got.Value != 4 || got.Effort == nil || *got.Effort != 2 {
@@ -157,7 +157,7 @@ func TestUnmarshalTaskRejectsGarbage(t *testing.T) {
 func TestMarshalTaskFillsNilSlices(t *testing.T) {
 	epoch := time.Unix(0, 0).UTC()
 	bare := &Task{
-		ID: "t-bare", Title: "bare", Status: "ready", Priority: 10,
+		ID: "t-bare", Title: "bare", Lane: "ready", Priority: 10,
 		Created: epoch, Updated: epoch, Body: BodyPath("t-bare"),
 		// Labels, Deps, Refs, Checklist deliberately left nil.
 	}
@@ -185,7 +185,7 @@ func TestMarshalTaskNormalizesTimestamps(t *testing.T) {
 	// 2026-06-02 10:02:03.5 +09:00 == 2026-06-02T01:02:03Z once UTC + truncated.
 	ts := time.Date(2026, 6, 2, 10, 2, 3, 500_000_000, jst)
 	tk := &Task{
-		ID: "t-ts", Title: "ts", Status: "ready", Priority: 10,
+		ID: "t-ts", Title: "ts", Lane: "ready", Priority: 10,
 		Created: ts, Updated: ts, Body: BodyPath("t-ts"),
 	}
 	got, err := MarshalTask(tk)
@@ -206,7 +206,7 @@ func TestMarshalTaskNormalizesTimestamps(t *testing.T) {
 func TestCloneTaskSharesNothing(t *testing.T) {
 	due := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	v := 3
-	src, err := UnmarshalTask([]byte(`{"id":"t-00001","title":"x","status":"inbox","priority":10,"labels":["a"],"deps":["t-00002"],"checklist":[{"text":"one","done":false}],"value":3,"due":"2026-03-01T00:00:00Z","repeat_anchor":"2026-03-01T00:00:00Z","future_key":{"k":1}}`))
+	src, err := UnmarshalTask([]byte(`{"id":"t-00001","title":"x","lane":"inbox","priority":10,"labels":["a"],"deps":["t-00002"],"checklist":[{"text":"one","done":false}],"value":3,"due":"2026-03-01T00:00:00Z","repeat_anchor":"2026-03-01T00:00:00Z","future_key":{"k":1}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

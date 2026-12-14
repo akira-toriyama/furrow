@@ -13,9 +13,9 @@ import (
 // and marker-free titles stay quiet. Off by default: furrow ships no wording.
 func TestLintTitleScopeMarker(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 16, 3, 0, 0, 0, time.UTC))
-	hit, _ := a.Add("fix X (残り: docs のみ)", AddOpts{Status: "ready"})
-	a.Add("plain title", AddOpts{Status: "ready"}) //nolint:errcheck // asserted via lint
-	parked, _ := a.Add("park (残り: y)", AddOpts{Status: "ready"})
+	hit, _ := a.Add("fix X (残り: docs のみ)", AddOpts{Lane: "ready"})
+	a.Add("plain title", AddOpts{Lane: "ready"}) //nolint:errcheck // asserted via lint
+	parked, _ := a.Add("park (残り: y)", AddOpts{Lane: "ready"})
 	a.Move(parked.ID, "icebox") //nolint:errcheck // terminal tasks are exempt
 
 	ps, err := a.Lint()
