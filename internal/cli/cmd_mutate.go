@@ -286,8 +286,8 @@ func newDoneCmd() *cobra.Command {
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters: -q (the ls/next typed query, same grammar), -l, and -r, which AND\n" +
 			"together under the board scope exactly as in ls, and --all-repos, which\n" +
-			"lifts that scope — so `furrow ls <flags>` previews precisely what `furrow\n" +
-			"done <flags>` would close. A selection and\n" +
+			"lifts that scope. A selection has no open-only default, so `furrow ls --all\n" +
+			"<flags>` lists precisely what `furrow done <flags>` matches. A selection and\n" +
 			"an id list refuse to combine (exit 2). A selection only PREVIEWS the\n" +
 			"matched tasks until --yes (the archive/tidy destructive-op guard; the\n" +
 			"next paragraph), the close itself is the same single all-or-nothing\n" +

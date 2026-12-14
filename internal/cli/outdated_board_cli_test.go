@@ -173,7 +173,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 	// One command later every read answers, in today's spelling.
 	mustRun(t, "upgrade", "--yes")
 	var rows []map[string]any
-	if err := json.Unmarshal([]byte(mustRun(t, "ls", "--all-repos", "--json")), &rows); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "ls", "--all", "--all-repos", "--json")), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) == 0 {

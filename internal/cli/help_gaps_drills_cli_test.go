@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -37,15 +36,5 @@ func TestSetDueWithRepeatReanchorsTheSeries(t *testing.T) {
 	}
 	if !endOfLocalDay(t, task.RepeatAnchor, 2026, 3, 9) {
 		t.Errorf("--due alone must not move the anchor: %q", task.RepeatAnchor)
-	}
-}
-
-// reschedule drill #3: `ls --all` is exit 2, and the error now names the
-// two caps a caller lifts instead.
-func TestLsUnknownAllFlagNamesTheEscapes(t *testing.T) {
-	initStore(t)
-	fe, _ := runErr(t, "ls", "--all")
-	if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "-n 0") || !strings.Contains(fe.Msg, "--all-repos") {
-		t.Fatalf("want exit 2 naming -n 0 and --all-repos, got %+v", fe)
 	}
 }

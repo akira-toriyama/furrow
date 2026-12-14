@@ -265,7 +265,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 	if strings.Join(envs[0].Changed, ",") != "follows" || envs[0].After.Due == "" {
 		t.Errorf("clear-follows envelope = %+v", envs[0])
 	}
-	if ls := mustRun(t, "ls", "-q", "follows:"+epic, "--all-repos", "-n", "0"); strings.Contains(ls, follower) || strings.Contains(ls, cross) {
+	if ls := mustRun(t, "ls", "--all", "-q", "follows:"+epic, "--all-repos", "-n", "0"); strings.Contains(ls, follower) || strings.Contains(ls, cross) {
 		t.Errorf("both pointers should be gone:\n%s", ls)
 	}
 }
@@ -276,7 +276,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 func TestAnchorSelectorsAndRows(t *testing.T) {
 	epic, follower, cross, fixed, done := anchorBoard(t)
 	mustRun(t, "epic", "activate", epic)
-	following := mustRun(t, "ls", "-q", "follows:"+epic, "--all-repos", "-n", "0")
+	following := mustRun(t, "ls", "--all", "-q", "follows:"+epic, "--all-repos", "-n", "0")
 	for _, id := range []string{follower, cross, done} {
 		if !strings.Contains(following, id) {
 			t.Errorf("follows:%s lacks %s:\n%s", epic, id, following)
@@ -287,17 +287,17 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 	}
 	// The drill's exact miss (t-5mcm): a unique title substring resolves as -e
 	// resolves it — the same rows, not 0 rows at exit 0.
-	if bySub := mustRun(t, "ls", "-q", "follows:会場", "--all-repos", "-n", "0"); bySub != following {
+	if bySub := mustRun(t, "ls", "--all", "-q", "follows:会場", "--all-repos", "-n", "0"); bySub != following {
 		t.Errorf("follows:会場 should list what follows:%s lists:\n%s\n---\n%s", epic, bySub, following)
 	}
 	if fe, _ := runErr(t, "ls", "-q", "follows:e-nope0"); fe == nil || fe.Code != 2 || fe.Kind != "epic-not-found" || len(fe.Candidates) == 0 {
 		t.Errorf("follows: on an unknown box is exit 2 epic-not-found with candidates: %+v", fe)
 	}
-	fixedRows := mustRun(t, "ls", "-q", "has:due no:follows", "--all-repos", "-n", "0")
+	fixedRows := mustRun(t, "ls", "--all", "-q", "has:due no:follows", "--all-repos", "-n", "0")
 	if !strings.Contains(fixedRows, fixed) || strings.Contains(fixedRows, follower) {
 		t.Errorf("has:due no:follows is the fixed side:\n%s", fixedRows)
 	}
-	if rows := mustRun(t, "ls", "-q", "has:follows", "--all-repos", "-n", "0"); !strings.Contains(rows, cross) || strings.Contains(rows, fixed) {
+	if rows := mustRun(t, "ls", "--all", "-q", "has:follows", "--all-repos", "-n", "0"); !strings.Contains(rows, cross) || strings.Contains(rows, fixed) {
 		t.Errorf("has:follows:\n%s", rows)
 	}
 	if fe, _ := runErr(t, "ls", "-q", "follows:>=2026"); fe == nil || fe.Code != 2 {

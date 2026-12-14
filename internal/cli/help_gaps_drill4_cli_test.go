@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,28 +52,37 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	}
 }
 
-// reschedule #2: with no --lane, ls lists every lane — done and the terminal
-// lanes included.
-func TestLsHelpSaysTheDefaultSpansEveryLane(t *testing.T) {
+// reschedule #2, as v11 answers it: with no --lane, ls lists every lane's open
+// tasks — the parked lanes included, the closed ones behind --all — and the
+// help says so.
+func TestLsHelpSaysWhatTheDefaultLists(t *testing.T) {
 	initStore(t)
 	shipped := addTask(t, "shipped")
 	mustRun(t, "done", shipped)
 	addTask(t, "parked", "--lane", "icebox")
-	var rows []struct {
-		Status string `json:"lane"`
+	lanesOf := func(args ...string) string {
+		t.Helper()
+		var rows []struct {
+			Lane string `json:"lane"`
+		}
+		if err := json.Unmarshal([]byte(mustRun(t, append([]string{"--json", "ls"}, args...)...)), &rows); err != nil {
+			t.Fatal(err)
+		}
+		var lanes []string
+		for _, r := range rows {
+			lanes = append(lanes, r.Lane)
+		}
+		slices.Sort(lanes)
+		return strings.Join(lanes, ",")
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "ls")), &rows); err != nil {
-		t.Fatal(err)
+	if got := lanesOf(); got != "icebox" {
+		t.Errorf("bare ls = %q, want the icebox row alone", got)
 	}
-	lanes := map[string]bool{}
-	for _, r := range rows {
-		lanes[r.Status] = true
+	if got := lanesOf("--all"); got != "done,icebox" {
+		t.Errorf("ls --all = %q, want the done row and the icebox row", got)
 	}
-	if len(rows) != 2 || !lanes["done"] || !lanes["icebox"] {
-		t.Errorf("bare ls = %v, want the done row and the icebox row", rows)
-	}
-	if help, _ := run(t, "ls", "--help"); !strings.Contains(help, "done and the terminal lanes included") {
-		t.Errorf("ls --help does not say the default spans every lane")
+	if help, _ := run(t, "ls", "--help"); !strings.Contains(help, "the parked lanes included") || !strings.Contains(help, "--all adds the closed tasks") {
+		t.Errorf("ls --help does not say what the default lists")
 	}
 }
 
