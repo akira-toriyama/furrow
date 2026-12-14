@@ -35,7 +35,7 @@ user-level config.
 - **`furrow --help` is the agent contract** (`newRootCmd`'s `Long` in
   `internal/cli/root.go`): owned shards vs. free bodies, the error envelope
   (branch on `kind` and `retryable`, never on the message or exit code),
-  JSON cardinality, `session-busy`, destructive previews, the schema gates
+  JSON cardinality, `board-busy`, destructive previews, the schema gates
   and the `upgrade` flag day. Each command's own contract is
   `furrow <cmd> --help`. This file holds only the rules for CHANGING furrow.
 - furrow is **non-interactive by default**; the front-end (ridge, a TUI) is
@@ -96,7 +96,7 @@ Consult before adding behavior; keep terms consistent with them: [docs/architect
 
 ### Layer rules (the spine)
 `internal/core` is **pure** (stdlib only — no cobra, os, or filepath).
-Ports (`Store`, `Clock`, `SessionRegistry`) are interfaces **defined in core**;
+Ports (`Store`, `Clock`) are interfaces **defined in core**;
 `internal/store/fsstore` is the **only** package that loads the store or writes its files;
 `internal/store/memstore` is its in-memory twin for tests. `internal/cli` is the
 only presentation layer and mutates **only** through `internal/app.App` (the
@@ -141,9 +141,9 @@ are `[lanes]`, `[next]`, `[priority]`, `[ids]`, `[labels]`,
 `[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`, `[alias]`,
 and the top-level `mode` and `default_repo` — the repo-root `config.toml` (which `furrow init` writes
 and check.sh diffs byte-for-byte) is the canonical annotated copy; read it rather
-than trusting a prose list here. The session write guard's `[session]`
-is the USER-LEVEL config's, per machine (repo-root `config.global.toml` is its
-annotated copy). **The board's own `default_repo` is the FALLBACK scope**
+than trusting a prose list here. The USER-LEVEL config holds the per-machine
+`[[board]]` entries (repo-root `config.global.toml` is its annotated copy).
+**The board's own `default_repo` is the FALLBACK scope**
 (docs/architecture.md's "Scope vs store"); deriving a repo from the checkout is
 `internal/app`'s job.
 

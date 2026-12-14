@@ -33,6 +33,11 @@ contract plus `--json` on the read commands. Its rules (shards are furrow's to
 write, bodies are yours) are README's
 [Claude Code / agent integration](../README.md#claude-code--agent-integration).
 
+### No session guard
+furrow does not look at other sessions on the machine before a write (it did
+until v11, under Claude Code). — *Two writers undoing each other is what
+[the board lock](architecture.md#the-board-lock) prevents, for every writer.*
+
 ### No GitHub Issue sync
 furrow does not sync to, mirror, or import from GitHub Issues. furrow is an
 **alternative** to Issues, not a mirror of them. — *Issues are **public**, mix

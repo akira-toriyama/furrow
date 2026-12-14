@@ -316,7 +316,6 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`done`** — **this is what advances a recurring task**: the next occurrence is written in the same all-or-nothing write, so exactly one live task carries a series (`set --repeat` refuses a rule above or below the open task that already holds it in the same chain of occurrences, and lint's `repeat-fork` reports the second carriers no write sees — `furrow set --help` names them); `--note` folds the closing word into every closed body; `furrow done --help`.
 - **`--expect-updated <rfc3339>`** (every writer whose `--help` lists it, one entity at a time) — the **stale-read guard**: when someone else wrote since your read, the mutation still goes through but says so (`stale_read {expected, actual}` plus a stderr note) — a warning, not an optimistic-lock refusal; `expectUpdatedFlag` in `internal/cli/cmd_mutate.go`.
 - **Writes take turns** — two furrow writes to one board on one machine run one after the other (a per-board lock the operating system releases with the process: no lock file, nothing to clear after a crash), so neither undoes the other; reads never wait. A turn not reached in 30s is exit 3, kind `board-busy`, `retryable` — nothing was written, re-run. Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-board-lock).
-- **The session write guard** (task and epic writes, under Claude Code only) — a write touching a repo an **earlier-started** Claude Code session on this machine sits in is **refused** while that session is working (exit 2, kind `session-busy`; the escape is `add --draft`, never a force flag) and goes **through with a warning** (`session_warn`) once it is idle; the per-machine mode is `[session].guard` in the [user-level config](#user-level-config-no-per-repo-file). Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-session-write-guard).
 - **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `furrow move --help`.
 - **`reorder`** — an absolute priority, or `--before`/`--after <id>` beside a lane-mate; an exhausted gap respaces the lane in the same write, reported in `renumbered` without advancing the neighbours' `updated`; `furrow reorder --help`.
 - **`value` / `effort`** — a coarse 1..5 estimate; an out-of-range score clamps **and is signaled**, so an explicit arg is never silently rounded, and `--clear` unsets; `furrow value --help`.
@@ -408,13 +407,11 @@ writes a bare directory name into `repos`; when it cannot, `add` creates drafts
 is the one-off env form ([Discovery precedence](#discovery-precedence)); a job
 with no meaningful cwd wants `FURROW_DIR` ([docs/scheduling.md](docs/scheduling.md)).
 
-Two settings belong here rather than in the board's committed `config.toml`,
-because they are this machine's choice: **`autocommit = true`** git-commits the board's
+One setting belongs here rather than in the board's committed `config.toml`,
+because it is this machine's choice: **`autocommit = true`** git-commits the board's
 `.furrow/` after every mutating command — best-effort, never pushing, keyed by
 the **store** rather than the scope (`App.AutoCommitFlush`,
-`app.applyStoreAutoCommit`; `furrow board` reports `autocommit: on`) — and
-**`[session]`** sets the [session write guard](docs/architecture.md#the-session-write-guard)'s
-mode, whose behaviour is its bullet in [Command notes](#command-notes).
+`app.applyStoreAutoCommit`; `furrow board` reports `autocommit: on`).
 
 ### Per-repo pointer
 
@@ -625,9 +622,7 @@ The full annotated reference is the repo-root [`config.toml`](config.toml) — t
 **canonical copy**, byte-for-byte what `furrow init` writes (check.sh and CI
 diff the two). The sections: `[lanes]`, `[next]`, `[priority]`, `[ids]`,
 `[labels]`, `[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`, `[alias]`,
-plus the top-level `mode` and `default_repo` (the session write guard's
-`[session]` is the **user-level** config's — see
-[User-level config](#user-level-config-no-per-repo-file)).
+plus the top-level `mode` and `default_repo`.
 
 A board `[alias]` names a frequent command string that `furrow <name> <extra args>` expands git-style; a builtin always wins (`furrow lint` warns `alias-shadow`), and global flags go *after* the alias (`furrow triage --json`) — `expandAlias` in `internal/cli/root.go`.
 

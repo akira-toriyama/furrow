@@ -96,16 +96,13 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 }
 
 // ConfigSetUser sets one key of the user-level config
-// (~/.config/furrow/config.toml): a key of its own sections (`session.guard`,
-// `session.busy_seconds` — config.UserKeys, edited like a board section) or
-// a key of a [[board]] entry (config.UserEntryKeys). For an entry, boardRef
-// picks it — the epic-ref contract carried over: exact path/scope, else
-// unique substring over both, else exit 2 with the entry paths in candidates;
-// with exactly one entry the ref may be omitted — and a ref beside a
-// section key is exit 2 (it names no entry). Entry CREATION is deliberately
-// out of scope (`config init` and the operator's editor own the file's
-// shape; the writer edits what exists), while a missing [session] section is
-// appended, as a missing board section is. Package-level, not a method: the
+// (~/.config/furrow/config.toml): a key of a [[board]] entry
+// (config.UserEntryKeys). boardRef picks the entry — the epic-ref contract
+// carried over: exact path/scope, else unique substring over both, else exit
+// 2 with the entry paths in candidates; with exactly one entry the ref may
+// be omitted. Entry CREATION is deliberately out of scope (`config init` and
+// the operator's editor own the file's shape; the writer edits what exists).
+// Package-level, not a method: the
 // user config exists independent of any resolved board, exactly like
 // GlobalConfigPath/InitGlobalConfig.
 func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
@@ -125,43 +122,23 @@ func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
 	if err != nil {
 		return nil, core.Validationf("config", "%s does not parse strictly — fix it before writing through it: %v", path, err)
 	}
-	var res config.SetResult
-	var typed any
-	var baseline string
-	if k, name, ok := config.ResolveKey(config.UserKeys(), dotted); ok {
-		if boardRef != "" {
-			return nil, core.Validationf("config", "%s is a key of the user config's own [%s] section, not of a [[board]] entry — drop --board", dotted, k.Section)
-		}
-		if typed, err = config.ParseCLIValue(k, value); err != nil {
-			return nil, core.Validationf("config", "%s: %v", dotted, err)
-		}
-		if res, err = config.SetInSection(string(data), k.Section, name, config.RenderTOMLValue(typed)); err != nil {
-			return nil, core.Validationf("config", "%s: %v", path, err)
-		}
-		baseline = config.UnsetInSection(string(data), k.Section, name)
-	} else {
-		k, name, ok := config.ResolveKey(config.UserEntryKeys(), dotted)
-		if !ok {
-			// With --board the key can only be an entry's: the [session] keys
-			// are not candidates (the help says the two never combine).
-			keys := config.UserEntryKeys()
-			if boardRef == "" {
-				keys = append(config.UserKeys(), keys...)
-			}
-			return nil, unknownConfigKeyErr(dotted, keys)
-		}
-		idx, err := resolveUserBoard(entries, boardRef, path)
-		if err != nil {
-			return nil, err
-		}
-		if typed, err = config.ParseCLIValue(k, value); err != nil {
-			return nil, core.Validationf("config", "%s: %v", dotted, err)
-		}
-		if res, err = config.SetInArrayTable(string(data), "board", idx, name, config.RenderTOMLValue(typed)); err != nil {
-			return nil, core.Validationf("config", "%s: %v", path, err)
-		}
-		baseline = config.UnsetInArrayTable(string(data), "board", idx)(name)
+	k, name, ok := config.ResolveKey(config.UserEntryKeys(), dotted)
+	if !ok {
+		return nil, unknownConfigKeyErr(dotted, config.UserEntryKeys())
 	}
+	idx, err := resolveUserBoard(entries, boardRef, path)
+	if err != nil {
+		return nil, err
+	}
+	typed, err := config.ParseCLIValue(k, value)
+	if err != nil {
+		return nil, core.Validationf("config", "%s: %v", dotted, err)
+	}
+	res, err := config.SetInArrayTable(string(data), "board", idx, name, config.RenderTOMLValue(typed))
+	if err != nil {
+		return nil, core.Validationf("config", "%s: %v", path, err)
+	}
+	baseline := config.UnsetInArrayTable(string(data), "board", idx)(name)
 	if err := guardConfigRegression(path, []byte(baseline), []byte(res.Doc), userWarnings); err != nil {
 		return nil, err
 	}
@@ -196,7 +173,7 @@ func userWarnings(data []byte, path string) ([]string, error) {
 // instead of a note in some later lint. The baseline is the document minus
 // the key, not the document as it was, because a key whose current value is
 // already clamped carried its warning before the edit too, and "no new
-// warning" let `session.guard bogus` through as "unchanged" when the file
+// warning" let a bogus value through as "unchanged" when the file
 // already said bogus. Warnings are compared with line numbers stripped, since
 // an insertion shifts every line below it.
 //
@@ -323,16 +300,9 @@ func resolveUserBoard(entries []config.UserBoardEntry, ref, path string) (int, e
 }
 
 func unknownConfigKeyErr(dotted string, keys []config.Key) *core.Error {
-	e := &core.Error{
+	return &core.Error{
 		Code: core.CodeValidation, Kind: core.KindValidation, Subject: "config",
 		Msg:        fmt.Sprintf("unknown config key %q", dotted),
 		Candidates: config.KeyVocabulary(keys),
 	}
-	// The [session] keys moved to the user-level config (#458): a board-target
-	// set of one is the old habit, and the vocabulary alone does not say where
-	// the key went. The candidates stay what THIS target accepts.
-	if _, _, ok := config.ResolveKey(config.UserKeys(), dotted); ok {
-		e.Msg = fmt.Sprintf("%s is a key of the USER-LEVEL config, not the board's — `furrow config set --user %s <value>`", dotted, dotted)
-	}
-	return e
 }

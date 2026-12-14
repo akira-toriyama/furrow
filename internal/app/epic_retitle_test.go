@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
 // A rename reaches the heading `epic add` seeded — and that line only: the
@@ -126,23 +124,6 @@ type refusingBodySave struct{ Store }
 
 func (refusingBodySave) SaveBody(string, string) error { return errors.New("body refused") }
 
-// The session guard judges the repo a box is GAINING only after the edit is
-// computed; the heading must not have moved by then.
-func TestEpicSetTitleRefusedByTheGuardLeavesTheHeading(t *testing.T) {
-	a, _ := guardedApp(t, time.Second, false)
-	var box *core.Epic
-	offGuard(a, func() {
-		_, _ = a.EpicAdd("occupied", EpicAddOpts{Repos: []string{"o/glyph"}})
-		box, _ = a.EpicAdd("old box", EpicAddOpts{Repos: []string{"o/furrow"}})
-	})
-	title := "new box"
-	_, _, _, err := a.EpicSet(box.ID, EpicSetOpts{Title: &title, AddRepos: []string{"o/glyph"}})
-	wantSessionBusy(t, err, box.ID)
-	if body, _ := a.Store.LoadBody(box.ID); body != "# old box\n" {
-		t.Fatalf("a refused rename moved the heading: %q", body)
-	}
-}
-
 // A refused follower write (the anchor move riding the same call) refuses the
 // rename with it, heading included.
 func TestEpicSetTitleRefusedFollowerSaveLeavesTheHeading(t *testing.T) {
@@ -186,8 +167,11 @@ func TestEpicSetTitleRefusedHeadingSaveLeavesTheBox(t *testing.T) {
 // The box save failing after the heading landed is the one window left: the
 // old body is put back, so the heading does not run ahead of the title.
 func TestEpicSetTitleRefusedBoxSavePutsTheHeadingBack(t *testing.T) {
-	a := newApp()
-	box := mustEpic(t, a, "old box", EpicAddOpts{})
+	seed := newApp()
+	box := mustEpic(t, seed, "old box", EpicAddOpts{})
+	// A second App on the same store: the one that made the box has its body
+	// on the books as its own write, and the rename is judged alone.
+	a := NewWithStore(seed.Store, seed.Cfg, seed.Clock)
 	inner := a.Store
 	rec := &bodySaves{Store: inner}
 	a.Store = refusingEpicSave{rec}
@@ -201,6 +185,9 @@ func TestEpicSetTitleRefusedBoxSavePutsTheHeadingBack(t *testing.T) {
 	}
 	if body, _ := a.Store.LoadBody(box); body != "# old box\n" {
 		t.Fatalf("heading left ahead of the title: %q", body)
+	}
+	if a.TouchedBodies() {
+		t.Errorf("a body written and put back counts as changed: %v", a.bodiesTouched)
 	}
 }
 

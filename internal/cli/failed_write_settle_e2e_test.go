@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -83,22 +82,22 @@ func TestRefusedCommandCommitsNothing(t *testing.T) {
 	}
 }
 
-// A refusal that wrote a body and put it back changed nothing either. `epic
-// set --title … --successor … --splice` syncs the heading into the box's
-// body, and a session-busy refusal of the splice undoes it. The body then
-// holds what it held before the command — here an operator's uncommitted
-// edit — and that edit is not the command's to commit or to journal.
+// A failure that wrote a body and put it back changed nothing either. `epic
+// set --title …` syncs the heading into the box's body and then saves the
+// box; when that save fails, the old body is put back. The body then holds
+// what it held before the command — here an operator's uncommitted edit —
+// and that edit is not the command's to commit or to journal.
 //
-// spliceFixture builds the boxes, runs settle (what clears the fixture's own
-// writes off the books, so the test reads the refusal alone), then makes the
-// operator's edit; refuseSplice runs the command and checks it was refused
-// with the body put back.
-func spliceFixture(t *testing.T, boardRoot string, settle func()) (box, guarded, body string) {
+// renameFixture builds the box, runs settle (what clears the fixture's own
+// writes off the books, so the test reads the failure alone), then makes the
+// operator's edit; failRename makes epics/ read-only for the one command,
+// runs it and checks it failed with the body put back.
+func renameFixture(t *testing.T, boardRoot string, settle func()) (box, body string) {
 	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory, so the box save cannot be made to fail")
+	}
 	box = addEpic(t, "box a", "-r", "o/r")
-	next := addEpic(t, "box s", "-r", "o/r")
-	guarded = addEpic(t, "box b", "-r", "o/glyph")
-	mustRun(t, "epic", "set", box, "--successor", next)
 	if settle != nil {
 		settle()
 	}
@@ -111,59 +110,66 @@ func spliceFixture(t *testing.T, boardRoot string, settle func()) (box, guarded,
 	if err := os.WriteFile(body, append(raw, []byte("\noperator WIP, not ready to publish\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return box, guarded, body
+	return box, body
 }
 
-func refuseSplice(t *testing.T, box, guarded, body string) {
+func failRename(t *testing.T, boardRoot, box, body string) {
 	t.Helper()
-	armGuard(t, 10*time.Second)
-	fe, out := runErr(t, "epic", "set", box, "--title", "box a renamed", "--successor", guarded, "--splice")
-	if fe == nil || fe.Kind != core.KindSessionBusy {
-		t.Fatalf("fixture: the splice into a guarded repo should be session-busy, got %+v\n%s", fe, out)
+	epics := filepath.Join(boardRoot, app.DirName, "epics")
+	if err := os.Chmod(epics, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(epics, 0o755) })
+	fe, out := runErr(t, "epic", "set", box, "--title", "box a renamed")
+	if err := os.Chmod(epics, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fe == nil || fe.Code != core.CodeInternal {
+		t.Fatalf("fixture: the box save into a read-only epics/ should fail (exit 3), got %+v\n%s", fe, out)
 	}
 	if now, _ := os.ReadFile(body); !strings.Contains(string(now), "# box a\n") || !strings.Contains(string(now), "operator WIP") {
-		t.Fatalf("fixture: the refusal should leave the body as the operator had it:\n%s", now)
+		t.Fatalf("fixture: the failure should leave the body as the operator had it:\n%s", now)
 	}
 }
 
-func TestRefusalThatPutItsBodyBackCommitsNothing(t *testing.T) {
+func TestFailureThatPutItsBodyBackCommitsNothing(t *testing.T) {
 	gitAt, commitCount := autoCommitBoard(t)
 	root := strings.TrimSpace(gitAt("rev-parse", "--show-toplevel"))
-	box, guarded, body := spliceFixture(t, root, nil)
+	box, body := renameFixture(t, root, nil)
 
 	before := commitCount()
-	refuseSplice(t, box, guarded, body)
+	failRename(t, root, box, body)
 	if got := commitCount(); got != before {
-		t.Errorf("a refusal must not autocommit; commit count %d -> %d:\n%s", before, got, gitAt("show", "--stat", "--format=%s", "HEAD"))
+		t.Errorf("a failure that changed nothing must not autocommit; commit count %d -> %d:\n%s", before, got, gitAt("show", "--stat", "--format=%s", "HEAD"))
 	}
 	if show := gitAt("show", "HEAD:"+app.DirName+"/bodies/"+box+".md"); strings.Contains(show, "operator WIP") {
-		t.Errorf("the operator's edit was committed by a refused command:\n%s", show)
+		t.Errorf("the operator's edit was committed by a failed command:\n%s", show)
 	}
 	if s := gitAt("status", "--porcelain"); !strings.Contains(s, " M "+app.DirName+"/bodies/"+box+".md") {
 		t.Errorf("the operator's edit should still be uncommitted:\n%s", s)
 	}
 }
 
-func TestRefusalThatPutItsBodyBackJournalsNothing(t *testing.T) {
+func TestFailureThatPutItsBodyBackJournalsNothing(t *testing.T) {
 	boardRoot, gitAt := sharedBoard(t)
-	box, guarded, body := spliceFixture(t, boardRoot, func() {
+	box, body := renameFixture(t, boardRoot, func() {
 		// The fixture's own `epic add` journaled the box's body; publish it,
 		// so the journal is empty when the operator starts typing.
 		if out, code := run(t, "sync"); code != 0 {
 			t.Fatalf("fixture sync exit %d\n%s", code, out)
 		}
 	})
-	refuseSplice(t, box, guarded, body)
+	failRename(t, boardRoot, box, body)
 
 	sout, code := run(t, "sync")
 	if code != 0 {
 		t.Fatalf("plain sync exit %d\n%s", code, sout)
 	}
 	if !strings.Contains(sout, "pending_bodies=1") {
-		t.Errorf("the operator's edit should pend, not ride a refused command's journal entry: %s", sout)
+		t.Errorf("the operator's edit should pend, not ride a failed command's journal entry: %s", sout)
 	}
 	if remote := gitAt("show", "origin/main:"+app.DirName+"/bodies/"+box+".md"); strings.Contains(remote, "operator WIP") {
-		t.Errorf("the operator's edit was published by a refused command:\n%s", remote)
+		t.Errorf("the operator's edit was published by a failed command:\n%s", remote)
 	}
 }
 

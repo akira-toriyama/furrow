@@ -542,9 +542,9 @@ func idSet(tasks []core.Task) map[string]bool {
 //
 // An id in both indexes is that middle state only when it is the same task
 // (core.SameTask). The re-run keeps the hot copy as it stands — an edit made
-// there since the interruption is the task's newest state — so that copy is
-// the one the session guard judges; the dep check skips it, since the call
-// adds no edge to the board; and only archive/'s copy goes. The hot body is
+// there since the interruption is the task's newest state; the dep check skips
+// it, since the call adds no edge to the board; and only archive/'s copy goes.
+// The hot body is
 // rewritten from archive/'s while it is blank or still holds archive/'s bytes,
 // the ones the interrupted run wrote, and a hot body that lacks one of
 // archive/'s lines refuses the call (pickFinishedBody, refuseBodyLoss). Under
@@ -631,16 +631,6 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 		return nil, refuseBodyLoss(lossy, "restored")
 	}
 	leaving := idSet(moved)
-	// Guarded like every task write: a restore puts tasks back on the hot
-	// board of the repos they carry, so a session holding one of those repos
-	// refuses it before anything moves (t-kw28).
-	var restoredRepos []string
-	for _, t := range moved {
-		restoredRepos = unionRepos(restoredRepos, t.Repos)
-	}
-	if err := a.guardRepos(strings.Join(ids, ","), restoredRepos, ""); err != nil {
-		return nil, err
-	}
 	// The mirror of ArchiveIDs' depHolds: a restored task whose dependency
 	// stays archived would read as blocked on an id the hot index lacks (lint
 	// dep-missing, the board's pre-push lint refusing the push). Restore them

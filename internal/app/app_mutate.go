@@ -129,9 +129,6 @@ func (a *App) ReorderRelative(id, ref string, before bool) (*core.Task, []core.P
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := a.guardRespace(idx, changes); err != nil {
-		return nil, nil, err
-	}
 	// The neighbours a respace moves are edited directly, outside the stamp:
 	// positional bookkeeping, not progress, so their `updated` stays put.
 	saved, err := a.mutateIn(idx, id, func(t *core.Task) {
@@ -145,26 +142,6 @@ func (a *App) ReorderRelative(id, ref string, before bool) (*core.Task, []core.P
 		return nil, nil, err
 	}
 	return saved, changes, nil
-}
-
-// guardRespace runs the session guard over the NEIGHBOURS a respace rewrites:
-// their shards are written too, so a repo one of them carries that another
-// session holds refuses the whole write before anything lands — exactly as
-// `rm --force` and an anchor move guard every entity they edit. The target
-// task itself is guarded by the mutate skeleton (t-s895).
-func (a *App) guardRespace(idx *core.Index, changes []core.PriorityChange) error {
-	if len(changes) == 0 {
-		return nil
-	}
-	var repos []string
-	ids := make([]string, 0, len(changes))
-	for _, c := range changes {
-		if t, i := idx.Find(c.ID); i >= 0 {
-			repos = unionRepos(repos, t.Repos)
-			ids = append(ids, c.ID)
-		}
-	}
-	return a.guardRepos(strings.Join(ids, ","), repos, "")
 }
 
 // SetValue records a task's value estimate, or clears it when v is nil (back to
@@ -394,24 +371,11 @@ func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(
 	if i < 0 {
 		return nil, a.notFoundTask(id)
 	}
-	// Guarded BEFORE fn as well as after it (mutateEpicStamping's shape): the
-	// prose paths' fn writes the body — a note appended, a body replaced, a
-	// heading synced — and a refusal after that would have already landed the
-	// prose. The registry is read once, so the second call costs nothing.
-	if err := a.guardTask(t); err != nil {
-		return nil, err
-	}
 	before, err := core.MarshalTask(t)
 	if err != nil {
 		return nil, err
 	}
-	reposBefore := append([]string(nil), t.Repos...)
 	if err := fn(t); err != nil {
-		return nil, err
-	}
-	// The guard sees the edit's both sides (a repo attached or detached by fn),
-	// and a refusal here leaves the store untouched: nothing has been saved.
-	if err := a.guardRepos(id, unionRepos(reposBefore, t.Repos), ""); err != nil {
 		return nil, err
 	}
 	if err := a.stampIfChangedAt(t, before, now); err != nil {

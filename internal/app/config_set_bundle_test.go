@@ -24,54 +24,36 @@ func userConfigPath(t *testing.T) string {
 // current value carried its warning before the edit too and "bogus" over
 // "bogus" was exit 0, "unchanged".
 func TestConfigSetUserRefusesAValueTheFileAlreadyHoldsClamped(t *testing.T) {
-	testutil.UserConfig(t, "[session]\nguard = \"bogus\"\n")
+	testutil.UserConfig(t, "[[board]]\npath = \"/b/.furrow\"\nscopes = [\"/b\"]\nlabel = \"auto\"\n")
 	before, _ := os.ReadFile(userConfigPath(t))
-	_, err := ConfigSetUser("", "session.guard", "bogus")
+	_, err := ConfigSetUser("", "label", "auto")
 	fe := core.AsError(err)
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "session.guard") {
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "label") {
 		t.Fatalf("set of an already-clamped value = %v; want exit 2 naming the clamp", err)
 	}
 	after, _ := os.ReadFile(userConfigPath(t))
 	if string(after) != string(before) {
 		t.Error("a refused set wrote the file")
 	}
-	ed, err := ConfigSetUser("", "session.guard", "warn")
+	ed, err := ConfigSetUser("", "label", "infra")
 	if err != nil || len(ed.Changed) != 1 {
 		t.Fatalf("a valid value over a clamped one must be written: %v %+v", err, ed)
 	}
 }
 
-// A [session] key set on the BOARD target names where the key lives now,
-// with the user keys as candidates — not a bare "unknown key".
-func TestConfigSetBoardPointsASessionKeyAtTheUserConfig(t *testing.T) {
-	a := newFSApp(t)
-	_, err := a.ConfigSetBoard("session.guard", "warn")
-	fe := core.AsError(err)
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--user session.guard") {
-		t.Fatalf("board set of session.guard = %v; want exit 2 pointing at --user", err)
-	}
-	if joined := strings.Join(fe.Candidates, ","); strings.Contains(joined, "session.") || !strings.Contains(joined, "lanes.default") {
-		t.Errorf("candidates = %v; want the board's own vocabulary, which has no session keys", fe.Candidates)
-	}
-}
-
-// With --board the candidates for an unknown key are the ENTRY keys only:
-// the [session] keys never combine with --board, so offering them misleads.
-func TestConfigSetUserBoardCandidatesExcludeSessionKeys(t *testing.T) {
+// The user config's settable keys are a [[board]] entry's, with --board or
+// without it: an unknown key is exit 2 with exactly those as candidates.
+func TestConfigSetUserUnknownKeyOffersTheEntryKeys(t *testing.T) {
 	testutil.UserConfig(t, testutil.BoardEntry("/b/.furrow", "auto", "/b"))
-	_, err := ConfigSetUser("/b/.furrow", "nosuch", "1")
-	fe := core.AsError(err)
-	if fe == nil || fe.Code != core.CodeValidation {
-		t.Fatalf("want exit 2, got %v", err)
-	}
-	for _, c := range fe.Candidates {
-		if strings.HasPrefix(c, "session.") {
-			t.Errorf("candidates under --board must not offer %s: %v", c, fe.Candidates)
+	for _, board := range []string{"/b/.furrow", ""} {
+		_, err := ConfigSetUser(board, "nosuch", "1")
+		fe := core.AsError(err)
+		if fe == nil || fe.Code != core.CodeValidation {
+			t.Fatalf("--board %q: want exit 2, got %v", board, err)
 		}
-	}
-	_, err = ConfigSetUser("", "nosuch", "1")
-	if fe := core.AsError(err); fe == nil || !strings.Contains(strings.Join(fe.Candidates, ","), "session.guard") {
-		t.Errorf("without --board the session keys are candidates: %+v", fe)
+		if got := strings.Join(fe.Candidates, ","); got != "path,scopes,repo,label,auto_filter,autocommit" {
+			t.Errorf("--board %q: candidates = %s; want the entry keys", board, got)
+		}
 	}
 }
 

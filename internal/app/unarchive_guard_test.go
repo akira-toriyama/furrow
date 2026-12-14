@@ -3,7 +3,6 @@ package app
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -53,37 +52,5 @@ func TestUnarchiveRefusesWhenADependencyStaysArchived(t *testing.T) {
 		if p.Code == "dep-missing" {
 			t.Fatalf("dep-missing after restoring both: %+v", p)
 		}
-	}
-}
-
-// Unarchive is a task write like every other: a session holding one of the
-// restored tasks' repos refuses it before anything moves.
-func TestUnarchiveIsGuardedBySession(t *testing.T) {
-	a := newFSApp(t) // archive needs a file-backed store; the guard is armed below
-	tk, err := a.Add("retired", AddOpts{Repos: []string{"o/glyph"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Done(tk.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.ArchiveIDs([]string{tk.ID}, false); err != nil {
-		t.Fatal(err)
-	}
-	now := a.Clock.Now()
-	glyph := fakeCheckout(t, t.TempDir(), "glyph", "o/glyph")
-	a.Sessions = fakeRegistry{sessions: []core.Session{
-		{PID: 100, ID: "self", CWD: t.TempDir(), StartedAt: now.Add(-10 * time.Minute), LastActive: now},
-		{PID: 1, ID: "occ", Name: "glyph-ab", CWD: glyph, StartedAt: now.Add(-time.Hour), LastActive: now.Add(-time.Minute)},
-	}}
-	a.Self = SessionRef{PID: 100, ID: "self"}
-	_, err = a.Unarchive([]string{tk.ID})
-	if err == nil {
-		t.Fatal("restoring into a busy repo must be refused")
-	}
-	wantSessionBusy(t, err, tk.ID)
-	idx, _ := a.Store.Load()
-	if idx.Has(tk.ID) {
-		t.Fatal("a refused unarchive restored the task anyway")
 	}
 }

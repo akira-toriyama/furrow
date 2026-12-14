@@ -20,8 +20,8 @@ func newConfigCmd() *cobra.Command {
 		Long: "Manage furrow's two config files: the resolved board's .furrow/config.toml\n" +
 			"(lanes, next, aliases — the rules every command reads) and\n" +
 			"~/.config/furrow/config.toml (the per-machine file: the [[board]] entries\n" +
-			"that say which central board backs the repos under your tree, and the\n" +
-			"[session] write-guard mode). `config set` writes one key of either\n" +
+			"that say which central board backs the repos under your tree).\n" +
+			"`config set` writes one key of either\n" +
 			"surgically; `config init` writes the user-level template; `config path`\n" +
 			"prints where the user-level file lives.",
 		// `furrow config` alone prints help (exit 0); an unknown subcommand
@@ -52,11 +52,9 @@ func newConfigSetCmd() *cobra.Command {
 		Long: "Write one key surgically (comments, ordering, and every other byte survive).\n" +
 			"The default target is the RESOLVED BOARD's .furrow/config.toml — the same\n" +
 			"board every other command operates on; --user targets\n" +
-			"~/.config/furrow/config.toml instead: its own [session] keys\n" +
-			"(session.guard refuse|warn|off, session.busy_seconds), or a key of one\n" +
-			"[[board]] entry (--board <ref> picks the entry by path or scope — exact,\n" +
-			"else unique substring, candidates on a miss; omit it when one entry\n" +
-			"exists; never beside a [session] key).\n\n" +
+			"~/.config/furrow/config.toml instead: a key of one [[board]] entry\n" +
+			"(--board <ref> picks the entry by path or scope — exact, else unique\n" +
+			"substring, candidates on a miss; omit it when one entry exists).\n\n" +
 			"<key> is dotted (lanes.default, next.lanes, alias.<name>; bare for a\n" +
 			"top-level key like mode). A list value is comma-split\n" +
 			"(next.lanes ready,in-progress). The writer is STRICT where the reader is\n" +
@@ -90,8 +88,7 @@ func newConfigSetCmd() *cobra.Command {
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
 			"  furrow config set alias.triage \"ls --lane inbox\"\n" +
-			"  furrow config set --user --board projects autocommit true\n" +
-			"  furrow config set --user session.guard warn",
+			"  furrow config set --user --board projects autocommit true",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if board != "" && !user {
@@ -133,7 +130,7 @@ func newConfigSetCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&user, "user", false, "target the user-level config ([session] keys, or a [[board]] entry with --board) instead of the board's config.toml")
+	cmd.Flags().BoolVar(&user, "user", false, "target the user-level config (a [[board]] entry; --board picks it) instead of the board's config.toml")
 	cmd.Flags().StringVar(&board, "board", "", "which [[board]] entry to edit (path or scope; exact, else unique substring) — requires --user")
 	return cmd
 }

@@ -134,21 +134,7 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return c, append(boardTombstones(unknown), warn...), nil
-}
-
-// boardTombstones rewrites the unknown-key warning for a key that USED to
-// live in the board config and moved: a `[session]` table here is the
-// pre-#458 layout (the write guard's mode is per machine, so it lives in the
-// user-level config now), and a bare "unknown key" sent the operator to look
-// for a typo. A tombstone names where the key went, as label="auto"'s does.
-func boardTombstones(warn []string) []string {
-	for i, w := range warn {
-		if strings.Contains(w, `unknown key "session"`) || strings.Contains(w, `unknown key "session.`) {
-			warn[i] = w + " — [session] moved to the user-level config: `furrow config set --user session.<key> <value>` (furrow config path)"
-		}
-	}
-	return warn
+	return c, append(unknown, warn...), nil
 }
 
 // decodeSalvaging is decodeStrict with the clamp-don't-reject policy applied to

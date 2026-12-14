@@ -22,8 +22,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/akira-toriyama/furrow/v10/internal/claudecode"
 )
 
 // isolatedConfig is the throwaway global git config the tests run under. It
@@ -251,11 +249,8 @@ func Main(m *testing.M) {
 // MainIsolated is Main for a package whose tests also read the machine's home
 // state: it points XDG_CONFIG_HOME at an empty dir (so the developer's real
 // ~/.config/furrow/config.toml is a clean no-op unless a test opts in with its
-// own t.Setenv), and unsets the Claude Code session env (a developer's `go
-// test` usually runs INSIDE a session, whose CLAUDECODE would arm the session
-// write guard against the live registry). app and cli carried the same
-// twenty-five lines each. isolate runs first, so a refused temp root gets no
-// XDG dir written into it.
+// own t.Setenv). app and cli carried the same lines each. isolate runs first,
+// so a refused temp root gets no XDG dir written into it.
 func MainIsolated(m *testing.M) {
 	restore, err := isolate()
 	if err != nil {
@@ -267,11 +262,6 @@ func MainIsolated(m *testing.M) {
 	}
 	if err := os.Setenv("XDG_CONFIG_HOME", dir); err != nil {
 		panic(err)
-	}
-	for _, k := range []string{claudecode.EnvActive, claudecode.EnvPID, claudecode.EnvSessionID, claudecode.EnvConfigDir} {
-		if err := os.Unsetenv(k); err != nil {
-			panic(err)
-		}
 	}
 	code := m.Run()
 	restore()

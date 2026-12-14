@@ -1703,57 +1703,6 @@ func TestFreshMoveCopiesAHeldAssetAsBefore(t *testing.T) {
 	}
 }
 
-// A finished unarchive keeps the board's copy, so that copy's repos are the
-// ones the session guard judges: refused when only the board's copy carries
-// a busy repo, let through when only archive/'s does.
-func TestUnarchiveFinishingAMoveGuardsTheHotCopy(t *testing.T) {
-	for _, c := range []struct {
-		name          string
-		archived, hot string
-		busy          bool
-	}{
-		{"the board's copy carries the busy repo", "o/other", "o/glyph", true},
-		{"only archive/'s copy carries it", "o/glyph", "o/other", false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			a := newFSApp(t)
-			tk, err := a.Add("retired", AddOpts{Lane: "done", Repos: []string{c.archived}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.ArchiveIDs([]string{tk.ID}, false); err != nil {
-				t.Fatal(err)
-			}
-			arc, err := a.archiveStore()
-			if err != nil {
-				t.Fatal(err)
-			}
-			live := findIn(t, arc, tk.ID)
-			live.Repos = []string{c.hot}
-			body, err := arc.LoadBody(tk.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			plant(t, a.Store, live, body)
-
-			now := a.Clock.Now()
-			glyph := fakeCheckout(t, t.TempDir(), "glyph", "o/glyph")
-			a.Sessions = fakeRegistry{sessions: []core.Session{
-				{PID: 100, ID: "self", CWD: t.TempDir(), StartedAt: now.Add(-10 * time.Minute), LastActive: now},
-				{PID: 1, ID: "occ", Name: "glyph-ab", CWD: glyph, StartedAt: now.Add(-time.Hour), LastActive: now.Add(-time.Minute)},
-			}}
-			a.Self = SessionRef{PID: 100, ID: "self"}
-
-			_, err = a.Unarchive([]string{tk.ID})
-			if c.busy {
-				wantSessionBusy(t, err, tk.ID)
-			} else if err != nil {
-				t.Fatalf("the board's copy touches no busy repo: %v", err)
-			}
-		})
-	}
-}
-
 // The body rule a finished move applies: the board's body wins while it keeps
 // every line of archive/'s, its title heading aside, as often as archive/'s
 // has it, wherever it sits; a blank board body yields archive/'s. An

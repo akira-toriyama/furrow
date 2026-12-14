@@ -38,11 +38,10 @@ echo "  epic schema matches docs/schema/furrow.epic.v2.json"
 echo "→ config template drift guard"
 tmp="$(mktemp -d)"
 # The same isolation as the smoke below: init reads the user config (a
-# [[board]] whose scope encloses $TMPDIR would redirect it) and, inside Claude
-# Code, arms the session guard — neither belongs in a template diff.
+# [[board]] whose scope encloses $TMPDIR would redirect it), which does not
+# belong in a template diff.
 ( cd "$tmp"
   export XDG_CONFIG_HOME="$tmp/xdg"
-  unset CLAUDECODE
   "$BIN" init >/dev/null
 )
 diff -u config.toml "$tmp/.furrow/config.toml"
@@ -54,7 +53,6 @@ gtmp="$(mktemp -d)"
 # writes the placeholder template; XDG_CONFIG_HOME isolates where it lands.
 ( cd "$gtmp"
   export XDG_CONFIG_HOME="$gtmp/xdg"
-  unset CLAUDECODE
   "$BIN" config init >/dev/null
 )
 diff -u config.global.toml "$gtmp/xdg/furrow/config.toml"
@@ -101,7 +99,6 @@ echo "→ smoke: version / init / add / ls --json / next / done / lint / board /
 sb="$(mktemp -d)"
 ( cd "$sb"
   export XDG_CONFIG_HOME="$sb/xdg"   # isolate from the dev's real ~/.config/furrow
-  unset CLAUDECODE                   # the smoke runs inside Claude Code; keep the session guard out of it
   "$BIN" init >/dev/null
   id="$("$BIN" --json add "smoke" --lane ready | sed -n 's/.*"id": "\([^"]*\)".*/\1/p' | head -1)"
   "$BIN" ls --json | grep -q '"smoke"'
