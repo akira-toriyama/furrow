@@ -58,7 +58,7 @@ func TestAutoCommit_EndToEndViaCLI(t *testing.T) {
 	}
 
 	// A NESTED mutator fires too: the gate is keyed by the top-level name, so
-	// `epic activate` — whose activation record is a BODY write — commits its
+	// `epic activate` — which also writes a line into the BODY — commits its
 	// shard and prose in one autocommit named after the full command path.
 	box := addEpic(t, "box", "-r", "o/r")
 	before = commitCount()

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// activateAndLeave activates id at the clock's current minute and deactivates
-// it again, so the box holds an activation record but no slot.
+// activateAndLeave activates id at the clock's current instant and deactivates
+// it again, so the box has its `activated` but holds no slot.
 func activateAndLeave(t *testing.T, a *App, id string) {
 	t.Helper()
 	if _, _, _, err := a.EpicActivate(id, ""); err != nil {
@@ -18,8 +18,8 @@ func activateAndLeave(t *testing.T, a *App, id string) {
 }
 
 // The suggestion is the open box sharing a free repo with the box being left
-// that holds the newest activation record — computed from the body log, no
-// stored state.
+// that was activated last — computed from each box's `activated`, with no
+// "previous" pointer stored.
 func TestPreviousActiveSuggest(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea, err := a.EpicAdd("box a", EpicAddOpts{Repos: []string{"me/r1"}})
@@ -39,9 +39,110 @@ func TestPreviousActiveSuggest(t *testing.T) {
 	if prev == nil || prev.ID != ea.ID || held != nil {
 		t.Fatalf("previous = %+v, held = %v; want %s and nothing held", prev, held, ea.ID)
 	}
-	if prev.Title != "box a" || prev.At != "2026-06-25 10:00" {
-		t.Errorf("previous = %+v, want title 'box a' at '2026-06-25 10:00'", prev)
+	if want := time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC); prev.Title != "box a" || !prev.At.Equal(want) {
+		t.Errorf("previous = %+v, want title 'box a' at %s", prev, want)
 	}
+}
+
+// The record is the shard's, and no body is read. Replacing a box's whole
+// body leaves it the previous box (until v13 that erased the record, and the
+// answer became unknown), and a line typed into a body in the shape furrow
+// writes decides nothing (it used to be read as an activation at its stamp).
+// The measure the task names: activate a, activate b, replace b's body — a
+// is still what `epic done b` returns to.
+func TestPreviousActiveSuggestReadsNoBody(t *testing.T) {
+	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	ea, _ := a.EpicAdd("box a", EpicAddOpts{Repos: []string{"me/r1"}})
+	eb, _ := a.EpicAdd("box b", EpicAddOpts{Repos: []string{"me/r1"}})
+	ec, _ := a.EpicAdd("box c", EpicAddOpts{Repos: []string{"me/r1"}})
+
+	activateAndLeave(t, a, ea.ID)
+	clk.t = clk.t.Add(5 * time.Minute)
+	if _, _, _, err := a.EpicActivate(eb.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{ea.ID, eb.ID} {
+		if _, _, _, err := a.EpicSetBody(id, "# rewritten\n\nnothing furrow wrote is left here\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// c was never activated; its body claims a newer activation than a's.
+	if _, _, _, err := a.EpicSetBody(ec.ID, "# box c\n\n2030-01-01 00:00 activated — typed by hand\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	prev, _ := a.PreviousActiveSuggest(eb.ID)
+	if prev == nil || prev.ID != ea.ID {
+		t.Fatalf("previous = %+v, want %s: its body was replaced, and %s only has a line typed by hand", prev, ea.ID, ec.ID)
+	}
+	if want := time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC); !prev.At.Equal(want) {
+		t.Errorf("previous.At = %s, want a's activated %s", prev.At, want)
+	}
+	if e := mustLoadEpic(t, a, ec.ID); e.Activated != nil {
+		t.Errorf("box c was never activated, but carries activated %s", e.Activated)
+	}
+}
+
+// Two boxes activated in the same instant: the smaller id is the answer, so
+// the suggestion is the same on every read. Stamps `furrow upgrade` carried
+// over from v12 bodies are whole minutes, so such ties are real.
+func TestPreviousActiveSuggestBreaksATieByID(t *testing.T) {
+	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	p, _ := a.EpicAdd("box p", EpicAddOpts{Repos: []string{"me/r1"}})
+	q, _ := a.EpicAdd("box q", EpicAddOpts{Repos: []string{"me/r1"}})
+	eb, _ := a.EpicAdd("box b", EpicAddOpts{Repos: []string{"me/r1"}})
+	activateAndLeave(t, a, p.ID)
+	activateAndLeave(t, a, q.ID)
+	want := min(p.ID, q.ID)
+	if prev, _ := a.PreviousActiveSuggest(eb.ID); prev == nil || prev.ID != want {
+		t.Fatalf("previous = %+v, want %s, the smaller id of the tie", prev, want)
+	}
+}
+
+// `activated` says when the box was last opened, so it stays through a
+// deactivate, a close and a reopen, and a later activation moves it. An
+// activation of a box already active is no write and leaves it.
+func TestActivatedIsTheLastActivation(t *testing.T) {
+	t0 := time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)
+	a, clk := newAppWith(at(t0))
+	e, _ := a.EpicAdd("box", EpicAddOpts{Repos: []string{"me/r1"}})
+	if got := mustLoadEpic(t, a, e.ID).Activated; got != nil {
+		t.Fatalf("a box never activated carries activated %s", got)
+	}
+	want := func(when time.Time, after string) {
+		t.Helper()
+		if got := mustLoadEpic(t, a, e.ID).Activated; got == nil || !got.Equal(when) {
+			t.Fatalf("after %s: activated = %v, want %s", after, got, when)
+		}
+	}
+	if _, after, _, err := a.EpicActivate(e.ID, ""); err != nil || after.Activated == nil || !after.Activated.Equal(t0) {
+		t.Fatalf("activate: %v, returned activated %v, want %s", err, after.Activated, t0)
+	}
+	want(t0, "activate")
+
+	clk.t = t0.Add(time.Hour)
+	if _, _, _, err := a.EpicActivate(e.ID, "again"); err != nil {
+		t.Fatal(err)
+	}
+	want(t0, "activating a box already active")
+	if _, _, err := a.EpicDeactivate(e.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	want(t0, "deactivate")
+	if _, _, err := a.EpicDone(e.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	want(t0, "done")
+	if _, _, err := a.EpicReopen(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	want(t0, "reopen")
+
+	clk.t = t0.Add(2*time.Hour + 30*time.Second)
+	if _, _, _, err := a.EpicActivate(e.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	want(clk.t, "the second activation")
 }
 
 // Within the repo the newest record wins, and a newer record in another repo
@@ -168,7 +269,7 @@ func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
 }
 
 // A box with no repo shares none, so leaving it answers unknown even though
-// another box holds a record.
+// another box was activated before.
 func TestPreviousActiveSuggestNoRepoIsUnknown(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea, _ := a.EpicAdd("box a", EpicAddOpts{Repos: []string{"me/r1"}})
@@ -186,8 +287,7 @@ func TestPreviousActiveSuggestNoRepoIsUnknown(t *testing.T) {
 	}
 }
 
-// No activation record anywhere -> nil (unknown). Records only exist since v6,
-// so this is the common case on older boards — the caller must say "unknown",
+// No box was ever activated -> nil (unknown): the caller must say "unknown",
 // not guess.
 func TestPreviousActiveSuggestUnknown(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
@@ -195,11 +295,11 @@ func TestPreviousActiveSuggestUnknown(t *testing.T) {
 	eb, _ := a.EpicAdd("box b", EpicAddOpts{Repos: []string{"me/r1"}})
 	_ = ea
 	if prev, held := a.PreviousActiveSuggest(eb.ID); prev != nil || held != nil {
-		t.Fatalf("previous = %+v, held = %v; want unknown (no records)", prev, held)
+		t.Fatalf("previous = %+v, held = %v; want unknown (nothing was ever activated)", prev, held)
 	}
 }
 
-// A recorded box may span a second repo another active box holds. `epic
+// A box activated before may span a second repo another active box holds. `epic
 // activate` refuses it, so it is passed over for the next-newest box that
 // can open, and named as waiting only when nothing can. Before t-aerf it was
 // the answer, and the caller printed a command that was refused

@@ -158,16 +158,17 @@ type ShowEntry struct {
 	Epic *EpicDetail
 }
 
-// ShowBatch resolves refs across BOTH entities in input order — the read behind
-// `furrow show <id>...` taking an epic id. MEMBERSHIP routes each ref, the same
+// ShowBatch resolves refs across BOTH entities in input order — the resolution
+// behind `furrow show <id>` taking an epic id (Show calls it with the one ref
+// the command takes). MEMBERSHIP routes each ref, the same
 // rule RefTargetsEpic states: a ref naming a real task is that task, else a ref
 // the epic store resolves is that box, else it is missing. Duplicates collapse
 // to their first occurrence, as in GetBatch.
 //
-// A miss stays a MISS here rather than becoming the box resolver's exit 2:
-// `show` is a batch read whose partial failure is data (details.missing), and a
-// resolution error would throw away the entries that were found. withBody=false
-// drops both entities' prose, so --no-body means one thing.
+// A miss stays a MISS here rather than becoming the box resolver's exit 2: a
+// batch's partial failure is data, and a resolution error would throw away the
+// entries that were found. Show is where one ref's miss becomes its error.
+// withBody=false drops both entities' prose, so --no-body means one thing.
 //
 // Two things it must NOT do, both learned the hard way:
 //   - Read the epic store per ref and treat ANY failure as "not a box".
@@ -278,6 +279,44 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 		out = append(out, ShowEntry{Epic: d})
 	}
 	return out, missing, nil
+}
+
+// Show is the read behind `furrow show <id>`: ONE ref, resolved by ShowBatch's
+// rule (a real task first, else the box the epic store resolves), so the entry
+// carries exactly one of Task / Epic.
+//
+// A miss is an error here, and it is the SAME error the entity's own reader
+// returns, so the two entrances to a box cannot disagree on a failure either:
+// a ref that reads as a box (an ambiguous title, an epic-shaped id naming
+// nothing) gets `epic show`'s verdict — epic-ambiguous / epic-not-found, exit
+// 2, candidates — and every other miss is not-found (exit 1), carrying the
+// details.archived every id-keyed command's miss on a retired task carries
+// (notFoundTask).
+func (a *App) Show(ref string, withBody bool) (ShowEntry, error) {
+	entries, missing, err := a.ShowBatch([]string{ref}, withBody)
+	if err != nil {
+		return ShowEntry{}, err
+	}
+	if len(missing) > 0 || len(entries) == 0 {
+		ce, err := a.EpicRefMiss(ref)
+		if err != nil {
+			return ShowEntry{}, err
+		}
+		if ce != nil {
+			return ShowEntry{}, ce
+		}
+		// notFoundTask's two cases in show's own words: the ref may have been
+		// meant as a box's title, so "task not found" would say too little.
+		e := core.NotFound(ref)
+		if arch := a.ArchivedContains([]string{ref}); len(arch) > 0 {
+			e.Msg = fmt.Sprintf("%s is archived — read it with `furrow show %s --archived`, or restore it with `furrow unarchive %s`", ref, ref, ref)
+			e.Details = map[string]any{"archived": arch}
+		} else {
+			e.Msg = fmt.Sprintf("%s names no task and no epic", ref)
+		}
+		return ShowEntry{}, e
+	}
+	return entries[0], nil
 }
 
 // BacklinksBatch is Backlinks for a set of ids in ONE board pass: a single

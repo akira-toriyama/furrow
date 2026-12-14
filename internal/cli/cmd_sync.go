@@ -250,9 +250,10 @@ func newSyncCmd() *cobra.Command {
 			"only for a sync that succeeded with no body or stash left pending (the\n" +
 			"stdout summary line names those counts), so neither a pushed-but-incomplete\n" +
 			"sync nor a failed one reads as fully published. `foreign_files` names the\n" +
-			"non-furrow files left uncommitted and `switches` the `epic activate` records\n" +
-			"published (at = the UTC stamp as recorded; the human line shows it in\n" +
-			"local time with the offset). `incoming` classifies the task changes the\n" +
+			"non-furrow files left uncommitted and `switches` the epics this sync\n" +
+			"publishes an activation of ({epic, title, at}, at = the epic's\n" +
+			"`activated` in RFC3339; the human line shows it in local time with the\n" +
+			"offset). `incoming` classifies the task changes the\n" +
 			"pull brought IN — the other machines' and CI's writes, from the pre-pull vs\n" +
 			"post-pull shard diff: created / closed / reopened / moved / refiled /\n" +
 			"archived / unarchived / removed / updated, with the old and new lane or epic on the moves\n" +
@@ -269,8 +270,10 @@ func newSyncCmd() *cobra.Command {
 			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
 			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +
 			"detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
-			"`epic activate` records this sync publishes (a \"switches\" key / one\n" +
-			"\"epic: activated …\" line each), so a focus switch surfaces in the same\n" +
+			"epic activations this sync publishes — each epic whose `activated` the\n" +
+			"pushed commits moved (a \"switches\" key / one \"epic: activated …\"\n" +
+			"line each; none in the sync that publishes a `furrow upgrade`, whose\n" +
+			"conversion fills the field) — so a focus switch surfaces in the same\n" +
 			"session that made it. It is a thin git wrapper — not a\n" +
 			"daemon or a sync server (see docs/non-goals.md).",
 		Example: "  furrow sync                   # commit shards + new bodies, pull --rebase, push\n" +
@@ -496,13 +499,8 @@ func lintLine(sum app.LintErrorSummary) string {
 	return fmt.Sprintf("lint: %d error(s) (%s) — furrow lint", sum.Errors, strings.Join(parts, ", "))
 }
 
-// epicSwitchLine renders one published activation record: "epic: activated
-// e-k3m9p \"title\" 2026-07-29 23:32 +09:00 — reason" (the reason clause only
-// when one was recorded).
+// epicSwitchLine renders one published activation: "epic: activated e-k3m9p
+// \"title\" 2026-07-29 23:32 +09:00".
 func epicSwitchLine(sw app.EpicSwitch) string {
-	line := fmt.Sprintf("epic: activated %s %q %s", sw.Epic, sw.Title, switchStampHuman(sw.At))
-	if sw.Reason != "" {
-		line += " — " + sw.Reason
-	}
-	return line
+	return fmt.Sprintf("epic: activated %s %q %s", sw.Epic, sw.Title, humanTime(sw.At))
 }

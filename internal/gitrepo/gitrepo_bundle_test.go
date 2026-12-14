@@ -65,35 +65,6 @@ func TestGitLocalEnvVarsMatchTheHarness(t *testing.T) {
 	}
 }
 
-// `color.ui = always` colours even a piped diff; the escape codes in front of
-// every `+++` and `+` left AddedLines with nothing, and the activation-switch
-// disclosure went quiet — the noprefix defect (t-3t68) in another coat.
-func TestAddedLinesIgnoresOperatorColorConfig(t *testing.T) {
-	git := gittest.GitOrSkip(t)
-	origin := t.TempDir()
-	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
-	seed := initRepo(t, git)
-	gittest.RunGit(t, git, seed, "remote", "add", "origin", origin)
-	gittest.RunGit(t, git, seed, "push", "-q", "-u", "origin", "main")
-	gittest.RunGit(t, git, seed, "config", "color.ui", "always")
-
-	if err := os.WriteFile(filepath.Join(seed, "notes.md"), []byte("2026-09-15 activated\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gittest.RunGit(t, git, seed, "add", "-A")
-	gittest.RunGit(t, git, seed, "commit", "-q", "-m", "unpushed")
-
-	r, err := Open(context.Background(), seed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := r.AddedLines(context.Background(), ".")
-	want := []AddedLine{{Path: "notes.md", Text: "2026-09-15 activated"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AddedLines under color.ui=always = %+v, want %+v", got, want)
-	}
-}
-
 // A path with a space or a quote came back C-quoted from the line-oriented
 // porcelain, matched no classifier, and surfaced in foreign_files as
 // `"odd \"name\".md"`. -z keeps it literal; --no-renames keeps a moved file as

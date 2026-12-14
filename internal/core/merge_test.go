@@ -371,6 +371,54 @@ func TestMergeShardReviewStampsResolveByClock(t *testing.T) {
 	}
 }
 
+// A box two clones each activated merges to one active box whose `activated`
+// is the later of the two instants: the field says when the box was LAST
+// activated, so the later activation is the truth, as with `updated`. Without
+// the rule every such pair stopped the sync on `activated` — the same
+// command, typed twice. An activation on one side and an unrelated edit on
+// the other land together.
+func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
+	t0 := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
+	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
+	epic := func(mut func(*Epic)) []byte {
+		e := &Epic{ID: "e-act", Title: "box", Repos: []string{"me/r"}, Created: t0, Updated: t0}
+		if mut != nil {
+			mut(e)
+		}
+		data, err := MarshalEpic(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	activated := func(at time.Time) func(*Epic) {
+		return func(e *Epic) { e.Active, e.Activated, e.Updated = true, &at, at }
+	}
+	for name, c := range map[string]struct {
+		base, ours, theirs []byte
+		want               time.Time
+		title              string
+	}{
+		"both activate a box never opened": {epic(nil), epic(activated(t1)), epic(activated(t2)), t2, "box"},
+		"the later one is ours":            {epic(nil), epic(activated(t2)), epic(activated(t1)), t2, "box"},
+		"both re-activate":                 {epic(func(e *Epic) { e.Activated = &t0 }), epic(activated(t2)), epic(activated(t1)), t2, "box"},
+		"an activation and a retitle": {epic(nil), epic(activated(t1)),
+			epic(func(e *Epic) { e.Title, e.Updated = "renamed", t2 }), t1, "renamed"},
+	} {
+		merged, conflicts, err := MergeShard(ShardEpic, c.base, c.ours, c.theirs)
+		if err != nil || len(conflicts) > 0 {
+			t.Fatalf("%s: err=%v conflicts=%v; want a clean merge", name, err, conflicts)
+		}
+		e, err := UnmarshalEpic(merged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !e.Active || e.Activated == nil || !e.Activated.Equal(c.want) || e.Title != c.title || !e.Updated.Equal(t2) {
+			t.Errorf("%s: merged = %s; want active, activated %s, title %q, updated %s", name, merged, c.want, c.title, t2)
+		}
+	}
+}
+
 // A side that is not a shard at all is a validation error, never a merge.
 func TestMergeShardRejectsNonObjects(t *testing.T) {
 	base, bot, _, _ := mergeFixture(t)

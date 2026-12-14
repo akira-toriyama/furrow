@@ -15,13 +15,13 @@ func shownUpdated(t *testing.T, id string) string {
 	if code != 0 {
 		t.Fatalf("show exit = %d:\n%s", code, out)
 	}
-	var items []struct {
+	var item struct {
 		Updated time.Time `json:"updated"`
 	}
-	if err := json.Unmarshal([]byte(out), &items); err != nil || len(items) != 1 {
+	if err := json.Unmarshal([]byte(out), &item); err != nil {
 		t.Fatalf("parse show --json (%v):\n%s", err, out)
 	}
-	return items[0].Updated.UTC().Format(time.RFC3339)
+	return item.Updated.UTC().Format(time.RFC3339)
 }
 
 // A write guarded with the stamp the caller actually read is clean: no

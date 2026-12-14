@@ -12,10 +12,12 @@ type instantClock struct{ t time.Time }
 
 func (c instantClock) Now() time.Time { return c.t }
 
-// The previous line shows the UTC activation stamp in local time with its
-// offset (humanTime), while --json keeps the stamp as recorded: printed bare,
-// a JST operator's 17:51 switch read as 08:51 (t-8gmb). The clock is stopped
-// at a known UTC instant, so a stamp recorded in any other zone fails too.
+// The previous line shows the box's `activated` in local time with its offset
+// (humanTime), while --json gives it in RFC3339 like every other instant
+// furrow emits (until v13 it was the one `at` that was not: "2026-10-28
+// 08:51", a body line's stamp). Printed as the UTC wall clock, a JST
+// operator's 17:51 switch read as 08:51 (t-8gmb). The clock is stopped at a
+// known UTC instant, so a stamp recorded in any other zone fails too.
 func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 	pinLocalTZ(t, 9*3600)
 	testClock = instantClock{time.Date(2026, 10, 28, 8, 51, 30, 0, time.UTC)}
@@ -39,8 +41,17 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 	if err := json.Unmarshal([]byte(jgot), &env); err != nil || env.Previous == nil {
 		t.Fatalf("parse previous: %v\n%s", err, jgot)
 	}
-	if env.Previous.At != "2026-10-28 08:51" {
-		t.Errorf("--json at = %q, want the recorded UTC stamp 2026-10-28 08:51", env.Previous.At)
+	if env.Previous.At != "2026-10-28T08:51:30Z" {
+		t.Errorf("--json at = %q, want box a's activated in RFC3339, 2026-10-28T08:51:30Z", env.Previous.At)
+	}
+	var shown struct {
+		Activated string `json:"activated"`
+	}
+	if out := mustRun(t, "--json", "epic", "show", ea); json.Unmarshal([]byte(out), &shown) != nil || shown.Activated != env.Previous.At {
+		t.Errorf("`epic show --json` activated = %q, want the same instant as previous.at %q:\n%s", shown.Activated, env.Previous.At, out)
+	}
+	if out := mustRun(t, "epic", "show", ea); !strings.Contains(out, "activated: 2026-10-28 17:51 +09:00\n") {
+		t.Errorf("`epic show` should print the activated line in local time:\n%s", out)
 	}
 
 	mustRun(t, "epic", "activate", eb)
@@ -54,7 +65,7 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 }
 
 // epic done/deactivate suggest the previous active box: one human line and a
-// `previous` key in --json — computed from the activation log, never executed.
+// `previous` key in --json — computed from each box's `activated`, never executed.
 func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 	initStore(t)
 	ea := addEpic(t, "box a", "-r", "me/r1")
@@ -251,7 +262,7 @@ func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 	mustRun(t, "epic", "activate", eo)
 	mustRun(t, "epic", "done", eold)
 
-	want := "previous: none can open yet (the newest record is " + eq + ` "box q", which waits on a held slot: me/r1 by ` + eo + ") — pick one with `furrow epic ls`\n"
+	want := "previous: none can open yet (the one activated last is " + eq + ` "box q", which waits on a held slot: me/r1 by ` + eo + ") — pick one with `furrow epic ls`\n"
 	for _, verb := range []string{"deactivate", "done"} {
 		got := mustRun(t, "epic", verb, ec)
 		if !strings.Contains(got, want) {
@@ -273,7 +284,7 @@ func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 
 // When the declared successor is the box whose slot is held, the successor
 // line says so for the plan, and the freed slot the plan left uncovered still
-// gets its previous line — the box is the newest record there too.
+// gets its previous line — the box is the one activated last there too.
 func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
 	initStore(t)
 	ec := addEpic(t, "box c", "-r", "me/r1", "-r", "me/r2")
@@ -288,7 +299,7 @@ func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
 	if want := "successor: " + ep + ` "box p" cannot open yet — its slot is held (me/r1 by ` + eo + ")"; !strings.Contains(got, want) {
 		t.Errorf("the successor line should say why it cannot open (%q):\n%s", want, got)
 	}
-	if want := "previous: none can open yet (the newest record is " + ep + ` "box p"`; !strings.Contains(got, want) {
+	if want := "previous: none can open yet (the one activated last is " + ep + ` "box p"`; !strings.Contains(got, want) {
 		t.Errorf("the freed slot should get a previous line (%q):\n%s", want, got)
 	}
 	if strings.Contains(got, "furrow epic activate "+ep) {
