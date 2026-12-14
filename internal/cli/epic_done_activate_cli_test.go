@@ -38,7 +38,7 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 	if !strings.HasPrefix(got, from+"  from\n") {
 		t.Errorf("the first line is done's own:\n%s", got)
 	}
-	if !strings.Contains(got, "activated: "+to+` "to"`+"\n") {
+	if !strings.Contains(got, "opened: "+to+` "to"`+"\n") {
 		t.Errorf("the opened box must be named:\n%s", got)
 	}
 	if strings.Contains(got, "successor") {
@@ -58,7 +58,7 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 	parkedPlan := addEpic(t, "parked plan", "-r", "me/r5")
 	mustRun(t, "epic", "set", parked, "--successor", parkedPlan)
 	got = mustRun(t, "epic", "done", parked, "--activate", next)
-	if !strings.Contains(got, "activated: "+next+` "next" was already active — no switch to make`) {
+	if !strings.Contains(got, "opened: "+next+` "next" was already active — no switch to make`) {
 		t.Errorf("an already-active next box is said to be so:\n%s", got)
 	}
 	if strings.Contains(got, "successor") || strings.Contains(got, "previous") {
@@ -200,7 +200,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, stdout)
 	}
-	for _, k := range []string{"before", "after", "changed", "previous", "successor", "open_members", "activated"} {
+	for _, k := range []string{"before", "after", "changed", "previous", "successor", "open_members", "opened"} {
 		if _, ok := env[k]; !ok {
 			t.Errorf("key %q missing:\n%s", k, stdout)
 		}
@@ -235,7 +235,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	if err := json.Unmarshal(env["after"], &closed); err != nil || closed.Active || closed.Closed == nil {
 		t.Errorf("after is the closed box: %s (%v)", env["after"], err)
 	}
-	var activated struct {
+	var opened struct {
 		Before struct{ Active bool } `json:"before"`
 		After  struct {
 			ID     string
@@ -244,14 +244,19 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 		Changed  []string `json:"changed"`
 		OpenDeps []string `json:"open_deps"`
 	}
-	if err := json.Unmarshal(env["activated"], &activated); err != nil {
-		t.Fatalf("parse activated: %v\n%s", err, env["activated"])
+	if err := json.Unmarshal(env["opened"], &opened); err != nil {
+		t.Fatalf("parse opened: %v\n%s", err, env["opened"])
 	}
-	if activated.Before.Active || !activated.After.Active || activated.After.ID != to {
-		t.Errorf("activated = %s, want %s going from inactive to active", env["activated"], to)
+	if opened.Before.Active || !opened.After.Active || opened.After.ID != to {
+		t.Errorf("opened = %s, want %s going from inactive to active", env["opened"], to)
 	}
-	if strings.Join(activated.Changed, ",") != "active" || strings.Join(activated.OpenDeps, ",") != other {
-		t.Errorf("activated changed=%v open_deps=%v, want [active] and [%s]", activated.Changed, activated.OpenDeps, other)
+	if strings.Join(opened.Changed, ",") != "active,activated" || strings.Join(opened.OpenDeps, ",") != other {
+		t.Errorf("opened changed=%v open_deps=%v, want [active activated] and [%s]", opened.Changed, opened.OpenDeps, other)
+	}
+	// `activated` is the opened box's own field, an instant; the envelope
+	// key for the box itself is `opened`, so the word names one thing.
+	if _, ok := env["activated"]; ok {
+		t.Errorf("the envelope must not carry a top-level `activated` beside the field of that name:\n%s", stdout)
 	}
 	if !strings.Contains(stderr, "note: "+to+" still waits on open epic(s) "+other) {
 		t.Errorf("the open-deps warning goes to stderr:\n%s", stderr)
@@ -262,8 +267,8 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "done", alone)), &plain); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := plain["activated"]; ok {
-		t.Error("`epic done` alone must not carry an activated key")
+	if _, ok := plain["opened"]; ok {
+		t.Error("`epic done` alone must not carry an opened key")
 	}
 }
 

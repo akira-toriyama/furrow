@@ -2,22 +2,23 @@ package app
 
 import (
 	"strings"
+	"time"
 )
 
 // PreviousActive is the "return here" candidate `epic done`/`epic deactivate`
 // attach to their output: among the open boxes sharing a free repo with the
 // box being left, the most recently activated one that can open — i.e. the
-// focus a session in that repo most likely stepped away from. At is the activation stamp
-// exactly as recordSwitch wrote it (switchStampLayout: minute precision, UTC,
-// no zone suffix).
+// focus a session in that repo most likely stepped away from. At is that
+// box's `activated` (core.Epic.Activated), an instant like every other one
+// furrow emits: RFC3339 in --json.
 //
 // A box named here can be activated as far as the slot rule goes: no repo it
 // spans is held by another active box. So `epic activate <id>` is the command
 // the caller prints, and a JSON consumer can run it.
 type PreviousActive struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	At    string `json:"at"`
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	At    time.Time `json:"at"`
 }
 
 // PreviousWaiting is why there is no previous box although a record exists:
@@ -28,7 +29,7 @@ type PreviousActive struct {
 type PreviousWaiting struct {
 	ID    string
 	Title string
-	At    string
+	At    time.Time
 	Held  map[string]string
 }
 
@@ -38,12 +39,12 @@ type PreviousWaiting struct {
 // to: every repo of the box being left still has an active box (the repo as
 // the left box spells it -> that box's id).
 //
-// The mechanism is deliberately STATELESS: furrow records nothing new and
-// keeps no "previous" pointer to go stale — it re-reads the activation log
-// recordSwitch already writes into each epic's body (the same lines sync's
-// switchLineRe publishes) and computes the answer fresh every time, per the
-// operating rule "never record where to return; compute it, and when it
-// cannot be computed, ask the human". Consequently:
+// furrow keeps no "previous" pointer to go stale: the answer is computed
+// fresh every time from each box's `activated` (core.Epic.Activated, the
+// instant `epic activate` last opened it), per the operating rule "never
+// record where to return; compute it, and when it cannot be computed, ask the
+// human". Until v13 the record was a line in each box's body, read back by a
+// regular expression; the body is not read any more. Consequently:
 //
 //   - Only boxes sharing a FREE repo of the box being left are candidates — a
 //     repo no other active box holds, folded as the slot map compares repos.
@@ -61,17 +62,16 @@ type PreviousWaiting struct {
 //     can open, PreviousWaitingAmong names the newest box passed over, so
 //     the caller can say why instead of "no record".
 //   - Only OPEN boxes are candidates: a closed box cannot be activated.
-//   - Best-effort, never an error: an unreadable epic set or body is a silent
-//     skip — a suggestion must not fail the mutation it rides on. nil means
-//     UNKNOWN (no record found), and the caller says so rather than guessing;
-//     activation records only exist since v6 (2026-07-29), so unknown is the
-//     expected answer on older boxes.
-//   - Stamps are minute-precision UTC (switchStampLayout), so records written
-//     on different machines compare directly. The answer is a suggestion
-//     only: the human confirms it by running `epic activate` (furrow never
-//     activates on its own).
+//   - Best-effort, never an error: an unreadable epic set is a silent nil —
+//     a suggestion must not fail the mutation it rides on. nil means UNKNOWN
+//     (no box there was ever activated), and the caller says so rather than
+//     guessing.
+//   - The answer is a suggestion only: the human confirms it by running
+//     `epic activate` (furrow never activates on its own).
 //
-// A same-stamp tie breaks to the smaller id, so the answer is deterministic.
+// A same-instant tie breaks to the smaller id, so the answer is deterministic
+// (every stamp `furrow upgrade` carried over from a v12 body is a whole
+// minute, so ties there are real).
 func (a *App) PreviousActiveSuggest(exceptID string) (prev *PreviousActive, held map[string]string) {
 	return a.PreviousActiveAmong(exceptID, nil)
 }
@@ -129,22 +129,15 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 	if len(free) == 0 {
 		return nil, held, nil
 	}
-	newer := func(at, id, thanAt, thanID string) bool {
-		return at > thanAt || (at == thanAt && id < thanID)
+	newer := func(at time.Time, id string, thanAt time.Time, thanID string) bool {
+		return at.After(thanAt) || (at.Equal(thanAt) && id < thanID)
 	}
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == exceptID || !e.IsOpen() || !anyRepoMatch(e.Repos, free) {
+		if e.ID == exceptID || !e.IsOpen() || e.Activated == nil || !anyRepoMatch(e.Repos, free) {
 			continue
 		}
-		body, err := a.Store.LoadBody(e.ID)
-		if err != nil {
-			continue
-		}
-		at := latestActivation(body)
-		if at == "" {
-			continue
-		}
+		at := *e.Activated
 		// The left box holds nothing here, whether or not its write has
 		// landed yet — so the local holder map, not heldSlots.
 		var blocked map[string]string
@@ -169,19 +162,4 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 		waiting = nil
 	}
 	return prev, nil, waiting
-}
-
-// latestActivation returns the newest recordSwitch stamp in body ("" when it
-// holds none), read with the same switchLineRe sync uses so the log's consumers
-// can never disagree on what an activation line is. Every stamp is UTC in the
-// zero-padded fixed-width switchStampLayout, so plain string comparison IS
-// chronological order.
-func latestActivation(body string) string {
-	latest := ""
-	for _, line := range strings.Split(body, "\n") {
-		if m := switchLineRe.FindStringSubmatch(line); m != nil && m[1] > latest {
-			latest = m[1]
-		}
-	}
-	return latest
 }

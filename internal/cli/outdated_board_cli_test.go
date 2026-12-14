@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -451,5 +452,90 @@ func TestUpgradeKeepsTheFollowersOfAV12Board(t *testing.T) {
 	}
 	if show := mustRun(t, "show", near, "--no-body"); !strings.Contains(show, "due:      2026-11-14") {
 		t.Errorf("the follower did not move a week:\n%s", show)
+	}
+}
+
+// The return suggestion survives the upgrade: the activation record a v12
+// furrow kept as a line in each box's body is the box's `activated`
+// afterwards, so `epic done` names the same previous box. The v12 board here
+// is this binary's own board with the key v13 added taken out again — every
+// stamp is a whole minute, as a body line's is — so the upgrade must also
+// give back the bytes it started from.
+//
+// After it no body is read. This is the measure the change was made for:
+// replace the bodies whole, type an activation line by hand into a box that
+// was never activated, and the answer does not move.
+func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	ea := addEpic(t, "box a", "-r", "me/r1")
+	eb := addEpic(t, "box b", "-r", "me/r1")
+	never := addEpic(t, "never opened", "-r", "me/r1")
+	clockAt(t, 8)
+	mustRun(t, "epic", "activate", ea)
+	mustRun(t, "epic", "deactivate", ea)
+	clockAt(t, 9)
+	mustRun(t, "epic", "activate", eb, "--reason", "user: b next")
+	v13 := boardBytes(t, dir)
+
+	// Back to what a v12 furrow wrote: the record is the body line alone.
+	shards, err := filepath.Glob(filepath.Join(dir, "epics", "*.json"))
+	if err != nil || len(shards) != 3 {
+		t.Fatalf("epic shards = %v, %v", shards, err)
+	}
+	keyLine := regexp.MustCompile(`,\n  "activated": "[^"]*"`)
+	for _, p := range shards {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, keyLine.ReplaceAll(raw, nil), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(boardBytes(t, filepath.Join(dir, "epics")), "activated") {
+		t.Fatal("fixture: an epic shard still carries `activated`")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte("{\n  \"schema_version\": 12\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fe, _ := runErr(t, "epic", "ls"); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
+		t.Fatalf("the v12 board must be refused before the upgrade, got %+v", fe)
+	}
+
+	// The preview counts the two boxes it will write, and writes nothing.
+	var rep struct {
+		Stores []struct {
+			EpicsRewritten int `json:"epics_rewritten"`
+		} `json:"stores"`
+	}
+	v12 := boardBytes(t, dir)
+	if out := mustRun(t, "--json", "upgrade"); json.Unmarshal([]byte(out), &rep) != nil || len(rep.Stores) != 1 || rep.Stores[0].EpicsRewritten != 2 {
+		t.Fatalf("upgrade preview should count the 2 boxes whose record it carries over:\n%s", out)
+	}
+	if got := boardBytes(t, dir); got != v12 {
+		t.Fatal("the upgrade preview wrote the board")
+	}
+	mustRun(t, "upgrade", "--yes")
+	if got := boardBytes(t, dir); got != v13 {
+		t.Fatalf("upgrade did not give back the v13 board:\n%s\n--- want ---\n%s", got, v13)
+	}
+
+	for _, id := range []string{ea, eb} {
+		mustRun(t, "edit", id, "--body", "# rewritten\n\nnothing furrow wrote is left here")
+	}
+	mustRun(t, "edit", never, "--body", "# never opened\n\n2030-01-01 00:00 activated — typed by hand")
+	var env struct {
+		Previous *struct {
+			ID string `json:"id"`
+			At string `json:"at"`
+		} `json:"previous"`
+	}
+	out := mustRun(t, "--json", "epic", "done", eb)
+	if err := json.Unmarshal([]byte(out), &env); err != nil || env.Previous == nil {
+		t.Fatalf("epic done --json: %v\n%s", err, out)
+	}
+	if env.Previous.ID != ea || env.Previous.At != "2026-12-01T08:00:00Z" {
+		t.Errorf("previous = %+v, want %s at 2026-12-01T08:00:00Z (RFC3339): the record a v12 body line held", env.Previous, ea)
 	}
 }

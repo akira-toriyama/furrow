@@ -233,7 +233,7 @@ func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
 	// LEAF command, so `epic activate` used to arrive as "activate", miss
-	// the set, and leave the activation record it wrote into the box's
+	// the set, and leave the activated line it wrote into the box's
 	// body neither committed nor journaled (measured 2026-09-10: a plain
 	// sync reported it pending). The `epic` entry always meant the whole
 	// subtree.

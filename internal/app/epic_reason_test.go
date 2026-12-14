@@ -24,7 +24,7 @@ func TestEpicDoneRecordsItsReasonAtTheCloseInstant(t *testing.T) {
 	if closed == nil {
 		t.Fatal("the box has no Closed stamp")
 	}
-	at := closed.UTC().Format(switchStampLayout)
+	at := closed.UTC().Format(bodyStampLayout)
 	if l := lastLine(mustBody(t, a, box)); l != at+" closed — user: box is finished" {
 		t.Errorf("closed line %q, want it stamped %s, the Closed instant", l, at)
 	}
@@ -56,8 +56,10 @@ func TestEpicDoneRefusedWritesNoReason(t *testing.T) {
 	}
 }
 
-// Every command that records a reason keeps it on one line, so no part of a
-// reason can stand on a line of its own shaped like an activation record.
+// Every command that records a reason keeps it on one line of the body, so a
+// record is one line whatever the reason holds. A stamp typed inside a reason
+// decides nothing either way: the box's `activated` is the instant of the
+// command.
 // Each run of line breaks becomes one space; every other character, a
 // full-width space or a tab included, is kept.
 func TestReasonWithLineBreaksStaysOnOneLine(t *testing.T) {
@@ -94,9 +96,12 @@ func TestReasonWithLineBreaksStaysOnOneLine(t *testing.T) {
 
 	for _, id := range []string{box, next} {
 		for _, l := range strings.Split(mustBody(t, a, id), "\n") {
-			if m := switchLineRe.FindStringSubmatch(l); m != nil && m[1] != stamp {
-				t.Errorf("%s: %q reads as an activation at %s", id, l, m[1])
+			if strings.HasPrefix(l, "2099-") {
+				t.Errorf("%s: part of a reason stands on a line of its own: %q", id, l)
 			}
+		}
+		if got := mustLoadEpic(t, a, id).Activated; got == nil || !got.Equal(defaultNow) {
+			t.Errorf("%s: activated = %v, want the command's instant %s", id, got, defaultNow)
 		}
 	}
 }
@@ -128,9 +133,9 @@ func TestEpicDeactivateWithoutReasonReadsTheClockOnce(t *testing.T) {
 	}
 }
 
-// `epic deactivate` records its reason as the deactivated line, which the
-// activation log does not read. A box that was not active is left as it was,
-// with no line, and a blank reason writes none.
+// `epic deactivate` records its reason as the deactivated line, and leaves
+// the box's `activated` as it was. A box that was not active is left as it
+// was, with no line, and a blank reason writes none.
 func TestEpicDeactivateRecordsItsReasonOnlyForASwitch(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
@@ -147,8 +152,8 @@ func TestEpicDeactivateRecordsItsReasonOnlyForASwitch(t *testing.T) {
 	if !strings.HasSuffix(body, "\n"+stamp+" deactivated — user: box waits for the release\n") {
 		t.Errorf("the body must end with the deactivated line:\n%s", body)
 	}
-	if switchLineRe.MatchString(lastLine(body)) {
-		t.Errorf("the deactivated line must not read as an activation: %q", lastLine(body))
+	if after.Activated == nil || !after.Activated.Equal(defaultNow) {
+		t.Errorf("deactivating moved activated to %v, want it left at %s", after.Activated, defaultNow)
 	}
 
 	before := epicBoardBytes(t, a)

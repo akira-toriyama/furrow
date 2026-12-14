@@ -15,9 +15,11 @@ type UpgradeStore struct {
 	To    int    `json:"to"`    // the layout it will declare after
 	Tasks int    `json:"tasks"` // task shards after the conversion (what Save re-serializes)
 	// EpicsRewritten and ReposRewritten count the epics/ and repos/ shards
-	// whose bytes were not the current marshaller's (Store.StaleEpicShards) and
-	// are re-saved: the same number in preview and apply. Always present; 0
-	// when every such shard was already in today's shape.
+	// the upgrade writes — the ones a conversion step changed (a box whose
+	// `activated` is carried over from its body) and the ones whose bytes
+	// were not the current marshaller's (Store.StaleEpicShards): the same
+	// number in preview and apply. Always present; 0 when every such shard
+	// was already in today's shape.
 	EpicsRewritten int `json:"epics_rewritten"`
 	ReposRewritten int `json:"repos_rewritten"`
 }
@@ -39,9 +41,25 @@ type UpgradeReport struct {
 type pendingUpgrade struct {
 	sv  storeVersion
 	idx *core.Index
+	// epics are the boxes a convertEpicsV13 step changed, as they will be
+	// saved.
+	epics []core.Epic
 	// The epics/ and repos/ shards to re-save. Listed before any write so a
 	// shard that does not parse refuses the upgrade before the first one.
 	staleEpics, staleRepos []string
+}
+
+// epicsRewritten counts the epics/ shards the apply writes: the ones a step
+// changed and the ones only re-spelled, a box in both counted once.
+func (p pendingUpgrade) epicsRewritten() int {
+	ids := map[string]bool{}
+	for i := range p.epics {
+		ids[p.epics[i].ID] = true
+	}
+	for _, id := range p.staleEpics {
+		ids[id] = true
+	}
+	return len(ids)
 }
 
 // Upgrade raises the board's on-disk layout version to the one this binary
@@ -63,8 +81,9 @@ type pendingUpgrade struct {
 // Every hop re-serializes ALL three shard kinds, not tasks alone: Save rewrites
 // the task shards, resaveStaleShards the epics/ and repos/ ones an older layout
 // wrote (a hop that makes a key required is otherwise honoured by tasks only).
-// What a hop changes beyond the spelling — a key renamed or dropped — is
-// convertV13's, and nowhere else.
+// What a hop changes beyond the spelling — a key renamed, dropped or carried
+// in from somewhere else — is convertV13's and convertEpicsV13's, and nowhere
+// else.
 //
 // The run is three steps so that what can be refused is refused before the
 // first byte moves: gate every store, then load and convert every outdated one
@@ -130,7 +149,8 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if t.Version == core.SchemaVersion {
 			continue
 		}
-		idx, err := t.Store.ForUpgrade().Load()
+		view := t.Store.ForUpgrade()
+		idx, err := view.Load()
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +168,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if err != nil {
 			return nil, a.inStore(t, err)
 		}
-		pend = append(pend, pendingUpgrade{sv: t, idx: idx, staleEpics: staleEpics, staleRepos: staleRepos})
+		// After the listings: they name a shard that does not parse by its
+		// path, which this load would not.
+		epics, err := convertEpicsV13(view)
+		if err != nil {
+			return nil, a.inStore(t, err)
+		}
+		pend = append(pend, pendingUpgrade{sv: t, idx: idx, epics: epics, staleEpics: staleEpics, staleRepos: staleRepos})
 	}
 
 	// Write each store.
@@ -157,7 +183,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		st := UpgradeStore{
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          len(p.idx.Tasks),
-			EpicsRewritten: len(p.staleEpics), ReposRewritten: len(p.staleRepos),
+			EpicsRewritten: p.epicsRewritten(), ReposRewritten: len(p.staleRepos),
 		}
 		rep.Stores = append(rep.Stores, st)
 		if !apply {
@@ -174,9 +200,14 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if err := p.sv.Store.Save(p.idx); err != nil {
 			return nil, err
 		}
+		for i := range p.epics {
+			if err := p.sv.Store.SaveEpic(&p.epics[i]); err != nil {
+				return nil, err
+			}
+		}
 		// Last: this store's version is already stamped, so a re-run after a
 		// failure skips it. A failure here costs only shards still in the old
-		// shape.
+		// spelling (a converted box saved above is already in today's).
 		if err := resaveStaleShards(p.sv.Store, p.staleEpics, p.staleRepos); err != nil {
 			return nil, err
 		}
@@ -206,11 +237,40 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // fsstore's frozen board byte for byte. Its doc comment has the recipe for
 // moving both.
 //
-// Steps so far: each task's own (core.Task.ConvertV13 — `status` -> `lane`).
+// Steps so far: each task's own (core.Task.ConvertV13 — `status` -> `lane`,
+// `anchor` -> `follows`), and each box's own in convertEpicsV13.
 func convertV13(idx *core.Index) {
 	for i := range idx.Tasks {
 		idx.Tasks[i].ConvertV13()
 	}
+}
+
+// convertEpicsV13 is convertV13 for the boxes: it loads the store's epics
+// through view (Store.ForUpgrade — the one load that reads a v12 board), runs
+// each box's own step (core.Epic.ConvertV13 — `activated` from the body's
+// last activation line) and returns the boxes a step changed, for the apply
+// to save. Nothing is written here, and no body is.
+//
+// A box with no body file has no record and is left as it is. A body that is
+// there and cannot be read refuses the upgrade before anything is written:
+// converting past it would drop that box's record for good, and nothing
+// reads the body again afterwards.
+func convertEpicsV13(view core.Store) ([]core.Epic, error) {
+	epics, err := view.LoadEpics()
+	if err != nil {
+		return nil, err
+	}
+	var changed []core.Epic
+	for i := range epics {
+		body, err := view.LoadBody(epics[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		if epics[i].ConvertV13(body) {
+			changed = append(changed, epics[i])
+		}
+	}
+	return changed, nil
 }
 
 // inStore completes a store-relative shard path in err for the archive store

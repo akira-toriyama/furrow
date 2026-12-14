@@ -38,7 +38,7 @@ type EpicItem struct {
 
 // EpicDetail is `epic show`: the box, its roll-up, its members in canonical
 // order (lane -> priority -> id, the same order `ls` prints), and its body —
-// the prose record (goal context, the activation log) a task's `show` would
+// the prose record (goal context, why it was opened and closed) a task's `show` would
 // print, folded in for the same reason: the follow-up read is the read.
 type EpicDetail struct {
 	Epic     core.Epic
@@ -840,17 +840,18 @@ func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []
 	return openDeps, a.checkRepoSlots(target, epics)
 }
 
-// activateFn is the activation's mutation. The record is written INSIDE it,
-// before the shard lands — EpicNote's shape. Written after it, a failed
-// append returned an error with Active already true, and the body is the only
-// record PreviousActiveSuggest and sync's publishedSwitches read, so the box
-// was open with its "previous" lost for good (t-5n2x).
+// activateFn is the activation's mutation: Active, and Activated — the record
+// PreviousActiveSuggest and sync's publishedSwitches read — in the one shard
+// write. The body line is written INSIDE it, before the shard lands —
+// EpicNote's shape: a failed append then refuses the activation whole, where
+// written after it the box was open with its --reason lost (t-5n2x).
 func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 	return func(e *core.Epic) error {
 		if err := a.recordSwitch(e.ID, reason, at); err != nil {
 			return err
 		}
 		e.Active = true
+		e.Activated = &at
 		return nil
 	}
 }
@@ -904,22 +905,20 @@ func heldSlots(target *core.Epic, epics []core.Epic) map[string]string {
 	return held
 }
 
-// recordSwitch appends the activation to the epic's body. It is deliberately in
-// the BODY and not a shard field, so the log can grow without a schema decision
-// and lands in the same git history a reviewer already reads. furrow reads
-// these lines back as the activation log (switchLineRe, for
-// PreviousActiveSuggest and sync's publishedSwitches), so a line hand-written
-// in the same shape counts as an activation too.
+// recordSwitch appends the activation to the epic's body: a line for the
+// human reading the box, in the git history a reviewer already reads, with
+// the --reason when one was given. It lands with or without one, so the body
+// lists every time the box was opened. No code reads it back — the record
+// furrow computes from is the shard's `activated` (activateFn), which is why
+// a body can be rewritten freely and a line typed by hand decides nothing.
 func (a *App) recordSwitch(id, reason string, at time.Time) error {
 	return a.appendBody(id, stampedLine(at, "activated", reason))
 }
 
 // recordReason appends "<stamp> <event> — <reason>" to a box's body when
 // reason is not blank: the `closed` line of a close and the `deactivated`
-// line of a deactivation. Unlike recordSwitch's line, which is the activation
-// log and lands with or without a reason, these lines exist only to say why,
-// so no reason means no line. No reader parses them: switchLineRe matches
-// `activated` only.
+// line of a deactivation. Unlike recordSwitch's line these exist only to say
+// why, so no reason means no line. No code reads them back either.
 func (a *App) recordReason(id, event, reason string, at time.Time) error {
 	if strings.TrimSpace(reason) == "" {
 		return nil
@@ -930,15 +929,17 @@ func (a *App) recordReason(id, event, reason string, at time.Time) error {
 // lineBreakRun is a run of the characters that end a line in a reason.
 var lineBreakRun = regexp.MustCompile(`[\r\n]+`)
 
+// bodyStampLayout is the stamp of a body record: minute precision, in UTC,
+// with no zone suffix (each command's --help names the zone).
+const bodyStampLayout = "2006-01-02 15:04"
+
 // stampedLine is the body record's one shape, "<stamp> <event>[ — <reason>]"
-// in switchStampLayout: recordSwitch's `activated`, and recordReason's
-// `closed` and `deactivated`. Each run of line breaks in the reason becomes
-// one space, and every other character is kept as written (a reason in
-// Japanese keeps its full-width spaces). The activation log splits a body on
-// "\n", so a line break would put the rest of the reason on a line of its
-// own, and one shaped like `<stamp> activated` would read as an activation.
+// in bodyStampLayout: recordSwitch's `activated`, and recordReason's `closed`
+// and `deactivated`. Each run of line breaks in the reason becomes one space,
+// and every other character is kept as written (a reason in Japanese keeps
+// its full-width spaces), so a record is always one line of the body.
 func stampedLine(at time.Time, event, reason string) string {
-	line := at.UTC().Format(switchStampLayout) + " " + event
+	line := at.UTC().Format(bodyStampLayout) + " " + event
 	if r := strings.TrimSpace(lineBreakRun.ReplaceAllString(reason, " ")); r != "" {
 		line += " — " + r
 	}
@@ -1014,10 +1015,9 @@ func (a *App) EpicSetBody(ref, text string) (*core.Epic, *core.Epic, bool, error
 // store rather than the task index — the one routing decision behind `furrow
 // note` / `edit` / `show` taking either entity.
 //
-// MEMBERSHIP decides, never the id's prefix. sync.go's publishedSwitches
-// already states the rule and the reason ("Membership in the epic store — not
-// an id-prefix guess — decides ... so a custom [ids] prefix cannot fool the
-// scan"), and a prefix guess really does misroute here: config accepts an
+// MEMBERSHIP in the epic store decides, never the id's prefix, so a custom
+// [ids] prefix cannot fool the routing — and a prefix guess really does
+// misroute here: config accepts an
 // [ids].epic_prefix that EXTENDS [ids].prefix (or, through a clamp that is a
 // no-op when the colliding value is the default, one equal to it), and ids are
 // prefix + random base32 — so under `prefix = "t-"` with `epic_prefix = "t-e"`,

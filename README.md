@@ -543,7 +543,7 @@ A **successful** sync also prints the repo-scoped `revisit` summary — the
 repos whose review clock lapsed (`unreviewed`); `--json` gains a `revisit` key
 (with `dep_done` too, which the human line leaves out),
 each list omitted when empty and the whole key when clean — plus a lint error
-count by code and the `epic activate` records it published: ride-alongs that
+count by code and the epic activations it published: ride-alongs that
 never change sync's exit code.
 
 ## Board git hooks (optional)

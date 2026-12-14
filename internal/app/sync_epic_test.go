@@ -2,48 +2,128 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/gittest"
 )
 
-// A sync publishing an `epic activate` reports the switch in its progress —
-// the record's exit point. Real-git e2e (the setupClones harness), because the
-// capture reads the unpushed commits (@{upstream}..HEAD), which no memstore
-// can fake. The clock is stopped at a known UTC instant and the machine zone
-// moved off UTC, so `at` must come back as the recorded UTC stamp, which
-// `sync --help` promises, not a local rendering of it.
+// A sync publishing an `epic activate` reports the switch in its progress.
+// Real-git e2e (the setupClones harness), because the capture reads the epic
+// shards the unpushed commits moved (@{upstream}..HEAD), which no memstore
+// can fake. `at` is the box's `activated`, the instant the clock gave — the
+// machine zone is moved off UTC so a local rendering of it cannot pass.
 func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	orig := time.Local
 	time.Local = jst
 	t.Cleanup(func() { time.Local = orig })
 	_, cloneA, _ := setupClones(t)
 	a := openBoard(t, cloneA)
-	a.Clock = &fixedClock{t: time.Date(2026, 10, 28, 8, 51, 0, 0, time.UTC)}
+	now := time.Date(2026, 10, 28, 8, 51, 7, 0, time.UTC)
+	clk := &fixedClock{t: now}
+	a.Clock = clk
 	id := mustEpic(t, a, "focus box", EpicAddOpts{Repos: []string{"o/r"}})
+	quiet := mustEpic(t, a, "never opened", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, _, err := a.EpicActivate(id, "session start"); err != nil {
 		t.Fatal(err)
 	}
+	// A line typed into a body in the shape furrow writes is prose: the
+	// switches are read from shards.
+	if _, _, _, err := a.EpicSetBody(quiet, "# never opened\n\n2026-10-28 08:00 activated — typed by hand\n"); err != nil {
+		t.Fatal(err)
+	}
 
+	sync := func(step string) []EpicSwitch {
+		t.Helper()
+		p, err := a.Sync(context.Background(), SyncOpts{AllBodies: true})
+		if err != nil {
+			t.Fatalf("%s: sync: %v (progress %+v)", step, err, p)
+		}
+		return p.Switches
+	}
+	sws := sync("the activation")
+	if len(sws) != 1 {
+		t.Fatalf("switches = %+v, want exactly the one activation", sws)
+	}
+	if sw := sws[0]; sw.Epic != id || sw.Title != "focus box" || !sw.At.Equal(now) || sw.At.Location() != time.UTC {
+		t.Errorf("switch = %+v, want epic %s titled, at its activated %s in UTC", sw, id, now)
+	}
+
+	// Once published, the switch must not re-report on every later sync — it
+	// belongs to the session that made it. Nor does a write that leaves
+	// `activated` alone (a deactivation, a retitle).
+	if sws := sync("nothing new"); len(sws) != 0 {
+		t.Errorf("an already-published switch re-reported: %+v", sws)
+	}
+	if _, _, err := a.EpicDeactivate(id, "stepping away"); err != nil {
+		t.Fatal(err)
+	}
+	if sws := sync("the deactivation"); len(sws) != 0 {
+		t.Errorf("a deactivation reported as a switch: %+v", sws)
+	}
+
+	// Opening it again is a switch again, at the new instant. A box opened
+	// and left before the sync is named too: the switch happened.
+	clk.t = now.Add(time.Hour)
+	mustActivate(t, a, id)
+	if _, _, err := a.EpicDeactivate(id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if sws := sync("the second activation"); len(sws) != 1 || sws[0].Epic != id || !sws[0].At.Equal(clk.t) {
+		t.Errorf("switches = %+v, want %s once more at %s", sws, id, clk.t)
+	}
+}
+
+// The sync that publishes a `furrow upgrade` names no switch. The upgrade
+// fills `activated` from each box's v12 body record, so against the upstream
+// — still on v12 — every such box would read as activated just now (104 of
+// them on the board this was written for). The first activation after it is
+// reported as usual.
+func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
+	git, cloneA, _ := setupClones(t)
+	store := filepath.Join(cloneA, DirName)
+	for name, data := range boardFiles(t, boardV12Dir) {
+		p := filepath.Join(store, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-q", "-m", "the board a v12 furrow wrote")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+
+	a := openBoard(t, cloneA)
+	rep, err := a.Upgrade(true)
+	if err != nil || !rep.Applied {
+		t.Fatalf("upgrade: %+v (%v)", rep, err)
+	}
+	e, ok, err := a.Store.LoadEpic("e-frzn1")
+	if err != nil || !ok || e.Activated == nil {
+		t.Fatalf("fixture: the upgrade must fill e-frzn1's activated from its body (%+v, %v)", e, err)
+	}
 	p, err := a.Sync(context.Background(), SyncOpts{})
-	if err != nil {
-		t.Fatalf("sync: %v (progress %+v)", err, p)
+	if err != nil || !p.Pushed {
+		t.Fatalf("sync the upgrade: %v (progress %+v)", err, p)
 	}
-	if len(p.Switches) != 1 {
-		t.Fatalf("switches = %+v, want exactly the one activation", p.Switches)
-	}
-	sw := p.Switches[0]
-	if sw.Epic != id || sw.Title != "focus box" || sw.Reason != "session start" || sw.At != "2026-10-28 08:51" {
-		t.Errorf("switch = %+v, want epic %s titled, the recorded reason, and the UTC stamp 2026-10-28 08:51", sw, id)
+	if len(p.Switches) != 0 {
+		t.Errorf("the upgrade's own push reported switches: %+v", p.Switches)
 	}
 
-	// Once published, the record must not re-report on every later sync — it
-	// belongs to the session that made it.
-	p2, err := a.Sync(context.Background(), SyncOpts{})
-	if err != nil {
-		t.Fatalf("second sync: %v", err)
+	if _, _, err := a.EpicDeactivate("e-frzn1", ""); err != nil {
+		t.Fatal(err)
 	}
-	if len(p2.Switches) != 0 {
-		t.Errorf("an already-published switch re-reported: %+v", p2.Switches)
+	mustActivate(t, a, "e-frzn2")
+	p, err = a.Sync(context.Background(), SyncOpts{})
+	if err != nil {
+		t.Fatalf("sync after the upgrade: %v (progress %+v)", err, p)
+	}
+	if len(p.Switches) != 1 || p.Switches[0].Epic != "e-frzn2" {
+		t.Errorf("switches = %+v, want the one activation made after the upgrade", p.Switches)
 	}
 }
 

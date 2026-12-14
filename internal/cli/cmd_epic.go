@@ -28,8 +28,9 @@ func newEpicCmd() *cobra.Command {
 			"PROPOSE — `epic done` names the successor the box DECLARED\n" +
 			"(`epic set --successor`, the human's plan written ahead), and for what no\n" +
 			"declaration covers, done/deactivate name the previous active box in the\n" +
-			"same repo (computed from the activation log, `unknown` when no record\n" +
-			"decides it) — but activating it stays your call.",
+			"same repo (computed from each box's `activated`, the instant it was last\n" +
+			"activated; `unknown` when no box there has one) — but activating it\n" +
+			"stays your call.",
 		// `furrow epic` alone prints help; an unknown subcommand is exit 2 with
 		// the known names in candidates, the root's and `config`'s contract.
 		Args: cobra.ArbitraryArgs,
@@ -616,12 +617,17 @@ func newEpicActivateCmd() *cobra.Command {
 			"An epic with no repos cannot be activated: with no slot to consume it would\n" +
 			"slip past the per-repo count entirely.\n\n" +
 			"furrow does not police WHO switches — a CLI has no caller identity. It\n" +
-			"RECORDS instead: the switch is appended to the epic's body as a\n" +
-			"`YYYY-MM-DD HH:MM activated[ — reason]` line, the time in UTC, and\n" +
-			"`furrow sync` surfaces it, so a misread instruction shows up in the same\n" +
-			"session rather than weeks later. Pass --reason to say who asked and why;\n" +
-			"each run of line breaks in it becomes one space, so the record stays\n" +
-			"one line.\n\n" +
+			"RECORDS instead: the epic's `activated` field takes this instant (`epic\n" +
+			"show` prints it, every epic --json carries it), and `furrow sync` names\n" +
+			"the switch when it publishes it, so a misread instruction shows up in\n" +
+			"the same session rather than weeks later. `epic done` and `epic\n" +
+			"deactivate` read the field to suggest the box to return to. An epic\n" +
+			"that is already active is left as it is: no write, and `activated`\n" +
+			"keeps its instant.\n\n" +
+			"The epic's body also gets a `YYYY-MM-DD HH:MM activated[ — reason]`\n" +
+			"line, the time in UTC: a note for whoever reads the box, which no\n" +
+			"command reads back. Pass --reason to say who asked and why; each run of\n" +
+			"line breaks in it becomes one space, so the note stays one line.\n\n" +
 			"An epic still waiting on open deps (`furrow epic dep`) activates with a\n" +
 			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
 			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
@@ -655,16 +661,17 @@ func newEpicDeactivateCmd() *cobra.Command {
 		Short: "Clear the active flag without closing the epic (suggests where to return)",
 		Long: "Step away from a box without closing it. The output carries the\n" +
 			"previous-active SUGGESTION (see `epic done --help` — same mechanism, same\n" +
-			"contract: computed from the activation log, never auto-activated,\n" +
-			"`unknown` when no record decides it). A declared successor is not\n" +
+			"contract: computed from each box's `activated`, never auto-activated,\n" +
+			"`unknown` when no box there has one). A declared successor is not\n" +
 			"consulted: the box has not closed, so its \"after\" has not come.\n\n" +
 			"--reason says who asked and why: the box's body gets a\n" +
 			"`YYYY-MM-DD HH:MM deactivated — <reason>` line, the time in UTC. A box\n" +
 			"that was not active is left as it was, with no line — no switch, so no\n" +
-			"record, as `epic activate` writes none for a box already active. The\n" +
-			"line is not an activation record: the previous suggestion reads\n" +
-			"`activated` lines only. As on `epic activate`, each run of line breaks\n" +
-			"in the reason becomes one space.",
+			"record, as `epic activate` writes none for a box already active. No\n" +
+			"command reads the line back. The box keeps its `activated` field: that\n" +
+			"is when it was last opened, and what makes it a box to return to\n" +
+			"later. As on `epic activate`, each run of line breaks in the reason\n" +
+			"becomes one space.",
 		Example: "  furrow epic deactivate e-k3m9p\n" +
 			"  furrow epic deactivate e-k3m9p --reason \"user: k3m9p waits for the release\"",
 		Args: cobra.ExactArgs(1),
@@ -721,32 +728,33 @@ func newEpicDoneCmd() *cobra.Command {
 			"fix is one-shot — re-file the live occurrence (`furrow set <id> -e\n" +
 			"<open-epic>`) and every later occurrence inherits the new box.\n\n" +
 			"The previous suggestion: among the open boxes sharing a repo of\n" +
-			"this one that no other active epic holds, the output names the one with\n" +
-			"the newest activation record (`previous: <id> … — furrow epic activate\n" +
-			"<id>`, its time in local time with the offset; a `previous` key in\n" +
-			"--json, {id, title, at} with at the UTC stamp as recorded, null = no\n" +
+			"this one that no other active epic holds, the output names the one\n" +
+			"activated last (`previous: <id> … — furrow epic activate <id>`, its\n" +
+			"time in local time with the offset; a `previous` key in --json, {id,\n" +
+			"title, at} with at that box's `activated` in RFC3339, null = no\n" +
 			"suggestion). Another repo's box is never suggested. A box with no repo\n" +
 			"gets unknown, and one whose repos all still have an active epic gets\n" +
 			"none: that focus never left.\n" +
 			"A box that spans a second repo another active box holds cannot be\n" +
 			"activated, so it is passed over for the next-newest one that can: a\n" +
 			"non-null `previous` is always a box `epic activate` accepts. When every\n" +
-			"recorded box is held that way, the line names the newest and its holders\n" +
+			"such box is held that way, the line names the newest and its holders\n" +
 			"(`previous: none can open yet (…)`), and `previous` is null.\n" +
-			"The answer is COMPUTED fresh from the activation log `epic activate`\n" +
-			"already writes into each box's body — furrow stores no \"previous\"\n" +
-			"pointer that could go stale, and when no record decides it, it says\n" +
-			"`unknown` and leaves the judgement to you. The suggestion is never\n" +
-			"executed: activating remains your call.\n\n" +
+			"The answer is COMPUTED fresh from each box's `activated` field, the\n" +
+			"instant `epic activate` last opened it — furrow stores no \"previous\"\n" +
+			"pointer that could go stale, and when no box there was ever activated,\n" +
+			"it says `unknown` and leaves the judgement to you. No body is read, so\n" +
+			"rewriting one changes nothing here. The suggestion is never executed:\n" +
+			"activating remains your call.\n\n" +
 			"--activate <epic> is that call made in the same command, when the close\n" +
 			"and the switch are one decision: the box it names — any open box, the\n" +
 			"declared successor or not — is activated right after the close. It is\n" +
 			"judged before anything is written, with `epic activate`'s refusals, on\n" +
 			"the board as it stands after the close (the slot this box frees is free;\n" +
 			"a dep on this box no longer waits), so a refused switch closes nothing.\n" +
-			"--json keeps every key above and adds `activated`: the opened box's\n" +
+			"--json keeps every key above and adds `opened`: the opened box's\n" +
 			"before, after and changed, and open_deps when it crosses any. The human\n" +
-			"output adds an `activated:` line, and its successor and previous lines\n" +
+			"output adds an `opened:` line, and its successor and previous lines\n" +
 			"answer, by the rules above, only for the freed repos the opened box does\n" +
 			"not span: for the repos it spans, the next box was named, and a plan gets\n" +
 			"no successor line, whatever its state, when the box that line would name\n" +
@@ -754,8 +762,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"--reason says who asked and why, stamped with the close's instant: the\n" +
 			"closed box's body gets a `YYYY-MM-DD HH:MM closed — <reason>` line, the\n" +
 			"time in UTC, and beside --activate the opened box gets the line `epic\n" +
-			"activate --reason` writes — none when it was already active, as `epic\n" +
-			"activate` writes none then. A refused close writes neither. As on `epic\n" +
+			"activate` writes, with the reason — none when it was already active, as\n" +
+			"`epic activate` writes none then. A refused close writes neither. As on `epic\n" +
 			"activate`, each run of line breaks in the reason becomes one space.",
 		Example: "  furrow epic done e-k3m9p\n" +
 			"  furrow epic done e-k3m9p --reason \"user: k3m9p is finished\"\n" +
@@ -800,7 +808,7 @@ func newEpicDoneCmd() *cobra.Command {
 
 // emitEpicDoneActivateResult is `epic done --activate`'s tail: done's
 // envelope — its previous, successor and open_members computed after BOTH
-// writes — plus `activated`, the opened box's before/after/changed and
+// writes — plus `opened`, the opened box's before/after/changed and
 // open_deps. Then the human
 // lines: the opened box, then done's own successor and previous lines, which
 // answer only for the freed repos the opened box does not span — for the
@@ -815,7 +823,7 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 	prevAll, _ := a.PreviousActiveSuggest(res.Closed.ID)
 	if err := emitEpicMutationResult(a, res.ClosedBefore, res.Closed, map[string]any{
 		"previous": prevAll, "successor": succ, "open_members": members,
-		"activated": epicMutationEnvelope(res.OpenedBefore, res.Opened, opened),
+		"opened": epicMutationEnvelope(res.OpenedBefore, res.Opened, opened),
 	}); err != nil {
 		return err
 	}
@@ -823,9 +831,9 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 		return nil
 	}
 	if res.OpenedBefore.Active {
-		fmt.Fprintf(out, "activated: %s %q was already active — no switch to make\n", res.Opened.ID, res.Opened.Title)
+		fmt.Fprintf(out, "opened: %s %q was already active — no switch to make\n", res.Opened.ID, res.Opened.Title)
 	} else {
-		fmt.Fprintf(out, "activated: %s %q\n", res.Opened.ID, res.Opened.Title)
+		fmt.Fprintf(out, "opened: %s %q\n", res.Opened.ID, res.Opened.Title)
 	}
 	if !res.ClosedBefore.Active {
 		return nil
@@ -991,20 +999,20 @@ func heldList(held map[string]string) string {
 
 // printPreviousLine is the one human line of the previous-active suggestion,
 // which alone says WHY there is none: the repos' focus never left, every
-// recorded box waits on a held slot (waiting names the newest), no repo, or
-// no record. repos are the ones the answer was computed over.
+// box activated before waits on a held slot (waiting names the newest), no
+// repo, or no box there was ever activated. repos are the ones the answer was computed over.
 func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting *app.PreviousWaiting, repos []string) {
 	switch {
 	case prev != nil:
-		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic activate %s`\n", prev.ID, prev.Title, switchStampHuman(prev.At), prev.ID)
+		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic activate %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID)
 	case len(held) > 0:
 		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
 	case waiting != nil:
-		fmt.Fprintf(out, "previous: none can open yet (the newest record is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
+		fmt.Fprintf(out, "previous: none can open yet (the one activated last is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (this box has no repo, so no box shares one — pick one with `furrow epic ls`)")
 	default:
-		fmt.Fprintln(out, "previous: unknown (no open box in its repos has an activation record — pick one with `furrow epic ls`)")
+		fmt.Fprintln(out, "previous: unknown (no open box in its repos was ever activated — pick one with `furrow epic ls`)")
 	}
 }
 

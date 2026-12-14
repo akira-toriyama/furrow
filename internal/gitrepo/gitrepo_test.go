@@ -478,24 +478,33 @@ func TestIsNonFastForwardWordings(t *testing.T) {
 	}
 }
 
-// AddedLines feeds the activation-switch disclosure, so it must read the diff
-// the same way under any operator git config: with diff.noprefix (and
-// mnemonicPrefix) set, the file header used to come out as `+++ <path>`, fall
-// into the "/dev/null" branch, and every added line after it was dropped. A
-// body line that itself begins with `++` renders as `+++…` and must be content,
-// not a header (t-3t68).
-func TestAddedLinesIgnoresOperatorDiffPrefixConfig(t *testing.T) {
+// The reads behind sync's switch disclosure — which files the unpushed
+// commits moved (ChangedFiles against @{upstream}) and a file's bytes on
+// either side (FileAt) — must answer the same under any operator git config.
+// The disclosure once read a patch, and diff.noprefix, diff.mnemonicPrefix and
+// `color.ui = always` each silenced it (t-3t68); the forms read now are not
+// touched by them, and this holds that.
+func TestUnpushedChangesReadTheSameUnderOperatorDiffConfig(t *testing.T) {
 	git := gittest.GitOrSkip(t)
 	origin := t.TempDir()
 	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
 	seed := initRepo(t, git)
+	shard := filepath.Join(seed, "box.json")
+	if err := os.WriteFile(shard, []byte("{\"active\": false}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, seed, "add", "-A")
+	gittest.RunGit(t, git, seed, "commit", "-q", "-m", "published")
 	gittest.RunGit(t, git, seed, "remote", "add", "origin", origin)
 	gittest.RunGit(t, git, seed, "push", "-q", "-u", "origin", "main")
-	gittest.RunGit(t, git, seed, "config", "diff.noprefix", "true")
-	gittest.RunGit(t, git, seed, "config", "diff.mnemonicPrefix", "true")
+	for _, kv := range [][2]string{{"diff.noprefix", "true"}, {"diff.mnemonicPrefix", "true"}, {"color.ui", "always"}} {
+		gittest.RunGit(t, git, seed, "config", kv[0], kv[1])
+	}
 
-	body := filepath.Join(seed, "notes.md")
-	if err := os.WriteFile(body, []byte("++ looks like a header\n2026-09-15 activated\n"), 0o644); err != nil {
+	if err := os.WriteFile(shard, []byte("{\"active\": true}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "new.json"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gittest.RunGit(t, git, seed, "add", "-A")
@@ -505,13 +514,17 @@ func TestAddedLinesIgnoresOperatorDiffPrefixConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := r.AddedLines(context.Background(), ".")
-	want := []AddedLine{
-		{Path: "notes.md", Text: "++ looks like a header"},
-		{Path: "notes.md", Text: "2026-09-15 activated"},
-	}
+	ctx := context.Background()
+	got := r.ChangedFiles(ctx, "@{upstream}", "HEAD", ".")
+	want := []FileChange{{Status: 'M', Path: "box.json"}, {Status: 'A', Path: "new.json"}}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AddedLines under diff.noprefix = %+v, want %+v", got, want)
+		t.Errorf("ChangedFiles(@{upstream}..HEAD) = %+v, want %+v", got, want)
+	}
+	if before, after := string(r.FileAt(ctx, "@{upstream}", "box.json")), string(r.FileAt(ctx, "HEAD", "box.json")); before != "{\"active\": false}\n" || after != "{\"active\": true}\n" {
+		t.Errorf("FileAt: upstream %q, HEAD %q; want the published and the unpushed bytes", before, after)
+	}
+	if got := r.FileAt(ctx, "@{upstream}", "new.json"); got != nil {
+		t.Errorf("FileAt of a file the upstream lacks = %q, want nil", got)
 	}
 }
 

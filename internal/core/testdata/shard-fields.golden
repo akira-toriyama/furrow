@@ -51,6 +51,7 @@ Epic
   reviewed *time.Time (omitempty)
   anchor string (omitempty)
   successor string (omitempty)
+  activated *time.Time (omitempty)
 
 ChecklistItem
   text string

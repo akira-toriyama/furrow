@@ -18,8 +18,10 @@ var updateFrozenBoard = flag.Bool("update-frozen-board", false,
 
 const (
 	// boardV12Dir is a board at the upgrade floor: fsstore's frozen board as it
-	// stood at layout v12, bytes a v12 furrow round-tripped. It never moves —
-	// what a v12 furrow wrote is history.
+	// stood at layout v12, bytes a v12 furrow round-tripped. What it holds
+	// never moves — what a v12 furrow wrote is history. It only grows, by
+	// bytes a v12 furrow also wrote that a new conversion step reads (the
+	// `activated` lines in bodies/e-frzn1.md, which `epic activate` appended).
 	boardV12Dir = "testdata/board-v12"
 	// frozenBoardDir is fsstore's frozen board, the board at THIS binary's
 	// layout (frozen_board_test.go there round-trips it).
