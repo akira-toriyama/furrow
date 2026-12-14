@@ -175,13 +175,13 @@ func (a *App) ApplyDirectives(text, ref string, mode ApplyMode, openLane string)
 }
 
 // PreviewDirectives is ApplyDirectives run on a preview fork (previewFork), so
-// a write-time refusal — session-busy, a refused close, a board that needs
+// a write-time refusal — a refused close, a board that needs
 // `furrow upgrade` — is the outcome the real apply records, never a projected
 // "moved"; a second copy of the apply's rules is what let them diverge. It is
 // the local gate a PR author runs BEFORE `gh pr create`, where the CI apply is
 // non-blocking and a bad footer is otherwise noticed only after the merge did
-// not move the lane. The verdict is as of the preview: the session registry
-// and whether a bounded rule repeats or completes can change before the apply.
+// not move the lane. The verdict is as of the preview: whether a bounded rule
+// repeats or completes can change before the apply.
 func (a *App) PreviewDirectives(text, ref string, mode ApplyMode, openLane string) (ApplyResult, error) {
 	res, err := a.previewFork().applyDirectives(text, ref, mode, openLane)
 	res.DryRun = true
@@ -233,8 +233,8 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 
 // applyOne performs the status move (if any) and body annotation for a single
 // validated directive, recording the result in out. A refusal of the move —
-// validation, or one the write raises (session-busy, a refused close, a
-// read-only board) — is recorded in out and skips the annotation; any other
+// validation, or one the write raises (a refused close, a read-only
+// board) — is recorded in out and skips the annotation; any other
 // error, and any error of the annotation, is returned and aborts the run.
 // There is no dry-run branch here: PreviewDirectives runs this same code on a
 // fork, which is what keeps a preview from promising a move the write refuses.

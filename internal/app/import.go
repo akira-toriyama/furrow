@@ -129,17 +129,6 @@ func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 			return nil, err
 		}
 	}
-	// One guard call for the whole batch, on the union of every spec's repos
-	// AFTER the board-scope union above — so a bare `add` inside a checkout is
-	// judged on the repo it silently attaches. Before the first body hits disk.
-	var batchRepos []string
-	for _, s := range specs {
-		batchRepos = unionRepos(batchRepos, s.Repos)
-	}
-	if err := a.guardRepos("", batchRepos, "--draft"); err != nil {
-		return nil, err
-	}
-
 	ids := make([]string, 0, len(specs))
 	// Bodies are composed here and written AFTER the last spec passed, in one
 	// staged write: a per-spec saveBody left the earlier specs' bodies on disk

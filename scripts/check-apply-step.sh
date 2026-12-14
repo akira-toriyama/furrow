@@ -31,9 +31,8 @@ esac
 ln -s "$BIN" "$work/bin/furrow"
 
 # The same isolation as check-live.sh's smoke: the user config could redirect
-# the scratch board, and inside Claude Code the session guard would arm.
+# the scratch board.
 export XDG_CONFIG_HOME="$work/xdg"
-unset CLAUDECODE
 
 # The step's `run: |` block scalar: every line under it, down to the first
 # non-blank line indented less than the block. Exit 3 when the step names a

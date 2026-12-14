@@ -45,7 +45,8 @@ func newAttachCmd() *cobra.Command {
 			// The one-id mutation envelope ({before, after, changed} — the body
 			// line stamps updated), plus the asset facts; it used to be its own
 			// {id, asset, ref, line} object, the one task write outside the rule.
-			extra := mergeExtra(map[string]any{"asset": res.Path, "ref": res.Ref, "line": res.Line}, sessionGuardExtra(a))
+			printNotes(a)
+			extra := map[string]any{"asset": res.Path, "ref": res.Ref, "line": res.Line}
 			if jsonMode() {
 				emitObject(mutationEnvelope(&res.Before, &res.After, extra))
 				return nil

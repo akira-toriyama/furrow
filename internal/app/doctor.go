@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v10/internal/claudecode"
 	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/akira-toriyama/furrow/v10/internal/gitrepo"
@@ -35,24 +34,23 @@ const SevInfo = "info"
 // here; TestDoctorCodeRegistryCoversEmitted greps this file and fails if an
 // emitted code is missing.
 var doctorCodes = map[string]bool{
-	"board-ahead":                 true,
-	"board-behind":                true,
-	"board-mid-operation":         true,
-	"board-missing":               true,
-	"board-duplicate-path":        true,
-	"board-unreadable":            true,
-	"dir-unresolved":              true,
-	"env-override":                true,
-	"env-override-broken":         true,
-	"global-config-clamp":         true,
-	"global-config-unreadable":    true,
-	"no-boards":                   true,
-	"no-body-union-merge":         true,
-	"schema-outdated":             true,
-	"schema-too-new":              true,
-	"scope-missing":               true,
-	"scope-shadowed":              true,
-	"session-registry-unreadable": true,
+	"board-ahead":              true,
+	"board-behind":             true,
+	"board-mid-operation":      true,
+	"board-missing":            true,
+	"board-duplicate-path":     true,
+	"board-unreadable":         true,
+	"dir-unresolved":           true,
+	"env-override":             true,
+	"env-override-broken":      true,
+	"global-config-clamp":      true,
+	"global-config-unreadable": true,
+	"no-boards":                true,
+	"no-body-union-merge":      true,
+	"schema-outdated":          true,
+	"schema-too-new":           true,
+	"scope-missing":            true,
+	"scope-shadowed":           true,
 }
 
 // doctorCodeList returns the known doctor finding codes, sorted — the machine
@@ -158,13 +156,8 @@ func Doctor(ctx context.Context, cwd string, assertDirs []string) (*DoctorReport
 	// to is the one the operator is asking about, and it is probed FIRST —
 	// whether or not a [[board]] entry names it (doctorResolvedBoards).
 	r.Problems = append(r.Problems, doctorResolutions(r, cwd, assertDirs)...)
-	// The user config is read ONCE: its boards feed the board probes, its
-	// [session] section decides whether the registry probe runs at all.
 	global, warn, gerr := config.LoadGlobal(path)
 	r.Problems = append(r.Problems, doctorBoards(ctx, r, path, global, warn, gerr)...)
-	if gerr == nil && global.Session.Guard != config.SessionGuardOff {
-		r.Problems = append(r.Problems, doctorSessionRegistry()...)
-	}
 
 	sortDoctorProblems(r.Problems)
 	r.Problems = slices.Compact(r.Problems)
@@ -176,35 +169,6 @@ func Doctor(ctx context.Context, cwd string, assertDirs []string) (*DoctorReport
 		}
 	}
 	return r, nil
-}
-
-// doctorSessionRegistry probes the Claude Code session registry the write
-// guard reads (session_guard.go). The registry is another tool's private
-// format, so the one failure worth a finding is the format drifting under
-// furrow: an entry that no longer parses, or a registry that yields nothing
-// readable — in which case the guard silently protects nothing but a stderr
-// note. A machine without the registry raises nothing, and Doctor skips the
-// probe when the user config switches the guard off (nothing reads it then).
-func doctorSessionRegistry() []core.Problem {
-	dir, err := claudecode.DefaultDir()
-	if err != nil {
-		return nil
-	}
-	reg := claudecode.Registry{Dir: dir}
-	if !reg.Exists() {
-		return nil
-	}
-	_, unreadable, err := reg.Scan()
-	var ps []core.Problem
-	if err != nil {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "session-registry-unreadable", ID: "session-registry",
-			Msg: fmt.Sprintf("%v — the session write guard stands down on every write until the registry reads again (update furrow if Claude Code changed the format)", err)})
-	}
-	for _, p := range unreadable {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "session-registry-unreadable", ID: p,
-			Msg: "session registry entry cannot be parsed (or lacks pid/cwd/startedAt); that session is invisible to the write guard — a stale or half-written entry, or a format change (update furrow)"})
-	}
-	return ps
 }
 
 // envOverrideProblems reports the two env overrides. A set override is INFO —

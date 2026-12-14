@@ -186,12 +186,10 @@ func Execute() int {
 
 // classifyFailure turns a failed root run into the *core.Error the envelope
 // renders — app/core always return one; a bare error is a cobra usage/parse
-// problem, a validation error by contract — and settles the session guard's
-// output for a run that FAILED. cobra skips PersistentPostRunE on a failed
-// RunE, so a stand-down note queued before a later failure would be lost:
-// it is printed here, ahead of the envelope. The idle-clash WARNING is
-// dropped instead of printed: its wording and the `session_warn` contract say
-// the command went through, and on this path it did not. A body the failed
+// problem, a validation error by contract — and settles the queued notes
+// for a run that FAILED. cobra skips PersistentPostRunE on a failed
+// RunE, so a note queued before a later failure would be lost:
+// it is printed here, ahead of the envelope. A body the failed
 // command changed before it failed is settled here too, for the same reason:
 // the hook that would have done it does not run. Shared with the test
 // harness (runCLI/runSplit) so the suite exercises the path the binary runs.
@@ -202,7 +200,6 @@ func classifyFailure(err error) *core.Error {
 	}
 	if a := autoCommitApp; a != nil {
 		autoCommitApp = nil
-		a.TakeSessionWarn()
 		printNotes(a)
 		// A command can fail after one of its writes landed (an `apply` whose
 		// second directive names an unknown id); that write's error still
@@ -357,9 +354,6 @@ func newRootCmd() *cobra.Command {
 			"re-dates every follower), and a -q/-l/-r selection on done/move/set. rm\n" +
 			"refuses a target something still references (kind referenced,\n" +
 			"details.references) unless --force; archive has no force.\n\n" +
-			"session-busy (exit 2): under Claude Code, a write that touches a repo an\n" +
-			"earlier, still-working session occupies is refused — wait, hand the write to\n" +
-			"that session, or file it with `add --draft`. There is no force flag.\n\n" +
 			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
 			"machine. A writing command waits for the one before it (milliseconds; a\n" +
 			"sync holds its turn while it fetches) and gives up after 30s with nothing\n" +
@@ -447,10 +441,10 @@ func newRootCmd() *cobra.Command {
 			if a == nil {
 				return nil
 			}
-			// The session guard's stderr output for the writes that have no
-			// {before,after,changed} envelope to annotate (add): a no-op when an
-			// envelope path already drained it.
-			sessionGuardExtra(a)
+			// The notes of the writes that have no {before,after,changed}
+			// envelope to annotate (add): a no-op when an envelope path
+			// already drained them.
+			printNotes(a)
 			noteNewLintErrors(a)
 			settleWrites(cmd, a, args)
 			return nil

@@ -802,8 +802,7 @@ func newEpicDoneCmd() *cobra.Command {
 // emitEpicDoneActivateResult is `epic done --activate`'s tail: done's
 // envelope — its previous, successor and open_members computed after BOTH
 // writes — plus `activated`, the opened box's before/after/changed and
-// open_deps. session_warn rides the outer envelope alone: the guard's warning
-// is per process, so it already covers the opened box's write. Then the human
+// open_deps. Then the human
 // lines: the opened box, then done's own successor and previous lines, which
 // answer only for the freed repos the opened box does not span — for the
 // repos it spans, the human named the box, and the JSON keeps the plan's

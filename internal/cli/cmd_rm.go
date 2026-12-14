@@ -24,9 +24,8 @@ const rmLongTail = "It is NOT `archive`: archive RETIRES done work into .furrow/
 	"dropped (its due stays the absolute instant it was).\n" +
 	"Severing never advances `updated` (bookkeeping, not progress). The id is\n" +
 	"never reused.\n" +
-	"Guarded like every write (the session write guard), on the targets and on\n" +
-	"every entity --force edits; the deletion is one furrow-owned change, so a plain\n" +
-	"`furrow sync` (or autocommit) publishes it."
+	"The deletion is one furrow-owned change, so a plain `furrow sync` (or\n" +
+	"autocommit) publishes it."
 
 func newRmCmd() *cobra.Command {
 	var force, yes bool
@@ -61,10 +60,9 @@ func newRmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			extra := sessionGuardExtra(a)
+			printNotes(a)
 			if jsonMode() {
-				payload := map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "tasks": rep.Tasks, "references": rep.References, "assets": rep.Assets}
-				emitObject(mergeExtra(payload, extra))
+				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "tasks": rep.Tasks, "references": rep.References, "assets": rep.Assets})
 				return nil
 			}
 			fmt.Fprintf(out, "%s %d task(s)\n", rmVerb(rep.DryRun), len(rep.Tasks))
@@ -108,10 +106,9 @@ func newEpicRmCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			extra := sessionGuardExtra(a)
+			printNotes(a)
 			if jsonMode() {
-				payload := map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epic": rep.Epic, "references": rep.References, "assets": rep.Assets}
-				emitObject(mergeExtra(payload, extra))
+				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epic": rep.Epic, "references": rep.References, "assets": rep.Assets})
 				return nil
 			}
 			fmt.Fprintf(out, "%s epic\n  %s  %s\n", rmVerb(rep.DryRun), rep.Epic.ID, rep.Epic.Title)

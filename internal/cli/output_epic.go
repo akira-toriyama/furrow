@@ -410,7 +410,7 @@ func emitEpicMutation(a *app.App, mutate func() (*core.Epic, *core.Epic, error))
 // escape hatch, and same reason, as the task side's mutationEnvelope: an
 // envelope key for the fact a stderr note narrates.
 func emitEpicMutationResult(a *app.App, before, after *core.Epic, extra map[string]any) error {
-	extra = mergeExtra(extra, sessionGuardExtra(a))
+	printNotes(a)
 	if jsonMode() {
 		emitObject(epicMutationEnvelope(before, after, extra))
 		return nil
@@ -425,7 +425,7 @@ func emitEpicMutationResult(a *app.App, before, after *core.Epic, extra map[stri
 // emitEpicMutationResult's bare `<id>  <title>` line — there the verb is
 // already in the command.
 func printEpicMutation(a *app.App, verb string, before, after *core.Epic, extra map[string]any) {
-	extra = mergeExtra(extra, sessionGuardExtra(a))
+	printNotes(a)
 	if jsonMode() {
 		emitObject(epicMutationEnvelope(before, after, extra))
 		return
@@ -436,9 +436,6 @@ func printEpicMutation(a *app.App, verb string, before, after *core.Epic, extra 
 // epicMutationEnvelope builds the epic {before, after, changed} object — the
 // single assembly point for the shape, for the reason mutationEnvelope
 // documents on the task side: assembled twice, a new key gets added once.
-// The session guard's `session_warn` rides it exactly as it rides the task
-// envelope (the emitters above drain the guard); the root post-run hook's
-// drain is then a no-op for these writes.
 func epicMutationEnvelope(before, after *core.Epic, extra map[string]any) map[string]any {
 	return envelope(before, after, changedEpicFields(before, after), extra)
 }

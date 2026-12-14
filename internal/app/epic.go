@@ -197,10 +197,6 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 		repos = []string{a.DefaultRepo}
 	}
 
-	if err := a.guardRepos("", repos, ""); err != nil {
-		return nil, err
-	}
-
 	id, err := a.uniqueEpicID(epics)
 	if err != nil {
 		return nil, err
@@ -472,9 +468,9 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	// the followers landed is the one window left; the reverse moves are
 	// applied best-effort so a re-run does not shift them twice.
 	followersSaved := false
-	// A rename's heading sync is the last write before the box: after both
-	// guards and the followers, so a refusal of any of them leaves the body's
-	// heading where the title still is. The box save failing after it is the
+	// A rename's heading sync is the last write before the box: after the
+	// followers, so a refused follower save leaves the body's heading where
+	// the title still is. The box save failing after it is the
 	// one window left, and the old body is put back best-effort — under
 	// renameHeading's rule a heading left ahead of its title would read as
 	// hand-written to every later rename.
@@ -531,7 +527,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		bodyWas, headingSynced = body, true
 		return nil
 	}, func() error {
-		// Last before the box, so a refusal here undoes the two writes above
+		// Last before the box, so a failure here undoes the two writes above
 		// (the error path below) and leaves no box changed.
 		if spliceInto == nil {
 			return nil
@@ -735,11 +731,6 @@ func (a *App) applyEpicAnchor(idx *core.Index, e *core.Epic, o EpicSetOpts) (*An
 	case o.Anchor != nil:
 		p, err := a.planAnchorIn(idx, e, *o.Anchor)
 		if err != nil {
-			return nil, err
-		}
-		// The followers are writes too, judged by the session guard before
-		// the box lands — a refusal here saves nothing.
-		if err := a.guardRepos(e.ID, followerRepos(idx, p), ""); err != nil {
 			return nil, err
 		}
 		e.Anchor = p.To
@@ -1184,12 +1175,12 @@ type DoneActivate struct {
 // on one snapshot: the close's (already closed), naming the closing box as
 // its own next, the activation's (activationCheck) on the board as it will
 // stand after the close — so a box sharing the closed one's repo can take the
-// slot it frees, and a dep on the closed box no longer counts as open — and
-// the session guard on the repos of each box it will write. A refused switch
+// slot it frees, and a dep on the closed box no longer counts as open. A
+// refused switch
 // therefore leaves both boxes as they were, never one closed with nothing
 // opened. The close lands first, so no instant holds two active boxes for one
 // repo; an already-active next box is activate's idempotent no-op — no write,
-// no record, nothing to guard.
+// no record.
 //
 // reason is stamped with the close's instant: EpicDone's `closed` line on the
 // closed box, and recordSwitch's line on the opened one unless it was already
@@ -1223,7 +1214,7 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	if !closing.IsOpen() {
 		// The hint names `epic activate` only when the next box passes that
 		// command's own checks on this board, which the closed box no longer
-		// changes; the session guard is judged when the command runs.
+		// changes.
 		msg := fmt.Sprintf("epic %s is already closed", closeID)
 		if _, err := a.activationCheck(target, epics); err == nil {
 			if target.Active {
@@ -1244,14 +1235,6 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	openDeps, err := a.activationCheck(findEpic(afterClose, openID), afterClose)
 	if err != nil {
 		return nil, err
-	}
-	if err := a.guardRepos(closeID, closing.Repos, ""); err != nil {
-		return nil, err
-	}
-	if !target.Active {
-		if err := a.guardRepos(openID, target.Repos, ""); err != nil {
-			return nil, err
-		}
 	}
 
 	res := &DoneActivate{OpenDeps: openDeps}
@@ -1485,7 +1468,6 @@ func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epi
 // the write half, for a verb that resolved and judged the box on its own
 // snapshot (EpicActivate's slot check) and must write that same box.
 func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
-	id := e.ID
 	// A value copy shares the box's maps and slices with the edit fn is about
 	// to make, so `before` would already show the new meta (t-r6vt): clone
 	// every reference field.
@@ -1498,18 +1480,7 @@ func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epi
 	if err != nil {
 		return nil, nil, err
 	}
-	// Guarded BEFORE fn: the prose paths' fn writes the body (a note appended,
-	// a body replaced), and a refusal after that would have already landed —
-	// or clobbered — the box's prose. Then again on the union after fn, so a
-	// repo the box is gaining (`epic set --add-repo`) is judged too; the
-	// registry is read once, so the second call costs nothing.
-	if err := a.guardRepos(id, before.Repos, ""); err != nil {
-		return nil, nil, err
-	}
 	if err := fn(e); err != nil {
-		return nil, nil, err
-	}
-	if err := a.guardRepos(id, unionRepos(before.Repos, e.Repos), ""); err != nil {
 		return nil, nil, err
 	}
 	// Same rule as tasks (App.stampIfChanged): a box whose edit changed nothing
@@ -1575,10 +1546,17 @@ func (a *App) epicRepoUniverse() ([]string, error) {
 	return repoUniverse(idx, a.BoardRepos), nil
 }
 
-// sortedUnion is unionRepos in the sorted, deduped shape a resolver's
-// candidates are published in.
+// sortedUnion is the union of two repo lists in the sorted, deduped shape a
+// resolver's candidates are published in.
 func sortedUnion(a, b []string) []string {
-	out := unionRepos(a, b)
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range append(append([]string(nil), a...), b...) {
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
 	sort.Strings(out)
 	return out
 }

@@ -180,35 +180,28 @@ func appendRefusal(rs []Refusal, r Refusal) []Refusal {
 	return append(rs, r)
 }
 
-// previewFork is a with its Store swapped for a previewStore over a's, its
-// clock frozen at this instant and its session registry read at most once —
-// the snapshot every pass of one preview shares — and with none of a's
-// per-process write state. Built field by field so a field added to App is
+// previewFork is a with its Store swapped for a previewStore over a's and its
+// clock frozen at this instant — the snapshot every pass of one preview
+// shares — and with none of a's per-process write state. Built field by field so a field added to App is
 // zero here until it is classified (TestPreviewForkFieldsClassified).
 func (a *App) previewFork() *App {
-	var reg core.SessionRegistry
-	if a.Sessions != nil {
-		reg = &onceRegistry{inner: a.Sessions}
-	}
-	return a.forkOnto(newPreviewStore(a.Store, a.refuseInCopy("write")), frozenClock(a.Clock.Now()), reg)
+	return a.forkOnto(newPreviewStore(a.Store, a.refuseInCopy("write")), frozenClock(a.Clock.Now()))
 }
 
 // previewPass is the next pass of the preview f was forked for: the same
-// board snapshot, clock and registry read, with what the last pass staged and
-// queued dropped.
+// board snapshot and clock, with what the last pass staged and queued
+// dropped.
 func (f *App) previewPass() *App {
 	st := f.Store.(*previewStore)
 	st.reset()
-	return f.forkOnto(st, f.Clock, f.Sessions)
+	return f.forkOnto(st, f.Clock)
 }
 
-func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistry) *App {
+func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 	return &App{
-		// Replaced: the absorbing store, the frozen clock, the read-once
-		// registry.
-		Store:    st,
-		Clock:    clk,
-		Sessions: reg,
+		// Replaced: the absorbing store, the frozen clock.
+		Store: st,
+		Clock: clk,
 		// Copied: what Open resolved — read by the apply, never written by it.
 		Cfg:           a.Cfg,
 		Dir:           a.Dir,
@@ -221,11 +214,9 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistr
 		BoardRepos:    slices.Clone(a.BoardRepos),
 		Source:        a.Source,
 		CopyOf:        a.CopyOf,
-		Self:          a.Self,
-		Session:       a.Session,
 		sleep:         a.sleep,
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
-		// per-process write state — the session snapshot and its queues, notes,
+		// per-process write state — notes,
 		// bodiesTouched and bodyBefore, the pre/post write snapshots and their
 		// box twins — and boardLock: the lock is the process's, held (or not)
 		// by a, and a fork writes nothing to wait for.
@@ -235,20 +226,3 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistr
 type frozenClock time.Time
 
 func (c frozenClock) Now() time.Time { return time.Time(c) }
-
-// onceRegistry reads the registry once per preview: every pass sees the same
-// sessions, as the one apply it previews would.
-type onceRegistry struct {
-	inner    core.SessionRegistry
-	read     bool
-	sessions []core.Session
-	err      error
-}
-
-func (r *onceRegistry) Sessions() ([]core.Session, error) {
-	if !r.read {
-		r.read = true
-		r.sessions, r.err = r.inner.Sessions()
-	}
-	return slices.Clone(r.sessions), r.err
-}

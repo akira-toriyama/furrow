@@ -40,7 +40,7 @@ func execCLI(t *testing.T, stdin string, args ...string) (fe *core.Error, stdout
 	err := root.Execute()
 	defer releaseBoardLock() // as Execute does: after classifyFailure's reads
 	if err != nil {
-		// classifyFailure writes the session guard's notes to errOut, so it must
+		// classifyFailure writes the queued notes to errOut, so it must
 		// run before the buffers are read.
 		fe = classifyFailure(err)
 	}

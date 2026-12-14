@@ -406,10 +406,6 @@ func TestDryRunAgreesWithApplyOnWriteRefusals(t *testing.T) {
 		name string
 		seed func(t *testing.T, a *App) string
 	}{
-		{"a session-busy task", func(t *testing.T, a *App) string {
-			ids := busyRows(t, a)
-			return footer(ids[0], "ready") + footer(ids[1], "ready")
-		}},
 		{"a refused close of a repeating task", func(t *testing.T, a *App) string {
 			id := mustAdd(t, a, "water", AddOpts{Due: "2026-06-26", Repeat: "weekly"}).ID
 			idx, err := a.Store.Load()

@@ -47,7 +47,6 @@ ln -s "$BIN" "$work/real/furrow"
 # `rebase -x` command: with those variables left set, every git below would
 # write to the repository this guard was started from, not to the scratch one.
 export XDG_CONFIG_HOME="$work/xdg"
-unset CLAUDECODE
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
   GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 : > "$work/gitconfig"

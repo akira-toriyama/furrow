@@ -164,3 +164,8 @@ func TestLintFlagsADuplicateInTheArchive(t *testing.T) {
 		}
 	}
 }
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

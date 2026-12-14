@@ -51,11 +51,9 @@ library.
                           internal/core
                   PURE domain: Index/Task structs,
                   the core.MarshalTask/MarshalMeta paths,
-                  ports (Store, Clock, SessionRegistry), validate, index ops
+                  ports (Store, Clock), validate, index ops
                   imports: stdlib only
 
-   adapter beside gitrepo: internal/claudecode (Claude Code's private session
-     registry -> core.SessionRegistry, the session write guard's eyes)
    leaves: internal/schema (JSON Schema source), internal/version (ldflags),
      internal/migrate (Task.md parser), internal/query (`-q` parser -> AST),
      internal/recur (`--repeat` -> RRULE; a stored rule -> next occurrence)
@@ -78,8 +76,7 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/store/fsstore` | The filesystem adapter behind `core.Store`: atomic writes, lazy body load, random id generation. |
 | `internal/store/memstore` | In-memory `core.Store` twin for tests (a normal package, not a test helper). |
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
-| `internal/claudecode` | Adapter over Claude Code's **private** session registry, implementing `core.SessionRegistry` for the session write guard. The ONE place that knows the format, best-effort by contract; its package doc records both. |
-| `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock`/`SessionRegistry` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
+| `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
 | `internal/schema` | The four JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|repo\|epic]`. |
 | `internal/migrate` | Pure `Task.md` parser behind `furrow migrate` (dry-run by default; LOUD warnings for the unmappable). |
 | `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and the only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `refuseDtstart`, `OffLattice` and `naked`. |
@@ -113,10 +110,6 @@ The seams between the pure core and the outside world are interfaces declared in
   [`internal/core/ports.go`](../internal/core/ports.go) — read them there.
 - **`Clock`** — supplies `Now()`; injected so tests are deterministic
   (`core.SystemClock()` in production).
-- **`SessionRegistry`** — `Sessions()`, the live sessions (`core.Session`) of an
-  AI coding harness on this machine: the session write guard's eyes.
-  `internal/claudecode` implements it, and the decision (`core.SessionClashes`)
-  stays pure — it takes a `repoOf(cwd)` function so core never touches git.
 
 Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a store
 adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic`. `internal/app` widens it slightly as
@@ -427,33 +420,6 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
 It spans one process, not a session's read and its later write — that gap is
 what `--expect-updated` reports — and not two machines, which meet in `sync`.
 
-### The session write guard
-
-`internal/app/session_guard.go` mechanizes a rule judgment kept breaking: a
-write from a Claude Code session that touches a repo an EARLIER-started
-session on this machine sits in is refused (exit 2, `session-busy`) while that
-occupant is working, and warned about (`session_warn`) while it is idle. That
-file's header is the canonical description — the repos a write is judged on,
-idle versus busy, what is deliberately unguarded, and the `[session]` modes;
-the decision itself is pure (`core.SessionClashes`), and the registry format
-is read in exactly one package (`internal/claudecode`, its package doc). What
-the funnel keeps:
-
-- **A refusal leaves every file untouched**: each write path guards before its
-  first write (`TestSessionGuardRefusalLeavesEveryFileUntouched`).
-- **First come, first served**: the earlier session's own writes never clash,
-  so an autonomous session is never stopped by a later watcher.
-- **Never a refusal on a guess**: outside Claude Code (no `CLAUDECODE`) the
-  guard is off, and wherever the facts cannot be read it stands down with one
-  stderr `note: session guard: …` line (`App.sessionSnapshot`; `doctor`
-  reports `session-registry-unreadable`).
-- **`[session]` is the USER-LEVEL config's section and names no agent**
-  (`config.SessionGuard`): another agent is one more `core.SessionRegistry`
-  adapter, never a config change.
-- **The stderr line is news, not noise** (`App.UnheardClashes`): once per
-  session per (occupant, repo), again only when the occupant has been active
-  since; the envelope's `session_warn` carries every clash on every write.
-
 ### CLI commands
 
 Registered in [`internal/cli/root.go`](../internal/cli/root.go); each command's
@@ -525,13 +491,12 @@ in `config.toml`, not `meta.json`. `[alias]` expands before cobra dispatch,
 builtin-first (a shadowing alias is inert; `lint` warns `alias-shadow`), and
 command knowledge stays in `internal/cli`, so it needs no port.
 
-### User-level config: central boards and the session guard
+### User-level config: central boards
 
 The user-level `${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml` declares
 central boards as `[[board]]` entries (`path`, `scopes`, `repo`, `label`,
-`auto_filter`, `autocommit`) and the per-machine `[session]` section of the
-[session write guard](#the-session-write-guard) (`guard`, `busy_seconds`;
-`config.LoadGlobal` returns both as one `config.Global`, clamped per key);
+`auto_filter`, `autocommit`; `config.LoadGlobal` returns them as one
+`config.Global`, clamped per entry);
 its shape and setup are README's ([Central
 board](../README.md#user-level-config-no-per-repo-file)), its per-key reasoning
 the repo-root [`config.global.toml`](../config.global.toml). What lives here is

@@ -31,20 +31,10 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	if err != nil {
 		return nil, nil, err
 	}
-	// The guard runs over the WHOLE batch before the loop writes anything: a
-	// `--note` lands on each body as the loop goes, so a refusal on the third
-	// id must not leave the first two annotated.
-	for _, id := range order {
-		t, _ := idx.Find(id)
-		if err := a.guardTask(t); err != nil {
-			return nil, nil, err
-		}
-	}
 	now := a.Clock.Now()
-	// A PRE-PASS, for the reason the guardTask pre-pass above exists: a `--note`
-	// lands on each body as the mutating loop goes, so a refusal on the third id
-	// must not leave the first two annotated. Planning writes nothing, so it can
-	// all happen before anything does.
+	// A PRE-PASS: a `--note` lands on each body as the mutating loop goes, so a
+	// refusal on the third id must not leave the first two annotated. Planning
+	// writes nothing, so it can all happen before anything does.
 	for _, id := range order {
 		t, _ := idx.Find(id)
 		// The occurrence copies the body as it stood, and a completion note
@@ -290,11 +280,11 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	now := a.Clock.Now()
 	forks := a.forkGuardFor(idx, o, []string{id})
 	// applySet does the whole edit against the task mutateInPostAt hands it (the
-	// repo guard's both sides and the stamp are the skeleton's); the occurrence
+	// stamp is the skeleton's); the occurrence
 	// a `-s done` mints goes in through the post hook — inserting moves the
 	// index's backing array, so it must wait until every task pointer is dead.
 	// The anchor box's missing day is refused there too, first: after
-	// not-found, both session guards and every refusal of the task's own, the
+	// not-found and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
 		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil, forks)
@@ -518,20 +508,15 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	reservedIDs := map[string]bool{}
 	forks := a.forkGuardFor(idx, o, order) // before the first row closes anything
 	for _, id := range order {
-		t, _ := idx.Find(id)
-		reposBefore := append([]string(nil), t.Repos...)
 		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs, forks)
 		if serr != nil {
 			return nil, nil, serr
 		}
 		occurrences = append(occurrences, succ)
 		reports[id] = rep
-		if err := a.guardRepos(id, unionRepos(reposBefore, t.Repos), ""); err != nil {
-			return nil, nil, err
-		}
 	}
-	// After the loop: every refusal of a task's own and its session guard come
-	// first, the box's day being another object's write (resolveAnchorRef).
+	// After the loop: every refusal of a task's own comes first, the box's
+	// day being another object's write (resolveAnchorRef).
 	// Nothing has been saved yet.
 	if anchor != "" && !dated {
 		return nil, nil, undatedBoxErr(anchor)
@@ -708,8 +693,7 @@ func (a *App) checkRelativeTarget(idx *core.Index, t *core.Task, o SetOpts) erro
 
 // applySetPosition is the priority half of applySet: an explicit `-p`, or a
 // relative placement planned against the lane t now sits in, with the respace
-// it caused (nil when the write positions nothing) — guarded like every write
-// to the neighbours it moves.
+// it caused (nil when the write positions nothing).
 func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core.PriorityChange, error) {
 	relRef, relBefore := relativeRef(o)
 	switch {
@@ -719,9 +703,6 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 	case relRef != "":
 		target, changes, err := idx.PlanRelativePriority(t.ID, relRef, relBefore, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
 		if err != nil {
-			return nil, err
-		}
-		if err := a.guardRespace(idx, changes); err != nil {
 			return nil, err
 		}
 		t.Priority = target

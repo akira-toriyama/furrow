@@ -122,29 +122,6 @@ func TestBoardsJSONCarriesOnDisk(t *testing.T) {
 	}
 }
 
-// An epic write's envelope carries session_warn like a task write's: the
-// idle-occupant warning used to reach only stderr for `epic activate` and
-// friends.
-func TestEpicEnvelopeCarriesSessionWarn(t *testing.T) {
-	initStore(t)
-	armGuard(t, 20*time.Minute)
-	epic := addEpic(t, "box", "-r", "o/glyph")
-	for _, args := range [][]string{{"epic", "activate", epic}, {"epic", "set", epic, "--goal", "g"}, {"note", epic, "hi"}} {
-		so, _, code := runSplit(t, append([]string{"--json"}, args...)...)
-		if code != 0 {
-			t.Fatalf("%v: exit %d\n%s", args, code, so)
-		}
-		var env map[string]any
-		if err := json.Unmarshal([]byte(so), &env); err != nil {
-			t.Fatalf("%v: %v\n%s", args, err, so)
-		}
-		warn, _ := env["session_warn"].(map[string]any)
-		if clashes, _ := warn["clashes"].([]any); len(clashes) != 1 {
-			t.Errorf("%v: envelope lacks session_warn.clashes: %v", args, env)
-		}
-	}
-}
-
 // attach --json is the one-id mutation envelope every other task write
 // emits — {before, after, changed} with updated advanced — plus the asset
 // facts; it used to be its own {id, asset, ref, line} object.

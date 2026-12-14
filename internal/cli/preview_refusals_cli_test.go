@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -73,9 +72,9 @@ func editShard(t *testing.T, rel string, edit func(map[string]any)) {
 	}
 }
 
-// The eight shapes a preview used to promise and --yes then refused (t-ns53):
-// C1–C3 and C5–C6 refuse rows; C4 (a repo pair resolves against the board,
-// not a row), C7 and C8 refuse the whole write.
+// The shapes a preview used to promise and --yes then refused (t-ns53; the
+// refusal C5 covered is gone): C1–C3 and C6 refuse rows; C4 (a repo pair
+// resolves against the board, not a row), C7 and C8 refuse the whole write.
 func refusalFixtures() []previewFixture {
 	c6 := func(cmd ...string) func(t *testing.T) ([]string, []string) {
 		return func(t *testing.T) ([]string, []string) {
@@ -83,14 +82,6 @@ func refusalFixtures() []previewFixture {
 			addTask(t, "c6 b", "-l", "c6")
 			editShard(t, filepath.Join("tasks", r+".json"), func(m map[string]any) { delete(m, "due") })
 			return append(cmd, "-l", "c6"), []string{r}
-		}
-	}
-	c5 := func(cmd ...string) func(t *testing.T) ([]string, []string) {
-		return func(t *testing.T) ([]string, []string) {
-			g := addTask(t, "c5 a", "-l", "c5", "-r", "o/glyph")
-			addTask(t, "c5 b", "-l", "c5")
-			armGuard(t, 5*time.Second)
-			return append([]string{cmd[0], "-l", "c5"}, cmd[1:]...), []string{g}
 		}
 	}
 	older := func(cmd ...string) func(t *testing.T) ([]string, []string) {
@@ -127,9 +118,6 @@ func refusalFixtures() []previewFixture {
 			addTask(t, "c4 b", "-l", "c4")
 			return []string{"set", "-l", "c4", "--rm-repo", "nosuchrepo"}, nil
 		}},
-		{name: "C5 set beside a busy session", want: "row", build: c5("set", "--value", "3")},
-		{name: "C5 done beside a busy session", want: "row", build: c5("done")},
-		{name: "C5 move beside a busy session", want: "row", build: c5("move", "ready")},
 		{name: "C6 done of a repeating row with no due", want: "row", build: c6("done")},
 		{name: "C6 move done of a repeating row with no due", want: "row", build: func(t *testing.T) ([]string, []string) {
 			args, ids := c6("move")(t)
