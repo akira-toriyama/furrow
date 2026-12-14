@@ -113,7 +113,7 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 	var canonical []struct {
 		ID string `json:"id"`
 	}
-	ls := mustRun(t, "--json", "ls", "-e", epic)
+	ls := mustRun(t, "--json", "ls", "--all", "-e", epic)
 	if err := json.Unmarshal([]byte(ls), &canonical); err != nil {
 		t.Fatalf("parse ls --json: %v\n%s", err, ls)
 	}

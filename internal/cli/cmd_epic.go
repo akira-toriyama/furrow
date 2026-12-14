@@ -173,7 +173,8 @@ func newEpicLsCmd() *cobra.Command {
 		Aliases: []string{"list"},
 		Short:   "List epics (open only by default), active first",
 		Long: "List the boxes: the active one first, then pinned open, then open by id,\n" +
-			"then closed (with --all). The board's repo scope applies exactly as on the\n" +
+			"then closed (with --all; without it stderr counts the closed boxes the\n" +
+			"default hid). The board's repo scope applies exactly as on the\n" +
 			"task reads: inside a scoped checkout a bare `epic ls` lists this repo's\n" +
 			"boxes (the population `furrow brief`'s epic header draws from), an explicit\n" +
 			"-r overrides it, and --all-repos reads the whole board — with a stderr note\n" +
@@ -195,11 +196,25 @@ func newEpicLsCmd() *cobra.Command {
 				repo = scope
 			}
 			o := app.EpicQueryOpts{All: all, Label: joinOrFilter(f.label), Repo: repo}
-			// One uncapped read; -n is a slice of it, so the cap note needs no
-			// second query.
-			matched, err := a.EpicList(o)
+			// One uncapped read, closed epics included: without --all the open
+			// ones are listed and the closed ones only counted (the closed
+			// epics sort last, so dropping them keeps the order). -n is a
+			// slice of it, so the cap note needs no second query.
+			every := o
+			every.All = true
+			matched, err := a.EpicList(every)
 			if err != nil {
 				return err
+			}
+			closed := 0
+			if !all {
+				open := matched[:0:0]
+				for _, it := range matched {
+					if it.Epic.IsOpen() {
+						open = append(open, it)
+					}
+				}
+				closed, matched = len(matched)-len(open), open
 			}
 			items := matched
 			if f.limit > 0 && len(items) > f.limit {
@@ -213,6 +228,11 @@ func newEpicLsCmd() *cobra.Command {
 				if board, err := a.EpicList(u); err == nil && len(board) > len(matched) {
 					fmt.Fprintf(errOut, "note: %d box(es) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
 				}
+			}
+			// And what the open-only default hid, as `ls` does (t-vzd3): the
+			// closed epics --all adds to this read.
+			if closed > 0 {
+				fmt.Fprintf(errOut, "note: %d closed epic(s) hidden — furrow epic ls --all\n", closed)
 			}
 			hintCapped(len(items), f.limit, "", func() (int, error) { return len(matched), nil })
 			return emitEpicList(a, items)

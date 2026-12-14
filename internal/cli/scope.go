@@ -180,37 +180,51 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 	}
 }
 
-// hintRepoScope prints `ls`'s two notes on what the repo scope hid, so that a
-// scoped listing is not read as the board's (t-kr1g; a session read a scoped
+// hintLsHidden prints `ls`'s notes on the rows it hid, so that a listing is
+// not read as everything the board holds (t-kr1g; a session read a scoped
 // `ls -q` zero as "the board has no record", and found the task by grepping
-// .furrow/bodies). First the drafts, in hintHiddenDrafts's words, and then the
-// tasks that belong to other repos, in the search note's words. Both counts
-// come from one read of the same query with the scope lifted — what
-// --all-repos adds — so every other filter rides along and -n does not skew
-// them. It is quiet under --drafts and on an unscoped read, and a failed
-// count prints nothing: the notes are advisory, and the read already
+// .furrow/bodies). The repo scope hides the drafts, noted in
+// hintHiddenDrafts's words, and the tasks that belong to other repos, noted in
+// the search note's words; the open-only default hides the closed tasks
+// (t-vzd3). Each note counts what its remedy adds to this read: the scope
+// notes count open rows while the default is on, and the closed note counts
+// rows inside the scope. The three counts come from one read of the same query
+// with the scope and the default lifted, so every other filter rides along and
+// -n does not skew them. A read that hid nothing reads nothing more, and a
+// failed count prints nothing: the notes are advisory, and the read already
 // succeeded.
-func hintRepoScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
+func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
 	repo := o.Repo
 	if repo == "" {
 		repo = o.ScopeRepo
 	}
-	if o.Drafts || repo == "" {
+	if o.Drafts {
+		repo = "" // --drafts bypasses the scope
+	}
+	if repo == "" && !o.OpenOnly {
 		return
 	}
 	w := o
-	w.Repo, w.ScopeRepo, w.Limit = "", "", 0
+	w.Repo, w.ScopeRepo, w.OpenOnly, w.Limit = "", "", false, 0
 	whole, err := list(w)
 	if err != nil {
 		return
 	}
-	drafts, outside := 0, 0
+	drafts, outside, closed := 0, 0, 0
 	for i := range whole {
-		switch rs := whole[i].Repos; {
-		case len(rs) == 0:
-			drafts++
-		case !slices.Contains(rs, repo):
-			outside++
+		t := &whole[i]
+		isClosed := o.OpenOnly && t.Closed != nil
+		switch {
+		case repo != "" && len(t.Repos) == 0:
+			if !isClosed {
+				drafts++
+			}
+		case repo != "" && !slices.Contains(t.Repos, repo):
+			if !isClosed {
+				outside++
+			}
+		case isClosed:
+			closed++
 		}
 	}
 	if drafts > 0 {
@@ -222,6 +236,9 @@ func hintRepoScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error
 			what = "archived task(s)"
 		}
 		fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow ls ... --all-repos\n", outside, what, repo)
+	}
+	if closed > 0 {
+		fmt.Fprintf(errOut, "note: %d closed task(s) hidden — furrow ls ... --all\n", closed)
 	}
 }
 

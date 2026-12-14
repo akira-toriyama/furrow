@@ -16,8 +16,9 @@ import (
 // `ls -q … --json | jq -r '.[].id' | xargs furrow …` (which ARG_MAX can split
 // into partial applies, breaking the batch mutators' all-or-nothing contract).
 // The predicate is the read side's own (scopedQuery + app.List): no new
-// grammar, and `furrow ls <same flags>` previews exactly what a write would
-// touch, board scope included (--all-repos lifts it, as everywhere).
+// grammar, and `furrow ls --all <same flags>` previews exactly what a write
+// would touch, board scope included (--all-repos lifts it, as everywhere). The
+// --all is because a selection has no open-only default: that is `ls`'s own.
 //
 // The contract, shared by all three commands:
 //   - a selection and an id list are DIFFERENT ways of naming the targets, so

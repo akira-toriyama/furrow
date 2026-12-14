@@ -644,9 +644,12 @@ func TestRepeatTagFollowsTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("done exit %d: %s", code, out)
 	}
 
-	out, code = run(t, "ls", "--lane", "")
+	out, code = run(t, "ls", "--all")
 	if code != 0 {
 		t.Fatalf("ls exit = %d:\n%s", code, out)
+	}
+	if !strings.Contains(out, closed) {
+		t.Fatalf("ls --all must list the closed occurrence:\n%s", out)
 	}
 	tagged := 0
 	for _, line := range strings.Split(out, "\n") {

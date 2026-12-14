@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/query"
 )
 
 // Get returns a task and its body. NotFound when the id is unknown.
@@ -346,6 +347,10 @@ type QueryOpts struct {
 	ScopeRepo string // board-scope repo (a pointer's / central board's DefaultRepo)
 	Repo      string // owner/repo filter on the repos field (already resolved)
 	Drafts    bool   // only tasks with repos == []; ignores ScopeRepo/Repo
+	// OpenOnly drops the closed tasks (a `closed` stamp; `-q is:closed`). It is
+	// `ls`'s default, which the CLI sets unless the read names closed tasks
+	// (--all, or NamesClosed). Every other read leaves it off.
+	OpenOnly bool
 	// Since/Until filter on the Updated timestamp (inclusive bounds); nil = no
 	// bound. They live on QueryOpts rather than on one command's flags so any
 	// read funnelling through match can gain a date window without a second
@@ -402,6 +407,9 @@ type QueryOpts struct {
 // (ScopeRepo or Repo set) hides drafts — the CLI's hidden-drafts hint exists
 // for exactly that.
 func (o QueryOpts) match(t *core.Task) bool {
+	if o.OpenOnly && t.Closed != nil {
+		return false
+	}
 	if !matchAnyLane(o.Lane, t.Lane) {
 		return false
 	}
@@ -448,6 +456,51 @@ func (o QueryOpts) matchRevisit(t *core.Task) bool {
 	d := o
 	d.ScopeRepo, d.Repo = "", ""
 	return d.match(t)
+}
+
+// NamesClosed reports whether the read o describes names closed tasks, so that
+// `ls`'s open-only default must not hide them: the archive (every archived
+// task is closed), the done lane in --lane, a -q term on the closed state —
+// is:closed, is:open, closed:, has:closed, no:closed, or lane: with the done
+// lane, negated or not — or a -q id: term, which names its tasks whatever
+// their state (a negated one names the rest of the board, so it does not
+// count). A task is closed exactly while it sits in the done lane, so a read
+// that names that lane and got no closed row would always be empty (t-vzd3).
+// A query that does not parse names nothing here: the read reports it.
+func (a *App) NamesClosed(o QueryOpts) bool {
+	if o.Archived {
+		return true
+	}
+	done := a.Cfg.DoneLane
+	for _, tok := range strings.Split(o.Lane, ",") {
+		if strings.TrimSpace(tok) == done {
+			return true
+		}
+	}
+	q, err := query.Parse(o.Query)
+	if err != nil {
+		return false
+	}
+	for _, term := range q {
+		switch term.Kind {
+		case query.State:
+			if term.Field == "open" || term.Field == "closed" {
+				return true
+			}
+		case query.Presence:
+			if term.Field == "closed" {
+				return true
+			}
+		case query.Qualifier:
+			if term.Field == "closed" || (term.Field == "id" && !term.Not) {
+				return true
+			}
+			if term.Field == "lane" && slices.ContainsFunc(term.Values, func(v query.Value) bool { return v.Text == done }) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // List returns tasks after applying the filters, in canonical
