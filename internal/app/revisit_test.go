@@ -27,8 +27,8 @@ func codesByID(items []RevisitItem) map[string][]string {
 
 // Three of the epic signals, and the two states that must stay QUIET.
 //
-// epic_all_done and epic_stuck are mutually exclusive by construction (all-done
-// short-circuits). epic_stale is orthogonal and rides along: an ACTIVE box can be
+// epic-all-done and epic-stuck are mutually exclusive by construction (all-done
+// short-circuits). epic-stale is orthogonal and rides along: an ACTIVE box can be
 // both blocked and forgotten, and that is worth saying twice.
 func TestRevisitEpicSignals(t *testing.T) {
 	a, clk := revisitApp()
@@ -61,10 +61,10 @@ func TestRevisitEpicSignals(t *testing.T) {
 		return false
 	}
 	if !has(sum.EpicAllDone, allDone) || has(sum.EpicStuck, allDone) {
-		t.Errorf("all-done box: want epic_all_done only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
+		t.Errorf("all-done box: want epic-all-done only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
 	}
 	if !has(sum.EpicStuck, stuck) || has(sum.EpicAllDone, stuck) {
-		t.Errorf("stuck box: want epic_stuck only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
+		t.Errorf("stuck box: want epic-stuck only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
 	}
 	if has(sum.EpicAllDone, parked) || has(sum.EpicStuck, parked) {
 		t.Errorf("a box next does not read must get NEITHER signal — it is waiting its turn; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
@@ -73,7 +73,7 @@ func TestRevisitEpicSignals(t *testing.T) {
 		t.Error("an empty box (zero members) must get NEITHER signal — declaring it first is legitimate")
 	}
 
-	// epic_stale fires only for the ACTIVE box: a parked epic is SUPPOSED to sit
+	// epic-stale fires only for the ACTIVE box: a parked epic is SUPPOSED to sit
 	// untouched, so flagging it would make the signal meaningless.
 	active := mustEpic(t, a, "the active box", EpicAddOpts{Repos: []string{"o/r"}})
 	mk("live member", AddOpts{Epic: active, Lane: "ready"})
@@ -92,17 +92,17 @@ func TestRevisitEpicSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !has(sum.EpicStale, active) {
-		t.Errorf("an active box untouched for 60d must be epic_stale; got %v", sum.EpicStale)
+		t.Errorf("an active box untouched for 60d must be epic-stale; got %v", sum.EpicStale)
 	}
 	if has(sum.EpicStale, parked) {
-		t.Errorf("a NON-active box must never be epic_stale (parked is not forgotten); got %v", sum.EpicStale)
+		t.Errorf("a NON-active box must never be epic-stale (parked is not forgotten); got %v", sum.EpicStale)
 	}
 	if !has(sum.EpicStale, standingActive) || has(sum.EpicStale, standingParked) {
-		t.Errorf("a standing box is epic_stale when active and untouched, and only then; got %v", sum.EpicStale)
+		t.Errorf("a standing box is epic-stale when active and untouched, and only then; got %v", sum.EpicStale)
 	}
 }
 
-// epic_all_done means every member is in the done lane, and epic_stuck means a
+// epic-all-done means every member is in the done lane, and epic-stuck means a
 // box `next` reads hands out nothing. Members parked outside the done lane are
 // neither: they make a box next reads stuck, and leave any other box quiet.
 func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
@@ -137,9 +137,9 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		activeLeftover: "epic_stuck: no open members, and 1 of 2 parked rather than done\n",
-		pinned:         "epic_stuck: 1 open members but none actionable\n",
-		activeDone:     "epic_all_done: all 2 members done — consider closing\n",
+		activeLeftover: "epic-stuck: no open members, and 1 of 2 parked rather than done\n",
+		pinned:         "epic-stuck: 1 open members but none actionable\n",
+		activeDone:     "epic-all-done: all 2 members done — consider closing\n",
 	}
 	for id, w := range want {
 		if got[id] != w {
@@ -208,6 +208,17 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	if codes := codesByID(items)[parkedTask]; !slices.Contains(codes, "stale") {
 		t.Errorf("revisit must still list the parked box's member as stale, got %v", codes)
 	}
+	// The two counts reconcile: what the summary left out is counted, so the
+	// nudge can say `N stale (M more in epics waiting their turn)`.
+	inRead := 0
+	for _, codes := range codesByID(items) {
+		if slices.Contains(codes, "stale") {
+			inRead++
+		}
+	}
+	if sum.StaleWaiting != 1 || len(sum.Stale)+sum.StaleWaiting != inRead {
+		t.Errorf("summary: %d stale + %d waiting, the revisit read lists %d stale — the three must add up", len(sum.Stale), sum.StaleWaiting, inRead)
+	}
 }
 
 func TestRevisitSignalsAndExclusions(t *testing.T) {
@@ -232,10 +243,10 @@ func TestRevisitSignalsAndExclusions(t *testing.T) {
 	if want := []string{"stale"}; !slices.Equal(got[stale.ID], want) {
 		t.Errorf("stale task: codes = %v, want %v", got[stale.ID], want)
 	}
-	if want := []string{"effort_unset", "value_unset"}; !slices.Equal(got[fresh.ID], want) {
+	if want := []string{"effort-unset", "value-unset"}; !slices.Equal(got[fresh.ID], want) {
 		t.Errorf("fresh-needs-est: codes = %v, want %v", got[fresh.ID], want)
 	}
-	if want := []string{"dep_done"}; !slices.Equal(got[user.ID], want) {
+	if want := []string{"dep-done"}; !slices.Equal(got[user.ID], want) {
 		t.Errorf("dep-user: codes = %v, want %v", got[user.ID], want)
 	}
 	// terminal (done dep, icebox parked) must never surface.
@@ -453,12 +464,12 @@ func TestRevisitSkipsEveryTerminalLaneByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.Stale) != 0 || len(sum.DepDone) != 0 {
-		t.Errorf("default summary must stay empty: stale=%v dep_done=%v", sum.Stale, sum.DepDone)
+		t.Errorf("default summary must stay empty: stale=%v dep-done=%v", sum.Stale, sum.DepDone)
 	}
 }
 
 // With the waiting lane named, its tasks raise the two wait signals and only
-// those: stale for the wait with no clock of its own, dep_done when the task it
+// those: stale for the wait with no clock of its own, dep-done when the task it
 // waited on closes. The estimate signals stay an open task's (every fixture
 // task is unestimated), and the lanes nobody named stay out of sight.
 func TestRevisitReadsWatchedLanes(t *testing.T) {
@@ -472,7 +483,7 @@ func TestRevisitReadsWatchedLanes(t *testing.T) {
 	want := map[string][]string{
 		"t-event": {"stale"},
 		"t-late":  {"stale"},
-		"t-freed": {"dep_done", "stale"},
+		"t-freed": {"dep-done", "stale"},
 		"t-iced":  {"stale"}, // its dep will never report back, so it must not hold stale back
 	}
 	if got := codesByID(items); !reflect.DeepEqual(got, want) {
@@ -487,7 +498,7 @@ func TestRevisitReadsWatchedLanes(t *testing.T) {
 		t.Errorf("summary stale = %v, want %v", sum.Stale, want)
 	}
 	if want := []string{"t-freed"}; !sameIDSet(sum.DepDone, want) {
-		t.Errorf("summary dep_done = %v, want %v", sum.DepDone, want)
+		t.Errorf("summary dep-done = %v, want %v", sum.DepDone, want)
 	}
 
 	// --stale-days 0 turns stale off for the parked lane as for any other.
@@ -495,7 +506,7 @@ func TestRevisitReadsWatchedLanes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := codesByID(items), (map[string][]string{"t-freed": {"dep_done"}}); !reflect.DeepEqual(got, want) {
+	if got, want := codesByID(items), (map[string][]string{"t-freed": {"dep-done"}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("revisit with the stale signal off = %v, want %v", got, want)
 	}
 }
@@ -519,7 +530,7 @@ func TestRevisitParkedStaleClearsOnANote(t *testing.T) {
 	if stale() {
 		t.Error("a note must clear the stale signal")
 	}
-	// dep_done is not a clock: a note leaves it standing, as on an open task.
+	// dep-done is not a clock: a note leaves it standing, as on an open task.
 	if _, err := a.AddNote("t-freed", "the dep closed, but the release is still not out"); err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +538,7 @@ func TestRevisitParkedStaleClearsOnANote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := codesByID(items)["t-freed"], []string{"dep_done"}; !slices.Equal(got, want) {
+	if got, want := codesByID(items)["t-freed"], []string{"dep-done"}; !slices.Equal(got, want) {
 		t.Errorf("after a note the freed task carries %v, want %v", got, want)
 	}
 	clk.t = clk.t.AddDate(0, 0, 29)
@@ -608,7 +619,7 @@ func sameIDSet(got, want []string) bool {
 }
 
 // A parked draft has no repo, so it is in no scope: revisit lists it under any
-// scope, as it lists every draft, with its wait signal and not no_repo. The
+// scope, as it lists every draft, with its wait signal and not no-repo. The
 // scoped summary leaves it out, as it leaves every draft out.
 func TestRevisitListsAWatchedParkedDraftUnderAnyScope(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
@@ -647,7 +658,7 @@ func TestRevisitQueryIsStaleIsTheAgeTestAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := codesByID(items)
-	if want := []string{"dep_done"}; !slices.Equal(got["t-both"], want) {
+	if want := []string{"dep-done"}; !slices.Equal(got["t-both"], want) {
 		t.Errorf("t-both = %v, want %v (is:stale matched it; the stale signal is held back)", got["t-both"], want)
 	}
 	if _, ok := got["t-blocked"]; ok {

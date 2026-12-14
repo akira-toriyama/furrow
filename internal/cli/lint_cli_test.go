@@ -63,8 +63,8 @@ func TestCLILintFailsOnConflictMarkerBody(t *testing.T) {
 	}
 
 	out, code := run(t, "--json", "lint")
-	if code != int(core.CodeValidation) {
-		t.Fatalf("a conflict-marker body must fail lint (exit 2), got %d:\n%s", code, out)
+	if code != int(core.CodeUnhealthy) {
+		t.Fatalf("a conflict-marker body must fail lint (exit 1), got %d:\n%s", code, out)
 	}
 	var ps []core.Problem
 	if err := json.Unmarshal([]byte(out), &ps); err != nil {

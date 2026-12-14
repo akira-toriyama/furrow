@@ -233,7 +233,7 @@ func epicRefFor(epics []core.Epic, id string) *EpicRef {
 
 // openEpicDeps returns the deps of e that exist and are still OPEN — the
 // unsatisfied edges, sorted. What `epic activate` warns with, `epic ls`
-// surfaces as waits, and epic_dep_done requires to be empty. A dangling dep is
+// surfaces as waits, and epic-dep-done requires to be empty. A dangling dep is
 // deliberately NOT listed (it is neither open nor closed — lint's
 // epic-dep-missing owns it).
 func openEpicDeps(e *core.Epic, epics []core.Epic) []string {

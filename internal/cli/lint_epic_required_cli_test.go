@@ -20,8 +20,8 @@ func TestCLILintEpicRequiredIsOptIn(t *testing.T) {
 	}
 	mustRun(t, "config", "set", "lint.epic_required", "true")
 	ps, code := lintProblems(t, "--code", "epic-required")
-	if code != 2 || len(ps) != 1 || ps[0].ID != unfiled || ps[0].Severity != core.SevError {
-		t.Fatalf("lint with lint.epic_required = exit %d, want 2 and one error on %s: %+v", code, unfiled, ps)
+	if code != 1 || len(ps) != 1 || ps[0].ID != unfiled || ps[0].Severity != core.SevError {
+		t.Fatalf("lint with lint.epic_required = exit %d, want 1 and one error on %s: %+v", code, unfiled, ps)
 	}
 }
 

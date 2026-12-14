@@ -147,7 +147,7 @@ func TestQueryOnEveryFilteringRead(t *testing.T) {
 		t.Errorf("next -q label:cli should keep only the cli task: code=%d\n%s", code, out)
 	}
 
-	// revisit -q narrows the flagged set (both tasks flag no_repo/value_unset;
+	// revisit -q narrows the flagged set (both tasks flag no-repo/value-unset;
 	// the query keeps one).
 	out, code = run(t, "--json", "revisit", "-q", "label:cli")
 	if code != 0 || !strings.Contains(out, hot) || strings.Contains(out, cold) {

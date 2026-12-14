@@ -92,7 +92,7 @@ type Epic struct {
 	// dep, which gates `furrow next`. Nothing here is ever gated: `epic activate`
 	// WARNS about a still-open dependency and proceeds (furrow never chooses, and
 	// never refuses, which box a human opens), a dep on a CLOSED epic is simply a
-	// satisfied one, and revisit's epic_dep_done says "every box this one waited
+	// satisfied one, and revisit's epic-dep-done says "every box this one waited
 	// on is closed — its turn" without acting on it. Parallelism needs no
 	// feature: two epics with the same dep are two branches of the graph.
 	Deps []string `json:"deps"`
@@ -100,11 +100,11 @@ type Epic struct {
 	// Standing declares a PERMANENT box (schema v7): one whose goal is to sit
 	// there — an inbox-like channel (a mandate box), a parking lot. Its whole
 	// effect is to silence the lifecycle nags that assume a box is meant to
-	// finish: revisit's epic_all_done (every deposit consumed is this box's
-	// HEALTHY state, not "consider closing"), epic_dep_done (an always-on box
-	// has no "turn to open"), and epic_stuck (handing out nothing while
+	// finish: revisit's epic-all-done (every deposit consumed is this box's
+	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on box
+	// has no "turn to open"), and epic-stuck (handing out nothing while
 	// deposits await triage or sit parked is an inbox's OTHER resting state).
-	// It keeps epic_stale, which reads `active` and `updated` and nothing
+	// It keeps epic-stale, which reads `active` and `updated` and nothing
 	// else, and furrow still never auto-closes anything.
 	// Which boxes get the flag is an operating convention (the operator's
 	// reserved-epics doc), not furrow's: furrow stays name-independent.

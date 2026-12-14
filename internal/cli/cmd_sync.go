@@ -56,11 +56,11 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 		return ""
 	}
 	var lines []string
-	// dep_done is counted in the summary (and its JSON) but not on this line: it
+	// dep-done is counted in the summary (and its JSON) but not on this line: it
 	// stays on a task until the task closes, however often the task was
 	// re-judged, so its count never fell to zero and the line never went quiet.
 	if len(sum.Stale) > 0 {
-		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s) — furrow revisit", len(sum.Stale), scope))
+		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s%s) — furrow revisit", len(sum.Stale), scope, staleWaitingNote("; ", sum)))
 	}
 	if b := boxCountsLine(sum); b != "" {
 		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --boxes", b, scope))
@@ -68,7 +68,18 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 	return strings.Join(lines, "\n")
 }
 
-// boxCountsLine is the `boxes: N epic_all_done, M epic_stuck` counts, in the
+// staleWaitingNote says how many stale tasks the nudge's count leaves out, led
+// by sep; "" when it leaves out none. The line points at `furrow revisit`,
+// which lists those tasks too: without the note the two counts cannot be
+// reconciled (measured: `36 stale` on the line, 89 in the read).
+func staleWaitingNote(sep string, sum app.RevisitSummary) string {
+	if sum.StaleWaiting == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s%d more in epics waiting their turn", sep, sum.StaleWaiting)
+}
+
+// boxCountsLine is the `boxes: N epic-all-done, M epic-stuck` counts, in the
 // summary's key order and only the non-zero keys; "" when no box signal fired.
 // EVERY epic key the summary counts must be in epicRevisitCounts: Empty() gates
 // the nudges, so a key counted but not rendered would print a nudge that names
@@ -239,9 +250,10 @@ func newSyncCmd() *cobra.Command {
 			"— and prints as one \"incoming:\" line, so the CI that closed your in-progress\n" +
 			"task surfaces in the sync that pulled it, not on a later re-read. After a successful sync it also reports a\n" +
 			"revisit summary (repo-scoped counts of the tasks gone stale, the members\n" +
-			"of a box waiting its turn left out — `furrow revisit` lists them all; of\n" +
+			"of a box waiting its turn left out and counted beside it, `N more in\n" +
+			"epics waiting their turn` — `furrow revisit` lists them all; of\n" +
 			"boxes with a signal, on a `boxes:` line — `furrow revisit --boxes` lists them;\n" +
-			"the JSON also carries `dep_done`, tasks with a done dependency, which the\n" +
+			"the JSON also carries `dep-done`, tasks with a done dependency, which the\n" +
 			"human line leaves out) so freshly-pulled staleness surfaces in the loop;\n" +
 			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
 			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +

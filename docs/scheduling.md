@@ -164,7 +164,7 @@ set -o pipefail   # or the pipe swallows lint's exit code (see below)
 
 Note the exit code: both codes are warnings, so `lint` exits 0 and the job only
 prints. A board that wants the job to FAIL while anything is overdue sets
-`[lint.severity]` `due-overdue = "error"`: `lint` then exits 2 every day until
+`[lint.severity]` `due-overdue = "error"`: `lint` then exits 1 every day until
 the promise is kept or pushed (`furrow set <id> --due +1d`). A POSIX pipeline
 reports only its LAST command's status, so without the `set -o pipefail` above
 the `jq` succeeds and that failure never surfaces.

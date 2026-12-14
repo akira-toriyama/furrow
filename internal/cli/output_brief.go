@@ -26,8 +26,8 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 		label string
 		ids   []string
 	}{
-		{"epic_all_done", sum.EpicAllDone}, {"epic_stuck", sum.EpicStuck}, {"epic_stale", sum.EpicStale},
-		{"epic_dep_done", sum.EpicDepDone},
+		{"epic-all-done", sum.EpicAllDone}, {"epic-stuck", sum.EpicStuck}, {"epic-stale", sum.EpicStale},
+		{"epic-dep-done", sum.EpicDepDone},
 	}
 }
 
@@ -189,9 +189,13 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// The same split as sync's nudge (revisitLine): the task counts on the
 	// `revisit:` line, the box counts on their own
 	// `boxes:` line — what `furrow revisit --boxes` lists. brief's lines carry
-	// no command pointer; sync's do. dep_done is left off the line for
+	// no command pointer; sync's do. dep-done is left off the line for
 	// revisitLine's reason.
-	fmt.Fprintf(out, "revisit: %d stale\n", len(b.Revisit.Stale))
+	fmt.Fprintf(out, "revisit: %d stale", len(b.Revisit.Stale))
+	if note := staleWaitingNote("", b.Revisit); note != "" {
+		fmt.Fprintf(out, " (%s)", note)
+	}
+	fmt.Fprintln(out)
 	if l := boxCountsLine(b.Revisit); l != "" {
 		fmt.Fprintln(out, l)
 	}

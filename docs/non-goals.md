@@ -160,7 +160,7 @@ the **icebox** lane parks it (still open, never archived, its dates silent) and
 **rm** withdraws a filing that should not have been made. What would reopen this
 is a measured case, not a preference: a session acting on a cancelled dependency
 as if it had landed. The shape then is GitHub's — a close reason the done task
-carries, read by `revisit`'s `dep_done` and by `N/M` — never a lane.
+carries, read by `revisit`'s `dep-done` and by `N/M` — never a lane.
 
 ### No free-form meta on a task
 An epic takes `--meta key=value` that furrow never interprets; a task does not,

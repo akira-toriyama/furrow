@@ -165,7 +165,7 @@ func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 }
 
 // The box-level revisit signal: a PARKED box whose deps are all closed raises
-// epic_dep_done; the active box and a box with an open dep stay silent.
+// epic-dep-done; the active box and a box with an open dep stay silent.
 func TestRevisitEpicDepDone(t *testing.T) {
 	a := newApp()
 	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
@@ -183,7 +183,7 @@ func TestRevisitEpicDepDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicDepDone) != 0 {
-		t.Fatalf("no dep closed yet — epic_dep_done must be empty, got %v", sum.EpicDepDone)
+		t.Fatalf("no dep closed yet — epic-dep-done must be empty, got %v", sum.EpicDepDone)
 	}
 
 	mustEpicDone(t, a, moving)

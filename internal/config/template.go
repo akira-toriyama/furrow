@@ -149,7 +149,7 @@ stale_days = 30
 
 # Parked lanes (terminal, not the done lane) revisit keeps watching; unset, it
 # skips every terminal lane. A task in a lane named here raises the two signals
-# that say its wait may be over: dep_done when a dependency closes, and stale
+# that say its wait may be over: dep-done when a dependency closes, and stale
 # once nobody has touched it for stale_days — unless the wait has a clock of
 # its own (a due still ahead in a lane [due] tracks, or a dependency revisit
 # still reads). Answer a stale one with ` + "`furrow note <id> \"still waiting\"`" + `:

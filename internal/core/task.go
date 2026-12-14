@@ -72,7 +72,7 @@ import (
 // nothing keeps its exact pre-v11 bytes and no shard rewrites on upgrade.
 // v10 = the per-task `repeat` rule and its `repeat_anchor` (a close writes the
 // next occurrence). v9 = the per-epic `reviewed` timestamp (omitempty): `furrow review
-// <epic-ref>` stamps it and revisit's epic_review_due reads it — the STANDING
+// <epic-ref>` stamps it and revisit's epic-review-due reads it — the STANDING
 // box's review cadence on the [review].stale_after_days clock. An older binary
 // would PRESERVE the stamp but silently never nag, and a `furrow review` run
 // through it would stamp nothing — the review record a human believes they
@@ -85,7 +85,7 @@ import (
 // a dateless task keeps its exact pre-v8 bytes and no board rewrites on upgrade.
 // v7 = epic-to-epic deps: the epic shard (epics/<id>.json) gains the
 // required `deps` set — the order boxes open in. The edge is informational
-// (activate warns, never refuses), but revisit's epic_dep_done and lint's
+// (activate warns, never refuses), but revisit's epic-dep-done and lint's
 // epic-dep-* rules read it, so a binary that merely PRESERVED it would report a
 // clean board while silently ignoring the ordering it encodes — and, being a
 // non-omitempty set, every epic shard rewrites on its next save, which alone is

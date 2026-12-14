@@ -14,7 +14,7 @@ import (
 )
 
 // The error envelope is the machine contract agents branch on:
-// {"error":{kind,subject,retryable,exit,message[,details][,candidates]}}.
+// {"error":{kind,retryable,exit,message[,subject][,details][,candidates]}}.
 // kind is always present; subject is omitted when empty; retryable is ALWAYS
 // present (a consumer asks "retry?" of every failure, so false must be
 // visible, not absent); exit mirrors the process exit code under a name that
