@@ -158,8 +158,9 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 	// deliberately does not pick the next epic when one is closed — choosing is the
 	// judgement call — so this warning is what does the nagging until a human does.
 	//
-	// It stays quiet on a board that has declared no epics at all: nagging a board to activate one of the zero boxes it has is noise, and a
-	// warning that fires on every clean board is one the reader stops reading.
+	// It stays quiet on a board that has declared no epics at all: nagging a
+	// board to activate one of the zero boxes it has is noise, and a warning
+	// that fires on every clean board is one the reader stops reading.
 	if len(epics) == 0 {
 		return out
 	}
