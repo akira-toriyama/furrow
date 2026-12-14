@@ -85,9 +85,6 @@ func TestReadGateRefusesAnOlderBoard(t *testing.T) {
 			if err := s.SaveEpic(&core.Epic{ID: "e-0001", Title: "box"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.SaveRepo(&core.RepoRecord{Repo: "owner/app"}); err != nil {
-				t.Fatal(err)
-			}
 			meta := []byte("{\n  \"schema_version\": " + strconv.Itoa(tc.version) + "\n}\n")
 			if err := os.WriteFile(filepath.Join(root, "meta.json"), meta, 0o644); err != nil {
 				t.Fatal(err)
@@ -97,8 +94,6 @@ func TestReadGateRefusesAnOlderBoard(t *testing.T) {
 				"Load":      func() error { _, err := s.Load(); return err },
 				"LoadEpics": func() error { _, err := s.LoadEpics(); return err },
 				"LoadEpic":  func() error { _, _, err := s.LoadEpic("e-0001"); return err },
-				"ListRepos": func() error { _, err := s.ListRepos(); return err },
-				"LoadRepo":  func() error { _, _, err := s.LoadRepo("owner/app"); return err },
 			}
 			for name, load := range loads {
 				var fe *core.Error
@@ -119,9 +114,6 @@ func TestReadGateRefusesAnOlderBoard(t *testing.T) {
 			}
 			if epics, err := up.LoadEpics(); err != nil || len(epics) != 1 {
 				t.Errorf("ForUpgrade().LoadEpics() = %v, %v; want the one epic", epics, err)
-			}
-			if recs, err := up.ListRepos(); err != nil || len(recs) != 1 {
-				t.Errorf("ForUpgrade().ListRepos() = %v, %v; want the one record", recs, err)
 			}
 			// ...and it is a view: the store it came from still refuses.
 			if _, err := s.Load(); err == nil {
@@ -238,10 +230,11 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	}
 }
 
-// An outdated board refuses every write, not just the shard write. The subtle one is SaveRepo: repos/<owner>__<repo>.json is a
-// schema-v4-only artifact (`furrow review`), so writing one onto a v3 board
-// plants a field the board never promised — the same lie the shard gate exists
-// to prevent, through a door that doesn't go through Save(). SaveBody/SaveAsset
+// An outdated board refuses every write, not just the task shard write. The
+// subtle ones are the doors that do not go through Save(): an epic shard
+// written onto a board that old would plant a shape the board never promised
+// — the same lie the shard gate exists to prevent — and RemoveRetiredShards
+// would delete the records the board's own layout still reads. SaveBody/SaveAsset
 // matter for a different reason: without the gate, a refused `add` still leaves
 // its body on disk (an orphan the next lint flags), so the refusal isn't total.
 func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
@@ -255,10 +248,22 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	retired := filepath.Join(root, "repos", "owner__app.json")
+	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(retired, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	writes := map[string]func() error{
 		"Save":     func() error { return s.Save(&core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "x"}}}) },
 		"SaveBody": func() error { return s.SaveBody("t-0001", "# x\n") },
-		"SaveRepo": func() error { return s.SaveRepo(&core.RepoRecord{Repo: "owner/app"}) },
+		"SaveEpic": func() error { return s.SaveEpic(&core.Epic{ID: "e-0001", Title: "box"}) },
+		"RemoveRetiredShards": func() error {
+			_, err := s.RemoveRetiredShards()
+			return err
+		},
 		"SaveAsset": func() error {
 			_, err := s.SaveAsset("t-0001", "shot.png", []byte("x"))
 			return err
@@ -275,10 +280,13 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		})
 	}
 
-	for _, p := range []string{"tasks/t-0001.json", "bodies/t-0001.md", "repos/owner__app.json"} {
+	for _, p := range []string{"tasks/t-0001.json", "bodies/t-0001.md", "epics/e-0001.json"} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); !os.IsNotExist(err) {
 			t.Errorf("%s exists — an outdated board must refuse every write, totally", p)
 		}
+	}
+	if _, err := os.Stat(retired); err != nil {
+		t.Errorf("the refused removal must leave repos/ as it was: %v", err)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 // The two behaviors pinned here are the ones the double actually got wrong: a
-// Save that did not canonicalize, and a ListRepos that handed out the store's own
+// Save that did not canonicalize, and a list read that handed out the store's own
 // *time.Time. Both made memstore promise LESS than fsstore, and since every
 // app-layer test is memstore-backed while production is entirely fsstore, the
 // difference showed up as app code growing point-fixes for shapes the real store
@@ -109,49 +109,6 @@ func TestSaveCanonicalizesLikeFsstore(t *testing.T) {
 			// re-reading, so a store that skips canonicalizing the CALLER's index
 			// leaks the pre-Save shape into the --json envelope.
 			check("caller's index after Save", idx.Tasks[0])
-		})
-	}
-}
-
-// Every repo read is deep-copied out: RepoRecord is two *time.Time behind a
-// struct copy, so a consumer that advances a returned clock must not reach the
-// store. (fsstore parses fresh bytes, so it gets this for free — which is exactly
-// why the double must do it explicitly.)
-func TestRepoReadsIsolateTimestampsLikeFsstore(t *testing.T) {
-	for _, sc := range storeCases() {
-		t.Run(sc.name, func(t *testing.T) {
-			st := sc.make(t)
-			seeded := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-			agent := seeded.AddDate(0, 1, 0)
-			if err := st.SaveRepo(&core.RepoRecord{
-				Repo: "me/x", LastReviewed: &seeded, LastAgentReviewed: &agent,
-			}); err != nil {
-				t.Fatal(err)
-			}
-
-			recs, err := st.ListRepos()
-			if err != nil || len(recs) != 1 {
-				t.Fatalf("ListRepos: %v (%d records)", err, len(recs))
-			}
-			*recs[0].LastReviewed = seeded.AddDate(10, 0, 0)
-			*recs[0].LastAgentReviewed = agent.AddDate(10, 0, 0)
-
-			one, ok, err := st.LoadRepo("me/x")
-			if err != nil || !ok {
-				t.Fatalf("LoadRepo: %v ok=%v", err, ok)
-			}
-			if !one.LastReviewed.Equal(seeded) || !one.LastAgentReviewed.Equal(agent) {
-				t.Errorf("ListRepos leaked the store's clocks: %s / %s", one.LastReviewed, one.LastAgentReviewed)
-			}
-			*one.LastReviewed = seeded.AddDate(20, 0, 0)
-
-			again, err := st.ListRepos()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !again[0].LastReviewed.Equal(seeded) {
-				t.Errorf("LoadRepo leaked the store's clock: %s", again[0].LastReviewed)
-			}
 		})
 	}
 }
@@ -273,8 +230,8 @@ func parityTask(id, title string) core.Task {
 }
 
 // Four more places the double promised less (or more) than fsstore (t-hw7m):
-// SaveAssetRaw bypassed the write gate; a box's Reviewed and a task's
-// RepeatAnchor were handed out by pointer, so a caller could rewrite the
+// SaveAssetRaw bypassed the write gate; a box's stamp (`reviewed` then,
+// `activated` now) and a task's RepeatAnchor were handed out by pointer, so a caller could rewrite the
 // store without saving; and the id listings answered [] where fsstore answers
 // nil for an empty store.
 func TestFourDriftsCloseLikeFsstore(t *testing.T) {
@@ -291,7 +248,7 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 				t.Errorf("ListBodyIDs on an empty store = %#v (%v); want nil", bodies, err)
 			}
 			// A read never aliases the store: a task's repeat anchor and a box's
-			// review stamp survive a caller scribbling on what it was handed.
+			// activation stamp survive a caller scribbling on what it was handed.
 			anchor := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 			idx := &core.Index{Tasks: []core.Task{{ID: "t-00001", Title: "x", Lane: "inbox", Priority: 10, Created: anchor, Updated: anchor, Due: &anchor, Repeat: "FREQ=DAILY", RepeatAnchor: &anchor}}}
 			if err := s.Save(idx); err != nil {
@@ -306,18 +263,18 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 			if !again.Tasks[0].RepeatAnchor.Equal(anchor) {
 				t.Errorf("a Load result aliased the store's repeat anchor")
 			}
-			reviewed := anchor.Add(time.Hour)
-			if err := s.SaveEpic(&core.Epic{ID: "e-00001", Title: "box", Created: anchor, Updated: anchor, Reviewed: &reviewed}); err != nil {
+			activated := anchor.Add(time.Hour)
+			if err := s.SaveEpic(&core.Epic{ID: "e-00001", Title: "box", Created: anchor, Updated: anchor, Activated: &activated}); err != nil {
 				t.Fatal(err)
 			}
 			e, ok, err := s.LoadEpic("e-00001")
-			if err != nil || !ok || e.Reviewed == nil {
-				t.Fatalf("LoadEpic = %+v (%v %v); want the review stamp back", e, ok, err)
+			if err != nil || !ok || e.Activated == nil {
+				t.Fatalf("LoadEpic = %+v (%v %v); want the activation stamp back", e, ok, err)
 			}
-			*e.Reviewed = anchor.Add(48 * time.Hour)
+			*e.Activated = anchor.Add(48 * time.Hour)
 			e2, _, _ := s.LoadEpic("e-00001")
-			if !e2.Reviewed.Equal(reviewed) {
-				t.Errorf("a LoadEpic result aliased the store's review stamp")
+			if !e2.Activated.Equal(activated) {
+				t.Errorf("a LoadEpic result aliased the store's activation stamp")
 			}
 			// SaveAssetRaw respects the write gate like SaveAsset.
 			if err := s.SetBoardVersion(1); err != nil {

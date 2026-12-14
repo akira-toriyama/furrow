@@ -77,7 +77,7 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/store/memstore` | In-memory `core.Store` twin for tests (a normal package, not a test helper). |
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
 | `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
-| `internal/schema` | The four JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|repo\|epic]`. |
+| `internal/schema` | The three JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|epic]`. |
 | `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and the only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `refuseDtstart`, `OffLattice` and `naked`. |
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
@@ -128,7 +128,7 @@ implements.
 The serializers in
 [`internal/core/marshal.go`](../internal/core/marshal.go) are the **one and only**
 paths that serialize a persisted value to bytes: `core.MarshalTask` writes one
-`tasks/<id>.json` (likewise `MarshalEpic` and `MarshalRepo`), and
+`tasks/<id>.json` (likewise `MarshalEpic`), and
 `core.MarshalMeta` writes `meta.json` — only from `Store.SetBoardVersion` (i.e.
 `furrow upgrade`), the fresh-store stamp and `Store.PruneMetaExtras`
 (`furrow tidy --unknown-keys`), never on the ordinary write path (see the
@@ -141,7 +141,7 @@ hand-edit**, so re-saving an untouched task produces zero git churn.
 
 ### The determinism contract
 
-`MarshalTask`, `MarshalEpic` and `MarshalRepo` normalize (`canonicalizeTask` and
+`MarshalTask` and `MarshalEpic` normalize (`canonicalizeTask` and
 friends), and every `Marshal*` encodes via the one encoder,
 `encodeCanonicalWithExtras`. The byte recipe is the
 `MarshalTask` doc comment, the set-vs-sequence slices are `canonicalizeTask`'s,
@@ -175,9 +175,9 @@ against an old binary's re-emitted extras.
 
 - **Golden round-trip tests.** `internal/core`'s shard goldens freeze each shard
   marshaller's bytes, and write → read → write must stay byte-identical.
-- **Schema drift test.** `furrow schema [task|meta|repo|epic]` prints
-  `internal/schema`'s four schemas; [`docs/schema/`](schema/) holds committed
-  copies of the same bytes, and CI diffs all four.
+- **Schema drift test.** `furrow schema [task|meta|epic]` prints
+  `internal/schema`'s three schemas; [`docs/schema/`](schema/) holds committed
+  copies of the same bytes, and CI diffs all three.
 - **Struct-fingerprint golden.** `TestShardFieldsGolden`
   (`internal/core/schema_fields_test.go`) fails on any change to a persisted
   type's json keys or their order, naming the version to bump; its doc comment
@@ -235,8 +235,8 @@ passthrough's (above).
 `App.Upgrade` ([`internal/app/upgrade.go`](../internal/app/upgrade.go)) is the
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
-stores, every task, epic and repo shard re-serialized, idempotent, no
-downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
+stores, every task and epic shard re-serialized, the review record v13
+dropped counted and removed, idempotent, no downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 **`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
 `TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
@@ -279,7 +279,6 @@ A `.furrow/` store directory contains:
   meta.json            {"schema_version": 13} — MarshalMeta; stamped only on a
                          fresh store (`init`) or by `furrow upgrade`; an ordinary
                          Save READS it (the write gate) and leaves it alone
-  repos/<owner>__<repo>.json   one review shard per repo — MarshalRepo
   config.toml          human config (written by `init`, then only by `furrow config set`)
   archive/             a sibling sharded store for aged done tasks
   .gitattributes       bodies/*.md + archive/bodies/*.md merge=union (init)
@@ -428,7 +427,7 @@ command notes (the README table is generated from this tree), never a copy here:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
 `board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `reorder`,
-`retitle`, `set`, `value`, `effort`, `check`, `dep`, `epic`, `label`, `repo`, `ref`, `review`,
+`retitle`, `set`, `value`, `effort`, `check`, `dep`, `epic`, `label`, `repo`, `ref`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
 (the hidden `commands` is the README table generator's own).
 
@@ -480,7 +479,7 @@ table above.
 
 Sections and their defaults:
 `[lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
-`[due]`, `[revisit]`, `[review]`, and the top-level
+`[due]`, `[revisit]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), the exact file `furrow init` writes and
 check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to

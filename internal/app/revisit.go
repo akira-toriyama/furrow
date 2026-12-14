@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -42,8 +41,7 @@ type EpicRevisitItem struct {
 // is meant to finish, open, and drain: its healthy resting states are open 0 (a
 // drained inbox) and open N with none actionable (deposits awaiting triage), and
 // a board with a dozen standing channels would otherwise report a dozen
-// permanent stucks that drown the real one. The review cadence below is the
-// standing box's replacement signal. dep-done is
+// permanent stucks that drown the real one. dep-done is
 // dep-done's box twin and needs the EPIC set (the edges point at boxes, not
 // members), which is why epics rides in: it fires only for a non-active box
 // with >=1 dep, every one of them existing and closed — never on a broken
@@ -102,17 +100,6 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 		}
 	}
 
-	// The STANDING box's review cadence (v9): the nag it trades the
-	// finish-shaped ones for. [review].stale_after_days is the SAME clock the
-	// per-repo review nudge reads (one board, one review rhythm; 0 disables
-	// both), and like that nudge a never-reviewed box stays quiet — the first
-	// `furrow review <epic-ref>` opts it in.
-	if e.Standing && a.Cfg.ReviewStaleAfterDays > 0 && e.Reviewed != nil {
-		if days := int(now.Sub(*e.Reviewed).Hours() / 24); days >= a.Cfg.ReviewStaleAfterDays {
-			out = append(out, core.RevisitReason{Code: core.RevisitEpicReviewDue,
-				Detail: fmt.Sprintf("standing box last reviewed %d days ago (threshold %dd) — re-check its contents", days, a.Cfg.ReviewStaleAfterDays)})
-		}
-	}
 	return out
 }
 
@@ -182,8 +169,8 @@ type RevisitItem struct {
 
 // Revisit lists the tasks that may need a fresh judgment, in canonical order.
 // It is purely read-only. A task surfaces when it has at least one signal —
-// no-repo, value-unset, effort-unset, stale, or dep-done. The five EPIC signals
-// (epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due) are
+// no-repo, value-unset, effort-unset, stale, or dep-done. The four EPIC signals
+// (epic-all-done, epic-stuck, epic-stale, epic-dep-done) are
 // about a box rather than a task and are reported separately by RevisitEpics. Terminal-lane tasks
 // (done/icebox/waiting) are skipped — there is nothing to re-evaluate about
 // parked or finished work — except in a parked lane the board named in
@@ -300,30 +287,20 @@ func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 	return core.RevisitReasons(*t, e.now, e.staleDays, e.doneIDs)
 }
 
-// UnreviewedRepo is one repo whose last human review is older than the
-// [review].stale_after_days threshold — the per-repo half of the staleness
-// nudge. Days is whole days since that review, so an agent can rank the backlog.
-type UnreviewedRepo struct {
-	Repo string `json:"repo"`
-	Days int    `json:"days"`
-}
-
 // RevisitSummary is the "silent staleness" signals the session loop must not
 // miss, within a scope: task ids whose dependency is already done (reconcile-on-
-// close), task ids past the stale threshold, and repos whose human review has
-// gone stale. Ids/repos are in canonical order.
+// close) and task ids past the stale threshold, with the boxes' signals beside
+// them. Ids are in canonical order.
 type RevisitSummary struct {
-	DepDone    []string         `json:"dep-done,omitempty"`   // task ids with >=1 dependency in the done lane
-	Stale      []string         `json:"stale,omitempty"`      // task ids not updated within staleDays, a parked box's open members left out
-	Unreviewed []UnreviewedRepo `json:"unreviewed,omitempty"` // repos past [review].stale_after_days (omitted when none, so the existing JSON shape is unchanged)
+	DepDone []string `json:"dep-done,omitempty"` // task ids with >=1 dependency in the done lane
+	Stale   []string `json:"stale,omitempty"`    // task ids not updated within staleDays, a parked box's open members left out
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
 	// and so are their id spaces. omitempty so a board with no boxes keeps a
 	// minimal JSON shape.
-	EpicAllDone   []string `json:"epic-all-done,omitempty"`   // open epic ids whose members are all in the done lane
-	EpicStuck     []string `json:"epic-stuck,omitempty"`      // epic ids `next` reads that hold unfinished members and hand out none
-	EpicStale     []string `json:"epic-stale,omitempty"`      // ACTIVE epic ids untouched for [revisit].stale_days
-	EpicDepDone   []string `json:"epic-dep-done,omitempty"`   // parked epic ids whose deps are all closed — their turn to open
-	EpicReviewDue []string `json:"epic-review-due,omitempty"` // standing epic ids whose last review is past [review].stale_after_days
+	EpicAllDone []string `json:"epic-all-done,omitempty"` // open epic ids whose members are all in the done lane
+	EpicStuck   []string `json:"epic-stuck,omitempty"`    // epic ids `next` reads that hold unfinished members and hand out none
+	EpicStale   []string `json:"epic-stale,omitempty"`    // ACTIVE epic ids untouched for [revisit].stale_days
+	EpicDepDone []string `json:"epic-dep-done,omitempty"` // parked epic ids whose deps are all closed — their turn to open
 	// StaleWaiting counts the stale tasks Stale leaves out: open members of an
 	// epic waiting its turn (parkedBox). `furrow revisit` lists them, so the
 	// nudge's count and that read's differ by exactly this number, and the
@@ -334,17 +311,16 @@ type RevisitSummary struct {
 
 // Empty reports whether nothing is worth surfacing (a clean board).
 func (s RevisitSummary) Empty() bool {
-	return len(s.DepDone) == 0 && len(s.Stale) == 0 && len(s.Unreviewed) == 0 &&
+	return len(s.DepDone) == 0 && len(s.Stale) == 0 &&
 		len(s.EpicAllDone) == 0 && len(s.EpicStuck) == 0 && len(s.EpicStale) == 0 &&
-		len(s.EpicDepDone) == 0 && len(s.EpicReviewDue) == 0
+		len(s.EpicDepDone) == 0
 }
 
 // RevisitSummary tallies the loop-visible signals over the tasks revisit reads
 // (revisitReads: the open ones, plus those in a [revisit].watch_lanes lane)
-// passing o.match — dep-done and stale — plus the five epic signals
-// (epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due),
-// plus the repo-level unreviewed clock (unreviewedRepos, which is not a task
-// signal at all). With a scope set (ScopeRepo/Repo),
+// passing o.match — dep-done and stale — plus the four epic signals
+// (epic-all-done, epic-stuck, epic-stale, epic-dep-done). With a scope set
+// (ScopeRepo/Repo),
 // repo-less drafts are excluded — the difference from Revisit, which always
 // surfaces drafts as no-repo; a board-wide o (no scope) counts them.
 // staleDays <= 0 disables the stale half (matching core.RevisitReasons).
@@ -420,57 +396,8 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 				sum.EpicStale = append(sum.EpicStale, it.Epic.ID)
 			case core.RevisitEpicDepDone:
 				sum.EpicDepDone = append(sum.EpicDepDone, it.Epic.ID)
-			case core.RevisitEpicReviewDue:
-				sum.EpicReviewDue = append(sum.EpicReviewDue, it.Epic.ID)
 			}
 		}
 	}
-	unrev, err := a.unreviewedRepos(o, now)
-	if err != nil {
-		return RevisitSummary{}, err
-	}
-	sum.Unreviewed = unrev
 	return sum, nil
-}
-
-// unreviewedRepos returns the in-scope repos whose last HUMAN review is older
-// than [review].stale_after_days (0 disables → nil). A repo never human-reviewed
-// (LastReviewed nil, e.g. only agent-swept) does NOT nudge: the staleness clock
-// starts at the first human review, so the nudge stays quiet until you opt a
-// repo into a review cadence.
-//
-// Scoped like the rest of the summary, and it must apply BOTH repo filters the
-// way QueryOpts.match does: the board scope (ScopeRepo) AND an explicit -r
-// (Repo). Testing only ScopeRepo made `furrow brief -r X` scope its task
-// signals to X while reporting the stale clock of every repo on the board —
-// cli/scope.go clears ScopeRepo and sets Repo for an explicit -r, so the one
-// filter this checked was always empty in exactly that case. A board-wide sync
-// sets neither and considers every repo. The input records are already sorted
-// by Repo, so the output is canonical.
-func (a *App) unreviewedRepos(o QueryOpts, now time.Time) ([]UnreviewedRepo, error) {
-	days := a.Cfg.ReviewStaleAfterDays
-	if days <= 0 {
-		return nil, nil
-	}
-	recs, err := a.Store.ListRepos()
-	if err != nil {
-		return nil, err
-	}
-	threshold := time.Duration(days) * 24 * time.Hour
-	var out []UnreviewedRepo
-	for _, rec := range recs {
-		if o.ScopeRepo != "" && !strings.EqualFold(rec.Repo, o.ScopeRepo) {
-			continue
-		}
-		if o.Repo != "" && !strings.EqualFold(rec.Repo, o.Repo) {
-			continue
-		}
-		if rec.LastReviewed == nil {
-			continue
-		}
-		if age := now.Sub(*rec.LastReviewed); age >= threshold {
-			out = append(out, UnreviewedRepo{Repo: rec.Repo, Days: int(age.Hours() / 24)})
-		}
-	}
-	return out, nil
 }

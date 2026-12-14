@@ -96,7 +96,7 @@ func dayStart(y int, mo time.Month, d int, loc *time.Location) time.Time {
 // 20th"), and lint, brief and recur all classify them there. Rendered in the
 // viewer's zone instead, the same stamp prints a different DATE: `show` put
 // "(today)" beside tomorrow, and `ls` disagreed with the `lint` line about the
-// same task. Event instants (created/updated/closed/reviewed, a commit time) are
+// same task. Event instants (created/updated/closed, a commit time) are
 // NOT calendar-bound and stay in the viewer's zone, where they line up with git
 // log.
 func (a *App) Calendar() *time.Location { return a.loc() }

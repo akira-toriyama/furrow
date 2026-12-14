@@ -22,9 +22,8 @@ import (
 type Store struct {
 	tasks      map[string]core.Task // id -> task, one entry per shard
 	bodies     map[string]string
-	assets     map[string][]byte          // basename -> bytes, the in-memory twin of bodies/assets/<name>
-	repos      map[string]core.RepoRecord // owner/repo -> review record, one entry per repos/ shard
-	epics      map[string]core.Epic       // id -> epic, one entry per epics/ shard
+	assets     map[string][]byte    // basename -> bytes, the in-memory twin of bodies/assets/<name>
+	epics      map[string]core.Epic // id -> epic, one entry per epics/ shard
 	idPrefix   string
 	epicPrefix string
 	idLen      int
@@ -46,7 +45,6 @@ func New(idPrefix, epicPrefix string, idLen int) *Store {
 		tasks:         map[string]core.Task{},
 		bodies:        map[string]string{},
 		assets:        map[string][]byte{},
-		repos:         map[string]core.RepoRecord{},
 		epics:         map[string]core.Epic{},
 		idPrefix:      idPrefix,
 		epicPrefix:    epicPrefix,
@@ -163,7 +161,6 @@ func cloneEpic(e core.Epic) core.Epic {
 		e.Meta = m
 	}
 	e.Closed = cloneTime(e.Closed)
-	e.Reviewed = cloneTime(e.Reviewed)
 	e.Activated = cloneTime(e.Activated)
 	return e
 }
@@ -188,7 +185,7 @@ func cloneTime(p *time.Time) *time.Time {
 // task and deleting the shards of removed ids.
 //
 // Each task round-trips through the single core.MarshalTask/UnmarshalTask path
-// (as SaveRepo and SaveEpic do), which buys the two things a struct copy did
+// (as SaveEpic does), which buys the two things a struct copy did
 // not:
 //
 //   - the STORED task is canonicalized (labels/repos/deps sorted+deduped,
@@ -243,70 +240,6 @@ func (s *Store) Save(idx *core.Index) error {
 		idx.Forget(stem)
 	}
 	return nil
-}
-
-// LoadRepo returns a copy of the repo review record, or ok=false when absent —
-// the in-memory twin of reading repos/<owner>__<repo>.json.
-func (s *Store) LoadRepo(repo string) (*core.RepoRecord, bool, error) {
-	if err := s.readable(); err != nil {
-		return nil, false, err
-	}
-	rec, ok := s.repos[repo]
-	if !ok {
-		return nil, false, nil
-	}
-	rec = cloneRepo(rec)
-	return &rec, true, nil
-}
-
-// cloneRepo is core.CloneTask's review-record twin: the struct copy covers Repo, so
-// only the two clocks need deep-copying. Every read path returns one — a caller
-// that advances a returned *time.Time must not reach the stored record, which is
-// exactly what fsstore's parse-fresh-bytes read gives for free.
-func cloneRepo(rec core.RepoRecord) core.RepoRecord {
-	rec.LastReviewed = cloneTime(rec.LastReviewed)
-	rec.LastAgentReviewed = cloneTime(rec.LastAgentReviewed)
-	return rec
-}
-
-// SaveRepo stores one repo review record — the in-memory twin of writing a
-// repos/ shard. The record is canonicalized through the single MarshalRepo path
-// (then re-parsed) so the in-memory copy matches what fsstore would persist.
-func (s *Store) SaveRepo(rec *core.RepoRecord) error {
-	if err := s.gateWrite(); err != nil {
-		return err
-	}
-
-	data, err := core.MarshalRepo(rec)
-	if err != nil {
-		return err
-	}
-	norm, err := core.UnmarshalRepo(data)
-	if err != nil {
-		return err
-	}
-	s.repos[norm.Repo] = *norm
-	return nil
-}
-
-// ListRepos returns every repo review record, sorted by Repo — the in-memory
-// twin of listing repos/. An empty store yields nil (never reviewed). Each
-// record is DEEP-copied out (cloneRepo), like LoadRepo's: a plain struct copy
-// carries the two *time.Time fields, so a caller advancing a returned clock
-// rewrote the store with no SaveRepo.
-func (s *Store) ListRepos() ([]core.RepoRecord, error) {
-	if err := s.readable(); err != nil {
-		return nil, err
-	}
-	if len(s.repos) == 0 {
-		return nil, nil
-	}
-	recs := make([]core.RepoRecord, 0, len(s.repos))
-	for _, rec := range s.repos {
-		recs = append(recs, cloneRepo(rec))
-	}
-	sort.Slice(recs, func(i, j int) bool { return recs[i].Repo < recs[j].Repo })
-	return recs, nil
 }
 
 // LoadEpic returns a copy of the epic, or ok=false when absent — the in-memory
@@ -386,11 +319,16 @@ func (s *Store) ListEpicIDs() ([]string, error) {
 	return ids, nil
 }
 
-// StaleEpicShards and StaleRepoShards are always empty here: SaveEpic and
-// SaveRepo keep the record the marshaller round-trips to, so there are no
-// stored bytes that could differ from it.
+// StaleEpicShards is always empty here: SaveEpic keeps the record the
+// marshaller round-trips to, so there are no stored bytes that could differ
+// from it.
 func (s *Store) StaleEpicShards() ([]string, error) { return nil, nil }
-func (s *Store) StaleRepoShards() ([]string, error) { return nil, nil }
+
+// RetiredShards is always empty here, and RemoveRetiredShards removes
+// nothing: this store holds records, and has no record of a kind the layout
+// dropped. The removal still answers the write gate, as fsstore's does.
+func (s *Store) RetiredShards() ([]string, error)  { return nil, nil }
+func (s *Store) RemoveRetiredShards() (int, error) { return 0, s.gateWrite() }
 
 // NextEpicID returns a fresh random epic id — the epic prefix plus the same
 // random suffix NextID uses.

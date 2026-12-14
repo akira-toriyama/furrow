@@ -55,7 +55,7 @@ func TestSaveAndLoadEpic(t *testing.T) {
 	}
 }
 
-// An absent epic is ok=false, not an error — the same contract LoadRepo has, so
+// An absent epic is ok=false, not an error, so
 // "never declared" is a state the caller branches on rather than an exception.
 func TestLoadEpicAbsentIsNotAnError(t *testing.T) {
 	s, _ := epicStore(t)

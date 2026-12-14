@@ -24,7 +24,6 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
   "created": "2026-03-01T00:00:00Z",
   "updated": "2026-03-01T00:00:00Z",
   "closed": null,
-  "reviewed": null,
   "body": "bodies/t-k3m9p.md",
   "due": "2026-03-01T14:59:59Z",
   "repeat": "FREQ=MONTHLY;BYMONTHDAY=-1",

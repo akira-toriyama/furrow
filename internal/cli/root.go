@@ -58,7 +58,7 @@ var mutatingCommands = map[string]bool{
 	"add": true, "note": true, "attach": true, "edit": true, "done": true,
 	"move": true, "reorder": true, "retitle": true, "set": true, "value": true,
 	"effort": true, "check": true, "dep": true, "epic": true, "label": true,
-	"repo": true, "ref": true, "review": true, "apply": true, "archive": true,
+	"repo": true, "ref": true, "apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
 }
 
@@ -309,7 +309,7 @@ func newRootCmd() *cobra.Command {
 			"Structured metadata lives in one .furrow/tasks/<id>.json shard per task;\n" +
 			"long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS — edit\n" +
 			"them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
-			"epics/*.json, repos/*.json, meta.json — is furrow-OWNED: NEVER hand-edit those. One\n" +
+			"epics/*.json, meta.json — is furrow-OWNED: NEVER hand-edit those. One\n" +
 			"deterministic marshaller writes them, so a manual edit fights the next write\n" +
 			"and churns git; mutate through commands instead. Drive it from the CLI —\n" +
 			"furrow is CLI-only; the front-end (ridge, a TUI) is a separate\n" +
@@ -502,7 +502,6 @@ func newRootCmd() *cobra.Command {
 		newLabelCmd(),
 		newRepoCmd(),
 		newRefCmd(),
-		newReviewCmd(),
 		newApplyCmd(),
 		newSyncCmd(),
 		newArchiveCmd(),

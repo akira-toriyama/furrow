@@ -35,7 +35,6 @@ func TestTaskRoundTripPreservesUnknownKeys(t *testing.T) {
   "created": "2026-07-13T00:00:00Z",
   "updated": "2026-07-13T00:00:00Z",
   "closed": null,
-  "reviewed": null,
   "body": "bodies/t-k3m9p.md",
   "estimate_hours": 3.5,
   "assignee": {"login": "akira-toriyama", "since": "2026-07-13T00:00:00Z"}
@@ -154,21 +153,9 @@ func TestNoExtrasChangesNothing(t *testing.T) {
 	}
 }
 
-// The repo review shards (repos/*.json) and meta.json are machine-written too,
-// and a field added to either without a version bump is the same silent loss.
-func TestRepoAndMetaPreserveUnknownKeys(t *testing.T) {
-	repo, err := UnmarshalRepo([]byte(`{"repo":"owner/app","last_reviewed":null,"last_agent_reviewed":null,"cadence_days":14}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := MarshalRepo(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(out, []byte("cadence_days")) {
-		t.Errorf("repo shard lost an unknown key:\n%s", out)
-	}
-
+// meta.json is machine-written too, and a field added to it without a version
+// bump is the same silent loss.
+func TestMetaPreservesUnknownKeys(t *testing.T) {
 	meta, err := UnmarshalMeta([]byte(`{"schema_version":4,"min_reader":3}`))
 	if err != nil {
 		t.Fatal(err)

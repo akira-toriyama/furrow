@@ -184,7 +184,7 @@ func stateGlyph(a *app.App, actionable bool, lane string) string {
 // presentation only, applied inline so the caller's *core.Task is never mutated.
 //
 // "When did this happen" is what belongs here: created, updated, closed,
-// reviewed, a commit time. A due and a repeat anchor are calendar-bound and go
+// activated, a commit time. A due and a repeat anchor are calendar-bound and go
 // through calendarTime instead.
 func humanTime(t time.Time) string {
 	return t.Local().Format(core.TimeLayout)

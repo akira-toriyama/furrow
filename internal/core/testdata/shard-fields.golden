@@ -17,7 +17,6 @@ Task
   created time.Time
   updated time.Time
   closed *time.Time
-  reviewed *time.Time
   body string
   epic string (omitempty)
   due *time.Time (omitempty)
@@ -27,11 +26,6 @@ Task
 
 Meta
   schema_version int
-
-RepoRecord
-  repo string
-  last_reviewed *time.Time
-  last_agent_reviewed *time.Time
 
 Epic
   id string
@@ -48,7 +42,6 @@ Epic
   deps []string
   standing bool
   pinned bool
-  reviewed *time.Time (omitempty)
   anchor string (omitempty)
   successor string (omitempty)
   activated *time.Time (omitempty)

@@ -114,9 +114,9 @@ furrow ls -q 'roi:>2 "typed query"'                         # ROI>2 with a text 
 
 - **qualifiers** (`field:value`, comma = OR, repeat = AND): `lane`, `epic` and `follows` (an epic ref, resolved as `-e` does), `label` (a `*` is a wildcard — `label:area/*`), `repo` (resolved as `-r` does), `id` (prefix), `title`, `body`, and the graph fields `depends-on`/`blocks`/`descendant-of`/`ancestor-of` (task ids the read can place — see **graph**). A bad query is **exit 2**, never a silent empty result: an unknown qualifier or `is:` flag is kind `query-unknown-field`/`query-unknown-flag` with `candidates`, an operator on a non-ordered field is `query-type` with `allowed_operators`, a ref that resolves to nothing is the sibling flag's own fault (`epic-not-found`/`epic-ambiguous` with `candidates`, `repo-unknown`/`repo-ambiguous`, a task-id miss `validation` with the misses in `details.missing`), and every fault carries the offending `term` and its byte `offset` in `details`.
 - **ordinal** (`value`, `effort`, `priority`, `roi`): comparison `>`, `>=`, `<`, `<=` and range `2..4` / `*..3` / `3..*`. An unset estimate (and an undefined `roi`) never satisfies a comparison.
-- **dates** (`created`, `updated`, `closed`, `reviewed`, `due`): absolute `YYYY-MM-DD` or RFC3339, plus signed **relative offsets** from now (`updated:>=-2w`; units `m/h/d/w`, `m` = minutes; an offset needs a comparison or range). Ranges are inclusive with `*` open ends; a `null` stamp satisfies no comparison (existence is `has:`/`no:`'s job). A bare day on the machine stamps is a **UTC** day, on **`due`** the **board's calendar day** (`[due].timezone`) — the one date a human types, so `-q due:2026-08-04` finds what `--due 2026-08-04` wrote.
+- **dates** (`created`, `updated`, `closed`, `due`): absolute `YYYY-MM-DD` or RFC3339, plus signed **relative offsets** from now (`updated:>=-2w`; units `m/h/d/w`, `m` = minutes; an offset needs a comparison or range). Ranges are inclusive with `*` open ends; a `null` stamp satisfies no comparison (existence is `has:`/`no:`'s job). A bare day on the machine stamps is a **UTC** day, on **`due`** the **board's calendar day** (`[due].timezone`) — the one date a human types, so `-q due:2026-08-04` finds what `--due 2026-08-04` wrote.
 - **graph** (refs, never silent): `epic:X` selects a box's members, X resolving exactly as `-e` does — an exact id, else a unique id prefix, else a unique case-folded title substring — so a miss or an ambiguity is exit 2 with `candidates` rather than 0 rows, and a quoted value (`epic:'会場'`) is exact only — the id, else a pointer, else the whole title, and a pointer that is also a whole title is the same ambiguity — as `title:'…'` is; `follows:X` selects the tasks whose due FOLLOWS box X's day, X resolved the same way. `depends-on:X` and `blocks:X` are the two directions of the dep edge (the tasks waiting on X, and the tasks X waits on); `descendant-of:X` and `ancestor-of:X` are their **transitive** twins over the deps DAG (start ids excluded from their own closure, cycles terminate). A task ref is an exact id the snapshot being read holds as a task or carries as a dep; anything else is exit 2 with the misses in `details.missing`. Epics do not nest — box membership is `epic:`. The archive boundary is `furrow ls --help`'s, under `--archived`; dangling pointers, ambiguity and the miss hints are the binders' doc comments in `internal/app/query.go` (`resolveEpicRef`, `resolveTaskRefs`, `edgeRefs`).
-- **presence**: `has:FIELD` / `no:FIELD` over `label`, `repo` (`no:repo` = a draft), `epic` (`no:epic` = unfiled), `value`, `effort`, `deps`, `refs`, `checklist`, `closed`, `reviewed`, `due`, `repeat` (`has:repeat` = the live occurrence of a series — the rule sits on exactly one task at a time), `follows` (`has:follows` = a due that follows a box's day; `has:due no:follows` = the dates the other side or the calendar fixed), `body` (non-whitespace content — note `add` seeds every body with a heading).
+- **presence**: `has:FIELD` / `no:FIELD` over `label`, `repo` (`no:repo` = a draft), `epic` (`no:epic` = unfiled), `value`, `effort`, `deps`, `refs`, `checklist`, `closed`, `due`, `repeat` (`has:repeat` = the live occurrence of a series — the rule sits on exactly one task at a time), `follows` (`has:follows` = a due that follows a box's day; `has:due no:follows` = the dates the other side or the calendar fixed), `body` (non-whitespace content — note `add` seeds every body with a heading).
 - **computed flags** (furrow's own, no GitHub equivalent): `is:actionable` (a next lane with every dep done — a strict SUPERSET of what `furrow next` hands you, since next also scopes to the active epic), `is:blocked`, `is:stale` (no update within `[revisit].stale_days` — revisit's own threshold, a pure age test that implies neither open nor revisit's `stale` signal), `is:unfiled` (no epic), `is:unlaned` (a lane outside `[lanes].order`, left by a dropped or renamed lane — `lint`'s `unknown-lane` as a filter, through the same test; `lane:` refuses such a lane, so this is how to name them), `is:overdue` (a promised instant that has passed — `lint`'s `due-overdue` as a filter, minus every lane exemption, the done lane included: `-q` returns what you asked for, and which lanes stay QUIET is a lint/brief policy, not a fact about the date), `is:open`/`is:closed`/`is:draft`.
 - **free text**: a bare word or `"quoted phrase"` is a case-insensitive substring over the task's text — **title, each checklist item, each ref, body** — `furrow search`'s walk, so `ls -q foo` finds what `search foo` finds (free text never takes a pattern; that is `search --regex`). On `title:` a quoted value means whole-field equality; `body:` stays a substring match.
 - **quoting**: wrap a value in `'…'` or `"…"` to keep spaces, commas, colons and `..` inside it (`title:'a, b: c'`); the other quote char may sit inside (`title:"it's"`), and a space outside quotes always starts the next term. There is no escape — a value holding BOTH quote chars cannot be written, and a lone quote is exit 2 (`query-parse`, never a silent empty result). Spelled out so a front-end composes `-q` from a stated rule rather than a measured one.
@@ -135,8 +135,6 @@ furrow uses a **hybrid** layout: one machine-written JSON shard per task for str
 ├── tasks/
 │   ├── t-k3m9p.json     # one metadata shard per task — written ONLY by the single core.MarshalTask path
 │   └── t-p4q2r.json
-├── repos/               # one review shard per repo — furrow review <repo> (last_reviewed clock)
-│   └── akira-toriyama__furrow.json
 ├── epics/               # one shard per epic (box of work) — goal/active/meta + deps (the epics it waits on)
 │   └── e-k3m9p.json
 ├── bodies/
@@ -171,7 +169,6 @@ A minimal `tasks/t-k3m9p.json` shard:
   "created": "2026-06-25T00:00:00Z",
   "updated": "2026-06-25T00:00:00Z",
   "closed": null,
-  "reviewed": null,
   "body": "bodies/t-k3m9p.md",
   "due": "2026-08-04T14:59:59Z"
 }
@@ -204,7 +201,7 @@ A field added *without* a bump fires no gate, so furrow **parks every top-level 
 
 ### Fields, estimates and revisit
 
-Every term is defined in [docs/glossary.md](docs/glossary.md) and every field typed by the JSON Schemas under [`docs/schema/`](docs/schema/) (`furrow schema [task|meta|repo|epic]`). Two surprises: `repos` is a first-class set (`owner/repo`, empty = a **draft**; a repo is *not* a label), and `due` is an **instant** — `--due 2026-08-04` binds the end of that day in `[due].timezone`, so the 4th is not overdue at 00:01.
+Every term is defined in [docs/glossary.md](docs/glossary.md) and every field typed by the JSON Schemas under [`docs/schema/`](docs/schema/) (`furrow schema [task|meta|epic]`). Two surprises: `repos` is a first-class set (`owner/repo`, empty = a **draft**; a repo is *not* a label), and `due` is an **instant** — `--due 2026-08-04` binds the end of that day in `[due].timezone`, so the 4th is not overdue at 00:01.
 
 `value` and `effort` (1..5, unset by default) let an agent pick the next task from recorded data. **ROI = value / effort is derived, never stored**, and `next` ignores it — `furrow ls -q 'roi:>=2'` selects on it, and ranking by it is the caller's choice:
 
@@ -275,7 +272,6 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `label <id>` | Add and/or remove labels on a task | `--add`, `--expect-updated`, `--rm` |
 | `repo <id>` | Attach and/or detach repos (owner/repo) on a task | `--add`, `--expect-updated`, `--rm` |
 | `ref <id>` | Add and/or remove refs (file:line or URL) on a task | `--add`, `--expect-updated`, `--rm` |
-| `review <repo\|id\|epic>` | Record a review: stamp a task's or epic's reviewed time, or a repo's last-reviewed clock | `--by` |
 | `apply --on <open\|merge> [--ref <src>] [--body-file <path>] [--dry-run]` | Apply SetStatus-task directives parsed from PR/commit text | `--body-file`, `--dry-run`, `--on`, `--open-lane`, `--ref` |
 | `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `-b/--body`, `-m/--message` |
 | `archive [<id>...]` | Retire done tasks to .furrow/archive/ — by id, or the aged sweep (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
@@ -287,7 +283,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
 | `config path` | Print the resolved path to the user-level furrow config | — |
 | `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
-| `schema [task\|meta\|repo\|epic]` | Print the JSON Schema for a task shard, meta.json, a repo review shard, or an epic shard | — |
+| `schema [task\|meta\|epic]` | Print the JSON Schema for a task shard, meta.json, or an epic shard | — |
 | `version` | Print the furrow version (with build commit/date when stamped) | — |
 | `vocab [name]` | Print a closed vocabulary (error kinds, lint codes, …), one member per line | — |
 <!-- commands:end -->
@@ -324,7 +320,6 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`dep`** — variadic, acyclic, idempotent and all-or-nothing (`dep add` / `dep rm` are accepted spellings). `--list` reads the neighborhood **both ways** — `depends_on` and `blocks`, each row with its own `blocked_by` — so one read answers "what moves if I close this". Contract: `furrow dep --help`.
 - **`epic`** — the box's subcommands, each with its own `--help` as its contract (`furrow epic --help` lists them). At most one active box per repo, and `epic done` activates a box only when `--activate <epic>` names it. `epic done` **proposes** the **successor** declared by the box it closes (`epic set --successor <epic>`, the plan written ahead — one per box, a chain is a queue, walked past a closed box, refused on a standing one; `--splice` puts a box into an existing chain in the same write) and, for a freed slot no declaration covers, the previous active box; `furrow brief` names a closed box's proposed successor while nothing is active. `epic show` lists the members by dep **stage** (what can start now first) and prints the **waiting** state, and moving a box's day with `epic set --anchor` is the **reschedule** — every open follower's due shifts with it, previewed until `--yes` (no stored offset, no cascade: [docs/non-goals.md](docs/non-goals.md)). A task joins a box with `add -e` / `set -e` (`-e ''` unfiles); `epic add` only creates one.
 - **`repo`** — each value is a full `owner/repo` or a short name resolving to exactly one known repo (else exit 2 with `candidates`); a task with no repos is a draft. Contract: `furrow repo --help`.
-- **`review`** — stamps a task's or a box's `reviewed` (apart from `updated`) or a repo's review clock; `--by agent` logs a repo sweep without advancing the human clock. Contract: `furrow review --help`.
 - **`apply`** — parses `SetStatus-task: <body-link> [<lane>]` directives from PR/commit text, the CI hook behind [auto status updates](#ci-auto-update-a-tracker-from-prs); validation is non-blocking (the valid directives apply, and a run with a failed one exits 1, `apply-failed`), and `--dry-run` is the local footer check before `gh pr create`. Contract: `furrow apply --help`.
 - **`archive`** — retires done tasks into `archive/` (named ids, or an aged sweep under the board scope) and previews unless `--yes`; a done task a hot task still depends on is held, never archived. `unarchive` is the way back. Contract: `furrow archive --help`.
 - **`unarchive`** — restores archived tasks all-or-nothing, exactly as archived (finishing a move an interruption left on both sides keeps the board's copy); reopening stays `move`'s job. Contract: `furrow unarchive --help`.
@@ -538,8 +533,8 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
 
 A **successful** sync also prints the repo-scoped `revisit` summary — the
 `stale` task count (`furrow revisit` lists them), the box signals on a
-`epics:` line (`furrow revisit --epics` lists them, see [`revisit`](#command-notes)), and the
-repos whose review clock lapsed (`unreviewed`); `--json` gains a `revisit` key
+`epics:` line (`furrow revisit --epics` lists them, see [`revisit`](#command-notes));
+`--json` gains a `revisit` key
 (with `dep-done` too, which the human line leaves out),
 each list omitted when empty and the whole key when clean — plus a lint error
 count by code and the epic activations it published: ride-alongs that
@@ -621,7 +616,7 @@ A board outside the code repo (e.g. `~/furrow-boards/app/.furrow`) works the sam
 The full annotated reference is the repo-root [`config.toml`](config.toml) — the
 **canonical copy**, byte-for-byte what `furrow init` writes (check.sh and CI
 diff the two). The sections: `[lanes]`, `[next]`, `[priority]`, `[ids]`,
-`[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`, plus the top-level
+`[archive]`, `[lint]`, `[due]`, `[revisit]`, plus the top-level
 `mode` and `default_repo`.
 
 `mode` (`"shared"`, the default, or `"standalone"`) changes **wording only** — see [Two questions, four shapes](#two-questions-four-shapes). `default_repo` is the board's *fallback* scope ([Discovery precedence](#discovery-precedence)). `config.toml` annotates both.

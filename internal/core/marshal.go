@@ -59,49 +59,11 @@ func UnmarshalTask(data []byte) (*Task, error) {
 	return &t, nil
 }
 
-// MarshalRepo is the per-repo twin of MarshalTask: the ONE path that serializes
-// a RepoRecord to its shard bytes (repos/<owner>__<repo>.json). It shares the
-// byte recipe (encodeCanonicalWithExtras) and normalizes its timestamps (canonicalizeRepo)
-// so a repo shard written by furrow equals a hand-edit byte-for-byte, exactly as
-// task shards do, and — like them — carries no schema_version. r must be
-// non-nil.
-func MarshalRepo(r *RepoRecord) ([]byte, error) {
-	canonicalizeRepo(r)
-	data, err := encodeCanonicalWithExtras(r, r.extras)
-	if err != nil {
-		return nil, Internalf(r.Repo, "marshal repo: %v", err)
-	}
-	return data, nil
-}
-
-// canonicalizeRepo enforces the per-repo determinism invariants in place:
-// whole-second UTC timestamps, nil-guarded so an unset clock stays nil (-> null).
-func canonicalizeRepo(r *RepoRecord) {
-	r.LastReviewed = normTimePtr(r.LastReviewed)
-	r.LastAgentReviewed = normTimePtr(r.LastAgentReviewed)
-}
-
-// UnmarshalRepo parses one repo shard's bytes into a RepoRecord, the per-repo
-// twin of UnmarshalTask. A parse failure is a validation error (malformed
-// input), not an internal fault.
-func UnmarshalRepo(data []byte) (*RepoRecord, error) {
-	var r RepoRecord
-	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, Validationf("repo", "repo shard is not valid JSON: %v", err)
-	}
-	extra, err := splitExtras(data, repoKnownKeys)
-	if err != nil {
-		return nil, Validationf("repo", "repo shard is not valid JSON: %v", err)
-	}
-	r.extras = extra
-	return &r, nil
-}
-
 // MarshalEpic is the per-epic twin of MarshalTask: the ONE path that serializes
 // an Epic to its shard bytes (epics/<id>.json). It shares the byte recipe
 // (encodeCanonicalWithExtras) and per-epic normalization (canonicalizeEpic) so an
-// epic shard written by furrow equals a hand-edit byte-for-byte, exactly as task
-// and repo shards do, and — like them — carries no schema_version. e must be
+// epic shard written by furrow equals a hand-edit byte-for-byte, exactly as a
+// task shard does, and — like it — carries no schema_version. e must be
 // non-nil.
 func MarshalEpic(e *Epic) ([]byte, error) {
 	canonicalizeEpic(e)
@@ -140,7 +102,6 @@ func canonicalizeEpic(e *Epic) {
 	e.Created = normTime(e.Created)
 	e.Updated = normTime(e.Updated)
 	e.Closed = normTimePtr(e.Closed)
-	e.Reviewed = normTimePtr(e.Reviewed)
 	e.Activated = normTimePtr(e.Activated)
 }
 
@@ -247,7 +208,6 @@ func canonicalizeTask(t *Task) {
 	t.Created = normTime(t.Created)
 	t.Updated = normTime(t.Updated)
 	t.Closed = normTimePtr(t.Closed)
-	t.Reviewed = normTimePtr(t.Reviewed)
 	t.Due = normTimePtr(t.Due)
 	t.RepeatAnchor = normTimePtr(t.RepeatAnchor)
 

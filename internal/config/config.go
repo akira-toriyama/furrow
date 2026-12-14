@@ -48,9 +48,6 @@ type raw struct {
 		StaleDays  *int     `toml:"stale_days"`
 		WatchLanes []string `toml:"watch_lanes"`
 	} `toml:"revisit"`
-	Review struct {
-		StaleAfterDays *int `toml:"stale_after_days"`
-	} `toml:"review"`
 	Lint struct {
 		ArchiveDone *int     `toml:"archive_done"`
 		IgnoreCodes []string `toml:"ignore_codes"`
@@ -438,17 +435,6 @@ func fromRaw(r raw) (*Config, []string, error) {
 			}
 		}
 		c.RevisitWatchLanes = setOf(keep)
-	}
-
-	// [review].stale_after_days: a "days" knob like revisit.stale_days — 0 is
-	// valid (it disables the per-repo unreviewed nudge); only a negative value
-	// clamps to the default.
-	if r.Review.StaleAfterDays != nil {
-		if *r.Review.StaleAfterDays < 0 {
-			warn = append(warn, fmt.Sprintf("review.stale_after_days %d < 0; using %d", *r.Review.StaleAfterDays, defaultReviewStaleAfterDays))
-		} else {
-			c.ReviewStaleAfterDays = *r.Review.StaleAfterDays
-		}
 	}
 
 	// [lint].archive_done: a count knob — 0 (default) disables the archive nudge;

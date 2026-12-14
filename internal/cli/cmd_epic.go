@@ -487,10 +487,8 @@ func newEpicSetCmd() *cobra.Command {
 			"--standing and --pinned (v7) are the two PERMANENT-\n" +
 			"channel declarations: a standing box is exempt from the lifecycle nags\n" +
 			"(revisit's epic-all-done / epic-dep-done / epic-stuck, and the `stuck`\n" +
-			"flag epic ls / epic show / ls --tree print) and instead\n" +
-			"carries the review cadence — once `furrow review <epic-ref>` has stamped\n" +
-			"it, epic-review-due fires when that review outlives [review]'s staleness\n" +
-			"threshold (v9) — and a pinned\n" +
+			"flag epic ls / epic show / ls --tree print; epic-stale still reads it\n" +
+			"while it is the active box) and a pinned\n" +
 			"box's actionable tasks lead `next`/`brief` regardless of the active scope.\n" +
 			"They are orthogonal to each other and to activate (a mandate box is\n" +
 			"standing + pinned; a parking lot is standing only). Clear one explicitly\n" +

@@ -38,6 +38,12 @@ furrow does not look at other sessions on the machine before a write (it did
 until v11, under Claude Code). — *Two writers undoing each other is what
 [the board lock](architecture.md#the-board-lock) prevents, for every writer.*
 
+### No review record
+furrow keeps no record that someone looked at a task, a box or a repo
+(`furrow review` did until v11). — *Its stamps all dated from its first month
+and only a filter read them; what went quiet is **stale**, read from
+`updated`.*
+
 ### No GitHub Issue sync
 furrow does not sync to, mirror, or import from GitHub Issues. furrow is an
 **alternative** to Issues, not a mirror of them. — *Issues are **public**, mix

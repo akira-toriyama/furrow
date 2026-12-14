@@ -19,7 +19,7 @@ import (
 )
 
 // shardKindOf classifies a repo-relative path under the board dir (spec) as a
-// mergeable shard — tasks/, epics/ and repos/ *.json, in the hot store or its
+// mergeable shard — tasks/ and epics/ *.json, in the hot store or its
 // archive/ — returning its kind. meta.json is deliberately not one: its
 // schema_version is the flag-day gate, and two sides disagreeing about it is
 // never a field to merge. Bodies have git's union driver.
@@ -38,8 +38,6 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 		return core.ShardTask, true
 	case "epics":
 		return core.ShardEpic, true
-	case "repos":
-		return core.ShardRepo, true
 	}
 	return 0, false
 }

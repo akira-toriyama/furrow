@@ -15,29 +15,29 @@ import (
 
 // qualifierVocab is the set of field qualifiers `-q` understands (the
 // candidates offered on an unknown field): the enum/text fields, the ordinals,
-// the five dates (four system stamps + the promised `due`), the direct-edge
+// the four dates (three system stamps + the promised `due`), the direct-edge
 // graph qualifiers, and their transitive twins (descendant-of/ancestor-of —
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
 	"lane", "epic", "follows", "label", "repo", "id", "title", "body",
 	"value", "effort", "priority", "roi",
-	"created", "updated", "closed", "reviewed", "due",
+	"created", "updated", "closed", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
 }
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "reviewed", "body", "due", "repeat", "follows",
+	"label", "repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
 var stateVocab = []string{"actionable", "blocked", "stale", "open", "closed", "draft", "unfiled", "unlaned", "overdue"}
 
-// isDateField reports whether f is one of the date qualifiers — the four system
+// isDateField reports whether f is one of the date qualifiers — the three system
 // timestamps plus `due`, the one date a human sets rather than furrow stamping.
 func isDateField(f string) bool {
-	return f == "created" || f == "updated" || f == "closed" || f == "reviewed" || f == "due"
+	return f == "created" || f == "updated" || f == "closed" || f == "due"
 }
 
 // taskPred is a compiled `-q` predicate over one task. Evaluation may load a
@@ -756,8 +756,6 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				return len(t.Checklist) > 0
 			case "closed":
 				return t.Closed != nil
-			case "reviewed":
-				return t.Reviewed != nil
 			case "due":
 				return t.Due != nil
 			case "repeat":
@@ -803,7 +801,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	ordinal := f == "value" || f == "effort" || f == "priority" || f == "roi"
 	if term.Op != query.Eq && !ordinal && !isDateField(f) {
 		return nil, termErr(
-			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/reviewed/due are ordered)", nil),
+			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/due are ordered)", nil),
 			term, map[string]any{"allowed_operators": []string{"="}})
 	}
 
@@ -904,7 +902,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		vals := term.Values
 		return neg(func(t *core.Task) bool { return anyTextMatch(c.body(t), vals, false) }), nil
 
-	case "created", "updated", "closed", "reviewed", "due":
+	case "created", "updated", "closed", "due":
 		return c.compileDate(term, neg)
 
 	case "value", "effort", "priority", "roi":

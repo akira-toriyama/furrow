@@ -58,8 +58,6 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 		"Load":      func() error { _, err := s.Load(); return err },
 		"LoadEpics": func() error { _, err := s.LoadEpics(); return err },
 		"LoadEpic":  func() error { _, _, err := s.LoadEpic("e-0001"); return err },
-		"ListRepos": func() error { _, err := s.ListRepos(); return err },
-		"LoadRepo":  func() error { _, _, err := s.LoadRepo("owner/app"); return err },
 	} {
 		if err := load(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
 			t.Errorf("%s on an outdated board = %v, want schema-upgrade-required", name, err)

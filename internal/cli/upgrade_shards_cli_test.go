@@ -35,8 +35,26 @@ const preV7EpicShard = `{
 }
 `
 
-// A repos/ shard from before `last_agent_reviewed` existed.
-const preV9RepoShard = "{\n  \"repo\": \"o/old\",\n  \"last_reviewed\": \"2026-06-20T01:02:03Z\"\n}\n"
+// A repos/ shard as a v12 furrow wrote it: the per-repo review record, a
+// shard kind v13 does not have.
+const v12RepoShard = "{\n  \"repo\": \"o/old\",\n  \"last_reviewed\": \"2026-06-20T01:02:03Z\",\n  \"last_agent_reviewed\": null\n}\n"
+
+// plantReviewed gives a task or epic shard the `reviewed` key a v12 furrow kept in
+// it, where that furrow wrote it (before `body`).
+func plantReviewed(t *testing.T, path, value string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), "  \"body\":", "  \"reviewed\": "+value+",\n  \"body\":", 1)
+	if s == string(b) {
+		t.Fatalf("%s has no body key to plant before:\n%s", path, b)
+	}
+	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // requiredKeys is `furrow schema <kind>`'s top-level `required` list.
 func requiredKeys(t *testing.T, kind string) []string {
@@ -73,23 +91,35 @@ func missingKeys(t *testing.T, path string, required []string) []string {
 	return missing
 }
 
-// `upgrade` re-serializes EVERY shard kind, in both stores: an epic or repo
-// shard made before a key became required gains it, the preview counts what
-// the apply rewrites, and a shard already in today's shape is left alone.
-func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
+// `upgrade` re-serializes BOTH shard kinds, in both stores: an epic shard made
+// before a key became required gains it, the preview counts what the apply
+// rewrites, and a shard already in today's shape is left alone. And it drops
+// the review record v13 has no place for — every `reviewed` key, and the
+// repos/ shards, one that no longer parses included — counting, in the
+// preview and in the result alike, what held a stamp.
+func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
 	fresh := addEpic(t, "a box written today")
+	stampedBox := addEpic(t, "a box stamped once")
+	stamped := addTask(t, "reviewed once")
+	never := addTask(t, "never reviewed")
 	done := addTask(t, "to be archived", "--lane", "done")
 	if out, code := run(t, "archive", done, "--yes"); code != 0 {
 		t.Fatalf("archive: exit %d:\n%s", code, out)
 	}
+	plantReviewed(t, filepath.Join(root, "tasks", stamped+".json"), `"2026-07-16T03:04:05Z"`)
+	plantReviewed(t, filepath.Join(root, "tasks", never+".json"), `null`)
+	plantReviewed(t, filepath.Join(root, "archive", "tasks", done+".json"), `"2026-07-17T03:04:05Z"`)
+	stampedEpic := filepath.Join(root, "epics", stampedBox+".json")
+	plantReviewed(t, stampedEpic, `"2026-07-18T03:04:05Z"`)
 
 	hotEpic := filepath.Join(root, "epics", "e-0007.json")
 	arcEpic := filepath.Join(root, "archive", "epics", "e-0007.json")
-	repo := filepath.Join(root, "repos", core.RepoStem("o/old")+".json")
+	repo := filepath.Join(root, "repos", "o__old.json")
+	tornRepo := filepath.Join(root, "repos", "o__torn.json")
 	freshEpic := filepath.Join(root, "epics", fresh+".json")
-	for path, content := range map[string]string{hotEpic: preV7EpicShard, arcEpic: preV7EpicShard, repo: preV9RepoShard} {
+	for path, content := range map[string]string{hotEpic: preV7EpicShard, arcEpic: preV7EpicShard, repo: v12RepoShard, tornRepo: "{"} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -102,9 +132,9 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	epicRequired, repoRequired := requiredKeys(t, "epic"), requiredKeys(t, "repo")
-	if len(missingKeys(t, hotEpic, epicRequired)) == 0 || len(missingKeys(t, repo, repoRequired)) == 0 {
-		t.Fatal("precondition: the fixtures must lack a key the schema requires")
+	epicRequired := requiredKeys(t, "epic")
+	if len(missingKeys(t, hotEpic, epicRequired)) == 0 {
+		t.Fatal("precondition: the fixture must lack a key the schema requires")
 	}
 
 	// One layout behind, in both stores: the smallest hop upgrade acts on.
@@ -120,7 +150,10 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 		Stores  []struct {
 			Path           string `json:"path"`
 			EpicsRewritten *int   `json:"epics_rewritten"`
-			ReposRewritten *int   `json:"repos_rewritten"`
+			Dropped        *struct {
+				Reviewed *int `json:"reviewed"`
+				Repos    *int `json:"repos"`
+			} `json:"dropped"`
 		} `json:"stores"`
 	}
 	wantCounts := func(label string, rep report) {
@@ -128,14 +161,16 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 		if len(rep.Stores) != 2 {
 			t.Fatalf("%s: want the hot store and archive/, got %+v", label, rep.Stores)
 		}
-		for i, want := range [][2]int{{1, 1}, {1, 0}} {
+		// The hot store: one old epic and the stamped box, a task's stamp and
+		// that box's (the null is no stamp), two repos/ files. archive/: one
+		// old epic, one task stamp, no repos/.
+		for i, want := range [][3]int{{2, 2, 2}, {1, 1, 0}} {
 			s := rep.Stores[i]
-			if s.EpicsRewritten == nil || s.ReposRewritten == nil {
-				t.Fatalf("%s: %s lacks epics_rewritten / repos_rewritten", label, s.Path)
+			if s.EpicsRewritten == nil || s.Dropped == nil || s.Dropped.Reviewed == nil || s.Dropped.Repos == nil {
+				t.Fatalf("%s: %s lacks epics_rewritten or dropped.{reviewed,repos}", label, s.Path)
 			}
-			if *s.EpicsRewritten != want[0] || *s.ReposRewritten != want[1] {
-				t.Errorf("%s: %s rewrote %d epic(s), %d repo(s); want %d, %d",
-					label, s.Path, *s.EpicsRewritten, *s.ReposRewritten, want[0], want[1])
+			if got := [3]int{*s.EpicsRewritten, *s.Dropped.Reviewed, *s.Dropped.Repos}; got != want {
+				t.Errorf("%s: %s {epics rewritten, reviewed dropped, repos dropped} = %v; want %v", label, s.Path, got, want)
 			}
 		}
 	}
@@ -152,6 +187,14 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 	wantCounts("preview", preview)
 	if b, _ := os.ReadFile(hotEpic); string(b) != preV7EpicShard {
 		t.Errorf("the preview rewrote the epic shard:\n%s", b)
+	}
+	if b, _ := os.ReadFile(repo); string(b) != v12RepoShard {
+		t.Errorf("the preview touched the repos/ shard:\n%s", b)
+	}
+	// The human preview says what will not come along, before --yes.
+	human := mustRun(t, "upgrade")
+	if want := "dropped: the review record — 2 `reviewed` stamp(s), 2 repos/ shard(s)"; !strings.Contains(human, want) {
+		t.Errorf("the preview lacks %q:\n%s", want, human)
 	}
 
 	var applied report
@@ -172,8 +215,20 @@ func TestUpgradeRewritesOldEpicAndRepoShards(t *testing.T) {
 			t.Errorf("%s still lacks required %v after the upgrade", path, m)
 		}
 	}
-	if m := missingKeys(t, repo, repoRequired); len(m) != 0 {
-		t.Errorf("%s still lacks required %v after the upgrade", repo, m)
+	if _, err := os.Stat(filepath.Join(root, "repos")); !os.IsNotExist(err) {
+		t.Errorf("repos/ is still there after the upgrade (stat: %v)", err)
+	}
+	for _, path := range []string{
+		filepath.Join(root, "tasks", stamped+".json"), filepath.Join(root, "tasks", never+".json"),
+		filepath.Join(root, "archive", "tasks", done+".json"), stampedEpic,
+	} {
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), `"reviewed":`) {
+			t.Errorf("%s still carries `reviewed` after the upgrade:\n%s", path, b)
+		}
+	}
+	// Nothing is left for lint to call an unknown key, in either store.
+	if out, _ := run(t, "lint", "--json"); strings.Contains(out, "unknown-shard-key") {
+		t.Errorf("lint reports a parked key after the upgrade:\n%s", out)
 	}
 	if b, _ := os.ReadFile(freshEpic); string(b) != string(freshBefore) {
 		t.Errorf("a shard already in today's shape was rewritten:\n%s", b)
@@ -201,7 +256,6 @@ func TestUpgradeRefusesATornShardAndNamesIt(t *testing.T) {
 	for _, tc := range []struct{ file, want string }{
 		{filepath.Join("epics", "e-torn.json"), "epics/e-torn.json: "},
 		{filepath.Join("archive", "epics", "e-torn.json"), "archive/epics/e-torn.json: "},
-		{filepath.Join("repos", "o__torn.json"), "repos/o__torn.json: "},
 	} {
 		initStore(t)
 		root := os.Getenv(app.EnvDir)

@@ -610,8 +610,8 @@ func newRevisitCmd() *cobra.Command {
 			"and the body keeps the record. dep-done stays, as on an open task, until\n" +
 			"the task leaves the lane or the edge is pruned (`furrow tidy\n" +
 			"--done-deps`). `furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
-			"--epics lists the EPICS with a signal instead — the five epic codes\n" +
-			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due)\n" +
+			"--epics lists the EPICS with a signal instead — the four epic codes\n" +
+			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
 			"that `sync` and `brief` count — one row per box ending the same\n" +
 			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
 			"`revisit` array (an array of epics, never mixed with task rows: the two\n" +

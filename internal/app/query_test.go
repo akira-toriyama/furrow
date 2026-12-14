@@ -77,7 +77,7 @@ func mustAdd(t *testing.T, a *App, title string, o AddOpts) *core.Task {
 
 // TestQueryDates pins the date qualifiers: a bare day is a whole-day interval,
 // comparisons respect interval ends, relative offsets bind against the Clock,
-// ranges are inclusive with * open ends, and a nil closed/reviewed satisfies
+// ranges are inclusive with * open ends, and a nil closed/due satisfies
 // no comparison while negation includes the unset.
 func TestQueryDates(t *testing.T) {
 	a, _ := dateFixtureApp(t)
@@ -115,28 +115,6 @@ func TestQueryDates(t *testing.T) {
 		if got := qTitles(t, a, c.q); !slices.Equal(got, c.want) {
 			t.Errorf("-q %q = %v, want %v", c.q, got, c.want)
 		}
-	}
-}
-
-// TestQueryReviewed pins the reviewed timestamp: stamped by ReviewTask, never
-// satisfied while nil, negation includes the unset.
-func TestQueryReviewed(t *testing.T) {
-	a, _ := dateFixtureApp(t)
-	tasks, err := a.List(QueryOpts{Query: "title:'mid'"})
-	if err != nil || len(tasks) != 1 {
-		t.Fatalf("fixture lookup: %v %v", tasks, err)
-	}
-	if _, err := a.ReviewTask(tasks[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	if got := qTitles(t, a, "reviewed:>=-1d"); !slices.Equal(got, []string{"mid"}) {
-		t.Errorf("reviewed:>=-1d = %v, want [mid]", got)
-	}
-	if got := qTitles(t, a, "no:reviewed"); !slices.Equal(got, []string{"closer", "fresh", "old"}) {
-		t.Errorf("no:reviewed = %v", got)
-	}
-	if got := qTitles(t, a, "-reviewed:>=-1d"); !slices.Equal(got, []string{"closer", "fresh", "old"}) {
-		t.Errorf("-reviewed:>=-1d must include the never-reviewed: %v", got)
 	}
 }
 
@@ -386,7 +364,7 @@ func TestQueryErrors(t *testing.T) {
 	// The unknown-field candidates name the full vocabulary, including the v2
 	// graph pair — the did-you-mean surface a front-end completes from.
 	ce := qErr(t, a, "descendantof:t-1")
-	for _, want := range []string{"epic", "depends-on", "blocks", "descendant-of", "ancestor-of", "created", "updated", "closed", "reviewed", "due", "body"} {
+	for _, want := range []string{"epic", "depends-on", "blocks", "descendant-of", "ancestor-of", "created", "updated", "closed", "due", "body"} {
 		if !slices.Contains(ce.Candidates, want) {
 			t.Errorf("unknown-field candidates missing %q: %v", want, ce.Candidates)
 		}
@@ -400,7 +378,7 @@ func TestQueryErrors(t *testing.T) {
 func FuzzCompileQuery(f *testing.F) {
 	for _, s := range []string{
 		"", "lane:ready", "is:stale", "updated:>=-2w", "created:2026-07-01..2026-07-15",
-		"closed:<-30d", "reviewed:*..-1d", "blocks:t-x", "depends-on:t-1,t-2",
+		"closed:<-30d", "due:*..-1d", "blocks:t-x", "depends-on:t-1,t-2",
 		"child-of:t-y", "body:needle", "has:body", `title:'Bug fix'`, "needle",
 		"value:>=4 -label:a,b", "updated:..", "created:-0d", "updated:+1w",
 		"created:9999-12-31", "updated:-99999999999999999999d",

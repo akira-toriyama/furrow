@@ -466,3 +466,25 @@ func TestSyncUnderAnotherReposHookEnvironmentPublishesTheBoard(t *testing.T) {
 		t.Errorf("the write never reached the board's remote: %v", err)
 	}
 }
+
+// repos/*.json is a shard kind v13 does not have. `furrow upgrade` deletes the
+// files, and the sync that publishes the upgrade must carry that deletion —
+// but one that is added or edited is no file of furrow's: it is disclosed as
+// foreign, never swept into a commit.
+func TestPartitionSyncCommitsOnlyTheDeletionOfARetiredShard(t *testing.T) {
+	changes := []gitrepo.Change{
+		{Path: ".furrow/repos/o__gone.json", Deleted: true},
+		{Path: ".furrow/archive/repos/o__gone.json", Deleted: true},
+		{Path: ".furrow/repos/o__new.json", Untracked: true},
+		{Path: ".furrow/repos/o__edited.json"},
+		{Path: ".furrow/repos/NOTES.md", Deleted: true},
+		{Path: ".furrow/repos/sub/x.json", Deleted: true},
+	}
+	commit, _, _, foreign := partitionSync(".furrow", changes, SyncOpts{})
+	if got, want := strings.Join(commit, ","), ".furrow/repos/o__gone.json,.furrow/archive/repos/o__gone.json"; got != want {
+		t.Errorf("committed = %s; want %s", got, want)
+	}
+	if got, want := strings.Join(foreign, ","), ".furrow/repos/NOTES.md,.furrow/repos/o__edited.json,.furrow/repos/o__new.json,.furrow/repos/sub/x.json"; got != want {
+		t.Errorf("foreign = %s; want %s", got, want)
+	}
+}

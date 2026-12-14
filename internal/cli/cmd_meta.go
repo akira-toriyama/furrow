@@ -34,18 +34,17 @@ func newVersionCmd() *cobra.Command {
 
 func newSchemaCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "schema [task|meta|repo|epic]",
-		Short: "Print the JSON Schema for a task shard, meta.json, a repo review shard, or an epic shard",
+		Use:   "schema [task|meta|epic]",
+		Short: "Print the JSON Schema for a task shard, meta.json, or an epic shard",
 		Long: "Print the JSON Schema (draft 2020-12) for the store's files. With no\n" +
 			"argument (or \"task\") it prints the schema for one .furrow/tasks/<id>.json\n" +
-			"shard; \"meta\" prints the schema for .furrow/meta.json; \"repo\" prints the\n" +
-			"schema for one .furrow/repos/<owner>__<repo>.json review shard; \"epic\" the\n" +
-			"one for .furrow/epics/<id>.json. These are the single source of truth;\n" +
-			"docs/schema/furrow.{task.v2,meta.v2,repo.v1,epic.v2}.json are committed\n" +
+			"shard; \"meta\" prints the schema for .furrow/meta.json; \"epic\" the one\n" +
+			"for .furrow/epics/<id>.json. These are the single source of truth;\n" +
+			"docs/schema/furrow.{task.v2,meta.v2,epic.v2}.json are committed\n" +
 			"copies and CI diffs them so they cannot drift. The output is already\n" +
 			"JSON: --json prints the same bytes, --ndjson compacts them to one line.",
 		Args:      cobra.MatchAll(cobra.MaximumNArgs(1), cobra.OnlyValidArgs),
-		ValidArgs: []string{"task", "meta", "repo", "epic"},
+		ValidArgs: []string{"task", "meta", "epic"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := "task"
 			if len(args) == 1 {
@@ -60,12 +59,10 @@ func newSchemaCmd() *cobra.Command {
 				doc = schema.TaskV2
 			case "meta":
 				doc = schema.MetaV2
-			case "repo":
-				doc = schema.RepoV1
 			case "epic":
 				doc = schema.EpicV2
 			default:
-				return core.Validationf("", "unknown schema kind %q (want \"task\", \"meta\", \"repo\", or \"epic\")", kind)
+				return core.Validationf("", "unknown schema kind %q (want \"task\", \"meta\", or \"epic\")", kind)
 			}
 			if flagNDJSON {
 				var b bytes.Buffer

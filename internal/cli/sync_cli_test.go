@@ -78,8 +78,8 @@ func TestRevisitLineRendering(t *testing.T) {
 	}
 	// Only box signals: no task line at all (a `0 stale` nudge would point at
 	// an empty read).
-	got = revisitLine(app.RevisitSummary{EpicReviewDue: []string{"e-9"}}, "board")
-	want = "epics: 1 epic-review-due (board) — furrow revisit --epics"
+	got = revisitLine(app.RevisitSummary{EpicDepDone: []string{"e-9"}}, "board")
+	want = "epics: 1 epic-dep-done (board) — furrow revisit --epics"
 	if got != want {
 		t.Errorf("box-only revisitLine = %q, want %q", got, want)
 	}

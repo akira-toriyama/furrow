@@ -27,7 +27,7 @@ furrow's own tasks live on the **shared central board** (the private
 `.furrow/`**, so `furrow` commands run here resolve to that board via the
 user-level config.
 
-- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|edit|note|attach|done|move|set|reorder|retitle|value|effort|check|dep|epic|label|repo|ref|review|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
+- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|edit|note|attach|done|move|set|reorder|retitle|value|effort|check|dep|epic|label|repo|ref|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
   **`furrow brief [--json]`** is the session-start read (`next -r` →
   `show <id>` in ONE process; it never touches git): orient a shared board
   with `furrow sync && furrow brief`, and run `furrow sync` before reading
@@ -52,9 +52,8 @@ board` reports it as `central` or `repo-local`. Orthogonal to it is the
 **mode**: a board with a git remote and other writers is a **shared board** (the
 default, declared by omission), while a board on one machine with no remote sets
 `mode = "standalone"`. Structured metadata lives in
-one JSON shard per task, `.furrow/tasks/<id>.json` (likewise `epics/` and
-`repos/`; deterministic,
-machine-written), with the board-wide layout version in `.furrow/meta.json`
+one JSON shard per task, `.furrow/tasks/<id>.json` (likewise `epics/`;
+deterministic, machine-written), with the board-wide layout version in `.furrow/meta.json`
 (`{"schema_version": 13}`); long-form prose lives in
 `.furrow/bodies/<id>.md` (hand/agent-editable); human config is
 `.furrow/config.toml`. A cobra CLI drives it. Go,
@@ -106,8 +105,8 @@ Crossing a layer means a port is missing — add the interface, don't add the
 import.
 
 ### The single marshaller path — DO NOT regress this
-`core.MarshalTask` / `MarshalEpic` / `MarshalRepo` / `MarshalMeta` are the
-**only** encoders of persisted values, and `core.UnmarshalTask` / `UnmarshalEpic` / `UnmarshalRepo`
+`core.MarshalTask` / `MarshalEpic` / `MarshalMeta` are the
+**only** encoders of persisted values, and `core.UnmarshalTask` / `UnmarshalEpic`
 / `UnmarshalMeta` the only decoders (`internal/core/marshal.go`,
 `passthrough.go`). Never call `json.Marshal`/`json.Unmarshal` on a persisted
 type anywhere else: the byte recipe is what makes an app write equal a
@@ -138,7 +137,7 @@ out-of-range values fall back to defaults with a warning that
 (`furrow config set --help`); every other command only reads, bar `init` and
 `config init` writing a fresh template. The shipped sections
 are `[lanes]`, `[next]`, `[priority]`, `[ids]`,
-`[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`,
+`[archive]`, `[lint]`, `[due]`, `[revisit]`,
 and the top-level `mode` and `default_repo` — the repo-root `config.toml` (which `furrow init` writes
 and check.sh diffs byte-for-byte) is the canonical annotated copy; read it rather
 than trusting a prose list here. The USER-LEVEL config holds the per-machine
@@ -148,8 +147,8 @@ than trusting a prose list here. The USER-LEVEL config holds the per-machine
 `internal/app`'s job.
 
 ### Schema
-`internal/schema.TaskV2` / `MetaV2` / `RepoV1` / `EpicV2` are the sources of the
-JSON Schemas (`furrow schema [task|meta|repo|epic]`; CI diffs them against
+`internal/schema.TaskV2` / `MetaV2` / `EpicV2` are the sources of the
+JSON Schemas (`furrow schema [task|meta|epic]`; CI diffs them against
 `docs/schema/`): change a struct → schema const, committed file and golden
 together. Top-level objects declare `additionalProperties: true` (the
 passthrough writes unknown keys); `$defs.checklistItem` stays `false`.

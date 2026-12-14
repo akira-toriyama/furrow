@@ -17,7 +17,8 @@ import (
 // partitionSync splits the dirty .furrow paths into what the auto-commit should
 // stage. Machine-written files — the ALLOWLIST of shapes furrow itself writes,
 // defined by machineSyncPath — are always committed: they are deterministic and
-// complete by construction. A hand-edited bodies/<id>.md is committed only when
+// complete by construction, and so is the DELETION of a shard of a kind this
+// layout no longer has (retiredShardPath). A hand-edited bodies/<id>.md is committed only when
 // it is brand-new (an add/retitle seed, still untracked) or explicitly opted in
 // (opts.Bodies or opts.AllBodies); an otherwise-modified body is left
 // uncommitted and returned in pendingBodies, so a shared checkout never sweeps a
@@ -48,7 +49,7 @@ func partitionSync(spec string, changes []gitrepo.Change, opts SyncOpts) (commit
 			}
 			continue
 		}
-		if machineSyncPath(spec, ch.Path) {
+		if machineSyncPath(spec, ch.Path) || (ch.Deleted && retiredShardPath(spec, ch.Path)) {
 			commitPaths = append(commitPaths, ch.Path)
 			continue
 		}
@@ -62,8 +63,8 @@ func partitionSync(spec string, changes []gitrepo.Change, opts SyncOpts) (commit
 
 // machineSyncPath says whether a dirty repo-relative path under the board dir
 // (spec) is a file furrow itself writes, and so is always safe to auto-commit.
-// The shapes are exactly what fsstore owns: the three shard kinds
-// (tasks|epics|repos/*.json), meta.json, config.toml, the board-level git
+// The shapes are exactly what fsstore owns: the two shard kinds
+// (tasks|epics/*.json), meta.json, config.toml, the board-level git
 // dotfiles (.gitattributes is scaffolded by init; a hand-added .gitignore is
 // the same board-level class), and attach's bodies/assets/ blobs. The archive/
 // store nests the same shapes one level down — plus its bodies/*.md, which only
@@ -82,6 +83,23 @@ func machineSyncPath(spec, path string) bool {
 		return machineSyncRel(arel)
 	}
 	return machineSyncRel(rel)
+}
+
+// retiredShardPath says whether a path is a shard of a kind this layout no
+// longer has — repos/*.json, in the board dir or its archive/, which `furrow
+// upgrade` deletes (Store.RemoveRetiredShards). Only its DELETION is furrow's
+// to commit: the sync that publishes the upgrade has to carry it, or the
+// removal would sit in the working tree as someone else's change for good. One
+// that is added or edited is no file of furrow's, and is foreign like any
+// other.
+func retiredShardPath(spec, path string) bool {
+	rel, ok := underSpec(spec, path)
+	if !ok {
+		return false
+	}
+	rel = strings.TrimPrefix(rel, "archive/")
+	file, isRepo := strings.CutPrefix(rel, "repos/")
+	return isRepo && strings.HasSuffix(file, ".json") && !strings.Contains(file, "/")
 }
 
 // specJoin joins a store-relative path onto the board's repo-relative pathspec
@@ -116,7 +134,7 @@ func machineSyncRel(rel string) bool {
 		return false
 	}
 	switch dir {
-	case "tasks", "epics", "repos":
+	case "tasks", "epics":
 		return strings.HasSuffix(file, ".json") && !strings.Contains(file, "/")
 	case "bodies":
 		// attach's blobs; bodies/*.md is the caller's hand-editable class. A

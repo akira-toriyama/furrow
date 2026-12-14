@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -450,52 +451,64 @@ func TestListAssets(t *testing.T) {
 	}
 }
 
-// Repo review shards round-trip: SaveRepo writes repos/<owner>__<repo>.json
-// byte-identical to MarshalRepo, LoadRepo reads it back (ok=false when absent),
-// and ListRepos returns every record sorted by Repo. A fresh store (no repos/)
-// lists nothing without error.
-func TestRepoShardRoundTrip(t *testing.T) {
+// repos/ is a shard kind the layout dropped. The store names what is left of
+// it and removes it — its files, then the directory once that leaves it
+// empty — without decoding any of them, so one that no longer parses goes
+// like the rest and a file furrow did not write stays where it is.
+func TestRetiredShardsAreListedAndRemoved(t *testing.T) {
 	s := newStore(t)
-
-	if _, ok, err := s.LoadRepo("o/none"); err != nil || ok {
-		t.Fatalf("LoadRepo on a fresh store: ok=%v err=%v, want ok=false err=nil", ok, err)
+	if got, err := s.RetiredShards(); err != nil || got != nil {
+		t.Fatalf("RetiredShards on a fresh store = %v, %v; want nil, nil", got, err)
 	}
-	if recs, err := s.ListRepos(); err != nil || recs != nil {
-		t.Fatalf("ListRepos on a fresh store = %v, %v; want nil, nil", recs, err)
+	if n, err := s.RemoveRetiredShards(); err != nil || n != 0 {
+		t.Fatalf("RemoveRetiredShards on a fresh store = %d, %v; want 0, nil", n, err)
 	}
 
-	now := time.Date(2026, 6, 25, 1, 2, 3, 0, time.UTC)
-	rec := &core.RepoRecord{Repo: "akira-toriyama/furrow", LastReviewed: &now}
-	if err := s.SaveRepo(rec); err != nil {
+	repos := filepath.Join(s.root, "repos")
+	if err := os.MkdirAll(filepath.Join(repos, "nested"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	want, _ := core.MarshalRepo(&core.RepoRecord{Repo: "akira-toriyama/furrow", LastReviewed: &now})
-	got, err := os.ReadFile(filepath.Join(s.root, "repos", "akira-toriyama__furrow.json"))
-	if err != nil {
-		t.Fatalf("read repo shard: %v", err)
+	for name, data := range map[string]string{
+		"o__b.json": "{\n  \"repo\": \"o/b\",\n  \"last_reviewed\": null,\n  \"last_agent_reviewed\": null\n}\n",
+		"o__a.json": "{", // torn: never decoded, so removed like the rest
+		"NOTES.md":  "kept\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repos, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("repo shard bytes != MarshalRepo\n--- got ---\n%s\n--- want ---\n%s", got, want)
-	}
-
-	loaded, ok, err := s.LoadRepo("akira-toriyama/furrow")
-	if err != nil || !ok {
-		t.Fatalf("LoadRepo after save: ok=%v err=%v", ok, err)
-	}
-	if loaded.Repo != "akira-toriyama/furrow" || loaded.LastReviewed == nil || !loaded.LastReviewed.Equal(now) {
-		t.Errorf("loaded record wrong: %+v", loaded)
-	}
-
-	if err := s.SaveRepo(&core.RepoRecord{Repo: "akira-toriyama/chord", LastReviewed: &now}); err != nil {
-		t.Fatal(err)
-	}
-	recs, err := s.ListRepos()
+	got, err := s.RetiredShards()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recs) != 2 || recs[0].Repo != "akira-toriyama/chord" || recs[1].Repo != "akira-toriyama/furrow" {
-		t.Errorf("ListRepos = %+v, want [chord, furrow] sorted", recs)
+	if want := []string{"repos/o__a.json", "repos/o__b.json"}; !slices.Equal(got, want) {
+		t.Fatalf("RetiredShards = %v, want %v", got, want)
+	}
+	if n, err := s.RemoveRetiredShards(); err != nil || n != 2 {
+		t.Fatalf("RemoveRetiredShards = %d, %v; want 2, nil", n, err)
+	}
+	if left, _ := s.RetiredShards(); left != nil {
+		t.Errorf("shards left after the removal: %v", left)
+	}
+	if _, err := os.Stat(filepath.Join(repos, "NOTES.md")); err != nil {
+		t.Errorf("a file furrow did not write must stay: %v", err)
+	}
+
+	// With nothing else in it, the directory goes too.
+	if err := os.Remove(filepath.Join(repos, "NOTES.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repos, "nested")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repos, "o__c.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RemoveRetiredShards(); err != nil || n != 1 {
+		t.Fatalf("RemoveRetiredShards = %d, %v; want 1, nil", n, err)
+	}
+	if _, err := os.Stat(repos); !os.IsNotExist(err) {
+		t.Errorf("an emptied repos/ must be removed: %v", err)
 	}
 }
 
