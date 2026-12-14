@@ -44,14 +44,14 @@ func wantCarriers(t *testing.T, want ...string) {
 func ruleOf(t *testing.T, id string) (rule, lane string) {
 	t.Helper()
 	out := mustRun(t, "--json", "show", id, "--no-body")
-	var rows []struct {
+	var row struct {
 		Repeat string `json:"repeat"`
 		Status string `json:"lane"`
 	}
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
+	if err := json.Unmarshal([]byte(out), &row); err != nil {
 		t.Fatalf("show %s --json: %v\n%s", id, err, out)
 	}
-	return rows[0].Repeat, rows[0].Status
+	return row.Repeat, row.Status
 }
 
 // linkPrevious hand-writes id's body so its first line names prev as the task

@@ -41,11 +41,11 @@ func mintedBy(t *testing.T, args ...string) []string {
 func handedOn(t *testing.T, args ...string) (id string, present bool) {
 	t.Helper()
 	out := mustRun(t, append([]string{"--json", "show"}, args...)...)
-	var rows []map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(out), &row); err != nil {
 		t.Fatalf("show %v --json: %v\n%s", args, err, out)
 	}
-	raw, ok := rows[0]["handed_on_to"]
+	raw, ok := row["handed_on_to"]
 	if !ok {
 		return "", false
 	}
@@ -93,17 +93,17 @@ func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 			next := mintedBy(t, c.close(pred)...)[0]
 
 			out := mustRun(t, "--json", "show", pred)
-			var rows []struct {
+			var row struct {
 				HandedOnTo *struct {
 					ID     string `json:"id"`
 					Title  string `json:"title"`
 					Status string `json:"lane"`
 				} `json:"handed_on_to"`
 			}
-			if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
+			if err := json.Unmarshal([]byte(out), &row); err != nil {
 				t.Fatalf("show --json: %v\n%s", err, out)
 			}
-			got := rows[0].HandedOnTo
+			got := row.HandedOnTo
 			if got == nil || got.ID != next || got.Title != "水やり" || got.Status != "inbox" {
 				t.Fatalf("handed_on_to = %+v, want {%s 水やり inbox}:\n%s", got, next, out)
 			}

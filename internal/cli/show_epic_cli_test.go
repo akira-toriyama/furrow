@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +36,15 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		t.Errorf("the box view should list its member %s:\n%s", task, viaShow)
 	}
 
-	// --json is the box object (progress/tasks/goal), not a task view.
+	// --json is the box object (progress/tasks/goal), not a task view — and
+	// the very bytes `epic show --json` prints, in every machine form.
+	for _, args := range [][]string{{"--json"}, {"--ndjson"}, {"--json", "--no-body"}, {"--no-body"}} {
+		a, _ := run(t, append([]string{"show", epic}, args...)...)
+		b, _ := run(t, append([]string{"epic", "show", epic}, args...)...)
+		if a != b || a == "" {
+			t.Errorf("show %v and epic show %v diverged:\n--- show ---\n%s\n--- epic show ---\n%s", args, args, a, b)
+		}
+	}
 	out, code := run(t, "--json", "show", epic)
 	if code != 0 {
 		t.Fatalf("show --json exit = %d:\n%s", code, out)
@@ -49,7 +59,7 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		BodyText string           `json:"body_text"`
 		Status   string           `json:"lane"` // a box has no lane
 	}
-	if err := json.Unmarshal(showOne(t, out), &box); err != nil {
+	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
 	}
 	if box.ID != epic || box.Goal != "curry is served" || box.Progress.Total != 1 || len(box.Tasks) != 1 {
@@ -63,7 +73,7 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	// is indistinguishable from a box whose body really is empty.
 	out, _ = run(t, "--json", "show", epic, "--no-body")
 	var raw map[string]any
-	if err := json.Unmarshal(showOne(t, out), &raw); err != nil {
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := raw["body_text"]; ok {
@@ -110,56 +120,15 @@ func TestCLIShowSurfacesCorruptEpicShard(t *testing.T) {
 	}
 }
 
-// A mixed batch keeps input order and gives each entry its own shape — what an
-// id naming its entity kind implies for the array.
-func TestCLIShowMixedBatch(t *testing.T) {
+// --backlinks is a TASK relation ([[id]] links carry the task prefix), so an
+// epic has none — and asking for it reads the epic as it is, without the key.
+func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "a box", "-r", "o/r")
-	task := addTask(t, "a task")
 
-	out, code := run(t, "--json", "show", task, epic, "--no-body")
-	if code != 0 {
-		t.Fatalf("mixed show exit = %d:\n%s", code, out)
-	}
-	var arr []map[string]any
-	if err := json.Unmarshal([]byte(out), &arr); err != nil {
-		t.Fatalf("a batch must be an array: %v\n%s", err, out)
-	}
-	if len(arr) != 2 || arr[0]["id"] != task || arr[1]["id"] != epic {
-		t.Fatalf("input order lost: %v", arr)
-	}
-	if _, ok := arr[0]["lane"]; !ok {
-		t.Errorf("the task entry lost its lane: %v", arr[0])
-	}
-	if _, ok := arr[1]["progress"]; !ok {
-		t.Errorf("the box entry lost its roll-up: %v", arr[1])
-	}
-
-	// --ndjson is one entry per line at any arity, same shapes.
-	out, code = run(t, "--ndjson", "show", task, epic, "--no-body")
-	if code != 0 {
-		t.Fatalf("ndjson show exit = %d:\n%s", code, out)
-	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("want 2 ndjson lines, got %d:\n%s", len(lines), out)
-	}
-	for i, want := range []string{task, epic} {
-		var v map[string]any
-		if err := json.Unmarshal([]byte(lines[i]), &v); err != nil {
-			t.Fatalf("line %d: %v", i, err)
-		}
-		if v["id"] != want {
-			t.Errorf("line %d id = %v, want %s", i, v["id"], want)
-		}
-	}
-
-	// --backlinks is a TASK relation ([[id]] links carry the task prefix), so a
-	// box simply has none — and asking for it must not break the batch.
-	if out, code := run(t, "--json", "show", task, epic, "--backlinks"); code != 0 {
-		t.Fatalf("backlinks over a mixed batch exit = %d:\n%s", code, out)
-	} else if !strings.Contains(out, "mentioned_by") {
-		t.Errorf("the task entry should still carry mentioned_by:\n%s", out)
+	plain := mustRun(t, "--json", "show", epic)
+	if out := mustRun(t, "--json", "show", epic, "--backlinks"); out != plain || strings.Contains(out, "mentioned_by") {
+		t.Errorf("--backlinks on an epic should change nothing:\n%s", out)
 	}
 }
 
@@ -168,22 +137,30 @@ func TestCLIShowEpicMisses(t *testing.T) {
 	epic := addEpic(t, "a box", "-r", "o/r")
 
 	// An epic-shaped miss says EPIC — "task not found" would send the reader to
-	// the wrong store — and exits 2 like every other reader of epic-not-found
-	// (show alone used to say exit 1 for the kind).
-	fe, _ := runErr(t, "show", "e-nope0")
+	// the wrong store — and it is `epic show`'s own answer, field for field:
+	// kind epic-not-found, exit 2, the candidates, and nothing on stdout.
+	fe, out := runErr(t, "--json", "show", "e-nope0")
 	if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindEpicNotFound {
 		t.Fatalf("unknown box want epic-not-found exit 2, got %v", fe)
 	}
-	if !strings.Contains(fe.Msg, "epic") {
-		t.Errorf("message should name the entity: %q", fe.Msg)
+	if !strings.Contains(fe.Msg, "epic") || out != "" {
+		t.Errorf("message should name the entity and stdout stay empty: %q / %q", fe.Msg, out)
+	}
+	peer, _ := runErr(t, "--json", "epic", "show", "e-nope0")
+	if peer == nil || !reflect.DeepEqual(fe, peer) {
+		t.Errorf("show and epic show disagree on the same miss:\n show      %+v\n epic show %+v", fe, peer)
 	}
 
-	out, code := run(t, "--json", "show", epic, "t-nope0", "--no-body")
-	if code != 1 {
-		t.Errorf("partial miss want exit 1, got %d", code)
+	// A title two epics match is the resolver's epic-ambiguous, candidates
+	// included, on both entrances.
+	other := addEpic(t, "a box too", "-r", "o/r")
+	fe, _ = runErr(t, "show", "a box")
+	peer, _ = runErr(t, "epic", "show", "a box")
+	if fe == nil || fe.Kind != core.KindEpicAmbiguous || !reflect.DeepEqual(fe, peer) {
+		t.Errorf("an ambiguous title want epic show's epic-ambiguous, got %+v vs %+v", fe, peer)
 	}
-	if !strings.Contains(out, epic) {
-		t.Errorf("the found box should still be emitted:\n%s", out)
+	if fe != nil && (!slices.Contains(fe.Candidates, epic) || !slices.Contains(fe.Candidates, other)) {
+		t.Errorf("candidates should name both epics, got %v", fe.Candidates)
 	}
 
 	// --archived reads the task archive only: boxes are never archived. The box

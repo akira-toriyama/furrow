@@ -283,13 +283,13 @@ func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	if strings.Contains(shown, box) {
 		t.Errorf("the follows pointer survived epic rm --force:\n%s", shown)
 	}
-	var rows []struct {
+	var row struct {
 		Due string `json:"due"`
 	}
-	if err := json.Unmarshal([]byte(shown), &rows); err != nil || len(rows) != 1 {
+	if err := json.Unmarshal([]byte(shown), &row); err != nil {
 		t.Fatalf("show --json: %v\n%s", err, shown)
 	}
-	if !endOfLocalDay(t, rows[0].Due, 2026, 11, 14) {
+	if !endOfLocalDay(t, row.Due, 2026, 11, 14) {
 		t.Errorf("severing moved the due:\n%s", shown)
 	}
 }

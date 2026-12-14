@@ -66,7 +66,7 @@ func TestCLIDueRoundTrip(t *testing.T) {
 	var task struct {
 		Due string `json:"due"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &task); err != nil {
+	if err := json.Unmarshal([]byte(out), &task); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
 	}
 	// The wire form is the same UTC RFC3339 every other timestamp uses.
@@ -149,7 +149,7 @@ func TestCLISetDueEnvelope(t *testing.T) {
 			After   map[string]any `json:"after"`
 			Changed []string       `json:"changed"`
 		}{}
-		if err := json.Unmarshal(showOne(t, out), &env); err != nil {
+		if err := json.Unmarshal(soleElement(t, out), &env); err != nil {
 			t.Fatalf("parse set --json: %v\n%s", err, out)
 		}
 	}
@@ -519,7 +519,7 @@ func TestCLISetDueShift(t *testing.T) {
 		After   map[string]any `json:"after"`
 		Changed []string       `json:"changed"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &env); err != nil {
+	if err := json.Unmarshal(soleElement(t, out), &env); err != nil {
 		t.Fatalf("parse set --json: %v\n%s", err, out)
 	}
 	if !slices.Contains(env.Changed, "due") {
@@ -554,7 +554,7 @@ func TestCLISetDueShiftRefusals(t *testing.T) {
 			Due     string `json:"due"`
 		}
 		out := mustRun(t, "--json", "show", id)
-		if err := json.Unmarshal(showOne(t, out), &task); err != nil {
+		if err := json.Unmarshal([]byte(out), &task); err != nil {
 			t.Fatalf("parse show: %v\n%s", err, out)
 		}
 		return task.Updated + " " + task.Due
@@ -652,7 +652,7 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 	var shown struct {
 		Due string `json:"due"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &shown); err != nil {
+	if err := json.Unmarshal([]byte(out), &shown); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
 	}
 	if got, _ := time.Parse(time.RFC3339, shown.Due); !got.Equal(time.Date(2126, 11, 21, 21, 30, 0, 0, time.Local)) {

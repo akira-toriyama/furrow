@@ -138,59 +138,22 @@ func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any
 	}
 }
 
-// emitShow renders `show` results in input order, each entry as the entity it
-// IS: a task's dashboard or a box's goal + roll-up (the very object `epic show`
-// prints). --ndjson is one entry per line at any arity; --json is ALWAYS an
-// array, one element per found id (a single id is a one-element array, an
-// all-miss batch prints []) — the always-array rule: `show <id>...` has array
-// cardinality by SIGNATURE, and the runtime argv length must not fork the
-// shape. A mixed batch's array is heterogeneous, which is what an id naming
-// its own entity kind implies; the human output separates detail blocks with a
-// --- line. mentions is non-nil only when --backlinks ran, aligned
-// index-for-index with entries; a box has no entry there, since [[id]] links
-// name tasks (core.LinkPattern is built from [ids].prefix).
-func emitShow(a *app.App, entries []app.ShowEntry, mentions [][]core.Task, noBody, backlinks bool) {
-	mentionsAt := func(i int) []core.Task {
-		if mentions == nil {
-			return nil
-		}
-		return mentions[i]
+// emitShowTask renders `show`'s one task: an OBJECT under --json, the same
+// object on one line under --ndjson, the detail block otherwise. `show <id>`
+// handles one thing by SIGNATURE, so it answers with one thing — the rule the
+// root help states, and the shape `epic show` (which emits a `show <epic>`
+// through emitEpicDetail) has always had. mentions is read only when
+// --backlinks ran.
+func emitShowTask(a *app.App, it *app.ShowItem, mentions []core.Task, noBody, backlinks bool) {
+	if jsonMode() {
+		emitObject(showView(*it, mentions, noBody, backlinks))
+		return
 	}
-	view := func(i int) any {
-		if e := entries[i].Epic; e != nil {
-			if noBody {
-				// --no-body OMITS the key, as it does for a task (showView drops
-				// to the bare core.Task) — not an empty string, which a consumer
-				// cannot tell from a box whose body really is empty.
-				return toEpicDetailView(a, e).meta()
-			}
-			return toEpicDetailView(a, e)
-		}
-		return showView(*entries[i].Task, mentionsAt(i), noBody, backlinks)
+	if backlinks {
+		printTaskDetailWithBacklinks(a, it, it.Body, mentions)
+		return
 	}
-	views := make([]any, 0, len(entries))
-	for i := range entries {
-		if e := entries[i].Epic; e != nil {
-			stageCycleNote(e)
-		}
-		views = append(views, view(i))
-	}
-	emitList(views, func() {
-		for i := range entries {
-			if i > 0 {
-				fmt.Fprintln(out, "---")
-			}
-			if e := entries[i].Epic; e != nil {
-				printEpicDetail(a, e)
-				continue
-			}
-			if backlinks {
-				printTaskDetailWithBacklinks(a, entries[i].Task, entries[i].Task.Body, mentionsAt(i))
-			} else {
-				printTaskDetail(a, entries[i].Task, entries[i].Task.Body)
-			}
-		}
-	})
+	printTaskDetail(a, it, it.Body)
 }
 
 // repeatAnchorNote names the series start beside the rule. Without it the rule

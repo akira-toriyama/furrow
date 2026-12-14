@@ -16,14 +16,14 @@ func TestSetHelpNamesTheZoneABareDueIsReadIn(t *testing.T) {
 	initStore(t)
 	mustRun(t, "config", "set", "due.timezone", "Asia/Tokyo")
 	id := addTask(t, "load-in", "--due", "2026-03-02T16:00")
-	var rows []struct {
+	var row struct {
 		Due string `json:"due"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id)), &rows); err != nil || len(rows) != 1 {
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id)), &row); err != nil {
 		t.Fatalf("show: %v", err)
 	}
-	if rows[0].Due != "2026-03-02T07:00:00Z" {
-		t.Errorf("due = %q, want 16:00 JST stored as 07:00Z", rows[0].Due)
+	if row.Due != "2026-03-02T07:00:00Z" {
+		t.Errorf("due = %q, want 16:00 JST stored as 07:00Z", row.Due)
 	}
 	if help, _ := run(t, "set", "--help"); !strings.Contains(help, "read in the board's [due].timezone") {
 		t.Errorf("set --help does not say which zone a bare --due is read in")
@@ -36,15 +36,15 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "tally", "--due", "2026-03-02", "--repeat", "weekly")
 	mustRun(t, "set", id, "--repeat", "every 2 weeks")
-	var rows []struct {
+	var row struct {
 		Repeat       string `json:"repeat"`
 		RepeatAnchor string `json:"repeat_anchor"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id)), &rows); err != nil || len(rows) != 1 {
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id)), &row); err != nil {
 		t.Fatalf("show: %v", err)
 	}
-	if !strings.Contains(rows[0].Repeat, "INTERVAL=2") || !endOfLocalDay(t, rows[0].RepeatAnchor, 2026, 3, 2) {
-		t.Errorf("repeat %q anchor %q, want the new rule bound to the existing due", rows[0].Repeat, rows[0].RepeatAnchor)
+	if !strings.Contains(row.Repeat, "INTERVAL=2") || !endOfLocalDay(t, row.RepeatAnchor, 2026, 3, 2) {
+		t.Errorf("repeat %q anchor %q, want the new rule bound to the existing due", row.Repeat, row.RepeatAnchor)
 	}
 	if help, _ := run(t, "set", "--help"); !strings.Contains(help, "--repeat alone re-anchors the rule to the due the task already carries") {
 		t.Errorf("set --help does not say what --repeat alone does")

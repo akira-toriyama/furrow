@@ -352,13 +352,13 @@ func detailIDs(fe *core.Error, key string) []string {
 // taskFollows is the box a task's due follows, as the shard holds it.
 func taskFollows(t *testing.T, id string) string {
 	t.Helper()
-	var tasks []struct {
+	var task struct {
 		Follows string `json:"follows"`
 	}
-	if out := mustRun(t, "--json", "show", id); json.Unmarshal([]byte(out), &tasks) != nil || len(tasks) != 1 {
+	if out := mustRun(t, "--json", "show", id); json.Unmarshal([]byte(out), &task) != nil {
 		t.Fatalf("show --json %s:\n%s", id, out)
 	}
-	return tasks[0].Follows
+	return task.Follows
 }
 
 // An undated box is the one --anchor refusal whose remedy is a write to

@@ -271,7 +271,7 @@ func newDoneCmd() *cobra.Command {
 		Short: "Move tasks into the done lane (stamps closed)",
 		Long: "Close one or more tasks in a single index write, all-or-nothing: a batch\n" +
 			"with an unknown id closes NOTHING and exits 1 with every miss in\n" +
-			"details.missing (the show batch shape). --json is ALWAYS an array of\n" +
+			"details.missing. --json is ALWAYS an array of\n" +
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
 			"array); --ndjson streams one envelope per line. Entering the done lane\n" +
 			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +

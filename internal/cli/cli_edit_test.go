@@ -30,7 +30,7 @@ func TestCLISetVerb(t *testing.T) {
 		} `json:"after"`
 		Changed []string `json:"changed"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &res); err != nil {
+	if err := json.Unmarshal(soleElement(t, out), &res); err != nil {
 		t.Fatalf("parse set --json: %v\n%s", err, out)
 	}
 	if res.After.Status != "ready" || res.After.Value != 4 || res.After.Effort != 2 {
@@ -115,7 +115,7 @@ func TestCLIChecklistModes(t *testing.T) {
 			Text string `json:"text"`
 		} `json:"checklist"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &task); err != nil {
+	if err := json.Unmarshal([]byte(out), &task); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
 	}
 	if len(task.Checklist) != 1 || task.Checklist[0].Text != "ONE" {
@@ -171,7 +171,7 @@ func TestCLICheckAddEmptyIsExit2NotToggle(t *testing.T) {
 			Done bool   `json:"done"`
 		} `json:"checklist"`
 	}
-	if err := json.Unmarshal(showOne(t, out), &task); err != nil {
+	if err := json.Unmarshal([]byte(out), &task); err != nil {
 		t.Fatalf("parse show: %v\n%s", err, out)
 	}
 	if len(task.Checklist) != 1 {
