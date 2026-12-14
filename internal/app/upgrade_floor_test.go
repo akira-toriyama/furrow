@@ -84,7 +84,9 @@ func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
 
 // A store with shards and no meta.json declares no layout at all, so there is
 // nothing to say it is at the floor: refused, in words that do not call it
-// "schema v0".
+// "schema v0". (furrow's advice for a garbled meta.json used to be "delete it
+// and re-stamp with `furrow upgrade --yes`"; with the floor that is this
+// refusal, so the advice is now "restore it from git" alone.)
 func TestUpgradeRefusesShardsWithoutMeta(t *testing.T) {
 	a, meta := outdatedBoard(t)
 	if err := os.Remove(meta); err != nil {
@@ -92,8 +94,8 @@ func TestUpgradeRefusesShardsWithoutMeta(t *testing.T) {
 	}
 	_, err := a.Upgrade(true)
 	fe := wantTooOld(t, err)
-	if !strings.Contains(fe.Msg, "no meta.json") || strings.Contains(fe.Msg, "v0") {
-		t.Errorf("message = %q, want it to say meta.json is missing, not name a v0", fe.Msg)
+	if !strings.Contains(fe.Msg, "declares no schema version") || strings.Contains(fe.Msg, "v0") {
+		t.Errorf("message = %q, want it to say the board declares no version, not name a v0", fe.Msg)
 	}
 	if _, err := os.Stat(meta); !os.IsNotExist(err) {
 		t.Error("a refused upgrade stamped meta.json")
@@ -197,5 +199,35 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(shard); strings.Contains(string(got), `"parent"`) || strings.Contains(string(got), `"type"`) {
 		t.Errorf("tidy --unknown-keys left a retired key:\n%s", got)
+	}
+}
+
+// Save refuses an index holding one id twice (core.CheckUniqueIDs), and it
+// runs AFTER the store's version is raised. Left to Save, that refusal would
+// leave a board stamped at this layout whose shards were never converted — and
+// a re-run skips a store already at this layout. So upgrade asks before it
+// writes: the preview refuses as the apply does, and meta.json stays.
+func TestUpgradeRefusesADuplicateIDBeforeRaisingTheVersion(t *testing.T) {
+	a, meta := outdatedBoard(t)
+	tasks := filepath.Join(filepath.Dir(meta), "tasks")
+	shards, err := os.ReadDir(tasks)
+	if err != nil || len(shards) != 1 {
+		t.Fatalf("precondition: one task shard, got %v (%v)", shards, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(tasks, shards[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tasks, "t-copy1.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, apply := range []bool{false, true} {
+		if _, err := a.Upgrade(apply); err == nil || !strings.Contains(err.Error(), "duplicate task id") {
+			t.Fatalf("apply=%t: upgrade = %v, want the duplicate-id refusal", apply, err)
+		}
+		if got, _ := os.ReadFile(meta); !bytes.Equal(got, floorMeta) {
+			t.Errorf("apply=%t: a refused upgrade raised the board: %q", apply, got)
+		}
 	}
 }

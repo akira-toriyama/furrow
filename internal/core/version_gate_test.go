@@ -88,3 +88,23 @@ func TestCheckWritable(t *testing.T) {
 		})
 	}
 }
+
+// CheckUpgradable is `furrow upgrade`'s floor: the floor itself and everything
+// above pass, everything below is schema-too-old — a validation-class refusal
+// (exit 2), because the board is what has to change.
+func TestCheckUpgradableIsTheFloor(t *testing.T) {
+	for _, v := range []int{UpgradeFloor, UpgradeFloor + 1, SchemaVersion} {
+		if err := CheckUpgradable(v); err != nil {
+			t.Errorf("CheckUpgradable(%d) = %v, want nil", v, err)
+		}
+	}
+	for _, v := range []int{0, 1, UpgradeFloor - 1} {
+		fe := AsError(CheckUpgradable(v))
+		if fe == nil || fe.Kind != KindSchemaTooOld || fe.Code != CodeValidation {
+			t.Errorf("CheckUpgradable(%d) = %+v, want kind %s at exit %d", v, fe, KindSchemaTooOld, CodeValidation)
+		}
+	}
+	if UpgradeFloor >= SchemaVersion {
+		t.Errorf("UpgradeFloor %d must be below SchemaVersion %d, or upgrade has nowhere to start from", UpgradeFloor, SchemaVersion)
+	}
+}

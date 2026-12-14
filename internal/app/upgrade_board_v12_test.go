@@ -80,8 +80,24 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 	if again, err := a.Upgrade(true); err != nil || again.Changed {
 		t.Errorf("a second upgrade = %+v (%v), want a clean no-op", again, err)
 	}
-
 	got := boardFiles(t, store)
+
+	// Every convertV13 step must leave a v13 shard alone, and a no-op second
+	// run does not show that: it stops at the version. So the converted board
+	// is declared v12 again and upgraded once more; nothing but meta.json may
+	// have moved in between, and it must end where it was.
+	if err := os.WriteFile(filepath.Join(store, "meta.json"), v12["meta.json"], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Upgrade(true); err != nil {
+		t.Fatalf("upgrade the converted board again: %v", err)
+	}
+	for name, data := range boardFiles(t, store) {
+		if !bytes.Equal(data, got[name]) {
+			t.Errorf("%s: converting an already-converted shard changed it — a convertV13 step is not idempotent:\n--- first\n%s--- second\n%s",
+				name, got[name], data)
+		}
+	}
 	names := map[string]bool{}
 	for n := range v12 {
 		names[n] = true
@@ -133,7 +149,9 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 
 // boardFiles reads a store's own files — meta.json and everything under the
 // shard and body directories — keyed by slash-separated relative path. A
-// store's config.toml and its git plumbing are not the layout's.
+// store's config.toml and its git plumbing are not the layout's. The archive
+// store is not read: the v12 board has none, and Upgrade runs an archive
+// through the same convertV13 (upgrade_test.go covers raising both stores).
 func boardFiles(t *testing.T, root string) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}

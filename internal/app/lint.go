@@ -491,8 +491,8 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 		}
 	}
 	// Epics share bodies/ with the tasks (ids are prefix-disjoint), so the same
-	// 1:1 contract holds: every epic owns a body (EpicAdd seeds one, the v6
-	// migration renames or seeds one), and an epic's body is nobody's orphan.
+	// 1:1 contract holds: every epic owns a body (EpicAdd seeds one), and an
+	// epic's body is nobody's orphan.
 	hasEpic := map[string]bool{}
 	for i := range epics {
 		hasEpic[epics[i].ID] = true
@@ -1027,8 +1027,9 @@ func (a *App) archivedIDs() ([]string, error) {
 // pair the archive's delete+add with the other side's edit and apply the
 // reopen onto the ARCHIVE copy — t-pmz8), and no read shows it until it is
 // brought back. The keys get the hot store's unknown-shard-key, file named
-// under archive/: upgrade sweeps this store and reports what it kept here, so
-// a lint blind to it left the one tool that prunes them unpointed (t-c6nn).
+// under archive/: upgrade raises this store and carries its unknown keys
+// through, so a lint blind to it left the one tool that prunes them unpointed
+// (t-c6nn).
 // Shard integrity gets the hot store's duplicate-id and shard-misnamed, file
 // named under archive/: every move between the stores refuses a duplicate in
 // either (raiseMoveRefusals), and that refusal sends the operator here to

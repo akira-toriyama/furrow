@@ -149,7 +149,7 @@ func (s *Store) LoadMeta() (*core.Meta, error) {
 	}
 	m, err := core.UnmarshalMeta(b)
 	if err != nil {
-		return nil, core.Internalf("meta", "meta.json is unreadable: %v — restore it from git, or delete it and re-stamp with `furrow upgrade --yes`", err)
+		return nil, core.Internalf("meta", "meta.json is unreadable: %v — restore it from git", err)
 	}
 	return m, nil
 }

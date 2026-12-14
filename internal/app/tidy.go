@@ -22,8 +22,8 @@ import (
 //   - unknown-keys: the extras the passthrough parks (task, epic, and repo
 //     shards, plus meta.json) in EVERY store of the board — the hot one and
 //     archive/, which upgrade sweeps too. Preserving them is the store's
-//     invariant; DROPPING them is legitimately a human's call — upgrade says
-//     "kept for a human", lint nags unknown-shard-key — and this is the tool
+//     invariant; DROPPING them is legitimately a human's call — upgrade
+//     carries them through, lint nags unknown-shard-key — and this is the tool
 //     that call was missing: the only alternative was hand-editing a
 //     machine-written shard, which the store contract forbids. A sweep that
 //     stopped at the hot store left an archived shard's key with that

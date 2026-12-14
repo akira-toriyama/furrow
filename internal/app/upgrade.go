@@ -35,12 +35,12 @@ type UpgradeReport struct {
 }
 
 // pendingUpgrade is one outdated store, loaded and converted in memory but not
-// yet written — the unit pass 1 hands to pass 2.
+// yet written.
 type pendingUpgrade struct {
 	sv  storeVersion
 	idx *core.Index
-	// The epics/ and repos/ shards to re-save. Listed in pass 1 so a shard
-	// that does not parse refuses the upgrade before the first write.
+	// The epics/ and repos/ shards to re-save. Listed before any write so a
+	// shard that does not parse refuses the upgrade before the first one.
 	staleEpics, staleRepos []string
 }
 
@@ -57,8 +57,8 @@ type pendingUpgrade struct {
 // fleet's pins, so it previews by default and states the checklist.
 //
 // It starts from core.UpgradeFloor and no lower: a board below the floor is
-// refused whole (schema-too-old, exit 2) before anything is read, because the
-// conversions that would have carried it up are no longer in this binary.
+// refused whole (schema-too-old, exit 2) before any store is loaded, because
+// the conversions that would have carried it up are no longer in this binary.
 //
 // Every hop re-serializes ALL three shard kinds, not tasks alone: Save rewrites
 // the task shards, resaveStaleShards the epics/ and repos/ ones an older layout
@@ -66,9 +66,10 @@ type pendingUpgrade struct {
 // What a hop changes beyond the spelling — a key renamed or dropped — is
 // convertV13's, and nowhere else.
 //
-// The run is TWO passes so a refusal is total: pass 1 gates, loads and converts
-// every outdated store in memory, pass 2 writes them. A store under the floor,
-// or a shard that does not parse, stops the run before the first byte moves.
+// The run is three steps so that what can be refused is refused before the
+// first byte moves: gate every store, then load and convert every outdated one
+// in memory (a shard that does not parse, or an id held twice, stops here),
+// then write them.
 //
 // A board that is already current is a clean no-op (Changed:false, zero bytes
 // written, exit 0), so this is safe to run at any time.
@@ -84,9 +85,10 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	// machine branching on from != to reads "nothing to do".
 	rep.From = core.SchemaVersion
 
-	// Pass 1: gate, load and convert every outdated store. Nothing is written.
-	var pend []pendingUpgrade
-	for _, t := range a.boardStores() {
+	// Gate every store before loading any, so the answer does not depend on
+	// which store is read first.
+	stores := a.boardStores()
+	for _, t := range stores {
 		if t.Err != nil {
 			return nil, t.Err
 		}
@@ -97,29 +99,47 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if err := core.CheckSchemaVersion(t.Version); err != nil {
 			return nil, err
 		}
+	}
+	for _, t := range stores {
 		if t.Version < rep.From {
 			rep.From = t.Version
 		}
-		if t.Version == core.SchemaVersion {
+		// The floor is for a store the write gate calls outdated. One it would
+		// stamp itself (no meta.json and no task shard — Store.Writable) has no
+		// old layout to convert from, and upgrade stamps it as the first
+		// ordinary write would. Any other answer from the gate is not about the
+		// layout and is returned as it is.
+		werr := t.Store.Writable()
+		if werr == nil {
 			continue
 		}
-		// The floor. A fresh, empty store is exempt: it declares no version
-		// because nothing has been written to it, not because something old
-		// was, and the store itself calls it writable — upgrade stamps it, as
-		// the first ordinary write would.
-		if t.Store.Writable() != nil {
-			if err := core.CheckUpgradable(t.Version); err != nil {
-				if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
-					return nil, ce.WithPrefixf("%s: ", t.Path)
-				}
-				return nil, err
+		if ce := core.AsError(werr); ce == nil || ce.Kind != core.KindSchemaUpgradeRequired {
+			return nil, werr
+		}
+		if err := core.CheckUpgradable(t.Version); err != nil {
+			if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
+				return nil, ce.WithPrefixf("%s: ", t.Path)
 			}
+			return nil, err
+		}
+	}
+
+	// Load and convert every outdated store. Nothing is written.
+	var pend []pendingUpgrade
+	for _, t := range stores {
+		if t.Version == core.SchemaVersion {
+			continue
 		}
 		idx, err := t.Store.Load()
 		if err != nil {
 			return nil, err
 		}
 		convertV13(idx)
+		// Save's own refusal, asked here: it would otherwise come after this
+		// store's version is raised, and a re-run skips a store that is.
+		if err := core.CheckUniqueIDs(idx); err != nil {
+			return nil, a.inStore(t, err)
+		}
 		staleEpics, err := t.Store.StaleEpicShards()
 		if err != nil {
 			return nil, a.inStore(t, err)
@@ -131,7 +151,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		pend = append(pend, pendingUpgrade{sv: t, idx: idx, staleEpics: staleEpics, staleRepos: staleRepos})
 	}
 
-	// Pass 2: write each store.
+	// Write each store.
 	for _, p := range pend {
 		rep.Changed = true
 		st := UpgradeStore{
@@ -174,10 +194,10 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // change that moves a shard's shape adds its step here in the same pull
 // request (a key v13 no longer has arrives parked in the record's extras —
 // the passthrough — and is consumed by name in core, which owns extras; an
-// epic or repo step loads those records in pass 1 beside the index). Every
-// step must be a no-op on a shard already in the v13 shape: the hot store and
-// the archive are raised one after the other, and a re-run after a failure
-// between them converts the rest.
+// epic or repo step loads those records beside the index, before any write).
+// Every step must be a no-op on a shard already in the v13 shape. A step that
+// writes a body goes through App.saveBody on the hot store: `furrow sync`
+// commits a tracked body only when the body journal names it (t-gqe6).
 //
 // The proof a step is right is TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard:
 // testdata/board-v12 is a board a v12 furrow wrote, and upgrading it must give

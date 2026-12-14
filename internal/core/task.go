@@ -202,15 +202,15 @@ func CheckWritable(v int) error {
 // binary has no conversion for it. A kind of its own on purpose —
 // schema-upgrade-required's remedy is "run `furrow upgrade`", the very command
 // refusing here; this one's is an OLDER furrow, run first. v == 0 is a store
-// with shards and no meta.json at all (a fresh, empty store never reaches this
-// gate: there is nothing in it to convert, and upgrade stamps it).
+// with shards whose meta.json is missing or declares no version (a store the
+// write gate would stamp itself never reaches this gate — see App.Upgrade).
 func CheckUpgradable(v int) error {
 	if v >= UpgradeFloor {
 		return nil
 	}
 	what := fmt.Sprintf("board is schema v%d", v)
 	if v == 0 {
-		what = "board has shards but no meta.json, so no schema version"
+		what = "board has shards but declares no schema version (meta.json is missing or carries none)"
 	}
 	return &Error{
 		Code: CodeValidation,
