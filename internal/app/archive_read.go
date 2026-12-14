@@ -148,6 +148,32 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 	return items, missing, nil
 }
 
+// ShowArchived is the read behind `furrow show <id> --archived`: ONE task, from
+// the archive alone (GetBatchArchived's snapshot rule). The archive holds tasks
+// only, so a ref that names a box is refused as bad usage rather than reported
+// missing — the box may well exist, and a caller branching on not-found would
+// conclude it is gone.
+func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
+	items, _, err := a.GetBatchArchived([]string{id}, withBody)
+	if err != nil {
+		return ShowItem{}, err
+	}
+	if len(items) == 0 {
+		if epic, rerr := a.RefTargetsEpic(id); rerr == nil && epic {
+			return ShowItem{}, core.Validationf(id, "%s is an epic — --archived reads the task archive, and epics are never archived (drop the flag to read it)", id)
+		}
+		// The mirror of the plain read's archive hint: a live task is a
+		// different situation from a typo. Best effort, as that probe is.
+		e := core.NotFound(id)
+		e.Msg = fmt.Sprintf("%s is not in the archive", id)
+		if idx, lerr := a.load(); lerr == nil && idx.Has(id) {
+			e.Msg += fmt.Sprintf(" (it is a live task — read it with `furrow show %s`)", id)
+		}
+		return ShowItem{}, e
+	}
+	return items[0], nil
+}
+
 // fillHandedOnTo names each archived item's successor: from the archive when
 // it holds it, else from the HOT store — the second fact that crosses the
 // line, on the box title's own grounds. No listing read renders the pointer,

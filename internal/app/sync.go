@@ -71,13 +71,12 @@ type SyncProgress struct {
 	// silently skipped; delete them or move them out to quiet the report. They
 	// are not board content, so they do not affect Complete. Omitted when empty.
 	ForeignFiles []string `json:"foreign_files,omitempty"`
-	// Switches lists the `furrow epic activate` records this sync is publishing —
-	// the switch log's EXIT point. EpicActivate appends each switch to the epic's
-	// body (recordSwitch); sync reads the unpushed commits for those lines, so a
+	// Switches lists the epic activations this sync is publishing — each box
+	// whose `activated` the pushed commits moved (publishedSwitches) — so a
 	// session that changed focus sees the switch named in its own sync summary
-	// rather than weeks later in a body diff. The risk this catches is not "the
-	// agent switched on purpose" but "the agent read an instruction AS a switch".
-	// Omitted when empty.
+	// rather than weeks later in a diff. The risk this catches is not "the
+	// agent switched on purpose" but "the agent read an instruction AS a
+	// switch". Omitted when empty.
 	Switches []EpicSwitch `json:"switches,omitempty"`
 	// Incoming lists the task changes this sync PULLED in — the other machines'
 	// and CI's board writes, classified from the shard tree-diff between the
@@ -250,7 +249,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	}
 
 	// Between pull and push, @{upstream}..HEAD is exactly what this sync will
-	// publish — the one moment the switch records can be read off the commits.
+	// publish — the one moment the switches can be read off the commits.
 	p.Switches = a.publishedSwitches(ctx, r, s.spec)
 
 	unlock()

@@ -64,7 +64,7 @@ func TestCLIRefValuesAreVerbatim(t *testing.T) {
 	quoted := `docs/"quoted".md:3`
 	id := addTask(t, "verbatim", "--ref", url, "--ref", quoted)
 
-	var shown []core.Task
+	var shown core.Task
 	out, code := run(t, "--json", "show", id, "--no-body")
 	if code != 0 {
 		t.Fatalf("show exit = %d:\n%s", code, out)
@@ -72,8 +72,8 @@ func TestCLIRefValuesAreVerbatim(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &shown); err != nil {
 		t.Fatalf("show --json: %v\n%s", err, out)
 	}
-	if want := []string{url, quoted}; !reflect.DeepEqual(shown[0].Refs, want) {
-		t.Fatalf("add --ref refs = %q, want %q (each value verbatim, no CSV split)", shown[0].Refs, want)
+	if want := []string{url, quoted}; !reflect.DeepEqual(shown.Refs, want) {
+		t.Fatalf("add --ref refs = %q, want %q (each value verbatim, no CSV split)", shown.Refs, want)
 	}
 
 	var res struct {

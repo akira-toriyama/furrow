@@ -233,7 +233,7 @@ func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
 	// LEAF command, so `epic activate` used to arrive as "activate", miss
-	// the set, and leave the activation record it wrote into the box's
+	// the set, and leave the activated line it wrote into the box's
 	// body neither committed nor journaled (measured 2026-09-10: a plain
 	// sync reported it pending). The `epic` entry always meant the whole
 	// subtree.
@@ -343,10 +343,13 @@ func newRootCmd() *cobra.Command {
 			"jq is always clean. Branch on `kind` (a closed kebab-case vocabulary — `furrow\n" +
 			"vocab error-kinds` prints it) and on `retryable` (true = re-running the same\n" +
 			"command is the documented recovery), never on the message prose.\n\n" +
-			"JSON shapes are read off the signature: a command whose Use says <id>...\n" +
-			"(show, done, move, set, unarchive) emits an ARRAY at every arity, a one-id mutation\n" +
-			"emits {before, after, changed}, and the report-shaped commands (rm, archive,\n" +
-			"tidy, upgrade, apply, migrate) emit ONE object whatever they took. A mutation\n" +
+			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
+			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
+			"set, unarchive) emits an ARRAY at every arity, a one-id mutation emits\n" +
+			"{before, after, changed}, and the report-shaped commands (rm, archive,\n" +
+			"tidy, upgrade, apply, migrate) emit ONE object whatever they took. To read\n" +
+			"several tasks at once, `ls --all-repos -q 'id:a,b,c'` returns their rows\n" +
+			"(show takes one id; a second is exit 2). A mutation\n" +
 			"that changes nothing leaves `updated` alone — an idempotent retry writes no\n" +
 			"shard — and the prose writes above advance it exactly when they write.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +

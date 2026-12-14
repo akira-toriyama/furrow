@@ -304,10 +304,13 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	if d.Epic.Reviewed != nil {
 		fmt.Fprintf(out, "reviewed: %s\n", humanTime(*d.Epic.Reviewed))
 	}
+	if d.Epic.Activated != nil {
+		fmt.Fprintf(out, "activated: %s\n", humanTime(*d.Epic.Activated))
+	}
 	fmt.Fprintf(out, "tasks (%d):\n", len(d.Tasks))
 	printEpicMembers(a, d)
 	// The body last, exactly as `show` prints a task's: the compact dashboard
-	// first, the prose (goal context, the activation log) after it.
+	// first, the prose (goal context, why it was opened and closed) after it.
 	if strings.TrimSpace(d.Body) != "" {
 		fmt.Fprintf(out, "\n%s\n", strings.TrimRight(d.Body, "\n"))
 	}
@@ -486,6 +489,9 @@ func changedEpicFields(before, after *core.Epic) []string {
 	}
 	if before.Successor != after.Successor {
 		ch = append(ch, "successor")
+	}
+	if !timeEq(before.Activated, after.Activated) {
+		ch = append(ch, "activated")
 	}
 	return ch
 }

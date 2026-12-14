@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -259,17 +258,18 @@ func newShowCmd() *cobra.Command {
 	var backlinks, noBody bool
 	var f filterFlags
 	cmd := &cobra.Command{
-		Use:   "show <id>...",
-		Short: "Show tasks or epics with metadata and markdown body (batch-friendly)",
-		Long: "Show one or more tasks' metadata and Markdown body in a single read, in\n" +
-			"input order. --json is ALWAYS an array, one element per found id (a single\n" +
-			"id is a one-element array); --ndjson emits one task per line at any arity;\n" +
-			"the human output separates tasks with a --- line. --no-body omits the body\n" +
-			"(the body_text key in JSON) — the lean metadata-only read for agents. When\n" +
-			"some ids are missing, the found tasks are still emitted (a total miss is\n" +
-			"[]) and the not-found error (exit 1) carries details.missing, plus\n" +
-			"details.archived for the ids the archive holds, so a partial read is never\n" +
-			"wasted.\n" +
+		Use:   "show <id>",
+		Short: "Show one task or epic with metadata and markdown body",
+		Long: "Show ONE task's metadata and Markdown body. --json is an OBJECT and\n" +
+			"--ndjson the same object on one line: a command that handles one thing\n" +
+			"answers with one thing. A second id is bad usage (exit 2); to read several\n" +
+			"tasks at once, `furrow ls --all-repos -q 'id:a,b,c' --json` returns their\n" +
+			"rows (no body), and `furrow brief` the next picks with their bodies.\n" +
+			"--no-body omits the body (the body_text key in JSON) — the lean\n" +
+			"metadata-only read.\n" +
+			"An id that names no task is exit 1 (kind not-found), with nothing on\n" +
+			"stdout; when the archive holds it the message says so and\n" +
+			"details.archived names it.\n" +
 			"A checklist prints its tally (checklist: N/M) and then one row per item,\n" +
 			"each led by its zero-based index — the position `furrow check` takes, so\n" +
 			"the number beside a row is the argument that ticks it (--json carries no\n" +
@@ -291,8 +291,8 @@ func newShowCmd() *cobra.Command {
 			"blocked_by — the two derived keys `furrow ls --json` has always carried,\n" +
 			"computed by the same helper, which makes --no-body --json key-for-key an\n" +
 			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
-			"shape, and a dep's title and lane are one `show <deps...> --no-body\n" +
-			"--json` away. --no-body trims the PROSE and, with it, handed_on_to\n" +
+			"shape, and the deps' titles and lanes are one `ls --all-repos -q\n" +
+			"'id:<dep>,<dep>' --json` away. --no-body trims the PROSE and, with it, handed_on_to\n" +
 			"(below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
@@ -309,112 +309,59 @@ func newShowCmd() *cobra.Command {
 			"and then in the live store, where a series' open occurrence always is;\n" +
 			"the plain read never opens the archive, so a successor archived ahead of\n" +
 			"its predecessor is not named.\n" +
-			"An id may name an EPIC: store membership routes each one (never the id's\n" +
-			"prefix), and a box is rendered as the box view `furrow epic show` prints —\n" +
-			"goal, member roll-up, body — so a mixed batch's --json array carries one\n" +
-			"shape per entity. --archived reads the task archive only (boxes are never\n" +
-			"archived), and --backlinks names the tasks whose [[id]] links point at a\n" +
-			"TASK, so a box carries no mentioned_by.\n" +
-			"With --backlinks, also list the tasks whose body mentions each one via the\n" +
+			"The id may name an EPIC: store membership routes it (never the id's\n" +
+			"prefix), and the answer is `furrow epic show`'s own, byte for byte — the\n" +
+			"same view, the same --json object, and on a miss the same error: an id\n" +
+			"shaped like an epic's that names none is epic-not-found, and a title\n" +
+			"several epics match is epic-ambiguous (both exit 2, with candidates),\n" +
+			"where a task's miss is exit 1. --archived reads the task archive only\n" +
+			"(epics are never archived), and --backlinks names the tasks whose [[id]]\n" +
+			"links point at a TASK, so an epic carries no mentioned_by.\n" +
+			"With --backlinks, also list the tasks whose body mentions this one via the\n" +
 			"[[id]] notation (the local, rate-limit-free twin of GitHub's \"mentioned\n" +
 			"in\"); --json adds a mentioned_by array. The scan is opt-in, so a plain\n" +
 			"`show` never pays for it.",
 		Example: "  furrow show t-4fq1v\n" +
-			"  furrow show t-4fq1v t-x2x9r --no-body --ndjson   # lean batch read\n" +
+			"  furrow show t-4fq1v --json | jq -r .title        # one id, one object\n" +
+			"  furrow show t-4fq1v --no-body --json              # the lean metadata read\n" +
+			"  furrow ls --all-repos -q 'id:t-4fq1v,t-x2x9r' --json   # several at once (rows)\n" +
 			"  furrow show t-4fq1v --backlinks\n" +
 			"  furrow show t-4fq1v --archived                    # read a retired task",
-		Args: cobra.MinimumNArgs(1),
+		Args: showOneID,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			var (
-				entries []app.ShowEntry
-				missing []string
-			)
 			if f.archived {
-				// The archive holds tasks only, so this read never routes to a box.
-				var items []app.ShowItem
-				items, missing, err = a.GetBatchArchived(args, !noBody)
-				for i := range items {
-					entries = append(entries, app.ShowEntry{Task: &items[i]})
-				}
-			} else {
-				entries, missing, err = a.ShowBatch(args, !noBody)
-			}
-			if err != nil {
-				return err
-			}
-			// A hot-store miss might be an archived task: name that subset so the
-			// agent knows to retry with --archived (the archive read already
-			// looked there, so it never re-hints itself).
-			var inArchive []string
-			if !f.archived && len(missing) > 0 {
-				inArchive = a.ArchivedContains(missing)
-			}
-			var mentions [][]core.Task
-			if backlinks {
-				// Boxes are skipped: [[id]] links name tasks (core.LinkPattern is
-				// built from [ids].prefix), so a box has no backlinks by construction.
-				ids := make([]string, 0, len(entries))
-				for i := range entries {
-					if entries[i].Task != nil {
-						ids = append(ids, entries[i].Task.Task.ID)
-					}
-				}
-				// One board pass for the whole batch (O(board), not O(ids×board)).
-				bl, err := a.BacklinksBatch(ids)
+				// The archive holds tasks only, so this read never routes to an
+				// epic; --backlinks is excluded with it (the flag pair below).
+				it, err := a.ShowArchived(args[0], !noBody)
 				if err != nil {
 					return err
 				}
-				mentions = make([][]core.Task, len(entries))
-				for i := range entries {
-					if entries[i].Task != nil {
-						mentions[i] = bl[entries[i].Task.Task.ID]
-					}
-				}
+				emitShowTask(a, &it, nil, noBody, false)
+				return nil
 			}
-			// The found entries are ALWAYS emitted first — a total miss prints []
-			// under --json — so the success shape never depends on how many ids
-			// resolved; only the error report below varies with the misses. (The
-			// single-id read used to error before emission with a classic bare
-			// object as its success shape — the arity fork the always-array rule
-			// removed.)
-			emitShow(a, entries, mentions, noBody, backlinks)
-			if len(missing) > 0 {
-				fe := &core.Error{
-					Code: core.CodeNotFound,
-					Kind: core.KindNotFound,
-					Msg:  fmt.Sprintf("%d of %d ids not found", len(missing), len(entries)+len(missing)),
-				}
-				// A lone miss whose ref reads as a box says so: "ids not found"
-				// for an `e-` id would send the reader looking in the wrong
-				// store. Under --archived the box may well EXIST — the archive
-				// simply holds tasks — so that reading gets its own sentence
-				// (and a bad-usage kind: a consumer branching on not-found would
-				// conclude the box is gone).
-				if len(missing) == 1 {
-					fe.Subject = missing[0]
-					if f.archived {
-						if epic, rerr := a.RefTargetsEpic(missing[0]); rerr == nil && epic {
-							fe.Kind = core.KindValidation
-							fe.Code = core.CodeValidation
-							fe.Msg = fmt.Sprintf("%s is an epic — --archived reads the task archive, and boxes are never archived (drop the flag to read it)", missing[0])
-						}
-					} else if ce, rerr := a.EpicRefMiss(missing[0]); rerr == nil && ce != nil {
-						// The box resolution's own verdict, exit code and
-						// candidates included: epic-not-found is exit 2 on every
-						// other reader, and an ambiguous title names its
-						// candidates here as `epic show` does.
-						ce.Details = missDetails(missing, inArchive)
-						return ce
-					}
-				}
-				fe.Msg += archivedSuffix(inArchive)
-				fe.Details = missDetails(missing, inArchive)
-				return fe
+			e, err := a.Show(args[0], !noBody)
+			if err != nil {
+				return err
 			}
+			if e.Epic != nil {
+				// `epic show`'s own emitter, so the two entrances to an epic
+				// cannot drift. --backlinks adds nothing: [[id]] links name
+				// tasks (core.LinkPattern is built from [ids].prefix).
+				return emitEpicDetail(a, e.Epic, noBody)
+			}
+			var mentions []core.Task
+			if backlinks {
+				bl, err := a.BacklinksBatch([]string{e.Task.Task.ID})
+				if err != nil {
+					return err
+				}
+				mentions = bl[e.Task.Task.ID]
+			}
+			emitShowTask(a, e.Task, mentions, noBody, backlinks)
 			return nil
 		},
 	}
@@ -425,26 +372,26 @@ func newShowCmd() *cobra.Command {
 	return cmd
 }
 
-// missDetails builds a show/not-found error's details: always the missing ids,
-// plus the subset found in the archive (so an agent can retry with --archived).
-// Kept as map[string][]string so a plain miss stays the historical
-// {"missing":[...]} shape and only gains an "archived" key when relevant.
-func missDetails(missing, inArchive []string) map[string][]string {
-	d := map[string][]string{"missing": missing}
-	if len(inArchive) > 0 {
-		d["archived"] = inArchive
-	}
-	return d
+// showManyHint is the read `show` points a several-id caller at, spelled with
+// the caller's ids. --all-repos because an id list is an explicit selection: a
+// board's repo scope must not drop a row the caller named.
+func showManyHint(ids []string) string {
+	return "furrow ls --all-repos -q 'id:" + strings.Join(ids, ",") + "' --json"
 }
 
-// archivedSuffix is the human hint appended to a not-found message when some of
-// the missing ids are actually archived — empty otherwise, so a genuine miss
-// keeps its classic wording.
-func archivedSuffix(inArchive []string) string {
-	if len(inArchive) == 0 {
-		return ""
+// showOneID is `show`'s arity check. cobra.ExactArgs would say "accepts 1
+// arg(s), received 3" and stop there; a caller who passed several ids wanted a
+// batch read, so the refusal names the read that takes several, with the
+// caller's own ids in it.
+func showOneID(cmd *cobra.Command, args []string) error {
+	switch len(args) {
+	case 1:
+		return nil
+	case 0:
+		return core.Validationf("", "show takes one id — `furrow show <id>`")
 	}
-	return fmt.Sprintf(" (%d archived — retry with --archived)", len(inArchive))
+	return core.Validationf("", "show takes one id, got %d — read several tasks with `%s` (rows, no body), or run show once per id",
+		len(args), showManyHint(args))
 }
 
 func newNextCmd() *cobra.Command {

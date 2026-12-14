@@ -25,8 +25,11 @@ func newUpgradeCmd() *cobra.Command {
 		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
 			"is one — to the layout this binary writes, re-serializing every task, epic\n" +
 			"and repo shard through the current marshaller (a shard an older layout\n" +
-			"wrote gains the keys that have since become required; --json counts them\n" +
-			"per store as epics_rewritten / repos_rewritten). This is the ONLY thing\n" +
+			"wrote gains the keys that have since become required, and an epic gains\n" +
+			"`activated` from the newest `… activated` line in its body, which is\n" +
+			"where a v12 furrow kept that record; --json counts the epic and repo\n" +
+			"shards it rewrites per store as epics_rewritten / repos_rewritten). This\n" +
+			"is the ONLY thing\n" +
 			"that moves a board's version, and the only command that reads an older one:\n" +
 			"every other read and write refuses it (schema-upgrade-required, exit 2), so a\n" +
 			"flag day can never again happen as the side effect of a sync.\n\n" +

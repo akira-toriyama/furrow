@@ -42,6 +42,12 @@ import (
 //     epic's `anchor`, the day itself, keeps its name, so the two keys no
 //     longer share one word for two things). A binary that preserved `anchor`
 //     on a task would move a box's day and leave every follower's due behind.
+//   - an epic gains `activated` (omitempty): the instant it was last
+//     activated, which `epic done` / `epic deactivate` read to name the
+//     previous box and `sync` reads to name a switch. It was a line in the
+//     box's body, and `upgrade` carries the newest one into the field. A
+//     binary that preserved the key would go on reading bodies, and name as
+//     previous a box other than the one this furrow names.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -201,6 +207,11 @@ func CheckReadable(v int) error {
 		Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion},
 	}
 }
+
+// Readable is CheckReadable for the layout THIS meta.json declares — for the
+// one caller holding a meta.json that is not the open store's: sync, which
+// reads the upstream's copy before it compares shards across the push.
+func (m *Meta) Readable() error { return CheckReadable(m.SchemaVersion) }
 
 // CheckWritable is the WRITE half of the gate, and the fix for the 2026-07-13
 // outage: a binary may write ONLY a board that already declares exactly its own

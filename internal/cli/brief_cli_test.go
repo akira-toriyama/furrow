@@ -201,7 +201,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 }
 
 // epic show folds the body in, both modes — the prose (goal context, the
-// activation log) is the follow-up read a session actually wants.
+// activated lines) is the follow-up read a session actually wants.
 func TestCLIEpicShowCarriesTheBody(t *testing.T) {
 	initStore(t)
 	run(t, "epic", "add", "the focus", "-r", "o/r", "--body", "# the focus\n\nthe plan lives here\n")

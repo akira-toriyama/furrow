@@ -164,6 +164,22 @@ type Epic struct {
 	// its exact pre-v12 bytes.
 	Successor string `json:"successor,omitempty"`
 
+	// Activated is when this box was last activated (schema v13): the instant
+	// `epic activate` (or `epic done --activate`) last set Active on it, and
+	// nil for a box that never was. It is the activation record furrow READS:
+	// `epic done` / `epic deactivate` name as `previous` the open box with the
+	// newest one, and `furrow sync` reports as a switch each box whose stamp
+	// the commits it publishes moved. It stays through a deactivate, a close
+	// and a reopen — it says when the box was last opened for work, not
+	// whether it is open now (Active says that). Until v13 the record was a
+	// `YYYY-MM-DD HH:MM activated` line in the box's BODY, read back by a
+	// regular expression — prose the body's contract ("yours, edit freely")
+	// lets anyone rewrite, so replacing a body erased the record and a line
+	// typed by hand counted as one. The body still gets that line, for the
+	// human reading it; nothing reads it back. omitempty, so a box never
+	// activated keeps its exact pre-v13 bytes.
+	Activated *time.Time `json:"activated,omitempty"`
+
 	// extras: the unknown-key passthrough's carrier — passthrough.go states
 	// the contract once; Task's comment carries the MarshalJSON rule.
 	extras extras

@@ -137,18 +137,15 @@ func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("%v exit %d:\n%s", args, code, out)
 		}
-		var got []facts
+		var got facts
 		if err := json.Unmarshal([]byte(out), &got); err != nil {
 			t.Fatalf("parse %v: %v\n%s", args, err, out)
 		}
-		if len(got) != 1 {
-			t.Fatalf("%v must be a one-element array, got %d:\n%s", args, len(got), out)
-		}
-		if got[0].Actionable {
+		if got.Actionable {
 			t.Errorf("%v: a task waiting on an icebox dep is not actionable:\n%s", args, out)
 		}
-		if len(got[0].BlockedBy) != 1 || got[0].BlockedBy[0] != upstream {
-			t.Errorf("%v: blocked_by must name the undone dep, got %v:\n%s", args, got[0].BlockedBy, out)
+		if len(got.BlockedBy) != 1 || got.BlockedBy[0] != upstream {
+			t.Errorf("%v: blocked_by must name the undone dep, got %v:\n%s", args, got.BlockedBy, out)
 		}
 	}
 
@@ -259,15 +256,12 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("show --archived exit %d:\n%s", code, showOut)
 	}
-	var got []facts
+	var got facts
 	if err := json.Unmarshal([]byte(showOut), &got); err != nil {
 		t.Fatalf("parse show --archived: %v\n%s", err, showOut)
 	}
-	if len(got) != 1 {
-		t.Fatalf("show --archived must be a one-element array:\n%s", showOut)
-	}
-	if got[0].Actionable != want.Actionable || !slices.Equal(got[0].BlockedBy, want.BlockedBy) {
-		t.Errorf("show --archived and ls --archived disagree about %s: show %+v vs ls %+v", retired, got[0], *want)
+	if got.Actionable != want.Actionable || !slices.Equal(got.BlockedBy, want.BlockedBy) {
+		t.Errorf("show --archived and ls --archived disagree about %s: show %+v vs ls %+v", retired, got, *want)
 	}
 
 	// And the human block's tally is the same answer, not a second one: the dep
@@ -424,8 +418,8 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 
 // The claim the docs and the cobra Long both make: `show --no-body --json` is
 // key-for-key an `ls --json` row. Pinned on the KEY LIST, not just the values,
-// because that is what lets a caller use the lean batch read in place of a
-// listing. The new keys APPEND in every other shape, so `body_text` keeps the
+// because that is what lets a caller use the lean read in place of a listing
+// row. The new keys APPEND in every other shape, so `body_text` keeps the
 // position it had.
 func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 	initStore(t)
@@ -435,30 +429,41 @@ func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 
-	keys := func(raw string, pick func(map[string]any) bool) []string {
+	keysOf := func(r map[string]any) []string {
+		out := make([]string, 0, len(r))
+		for k := range r {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+	// ls answers with rows (an array), show with the one object.
+	lsKeys := func(raw string) []string {
 		t.Helper()
 		var rows []map[string]any
 		if err := json.Unmarshal([]byte(raw), &rows); err != nil {
-			t.Fatalf("parse: %v\n%s", err, raw)
+			t.Fatalf("parse ls: %v\n%s", err, raw)
 		}
 		for _, r := range rows {
-			if pick(r) {
-				out := make([]string, 0, len(r))
-				for k := range r {
-					out = append(out, k)
-				}
-				sort.Strings(out)
-				return out
+			if r["id"] == subject {
+				return keysOf(r)
 			}
 		}
 		t.Fatalf("no matching row:\n%s", raw)
 		return nil
 	}
-	isSubject := func(r map[string]any) bool { return r["id"] == subject }
+	showKeys := func(raw string) []string {
+		t.Helper()
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(raw), &obj); err != nil || obj["id"] != subject {
+			t.Fatalf("parse show: %v\n%s", err, raw)
+		}
+		return keysOf(obj)
+	}
 
 	lsOut, _ := run(t, "--json", "ls")
 	showOut, _ := run(t, "--json", "show", subject, "--no-body")
-	if got, want := keys(showOut, isSubject), keys(lsOut, isSubject); !slices.Equal(got, want) {
+	if got, want := showKeys(showOut), lsKeys(lsOut); !slices.Equal(got, want) {
 		t.Errorf("show --no-body --json is not key-for-key an ls row:\n show %v\n ls   %v", got, want)
 	}
 
