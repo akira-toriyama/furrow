@@ -11,9 +11,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The stale-read guard (--expect-updated): furrow's store has no locks, so when
-// two sessions work one board, the later write silently wins and the earlier
-// session keeps reasoning about a task that has moved under it. The guard is
+// The stale-read guard (--expect-updated): the board lock makes two writes
+// take turns, but nothing spans a session's READ and its later write, so when
+// two sessions work one board, the later write lands on a task that has moved
+// since its author last looked, and that author keeps reasoning about the old
+// one. The guard is
 // the caller declaring "my picture of this task is its updated=<ts>": pass the
 // stamp your last read emitted, and when someone else wrote in between, the
 // mutation still goes through but says so — a stderr note plus a `stale_read`
@@ -395,7 +397,7 @@ func newDoneCmd() *cobra.Command {
 			"  furrow done -q 'label:spike status:waiting' --yes  # close it, one write",
 		Args: sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
@@ -419,6 +421,9 @@ func newDoneCmd() *cobra.Command {
 				annotate = func(t *core.Task) map[string]any {
 					return mergeExtra(map[string]any{"appended": trimmed}, rs.annotate(t))
 				}
+			}
+			if err := lock(); err != nil { // after stdin, before the first store read
+				return err
 			}
 			if sel.active(cmd) {
 				tasks, err := sel.resolve(cmd, a)
@@ -571,13 +576,16 @@ func newNoteCmd() *cobra.Command {
 			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			text, terr := readTextArg(cmd, args[1])
 			if terr != nil {
 				return terr
+			}
+			if err := lock(); err != nil { // after stdin, before the first store read
+				return err
 			}
 			// `changed` tracks metadata fields only, so a note (body + updated)
 			// would show changed:[] — surface the effect instead. Both entities

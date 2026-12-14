@@ -30,6 +30,7 @@ const (
 	KindValidation = "validation" // bad usage or invalid input — fix the args, do not retry (exit 2)
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
+	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was read or written — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` found problems (exit 1, shared with not-found)
 	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
@@ -71,6 +72,7 @@ var errorKinds = map[string]bool{
 	KindValidation: true,
 	KindInternal:   true,
 
+	KindBoardBusy:             true,
 	KindBodyConflictMarker:    true,
 	KindDoctorUnhealthy:       true,
 	KindEpicActiveClash:       true,

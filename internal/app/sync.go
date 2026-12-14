@@ -207,6 +207,22 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		// cancelled, so a Ctrl-C during a backoff doesn't have to ride out the
 		// budget.
 		sleep: func(d time.Duration) error { return a.ctxSleep(ctx, d) }}
+	// The board lock is held from here until the pull has rebased: the
+	// pre-flight, the commit, the fetch and the rebase are one turn, and a
+	// writer in this checkout takes its turn before it or after it. Without
+	// that, a write that landed while the fetch ran was stashed by the
+	// rebase's autostash and re-applied over what upstream had just changed —
+	// on the same task that is a conflict inside the shard, which left the
+	// board unreadable (measured 2026-12-14, 10 of 10) — and a write that
+	// landed while the rebase rewrote the tree was simply gone (14 of 15).
+	// The push is outside the lock: it does not touch the working tree, and
+	// writers should not wait for an upload. Its race retry pulls again, and
+	// pullOnce takes the lock for that pull itself.
+	unlock, err := a.LockBoard(ctx)
+	if err != nil {
+		return p, err
+	}
+	defer unlock()
 	if err := s.preflight(); err != nil {
 		return p, err
 	}
@@ -237,6 +253,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// publish — the one moment the switch records can be read off the commits.
 	p.Switches = a.publishedSwitches(ctx, r, s.spec)
 
+	unlock()
 	if err := pushWithRetry(func() error { return r.Push(ctx) }, s.pull); err != nil {
 		return p, err
 	}
@@ -505,6 +522,13 @@ func (s *syncRun) pull() error {
 // on the success path it is the only tell there is.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
+	// The whole pull is one turn under the board lock (see Sync): a no-op
+	// inside Sync's own hold, the lock itself for the push race's re-pull.
+	unlock, err := s.a.LockBoard(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	before := autostashCommits(ctx, r)
 	if err := r.Fetch(ctx); err != nil {
 		return err

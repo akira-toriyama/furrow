@@ -95,7 +95,9 @@ func newAddCmd() *cobra.Command {
 			"  furrow add --batch plan.ndjson -e travel --json   # per-task fields, keys for deps and [[links]]",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
+			// The board lock is taken once stdin is read to its end — the body
+			// here, the titles or the NDJSON in addFromStdin / addFromBatch.
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
@@ -165,10 +167,13 @@ func newAddCmd() *cobra.Command {
 			}
 
 			if stdin {
-				return addFromStdin(cmd, a, opts)
+				return addFromStdin(cmd, a, lock, opts)
 			}
 			if batch != "" {
-				return addFromBatch(cmd, a, batch, opts)
+				return addFromBatch(cmd, a, lock, batch, opts)
+			}
+			if err := lock(); err != nil {
+				return err
 			}
 			t, err := a.Add(strings.Join(args, " "), opts)
 			if err != nil {
@@ -218,7 +223,7 @@ func newAddCmd() *cobra.Command {
 
 // addFromStdin bulk-creates one task per non-blank stdin line via a single
 // atomic write (app.AddMany). The command's shared flags apply to every task.
-func addFromStdin(cmd *cobra.Command, a *app.App, opts app.AddOpts) error {
+func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.AddOpts) error {
 	var specs []app.AddSpec
 	sc := bufio.NewScanner(cmd.InOrStdin())
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024) // tolerate long title lines
@@ -237,6 +242,9 @@ func addFromStdin(cmd *cobra.Command, a *app.App, opts app.AddOpts) error {
 	}
 	if len(specs) == 0 {
 		return core.Validationf("", "no task titles on stdin")
+	}
+	if err := lock(); err != nil { // stdin is read: take the board lock for the write
+		return err
 	}
 	created, err := a.AddMany(specs, "--stdin")
 	if err != nil {
@@ -349,12 +357,15 @@ func newEditCmd() *cobra.Command {
 			"  furrow edit t-k3m9p --body-file plan.md           # replace from a file",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			if body.given(cmd) {
-				return editSetBody(cmd, a, args[0], &body)
+				return editSetBody(cmd, a, lock, args[0], &body)
+			}
+			if err := lock(); err != nil { // EditPath may mint an empty body
+				return err
 			}
 			// From here on nothing is written in-process (the editor is a
 			// child process; the no-TTY arm only prints the path), so the
@@ -369,6 +380,9 @@ func newEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// furrow's own part is over: the editor may stay open for an hour,
+			// and a body is free prose that needs no lock.
+			releaseBoardLock()
 			// EditPath is guarded like every write, so an idle occupant's
 			// warning has to be drained here as the mutators drain it.
 			warn := sessionGuardExtra(a)
@@ -407,9 +421,12 @@ func newEditCmd() *cobra.Command {
 // equal to the stored body writes nothing, so the key is OMITTED (as
 // `clamped`/`renumbered`/`stale_read` are when their event did not happen),
 // never 0, and the human verb reads "unchanged".
-func editSetBody(cmd *cobra.Command, a *app.App, ref string, body *bodyFlags) error {
+func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, body *bodyFlags) error {
 	text, err := body.text(cmd, true)
 	if err != nil {
+		return err
+	}
+	if err := lock(); err != nil { // after stdin, before the first store read
 		return err
 	}
 	// The count must match the file: the write appends the trailing newline

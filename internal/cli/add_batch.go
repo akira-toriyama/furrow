@@ -93,7 +93,7 @@ var batchFields = []string{"key", "title", "status", "priority", "value", "effor
 // line over the shared flags, and creates every task in one write through
 // app.AddBatch. stdout is the created tasks (each with its key in JSON);
 // the stderr notes are the same ones every add path prints.
-func addFromBatch(cmd *cobra.Command, a *app.App, src string, shared app.AddOpts) error {
+func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string, shared app.AddOpts) error {
 	r := cmd.InOrStdin()
 	if src != "-" {
 		data, err := os.ReadFile(src) // #nosec G304 -- the path is the caller's own --batch argument, read once and never written
@@ -108,6 +108,9 @@ func addFromBatch(cmd *cobra.Command, a *app.App, src string, shared app.AddOpts
 	}
 	if len(specs) == 0 {
 		return core.Validationf("", "--batch: no task objects in the input")
+	}
+	if err := lock(); err != nil { // the input is read: take the board lock for the write
+		return err
 	}
 	created, keys, err := a.AddBatch(specs)
 	if err != nil {

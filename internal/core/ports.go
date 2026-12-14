@@ -24,8 +24,9 @@ type Store interface {
 	// moved from what Load read (Index.Seen), a shard is deleted when Load met
 	// it and the index dropped it, and a shard the index never met — another
 	// process's add or edit, landed between our Load and our Save — is left as
-	// found. The store has no lock; this rule is what makes two writers on one
-	// board lose nothing but a same-task race. It does NOT raise the board's
+	// found. The store takes no lock itself; this rule is what makes two
+	// writers that hold none lose nothing but a same-task race (the app's
+	// board lock closes that one for furrow's own writers). It does NOT raise the board's
 	// layout version: it refuses a board that does not already declare this
 	// binary's SchemaVersion (CheckWritable), and stamps meta.json only for a
 	// genuinely fresh store.

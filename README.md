@@ -315,6 +315,7 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`note`** — appends (or `--prepend`s) a paragraph **and** advances `updated` in one write, on a task or an epic — **membership routes the id, never its prefix**; `furrow note --help`.
 - **`done`** — **this is what advances a recurring task**: the next occurrence is written in the same all-or-nothing write, so exactly one live task carries a series (`set --repeat` refuses a rule above or below the open task that already holds it in the same chain of occurrences, and lint's `repeat-fork` reports the second carriers no write sees — `furrow set --help` names them); `--note` folds the closing word into every closed body; `furrow done --help`.
 - **`--expect-updated <rfc3339>`** (every writer whose `--help` lists it, one entity at a time) — the **stale-read guard**: when someone else wrote since your read, the mutation still goes through but says so (`stale_read {expected, actual}` plus a stderr note) — a warning, not an optimistic-lock refusal; `expectUpdatedFlag` in `internal/cli/cmd_mutate.go`.
+- **Writes take turns** — two furrow writes to one board on one machine run one after the other (a per-board lock the operating system releases with the process: no lock file, nothing to clear after a crash), so neither undoes the other; reads never wait. A turn not reached in 30s is exit 3, kind `board-busy`, `retryable` — nothing was written, re-run. Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-board-lock).
 - **The session write guard** (task and epic writes, under Claude Code only) — a write touching a repo an **earlier-started** Claude Code session on this machine sits in is **refused** while that session is working (exit 2, kind `session-busy`; the escape is `add --draft`, never a force flag) and goes **through with a warning** (`session_warn`) once it is idle; the per-machine mode is `[session].guard` in the [user-level config](#user-level-config-no-per-repo-file). Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-session-write-guard).
 - **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `furrow move --help`.
 - **`reorder`** — an absolute priority, or `--before`/`--after <id>` beside a lane-mate; an exhausted gap respaces the lane in the same write, reported in `renumbered` without advancing the neighbours' `updated`; `furrow reorder --help`.
@@ -514,6 +515,9 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   `sync-push-rejected`, an interrupted run is `sync-interrupted` — all
   retryable, and `sync-task-status.yml` retries exactly those; a lock still
   held past the budget is the terminal `sync-lock-stale`, naming the lock.
+  furrow's own writes in the checkout take turns with the sync (it holds the
+  board lock until its pull has rebased); a turn not reached in 30s is the
+  retryable `board-busy`.
 - **A real conflict aborts the rebase** (`sync-conflict`, exit 3): a field
   both sides set differently, a `closed` change on a repeating task,
   `meta.json`, or a shard one side deleted. The board is never left with

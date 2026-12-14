@@ -1,0 +1,293 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/app"
+	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/dirlock"
+)
+
+// shortBoardLockWait makes a command behind a held board lock fail fast.
+func shortBoardLockWait(t *testing.T) {
+	t.Helper()
+	saved := app.BoardLockWait
+	app.BoardLockWait = 30 * time.Millisecond
+	t.Cleanup(func() { app.BoardLockWait = saved })
+}
+
+// holdBoard takes the board lock the way another furrow process would: through
+// a second open of the store directory.
+func holdBoard(t *testing.T) *dirlock.Lock {
+	t.Helper()
+	l, err := dirlock.Acquire(context.Background(), os.Getenv(app.EnvDir), 0)
+	if err != nil {
+		t.Fatalf("hold the board lock: %v", err)
+	}
+	t.Cleanup(l.Release)
+	return l
+}
+
+// Every top-level command is a board-lock writer or is named here as one that
+// must not take the lock. A new command fails this until it chooses: a writer
+// left unlocked loses a concurrent write at exit 0 (t-fvk0), and a read that
+// locks waits behind writers for nothing.
+func TestEveryCommandIsClassifiedForTheBoardLock(t *testing.T) {
+	lockFree := map[string]string{
+		"ls": "read", "show": "read", "next": "read", "brief": "read", "revisit": "read",
+		"search": "read", "stats": "read", "board": "read", "boards": "read", "doctor": "read",
+		"lint": "read", "schema": "read", "version": "read", "vocab": "read",
+		"commands": "read (the README generator)",
+		"init":     "creates the store; there is no board to lock yet",
+		"sync":     "takes the lock itself and lets go before its push (app.Sync)",
+	}
+	root := newRootCmd()
+	for _, c := range root.Commands() {
+		name := c.Name()
+		_, free := lockFree[name]
+		locks := lockingCommand(c)
+		switch {
+		case locks && free:
+			t.Errorf("%s takes the board lock and is listed lock-free", name)
+		case !locks && !free:
+			t.Errorf("%s is not classified for the board lock: add it to mutatingCommands (a writer) or to this test's lock-free list (a read)", name)
+		}
+	}
+	for path := range lockFreeReads {
+		c, _, err := root.Find(strings.Fields(path))
+		if err != nil || strings.TrimPrefix(c.CommandPath(), root.Name()+" ") != path {
+			t.Errorf("lockFreeReads names %q, which is not a command", path)
+		}
+	}
+}
+
+// Behind another holder every writing arm stops at board-busy with nothing
+// written, and every read answers as if the lock were not there. The arms
+// that read stdin take the lock late (openAppLockLater); they are here to
+// prove they take it at all.
+func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	id := addTask(t, "target", "-s", "ready")
+	other := addTask(t, "other", "-s", "ready")
+	aged := addTask(t, "to archive", "-s", "done")
+	mustRun(t, "archive", aged, "--yes")
+	epic := addEpic(t, "box")
+	file := filepath.Join(t.TempDir(), "file.md")
+	if err := os.WriteFile(file, []byte("## Backlog\n### imported\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		var b strings.Builder
+		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				data, _ := os.ReadFile(p)
+				b.WriteString(p + "\n" + string(data) + "\n")
+			}
+			return nil
+		})
+		return b.String()
+	}
+	before := snapshot()
+
+	shortBoardLockWait(t)
+	holdBoard(t)
+
+	writers := []struct {
+		stdin string
+		args  []string
+	}{
+		{"", []string{"add", "x"}},
+		{"a\nb\n", []string{"add", "--stdin"}},
+		{`{"title":"a"}` + "\n", []string{"add", "--batch", "-"}},
+		{"body\n", []string{"add", "x", "--body", "-"}},
+		{"", []string{"note", id, "text"}},
+		{"text\n", []string{"note", id, "-"}},
+		{"", []string{"done", id}},
+		{"closing\n", []string{"done", id, "--note", "-"}},
+		{"", []string{"move", id, "backlog"}},
+		{"", []string{"reorder", id, "5"}},
+		{"", []string{"retitle", id, "renamed"}},
+		{"", []string{"set", id, "--value", "3"}},
+		{"", []string{"value", id, "3"}},
+		{"", []string{"effort", id, "2"}},
+		{"", []string{"check", id, "--add", "item"}},
+		{"", []string{"dep", id, other}},
+		{"", []string{"label", id, "--add", "l"}},
+		{"", []string{"repo", id, "--add", "o/r"}},
+		{"", []string{"ref", id, "--add", "a.go:1"}},
+		{"", []string{"review", id}},
+		{"", []string{"attach", id, file}},
+		{"", []string{"edit", id}},
+		{"", []string{"edit", id, "--body", "replaced"}},
+		{"replaced\n", []string{"edit", id, "--body", "-"}},
+		{"", []string{"epic", "add", "another box"}},
+		{"body\n", []string{"epic", "add", "another box", "--body", "-"}},
+		{"", []string{"epic", "set", epic, "--goal", "g"}},
+		{"", []string{"epic", "done", epic}},
+		{"", []string{"epic", "rm", epic, "--yes"}},
+		{"", []string{"rm", id, "--yes"}},
+		{"", []string{"archive", "--yes"}},
+		{"", []string{"unarchive", aged}},
+		{"", []string{"tidy", "--yes"}},
+		{"", []string{"upgrade", "--yes"}},
+		{"SetStatus-task: " + id + " done\n", []string{"apply", "--on", "merge"}},
+		{"", []string{"migrate", file, "--yes"}},
+		{"", []string{"config", "set", "ids.width", "6"}},
+	}
+	for _, w := range writers {
+		fe, stdout, _ := execCLI(t, w.stdin, w.args...)
+		if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
+			t.Errorf("%v behind a held lock = %+v (stdout %q), want retryable board-busy (exit 3)", w.args, fe, stdout)
+		}
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("a refused writer changed the board")
+	}
+
+	readers := [][]string{
+		{"ls"}, {"show", id}, {"next"}, {"brief"}, {"revisit"}, {"search", "target"}, {"stats"},
+		{"board"}, {"lint"}, {"epic", "ls"}, {"epic", "show", epic}, {"epic", "search", "box"},
+		{"vocab", "error-kinds"}, {"schema", "task"}, {"version"},
+	}
+	for _, args := range readers {
+		// Only the lock is under test: `lint` is free to find this fixture's
+		// own errors.
+		if fe, _, stderr := execCLI(t, "", args...); fe != nil && (fe.Kind == core.KindBoardBusy || args[0] != "lint") {
+			t.Errorf("%v behind a held lock = %+v (%s); a read takes no lock", args, fe, stderr)
+		}
+	}
+}
+
+// lockProbeReader is a stdin whose reads check that the board lock is FREE:
+// a writer must not hold it while it waits on its input.
+type lockProbeReader struct {
+	t    *testing.T
+	dir  string
+	src  io.Reader
+	read int
+}
+
+func (r *lockProbeReader) Read(p []byte) (int, error) {
+	r.read++
+	l, err := dirlock.Acquire(context.Background(), r.dir, 0)
+	if err != nil {
+		r.t.Errorf("the board lock is held while the command reads stdin: %v", err)
+	} else {
+		l.Release()
+	}
+	return r.src.Read(p)
+}
+
+// A slow stdin (`make test | furrow note <id> -`, titles typed into `add
+// --stdin`) must not make every other writer wait: each stdin arm reads its
+// input to the end BEFORE it takes the lock — and still writes.
+func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	id := addTask(t, "target", "-s", "ready")
+	cases := []struct {
+		stdin string
+		args  []string
+	}{
+		{"NOTE-STDIN\n", []string{"note", id, "-"}},
+		{"a title\nanother\n", []string{"add", "--stdin"}},
+		{`{"title":"batched"}` + "\n", []string{"add", "--batch", "-"}},
+		{"a body\n", []string{"add", "with body", "--body", "-"}},
+		{"a box body\n", []string{"epic", "add", "box", "--body", "-"}},
+		{"replaced\n", []string{"edit", id, "--body", "-"}},
+		{"SetStatus-task: " + id + " done\n", []string{"apply", "--on", "open"}},
+		{"closing word\n", []string{"done", id, "--note", "-"}},
+	}
+	for _, c := range cases {
+		probe := &lockProbeReader{t: t, dir: dir, src: strings.NewReader(c.stdin)}
+		var outBuf, errBuf bytes.Buffer
+		prevOut, prevErr := out, errOut
+		out, errOut = &outBuf, &errBuf
+		root := newRootCmd()
+		root.SetArgs(c.args)
+		root.SetOut(&outBuf)
+		root.SetErr(&errBuf)
+		root.SetIn(probe)
+		err := root.Execute()
+		releaseBoardLock()
+		out, errOut = prevOut, prevErr
+		if err != nil {
+			t.Errorf("%v: %v\n%s", c.args, err, errBuf.String())
+		}
+		if probe.read == 0 {
+			t.Errorf("%v never read stdin: the case proves nothing", c.args)
+		}
+	}
+	// The lock was released with each command: the next process gets it.
+	l, err := dirlock.Acquire(context.Background(), dir, 0)
+	if err != nil {
+		t.Fatalf("a finished command left the board locked: %v", err)
+	}
+	l.Release()
+}
+
+// `edit` hands the body's path to an editor (or prints it): furrow's part is
+// over once the path is resolved, so the lock is gone before the command
+// returns — an editor session must never hold every other writer up.
+func TestEditReleasesTheBoardLockBeforeTheEditor(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	id := addTask(t, "target")
+	var outBuf, errBuf bytes.Buffer
+	prevOut, prevErr := out, errOut
+	out, errOut = &outBuf, &errBuf
+	defer func() { out, errOut = prevOut, prevErr }()
+	root := newRootCmd()
+	root.SetArgs([]string{"edit", id}) // no TTY under test: prints the path
+	root.SetOut(&outBuf)
+	root.SetErr(&errBuf)
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	// No releaseBoardLock here: the command itself must have let go.
+	l, err := dirlock.Acquire(context.Background(), dir, 0)
+	if err != nil {
+		t.Fatalf("edit still holds the board lock after resolving the path: %v", err)
+	}
+	l.Release()
+	releaseBoardLock()
+}
+
+// The envelope an agent branches on: kind board-busy, retryable, exit 3.
+func TestBoardBusyEnvelope(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "target")
+	shortBoardLockWait(t)
+	holdBoard(t)
+	fe, _, _ := execCLI(t, "", "note", id, "text")
+	if fe == nil {
+		t.Fatal("want board-busy")
+	}
+	var buf bytes.Buffer
+	prev := errOut
+	errOut = &buf
+	renderError(fe)
+	errOut = prev
+	var env struct {
+		Error struct {
+			Kind      string `json:"kind"`
+			Retryable bool   `json:"retryable"`
+			Exit      int    `json:"exit"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
+		t.Fatalf("envelope: %v\n%s", err, buf.String())
+	}
+	if env.Error.Kind != "board-busy" || !env.Error.Retryable || env.Error.Exit != 3 {
+		t.Errorf("envelope = %s, want kind board-busy, retryable true, exit 3", buf.String())
+	}
+}

@@ -62,6 +62,53 @@ var mutatingCommands = map[string]bool{
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
 }
 
+// lockingCommand reports whether cmd takes the board lock when it opens the
+// board (openApp): every command that writes the store, which is the
+// autocommit set plus `migrate` (a writer that autocommit leaves to the
+// operator). The lock is what makes two writers take turns instead of the
+// later one silently undoing the earlier (app.LockBoard).
+//
+// It is keyed by the top-level name, like the autocommit hook, so a writer's
+// read-only arm (a selection preview, `dep --list`, a bare `value <id>`)
+// takes the lock too — for the milliseconds the read lasts, which costs
+// nothing and keeps the rule one line. The exceptions are the pure reads
+// under `epic`, the one subtree that mixes whole read commands with writers.
+// `sync` is absent on purpose: it takes the lock itself and lets go before
+// its push (app.Sync), where a lock taken here would be held to the end.
+// TestEveryCommandIsClassifiedForTheBoardLock makes a new command choose.
+func lockingCommand(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	top, path := topLevel(cmd)
+	return (mutatingCommands[top] || top == "migrate") && !lockFreeReads[path]
+}
+
+// lockFreeReads are the read commands that live under a writing top-level
+// name (see lockingCommand).
+var lockFreeReads = map[string]bool{"epic ls": true, "epic show": true, "epic search": true}
+
+// runningCmd is the command this process is running, recorded by the root
+// PersistentPreRunE so openApp can tell a writer from a reader without every
+// RunE passing itself in; boardUnlock releases the board lock the running
+// command holds (nil = none). Package vars for the reason autoCommitApp is
+// one: one command per process.
+var (
+	runningCmd  *cobra.Command
+	boardUnlock func()
+)
+
+// releaseBoardLock gives up the board lock the running command holds, if any.
+// The process's exit would do it too; this is for the callers that outlive
+// the write — `edit` before it hands the terminal to $EDITOR — and for the
+// in-process test harness, which runs many commands in one process.
+func releaseBoardLock() {
+	if boardUnlock != nil {
+		boardUnlock()
+		boardUnlock = nil
+	}
+}
+
 // disarmAutoCommit tells the root PersistentPostRunE that the command which
 // opened the App wrote nothing in-process after all, so neither the autocommit
 // flush nor the body journal runs for it. The one caller is `edit`'s editor /
@@ -118,6 +165,9 @@ func Execute() int {
 	// always wins; any discovery error leaves args untouched.
 	root.SetArgs(expandAlias(root, os.Args[1:]))
 	err := root.ExecuteContext(ctx)
+	// After everything that reads or writes the board: the post-run hook on
+	// success, classifyFailure's notes on failure.
+	defer releaseBoardLock()
 	if err == nil {
 		return int(core.CodeOK)
 	}
@@ -260,6 +310,12 @@ func newRootCmd() *cobra.Command {
 			"session-busy (exit 2): under Claude Code, a write that touches a repo an\n" +
 			"earlier, still-working session occupies is refused — wait, hand the write to\n" +
 			"that session, or file it with `add --draft`. There is no force flag.\n\n" +
+			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
+			"machine. A writing command waits for the one before it (milliseconds; a\n" +
+			"sync holds its turn while it fetches) and gives up after 30s with nothing\n" +
+			"read or written — re-run it. Reads never wait. The lock is the operating\n" +
+			"system's and goes with its process, so a killed writer leaves nothing to\n" +
+			"clear; stdin is read before the turn is taken.\n\n" +
 			"worktree-copy (exit 2): when a [[board]] or FURROW_BOARD names the .furrow of\n" +
 			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
 			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +
@@ -314,6 +370,13 @@ func newRootCmd() *cobra.Command {
 				return cmd.Help()
 			}
 			return unknownSubcommandErr(cmd, args[0])
+		},
+		// Record the running command for openApp's board-lock decision. No
+		// subcommand defines a persistent pre-run of its own, so cobra runs
+		// this one for every command.
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			runningCmd = cmd
+			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
 		// in (user-config [[board]] autocommit=true). cobra runs only the nearest
@@ -519,22 +582,47 @@ func unknownSubcommandErr(cmd *cobra.Command, sub string) *core.Error {
 	}
 }
 
-// openApp discovers the .furrow store from the current directory. Any
-// discovery-time scope warnings (e.g. a central board activated with no
-// enclosing git repo for an auto label) go to stderr, so stdout stays pure data.
 // testClock, when set, replaces the wall clock of every App this process
 // opens. The in-package tests freeze it so a `--due` written "today" and read
 // back "today" cannot straddle midnight; production never sets it.
 var testClock core.Clock
 
+// openApp discovers the .furrow store from the current directory. Any
+// discovery-time scope warnings (e.g. a central board activated with no
+// enclosing git repo for an auto label) go to stderr, so stdout stays pure data.
+//
+// A writing command (lockingCommand) also takes the board lock here, before
+// anything of the store is read, and holds it until the process ends: the
+// write, the autocommit and the body journal all happen inside it. A wait
+// that runs out is board-busy, with nothing read or written.
 func openApp() (*app.App, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, core.Internalf("", "getwd: %v", err)
-	}
-	a, err := app.Open(cwd)
+	a, lock, err := openAppLockLater()
 	if err != nil {
 		return nil, err
+	}
+	if err := lock(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// openAppLockLater is openApp for the arms that read stdin: it opens the
+// board WITHOUT the lock and returns the function that takes it. Such an arm
+// reads stdin to its end first and locks after, so a slow producer
+// (`make test | furrow note <id> -`, a person typing titles into `add
+// --stdin`) never makes every other writer on the board wait for it. lock
+// must run before the first read of the store — a read made outside the lock
+// is exactly the stale read the lock exists to prevent — and it is a no-op
+// for a command that is not a writer.
+func openAppLockLater() (a *app.App, lock func() error, err error) {
+	releaseBoardLock() // a previous command of this process (the test harness) that failed mid-run
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, nil, core.Internalf("", "getwd: %v", err)
+	}
+	a, err = app.Open(cwd)
+	if err != nil {
+		return nil, nil, err
 	}
 	if testClock != nil {
 		a.Clock = testClock
@@ -543,7 +631,19 @@ func openApp() (*app.App, error) {
 	for _, w := range a.ScopeWarnings {
 		stderrWarn(w)
 	}
-	return a, nil
+	cmd := runningCmd
+	lock = func() error {
+		if !lockingCommand(cmd) || boardUnlock != nil {
+			return nil
+		}
+		unlock, err := a.LockBoard(cmd.Context())
+		if err != nil {
+			return err
+		}
+		boardUnlock = unlock
+		return nil
+	}
+	return a, lock, nil
 }
 
 // renderError prints a structured error object to stderr (never stdout, so a

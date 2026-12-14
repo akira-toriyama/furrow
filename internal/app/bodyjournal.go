@@ -24,8 +24,9 @@ import (
 // syncs to the shared board, and never shows up as a foreign file. Everything
 // here is best-effort — a lost or unwritable journal degrades to the OLD
 // behavior (the body stays pending and sync discloses it), never to a wrong
-// commit. Concurrent furrow processes read-modify-write without a lock for the
-// same reason: the worst case is a dropped id, i.e. a pending body.
+// commit. Its read-modify-write runs inside the board lock (the CLI holds it
+// through the post-run journal, Sync through its commit stage); where no lock
+// can be had the worst case is a dropped id, i.e. a pending body.
 const touchedBodiesJournal = "furrow-touched-bodies"
 
 // journalPath resolves the journal file inside r's git dir.

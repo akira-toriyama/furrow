@@ -291,13 +291,13 @@ A `.furrow/` store directory contains:
 `fsstore.Load` folds every `tasks/*.json` shard into one `core.Index` and
 records the bytes it read; `fsstore.Save` is the inverse and touches **only what
 this index changed**, so a no-op save touches no files and a shard this index
-never met is left exactly as found — the store has no lock, and the old sweep
-deleted a concurrent writer's new shards (t-msqv). `Save` *reads* `meta.json`
+never met is left exactly as found — the store takes no lock itself, and the
+old sweep deleted a concurrent writer's new shards (t-msqv). `Save` *reads* `meta.json`
 as the write gate's input and stamps only a genuinely empty store; the index
 carries no version. The rules and their history are `fsstore.Save`'s doc
-comment (`memstore.Save` answers the same two questions per entry); the
-same-task race that remains — the later `Save` wins — is what
-`--expect-updated` reports (`internal/cli/cmd_mutate.go`).
+comment (`memstore.Save` answers the same two questions per entry). The
+same-task race it leaves — the later `Save` wins — is closed one layer up, by
+[the board lock](#the-board-lock).
 
 ### Atomic writes (tmp + rename)
 
@@ -357,9 +357,8 @@ every read, so reads see lane→priority→id order regardless of any hand-edit.
 (a verb that validates first applies against the index it already holds), and
 the reads through their own single snapshot (`listMatched`, `epicDetailIn`,
 `epicMemberStats`; a search and the counts its notes print share one
-`SearchRun`). A second load is a second snapshot, and the store has no
-lock: `check` once range-checked on one and indexed on another, a panic when a
-co-writer shortened the list.
+`SearchRun`). A second load is a second snapshot: `check` once range-checked
+on one and indexed on another, a panic when a co-writer shortened the list.
 
 **A write that changes nothing leaves `updated` alone.** Every write path
 re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;
@@ -397,6 +396,30 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
 - **`[[id]]` links have one definition** (`internal/core/links.go`), read by
   both `show --backlinks` and `lint`'s dangling-link check, so the two can never
   drift; a bare id is not a link and a `[[id]]` inside code is inert.
+
+### The board lock
+
+A write is read, change, write back, so two writers on one task each wrote
+from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
+20 concurrent `note`s kept 2 to 8). `App.LockBoard`
+(`internal/app/boardlock.go`) makes one machine's writers take turns:
+
+- **What it is**: `flock(2)` on the store directory (`internal/dirlock`) — no
+  lock file, nothing in `git status`, and the operating system drops it with
+  the process, so a killed writer leaves nothing to clear.
+- **Who takes it**: every writing command, when it opens the board
+  (`lockingCommand` in `internal/cli/root.go`), until the process ends — the
+  autocommit and the body journal are inside it. An arm that reads stdin reads
+  it first (`openAppLockLater`); `edit` lets go before the editor opens. Reads
+  never take it.
+- **`sync`** holds it from its pre-flight until the pull has rebased, and not
+  for the push: a write landing under the rebase was lost, and one landing
+  during the fetch could leave conflict markers in a shard.
+- **A wait that runs out** (30s) is the retryable `board-busy`, with nothing
+  read or written.
+
+It spans one process, not a session's read and its later write — that gap is
+what `--expect-updated` reports — and not two machines, which meet in `sync`.
 
 ### The session write guard
 

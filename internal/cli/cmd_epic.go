@@ -78,7 +78,7 @@ func newEpicAddCmd() *cobra.Command {
 			if err := emptyFlagErr(cmd, "", "repo", "label", "meta"); err != nil {
 				return err
 			}
-			a, err := openApp()
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
@@ -91,6 +91,9 @@ func newEpicAddCmd() *cobra.Command {
 			}
 			bodyText, err := body.text(cmd, true)
 			if err != nil {
+				return err
+			}
+			if err := lock(); err != nil { // after stdin, before the first store read
 				return err
 			}
 			e, err := a.EpicAdd(args[0], app.EpicAddOpts{

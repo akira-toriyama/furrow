@@ -16,6 +16,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/claudecode"
 	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/dirlock"
 	"github.com/akira-toriyama/furrow/v10/internal/store/fsstore"
 )
 
@@ -170,6 +171,10 @@ type App struct {
 	// stood before this process's first box write, and as it last left them.
 	preEpics, postEpics []core.Epic
 	epicsWritten        bool
+
+	// boardLock is the board lock while this process holds it (LockBoard);
+	// nil otherwise.
+	boardLock *dirlock.Lock
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with

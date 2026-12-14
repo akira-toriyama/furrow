@@ -358,7 +358,8 @@ func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
 // (a checklist index in range, a relabel that must not empty a required label
 // set, a repo arg resolved against the board's repo universe) used to check
 // against one snapshot and then call mutate, which loaded a SECOND one. Two
-// loads, two snapshots, no lock between them — so `check`/`check --rm` wrote
+// loads, two snapshots, and at the time no lock between them (the board lock,
+// boardlock.go, now makes writers take turns) — so `check`/`check --rm` wrote
 // `t.Checklist[item]` and sliced `t.Checklist[:item]` against a list that a
 // concurrent writer may have shortened in between, which is an out-of-range
 // panic rather than an error. Validating and applying against one snapshot is

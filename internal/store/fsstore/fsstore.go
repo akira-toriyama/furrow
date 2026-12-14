@@ -288,8 +288,11 @@ func (s *Store) PruneMetaExtras() ([]string, error) {
 //   - Only what THIS index changed: a task is rewritten only when its bytes
 //     moved from what Load read (Index.Seen), and a shard is deleted only when
 //     Load met it and the index dropped it — never "every file the index does
-//     not name". The store has no lock, so two processes routinely sit between
-//     each other's Load and Save; the old sweep (ListTaskIDs minus the index)
+//     not name". The store itself takes no lock — the board lock is the
+//     app's (app.LockBoard), and a writer that holds none still exists: an
+//     older binary, a filesystem that cannot lock, a hand edit — so two
+//     processes can sit between each other's Load and Save; the old sweep
+//     (ListTaskIDs minus the index)
 //     deleted every shard the other process had just added — ten concurrent
 //     `furrow add` on one board left ZERO shards and ten exit 0s — and the old
 //     compare-against-disk rewrite put a stale copy over the other's edit of a
