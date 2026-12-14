@@ -279,7 +279,7 @@ func FuzzParse(f *testing.F) {
 		"is:actionable has:parent -no:repo", `"phrase"`, "::::", "a:b:c", "--", "-",
 		",", "value:*..*", `'`, `"`, "\t\n", "label:,,,",
 		"updated:>=-2w", "created:2026-07-01..2026-07-15", "closed:<-30d",
-		"created:>=2026-07-01T09:00:00Z", "reviewed:*..-1d", "is:stale",
+		"created:>=2026-07-01T09:00:00Z", "closed:*..-1d", "is:stale",
 		"depends-on:t-1,t-2", "blocks:t-x", "child-of:t-y", `title:'a..b'`,
 		"updated:..", "updated:-", "updated:-2x", "created:'..'",
 	} {

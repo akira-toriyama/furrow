@@ -10,7 +10,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/recur"
 )
 
-// The date qualifiers (created/updated/closed/reviewed/due) — the -q
+// The date qualifiers (created/updated/closed/due) — the -q
 // generalization of ls --since/--until. Every scalar is bound to an inclusive
 // INTERVAL of instants at compile time, which is what makes a bare day and a
 // comparison compose without a special case:
@@ -20,11 +20,11 @@ import (
 //	updated:>=-2w             — within the last two weeks (a relative offset)
 //	closed:2026-07-01..-1d    — range, ends inclusive; * = an open end
 //
-// A nil closed/reviewed/due satisfies NO comparison (existence is has:/no:'s
+// A nil closed/due satisfies NO comparison (existence is has:/no:'s
 // job), and a negated term therefore INCLUDES the unset — `-closed:<2026-01-01`
 // keeps the still-open tasks, matching how negation treats unset estimates.
 //
-// A bare day is a UTC day for the four machine stamps and the BOARD's calendar
+// A bare day is a UTC day for the three machine stamps and the BOARD's calendar
 // day for `due` — see parseDateScalar. That is not an inconsistency to tidy
 // away: `due` is the one date a human types (`--due 2026-08-04` binds the end of
 // that day in the board's calendar), so a UTC day would make `-q due:2026-08-04`
@@ -56,7 +56,7 @@ func (c *queryCompiler) parseDateScalar(field, s string) (dateBound, error) {
 		// UTC day here would mean `-q due:2026-08-04` could not find what `--due
 		// 2026-08-04` had just written — the tool disagreeing with itself — so a bare
 		// day for this field is the board's calendar day. The machine stamps
-		// (created/updated/closed/reviewed) stay UTC days: nobody types those.
+		// (created/updated/closed) stay UTC days: nobody types those.
 		if field == "due" {
 			loc := c.app.loc()
 			y, mo, dd := d.Date()
@@ -126,7 +126,7 @@ func parseRelativeOffset(s string) (time.Duration, bool) {
 	return d, true
 }
 
-// compileDate binds a date qualifier (created/updated/closed/reviewed/due) with an
+// compileDate binds a date qualifier (created/updated/closed/due) with an
 // equality (day/instant membership, comma = OR), comparison, or range. All
 // values are parsed at compile time, so a malformed date fails the read before
 // a single task is matched.
@@ -143,11 +143,6 @@ func (c *queryCompiler) compileDate(term query.Term, neg func(func(*core.Task) b
 				return time.Time{}, false
 			}
 			return *t.Closed, true
-		case "reviewed":
-			if t.Reviewed == nil {
-				return time.Time{}, false
-			}
-			return *t.Reviewed, true
 		case "due":
 			if t.Due == nil {
 				return time.Time{}, false

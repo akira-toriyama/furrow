@@ -139,7 +139,7 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := &Epic{ID: "e-0001", Title: "box", Activated: c.had}
-			changed := e.ConvertV13(c.body)
+			changed, _ := e.ConvertV13(c.body)
 			switch {
 			case c.want == nil && e.Activated != nil:
 				t.Fatalf("activated = %s, want the key absent", e.Activated)
@@ -154,13 +154,81 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if e.ConvertV13(c.body+"\n2031-01-01 00:00 activated\n") != (c.want == nil) {
+			if again, _ := e.ConvertV13(c.body + "\n2031-01-01 00:00 activated\n"); again != (c.want == nil) {
 				t.Errorf("a second pass must change only a box that still has no activated")
 			}
 			if c.want != nil {
 				if after, _ := MarshalEpic(e); string(after) != string(before) {
 					t.Errorf("a second ConvertV13 changed the box:\n%s\n%s", before, after)
 				}
+			}
+		})
+	}
+}
+
+// The `reviewed` step: v13 has no review record, so the key goes from a task
+// and from a box, null or stamped, and the step reports the shards that held
+// a stamp — what `furrow upgrade` counts as dropped. A task's null (every
+// v12 task shard carries one) is not a stamp.
+func TestConvertV13DropsTheReviewStamp(t *testing.T) {
+	task := func(reviewed string) []byte {
+		return []byte(`{"id":"t-0001","title":"x","status":"ready","priority":100,"labels":[],"repos":[],"deps":[],"refs":[],"checklist":[],"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,` + reviewed + `"body":"bodies/t-0001.md"}`)
+	}
+	for _, c := range []struct {
+		name, reviewed string
+		dropped        bool
+	}{
+		{"a v12 task never reviewed", `"reviewed":null,`, false},
+		{"a v12 task with a stamp", `"reviewed":"2026-07-16T03:04:05Z",`, true},
+		{"the key in another case, as encoding/json read it", `"Reviewed":"2026-07-16T03:04:05Z",`, true},
+		{"a task already in the v13 shape", ``, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tk, err := UnmarshalTask(task(c.reviewed))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tk.ConvertV13(); got != c.dropped {
+				t.Errorf("reviewDropped = %v, want %v", got, c.dropped)
+			}
+			out, err := MarshalTask(tk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(strings.ToLower(string(out)), "reviewed") || len(tk.ExtraKeys()) != 0 {
+				t.Errorf("the converted task still carries the key (parked: %v):\n%s", tk.ExtraKeys(), out)
+			}
+			if tk.ConvertV13() {
+				t.Error("a second pass found a stamp to drop")
+			}
+		})
+	}
+
+	box := func(reviewed string) []byte {
+		return []byte(`{"id":"e-0001","title":"box","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"body":"bodies/e-0001.md","deps":[],"standing":true,"pinned":false` + reviewed + `}`)
+	}
+	for _, c := range []struct {
+		name, reviewed   string
+		changed, dropped bool
+	}{
+		{"a v12 box never reviewed has no key", ``, false, false},
+		{"a v12 box with a stamp", `,"reviewed":"2026-10-20T01:02:03Z"`, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := UnmarshalEpic(box(c.reviewed))
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed, dropped := e.ConvertV13("")
+			if changed != c.changed || dropped != c.dropped {
+				t.Errorf("changed, reviewDropped = %v, %v; want %v, %v", changed, dropped, c.changed, c.dropped)
+			}
+			out, err := MarshalEpic(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(out), "reviewed") || len(e.ExtraKeys()) != 0 {
+				t.Errorf("the converted box still carries the key (parked: %v):\n%s", e.ExtraKeys(), out)
 			}
 		})
 	}

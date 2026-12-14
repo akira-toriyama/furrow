@@ -23,16 +23,12 @@ func sampleEpic() *Epic {
 			"場所": "北海道",
 			"期間": "2026/08/10 ~ 2026/08/15", // inserted before 場所? map order is random either way
 		},
-		Created: created,
-		Updated: created,
-		Closed:  nil,
-		Body:    "bodies/e-k3m9.md",
-		Deps:    []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
-		Pinned:  true,
-		Reviewed: func() *time.Time {
-			r := time.Date(2026, 7, 29, 6, 30, 0, 789_000_000, time.UTC) // sub-second: must truncate
-			return &r
-		}(),
+		Created:   created,
+		Updated:   created,
+		Closed:    nil,
+		Body:      "bodies/e-k3m9.md",
+		Deps:      []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
+		Pinned:    true,
 		Anchor:    "2026-08-10", // the v11 anchor day
 		Successor: "e-nx01",     // the v12 declared successor
 	}

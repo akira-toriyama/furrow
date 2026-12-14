@@ -301,9 +301,6 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	for _, k := range slices.Sorted(maps.Keys(d.Epic.Meta)) {
 		fmt.Fprintf(out, "meta:     %s = %s\n", k, d.Epic.Meta[k])
 	}
-	if d.Epic.Reviewed != nil {
-		fmt.Fprintf(out, "reviewed: %s\n", humanTime(*d.Epic.Reviewed))
-	}
 	if d.Epic.Activated != nil {
 		fmt.Fprintf(out, "activated: %s\n", humanTime(*d.Epic.Activated))
 	}
@@ -480,9 +477,6 @@ func changedEpicFields(before, after *core.Epic) []string {
 	}
 	if (before.Closed == nil) != (after.Closed == nil) {
 		ch = append(ch, "closed")
-	}
-	if !timeEq(before.Reviewed, after.Reviewed) {
-		ch = append(ch, "reviewed")
 	}
 	if before.Anchor != after.Anchor {
 		ch = append(ch, "anchor")

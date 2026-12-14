@@ -12,20 +12,25 @@ import (
 // half), and the only reader of a v12 task spelling this binary has: a key
 // v13 dropped or renamed arrives parked in extras, and is consumed here by
 // name (extras.takeString, beside the passthrough that parked it). On a task
-// already in the v13 shape every step is a no-op.
+// already in the v13 shape every step is a no-op. reviewDropped reports that
+// the task carried a review stamp, which v13 has nowhere to keep — the one
+// thing this conversion loses, so `furrow upgrade` counts it.
 //
 //   - `status` -> `lane`: the value moves to Lane and the old key goes. A
 //     shard that somehow carries both keeps its `lane`, and a `status` that
 //     is not a string stays parked.
 //   - `anchor` -> `follows`: the same move, into Follows. Only the task's key
 //     is renamed; an epic's `anchor` is the day itself and keeps its name.
-func (t *Task) ConvertV13() {
+//   - `reviewed` goes, null or stamped: v13 has no review record.
+func (t *Task) ConvertV13() (reviewDropped bool) {
 	if lane, ok := t.extras.takeString("status"); ok && t.Lane == "" {
 		t.Lane = lane
 	}
 	if box, ok := t.extras.takeString("anchor"); ok && t.Follows == "" {
 		t.Follows = box
 	}
+	reviewDropped, _ = t.extras.drop("reviewed")
+	return reviewDropped
 }
 
 // v12ActivationLine is the body line a v12 `epic activate` wrote and a v12
@@ -35,10 +40,12 @@ func (t *Task) ConvertV13() {
 var v12ActivationLine = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) activated(?: — .*)?$`)
 
 // ConvertV13 is the epic half of the v12 -> v13 conversion: it rewrites a box
-// a v12 furrow wrote into the v13 shape, in place, and reports whether it
-// changed anything. body is the box's prose, which v12 kept one record in. On
-// a box already in the v13 shape it is a no-op.
+// a v12 furrow wrote into the v13 shape, in place. changed reports whether it
+// changed anything (the box needs saving), reviewDropped that the box carried
+// a review stamp (Task.ConvertV13's count). body is the box's prose, which
+// v12 kept one record in. On a box already in the v13 shape it is a no-op.
 //
+//   - `reviewed` goes: v13 has no review record.
 //   - `activated`: v12 had no such key. The record was the newest
 //     v12ActivationLine in the body, so that stamp becomes Activated — the
 //     box `epic done` named as previous on the v12 board is the one it names
@@ -46,9 +53,10 @@ var v12ActivationLine = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) act
 //     (never activated, or its record already written over), and so does a
 //     line whose digits are no real time. A box that already has the key
 //     keeps it. The body is left as it is.
-func (e *Epic) ConvertV13(body string) (changed bool) {
+func (e *Epic) ConvertV13(body string) (changed, reviewDropped bool) {
+	reviewDropped, changed = e.extras.drop("reviewed")
 	if e.Activated != nil {
-		return false
+		return changed, reviewDropped
 	}
 	var latest time.Time
 	for _, line := range strings.Split(body, "\n") {
@@ -63,8 +71,8 @@ func (e *Epic) ConvertV13(body string) (changed bool) {
 		latest = at
 	}
 	if latest.IsZero() {
-		return false
+		return changed, reviewDropped
 	}
 	e.Activated = &latest
-	return true
+	return true, reviewDropped
 }

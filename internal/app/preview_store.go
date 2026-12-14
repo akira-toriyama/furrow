@@ -141,17 +141,13 @@ func (s *previewStore) ListTaskIDs() ([]string, error)        { return s.real.Li
 func (s *previewStore) ListAssets() ([]core.AssetInfo, error) { return s.real.ListAssets() }
 func (s *previewStore) LoadAsset(name string) ([]byte, error) { return s.real.LoadAsset(name) }
 func (s *previewStore) NextID() (string, error)               { return s.real.NextID() }
-func (s *previewStore) LoadRepo(repo string) (*core.RepoRecord, bool, error) {
-	return s.real.LoadRepo(repo)
-}
-func (s *previewStore) ListRepos() ([]core.RepoRecord, error) { return s.real.ListRepos() }
 func (s *previewStore) LoadEpic(id string) (*core.Epic, bool, error) {
 	return s.real.LoadEpic(id)
 }
 func (s *previewStore) LoadEpics() ([]core.Epic, error)    { return s.real.LoadEpics() }
 func (s *previewStore) ListEpicIDs() ([]string, error)     { return s.real.ListEpicIDs() }
 func (s *previewStore) StaleEpicShards() ([]string, error) { return s.real.StaleEpicShards() }
-func (s *previewStore) StaleRepoShards() ([]string, error) { return s.real.StaleRepoShards() }
+func (s *previewStore) RetiredShards() ([]string, error)   { return s.real.RetiredShards() }
 func (s *previewStore) NextEpicID() (string, error)        { return s.real.NextEpicID() }
 func (s *previewStore) BodyFile(id string) string          { return s.real.BodyFile(id) }
 
@@ -165,8 +161,10 @@ func (s *previewStore) SaveAsset(id, _ string, _ []byte) (string, error) {
 func (s *previewStore) SaveAssetRaw(name string, _ []byte) error {
 	return refused(name, "SaveAssetRaw")
 }
-func (s *previewStore) DeleteAsset(name string) error       { return refused(name, "DeleteAsset") }
-func (s *previewStore) SaveRepo(rec *core.RepoRecord) error { return refused(rec.Repo, "SaveRepo") }
-func (s *previewStore) SaveEpic(e *core.Epic) error         { return refused(e.ID, "SaveEpic") }
-func (s *previewStore) DeleteEpic(id string) error          { return refused(id, "DeleteEpic") }
-func (s *previewStore) DeleteBody(id string) error          { return refused(id, "DeleteBody") }
+func (s *previewStore) DeleteAsset(name string) error { return refused(name, "DeleteAsset") }
+func (s *previewStore) RemoveRetiredShards() (int, error) {
+	return 0, refused("repos", "RemoveRetiredShards")
+}
+func (s *previewStore) SaveEpic(e *core.Epic) error { return refused(e.ID, "SaveEpic") }
+func (s *previewStore) DeleteEpic(id string) error  { return refused(id, "DeleteEpic") }
+func (s *previewStore) DeleteBody(id string) error  { return refused(id, "DeleteBody") }

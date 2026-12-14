@@ -102,9 +102,9 @@ func TestCloseGeneratesTheNextOccurrence(t *testing.T) {
 			t.Errorf("occurrence lane = %q, want the default lane %q — `next` does not read due, so a"+
 				" ready-born chore would sit in next for the whole cycle", succ.Lane, a.Cfg.DefaultLane)
 		}
-		if succ.Closed != nil || succ.Reviewed != nil || len(succ.Deps) != 0 {
-			t.Errorf("occurrence carries settled state: closed=%v reviewed=%v deps=%v",
-				succ.Closed, succ.Reviewed, succ.Deps)
+		if succ.Closed != nil || len(succ.Deps) != 0 {
+			t.Errorf("occurrence carries settled state: closed=%v deps=%v",
+				succ.Closed, succ.Deps)
 		}
 	})
 

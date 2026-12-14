@@ -46,8 +46,7 @@ func revisitScopeLabel(a *app.App) string {
 // revisitLine is the human nudge appended after the sync summary: one line per
 // entity, each ending with the command that answers it — the task signals
 // point at the read `furrow revisit`, the box signals at the read `furrow
-// revisit --boxes`, a lapsed review clock at the write `furrow review` that
-// resets it. A line prints only when its own counts are non-zero (a nudge
+// revisit --boxes`. A line prints only when its own counts are non-zero (a nudge
 // whose read would come back empty teaches the reader to skip it: the box
 // counts once rode the task line and pointed at a read that never listed a
 // box, t-3f5t). Empty summary -> "" (the caller prints nothing, so a clean
@@ -66,9 +65,6 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 	if b := boxCountsLine(sum); b != "" {
 		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --boxes", b, scope))
 	}
-	if len(sum.Unreviewed) > 0 {
-		lines = append(lines, unreviewedLine(sum.Unreviewed))
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -76,7 +72,7 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 // summary's key order and only the non-zero keys; "" when no box signal fired.
 // EVERY epic key the summary counts must be in epicRevisitCounts: Empty() gates
 // the nudges, so a key counted but not rendered would print a nudge that names
-// nothing (measured with epic_review_due pre-fix).
+// nothing (measured once, with a key since removed).
 func boxCountsLine(sum app.RevisitSummary) string {
 	var parts []string
 	for _, c := range epicRevisitCounts(sum) {
@@ -88,23 +84,6 @@ func boxCountsLine(sum app.RevisitSummary) string {
 		return ""
 	}
 	return "boxes: " + strings.Join(parts, ", ")
-}
-
-// unreviewedLine renders the per-repo staleness nudge: "⚠ N repo(s) unreviewed:
-// owner/repo (21d), … — furrow review <repo>". At most three repos are named
-// (the store-sorted first few) so the line stays legible; the count is exact.
-func unreviewedLine(repos []app.UnreviewedRepo) string {
-	n, suffix := capNames(len(repos))
-	parts := make([]string, n)
-	for i, r := range repos[:n] {
-		parts[i] = fmt.Sprintf("%s (%dd)", r.Repo, r.Days)
-	}
-	// Name the precondition inline: a bare `furrow review <repo>` records a HUMAN
-	// review (advancing this very clock), so an agent that blindly runs it fakes a
-	// human review and silences the nudge without one happening. Tell the agent to
-	// use --by agent (logs a sweep, leaves the human clock alone) instead.
-	return fmt.Sprintf("⚠ %d repo(s) unreviewed: %s%s — human review: `furrow review <repo>`; an agent sweep must use `furrow review <repo> --by agent` (a bare review counts as a HUMAN review)",
-		len(repos), strings.Join(parts, ", "), suffix)
 }
 
 // pendingBodiesNote is the stderr nudge when a sync deliberately left modified
@@ -138,7 +117,7 @@ func newSyncCmd() *cobra.Command {
 			"repository enclosing the board:\n\n" +
 			"  1. auto-commit, scoped to the .furrow/ directory (other dirty files in the\n" +
 			"     repo are never swept in). Within .furrow/, machine-written files (the\n" +
-			"     tasks/ epics/ repos/ *.json shards, meta.json, config.toml, the\n" +
+			"     tasks/ and epics/ *.json shards, meta.json, config.toml, the\n" +
 			"     board's .gitattributes / .gitignore, attach's bodies/assets/, and the\n" +
 			"     same under archive/, archived bodies included) are always committed;\n" +
 			"     a hand-edited bodies/<id>.md (a task's or an epic's)\n" +
@@ -161,10 +140,10 @@ func newSyncCmd() *cobra.Command {
 			"     (see below) — the rebase would publish both as open carriers of one\n" +
 			"     series, and with two closes in the same second nothing in it conflicts\n" +
 			"  3. git push (one pull→push retry on non-fast-forward)\n\n" +
-			"A rebase stop on machine-written shards (tasks/, epics/, repos/ *.json, hot or\n" +
+			"A rebase stop on machine-written shards (tasks/ and epics/ *.json, hot or\n" +
 			"archived) that both sides wrote in DIFFERENT fields is merged field by field —\n" +
-			"the status bot's close and your checklist tick both land, `updated` and the\n" +
-			"review stamps take the later stamp, `closed` the first close, and a shard both\n" +
+			"the status bot's close and your checklist tick both land, `updated` and an\n" +
+			"epic's `activated` take the later stamp, `closed` the first close, and a shard both\n" +
 			"sides created merges the same way (a field one side left null is unset there)\n" +
 			"— and the rebase continues; the shards are listed in merged_shards and one\n" +
 			"\"merged:\" line. Any other conflict (a field both sides set differently, a\n" +
@@ -263,10 +242,7 @@ func newSyncCmd() *cobra.Command {
 			"of a box waiting its turn left out — `furrow revisit` lists them all; of\n" +
 			"boxes with a signal, on a `boxes:` line — `furrow revisit --boxes` lists them;\n" +
 			"the JSON also carries `dep_done`, tasks with a done dependency, which the\n" +
-			"human line leaves out; plus any repos whose human\n" +
-			"review is older than [review].stale_after_days\n" +
-			"— a human runs `furrow review <repo>`, an agent sweep uses --by agent) so\n" +
-			"freshly-pulled staleness surfaces in the loop;\n" +
+			"human line leaves out) so freshly-pulled staleness surfaces in the loop;\n" +
 			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
 			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +
 			"detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
@@ -395,7 +371,7 @@ func pushStderr(err error) string {
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
 // "incoming: 2 created (t-a, t-b), 1 moved (t-c ready→in-progress)". At most
-// three ids are named per kind (+N more, same cap as unreviewedLine) so a
+// three ids are named per kind (+N more, capNames) so a
 // CI-heavy pull stays one legible line; the counts are exact and the full list
 // is the JSON `incoming` key. The group order is app.IncomingKindList(), the
 // classifier's own vocabulary, so a kind it learns cannot go unrendered here.

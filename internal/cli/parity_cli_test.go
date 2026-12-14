@@ -12,22 +12,7 @@ import (
 )
 
 // Every fact the human output prints is in the JSON, and the other way
-// round — the eight asymmetries of t-w846.
-
-// A review stamp was JSON-only: `show` and `epic show` print it.
-func TestShowPrintsTheReviewStamp(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "x")
-	epic := addEpic(t, "box", "-r", "o/r")
-	mustRun(t, "review", id)
-	mustRun(t, "review", epic)
-	if out := mustRun(t, "show", id); !strings.Contains(out, "\nreviewed: ") {
-		t.Errorf("show lacks the reviewed line:\n%s", out)
-	}
-	if out := mustRun(t, "epic", "show", epic); !strings.Contains(out, "\nreviewed: ") {
-		t.Errorf("epic show lacks the reviewed line:\n%s", out)
-	}
-}
+// round — the asymmetries of t-w846 (eight then; the review stamp went with v13).
 
 // The `deps:` line's resolved edges (id, title, state) were human-only: the
 // JSON carries them as deps_resolved beside the raw deps ids.

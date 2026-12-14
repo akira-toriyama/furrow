@@ -10,8 +10,8 @@ import (
 // marshalling rule: CJK + HTML-ish title (must survive SetEscapeHTML(false)),
 // a set value/effort, labels that are unsorted AND duplicated (must
 // sort+dedupe), populated deps/refs/checklist, an open task (closed == null),
-// a set reviewed timestamp (the non-null pointer path, while closed exercises
-// the null one), and a set due stamp, which pins where `due` lands in the key
+// a set due stamp (the non-null pointer path, while closed exercises the null
+// one), which pins where `due` lands in the key
 // order. It is last in this golden only because the keys after it are unset:
 // `anchor` is the last known key (board layout v11), so a field added later
 // goes after IT, not after `due`.
@@ -30,9 +30,8 @@ func sampleTask() *Task {
 		Refs:      []string{"docs/x.md#L10", "https://example.com"},
 		Checklist: []ChecklistItem{{Text: "design", Done: true}, {Text: "ship", Done: false}},
 		Created:   mk(2026, 6, 2), Updated: mk(2026, 6, 21), Closed: nil,
-		Reviewed: tp(mk(2026, 6, 20)),
-		Body:     BodyPath("t-0001"),
-		Due:      tp(time.Date(2026, 7, 1, 14, 59, 59, 0, time.UTC)),
+		Body: BodyPath("t-0001"),
+		Due:  tp(time.Date(2026, 7, 1, 14, 59, 59, 0, time.UTC)),
 		// The v10/v11 fields: the golden must freeze their keys too, or a
 		// renamed tag would silently rewrite every series on the board.
 		Repeat:       "FREQ=WEEKLY;BYDAY=MO",

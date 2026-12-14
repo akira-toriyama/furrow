@@ -33,7 +33,7 @@ if [ -n "$hits" ]; then
   echo "✖ encoding/json used outside the sanctioned paths:" >&2
   echo "$hits" >&2
   echo >&2
-  echo "A Task/Index/Meta/RepoRecord must be serialized ONLY via core.Marshal*," >&2
+  echo "A Task/Epic/Index/Meta must be serialized ONLY via core.Marshal*," >&2
   echo "and parsed ONLY via core.Unmarshal* — a raw json.Unmarshal drops the shard's" >&2
   echo "unknown keys, and the next write then destroys them (core/passthrough.go)." >&2
   echo "If this is a non-store view, render it in internal/cli/output.go." >&2

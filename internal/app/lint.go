@@ -375,25 +375,16 @@ func (a *App) LintFiltered(f LintFilter, extra ...core.Problem) (ps []core.Probl
 	return ps, core.HasErrors(ps), nil
 }
 
-// lintRecordKeys is the unknown-key sweep over the OTHER two machine-written
-// file kinds (the task shards are swept in Lint's task pass). The passthrough
-// parks unknown keys in repo review shards and meta.json too, and their
-// published schemas had to flip to additionalProperties:true along with the
-// task shard's — which removed the only thing that ever rejected a typo in
-// them. Without this sweep, a fat-fingered key in a repo shard or in meta.json
-// would be preserved forever and reported by NOTHING: a detection regression
-// hiding inside a data-preservation fix.
+// lintRecordKeys is the unknown-key sweep over meta.json (the task shards are
+// swept in Lint's task pass, the epic shards in its epic pass). The
+// passthrough parks unknown keys in meta.json too, and its published schema
+// had to flip to additionalProperties:true along with the task shard's —
+// which removed the only thing that ever rejected a typo in it. Without this
+// sweep, a fat-fingered key in meta.json would be preserved forever and
+// reported by NOTHING: a detection regression hiding inside a
+// data-preservation fix.
 func (a *App) lintRecordKeys() ([]core.Problem, error) {
 	var ps []core.Problem
-	repos, err := a.Store.ListRepos()
-	if err != nil {
-		return nil, err
-	}
-	for i := range repos {
-		if p, ok := unknownKeyProblem(repos[i].Repo, "repo review shard "+core.RepoRecordPath(repos[i].Repo), repos[i].ExtraKeys()); ok {
-			ps = append(ps, p)
-		}
-	}
 	meta, err := a.Store.LoadMeta()
 	if err != nil {
 		return nil, err
@@ -1030,13 +1021,6 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 	for i := range epics {
 		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys())
 	}
-	repos, err := arc.ListRepos()
-	if err != nil {
-		return nil, err
-	}
-	for i := range repos {
-		parked(repos[i].Repo, "repo review shard archive/"+core.RepoRecordPath(repos[i].Repo), repos[i].ExtraKeys())
-	}
 	meta, err := arc.LoadMeta()
 	if err != nil {
 		return nil, err
@@ -1057,8 +1041,8 @@ func crossStoreDuplicate(h, arc *core.Task) core.Problem {
 	return core.Problem{Severity: core.SevError, Code: "duplicate-id", ID: h.ID, Msg: msg}
 }
 
-// unknownKeyProblem is the one wording for the four machine-written file kinds
-// (task, epic and repo review shards, meta.json) in either store, which all
+// unknownKeyProblem is the one wording for the three machine-written file kinds
+// (task and epic shards, meta.json) in either store, which all
 // park unknown top-level keys now (core/passthrough.go). ok=false when the
 // record carried none — the normal case — so callers stay a two-line `if`.
 //

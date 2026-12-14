@@ -58,13 +58,6 @@ var (
 	// `furrow revisit` flags it stale. A config stale_days of 0 disables the
 	// stale signal (the other revisit signals still fire).
 	defaultRevisitStaleDays = 30
-
-	// defaultReviewStaleAfterDays is how long a repo may go without a human
-	// review before `furrow sync` nudges "N days unreviewed" (the per-repo
-	// staleness clock a `furrow review <repo>` resets). A config
-	// stale_after_days of 0 disables the nudge. The GTD weekly-review cadence
-	// motivates the 14-day default (two missed weeks).
-	defaultReviewStaleAfterDays = 14
 )
 
 // Config is the effective, validated configuration the rest of furrow reads.
@@ -119,10 +112,6 @@ type Config struct {
 	// waiting-for lane and a deep freeze wants the first watched and the second
 	// left alone.
 	RevisitWatchLanes map[string]bool
-
-	// ReviewStaleAfterDays is how many days a repo may go without a human review
-	// before `furrow sync` nudges it as unreviewed; 0 disables the nudge.
-	ReviewStaleAfterDays int
 
 	LabelsRequired bool // when true, a task with zero labels is rejected/flagged
 
@@ -214,7 +203,6 @@ func Default() *Config {
 		IDWidth:              defaultIDWidth,
 		ArchiveOlderThanDays: defaultArchiveOlderThanDays,
 		RevisitStaleDays:     defaultRevisitStaleDays,
-		ReviewStaleAfterDays: defaultReviewStaleAfterDays,
 		DueIgnoreLanes:       setOf(defaultDueIgnoreLanes),
 		Mode:                 defaultMode,
 	}

@@ -546,12 +546,12 @@ func TestPreviewStorePortClassified(t *testing.T) {
 	class := map[string]string{
 		"Load": "read", "ForUpgrade": "read", "BoardVersion": "read", "LoadMeta": "read", "Writable": "read",
 		"LoadBody": "read", "BodyExists": "read", "ListBodyIDs": "read", "ListTaskIDs": "read",
-		"ListAssets": "read", "LoadAsset": "read", "NextID": "read", "LoadRepo": "read",
-		"ListRepos": "read", "LoadEpic": "read", "LoadEpics": "read", "ListEpicIDs": "read",
-		"StaleEpicShards": "read", "StaleRepoShards": "read", "NextEpicID": "read", "BodyFile": "read",
+		"ListAssets": "read", "LoadAsset": "read", "NextID": "read",
+		"LoadEpic": "read", "LoadEpics": "read", "ListEpicIDs": "read",
+		"StaleEpicShards": "read", "RetiredShards": "read", "NextEpicID": "read", "BodyFile": "read",
 		"Save": "absorbed", "SaveBody": "absorbed", "SaveBodies": "absorbed",
 		"SetBoardVersion": "refused", "PruneMetaExtras": "refused", "SaveAsset": "refused",
-		"SaveAssetRaw": "refused", "DeleteAsset": "refused", "SaveRepo": "refused",
+		"SaveAssetRaw": "refused", "DeleteAsset": "refused", "RemoveRetiredShards": "refused",
 		"SaveEpic": "refused", "DeleteEpic": "refused", "DeleteBody": "refused",
 	}
 	port := reflect.TypeFor[Store]()

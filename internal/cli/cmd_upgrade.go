@@ -23,13 +23,18 @@ func newUpgradeCmd() *cobra.Command {
 		Use:   "upgrade",
 		Short: "Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes)",
 		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
-			"is one — to the layout this binary writes, re-serializing every task, epic\n" +
-			"and repo shard through the current marshaller (a shard an older layout\n" +
-			"wrote gains the keys that have since become required, and an epic gains\n" +
+			"is one — to the layout this binary writes, re-serializing every task and\n" +
+			"epic shard through the current marshaller (a shard an older layout wrote\n" +
+			"gains the keys that have since become required, and an epic gains\n" +
 			"`activated` from the newest `… activated` line in its body, which is\n" +
-			"where a v12 furrow kept that record; --json counts the epic and repo\n" +
-			"shards it rewrites per store as epics_rewritten / repos_rewritten). This\n" +
-			"is the ONLY thing\n" +
+			"where a v12 furrow kept that record; --json counts the epic shards it\n" +
+			"rewrites per store as epics_rewritten).\n\n" +
+			"One record does not come along: the review record, which this layout\n" +
+			"does not have. Every `reviewed` key goes and the repos/ shards are\n" +
+			"removed; the preview and the result count what held a stamp, per store\n" +
+			"(--json `dropped`: {reviewed, repos}), so read the preview first if you\n" +
+			"want the stamps kept somewhere — git keeps the board as it was.\n\n" +
+			"This is the ONLY thing\n" +
 			"that moves a board's version, and the only command that reads an older one:\n" +
 			"every other read and write refuses it (schema-upgrade-required, exit 2), so a\n" +
 			"flag day can never again happen as the side effect of a sync.\n\n" +
@@ -82,8 +87,11 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 			from = "unstamped"
 		}
 		fmt.Fprintf(out, "%s\n  schema: %s -> v%d (%d task shard(s) re-serialized)\n", s.Path, from, s.To, s.Tasks)
-		if s.EpicsRewritten > 0 || s.ReposRewritten > 0 {
-			fmt.Fprintf(out, "  older shapes: %d epic shard(s), %d repo shard(s) rewritten in today's shape\n", s.EpicsRewritten, s.ReposRewritten)
+		if s.EpicsRewritten > 0 {
+			fmt.Fprintf(out, "  older shapes: %d epic shard(s) rewritten in today's shape\n", s.EpicsRewritten)
+		}
+		if s.Dropped.Reviewed > 0 || s.Dropped.Repos > 0 {
+			fmt.Fprintf(out, "  dropped: the review record — %d `reviewed` stamp(s), %d repos/ shard(s)\n", s.Dropped.Reviewed, s.Dropped.Repos)
 		}
 	}
 	if !rep.Applied {

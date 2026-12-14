@@ -13,13 +13,13 @@ import (
 // untagged exported field under its Go name. So `Sprint string` with no tag
 // would be written by the encoder, parked as unknown by the decoder, and
 // re-emitted by the encoder: a shard carrying "Sprint" twice, with the golden
-// blind to it (t-pf9j). The five types are clean today; this is for the next
+// blind to it (t-pf9j). The four types are clean today; this is for the next
 // field.
 //
 // bite-exempt: it pins the CURRENT shape on purpose — no persisted type has an
 // untagged exported field, so nothing can make it fail on the tree before it.
 func TestEveryPersistedExportedFieldHasAJSONTag(t *testing.T) {
-	for _, ty := range []any{Task{}, Meta{}, RepoRecord{}, Epic{}, ChecklistItem{}} {
+	for _, ty := range []any{Task{}, Meta{}, Epic{}, ChecklistItem{}} {
 		rt := reflect.TypeOf(ty)
 		for i := 0; i < rt.NumField(); i++ {
 			f := rt.Field(i)

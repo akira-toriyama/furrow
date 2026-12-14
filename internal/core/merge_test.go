@@ -277,96 +277,37 @@ func TestMergeShardWithoutBase(t *testing.T) {
 	}
 }
 
-// Two clones whose FIRST act on the same repo was a review each — one human,
-// one agent — both create the record: each side's shard has one stamp and the
-// other at null. Null is "never reviewed here", not a change, so the merge
-// carries both stamps; refusing it wedged both clones for good, since `review`
-// can only press "now" and neither side could take the other's value.
+// Two clones that each wrote the same new shard — no common ancestor — and
+// each set a field the other left unset: one closed the box (`closed` is an
+// explicit null on the other side), one gave it an anchor day (an omitted key
+// on the other side). Null and absent are "not set here", not a change, so
+// the merge carries both; against a literally empty base every such pair read
+// as two different changes and the two clones could never sync again.
 func TestMergeShardWithoutBaseTreatsNullAsUnset(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 4, 47, 0, 0, time.UTC)
-	record := func(mut func(*RepoRecord)) []byte {
-		r := &RepoRecord{Repo: "me/z"}
-		mut(r)
-		data, err := MarshalRepo(r)
+	box := func(mut func(*Epic)) []byte {
+		e := &Epic{ID: "e-k3m9", Title: "box", Created: t0, Updated: t0}
+		mut(e)
+		data, err := MarshalEpic(e)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return data
 	}
-	human, agent := t0, t0.Add(time.Second)
-	byHuman := record(func(r *RepoRecord) { r.LastReviewed = &human })
-	byAgent := record(func(r *RepoRecord) { r.LastAgentReviewed = &agent })
-	for name, sides := range map[string][2][]byte{"human then agent": {byHuman, byAgent}, "agent then human": {byAgent, byHuman}} {
-		merged, conflicts, err := MergeShard(ShardRepo, nil, sides[0], sides[1])
+	closedAt := t0.Add(time.Second)
+	closed := box(func(e *Epic) { e.Closed = &closedAt })
+	anchored := box(func(e *Epic) { e.Anchor = "2026-11-01" })
+	for name, sides := range map[string][2][]byte{"closed then anchored": {closed, anchored}, "anchored then closed": {anchored, closed}} {
+		merged, conflicts, err := MergeShard(ShardEpic, nil, sides[0], sides[1])
 		if err != nil || len(conflicts) > 0 {
 			t.Fatalf("%s: err=%v conflicts=%v; want a clean merge", name, err, conflicts)
 		}
-		r, err := UnmarshalRepo(merged)
+		e, err := UnmarshalEpic(merged)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.LastReviewed == nil || !r.LastReviewed.Equal(human) || r.LastAgentReviewed == nil || !r.LastAgentReviewed.Equal(agent) {
-			t.Errorf("%s: merged record = %s; want both stamps", name, merged)
-		}
-	}
-}
-
-// A review stamp both sides pressed is a clock, like `updated`: the later
-// review wins, on a task, a box and a repo record alike. Against a stamp a
-// side left at null (the base's value) the pressed side simply lands.
-func TestMergeShardReviewStampsResolveByClock(t *testing.T) {
-	t0 := time.Date(2026, 10, 5, 4, 47, 0, 0, time.UTC)
-	t1, t2 := t0.Add(41*time.Second), t0.Add(42*time.Second)
-	task := func(reviewed *time.Time) []byte {
-		data, err := MarshalTask(&Task{ID: "t-rev", Title: "shared", Lane: "ready", Priority: 10, Created: t0, Updated: t0, Body: "bodies/t-rev.md", Reviewed: reviewed})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	epic := func(reviewed *time.Time) []byte {
-		data, err := MarshalEpic(&Epic{ID: "e-rev", Title: "box", Created: t0, Updated: t0, Reviewed: reviewed})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	repo := func(human, agent *time.Time) []byte {
-		data, err := MarshalRepo(&RepoRecord{Repo: "me/z", LastReviewed: human, LastAgentReviewed: agent})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	stampOf := func(kind ShardKind, data []byte, key string) time.Time {
-		t.Helper()
-		m, err := rawObject(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ts, ok := timestampValue(m[key])
-		if !ok {
-			t.Fatalf("%s is not a stamp in %s", key, data)
-		}
-		return ts
-	}
-	for name, c := range map[string]struct {
-		kind               ShardKind
-		base, ours, theirs []byte
-		key                string
-	}{
-		"task":         {ShardTask, task(nil), task(&t1), task(&t2), "reviewed"},
-		"epic":         {ShardEpic, epic(nil), epic(&t2), epic(&t1), "reviewed"},
-		"repo human":   {ShardRepo, repo(nil, nil), repo(&t1, nil), repo(&t2, nil), "last_reviewed"},
-		"repo agent":   {ShardRepo, repo(&t0, nil), repo(&t0, &t2), repo(&t0, &t1), "last_agent_reviewed"},
-		"task vs null": {ShardTask, task(nil), task(nil), task(&t2), "reviewed"},
-	} {
-		merged, conflicts, err := MergeShard(c.kind, c.base, c.ours, c.theirs)
-		if err != nil || len(conflicts) > 0 {
-			t.Fatalf("%s: err=%v conflicts=%v; want the later review", name, err, conflicts)
-		}
-		if got := stampOf(c.kind, merged, c.key); !got.Equal(t2) {
-			t.Errorf("%s: %s = %s; want the later stamp %s", name, c.key, got, t2)
+		if e.Closed == nil || !e.Closed.Equal(closedAt) || e.Anchor != "2026-11-01" {
+			t.Errorf("%s: merged box = %s; want both fields", name, merged)
 		}
 	}
 }
@@ -435,8 +376,8 @@ func TestMergeShardRejectsNonObjects(t *testing.T) {
 	}
 }
 
-// The epic and repo kinds canonicalise through their own marshallers.
-func TestMergeShardEpicAndRepoKinds(t *testing.T) {
+// The epic kind canonicalises through its own marshaller.
+func TestMergeShardEpicKind(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	epic := func(mut func(*Epic)) []byte {
 		e := &Epic{ID: "e-k3m9", Title: "box", Created: t0, Updated: t0}
@@ -461,30 +402,6 @@ func TestMergeShardEpicAndRepoKinds(t *testing.T) {
 	}
 	if e.Title != "box!" || e.Closed == nil || !e.Updated.Equal(closedAt) {
 		t.Errorf("epic merge lost a side: %+v", e)
-	}
-
-	repo := func(mut func(*RepoRecord)) []byte {
-		r := &RepoRecord{Repo: "akira-toriyama/furrow"}
-		mut(r)
-		data, err := MarshalRepo(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	rbase := repo(func(*RepoRecord) {})
-	human := repo(func(r *RepoRecord) { at := t0; r.LastReviewed = &at })
-	agent := repo(func(r *RepoRecord) { at := t0.Add(time.Second); r.LastAgentReviewed = &at })
-	rmerged, conflicts, err := MergeShard(ShardRepo, rbase, human, agent)
-	if err != nil || len(conflicts) > 0 {
-		t.Fatalf("err=%v conflicts=%v", err, conflicts)
-	}
-	rr, err := UnmarshalRepo(rmerged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rr.LastReviewed == nil || rr.LastAgentReviewed == nil {
-		t.Errorf("repo merge lost a side: %+v", rr)
 	}
 }
 
@@ -558,8 +475,8 @@ func TestMergeShardRejectsEmptyAndIdentitylessSides(t *testing.T) {
 			t.Errorf("MergeShard(base, %q) must fail, got:\n%s", bad, merged)
 		}
 	}
-	if _, _, err := MergeShard(ShardRepo, nil, []byte(`{"repo":""}`), []byte(`{"repo":""}`)); err == nil {
-		t.Error("a repo merge naming no repo must fail")
+	if _, _, err := MergeShard(ShardEpic, nil, []byte(`{"id":""}`), []byte(`{"id":""}`)); err == nil {
+		t.Error("an epic merge naming no id must fail")
 	}
 }
 

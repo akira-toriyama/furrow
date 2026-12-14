@@ -1,11 +1,9 @@
 // Package schema is the single source of the JSON Schema for furrow's on-disk
-// store. `furrow schema [task|meta|repo|epic]` prints TaskV2 / MetaV2 / RepoV1 /
-// EpicV2;
+// store. `furrow schema [task|meta|epic]` prints TaskV2 / MetaV2 / EpicV2;
 // docs/schema/*.json are committed copies of the same bytes, and CI diffs them
 // so they can never drift.
 //
-// The store is per-task shards (tasks/<id>.json, described by TaskV2), per-repo
-// review shards (repos/<owner>__<repo>.json, described by RepoV1), per-epic
+// The store is per-task shards (tasks/<id>.json, described by TaskV2), per-epic
 // shards (epics/<id>.json, described by EpicV2), plus one
 // board-wide meta.json (described by MetaV2). Versioning: the version here
 // numbers each schema document; the board LAYOUT version lives in meta.json's
@@ -29,7 +27,7 @@ const TaskV2 = `{
   "type": "object",
   "additionalProperties": true,
   "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the task) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys. NOTE $defs/checklistItem below keeps additionalProperties:false, because passthrough is TOP-LEVEL ONLY — an unknown key inside a checklist item really is still dropped, and this schema must not promise what the marshaller does not do.",
-  "required": ["id", "title", "lane", "priority", "labels", "repos", "deps", "refs", "checklist", "created", "updated", "closed", "reviewed", "body"],
+  "required": ["id", "title", "lane", "priority", "labels", "repos", "deps", "refs", "checklist", "created", "updated", "closed", "body"],
   "properties": {
     "id": { "type": "string", "description": "frozen id; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
@@ -45,7 +43,6 @@ const TaskV2 = `{
     "created": { "type": "string", "format": "date-time" },
     "updated": { "type": "string", "format": "date-time" },
     "closed": { "type": ["string", "null"], "format": "date-time" },
-    "reviewed": { "type": ["string", "null"], "format": "date-time", "description": "when a human last reviewed this task (furrow review <id>); null = never. Tracked separately from updated." },
     "body": { "type": "string", "description": "relative path, e.g. bodies/t-0042.md" },
     "epic": { "type": "string", "description": "the epic (box) this task belongs to, 0..1 — an epics/<id>.json id. Absent = unfiled, which is legal; a board that sets [lint].epic_required has furrow lint error epic-required on an open unfiled task. furrow next scopes to the ACTIVE epic, which is why this is a schema field and not a label." },
     "repeat": { "type": "string", "description": "the recurrence rule this task runs on: ONE RFC 5545 RRULE line, with no DTSTART line (repeat_anchor carries the series start); absent = not repeating. Closing a repeating task generates its next occurrence and MOVES this field (and repeat_anchor) to it, so the rule is held by exactly one task at a time — re-closing therefore cannot mint a second occurrence." },
@@ -119,36 +116,11 @@ const EpicV2 = `{
     "closed": { "type": ["string", "null"], "format": "date-time", "description": "null while open; an epic has no lane — open/closed is its whole state model" },
     "body": { "type": "string", "description": "relative path, e.g. bodies/e-k3m9.md — the SAME directory task bodies live in (ids are prefix-disjoint)" },
     "deps": { "type": "array", "items": { "type": "string" }, "description": "epic ids this box waits on (open after those close), sorted+deduped, acyclic. Information, not enforcement: epic activate warns about a still-open dep and proceeds, a dep on a closed epic is satisfied, and revisit raises epic_dep_done when every dep is closed. furrow lint backstops the graph (epic-dep-cycle, epic-dep-missing, epic-dep-open)." },
-    "standing": { "type": "boolean", "description": "declares a PERMANENT box (an inbox-like channel, a parking lot): exempt from the lifecycle revisit nags epic_all_done, epic_dep_done, and epic_stuck (its replacement signal is the review cadence, epic_review_due). furrow never interprets which boxes deserve it — that binding is the operator's convention." },
+    "standing": { "type": "boolean", "description": "declares a PERMANENT box (an inbox-like channel, a parking lot): exempt from the lifecycle revisit nags epic_all_done, epic_dep_done, and epic_stuck (epic_stale still reads it when it is active). furrow never interprets which boxes deserve it — that binding is the operator's convention." },
     "pinned": { "type": "boolean", "description": "the box's actionable tasks surface in next/brief REGARDLESS of the active-epic scope, at the top — an always-visible channel. Orthogonal to active and standing (a mandate box is standing+pinned; a parking lot standing only); needs no repo slot, the read's own repo filter scopes the tasks." },
-    "reviewed": { "type": "string", "format": "date-time", "description": "when a human last re-assessed this box's contents (furrow review <epic-ref>, board layout v9); absent = never (which is why it is not in required). Tracked separately from updated (a review changes no content). Read by revisit's epic_review_due: a STANDING box whose last review is past [review].stale_after_days — the same clock as the per-repo review nudge — is due; a never-reviewed box stays quiet (the first review opts it in)." },
     "anchor": { "type": "string", "format": "date", "description": "the box's own calendar day (board layout v11) as YYYY-MM-DD — the event, release or deadline its followers' dues are derived from; absent = none (which is why it is not in required). A DAY, not an instant: the dues are the instants, and a follower's D-N is a count of days. furrow epic set --anchor <new day> moves every task whose follows names this box by the day delta (previewed until --yes); show renders a follower's due as D-N against it; epic ls and brief print it on the box's row. At most one per box — a project with several dates is several boxes. furrow lint errors anchor-invalid on a value that is not a day." },
     "successor": { "type": "string", "description": "the box declared to open after this one closes (board layout v12): an epics/<id>.json id; absent = no plan (which is why it is not in required). The human's SCHEDULE where deps are the WAIT: a dep sits on the box that waits, a successor on the box that closes, at most one per box, and a chain is a queue. Never acts: furrow epic done PROPOSES the declared box (walking past a closed one along its own chain; an active, slot-held or repo-less one is reported with a reason) and names the computed previous only for a freed slot no declaration covers. The write path refuses it on a standing box (one never closes), on a closed target, on a cycle, and against a dep in the other direction; furrow lint errors epic-successor-missing and warns epic-successor-closed on an OPEN declarer, while a closed declarer keeps it as history." },
     "activated": { "type": "string", "format": "date-time", "description": "when this box was last activated (board layout v13): the instant furrow epic activate, or furrow epic done --activate, last set active on it; absent = never (which is why it is not in required). It stays through a deactivate, a close and a reopen: it says when the box was last opened for work, and active says whether it is open now. Read by furrow epic done and furrow epic deactivate, which name as previous the open box with the newest one, and by furrow sync, which reports as a switch each box whose activated the commits it publishes moved. Until v13 the record was a line in the box's body; furrow upgrade carries the newest such line into this field, and no body is read after it." }
-  }
-}
-`
-
-// RepoV1 is the JSON Schema (draft 2020-12) for one per-repo review shard: the
-// object in a single .furrow/repos/<owner>__<repo>.json file. Like a task shard
-// it is one entity per file and carries NO schema_version (meta.json owns the
-// board-wide version). Keep it in lockstep with internal/core.RepoRecord's json
-// tags. Both timestamps are nullable (null = never reviewed by that actor);
-// last_reviewed is the human review clock the staleness nudge reads,
-// last_agent_reviewed logs an agent sweep without advancing it.
-const RepoV1 = `{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/akira-toriyama/furrow/main/docs/schema/furrow.repo.v1.json",
-  "title": "furrow repo review shard v1",
-  "description": "Schema for one .furrow/repos/<owner>__<repo>.json shard (a single repo's review record). The board-wide schema_version lives in .furrow/meta.json, never in a shard. Pin to a tagged URL or vendor this file.",
-  "type": "object",
-  "additionalProperties": true,
-  "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the owner/repo) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys. This document has no nested objects, so the top-level-only limit of the passthrough has nothing to qualify here; the task shard's schema explains it.",
-  "required": ["repo", "last_reviewed", "last_agent_reviewed"],
-  "properties": {
-    "repo": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$", "description": "the owner/repo this record reviews" },
-    "last_reviewed": { "type": ["string", "null"], "format": "date-time", "description": "when a human last reviewed this repo's backlog (the staleness-nudge clock); null = never" },
-    "last_agent_reviewed": { "type": ["string", "null"], "format": "date-time", "description": "when an agent last swept this repo; recorded but does not advance the human nudge clock; null = never" }
   }
 }
 `

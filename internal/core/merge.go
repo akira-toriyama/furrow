@@ -35,29 +35,23 @@ type ShardKind int
 const (
 	ShardTask ShardKind = iota // tasks/<id>.json and archive/tasks/<id>.json
 	ShardEpic                  // epics/<id>.json
-	ShardRepo                  // repos/<name>.json
 )
 
 // mergeTimestamps names the keys whose both-sides-changed case is a CLOCK
 // disagreement rather than a disagreement about the task, and how it resolves:
 // `updated` is advanced by every write, so the later stamp is the truthful
-// "last written"; the review stamps (a task's or box's `reviewed`, a repo
-// record's `last_reviewed` / `last_agent_reviewed`) are the same kind of clock
-// — `review` can only ever press "now", so two reviews are one review, the
-// later one; a box's `activated` is that clock again (`epic activate` presses
-// "now", and the field says when the box was LAST activated); `closed` set by
+// "last written"; a box's `activated` is the same kind of clock (`epic
+// activate` can only ever press "now", and the field says when the box was
+// LAST activated, so two activations are one, the later); `closed` set by
 // both sides means both closed it, and the first close is when it was closed
 // (the double-`done` of a PR footer and a session closing the same task).
 // Anything else that both sides set to different values is a real conflict —
 // and so is ANY `closed` difference on a shard any side of which carries a
 // `repeat` rule (see repeatCloseConflict).
 var mergeTimestamps = map[string]func(a, b time.Time) time.Time{
-	"updated":             latestStamp,
-	"reviewed":            latestStamp,
-	"last_reviewed":       latestStamp,
-	"last_agent_reviewed": latestStamp,
-	"closed":              earliestStamp,
-	"activated":           latestStamp,
+	"updated":   latestStamp,
+	"closed":    earliestStamp,
+	"activated": latestStamp,
 }
 
 func latestStamp(a, b time.Time) time.Time {
@@ -88,9 +82,7 @@ func earliestStamp(a, b time.Time) time.Time {
 // field a side left at its zero value (an explicit null, an omitted key) is
 // "unchanged" there and the other side's value lands. Against a literally empty
 // base every null-vs-value pair read as two different changes, and two clones
-// whose first act on the same repo was one human and one agent review could
-// never sync again — neither clone could set the other side's stamp, since
-// `review` only presses "now" (the field-wise merge's one dead end).
+// that had each written the same new shard could never sync again.
 //
 // merged is written through the kind's own decoder and encoder, so the result
 // is byte-for-byte what furrow itself would have written: canonical key order,
@@ -203,8 +195,6 @@ func emptyShard(kind ShardKind) ([]byte, error) {
 		return MarshalTask(&Task{})
 	case ShardEpic:
 		return MarshalEpic(&Epic{})
-	case ShardRepo:
-		return MarshalRepo(&RepoRecord{})
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
 }
@@ -355,15 +345,6 @@ func canonicalShard(kind ShardKind, data []byte) ([]byte, error) {
 			return nil, Validationf("", "merge: result has no id")
 		}
 		return MarshalEpic(e)
-	case ShardRepo:
-		r, err := UnmarshalRepo(data)
-		if err != nil {
-			return nil, err
-		}
-		if r.Repo == "" {
-			return nil, Validationf("", "merge: result names no repo")
-		}
-		return MarshalRepo(r)
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
 }

@@ -105,9 +105,9 @@ func TestTidyPreviewAndApply(t *testing.T) {
 	}
 }
 
-// The unknown-key sweep covers all four machine-written record kinds — task and
-// epic shards here (repo shards and meta.json ride the same ExtraKeys API; the
-// fsstore meta arm is pinned in the store's own test).
+// The unknown-key sweep covers all three machine-written record kinds — task and
+// epic shards here (meta.json rides the same ExtraKeys API; its fsstore arm is
+// pinned in the store's own test).
 func TestTidyUnknownKeysEpicShard(t *testing.T) {
 	a := newFSApp(t)
 	e, err := a.EpicAdd("box", EpicAddOpts{})
@@ -159,9 +159,8 @@ const pastStamp = "2020-01-02T03:04:05Z"
 var past = time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // archivedBoard retires one task and gives archive/ an epic shard (the v6
-// migration files converted boxes there) and a repo review shard (no command
-// writes one there, but the store reads it like any other), with no key
-// planted. It returns the archived task and epic ids; the repo is owner/app.
+// migration files converted boxes there), with no key planted. It returns the
+// archived task and epic ids.
 func archivedBoard(t *testing.T, a *App) (taskID, epicID string) {
 	t.Helper()
 	tk, err := a.Add("retired", AddOpts{})
@@ -183,20 +182,16 @@ func archivedBoard(t *testing.T, a *App) (taskID, epicID string) {
 	if err := arc.SaveEpic(&e); err != nil {
 		t.Fatal(err)
 	}
-	if err := arc.SaveRepo(&core.RepoRecord{Repo: "owner/app"}); err != nil {
-		t.Fatal(err)
-	}
 	return tk.ID, e.ID
 }
 
 // archiveWithParkedKeys is archivedBoard with a legacy key planted in each
-// kind of archive/ record: the task, epic and repo shards and meta.json.
+// kind of archive/ record: the task and epic shards and meta.json.
 func archiveWithParkedKeys(t *testing.T, a *App) (taskID, epicID string) {
 	t.Helper()
 	taskID, epicID = archivedBoard(t, a)
 	plantExtra(t, a.Dir, "archive/"+core.TaskPath(taskID), "parent", "t-7ptfx")
 	plantExtra(t, a.Dir, "archive/"+core.EpicPath(epicID), "sprint", "s3")
-	plantExtra(t, a.Dir, "archive/"+core.RepoRecordPath("owner/app"), "cadence_days", "14")
 	plantExtra(t, a.Dir, "archive/meta.json", "min_reader", "3")
 	return taskID, epicID
 }
@@ -219,7 +214,6 @@ func TestTidyUnknownKeysReachesArchiveStore(t *testing.T) {
 	want := []TidyUnknownKeys{
 		{ID: taskID, File: "archive/tasks/" + taskID + ".json", Keys: []string{"parent"}},
 		{ID: epicID, File: "archive/epics/" + epicID + ".json", Keys: []string{"sprint"}},
-		{ID: "owner/app", File: "archive/repos/owner__app.json", Keys: []string{"cadence_days"}},
 		{ID: "archive", File: "archive/meta.json", Keys: []string{"min_reader"}},
 	}
 	if rep.Applied || !reflect.DeepEqual(rep.UnknownKeys, want) {
@@ -255,13 +249,6 @@ func TestTidyUnknownKeysReachesArchiveStore(t *testing.T) {
 	}
 	if len(e.ExtraKeys()) != 0 {
 		t.Errorf("archived epic extras survived the apply: %v", e.ExtraKeys())
-	}
-	rec, _, err := arc.LoadRepo("owner/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rec.ExtraKeys()) != 0 {
-		t.Errorf("archived repo record extras survived the apply: %v", rec.ExtraKeys())
 	}
 	m, err := arc.LoadMeta()
 	if err != nil {
@@ -341,25 +328,26 @@ func TestTidyNeverWritesACleanArchive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.ReviewRepo("owner/app", false); err != nil {
+		box, err := a.EpicAdd("a box", EpicAddOpts{})
+		if err != nil {
 			t.Fatal(err)
 		}
 		plantExtra(t, a.Dir, core.TaskPath(live.ID), "parent", "t-gone")
-		plantExtra(t, a.Dir, core.RepoRecordPath("owner/app"), "cadence_days", "14")
+		plantExtra(t, a.Dir, core.EpicPath(box.ID), "cadence_days", "14")
 
 		rep, err := a.Tidy(TidyOpts{UnknownKeys: true, Apply: true})
 		if err != nil || !rep.Applied || len(rep.UnknownKeys) != 2 {
-			t.Fatalf("apply = %+v, %v — want the task and repo rows applied", rep, err)
+			t.Fatalf("apply = %+v, %v — want the task and epic rows applied", rep, err)
 		}
 		if _, err := os.Stat(filepath.Join(a.Dir, "archive")); !os.IsNotExist(err) {
 			t.Errorf("a hot-only prune created archive/ (stat: %v)", err)
 		}
-		rec, _, err := a.Store.LoadRepo("owner/app")
+		rec, _, err := a.Store.LoadEpic(box.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(rec.ExtraKeys()) != 0 {
-			t.Errorf("repo record extras survived the apply: %v", rec.ExtraKeys())
+			t.Errorf("epic extras survived the apply: %v", rec.ExtraKeys())
 		}
 		if rep, err = a.Tidy(TidyOpts{UnknownKeys: true}); err != nil || rep.Changed {
 			t.Fatalf("re-run = %+v, %v — want a clean board", rep, err)

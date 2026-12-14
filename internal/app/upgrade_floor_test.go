@@ -167,11 +167,13 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	// The one change is v13's own: the board is on the floor layout, so the
-	// shard says `status`, and the upgrade respells it in place.
+	// The changes are v13's own: the board is on the floor layout, so the
+	// shard says `status`, which the upgrade respells in place, and carries
+	// `reviewed`, which v13 drops.
 	want := strings.Replace(raw, `"status": "backlog"`, `"lane": "backlog"`, 1)
+	want = strings.Replace(want, "  \"reviewed\": null,\n", "", 1)
 	if got, _ := os.ReadFile(shard); string(got) != want {
-		t.Errorf("upgrade changed more than `status` -> `lane` in a shard carrying retired keys:\n%s", got)
+		t.Errorf("upgrade changed more than v13's own keys in a shard carrying retired keys:\n%s", got)
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {

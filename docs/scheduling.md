@@ -130,20 +130,17 @@ An interval missed while the machine was asleep is skipped, not run on wake; onl
 `StartCalendarInterval` fires a missed job **once** on wake — which is exactly
 what you want for a housekeeping task.
 
-## Recipe 4 — a weekly review reminder
+## Recipe 4 — a weekly review digest
 
-`furrow review <repo>` (the GTD weekly-review verb) is built: it records a
-per-repo review clock, and `furrow sync` / `furrow brief` surface the repos
-whose clock has lapsed (`unreviewed`). The same launchd pattern as Recipe 2 —
-its `FURROW_DIR` export, a weekly `StartCalendarInterval` — schedules the nudge;
-point the script at `furrow brief --json | jq -c '.revisit | .unreviewed // [], .epic_review_due // []'` and post
-the digest, then `furrow review <repo>` after the review to reset the clock.
-
-The box signals and the repo clock ride on the summary `sync` and `brief`
-return; `furrow revisit --boxes` lists the flagged boxes (README → *Command
-notes*, `revisit`). A STANDING box's review runs on the same clock: `furrow review
-<epic-ref>` stamps it, and `epic_review_due` fires when that review lapses —
-fold the boxes into the same weekly ritual as the repos.
+furrow keeps no review clock: what a weekly review looks at is what `revisit`
+already reads — the tasks gone stale and the boxes with a signal. The same
+launchd pattern as Recipe 2 — its `FURROW_DIR` export, a weekly
+`StartCalendarInterval` — schedules the nudge; point the script at
+`furrow brief --json | jq -c '.revisit'` and post the digest.
+`furrow revisit` and `furrow revisit --boxes` list what it counted (README →
+*Command notes*, `revisit`). Answering a stale task is a write to it —
+`furrow note <id> "still waiting"` advances `updated` — so the next digest
+shows only what nobody looked at.
 
 ## Recipe 5 — a due-date digest
 

@@ -64,6 +64,25 @@ func (x *extras) takeString(key string) (string, bool) {
 	return "", false
 }
 
+// drop removes the parked key named key, whatever its value, and reports
+// whether it held one (anything but a JSON null). It is how a layout
+// conversion discards a key the new layout no longer has and has nowhere to
+// carry (see Task.ConvertV13's `reviewed`). The match is takeString's.
+func (x *extras) drop(key string) (held, found bool) {
+	for k, raw := range *x {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		held = held || strings.TrimSpace(string(raw)) != "null"
+		found = true
+		delete(*x, k)
+	}
+	if len(*x) == 0 {
+		*x = nil
+	}
+	return held, found
+}
+
 // knownNames returns the json key names a struct type declares, so unmarshalling
 // can tell "a field I know" from "a field from the future". Derived by reflection
 // rather than hand-listed: a hand-list would drift the moment someone adds a
@@ -224,12 +243,11 @@ func spliceExtras(obj []byte, extras extras) ([]byte, error) {
 
 var (
 	taskKnownKeys = knownNames(Task{})
-	repoKnownKeys = knownNames(RepoRecord{})
 	epicKnownKeys = knownNames(Epic{})
 	metaKnownKeys = knownNames(Meta{})
 )
 
-// THE CONTRACT the four carriers (Task, Epic, RepoRecord, Meta) point at:
+// THE CONTRACT the three carriers (Task, Epic, Meta) point at:
 // `extras` holds the top-level keys this binary does not know — a field
 // written by a NEWER furrow that did not bump SchemaVersion, so no version
 // gate fired; without the carrier one ordinary write would silently destroy
@@ -293,16 +311,13 @@ func extraKeys(e extras) []string {
 // all of them are machine-written, and all declare additionalProperties: true
 // in their published schema — so `furrow lint` (internal/app.Lint) is the only
 // thing left that can say "this key is preserved, but IGNORED". A type that
-// parked unknown keys without an accessor would hide a typo in meta.json, a repo
-// review shard, or an epic from every tool furrow has — where "forever" ends
+// parked unknown keys without an accessor would hide a typo in meta.json or
+// an epic from every tool furrow has — where "forever" ends
 // only at the operator's own `furrow tidy --unknown-keys`.
 func (t *Task) ExtraKeys() []string { return extraKeys(t.extras) }
 
 // ExtraKeys reports the keys meta.json carried that furrow does not know.
 func (m *Meta) ExtraKeys() []string { return extraKeys(m.extras) }
-
-// ExtraKeys reports the keys this repo review shard carried that furrow does not know.
-func (r *RepoRecord) ExtraKeys() []string { return extraKeys(r.extras) }
 
 // ExtraKeys reports the keys this epic shard carried that furrow does not know.
 func (e *Epic) ExtraKeys() []string { return extraKeys(e.extras) }
@@ -326,9 +341,6 @@ func (t *Task) ClearExtras() []string { return clearExtras(&t.extras) }
 
 // ClearExtras drops meta.json's unknown keys — see Task.ClearExtras.
 func (m *Meta) ClearExtras() []string { return clearExtras(&m.extras) }
-
-// ClearExtras drops this repo review shard's unknown keys — see Task.ClearExtras.
-func (r *RepoRecord) ClearExtras() []string { return clearExtras(&r.extras) }
 
 // ClearExtras drops this epic shard's unknown keys — see Task.ClearExtras.
 func (e *Epic) ClearExtras() []string { return clearExtras(&e.extras) }

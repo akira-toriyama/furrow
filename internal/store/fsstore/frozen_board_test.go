@@ -75,15 +75,6 @@ func TestFrozenBoardRoundTripsByteIdentical(t *testing.T) {
 	if err := s.Save(idx); err != nil {
 		t.Fatalf("Save the frozen board: %v (a board at the binary's own layout must be writable)", err)
 	}
-	repos, err := s.ListRepos()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range repos {
-		if err := s.SaveRepo(&repos[i]); err != nil {
-			t.Fatal(err)
-		}
-	}
 	// The epic shard's own writer. Without this pass an epic shard's bytes
 	// would be frozen only by the golden the code under test wrote itself, which is
 	// exactly the coverage this fixture exists to NOT rely on.
@@ -225,12 +216,9 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if got := meta.ExtraKeys(); !slices.Equal(got, []string{"written_by"}) {
 		t.Errorf("meta.json's unknown key must be parked too: got %v", got)
 	}
-	repos, err := s.ListRepos()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(repos) != 1 || !slices.Equal(repos[0].ExtraKeys(), []string{"last_bot_reviewed"}) {
-		t.Errorf("the repo review shard's unknown key must be parked: got %+v", repos)
+	// The layout has no repos/ shard, and a board at this layout holds none.
+	if retired, err := s.RetiredShards(); err != nil || len(retired) != 0 {
+		t.Errorf("the frozen board must hold no retired shard: %v, %v", retired, err)
 	}
 }
 

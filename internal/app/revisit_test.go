@@ -78,6 +78,13 @@ func TestRevisitEpicSignals(t *testing.T) {
 	active := mustEpic(t, a, "the active box", EpicAddOpts{Repos: []string{"o/r"}})
 	mk("live member", AddOpts{Epic: active, Lane: "ready"})
 	mustActivate(t, a, active)
+	// A STANDING box is read the same way: it is exempt from the finish-shaped
+	// signals, not from this one, which is the one freshness signal it has.
+	standingActive := mustEpic(t, a, "a standing box, active", EpicAddOpts{Repos: []string{"o/sa"}})
+	setFlag(t, a, standingActive, ptr(true), nil)
+	mustActivate(t, a, standingActive)
+	standingParked := mustEpic(t, a, "a standing box, not active", EpicAddOpts{Repos: []string{"o/sp"}})
+	setFlag(t, a, standingParked, ptr(true), nil)
 	clk.t = clk.t.AddDate(0, 0, 60)
 
 	sum, err = a.RevisitSummary(QueryOpts{}, 30)
@@ -89,6 +96,9 @@ func TestRevisitEpicSignals(t *testing.T) {
 	}
 	if has(sum.EpicStale, parked) {
 		t.Errorf("a NON-active box must never be epic_stale (parked is not forgotten); got %v", sum.EpicStale)
+	}
+	if !has(sum.EpicStale, standingActive) || has(sum.EpicStale, standingParked) {
+		t.Errorf("a standing box is epic_stale when active and untouched, and only then; got %v", sum.EpicStale)
 	}
 }
 
@@ -390,46 +400,6 @@ func TestRevisitSummaryMultiAndOverlap(t *testing.T) {
 	}
 	if !inList(sum.Stale, overlap.ID) {
 		t.Errorf("overlap task %s missing from Stale: %v", overlap.ID, sum.Stale)
-	}
-}
-
-// The unreviewed repo clock must obey an EXPLICIT -r, not just the board scope.
-// cli/scope.go clears ScopeRepo and sets Repo for an explicit -r, so a summary
-// that only tested ScopeRepo reported every repo on the board while scoping its
-// task signals — `furrow brief -r X` told you repo Y was overdue for review.
-func TestRevisitSummaryUnreviewedHonorsExplicitRepo(t *testing.T) {
-	a, clk := revisitApp()
-	if a.Cfg.ReviewStaleAfterDays <= 0 {
-		t.Skip("review staleness disabled in defaults")
-	}
-	for _, repo := range []string{"o/r", "x/y"} {
-		if _, err := a.ReviewRepo(repo, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	clk.t = clk.t.AddDate(0, 0, a.Cfg.ReviewStaleAfterDays+1)
-
-	repos := func(o QueryOpts) []string {
-		t.Helper()
-		sum, err := a.RevisitSummary(o, a.Cfg.RevisitStaleDays)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out []string
-		for _, u := range sum.Unreviewed {
-			out = append(out, u.Repo)
-		}
-		return out
-	}
-
-	if got := repos(QueryOpts{}); len(got) != 2 {
-		t.Errorf("a board-wide summary must report every stale repo, got %v", got)
-	}
-	if got := repos(QueryOpts{ScopeRepo: "o/r"}); !slices.Equal(got, []string{"o/r"}) {
-		t.Errorf("board scope: got %v, want [o/r]", got)
-	}
-	if got := repos(QueryOpts{Repo: "o/r"}); !slices.Equal(got, []string{"o/r"}) {
-		t.Errorf("explicit -r: got %v, want [o/r] — an explicit -r must scope the repo clock too", got)
 	}
 }
 

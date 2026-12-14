@@ -138,7 +138,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 	}
 
 	// Apply. One pass over the in-memory records, then each store's own write
-	// paths — Save/SaveEpic/SaveRepo rewrite only the shards whose bytes
+	// paths — Save and SaveEpic rewrite only the shards whose bytes
 	// changed, and NOTHING here touches `updated` (see the type comment).
 	prunedDeps := make(map[string]bool, len(rep.DoneDeps))
 	for _, d := range rep.DoneDeps {
@@ -185,7 +185,6 @@ type tidyStore struct {
 	saveEpic  func(*core.Epic) error
 	idx       *core.Index
 	epics     []core.Epic
-	repos     []core.RepoRecord
 	rows      []TidyUnknownKeys
 	// reindex says the apply must save idx: a task shard carries a parked key,
 	// or (hot store only) the dep prune changed one.
@@ -214,9 +213,9 @@ func (a *App) tidyStores(idx *core.Index) ([]*tidyStore, error) {
 	return []*tidyStore{hot, archived}, nil
 }
 
-// loadTidyStore reads one store's boxes, repo records and meta.json beside its
-// index, and lists every record carrying parked keys: tasks in the index's
-// order, then epics, repos, meta. dir is the store's place under the board
+// loadTidyStore reads one store's boxes and meta.json beside its index, and
+// lists every record carrying parked keys: tasks in the index's order, then
+// epics, meta. dir is the store's place under the board
 // directory, prefixed to each row's File; metaID is the id meta.json's row
 // carries.
 func loadTidyStore(s Store, idx *core.Index, dir, metaID string, saveIndex func(*core.Index) error, saveEpic func(*core.Epic) error) (*tidyStore, error) {
@@ -224,15 +223,11 @@ func loadTidyStore(s Store, idx *core.Index, dir, metaID string, saveIndex func(
 	if err != nil {
 		return nil, err
 	}
-	repos, err := s.ListRepos()
-	if err != nil {
-		return nil, err
-	}
 	meta, err := s.LoadMeta()
 	if err != nil {
 		return nil, err
 	}
-	ts := &tidyStore{store: s, saveIndex: saveIndex, saveEpic: saveEpic, idx: idx, epics: epics, repos: repos}
+	ts := &tidyStore{store: s, saveIndex: saveIndex, saveEpic: saveEpic, idx: idx, epics: epics}
 	row := func(id, file string, keys []string) bool {
 		if len(keys) == 0 {
 			return false
@@ -248,17 +243,13 @@ func loadTidyStore(s Store, idx *core.Index, dir, metaID string, saveIndex func(
 	for i := range epics {
 		row(epics[i].ID, core.EpicPath(epics[i].ID), epics[i].ExtraKeys())
 	}
-	for i := range repos {
-		row(repos[i].Repo, core.RepoRecordPath(repos[i].Repo), repos[i].ExtraKeys())
-	}
 	row(metaID, "meta.json", meta.ExtraKeys())
 	return ts, nil
 }
 
 // pruneUnknownKeys drops every parked key in the store and writes back only
 // what changed: the index when reindex says so (Save then rewrites only the
-// shards whose bytes changed), each box and repo record that carried a key,
-// and meta.json (PruneMetaExtras writes nothing for a clean one). A store with
+// shards whose bytes changed), each box that carried a key, and meta.json (PruneMetaExtras writes nothing for a clean one). A store with
 // nothing to prune writes nothing — not even a no-op Save, which would meet
 // its write gate, stamp a not-yet-existing archive/ into being, and respell
 // its misnamed shards.
@@ -276,14 +267,6 @@ func (s *tidyStore) pruneUnknownKeys() error {
 			continue
 		}
 		if err := s.saveEpic(&s.epics[i]); err != nil {
-			return err
-		}
-	}
-	for i := range s.repos {
-		if len(s.repos[i].ClearExtras()) == 0 {
-			continue
-		}
-		if err := s.store.SaveRepo(&s.repos[i]); err != nil {
 			return err
 		}
 	}

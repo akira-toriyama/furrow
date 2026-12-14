@@ -42,7 +42,6 @@ func TestSchemaVersionConstMatchesCoreSchemaVersion(t *testing.T) {
 	}{
 		{"task", schema.TaskV2},
 		{"meta", schema.MetaV2},
-		{"repo", schema.RepoV1},
 		{"epic", schema.EpicV2},
 	}
 

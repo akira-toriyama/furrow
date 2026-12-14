@@ -415,7 +415,7 @@ func TestShardKindOf(t *testing.T) {
 		{".furrow/tasks/t-k3m9p.json", core.ShardTask, true},
 		{".furrow/archive/tasks/t-k3m9p.json", core.ShardTask, true},
 		{".furrow/epics/e-k3m9.json", core.ShardEpic, true},
-		{".furrow/repos/akira-toriyama__furrow.json", core.ShardRepo, true},
+		{".furrow/repos/akira-toriyama__furrow.json", 0, false}, // a kind v13 dropped
 		{".furrow/meta.json", 0, false},
 		{".furrow/archive/meta.json", 0, false},
 		{".furrow/bodies/t-k3m9p.md", 0, false},
@@ -585,69 +585,6 @@ func TestResolveShardConflictsNamesACancelledContext(t *testing.T) {
 	}
 	if err := r.AbortRebase(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Two clones each make the FIRST review of the same repo — one human, one
-// agent — so both create the record, each with the other stamp at null. The
-// merge must carry both: refusing it left both clones unable to sync, since
-// `review` can only press "now" and neither could take the other's value.
-func TestSyncMergesBothSidesFirstReviewOfARepo(t *testing.T) {
-	t.Parallel()
-	_, cloneA, cloneB := setupClones(t)
-	t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
-	if _, err := boardAt(t, cloneA, t1).ReviewRepo("me/z", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := boardAt(t, cloneB, t1.Add(time.Second)).ReviewRepo("me/z", true); err != nil {
-		t.Fatal(err)
-	}
-	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
-	if err != nil {
-		t.Fatalf("two first reviews of one repo must merge: %v", err)
-	}
-	if !p.Pushed || len(p.MergedShards) != 1 || p.MergedShards[0] != ".furrow/repos/me__z.json" {
-		t.Errorf("progress = %+v; want the repo record pushed as a merged shard", p)
-	}
-	rec, ok, err := openBoard(t, cloneB).Store.LoadRepo("me/z")
-	if err != nil || !ok {
-		t.Fatalf("record after merge: ok=%v err=%v", ok, err)
-	}
-	if rec.LastReviewed == nil || !rec.LastReviewed.Equal(t1) || rec.LastAgentReviewed == nil || !rec.LastAgentReviewed.Equal(t1.Add(time.Second)) {
-		t.Errorf("merged record = %+v; want both stamps", rec)
-	}
-}
-
-// Both clones review the same task: a review changes no content, so two of
-// them are one review — the later — and never a conflict.
-func TestSyncMergesConcurrentReviewsOfATask(t *testing.T) {
-	t.Parallel()
-	_, cloneA, cloneB, id, t1, t2 := mergeClones(t)
-	if _, err := boardAt(t, cloneA, t1).ReviewTask(id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := boardAt(t, cloneB, t2).ReviewTask(id); err != nil {
-		t.Fatal(err)
-	}
-	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
-	if err != nil {
-		t.Fatalf("two reviews of one task must merge: %v", err)
-	}
-	if !p.Pushed || len(p.MergedShards) != 1 {
-		t.Errorf("progress = %+v; want the task pushed as a merged shard", p)
-	}
-	got, _, err := openBoard(t, cloneB).Get(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Reviewed == nil || !got.Reviewed.Equal(t2) {
-		t.Errorf("reviewed = %v; want the later review %s", got.Reviewed, t2)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,15 @@ func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
 	}
 	if len(p.Switches) != 0 {
 		t.Errorf("the upgrade's own push reported switches: %+v", p.Switches)
+	}
+	// The same push carries the removal of the shard kind v13 dropped: left
+	// out of the commit, the deleted repos/ file would sit in this checkout
+	// as a change no sync ever publishes, and stay on every other machine.
+	if left := gittest.RunGit(t, git, cloneA, "ls-tree", "-r", "--name-only", "@{upstream}", "--", DirName+"/repos"); strings.TrimSpace(left) != "" {
+		t.Errorf("upstream still holds repos/ after the upgrade was synced:\n%s", left)
+	}
+	if dirty := gittest.RunGit(t, git, cloneA, "status", "--porcelain"); strings.TrimSpace(dirty) != "" {
+		t.Errorf("the sync left the checkout dirty:\n%s", dirty)
 	}
 
 	if _, _, err := a.EpicDeactivate("e-frzn1", ""); err != nil {

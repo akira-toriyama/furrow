@@ -1,11 +1,8 @@
 package app
 
 import (
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
@@ -29,21 +26,5 @@ func TestEpicActivateFoldsRepoCase(t *testing.T) {
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindEpicActiveClash {
 		t.Fatalf("activating o/r beside active O/R = %v; want epic-active-clash", err)
-	}
-}
-
-// The repo-review clock matches a scope spelled in another case.
-func TestUnreviewedReposFoldCase(t *testing.T) {
-	a, _ := newAppWith(withCfg(func(c *config.Config) { c.ReviewStaleAfterDays = 1 }))
-	if _, err := a.ReviewRepo("o/r", false); err != nil {
-		t.Fatal(err)
-	}
-	later := a.Clock.Now().Add(72 * time.Hour)
-	got, err := a.unreviewedRepos(QueryOpts{Repo: "O/R"}, later)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || !strings.EqualFold(got[0].Repo, "o/r") {
-		t.Errorf("unreviewed under -r O/R = %+v; want the o/r record", got)
 	}
 }

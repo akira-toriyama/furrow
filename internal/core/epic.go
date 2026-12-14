@@ -103,9 +103,9 @@ type Epic struct {
 	// finish: revisit's epic_all_done (every deposit consumed is this box's
 	// HEALTHY state, not "consider closing"), epic_dep_done (an always-on box
 	// has no "turn to open"), and epic_stuck (handing out nothing while
-	// deposits await triage or sit parked is an inbox's OTHER resting state). The review
-	// cadence (epic_review_due) is its replacement signal, and furrow still
-	// never auto-closes anything.
+	// deposits await triage or sit parked is an inbox's OTHER resting state).
+	// It keeps epic_stale, which reads `active` and `updated` and nothing
+	// else, and furrow still never auto-closes anything.
 	// Which boxes get the flag is an operating convention (the operator's
 	// reserved-epics doc), not furrow's: furrow stays name-independent.
 	Standing bool `json:"standing"`
@@ -119,19 +119,6 @@ type Epic struct {
 	// TASKS it surfaces. It shows and never opens: `furrow next` still hands out
 	// work, and which box is "the focus" stays the human's declaration.
 	Pinned bool `json:"pinned"`
-
-	// Reviewed is when a human last re-assessed this box's CONTENTS (schema v9)
-	// — Task.Reviewed's box-level twin, stamped by `furrow review <epic-ref>`
-	// and deliberately separate from Updated (a review changes no content, so
-	// bumping Updated would wrongly reset staleness). It exists for the STANDING
-	// box: exempted from the finish-shaped nags, such a box is where a task's
-	// premise quietly rots (a ready task whose tool was removed weeks ago), so
-	// revisit's epic_review_due fires when a standing box's last review is older
-	// than [review].stale_after_days — the same single clock the per-repo review
-	// nudge reads, never a second one. Like that nudge, nil (never reviewed)
-	// stays QUIET: the cadence is opted into by the first review. omitempty, so
-	// a board that reviews no boxes rewrites no shards.
-	Reviewed *time.Time `json:"reviewed,omitempty"`
 
 	// Anchor is the box's own calendar day (schema v11) — the event, the
 	// release, the deadline every derived date counts back from — as a bare

@@ -48,6 +48,13 @@ import (
 //     box's body, and `upgrade` carries the newest one into the field. A
 //     binary that preserved the key would go on reading bodies, and name as
 //     previous a box other than the one this furrow names.
+//   - the review record is gone: a task's `reviewed`, an epic's `reviewed`
+//     and the repos/ shards (`last_reviewed`, `last_agent_reviewed`), with
+//     `furrow review`, `[review]`, revisit's epic_review_due and the
+//     `unreviewed` count that read them. `upgrade` drops the keys, removes
+//     repos/ and reports how many held a stamp. A binary that preserved the
+//     keys would go on writing `"reviewed": null` into every task shard and
+//     answering `-q reviewed:` from a clock nothing sets any more.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -155,8 +162,8 @@ type Meta struct {
 
 // CheckSchemaVersion is the NEWER-board half of the version gate: it rejects a
 // board whose meta.json declares a layout this binary does not know. It guards
-// against MISREADING such a board — a v3-only binary would happily load a v4
-// shard and then act as if `reviewed` did not exist. (It no longer guards against
+// against MISREADING such a board — a v9-only binary would happily load a v10
+// shard and then act as if `repeat` did not exist. (It no longer guards against
 // DESTROYING the fields it doesn't know: passthrough.go now preserves those. But
 // preserving is not understanding, which is exactly why this gate stays.) The
 // CLI surfaces it as exit 3 (internal — the fix is updating the binary, not
@@ -304,12 +311,7 @@ type Task struct {
 	Created   time.Time       `json:"created"`
 	Updated   time.Time       `json:"updated"`
 	Closed    *time.Time      `json:"closed"` // nil (-> null) while open; stamped by the DONE lane alone (parked lanes are terminal and leave it nil)
-	// Reviewed is when a human last reviewed this task (a `furrow review <id>`
-	// stamp), tracked SEPARATELY from Updated: reviewing changes no content, so
-	// it must not bump `updated` and disturb staleness/`--sort updated`. A
-	// pointer so "never reviewed" serializes to explicit null, like Closed.
-	Reviewed *time.Time `json:"reviewed"`
-	Body     string     `json:"body"` // relative path, e.g. "bodies/t-0042.md"
+	Body      string          `json:"body"`   // relative path, e.g. "bodies/t-0042.md"
 
 	// Epic is the box this task belongs to (an Epic id, e.g. "e-k3m9"), 0..1.
 	// Membership, not a relationship: a task is worked as part of ONE box, which
@@ -337,7 +339,7 @@ type Task struct {
 	// A date-only input is bound to the END of that day by the write path, so the
 	// day itself never starts out overdue.
 	//
-	// A pointer, and omitempty rather than the explicit null Closed/Reviewed write:
+	// A pointer, and omitempty rather than the explicit null Closed writes:
 	// a due date is the rare exception, so a dateless task's shard keeps its exact
 	// pre-v8 bytes and no board rewrites on upgrade. lint reads it board-wide
 	// (due-overdue) and brief leads with it, which is why v8 is a bump
@@ -452,7 +454,6 @@ func CloneTask(t Task) Task {
 	t.Value = cloneInt(t.Value)
 	t.Effort = cloneInt(t.Effort)
 	t.Closed = cloneTime(t.Closed)
-	t.Reviewed = cloneTime(t.Reviewed)
 	t.Due = cloneTime(t.Due)
 	t.RepeatAnchor = cloneTime(t.RepeatAnchor)
 	t.extras = cloneExtras(t.extras)

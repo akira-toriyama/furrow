@@ -30,8 +30,6 @@ echo "→ schema drift guard"
 echo "  task schema matches docs/schema/furrow.task.v2.json"
 "$BIN" schema meta | diff -u docs/schema/furrow.meta.v2.json -
 echo "  meta schema matches docs/schema/furrow.meta.v2.json"
-"$BIN" schema repo | diff -u docs/schema/furrow.repo.v1.json -
-echo "  repo schema matches docs/schema/furrow.repo.v1.json"
 "$BIN" schema epic | diff -u docs/schema/furrow.epic.v2.json -
 echo "  epic schema matches docs/schema/furrow.epic.v2.json"
 

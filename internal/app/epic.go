@@ -14,7 +14,7 @@ import (
 )
 
 // The epic entity's app layer: the single mutation funnel for boxes, shaped like
-// repo.go/review.go. Every edit to an existing box goes through
+// repo.go. Every edit to an existing box goes through
 // mutateEpicStamping (via mutateEpic / mutateEpicProse) so the `updated` stamp
 // and the store call live in one place.
 

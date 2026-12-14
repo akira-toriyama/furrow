@@ -324,7 +324,7 @@ func newDoneCmd() *cobra.Command {
 			"it was handed on to. The occurrence is born in the default lane with\n" +
 			"the body and checklist copied (boxes unchecked, the body as it stood before\n" +
 			"this close's --note) under a `previous: [[id]]` line, inheriting everything\n" +
-			"but what the close settled (closed, reviewed), what the rule computes\n" +
+			"but what the close settled (closed), what the rule computes\n" +
 			"(due), this run's deps and its position — the epic included, whatever\n" +
 			"state that box is in. Its due is the first occurrence after what the close\n" +
 			"SETTLES: for a bare-date series the whole board-calendar day of the later\n" +

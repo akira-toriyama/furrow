@@ -19,10 +19,10 @@ type Store interface {
 	// so `furrow add` works in a fresh repo; the layout version is LoadMeta's.
 	// A board that does not declare this binary's layout is refused
 	// (CheckReadable), older as well as newer — by this and by every other
-	// load of a shard (LoadEpic, LoadEpics, LoadRepo, ListRepos).
+	// load of a shard (LoadEpic, LoadEpics).
 	Load() (*Index, error)
 	// ForUpgrade returns this store with the older-board read refusal off, for
-	// `furrow upgrade` alone: its loads (tasks, epics, repos) answer on a board
+	// `furrow upgrade` alone: its loads (tasks, epics) answer on a board
 	// below this binary's layout, in that layout's shape, which only the
 	// upgrade's conversion may read. A newer board is still refused, and writes
 	// are gated as ever.
@@ -149,18 +149,6 @@ type Store interface {
 	// retired to the archive store, which this port does not see.
 	NextID() (string, error)
 
-	// LoadRepo returns the review record for an owner/repo, or ok=false when the
-	// repo has never been reviewed (no shard yet). One shard per repo under
-	// repos/, the per-repo twin of a task shard.
-	LoadRepo(repo string) (rec *RepoRecord, ok bool, err error)
-	// SaveRepo writes one repo review shard (via core.MarshalRepo), atomically
-	// and only when its bytes changed — the repos/ twin of a task Save.
-	SaveRepo(rec *RepoRecord) error
-	// ListRepos returns every repo review record, sorted by Repo. A store that
-	// has never recorded a review yields nil, not an error (the repos/ dir may
-	// not exist), so the staleness nudge works on a board that never reviewed.
-	ListRepos() ([]RepoRecord, error)
-
 	// LoadEpic returns one epic by id, or ok=false when no shard exists. The
 	// per-epic twin of loading a task shard.
 	LoadEpic(id string) (e *Epic, ok bool, err error)
@@ -169,9 +157,9 @@ type Store interface {
 	// legitimate state, not a broken one.
 	LoadEpics() ([]Epic, error)
 	// SaveEpic writes one epic shard (via core.MarshalEpic), atomically and only
-	// when its bytes changed — the epics/ twin of SaveRepo, and like it, gated on
-	// the board's layout version: an outdated board takes no write of any shard
-	// kind, or a stale board could still be mutated through its newest entity.
+	// when its bytes changed — the epics/ twin of a task Save, and like it gated
+	// on the board's layout version: an outdated board takes no write of any
+	// shard kind, or a stale board could still be mutated through its epics.
 	SaveEpic(e *Epic) error
 	// DeleteEpic removes one epic shard (epics/<id>.json). Absent is not an
 	// error (mirrors DeleteBody), so a re-run after a partial `furrow epic rm`
@@ -183,19 +171,27 @@ type Store interface {
 	// twin of ListTaskIDs. No lint compares them with the ids the shards carry
 	// (shard-misnamed is the task shards' check only).
 	ListEpicIDs() ([]string, error)
-	// StaleEpicShards and StaleRepoShards name the epics (by id) and the repo
-	// records (by owner/repo) whose stored shard is not the bytes MarshalEpic /
-	// MarshalRepo writes for the record it decodes to: an older layout's shape
-	// (a key that has since become required is absent), or a hand edit. A task
-	// shard in that state is rewritten by ANY Save; an epic or repo shard only
-	// by a write to that very record, so `furrow upgrade` asks here — once for
+	// StaleEpicShards names the epics (by id) whose stored shard is not the
+	// bytes MarshalEpic writes for the record it decodes to: an older layout's
+	// shape (a key that has since become required is absent), or a hand edit.
+	// A task shard in that state is rewritten by ANY Save; an epic shard only
+	// by a write to that very epic, so `furrow upgrade` asks here — once for
 	// its preview's count, once for the set its apply re-saves. Read-only and
-	// sorted. A shard whose filename and content disagree about its identity is
-	// left out: re-saving it would write a second file, and no lint names that
-	// state for an epic or repo shard, so it stays as found. A store that keeps
+	// sorted. A shard whose filename and content disagree about its id is left
+	// out: re-saving it would write a second file, and no lint names that
+	// state for an epic shard, so it stays as found. A store that keeps
 	// records rather than bytes has none.
 	StaleEpicShards() ([]string, error)
-	StaleRepoShards() ([]string, error)
+	// RetiredShards names the files of a shard kind this layout no longer has
+	// — today repos/*.json, the per-repo review records v13 dropped — by
+	// store-relative path, sorted, and RemoveRetiredShards deletes them and
+	// reports how many went. Only `furrow upgrade` calls either: the preview
+	// counts with the first, the apply runs the second. Nothing decodes the
+	// files, so one that no longer parses is removed like the rest. A store
+	// that never held such a file has none. The removal is a write, gated
+	// like every other.
+	RetiredShards() ([]string, error)
+	RemoveRetiredShards() (int, error)
 	// NextEpicID returns a fresh, random, collision-resistant epic id (e.g.
 	// "e-k3m9"): the epic prefix plus the same random Crockford-base32 suffix
 	// NextID uses. Separate from NextID because the PREFIX is what tells an id's

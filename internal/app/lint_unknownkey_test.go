@@ -12,7 +12,7 @@ import (
 // All THREE machine-written file kinds park unknown top-level keys now — and all
 // three had to flip their published schema to additionalProperties:true to stay
 // honest about that. That flip removed the ONLY thing that ever rejected a typo in
-// a repo review shard or in meta.json. So lint has to cover all three, or the
+// an epic shard or in meta.json. So lint has to cover all three, or the
 // data-preservation fix ships a detection regression: nothing ever deletes an
 // extra, so a key no tool reports is a key wrong forever.
 func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
@@ -25,7 +25,8 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ReviewRepo("owner/app", false); err != nil {
+	box, err := a.EpicAdd("a box", EpicAddOpts{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got := problemsWithCode(mustLint(t, a), "unknown-shard-key"); len(got) != 0 {
@@ -48,7 +49,7 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	}
 	root := filepath.Join(dir, DirName)
 	plant(filepath.Join(root, core.TaskPath(task.ID)), `"lables"`, `["typo"]`)
-	plant(filepath.Join(root, core.RepoRecordPath("owner/app")), `"cadence_days"`, `14`)
+	plant(filepath.Join(root, core.EpicPath(box.ID)), `"cadence_days"`, `14`)
 	plant(filepath.Join(root, "meta.json"), `"min_reader"`, `3`)
 
 	found := problemsWithCode(mustLint(t, a), "unknown-shard-key")
@@ -59,9 +60,9 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	}
 	got := byID(found)
 	for id, wantKey := range map[string]string{
-		task.ID:     "lables",       // a task shard: a hand-edit typo, blamed on the task id
-		"owner/app": "cadence_days", // a repo review shard: a newer furrow's unbumped field
-		"meta":      "min_reader",   // meta.json, which belongs to no task
+		task.ID: "lables",       // a task shard: a hand-edit typo, blamed on the task id
+		box.ID:  "cadence_days", // an epic shard: a newer furrow's unbumped field
+		"meta":  "min_reader",   // meta.json, which belongs to no task
 	} {
 		p, ok := got[id]
 		if !ok {
@@ -87,10 +88,9 @@ func TestLintWarnsUnknownKeysInArchiveStore(t *testing.T) {
 
 	got := byID(problemsWithCode(mustLint(t, a), "unknown-shard-key"))
 	for id, want := range map[string]string{
-		taskID:      "task shard archive/tasks/" + taskID + ".json carries 1 key(s) this furrow does not know (parent)",
-		epicID:      "epic shard archive/epics/" + epicID + ".json carries 1 key(s) this furrow does not know (sprint)",
-		"owner/app": "repo review shard archive/repos/owner__app.json carries 1 key(s) this furrow does not know (cadence_days)",
-		"archive":   "archive/meta.json carries 1 key(s) this furrow does not know (min_reader)",
+		taskID:    "task shard archive/tasks/" + taskID + ".json carries 1 key(s) this furrow does not know (parent)",
+		epicID:    "epic shard archive/epics/" + epicID + ".json carries 1 key(s) this furrow does not know (sprint)",
+		"archive": "archive/meta.json carries 1 key(s) this furrow does not know (min_reader)",
 	} {
 		p, ok := got[id]
 		if !ok {
@@ -101,7 +101,7 @@ func TestLintWarnsUnknownKeysInArchiveStore(t *testing.T) {
 			t.Errorf("the %q warning = %q, want it to open %q and point at `furrow tidy --unknown-keys`", id, p.Msg, want)
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("want exactly 4 unknown-shard-key findings (one per record kind in archive/), got %d: %v", len(got), got)
+	if len(got) != 3 {
+		t.Errorf("want exactly 3 unknown-shard-key findings (one per record kind in archive/), got %d: %v", len(got), got)
 	}
 }
