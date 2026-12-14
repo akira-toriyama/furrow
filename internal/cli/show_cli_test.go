@@ -89,10 +89,17 @@ func TestShowNDJSONIsOneLine(t *testing.T) {
 // A second id is bad usage, and the refusal names the read that does take
 // several — with the caller's own ids in it, so the retry is a paste. Nothing
 // is read: one found id out of two would otherwise look like an answer.
+//
+// The read it names must return EVERY id it was given, whatever `ls` hides by
+// default: here one task is outside the board's repo scope and one is closed.
+// A change to ls's defaults that drops either fails this test until the hint
+// (showManyHint) names the flag that brings it back.
 func TestShowRefusesASecondID(t *testing.T) {
 	initStore(t)
-	a := addTask(t, "task a")
-	b := addTask(t, "task b")
+	a := addTask(t, "task a", "-r", "o/a")
+	b := addTask(t, "task b", "-r", "o/b")
+	mustRun(t, "done", b)
+	mustRun(t, "config", "set", "default_repo", "o/a")
 
 	for _, flags := range [][]string{{"--json"}, {"--ndjson"}, {}} {
 		fe, out := runErr(t, append(append(flags, "show"), a, b)...)
@@ -102,14 +109,16 @@ func TestShowRefusesASecondID(t *testing.T) {
 		if out != "" {
 			t.Errorf("%v: a refused show prints nothing on stdout, got:\n%s", flags, out)
 		}
-		if want := "furrow ls -q 'id:" + a + "," + b + "' --json"; !strings.Contains(fe.Msg, want) {
-			t.Errorf("the refusal should name %q, got %q", want, fe.Msg)
+		if !strings.Contains(fe.Msg, "`"+showManyHint([]string{a, b})+"`") {
+			t.Errorf("the refusal should name %q, got %q", showManyHint([]string{a, b}), fe.Msg)
 		}
 	}
-	// The read it names is real, and answers with both rows.
-	out := mustRun(t, "--json", "ls", "-q", "id:"+a+","+b)
-	if got := jsonIDs(t, out); len(got) != 2 {
-		t.Errorf("ls -q 'id:a,b' should return both rows, got %v", got)
+	// The read it names is real: run it as spelled (the quotes are the
+	// shell's) and both rows come back.
+	hint := strings.Fields(strings.ReplaceAll(strings.TrimPrefix(showManyHint([]string{a, b}), "furrow "), "'", ""))
+	stdout, _, code := runSplit(t, hint...)
+	if got := jsonIDs(t, stdout); code != 0 || len(got) != 2 {
+		t.Errorf("%v should return both rows, got %v (exit %d)", hint, got, code)
 	}
 
 	if fe, _ := runErr(t, "show"); fe == nil || fe.Code != core.CodeValidation {

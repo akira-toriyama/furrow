@@ -45,7 +45,7 @@ func TestSetDueWithRepeatReanchorsTheSeries(t *testing.T) {
 func TestLsUnknownAllFlagNamesTheEscapes(t *testing.T) {
 	initStore(t)
 	fe, _ := runErr(t, "ls", "--all")
-	if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "-n 0") || !strings.Contains(fe.Msg, "-r ''") {
-		t.Fatalf("want exit 2 naming -n 0 and -r '', got %+v", fe)
+	if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "-n 0") || !strings.Contains(fe.Msg, "--all-repos") {
+		t.Fatalf("want exit 2 naming -n 0 and --all-repos, got %+v", fe)
 	}
 }

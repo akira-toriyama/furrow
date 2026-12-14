@@ -92,7 +92,7 @@ func TestEpicSearchHumanTable(t *testing.T) {
 }
 
 // The board's repo scope applies as on `epic ls`, the hits it hid are counted
-// on stderr with the escape, and -r "" reads the whole board with no note.
+// on stderr with the escape, and --all-repos reads the whole board with no note.
 func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	_, _ = pointerRepoLayout(t)
 	mustRun(t, "epic", "add", "demo otter", "-r", "me/demo")
@@ -103,16 +103,16 @@ func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	if !strings.Contains(so, "demo otter") || strings.Contains(so, "other otter") {
 		t.Errorf("the scope must keep the in-scope hit only:\n%s", so)
 	}
-	if !strings.Contains(se, "1 epic(s) outside me/demo hidden") || !strings.Contains(se, "-r ''") {
-		t.Errorf("stderr should count the hidden hit (not the hidden epics) with the -r '' escape, got:\n%s", se)
+	if !strings.Contains(se, "1 epic(s) outside me/demo hidden") || !strings.Contains(se, "--all-repos") {
+		t.Errorf("stderr should count the hidden hit (not the hidden epics) with the --all-repos escape, got:\n%s", se)
 	}
 
-	so, se = mustSplit(t, "epic", "search", "otter", "-r", "")
+	so, se = mustSplit(t, "epic", "search", "otter", "--all-repos")
 	if !strings.Contains(so, "demo otter") || !strings.Contains(so, "other otter") {
-		t.Errorf("-r '' should search the whole board:\n%s", so)
+		t.Errorf("--all-repos should search the whole board:\n%s", so)
 	}
 	if se != "" {
-		t.Errorf("-r '' hides nothing, so stderr stays empty, got:\n%s", se)
+		t.Errorf("--all-repos hides nothing, so stderr stays empty, got:\n%s", se)
 	}
 
 	// Scoped, with every hit in scope: no note, not a note counting 0.
@@ -206,7 +206,7 @@ func TestEpicSearchRefusalsExit2(t *testing.T) {
 }
 
 // A second -r is refused with a remedy the command can run: -q's OR where the
-// command has -q, -r "" where it has none — the -q remedy on a read without -q
+// command has -q, --all-repos where it has none — the -q remedy on a read without -q
 // was exit 2 again.
 func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 	initStore(t)
@@ -215,9 +215,9 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 		want string
 	}{
 		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "-q 'repo:o/a,o/b'"},
-		{[]string{"brief", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
-		{[]string{"epic", "ls", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
-		{[]string{"epic", "search", "x", "-r", "o/a", "-r", "o/b"}, "-r '' reads the whole board"},
+		{[]string{"brief", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
+		{[]string{"epic", "ls", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
+		{[]string{"epic", "search", "x", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.want) {

@@ -91,7 +91,7 @@ func TestLsArchivedListsRetired(t *testing.T) {
 	id := archiveOne(t, "retired task")
 	live := addTask(t, "live task")
 
-	out, code := run(t, "--json", "ls", "-r", "")
+	out, code := run(t, "--json", "ls", "--all-repos")
 	if code != 0 {
 		t.Fatalf("ls exit=%d:\n%s", code, out)
 	}
@@ -102,7 +102,7 @@ func TestLsArchivedListsRetired(t *testing.T) {
 		t.Errorf("hot ls should include the live task:\n%s", out)
 	}
 
-	out, code = run(t, "--json", "ls", "--archived", "-r", "")
+	out, code = run(t, "--json", "ls", "--archived", "--all-repos")
 	if code != 0 {
 		t.Fatalf("ls --archived exit=%d:\n%s", code, out)
 	}
@@ -118,7 +118,7 @@ func TestLsArchivedEmptyWhenNothingArchived(t *testing.T) {
 	initStore(t)
 	addTask(t, "live only")
 
-	out, code := run(t, "--json", "ls", "--archived", "-r", "")
+	out, code := run(t, "--json", "ls", "--archived", "--all-repos")
 	if code != 0 {
 		t.Fatalf("ls --archived on a never-archived board should exit 0, got %d:\n%s", code, out)
 	}

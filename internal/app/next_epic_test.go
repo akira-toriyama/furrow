@@ -194,7 +194,7 @@ func TestNextEpicScopePerRepo(t *testing.T) {
 	}
 
 	// Board-wide: both repos' active boxes, unioned — a cross-repo listing has
-	// no single focus to pick, and erroring would make `-r ''` useless.
+	// no single focus to pick, and erroring would make `--all-repos` useless.
 	got, err = a.Next(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)

@@ -176,7 +176,7 @@ func newEpicLsCmd() *cobra.Command {
 			"then closed (with --all). The board's repo scope applies exactly as on the\n" +
 			"task reads: inside a scoped checkout a bare `epic ls` lists this repo's\n" +
 			"boxes (the population `furrow brief`'s epic header draws from), an explicit\n" +
-			"-r overrides it, and -r '' is the whole-board escape — with a stderr note\n" +
+			"-r overrides it, and --all-repos reads the whole board — with a stderr note\n" +
 			"whenever the scope hid boxes. -l is the task reads' tag filter (comma = OR,\n" +
 			"repeatable unions).",
 		Args: cobra.NoArgs,
@@ -211,7 +211,7 @@ func newEpicLsCmd() *cobra.Command {
 				u := o
 				u.Repo = ""
 				if board, err := a.EpicList(u); err == nil && len(board) > len(matched) {
-					fmt.Fprintf(errOut, "note: %d box(es) outside %s hidden — furrow epic ls -r ''\n", len(board)-len(matched), repo)
+					fmt.Fprintf(errOut, "note: %d box(es) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
 				}
 			}
 			hintCapped(len(items), f.limit, "", func() (int, error) { return len(matched), nil })
@@ -306,19 +306,19 @@ func newEpicSearchCmd() *cobra.Command {
 			"spellings in one read.\n\n" +
 			"Labels and repos are not searched: -l and -r filter on them, and the\n" +
 			"board's repo scope applies as on `epic ls` — a bare `epic search` reads\n" +
-			"this repo's epics, -r '' reads the whole board, and a stderr note counts\n" +
-			"the hits the scope hid. -e reads only the epic it names, resolved as\n" +
+			"this repo's epics, --all-repos reads the whole board, and a stderr note\n" +
+			"counts the hits the scope hid. -e reads only the epic it names, resolved as\n" +
 			"`epic show` resolves one; repeat it to read several.\n\n" +
 			"A second note counts the tasks that also hold the term, over the whole\n" +
-			"hot board under -l alone (`furrow search ... -r ''`). -e, which names the\n" +
-			"epics the reader asks about, leaves it out. Neither `search` nor `epic\n" +
+			"hot board under -l alone (`furrow search ... --all-repos`). -e, which names\n" +
+			"the epics the reader asks about, leaves it out. Neither `search` nor `epic\n" +
 			"search` reads an asset (a file `furrow attach` copied into\n" +
 			".furrow/bodies/assets/), even a text file, and no note counts one.",
 		Example: "  furrow epic search handover\n" +
-			"  furrow epic search --regex 'handover|hand-off' -r ''   # both spellings, whole board\n" +
-			"  furrow epic search origin= --json                       # a meta key, as key=value\n" +
-			"  furrow epic search handover --all-matches               # each hit's matches, under their headings\n" +
-			"  furrow epic search sync -e e-k3m9p                       # only that epic",
+			"  furrow epic search --regex 'handover|hand-off' --all-repos   # both spellings, whole board\n" +
+			"  furrow epic search origin= --json                             # a meta key, as key=value\n" +
+			"  furrow epic search handover --all-matches                     # each hit's matches, under their headings\n" +
+			"  furrow epic search sync -e e-k3m9p                            # only that epic",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -364,7 +364,7 @@ func newEpicSearchCmd() *cobra.Command {
 				u := o
 				u.Repo, u.AllMatches = "", false
 				if board, err := run.CountEpics(u); err == nil && board > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... -r ''\n", board-len(matched), repo)
+					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... --all-repos\n", board-len(matched), repo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })
@@ -431,7 +431,7 @@ func newEpicSetCmd() *cobra.Command {
 			"day again is a no-op. --clear-anchor drops the day; followers keep their\n" +
 			"pointer, are named in the envelope's anchor.followers and warned by lint\n" +
 			"(anchor-unset) until they are re-pointed or cleared (`furrow set -q\n" +
-			"'follows:<epic>' -r '' --clear-follows --yes`). The derivation itself is\n" +
+			"'follows:<epic>' --all-repos --clear-follows --yes`). The derivation itself is\n" +
 			"never stored: a due stays one absolute instant, and `show` prints a\n" +
 			"follower's D-N against the box's day.\n\n" +
 			"--successor <epic> declares the box to open AFTER this one closes — the\n" +

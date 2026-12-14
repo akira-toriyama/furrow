@@ -231,7 +231,7 @@ func TestSetAnchorRefusals(t *testing.T) {
 	if fe == nil || fe.Code != 2 {
 		t.Fatalf("batch with an undated id: %v", fe)
 	}
-	preview := mustRun(t, "set", "-q", "epic:"+epic, "-r", "", "--follows", epic)
+	preview := mustRun(t, "set", "-q", "epic:"+epic, "--all-repos", "--follows", epic)
 	if !strings.Contains(preview, "would set 0 of") || !strings.Contains(preview, fresh+"  [inbox] fresh  refused") ||
 		!strings.Contains(preview, repeating+"  [inbox] weekly  due 2026-10-05 23:59  refused  repeats") ||
 		!strings.Contains(preview, "refused "+fresh+": 1 of 6 task(s) carry no due to follow the anchor with") ||
@@ -265,7 +265,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 	if strings.Join(envs[0].Changed, ",") != "follows" || envs[0].After.Due == "" {
 		t.Errorf("clear-follows envelope = %+v", envs[0])
 	}
-	if ls := mustRun(t, "ls", "-q", "follows:"+epic, "-r", "", "-n", "0"); strings.Contains(ls, follower) || strings.Contains(ls, cross) {
+	if ls := mustRun(t, "ls", "-q", "follows:"+epic, "--all-repos", "-n", "0"); strings.Contains(ls, follower) || strings.Contains(ls, cross) {
 		t.Errorf("both pointers should be gone:\n%s", ls)
 	}
 }
@@ -276,7 +276,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 func TestAnchorSelectorsAndRows(t *testing.T) {
 	epic, follower, cross, fixed, done := anchorBoard(t)
 	mustRun(t, "epic", "activate", epic)
-	following := mustRun(t, "ls", "-q", "follows:"+epic, "-r", "", "-n", "0")
+	following := mustRun(t, "ls", "-q", "follows:"+epic, "--all-repos", "-n", "0")
 	for _, id := range []string{follower, cross, done} {
 		if !strings.Contains(following, id) {
 			t.Errorf("follows:%s lacks %s:\n%s", epic, id, following)
@@ -287,17 +287,17 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 	}
 	// The drill's exact miss (t-5mcm): a unique title substring resolves as -e
 	// resolves it — the same rows, not 0 rows at exit 0.
-	if bySub := mustRun(t, "ls", "-q", "follows:会場", "-r", "", "-n", "0"); bySub != following {
+	if bySub := mustRun(t, "ls", "-q", "follows:会場", "--all-repos", "-n", "0"); bySub != following {
 		t.Errorf("follows:会場 should list what follows:%s lists:\n%s\n---\n%s", epic, bySub, following)
 	}
 	if fe, _ := runErr(t, "ls", "-q", "follows:e-nope0"); fe == nil || fe.Code != 2 || fe.Kind != "epic-not-found" || len(fe.Candidates) == 0 {
 		t.Errorf("follows: on an unknown box is exit 2 epic-not-found with candidates: %+v", fe)
 	}
-	fixedRows := mustRun(t, "ls", "-q", "has:due no:follows", "-r", "", "-n", "0")
+	fixedRows := mustRun(t, "ls", "-q", "has:due no:follows", "--all-repos", "-n", "0")
 	if !strings.Contains(fixedRows, fixed) || strings.Contains(fixedRows, follower) {
 		t.Errorf("has:due no:follows is the fixed side:\n%s", fixedRows)
 	}
-	if rows := mustRun(t, "ls", "-q", "has:follows", "-r", "", "-n", "0"); !strings.Contains(rows, cross) || strings.Contains(rows, fixed) {
+	if rows := mustRun(t, "ls", "-q", "has:follows", "--all-repos", "-n", "0"); !strings.Contains(rows, cross) || strings.Contains(rows, fixed) {
 		t.Errorf("has:follows:\n%s", rows)
 	}
 	if fe, _ := runErr(t, "ls", "-q", "follows:>=2026"); fe == nil || fe.Code != 2 {
@@ -439,16 +439,16 @@ func TestSetSelectAnchorUndatedBoxPreviewsRefusedRows(t *testing.T) {
 	repeating := addTask(t, "weekly", "-e", box, "--due", "2026-10-05", "--repeat", "weekly")
 	addTask(t, "plain", "-e", box, "--due", "2026-10-06")
 
-	out, code := run(t, "set", "-q", "has:repeat", "-r", "", "--follows", box)
+	out, code := run(t, "set", "-q", "has:repeat", "--all-repos", "--follows", box)
 	if code != 0 || !strings.Contains(out, "would set 0 of 1") || !strings.Contains(out, repeating+"  [inbox] weekly  due 2026-10-05 23:59  refused") {
 		t.Errorf("preview exit %d must mark the repeating row:\n%s", code, out)
 	}
-	fe, _ := runErr(t, "set", "-q", "has:repeat", "-r", "", "--follows", box, "--yes")
+	fe, _ := runErr(t, "set", "-q", "has:repeat", "--all-repos", "--follows", box, "--yes")
 	if fe == nil || fe.Code != 2 || !slices.Equal(detailIDs(fe, "repeating"), []string{repeating}) {
 		t.Errorf("--yes must refuse the row the preview marked: %v", fe)
 	}
 	for _, q := range []string{"no:repeat", "has:follows"} {
-		if fe, _ := runErr(t, "set", "-q", q, "-r", "", "--follows", box); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "epic "+box+" has no anchor yet") {
+		if fe, _ := runErr(t, "set", "-q", q, "--all-repos", "--follows", box); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "epic "+box+" has no anchor yet") {
 			t.Errorf("set -q %s --follows <undated box>: %v", q, fe)
 		}
 	}
