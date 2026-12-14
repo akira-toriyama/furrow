@@ -82,7 +82,7 @@ func TestSetDueOffTheSeriesSaysSoOnBothChannels(t *testing.T) {
 	// A close that re-dates in the same write settles the occurrence it moved;
 	// the one it mints was dated by the rule, so there is no series left to
 	// speak about — only the receipt.
-	stdout, se = mustSplit(t, "set", id, "-s", "done", "--due", "2099-03-02T08:00", "--json")
+	stdout, se = mustSplit(t, "set", id, "--lane", "done", "--due", "2099-03-02T08:00", "--json")
 	if strings.Contains(se, said) || strings.Contains(stdout, "repeat_warnings") {
 		t.Errorf("a close that re-dated was warned about:\nstdout: %s\nstderr: %s", stdout, se)
 	}

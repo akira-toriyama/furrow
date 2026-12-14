@@ -104,9 +104,9 @@ func TestCLISessionGuardRefusesThenEscapesWithDraft(t *testing.T) {
 	// Every mutator on a task in the occupied repo is refused too.
 	var id string
 	t.Setenv(claudecode.EnvActive, "") // a human shell creates the fixture
-	id = addTask(t, "in glyph", "-r", "o/glyph", "-s", "ready")
+	id = addTask(t, "in glyph", "-r", "o/glyph", "--lane", "ready")
 	t.Setenv(claudecode.EnvActive, "1")
-	for _, args := range [][]string{{"done", id}, {"note", id, "hi"}, {"set", id, "-s", "backlog"}, {"label", id, "--add", "x"}} {
+	for _, args := range [][]string{{"done", id}, {"note", id, "hi"}, {"set", id, "--lane", "backlog"}, {"label", id, "--add", "x"}} {
 		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindSessionBusy {
 			t.Errorf("%v: want session-busy, got %+v", args, fe)
 		}
@@ -216,8 +216,8 @@ func TestCLISessionGuardRefusalNeverClaimsTheWriteWentThrough(t *testing.T) {
 	other := plantCheckout(t, "o/other")
 	plantSession(t, cc, 1, "busy-sid", other, time.Now().Add(-2*time.Hour), time.Now())
 	t.Setenv(claudecode.EnvActive, "")
-	a := addTask(t, "a", "-r", "o/glyph", "-s", "ready")
-	b := addTask(t, "b", "-r", "o/other", "-s", "ready")
+	a := addTask(t, "a", "-r", "o/glyph", "--lane", "ready")
+	b := addTask(t, "b", "-r", "o/other", "--lane", "ready")
 	t.Setenv(claudecode.EnvActive, "1")
 	so, se, code := runSplit(t, "--json", "done", a, b)
 	if code != 2 {
@@ -235,14 +235,14 @@ func TestCLISessionGuardWarnsOncePerSession(t *testing.T) {
 	initStore(t)
 	_, transcript := armGuard(t, 20*time.Minute)
 	t.Setenv(claudecode.EnvActive, "")
-	id := addTask(t, "in glyph", "-r", "o/glyph", "-s", "ready")
+	id := addTask(t, "in glyph", "-r", "o/glyph", "--lane", "ready")
 	t.Setenv(claudecode.EnvActive, "1")
 
 	_, se, code := runSplit(t, "note", id, "one")
 	if code != 0 || strings.Count(se, "warning:") != 1 {
 		t.Fatalf("first write warns once: exit %d\n%q", code, se)
 	}
-	for i, args := range [][]string{{"note", id, "two"}, {"label", id, "--add", "x"}, {"set", id, "-s", "backlog"}} {
+	for i, args := range [][]string{{"note", id, "two"}, {"label", id, "--add", "x"}, {"set", id, "--lane", "backlog"}} {
 		so, se, code := runSplit(t, append([]string{"--json"}, args...)...)
 		if code != 0 {
 			t.Fatalf("write %d: exit %d\n%s%s", i, code, so, se)

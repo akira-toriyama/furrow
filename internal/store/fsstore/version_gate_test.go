@@ -23,7 +23,7 @@ func TestVersionGateRefusesNewerBoard(t *testing.T) {
 
 	// A normal Save stamps the current version — loads fine.
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,22 +59,106 @@ func TestVersionGateRefusesNewerBoard(t *testing.T) {
 	}
 }
 
-// An OLDER (or absent) meta version still loads — forward compatibility is the
-// store's normal lenient read; only the future direction is fatal.
-func TestVersionGateAllowsOlderMeta(t *testing.T) {
+// An OLDER board is refused on every load of a shard, like a newer one: this
+// binary carries no reader for a layout it does not write (a v12 task says
+// `status`, and read here it would have no lane). The kind names the remedy —
+// `furrow upgrade` for a board it starts from, an older furrow first for one
+// below the floor — and BoardVersion stays ungated, since `furrow board` must
+// still say what the board is.
+func TestReadGateRefusesAnOlderBoard(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version int
+		kind    string
+	}{
+		{"one layout behind", core.SchemaVersion - 1, core.KindSchemaUpgradeRequired},
+		{"below the upgrade floor", 1, core.KindSchemaTooOld},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			s := New(root, gateLanes, "t-", "e-", 5)
+			if err := s.Save(&core.Index{Tasks: []core.Task{
+				{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SaveEpic(&core.Epic{ID: "e-0001", Title: "box"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SaveRepo(&core.RepoRecord{Repo: "owner/app"}); err != nil {
+				t.Fatal(err)
+			}
+			meta := []byte("{\n  \"schema_version\": " + strconv.Itoa(tc.version) + "\n}\n")
+			if err := os.WriteFile(filepath.Join(root, "meta.json"), meta, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			loads := map[string]func() error{
+				"Load":      func() error { _, err := s.Load(); return err },
+				"LoadEpics": func() error { _, err := s.LoadEpics(); return err },
+				"LoadEpic":  func() error { _, _, err := s.LoadEpic("e-0001"); return err },
+				"ListRepos": func() error { _, err := s.ListRepos(); return err },
+				"LoadRepo":  func() error { _, _, err := s.LoadRepo("owner/app"); return err },
+			}
+			for name, load := range loads {
+				var fe *core.Error
+				if err := load(); !errors.As(err, &fe) || fe.Kind != tc.kind {
+					t.Errorf("%s on a v%d board = %v, want %s", name, tc.version, err, tc.kind)
+				} else if fe.Code != core.CodeValidation {
+					t.Errorf("%s exit code = %d, want %d (a command fixes it)", name, fe.Code, core.CodeValidation)
+				}
+			}
+			if v, err := s.BoardVersion(); err != nil || v != tc.version {
+				t.Errorf("BoardVersion = %d, %v; want the board's %d, ungated", v, err, tc.version)
+			}
+
+			// The upgrade's view reads what every other load refuses.
+			up := s.ForUpgrade()
+			if idx, err := up.Load(); err != nil || len(idx.Tasks) != 1 {
+				t.Errorf("ForUpgrade().Load() = %v, %v; want the one task", idx, err)
+			}
+			if epics, err := up.LoadEpics(); err != nil || len(epics) != 1 {
+				t.Errorf("ForUpgrade().LoadEpics() = %v, %v; want the one epic", epics, err)
+			}
+			if recs, err := up.ListRepos(); err != nil || len(recs) != 1 {
+				t.Errorf("ForUpgrade().ListRepos() = %v, %v; want the one record", recs, err)
+			}
+			// ...and it is a view: the store it came from still refuses.
+			if _, err := s.Load(); err == nil {
+				t.Error("ForUpgrade must not turn the gate off on the store it was taken from")
+			}
+		})
+	}
+}
+
+// The upgrade's view lifts the older-board refusal only: a board NEWER than
+// this binary has no conversion here, and stays refused.
+func TestForUpgradeStillRefusesANewerBoard(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
 	if err := s.Save(&core.Index{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "meta.json"), []byte("{\n  \"schema_version\": 1\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "meta.json"), []byte("{\n  \"schema_version\": 99\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Load(); err != nil {
-		t.Fatalf("older board must load: %v", err)
+	var fe *core.Error
+	if _, err := s.ForUpgrade().Load(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaTooNew {
+		t.Fatalf("ForUpgrade().Load() on a v99 board = %v, want schema-too-new", err)
 	}
-	if v, _ := s.BoardVersion(); v != 1 {
-		t.Errorf("BoardVersion = %d, want the board's 1", v)
+}
+
+// A fresh store — no meta.json and no task shard — has no older layout to
+// misread, so it loads (empty): that is what keeps `furrow init` and the first
+// `furrow add` working.
+func TestReadGateLetsAFreshStoreLoad(t *testing.T) {
+	s := New(t.TempDir(), gateLanes, "t-", "e-", 5)
+	idx, err := s.Load()
+	if err != nil || len(idx.Tasks) != 0 {
+		t.Fatalf("Load on a fresh store = %v, %v; want an empty index", idx, err)
+	}
+	if _, err := s.LoadEpics(); err != nil {
+		t.Errorf("LoadEpics on a fresh store: %v", err)
 	}
 }
 
@@ -87,7 +171,7 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,14 +184,9 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Reads still work: an older board is readable, just not writable.
-	if _, err := s.Load(); err != nil {
-		t.Fatalf("an outdated board must still load: %v", err)
-	}
-
 	err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
-		{ID: "t-0002", Title: "new", Status: "ready", Priority: 110, Body: core.BodyPath("t-0002")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0002", Title: "new", Lane: "ready", Priority: 110, Body: core.BodyPath("t-0002")},
 	}})
 	if err == nil {
 		t.Fatal("Save onto an outdated board must refuse — it used to silently migrate it")
@@ -130,23 +209,25 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 
 // A populated board with NO meta.json is the same lie by another door: stamping
 // it with this binary's version would claim a layout the shards were never
-// written in. Reads still degrade leniently; writes refuse.
+// written in. Writes refuse, and so do reads: the layout is unknown, and the
+// refusal is the one `furrow upgrade` gives such a board (schema-too-old).
 func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
 	}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(root, "meta.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Load(); err != nil {
-		t.Fatalf("a board with shards but no meta must still load: %v", err)
+	var re *core.Error
+	if _, err := s.Load(); !errors.As(err, &re) || re.Kind != core.KindSchemaTooOld {
+		t.Fatalf("Load of shards with no meta = %v, want schema-too-old", err)
 	}
 	err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
 	}})
 	var fe *core.Error
 	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
@@ -157,8 +238,7 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	}
 }
 
-// An outdated board is READ-ONLY — and that means every write, not just the
-// shard write. The subtle one is SaveRepo: repos/<owner>__<repo>.json is a
+// An outdated board refuses every write, not just the shard write. The subtle one is SaveRepo: repos/<owner>__<repo>.json is a
 // schema-v4-only artifact (`furrow review`), so writing one onto a v3 board
 // plants a field the board never promised — the same lie the shard gate exists
 // to prevent, through a door that doesn't go through Save(). SaveBody/SaveAsset
@@ -197,16 +277,8 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 
 	for _, p := range []string{"tasks/t-0001.json", "bodies/t-0001.md", "repos/owner__app.json"} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); !os.IsNotExist(err) {
-			t.Errorf("%s exists — a read-only board must refuse every write, totally", p)
+			t.Errorf("%s exists — an outdated board must refuse every write, totally", p)
 		}
-	}
-
-	// Reads keep working throughout — that is the other half of the contract.
-	if _, err := s.Load(); err != nil {
-		t.Errorf("reads must survive an outdated board: %v", err)
-	}
-	if _, _, err := s.LoadRepo("owner/app"); err != nil {
-		t.Errorf("repo reads must survive an outdated board: %v", err)
 	}
 }
 
@@ -268,7 +340,7 @@ func TestSetBoardVersionUnblocksWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Status: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
 	}}); err != nil {
 		t.Fatalf("after the deliberate raise, writes must work: %v", err)
 	}

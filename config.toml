@@ -25,12 +25,12 @@
 # default_repo = "owner/repo"
 
 [lanes]
-# The status enum AND the top->bottom sort rank. Mirrors GitHub Projects #5.
-# Editing this list is how you rename or reorder statuses. A task whose status
+# The lanes AND their top->bottom sort rank. Mirrors GitHub Projects #5.
+# Editing this list is how you rename or reorder lanes. A task whose lane
 # is not in this list sorts last and is flagged by `furrow lint`.
 # "waiting" is the GTD Waiting-For lane (delegated / blocked on someone else).
 order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"]
-# Lane assigned by `furrow add` when --status is omitted.
+# Lane assigned by `furrow add` when --lane is omitted.
 default = "inbox"
 # Lane `furrow done` moves a task into (and where Closed is stamped).
 done = "done"
@@ -160,4 +160,4 @@ stale_after_days = 14
 # command string with the rest of argv appended. A builtin always wins (a
 # shadowing alias is inert; `furrow lint` warns `alias-shadow`). Lives in this
 # committed file so the whole board shares one vocabulary.
-# triage = "set --status backlog"
+# triage = "set --lane backlog"

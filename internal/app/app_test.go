@@ -17,7 +17,7 @@ func TestAddAssignsRandomIDAndSparsePriority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !idRe.MatchString(t1.ID) || t1.Status != "inbox" || t1.Priority != 100 {
+	if !idRe.MatchString(t1.ID) || t1.Lane != "inbox" || t1.Priority != 100 {
 		t.Errorf("first task wrong: %+v", t1)
 	}
 	t2, _ := a.Add("second", AddOpts{})
@@ -64,7 +64,7 @@ func TestAddManyGeneratesUniqueIDs(t *testing.T) {
 	a := newApp() // random (unseeded) memstore
 	specs := make([]AddSpec, 300)
 	for i := range specs {
-		specs[i] = AddSpec{Title: "batch", AddOpts: AddOpts{Status: "ready"}}
+		specs[i] = AddSpec{Title: "batch", AddOpts: AddOpts{Lane: "ready"}}
 	}
 	created, err := a.AddMany(specs, "--stdin")
 	if err != nil {
@@ -169,7 +169,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 
 func TestAddRejectsUnknownLaneAndEmptyTitle(t *testing.T) {
 	a := newApp()
-	if _, err := a.Add("x", AddOpts{Status: "ghost"}); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.Add("x", AddOpts{Lane: "ghost"}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("unknown lane should be a validation error, got %v", err)
 	}
 	if _, err := a.Add("   ", AddOpts{}); core.ExitCode(err) != int(core.CodeValidation) {
@@ -212,24 +212,24 @@ func TestAddAndRetitleFlattenTitle(t *testing.T) {
 // zombie that `done` no-ops on and `archive` skips forever.
 func TestAddStampsClosedWhenBornInDoneLane(t *testing.T) {
 	a := newApp()
-	tk, err := a.Add("born done", AddOpts{Status: "done"})
+	tk, err := a.Add("born done", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tk.Closed == nil {
 		t.Error("a task added directly into the done lane must stamp Closed, got nil")
 	}
-	open, _ := a.Add("open", AddOpts{Status: "ready"})
+	open, _ := a.Add("open", AddOpts{Lane: "ready"})
 	if open.Closed != nil {
 		t.Errorf("a task in a non-done lane must not stamp Closed, got %v", open.Closed)
 	}
 }
 
-// (a) the bulk path stamps Closed too, so `add --stdin -s done` doesn't leak the
+// (a) the bulk path stamps Closed too, so `add --stdin --lane done` doesn't leak the
 // same zombie the single path was fixed for.
 func TestAddManyStampsClosedInDoneLane(t *testing.T) {
 	a := newApp()
-	created, err := a.AddMany([]AddSpec{{Title: "bulk done", AddOpts: AddOpts{Status: "done"}}}, "--stdin")
+	created, err := a.AddMany([]AddSpec{{Title: "bulk done", AddOpts: AddOpts{Lane: "done"}}}, "--stdin")
 	if err != nil {
 		t.Fatal(err)
 	}

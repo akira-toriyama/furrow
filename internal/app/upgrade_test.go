@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -113,7 +114,7 @@ func TestUpgradeAlsoRaisesArchiveStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, err := a.Add("done thing", AddOpts{Status: "done"})
+	tk, err := a.Add("done thing", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestArchiveOnAnOutdatedBoardWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, err := a.Add("done thing", AddOpts{Status: "done"})
+	tk, err := a.Add("done thing", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +179,7 @@ func TestArchiveOnAnOutdatedBoardWritesNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, DirName, "archive")); !os.IsNotExist(err) {
 		t.Error("a refused archive must not create the sibling archive store")
 	}
-	idx, err := a.Store.Load()
+	idx, err := a.Store.ForUpgrade().Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,38 +292,25 @@ func TestFreshUnstampedBoardIsWritable(t *testing.T) {
 	}
 }
 
-// lint WARNS on an outdated board (not errors): a read-only board is the
-// legitimate middle of a flag day and must not red every repo's board-lint CI.
-func TestLintWarnsOnOutdatedBoard(t *testing.T) {
+// lint is a read, and an outdated board refuses it like every read: there is
+// no reader here for the layout it is in, so there is nothing lint could say
+// about its shards that would be true. `furrow upgrade` is the way out, and
+// lint answers again the moment it has run.
+func TestLintRefusesAnOutdatedBoard(t *testing.T) {
 	a, _ := outdatedBoard(t)
-	ps, err := a.Lint()
-	if err != nil {
-		t.Fatal(err)
+	var fe *core.Error
+	if _, err := a.Lint(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
+		t.Fatalf("lint on an outdated board = %v, want schema-upgrade-required", err)
 	}
-	var found *core.Problem
-	for i := range ps {
-		if ps[i].Code == "schema-outdated" {
-			found = &ps[i]
-		}
-	}
-	if found == nil {
-		t.Fatalf("lint = %+v, want a schema-outdated problem", ps)
-	}
-	if found.Severity != core.SevWarn {
-		t.Errorf("severity = %v, want SevWarn (a flag day must not red CI)", found.Severity)
+	if !strings.Contains(fe.Msg, "furrow upgrade") {
+		t.Errorf("the refusal must name the command that fixes it: %q", fe.Msg)
 	}
 
 	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	ps, err = a.Lint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range ps {
-		if p.Code == "schema-outdated" {
-			t.Errorf("a current board must not warn: %+v", p)
-		}
+	if _, err := a.Lint(); err != nil {
+		t.Errorf("lint after the upgrade: %v", err)
 	}
 }
 
@@ -331,6 +319,9 @@ func TestLintWarnsOnOutdatedBoard(t *testing.T) {
 // writable when the next `furrow archive` will refuse — and the CI pre-flight
 // added in #112 branches on exactly that `writable` key, so it would wave through
 // a board that is not, in fact, fully writable.
+//
+// The hot store of such a board still reads (it is on this layout); what opens
+// the archive store is refused, and the refusal names that store.
 func TestBoardAndLintSeeAnOutdatedArchive(t *testing.T) {
 	dir, a := boardWithOutdatedArchive(t)
 	_ = dir
@@ -341,21 +332,25 @@ func TestBoardAndLintSeeAnOutdatedArchive(t *testing.T) {
 			b.SchemaState, b.Writable, SchemaOutdated)
 	}
 
-	ps, err := a.Lint()
-	if err != nil {
+	if _, err := a.List(QueryOpts{}); err != nil {
+		t.Errorf("the hot store is current and must read: %v", err)
+	}
+	var fe *core.Error
+	if _, err := a.Lint(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
+		t.Fatalf("lint with an outdated archive = %v, want schema-upgrade-required", err)
+	}
+	if !strings.HasPrefix(fe.Msg, "archive store: ") {
+		t.Errorf("the refusal must name the store that fell behind: %q", fe.Msg)
+	}
+	if _, err := a.List(QueryOpts{Archived: true}); !errors.As(err, &fe) || !strings.HasPrefix(fe.Msg, "archive store: ") {
+		t.Errorf("ls --archived with an outdated archive = %v, want the archive store's refusal", err)
+	}
+
+	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, p := range ps {
-		if p.Code == "schema-outdated" {
-			found = true
-			if p.Severity != core.SevWarn {
-				t.Errorf("severity = %v, want SevWarn", p.Severity)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("lint = %+v, want a schema-outdated warning for the archive store", ps)
+	if _, err := a.Lint(); err != nil {
+		t.Errorf("lint after the upgrade: %v", err)
 	}
 }
 
@@ -397,7 +392,7 @@ func boardWithOutdatedArchive(t *testing.T) (string, *App) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, err := a.Add("done thing", AddOpts{Status: "done"})
+	tk, err := a.Add("done thing", AddOpts{Lane: "done"})
 	if err != nil {
 		t.Fatal(err)
 	}

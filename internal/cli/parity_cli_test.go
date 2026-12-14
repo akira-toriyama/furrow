@@ -72,8 +72,8 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	focus := addEpic(t, "focus", "-r", "o/r")
 	other := addEpic(t, "other", "-r", "o/r")
 	mustRun(t, "epic", "activate", focus)
-	in := addTask(t, "in focus", "-e", focus, "-r", "o/r", "-s", "ready", "--due", dayOffset(t, -1))
-	outside := addTask(t, "outside", "-e", other, "-r", "o/r", "-s", "ready", "--due", dayOffset(t, -1))
+	in := addTask(t, "in focus", "-e", focus, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
+	outside := addTask(t, "outside", "-e", other, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
 	out := mustRun(t, "--json", "brief", "-r", "")
 	var b struct {
 		Due struct {

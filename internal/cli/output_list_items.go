@@ -45,7 +45,7 @@ func printListItemTable(a *app.App, items []app.ListItem) {
 	glyphs := make([]string, 0, len(items))
 	for _, it := range items {
 		tasks = append(tasks, it.Task)
-		glyphs = append(glyphs, stateGlyph(a, it.Actionable, it.Task.Status))
+		glyphs = append(glyphs, stateGlyph(a, it.Actionable, it.Task.Lane))
 	}
 	printRows(a, tasks, glyphs, nil)
 }

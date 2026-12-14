@@ -134,7 +134,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	doneIDs := a.doneSet(idx)
 	bo := o
 	bo.Limit = 0
-	bo.Status = strings.Join(a.Cfg.NextLanes, ",")
+	bo.Lane = strings.Join(a.Cfg.NextLanes, ",")
 	bo.Blocked = true
 	blockedTasks, err := a.matchIn(idx, bo)
 	if err != nil {
@@ -146,7 +146,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	// band can print what its own scope left out instead of a bare 0.
 	to := o
 	to.Limit = 0
-	to.Status = strings.Join(openLanes(a.Cfg.Lanes, a.Cfg.IsTerminal), ",")
+	to.Lane = strings.Join(openLanes(a.Cfg.Lanes, a.Cfg.IsTerminal), ",")
 	to.Blocked = true
 	blockedAll, err := a.matchIn(idx, to)
 	if err != nil {
@@ -167,13 +167,13 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 
 	// The due section under this read's scope, minus any lane filter: a promised
 	// task is typically parked in `waiting` or still in an intake lane, so
-	// inheriting a caller's -s would hide precisely the rows this section exists
+	// inheriting a caller's --lane would hide precisely the rows this section exists
 	// to show. The board's repo scope is dropped by dueIn itself (no AUTOMATIC
 	// narrowing may hide a date — a promise does not stop expiring because this
 	// session happens to sit in another repo), and the epic scope was never
 	// applied here to begin with. An explicit -r/-l survives all three.
 	dueOpts := o
-	dueOpts.Status = ""
+	dueOpts.Lane = ""
 	due := a.dueIn(idx, dueOpts)
 
 	// The epic header: EpicsDeclared is board-wide (participation is a board
@@ -269,7 +269,7 @@ type HiddenLane struct {
 func hiddenByLane(dropped []core.Task, lanes []string) []HiddenLane {
 	byLane := map[string][]string{}
 	for i := range dropped {
-		byLane[dropped[i].Status] = append(byLane[dropped[i].Status], dropped[i].ID)
+		byLane[dropped[i].Lane] = append(byLane[dropped[i].Lane], dropped[i].ID)
 	}
 	counts := make(map[string]int, len(byLane))
 	for lane, ids := range byLane {
@@ -292,7 +292,7 @@ func hiddenByLane(dropped []core.Task, lanes []string) []HiddenLane {
 // predicates (QueryOpts.match with the lane filter dropped, EpicScope.admits),
 // so the answer cannot drift from what next lists.
 func outsideNext(o QueryOpts, scope EpicScope, t *core.Task) string {
-	o.Status = ""
+	o.Lane = ""
 	if !o.match(t) {
 		if len(t.Repos) == 0 {
 			return "draft"

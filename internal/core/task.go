@@ -22,9 +22,10 @@ import (
 // point: a binary may only write a board that already declares this exact
 // version (CheckWritable), and nothing but `furrow upgrade` may raise a board.
 //
-// Bumping this const is therefore a FLAG DAY, not a code change: it makes every
-// board still on the old layout read-only, including for anyone running a pinned
-// release (the fleet's task-status CI). Order matters — release furrow, bump
+// Bumping this const is therefore a FLAG DAY, not a code change: this binary
+// then refuses every board still on the old layout until `furrow upgrade`
+// raises it, and a raised board refuses every older release in turn (the
+// fleet's pinned task-status CI). Order matters — release furrow, bump
 // every caller's pin, THEN `furrow upgrade --yes` the board. Bump only on a
 // read-breaking layout change, and update docs/schema/ + goldens in the same
 // change. The history below is the only copy (the published meta schema's
@@ -34,6 +35,10 @@ import (
 // change that makes it (what moved, and what a binary that merely PRESERVED
 // the old shape would get wrong). It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
+//   - a task's `status` is `lane` (the one word the CLI, the config and the
+//     docs already used). A binary that preserved `status` would read every
+//     task as laneless.
+//
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
 // lint's epic-successor-* rules read it, and `epic rm` counts it as a
@@ -138,16 +143,14 @@ type Meta struct {
 	extras extras
 }
 
-// CheckSchemaVersion is the READ half of the version gate: it rejects a board
-// whose meta.json declares a layout NEWER than this binary knows. It guards
+// CheckSchemaVersion is the NEWER-board half of the version gate: it rejects a
+// board whose meta.json declares a layout this binary does not know. It guards
 // against MISREADING such a board — a v3-only binary would happily load a v4
 // shard and then act as if `reviewed` did not exist. (It no longer guards against
 // DESTROYING the fields it doesn't know: passthrough.go now preserves those. But
-// preserving is not understanding, which is exactly why this gate stays.) Both
-// stores call it on Load; the CLI surfaces it as exit 3 (internal —
-// the fix is updating the binary, not the input). An OLDER board loads fine:
-// forward-compat is the store's normal lenient read. Writing one is a different
-// question — see CheckWritable.
+// preserving is not understanding, which is exactly why this gate stays.) The
+// CLI surfaces it as exit 3 (internal — the fix is updating the binary, not
+// the input). An OLDER board is CheckReadable's and CheckWritable's question.
 func CheckSchemaVersion(v int) error {
 	if v > SchemaVersion {
 		return &Error{
@@ -164,12 +167,45 @@ func CheckSchemaVersion(v int) error {
 	return nil
 }
 
+// CheckReadable is the READ gate, and both stores call it on Load: a binary
+// reads ONLY a board that declares exactly its own layout. A newer board is
+// CheckSchemaVersion's refusal. An older one is refused too, since v13: this
+// binary carries no code that reads a layout it does not write (a v12 task
+// says `status`, and read here it would have no lane at all), so the answer
+// to an older board is the command that converts it, not a second reader of
+// its spelling. The refusal names that command — schema-upgrade-required for a
+// board `furrow upgrade` starts from, CheckUpgradable's schema-too-old for one
+// below the floor (v == 0 is shards with no declared version; a store with no
+// shards is fresh, and the store never asks here about it). `furrow upgrade`
+// itself reads through the store's ForUpgrade view, and `furrow board` and
+// `furrow doctor` report the state without loading.
+func CheckReadable(v int) error {
+	if err := CheckSchemaVersion(v); err != nil {
+		return err
+	}
+	if v >= SchemaVersion {
+		return nil
+	}
+	if err := CheckUpgradable(v); err != nil {
+		return err
+	}
+	return &Error{
+		Code: CodeValidation,
+		Kind: KindSchemaUpgradeRequired,
+		Msg: fmt.Sprintf("board is schema v%d but this furrow reads and writes only v%d — run `furrow upgrade`",
+			v, SchemaVersion),
+		Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion},
+	}
+}
+
 // CheckWritable is the WRITE half of the gate, and the fix for the 2026-07-13
 // outage: a binary may write ONLY a board that already declares exactly its own
-// layout. Reading an older board is fine (lenient, above); silently REWRITING it
-// is not, because the shards would then carry fields the board never promised —
-// which is precisely how one routine `furrow sync` from a source build migrated
-// the shared tracker 3->4 and locked out every release the fleet's CI pinned.
+// layout. Silently REWRITING an older board is how one routine `furrow sync`
+// from a source build migrated the shared tracker 3->4 and locked out every
+// release the fleet's CI pinned: the shards then carried fields the board never
+// promised. A write loads first, so CheckReadable usually answers before this
+// does; this is the store's own answer for a write that does not (Save, a
+// record write, a move between the hot store and archive/).
 //
 // So: newer board -> schema-too-new (exit 3, "I am stale"); older board, or one
 // with shards but no meta at all (v == 0) -> schema-upgrade-required (exit 2,
@@ -232,7 +268,7 @@ func CheckUpgradable(v int) error {
 type Task struct {
 	ID       string `json:"id"`       // frozen, == bodies/<id>.md stem; never reused or renumbered
 	Title    string `json:"title"`    // one-line summary
-	Status   string `json:"status"`   // a lane value from config.toml [lanes].order
+	Lane     string `json:"lane"`     // a lane value from config.toml [lanes].order
 	Priority int    `json:"priority"` // sparse integer (10-step); reorder = edit this one field
 	// Value and Effort are an optional, coarse 1..5 estimate (importance and
 	// cost) an agent or human records at triage. Both are pointers so "unset"

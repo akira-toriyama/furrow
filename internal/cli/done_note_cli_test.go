@@ -18,7 +18,7 @@ func TestCLIDoneNoteClosesAndReportsAppended(t *testing.T) {
 		Changed  []string `json:"changed"`
 		Appended string   `json:"appended"`
 		After    struct {
-			Status string  `json:"status"`
+			Status string  `json:"lane"`
 			Closed *string `json:"closed"`
 		} `json:"after"`
 	}
@@ -32,8 +32,8 @@ func TestCLIDoneNoteClosesAndReportsAppended(t *testing.T) {
 	if env.After.Status != "done" || env.After.Closed == nil {
 		t.Errorf("after = %q/closed %v; want done lane with closed stamped:\n%s", env.After.Status, env.After.Closed, out)
 	}
-	if join := strings.Join(env.Changed, ","); !strings.Contains(join, "status") {
-		t.Errorf("changed = %q, want status among the moved fields", join)
+	if join := strings.Join(env.Changed, ","); !strings.Contains(join, "lane") {
+		t.Errorf("changed = %q, want lane among the moved fields", join)
 	}
 
 	body := readBody(t, id)
@@ -71,7 +71,7 @@ func TestCLIDoneNoteBatch(t *testing.T) {
 		Appended string `json:"appended"`
 		After    struct {
 			ID     string `json:"id"`
-			Status string `json:"status"`
+			Status string `json:"lane"`
 		} `json:"after"`
 	}
 	if err := json.Unmarshal([]byte(out), &envs); err != nil {
@@ -82,7 +82,7 @@ func TestCLIDoneNoteBatch(t *testing.T) {
 	}
 	for _, e := range envs {
 		if e.After.Status != "done" || e.Appended != "shipped in furrow#152" {
-			t.Errorf("%s: status %q appended %q", e.After.ID, e.After.Status, e.Appended)
+			t.Errorf("%s: lane %q appended %q", e.After.ID, e.After.Status, e.Appended)
 		}
 	}
 	for _, id := range []string{a, b} {
@@ -100,7 +100,7 @@ func TestCLIDoneNoteErrors(t *testing.T) {
 	if _, code := run(t, "done", id, "--note", "   "); code != 2 {
 		t.Errorf("empty note want exit 2, got %d", code)
 	}
-	if out, _ := run(t, "show", id); strings.Contains(out, "status:   done") {
+	if out, _ := run(t, "show", id); strings.Contains(out, "lane:   done") {
 		t.Errorf("rejected note must not close the task:\n%s", out)
 	}
 

@@ -52,7 +52,7 @@ func TestWorktreeCopy_ReadWarnsWriteRefusedEnvReaches(t *testing.T) {
 	}
 
 	for _, argv := range [][]string{
-		{"set", id, "-s", "done"},
+		{"set", id, "--lane", "done"},
 		{"check", id, "--add", "item"},
 		{"add", "new here", "--draft"},
 		{"note", id, "prose"},
@@ -73,7 +73,7 @@ func TestWorktreeCopy_ReadWarnsWriteRefusedEnvReaches(t *testing.T) {
 	}
 
 	t.Setenv(app.EnvDir, board)
-	if _, se := mustSplit(t, "set", id, "-s", "done"); strings.Contains(se, "worktree") {
+	if _, se := mustSplit(t, "set", id, "--lane", "done"); strings.Contains(se, "worktree") {
 		t.Errorf("FURROW_DIR at the board must write it without the warning, stderr:\n%s", se)
 	}
 	if out := gittest.RunGit(t, git, filepath.Dir(board), "status", "--porcelain"); !strings.Contains(out, id) {
@@ -136,14 +136,14 @@ func TestWorktreeCopy_RefusedWriteHasNoResultNote(t *testing.T) {
 
 	// The tie is seeded into the copy on purpose (FURROW_DIR at the copy).
 	t.Setenv(app.EnvDir, filepath.Join(wt, app.DirName))
-	addTask(t, "holds the priority", "-s", "backlog", "-p", "100", "--draft")
-	mover := addTask(t, "mover", "-s", "ready", "-p", "100", "--draft")
+	addTask(t, "holds the priority", "--lane", "backlog", "-p", "100", "--draft")
+	mover := addTask(t, "mover", "--lane", "ready", "-p", "100", "--draft")
 	t.Setenv(app.EnvDir, "")
 
 	for _, argv := range [][]string{
-		{"set", mover, "-s", "backlog"},
+		{"set", mover, "--lane", "backlog"},
 		{"move", mover, "backlog"},
-		{"add", "another", "-s", "backlog", "-p", "100", "--draft"},
+		{"add", "another", "--lane", "backlog", "-p", "100", "--draft"},
 	} {
 		fe, _, stderr := execCLI(t, "", argv...)
 		if fe == nil || fe.Kind != core.KindWorktreeCopy {
@@ -159,7 +159,7 @@ func TestWorktreeCopy_RefusedWriteHasNoResultNote(t *testing.T) {
 	}
 
 	t.Setenv(app.EnvDir, filepath.Join(wt, app.DirName))
-	if _, stderr := mustSplit(t, "set", mover, "-s", "backlog"); !strings.Contains(stderr, "note: priority 100 was already taken in lane \"backlog\"") {
+	if _, stderr := mustSplit(t, "set", mover, "--lane", "backlog"); !strings.Contains(stderr, "note: priority 100 was already taken in lane \"backlog\"") {
 		t.Errorf("the write that lands must still print its note, stderr:\n%s", stderr)
 	}
 }

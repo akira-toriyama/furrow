@@ -5,7 +5,7 @@
 //
 //	whitespace between terms = AND
 //	comma inside one value    = OR      (label:ui,dx)
-//	a leading '-' on a term   = NOT     (-status:done)
+//	a leading '-' on a term   = NOT     (-lane:done)
 //	has:FIELD / no:FIELD      = presence / emptiness
 //	is:FLAG                   = a computed flag (actionable, open, …)
 //	field:value               = a qualifier; value may be a comparison
@@ -187,8 +187,8 @@ func lex(s string) ([]rawTerm, error) {
 // string, stamped on every fault so the caller can point at the token.
 func parseTerm(raw string, off int) (Term, error) {
 	orig := raw
-	// Every leading '-' is a negation, and two cancel: `--status:done` is
-	// status:done, not a qualifier on the field "-status" (one dash used to be
+	// Every leading '-' is a negation, and two cancel: `--lane:done` is
+	// lane:done, not a qualifier on the field "-lane" (one dash used to be
 	// stripped and the next kept as part of the field). A term that is ONLY
 	// dashes negates nothing — it is a fault, not the free text "-", which
 	// matched a due tag in every title and silently narrowed the read.

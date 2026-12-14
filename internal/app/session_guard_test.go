@@ -297,8 +297,8 @@ func TestSessionGuardCoversEveryTaskWrite(t *testing.T) {
 	a, _ := guardedApp(t, time.Second, false)
 	var x, y *core.Task
 	offGuard(a, func() {
-		x, _ = a.Add("x", AddOpts{Repos: []string{"o/glyph"}, Status: "ready"})
-		y, _ = a.Add("y", AddOpts{Repos: []string{"o/glyph"}, Status: "ready"})
+		x, _ = a.Add("x", AddOpts{Repos: []string{"o/glyph"}, Lane: "ready"})
+		y, _ = a.Add("y", AddOpts{Repos: []string{"o/glyph"}, Lane: "ready"})
 	})
 	one := func(fn func() (*core.Task, error)) func() error {
 		return func() error { _, err := fn(); return err }
@@ -315,7 +315,7 @@ func TestSessionGuardCoversEveryTaskWrite(t *testing.T) {
 		"Relabel":         one(func() (*core.Task, error) { return a.Relabel(x.ID, []string{"l"}, nil) }),
 		"AddCheck":        one(func() (*core.Task, error) { return a.AddCheck(x.ID, "item") }),
 		"AddDeps":         one(func() (*core.Task, error) { return a.AddDeps(x.ID, []string{y.ID}) }),
-		"Set":             func() error { _, _, _, err := a.Set(x.ID, SetOpts{Status: ptr("backlog")}); return err },
+		"Set":             func() error { _, _, _, err := a.Set(x.ID, SetOpts{Lane: ptr("backlog")}); return err },
 		"ReorderRelative": func() error { _, _, err := a.ReorderRelative(x.ID, y.ID, false); return err },
 		"MoveMany":        func() error { _, _, err := a.MoveMany([]string{x.ID, y.ID}, "backlog", nil); return err },
 		"DoneMany":        func() error { _, _, err := a.DoneMany([]string{x.ID}, nil); return err },
@@ -343,7 +343,7 @@ func TestSessionGuardCoversEveryTaskWrite(t *testing.T) {
 	// The store is untouched by every refusal above (bar the review stamp and
 	// the dep the RemoveDeps fixture attached with the guard off).
 	got, body, _ := a.Get(x.ID)
-	if got.Status != "ready" || got.Title != "x" || len(got.Labels) != 0 || len(got.Deps) != 1 || body != "# x\n" {
+	if got.Lane != "ready" || got.Title != "x" || len(got.Labels) != 0 || len(got.Deps) != 1 || body != "# x\n" {
 		t.Fatalf("a refused write landed: %+v body=%q", got, body)
 	}
 }
@@ -356,8 +356,8 @@ func TestSessionGuardRefusalLeavesEveryFileUntouched(t *testing.T) {
 	var occupied, free *core.Task
 	var box *core.Epic
 	offGuard(a, func() {
-		occupied, _ = a.Add("occupied", AddOpts{Repos: []string{"o/glyph"}, Status: "ready"})
-		free, _ = a.Add("free", AddOpts{Repos: []string{"o/furrow"}, Status: "ready"})
+		occupied, _ = a.Add("occupied", AddOpts{Repos: []string{"o/glyph"}, Lane: "ready"})
+		free, _ = a.Add("free", AddOpts{Repos: []string{"o/furrow"}, Lane: "ready"})
 		box, _ = a.EpicAdd("box", EpicAddOpts{Repos: []string{"o/glyph"}})
 	})
 	_, err := a.Attach(occupied.ID, "shot.png", []byte("png"))
@@ -377,8 +377,8 @@ func TestSessionGuardRefusalLeavesEveryFileUntouched(t *testing.T) {
 	if body, _ := a.Store.LoadBody(free.ID); body != "# free\n" {
 		t.Fatalf("a refused batch must not annotate the free task first: %q", body)
 	}
-	if got, _, _ := a.Get(free.ID); got.Status != "ready" {
-		t.Fatalf("free task moved: %s", got.Status)
+	if got, _, _ := a.Get(free.ID); got.Lane != "ready" {
+		t.Fatalf("free task moved: %s", got.Lane)
 	}
 }
 

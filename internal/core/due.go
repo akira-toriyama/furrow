@@ -109,7 +109,7 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Due == nil || skipLanes[t.Status] {
+		if t.Due == nil || skipLanes[t.Lane] {
 			continue
 		}
 		switch DueStateOf(t, now, loc) {
@@ -121,10 +121,10 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 			msg := fmt.Sprintf(
 				"due %s has passed — do it, close it (`furrow done %s`), or push the date (`furrow set %s --due +1d`) / %s",
 				formatDue(t, loc), t.ID, t.ID, drop)
-			if terminal[t.Status] {
+			if terminal[t.Lane] {
 				msg = fmt.Sprintf(
 					"due %s has passed while the task is parked in %q, where the date is a reminder rather than work to do — chase or escalate, close it (`furrow done %s`), or push the date (`furrow set %s --due +1d`) / %s",
-					formatDue(t, loc), t.Status, t.ID, t.ID, drop)
+					formatDue(t, loc), t.Lane, t.ID, t.ID, drop)
 			}
 			out = append(out, Problem{SevWarn, "due-overdue", t.ID, msg})
 		case DueToday:
@@ -152,13 +152,13 @@ func DueInversionProblems(idx *Index, loc *time.Location, skipLanes map[string]b
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Due == nil || skipLanes[t.Status] {
+		if t.Due == nil || skipLanes[t.Lane] {
 			continue
 		}
 		var later, laterIDs []string
 		for _, dep := range t.Deps {
 			d, ok := byID[dep]
-			if !ok || d.Due == nil || skipLanes[d.Status] || !d.Due.After(*t.Due) {
+			if !ok || d.Due == nil || skipLanes[d.Lane] || !d.Due.After(*t.Due) {
 				continue
 			}
 			later = append(later, fmt.Sprintf("%s (due %s)", d.ID, formatDue(d, loc)))

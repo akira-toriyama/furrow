@@ -42,37 +42,38 @@ func TestLsRefusesNewerBoard(t *testing.T) {
 	}
 }
 
-// The 2026-07-13 contract, end to end: a board one layout BEHIND this binary
-// stays fully readable, but every write refuses — with exit 2 (the board is
-// stale; an explicit command fixes it), not exit 3 (the binary is stale). The
-// two are distinguishable by exit code alone, and both carry the two versions.
-func TestReadsSurviveAnOutdatedBoard(t *testing.T) {
+// The 2026-07-13 contract, end to end: no write raises a board one layout
+// BEHIND this binary — it refuses with exit 2 (the board is stale; an explicit
+// command fixes it), not exit 3 (the binary is stale). The two are
+// distinguishable by exit code alone, and both carry the two versions. Since
+// v13 a read refuses the same way (the whole surface:
+// TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard), and `board` answers.
+func TestAnOutdatedBoardRefusesWritesAndReads(t *testing.T) {
 	initStore(t)
-	if _, code := run(t, "add", "before the bump", "-s", "ready"); code != 0 {
+	if _, code := run(t, "add", "before the bump", "--lane", "ready"); code != 0 {
 		t.Fatalf("seed add: exit %d", code)
 	}
-	meta := setBoardSchema(t, "3")
+	meta := setBoardSchema(t, "12")
 	before, err := os.ReadFile(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, args := range [][]string{{"ls"}, {"next"}, {"board"}, {"lint"}} {
-		if out, code := run(t, args...); code != 0 {
-			t.Errorf("%v on an outdated board: exit = %d, want 0 — reads must degrade, not die\n%s", args, code, out)
+	if out, code := run(t, "board"); code != 0 {
+		t.Errorf("board on an outdated board: exit = %d, want 0 — it reports, never fails\n%s", code, out)
+	}
+	for _, args := range [][]string{{"ls"}, {"next"}, {"lint"}, {"add", "after the bump"}} {
+		fe, _ := runErr(t, args...)
+		if fe == nil {
+			t.Fatalf("%v on an outdated board must refuse — a write used to silently migrate it", args)
 		}
-	}
-
-	fe, _ := runErr(t, "add", "after the bump")
-	if fe == nil {
-		t.Fatal("add on an outdated board must refuse — it used to silently migrate it")
-	}
-	if fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
-		t.Errorf("err = {kind:%q exit:%d}, want {schema-upgrade-required 2}", fe.Kind, fe.Code)
-	}
-	d, ok := fe.Details.(map[string]any)
-	if !ok || d["board_schema"] != 3 || d["binary_schema"] != core.SchemaVersion {
-		t.Errorf("details = %#v, want board_schema=3 binary_schema=%d", fe.Details, core.SchemaVersion)
+		if fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
+			t.Errorf("%v: err = {kind:%q exit:%d}, want {schema-upgrade-required 2}", args, fe.Kind, fe.Code)
+		}
+		d, ok := fe.Details.(map[string]any)
+		if !ok || d["board_schema"] != 12 || d["binary_schema"] != core.SchemaVersion {
+			t.Errorf("%v: details = %#v, want board_schema=12 binary_schema=%d", args, fe.Details, core.SchemaVersion)
+		}
 	}
 
 	after, err := os.ReadFile(meta)
@@ -208,7 +209,7 @@ func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 // regardless of board type; only `furrow upgrade`'s own output differs.
 func TestSchemaBlockIsCIAgnostic(t *testing.T) {
 	initStore(t)
-	setBoardSchema(t, "3")
+	setBoardSchema(t, "12")
 
 	fe, _ := runErr(t, "add", "nope")
 	if fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
@@ -250,8 +251,12 @@ func TestUpgradeCLIRefusesABoardBelowTheFloor(t *testing.T) {
 	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 11") {
 		t.Errorf("a refused upgrade wrote to the board: %s", b)
 	}
-	// The board itself still answers: reads work, and `board` reports it.
-	if _, code := run(t, "ls", "--json"); code != 0 {
-		t.Errorf("ls on a board below the floor: exit %d, want 0 (older boards stay readable)", code)
+	// A read of such a board gives the same answer as the upgrade it would
+	// otherwise be told to run, and `board` still reports it.
+	if fe, _ := runErr(t, "ls", "--json"); fe == nil || fe.Kind != core.KindSchemaTooOld || !strings.Contains(fe.Msg, "furrow v10 release") {
+		t.Errorf("ls on a board below the floor = %+v, want schema-too-old naming the furrow that reaches the floor", fe)
+	}
+	if _, code := run(t, "board"); code != 0 {
+		t.Errorf("board on a board below the floor: exit %d, want 0", code)
 	}
 }

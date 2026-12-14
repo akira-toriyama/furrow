@@ -76,9 +76,9 @@ func TestEveryCommandIsClassifiedForTheBoardLock(t *testing.T) {
 func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 	initStore(t)
 	dir := os.Getenv(app.EnvDir)
-	id := addTask(t, "target", "-s", "ready")
-	other := addTask(t, "other", "-s", "ready")
-	aged := addTask(t, "to archive", "-s", "done")
+	id := addTask(t, "target", "--lane", "ready")
+	other := addTask(t, "other", "--lane", "ready")
+	aged := addTask(t, "to archive", "--lane", "done")
 	mustRun(t, "archive", aged, "--yes")
 	epic := addEpic(t, "box")
 	file := filepath.Join(t.TempDir(), "file.md")
@@ -193,7 +193,7 @@ func (r *lockProbeReader) Read(p []byte) (int, error) {
 func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 	initStore(t)
 	dir := os.Getenv(app.EnvDir)
-	id := addTask(t, "target", "-s", "ready")
+	id := addTask(t, "target", "--lane", "ready")
 	cases := []struct {
 		stdin string
 		args  []string

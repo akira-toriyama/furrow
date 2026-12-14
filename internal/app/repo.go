@@ -58,7 +58,7 @@ func resolveRepoIn(arg, id string, universe []string) (string, error) {
 		return arg, nil
 	default:
 		// The known universe rides along as candidates — the same machine-
-		// readable did-you-mean an unknown -s lane gets (the configured lanes),
+		// readable did-you-mean an unknown --lane lane gets (the configured lanes),
 		// so a consumer picks from the envelope instead of regexing the prose.
 		return "", &core.Error{
 			Code:       core.CodeValidation,

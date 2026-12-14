@@ -15,9 +15,9 @@ package app
 // occurrence inherits in turn. Disclosing it at close time is what makes that
 // choice visible while the operator is still looking.
 type EpicOpenMember struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Lane  string `json:"lane"`
 	// Repeat carries no omitempty on purpose: "" is the ANSWER "this member does
 	// not recur", and a consumer must read it rather than infer it from a key
 	// that is not there.
@@ -45,10 +45,10 @@ func (a *App) EpicOpenMembers(epicID string) []EpicOpenMember {
 	out := []EpicOpenMember{}
 	for i := range items {
 		t := &items[i].Task
-		if a.Cfg.IsTerminal(t.Status) {
+		if a.Cfg.IsTerminal(t.Lane) {
 			continue // a done or parked member predating the close is not left behind
 		}
-		out = append(out, EpicOpenMember{ID: t.ID, Title: t.Title, Status: t.Status, Repeat: t.Repeat})
+		out = append(out, EpicOpenMember{ID: t.ID, Title: t.Title, Lane: t.Lane, Repeat: t.Repeat})
 	}
 	return out
 }

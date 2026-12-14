@@ -50,7 +50,7 @@ type ShowItem struct {
 	Task core.Task
 	Body string
 	// Deps are Task.Deps resolved to id+title+lane, in the task's own dep
-	// order. A dangling id keeps its place with an empty Title/Status, so a
+	// order. A dangling id keeps its place with an empty Title/Lane, so a
 	// broken edge is reported rather than dropped (lint's dep-missing owns
 	// calling it a defect).
 	Deps []TaskRef
@@ -341,7 +341,7 @@ func (a *App) BacklinksBatch(ids []string) (map[string][]core.Task, error) {
 // Drafts selects only repo-less tasks and bypasses the scope (a draft belongs
 // to no repo, so no repo scope may hide it — see match).
 type QueryOpts struct {
-	Status    string
+	Lane      string
 	Label     string // explicit tag filter; ANDs with ScopeRepo
 	ScopeRepo string // board-scope repo (a pointer's / central board's DefaultRepo)
 	Repo      string // owner/repo filter on the repos field (already resolved)
@@ -398,17 +398,17 @@ type QueryOpts struct {
 
 // match reports whether t passes the query's filters (Limit excluded — that is
 // the iteration's job). In Drafts mode only repo-less tasks pass and the board
-// scope is bypassed; Status and Label still apply. Note a repo-scoped read
+// scope is bypassed; Lane and Label still apply. Note a repo-scoped read
 // (ScopeRepo or Repo set) hides drafts — the CLI's hidden-drafts hint exists
 // for exactly that.
 func (o QueryOpts) match(t *core.Task) bool {
-	if !matchAnyLane(o.Status, t.Status) {
+	if !matchAnyLane(o.Lane, t.Lane) {
 		return false
 	}
 	if !matchAnyLabel(o.Label, t.Labels) {
 		return false
 	}
-	// The date window is a field filter like Status/Label, so it applies even in
+	// The date window is a field filter like Lane/Label, so it applies even in
 	// Drafts mode (before the draft short-circuit below).
 	if o.Since != nil && t.Updated.Before(*o.Since) {
 		return false
@@ -437,7 +437,7 @@ func (o QueryOpts) match(t *core.Task) bool {
 // matchRevisit is match with the draft carve-out `revisit` needs: an open
 // draft (repos == []) passes the board scope and any repo filter, so drafts
 // surface (with the no_repo signal) regardless of scope. The explicit filters
-// (Status/Label) still apply — asking for one tag must not return unrelated
+// (Lane/Label) still apply — asking for one tag must not return unrelated
 // drafts. A draft parked in a watched lane ([revisit].watch_lanes) passes the
 // same way, carrying its wait signals rather than no_repo: a task with no repo
 // is in no scope, so a scoped read is the only place it can come back at all.
@@ -451,7 +451,7 @@ func (o QueryOpts) matchRevisit(t *core.Task) bool {
 }
 
 // List returns tasks after applying the filters, in canonical
-// lane->priority->id order unless o.Sort re-orders them. A -s filter naming an
+// lane->priority->id order unless o.Sort re-orders them. A --lane filter naming an
 // unknown lane, or an unknown --sort field, fails fast (rather than silently
 // returning [] / ignoring the flag) — `ls` is the only read carrying these, so
 // this is its guard. With a sort, Limit applies AFTER ordering (the top N of the
@@ -466,7 +466,7 @@ func (a *App) List(o QueryOpts) ([]core.Task, error) {
 // the loaded index — so ListItems (and Tree) can enrich the exact same result
 // set without a second load.
 func (a *App) listMatched(o QueryOpts) ([]core.Task, *core.Index, error) {
-	if err := a.validateLaneFilter(o.Status); err != nil {
+	if err := a.validateLaneFilter(o.Lane); err != nil {
 		return nil, nil, err
 	}
 	if err := validateSortField(o.Sort); err != nil {
@@ -580,7 +580,7 @@ func (a *App) listItemsIn(idx *core.Index, tasks []core.Task, doneIDs map[string
 func (a *App) doneSet(idx *core.Index) map[string]bool {
 	done := make(map[string]bool)
 	for i := range idx.Tasks {
-		if idx.Tasks[i].Status == a.Cfg.DoneLane {
+		if idx.Tasks[i].Lane == a.Cfg.DoneLane {
 			done[idx.Tasks[i].ID] = true
 		}
 	}
@@ -603,7 +603,7 @@ func validateSortField(field string) error {
 }
 
 // Next returns the actionable tasks in canonical order — the work that is ready
-// to pick up: status in the configured next-lanes ([next].lanes, default
+// to pick up: lane in the configured next-lanes ([next].lanes, default
 // ready+in-progress) AND every dependency already done. The query's filters
 // restrict the result with the same semantics as List.
 //
@@ -641,7 +641,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 	inNextLane := a.Cfg.IsNextLane
 	if len(o.Lanes) > 0 {
 		// A --lanes token is an explicit CLI arg, so an unknown one fails fast with
-		// the configured lanes in candidates (symmetric with `ls -s`) rather than
+		// the configured lanes in candidates (symmetric with `ls --lane`) rather than
 		// silently matching nothing.
 		override := make(map[string]bool, len(o.Lanes))
 		for _, l := range o.Lanes {
@@ -676,7 +676,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 		// "Ready" = in a next lane AND every dep done — the same rule
 		// App.actionable encodes, expressed here against the (possibly
 		// overridden) lane set so `ls --tree`'s ★ and a plain `next` still agree.
-		ready := inNextLane(t.Status) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
+		ready := inNextLane(t.Lane) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
 		if !ready {
 			continue
 		}

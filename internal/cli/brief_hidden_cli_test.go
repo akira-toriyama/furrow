@@ -14,9 +14,9 @@ import (
 // started a second one. The band now tallies what it dropped, per lane.
 func TestCLIBriefNamesTheLanesTheCapHid(t *testing.T) {
 	initStore(t)
-	addTask(t, "ready a", "-s", "ready", "-r", "o/r")
-	addTask(t, "ready b", "-s", "ready", "-r", "o/r")
-	addTask(t, "wip task", "-s", "in-progress", "-r", "o/r")
+	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
+	addTask(t, "ready b", "--lane", "ready", "-r", "o/r")
+	addTask(t, "wip task", "--lane", "in-progress", "-r", "o/r")
 
 	out, code := run(t, "--json", "brief", "-n", "1")
 	if code != 0 {
@@ -74,10 +74,10 @@ func TestCLIBriefNamesTheLanesTheCapHid(t *testing.T) {
 // wide board cannot stretch it).
 func TestCLIBriefNamesTheIdsTheCapHid(t *testing.T) {
 	initStore(t)
-	addTask(t, "first pick", "-s", "ready", "-r", "o/r")
-	late := addTask(t, "promised and late", "-s", "ready", "-r", "o/r", "--due", "2020-01-01")
-	third := addTask(t, "third in line", "-s", "ready", "-r", "o/r")
-	wip := addTask(t, "already open", "-s", "in-progress", "-r", "o/r")
+	addTask(t, "first pick", "--lane", "ready", "-r", "o/r")
+	late := addTask(t, "promised and late", "--lane", "ready", "-r", "o/r", "--due", "2020-01-01")
+	third := addTask(t, "third in line", "--lane", "ready", "-r", "o/r")
+	wip := addTask(t, "already open", "--lane", "in-progress", "-r", "o/r")
 
 	out, code := run(t, "--json", "brief", "-n", "1")
 	if code != 0 {

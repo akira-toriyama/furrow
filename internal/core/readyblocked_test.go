@@ -17,22 +17,22 @@ func TestReadyBlockedProblems(t *testing.T) {
 		{
 			name: "ready task with an open dep errors",
 			tasks: []Task{
-				{ID: "t-a", Status: "ready", Deps: []string{"dep-open"}},
-				{ID: "dep-open", Status: "backlog"},
+				{ID: "t-a", Lane: "ready", Deps: []string{"dep-open"}},
+				{ID: "dep-open", Lane: "backlog"},
 			},
 			wantIDs: []string{"t-a"},
 		},
 		{
 			name: "ready task whose deps are all done is clean",
 			tasks: []Task{
-				{ID: "t-a", Status: "ready", Deps: []string{"dep-done"}},
+				{ID: "t-a", Lane: "ready", Deps: []string{"dep-done"}},
 			},
 		},
 		{
 			name: "blocked task outside the next lanes is not this rule's business",
 			tasks: []Task{
-				{ID: "t-a", Status: "backlog", Deps: []string{"dep-open"}},
-				{ID: "dep-open", Status: "backlog"},
+				{ID: "t-a", Lane: "backlog", Deps: []string{"dep-open"}},
+				{ID: "dep-open", Lane: "backlog"},
 			},
 		},
 		{
@@ -40,16 +40,16 @@ func TestReadyBlockedProblems(t *testing.T) {
 			// the task out), so the lane contradiction is just as real here.
 			name: "in-progress task with an unknown dep errors too",
 			tasks: []Task{
-				{ID: "t-a", Status: "in-progress", Deps: []string{"dep-nowhere"}},
+				{ID: "t-a", Lane: "in-progress", Deps: []string{"dep-nowhere"}},
 			},
 			wantIDs: []string{"t-a"},
 		},
 		{
 			name: "one finding per task naming every unsatisfied dep",
 			tasks: []Task{
-				{ID: "t-a", Status: "ready", Deps: []string{"dep-done", "dep-x", "dep-y"}},
-				{ID: "dep-x", Status: "backlog"},
-				{ID: "dep-y", Status: "backlog"},
+				{ID: "t-a", Lane: "ready", Deps: []string{"dep-done", "dep-x", "dep-y"}},
+				{ID: "dep-x", Lane: "backlog"},
+				{ID: "dep-y", Lane: "backlog"},
 			},
 			wantIDs: []string{"t-a"},
 		},
@@ -75,9 +75,9 @@ func TestReadyBlockedProblems(t *testing.T) {
 // be listed as blocking.
 func TestReadyBlockedNamesOnlyOpenDeps(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-a", Status: "ready", Deps: []string{"dep-done", "dep-x", "dep-y"}},
-		{ID: "dep-x", Status: "backlog"},
-		{ID: "dep-y", Status: "backlog"},
+		{ID: "t-a", Lane: "ready", Deps: []string{"dep-done", "dep-x", "dep-y"}},
+		{ID: "dep-x", Lane: "backlog"},
+		{ID: "dep-y", Lane: "backlog"},
 	}}
 	ps := ReadyBlockedProblems(idx, map[string]bool{"ready": true}, map[string]bool{"done": true, "icebox": true, "waiting": true}, map[string]bool{"dep-done": true})
 	if len(ps) != 1 {
@@ -102,9 +102,9 @@ func TestReadyBlockedNamesOnlyOpenDeps(t *testing.T) {
 func TestReadyBlockedNamesParkedDeps(t *testing.T) {
 	terminal := map[string]bool{"done": true, "icebox": true, "waiting": true}
 	idx := &Index{Tasks: []Task{
-		{ID: "t-a", Status: "ready", Deps: []string{"dep-ice", "dep-open"}},
-		{ID: "dep-ice", Status: "icebox"},
-		{ID: "dep-open", Status: "backlog"},
+		{ID: "t-a", Lane: "ready", Deps: []string{"dep-ice", "dep-open"}},
+		{ID: "dep-ice", Lane: "icebox"},
+		{ID: "dep-open", Lane: "backlog"},
 	}}
 	ps := ReadyBlockedProblems(idx, map[string]bool{"ready": true}, terminal, map[string]bool{})
 	if len(ps) != 1 || ps[0].Code != "ready-blocked" || ps[0].Severity != SevError {
@@ -120,8 +120,8 @@ func TestReadyBlockedNamesParkedDeps(t *testing.T) {
 	// Without a parked dep the classic wording (move it back / drop the dep,
 	// i.e. waiting is still a remedy) survives unchanged.
 	idx2 := &Index{Tasks: []Task{
-		{ID: "t-b", Status: "ready", Deps: []string{"dep-open"}},
-		{ID: "dep-open", Status: "backlog"},
+		{ID: "t-b", Lane: "ready", Deps: []string{"dep-open"}},
+		{ID: "dep-open", Lane: "backlog"},
 	}}
 	ps2 := ReadyBlockedProblems(idx2, map[string]bool{"ready": true}, terminal, map[string]bool{})
 	if len(ps2) != 1 || strings.Contains(ps2[0].Msg, "PARKED") {

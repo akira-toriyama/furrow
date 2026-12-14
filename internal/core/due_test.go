@@ -11,7 +11,7 @@ import (
 // on a CI runner in UTC as on the machine this was written on.
 var jst = time.FixedZone("JST", 9*60*60)
 
-func due(t time.Time) *Task { return &Task{ID: "t-due01", Status: "waiting", Due: &t} }
+func due(t time.Time) *Task { return &Task{ID: "t-due01", Lane: "waiting", Due: &t} }
 
 // The state machine, read in the OPERATOR's zone. The clock is UTC (which is
 // what core.SystemClock hands the app), so every row here is also a regression
@@ -79,13 +79,13 @@ func TestDueProblems(t *testing.T) {
 	later := time.Date(2026, 9, 1, 10, 0, 0, 0, jst).UTC()
 
 	idx := &Index{Tasks: []Task{
-		{ID: "t-wait1", Status: "waiting", Due: &past},    // terminal, but NOT skipped
-		{ID: "t-rdy00", Status: "ready", Due: &past},      // open lane, overdue -> the work itself
-		{ID: "t-rdy01", Status: "ready", Due: &todayLate}, // due today -> warn
-		{ID: "t-rdy02", Status: "ready", Due: &later},     // not yet -> nothing
-		{ID: "t-rdy03", Status: "ready"},                  // no date -> nothing
-		{ID: "t-done1", Status: "done", Due: &past},       // settled -> skipped
-		{ID: "t-ice01", Status: "icebox", Due: &past},     // parked -> skipped
+		{ID: "t-wait1", Lane: "waiting", Due: &past},    // terminal, but NOT skipped
+		{ID: "t-rdy00", Lane: "ready", Due: &past},      // open lane, overdue -> the work itself
+		{ID: "t-rdy01", Lane: "ready", Due: &todayLate}, // due today -> warn
+		{ID: "t-rdy02", Lane: "ready", Due: &later},     // not yet -> nothing
+		{ID: "t-rdy03", Lane: "ready"},                  // no date -> nothing
+		{ID: "t-done1", Lane: "done", Due: &past},       // settled -> skipped
+		{ID: "t-ice01", Lane: "icebox", Due: &past},     // parked -> skipped
 	}}
 	skip := map[string]bool{"done": true, "icebox": true}
 	terminal := map[string]bool{"done": true, "icebox": true, "waiting": true}
@@ -131,10 +131,10 @@ func TestDueOverdueRemedyForARepeatingTaskEndsTheSeries(t *testing.T) {
 	now := time.Date(2026, 8, 4, 12, 0, 0, 0, jst).UTC()
 	past := time.Date(2026, 8, 2, 23, 59, 59, 0, jst).UTC()
 	idx := &Index{Tasks: []Task{
-		{ID: "t-rep01", Status: "ready", Due: &past, Repeat: "FREQ=WEEKLY", RepeatAnchor: &past},
-		{ID: "t-rep02", Status: "waiting", Due: &past, Repeat: "FREQ=WEEKLY", RepeatAnchor: &past},
-		{ID: "t-one01", Status: "ready", Due: &past},
-		{ID: "t-one02", Status: "waiting", Due: &past},
+		{ID: "t-rep01", Lane: "ready", Due: &past, Repeat: "FREQ=WEEKLY", RepeatAnchor: &past},
+		{ID: "t-rep02", Lane: "waiting", Due: &past, Repeat: "FREQ=WEEKLY", RepeatAnchor: &past},
+		{ID: "t-one01", Lane: "ready", Due: &past},
+		{ID: "t-one02", Lane: "waiting", Due: &past},
 	}}
 	terminal := map[string]bool{"done": true, "waiting": true}
 	ps := DueProblems(idx, now, jst, map[string]bool{"done": true}, terminal)
@@ -157,7 +157,7 @@ func TestDueOverdueRemedyForARepeatingTaskEndsTheSeries(t *testing.T) {
 func TestDueProblemsWithNoSkippedLanes(t *testing.T) {
 	now := time.Date(2026, 8, 4, 12, 0, 0, 0, jst).UTC()
 	past := now.Add(-48 * time.Hour)
-	idx := &Index{Tasks: []Task{{ID: "t-done1", Status: "done", Due: &past}}}
+	idx := &Index{Tasks: []Task{{ID: "t-done1", Lane: "done", Due: &past}}}
 	if ps := DueProblems(idx, now, jst, nil, nil); len(ps) != 1 {
 		t.Errorf("got %d problems, want 1 (nothing skipped): %+v", len(ps), ps)
 	}
@@ -186,16 +186,16 @@ func TestDueInversionProblems(t *testing.T) {
 	mar15 := time.Date(2026, 3, 15, 12, 0, 0, 0, jst).UTC()
 	mar20 := time.Date(2026, 3, 20, 12, 0, 0, 0, jst).UTC()
 	idx := &Index{Tasks: []Task{
-		{ID: "t-inv01", Status: "ready", Due: &mar10, Deps: []string{"t-late1", "t-late2", "t-early", "t-nodue", "t-parkd", "t-done1", "t-gone"}},
-		{ID: "t-late1", Status: "backlog", Due: &mar15},                           // later -> named
-		{ID: "t-late2", Status: "ready", Due: &mar20},                             // later -> named
-		{ID: "t-early", Status: "ready", Due: &mar10},                             // same instant -> fine
-		{ID: "t-nodue", Status: "ready"},                                          // undated -> silent
-		{ID: "t-parkd", Status: "icebox", Due: &mar20},                            // parked -> skipped
-		{ID: "t-done1", Status: "done", Due: &mar20},                              // settled -> skipped
-		{ID: "t-ok001", Status: "ready", Due: &mar20, Deps: []string{"t-late1"}},  // dep earlier -> fine
-		{ID: "t-park2", Status: "icebox", Due: &mar10, Deps: []string{"t-late2"}}, // the task itself parked -> skipped
-		{ID: "t-undat", Status: "ready", Deps: []string{"t-late2"}},               // no due of its own -> silent
+		{ID: "t-inv01", Lane: "ready", Due: &mar10, Deps: []string{"t-late1", "t-late2", "t-early", "t-nodue", "t-parkd", "t-done1", "t-gone"}},
+		{ID: "t-late1", Lane: "backlog", Due: &mar15},                           // later -> named
+		{ID: "t-late2", Lane: "ready", Due: &mar20},                             // later -> named
+		{ID: "t-early", Lane: "ready", Due: &mar10},                             // same instant -> fine
+		{ID: "t-nodue", Lane: "ready"},                                          // undated -> silent
+		{ID: "t-parkd", Lane: "icebox", Due: &mar20},                            // parked -> skipped
+		{ID: "t-done1", Lane: "done", Due: &mar20},                              // settled -> skipped
+		{ID: "t-ok001", Lane: "ready", Due: &mar20, Deps: []string{"t-late1"}},  // dep earlier -> fine
+		{ID: "t-park2", Lane: "icebox", Due: &mar10, Deps: []string{"t-late2"}}, // the task itself parked -> skipped
+		{ID: "t-undat", Lane: "ready", Deps: []string{"t-late2"}},               // no due of its own -> silent
 	}}
 	skip := map[string]bool{"done": true, "icebox": true}
 
@@ -228,8 +228,8 @@ func TestDueInversionRemedyNamesTheDep(t *testing.T) {
 	now := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	early, late := now.Add(24*time.Hour), now.Add(72*time.Hour)
 	idx := &Index{Tasks: []Task{
-		{ID: "t-dep", Title: "dep", Status: "ready", Due: &late},
-		{ID: "t-top", Title: "top", Status: "ready", Due: &early, Deps: []string{"t-dep"}},
+		{ID: "t-dep", Title: "dep", Lane: "ready", Due: &late},
+		{ID: "t-top", Title: "top", Lane: "ready", Due: &early, Deps: []string{"t-dep"}},
 	}}
 	ps := DueInversionProblems(idx, time.UTC, map[string]bool{})
 	var found bool

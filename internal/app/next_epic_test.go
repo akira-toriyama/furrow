@@ -48,15 +48,15 @@ func TestNextEpicScopeTable(t *testing.T) {
 		mustActivate(t, a, eA)
 		// NoEpic: this fixture MEANS "unfiled" — without it the new active-epic
 		// inheritance would file the task under eA and dissolve the partition.
-		tu, err := a.Add("unfiled ready", AddOpts{Status: "ready", NoEpic: true})
+		tu, err := a.Add("unfiled ready", AddOpts{Lane: "ready", NoEpic: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ta, err := a.Add("in box a", AddOpts{Status: "ready", Epic: eA})
+		ta, err := a.Add("in box a", AddOpts{Lane: "ready", Epic: eA})
 		if err != nil {
 			t.Fatal(err)
 		}
-		tb, err := a.Add("in box b", AddOpts{Status: "ready", Epic: eB})
+		tb, err := a.Add("in box b", AddOpts{Lane: "ready", Epic: eB})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 // `next` permanently empty until an epic exists.
 func TestNextEpicScopeDisengagedOnEpiclessBoard(t *testing.T) {
 	a := newApp()
-	task, err := a.Add("plain ready", AddOpts{Status: "ready"})
+	task, err := a.Add("plain ready", AddOpts{Lane: "ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +173,11 @@ func TestNextEpicScopePerRepo(t *testing.T) {
 	eS := mustEpic(t, a, "box for s", EpicAddOpts{Repos: []string{"o/s"}})
 	mustActivate(t, a, eR)
 	mustActivate(t, a, eS)
-	tr, err := a.Add("r task", AddOpts{Status: "ready", Epic: eR, Repos: []string{"o/r"}})
+	tr, err := a.Add("r task", AddOpts{Lane: "ready", Epic: eR, Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts, err := a.Add("s task", AddOpts{Status: "ready", Epic: eS, Repos: []string{"o/s"}})
+	ts, err := a.Add("s task", AddOpts{Lane: "ready", Epic: eS, Repos: []string{"o/s"}})
 	if err != nil {
 		t.Fatal(err)
 	}

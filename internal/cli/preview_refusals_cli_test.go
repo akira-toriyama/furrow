@@ -135,7 +135,7 @@ func refusalFixtures() []previewFixture {
 			args, ids := c6("move")(t)
 			return append(args, "done"), ids
 		}},
-		{name: "C6 set -s done of a repeating row with no due", want: "row", build: c6("set", "-s", "done")},
+		{name: "C6 set --lane done of a repeating row with no due", want: "row", build: c6("set", "--lane", "done")},
 		{name: "C7 done --note empty", want: "error", kind: core.KindValidation, build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "c7 a", "-l", "c7")
 			return []string{"done", "-l", "c7", "--note", ""}, nil
@@ -220,7 +220,7 @@ func passFixtures() []previewFixture {
 		{name: "done --note", want: "pass", build: plain("done", "--note", "wrapped")},
 		{name: "move", want: "pass", build: plain("move", "ready")},
 		{name: "done of a series", want: "pass", build: series("done")},
-		{name: "set -s done of a series", want: "pass", build: series("set", "-s", "done")},
+		{name: "set --lane done of a series", want: "pass", build: series("set", "--lane", "done")},
 	}
 }
 
@@ -267,7 +267,7 @@ func TestSetSelectionOptionRefusalIgnoresSize(t *testing.T) {
 	addTask(t, "one", "-l", "one", "-l", "three")
 	addTask(t, "two", "-l", "three")
 	addTask(t, "three", "-l", "three")
-	for _, bad := range [][]string{{"-s", "nope"}, {"-e", "nosuchbox"}, {"--repeat", "every blue moon"}} {
+	for _, bad := range [][]string{{"--lane", "nope"}, {"-e", "nosuchbox"}, {"--repeat", "every blue moon"}} {
 		for _, yes := range [][]string{nil, {"--yes"}} {
 			one, _ := runErr(t, append(append([]string{"set", "-l", "one"}, bad...), yes...)...)
 			three, _ := runErr(t, append(append([]string{"set", "-l", "three"}, bad...), yes...)...)

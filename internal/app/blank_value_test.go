@@ -84,7 +84,7 @@ func TestLintFlagsBlankListEntry(t *testing.T) {
 	a := newApp()
 	idx, _ := a.Store.Load()
 	idx.Add(core.Task{
-		ID: "t-blank1", Title: "carries blanks", Status: "inbox", Priority: 100,
+		ID: "t-blank1", Title: "carries blanks", Lane: "inbox", Priority: 100,
 		Labels: []string{"", "bug"}, Refs: []string{""}, Body: core.BodyPath("t-blank1"),
 	})
 	if err := a.Store.Save(idx); err != nil {

@@ -89,7 +89,7 @@ func newConfigSetCmd() *cobra.Command {
 			"series are read per machine again.",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
-			"  furrow config set alias.triage \"ls -s inbox\"\n" +
+			"  furrow config set alias.triage \"ls --lane inbox\"\n" +
 			"  furrow config set --user --board projects autocommit true\n" +
 			"  furrow config set --user session.guard warn",
 		Args: cobra.ExactArgs(2),

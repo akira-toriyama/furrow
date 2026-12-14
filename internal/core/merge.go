@@ -14,14 +14,14 @@ import (
 //
 // Why it exists: every write stamps `updated`, so two writes to the same shard
 // conflict TEXTUALLY even when they touch unrelated fields — the task-status
-// bot closing a task (status / closed / updated) one second before a session
+// bot closing a task (lane / closed / updated) one second before a session
 // ticks its checklist (checklist / updated) stalled a whole shared board's
 // pushes for a quarter of an hour (t-v1fg). Bodies have git's union driver for
 // this; JSON cannot be unioned by lines, so the merge is done here, per key,
 // on the parsed object.
 //
 // Why the key grain and nothing finer: a top-level key is the unit furrow
-// writes (one command sets `status`, `labels`, `checklist` whole), so "did this
+// writes (one command sets `lane`, `labels`, `checklist` whole), so "did this
 // side change the key" is exactly "did this side's command touch the field". A
 // deeper merge (per checklist row, per label) would have to guess at the
 // semantics of a value; this one only ever compares bytes and defers the rest

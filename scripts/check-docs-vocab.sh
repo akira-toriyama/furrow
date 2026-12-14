@@ -509,7 +509,7 @@ while IFS='|' read -r dir vocab shape file start end; do
 done <<'CLAIMS'
 complete|commands||CLAUDE.md|^- Canonical commands:|^  \*\*`furrow brief \[--json\]`
 complete|config-keys||CLAUDE.md|^`furrow lint` surfaces\. Read it through `internal/config`|^### Schema
-complete|config-keys||docs/architecture.md|^Sections and their defaults:|^`status` is just a lane
+complete|config-keys||docs/architecture.md|^Sections and their defaults:|^`lane` is just a name
 complete|config-keys||README.md|^## Configuration|^A board `\[alias\]` names
 complete|modes||CLAUDE.md|^## What this is|^## Build / run
 complete|layouts||CLAUDE.md|^## What this is|^## Build / run

@@ -311,7 +311,7 @@ func TestAutoCommitOwnershipGuardSkipsEnclosingRepo(t *testing.T) {
 		t.Errorf("expected an ownership warning naming the unrelated repo, got %v", res.Warnings)
 	}
 	if s := statusPorcelain(t, git, dir); !strings.Contains(s, "sub/") {
-		t.Errorf("the board files should be left UNcommitted in the enclosing repo, status:\n%s", s)
+		t.Errorf("the board files should be left UNcommitted in the enclosing repo, lane:\n%s", s)
 	}
 }
 

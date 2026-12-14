@@ -51,15 +51,15 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	}
 }
 
-// reschedule #2: with no -s, ls lists every lane — done and the terminal
+// reschedule #2: with no --lane, ls lists every lane — done and the terminal
 // lanes included.
 func TestLsHelpSaysTheDefaultSpansEveryLane(t *testing.T) {
 	initStore(t)
 	shipped := addTask(t, "shipped")
 	mustRun(t, "done", shipped)
-	addTask(t, "parked", "-s", "icebox")
+	addTask(t, "parked", "--lane", "icebox")
 	var rows []struct {
-		Status string `json:"status"`
+		Status string `json:"lane"`
 	}
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "ls")), &rows); err != nil {
 		t.Fatal(err)

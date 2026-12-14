@@ -55,15 +55,15 @@ func newMigrateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			statuses := make([]string, 0, len(res.Tasks))
+			lanes := make([]string, 0, len(res.Tasks))
 			for _, t := range res.Tasks {
-				statuses = append(statuses, t.Status)
+				lanes = append(lanes, t.Lane)
 			}
 			// The store-derived warning joins the parser's own rather than
 			// riding a separate channel: migrate's LOUD contract is that every
 			// unmet expectation shows up in one list, in both output modes.
 			warnings := res.Warnings
-			if w := a.UnfiledImportWarning(plan, statuses); w != "" {
+			if w := a.UnfiledImportWarning(plan, lanes); w != "" {
 				warnings = append(append([]string(nil), warnings...), w)
 			}
 
@@ -107,13 +107,13 @@ func previewMigrate(path string, res migrate.Result, labels []string, plan app.I
 	}
 	wLane := len("LANE")
 	for _, t := range res.Tasks {
-		if len(t.Status) > wLane {
-			wLane = len(t.Status)
+		if len(t.Lane) > wLane {
+			wLane = len(t.Lane)
 		}
 	}
 	fmt.Fprintf(out, "%-*s  %5s  %4s  %s\n", wLane, "LANE", "PRIO", "REFS", "TITLE")
 	for _, t := range res.Tasks {
-		fmt.Fprintf(out, "%-*s  %5d  %4d  %s\n", wLane, t.Status, t.Priority, len(t.Refs), t.Title)
+		fmt.Fprintf(out, "%-*s  %5d  %4d  %s\n", wLane, t.Lane, t.Priority, len(t.Refs), t.Title)
 	}
 	if len(warnings) > 0 {
 		fmt.Fprintf(out, "\n%d warning(s):\n", len(warnings))
@@ -134,7 +134,7 @@ func applyMigrate(cmd *cobra.Command, a *app.App, res migrate.Result, labels []s
 		specs = append(specs, app.AddSpec{
 			Title: t.Title,
 			AddOpts: app.AddOpts{
-				Status:   t.Status,
+				Lane:     t.Lane,
 				Priority: &p,
 				Labels:   labels,
 				Refs:     t.Refs,
@@ -166,9 +166,9 @@ func applyMigrate(cmd *cobra.Command, a *app.App, res migrate.Result, labels []s
 		return nil
 	}
 	fmt.Fprintf(out, "imported %d task(s)\n", len(created))
-	wLane := maxLen(cells(created, func(t core.Task) string { return t.Status }))
+	wLane := maxLen(cells(created, func(t core.Task) string { return t.Lane }))
 	for _, t := range created {
-		fmt.Fprintf(out, "  %s  %-*s  %s\n", t.ID, wLane, t.Status, t.Title)
+		fmt.Fprintf(out, "  %s  %-*s  %s\n", t.ID, wLane, t.Lane, t.Title)
 	}
 	for _, w := range warnings {
 		stderrWarn(w)

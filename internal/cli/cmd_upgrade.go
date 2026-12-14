@@ -27,15 +27,15 @@ func newUpgradeCmd() *cobra.Command {
 			"and repo shard through the current marshaller (a shard an older layout\n" +
 			"wrote gains the keys that have since become required; --json counts them\n" +
 			"per store as epics_rewritten / repos_rewritten). This is the ONLY thing\n" +
-			"that moves a board's version:\n" +
-			"an ordinary write never does (it refuses with schema-upgrade-required, exit 2),\n" +
-			"so a flag day can never again happen as the side effect of a sync.\n\n" +
+			"that moves a board's version, and the only command that reads an older one:\n" +
+			"every other read and write refuses it (schema-upgrade-required, exit 2), so a\n" +
+			"flag day can never again happen as the side effect of a sync.\n\n" +
 			fmt.Sprintf("It starts from schema v%d, the layout every furrow %s release writes. An\n"+
 				"older board is refused whole (schema-too-old, exit 2, details\n"+
 				"{board_schema, binary_schema, upgrade_floor}): upgrade it with a furrow %s\n"+
 				"release first, then with this one.\n\n",
 				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease) +
-			"It is a FLAG DAY. Afterwards, no older furrow can write this board — including\n" +
+			"It is a FLAG DAY. Afterwards, no older furrow can use this board — including\n" +
 			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
 			"is yours to keep: release furrow, bump every caller's pin, THEN upgrade.\n\n" +
 			"A board already on the current layout is a clean no-op (changed:false, exit 0).",
@@ -90,7 +90,7 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 			fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 			return
 		}
-		fmt.Fprintf(out, "\nFLAG DAY — after --yes, only furrow releases that know schema v%d can write this\n", rep.To)
+		fmt.Fprintf(out, "\nFLAG DAY — after --yes, only furrow releases that know schema v%d can use this\n", rep.To)
 		fmt.Fprint(out, "board. Anything pinned to an older release loses it (that is how the fleet's\n")
 		fmt.Fprint(out, "task-status CI broke on 2026-07-13). Do this first:\n")
 		fmt.Fprint(out, "  1. release a furrow that ships this schema\n")

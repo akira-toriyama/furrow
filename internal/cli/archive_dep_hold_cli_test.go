@@ -18,8 +18,8 @@ import (
 // retire together.
 func TestCLIArchiveByIDRefusesALiveDep(t *testing.T) {
 	initStore(t)
-	dep := addTask(t, "the dep", "-s", "ready")
-	waiter := addTask(t, "the waiter", "-s", "ready", "--dep", dep)
+	dep := addTask(t, "the dep", "--lane", "ready")
+	waiter := addTask(t, "the waiter", "--lane", "ready", "--dep", dep)
 	run(t, "done", dep)
 
 	fe, _ := runErr(t, "archive", dep, "--yes")
@@ -61,8 +61,8 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	}
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	idx, _ := ia.Store.Load()
-	seed := func(id, status string, closed *time.Time, deps ...string) {
-		idx.Add(core.Task{ID: id, Title: id, Status: status, Priority: 10 * (len(idx.Tasks) + 1),
+	seed := func(id, lane string, closed *time.Time, deps ...string) {
+		idx.Add(core.Task{ID: id, Title: id, Lane: lane, Priority: 10 * (len(idx.Tasks) + 1),
 			Created: old, Updated: old, Closed: closed, Deps: deps, Body: core.BodyPath(id)})
 		ia.Store.SaveBody(id, "# "+id+"\n")
 	}
@@ -124,7 +124,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	// Once the dependent has aged out too, the chain goes whole.
 	idx, _ = ia.Store.Load()
 	o, _ := idx.Find("t-open")
-	o.Status, o.Closed = "done", &old
+	o.Lane, o.Closed = "done", &old
 	ia.Store.Save(idx)
 	r = sweep()
 	if got := ids(r); got != "t-root,t-mid0,t-open" || len(r.Held) != 0 {

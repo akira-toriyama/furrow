@@ -8,13 +8,13 @@ import (
 
 func TestBacklinks(t *testing.T) {
 	a := newApp()
-	target, _ := a.Add("target", AddOpts{Status: "ready"})
+	target, _ := a.Add("target", AddOpts{Lane: "ready"})
 	// Two tasks mention the target via [[id]], both in the same lane so the
 	// expected order is by priority (creation order): t1 before t2.
-	t1, _ := a.Add("mentions target", AddOpts{Status: "ready", Body: "# t1\n\nblocks [[" + target.ID + "]]\n"})
-	t2, _ := a.Add("also mentions target", AddOpts{Status: "ready", Body: "see [[" + target.ID + "]] above"})
+	t1, _ := a.Add("mentions target", AddOpts{Lane: "ready", Body: "# t1\n\nblocks [[" + target.ID + "]]\n"})
+	t2, _ := a.Add("also mentions target", AddOpts{Lane: "ready", Body: "see [[" + target.ID + "]] above"})
 	// A bare id (no brackets) is not a mention.
-	a.Add("bare only", AddOpts{Status: "ready", Body: "target is " + target.ID + ", unlinked"})
+	a.Add("bare only", AddOpts{Lane: "ready", Body: "target is " + target.ID + ", unlinked"})
 	// A self-mention is not a backlink.
 	if err := a.Store.SaveBody(target.ID, "# target\n\nrefers to itself [["+target.ID+"]]\n"); err != nil {
 		t.Fatal(err)

@@ -29,13 +29,13 @@ func sampleIndex() *Index {
 	return &Index{
 		Tasks: []Task{
 			{
-				ID: "t-0003", Title: "done item <b>&amp;</b> 完了", Status: "done",
+				ID: "t-0003", Title: "done item <b>&amp;</b> 完了", Lane: "done",
 				Priority: 100, Labels: nil, Deps: nil, Refs: nil, Checklist: nil,
 				Created: mk(2026, 6, 1), Updated: mk(2026, 6, 20), Closed: &closed,
 				Body: BodyPath("t-0003"),
 			},
 			{
-				ID: "t-0001", Title: "畝を一本進める", Status: "in-progress",
+				ID: "t-0001", Title: "畝を一本進める", Lane: "in-progress",
 				Priority: 110, Value: vi(4), Effort: vi(2),
 				Labels:    []string{"zmk", "canon"},
 				Repos:     []string{"akira-toriyama/furrow", "akira-toriyama/chord"}, // unsorted: must sort
@@ -46,7 +46,7 @@ func sampleIndex() *Index {
 				Body: BodyPath("t-0001"),
 			},
 			{
-				ID: "t-0002", Title: "ready task", Status: "in-progress",
+				ID: "t-0002", Title: "ready task", Lane: "in-progress",
 				Priority: 100, Created: mk(2026, 6, 3), Updated: mk(2026, 6, 3),
 				Body: BodyPath("t-0002"),
 			},
@@ -97,7 +97,7 @@ func TestCanonicalizeSortsTasks(t *testing.T) {
 // entirely, so absent stays distinct from any score.
 func TestMarshalTaskEmptySets(t *testing.T) {
 	got, err := MarshalTask(&Task{
-		ID: "t-0002", Title: "bare task", Status: "in-progress", Priority: 100,
+		ID: "t-0002", Title: "bare task", Lane: "in-progress", Priority: 100,
 		Created: time.Date(2026, 6, 3, 1, 2, 3, 0, time.UTC),
 		Updated: time.Date(2026, 6, 3, 1, 2, 3, 0, time.UTC),
 		Body:    BodyPath("t-0002"),
@@ -122,17 +122,17 @@ func TestValidate(t *testing.T) {
 	pat := regexp.MustCompile(`^t-[0-9]+$`)
 	idx := &Index{
 		Tasks: []Task{
-			{ID: "t-0001", Status: "ready", Body: BodyPath("t-0001"), Deps: []string{"t-0099"},
+			{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"), Deps: []string{"t-0099"},
 				Repos: []string{"furrow", "akira-toriyama/furrow", "https://github.com/a/b"}}, // bare name + URL are not owner/repo
-			{ID: "t-0001", Status: "nope", Body: "wrong/path.md"}, // dup id, bad lane, bad body
-			{ID: "BAD", Status: "ready", Body: BodyPath("BAD")},   // id pattern fail
+			{ID: "t-0001", Lane: "nope", Body: "wrong/path.md"}, // dup id, bad lane, bad body
+			{ID: "BAD", Lane: "ready", Body: BodyPath("BAD")},   // id pattern fail
 		},
 	}
 	ps := Validate(idx, testLanes, pat)
 
 	want := map[string]bool{
 		"duplicate id: t-0001":                                   false,
-		`status "nope" is not a configured lane`:                 false,
+		`lane "nope" is not a configured lane`:                   false,
 		`body path "wrong/path.md" should be "bodies/t-0001.md"`: false,
 		`dep "t-0099" does not exist`:                            false,
 		`repo "furrow" is not owner/repo-shaped`:                 false,
@@ -161,7 +161,7 @@ func TestValidate(t *testing.T) {
 
 func TestCanonicalizeDedupesSets(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-0001", Status: "ready", Body: BodyPath("t-0001"),
+		{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"),
 			Labels: []string{"x", "x", "a", "x"}, Deps: []string{"t-2", "t-2"},
 			Repos: []string{"o/b", "o/a", "o/b"}},
 	}}
@@ -205,10 +205,10 @@ func TestROI(t *testing.T) {
 func TestCanonicalizeClampsEstimates(t *testing.T) {
 	p := func(n int) *int { return &n }
 	idx := &Index{Tasks: []Task{
-		{ID: "t-0001", Status: "ready", Body: BodyPath("t-0001"), Value: p(9), Effort: p(0)},
-		{ID: "t-0002", Status: "ready", Body: BodyPath("t-0002"), Value: p(-3), Effort: p(7)},
-		{ID: "t-0003", Status: "ready", Body: BodyPath("t-0003"), Value: p(3), Effort: p(2)}, // in range
-		{ID: "t-0004", Status: "ready", Body: BodyPath("t-0004")},                            // unset
+		{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"), Value: p(9), Effort: p(0)},
+		{ID: "t-0002", Lane: "ready", Body: BodyPath("t-0002"), Value: p(-3), Effort: p(7)},
+		{ID: "t-0003", Lane: "ready", Body: BodyPath("t-0003"), Value: p(3), Effort: p(2)}, // in range
+		{ID: "t-0004", Lane: "ready", Body: BodyPath("t-0004")},                            // unset
 	}}
 	Canonicalize(idx, testLanes)
 	want := []struct {
@@ -287,9 +287,9 @@ func TestLaneRankNoSentinelCollisionWithDuplicateLanes(t *testing.T) {
 
 func TestNextPriority(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-1", Status: "ready", Priority: 100},
-		{ID: "t-2", Status: "ready", Priority: 130},
-		{ID: "t-3", Status: "done", Priority: 200},
+		{ID: "t-1", Lane: "ready", Priority: 100},
+		{ID: "t-2", Lane: "ready", Priority: 130},
+		{ID: "t-3", Lane: "done", Priority: 200},
 	}}
 	if got := idx.NextPriority("ready", 100, 10); got != 140 {
 		t.Errorf("NextPriority(ready) = %d, want 140", got)
@@ -301,10 +301,10 @@ func TestNextPriority(t *testing.T) {
 
 func TestPriorityPeers(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-1", Status: "ready", Priority: 100},
-		{ID: "t-2", Status: "ready", Priority: 100},
-		{ID: "t-3", Status: "backlog", Priority: 100},
-		{ID: "t-0", Status: "ready", Priority: 100},
+		{ID: "t-1", Lane: "ready", Priority: 100},
+		{ID: "t-2", Lane: "ready", Priority: 100},
+		{ID: "t-3", Lane: "backlog", Priority: 100},
+		{ID: "t-0", Lane: "ready", Priority: 100},
 	}}
 	if got := idx.PriorityPeers("ready", 100, "t-1"); len(got) != 2 || got[0] != "t-0" || got[1] != "t-2" {
 		t.Errorf("PriorityPeers(ready,100,except t-1) = %v, want [t-0 t-2] (same lane, same value, sorted, self excluded)", got)
@@ -383,10 +383,10 @@ func TestDependsOn(t *testing.T) {
 
 func TestActionable(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-1", Status: "ready", Deps: []string{"t-2"}},
-		{ID: "t-2", Status: "done"},
-		{ID: "t-3", Status: "ready", Deps: []string{"t-9"}}, // unknown dep -> blocked
-		{ID: "t-4", Status: "icebox"},
+		{ID: "t-1", Lane: "ready", Deps: []string{"t-2"}},
+		{ID: "t-2", Lane: "done"},
+		{ID: "t-3", Lane: "ready", Deps: []string{"t-9"}}, // unknown dep -> blocked
+		{ID: "t-4", Lane: "icebox"},
 	}}
 	terminal := map[string]bool{"done": true, "icebox": true}
 	doneIDs := map[string]bool{"t-2": true}

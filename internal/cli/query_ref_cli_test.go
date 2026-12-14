@@ -31,8 +31,8 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 	// (or a merge), after the dependency retired on its own.
 	mustRun(t, "done", retired)
 	mustRun(t, "archive", retired, "--yes")
-	live := addTask(t, "live, waits on the retired one", "-s", "backlog")
-	z := addTask(t, "z, waits on live", "--dep", live, "-s", "backlog")
+	live := addTask(t, "live, waits on the retired one", "--lane", "backlog")
+	z := addTask(t, "z, waits on live", "--dep", live, "--lane", "backlog")
 	addDanglingDep(t, live, retired)
 
 	// Live read: the retired id is carried by `live`, so it resolves and the
@@ -175,7 +175,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 
 // Every binder fault carries the term and its byte offset, the repo and lane
 // values included (README's claim, which the refutation pass measured false
-// for repo:/status:), and the anchor: day slip gets the box hint.
+// for repo:/lane:), and the anchor: day slip gets the box hint.
 func TestQueryRefFaultDetails(t *testing.T) {
 	initStore(t)
 	addTask(t, "x")
@@ -183,9 +183,9 @@ func TestQueryRefFaultDetails(t *testing.T) {
 		q, kind string
 		offset  int
 	}{
-		{"status:ready epic:e-nope0", "epic-not-found", 13},
+		{"lane:ready epic:e-nope0", "epic-not-found", 11},
 		{"is:open repo:nosuch/none/x", "repo-unknown", 8},
-		{"status:nope", "unknown-lane", 0},
+		{"lane:nope", "unknown-lane", 0},
 		{"label:a depends-on:t-nope0", "validation", 8},
 	} {
 		fe, _ := runErr(t, "ls", "-q", c.q)

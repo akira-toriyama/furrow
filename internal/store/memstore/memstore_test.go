@@ -42,8 +42,10 @@ func TestVersionGate(t *testing.T) {
 	}
 }
 
-// The twin of fsstore's TestSaveNeverRaisesBoardVersion: an OLDER board reads
-// fine but refuses writes, and Save leaves its version exactly where it was.
+// The twin of fsstore's TestSaveNeverRaisesBoardVersion and
+// TestReadGateRefusesAnOlderBoard: an OLDER board refuses reads and writes,
+// Save leaves its version exactly where it was, and only the upgrade's view
+// loads it.
 func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 	s := New("t-", "e-", 5)
 	old := core.SchemaVersion - 1
@@ -51,12 +53,26 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Load(); err != nil {
-		t.Fatalf("an outdated board must still load: %v", err)
+	var fe *core.Error
+	for name, load := range map[string]func() error{
+		"Load":      func() error { _, err := s.Load(); return err },
+		"LoadEpics": func() error { _, err := s.LoadEpics(); return err },
+		"LoadEpic":  func() error { _, _, err := s.LoadEpic("e-0001"); return err },
+		"ListRepos": func() error { _, err := s.ListRepos(); return err },
+		"LoadRepo":  func() error { _, _, err := s.LoadRepo("owner/app"); return err },
+	} {
+		if err := load(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
+			t.Errorf("%s on an outdated board = %v, want schema-upgrade-required", name, err)
+		}
+	}
+	if _, err := s.ForUpgrade().Load(); err != nil {
+		t.Errorf("ForUpgrade().Load() on an outdated board: %v", err)
+	}
+	if _, err := s.Load(); err == nil {
+		t.Error("ForUpgrade must not turn the gate off on the store it was taken from")
 	}
 
 	err := s.Save(&core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "x"}}})
-	var fe *core.Error
 	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
 		t.Fatalf("Save error = %v, want id schema-upgrade-required", err)
 	}
@@ -126,14 +142,14 @@ func TestListAssets(t *testing.T) {
 // untouched.
 func TestSaveRefusesDuplicateIDs(t *testing.T) {
 	s := New("t-", "e-", 5)
-	seed := &core.Index{Tasks: []core.Task{{ID: "t-aaaaa", Title: "keep", Status: "inbox", Body: core.BodyPath("t-aaaaa")}}}
+	seed := &core.Index{Tasks: []core.Task{{ID: "t-aaaaa", Title: "keep", Lane: "inbox", Body: core.BodyPath("t-aaaaa")}}}
 	if err := s.Save(seed); err != nil {
 		t.Fatal(err)
 	}
 
 	dup := &core.Index{Tasks: []core.Task{
-		{ID: "t-bbbbb", Title: "one", Status: "inbox", Body: core.BodyPath("t-bbbbb")},
-		{ID: "t-bbbbb", Title: "two", Status: "inbox", Body: core.BodyPath("t-bbbbb")},
+		{ID: "t-bbbbb", Title: "one", Lane: "inbox", Body: core.BodyPath("t-bbbbb")},
+		{ID: "t-bbbbb", Title: "two", Lane: "inbox", Body: core.BodyPath("t-bbbbb")},
 	}}
 	err := s.Save(dup)
 	var fe *core.Error

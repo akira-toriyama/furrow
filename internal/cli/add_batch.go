@@ -24,7 +24,7 @@ import (
 type batchLine struct {
 	Key       string       `json:"key"`
 	Title     string       `json:"title"`
-	Status    *string      `json:"status"`
+	Lane      *string      `json:"lane"`
 	Priority  *int         `json:"priority"`
 	Value     *int         `json:"value"`
 	Effort    *int         `json:"effort"`
@@ -87,7 +87,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "status", "priority", "value", "effort", "labels", "repos", "draft", "epic", "deps", "refs", "body", "checklist", "due", "repeat", "anchor"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "deps", "refs", "body", "checklist", "due", "repeat", "anchor"}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -197,8 +197,8 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 // explicit unfiled.
 func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	o := shared
-	if l.Status != nil {
-		o.Status = *l.Status
+	if l.Lane != nil {
+		o.Lane = *l.Lane
 	}
 	if l.Priority != nil {
 		p := *l.Priority

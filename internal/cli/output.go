@@ -178,13 +178,13 @@ func isTTY() bool {
 // epic-aware was the alternative and it is worse — a mark whose meaning shifts
 // with whichever box happens to be open cannot be read at a glance, and `ls` is
 // the board-wide view by design.
-func stateGlyph(a *app.App, actionable bool, status string) string {
+func stateGlyph(a *app.App, actionable bool, lane string) string {
 	switch {
 	case actionable:
 		return "★"
-	case status == a.Cfg.DoneLane:
+	case lane == a.Cfg.DoneLane:
 		return "✓"
-	case a.Cfg.IsTerminal(status):
+	case a.Cfg.IsTerminal(lane):
 		return "~"
 	default:
 		return "·"

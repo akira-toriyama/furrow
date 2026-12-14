@@ -51,17 +51,17 @@ func (a *App) PlanImport(epicRef string, noEpic bool) (ImportPlan, error) {
 // UnfiledImportWarning is lint's epic-required, said BEFORE the write instead of
 // after it: an import that lands open tasks under no box on a board that
 // requires one exits 0 and turns `furrow lint` red, and nothing in migrate's own
-// warnings used to mention it. statuses are the lanes the parsed tasks carry
+// warnings used to mention it. lanes are the lanes the parsed tasks carry
 // ("" = the default lane). Terminal lanes are excluded for the same reason
 // epic-required exempts them — a Done archive predating the box is not a defect
 // — so the count is what lint will actually report, not the import size.
 // Returns "" when there is nothing to say.
-func (a *App) UnfiledImportWarning(p ImportPlan, statuses []string) string {
+func (a *App) UnfiledImportWarning(p ImportPlan, lanes []string) string {
 	if !p.Required || p.Epic != "" {
 		return ""
 	}
 	open := 0
-	for _, s := range statuses {
+	for _, s := range lanes {
 		if s == "" {
 			s = a.Cfg.DefaultLane
 		}
@@ -74,7 +74,7 @@ func (a *App) UnfiledImportWarning(p ImportPlan, statuses []string) string {
 	}
 	return fmt.Sprintf(
 		"%d of %d imported task(s) land in an open lane with no epic — furrow lint will report epic-required for each; re-run with -e <epic>, or file them after the fact with `furrow set <id>... -e <epic>`",
-		open, len(statuses))
+		open, len(lanes))
 }
 
 // AddSpec is one task to bulk-create via AddMany (e.g. from migrate). Like Add,
@@ -270,8 +270,8 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// specf prefixes an error with WHICH spec failed. A closed-vocabulary gate
 	// must reuse the SAME constructor single Add uses (unknownLaneErr /
 	// resolveRepoArgs) and only prefix its message: rebuilding
-	// it with Validationf would drop Candidates, so `add --stdin -s ghots` used
-	// to exit 2 with no did-you-mean list while `add -s ghots` had one — the
+	// it with Validationf would drop Candidates, so `add --stdin --lane ghots` used
+	// to exit 2 with no did-you-mean list while `add --lane ghots` had one — the
 	// bulk-vs-single divergence class of t-adx9/t-ek9y, in the error shape
 	// instead of the write.
 	specf := func(err error) error { return specErr(source, i, s, err) }
@@ -284,7 +284,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if why := core.TitleTooLong(s.Title); why != "" {
 		return specf(core.Validationf("", "%s", why))
 	}
-	lane := s.Status
+	lane := s.Lane
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
 	}
@@ -380,7 +380,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 // spec's verbatim, or the seeded "# <title>" heading). Nothing is saved.
 func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (core.Task, string, error) {
 	specf := func(err error) error { return specErr(source, i, s, err) }
-	lane := s.Status
+	lane := s.Lane
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
 	}
@@ -398,7 +398,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		prio = b.idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
 	}
 	t := core.Task{
-		ID: id, Title: s.Title, Status: lane, Priority: prio,
+		ID: id, Title: s.Title, Lane: lane, Priority: prio,
 		Value: cloneIntp(s.Value), Effort: cloneIntp(s.Effort),
 		Labels: s.Labels, Repos: s.Repos, Deps: s.Deps, Refs: s.Refs,
 		Checklist: seedChecklist(s.Checklist),
@@ -409,7 +409,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		a.noteSharedPriority(b.idx, &t)
 	}
 	// Mirror Add: a task born in the done lane is closed at birth, so bulk
-	// `add --stdin -s done` doesn't leak the same closed:null zombie. A
+	// `add --stdin --lane done` doesn't leak the same closed:null zombie. A
 	// per-task copy keeps each Closed pointer distinct.
 	if lane == a.Cfg.DoneLane {
 		c := b.now

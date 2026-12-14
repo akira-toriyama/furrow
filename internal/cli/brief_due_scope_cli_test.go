@@ -13,7 +13,7 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 	initStore(t)
 	freezeClock(t)
 	today := dayOffset(t, 0)
-	addTask(t, "dated, no boxes yet", "-s", "ready", "-r", "o/r", "--due", today)
+	addTask(t, "dated, no boxes yet", "--lane", "ready", "-r", "o/r", "--due", today)
 	out, code := run(t, "brief")
 	if code != 0 || !strings.Contains(out, "due (1):") {
 		t.Fatalf("no boxes: the plain header (exit %d):\n%s", code, out)
@@ -22,7 +22,7 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 	focus := addEpic(t, "focus", "--repo", "o/r")
 	other := addEpic(t, "elsewhere", "--repo", "o/r")
 	mustRun(t, "epic", "activate", focus)
-	outside := addTask(t, "due today, outside the focus", "-s", "ready", "-e", other, "--due", today)
+	outside := addTask(t, "due today, outside the focus", "--lane", "ready", "-e", other, "--due", today)
 	out, code = run(t, "brief")
 	if code != 0 {
 		t.Fatalf("brief exit %d:\n%s", code, out)
@@ -50,10 +50,10 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	mustRun(t, "epic", "activate", focus)
 	mustRun(t, "epic", "set", channel, "--pinned")
 	late := dayOffset(t, -2)
-	inFocus := addTask(t, "in the focus", "-s", "ready", "-r", "o/r", "-e", focus, "--due", late)
-	outside := addTask(t, "in another box", "-s", "ready", "-r", "o/r", "-e", other, "--due", late)
-	pinned := addTask(t, "in the pinned box", "-s", "ready", "-r", "o/r", "-e", channel, "--due", late)
-	unfiled := addTask(t, "unfiled", "-s", "ready", "-r", "o/r", "-e", "", "--due", late)
+	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)
+	outside := addTask(t, "in another box", "--lane", "ready", "-r", "o/r", "-e", other, "--due", late)
+	pinned := addTask(t, "in the pinned box", "--lane", "ready", "-r", "o/r", "-e", channel, "--due", late)
+	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "-e", "", "--due", late)
 
 	row := dueRow(t)
 	out := mustRun(t, "brief")
@@ -108,10 +108,10 @@ func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	mustRun(t, "epic", "activate", boxA)
 	mustRun(t, "epic", "activate", boxB)
 	late, today := dayOffset(t, -2), dayOffset(t, 0)
-	mine := addTask(t, "mine", "-s", "ready", "-r", "o/a", "-e", boxA, "--due", late)
-	theirs := addTask(t, "theirs, in b's ACTIVE box", "-s", "ready", "-r", "o/b", "-e", boxB, "--due", late)
-	draft := addTask(t, "a dated draft", "-s", "ready", "--draft", "-e", boxA, "--due", today)
-	crossed := addTask(t, "this repo, b's box", "-s", "ready", "-r", "o/a", "-e", boxB, "--due", today)
+	mine := addTask(t, "mine", "--lane", "ready", "-r", "o/a", "-e", boxA, "--due", late)
+	theirs := addTask(t, "theirs, in b's ACTIVE box", "--lane", "ready", "-r", "o/b", "-e", boxB, "--due", late)
+	draft := addTask(t, "a dated draft", "--lane", "ready", "--draft", "-e", boxA, "--due", today)
+	crossed := addTask(t, "this repo, b's box", "--lane", "ready", "-r", "o/a", "-e", boxB, "--due", today)
 	// Scoped only now: with a default_repo set first, add would union o/a into
 	// every task's repos.
 	mustRun(t, "config", "set", "default_repo", "o/a")

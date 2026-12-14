@@ -26,8 +26,8 @@ func TestParseTable(t *testing.T) {
 		{"whitespace only", "   \t ", Query{}},
 		{
 			"simple qualifier",
-			"status:ready",
-			Query{{Kind: Qualifier, Field: "status", Op: Eq, Values: vals("ready")}},
+			"lane:ready",
+			Query{{Kind: Qualifier, Field: "lane", Op: Eq, Values: vals("ready")}},
 		},
 		{
 			"lane alias keeps field verbatim",
@@ -41,16 +41,16 @@ func TestParseTable(t *testing.T) {
 		},
 		{
 			"two terms AND",
-			"status:ready label:cli",
+			"lane:ready label:cli",
 			Query{
-				{Kind: Qualifier, Field: "status", Op: Eq, Values: vals("ready")},
+				{Kind: Qualifier, Field: "lane", Op: Eq, Values: vals("ready")},
 				{Kind: Qualifier, Field: "label", Op: Eq, Values: vals("cli")},
 			},
 		},
 		{
 			"negation",
-			"-status:done,icebox",
-			Query{{Kind: Qualifier, Not: true, Field: "status", Op: Eq, Values: vals("done", "icebox")}},
+			"-lane:done,icebox",
+			Query{{Kind: Qualifier, Not: true, Field: "lane", Op: Eq, Values: vals("done", "icebox")}},
 		},
 		{
 			"comparison ge",
@@ -164,8 +164,8 @@ func TestParseTable(t *testing.T) {
 		},
 		{
 			"case-insensitive field, verbatim value",
-			"STATUS:Ready",
-			Query{{Kind: Qualifier, Field: "status", Op: Eq, Values: vals("Ready")}},
+			"LANE:Ready",
+			Query{{Kind: Qualifier, Field: "lane", Op: Eq, Values: vals("Ready")}},
 		},
 	}
 	for _, tc := range tests {
@@ -192,14 +192,14 @@ func TestParseTable(t *testing.T) {
 // the offending term with its offset — what a front-end needs to underline the
 // token without re-lexing the query.
 func TestParseRecordsPositions(t *testing.T) {
-	q, err := Parse("status:ready  -label:ui 'quoted phrase'")
+	q, err := Parse("lane:ready  -label:ui 'quoted phrase'")
 	if err != nil {
 		t.Fatal(err)
 	}
 	wants := []struct {
 		raw string
 		off int
-	}{{"status:ready", 0}, {"-label:ui", 14}, {"'quoted phrase'", 24}}
+	}{{"lane:ready", 0}, {"-label:ui", 12}, {"'quoted phrase'", 22}}
 	if len(q) != len(wants) {
 		t.Fatalf("terms = %d, want %d", len(q), len(wants))
 	}
@@ -214,7 +214,7 @@ func TestParseRecordsPositions(t *testing.T) {
 		term string
 		off  int
 	}{
-		{"status:ready value:..", "value:..", 13},
+		{"lane:ready value:..", "value:..", 11},
 		{"a :foo", ":foo", 2},
 		{"x 'unterminated", "'unterminated", 2},
 	} {
@@ -275,7 +275,7 @@ func TestParseErrors(t *testing.T) {
 // meets furrow, so panic-freedom is a hard requirement.
 func FuzzParse(f *testing.F) {
 	for _, s := range []string{
-		"", "status:ready", "-label:a,b", "value:>=4", "x:1..2", `title:'a b'`,
+		"", "lane:ready", "-label:a,b", "value:>=4", "x:1..2", `title:'a b'`,
 		"is:actionable has:parent -no:repo", `"phrase"`, "::::", "a:b:c", "--", "-",
 		",", "value:*..*", `'`, `"`, "\t\n", "label:,,,",
 		"updated:>=-2w", "created:2026-07-01..2026-07-15", "closed:<-30d",
@@ -290,8 +290,8 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// Every leading '-' negates and two cancel — `--status:done` is status:done,
-// not a qualifier on the field "-status" (t-hwav). A quoted dash or comma is
+// Every leading '-' negates and two cancel — `--lane:done` is lane:done,
+// not a qualifier on the field "-lane" (t-hwav). A quoted dash or comma is
 // ordinary free text: the faults above are for the BARE punctuation only.
 func TestParseLeadingDashesAndQuotedPunctuation(t *testing.T) {
 	for _, tc := range []struct {
@@ -299,10 +299,10 @@ func TestParseLeadingDashesAndQuotedPunctuation(t *testing.T) {
 		not   bool
 		field string
 	}{
-		{"status:done", false, "status"},
-		{"-status:done", true, "status"},
-		{"--status:done", false, "status"},
-		{"---status:done", true, "status"},
+		{"lane:done", false, "lane"},
+		{"-lane:done", true, "lane"},
+		{"--lane:done", false, "lane"},
+		{"---lane:done", true, "lane"},
 	} {
 		q, err := Parse(tc.in)
 		if err != nil {

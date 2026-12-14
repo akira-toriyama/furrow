@@ -16,7 +16,7 @@ func mergeFixture(t *testing.T) (base, bot, session []byte, t0 time.Time) {
 	t.Helper()
 	t0 = time.Date(2026, 10, 5, 4, 47, 0, 0, time.UTC)
 	task := func(mut func(*Task)) []byte {
-		tk := &Task{ID: "t-kbjr", Title: "shared", Status: "in-progress", Priority: 10,
+		tk := &Task{ID: "t-kbjr", Title: "shared", Lane: "in-progress", Priority: 10,
 			Checklist: []ChecklistItem{{Text: "step", Done: false}},
 			Created:   t0, Updated: t0, Body: "bodies/t-kbjr.md"}
 		mut(tk)
@@ -29,7 +29,7 @@ func mergeFixture(t *testing.T) (base, bot, session []byte, t0 time.Time) {
 	base = task(func(*Task) {})
 	bot = task(func(tk *Task) {
 		closed := t0.Add(41 * time.Second)
-		tk.Status, tk.Closed, tk.Updated = "done", &closed, closed
+		tk.Lane, tk.Closed, tk.Updated = "done", &closed, closed
 	})
 	session = task(func(tk *Task) {
 		tk.Checklist[0].Done = true
@@ -59,8 +59,8 @@ func TestMergeShardDisjointFieldsBothLand(t *testing.T) {
 				t.Fatalf("err=%v conflicts=%v", err, conflicts)
 			}
 			tk := mustTask(t, merged)
-			if tk.Status != "done" || tk.Closed == nil || !tk.Closed.Equal(t0.Add(41*time.Second)) {
-				t.Errorf("bot's close lost: status=%q closed=%v", tk.Status, tk.Closed)
+			if tk.Lane != "done" || tk.Closed == nil || !tk.Closed.Equal(t0.Add(41*time.Second)) {
+				t.Errorf("bot's close lost: lane=%q closed=%v", tk.Lane, tk.Closed)
 			}
 			if len(tk.Checklist) != 1 || !tk.Checklist[0].Done {
 				t.Errorf("session's tick lost: %+v", tk.Checklist)
@@ -121,12 +121,12 @@ func TestMergeShardSameFieldDifferentValuesConflicts(t *testing.T) {
 }
 
 // Both sides closed the task (a PR footer's apply and a session's `done`):
-// status agrees, the first close is the close, and the later `updated` wins.
+// lane agrees, the first close is the close, and the later `updated` wins.
 func TestMergeShardDoubleCloseKeepsFirstClose(t *testing.T) {
 	base, _, _, t0 := mergeFixture(t)
 	closeAt := func(at time.Time) []byte {
 		tk := mustTask(t, base)
-		tk.Status, tk.Closed, tk.Updated = "done", &at, at
+		tk.Lane, tk.Closed, tk.Updated = "done", &at, at
 		data, err := MarshalTask(tk)
 		if err != nil {
 			t.Fatal(err)
@@ -153,7 +153,7 @@ func TestMergeShardReopenVersusCloseConflicts(t *testing.T) {
 	base, bot, _, t0 := mergeFixture(t)
 	reopened := func() []byte {
 		tk := mustTask(t, bot)
-		tk.Status, tk.Closed, tk.Updated = "ready", nil, t0.Add(50*time.Second)
+		tk.Lane, tk.Closed, tk.Updated = "ready", nil, t0.Add(50*time.Second)
 		data, err := MarshalTask(tk)
 		if err != nil {
 			t.Fatal(err)
@@ -175,7 +175,7 @@ func TestMergeShardReopenVersusCloseConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Join(conflicts, ",") != "closed" {
-		t.Errorf("conflicts = %v; want [closed] (status changed on one side only, so it merges)", conflicts)
+		t.Errorf("conflicts = %v; want [closed] (lane changed on one side only, so it merges)", conflicts)
 	}
 	_ = base
 }
@@ -239,8 +239,8 @@ func TestMergeShardPreservesUnknownKeys(t *testing.T) {
 	if keys := tk.ExtraKeys(); len(keys) != 1 || keys[0] != "blocked" {
 		t.Errorf("unknown key dropped by the merge: extras=%v\n%s", keys, merged)
 	}
-	if tk.Status != "done" {
-		t.Errorf("the known-field merge must still happen beside the unknown key: status=%q", tk.Status)
+	if tk.Lane != "done" {
+		t.Errorf("the known-field merge must still happen beside the unknown key: lane=%q", tk.Lane)
 	}
 }
 
@@ -272,8 +272,8 @@ func TestMergeShardWithoutBase(t *testing.T) {
 	// updated resolves by clock, and `closed` — null on the session's side, a
 	// stamp on the bot's — is set on one side only; every other differing key
 	// is a conflict.
-	if strings.Join(conflicts, ",") != "checklist,status" {
-		t.Errorf("conflicts = %v; want [checklist status]", conflicts)
+	if strings.Join(conflicts, ",") != "checklist,lane" {
+		t.Errorf("conflicts = %v; want [checklist lane]", conflicts)
 	}
 }
 
@@ -318,7 +318,7 @@ func TestMergeShardReviewStampsResolveByClock(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 4, 47, 0, 0, time.UTC)
 	t1, t2 := t0.Add(41*time.Second), t0.Add(42*time.Second)
 	task := func(reviewed *time.Time) []byte {
-		data, err := MarshalTask(&Task{ID: "t-rev", Title: "shared", Status: "ready", Priority: 10, Created: t0, Updated: t0, Body: "bodies/t-rev.md", Reviewed: reviewed})
+		data, err := MarshalTask(&Task{ID: "t-rev", Title: "shared", Lane: "ready", Priority: 10, Created: t0, Updated: t0, Body: "bodies/t-rev.md", Reviewed: reviewed})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +447,7 @@ func TestMergeShardNeverMergesACloseOfARepeatingTask(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	task := func(mut func(*Task)) []byte {
 		due := t0.Add(24 * time.Hour)
-		tk := &Task{ID: "t-rep", Title: "weekly", Status: "inbox", Priority: 10, Created: t0, Updated: t0,
+		tk := &Task{ID: "t-rep", Title: "weekly", Lane: "inbox", Priority: 10, Created: t0, Updated: t0,
 			Body: "bodies/t-rep.md", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due}
 		mut(tk)
 		data, err := MarshalTask(tk)
@@ -459,7 +459,7 @@ func TestMergeShardNeverMergesACloseOfARepeatingTask(t *testing.T) {
 	base := task(func(*Task) {})
 	closeAt := func(at time.Time) []byte {
 		return task(func(tk *Task) {
-			tk.Status, tk.Closed, tk.Updated, tk.Repeat, tk.RepeatAnchor = "done", &at, at, "", nil
+			tk.Lane, tk.Closed, tk.Updated, tk.Repeat, tk.RepeatAnchor = "done", &at, at, "", nil
 		})
 	}
 	snoozed := task(func(tk *Task) { d := t0.Add(48 * time.Hour); tk.Due, tk.Updated = &d, t0.Add(time.Second) })
@@ -471,7 +471,7 @@ func TestMergeShardNeverMergesACloseOfARepeatingTask(t *testing.T) {
 	madeRepeating := task(func(tk *Task) { tk.Updated = t0.Add(time.Second) })
 	closedPlain := task(func(tk *Task) {
 		at := t0.Add(41 * time.Second)
-		tk.Status, tk.Closed, tk.Updated, tk.Repeat, tk.RepeatAnchor = "done", &at, at, "", nil
+		tk.Lane, tk.Closed, tk.Updated, tk.Repeat, tk.RepeatAnchor = "done", &at, at, "", nil
 	})
 	for name, c := range map[string]struct{ base, ours, theirs []byte }{
 		"double close":            {base, closeAt(t0.Add(41 * time.Second)), closeAt(t0.Add(42 * time.Second))},

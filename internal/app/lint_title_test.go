@@ -14,7 +14,7 @@ import (
 func TestLintFlagsControlCharTitle(t *testing.T) {
 	a := newApp()
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-ctrl1", Title: "bad\ntitle", Status: "inbox", Priority: 100, Body: core.BodyPath("t-ctrl1")})
+	idx.Add(core.Task{ID: "t-ctrl1", Title: "bad\ntitle", Lane: "inbox", Priority: 100, Body: core.BodyPath("t-ctrl1")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}

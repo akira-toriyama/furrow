@@ -20,7 +20,7 @@ import (
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
-	"status", "lane", "epic", "anchor", "label", "repo", "id", "title", "body",
+	"lane", "epic", "anchor", "label", "repo", "id", "title", "body",
 	"value", "effort", "priority", "roi",
 	"created", "updated", "closed", "reviewed", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
@@ -716,15 +716,15 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// read rather than a diff of two lists.
 				return t.Epic == ""
 			case "unlaned":
-				// lint's unknown-lane through the same predicate. status:<lane>
+				// lint's unknown-lane through the same predicate. lane:<lane>
 				// refuses a lane outside the vocabulary, so this is the only term
 				// that can name these tasks.
-				return core.Unlaned(t.Status, a.Cfg.Lanes)
+				return core.Unlaned(t.Lane, a.Cfg.Lanes)
 			case "overdue":
 				// The promised instant has passed — lint's due-overdue as a filter,
 				// through the same predicate, so a query can never disagree with the
 				// finding. Lane exclusions are deliberately NOT applied: `-q` filters what
-				// the caller asked for (`is:overdue -s icebox` is a legitimate audit),
+				// the caller asked for (`is:overdue --lane icebox` is a legitimate audit),
 				// and the lint rule is where the "which lanes nag" policy lives.
 				return core.DueStateOf(t, c.now, a.loc()) == core.DueOverdue
 			}
@@ -808,14 +808,14 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	}
 
 	switch f {
-	case "status", "lane":
+	case "lane":
 		for _, v := range term.Values {
 			if !a.Cfg.IsLane(v.Text) {
 				return nil, stampTerm(a.unknownLaneErr("", v.Text), term, nil)
 			}
 		}
 		vals := valTexts(term.Values)
-		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Status) }), nil
+		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Lane) }), nil
 
 	case "epic":
 		// A box's members. The ref resolves as -e does (resolveEpicRefs);

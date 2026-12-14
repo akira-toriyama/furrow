@@ -70,13 +70,13 @@ func TestQueryIsUnfiled(t *testing.T) {
 }
 
 // unlanedFixture is a board whose [lanes] moved under its shards: "waiting" is
-// dropped and "icebox" renamed to "someday", so two tasks keep a status the
+// dropped and "icebox" renamed to "someday", so two tasks keep a lane the
 // config no longer names while "ready" stays laned.
 func unlanedFixture(t *testing.T) *App {
 	t.Helper()
 	a := newApp()
 	for title, lane := range map[string]string{"laned": "ready", "dropped": "waiting", "renamed": "icebox"} {
-		if _, err := a.Add(title, AddOpts{Status: lane}); err != nil {
+		if _, err := a.Add(title, AddOpts{Lane: lane}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,7 +87,7 @@ func unlanedFixture(t *testing.T) *App {
 }
 
 // `is:unlaned` names the tasks a [lanes] edit orphaned — the one query that can,
-// since status:<old lane> refuses a lane outside the vocabulary.
+// since lane:<old lane> refuses a lane outside the vocabulary.
 func TestQueryIsUnlaned(t *testing.T) {
 	a := unlanedFixture(t)
 	if got := qTitles(t, a, "is:unlaned"); !slices.Equal(got, []string{"dropped", "renamed"}) {

@@ -149,9 +149,10 @@ func TestSaveEpicIsZeroChurn(t *testing.T) {
 	}
 }
 
-// The write gate covers epics. A board declaring an older layout is READABLE but
-// read-only, and that has to include the newest shard kind — a gate with a hole
-// in it would let a stale board be mutated through epics/ instead of tasks/.
+// The gate covers epics, both ways. A board declaring an older layout is
+// refused, and that has to include every shard kind — a gate with a hole in it
+// would let a stale board be mutated, or misread, through epics/ instead of
+// tasks/.
 func TestSaveEpicRefusedOnOutdatedBoard(t *testing.T) {
 	s, root := epicStore(t)
 	if err := s.Save(&core.Index{Tasks: []core.Task{}}); err != nil {
@@ -168,9 +169,10 @@ func TestSaveEpicRefusedOnOutdatedBoard(t *testing.T) {
 	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
 		t.Errorf("SaveEpic error = %v, want id schema-upgrade-required", err)
 	}
-	// And reading still works — read-only means read-ONLY, not unusable.
-	if _, err := s.LoadEpics(); err != nil {
-		t.Errorf("an outdated board must still be readable: %v", err)
+	// And so is reading: this board is below the layout `furrow upgrade`
+	// starts from, and the refusal says so.
+	if _, err := s.LoadEpics(); !errors.As(err, &fe) || fe.Kind != core.KindSchemaTooOld {
+		t.Errorf("LoadEpics on a v1 board = %v, want schema-too-old", err)
 	}
 }
 

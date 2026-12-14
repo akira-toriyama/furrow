@@ -30,15 +30,15 @@ func newLsCmd() *cobra.Command {
 			"YYYY-MM-DD, or a full RFC3339 instant; a bare --until includes the whole\n" +
 			"day). --sort reorders by updated|created|value|effort (newest/highest\n" +
 			"first; --reverse flips it, and an unset value/effort stays last either\n" +
-			"way); with --sort, -n takes the top N of the sorted set. With no -s, every\n" +
+			"way); with --sort, -n takes the top N of the sorted set. With no --lane, every\n" +
 			"lane is listed — done and the terminal lanes included — and the default -n\n" +
-			"is already every row: -s, -l, -r and -q only narrow (there is no --all).\n\n" +
+			"is already every row: --lane, -l, -r and -q only narrow (there is no --all).\n\n" +
 			"Every row carries a one-character state glyph: ★ actionable (a next lane,\n" +
 			"every dep done — ready to pick up; `furrow next` additionally scopes to the\n" +
 			"active epic, so ★ is a superset of what next hands you), ✓ done, ~ parked\n" +
 			"(a terminal lane that is not done), · open but not available. Filter on it\n" +
 			"with --actionable (only ★) or --blocked (only rows with an unsatisfied\n" +
-			"dependency); both AND with -s/-l/-r — e.g. `-s ready --blocked` is the\n" +
+			"dependency); both AND with --lane/-l/-r — e.g. `--lane ready --blocked` is the\n" +
 			"ready rows that are actually stuck. -e <epic> keeps only that box's members\n" +
 			"(strict: the unfiled pile needs `-q no:epic`, not a box name).\n" +
 			"--json/--ndjson add actionable and blocked_by to each row. A dated row\n" +
@@ -76,16 +76,16 @@ func newLsCmd() *cobra.Command {
 			"both and walks the union's edges, while its distributions stay the hot\n" +
 			"board's and refuse what ls refuses.",
 		Example: "  furrow ls                 # this repo's board, canonical order\n" +
-			"  furrow ls -s ready --json\n" +
-			"  furrow ls -s inbox,backlog     # comma = OR within a field\n" +
+			"  furrow ls --lane ready --json\n" +
+			"  furrow ls --lane inbox,backlog     # comma = OR within a field\n" +
 			"  furrow ls -l bug -r furrow\n" +
 			"  furrow ls --since 2026-07-08   # touched on/after a date\n" +
 			"  furrow ls --sort value -n5     # top 5 by value\n" +
 			"  furrow ls --drafts        # only repo-less draft tasks\n" +
 			"  furrow ls --actionable    # only ★ — board-wide, unlike `furrow next`'s focus\n" +
-			"  furrow ls -s ready --blocked   # ready rows that are actually stuck\n" +
+			"  furrow ls --lane ready --blocked   # ready rows that are actually stuck\n" +
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (see -q below)\n" +
-			"  furrow ls -q 'label:cli,dx -status:done updated:>=-2w'\n" +
+			"  furrow ls -q 'label:cli,dx -lane:done updated:>=-2w'\n" +
 			"  furrow ls -e travel       # only that box's members\n" +
 			"  furrow ls --tree          # the board grouped by epic, ★ = ready now\n" +
 			"  furrow ls --tree e-k3m9p   # just that box's group",
@@ -105,7 +105,6 @@ func newLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			if drafts && cmd.Flags().Changed("repo") {
 				return core.Validationf("", "--drafts cannot be combined with -r/--repo (a draft has no repo)")
 			}
@@ -113,7 +112,7 @@ func newLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			o.Status, o.Limit, o.Drafts = joinOrFilter(f.status), f.limit, drafts
+			o.Lane, o.Limit, o.Drafts = joinOrFilter(f.lane), f.limit, drafts
 			o.Sort, o.Reverse, o.Archived = sortBy, reverse, f.archived
 			o.Actionable, o.Blocked = actionable, blocked
 			o.Query = joinQuery(queryStr)
@@ -169,7 +168,7 @@ func newLsCmd() *cobra.Command {
 		},
 	}
 	addFilterFlags(cmd, &f,
-		want("status"), want("label"), want("repo"),
+		want("lane"), want("label"), want("repo"),
 		// -n interacts with --sort here (the top N OF THE SORTED SET), a real
 		// behavioral difference the canonical line does not carry.
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
@@ -178,8 +177,8 @@ func newLsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|value|effort (default: canonical lane->priority->id)")
 	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; unset value/effort stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with an <epic> argument, just that box's group")
-	cmd.Flags().BoolVar(&actionable, "actionable", false, "only ★ rows (a next lane, every dep done) — board-wide, so a superset of 'furrow next', which also scopes to the active epic; ANDs with -s/-l/-r")
-	cmd.Flags().BoolVar(&blocked, "blocked", false, "only tasks with an unsatisfied dependency (a non-empty blocked_by); ANDs with -s/-l/-r")
+	cmd.Flags().BoolVar(&actionable, "actionable", false, "only ★ rows (a next lane, every dep done) — board-wide, so a superset of 'furrow next', which also scopes to the active epic; ANDs with --lane/-l/-r")
+	cmd.Flags().BoolVar(&blocked, "blocked", false, "only tasks with an unsatisfied dependency (a non-empty blocked_by); ANDs with --lane/-l/-r")
 	addQueryFlag(cmd, &queryStr)
 	// A task cannot be both actionable (all deps done) and blocked (a dep undone),
 	// so combining them would always be empty — refuse it rather than mislead.
@@ -226,13 +225,13 @@ func parseDateBound(s string, endOfDay bool) (time.Time, error) {
 	return time.Time{}, core.Validationf("", "invalid date %q (want YYYY-MM-DD or RFC3339)", s)
 }
 
-// joinOrFilter flattens a repeatable OR-filter flag (-s/--status, -l/--label)
-// into the single comma-delimited string the app-layer filter parses: -s by
+// joinOrFilter flattens a repeatable OR-filter flag (--lane, -l/--label)
+// into the single comma-delimited string the app-layer filter parses: --lane by
 // matchAnyLane/validateLaneFilter, -l by matchAnyLabel and the DidYouMeanRepo
 // guard — each already splits on ",". Every spelling converges on the same
-// OR-set: `-s a,b`, `-s a -s b`, and `-s a,b -s c` all become "a,b" / "a,b,c".
+// OR-set: `--lane a,b`, `--lane a --lane b`, and `--lane a,b --lane c` all become "a,b" / "a,b,c".
 // Before this both were plain string flags, so a repeated flag silently kept
-// only the last value — the "silent last-wins" trap (-s: t-1bwc, -l: t-k1sr).
+// only the last value — the "silent last-wins" trap (--lane: t-1bwc, -l: t-k1sr).
 // A comma-join keeps the downstream split as the one filter parser (whitespace
 // trimming, empty-token dropping, and for -l the single-token DidYouMeanRepo
 // guard) rather than duplicating it here; the flag stays a StringArray (not a
@@ -277,12 +276,12 @@ func newShowCmd() *cobra.Command {
 			"blocked_by — the two derived keys `furrow ls --json` has always carried,\n" +
 			"computed by the same helper, which makes --no-body --json key-for-key an\n" +
 			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
-			"shape, and a dep's title and status are one `show <deps...> --no-body\n" +
+			"shape, and a dep's title and lane are one `show <deps...> --no-body\n" +
 			"--json` away. --no-body trims the PROSE and, with it, handed_on_to\n" +
 			"(below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
-			"handed_on_to {id, title, status} — always present beside body_text, null\n" +
+			"handed_on_to {id, title, lane} — always present beside body_text, null\n" +
 			"when nothing took over. Nothing stores it: the close creates the next\n" +
 			"occurrence at the instant it stamps `closed` and opens its body with\n" +
 			"`previous: [[id]]`, and show reads that back from the tasks created at\n" +
@@ -315,7 +314,6 @@ func newShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			var (
 				entries []app.ShowEntry
 				missing []string
@@ -444,7 +442,7 @@ func newNextCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "next",
 		Short: "Show actionable tasks (in the next-lanes, all deps done, in the active epic)",
-		Long: "List the tasks ready to pick up: status in the configured next-lanes\n" +
+		Long: "List the tasks ready to pick up: lane in the configured next-lanes\n" +
 			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
 			"dependency already in the done lane, in canonical order.\n\n" +
 			"On a board that has declared at least one epic, the result is ALSO scoped\n" +
@@ -470,7 +468,7 @@ func newNextCmd() *cobra.Command {
 			"without first promoting it. The deps-done half is unchanged, so --lanes\n" +
 			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
 			"\"ready\" means; an unknown lane is exit\n" +
-			"2 with the configured lanes in candidates (like -s). --json's reason.in_next_lane\n" +
+			"2 with the configured lanes in candidates (like --lane). --json's reason.in_next_lane\n" +
 			"names the lane each task matched, so a --lanes-included one is distinguishable.\n\n" +
 			"-q ANDs a typed query onto the actionable set — the same language as `ls -q`\n" +
 			"(qualifiers, dates, has:/no:, is:, graph edges, free text over a task's text) —\n" +
@@ -488,7 +486,6 @@ func newNextCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
@@ -497,7 +494,7 @@ func newNextCmd() *cobra.Command {
 			o.AllEpics = allEpics
 			o.Query = joinQuery(queryStr)
 			// --lanes is a one-shot override of [next].lanes: the same comma-OR /
-			// repeated union as -s (a StringArray split on ",", trimmed, empties
+			// repeated union as --lane (a StringArray split on ",", trimmed, empties
 			// dropped). Next validates the tokens against the configured lanes, so a
 			// typo is exit 2 + candidates (never a silent empty result).
 			if cmd.Flags().Changed("lanes") {
@@ -612,7 +609,6 @@ func newBriefCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), "")
 			if err != nil {
 				return err
@@ -716,7 +712,6 @@ func newRevisitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			days := staleDaysOr(cmd, a, staleDays)
 			// Presence, not value: `-e ''` is as meaningless on a box row as
 			// `-e e-x`, so the flag being given at all is the refusal.
@@ -775,7 +770,7 @@ func newStatsCmd() *cobra.Command {
 		Short: "Summarize the board: counts by lane, repo, and label",
 		Long: "Aggregate the tasks in scope into distributions — total, drafts, and counts\n" +
 			"by lane (a complete histogram in configured lane order), by repo, and by\n" +
-			"label (the used vocabulary, most-used first). It honors the same -s/-l/-r\n" +
+			"label (the used vocabulary, most-used first). It honors the same --lane/-l/-r\n" +
 			"scope as `ls`, so a bare `stats` describes THIS repo's slice; `stats -r ''`\n" +
 			"describes the whole board — the call that learns the label/repo vocabulary\n" +
 			"before guessing a -l/-r value. --json/--ndjson emit one object; an all-zero\n" +
@@ -797,19 +792,18 @@ func newStatsCmd() *cobra.Command {
 			"  furrow stats -r '' --json  # whole-board counts + full label/repo vocab\n" +
 			"  furrow stats -q is:stale   # where the stale work sits\n" +
 			"  furrow stats -r '' --since 2026-08-02 --json   # today's created/closed flow\n" +
-			"  furrow stats -s inbox,backlog",
+			"  furrow stats --lane inbox,backlog",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
-			o.Status = joinOrFilter(f.status)
+			o.Lane = joinOrFilter(f.lane)
 			o.Query = joinQuery(queryStr)
 			if err := f.window(cmd, &o); err != nil {
 				return err
@@ -829,7 +823,7 @@ func newStatsCmd() *cobra.Command {
 		},
 	}
 	addFilterFlags(cmd, &f,
-		want("status"), want("label"), want("repo"), want("epic"),
+		want("lane"), want("label"), want("repo"), want("epic"),
 		// stats' window MEANS more than ls's: besides filtering by updated it
 		// adds the created/closed flow section, which the canonical line
 		// cannot claim.
@@ -851,7 +845,7 @@ func newSearchCmd() *cobra.Command {
 		Short: "Full-text search over every task's title, checklist, refs and body",
 		Long: "Search every task's text — its title, each checklist item, each ref, then\n" +
 			"its Markdown body — for a case-insensitive substring, in canonical order,\n" +
-			"honoring the same -s/-l/-r scope and -n limit as `ls` (so a bare `search`\n" +
+			"honoring the same --lane/-l/-r scope and -n limit as `ls` (so a bare `search`\n" +
 			"stays within this repo's board; -r '' searches the whole board). Epics are\n" +
 			"searched by `furrow epic search`. Each hit reports the first field that\n" +
 			"matched (title, checklist, refs or body) and a one-line snippet: a title,\n" +
@@ -897,16 +891,16 @@ func newSearchCmd() *cobra.Command {
 			"scope hid (a draft keeps its own note), the other task store (the\n" +
 			"archive, or under --archived the hot board) and the epics (`furrow epic\n" +
 			"search`). Each count keeps the read's other filters, but the epic count\n" +
-			"keeps only -l, and -s, -e or -q, which ask about tasks, leave it out. An\n" +
+			"keeps only -l, and --lane, -e or -q, which ask about tasks, leave it out. An\n" +
 			"empty result with no note therefore means that, under the read's other\n" +
 			"filters, no task on the board, hot or archived, holds the term in a\n" +
-			"searched field, and that no epic does either unless -s, -e or -q left the\n" +
+			"searched field, and that no epic does either unless --lane, -e or -q left the\n" +
 			"epics out. Neither `search` nor `epic search` reads an asset (a file `furrow\n" +
 			"attach` copied into .furrow/bodies/assets/), even a text file, and no\n" +
 			"note counts one.",
 		Example: "  furrow search teatest\n" +
 			"  furrow search \"single marshaller\" --json\n" +
-			"  furrow search sync -s backlog -n5\n" +
+			"  furrow search sync --lane backlog -n5\n" +
 			"  furrow search sync -q 'is:open label:cli'   # only open cli-tagged hits\n" +
 			"  furrow search --regex '\\bB\\b'               # B standing alone, not inside BGM\n" +
 			"  furrow search --regex '2026-11-21|11/21'    # one date, two spellings\n" +
@@ -919,12 +913,11 @@ func newSearchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
-			o.Status, o.Limit = joinOrFilter(f.status), f.limit
+			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			o.Query = joinQuery(queryStr)
 			o.Archived = f.archived
 			o.AllMatches = allMatches
@@ -971,7 +964,7 @@ func newSearchCmd() *cobra.Command {
 			return emitSearch(hits, allMatches)
 		},
 	}
-	addFilterFlags(cmd, &f, want("status"), want("label"), want("repo"), want("limit"), want("epic"), want("archived"))
+	addFilterFlags(cmd, &f, want("lane"), want("label"), want("repo"), want("limit"), want("epic"), want("archived"))
 	addQueryFlag(cmd, &queryStr)
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)

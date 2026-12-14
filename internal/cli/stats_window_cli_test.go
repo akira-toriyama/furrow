@@ -13,8 +13,8 @@ import (
 // object with no `window` key at all (absent, not null-ish).
 func TestCLIStatsWindow(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "one", "-s", "ready")
-	done := addTask(t, "two", "-s", "ready")
+	id := addTask(t, "one", "--lane", "ready")
+	done := addTask(t, "two", "--lane", "ready")
 	if _, code := run(t, "done", done); code != 0 {
 		t.Fatalf("done exit = %d", code)
 	}

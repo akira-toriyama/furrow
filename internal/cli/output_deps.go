@@ -12,13 +12,13 @@ import (
 // taskRefView is one resolved edge (JSON shape): the referenced task's id, title,
 // lane, and its own blocked_by (the not-yet-done deps of THAT task — the key
 // every ls/show row carries, [] when nothing is in the way). A dangling ref (an
-// id naming no task) has an empty title/status and blocked_by []. One shape for
+// id naming no task) has an empty title/lane and blocked_by []. One shape for
 // every edge direction, so both halves of `dep --list` read the same; on the
 // blocks side, blocked_by == [subject] is "unblocks on this close".
 type taskRefView struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
-	Status    string   `json:"status"`
+	Lane      string   `json:"lane"`
 	BlockedBy []string `json:"blocked_by"`
 }
 
@@ -37,7 +37,7 @@ func toTaskRefViews(refs []app.TaskRef) []taskRefView {
 	for _, r := range refs {
 		// BlockedBy is non-nil by app's contract (blockedDeps / the dangling
 		// branch both build []string{}), as factsOf trusts it in show.
-		out = append(out, taskRefView{ID: r.ID, Title: r.Title, Status: r.Status, BlockedBy: r.BlockedBy})
+		out = append(out, taskRefView{ID: r.ID, Title: r.Title, Lane: r.Lane, BlockedBy: r.BlockedBy})
 	}
 	return out
 }
@@ -84,7 +84,7 @@ func emitDepList(r app.DepListResult, terminal map[string]bool, doneLane string)
 // last open dep ("unblocks on this close") or one of several ("N other open
 // deps"). Once the subject is done the same two facts read in the past tense.
 func blocksNote(r app.DepListResult, b app.TaskRef, terminal map[string]bool, doneLane string) string {
-	if b.Status == doneLane || terminal[b.Status] {
+	if b.Lane == doneLane || terminal[b.Lane] {
 		return ""
 	}
 	others := 0
@@ -126,7 +126,7 @@ func printTaskRefs(refs []app.TaskRef) {
 // `show`'s deps block and both halves of `dep --list` — so a reader learns it
 // once. `[?]` marks a dangling ref: an id naming no task.
 func taskRefRow(r app.TaskRef) string {
-	st := r.Status
+	st := r.Lane
 	if st == "" {
 		st = "?"
 	}

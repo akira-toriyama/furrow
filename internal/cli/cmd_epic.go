@@ -271,7 +271,7 @@ func newEpicShowCmd() *cobra.Command {
 
 // newEpicSearchCmd is `search` for epics, a command of its own rather than
 // rows mixed into `search`: tasks and epics are different entities (revisit
-// --boxes' rule), search's -s, -q and --archived mean nothing for an epic, and
+// --boxes' rule), search's --lane, -q and --archived mean nothing for an epic, and
 // its -e filters a box's members, not the epics this read returns.
 func newEpicSearchCmd() *cobra.Command {
 	var (
@@ -325,7 +325,6 @@ func newEpicSearchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			warnReadOnly(a)
 			// epic ls's scope rule: the board scope and an explicit -r
 			// collapse into the one repo filter.
 			scope, repo, err := repoScope(cmd, a, f.repoValue())
@@ -712,7 +711,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"always computed over every repo, as deactivate's is.\n\n" +
 			"Closing a box ahead of its tail is untidy, not broken, so members still\n" +
 			"open never REFUSE the close — they are DISCLOSED: a stderr note names them\n" +
-			"and --json carries open_members (an array of {id, title, status, repeat};\n" +
+			"and --json carries open_members (an array of {id, title, lane, repeat};\n" +
 			"[] = none, null = the board could not be read). `furrow lint` then warns\n" +
 			"epic-closed for each until it closes, moves to a terminal lane, is re-filed\n" +
 			"(`furrow set <id> -e <epic>`), or the box is reopened.\n\n" +

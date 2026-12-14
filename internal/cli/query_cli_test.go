@@ -38,11 +38,11 @@ func qIDs(t *testing.T, query string) []string {
 // numeric comparison.
 func TestLsQueryFilters(t *testing.T) {
 	initStore(t)
-	cli := addTask(t, "cli bug fix", "-s", "ready", "-l", "cli,bug", "--value", "4", "--effort", "2")
-	docs := addTask(t, "docs sweep", "-s", "backlog", "-l", "docs", "--value", "2", "--effort", "1")
-	parked := addTask(t, "parked", "-s", "backlog")
-	base := addTask(t, "base", "-s", "ready")
-	waiter := addTask(t, "waiter", "-s", "ready", "--dep", base)
+	cli := addTask(t, "cli bug fix", "--lane", "ready", "-l", "cli,bug", "--value", "4", "--effort", "2")
+	docs := addTask(t, "docs sweep", "--lane", "backlog", "-l", "docs", "--value", "2", "--effort", "1")
+	parked := addTask(t, "parked", "--lane", "backlog")
+	base := addTask(t, "base", "--lane", "ready")
+	waiter := addTask(t, "waiter", "--lane", "ready", "--dep", base)
 
 	// is:actionable — a next lane with every dep done.
 	act := qIDs(t, "is:actionable")
@@ -69,8 +69,8 @@ func TestLsQueryFilters(t *testing.T) {
 		t.Errorf("label:cli,docs value:>=2 = %v; want cli+docs", or)
 	}
 
-	if nb := qIDs(t, "-status:backlog"); slices.Contains(nb, docs) || slices.Contains(nb, parked) {
-		t.Errorf("-status:backlog must exclude docs+parked: %v", nb)
+	if nb := qIDs(t, "-lane:backlog"); slices.Contains(nb, docs) || slices.Contains(nb, parked) {
+		t.Errorf("-lane:backlog must exclude docs+parked: %v", nb)
 	}
 
 	if d := qIDs(t, "no:value"); !slices.Contains(d, base) || slices.Contains(d, cli) {
@@ -86,12 +86,12 @@ func TestLsQueryFilters(t *testing.T) {
 // TestLsQueryErrors pins the exit-2 + stable-id + candidates contract.
 func TestLsQueryErrors(t *testing.T) {
 	initStore(t)
-	addTask(t, "x", "-s", "ready")
+	addTask(t, "x", "--lane", "ready")
 
 	cases := []struct{ query, kind string }{
 		{"is:bogus", "query-unknown-flag"},
 		{"xyz:1", "query-unknown-field"},
-		{"status:>ready", "query-type"},
+		{"lane:>ready", "query-type"},
 		{"value:notanumber", "query-type"},
 		{`title:'unterminated`, "query-parse"},
 		{"epic:e-nope0", "epic-not-found"},
@@ -111,9 +111,9 @@ func TestLsQueryErrors(t *testing.T) {
 	}
 
 	// An unknown lane VALUE reuses the lane vocabulary in candidates.
-	fe, _ := runErr(t, "ls", "-q", "status:nope")
+	fe, _ := runErr(t, "ls", "-q", "lane:nope")
 	if fe == nil || fe.Code != core.CodeValidation || len(fe.Candidates) == 0 {
-		t.Errorf("status:nope should be exit 2 with lane candidates, got %+v", fe)
+		t.Errorf("lane:nope should be exit 2 with lane candidates, got %+v", fe)
 	}
 
 	// A ref that resolves to nothing is the sibling flag's fault (t-5mcm): an
@@ -138,8 +138,8 @@ func TestLsQueryErrors(t *testing.T) {
 // ls — one evaluator, five commands. (brief is deliberately excluded.)
 func TestQueryOnEveryFilteringRead(t *testing.T) {
 	initStore(t)
-	hot := addTask(t, "hot fix", "-s", "ready", "-l", "cli")
-	cold := addTask(t, "cold chore", "-s", "ready", "-l", "chore")
+	hot := addTask(t, "hot fix", "--lane", "ready", "-l", "cli")
+	cold := addTask(t, "cold chore", "--lane", "ready", "-l", "chore")
 
 	// next -q narrows the actionable set.
 	out, code := run(t, "--json", "next", "-q", "label:cli")
@@ -184,7 +184,7 @@ func TestQueryOnEveryFilteringRead(t *testing.T) {
 	for _, args := range [][]string{
 		{"next", "-q", "is:bogus"},
 		{"revisit", "-q", "xyz:1"},
-		{"stats", "-q", "status:nope"},
+		{"stats", "-q", "lane:nope"},
 		{"search", "fix", "-q", "value:notanumber"},
 	} {
 		fe, _ := runErr(t, args...)
@@ -199,10 +199,10 @@ func TestQueryOnEveryFilteringRead(t *testing.T) {
 // finds; body: is the explicit qualifier; quoted title: is exact.
 func TestQueryFreeTextReachesBody(t *testing.T) {
 	initStore(t)
-	inBody := addTask(t, "plain title", "-s", "ready", "--body", "# plain\n\na zebra paragraph\n")
+	inBody := addTask(t, "plain title", "--lane", "ready", "--body", "# plain\n\na zebra paragraph\n")
 	// An explicit body: a bare add would seed "# zebra title" and give this task
 	// a BODY hit too, blurring the title-vs-body assertion below.
-	inTitle := addTask(t, "zebra title", "-s", "ready", "--body", "# t\n")
+	inTitle := addTask(t, "zebra title", "--lane", "ready", "--body", "# t\n")
 
 	ft := qIDs(t, "zebra")
 	if !slices.Contains(ft, inBody) || !slices.Contains(ft, inTitle) {
@@ -226,7 +226,7 @@ func TestQueryFreeTextReachesBody(t *testing.T) {
 // the hot store's loader would silently search the wrong (missing) files.
 func TestQueryArchivedBodies(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "retired", "-s", "ready", "--body", "# retired\n\nzulu paragraph\n")
+	id := addTask(t, "retired", "--lane", "ready", "--body", "# retired\n\nzulu paragraph\n")
 	if _, code := run(t, "done", id); code != 0 {
 		t.Fatalf("done exit = %d", code)
 	}
@@ -247,7 +247,7 @@ func TestQueryArchivedBodies(t *testing.T) {
 // created just now is inside the last hour and not older than a day.
 func TestQueryDatesCLI(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "fresh", "-s", "ready")
+	id := addTask(t, "fresh", "--lane", "ready")
 
 	if got := qIDs(t, "created:>=-1h"); !slices.Contains(got, id) {
 		t.Errorf("created:>=-1h should include the just-created task: %v", got)
@@ -292,7 +292,7 @@ func searchIDs(t *testing.T, term, q string) []string {
 // config default left the whole suite green.
 func TestCLIQueryIsStaleUsesTheCallsWindow(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "aging", "-s", "ready")
+	id := addTask(t, "aging", "--lane", "ready")
 
 	// Age the task by rewriting its shard's updated stamp — the store is the
 	// only clock a fresh process reads.

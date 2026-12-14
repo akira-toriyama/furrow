@@ -377,7 +377,7 @@ func (a *App) DueDisplayState(t *core.Task) string {
 	if t.Due == nil {
 		return core.DueNone
 	}
-	if a.dueSkipLanes()[t.Status] {
+	if a.dueSkipLanes()[t.Lane] {
 		return core.DueLater
 	}
 	return core.DueStateOf(t, a.Clock.Now(), a.loc())
@@ -449,7 +449,7 @@ func (a *App) dueIn(idx *core.Index, o QueryOpts) DueSummary {
 	var sum DueSummary
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Due == nil || skip[t.Status] || !o.matchRevisit(t) {
+		if t.Due == nil || skip[t.Lane] || !o.matchRevisit(t) {
 			continue
 		}
 		state := core.DueStateOf(t, now, loc)

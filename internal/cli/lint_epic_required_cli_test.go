@@ -13,7 +13,7 @@ import (
 func TestCLILintEpicRequiredIsOptIn(t *testing.T) {
 	initStore(t)
 	mustRun(t, "epic", "add", "the box", "-r", "o/r")
-	unfiled := addTask(t, "unfiled", "-s", "ready", "-r", "o/r", "-e", "")
+	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "-e", "")
 
 	if ps, code := lintProblems(t); code != 0 || hasCode(ps, "epic-required") {
 		t.Fatalf("lint on the shipped config = exit %d, want 0 and no epic-required: %+v", code, ps)

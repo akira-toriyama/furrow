@@ -15,9 +15,9 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	focus := addEpic(t, "focus box", "--repo", "o/r")
 	other := addEpic(t, "other box", "--repo", "o/r")
 	mustRun(t, "epic", "activate", focus)
-	in := addTask(t, "in focus", "-e", focus, "-s", "ready")
-	out1 := addTask(t, "elsewhere one", "-e", other, "-s", "ready")
-	out2 := addTask(t, "elsewhere two", "-e", other, "-s", "ready")
+	in := addTask(t, "in focus", "-e", focus, "--lane", "ready")
+	out1 := addTask(t, "elsewhere one", "-e", other, "--lane", "ready")
+	out2 := addTask(t, "elsewhere two", "-e", other, "--lane", "ready")
 	addTask(t, "elsewhere but not actionable", "-e", other) // default lane: not in [next].lanes
 
 	stdout, stderr, code := runSplit(t, "next")
@@ -65,7 +65,7 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "closed for now", "--repo", "o/r")
-	addTask(t, "waiting in the box", "-e", box, "-s", "ready")
+	addTask(t, "waiting in the box", "-e", box, "--lane", "ready")
 
 	_, stderr, code := runSplit(t, "next")
 	if code != 0 {

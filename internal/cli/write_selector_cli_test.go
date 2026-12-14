@@ -22,7 +22,7 @@ func TestDoneSelectorPreviewsThenApplies(t *testing.T) {
 		!strings.Contains(out, "re-run with --yes") {
 		t.Fatalf("preview = %q (exit %d), want both ids + the --yes hint", out, code)
 	}
-	if out, _ := run(t, "ls", "-s", "done", "--json"); !strings.Contains(out, "[]") {
+	if out, _ := run(t, "ls", "--lane", "done", "--json"); !strings.Contains(out, "[]") {
 		t.Fatalf("preview must close nothing, done lane = %s", out)
 	}
 
@@ -47,11 +47,11 @@ func TestDoneSelectorPreviewsThenApplies(t *testing.T) {
 		t.Fatalf("apply envelopes = %s (err %v), want an array of 2", out, err)
 	}
 	for _, e := range envs {
-		if e.After.Status != "done" {
+		if e.After.Lane != "done" {
 			t.Errorf("%s not closed: %+v", e.After.ID, e.After)
 		}
 	}
-	if out, _ := run(t, "show", other, "--json"); strings.Contains(out, `"status": "done"`) {
+	if out, _ := run(t, "show", other, "--json"); strings.Contains(out, `"lane": "done"`) {
 		t.Errorf("unmatched task was closed: %s", out)
 	}
 }
@@ -62,18 +62,18 @@ func TestMoveSelectorVetsLaneAndApplies(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "inbox task")
 
-	fe, _ := runErr(t, "move", "-q", "status:inbox", "not-a-lane", "--yes")
+	fe, _ := runErr(t, "move", "-q", "lane:inbox", "not-a-lane", "--yes")
 	if fe == nil || fe.Code != core.CodeValidation || len(fe.Candidates) == 0 {
 		t.Fatalf("typo lane = %+v, want exit 2 with the lane vocabulary in candidates", fe)
 	}
 
-	if out, code := run(t, "move", "-q", "status:inbox", "backlog"); code != 0 || !strings.Contains(out, "would move to backlog 1 task(s)") {
+	if out, code := run(t, "move", "-q", "lane:inbox", "backlog"); code != 0 || !strings.Contains(out, "would move to backlog 1 task(s)") {
 		t.Fatalf("preview = %q (exit %d)", out, code)
 	}
-	if out, code := run(t, "move", "-q", "status:inbox", "backlog", "--yes"); code != 0 || !strings.Contains(out, "moved "+id) {
+	if out, code := run(t, "move", "-q", "lane:inbox", "backlog", "--yes"); code != 0 || !strings.Contains(out, "moved "+id) {
 		t.Fatalf("apply = %q (exit %d)", out, code)
 	}
-	if out, _ := run(t, "show", id, "--json"); !strings.Contains(out, `"status": "backlog"`) {
+	if out, _ := run(t, "show", id, "--json"); !strings.Contains(out, `"lane": "backlog"`) {
 		t.Errorf("task not moved: %s", out)
 	}
 }
@@ -84,12 +84,12 @@ func TestSetSelectorAppliesEdits(t *testing.T) {
 	a1 := addTask(t, "one", "-l", "sweep")
 	a2 := addTask(t, "two", "-l", "sweep")
 
-	if out, code := run(t, "set", "-q", "label:sweep", "-s", "backlog", "--add-label", "triaged", "--yes"); code != 0 {
+	if out, code := run(t, "set", "-q", "label:sweep", "--lane", "backlog", "--add-label", "triaged", "--yes"); code != 0 {
 		t.Fatalf("apply: exit %d\n%s", code, out)
 	}
 	for _, id := range []string{a1, a2} {
 		out, _ := run(t, "show", id, "--json")
-		if !strings.Contains(out, `"status": "backlog"`) || !strings.Contains(out, "triaged") {
+		if !strings.Contains(out, `"lane": "backlog"`) || !strings.Contains(out, "triaged") {
 			t.Errorf("%s missing the edits: %s", id, out)
 		}
 	}
@@ -101,17 +101,17 @@ func TestSelectorGuards(t *testing.T) {
 	id := addTask(t, "guard target")
 
 	for name, args := range map[string][]string{
-		"ids beside a selection":    {"done", id, "-q", "status:inbox"},
+		"ids beside a selection":    {"done", id, "-q", "lane:inbox"},
 		"--yes without a selection": {"done", id, "--yes"},
-		"--expect-updated riding":   {"done", "-q", "status:inbox", "--expect-updated", "2026-01-01T00:00:00Z"},
-		"position flag riding":      {"set", "-q", "status:inbox", "-s", "backlog", "--priority", "10"},
-		"set with no edit":          {"set", "-q", "status:inbox"},
+		"--expect-updated riding":   {"done", "-q", "lane:inbox", "--expect-updated", "2026-01-01T00:00:00Z"},
+		"position flag riding":      {"set", "-q", "lane:inbox", "--lane", "backlog", "--priority", "10"},
+		"set with no edit":          {"set", "-q", "lane:inbox"},
 	} {
 		if fe, out := runErr(t, args...); fe == nil || fe.Code != core.CodeValidation {
 			t.Errorf("%s: %v / %q, want exit 2", name, fe, out)
 		}
 	}
-	if out, _ := run(t, "show", id, "--json"); strings.Contains(out, `"status": "done"`) {
+	if out, _ := run(t, "show", id, "--json"); strings.Contains(out, `"lane": "done"`) {
 		t.Errorf("a refused invocation wrote: %s", out)
 	}
 }

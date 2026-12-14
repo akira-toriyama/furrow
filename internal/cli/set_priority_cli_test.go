@@ -9,7 +9,7 @@ import (
 // setEnv is the slice of the set mutation envelope these tests read.
 type setEnv struct {
 	After struct {
-		Status   string `json:"status"`
+		Status   string `json:"lane"`
 		Priority int    `json:"priority"`
 	} `json:"after"`
 	Changed    []string `json:"changed"`
@@ -22,11 +22,11 @@ type setEnv struct {
 
 func TestSetLanePlusPositionCLI(t *testing.T) {
 	initStore(t)
-	addTask(t, "b", "-s", "ready")      // ready: 100
-	c := addTask(t, "c", "-s", "ready") // ready: 110
+	addTask(t, "b", "--lane", "ready")      // ready: 100
+	c := addTask(t, "c", "--lane", "ready") // ready: 110
 	x := addTask(t, "x")
 
-	got, code := run(t, "--json", "set", x, "-s", "ready", "--before", c)
+	got, code := run(t, "--json", "set", x, "--lane", "ready", "--before", c)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, got)
 	}
@@ -41,8 +41,8 @@ func TestSetLanePlusPositionCLI(t *testing.T) {
 	for _, ch := range env.Changed {
 		has[ch] = true
 	}
-	if !has["status"] || !has["priority"] {
-		t.Errorf("changed = %v, want both status and priority", env.Changed)
+	if !has["lane"] || !has["priority"] {
+		t.Errorf("changed = %v, want both lane and priority", env.Changed)
 	}
 	var raw map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(got), &raw)
@@ -53,8 +53,8 @@ func TestSetLanePlusPositionCLI(t *testing.T) {
 
 func TestSetRelativeRespaceCLI(t *testing.T) {
 	initStore(t)
-	b := addTask(t, "b", "-s", "ready")
-	c := addTask(t, "c", "-s", "ready")
+	b := addTask(t, "b", "--lane", "ready")
+	c := addTask(t, "c", "--lane", "ready")
 	x := addTask(t, "x")
 	if _, code := run(t, "reorder", b, "10"); code != 0 {
 		t.Fatal("seed reorder failed")
@@ -63,7 +63,7 @@ func TestSetRelativeRespaceCLI(t *testing.T) {
 		t.Fatal("seed reorder failed")
 	}
 
-	got, code := run(t, "--json", "set", x, "-s", "ready", "--before", c)
+	got, code := run(t, "--json", "set", x, "--lane", "ready", "--before", c)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, got)
 	}
@@ -84,14 +84,14 @@ func TestSetRelativeRespaceCLI(t *testing.T) {
 
 func TestSetPriorityCLIValidation(t *testing.T) {
 	initStore(t)
-	b := addTask(t, "b", "-s", "ready")
+	b := addTask(t, "b", "--lane", "ready")
 	x := addTask(t, "x")
 
 	// --priority is exclusive with --before/--after (cobra-enforced).
 	if _, code := run(t, "set", x, "--priority", "5", "--before", b); code != 2 {
 		t.Errorf("priority+before: exit %d, want 2", code)
 	}
-	// A relative target outside the destination lane is refused (no -s: the
+	// A relative target outside the destination lane is refused (no --lane: the
 	// destination is x's own lane).
 	if _, code := run(t, "set", x, "--before", b); code != 2 {
 		t.Errorf("cross-lane target: exit %d, want 2", code)

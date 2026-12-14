@@ -13,7 +13,7 @@ func TestLintIgnoreCodesReachesErrorCounts(t *testing.T) {
 	// Raised to an error first, so the ignore has an error to take away.
 	a.Cfg.LintSeverity = map[string]string{"due-overdue": "error"}
 	a.Cfg.LintIgnoreCodes = []string{"due-overdue"}
-	a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"}) //nolint:errcheck // asserted via lint below
+	a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"}) //nolint:errcheck // asserted via lint below
 
 	ps, err := a.Lint()
 	if err != nil {

@@ -40,7 +40,7 @@ func TestHandedOnToReadsOneBodyPerCandidate(t *testing.T) {
 	}
 
 	ref, loads := show(pred.ID, true)
-	if ref == nil || ref.ID != next || ref.Status != a.Cfg.DefaultLane || ref.BlockedBy == nil {
+	if ref == nil || ref.ID != next || ref.Lane != a.Cfg.DefaultLane || ref.BlockedBy == nil {
 		t.Fatalf("HandedOnTo = %+v, want %s in %q with a non-nil BlockedBy", ref, next, a.Cfg.DefaultLane)
 	}
 	if loads != 2 {

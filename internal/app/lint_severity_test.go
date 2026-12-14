@@ -17,7 +17,7 @@ func TestLintSeverityDemotesAnError(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
 	a.Cfg.LintSeverity = map[string]string{"ready-blocked": "warn"}
 	blocker, _ := a.Add("blocker", AddOpts{})
-	waiter, _ := a.Add("waiter", AddOpts{Status: "ready", Deps: []string{blocker.ID}})
+	waiter, _ := a.Add("waiter", AddOpts{Lane: "ready", Deps: []string{blocker.ID}})
 
 	ps, err := a.Lint()
 	if err != nil {

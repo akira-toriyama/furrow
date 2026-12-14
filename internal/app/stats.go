@@ -18,10 +18,10 @@ type StatCount struct {
 // many are drafts (repo-less), and the distribution across lanes, repos, and
 // labels. Drafts spans the repo dimension (a draft has no repo, so no repo
 // scope can own one — brief's rule) while still honoring the non-repo filters
-// (-s/-l/-e/-q and the date window); on a bare read it equals brief's Drafts. ByLane is in configured lane order (every lane, 0 included, so it is a
+// (--lane/-l/-e/-q and the date window); on a bare read it equals brief's Drafts. ByLane is in configured lane order (every lane, 0 included, so it is a
 // complete histogram); ByRepo and ByLabel are the used vocabulary with counts,
 // most-used first. It answers "what lanes/labels/repos exist and how big" before
-// an agent guesses a -s/-l/-r value.
+// an agent guesses a --lane/-l/-r value.
 type Stats struct {
 	Total   int
 	Drafts  int
@@ -51,13 +51,13 @@ type StatsWindow struct {
 	Closed  []string
 }
 
-// Stats aggregates the tasks passing the query's scope (the same -s/-l/-r
+// Stats aggregates the tasks passing the query's scope (the same --lane/-l/-r
 // semantics as List) into lane/repo/label distributions. It respects the board
 // scope, so a bare `stats` describes this repo's slice; `-r ”` describes the
-// whole board (the vocabulary-discovery call). A -s naming an unknown lane fails
+// whole board (the vocabulary-discovery call). A --lane naming an unknown lane fails
 // fast (validateLaneFilter), symmetric with List/Search.
 func (a *App) Stats(o QueryOpts) (Stats, error) {
-	if err := a.validateLaneFilter(o.Status); err != nil {
+	if err := a.validateLaneFilter(o.Lane); err != nil {
 		return Stats{}, err
 	}
 	idx, err := a.load()
@@ -81,11 +81,11 @@ func (a *App) Stats(o QueryOpts) (Stats, error) {
 		t := &idx.Tasks[i]
 		// Drafts are counted through matchRevisit — o.match with ONLY the repo
 		// dimension stripped (a draft has no repo, so any repo scope excludes
-		// it), while -s/-l/-e/--since/--until/-q still apply. Counting inside
+		// it), while --lane/-l/-e/--since/--until/-q still apply. Counting inside
 		// o.match made Drafts structurally 0 on every scoped read, so the same
 		// key meant "the board's repo-less count" in brief and "the empty set"
-		// here; counting before the -s/-l filters instead would silently ignore
-		// them (brief gets away with that only because it has no -s/-l).
+		// here; counting before the --lane/-l filters instead would silently ignore
+		// them (brief gets away with that only because it has no --lane/-l).
 		inScope := o.match(t)
 		countsDraft := len(t.Repos) == 0 && o.matchRevisit(t)
 		if !inScope && !countsDraft {
@@ -107,7 +107,7 @@ func (a *App) Stats(o QueryOpts) (Stats, error) {
 			continue
 		}
 		total++
-		laneCounts[t.Status]++
+		laneCounts[t.Lane]++
 		for _, r := range t.Repos {
 			repoCounts[r]++
 		}
@@ -137,7 +137,7 @@ func (a *App) Stats(o QueryOpts) (Stats, error) {
 }
 
 // statsWindow computes the created/closed flow for Stats.Window. The scope
-// filters (-s/-l/-r/-e/-q) apply, but the updated-window itself is stripped —
+// filters (--lane/-l/-r/-e/-q) apply, but the updated-window itself is stripped —
 // membership is decided by `created`/`closed` alone (see StatsWindow). Hot
 // tasks are scanned from the already-loaded index; the archive store is
 // unioned when one can exist (file-backed), with the query recompiled against
@@ -230,9 +230,9 @@ func inWindow(ts time.Time, since, until *time.Time) bool {
 }
 
 // laneHistogram emits the configured lanes in order (each with its count, 0
-// included) followed by any off-vocabulary status still present (sorted), so the
+// included) followed by any off-vocabulary lane still present (sorted), so the
 // rows are a stable, complete histogram whose counts sum to Total even if a task
-// carries a status no longer in the config.
+// carries a lane no longer in the config.
 func laneHistogram(lanes []string, counts map[string]int) []StatCount {
 	out := make([]StatCount, 0, len(counts))
 	seen := map[string]bool{}

@@ -16,7 +16,7 @@ import (
 )
 
 // The t-v1fg repro, end to end against real git: the task-status bot closes a
-// task (status / closed / updated) and, a second later, a session ticks the
+// task (lane / closed / updated) and, a second later, a session ticks the
 // same task's checklist (checklist / updated). Every write advances `updated`,
 // so the two shards conflict textually on that one line and the session's
 // sync used to abort — stalling every later push from that checkout. Sync
@@ -149,8 +149,8 @@ func TestSyncMergesShardsWrittenInDifferentFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk.Status != "done" || tk.Closed == nil || !tk.Closed.Equal(t1) {
-		t.Errorf("the bot's close was lost: status=%q closed=%v", tk.Status, tk.Closed)
+	if tk.Lane != "done" || tk.Closed == nil || !tk.Closed.Equal(t1) {
+		t.Errorf("the bot's close was lost: lane=%q closed=%v", tk.Lane, tk.Closed)
 	}
 	if len(tk.Checklist) != 1 || !tk.Checklist[0].Done {
 		t.Errorf("the session's tick was lost: %+v", tk.Checklist)
@@ -218,7 +218,7 @@ func TestSyncMergesAcrossSeveralLocalCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk.Status != "done" || !tk.Checklist[0].Done || tk.Value == nil || *tk.Value != 3 {
+	if tk.Lane != "done" || !tk.Checklist[0].Done || tk.Value == nil || *tk.Value != 3 {
 		t.Errorf("a side was lost across the stops: %+v", tk)
 	}
 	if !tk.Updated.Equal(t2.Add(time.Second)) {
@@ -295,8 +295,8 @@ func TestSyncMergesDoubleClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tk.Status != "done" || tk.Closed == nil || !tk.Closed.Equal(t1) {
-		t.Errorf("status=%q closed=%v; want done, closed at the FIRST close %v", tk.Status, tk.Closed, t1)
+	if tk.Lane != "done" || tk.Closed == nil || !tk.Closed.Equal(t1) {
+		t.Errorf("lane=%q closed=%v; want done, closed at the FIRST close %v", tk.Lane, tk.Closed, t1)
 	}
 }
 
@@ -370,7 +370,7 @@ func TestSyncConflictNamesTheDisagreeingFields(t *testing.T) {
 	if tk, _, err := bb.Get(id); err != nil || tk.Title != "B wins" {
 		t.Errorf("local title must survive the abort: %v %v", tk, err)
 	}
-	if tk, _, err := bb.Get(other.ID); err != nil || tk.Status == "done" {
+	if tk, _, err := bb.Get(other.ID); err != nil || tk.Lane == "done" {
 		t.Errorf("the mergeable shard must not be half-applied by an aborted sync: %+v %v", tk, err)
 	}
 
@@ -400,7 +400,7 @@ func TestSyncConflictNamesTheDisagreeingFields(t *testing.T) {
 		if tk, _, err := board.Get(id); err != nil || tk.Title != "A wins" {
 			t.Errorf("%s: title = %v %v; want the value both sides agreed on", name, tk, err)
 		}
-		if tk, _, err := board.Get(other.ID); err != nil || tk.Status != "done" || tk.Value == nil || *tk.Value != 2 {
+		if tk, _, err := board.Get(other.ID); err != nil || tk.Lane != "done" || tk.Value == nil || *tk.Value != 2 {
 			t.Errorf("%s: the mergeable shard must carry A's close AND B's value: %+v %v", name, tk, err)
 		}
 	}

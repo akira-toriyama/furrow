@@ -39,8 +39,8 @@ func TestCLIDoneAndMoveAcceptMultipleIds(t *testing.T) {
 		t.Fatalf("envelopes = %d, want 2", len(many))
 	}
 	for i, e := range many {
-		if e.After.Status != "ready" || !slices.Contains(e.Changed, "status") {
-			t.Errorf("envelope[%d] = %+v; want status ready + changed status", i, e)
+		if e.After.Lane != "ready" || !slices.Contains(e.Changed, "lane") {
+			t.Errorf("envelope[%d] = %+v; want lane ready + changed lane", i, e)
 		}
 	}
 
@@ -61,7 +61,7 @@ func TestCLIDoneAndMoveAcceptMultipleIds(t *testing.T) {
 		t.Fatalf("multi-id done --json should be an array: %v\n%s", err, out)
 	}
 	for i, e := range many {
-		if e.After.Status != "done" || e.After.Closed == nil {
+		if e.After.Lane != "done" || e.After.Closed == nil {
 			t.Errorf("done envelope[%d] = %+v; want done lane with closed stamped", i, e)
 		}
 	}
@@ -90,8 +90,8 @@ func TestCLIDoneAndMoveAcceptMultipleIds(t *testing.T) {
 	if err := json.Unmarshal(showOne(t, out), &shown); err != nil {
 		t.Fatalf("show: %v\n%s", err, out)
 	}
-	if shown.Status != "ready" {
-		t.Errorf("c = %q after failed batch; all-or-nothing broken", shown.Status)
+	if shown.Lane != "ready" {
+		t.Errorf("c = %q after failed batch; all-or-nothing broken", shown.Lane)
 	}
 
 	// An unknown lane on a batch is still exit 2 with candidates.
@@ -108,14 +108,14 @@ func TestCLISetManyArityAndPositionGuard(t *testing.T) {
 	a := addTask(t, "a")
 	b := addTask(t, "b")
 
-	out, code := run(t, "--json", "set", a, b, "-s", "ready", "--add-label", "triaged")
+	out, code := run(t, "--json", "set", a, b, "--lane", "ready", "--add-label", "triaged")
 	if code != 0 {
 		t.Fatalf("bulk set exit = %d:\n%s", code, out)
 	}
 	var envs []struct {
 		After struct {
 			ID     string   `json:"id"`
-			Status string   `json:"status"`
+			Status string   `json:"lane"`
 			Labels []string `json:"labels"`
 		} `json:"after"`
 	}
@@ -156,12 +156,12 @@ func TestCLISetManyArityAndPositionGuard(t *testing.T) {
 	}
 
 	// A miss sets nothing and names every miss.
-	fe, _ := runErr(t, "--json", "set", a, "t-zzzz1", "-s", "backlog")
+	fe, _ := runErr(t, "--json", "set", a, "t-zzzz1", "--lane", "backlog")
 	if fe == nil || fe.Code != core.CodeNotFound {
 		t.Fatalf("a batch with a miss should exit 1, got %+v", fe)
 	}
 	out, _ = run(t, "--json", "show", a, "--no-body")
-	if !strings.Contains(out, `"status": "ready"`) {
+	if !strings.Contains(out, `"lane": "ready"`) {
 		t.Errorf("a failed batch must change nothing; %s moved:\n%s", a, out)
 	}
 }

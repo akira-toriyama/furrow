@@ -8,9 +8,9 @@ import (
 
 func TestCLIBriefJSONShape(t *testing.T) {
 	initStore(t)
-	ra := addTask(t, "ready a", "-s", "ready", "-r", "o/r")
-	addTask(t, "wip task", "-s", "in-progress", "-r", "o/r")
-	bl := addTask(t, "blocked b", "-s", "ready", "-r", "o/r", "--dep", ra)
+	ra := addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
+	addTask(t, "wip task", "--lane", "in-progress", "-r", "o/r")
+	bl := addTask(t, "blocked b", "--lane", "ready", "-r", "o/r", "--dep", ra)
 	addTask(t, "loose idea") // no repo = a draft
 
 	out, code := run(t, "--json", "brief", "-n", "1")
@@ -73,7 +73,7 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 		}
 	}
 
-	addTask(t, "ready a", "-s", "ready", "-r", "o/r")
+	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
 	out, code = run(t, "brief")
 	if code != 0 {
 		t.Fatalf("brief exit = %d:\n%s", code, out)
@@ -86,9 +86,9 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 	}
 
 	// A done dep reaches the JSON summary and stays off the human line.
-	dep := addTask(t, "the dep", "-s", "ready", "-r", "o/r")
+	dep := addTask(t, "the dep", "--lane", "ready", "-r", "o/r")
 	mustRun(t, "done", dep)
-	user := addTask(t, "needs the dep", "-s", "ready", "-r", "o/r", "--dep", dep)
+	user := addTask(t, "needs the dep", "--lane", "ready", "-r", "o/r", "--dep", dep)
 	out = mustRun(t, "brief")
 	if !strings.Contains(out, "revisit: 0 stale\n") || strings.Contains(out, "dep_done") {
 		t.Errorf("human brief's revisit line must count stale only:\n%s", out)
@@ -100,7 +100,7 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 
 func TestCLIBriefNDJSONIsOneLine(t *testing.T) {
 	initStore(t)
-	addTask(t, "ready a", "-s", "ready", "-r", "o/r")
+	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
 
 	out, code := run(t, "--ndjson", "brief")
 	if code != 0 {
@@ -136,7 +136,7 @@ func TestCLIBriefEmptyCollectionsAreNeverNull(t *testing.T) {
 // the active focus line, and why next is empty when nothing is active.
 func TestCLIBriefEpicHeader(t *testing.T) {
 	initStore(t)
-	addTask(t, "ready a", "-s", "ready", "-r", "o/r")
+	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
 	run(t, "epic", "add", "the focus", "-r", "o/r")
 
 	out, code := run(t, "brief")
@@ -231,9 +231,9 @@ func TestCLIEpicShowCarriesTheBody(t *testing.T) {
 // read as "nothing is stuck". Both surfaces must now carry the wider count.
 func TestCLIBriefBlockedBandNamesItsScope(t *testing.T) {
 	initStore(t)
-	gate := addTask(t, "the gate", "-s", "ready", "-r", "o/r")
-	addTask(t, "blocked in backlog", "-s", "backlog", "-r", "o/r", "--dep", gate)
-	addTask(t, "blocked but parked", "-s", "icebox", "-r", "o/r", "--dep", gate)
+	gate := addTask(t, "the gate", "--lane", "ready", "-r", "o/r")
+	addTask(t, "blocked in backlog", "--lane", "backlog", "-r", "o/r", "--dep", gate)
+	addTask(t, "blocked but parked", "--lane", "icebox", "-r", "o/r", "--dep", gate)
 
 	out, code := run(t, "brief")
 	if code != 0 {

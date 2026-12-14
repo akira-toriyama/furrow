@@ -330,8 +330,10 @@ func TestTidyRefusalIsTotal(t *testing.T) {
 
 // A store with nothing parked is not written at all. On a board that never
 // archived, a hot-only prune must not create archive/ (a no-op Save stamps a
-// fresh store into being); and a clean archive/ on an older layout must
-// neither refuse the hot prune nor be touched by it.
+// fresh store into being). An archive/ on an older layout refuses the run
+// whole, parked keys or none: read through this layout, every key the older
+// one spelled differently would look parked, and the prune would offer to
+// delete it.
 func TestTidyNeverWritesACleanArchive(t *testing.T) {
 	t.Run("never archived", func(t *testing.T) {
 		a := newFSApp(t)
@@ -363,7 +365,7 @@ func TestTidyNeverWritesACleanArchive(t *testing.T) {
 			t.Fatalf("re-run = %+v, %v — want a clean board", rep, err)
 		}
 	})
-	t.Run("clean read-only archive", func(t *testing.T) {
+	t.Run("archive on an older layout", func(t *testing.T) {
 		a := newFSApp(t)
 		old, err := a.Add("retired", AddOpts{})
 		if err != nil {
@@ -386,15 +388,17 @@ func TestTidyNeverWritesACleanArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if rep, err := a.Tidy(TidyOpts{UnknownKeys: true, Apply: true}); err != nil || !rep.Applied {
-			t.Fatalf("apply = %+v, %v — a clean archive/ must not refuse the hot prune", rep, err)
+		_, err = a.Tidy(TidyOpts{UnknownKeys: true, Apply: true})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || !strings.HasPrefix(fe.Msg, "archive store: ") {
+			t.Fatalf("apply = %v, want the archive store's schema-upgrade-required", err)
 		}
 		got, _, err := a.Get(live.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if keys := got.ExtraKeys(); len(keys) != 0 {
-			t.Errorf("hot extras = %v, want them pruned", keys)
+		if keys := got.ExtraKeys(); len(keys) != 1 || keys[0] != "parent" {
+			t.Errorf("hot extras = %v after the refusal, want [parent] untouched", keys)
 		}
 		if b, err := os.ReadFile(metaPath); err != nil || !bytes.Equal(b, stale) {
 			t.Errorf("archive/meta.json = %q (%v), want it untouched", b, err)

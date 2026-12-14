@@ -14,7 +14,7 @@ func newSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
 		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, epic, due, repeat, anchor)",
-		Long: "Combine the routine triage edits into a single write: move a lane (-s),\n" +
+		Long: "Combine the routine triage edits into a single write: move a lane (--lane),\n" +
 			"position the task (--priority, or --before/--after a task in the destination\n" +
 			"lane — so a cross-lane drop is lane + position in ONE write), set or clear\n" +
 			"the 1..5 value/effort estimates, add/remove labels, attach/detach repos\n" +
@@ -105,7 +105,7 @@ func newSetCmd() *cobra.Command {
 			"position places ONE task) — the full contract is spelled out in\n" +
 			"`furrow done --help`. The human preview prints each dated row the write\n" +
 			"would re-date with the due it would get (→); with --due-shift a row with\n" +
-			"no due is one --yes refuses. With -s naming the done lane the preview\n" +
+			"no due is one --yes refuses. With --lane naming the done lane the preview\n" +
 			"also says what each close would do to its series (the row tag and JSON\n" +
 			"`series` of `furrow done --help`), answered from the task as THIS write\n" +
 			"would leave it: --clear-repeat ends the series and mints nothing (no tag,\n" +
@@ -116,10 +116,10 @@ func newSetCmd() *cobra.Command {
 			"the id form would write; there is no dry-run flag on the id form. A\n" +
 			"`set` that wrote a due echoes it on the human line, in the board's\n" +
 			"calendar.",
-		Example: "  furrow set t-k3m9p -s ready --value 4 --effort 2 --add-label bug\n" +
-			"  furrow set t-k3m9p -s ready --before t-x1y2z\n" +
+		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
+			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
 			"  furrow set t-k3m9p -e e-v0zdq\n" +
-			"  furrow set t-k3m9p t-x1y2z t-9f2qr -s backlog --add-label triaged\n" +
+			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
 			"  furrow set t-a1b2c t-b2c3d t-c3d4e --add-repo owner/app   # bulk attach, one write\n" +
 			"  furrow set t-k3m9p --due 2026-08-04     # promise it for that whole day\n" +
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
@@ -129,12 +129,12 @@ func newSetCmd() *cobra.Command {
 			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --anchor e-v0zdq   # preview: mark the dues that follow the box's day\n" +
 			"  furrow ls -q 'has:due no:anchor'        # the dates the other side (or the calendar) fixed\n" +
 			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
-			"  furrow set -q 'status:inbox label:bug' -e e-v0zdq        # preview\n" +
-			"  furrow set -q 'status:inbox label:bug' -e e-v0zdq --yes  # one write",
+			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
+			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq --yes  # one write",
 		Args: f.sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error { return runSet(cmd, args, &f) },
 	}
-	cmd.Flags().StringVarP(&f.status, "status", "s", "", "move to this lane")
+	cmd.Flags().StringVar(&f.lane, "lane", "", "move to this lane")
 	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring; \"\" unfiles)")
 	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly (a value already held in the lane is disclosed in a note)")
 	cmd.Flags().StringVar(&f.before, "before", "", "place immediately before this task (in the destination lane)")
@@ -178,7 +178,7 @@ func newSetCmd() *cobra.Command {
 // phases (opts, the selection, the apply) are functions with a name and a
 // length of their own instead of one closure over twenty locals.
 type setFlags struct {
-	status      string
+	lane        string
 	value       int
 	effort      int
 	clearValue  bool
@@ -224,8 +224,8 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		// fields, rather than guessed at here.
 		o.Repeat = &f.repeatSpec
 	}
-	if changed("status") {
-		o.Status = &f.status
+	if changed("lane") {
+		o.Lane = &f.lane
 	}
 	if changed("priority") {
 		p := f.priority
@@ -258,7 +258,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 // selection is resolved so the preview never shows a write the apply would
 // refuse for carrying nothing.
 func setHasEdit(o app.SetOpts) bool {
-	return o.Status != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.Due != nil ||
+	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.Due != nil ||
 		o.DueShift != nil || o.Anchor != nil || o.ClearAnchor ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
@@ -290,7 +290,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	); err != nil {
 		return err
 	}
-	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "status"); err != nil {
+	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "lane"); err != nil {
 		return err
 	}
 	if err := f.sel.guard(cmd, args); err != nil {
@@ -317,9 +317,9 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	}
 	// Vet what CAN be vetted before resolving, so the preview never
 	// shows a write the apply would refuse: an edit must exist (the
-	// app's own at-least-one-change rule), and a -s lane must be real.
+	// app's own at-least-one-change rule), and a --lane lane must be real.
 	if !setHasEdit(o) {
-		return nil, false, core.Validationf("", "a selection needs at least one edit flag (-s, --value, --add-label, -e, --due, …) to apply")
+		return nil, false, core.Validationf("", "a selection needs at least one edit flag (--lane, --value, --add-label, -e, --due, …) to apply")
 	}
 	// Everything the apply judges apart from any row — the lane, the
 	// epic and anchor refs, the due/shift/repeat spellings, the repo
@@ -416,13 +416,13 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 		return ts, nil
 	}
 	annotate := func(after *core.Task) map[string]any {
-		extra := mergeExtra(clampExtra(after), respaceExtra(renumbered, after.Status))
+		extra := mergeExtra(clampExtra(after), respaceExtra(renumbered, after.Lane))
 		return mergeExtra(extra, rs.annotate(after))
 	}
 	if err := emitMutationManyTagged(cmd, a, "set", ids, befores, mutate, annotate, dueEcho); err != nil {
 		return err
 	}
-	// `set -s done` closes like `done` does, so it owes the same receipt:
+	// `set --lane done` closes like `done` does, so it owes the same receipt:
 	// without it the occurrence it just minted is invisible until a later
 	// read, and a machine could not tell it from a task that never repeated.
 	rs.noteWarned(closed)

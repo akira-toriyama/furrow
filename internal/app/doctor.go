@@ -425,7 +425,7 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 			Msg: fmt.Sprintf("board %q exists but cannot be read (config.toml or meta.json unparseable) — restore it from the board repo's git history", db.Store)})
 	case SchemaOutdated:
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "schema-outdated", ID: db.Store,
-			Msg: fmt.Sprintf("board is schema v%d; this furrow writes v%d — writes are refused until `furrow upgrade` runs (a flag day: bump every pinned caller FIRST)", boardV, binaryV)})
+			Msg: fmt.Sprintf("board is schema v%d; this furrow reads and writes only v%d — every other command refuses it until `furrow upgrade` runs (a flag day: bump every pinned caller FIRST)", boardV, binaryV)})
 	case SchemaTooNew:
 		ps = append(ps, core.Problem{Severity: core.SevError, Code: "schema-too-new", ID: db.Store,
 			Msg: fmt.Sprintf("board is schema v%d; this furrow writes v%d — update furrow (or bump the pinned release)", boardV, binaryV)})

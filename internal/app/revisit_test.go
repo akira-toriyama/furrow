@@ -40,12 +40,12 @@ func TestRevisitEpicSignals(t *testing.T) {
 		return task.ID
 	}
 	allDone := mustEpic(t, a, "box all done", EpicAddOpts{})
-	mk("done member", AddOpts{Epic: allDone, Status: "done"})
+	mk("done member", AddOpts{Epic: allDone, Lane: "done"})
 	stuck := mustEpic(t, a, "box stuck", EpicAddOpts{Repos: []string{"o/s"}})
-	mk("backlog member", AddOpts{Epic: stuck, Status: "backlog"}) // open, but backlog is not a next lane
+	mk("backlog member", AddOpts{Epic: stuck, Lane: "backlog"}) // open, but backlog is not a next lane
 	mustActivate(t, a, stuck)
 	parked := mustEpic(t, a, "box parked", EpicAddOpts{Repos: []string{"o/p"}})
-	mk("backlog member", AddOpts{Epic: parked, Status: "backlog"})
+	mk("backlog member", AddOpts{Epic: parked, Lane: "backlog"})
 	empty := mustEpic(t, a, "box empty", EpicAddOpts{})
 
 	sum, err := a.RevisitSummary(QueryOpts{}, 0)
@@ -76,7 +76,7 @@ func TestRevisitEpicSignals(t *testing.T) {
 	// epic_stale fires only for the ACTIVE box: a parked epic is SUPPOSED to sit
 	// untouched, so flagging it would make the signal meaningless.
 	active := mustEpic(t, a, "the active box", EpicAddOpts{Repos: []string{"o/r"}})
-	mk("live member", AddOpts{Epic: active, Status: "ready"})
+	mk("live member", AddOpts{Epic: active, Lane: "ready"})
 	mustActivate(t, a, active)
 	clk.t = clk.t.AddDate(0, 0, 60)
 
@@ -100,7 +100,7 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	box := func(title, repo string, lanes ...string) string {
 		id := mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
 		for _, lane := range lanes {
-			mustAdd(t, a, title+" "+lane, AddOpts{Epic: id, Status: lane})
+			mustAdd(t, a, title+" "+lane, AddOpts{Epic: id, Lane: lane})
 		}
 		return id
 	}
@@ -165,7 +165,7 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	a, clk := revisitApp()
 	member := func(title, repo string) (box, task string) {
 		box = mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
-		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Status: "backlog", Repos: []string{repo}}).ID
+		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Lane: "backlog", Repos: []string{repo}}).ID
 	}
 	_, parkedTask := member("parked", "o/a")
 	active, activeTask := member("active", "o/b")
@@ -176,7 +176,7 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	setFlag(t, a, standing, ptr(true), nil)
 	closed, closedTask := member("closed", "o/e")
 	mustEpicDone(t, a, closed)
-	unfiled := mustAdd(t, a, "unfiled", AddOpts{Status: "backlog", Repos: []string{"o/f"}}).ID
+	unfiled := mustAdd(t, a, "unfiled", AddOpts{Lane: "backlog", Repos: []string{"o/f"}}).ID
 	clk.t = clk.t.AddDate(0, 0, 60)
 
 	sum, err := a.RevisitSummary(QueryOpts{}, 30)
@@ -204,14 +204,14 @@ func TestRevisitSignalsAndExclusions(t *testing.T) {
 	a, clk := revisitApp()
 
 	// At T0: a dependency we will finish, and a stale (but estimated) task.
-	dep, _ := a.Add("dep", AddOpts{Status: "ready", Value: ptr(1), Effort: ptr(1)})
+	dep, _ := a.Add("dep", AddOpts{Lane: "ready", Value: ptr(1), Effort: ptr(1)})
 	a.Done(dep.ID) // dep -> done lane (terminal)
-	stale, _ := a.Add("stale", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
-	a.Add("parked", AddOpts{Status: "icebox"}) // terminal; unset estimates
+	stale, _ := a.Add("stale", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
+	a.Add("parked", AddOpts{Lane: "icebox"}) // terminal; unset estimates
 
 	clk.t = clk.t.AddDate(0, 0, 60)
-	fresh, _ := a.Add("fresh-needs-est", AddOpts{Status: "ready", Repos: []string{"o/r"}}) // value+effort unset, fresh
-	user, _ := a.Add("dep-user", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
+	fresh, _ := a.Add("fresh-needs-est", AddOpts{Lane: "ready", Repos: []string{"o/r"}}) // value+effort unset, fresh
+	user, _ := a.Add("dep-user", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
 
 	items, err := a.Revisit(QueryOpts{}, 30)
 	if err != nil {
@@ -239,7 +239,7 @@ func TestRevisitSignalsAndExclusions(t *testing.T) {
 
 func TestRevisitStaleDaysZeroDisablesStale(t *testing.T) {
 	a, clk := revisitApp()
-	st, _ := a.Add("old-but-estimated", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
+	st, _ := a.Add("old-but-estimated", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
 	clk.t = clk.t.AddDate(0, 0, 90)
 
 	items, _ := a.Revisit(QueryOpts{}, 0) // staleDays 0 disables stale
@@ -250,15 +250,15 @@ func TestRevisitStaleDaysZeroDisablesStale(t *testing.T) {
 
 func TestRevisitLabelFilterAndLimit(t *testing.T) {
 	a, _ := revisitApp()
-	a.Add("furrow task", AddOpts{Status: "ready", Labels: []string{"furrow"}})
-	a.Add("chord task", AddOpts{Status: "ready", Labels: []string{"chord"}})
+	a.Add("furrow task", AddOpts{Lane: "ready", Labels: []string{"furrow"}})
+	a.Add("chord task", AddOpts{Lane: "ready", Labels: []string{"chord"}})
 
 	only, _ := a.Revisit(QueryOpts{Label: "furrow"}, 30)
 	if len(only) != 1 || only[0].Task.Labels[0] != "furrow" {
 		t.Errorf("label filter should keep only furrow, got %+v", only)
 	}
 
-	a.Add("furrow task 2", AddOpts{Status: "ready", Labels: []string{"furrow"}})
+	a.Add("furrow task 2", AddOpts{Lane: "ready", Labels: []string{"furrow"}})
 	limited, _ := a.Revisit(QueryOpts{Label: "furrow", Limit: 1}, 30)
 	if len(limited) != 1 {
 		t.Errorf("limit=1 should return 1 item, got %d", len(limited))
@@ -270,9 +270,9 @@ func TestRevisitCanonicalOrderAndLimitIdentity(t *testing.T) {
 	// Added out of canonical order; all unestimated so all surface. Canonical
 	// order is lane-rank -> priority -> id: ready (rank 2) sorts before
 	// in-progress (rank 3), and within ready the sparse priority orders them.
-	ip, _ := a.Add("in progress", AddOpts{Status: "in-progress"})
-	r1, _ := a.Add("ready a", AddOpts{Status: "ready"}) // priority 100
-	r2, _ := a.Add("ready b", AddOpts{Status: "ready"}) // priority 110
+	ip, _ := a.Add("in progress", AddOpts{Lane: "in-progress"})
+	r1, _ := a.Add("ready a", AddOpts{Lane: "ready"}) // priority 100
+	r2, _ := a.Add("ready b", AddOpts{Lane: "ready"}) // priority 110
 
 	items, err := a.Revisit(QueryOpts{}, 30)
 	if err != nil {
@@ -297,16 +297,16 @@ func TestRevisitSummaryCountsScopedDepDoneAndStale(t *testing.T) {
 	a, clk := revisitApp()
 
 	// A dependency we finish, plus a stale in-scope task at T0.
-	dep, _ := a.Add("dep", AddOpts{Status: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
+	dep, _ := a.Add("dep", AddOpts{Lane: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
 	a.Done(dep.ID) // -> done lane (terminal)
-	staleIn, _ := a.Add("stale-in", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
-	a.Add("stale-other", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"x/y"}}) // other repo
-	a.Add("stale-draft", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2)})                         // draft (no repo)
-	a.Add("parked", AddOpts{Status: "icebox", Repos: []string{"o/r"}})                                    // terminal
+	staleIn, _ := a.Add("stale-in", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}})
+	a.Add("stale-other", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"x/y"}}) // other repo
+	a.Add("stale-draft", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2)})                         // draft (no repo)
+	a.Add("parked", AddOpts{Lane: "icebox", Repos: []string{"o/r"}})                                    // terminal
 
 	// Age everything 60d, then a fresh dependent (in scope) whose dep is done.
 	clk.t = clk.t.AddDate(0, 0, 60)
-	user, _ := a.Add("dep-user", AddOpts{Status: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
+	user, _ := a.Add("dep-user", AddOpts{Lane: "ready", Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
 
 	sum, err := a.RevisitSummary(QueryOpts{ScopeRepo: "o/r"}, 30)
 	if err != nil {
@@ -327,7 +327,7 @@ func TestRevisitSummaryCountsScopedDepDoneAndStale(t *testing.T) {
 
 func TestRevisitSummaryStaleDaysZeroDisablesStale(t *testing.T) {
 	a, clk := revisitApp()
-	a.Add("old", AddOpts{Status: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
+	a.Add("old", AddOpts{Lane: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
 	clk.t = clk.t.AddDate(0, 0, 90)
 
 	sum, err := a.RevisitSummary(QueryOpts{ScopeRepo: "o/r"}, 0)
@@ -347,20 +347,20 @@ func TestRevisitSummaryStaleDaysZeroDisablesStale(t *testing.T) {
 func TestRevisitSummaryMultiAndOverlap(t *testing.T) {
 	a, clk := revisitApp()
 
-	dep, _ := a.Add("dep", AddOpts{Status: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
+	dep, _ := a.Add("dep", AddOpts{Lane: "ready", Value: ptr(1), Effort: ptr(1), Repos: []string{"o/r"}})
 	a.Done(dep.ID) // -> done lane (terminal)
 
 	// A dependent added at T0, aged 60d with nothing touching it afterwards:
 	// it goes stale AND has a done dep, so it must land in BOTH lists.
-	overlap, _ := a.Add("dep-user-overlap", AddOpts{Status: "ready", Priority: ptr(20), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
+	overlap, _ := a.Add("dep-user-overlap", AddOpts{Lane: "ready", Priority: ptr(20), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
 
 	clk.t = clk.t.AddDate(0, 0, 60) // past the 30d threshold
 
 	// Two more dependents added AFTER the age jump (so they stay fresh — NOT
 	// stale), out of priority order, to isolate the DepDone-order check from
 	// staleness. Canonical order is lane-rank -> priority -> id.
-	second, _ := a.Add("dep-user-2", AddOpts{Status: "ready", Priority: ptr(50), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
-	first, _ := a.Add("dep-user-1", AddOpts{Status: "ready", Priority: ptr(10), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
+	second, _ := a.Add("dep-user-2", AddOpts{Lane: "ready", Priority: ptr(50), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
+	first, _ := a.Add("dep-user-1", AddOpts{Lane: "ready", Priority: ptr(10), Value: ptr(3), Effort: ptr(2), Repos: []string{"o/r"}, Deps: []string{dep.ID}})
 
 	sum, err := a.RevisitSummary(QueryOpts{ScopeRepo: "o/r"}, 30)
 	if err != nil {
@@ -449,17 +449,17 @@ func parkedFixture(t *testing.T, a *App) {
 	ahead, arrived := now.AddDate(0, 0, 10), now.AddDate(0, 0, -3)
 	rr := []string{"o/r"}
 	for _, task := range []core.Task{
-		{ID: "t-event", Status: "waiting", Repos: rr, Updated: old},                              // no due, no dep: the task nothing else brings back
-		{ID: "t-noted", Status: "waiting", Repos: rr, Updated: now.AddDate(0, 0, -5)},            // same, but someone looked 5 days ago
-		{ID: "t-dated", Status: "waiting", Repos: rr, Updated: old, Due: &ahead},                 // waits on a date still ahead
-		{ID: "t-late", Status: "waiting", Repos: rr, Updated: old, Due: &arrived},                // its date has come
-		{ID: "t-blocked", Status: "waiting", Repos: rr, Updated: old, Deps: []string{"t-open"}},  // waits on a task not yet done
-		{ID: "t-chained", Status: "waiting", Repos: rr, Updated: old, Deps: []string{"t-event"}}, // waits on a task that is itself watched
-		{ID: "t-iced", Status: "waiting", Repos: rr, Updated: old, Deps: []string{"t-frozen"}},   // waits on a task frozen where nobody looks
-		{ID: "t-freed", Status: "waiting", Repos: rr, Updated: old, Deps: []string{"t-closed"}},  // the task it waited on closed
-		{ID: "t-frozen", Status: "icebox", Repos: rr, Updated: old, Deps: []string{"t-closed"}},  // a parked lane nobody named
-		{ID: "t-open", Status: "ready", Repos: rr, Value: ptr(1), Effort: ptr(1), Updated: now},  // the open dep
-		{ID: "t-closed", Status: "done", Repos: rr, Updated: now.AddDate(0, 0, -1), Closed: ptr(now.AddDate(0, 0, -1))},
+		{ID: "t-event", Lane: "waiting", Repos: rr, Updated: old},                              // no due, no dep: the task nothing else brings back
+		{ID: "t-noted", Lane: "waiting", Repos: rr, Updated: now.AddDate(0, 0, -5)},            // same, but someone looked 5 days ago
+		{ID: "t-dated", Lane: "waiting", Repos: rr, Updated: old, Due: &ahead},                 // waits on a date still ahead
+		{ID: "t-late", Lane: "waiting", Repos: rr, Updated: old, Due: &arrived},                // its date has come
+		{ID: "t-blocked", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-open"}},  // waits on a task not yet done
+		{ID: "t-chained", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-event"}}, // waits on a task that is itself watched
+		{ID: "t-iced", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-frozen"}},   // waits on a task frozen where nobody looks
+		{ID: "t-freed", Lane: "waiting", Repos: rr, Updated: old, Deps: []string{"t-closed"}},  // the task it waited on closed
+		{ID: "t-frozen", Lane: "icebox", Repos: rr, Updated: old, Deps: []string{"t-closed"}},  // a parked lane nobody named
+		{ID: "t-open", Lane: "ready", Repos: rr, Value: ptr(1), Effort: ptr(1), Updated: now},  // the open dep
+		{ID: "t-closed", Lane: "done", Repos: rr, Updated: now.AddDate(0, 0, -1), Closed: ptr(now.AddDate(0, 0, -1))},
 	} {
 		seedTask(t, a, task, "# "+task.ID+"\n")
 	}
@@ -579,8 +579,8 @@ func TestRevisitParkedDueCountsOnlyWhereDuesAreTracked(t *testing.T) {
 	}))
 	now := a.Clock.Now()
 	old, ahead := now.AddDate(0, 0, -60), now.AddDate(0, 0, 10)
-	seedTask(t, a, core.Task{ID: "t-wait", Status: "waiting", Updated: old, Due: &ahead}, "# w\n")
-	seedTask(t, a, core.Task{ID: "t-ice", Status: "icebox", Updated: old, Due: &ahead}, "# i\n")
+	seedTask(t, a, core.Task{ID: "t-wait", Lane: "waiting", Updated: old, Due: &ahead}, "# w\n")
+	seedTask(t, a, core.Task{ID: "t-ice", Lane: "icebox", Updated: old, Due: &ahead}, "# i\n")
 
 	items, err := a.Revisit(QueryOpts{}, 30)
 	if err != nil {
@@ -600,15 +600,15 @@ func TestRevisitSummaryCountsParkedLaneMembersOfAnyBox(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
 	member := func(title, repo, lane string) (box, task string) {
 		box = mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
-		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Status: lane, Repos: []string{repo}}).ID
+		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Lane: lane, Repos: []string{repo}}).ID
 	}
 	turnBox, turnWaiting := member("waits its turn", "o/a", "waiting")
-	turnBacklog := mustAdd(t, a, "unstarted", AddOpts{Epic: turnBox, Status: "backlog", Repos: []string{"o/a"}}).ID
+	turnBacklog := mustAdd(t, a, "unstarted", AddOpts{Epic: turnBox, Lane: "backlog", Repos: []string{"o/a"}}).ID
 	active, activeWaiting := member("active", "o/b", "waiting")
 	mustActivate(t, a, active)
 	closed, closedWaiting := member("closed", "o/c", "waiting")
 	mustEpicDone(t, a, closed)
-	unfiled := mustAdd(t, a, "unfiled", AddOpts{Status: "waiting", Repos: []string{"o/d"}}).ID
+	unfiled := mustAdd(t, a, "unfiled", AddOpts{Lane: "waiting", Repos: []string{"o/d"}}).ID
 	clk.t = clk.t.AddDate(0, 0, 60)
 
 	sum, err := a.RevisitSummary(QueryOpts{}, 30)
@@ -643,8 +643,8 @@ func sameIDSet(got, want []string) bool {
 func TestRevisitListsAWatchedParkedDraftUnderAnyScope(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
 	old := a.Clock.Now().AddDate(0, 0, -60)
-	seedTask(t, a, core.Task{ID: "t-draft", Status: "waiting", Updated: old}, "# d\n")
-	seedTask(t, a, core.Task{ID: "t-other", Status: "waiting", Repos: []string{"o/other"}, Updated: old}, "# o\n")
+	seedTask(t, a, core.Task{ID: "t-draft", Lane: "waiting", Updated: old}, "# d\n")
+	seedTask(t, a, core.Task{ID: "t-other", Lane: "waiting", Repos: []string{"o/other"}, Updated: old}, "# o\n")
 
 	scoped := QueryOpts{Repo: "o/x"}
 	items, err := a.Revisit(scoped, 30)
@@ -669,10 +669,10 @@ func TestRevisitListsAWatchedParkedDraftUnderAnyScope(t *testing.T) {
 func TestRevisitQueryIsStaleIsTheAgeTestAlone(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
 	parkedFixture(t, a)
-	seedTask(t, a, core.Task{ID: "t-both", Status: "waiting", Repos: []string{"o/r"},
+	seedTask(t, a, core.Task{ID: "t-both", Lane: "waiting", Repos: []string{"o/r"},
 		Updated: a.Clock.Now().AddDate(0, 0, -60), Deps: []string{"t-closed", "t-open"}}, "# b\n")
 
-	items, err := a.Revisit(QueryOpts{Query: "is:stale status:waiting"}, 30)
+	items, err := a.Revisit(QueryOpts{Query: "is:stale lane:waiting"}, 30)
 	if err != nil {
 		t.Fatal(err)
 	}

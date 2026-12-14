@@ -24,7 +24,7 @@ func newBoardCmd() *cobra.Command {
 			"— the repo scope that filters reads, and the lane vocabulary (lanes /\n" +
 			"next-lanes / default / done / terminal) plus the stale/archive windows. It is the\n" +
 			"introspection call for \"what lanes exist and what scope is active\" — so a\n" +
-			"typo'd `-s`/`move` need not be provoked to learn the lanes. --json emits the\n" +
+			"typo'd `--lane`/`move` need not be provoked to learn the lanes. --json emits the\n" +
 			"object; --ndjson emits it as one compact line.\n\n" +
 			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
 			"provoking an error:\n" +
@@ -234,10 +234,9 @@ func boardGitLine(g app.BoardGit) string {
 func schemaLine(b app.BoardInfo) string {
 	switch b.SchemaState {
 	case app.SchemaOutdated:
-		return fmt.Sprintf("v%d (board) / v%d (binary) — READ-ONLY: run `furrow upgrade`",
+		return fmt.Sprintf("v%d (board) / v%d (binary) — OUTDATED: nothing reads or writes it until `furrow upgrade`",
 			b.SchemaVersion, b.BinarySchemaVersion)
 	case app.SchemaTooNew:
-		// Not "read-only" — this binary cannot read the board either.
 		return fmt.Sprintf("v%d (board) / v%d (binary) — UNREADABLE: this furrow is too old; update it",
 			b.SchemaVersion, b.BinarySchemaVersion)
 	case app.SchemaUnreadable:

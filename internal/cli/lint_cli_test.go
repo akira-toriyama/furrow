@@ -140,7 +140,7 @@ func TestCLILintCleanAfterAttach(t *testing.T) {
 }
 
 // TestCLILintJSONWithAliasTable pins t-8j5v: the shipped config template's own
-// [alias] example (`triage = "ls -s inbox"`), uncommented, made `lint --json`
+// [alias] example (`triage = "ls --lane inbox"`), uncommented, made `lint --json`
 // print `ok — no problems` to stdout and `--ndjson` print prose — the shadow
 // check built a second root command mid-run, re-registering --json/--ndjson on
 // the package vars with their false defaults. A clean board with an alias must
@@ -153,7 +153,7 @@ func TestCLILintJSONWithAliasTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.WriteString("\ntriage = \"ls -s inbox\"\n")
+	f.WriteString("\ntriage = \"ls --lane inbox\"\n")
 	f.Close()
 
 	out, code := run(t, "lint", "--json")

@@ -32,12 +32,12 @@ func TestLintArchiveDoneParsing(t *testing.T) {
 // TestAliasParsing pins t-awsb: the board [alias] table parses, and a
 // blank-value entry drops with a clamp warning (clamp-don't-reject).
 func TestAliasParsing(t *testing.T) {
-	path := writeTOML(t, "[alias]\ntriage = \"ls -s inbox,backlog\"\nempty = \"\"\n")
+	path := writeTOML(t, "[alias]\ntriage = \"ls --lane inbox,backlog\"\nempty = \"\"\n")
 	cfg, warn, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Alias["triage"] != "ls -s inbox,backlog" {
+	if cfg.Alias["triage"] != "ls --lane inbox,backlog" {
 		t.Errorf("triage alias should parse: %v", cfg.Alias)
 	}
 	if _, ok := cfg.Alias["empty"]; ok {

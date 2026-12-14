@@ -33,7 +33,7 @@ func IsSortField(field string) bool {
 func TaskOrder(laneOrder []string) func(a, b *Task) int {
 	rank := laneRank(laneOrder)
 	return func(a, b *Task) int {
-		if c := cmp.Compare(laneRankOf(rank, a.Status), laneRankOf(rank, b.Status)); c != 0 {
+		if c := cmp.Compare(laneRankOf(rank, a.Lane), laneRankOf(rank, b.Lane)); c != 0 {
 			return c
 		}
 		if c := cmp.Compare(a.Priority, b.Priority); c != 0 {

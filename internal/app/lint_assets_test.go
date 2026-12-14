@@ -45,7 +45,7 @@ func TestHumanBytes(t *testing.T) {
 
 func TestLintReportsOrphanAsset(t *testing.T) {
 	a := newApp()
-	task, _ := a.Add("has an unused asset", AddOpts{Status: "ready"})
+	task, _ := a.Add("has an unused asset", AddOpts{Lane: "ready"})
 	// Save an asset but never reference it from the body -> orphan.
 	name, err := a.Store.SaveAsset(task.ID, "orphan.png", []byte("x"))
 	if err != nil {
@@ -65,7 +65,7 @@ func TestLintReportsOrphanAsset(t *testing.T) {
 
 func TestLintReportsDanglingAssetRef(t *testing.T) {
 	a := newApp()
-	task, _ := a.Add("refs a missing asset", AddOpts{Status: "ready"})
+	task, _ := a.Add("refs a missing asset", AddOpts{Lane: "ready"})
 	missing := task.ID + "-missing.png"
 	if err := a.Store.SaveBody(task.ID, "# t\n\n![shot]("+core.AssetRef(missing)+")\n"); err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestLintDanglingAssetRefInCodeIgnored(t *testing.T) {
 	// A ref written as a documented example inside a code fence must not be
 	// treated as live — the asset scan reuses ExtractAssetRefs' code stripping.
 	a := newApp()
-	task, _ := a.Add("documents attach", AddOpts{Status: "ready"})
+	task, _ := a.Add("documents attach", AddOpts{Lane: "ready"})
 	body := "# doc\n\n```\n![x](assets/" + task.ID + "-x.png)\n```\n"
 	if err := a.Store.SaveBody(task.ID, body); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestLintDanglingAssetRefInCodeIgnored(t *testing.T) {
 
 func TestLintReportsOversizedAsset(t *testing.T) {
 	a := newApp()
-	task, _ := a.Add("big asset", AddOpts{Status: "ready"})
+	task, _ := a.Add("big asset", AddOpts{Lane: "ready"})
 	big := make([]byte, core.DefaultAssetWarnBytes+1)
 	name, err := a.Store.SaveAsset(task.ID, "clip.mp4", big)
 	if err != nil {
@@ -126,7 +126,7 @@ func TestLintReportsOversizedAsset(t *testing.T) {
 
 func TestLintCleanAssetNoFindings(t *testing.T) {
 	a := newApp()
-	task, _ := a.Add("clean attach", AddOpts{Status: "ready"})
+	task, _ := a.Add("clean attach", AddOpts{Lane: "ready"})
 	if _, err := a.Attach(task.ID, "shot.png", []byte("small")); err != nil {
 		t.Fatal(err)
 	}

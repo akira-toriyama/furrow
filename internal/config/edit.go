@@ -160,7 +160,7 @@ func KeyVocabulary(keys []Key) []string {
 }
 
 // ParseCLIValue turns the CLI argument into the key's typed value. A slice is
-// comma-split (the -s/-l comma convention), items trimmed, empties dropped; a
+// comma-split (the --lane/-l comma convention), items trimmed, empties dropped; a
 // bool takes exactly true/false; an int must parse whole. The typed value is
 // what the caller renders, reports in the envelope, and validates.
 func ParseCLIValue(k Key, s string) (any, error) {

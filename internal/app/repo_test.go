@@ -139,9 +139,9 @@ func TestRerepo(t *testing.T) {
 
 func TestListNextFilterByRepoAndDrafts(t *testing.T) {
 	a := newApp()
-	f, _ := a.Add("furrow work", AddOpts{Status: "ready", Repos: []string{"akira-toriyama/furrow"}})
-	c, _ := a.Add("chord work", AddOpts{Status: "ready", Repos: []string{"akira-toriyama/chord"}})
-	d, _ := a.Add("a draft", AddOpts{Status: "ready"})
+	f, _ := a.Add("furrow work", AddOpts{Lane: "ready", Repos: []string{"akira-toriyama/furrow"}})
+	c, _ := a.Add("chord work", AddOpts{Lane: "ready", Repos: []string{"akira-toriyama/chord"}})
+	d, _ := a.Add("a draft", AddOpts{Lane: "ready"})
 
 	got, err := a.List(QueryOpts{Repo: "akira-toriyama/furrow"})
 	if err != nil || len(got) != 1 || got[0].ID != f.ID {
@@ -162,9 +162,9 @@ func TestListNextFilterByRepoAndDrafts(t *testing.T) {
 	}
 	// Scope + tag AND at the app layer: the board's repo scope ANDs with an
 	// explicit -l tag, so the tag never widens the scope.
-	a.Add("scoped tagged", AddOpts{Status: "ready", Repos: []string{"sc/ope"}, Labels: []string{"tag"}})
-	a.Add("scoped plain", AddOpts{Status: "ready", Repos: []string{"sc/ope"}})
-	a.Add("unscoped tagged", AddOpts{Status: "ready", Labels: []string{"tag"}})
+	a.Add("scoped tagged", AddOpts{Lane: "ready", Repos: []string{"sc/ope"}, Labels: []string{"tag"}})
+	a.Add("scoped plain", AddOpts{Lane: "ready", Repos: []string{"sc/ope"}})
+	a.Add("unscoped tagged", AddOpts{Lane: "ready", Labels: []string{"tag"}})
 	both, _ := a.List(QueryOpts{ScopeRepo: "sc/ope", Label: "tag"})
 	if len(both) != 1 || both[0].Title != "scoped tagged" {
 		t.Errorf("scope AND tag should keep exactly the scoped+tagged task, got %+v", both)
@@ -175,8 +175,8 @@ func TestListNextFilterByRepoAndDrafts(t *testing.T) {
 // repo filter; repo-attached tasks still honor the scope.
 func TestRevisitSurfacesDraftsRegardlessOfScope(t *testing.T) {
 	a := newApp()
-	d, _ := a.Add("a draft", AddOpts{Status: "ready"})
-	a.Add("other repo task", AddOpts{Status: "ready", Repos: []string{"other/repo"}})
+	d, _ := a.Add("a draft", AddOpts{Lane: "ready"})
+	a.Add("other repo task", AddOpts{Lane: "ready", Repos: []string{"other/repo"}})
 
 	items, err := a.Revisit(QueryOpts{ScopeRepo: "some/scope"}, 0)
 	if err != nil {

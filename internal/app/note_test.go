@@ -70,8 +70,8 @@ func TestAddNoteValidation(t *testing.T) {
 func TestAddNoteReconcilesStaleDep(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 6, 25, 12, 0, 0, 0, time.UTC)))
 
-	epic, _ := a.Add("epic", AddOpts{Status: "backlog"})
-	slice, _ := a.Add("slice", AddOpts{Status: "backlog"})
+	epic, _ := a.Add("epic", AddOpts{Lane: "backlog"})
+	slice, _ := a.Add("slice", AddOpts{Lane: "backlog"})
 	if _, err := a.AddDeps(epic.ID, []string{slice.ID}); err != nil {
 		t.Fatal(err)
 	}

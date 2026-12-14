@@ -60,14 +60,14 @@ func TestSearchTitleTakesPrecedenceOverBody(t *testing.T) {
 func TestSearchScopeByStatusAndLabel(t *testing.T) {
 	a := newApp()
 	a.Add("sync one", AddOpts{Labels: []string{"cli"}}) // inbox, cli
-	a.Add("sync two", AddOpts{Status: "in-progress"})   // in-progress, no label
+	a.Add("sync two", AddOpts{Lane: "in-progress"})     // in-progress, no label
 
-	hits, err := a.Search(QueryOpts{Status: "in-progress"}, "sync", false)
+	hits, err := a.Search(QueryOpts{Lane: "in-progress"}, "sync", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hits) != 1 || hits[0].Task.Status != "in-progress" {
-		t.Fatalf("status filter should narrow to the 1 in-progress task, got %+v", hits)
+	if len(hits) != 1 || hits[0].Task.Lane != "in-progress" {
+		t.Fatalf("lane filter should narrow to the 1 in-progress task, got %+v", hits)
 	}
 
 	hits, err = a.Search(QueryOpts{Label: "cli"}, "sync", false)
@@ -104,8 +104,8 @@ func TestSearchEmptyTermIsValidationError(t *testing.T) {
 func TestSearchUnknownLaneFilterFailsFast(t *testing.T) {
 	a := newApp()
 	a.Add("anything", AddOpts{})
-	if _, err := a.Search(QueryOpts{Status: "ghost"}, "any", false); core.AsError(err) == nil || core.AsError(err).Code != core.CodeValidation {
-		t.Fatalf("an unknown -s lane should fail fast (exit 2), got %v", err)
+	if _, err := a.Search(QueryOpts{Lane: "ghost"}, "any", false); core.AsError(err) == nil || core.AsError(err).Code != core.CodeValidation {
+		t.Fatalf("an unknown --lane lane should fail fast (exit 2), got %v", err)
 	}
 }
 
