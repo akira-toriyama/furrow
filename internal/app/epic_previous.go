@@ -21,8 +21,8 @@ type PreviousActive struct {
 	At    time.Time `json:"at"`
 }
 
-// PreviousWaiting is why there is no previous box although a record exists:
-// the newest-recorded candidate, which `epic activate` would refuse
+// PreviousWaiting is why there is no previous box although one was activated
+// before: the candidate activated last, which `epic activate` would refuse
 // (epic-active-clash) because another active box holds a repo it spans. Held
 // names those slots (repo -> epic). It is text for the human line only; the
 // JSON `previous` key stays null, as for every other "no suggestion".
@@ -86,7 +86,7 @@ func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *Previou
 }
 
 // PreviousWaitingAmong answers for the same question as PreviousActiveAmong
-// when that one found no box: the newest-recorded candidate passed over
+// when that one found no box: the candidate activated last, passed over
 // because a slot it needs is held, or nil when there was none. It is nil
 // whenever PreviousActiveAmong names a box.
 func (a *App) PreviousWaitingAmong(exceptID string, only []string) *PreviousWaiting {

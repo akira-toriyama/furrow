@@ -182,3 +182,74 @@ func boardFiles(t *testing.T, root string) map[string][]byte {
 	}
 	return out
 }
+
+// failingEpicStore fails SaveEpic while failures is above zero.
+type failingEpicStore struct {
+	Store
+	failures int
+}
+
+func (s *failingEpicStore) SaveEpic(e *core.Epic) error {
+	if s.failures > 0 {
+		s.failures--
+		return core.Internalf(e.ID, "write epic: disk full")
+	}
+	return s.Store.SaveEpic(e)
+}
+
+// An upgrade whose write fails part-way must not leave the store declaring
+// v13: the next run skips a store that does, and the boxes it had not reached
+// would stay without their `activated` with nothing to say so — no code reads
+// the body it comes from once the board is v13. The store is declared v12
+// again, the error says to run the upgrade again, and that run ends on the
+// same bytes as an upgrade that never failed.
+func TestUpgradeThatStopsPartWayCanBeRunAgain(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(dir, DirName)
+	for name, data := range boardFiles(t, boardV12Dir) {
+		p := filepath.Join(store, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := openAt(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingEpicStore{Store: a.Store, failures: 1}
+	a.Store = failing
+
+	_, err = a.Upgrade(true)
+	if err == nil {
+		t.Fatal("the failed epic write must fail the upgrade")
+	}
+	if !strings.Contains(err.Error(), "furrow upgrade --yes") || !strings.Contains(err.Error(), "disk full") {
+		t.Errorf("the error must name the way on and keep the cause: %v", err)
+	}
+	if v, verr := a.Store.BoardVersion(); verr != nil || v != core.UpgradeFloor {
+		t.Fatalf("after the failed run the store declares v%d (%v), want v%d again", v, verr, core.UpgradeFloor)
+	}
+	if _, err := a.Store.LoadEpics(); err == nil {
+		t.Error("the half-converted store must be refused until it is upgraded")
+	}
+
+	rep, err := a.Upgrade(true)
+	if err != nil || !rep.Applied {
+		t.Fatalf("the second run: %+v (%v)", rep, err)
+	}
+	frozen := boardFiles(t, frozenBoardDir)
+	for name, data := range boardFiles(t, store) {
+		if want, ok := frozen[name]; ok && !bytes.Equal(data, want) {
+			t.Errorf("%s after the second run differs from the frozen board:\n%s", name, data)
+		}
+	}
+	if e, ok, err := a.Store.LoadEpic("e-frzn1"); err != nil || !ok || e.Activated == nil {
+		t.Errorf("e-frzn1 lost its activated across the failed run: %+v (%v)", e, err)
+	}
+}

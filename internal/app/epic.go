@@ -778,8 +778,8 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 //
 // furrow does NOT police WHO calls this — a CLI has no caller identity, and a
 // prohibition would get in the way the one time the switch is legitimate. It
-// RECORDS instead: the switch is appended to the epic's body, and `furrow sync`
-// surfaces the session's switches. The risk worth catching is not "the agent
+// RECORDS instead: the box's Activated takes the instant (and its body a line
+// with the reason), and `furrow sync` surfaces the session's switches. The risk worth catching is not "the agent
 // switched on purpose" but "the agent read an instruction AS a switch", and a
 // record makes that visible in the same session rather than weeks later.
 //

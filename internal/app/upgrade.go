@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
@@ -88,7 +90,8 @@ func (p pendingUpgrade) epicsRewritten() int {
 // The run is three steps so that what can be refused is refused before the
 // first byte moves: gate every store, then load and convert every outdated one
 // in memory (a shard that does not parse, or an id held twice, stops here),
-// then write them.
+// then write them. A write that fails part-way puts that store's version
+// back (upgradeStopped), so the next run converts what this one did not reach.
 //
 // A board that is already current is a clean no-op (Changed:false, zero bytes
 // written, exit 0), so this is safe to run at any time.
@@ -190,30 +193,61 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			continue
 		}
 
-		// Raise the version first: it is what unblocks this binary's writes to
-		// the store. The board repo is git, so recovery from any half-state is
-		// `git checkout` / `git revert` on the board, exactly as the flag-day
-		// docs say.
-		if err := p.sv.Store.SetBoardVersion(core.SchemaVersion); err != nil {
-			return nil, err
-		}
-		if err := p.sv.Store.Save(p.idx); err != nil {
-			return nil, err
-		}
-		for i := range p.epics {
-			if err := p.sv.Store.SaveEpic(&p.epics[i]); err != nil {
-				return nil, err
-			}
-		}
-		// Last: this store's version is already stamped, so a re-run after a
-		// failure skips it. A failure here costs only shards still in the old
-		// spelling (a converted box saved above is already in today's).
-		if err := resaveStaleShards(p.sv.Store, p.staleEpics, p.staleRepos); err != nil {
-			return nil, err
+		if err := writeUpgrade(p); err != nil {
+			return nil, upgradeStopped(p, err)
 		}
 		rep.Applied = true
 	}
 	return rep, nil
+}
+
+// writeUpgrade writes one store's conversion. The version is raised first: it
+// is what unblocks this binary's writes to the store. Then the tasks, the
+// boxes a step changed, and last the epics/ and repos/ shards that are only
+// re-spelled.
+func writeUpgrade(p pendingUpgrade) error {
+	s := p.sv.Store
+	if err := s.SetBoardVersion(core.SchemaVersion); err != nil {
+		return err
+	}
+	if err := s.Save(p.idx); err != nil {
+		return err
+	}
+	for i := range p.epics {
+		if err := s.SaveEpic(&p.epics[i]); err != nil {
+			return err
+		}
+	}
+	return resaveStaleShards(s, p.staleEpics, p.staleRepos)
+}
+
+// upgradeStopped answers a write that failed part-way through a store: it
+// puts the store's version back to the one it declared, and says so in err.
+// A store left declaring v13 is skipped by the next `furrow upgrade`, and
+// every shard the failed run did not reach would then stay unconverted with
+// nothing reporting it — a task without its lane shows, a box without its
+// `activated` does not, and after the upgrade no code reads the body it would
+// have come from. Declared old again, the store is refused by every read
+// until the upgrade is run again, and that run converts the rest: each step
+// is a no-op on a shard the failed run already wrote.
+//
+// A run killed outright leaves the version raised; `git checkout` on the
+// board is the way back from that, as the flag-day docs say.
+func upgradeStopped(p pendingUpgrade, err error) error {
+	if p.sv.Version == 0 {
+		// A store the upgrade only stamps (no shard to convert): nothing to
+		// put back.
+		return err
+	}
+	prefix := fmt.Sprintf("upgrade stopped part-way, and %s declares v%d again — run `furrow upgrade --yes` again to convert the rest: ", p.sv.Path, p.sv.Version)
+	if back := p.sv.Store.SetBoardVersion(p.sv.Version); back != nil {
+		prefix = fmt.Sprintf("upgrade stopped part-way, and %s still declares v%d (its v%d could not be put back: %v) — restore the board with git before anything reads it, then upgrade again: ",
+			p.sv.Path, core.SchemaVersion, p.sv.Version, back)
+	}
+	if ce := core.AsError(err); ce != nil {
+		return ce.WithPrefixf("%s", prefix)
+	}
+	return core.Internalf("", "%s%v", prefix, err)
 }
 
 // convertV13 is the v12 -> v13 conversion, and the ONE place it lives. Save and
