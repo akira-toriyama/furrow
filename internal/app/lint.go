@@ -255,9 +255,9 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	}
 	ps = append(ps, a.lintRepoLabels(idx)...)
 	// Reconcile gaps (warn): a task revisit reads whose done dependency closed
-	// after the task was last touched. This is the structural backstop for
-	// reconcile-on-close — the always-on (hook/CI) twin of the `dep_done` revisit
-	// signal, so an epic whose slice shipped never silently keeps a stale body.
+	// after the task was last touched. This is the always-on (hook/CI) twin of
+	// the `dep_done` revisit signal, so a task whose dependency shipped never
+	// silently keeps a body nobody re-read.
 	// It reads the lanes revisit reads (revisitBlindLanes is the rest): a task
 	// parked in a [revisit].watch_lanes lane until its dep closes is told so
 	// here too.
@@ -883,8 +883,13 @@ const updatedSkewTolerance = time.Hour
 // lintHygieneProblems collects the board-hygiene findings that came out of
 // operating boards by hand (projects t-chad): states no invariant forbids but
 // that a periodic tidy pass kept re-finding. All warns — hygiene is advisory —
-// and the two config-driven ones ship OFF, because their thresholds and words
-// are board conventions, not furrow's (the provenance_markers stance).
+// and the two config-driven ones ship OFF, for two different reasons.
+// title-scope-marker is off because its WORDS are a board's convention: furrow
+// has no idea what "残り:" means until a board says so (the provenance_markers
+// stance). stale-inbox is not a convention — the board supplies only a number
+// of days, and the meaning rides on a role furrow itself defines, the default
+// lane `add` files into — and is off because no number of days is right for
+// every board.
 func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 	var ps []core.Problem
 
@@ -935,12 +940,15 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 		}
 	}
 
-	// stale-inbox ([lint].stale_inbox_days, OFF by default): the intake lane is
-	// for triage, not storage — backlog is where waiting is fine — so an open
-	// task sitting in the DEFAULT lane past the threshold gets the inbox-zero
-	// nudge. Keyed on `updated` (the board's one staleness clock; a note resets
-	// it, which is self-healing rather than gameable), and deliberately shorter
-	// than [revisit].stale_days, which is lane-blind and a revisit signal.
+	// stale-inbox ([lint].stale_inbox_days, OFF by default): the DEFAULT lane
+	// ([lanes].default) is where `add` files a task nobody has placed yet, so
+	// it is for triage, not storage — every other lane is one somebody chose,
+	// and waiting there is fine — and an open task still sitting in it past the
+	// threshold gets the nudge. Only the day count is the board's; the lane's
+	// role is furrow's. Keyed on `updated` (the board's one staleness clock; a
+	// note resets it, which is self-healing rather than gameable), and
+	// deliberately shorter than [revisit].stale_days, which is lane-blind and a
+	// revisit signal.
 	if a.Cfg.LintStaleInboxDays > 0 {
 		cutoff := a.Clock.Now().AddDate(0, 0, -a.Cfg.LintStaleInboxDays)
 		for i := range idx.Tasks {

@@ -61,8 +61,9 @@ type raw struct {
 		// TitleScopeMarkers and StaleInboxDays are opt-in hygiene checks (empty /
 		// 0 = off): a title substring that means "this task's scope was narrowed
 		// in place — retire or split it", and a days threshold for work stuck in
-		// the intake lane. Both vocabularies are the operator's, like
-		// provenance_markers.
+		// the intake lane. The marker words are the operator's vocabulary, like
+		// provenance_markers; the days are only a number — which lane is intake
+		// is [lanes].default, furrow's own role.
 		TitleScopeMarkers []string `toml:"title_scope_markers"`
 		StaleInboxDays    *int     `toml:"stale_inbox_days"`
 		// Severity is the [lint.severity] table: lint code -> "error" | "warn",
