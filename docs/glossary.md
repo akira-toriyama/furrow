@@ -3,7 +3,7 @@
 > furrow's *ubiquitous language*: the canonical word for each concept, and what
 > it precisely means. Use these terms in code, commits, docs, and `--json`
 > field names so the same thing is never called two things. Borrowed from a
-> field of soil — parallel **furrows** are the status **lanes**, and you work
+> field of soil — parallel **furrows** are the **lanes**, and you work
 > the backlog by driving one lane forward at a time.
 >
 > Each entry is a definition, not a manual: the mechanism is the pointer it
@@ -28,11 +28,11 @@
 | **follower** | A task whose due follows a box's **anchor** day (`set --anchor <epic>`; `-q anchor:<epic>` lists them). |
 | **index** | The in-memory aggregate folded from the per-task **shards** — there is no `.furrow/index.json`. Query it with `ls`/`show`/`next --json` ([`architecture.md`](architecture.md#the-store)). |
 | **shard** | One task's metadata on disk, `.furrow/tasks/<id>.json`, written only by `core.MarshalTask`; `epics/` and `repos/` hold shards too. One file per task is why concurrent edits merge as a union ([`architecture.md`](architecture.md#the-store)). |
-| **meta** | `.furrow/meta.json` — `{"schema_version": 13}`, the board's layout version: an input to every write, never an output. An older board is read-only, a newer one refused, and only `furrow upgrade` raises it (`furrow --help`). |
+| **meta** | `.furrow/meta.json` — `{"schema_version": 13}`, the board's layout version: an input to every read and write, never an output. An older or newer board is refused, and only `furrow upgrade` raises it (`furrow --help`). |
 | **flag day** | The moment `furrow upgrade` raises a board's **meta** version — a one-way cutover after which no older furrow (pinned CI included) can write the board. Its order and recovery are `furrow --help`'s. |
 | **unknown-key passthrough** | A shard's unknown **top-level** keys are **preserved, not dropped** — and not honoured, so `lint` warns `unknown-shard-key` and `tidy --unknown-keys` prunes them. Contract and limits: `internal/core/passthrough.go`; its place beside the version gate: [`architecture.md`](architecture.md). |
 | **body** | The long-form prose for one task **or epic**: `.furrow/bodies/<id>.md`, plain markdown, hand- and agent-editable. The prose writes advance `updated`; a hand edit does not (`furrow --help`). |
-| **lane** (== status) | A workflow column; the `status` field holds one. The set and its order is `[lanes].order` (defaults: the repo-root `config.toml`; live: `furrow board`). |
+| **lane** | A workflow column; the `lane` field holds one. The set and its order is `[lanes].order` (defaults: the repo-root `config.toml`; live: `furrow board`). |
 | **waiting** (lane) | The GTD *Waiting-For* lane: blocked on someone or something external (a `dep` is the internal kind). Terminal and parked — it does not stamp `closed`. |
 | **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), computed by `reorder`/`set --before|--after`; only an exhausted gap respaces the lane (`furrow reorder --help`). |
 | **id** | A task's permanent handle (`t-k3m9p`): a prefix plus a random suffix minted with no shared counter, **frozen** — never reused or renumbered ([`architecture.md`](architecture.md#frozen-collision-free-random-ids)). |
@@ -98,7 +98,7 @@ word the shipped `--help` and README avoid for that concept.
 | ticket, issue, card, todo, item, entry | **task** | One name for the unit of work — and furrow is an *alternative* to GitHub Issues, not a client of them. |
 | database, db, store file, `index.json`, `tasks.json` | **the index** / a **shard** | Deterministic per-task JSON files, not a database or one file (**index**, **shard**, **the store** above). |
 | description, notes, content, details, the markdown | **body** (`bodies/<id>.md`) | The prose is its own file, not a field on the task. |
-| state, bucket, list, category | **lane** (the `status` field) | Two words for one thing is what this table prevents. |
+| state, status, bucket, list, category | **lane** (the `lane` field) | Two words for one thing is what this table prevents. |
 | rank, order, weight, sort key | **priority** | The field is `priority`, a sparse integer, not an array index. |
 | slug, key, name, number, uuid, hash | **id** | The frozen handle, never derived from the title. |
 | category, topic | **label** (the `labels` field) | GitHub Projects' word for a pure tag; a task's repository is **not** a label. |

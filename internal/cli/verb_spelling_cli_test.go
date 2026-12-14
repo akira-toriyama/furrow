@@ -16,8 +16,8 @@ import (
 // nothing.
 func TestDepAcceptsVerbFirstSpelling(t *testing.T) {
 	initStore(t)
-	a := addTask(t, "a task", "-s", "ready")
-	b := addTask(t, "b task", "-s", "ready")
+	a := addTask(t, "a task", "--lane", "ready")
+	b := addTask(t, "b task", "--lane", "ready")
 
 	if out, code := run(t, "dep", "add", a, b); code != 0 {
 		t.Fatalf("dep add exit=%d:\n%s", code, out)

@@ -28,7 +28,7 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 	var succ *pendingOccurrence
 	now := a.Clock.Now()
 	saved, err := a.mutateInPostAt(idx, id, now, func(t *core.Task) error {
-		r, s, rerr := a.planRepeat(idx, t, t.Status, lane, now, nil)
+		r, s, rerr := a.planRepeat(idx, t, t.Lane, lane, now, nil)
 		if rerr != nil {
 			return rerr
 		}
@@ -47,7 +47,7 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 	return saved, rep, nil
 }
 
-// applyLane sets t.Status to lane and keeps Closed consistent: it stamps Closed
+// applyLane sets t.Lane to lane and keeps Closed consistent: it stamps Closed
 // on entering the done lane (when unset — also backfilling a zombie), clears it
 // on leaving done, and leaves it alone for other terminal lanes (parked ≠
 // closed). Shared by Move and Set so the two can never diverge on the rule.
@@ -56,13 +56,13 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 // keeps its place), but priority is only meaningful WITHIN a lane and each
 // lane respaces on its own, so the value a task carries may already be held
 // in the destination (the real board's t-8jpv/t-rgky: a backlog respace handed
-// out 280 while a ready task held 280, and `set -s backlog` later put both at
+// out 280 while a ready task held 280, and `set --lane backlog` later put both at
 // 280). A task landing on a tie is placed at the destination's tail instead,
 // and the relocation is queued as a write note (noteWrite) — never a silent
 // undefined order.
 func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Time) {
-	was := t.Status
-	t.Status = lane
+	was := t.Lane
+	t.Lane = lane
 	switch {
 	case lane == a.Cfg.DoneLane && t.Closed == nil:
 		// The caller's instant, the same one the write's `updated` carries:
@@ -85,8 +85,8 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 // an explicit arg is honoured as given — but the undefined order it created
 // must not be silent until the next `lint`.
 func (a *App) noteSharedPriority(idx *core.Index, t *core.Task) {
-	if peers := idx.PriorityPeers(t.Status, t.Priority, t.ID); len(peers) > 0 {
-		a.noteWrite(idx, "priority %d in lane %q is now shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them", t.Priority, t.Status, strings.Join(peers, ", "), t.ID)
+	if peers := idx.PriorityPeers(t.Lane, t.Priority, t.ID); len(peers) > 0 {
+		a.noteWrite(idx, "priority %d in lane %q is now shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them", t.Priority, t.Lane, strings.Join(peers, ", "), t.ID)
 	}
 }
 

@@ -5,7 +5,7 @@ schema_version 13
 Task
   id string
   title string
-  status string
+  lane string
   priority int
   value *int (omitempty)
   effort *int (omitempty)

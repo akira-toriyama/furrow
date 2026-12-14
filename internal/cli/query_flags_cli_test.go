@@ -13,15 +13,15 @@ import (
 // OR — one repo and one box is what a read scopes to.
 func TestRepeatedQueryFlagsAndOrRefuse(t *testing.T) {
 	initStore(t)
-	both := addTask(t, "both", "-l", "bug", "-s", "backlog", "-r", "o/a")
-	addTask(t, "label only", "-l", "bug", "-s", "ready", "-r", "o/a")
-	addTask(t, "lane only", "-s", "backlog", "-r", "o/b")
+	both := addTask(t, "both", "-l", "bug", "--lane", "backlog", "-r", "o/a")
+	addTask(t, "label only", "-l", "bug", "--lane", "ready", "-r", "o/a")
+	addTask(t, "lane only", "--lane", "backlog", "-r", "o/b")
 
-	if ids := qIDs2(t, "ls", "-q", "label:bug", "-q", "status:backlog"); strings.Join(ids, ",") != both {
+	if ids := qIDs2(t, "ls", "-q", "label:bug", "-q", "lane:backlog"); strings.Join(ids, ",") != both {
 		t.Errorf("ls -q a -q b must AND the queries, got %v", ids)
 	}
 	// The write selector previews the SAME set.
-	out, code := run(t, "--json", "done", "-r", "", "-q", "label:bug", "-q", "status:backlog")
+	out, code := run(t, "--json", "done", "-r", "", "-q", "label:bug", "-q", "lane:backlog")
 	if code != 0 || strings.Count(out, `"id": "`) != 1 || !strings.Contains(out, both) {
 		t.Errorf("done -q a -q b must preview the AND set only (exit %d):\n%s", code, out)
 	}

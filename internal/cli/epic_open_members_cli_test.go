@@ -43,7 +43,7 @@ func TestEpicDoneDisclosesOpenMembers(t *testing.T) {
 		Members []struct {
 			ID     string `json:"id"`
 			Title  string `json:"title"`
-			Status string `json:"status"`
+			Status string `json:"lane"`
 			Repeat string `json:"repeat"`
 		} `json:"open_members"`
 	}

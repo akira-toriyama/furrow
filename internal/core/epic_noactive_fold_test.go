@@ -24,7 +24,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	}
 
 	idx := &Index{Tasks: []Task{
-		{ID: "t-1", Title: "a", Status: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
+		{ID: "t-1", Title: "a", Lane: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
 	}}
 	got := noActive(EpicProblems(idx, epics, terminal, nil))
 	if len(got) != 1 || got[0].ID != "me/a" || !strings.Contains(got[0].Msg, "furrow epic ls -r me/a") {
@@ -32,10 +32,10 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	}
 
 	idx = &Index{Tasks: []Task{
-		{ID: "t-1", Title: "a", Status: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
-		{ID: "t-2", Title: "b", Status: "inbox", Repos: []string{"me/b"}, Epic: "e-1"},
-		{ID: "t-3", Title: "c", Status: "inbox", Repos: []string{"me/c"}, Epic: "e-1"},
-		{ID: "t-4", Title: "done elsewhere", Status: "done", Repos: []string{"me/quiet"}, Epic: "e-1"},
+		{ID: "t-1", Title: "a", Lane: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
+		{ID: "t-2", Title: "b", Lane: "inbox", Repos: []string{"me/b"}, Epic: "e-1"},
+		{ID: "t-3", Title: "c", Lane: "inbox", Repos: []string{"me/c"}, Epic: "e-1"},
+		{ID: "t-4", Title: "done elsewhere", Lane: "done", Repos: []string{"me/quiet"}, Epic: "e-1"},
 	}}
 	got = noActive(EpicProblems(idx, epics, terminal, nil))
 	if len(got) != 1 {

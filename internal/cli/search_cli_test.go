@@ -91,9 +91,9 @@ func TestSearchUnknownLaneExit2(t *testing.T) {
 	initStore(t)
 	addTask(t, "something")
 
-	fe, _ := runErr(t, "--json", "search", "some", "-s", "ghost")
+	fe, _ := runErr(t, "--json", "search", "some", "--lane", "ghost")
 	if fe == nil || fe.Code != core.CodeValidation {
-		t.Fatalf("an unknown -s lane should be a validation error (exit 2), got %+v", fe)
+		t.Fatalf("an unknown --lane lane should be a validation error (exit 2), got %+v", fe)
 	}
 	if len(fe.Candidates) == 0 {
 		t.Errorf("unknown lane error should carry the configured lanes in candidates")

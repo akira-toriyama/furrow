@@ -62,7 +62,7 @@ func TestSaveCanonicalizesLikeFsstore(t *testing.T) {
 			// zoned sub-second stamp.
 			zoned := time.Date(2026, 6, 25, 12, 0, 0, 500_000_000, time.FixedZone("JST", 9*60*60))
 			idx := &core.Index{Tasks: []core.Task{{
-				ID: "t-00001", Title: "messy", Status: "inbox",
+				ID: "t-00001", Title: "messy", Lane: "inbox",
 				Labels:  []string{"zeta", "alpha", "zeta"},
 				Deps:    []string{"t-9", "t-1x"},
 				Value:   &nine,
@@ -268,7 +268,7 @@ func TestSaveRewritesOnlyWhatThisIndexMoved(t *testing.T) {
 
 func parityTask(id, title string) core.Task {
 	now := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
-	return core.Task{ID: id, Title: title, Status: "inbox", Priority: 100,
+	return core.Task{ID: id, Title: title, Lane: "inbox", Priority: 100,
 		Created: now, Updated: now, Body: core.BodyPath(id)}
 }
 
@@ -293,7 +293,7 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 			// A read never aliases the store: a task's repeat anchor and a box's
 			// review stamp survive a caller scribbling on what it was handed.
 			anchor := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-			idx := &core.Index{Tasks: []core.Task{{ID: "t-00001", Title: "x", Status: "inbox", Priority: 10, Created: anchor, Updated: anchor, Due: &anchor, Repeat: "FREQ=DAILY", RepeatAnchor: &anchor}}}
+			idx := &core.Index{Tasks: []core.Task{{ID: "t-00001", Title: "x", Lane: "inbox", Priority: 10, Created: anchor, Updated: anchor, Due: &anchor, Repeat: "FREQ=DAILY", RepeatAnchor: &anchor}}}
 			if err := s.Save(idx); err != nil {
 				t.Fatal(err)
 			}

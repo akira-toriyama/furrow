@@ -23,7 +23,7 @@ type groupJSON struct {
 	Tasks []struct {
 		ID         string   `json:"id"`
 		Title      string   `json:"title"`
-		Status     string   `json:"status"`
+		Status     string   `json:"lane"`
 		Actionable bool     `json:"actionable"`
 		BlockedBy  []string `json:"blocked_by"`
 	} `json:"tasks"`
@@ -46,8 +46,8 @@ func buildTreeBoard(t *testing.T) (epic, gate, waiter, loose string) {
 		t.Fatalf("parse epic: %v\n%s", err, out)
 	}
 	epic = e.ID
-	gate = addTask(t, "the gate", "-e", epic, "-s", "ready")
-	waiter = addTask(t, "waits on the gate", "-e", epic, "-s", "ready")
+	gate = addTask(t, "the gate", "-e", epic, "--lane", "ready")
+	waiter = addTask(t, "waits on the gate", "-e", epic, "--lane", "ready")
 	loose = addTask(t, "unrelated")
 	if _, code := run(t, "dep", waiter, gate); code != 0 {
 		t.Fatal("dep")
@@ -130,7 +130,7 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 		t.Errorf("the group must carry its roll-up: %+v", groups[0].Progress)
 	}
 	// The embedded core.Task must survive beside the sibling fields — this is the
-	// regression a MarshalJSON on core.Task would cause (it would empty title/status).
+	// regression a MarshalJSON on core.Task would cause (it would empty title/lane).
 	for _, c := range groups[0].Tasks {
 		if c.Title == "" || c.Status == "" {
 			t.Errorf("a node must carry the whole task, not just the derived fields: %+v", c)

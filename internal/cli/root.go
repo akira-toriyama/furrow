@@ -375,30 +375,32 @@ func newRootCmd() *cobra.Command {
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
 			"\"showing N of M\"). `search` also counts the hits it left outside the scope,\n" +
-			"in the archive (the hot board under --archived) and, unless -s, -e or -q\n" +
+			"in the archive (the hot board under --archived) and, unless --lane, -e or -q\n" +
 			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
 			"unless -e names the epics to read. An explicit filter that matched nothing\n" +
 			"while almost resolving — an unknown lane, an unknown repo short name, a label\n" +
 			"uniquely naming a repo — is exit 2 with candidates, never a confident empty\n" +
 			"result.\n\n" +
-			"The board's layout version gates writes, and it is an INPUT — an ordinary write\n" +
-			"never raises it (only `furrow upgrade` does). Two kinds say which side is\n" +
+			"The board's layout version gates reads and writes, and it is an INPUT — an\n" +
+			"ordinary write never raises it (only `furrow upgrade` does). A furrow reads\n" +
+			"and writes only a board on its own layout. Two kinds say which side is\n" +
 			"stale — branch on the kind; the exit codes differ too (2 and 3), but the\n" +
-			"kind is the contract — and a third is `furrow upgrade`'s own:\n" +
-			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. It stays\n" +
-			"                                   fully READABLE but is read-only until\n" +
-			"                                   `furrow upgrade` runs.\n" +
+			"kind is the contract — and a third names a board too old to upgrade:\n" +
+			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. Nothing\n" +
+			"                                   reads or writes it until `furrow upgrade`\n" +
+			"                                   runs.\n" +
 			"  schema-too-new          (exit 3) the BINARY is behind the board — update\n" +
 			"                                   furrow (in CI: bump the pin). Note this is a\n" +
 			"                                   deliberate refusal that nonetheless exits 3:\n" +
 			"                                   the fix is the binary, not the input.\n" +
 			"  schema-too-old          (exit 2) the board is below the layout `furrow\n" +
-			"                                   upgrade` starts from. Only `upgrade`\n" +
-			"                                   returns it; the message names the older\n" +
-			"                                   furrow to run it with first.\n" +
+			"                                   upgrade` starts from. The message names\n" +
+			"                                   the older furrow to run it with first.\n" +
 			"All carry details {board_schema, binary_schema}. `furrow board --json` reports\n" +
 			"the state (schema_state / writable) WITHOUT failing — read it as a pre-flight\n" +
-			"rather than provoking an error; `furrow lint` warns schema-outdated.\n" +
+			"rather than provoking an error — and so does `furrow doctor`. On a board\n" +
+			"behind the binary `furrow sync` still pulls and pushes (that is how the\n" +
+			"upgrade another machine ran arrives), and `furrow upgrade` converts it.\n" +
 			"`furrow upgrade` is a flag day with no downgrade (git revert on the board\n" +
 			"repo), in this order: release the furrow that ships the schema, bump every\n" +
 			"pinned sync-task-status.yml@vX.Y.Z caller, and only THEN `furrow upgrade\n" +
@@ -531,7 +533,7 @@ func topLevel(cmd *cobra.Command) (name, path string) {
 
 // expandAlias rewrites args when the first arg names a board-config [alias],
 // git-style: the alias's whitespace-split tokens replace it and the remaining
-// args are appended (so `furrow triage -r sill` → `ls -s inbox,backlog -r sill`).
+// args are appended (so `furrow triage -r sill` → `ls --lane inbox,backlog -r sill`).
 // It fires only when the first arg is not a flag and not a builtin command (a
 // real command always wins — a shadowing alias is inert), and the alias resolves
 // against the enclosing board's config. Any discovery/config error returns args

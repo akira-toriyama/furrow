@@ -84,18 +84,18 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 
 	// The outside task has a chain of its own: it still counts as ONE stage
 	// here, so another box's shape never renumbers this one.
-	deeper := addTask(t, "deeper outside", "-e", other, "-s", "ready")
-	outside := addTask(t, "outside the box", "-e", other, "-s", "backlog", "--dep", deeper)
-	first := addTask(t, "first", "-e", epic, "-s", "ready")
-	finished := addTask(t, "finished", "-e", epic, "-s", "ready")
-	parked := addTask(t, "parked", "-e", epic, "-s", "icebox")
+	deeper := addTask(t, "deeper outside", "-e", other, "--lane", "ready")
+	outside := addTask(t, "outside the box", "-e", other, "--lane", "backlog", "--dep", deeper)
+	first := addTask(t, "first", "-e", epic, "--lane", "ready")
+	finished := addTask(t, "finished", "-e", epic, "--lane", "ready")
+	parked := addTask(t, "parked", "-e", epic, "--lane", "icebox")
 	// backlog, no unfinished dep: stage 0 all the same — a stage is counted
 	// from the deps, never from the lane.
-	later := addTask(t, "not handed out yet", "-e", epic, "-s", "backlog", "--dep", finished)
-	second := addTask(t, "second", "-e", epic, "-s", "backlog", "--dep", first)
-	third := addTask(t, "third", "-e", epic, "-s", "backlog", "--dep", second)
-	waitsOutside := addTask(t, "waits outside", "-e", epic, "-s", "backlog", "--dep", outside)
-	waitsParked := addTask(t, "waits on the parked one", "-e", epic, "-s", "backlog", "--dep", parked)
+	later := addTask(t, "not handed out yet", "-e", epic, "--lane", "backlog", "--dep", finished)
+	second := addTask(t, "second", "-e", epic, "--lane", "backlog", "--dep", first)
+	third := addTask(t, "third", "-e", epic, "--lane", "backlog", "--dep", second)
+	waitsOutside := addTask(t, "waits outside", "-e", epic, "--lane", "backlog", "--dep", outside)
+	waitsParked := addTask(t, "waits on the parked one", "-e", epic, "--lane", "backlog", "--dep", parked)
 	mustRun(t, "done", finished)
 
 	ids, stage := stagesOf(t, epic)
@@ -207,8 +207,8 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	initStore(t)
 
 	flat := addEpic(t, "no deps", "-r", "o/r")
-	a := addTask(t, "a", "-e", flat, "-s", "ready")
-	b := addTask(t, "b", "-e", flat, "-s", "backlog")
+	a := addTask(t, "a", "-e", flat, "--lane", "ready")
+	b := addTask(t, "b", "-e", flat, "--lane", "backlog")
 	_, stage := stagesOf(t, flat)
 	wantStage(t, stage, a, 0)
 	wantStage(t, stage, b, 0)
@@ -217,8 +217,8 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	}
 
 	finished := addEpic(t, "all done", "-r", "o/r")
-	c := addTask(t, "c", "-e", finished, "-s", "ready")
-	d := addTask(t, "d", "-e", finished, "-s", "ready", "--dep", c)
+	c := addTask(t, "c", "-e", finished, "--lane", "ready")
+	d := addTask(t, "d", "-e", finished, "--lane", "ready", "--dep", c)
 	mustRun(t, "done", c)
 	mustRun(t, "done", d)
 	_, stage = stagesOf(t, finished)
@@ -240,11 +240,11 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "a box", "-r", "o/r")
-	a := addTask(t, "a", "-e", epic, "-s", "backlog")
-	b := addTask(t, "b", "-e", epic, "-s", "backlog", "--dep", a)
+	a := addTask(t, "a", "-e", epic, "--lane", "backlog")
+	b := addTask(t, "b", "-e", epic, "--lane", "backlog", "--dep", a)
 	// A member that only WAITS on the cycle has no stage either.
-	c := addTask(t, "c", "-e", epic, "-s", "backlog", "--dep", b)
-	free := addTask(t, "free", "-e", epic, "-s", "ready")
+	c := addTask(t, "c", "-e", epic, "--lane", "backlog", "--dep", b)
+	free := addTask(t, "free", "-e", epic, "--lane", "ready")
 	// `dep` refuses to close a cycle; a hand edit or a merge still can.
 	addDanglingDep(t, a, b)
 
@@ -314,12 +314,12 @@ func rowIn(t *testing.T, block []string, id string) string {
 func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "a box", "-r", "o/r")
-	p1 := addTask(t, "parked root", "-e", epic, "-s", "icebox")
-	p2 := addTask(t, "parked behind the root", "-e", epic, "-s", "icebox", "--dep", p1)
-	held := addTask(t, "parked in another lane", "-e", epic, "-s", "waiting")
-	start := addTask(t, "can start", "-e", epic, "-s", "ready")
-	b := addTask(t, "behind the parked chain", "-e", epic, "-s", "backlog", "--dep", p2)
-	c := addTask(t, "after b", "-e", epic, "-s", "backlog", "--dep", b)
+	p1 := addTask(t, "parked root", "-e", epic, "--lane", "icebox")
+	p2 := addTask(t, "parked behind the root", "-e", epic, "--lane", "icebox", "--dep", p1)
+	held := addTask(t, "parked in another lane", "-e", epic, "--lane", "waiting")
+	start := addTask(t, "can start", "-e", epic, "--lane", "ready")
+	b := addTask(t, "behind the parked chain", "-e", epic, "--lane", "backlog", "--dep", p2)
+	c := addTask(t, "after b", "-e", epic, "--lane", "backlog", "--dep", b)
 
 	ids, stage := stagesOf(t, epic)
 	wantStage(t, stage, start, 0)
@@ -370,9 +370,9 @@ func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "a box", "-r", "o/r")
 	other := addEpic(t, "another box", "-r", "o/r")
-	outside := addTask(t, "outside", "-e", other, "-s", "ready")
-	m := addTask(t, "waits outside", "-e", epic, "-s", "backlog", "--dep", outside)
-	lost := addTask(t, "waits on nothing the board holds", "-e", epic, "-s", "backlog")
+	outside := addTask(t, "outside", "-e", other, "--lane", "ready")
+	m := addTask(t, "waits outside", "-e", epic, "--lane", "backlog", "--dep", outside)
+	lost := addTask(t, "waits on nothing the board holds", "-e", epic, "--lane", "backlog")
 	addDanglingDep(t, lost, "t-zzzzz")
 
 	_, stage := stagesOf(t, epic)
@@ -395,11 +395,11 @@ func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 func TestEpicShowStagesPastNineStayInOrder(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "a long chain", "-r", "o/r")
-	prev := addTask(t, "link 0", "-e", epic, "-s", "ready")
+	prev := addTask(t, "link 0", "-e", epic, "--lane", "ready")
 	var want []string
 	for i := 1; i <= 11; i++ {
 		want = append(want, fmt.Sprintf("stage %d (1):", i-1))
-		prev = addTask(t, fmt.Sprintf("link %d", i), "-e", epic, "-s", "backlog", "--dep", prev)
+		prev = addTask(t, fmt.Sprintf("link %d", i), "-e", epic, "--lane", "backlog", "--dep", prev)
 	}
 	want = append(want, "stage 11 (1):")
 	if got := groupHeaders(memberBlock(t, mustRun(t, "epic", "show", epic, "--no-body"))); !slices.Equal(got, want) {

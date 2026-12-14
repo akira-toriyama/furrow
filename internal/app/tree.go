@@ -115,7 +115,7 @@ func (a *App) Tree(o QueryOpts, rootID string) ([]TreeGroup, error) {
 		members[t.Epic] = append(members[t.Epic], t)
 	}
 
-	// Roll-ups run over the FULL index, never the filtered set, so `-s ready` can
+	// Roll-ups run over the FULL index, never the filtered set, so `--lane ready` can
 	// not make a box look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
 	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
@@ -311,15 +311,15 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 		}
 		s := out[t.Epic]
 		s.Total++
-		if t.Status == a.Cfg.DoneLane {
+		if t.Lane == a.Cfg.DoneLane {
 			s.Done++
 		}
-		if !a.Cfg.IsTerminal(t.Status) {
+		if !a.Cfg.IsTerminal(t.Lane) {
 			s.Open++
 			if a.actionable(idx, t, doneIDs) {
 				s.Actionable++
 			}
-		} else if !skip[t.Status] && t.Due != nil && t.Due.After(now) {
+		} else if !skip[t.Lane] && t.Due != nil && t.Due.After(now) {
 			if s.wait == nil || t.Due.Before(s.wait.Until) || (t.Due.Equal(s.wait.Until) && t.ID < s.wait.Task) {
 				s.wait = &EpicWait{Until: *t.Due, Task: t.ID}
 			}
@@ -339,5 +339,5 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 // worse — a mark whose meaning shifts with which box happens to be open cannot be
 // read at a glance, and `ls` is the board-wide view by design.
 func (a *App) actionable(idx *core.Index, t *core.Task, doneIDs map[string]bool) bool {
-	return a.Cfg.IsNextLane(t.Status) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
+	return a.Cfg.IsNextLane(t.Lane) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
 }

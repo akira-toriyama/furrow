@@ -15,16 +15,16 @@ func TestWriteNamesTheLintErrorItCreates(t *testing.T) {
 	blocker := addTask(t, "blocker")
 	waiter := addTask(t, "waiter", "--dep", blocker)
 
-	_, se, code := runSplit(t, "set", waiter, "-s", "ready")
+	_, se, code := runSplit(t, "set", waiter, "--lane", "ready")
 	if code != 0 || !strings.Contains(se, "note: this write raised lint error ready-blocked on "+waiter+": ") || !strings.Contains(se, blocker) {
-		t.Errorf("set -s ready over an open dep: exit %d, want the ready-blocked note naming %s:\n%s", code, blocker, se)
+		t.Errorf("set --lane ready over an open dep: exit %d, want the ready-blocked note naming %s:\n%s", code, blocker, se)
 	}
 	// Touching a task that was already in error is not a new finding.
 	if _, se, _ = runSplit(t, "value", waiter, "3"); strings.Contains(se, "lint error") {
 		t.Errorf("a write on an already-blocked task must stay quiet:\n%s", se)
 	}
 
-	edge := addTask(t, "edge", "-s", "ready")
+	edge := addTask(t, "edge", "--lane", "ready")
 	if _, se, _ = runSplit(t, "dep", edge, blocker); !strings.Contains(se, "raised lint error ready-blocked on "+edge) {
 		t.Errorf("a dep edge onto a ready task must name the error it creates:\n%s", se)
 	}
@@ -39,7 +39,7 @@ func TestWriteNamesTheLintErrorItCreates(t *testing.T) {
 	dep := addTask(t, "dep")
 	dependent := addTask(t, "dependent", "--dep", dep)
 	mustRun(t, "done", dep)
-	mustRun(t, "set", dependent, "-s", "ready")
+	mustRun(t, "set", dependent, "--lane", "ready")
 	if _, se, _ = runSplit(t, "move", dep, "backlog"); !strings.Contains(se, "raised lint error ready-blocked on "+dependent) {
 		t.Errorf("reopening a done dep must name the dependent it blocks:\n%s", se)
 	}
@@ -63,12 +63,12 @@ func TestWriteLintNoteFollowsTheBoardPolicy(t *testing.T) {
 	}
 	blocker := addTask(t, "blocker")
 	waiter := addTask(t, "waiter", "--dep", blocker)
-	if _, se, _ := runSplit(t, "set", waiter, "-s", "ready"); !strings.Contains(se, "raised lint error ready-blocked on "+waiter) {
+	if _, se, _ := runSplit(t, "set", waiter, "--lane", "ready"); !strings.Contains(se, "raised lint error ready-blocked on "+waiter) {
 		t.Errorf("an error the policy leaves alone is still noted:\n%s", se)
 	}
 	mustRun(t, "config", "set", "lint.ignore_codes", "ready-blocked")
 	other := addTask(t, "other", "--dep", blocker)
-	if _, se, _ := runSplit(t, "set", other, "-s", "ready"); strings.Contains(se, "lint error") {
+	if _, se, _ := runSplit(t, "set", other, "--lane", "ready"); strings.Contains(se, "lint error") {
 		t.Errorf("an ignored code must not be noted:\n%s", se)
 	}
 }

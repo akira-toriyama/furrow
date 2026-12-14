@@ -22,16 +22,16 @@ func briefBoard(t *testing.T) (*App, map[string]string) {
 		ids[key] = tk.ID
 		return tk.ID
 	}
-	readyA := add("ready-a", "ready a", AddOpts{Status: "ready", Repos: []string{"o/r"}})
-	add("wip", "in progress", AddOpts{Status: "in-progress", Repos: []string{"o/r"}})
-	add("blocked", "blocked b", AddOpts{Status: "ready", Repos: []string{"o/r"}, Deps: []string{readyA}})
-	add("inbox", "inbox idea", AddOpts{Status: "inbox", Repos: []string{"o/r"}})
+	readyA := add("ready-a", "ready a", AddOpts{Lane: "ready", Repos: []string{"o/r"}})
+	add("wip", "in progress", AddOpts{Lane: "in-progress", Repos: []string{"o/r"}})
+	add("blocked", "blocked b", AddOpts{Lane: "ready", Repos: []string{"o/r"}, Deps: []string{readyA}})
+	add("inbox", "inbox idea", AddOpts{Lane: "inbox", Repos: []string{"o/r"}})
 	add("draft", "a draft", AddOpts{})
-	doneDep := add("done-dep", "finished", AddOpts{Status: "ready", Repos: []string{"o/r"}})
+	doneDep := add("done-dep", "finished", AddOpts{Lane: "ready", Repos: []string{"o/r"}})
 	if _, err := a.Done(doneDep); err != nil {
 		t.Fatal(err)
 	}
-	add("revisit-me", "waiting on finished", AddOpts{Status: "backlog", Repos: []string{"o/r"}, Deps: []string{doneDep}})
+	add("revisit-me", "waiting on finished", AddOpts{Lane: "backlog", Repos: []string{"o/r"}, Deps: []string{doneDep}})
 	return a, ids
 }
 
@@ -86,7 +86,7 @@ func TestBriefCapsNextWithoutHidingTheTotal(t *testing.T) {
 
 func TestBriefHonorsTheRepoScope(t *testing.T) {
 	a, ids := briefBoard(t)
-	other, err := a.Add("other repo ready", AddOpts{Status: "ready", Repos: []string{"x/y"}})
+	other, err := a.Add("other repo ready", AddOpts{Lane: "ready", Repos: []string{"x/y"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,10 +223,10 @@ func TestBriefBlockedTotalSpansEveryOpenLane(t *testing.T) {
 		}
 		return tk.ID
 	}
-	gate := add("the gate", AddOpts{Status: "ready", Repos: []string{"o/r"}})
-	inBand := add("blocked in a next lane", AddOpts{Status: "ready", Repos: []string{"o/r"}, Deps: []string{gate}})
-	add("blocked in backlog", AddOpts{Status: "backlog", Repos: []string{"o/r"}, Deps: []string{gate}})
-	add("blocked but parked", AddOpts{Status: "icebox", Repos: []string{"o/r"}, Deps: []string{gate}})
+	gate := add("the gate", AddOpts{Lane: "ready", Repos: []string{"o/r"}})
+	inBand := add("blocked in a next lane", AddOpts{Lane: "ready", Repos: []string{"o/r"}, Deps: []string{gate}})
+	add("blocked in backlog", AddOpts{Lane: "backlog", Repos: []string{"o/r"}, Deps: []string{gate}})
+	add("blocked but parked", AddOpts{Lane: "icebox", Repos: []string{"o/r"}, Deps: []string{gate}})
 
 	b, err := a.Brief(QueryOpts{}, 3, 0)
 	if err != nil {
@@ -253,10 +253,10 @@ func TestBriefBlockedTotalKeepsTheReadScope(t *testing.T) {
 		}
 		return tk.ID
 	}
-	gate := add("the gate", AddOpts{Status: "ready", Repos: []string{"o/r"}})
-	add("blocked here", AddOpts{Status: "backlog", Repos: []string{"o/r"}, Deps: []string{gate}})
-	other := add("gate elsewhere", AddOpts{Status: "ready", Repos: []string{"o/other"}})
-	add("blocked elsewhere", AddOpts{Status: "backlog", Repos: []string{"o/other"}, Deps: []string{other}})
+	gate := add("the gate", AddOpts{Lane: "ready", Repos: []string{"o/r"}})
+	add("blocked here", AddOpts{Lane: "backlog", Repos: []string{"o/r"}, Deps: []string{gate}})
+	other := add("gate elsewhere", AddOpts{Lane: "ready", Repos: []string{"o/other"}})
+	add("blocked elsewhere", AddOpts{Lane: "backlog", Repos: []string{"o/other"}, Deps: []string{other}})
 
 	b, err := a.Brief(QueryOpts{Repo: "o/r"}, 3, 0)
 	if err != nil {

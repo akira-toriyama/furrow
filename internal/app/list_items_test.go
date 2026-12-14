@@ -31,10 +31,10 @@ func TestListItemsDerivedFacts(t *testing.T) {
 		}
 		return task.ID
 	}
-	gate := mk("gate", AddOpts{Status: "ready"})
-	blocked := mk("waits on gate", AddOpts{Status: "ready", Deps: []string{gate}})
+	gate := mk("gate", AddOpts{Lane: "ready"})
+	blocked := mk("waits on gate", AddOpts{Lane: "ready", Deps: []string{gate}})
 	box := mustEpic(t, a, "box", EpicAddOpts{})
-	member := mk("member blocked", AddOpts{Epic: box, Status: "ready", Deps: []string{gate}})
+	member := mk("member blocked", AddOpts{Epic: box, Lane: "ready", Deps: []string{gate}})
 
 	items, err := a.ListItems(QueryOpts{})
 	if err != nil {
@@ -66,8 +66,8 @@ func TestListItemsActionableBlockedFilters(t *testing.T) {
 		}
 		return task.ID
 	}
-	gate := mk("gate", AddOpts{Status: "ready"})
-	blocked := mk("blocked", AddOpts{Status: "ready", Deps: []string{gate}})
+	gate := mk("gate", AddOpts{Lane: "ready"})
+	blocked := mk("blocked", AddOpts{Lane: "ready", Deps: []string{gate}})
 
 	act, err := a.ListItems(QueryOpts{Actionable: true})
 	if err != nil {
@@ -85,14 +85,14 @@ func TestListItemsActionableBlockedFilters(t *testing.T) {
 		t.Errorf("--blocked should keep only the blocked task: %v", got)
 	}
 
-	// --blocked AND -s ready: still the blocked ready task; a non-ready blocked
+	// --blocked AND --lane ready: still the blocked ready task; a non-ready blocked
 	// task would be filtered by the lane scope.
-	scoped, err := a.ListItems(QueryOpts{Status: "ready", Blocked: true})
+	scoped, err := a.ListItems(QueryOpts{Lane: "ready", Blocked: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := idsOf(scoped); len(got) != 1 || got[0] != blocked {
-		t.Errorf("-s ready --blocked: %v", got)
+		t.Errorf("--lane ready --blocked: %v", got)
 	}
 }
 
@@ -108,10 +108,10 @@ func TestNextLanesOverride(t *testing.T) {
 		}
 		return task.ID
 	}
-	ready := mk("ready", AddOpts{Status: "ready"})
-	backlogFree := mk("backlog no-deps", AddOpts{Status: "backlog"})
-	gate := mk("gate", AddOpts{Status: "ready"})
-	backlogBlocked := mk("backlog blocked", AddOpts{Status: "backlog", Deps: []string{gate}})
+	ready := mk("ready", AddOpts{Lane: "ready"})
+	backlogFree := mk("backlog no-deps", AddOpts{Lane: "backlog"})
+	gate := mk("gate", AddOpts{Lane: "ready"})
+	backlogBlocked := mk("backlog blocked", AddOpts{Lane: "backlog", Deps: []string{gate}})
 
 	set := func(ts []core.Task) map[string]bool {
 		m := map[string]bool{}

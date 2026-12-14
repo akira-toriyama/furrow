@@ -40,7 +40,7 @@ func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 // idle repo, reported in the spelling its tasks carry.
 func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 	epics := []Epic{{ID: "e-box", Title: "box", Active: true, Repos: []string{"Foo-Bar/baz"}}}
-	idx := &Index{Tasks: []Task{{ID: "t-1", Status: "ready", Repos: []string{"Foo-Bar/baz"}}}}
+	idx := &Index{Tasks: []Task{{ID: "t-1", Lane: "ready", Repos: []string{"Foo-Bar/baz"}}}}
 	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}) {
 		if p.Code == "epic-no-active" {
 			t.Errorf("active box Foo-Bar/baz, open task Foo-Bar/baz: got %+v", p)
@@ -48,8 +48,8 @@ func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 	}
 
 	idx = &Index{Tasks: []Task{
-		{ID: "t-1", Status: "ready", Repos: []string{"foo-bar/baz"}},
-		{ID: "t-2", Status: "ready", Repos: []string{"Foo-Bar/baz"}},
+		{ID: "t-1", Lane: "ready", Repos: []string{"foo-bar/baz"}},
+		{ID: "t-2", Lane: "ready", Repos: []string{"Foo-Bar/baz"}},
 	}}
 	closed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	epics = []Epic{{ID: "e-closed", Title: "closed", Active: true, Closed: &closed, Repos: []string{"Foo-Bar/baz"}}}

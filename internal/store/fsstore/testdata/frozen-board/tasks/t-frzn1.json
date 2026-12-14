@@ -1,7 +1,7 @@
 {
   "id": "t-frzn1",
   "title": "a frozen task carrying every field furrow persists",
-  "status": "in-progress",
+  "lane": "in-progress",
   "priority": 100,
   "value": 4,
   "effort": 2,

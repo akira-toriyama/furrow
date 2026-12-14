@@ -36,8 +36,8 @@ func seedTask(t *testing.T, a *App, task core.Task, body string) {
 
 func TestLintReportsDepCycle(t *testing.T) {
 	a := newApp()
-	seedTask(t, a, core.Task{ID: "t-aa", Status: "ready", Deps: []string{"t-bb"}}, "# a\n")
-	seedTask(t, a, core.Task{ID: "t-bb", Status: "ready", Deps: []string{"t-aa"}}, "# b\n")
+	seedTask(t, a, core.Task{ID: "t-aa", Lane: "ready", Deps: []string{"t-bb"}}, "# a\n")
+	seedTask(t, a, core.Task{ID: "t-bb", Lane: "ready", Deps: []string{"t-aa"}}, "# b\n")
 	ps, err := a.Lint()
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestLintSelfDepReportedOnce(t *testing.T) {
 	// lane the SAME task would legitimately earn a second, distinct error
 	// (ready-blocked — the lane contradiction, not the cycle again).
 	a := newApp()
-	seedTask(t, a, core.Task{ID: "t-xx", Status: "backlog", Deps: []string{"t-xx"}}, "# x\n")
+	seedTask(t, a, core.Task{ID: "t-xx", Lane: "backlog", Deps: []string{"t-xx"}}, "# x\n")
 	ps, _ := a.Lint()
 	errs := 0
 	for _, p := range ps {
@@ -77,7 +77,7 @@ func TestLintSelfDepReportedOnce(t *testing.T) {
 
 func TestLintReportsDanglingLink(t *testing.T) {
 	a := newApp()
-	live, _ := a.Add("live", AddOpts{Status: "ready"})
+	live, _ := a.Add("live", AddOpts{Lane: "ready"})
 	if err := a.Store.SaveBody(live.ID, "# live\n\nrelates to [["+live.ID+"]] and [[t-gone0]]\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestLintCodeSpanLinkNotDangling(t *testing.T) {
 	// stripping. This keeps furrow's own notation-documenting bodies from
 	// self-flagging.
 	a := newApp()
-	live, _ := a.Add("documents the notation", AddOpts{Status: "ready"})
+	live, _ := a.Add("documents the notation", AddOpts{Lane: "ready"})
 	if err := a.Store.SaveBody(live.ID, "# doc\n\nuse `[[t-x]]` to link a task\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -124,9 +124,9 @@ func TestLintArchivedIDNotDangling(t *testing.T) {
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-arch1", Title: "old done", Status: "done", Priority: 100,
+	idx.Add(core.Task{ID: "t-arch1", Title: "old done", Lane: "done", Priority: 100,
 		Created: old, Updated: old, Closed: &old, Body: core.BodyPath("t-arch1")})
-	idx.Add(core.Task{ID: "t-live1", Title: "live", Status: "ready", Priority: 100,
+	idx.Add(core.Task{ID: "t-live1", Title: "live", Lane: "ready", Priority: 100,
 		Created: old, Updated: old, Body: core.BodyPath("t-live1")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)

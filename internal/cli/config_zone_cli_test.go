@@ -265,10 +265,11 @@ func TestTheWriteACalendarChangePrintsPutsTheSeriesBack(t *testing.T) {
 }
 
 // `config set` is the one write an older-layout board takes from this binary,
-// so the calendar changes there — and the fix a note would print is a task
-// write that board refuses (schema-upgrade-required). The series is still
-// listed; the note names `furrow upgrade` instead of a command that is refused.
-func TestACalendarChangeOnAnOlderLayoutListsTheSeriesAndPrintsNoWrite(t *testing.T) {
+// so the calendar changes there — but the series it moves are tasks, and that
+// board's tasks are not read (schema-upgrade-required). The one note says the
+// list is missing and why, and the reason names `furrow upgrade`; it prints no
+// task write, which that board would refuse.
+func TestACalendarChangeOnAnOlderLayoutSaysTheSeriesAreNotListed(t *testing.T) {
 	zoneBoard(t)
 	id := addTask(t, "chore", "--due", "2027-01-04", "--repeat", "weekly on mon")
 	meta := filepath.Join(os.Getenv(app.EnvDir), "meta.json")
@@ -289,10 +290,10 @@ func TestACalendarChangeOnAnOlderLayoutListsTheSeriesAndPrintsNoWrite(t *testing
 
 	_, stderr := mustSplit(t, "config", "set", "due.timezone", "America/New_York")
 	notes := stderrNotes(stderr)
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], id+": its anchor and its due were read in this machine's zone, TST, as the end of 2027-01-04") ||
-		!strings.HasSuffix(notes[0], "; putting it back is a write to the task, and this board's layout is older than this furrow writes — run `furrow upgrade` first") ||
-		strings.Contains(notes[0], "furrow set") {
-		t.Errorf("notes = %q, want the series listed with `furrow upgrade` and no task write", notes)
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "the board's tasks could not be read (") ||
+		!strings.Contains(notes[0], "run `furrow upgrade`") || !strings.Contains(notes[0], "are not listed") ||
+		strings.Contains(notes[0], "furrow set") || strings.Contains(notes[0], id) {
+		t.Errorf("notes = %q, want the one note that the series are not listed, naming `furrow upgrade`, and no task write", notes)
 	}
 	if !strings.Contains(readBoardConfig(t), `timezone = "America/New_York"`) {
 		t.Error("the config write itself must still land")

@@ -15,8 +15,8 @@ func TestLintWarnsUnreconciledDoneDep(t *testing.T) {
 	closed := day(24)
 	// epic last touched on the 20th; its slice shipped on the 24th -> the epic
 	// has not been reconciled since the slice landed.
-	seedTask(t, a, core.Task{ID: "t-epic", Status: "backlog", Deps: []string{"t-slice"}, Updated: day(20)}, "# epic\n")
-	seedTask(t, a, core.Task{ID: "t-slice", Status: "done", Closed: &closed, Updated: day(24)}, "# slice\n")
+	seedTask(t, a, core.Task{ID: "t-epic", Lane: "backlog", Deps: []string{"t-slice"}, Updated: day(20)}, "# epic\n")
+	seedTask(t, a, core.Task{ID: "t-slice", Lane: "done", Closed: &closed, Updated: day(24)}, "# slice\n")
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -45,8 +45,8 @@ func TestLintNoWarnWhenReconciled(t *testing.T) {
 	closed := day(20)
 	// The slice shipped on the 20th and the epic was touched on the 24th (after)
 	// -> already reconciled, no warn.
-	seedTask(t, a, core.Task{ID: "t-epic", Status: "backlog", Deps: []string{"t-slice"}, Updated: day(24)}, "# epic\n")
-	seedTask(t, a, core.Task{ID: "t-slice", Status: "done", Closed: &closed, Updated: day(20)}, "# slice\n")
+	seedTask(t, a, core.Task{ID: "t-epic", Lane: "backlog", Deps: []string{"t-slice"}, Updated: day(24)}, "# epic\n")
+	seedTask(t, a, core.Task{ID: "t-slice", Lane: "done", Closed: &closed, Updated: day(20)}, "# slice\n")
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -64,9 +64,9 @@ func TestLintNoWarnWhenReconciled(t *testing.T) {
 func TestLintReconcileGapFollowsRevisitWatchLanes(t *testing.T) {
 	seed := func(a *App) {
 		closed := day(24)
-		seedTask(t, a, core.Task{ID: "t-wait", Status: "waiting", Deps: []string{"t-slice"}, Updated: day(20)}, "# wait\n")
-		seedTask(t, a, core.Task{ID: "t-ice", Status: "icebox", Deps: []string{"t-slice"}, Updated: day(20)}, "# ice\n")
-		seedTask(t, a, core.Task{ID: "t-slice", Status: "done", Closed: &closed, Updated: day(24)}, "# slice\n")
+		seedTask(t, a, core.Task{ID: "t-wait", Lane: "waiting", Deps: []string{"t-slice"}, Updated: day(20)}, "# wait\n")
+		seedTask(t, a, core.Task{ID: "t-ice", Lane: "icebox", Deps: []string{"t-slice"}, Updated: day(20)}, "# ice\n")
+		seedTask(t, a, core.Task{ID: "t-slice", Lane: "done", Closed: &closed, Updated: day(24)}, "# slice\n")
 	}
 
 	a := newApp()

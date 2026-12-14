@@ -78,7 +78,6 @@ var lintCodes = map[string]bool{
 	"repeat-orphan-anchor":    true,
 	"repo-as-label":           true,
 	"repo-shape":              true,
-	"schema-outdated":         true,
 	"shard-misnamed":          true,
 	"stale-inbox":             true,
 	"title-scope-marker":      true,

@@ -15,9 +15,9 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 		write func(a *App, id string) error
 	}{
 		{"add", func(a *App, _ string) error { _, err := a.Add("new", AddOpts{}); return err }},
-		{"set -s", func(a *App, id string) error {
+		{"set --lane", func(a *App, id string) error {
 			s := "ready"
-			_, _, _, err := a.Set(id, SetOpts{Status: &s})
+			_, _, _, err := a.Set(id, SetOpts{Lane: &s})
 			return err
 		}},
 		{"set many -e", func(a *App, id string) error {
@@ -92,7 +92,7 @@ func (c *tickingClock) Now() time.Time { c.t = c.t.Add(time.Second); return c.t 
 // A close carries ONE instant: closed and updated used to come from two
 // clock reads (closed 12:00:03, updated 12:00:06 under a ticking clock).
 func TestACloseStampsOneInstant(t *testing.T) {
-	for _, way := range []string{"set -s done", "done"} {
+	for _, way := range []string{"set --lane done", "done"} {
 		t.Run(way, func(t *testing.T) {
 			a := newApp()
 			a.Clock = &tickingClock{t: time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)}
@@ -105,7 +105,7 @@ func TestACloseStampsOneInstant(t *testing.T) {
 				after, err = a.Done(tk.ID)
 			} else {
 				s := a.Cfg.DoneLane
-				after, _, _, err = a.Set(tk.ID, SetOpts{Status: &s})
+				after, _, _, err = a.Set(tk.ID, SetOpts{Lane: &s})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -123,9 +123,9 @@ func TestTidyReportsInCanonicalOrder(t *testing.T) {
 	a := newApp()
 	done := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	idx := &core.Index{Tasks: []core.Task{
-		{ID: "t-00001", Title: "ready", Status: "ready", Priority: 10, Created: done, Updated: done, Deps: []string{"t-00003"}},
-		{ID: "t-00002", Title: "backlog", Status: "backlog", Priority: 10, Created: done, Updated: done, Deps: []string{"t-00003"}},
-		{ID: "t-00003", Title: "gate", Status: a.Cfg.DoneLane, Priority: 10, Created: done, Updated: done, Closed: &done},
+		{ID: "t-00001", Title: "ready", Lane: "ready", Priority: 10, Created: done, Updated: done, Deps: []string{"t-00003"}},
+		{ID: "t-00002", Title: "backlog", Lane: "backlog", Priority: 10, Created: done, Updated: done, Deps: []string{"t-00003"}},
+		{ID: "t-00003", Title: "gate", Lane: a.Cfg.DoneLane, Priority: 10, Created: done, Updated: done, Closed: &done},
 	}}
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)

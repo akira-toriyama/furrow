@@ -61,10 +61,27 @@ func (a *App) archiveLoad() (*fsstore.Store, *core.Index, error) {
 	}
 	idx, err := arc.Load()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, inArchive(err)
 	}
 	core.Canonicalize(idx, a.Cfg.Lanes)
 	return arc, idx, nil
+}
+
+// inArchive names the archive store in a layout refusal. The store's own
+// message says "board is schema vN" for either store, and an archive that fell
+// behind a current board read as the whole board being refused (t-rns9).
+// `furrow upgrade` raises both, so the remedy the message names is right as
+// it stands. Any other error is returned as it is.
+func inArchive(err error) error {
+	ce := core.AsError(err)
+	if ce == nil {
+		return err
+	}
+	switch ce.Kind {
+	case core.KindSchemaUpgradeRequired, core.KindSchemaTooOld, core.KindSchemaTooNew:
+		return ce.WithPrefixf("archive store: ")
+	}
+	return err
 }
 
 // listIndex picks List's source index: the archive store when o.Archived, else

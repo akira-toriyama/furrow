@@ -14,7 +14,7 @@ import (
 
 func newAddCmd() *cobra.Command {
 	var (
-		status     string
+		lane       string
 		priority   int
 		value      int
 		effort     int
@@ -41,7 +41,7 @@ func newAddCmd() *cobra.Command {
 			"single write (blank lines skipped); the shared flags apply to every task.\n\n" +
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each\n" +
 			"— and create them all in a single write with per-task fields: title (required),\n" +
-			"status, priority, value, effort, labels, repos, draft, epic (\"\" = unfiled on\n" +
+			"lane, priority, value, effort, labels, repos, draft, epic (\"\" = unfiled on\n" +
 			"purpose), deps, refs, body, checklist, due, repeat, anchor (the epic whose\n" +
 			"day the due follows) and key. An unknown field is exit 2 with the\n" +
 			"vocabulary in candidates. The shared flags are the\n" +
@@ -87,9 +87,9 @@ func newAddCmd() *cobra.Command {
 			"(absent when there are none). Only a close advances a series — see\n" +
 			"`furrow done --help`.",
 		Example: "  furrow add \"Wire up the config loader\"\n" +
-			"  furrow add \"Fix flaky sync test\" -s ready -l bug --value 4 --effort 2\n" +
+			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
-			"  furrow add \"Check the nightly run landed\" -s waiting --due 2026-08-04T10:30\n" +
+			"  furrow add \"Check the nightly run landed\" --lane waiting --due 2026-08-04T10:30\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
 			"  git grep -l TODO | furrow add --stdin -l chore   # one task per line\n" +
 			"  furrow add --batch plan.ndjson -e travel --json   # per-task fields, keys for deps and [[links]]",
@@ -146,7 +146,7 @@ func newAddCmd() *cobra.Command {
 				return err
 			}
 			opts := app.AddOpts{
-				Status: status, Labels: labels, Repos: repos, Draft: draft,
+				Lane: lane, Labels: labels, Repos: repos, Draft: draft,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
 				Epic: epicRef, Due: due, Repeat: repeatSpec, Anchor: anchorRef,
 				// An explicit `-e ''` means "unfiled, on purpose" — suppress the
@@ -191,7 +191,7 @@ func newAddCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&status, "status", "s", "", "lane (default: config lanes.default)")
+	cmd.Flags().StringVar(&lane, "lane", "", "lane (default: config lanes.default)")
 	cmd.Flags().IntVarP(&priority, "priority", "p", 0, "explicit priority (default: append in lane; a value already held in the lane is disclosed in a note)")
 	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate (clamped; omit to leave unset)")
 	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate (clamped; omit to leave unset)")

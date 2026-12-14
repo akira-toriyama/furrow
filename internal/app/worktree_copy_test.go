@@ -119,15 +119,15 @@ func TestWorktreeCopy_RefusedWriteLeavesNoResultNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := 100
-	if _, err := seeded.Add("holds the priority", AddOpts{Status: "backlog", Priority: &p}); err != nil {
+	if _, err := seeded.Add("holds the priority", AddOpts{Lane: "backlog", Priority: &p}); err != nil {
 		t.Fatal(err)
 	}
-	mover, err := seeded.Add("mover", AddOpts{Status: "ready", Priority: &p})
+	mover, err := seeded.Add("mover", AddOpts{Lane: "ready", Priority: &p})
 	if err != nil {
 		t.Fatal(err)
 	}
 	q := p + seeded.Cfg.PriorityStep
-	if _, err := seeded.Add("holds the next one in ready", AddOpts{Status: "ready", Priority: &q}); err != nil {
+	if _, err := seeded.Add("holds the next one in ready", AddOpts{Lane: "ready", Priority: &q}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(EnvDir, "")

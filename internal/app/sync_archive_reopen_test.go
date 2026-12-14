@@ -56,7 +56,7 @@ func TestSyncArchiveVersusReopenIsAConflictNotASilentArchivedReopen(t *testing.T
 		t.Fatal("the reopen landed in archive/ — the aborted rebase must restore the board")
 	}
 	bb := openBoard(t, cloneB)
-	if tk, _, err := bb.Get(x.ID); err != nil || tk.Status != "ready" {
+	if tk, _, err := bb.Get(x.ID); err != nil || tk.Lane != "ready" {
 		t.Fatalf("the local reopen must survive the abort: %+v %v", tk, err)
 	}
 }
@@ -79,7 +79,7 @@ func TestLintFlagsAnOpenTaskInTheArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(shard, []byte(replaceOnce(string(raw), `"status": "done"`, `"status": "ready"`)), 0o600); err != nil {
+	if err := os.WriteFile(shard, []byte(replaceOnce(string(raw), `"lane": "done"`, `"lane": "ready"`)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ps, err := a.Lint()

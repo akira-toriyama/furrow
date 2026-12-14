@@ -72,8 +72,8 @@ func TestNextAndBriefSurfacePinnedChannel(t *testing.T) {
 	if _, code := run(t, "epic", "activate", focus); code != 0 {
 		t.Fatal("activate")
 	}
-	focusTask := addTask(t, "focus work", "-e", focus, "-s", "ready")
-	order := addTask(t, "an instruction", "-e", mandate, "-s", "ready")
+	focusTask := addTask(t, "focus work", "-e", focus, "--lane", "ready")
+	order := addTask(t, "an instruction", "-e", mandate, "--lane", "ready")
 
 	out, code := run(t, "next")
 	if code != 0 {
@@ -142,7 +142,7 @@ func TestBriefCollapsesQuietPinned(t *testing.T) {
 		t.Errorf("want pinned omitted and pinned_quiet 1, got %+v", v)
 	}
 
-	addTask(t, "an instruction", "-e", mandate, "-s", "ready")
+	addTask(t, "an instruction", "-e", mandate, "--lane", "ready")
 	out, code = run(t, "brief")
 	if code != 0 {
 		t.Fatal(out)

@@ -10,12 +10,12 @@ import (
 // board's t-8jpv/t-rgky): the mover lands at the lane's tail and says so.
 func TestMoveRelocatesPriorityHeldInDestinationLane(t *testing.T) {
 	a := newApp()
-	anchor, err := a.Add("A", AddOpts{Status: "backlog"})
+	anchor, err := a.Add("A", AddOpts{Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := anchor.Priority
-	mover, err := a.Add("C", AddOpts{Status: "ready", Priority: &p})
+	mover, err := a.Add("C", AddOpts{Lane: "ready", Priority: &p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,11 +35,11 @@ func TestMoveRelocatesPriorityHeldInDestinationLane(t *testing.T) {
 
 func TestMoveKeepsPriorityWhenDestinationIsFree(t *testing.T) {
 	a := newApp()
-	if _, err := a.Add("A", AddOpts{Status: "backlog"}); err != nil {
+	if _, err := a.Add("A", AddOpts{Lane: "backlog"}); err != nil {
 		t.Fatal(err)
 	}
 	p := 300
-	mover, err := a.Add("C", AddOpts{Status: "ready", Priority: &p})
+	mover, err := a.Add("C", AddOpts{Lane: "ready", Priority: &p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,22 +58,22 @@ func TestMoveKeepsPriorityWhenDestinationIsFree(t *testing.T) {
 
 func TestSetStatusRelocatesPriorityHeldInDestinationLane(t *testing.T) {
 	a := newApp()
-	anchor, err := a.Add("A", AddOpts{Status: "backlog"})
+	anchor, err := a.Add("A", AddOpts{Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := anchor.Priority
-	mover, err := a.Add("C", AddOpts{Status: "ready", Priority: &p})
+	mover, err := a.Add("C", AddOpts{Lane: "ready", Priority: &p})
 	if err != nil {
 		t.Fatal(err)
 	}
 	lane := "backlog"
-	after, _, _, err := a.Set(mover.ID, SetOpts{Status: &lane})
+	after, _, _, err := a.Set(mover.ID, SetOpts{Lane: &lane})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if after.Priority == p {
-		t.Fatalf("set -s left the tie at %d in %q", p, lane)
+		t.Fatalf("set --lane left the tie at %d in %q", p, lane)
 	}
 }
 
@@ -81,13 +81,13 @@ func TestSetStatusRelocatesPriorityHeldInDestinationLane(t *testing.T) {
 // creates is disclosed, on every path that takes one.
 func TestExplicitPriorityTieIsDisclosed(t *testing.T) {
 	a := newApp()
-	anchor, err := a.Add("A", AddOpts{Status: "backlog"})
+	anchor, err := a.Add("A", AddOpts{Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := anchor.Priority
 	a.TakeNotes()
-	added, err := a.Add("Y", AddOpts{Status: "backlog", Priority: &p})
+	added, err := a.Add("Y", AddOpts{Lane: "backlog", Priority: &p})
 	if err != nil {
 		t.Fatal(err)
 	}

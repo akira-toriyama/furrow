@@ -15,13 +15,13 @@ import (
 // like Move (unknown → candidates).
 func TestSetCombinedEdit(t *testing.T) {
 	a := newApp()
-	tk, _ := a.Add("triage me", AddOpts{Status: "inbox"})
+	tk, _ := a.Add("triage me", AddOpts{Lane: "inbox"})
 
-	got, _, _, err := a.Set(tk.ID, SetOpts{Status: ptr("ready"), Value: ptr(4), Effort: ptr(2), AddLabels: []string{"bug"}})
+	got, _, _, err := a.Set(tk.ID, SetOpts{Lane: ptr("ready"), Value: ptr(4), Effort: ptr(2), AddLabels: []string{"bug"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "ready" || got.Value == nil || *got.Value != 4 || got.Effort == nil || *got.Effort != 2 || !slices.Contains(got.Labels, "bug") {
+	if got.Lane != "ready" || got.Value == nil || *got.Value != 4 || got.Effort == nil || *got.Effort != 2 || !slices.Contains(got.Labels, "bug") {
 		t.Fatalf("set should apply every edit at once: %+v", got)
 	}
 
@@ -36,7 +36,7 @@ func TestSetCombinedEdit(t *testing.T) {
 	if _, _, _, err := a.Set(tk.ID, SetOpts{}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("empty set should be a validation error, got %v", err)
 	}
-	if _, _, _, err := a.Set(tk.ID, SetOpts{Status: ptr("ghost")}); !hasLaneCandidates(a, err) {
+	if _, _, _, err := a.Set(tk.ID, SetOpts{Lane: ptr("ghost")}); !hasLaneCandidates(a, err) {
 		t.Errorf("set to an unknown lane should carry lane candidates, got %v", err)
 	}
 }
@@ -132,18 +132,18 @@ func TestLabelsRequiredEnforced(t *testing.T) {
 	a, _ := newAppWith(withCfg(func(c *config.Config) { c.LabelsRequired = true }))
 
 	// add without a label -> validation error.
-	if _, err := a.Add("no label", AddOpts{Status: "ready"}); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.Add("no label", AddOpts{Lane: "ready"}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("add without a label should be a validation error when required, got %v", err)
 	}
 	// add with a label -> ok.
-	if _, err := a.Add("with label", AddOpts{Status: "ready", Labels: []string{"furrow"}}); err != nil {
+	if _, err := a.Add("with label", AddOpts{Lane: "ready", Labels: []string{"furrow"}}); err != nil {
 		t.Errorf("add with a label should succeed, got %v", err)
 	}
 
 	// lint flags a label-less task (injected directly, with a body so the only
 	// problem is the missing label).
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Status: "ready", Body: core.BodyPath("t-0099")})
+	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready", Body: core.BodyPath("t-0099")})
 	a.Store.Save(idx)
 	a.Store.SaveBody("t-0099", "# ghost\n")
 	ps, _ := a.Lint()
@@ -159,7 +159,7 @@ func TestLabelsRequiredEnforced(t *testing.T) {
 
 	// default config (not required) accepts a label-less add.
 	a2 := newApp()
-	if _, err := a2.Add("fine", AddOpts{Status: "ready"}); err != nil {
+	if _, err := a2.Add("fine", AddOpts{Lane: "ready"}); err != nil {
 		t.Errorf("label-less add should succeed when not required, got %v", err)
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 func TestAttachAppendsImageLineToBody(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("bug", AddOpts{Status: "ready"})
+	tk, _ := a.Add("bug", AddOpts{Lane: "ready"})
 
 	res, err := a.Attach(tk.ID, "shot.png", []byte{0x89, 'P', 'N', 'G'})
 	if err != nil {
@@ -38,7 +38,7 @@ func TestAttachAppendsImageLineToBody(t *testing.T) {
 
 func TestAttachVideoUsesLinkNotImage(t *testing.T) {
 	a := newSeededApp()
-	tk, _ := a.Add("demo", AddOpts{Status: "ready"})
+	tk, _ := a.Add("demo", AddOpts{Lane: "ready"})
 
 	res, err := a.Attach(tk.ID, "clip.mp4", []byte("v"))
 	if err != nil {

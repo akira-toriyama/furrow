@@ -31,12 +31,12 @@ import (
 func ReadyBlockedProblems(idx *Index, nextLanes, terminal, doneIDs map[string]bool) []Problem {
 	laneOf := make(map[string]string, len(idx.Tasks))
 	for i := range idx.Tasks {
-		laneOf[idx.Tasks[i].ID] = idx.Tasks[i].Status
+		laneOf[idx.Tasks[i].ID] = idx.Tasks[i].Lane
 	}
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if !nextLanes[t.Status] {
+		if !nextLanes[t.Lane] {
 			continue
 		}
 		var open, parked []string
@@ -55,11 +55,11 @@ func ReadyBlockedProblems(idx *Index, nextLanes, terminal, doneIDs map[string]bo
 			all := append(append([]string(nil), open...), parked...)
 			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(
 				"task is in actionable lane %q but dep(s) %s are not done — and a PARKED dep never completes on its own: unpark it, drop the edge (`furrow dep %s <dep> --rm`), or park this task too",
-				t.Status, strings.Join(all, ", "), t.ID)})
+				t.Lane, strings.Join(all, ", "), t.ID)})
 		case len(open) > 0:
 			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(
 				"task is in actionable lane %q but dep(s) %s are not done — `furrow next` will never hand it out; move it back or drop the dep",
-				t.Status, strings.Join(open, ", "))})
+				t.Lane, strings.Join(open, ", "))})
 		}
 	}
 	sortProblems(out)

@@ -33,6 +33,8 @@ type Store struct {
 	// version gate (Load/Save refuse a board newer than the binary). Defaults
 	// to the current core.SchemaVersion via New.
 	schemaVersion int
+	// upgrading turns the older-board read refusal off (ForUpgrade).
+	upgrading bool
 }
 
 // compile-time proof memstore satisfies the port.
@@ -97,10 +99,34 @@ func (s *Store) gateWrite() error { return s.Writable() }
 // the store, so the routine Load -> Canonicalize (whose sortDedup sorts labels
 // IN PLACE) rewrote the store without any Save: the test double was making a
 // weaker isolation promise than fsstore, whose Load parses fresh bytes.
+//
+// It refuses what fsstore.Load refuses (core.CheckReadable): a board newer
+// than this binary, and one older.
 func (s *Store) Load() (*core.Index, error) {
-	if err := core.CheckSchemaVersion(s.schemaVersion); err != nil {
+	if err := s.readable(); err != nil {
 		return nil, err
 	}
+	return s.load()
+}
+
+// ForUpgrade mirrors fsstore's: the same store (the maps are shared) with the
+// older-board read refusal off, for `furrow upgrade` alone.
+func (s *Store) ForUpgrade() core.Store {
+	c := *s
+	c.upgrading = true
+	return &c
+}
+
+// readable mirrors fsstore's read gate. New always seeds a version, so there
+// is no fresh-store case.
+func (s *Store) readable() error {
+	if s.upgrading {
+		return core.CheckSchemaVersion(s.schemaVersion)
+	}
+	return core.CheckReadable(s.schemaVersion)
+}
+
+func (s *Store) load() (*core.Index, error) {
 	ids := make([]string, 0, len(s.tasks))
 	for id := range s.tasks {
 		ids = append(ids, id)
@@ -221,6 +247,9 @@ func (s *Store) Save(idx *core.Index) error {
 // LoadRepo returns a copy of the repo review record, or ok=false when absent —
 // the in-memory twin of reading repos/<owner>__<repo>.json.
 func (s *Store) LoadRepo(repo string) (*core.RepoRecord, bool, error) {
+	if err := s.readable(); err != nil {
+		return nil, false, err
+	}
 	rec, ok := s.repos[repo]
 	if !ok {
 		return nil, false, nil
@@ -265,6 +294,9 @@ func (s *Store) SaveRepo(rec *core.RepoRecord) error {
 // carries the two *time.Time fields, so a caller advancing a returned clock
 // rewrote the store with no SaveRepo.
 func (s *Store) ListRepos() ([]core.RepoRecord, error) {
+	if err := s.readable(); err != nil {
+		return nil, err
+	}
 	if len(s.repos) == 0 {
 		return nil, nil
 	}
@@ -279,6 +311,9 @@ func (s *Store) ListRepos() ([]core.RepoRecord, error) {
 // LoadEpic returns a copy of the epic, or ok=false when absent — the in-memory
 // twin of reading epics/<id>.json.
 func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
+	if err := s.readable(); err != nil {
+		return nil, false, err
+	}
 	e, ok := s.epics[id]
 	if !ok {
 		return nil, false, nil
@@ -290,6 +325,9 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 // LoadEpics returns every epic, sorted by ID — the in-memory twin of listing
 // epics/. An empty store yields nil (a board with no boxes declared).
 func (s *Store) LoadEpics() ([]core.Epic, error) {
+	if err := s.readable(); err != nil {
+		return nil, err
+	}
 	if len(s.epics) == 0 {
 		return nil, nil
 	}

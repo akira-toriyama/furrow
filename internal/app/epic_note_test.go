@@ -244,7 +244,7 @@ func plantTask(t *testing.T, a *App, id string) {
 	}
 	now := a.Clock.Now()
 	idx.Tasks = append(idx.Tasks, core.Task{
-		ID: id, Title: "planted " + id, Status: a.Cfg.DefaultLane,
+		ID: id, Title: "planted " + id, Lane: a.Cfg.DefaultLane,
 		Created: now, Updated: now, Body: core.BodyPath(id),
 	})
 	if err := a.Store.Save(idx); err != nil {

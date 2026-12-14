@@ -26,17 +26,17 @@ func TestSetPriorityAbsolute(t *testing.T) {
 
 func TestSetLanePlusRelativePositionIsOneWrite(t *testing.T) {
 	a := newApp()
-	b, _ := a.Add("b", AddOpts{Status: "ready"}) // 100
-	c, _ := a.Add("c", AddOpts{Status: "ready"}) // 110
-	x, _ := a.Add("x", AddOpts{})                // inbox
+	b, _ := a.Add("b", AddOpts{Lane: "ready"}) // 100
+	c, _ := a.Add("c", AddOpts{Lane: "ready"}) // 110
+	x, _ := a.Add("x", AddOpts{})              // inbox
 
 	// The cross-column drop: lane AND position land together.
-	got, changes, _, err := a.Set(x.ID, SetOpts{Status: ptr("ready"), Before: c.ID})
+	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: ptr("ready"), Before: c.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "ready" {
-		t.Errorf("status = %q, want ready", got.Status)
+	if got.Lane != "ready" {
+		t.Errorf("lane = %q, want ready", got.Lane)
 	}
 	if got.Priority != 105 {
 		t.Errorf("priority = %d, want 105 (midpoint of %s and %s)", got.Priority, b.ID, c.ID)
@@ -48,8 +48,8 @@ func TestSetLanePlusRelativePositionIsOneWrite(t *testing.T) {
 
 func TestSetRelativeRespaceReturnsRenumbered(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)))
-	b, _ := a.Add("b", AddOpts{Status: "ready"})
-	c, _ := a.Add("c", AddOpts{Status: "ready"})
+	b, _ := a.Add("b", AddOpts{Lane: "ready"})
+	c, _ := a.Add("c", AddOpts{Lane: "ready"})
 	x, _ := a.Add("x", AddOpts{})
 	if _, err := a.Reorder(b.ID, 10); err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestSetRelativeRespaceReturnsRenumbered(t *testing.T) {
 	baseline, _, _ := a.Get(b.ID)
 
 	clk.t = clk.t.Add(time.Hour)
-	got, changes, _, err := a.Set(x.ID, SetOpts{Status: ptr("ready"), Before: c.ID})
+	got, changes, _, err := a.Set(x.ID, SetOpts{Lane: ptr("ready"), Before: c.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,10 +83,10 @@ func TestSetRelativeRespaceReturnsRenumbered(t *testing.T) {
 
 func TestSetRelativeValidation(t *testing.T) {
 	a := newApp()
-	b, _ := a.Add("b", AddOpts{Status: "ready"})
+	b, _ := a.Add("b", AddOpts{Lane: "ready"})
 	x, _ := a.Add("x", AddOpts{}) // inbox
 
-	// A relative target must sit in the DESTINATION lane — here no -s is given,
+	// A relative target must sit in the DESTINATION lane — here no --lane is given,
 	// so the destination is x's own lane (inbox), and b is not there. Nothing
 	// may be half-applied by the failure.
 	_, _, _, err := a.Set(x.ID, SetOpts{Before: b.ID})
@@ -94,7 +94,7 @@ func TestSetRelativeValidation(t *testing.T) {
 		t.Fatalf("cross-lane target: err = %v, want validation", err)
 	}
 	nx, _, _ := a.Get(x.ID)
-	if nx.Status != "inbox" || nx.Priority != x.Priority {
+	if nx.Lane != "inbox" || nx.Priority != x.Priority {
 		t.Errorf("failed set must not mutate: %+v", nx)
 	}
 
@@ -128,7 +128,7 @@ func TestSetManyAppliesToAllInOneWrite(t *testing.T) {
 		ids = append(ids, task.ID)
 	}
 
-	got, _, err := a.SetMany(ids, SetOpts{Status: ptr("ready"), Value: ptr(4), AddLabels: []string{"triaged"}})
+	got, _, err := a.SetMany(ids, SetOpts{Lane: ptr("ready"), Value: ptr(4), AddLabels: []string{"triaged"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestSetManyAppliesToAllInOneWrite(t *testing.T) {
 		if task.ID != ids[i] {
 			t.Errorf("result %d = %s, want input order %s", i, task.ID, ids[i])
 		}
-		if task.Status != "ready" || task.Value == nil || *task.Value != 4 || !slices.Equal(task.Labels, []string{"triaged"}) {
+		if task.Lane != "ready" || task.Value == nil || *task.Value != 4 || !slices.Equal(task.Labels, []string{"triaged"}) {
 			t.Errorf("%s not fully set: %+v", task.ID, task)
 		}
 	}
@@ -148,8 +148,8 @@ func TestSetManyAppliesToAllInOneWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fresh.Status != "ready" {
-		t.Errorf("persisted status = %q, want ready", fresh.Status)
+	if fresh.Lane != "ready" {
+		t.Errorf("persisted lane = %q, want ready", fresh.Lane)
 	}
 }
 
@@ -162,7 +162,7 @@ func TestSetManyMissChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err = a.SetMany([]string{keep.ID, "t-zzzz1", "t-zzzz2"}, SetOpts{Status: ptr("ready")})
+	_, _, err = a.SetMany([]string{keep.ID, "t-zzzz1", "t-zzzz2"}, SetOpts{Lane: ptr("ready")})
 	if core.ExitCode(err) != int(core.CodeNotFound) {
 		t.Fatalf("a batch with misses should exit 1, got %v", err)
 	}
@@ -176,7 +176,7 @@ func TestSetManyMissChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Status == "ready" {
+	if after.Lane == "ready" {
 		t.Error("a failed batch must change NOTHING, but the resolvable task moved")
 	}
 }
@@ -208,7 +208,7 @@ func TestSetManyRefusesPositionFlags(t *testing.T) {
 func TestSetManyDedupesIDs(t *testing.T) {
 	a := newApp()
 	task, _ := a.Add("dup", AddOpts{})
-	got, _, err := a.SetMany([]string{task.ID, task.ID}, SetOpts{Status: ptr("ready")})
+	got, _, err := a.SetMany([]string{task.ID, task.ID}, SetOpts{Lane: ptr("ready")})
 	if err != nil {
 		t.Fatal(err)
 	}

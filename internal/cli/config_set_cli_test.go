@@ -58,7 +58,7 @@ func TestConfigSetBoardKey(t *testing.T) {
 
 	id := addTask(t, "post-set task")
 	o, _ := run(t, "--json", "show", id, "--no-body")
-	if !strings.Contains(o, `"status": "ready"`) {
+	if !strings.Contains(o, `"lane": "ready"`) {
 		t.Errorf("the set default lane must take effect:\n%s", o)
 	}
 
@@ -111,10 +111,10 @@ func TestConfigSetRefusals(t *testing.T) {
 // TestConfigSetAliasAndList: a dynamic alias.<name> key and a comma-split list.
 func TestConfigSetAliasAndList(t *testing.T) {
 	initStore(t)
-	if out, code := run(t, "config", "set", "alias.triage", "ls -s inbox"); code != 0 {
+	if out, code := run(t, "config", "set", "alias.triage", "ls --lane inbox"); code != 0 {
 		t.Fatalf("alias set exit = %d:\n%s", code, out)
 	}
-	if !strings.Contains(readBoardConfig(t), "triage = \"ls -s inbox\"") {
+	if !strings.Contains(readBoardConfig(t), "triage = \"ls --lane inbox\"") {
 		t.Errorf("alias must land in [alias]:\n%s", readBoardConfig(t))
 	}
 	if out, code := run(t, "config", "set", "next.lanes", "backlog,ready"); code != 0 {
@@ -169,7 +169,7 @@ func TestConfigSetRefusesAnAliasThatShadowsABuiltin(t *testing.T) {
 	initStore(t)
 	before := readBoardConfig(t)
 	for _, name := range []string{"ls", "list", "help"} {
-		fe, _ := runErr(t, "config", "set", "alias."+name, "ls -s inbox")
+		fe, _ := runErr(t, "config", "set", "alias."+name, "ls --lane inbox")
 		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, name) {
 			t.Errorf("alias.%s must be refused as a shadow, got %+v", name, fe)
 		}
@@ -177,7 +177,7 @@ func TestConfigSetRefusesAnAliasThatShadowsABuiltin(t *testing.T) {
 	if readBoardConfig(t) != before {
 		t.Error("a refused alias wrote the file")
 	}
-	if out, code := run(t, "config", "set", "alias.triage", "ls -s inbox"); code != 0 {
+	if out, code := run(t, "config", "set", "alias.triage", "ls --lane inbox"); code != 0 {
 		t.Fatalf("a non-shadowing alias still sets: %d\n%s", code, out)
 	}
 }

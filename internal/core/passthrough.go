@@ -41,6 +41,29 @@ import (
 // written by a current binary byte-identical to what it has always written.
 type extras map[string]json.RawMessage
 
+// takeString removes the parked key named key and returns its value, when
+// that value is a JSON string; any other value stays parked. It is how a
+// layout conversion consumes a key the new layout no longer has (see
+// Task.ConvertV13). The match is encoding/json's own (a simple case fold),
+// since that is how the older furrow read the key into its field.
+func (x *extras) takeString(key string) (string, bool) {
+	for k, raw := range *x {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			return "", false
+		}
+		delete(*x, k)
+		if len(*x) == 0 {
+			*x = nil
+		}
+		return v, true
+	}
+	return "", false
+}
+
 // knownNames returns the json key names a struct type declares, so unmarshalling
 // can tell "a field I know" from "a field from the future". Derived by reflection
 // rather than hand-listed: a hand-list would drift the moment someone adds a
@@ -74,11 +97,11 @@ func knownNames(v any) []string {
 // the obvious strings.ToLower over a set: lowercasing and case-FOLDING are not the
 // same function, and they disagree in both directions.
 //
-//   - json folds it, ToLower does not — "statuſ" (U+017F LATIN SMALL LETTER LONG S)
-//     is fed to Task.Status by json, while ToLower leaves it unequal to "status". A
-//     ToLower set parks it, the shard then carries BOTH "status" and "statuſ", and
+//   - json folds it, ToLower does not — "depſ" (U+017F LATIN SMALL LETTER LONG S)
+//     is fed to Task.Deps by json, while ToLower leaves it unequal to "deps". A
+//     ToLower set parks it, the shard then carries BOTH "deps" and "depſ", and
 //     extras are re-emitted LAST — so the stale copy wins on the next read and
-//     `furrow move` never takes. The task is wedged in a lane forever.
+//     a removed dep comes back. The task waits on that edge forever.
 //   - ToLower folds it, json does not — "İd" (U+0130 LATIN CAPITAL LETTER I WITH
 //     DOT ABOVE) lowercases to "id", but its SimpleFold orbit is empty, so json
 //     never matches it. A ToLower set calls it known and DROPS it while Task.ID

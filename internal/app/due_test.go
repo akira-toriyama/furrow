@@ -87,7 +87,7 @@ func TestAddAndSetDue(t *testing.T) {
 	now := time.Date(2026, 8, 3, 3, 0, 0, 0, time.UTC)
 	a := newDueApp(now)
 
-	tk, err := a.Add("check the nightly run", AddOpts{Status: "waiting", Due: "2026-08-04"})
+	tk, err := a.Add("check the nightly run", AddOpts{Lane: "waiting", Due: "2026-08-04"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestDueSummary(t *testing.T) {
 	a := newDueApp(now)
 
 	mk := func(title, lane, due string) *core.Task {
-		tk, err := a.Add(title, AddOpts{Status: lane, Due: due})
+		tk, err := a.Add(title, AddOpts{Lane: lane, Due: due})
 		if err != nil {
 			t.Fatalf("add %q: %v", title, err)
 		}
@@ -211,7 +211,7 @@ func TestDueSummary(t *testing.T) {
 // a promised task usually sits in a lane `next` excludes.
 func TestBriefCarriesDue(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	if _, err := a.Add("check the run", AddOpts{Status: "waiting", Due: "2026-08-01"}); err != nil {
+	if _, err := a.Add("check the run", AddOpts{Lane: "waiting", Due: "2026-08-01"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := a.Brief(QueryOpts{}, 3, 30)
@@ -230,9 +230,9 @@ func TestBriefCarriesDue(t *testing.T) {
 // does, so an audit query cannot disagree with the error.
 func TestQueryDue(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
-	soon, _ := a.Add("soon", AddOpts{Status: "ready", Due: "2026-09-01"})
-	none, _ := a.Add("undated", AddOpts{Status: "ready"})
+	late, _ := a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"})
+	soon, _ := a.Add("soon", AddOpts{Lane: "ready", Due: "2026-09-01"})
+	none, _ := a.Add("undated", AddOpts{Lane: "ready"})
 
 	ids := func(q string) []string {
 		got, err := a.List(QueryOpts{Query: q})
@@ -314,11 +314,11 @@ func TestParseDueMidnightGapZones(t *testing.T) {
 // of 1 above a lint ride-along counting 2.
 func TestDueIncludesDraftsUnderARepoScope(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	scoped, err := a.Add("scoped", AddOpts{Status: "waiting", Repos: []string{"me/app"}, Due: "2026-08-01"})
+	scoped, err := a.Add("scoped", AddOpts{Lane: "waiting", Repos: []string{"me/app"}, Due: "2026-08-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := a.Add("drafted", AddOpts{Status: "waiting", Draft: true, Due: "2026-08-01"})
+	draft, err := a.Add("drafted", AddOpts{Lane: "waiting", Draft: true, Due: "2026-08-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestDueIncludesDraftsUnderARepoScope(t *testing.T) {
 	}
 	// An EXPLICIT -r still applies to a task that HAS repos: the reader typed
 	// that one. The BOARD scope no longer does — see TestDueIgnoresTheBoardRepoScope.
-	other, err := a.Add("elsewhere", AddOpts{Status: "waiting", Repos: []string{"me/other"}, Due: "2026-08-01"})
+	other, err := a.Add("elsewhere", AddOpts{Lane: "waiting", Repos: []string{"me/other"}, Due: "2026-08-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +356,11 @@ func TestDueIncludesDraftsUnderARepoScope(t *testing.T) {
 // promise, an explicitly typed one still may.
 func TestDueIgnoresTheBoardRepoScope(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	here, err := a.Add("in the scoped repo", AddOpts{Status: "waiting", Repos: []string{"me/app"}, Due: "2026-08-01"})
+	here, err := a.Add("in the scoped repo", AddOpts{Lane: "waiting", Repos: []string{"me/app"}, Due: "2026-08-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	elsewhere, err := a.Add("in another repo entirely", AddOpts{Status: "waiting", Repos: []string{"me/other"}, Due: "2026-07-30"})
+	elsewhere, err := a.Add("in another repo entirely", AddOpts{Lane: "waiting", Repos: []string{"me/other"}, Due: "2026-07-30"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,19 +401,19 @@ func TestDueIgnoresTheBoardRepoScope(t *testing.T) {
 // EARLY late while lint stayed silent about it.
 func TestDueDisplayStateNeverContradictsTheLintPolicy(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
-	parked, _ := a.Add("parked", AddOpts{Status: "icebox", Due: "2026-08-01"})
-	shipped, _ := a.Add("shipped early", AddOpts{Status: "done", Due: "2026-08-01"})
+	late, _ := a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"})
+	parked, _ := a.Add("parked", AddOpts{Lane: "icebox", Due: "2026-08-01"})
+	shipped, _ := a.Add("shipped early", AddOpts{Lane: "done", Due: "2026-08-01"})
 
 	if got := a.DueDisplayState(late); got != core.DueOverdue {
 		t.Errorf("an open overdue task = %q, want %q", got, core.DueOverdue)
 	}
 	for _, tk := range []*core.Task{parked, shipped} {
 		if got := a.DueDisplayState(tk); got == core.DueOverdue || got == core.DueToday {
-			t.Errorf("%s (lane %q) = %q; an exempt lane must not read as an alarm", tk.ID, tk.Status, got)
+			t.Errorf("%s (lane %q) = %q; an exempt lane must not read as an alarm", tk.ID, tk.Lane, got)
 		}
 	}
-	if got := a.DueDisplayState(&core.Task{ID: "t-nodue", Status: "ready"}); got != core.DueNone {
+	if got := a.DueDisplayState(&core.Task{ID: "t-nodue", Lane: "ready"}); got != core.DueNone {
 		t.Errorf("a dateless task = %q, want %q", got, core.DueNone)
 	}
 }
@@ -423,7 +423,7 @@ func TestDueDisplayStateNeverContradictsTheLintPolicy(t *testing.T) {
 func TestQueryDueBareDayIsTheOperatorsDay(t *testing.T) {
 	// 2026-08-04 12:00 JST; the task is promised for the 4th, stored 14:59:59Z.
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	tk, err := a.Add("promised", AddOpts{Status: "ready", Due: "2026-08-04"})
+	tk, err := a.Add("promised", AddOpts{Lane: "ready", Due: "2026-08-04"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,7 @@ func TestSortByDueBreaksTiesByCanonicalOrderNotInputOrder(t *testing.T) {
 
 	mk := func(id, lane string, prio int, due time.Time) ListItem {
 		d := due
-		return ListItem{Task: core.Task{ID: id, Status: lane, Priority: prio, Due: &d}}
+		return ListItem{Task: core.Task{ID: id, Lane: lane, Priority: prio, Due: &d}}
 	}
 	// Canonical order is lane rank, then priority, then id — so within sameDay:
 	// ready(t-b, t-c by priority) then waiting(t-a, t-z by id at equal priority).
@@ -490,7 +490,7 @@ func TestDueBandOrdersInterleavedDaysThenBoardOrder(t *testing.T) {
 	perDay := map[string][]string{}
 	for n := 1; n <= 15; n++ {
 		day := days[n%len(days)]
-		tk, err := a.Add(fmt.Sprintf("probe %d", n), AddOpts{Status: "waiting", Due: day})
+		tk, err := a.Add(fmt.Sprintf("probe %d", n), AddOpts{Lane: "waiting", Due: day})
 		if err != nil {
 			t.Fatalf("add probe %d: %v", n, err)
 		}

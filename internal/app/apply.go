@@ -231,10 +231,10 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 	return res, nil
 }
 
-// applyOne performs the status move (if any) and body annotation for a single
+// applyOne performs the lane move (if any) and body annotation for a single
 // validated directive, recording the result in out. A refusal of the move —
-// validation, or one the write raises (session-busy, a refused close, a
-// read-only board) — is recorded in out and skips the annotation; any other
+// validation, or one the write raises (session-busy, a refused close) — is
+// recorded in out and skips the annotation; any other
 // error, and any error of the annotation, is returned and aborts the run.
 // There is no dry-run branch here: PreviewDirectives runs this same code on a
 // fork, which is what keeps a preview from promising a move the write refuses.
@@ -245,10 +245,10 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		// annotate only
 	case mode == OnMerge:
 		target = d.Lane
-		if a.Cfg.IsTerminal(t.Status) && !a.Cfg.IsTerminal(d.Lane) {
+		if a.Cfg.IsTerminal(t.Lane) && !a.Cfg.IsTerminal(d.Lane) {
 			target, out.Kept = "", KeptTaskTerminal
 		}
-	case a.Cfg.IsTerminal(t.Status):
+	case a.Cfg.IsTerminal(t.Lane):
 		out.Kept = KeptTaskTerminal
 	case !a.Cfg.IsLane(openLane):
 		fail(out, &core.Error{
@@ -265,16 +265,16 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		}
 	}
 	if out.Kept != "" {
-		out.To = t.Status
+		out.To = t.Lane
 	}
 
 	switch {
-	case target == "" || t.Status == target:
+	case target == "" || t.Lane == target:
 		// No lane change needed. When already in the target lane, skip the move
 		// so a re-run (or a no-op event) doesn't churn the `updated` stamp or the
 		// tracker's git history — keeping `apply` truly idempotent.
 		if target != "" {
-			out.To = t.Status
+			out.To = t.Lane
 		}
 	default:
 		moved, rep, err := a.moveOne(d.ID, target)
@@ -285,7 +285,7 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 			fail(out, err)
 			return nil
 		}
-		out.Action, out.To, out.Repeat = "moved", moved.Status, rep
+		out.Action, out.To, out.Repeat = "moved", moved.Lane, rep
 	}
 
 	if ref != "" {

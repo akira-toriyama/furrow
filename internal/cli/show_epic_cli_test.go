@@ -47,7 +47,7 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		} `json:"progress"`
 		Tasks    []map[string]any `json:"tasks"`
 		BodyText string           `json:"body_text"`
-		Status   string           `json:"status"` // a box has no lane
+		Status   string           `json:"lane"` // a box has no lane
 	}
 	if err := json.Unmarshal(showOne(t, out), &box); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
@@ -56,7 +56,7 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		t.Errorf("not the box view: %+v\n%s", box, out)
 	}
 	if box.Status != "" {
-		t.Errorf("a box has no lane, got status %q", box.Status)
+		t.Errorf("a box has no lane, got lane %q", box.Status)
 	}
 
 	// --no-body OMITS the key, exactly as it does for a task — an empty string
@@ -128,7 +128,7 @@ func TestCLIShowMixedBatch(t *testing.T) {
 	if len(arr) != 2 || arr[0]["id"] != task || arr[1]["id"] != epic {
 		t.Fatalf("input order lost: %v", arr)
 	}
-	if _, ok := arr[0]["status"]; !ok {
+	if _, ok := arr[0]["lane"]; !ok {
 		t.Errorf("the task entry lost its lane: %v", arr[0])
 	}
 	if _, ok := arr[1]["progress"]; !ok {

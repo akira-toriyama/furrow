@@ -100,7 +100,7 @@ func handedOnRef(r *app.TaskRef) *mentionRef {
 	if r == nil {
 		return nil
 	}
-	return &mentionRef{ID: r.ID, Title: r.Title, Status: r.Status}
+	return &mentionRef{ID: r.ID, Title: r.Title, Lane: r.Lane}
 }
 
 // metaBacklinkView is `show --no-body --backlinks`: metadata plus mentioned_by,
@@ -278,7 +278,7 @@ func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	t := &it.Task
 	fmt.Fprintf(out, "%s  %s\n", t.ID, t.Title)
-	fmt.Fprintf(out, "status:   %s\n", t.Status)
+	fmt.Fprintf(out, "lane:     %s\n", t.Lane)
 	if t.Epic != "" {
 		fmt.Fprintf(out, "epic:     %s\n", epicDetailLine(t.Epic, it.EpicRef))
 	}
@@ -378,12 +378,12 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 
 // mentionRef is a task named by a relation read off bodies — one entry of
 // `show --backlinks`' mentioned_by, and handed_on_to's value: the referencing
-// task trimmed to what an agent needs to act (id, title, status) without a
+// task trimmed to what an agent needs to act (id, title, lane) without a
 // second lookup.
 type mentionRef struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Status string `json:"status"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Lane  string `json:"lane"`
 }
 
 // backlinkView is the JSON shape for `show --backlinks`: the task, its body, and
@@ -397,12 +397,12 @@ type backlinkView struct {
 	HandedOnTo *mentionRef `json:"handed_on_to"`
 }
 
-// toMentionRefs trims mentioning tasks to the id/title/status an agent needs
+// toMentionRefs trims mentioning tasks to the id/title/lane an agent needs
 // to act without a second lookup. Always a non-nil slice ([] never null).
 func toMentionRefs(mentions []core.Task) []mentionRef {
 	refs := make([]mentionRef, 0, len(mentions))
 	for _, m := range mentions {
-		refs = append(refs, mentionRef{ID: m.ID, Title: m.Title, Status: m.Status})
+		refs = append(refs, mentionRef{ID: m.ID, Title: m.Title, Lane: m.Lane})
 	}
 	return refs
 }

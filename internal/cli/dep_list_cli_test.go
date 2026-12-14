@@ -15,13 +15,13 @@ type depListJSON struct {
 	DependsOn []struct {
 		ID        string   `json:"id"`
 		Title     string   `json:"title"`
-		Status    string   `json:"status"`
+		Status    string   `json:"lane"`
 		BlockedBy []string `json:"blocked_by"`
 	} `json:"depends_on"`
 	Blocks []struct {
 		ID        string   `json:"id"`
 		Title     string   `json:"title"`
-		Status    string   `json:"status"`
+		Status    string   `json:"lane"`
 		BlockedBy []string `json:"blocked_by"`
 	} `json:"blocks"`
 }
@@ -42,13 +42,13 @@ func rowOf(out, id string) string {
 // furrow-usage-example drill runs retyped show for exactly this.
 func TestDepListBlocksSayWhatThisCloseMoves(t *testing.T) {
 	initStore(t)
-	base := addTask(t, "base task", "-s", "ready")
-	other := addTask(t, "other dep", "-s", "ready")
-	more := addTask(t, "one more dep", "-s", "ready")
-	last := addTask(t, "last-dep task", "-s", "backlog")    // base is its only open dep
-	two := addTask(t, "two-deps task", "-s", "backlog")     // base + other
-	three := addTask(t, "three-deps task", "-s", "backlog") // base + other + more: the plural
-	parked := addTask(t, "parked task", "-s", "icebox")     // base, but nothing moves a parked row
+	base := addTask(t, "base task", "--lane", "ready")
+	other := addTask(t, "other dep", "--lane", "ready")
+	more := addTask(t, "one more dep", "--lane", "ready")
+	last := addTask(t, "last-dep task", "--lane", "backlog")    // base is its only open dep
+	two := addTask(t, "two-deps task", "--lane", "backlog")     // base + other
+	three := addTask(t, "three-deps task", "--lane", "backlog") // base + other + more: the plural
+	parked := addTask(t, "parked task", "--lane", "icebox")     // base, but nothing moves a parked row
 	for _, args := range [][]string{{last, base}, {two, base, other}, {three, base, other, more}, {parked, base}} {
 		if _, code := run(t, append([]string{"dep"}, args...)...); code != 0 {
 			t.Fatalf("dep add %v failed: %d", args, code)
@@ -166,7 +166,7 @@ func TestDepListJSONBothDirections(t *testing.T) {
 		t.Errorf("subject id = %q, want %q", r.ID, mid)
 	}
 	if len(r.DependsOn) != 1 || r.DependsOn[0].ID != base || r.DependsOn[0].Title != "base task" || r.DependsOn[0].Status == "" {
-		t.Errorf("depends_on should resolve base with title+status, got %+v", r.DependsOn)
+		t.Errorf("depends_on should resolve base with title+lane, got %+v", r.DependsOn)
 	}
 	if len(r.Blocks) != 1 || r.Blocks[0].ID != top || r.Blocks[0].Title != "top task" {
 		t.Errorf("blocks should resolve top, got %+v", r.Blocks)

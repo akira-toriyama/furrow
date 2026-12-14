@@ -271,7 +271,7 @@ func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (
 // otherStores is a search's count of its hits in the other task store (the
 // archive, or the hot board under --archived), with every filter but the repo
 // scope, and in the epics, with -l alone. A search narrowed by a task-only
-// filter (-s, -e, -q) gets no epic count: its question is about tasks. Both
+// filter (--lane, -e, -q) gets no epic count: its question is about tasks. Both
 // counts start before the search's own read and run beside it, sharing the
 // run's loads with it; hintSearchOtherStores prints them, last and in order.
 type otherStores struct {
@@ -285,7 +285,7 @@ func startOtherStores(run *app.SearchRun, o app.QueryOpts) *otherStores {
 	w.Repo, w.ScopeRepo, w.Limit, w.AllMatches = "", "", 0, false
 	w.Archived = !o.Archived
 	s := &otherStores{archived: o.Archived, tasks: later(func() (int, error) { return run.Count(w) })}
-	if o.Status == "" && o.Epic == "" && o.Query == "" {
+	if o.Lane == "" && o.Epic == "" && o.Query == "" {
 		s.epics = later(func() (int, error) { return run.CountEpics(app.EpicSearchOpts{Label: o.Label}) })
 	}
 	return s
@@ -360,44 +360,6 @@ func (c *count) get() (int, error) {
 // wait waits for the count.
 func (c *count) wait() { <-c.done }
 
-// warnReadOnly is the read-side disclosure of a board this binary cannot
-// write. Reads deliberately keep answering on an OUTDATED board (that is the
-// gate's design), so before t-cx64 NOTHING said the board was read-only until
-// a write failed — twice in one night, each discovered only by a hunch
-// `furrow board`. One stderr line on the orient and listing reads (brief is
-// the load-bearing one — the session-start read); stdout stays pure data.
-// `board` and `doctor` are deliberately NOT wired: reporting the mismatch IS
-// their output. Writes need no line — they fail loudly on their own, and so
-// does a TOO-NEW board's read (exit 3 before any rows), which is why that
-// state gets no note: one claiming "reads answer" in front of the refusal
-// was measured false (2026-08-27), and the refusal already names the fix.
-// The note names BOTH ways out of the outdated state: `furrow upgrade` alone
-// misled once (2026-08-12) — on a shared board the right move is usually
-// running a furrow at the board's layer, not flag-daying the board from a
-// source build that ran ahead of it.
-func warnReadOnly(a *app.App) {
-	err := a.Writable()
-	if err == nil {
-		return
-	}
-	// Only the OUTDATED board earns the note: a too-new one refuses its own
-	// reads (that refusal names the fix), and a board whose meta.json cannot
-	// be read is about to fail this very read — a note promising "reads
-	// answer" in front of an exit 3 was a lie, and one with no versions in
-	// it (t-rns9).
-	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
-		return
-	}
-	versions := ""
-	if d, ok := fe.Details.(map[string]any); ok {
-		if b, ok := d["board_schema"]; ok {
-			versions = fmt.Sprintf(" (board layout v%v, binary v%v)", b, d["binary_schema"])
-		}
-	}
-	fmt.Fprintf(errOut, "note: this board is READ-ONLY for this binary%s — reads answer, writes will fail; `furrow board` explains. Fix: run a furrow at the board's layer (a released binary or an older checkout), or `furrow upgrade` to raise the board (a flag day — see its --help)\n", versions)
-}
-
 // hintDue notes on STDERR what has come due, so a `furrow next` — the command a
 // session runs when it is deciding what to do — cannot silently skip a promise
 // whose day has arrived. It is a note, never a row: `next` hands out what is
@@ -410,7 +372,7 @@ func warnReadOnly(a *app.App) {
 // still matches `furrow brief`'s section. An explicit -r/-l applies to both.
 func hintDue(a *app.App, o app.QueryOpts) {
 	o.Query, o.Lanes, o.AllEpics = "", nil, false
-	o.Epic, o.Status = "", ""
+	o.Epic, o.Lane = "", ""
 	sum, err := a.Due(o)
 	if err != nil || sum.Empty() {
 		return

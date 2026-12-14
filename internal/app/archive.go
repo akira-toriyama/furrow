@@ -23,7 +23,7 @@ import (
 func archivable(idx *core.Index, doneLane string, cutoff time.Time, repos ...string) []string {
 	var ids []string
 	for _, t := range idx.Tasks {
-		if t.Status != doneLane || t.Closed == nil || !t.Closed.Before(cutoff) {
+		if t.Lane != doneLane || t.Closed == nil || !t.Closed.Before(cutoff) {
 			continue
 		}
 		if len(repos) > 0 && !containsAny(t.Repos, repos) {
@@ -158,8 +158,8 @@ func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
 		if i < 0 {
 			return nil, a.notFoundTask(id)
 		}
-		if t.Status != a.Cfg.DoneLane {
-			return nil, core.Validationf(id, "only done-lane tasks can be archived by id; %s is in %q (move it to %s first)", id, t.Status, a.Cfg.DoneLane)
+		if t.Lane != a.Cfg.DoneLane {
+			return nil, core.Validationf(id, "only done-lane tasks can be archived by id; %s is in %q (move it to %s first)", id, t.Lane, a.Cfg.DoneLane)
 		}
 		moved = append(moved, *t)
 	}
@@ -374,7 +374,7 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 // write gate and each index's duplicate-id check. Both directions commit the
 // destination first, so a refusal Save raised itself came after bodies,
 // assets, or a whole index had landed, leaving the task in both stores behind
-// an error that said nothing was written: a read-only board still got an
+// an error that said nothing was written: an outdated board still got an
 // archive/ born under it (the fresh sibling passes the store's fresh-stamp
 // exemption, stamped with the BINARY's layout), and an archive/ on an older
 // layout refused only after the restored task was on the hot board (t-paax).

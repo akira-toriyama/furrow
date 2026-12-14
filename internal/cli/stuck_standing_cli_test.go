@@ -13,10 +13,10 @@ import (
 func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
 	plain := addEpic(t, "plain box", "-r", "o/r")
-	addTask(t, "parked member", "-s", "backlog", "-e", plain, "-r", "o/r")
+	addTask(t, "parked member", "--lane", "backlog", "-e", plain, "-r", "o/r")
 	mustRun(t, "epic", "activate", plain)
 	standing := addEpic(t, "standing box")
-	addTask(t, "awaiting triage", "-s", "backlog", "-e", standing)
+	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing)
 	if out, code := run(t, "epic", "set", standing, "--standing", "--pinned"); code != 0 {
 		t.Fatalf("epic set --standing --pinned: exit %d:\n%s", code, out)
 	}
@@ -142,7 +142,7 @@ func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
 	for _, standing := range []bool{false, true} {
 		initStore(t)
 		box := addEpic(t, "the focus", "-r", "o/r")
-		addTask(t, "not yet ready", "-s", "backlog", "-e", box, "-r", "o/r")
+		addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
 		if standing {
 			mustRun(t, "epic", "set", box, "--standing")
 		}

@@ -100,7 +100,7 @@ func printTreeGroup(a *app.App, g app.TreeGroup) {
 // The lane is printed too: a glyph is a summary, not a substitute, and `[ready]`
 // is what greps.
 func printTreeNode(a *app.App, n app.TreeNode) {
-	line := "    " + stateGlyph(a, n.Actionable, n.Task.Status) + " " + n.Task.ID + "  [" + n.Task.Status + "]  " + n.Task.Title
+	line := "    " + stateGlyph(a, n.Actionable, n.Task.Lane) + " " + n.Task.ID + "  [" + n.Task.Lane + "]  " + n.Task.Title
 	// The same tags the flat row carries: --tree is the same matched rows
 	// regrouped, so it must not be the one view where a promise — or a series —
 	// disappears.

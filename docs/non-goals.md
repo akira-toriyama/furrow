@@ -219,8 +219,8 @@ markdown (no escaping, task-level diffs).
 
 ### No automatic schema migration
 furrow never raises a board's layout version on its own. An ordinary write to a
-board older than the binary is **refused** (`schema-upgrade-required`; the board
-stays readable) rather than silently upgraded; only the explicit `furrow upgrade`
+board older than the binary is **refused** (`schema-upgrade-required`; so is a
+read) rather than silently upgraded; only the explicit `furrow upgrade`
 moves the number. —
 *A board is shared by default: one clone, many machines, and — through each repo's
 pinned `sync-task-status.yml@vX.Y.Z` — many binaries that are deliberately NOT the

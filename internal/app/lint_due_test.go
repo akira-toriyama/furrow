@@ -13,9 +13,9 @@ import (
 // a warning.
 func TestLintDueSeverities(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC)) // 12:00 JST
-	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
-	today, _ := a.Add("today", AddOpts{Status: "waiting", Due: "2026-08-04"})
-	a.Add("fine", AddOpts{Status: "ready", Due: "2026-09-01"}) //nolint:errcheck // asserted via lint below
+	late, _ := a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"})
+	today, _ := a.Add("today", AddOpts{Lane: "waiting", Due: "2026-08-04"})
+	a.Add("fine", AddOpts{Lane: "ready", Due: "2026-09-01"}) //nolint:errcheck // asserted via lint below
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -45,9 +45,9 @@ func TestLintDueSeverities(t *testing.T) {
 // archetype of a dated task and MUST report; done and icebox must not.
 func TestLintDueLaneExclusions(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	waiting, _ := a.Add("waiting on a nightly run", AddOpts{Status: "waiting", Due: "2026-08-01"})
-	a.Add("parked", AddOpts{Status: "icebox", Due: "2026-08-01"}) //nolint:errcheck // asserted below
-	a.Add("shipped", AddOpts{Status: "done", Due: "2026-08-01"})  //nolint:errcheck // asserted below
+	waiting, _ := a.Add("waiting on a nightly run", AddOpts{Lane: "waiting", Due: "2026-08-01"})
+	a.Add("parked", AddOpts{Lane: "icebox", Due: "2026-08-01"}) //nolint:errcheck // asserted below
+	a.Add("shipped", AddOpts{Lane: "done", Due: "2026-08-01"})  //nolint:errcheck // asserted below
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -65,8 +65,8 @@ func TestLintDueLaneExclusions(t *testing.T) {
 func TestLintDueRespectsConfiguredIgnoreLanes(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
 	a.Cfg.DueIgnoreLanes = map[string]bool{}
-	a.Add("parked", AddOpts{Status: "icebox", Due: "2026-08-01"}) //nolint:errcheck // asserted below
-	a.Add("shipped", AddOpts{Status: "done", Due: "2026-08-01"})  //nolint:errcheck // asserted below
+	a.Add("parked", AddOpts{Lane: "icebox", Due: "2026-08-01"}) //nolint:errcheck // asserted below
+	a.Add("shipped", AddOpts{Lane: "done", Due: "2026-08-01"})  //nolint:errcheck // asserted below
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -77,13 +77,13 @@ func TestLintDueRespectsConfiguredIgnoreLanes(t *testing.T) {
 	}
 
 	a.Cfg.DueIgnoreLanes = map[string]bool{"waiting": true}
-	a.Add("waiting", AddOpts{Status: "waiting", Due: "2026-08-01"}) //nolint:errcheck // asserted below
+	a.Add("waiting", AddOpts{Lane: "waiting", Due: "2026-08-01"}) //nolint:errcheck // asserted below
 	ps, err = a.Lint()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range problemsWithCode(ps, "due-overdue") {
-		if tk, _, _ := a.Get(p.ID); tk != nil && tk.Status == "waiting" {
+		if tk, _, _ := a.Get(p.ID); tk != nil && tk.Lane == "waiting" {
 			t.Errorf("waiting is in ignore_lanes but still reported: %+v", p)
 		}
 	}
@@ -104,7 +104,7 @@ func TestLintDueIgnoresEpicScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parked, err := a.Add("check the nightly run", AddOpts{Status: "waiting", Epic: other.ID, Due: "2026-08-01"})
+	parked, err := a.Add("check the nightly run", AddOpts{Lane: "waiting", Epic: other.ID, Due: "2026-08-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +135,8 @@ func TestLintDueIgnoresEpicScope(t *testing.T) {
 // because a finished wait is closed from where it sits.
 func TestLintDueOverdueRemedyFollowsTheLane(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	open, _ := a.Add("open and late", AddOpts{Status: "ready", Due: "2026-08-01"})
-	parked, _ := a.Add("waiting on a reply", AddOpts{Status: "waiting", Due: "2026-08-01"})
+	open, _ := a.Add("open and late", AddOpts{Lane: "ready", Due: "2026-08-01"})
+	parked, _ := a.Add("waiting on a reply", AddOpts{Lane: "waiting", Due: "2026-08-01"})
 
 	ps, err := a.Lint()
 	if err != nil {
@@ -159,10 +159,10 @@ func TestLintDueOverdueRemedyFollowsTheLane(t *testing.T) {
 // to the task's own day clears the warn.
 func TestLintDueInversion(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	dep, _ := a.Add("the input", AddOpts{Status: "ready", Due: "2026-09-15"})
-	task, _ := a.Add("the work", AddOpts{Status: "backlog", Due: "2026-09-10", Deps: []string{dep.ID}})
-	parked, _ := a.Add("parked input", AddOpts{Status: "icebox", Due: "2026-09-30"})
-	a.Add("waits on a parked date", AddOpts{Status: "backlog", Due: "2026-09-10", Deps: []string{parked.ID}}) //nolint:errcheck // asserted via lint below
+	dep, _ := a.Add("the input", AddOpts{Lane: "ready", Due: "2026-09-15"})
+	task, _ := a.Add("the work", AddOpts{Lane: "backlog", Due: "2026-09-10", Deps: []string{dep.ID}})
+	parked, _ := a.Add("parked input", AddOpts{Lane: "icebox", Due: "2026-09-30"})
+	a.Add("waits on a parked date", AddOpts{Lane: "backlog", Due: "2026-09-10", Deps: []string{parked.ID}}) //nolint:errcheck // asserted via lint below
 
 	ps, err := a.Lint()
 	if err != nil {

@@ -20,8 +20,8 @@ func laneCount(s Stats, lane string) int {
 func TestStatsDistribution(t *testing.T) {
 	a := newApp()
 	a.Add("t1", AddOpts{Labels: []string{"cli", "bug"}})
-	a.Add("t2", AddOpts{Status: "backlog", Labels: []string{"cli"}})
-	a.Add("t3", AddOpts{Status: "backlog"})
+	a.Add("t2", AddOpts{Lane: "backlog", Labels: []string{"cli"}})
+	a.Add("t3", AddOpts{Lane: "backlog"})
 
 	s, err := a.Stats(QueryOpts{})
 	if err != nil {
@@ -77,14 +77,14 @@ func TestStatsTiesSortByKey(t *testing.T) {
 func TestStatsScopeFilter(t *testing.T) {
 	a := newApp()
 	a.Add("t1", AddOpts{Labels: []string{"cli"}})
-	a.Add("t2", AddOpts{Status: "backlog"})
+	a.Add("t2", AddOpts{Lane: "backlog"})
 
-	s, err := a.Stats(QueryOpts{Status: "backlog"})
+	s, err := a.Stats(QueryOpts{Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Total != 1 || laneCount(s, "backlog") != 1 || laneCount(s, "inbox") != 0 {
-		t.Errorf("status scope should aggregate only backlog, got %+v", s)
+		t.Errorf("lane scope should aggregate only backlog, got %+v", s)
 	}
 }
 
@@ -106,8 +106,8 @@ func TestStatsEmptyBoard(t *testing.T) {
 func TestStatsUnknownLaneFilterFailsFast(t *testing.T) {
 	a := newApp()
 	a.Add("t1", AddOpts{})
-	if _, err := a.Stats(QueryOpts{Status: "ghost"}); core.AsError(err) == nil || core.AsError(err).Code != core.CodeValidation {
-		t.Fatalf("an unknown -s lane should fail fast (exit 2), got %v", err)
+	if _, err := a.Stats(QueryOpts{Lane: "ghost"}); core.AsError(err) == nil || core.AsError(err).Code != core.CodeValidation {
+		t.Fatalf("an unknown --lane lane should fail fast (exit 2), got %v", err)
 	}
 }
 
@@ -120,11 +120,11 @@ func seedTimedTask(t *testing.T, a *App, id string, created, updated time.Time, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := "ready"
+	lane := "ready"
 	if closed != nil {
-		status = "done"
+		lane = "done"
 	}
-	idx.Add(core.Task{ID: id, Title: id, Status: status, Priority: 100,
+	idx.Add(core.Task{ID: id, Title: id, Lane: lane, Priority: 100,
 		Created: created, Updated: updated, Closed: closed,
 		Repos: repos, Body: core.BodyPath(id)})
 	if err := a.Store.Save(idx); err != nil {
@@ -278,13 +278,13 @@ func TestStatsDraftsCountedUnderRepoScope(t *testing.T) {
 	}
 }
 
-// The non-repo filters still bind the draft count: -s and -l apply (brief has
-// no -s/-l, which is the only reason its fresh QueryOpts is correct there).
+// The non-repo filters still bind the draft count: --lane and -l apply (brief has
+// no --lane/-l, which is the only reason its fresh QueryOpts is correct there).
 func TestStatsDraftsHonorStatusAndLabel(t *testing.T) {
 	a := newApp()
 	a.Add("scoped", AddOpts{Repos: []string{"me/demo"}})
 	a.Add("draft bug", AddOpts{Labels: []string{"bug"}})
-	a.Add("draft chore", AddOpts{Status: "backlog", Labels: []string{"chore"}})
+	a.Add("draft chore", AddOpts{Lane: "backlog", Labels: []string{"chore"}})
 
 	s, err := a.Stats(QueryOpts{ScopeRepo: "me/demo", Label: "bug"})
 	if err != nil {
@@ -293,12 +293,12 @@ func TestStatsDraftsHonorStatusAndLabel(t *testing.T) {
 	if s.Drafts != 1 {
 		t.Errorf("drafts = %d, want 1 (-l must bind the draft count)", s.Drafts)
 	}
-	s, err = a.Stats(QueryOpts{ScopeRepo: "me/demo", Status: "backlog"})
+	s, err = a.Stats(QueryOpts{ScopeRepo: "me/demo", Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Drafts != 1 {
-		t.Errorf("drafts = %d, want 1 (-s must bind the draft count)", s.Drafts)
+		t.Errorf("drafts = %d, want 1 (--lane must bind the draft count)", s.Drafts)
 	}
 	if s.Total != 0 {
 		t.Errorf("total = %d, want 0 (the scoped task is not in backlog)", s.Total)

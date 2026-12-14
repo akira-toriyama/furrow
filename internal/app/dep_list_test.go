@@ -21,7 +21,7 @@ func TestDepListBothDirections(t *testing.T) {
 		t.Errorf("subject wrong: %+v", res)
 	}
 	if len(res.DependsOn) != 1 || res.DependsOn[0].ID != base.ID ||
-		res.DependsOn[0].Title != "base task" || res.DependsOn[0].Status != "inbox" {
+		res.DependsOn[0].Title != "base task" || res.DependsOn[0].Lane != "inbox" {
 		t.Errorf("depends_on should resolve base, got %+v", res.DependsOn)
 	}
 	// blocks (reverse): top waits on mid.
@@ -76,7 +76,7 @@ func TestDepListDanglingDepResolvesToIDOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(res.DependsOn) != 1 || res.DependsOn[0].ID != "t-ghost" ||
-		res.DependsOn[0].Title != "" || res.DependsOn[0].Status != "" {
+		res.DependsOn[0].Title != "" || res.DependsOn[0].Lane != "" {
 		t.Errorf("a dangling dep should resolve to the id alone, got %+v", res.DependsOn)
 	}
 }

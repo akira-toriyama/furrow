@@ -85,7 +85,7 @@ func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 	}{
 		{"done", func(id string) []string { return []string{"done", id} }},
 		{"move to done", func(id string) []string { return []string{"move", id, "done"} }},
-		{"set -s done", func(id string) []string { return []string{"set", id, "-s", "done"} }},
+		{"set --lane done", func(id string) []string { return []string{"set", id, "--lane", "done"} }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initStore(t)
@@ -97,7 +97,7 @@ func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 				HandedOnTo *struct {
 					ID     string `json:"id"`
 					Title  string `json:"title"`
-					Status string `json:"status"`
+					Status string `json:"lane"`
 				} `json:"handed_on_to"`
 			}
 			if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
@@ -144,7 +144,7 @@ func TestShowHandedOnToIsConfirmedByTheBodyNotTheInstant(t *testing.T) {
 		close func(ids ...string) []string
 	}{
 		{"done", func(ids ...string) []string { return append([]string{"done"}, ids...) }},
-		{"set -s done", func(ids ...string) []string { return append(append([]string{"set"}, ids...), "-s", "done") }},
+		{"set --lane done", func(ids ...string) []string { return append(append([]string{"set"}, ids...), "--lane", "done") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initStore(t)

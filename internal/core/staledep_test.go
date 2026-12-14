@@ -27,8 +27,8 @@ func TestStaleDepProblems(t *testing.T) {
 		{
 			name: "done dep closed after the epic's last update warns",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-done"}, Updated: tm(1)},
-				{ID: "slice-done", Status: "done", Closed: ptm(3)},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-done"}, Updated: tm(1)},
+				{ID: "slice-done", Lane: "done", Closed: ptm(3)},
 			},
 			wantN:   1,
 			wantIDs: []string{"epic"},
@@ -36,49 +36,49 @@ func TestStaleDepProblems(t *testing.T) {
 		{
 			name: "done dep closed before the epic's last update is already reconciled",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-done"}, Updated: tm(5)},
-				{ID: "slice-done", Status: "done", Closed: ptm(3)},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-done"}, Updated: tm(5)},
+				{ID: "slice-done", Lane: "done", Closed: ptm(3)},
 			},
 			wantN: 0,
 		},
 		{
 			name: "dep closed exactly at the epic's update is reconciled (not strictly after)",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-done"}, Updated: tm(3)},
-				{ID: "slice-done", Status: "done", Closed: ptm(3)},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-done"}, Updated: tm(3)},
+				{ID: "slice-done", Lane: "done", Closed: ptm(3)},
 			},
 			wantN: 0,
 		},
 		{
 			name: "dep not in the done lane does not warn",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-open"}, Updated: tm(1)},
-				{ID: "slice-open", Status: "in-progress"},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-open"}, Updated: tm(1)},
+				{ID: "slice-open", Lane: "in-progress"},
 			},
 			wantN: 0,
 		},
 		{
 			name: "a terminal task is never its own reconcile subject",
 			tasks: []Task{
-				{ID: "epic", Status: "done", Deps: []string{"slice-done"}, Updated: tm(1)},
-				{ID: "slice-done", Status: "done", Closed: ptm(3)},
+				{ID: "epic", Lane: "done", Deps: []string{"slice-done"}, Updated: tm(1)},
+				{ID: "slice-done", Lane: "done", Closed: ptm(3)},
 			},
 			wantN: 0,
 		},
 		{
 			name: "a done dep with no Closed stamp is skipped (no gap to measure)",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-done"}, Updated: tm(1)},
-				{ID: "slice-done", Status: "done", Closed: nil},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-done"}, Updated: tm(1)},
+				{ID: "slice-done", Lane: "done", Closed: nil},
 			},
 			wantN: 0,
 		},
 		{
 			name: "each stale done dep warns once (per-dep, like Validate)",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"slice-done", "slice-two"}, Updated: tm(1)},
-				{ID: "slice-done", Status: "done", Closed: ptm(3)},
-				{ID: "slice-two", Status: "done", Closed: ptm(4)},
+				{ID: "epic", Lane: "backlog", Deps: []string{"slice-done", "slice-two"}, Updated: tm(1)},
+				{ID: "slice-done", Lane: "done", Closed: ptm(3)},
+				{ID: "slice-two", Lane: "done", Closed: ptm(4)},
 			},
 			wantN:   2,
 			wantIDs: []string{"epic", "epic"},
@@ -86,7 +86,7 @@ func TestStaleDepProblems(t *testing.T) {
 		{
 			name: "an unknown dep contributes no warn",
 			tasks: []Task{
-				{ID: "epic", Status: "backlog", Deps: []string{"ghost"}, Updated: tm(1)},
+				{ID: "epic", Lane: "backlog", Deps: []string{"ghost"}, Updated: tm(1)},
 			},
 			wantN: 0,
 		},
@@ -100,7 +100,7 @@ func TestStaleDepProblems(t *testing.T) {
 				dIDs[k] = v
 			}
 			for _, tk := range c.tasks {
-				if tk.Status == "done" {
+				if tk.Lane == "done" {
 					dIDs[tk.ID] = true
 				}
 			}
@@ -129,8 +129,8 @@ func TestStaleDepProblemsMessageNamesTheDep(t *testing.T) {
 	terminal := map[string]bool{"done": true}
 	doneIDs := map[string]bool{"t-slice": true}
 	idx := &Index{Tasks: []Task{
-		{ID: "t-epic", Status: "backlog", Deps: []string{"t-slice"}, Updated: tm(1)},
-		{ID: "t-slice", Status: "done", Closed: ptm(2)},
+		{ID: "t-epic", Lane: "backlog", Deps: []string{"t-slice"}, Updated: tm(1)},
+		{ID: "t-slice", Lane: "done", Closed: ptm(2)},
 	}}
 	ps := StaleDepProblems(idx, terminal, doneIDs)
 	if len(ps) != 1 {

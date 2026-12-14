@@ -105,14 +105,14 @@ func TestTreeKeepsUnfiledTasks(t *testing.T) {
 func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "box", EpicAddOpts{})
-	mustAdd(t, a, "m1", AddOpts{Epic: box, Status: "ready"})
-	m2 := mustAdd(t, a, "m2", AddOpts{Epic: box, Status: "ready"})
-	mustAdd(t, a, "m3", AddOpts{Epic: box, Status: "ready"})
+	mustAdd(t, a, "m1", AddOpts{Epic: box, Lane: "ready"})
+	m2 := mustAdd(t, a, "m2", AddOpts{Epic: box, Lane: "ready"})
+	mustAdd(t, a, "m3", AddOpts{Epic: box, Lane: "ready"})
 	if _, err := a.Done(m2.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	groups, err := a.Tree(QueryOpts{Status: "ready"}, "")
+	groups, err := a.Tree(QueryOpts{Lane: "ready"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,17 +134,17 @@ func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 // in a box next does not read is a box waiting its turn.
 func TestTreeStuck(t *testing.T) {
 	a := newApp()
-	gate := mustAdd(t, a, "gate", AddOpts{Status: "backlog"}) // backlog is not a next lane
+	gate := mustAdd(t, a, "gate", AddOpts{Lane: "backlog"}) // backlog is not a next lane
 	stuck := mustEpic(t, a, "stuck box", EpicAddOpts{Repos: []string{"o/s"}})
-	mustAdd(t, a, "blocked member", AddOpts{Epic: stuck, Status: "ready", Deps: []string{gate.ID}})
+	mustAdd(t, a, "blocked member", AddOpts{Epic: stuck, Lane: "ready", Deps: []string{gate.ID}})
 	mustActivate(t, a, stuck)
 	parked := mustEpic(t, a, "parked box", EpicAddOpts{Repos: []string{"o/p"}})
-	mustAdd(t, a, "blocked member", AddOpts{Epic: parked, Status: "ready", Deps: []string{gate.ID}})
+	mustAdd(t, a, "blocked member", AddOpts{Epic: parked, Lane: "ready", Deps: []string{gate.ID}})
 
 	// Active too: without that, "not read by next" alone would explain the
 	// missing flag and the actionable member would be untested.
 	live := mustEpic(t, a, "live box", EpicAddOpts{Repos: []string{"o/l"}})
-	mustAdd(t, a, "ready member", AddOpts{Epic: live, Status: "ready"})
+	mustAdd(t, a, "ready member", AddOpts{Epic: live, Lane: "ready"})
 	mustActivate(t, a, live)
 
 	empty := mustEpic(t, a, "empty box", EpicAddOpts{})
@@ -232,8 +232,8 @@ func TestTreeStarIsNotEpicScoped(t *testing.T) {
 	active := mustEpic(t, a, "active box", EpicAddOpts{Repos: []string{"o/r"}})
 	other := mustEpic(t, a, "other box", EpicAddOpts{})
 	mustActivate(t, a, active)
-	mustAdd(t, a, "in active", AddOpts{Epic: active, Status: "ready"})
-	mustAdd(t, a, "in other", AddOpts{Epic: other, Status: "ready"})
+	mustAdd(t, a, "in active", AddOpts{Epic: active, Lane: "ready"})
+	mustAdd(t, a, "in other", AddOpts{Epic: other, Lane: "ready"})
 
 	groups, err := a.Tree(QueryOpts{}, "")
 	if err != nil {

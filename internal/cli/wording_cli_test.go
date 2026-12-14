@@ -28,7 +28,7 @@ func TestCLIHelpNamesRealFlags(t *testing.T) {
 // --yes confirms), not cobra's "requires at least 1 arg(s)".
 func TestCLIYesWithoutSelectionIsTheGuardsRefusal(t *testing.T) {
 	initStore(t)
-	for _, args := range [][]string{{"done", "--yes"}, {"move", "ready", "--yes"}, {"set", "--yes", "-s", "ready"}} {
+	for _, args := range [][]string{{"done", "--yes"}, {"move", "ready", "--yes"}, {"set", "--yes", "--lane", "ready"}} {
 		fe, _ := runErr(t, args...)
 		if fe == nil || fe.Code != 2 {
 			t.Fatalf("%v: want exit 2, got %+v", args, fe)

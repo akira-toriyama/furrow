@@ -46,7 +46,7 @@ func ruleOf(t *testing.T, id string) (rule, lane string) {
 	out := mustRun(t, "--json", "show", id, "--no-body")
 	var rows []struct {
 		Repeat string `json:"repeat"`
-		Status string `json:"status"`
+		Status string `json:"lane"`
 	}
 	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 {
 		t.Fatalf("show %s --json: %v\n%s", id, err, out)
@@ -161,7 +161,7 @@ func TestSetRepeatRefusesARuleAboveTheLiveCarrier(t *testing.T) {
 				mustRun(t, "move", pred, "inbox")
 				return pred, next
 			},
-			set:      func(pred string) []string { return []string{"set", pred, "--repeat", "weekly", "-s", "done"} },
+			set:      func(pred string) []string { return []string{"set", pred, "--repeat", "weekly", "--lane", "done"} },
 			rule:     "weekly",
 			offersRm: true,
 		},
@@ -222,7 +222,7 @@ func TestSetRepeatForkRefusalIsAllOrNothing(t *testing.T) {
 		next := mintedBy(t, "done", pred)[0]
 		mustRun(t, "move", pred, "inbox")
 
-		fe, _ := runErr(t, "set", next, pred, "--repeat", "weekly", "-s", "done")
+		fe, _ := runErr(t, "set", next, pred, "--repeat", "weekly", "--lane", "done")
 		wantForkRefusal(t, fe, next, "weekly", true)
 		wantCarriers(t, next)
 		for _, id := range []string{pred, next} {
@@ -292,7 +292,7 @@ func TestSetRepeatBindsOnceNoLiveCarrierRunsBelow(t *testing.T) {
 
 // A selection's preview must not promise the write --yes refuses: the row
 // above a live carrier is marked, the count says nothing will be written, and
-// a `-s done` riding along promises no occurrence.
+// a `--lane done` riding along promises no occurrence.
 func TestSetRepeatPreviewMarksTheRowAboveALiveCarrier(t *testing.T) {
 	initStore(t)
 	pred := addSeries(t, "chore")
@@ -324,7 +324,7 @@ func TestSetRepeatPreviewMarksTheRowAboveALiveCarrier(t *testing.T) {
 		t.Errorf("preview refused = %v, want [%s]", p.Refused, pred)
 	}
 
-	closing := []string{"set", "-q", "has:due", "--repeat", "weekly", "-s", "done"}
+	closing := []string{"set", "-q", "has:due", "--repeat", "weekly", "--lane", "done"}
 	if out := mustRun(t, closing...); strings.Contains(out, tagWillRepeat) || strings.Contains(out, tagWillComplete) {
 		t.Errorf("preview promises a series step of a write --yes refuses:\n%s", out)
 	}
@@ -546,8 +546,8 @@ func TestSetRepeatRefusesTwoRowsOfOneSeriesInOneWrite(t *testing.T) {
 		name string
 		args func(pred, next string) []string
 	}{
-		{"predecessor first, closing", func(p, n string) []string { return []string{"set", p, n, "--repeat", "weekly", "-s", "done"} }},
-		{"occurrence first, closing", func(p, n string) []string { return []string{"set", n, p, "--repeat", "weekly", "-s", "done"} }},
+		{"predecessor first, closing", func(p, n string) []string { return []string{"set", p, n, "--repeat", "weekly", "--lane", "done"} }},
+		{"occurrence first, closing", func(p, n string) []string { return []string{"set", n, p, "--repeat", "weekly", "--lane", "done"} }},
 		{"bound and left open", func(p, n string) []string { return []string{"set", p, n, "--repeat", "weekly"} }},
 		{"a selection applied with --yes", func(string, string) []string {
 			return []string{"set", "-q", "has:due", "--repeat", "weekly", "--yes"}

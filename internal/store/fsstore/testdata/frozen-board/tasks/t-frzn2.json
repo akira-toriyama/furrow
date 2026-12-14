@@ -1,7 +1,7 @@
 {
   "id": "t-frzn2",
   "title": "a draft with nothing set — the minimal shard",
-  "status": "inbox",
+  "lane": "inbox",
   "priority": 110,
   "labels": [],
   "repos": [],

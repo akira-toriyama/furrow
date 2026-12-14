@@ -21,14 +21,14 @@ import (
 func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "demo box", "-r", "o/r")
-	upstream := addTask(t, "upstream A", "-r", "o/r", "-s", "icebox")
+	upstream := addTask(t, "upstream A", "-r", "o/r", "--lane", "icebox")
 	settled := addTask(t, "settled B", "-r", "o/r")
 	subject := addTask(t, "downstream C", "-r", "o/r", "-e", box)
 
 	if out, code := run(t, "dep", subject, upstream, settled); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
-	if out, code := run(t, "set", settled, "-s", "done"); code != 0 {
+	if out, code := run(t, "set", settled, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
 	}
 
@@ -113,8 +113,8 @@ func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 // the JSON side of the one read that gives a whole task.
 func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 	initStore(t)
-	upstream := addTask(t, "upstream", "-r", "o/r", "-s", "icebox")
-	subject := addTask(t, "downstream", "-r", "o/r", "-s", "ready")
+	upstream := addTask(t, "upstream", "-r", "o/r", "--lane", "icebox")
+	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready")
 	if out, code := run(t, "dep", subject, upstream); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
@@ -165,7 +165,7 @@ func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 
 	// A task with no deps carries blocked_by [] — never null, the house rule
 	// every other view's derived-facts slice already follows.
-	clean := addTask(t, "clean", "-r", "o/r", "-s", "ready")
+	clean := addTask(t, "clean", "-r", "o/r", "--lane", "ready")
 	out, _ := run(t, "--json", "show", clean, "--no-body")
 	if !strings.Contains(out, `"blocked_by": []`) {
 		t.Errorf("blocked_by must be [] not null:\n%s", out)
@@ -184,7 +184,7 @@ func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
 	initStore(t)
 	subject := addTask(t, "downstream", "-r", "o/r")
 	real := addTask(t, "upstream", "-r", "o/r")
-	if out, code := run(t, "set", real, "-s", "done"); code != 0 {
+	if out, code := run(t, "set", real, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "archive", real, "--yes"); code != 0 {
@@ -221,14 +221,14 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	if out, code := run(t, "dep", retired, hotDep); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
-	if out, code := run(t, "set", retired, "-s", "done"); code != 0 {
+	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "archive", retired, "--yes"); code != 0 {
 		t.Fatalf("archive exit %d:\n%s", code, out)
 	}
 	// The dep stays hot AND becomes done — the shape that split the two reads.
-	if out, code := run(t, "set", hotDep, "-s", "done"); code != 0 {
+	if out, code := run(t, "set", hotDep, "--lane", "done"); code != 0 {
 		t.Fatalf("set dep done exit %d:\n%s", code, out)
 	}
 
@@ -296,7 +296,7 @@ func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	if out, code := run(t, "epic", "activate", box); code != 0 {
 		t.Fatalf("epic activate exit %d:\n%s", code, out)
 	}
-	addTask(t, "pick me", "-r", "o/r", "-s", "ready", "-e", box)
+	addTask(t, "pick me", "-r", "o/r", "--lane", "ready", "-e", box)
 
 	out, code := run(t, "--json", "brief")
 	if code != 0 {
@@ -329,7 +329,7 @@ func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "shipped box", "-r", "o/r")
 	retired := addTask(t, "retired member", "-r", "o/r", "-e", box)
-	if out, code := run(t, "set", retired, "-s", "done"); code != 0 {
+	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "archive", retired, "--yes"); code != 0 {
@@ -406,7 +406,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 	if out, code := run(t, "dep", subject, settled, pending); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
-	if out, code := run(t, "set", settled, "-s", "shipped"); code != 0 {
+	if out, code := run(t, "set", settled, "--lane", "shipped"); code != 0 {
 		t.Fatalf("set shipped exit %d:\n%s", code, out)
 	}
 
@@ -430,7 +430,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 	initStore(t)
 	dep := addTask(t, "dep", "-r", "o/r")
-	subject := addTask(t, "subject", "-r", "o/r", "-s", "ready")
+	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready")
 	if out, code := run(t, "dep", subject, dep); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}

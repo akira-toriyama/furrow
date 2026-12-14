@@ -23,7 +23,7 @@ func noopSeed(t *testing.T) (*App, string, string) {
 		t.Fatal(err)
 	}
 	tk, err := a.Add("seed", AddOpts{
-		Status: "ready", Labels: []string{"keep"}, Repos: []string{"me/x"},
+		Lane: "ready", Labels: []string{"keep"}, Repos: []string{"me/x"},
 		Refs: []string{"a.go:1"}, Deps: []string{dep.ID},
 		Value: ptr(3), Effort: ptr(2),
 	})
@@ -64,7 +64,7 @@ func TestNoOpMutationsLeaveUpdatedAlone(t *testing.T) {
 		}},
 		{name: "set with the values it already has", edit: func(a *App, id, _ string) error {
 			ready := "ready"
-			_, _, _, err := a.Set(id, SetOpts{Status: &ready, Value: ptr(3), Effort: ptr(2)})
+			_, _, _, err := a.Set(id, SetOpts{Lane: &ready, Value: ptr(3), Effort: ptr(2)})
 			return err
 		}},
 		{name: "label --add one it already carries", edit: func(a *App, id, _ string) error {
@@ -180,11 +180,11 @@ func TestRealMutationsStampUpdated(t *testing.T) {
 // instant (the single Save is the point; so is the single clock read).
 func TestMoveManyStampsOnlyWhatMoved(t *testing.T) {
 	a := newApp()
-	stay, err := a.Add("already there", AddOpts{Status: "ready"})
+	stay, err := a.Add("already there", AddOpts{Lane: "ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	moves, err := a.Add("will move", AddOpts{Status: "backlog"})
+	moves, err := a.Add("will move", AddOpts{Lane: "backlog"})
 	if err != nil {
 		t.Fatal(err)
 	}

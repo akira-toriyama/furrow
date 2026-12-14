@@ -103,8 +103,8 @@ func changedFields(before, after *core.Task) []string {
 	if before == nil {
 		return ch
 	}
-	if before.Status != after.Status {
-		ch = append(ch, "status")
+	if before.Lane != after.Lane {
+		ch = append(ch, "lane")
 	}
 	if before.Priority != after.Priority {
 		ch = append(ch, "priority")

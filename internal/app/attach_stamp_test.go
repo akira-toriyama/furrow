@@ -10,7 +10,7 @@ import (
 // staleness clock — t-jg8x), and a line already present stamps nothing.
 func TestAttachAndBodyAppendStampUpdatedOnceAndIdempotently(t *testing.T) {
 	a, clk := newAppWith()
-	tk, err := a.Add("bug", AddOpts{Status: "ready"})
+	tk, err := a.Add("bug", AddOpts{Lane: "ready"})
 	if err != nil {
 		t.Fatal(err)
 	}

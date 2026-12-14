@@ -13,9 +13,9 @@ import (
 // Candidates — CLAUDE.md tells agents to branch on that array and never regex
 // the prose, so a gate that omits it is a silent contract break, not a cosmetic
 // one. Before this test, the closed-vocabulary gate had no coverage at all and
-// AddMany rebuilt both messages with Validationf, so `add --stdin -s ghots`
+// AddMany rebuilt both messages with Validationf, so `add --stdin --lane ghots`
 // exited 2
-// with NO candidates while `add -s ghots` had them (the bulk-vs-single
+// with NO candidates while `add --lane ghots` had them (the bulk-vs-single
 // divergence class of t-adx9 / t-ek9y, this time in the error shape).
 func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 	lanes := []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"}
@@ -34,8 +34,8 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 		inMsg  string // a substring the message must keep (bulk gates say WHICH spec)
 	}{
 		{
-			name: "add --status",
-			call: func(a *App) error { _, err := a.Add("x", AddOpts{Status: "ghots"}); return err },
+			name: "add --lane",
+			call: func(a *App) error { _, err := a.Add("x", AddOpts{Lane: "ghots"}); return err },
 			want: lanes,
 		},
 		{
@@ -44,9 +44,9 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 			wantFn: seedEpic,
 		},
 		{
-			name: "add --stdin --status",
+			name: "add --stdin --lane",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Status: "ghots"}, Line: 1}}, "--stdin")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Lane: "ghots"}, Line: 1}}, "--stdin")
 				return err
 			},
 			want:  lanes,
@@ -75,8 +75,8 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 			wantFn: seedEpic,
 		},
 		{
-			name: "ls -s",
-			call: func(a *App) error { _, err := a.List(QueryOpts{Status: "ghots"}); return err },
+			name: "ls --lane",
+			call: func(a *App) error { _, err := a.List(QueryOpts{Lane: "ghots"}); return err },
 			want: lanes,
 		},
 		{

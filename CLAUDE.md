@@ -166,9 +166,10 @@ the schema const and `docs/schema/`; new fields go at the **END** of the struct
 (an old binary re-emits unknown keys last).
 
 **The version gate is two-sided, and `core.SchemaVersion` is what THIS BINARY
-writes — not what the board declares.** `core.CheckSchemaVersion` is the READ
-gate (a NEWER board: `schema-too-new`), `core.CheckWritable` the WRITE gate (an
-OLDER board is READ-ONLY: `schema-upgrade-required`) — docs/architecture.md's
+writes — not what the board declares.** A NEWER board is `schema-too-new`
+(`core.CheckSchemaVersion`); an OLDER one is `schema-upgrade-required` for reads
+(`core.CheckReadable`) and writes (`core.CheckWritable`) alike, and no code
+reads a layout this binary does not write — docs/architecture.md's
 "two-sided version gate". So **an ordinary write never touches `meta.json`'s
 `schema_version`** (`fsstore.Save` stamps only a fresh, empty store);
 `scripts/check-schema-write-guard.sh` greps that back into place (the
@@ -176,7 +177,7 @@ OLDER board is READ-ONLY: `schema-upgrade-required`) — docs/architecture.md's
 upgrade`**, a **flag day** whose order (release, bump every pin, THEN upgrade)
 is docs/architecture.md's "`furrow upgrade`" section — run it on the `projects`
 board AND on `akira-toriyama/furrow-usage-example` (README links it as the
-worked example; a stale one is read-only for the reader who follows the link).
+worked example; a stale one refuses the reader who follows the link).
 That repo was named `furrow-test` until 2026-12-12.
 
 ## Conventions

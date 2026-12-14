@@ -8,8 +8,8 @@ import (
 
 func TestShowBacklinks(t *testing.T) {
 	initStore(t)
-	target := addTask(t, "target task", "-s", "ready")
-	mentioner := addTask(t, "the mentioner", "-s", "ready", "--body", "blocks [["+target+"]]")
+	target := addTask(t, "target task", "--lane", "ready")
+	mentioner := addTask(t, "the mentioner", "--lane", "ready", "--body", "blocks [["+target+"]]")
 
 	out, code := run(t, "show", target, "--backlinks")
 	if code != 0 {
@@ -32,7 +32,7 @@ func TestShowBacklinks(t *testing.T) {
 		MentionedBy []struct {
 			ID     string `json:"id"`
 			Title  string `json:"title"`
-			Status string `json:"status"`
+			Status string `json:"lane"`
 		} `json:"mentioned_by"`
 	}
 	if err := json.Unmarshal([]byte(out), &arr); err != nil {

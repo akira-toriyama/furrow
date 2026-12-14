@@ -130,7 +130,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if t.Version == core.SchemaVersion {
 			continue
 		}
-		idx, err := t.Store.Load()
+		idx, err := t.Store.ForUpgrade().Load()
 		if err != nil {
 			return nil, err
 		}
@@ -190,11 +190,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // changes about what a shard SAYS is done here, on the loaded index, before
 // anything is written — so the preview reports the board the apply will write.
 //
-// It is empty at the bump itself: v13 is furrow v11's layout, and each v11
-// change that moves a shard's shape adds its step here in the same pull
+// v13 is furrow v11's layout, and each v11 change that moves a shard's shape
+// adds its step here in the same pull
 // request (a key v13 no longer has arrives parked in the record's extras —
 // the passthrough — and is consumed by name in core, which owns extras; an
-// epic or repo step loads those records beside the index, before any write).
+// epic or repo step loads those records beside the index, before any write,
+// through the same Store.ForUpgrade view — every other load refuses a board
+// below this layout).
 // Every step must be a no-op on a shard already in the v13 shape. A step that
 // writes a body goes through App.saveBody on the hot store: `furrow sync`
 // commits a tracked body only when the body journal names it (t-gqe6).
@@ -203,7 +205,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // testdata/board-v12 is a board a v12 furrow wrote, and upgrading it must give
 // fsstore's frozen board byte for byte. Its doc comment has the recipe for
 // moving both.
-func convertV13(_ *core.Index) {}
+//
+// Steps so far: each task's own (core.Task.ConvertV13 — `status` -> `lane`).
+func convertV13(idx *core.Index) {
+	for i := range idx.Tasks {
+		idx.Tasks[i].ConvertV13()
+	}
+}
 
 // inStore completes a store-relative shard path in err for the archive store
 // (`archive/epics/…`, lint's spelling); the hot store's is already whole.

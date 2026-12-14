@@ -14,7 +14,7 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
 	const shard = `{
   "id": "t-k3m9p",
   "title": "水やり",
-  "status": "inbox",
+  "lane": "inbox",
   "priority": 100,
   "labels": [],
   "repos": [],
@@ -64,7 +64,7 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
 // pins the reason.
 func TestANonRepeatingShardCarriesNeitherKey(t *testing.T) {
 	out, err := MarshalTask(&Task{
-		ID: "t-k3m9p", Title: "x", Status: "inbox", Priority: 100,
+		ID: "t-k3m9p", Title: "x", Lane: "inbox", Priority: 100,
 		Body: BodyPath("t-k3m9p"),
 	})
 	if err != nil {

@@ -16,15 +16,15 @@ func TestRespaceIsGuardedForTheNeighboursItRewrites(t *testing.T) {
 	// while the fixture is built.
 	seed := NewWithStore(a.Store, a.Cfg, a.Clock)
 	p100, p101 := 100, 101
-	anchor, err := seed.Add("anchor", AddOpts{Status: "ready", Repos: []string{"o/other"}, Priority: &p100})
+	anchor, err := seed.Add("anchor", AddOpts{Lane: "ready", Repos: []string{"o/other"}, Priority: &p100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	busy, err := seed.Add("held by the occupant", AddOpts{Status: "ready", Repos: []string{"o/glyph"}, Priority: &p101})
+	busy, err := seed.Add("held by the occupant", AddOpts{Lane: "ready", Repos: []string{"o/glyph"}, Priority: &p101})
 	if err != nil {
 		t.Fatal(err)
 	}
-	mover, err := seed.Add("mover", AddOpts{Status: "ready", Repos: []string{"o/other"}})
+	mover, err := seed.Add("mover", AddOpts{Lane: "ready", Repos: []string{"o/other"}})
 	if err != nil {
 		t.Fatal(err)
 	}

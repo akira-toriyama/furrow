@@ -9,7 +9,7 @@ import (
 
 // The occurrence a close mints is created at the instant its predecessor is
 // closed, on every close path: `show` finds the occurrence by that equality.
-// `set -s done` read the clock a second time for the occurrence, so under a
+// `set --lane done` read the clock a second time for the occurrence, so under a
 // clock that advances between reads its created ran ahead of the closed stamp
 // (by one read on a single id, by one more per id in a batch).
 func TestACloseMintsTheOccurrenceAtItsClosedInstant(t *testing.T) {
@@ -28,12 +28,12 @@ func TestACloseMintsTheOccurrenceAtItsClosedInstant(t *testing.T) {
 			tk, rep, err := a.moveOne(ids[0], a.Cfg.DoneLane)
 			return []*core.Task{tk}, []*RepeatReport{rep}, err
 		}, 1},
-		{"set -s done", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
-			tk, _, rep, err := a.Set(ids[0], SetOpts{Status: &a.Cfg.DoneLane})
+		{"set --lane done", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
+			tk, _, rep, err := a.Set(ids[0], SetOpts{Lane: &a.Cfg.DoneLane})
 			return []*core.Task{tk}, []*RepeatReport{rep}, err
 		}, 1},
-		{"set -s done over two ids", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
-			return a.SetMany(ids, SetOpts{Status: &a.Cfg.DoneLane})
+		{"set --lane done over two ids", func(a *App, ids []string) ([]*core.Task, []*RepeatReport, error) {
+			return a.SetMany(ids, SetOpts{Lane: &a.Cfg.DoneLane})
 		}, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {

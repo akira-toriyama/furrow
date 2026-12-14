@@ -26,8 +26,8 @@ type statsJSON struct {
 func TestStatsJSONShape(t *testing.T) {
 	initStore(t)
 	addTask(t, "one", "-l", "cli")
-	addTask(t, "two", "-l", "cli", "-s", "backlog")
-	addTask(t, "three", "-s", "backlog")
+	addTask(t, "two", "-l", "cli", "--lane", "backlog")
+	addTask(t, "three", "--lane", "backlog")
 
 	out, code := run(t, "--json", "stats")
 	if code != 0 {
@@ -93,8 +93,8 @@ func TestStatsUnknownLaneExit2(t *testing.T) {
 	initStore(t)
 	addTask(t, "one")
 
-	_, code := run(t, "stats", "-s", "ghost")
+	_, code := run(t, "stats", "--lane", "ghost")
 	if code != 2 {
-		t.Fatalf("an unknown -s lane should exit 2, got %d", code)
+		t.Fatalf("an unknown --lane lane should exit 2, got %d", code)
 	}
 }

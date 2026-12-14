@@ -51,7 +51,7 @@ func closeBoard(t *testing.T) map[string]string {
 func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 	done := []string{"done", "-q", "SEL"}
 	set := func(flags ...string) []string {
-		return append([]string{"set", "-q", "SEL", "-s", "done"}, flags...)
+		return append([]string{"set", "-q", "SEL", "--lane", "done"}, flags...)
 	}
 	cases := []struct {
 		name string
@@ -74,10 +74,10 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 		},
 		{"move: to another lane", []string{"weekly", "last"}, []string{"move", "-q", "SEL", "ready"}, nil, 0},
 		{
-			"set: -s done", []string{"weekly", "last", "plain"}, set(),
+			"set: --lane done", []string{"weekly", "last", "plain"}, set(),
 			map[string]string{"weekly": "repeat", "last": "complete"}, 0,
 		},
-		{"set: -s another lane", []string{"weekly"}, []string{"set", "-q", "SEL", "-s", "ready"}, nil, 0},
+		{"set: --lane another lane", []string{"weekly"}, []string{"set", "-q", "SEL", "--lane", "ready"}, nil, 0},
 		{"set: no lane", []string{"weekly"}, []string{"set", "-q", "SEL", "--value", "3"}, nil, 0},
 		{"set: --clear-repeat ends the series unminted", []string{"weekly", "last"}, set("--clear-repeat"), nil, 0},
 		{"set: --clear-due --clear-repeat", []string{"weekly"}, set("--clear-due", "--clear-repeat"), nil, 0},
@@ -199,7 +199,7 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 // the selection makes --yes refuse the write, nothing is written and nothing
 // minted, so NO row carries a tag and `series` is absent; the refusing row is
 // tagged `refused` and nothing else. The preview used to skip that row and
-// keep the others' answers: `set -s done --repeat "daily until <day>"` over a
+// keep the others' answers: `set --lane done --repeat "daily until <day>"` over a
 // row due after that day tagged its neighbour with a series outcome, and
 // --yes exited 2.
 //
@@ -218,13 +218,13 @@ func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 		{"set: a rule one row cannot take", func(t *testing.T) []string {
 			late := addTask(t, "late", "--due", "2026-11-20", "--repeat", "daily")
 			ahead := addTask(t, "ahead", "--due", "2026-11-30", "--repeat", "daily")
-			return []string{"set", "-q", "id:" + late + "," + ahead, "-s", "done", "--repeat", "daily until 2026-11-29"}
+			return []string{"set", "-q", "id:" + late + "," + ahead, "--lane", "done", "--repeat", "daily until 2026-11-29"}
 		}},
 		{"set: a rule bound onto a row already closed", func(t *testing.T) []string {
 			open, plain := weekly(t, "weekly"), addTask(t, "plain", "--due", "2026-10-01")
 			closed := addTask(t, "closed", "--due", "2026-10-01")
 			mustRun(t, "done", closed)
-			return []string{"set", "-q", "id:" + open + "," + plain + "," + closed, "-s", "done", "--repeat", "weekly"}
+			return []string{"set", "-q", "id:" + open + "," + plain + "," + closed, "--lane", "done", "--repeat", "weekly"}
 		}},
 		{"done: a rule with no due to advance from", func(t *testing.T) []string {
 			sound, broken := weekly(t, "sound"), weekly(t, "broken")
@@ -234,11 +234,11 @@ func TestARefusedWriteAnnouncesNoSeriesOutcome(t *testing.T) {
 		{"set: a rule with no anchor to expand from", func(t *testing.T) []string {
 			sound, broken := weekly(t, "sound"), weekly(t, "broken")
 			dropShardKey(t, broken, "repeat_anchor")
-			return []string{"set", "-q", "id:" + sound + "," + broken, "-s", "done"}
+			return []string{"set", "-q", "id:" + sound + "," + broken, "--lane", "done"}
 		}},
 		{"set: an undated row under --due-shift", func(t *testing.T) []string {
 			open, undated := weekly(t, "weekly"), addTask(t, "undated")
-			return []string{"set", "-q", "id:" + open + "," + undated, "-s", "done", "--due-shift", "+7d"}
+			return []string{"set", "-q", "id:" + open + "," + undated, "--lane", "done", "--due-shift", "+7d"}
 		}},
 	}
 	for _, c := range cases {
@@ -335,7 +335,7 @@ func TestNoPreviewAnnouncesAnOccurrenceTheCloseRefuses(t *testing.T) {
 	for _, args := range [][]string{
 		{"done", "-q", "id:" + id},
 		{"move", "-q", "id:" + id, "done"},
-		{"set", "-q", "id:" + id, "-s", "done"},
+		{"set", "-q", "id:" + id, "--lane", "done"},
 	} {
 		if out := mustRun(t, append([]string{"--json"}, args...)...); strings.Contains(out, `"series"`) {
 			t.Errorf("%v announced a series outcome the close refuses:\n%s", args, out)

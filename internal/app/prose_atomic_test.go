@@ -65,7 +65,7 @@ func TestDoneManyNoteFailedProseLeavesEveryBodyAndLaneAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if tk.Status == a.Cfg.DoneLane {
+		if tk.Lane == a.Cfg.DoneLane {
 			t.Errorf("%s closed although the batch failed", id)
 		}
 		if strings.Contains(body, "superseded") {

@@ -79,8 +79,7 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 
 // archive/ parks unknown keys like the hot store, and upgrade reports what it
 // kept there — so lint names them too, each file under archive/ and the
-// archive's meta.json blamed on `archive` (schema-outdated's id for that
-// store). A lint blind to archive/ kept the key out of sight between flag
+// archive's meta.json blamed on `archive`. A lint blind to archive/ kept the key out of sight between flag
 // days, with nothing pointing at the prune that removes it (t-c6nn).
 func TestLintWarnsUnknownKeysInArchiveStore(t *testing.T) {
 	a := newFSApp(t)

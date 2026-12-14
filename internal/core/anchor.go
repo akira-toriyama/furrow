@@ -137,7 +137,7 @@ func AnchorProblems(idx *Index, epics []Epic, doneLane string) []Problem {
 	}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Anchor == "" || t.Status == doneLane {
+		if t.Anchor == "" || t.Lane == doneLane {
 			continue
 		}
 		e, ok := byID[t.Anchor]

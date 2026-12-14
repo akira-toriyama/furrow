@@ -33,7 +33,7 @@ func TestCLIBulkAddErrorsNamePhysicalLine(t *testing.T) {
 		{
 			name:  "--stdin title after a blank first line",
 			stdin: "\nalpha\n",
-			args:  []string{"add", "--stdin", "-s", "ghots"},
+			args:  []string{"add", "--stdin", "--lane", "ghots"},
 			want:  `--stdin line 2 ("alpha"): unknown lane`,
 		},
 		{

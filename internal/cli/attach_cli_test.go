@@ -15,7 +15,7 @@ import (
 // task into .furrow/archive/ instead of being orphaned in the hot store.
 func TestCLIArchiveMovesAssets(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "has media", "-s", "ready")
+	id := addTask(t, "has media", "--lane", "ready")
 	src := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(src, []byte{0x89, 'P', 'N', 'G', 1, 2}, 0o644); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestCLIArchiveMovesAssets(t *testing.T) {
 
 func TestCLIAttachUpdatesBodyAndJSON(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "bug with a picture", "-s", "ready")
+	id := addTask(t, "bug with a picture", "--lane", "ready")
 
 	src := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(src, []byte{0x89, 'P', 'N', 'G', 1, 2}, 0o644); err != nil {

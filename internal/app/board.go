@@ -156,7 +156,7 @@ func layoutOf(source string) string {
 // is never derived by accident.
 const (
 	SchemaCurrent    = "current"    // board == binary; writes allowed
-	SchemaOutdated   = "outdated"   // board < binary; readable, read-only until `furrow upgrade`
+	SchemaOutdated   = "outdated"   // board < binary; refused, reads and writes, until `furrow upgrade`
 	SchemaTooNew     = "too-new"    // board > binary; refused both ways — update furrow
 	SchemaUnreadable = "unreadable" // meta.json is corrupt; restore it from git
 )
