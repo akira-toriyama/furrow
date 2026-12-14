@@ -2,6 +2,20 @@
 
 Guidance for working in this repository (and for furrow itself as a tool).
 
+## This branch is `v11` (delete this section when `v11` lands on `main`)
+
+`v11` is the integration branch for furrow v11 (schema v13). `main` stays v10
+until the flag day, so nobody builds a half-changed furrow from it.
+
+- A breaking change's pull request has `v11` as its base. A change that breaks
+  nothing has `main`, and reaches this branch by `git merge origin/main` pushed
+  to `v11`. Never rebase `v11`: its commits are the merge points of merged pull
+  requests, and the release notes are built from those.
+- Work in a worktree branched from `origin/v11` and keep the primary checkout
+  on `main`: once the schema bump lands here, a furrow built from this branch
+  refuses to write a v12 board (`schema-upgrade-required`).
+- No tag is cut from this branch: v11 is one release and one flag day.
+
 ## For Claude Code — integration contract (read first)
 
 furrow's own tasks live on the **shared central board** (the private
