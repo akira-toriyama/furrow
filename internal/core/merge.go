@@ -44,17 +44,20 @@ const (
 // "last written"; the review stamps (a task's or box's `reviewed`, a repo
 // record's `last_reviewed` / `last_agent_reviewed`) are the same kind of clock
 // — `review` can only ever press "now", so two reviews are one review, the
-// later one; `closed` set by both sides means both closed it, and the first
-// close is when it was closed (the double-`done` of a PR footer and a session
-// closing the same task). Anything else that both sides set to different
-// values is a real conflict — and so is ANY `closed` difference on a shard any
-// side of which carries a `repeat` rule (see repeatCloseConflict).
+// later one; a box's `activated` is that clock again (`epic activate` presses
+// "now", and the field says when the box was LAST activated); `closed` set by
+// both sides means both closed it, and the first close is when it was closed
+// (the double-`done` of a PR footer and a session closing the same task).
+// Anything else that both sides set to different values is a real conflict —
+// and so is ANY `closed` difference on a shard any side of which carries a
+// `repeat` rule (see repeatCloseConflict).
 var mergeTimestamps = map[string]func(a, b time.Time) time.Time{
 	"updated":             latestStamp,
 	"reviewed":            latestStamp,
 	"last_reviewed":       latestStamp,
 	"last_agent_reviewed": latestStamp,
 	"closed":              earliestStamp,
+	"activated":           latestStamp,
 }
 
 func latestStamp(a, b time.Time) time.Time {

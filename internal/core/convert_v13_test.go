@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // ConvertV13's `status` step, on the shapes a shard can arrive in: a v12
@@ -105,5 +106,87 @@ func TestConvertV13MovesATasksAnchorToFollows(t *testing.T) {
 				t.Errorf("the converted shard still says `anchor`:\n%s", after)
 			}
 		})
+	}
+}
+
+// The epic step: a v12 box's activation record was the newest line of its
+// body in the one shape `epic activate` wrote, and that stamp becomes
+// `activated`. The lines are read exactly as the v12 furrow read them, so the
+// box that furrow named as previous is the one this furrow names.
+func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
+	at := func(s string) *time.Time {
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &v
+	}
+	for _, c := range []struct {
+		name, body string
+		had, want  *time.Time
+	}{
+		{"one bare line", "# box\n\n2026-11-05 14:21 activated\n", nil, at("2026-11-05T14:21:00Z")},
+		{"a line with a reason", "2026-11-05 14:21 activated — user: start here\n", nil, at("2026-11-05T14:21:00Z")},
+		{"the newest stamp, not the last line (bodies are union-merged)",
+			"2026-12-13 03:54 activated — c\n\nprose\n\n2026-11-05 14:21 activated — a\n\n2026-11-09 04:07 activated\n", nil, at("2026-12-13T03:54:00Z")},
+		{"no body", "", nil, nil},
+		{"prose that mentions the word", "we activated it on 2026-11-05 14:21\nnote: 2026-11-05 14:21 activated\n", nil, nil},
+		{"the other records are not activations", "2026-11-05 14:21 closed — done\n2026-11-06 10:00 deactivated — later\n", nil, nil},
+		{"a line that only starts like one", "2026-11-05 14:21 activated, then left\n", nil, nil},
+		{"digits that are no real time are passed over", "2026-13-01 25:00 activated\n2026-11-05 14:21 activated\n", nil, at("2026-11-05T14:21:00Z")},
+		{"only digits that are no real time", "2026-13-01 25:00 activated\n", nil, nil},
+		{"a box that has the key keeps it", "2026-12-13 03:54 activated\n", at("2026-12-14T01:02:03Z"), at("2026-12-14T01:02:03Z")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := &Epic{ID: "e-0001", Title: "box", Activated: c.had}
+			changed := e.ConvertV13(c.body)
+			switch {
+			case c.want == nil && e.Activated != nil:
+				t.Fatalf("activated = %s, want the key absent", e.Activated)
+			case c.want != nil && (e.Activated == nil || !e.Activated.Equal(*c.want)):
+				t.Fatalf("activated = %v, want %s", e.Activated, c.want)
+			}
+			if wantChanged := c.had == nil && c.want != nil; changed != wantChanged {
+				t.Errorf("changed = %v, want %v", changed, wantChanged)
+			}
+			// Idempotent: a converted box is left alone, whatever its body says.
+			before, err := MarshalEpic(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.ConvertV13(c.body+"\n2031-01-01 00:00 activated\n") != (c.want == nil) {
+				t.Errorf("a second pass must change only a box that still has no activated")
+			}
+			if c.want != nil {
+				if after, _ := MarshalEpic(e); string(after) != string(before) {
+					t.Errorf("a second ConvertV13 changed the box:\n%s\n%s", before, after)
+				}
+			}
+		})
+	}
+}
+
+// `activated` is written like every other instant in a shard — whole seconds,
+// UTC, RFC3339 — and a box never activated has no key at all, so its bytes
+// are the ones a v12 furrow wrote.
+func TestMarshalEpicActivated(t *testing.T) {
+	never, err := MarshalEpic(&Epic{ID: "e-0001", Title: "box"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(never), "activated") {
+		t.Errorf("a box never activated must carry no `activated` key:\n%s", never)
+	}
+	when := time.Date(2026, 12, 14, 22, 50, 7, 999, time.FixedZone("JST", 9*3600))
+	data, err := MarshalEpic(&Epic{ID: "e-0001", Title: "box", Activated: &when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"activated": "2026-12-14T13:50:07Z"`) {
+		t.Errorf("activated must be whole-second UTC RFC3339:\n%s", data)
+	}
+	back, err := UnmarshalEpic(data)
+	if err != nil || back.Activated == nil || !back.Activated.Equal(when.Truncate(time.Second)) || len(back.ExtraKeys()) != 0 {
+		t.Errorf("round trip: activated = %v, parked = %v (%v)", back.Activated, back.ExtraKeys(), err)
 	}
 }

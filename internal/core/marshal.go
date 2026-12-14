@@ -141,6 +141,7 @@ func canonicalizeEpic(e *Epic) {
 	e.Updated = normTime(e.Updated)
 	e.Closed = normTimePtr(e.Closed)
 	e.Reviewed = normTimePtr(e.Reviewed)
+	e.Activated = normTimePtr(e.Activated)
 }
 
 // UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin of

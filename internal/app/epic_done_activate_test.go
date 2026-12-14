@@ -93,12 +93,13 @@ func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 	if !strings.HasSuffix(openedBody, "\n"+stamp+" activated — user: from is finished\n") {
 		t.Errorf("the opened box's body must end with activate's line:\n%s", openedBody)
 	}
-	// The activation log reads the opened box's line and never the closed one.
-	if m := switchLineRe.FindStringSubmatch(lastLine(openedBody)); m == nil || m[2] != "user: from is finished" {
-		t.Errorf("the activation log must read the opened box's line, got %v", m)
+	// The opened box's `activated` is the switch's instant. The closed box
+	// keeps its own, from when it was opened.
+	if got := res.Opened.Activated; got == nil || !got.Equal(defaultNow) {
+		t.Errorf("the opened box's activated = %v, want the switch's instant %s", got, defaultNow)
 	}
-	if switchLineRe.MatchString(lastLine(closedBody)) {
-		t.Errorf("the closed line must not read as an activation: %q", lastLine(closedBody))
+	if before, after := res.ClosedBefore.Activated, res.Closed.Activated; before == nil || after == nil || !after.Equal(*before) {
+		t.Errorf("the close moved the closed box's activated: %v -> %v", before, after)
 	}
 }
 
@@ -109,7 +110,7 @@ func lastLine(body string) string {
 
 // No reason, no closed line: the close half writes the body only to carry a
 // reason, as `epic done` alone writes none. The opened box still gets its
-// activation record, which the activation log needs either way.
+// bare activated line, as `epic activate` writes one with or without a reason.
 func TestEpicDoneActivateWithoutReasonLeavesTheClosedBodyAlone(t *testing.T) {
 	a := newApp()
 	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
@@ -124,12 +125,12 @@ func TestEpicDoneActivateWithoutReasonLeavesTheClosedBodyAlone(t *testing.T) {
 		t.Errorf("a reason-less switch wrote the closed box's body:\n%q\nwant\n%q", got, before)
 	}
 	if body := mustBody(t, a, to); !strings.HasSuffix(body, "\n"+stamp+" activated\n") {
-		t.Errorf("the opened box needs its bare activation record:\n%s", body)
+		t.Errorf("the opened box needs its bare activated line:\n%s", body)
 	}
 }
 
 // minuteClock answers one minute later on every read, so two reads never
-// share a body stamp (switchStampLayout keeps the minute).
+// share a body stamp (bodyStampLayout keeps the minute).
 type minuteClock struct{ next time.Time }
 
 func (c *minuteClock) Now() time.Time {
@@ -139,8 +140,9 @@ func (c *minuteClock) Now() time.Time {
 }
 
 // The switch reads the clock once for its instant: the closed line, the
-// activation record and the closed box's Closed all carry that one minute,
-// on a clock where any second read would land on another.
+// activated line, the closed box's Closed and the opened box's Activated all
+// carry that one instant, on a clock where any second read would land on
+// another minute.
 func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 	cfg := config.Default()
 	a := NewWithStore(newStore(cfg), cfg, &minuteClock{next: defaultNow})
@@ -156,12 +158,15 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 	if closed == nil {
 		t.Fatal("the closed box has no Closed stamp")
 	}
-	at := closed.UTC().Format(switchStampLayout)
+	at := closed.UTC().Format(bodyStampLayout)
 	if l := lastLine(mustBody(t, a, from)); l != at+" closed — why" {
 		t.Errorf("closed line %q, want it stamped %s, the Closed instant", l, at)
 	}
 	if l := lastLine(mustBody(t, a, to)); l != at+" activated — why" {
-		t.Errorf("activation record %q, want it stamped %s, the Closed instant", l, at)
+		t.Errorf("activated line %q, want it stamped %s, the Closed instant", l, at)
+	}
+	if got := res.Opened.Activated; got == nil || !got.Equal(*closed) {
+		t.Errorf("the opened box's activated = %v, want the Closed instant %s", got, closed)
 	}
 	if res.Closed.Closed == nil || !res.Closed.Closed.Equal(*closed) {
 		t.Errorf("the result's Closed %v is not the stored %v", res.Closed.Closed, closed)

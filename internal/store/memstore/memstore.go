@@ -164,6 +164,7 @@ func cloneEpic(e core.Epic) core.Epic {
 	}
 	e.Closed = cloneTime(e.Closed)
 	e.Reviewed = cloneTime(e.Reviewed)
+	e.Activated = cloneTime(e.Activated)
 	return e
 }
 

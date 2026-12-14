@@ -208,7 +208,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 }
 
 // Head returns HEAD's full sha, or "" when it cannot be resolved (no commits
-// yet, or a cancelled ctx). Best-effort by the same contract as AddedLines: its
+// yet, or a cancelled ctx). Best-effort by the same contract as ChangedFiles: its
 // only callers are display reads that must never fail a sync.
 func (r *Repo) Head(ctx context.Context) string {
 	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "HEAD")
@@ -355,52 +355,6 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
 		return ""
 	}
 	return strings.TrimSpace(out)
-}
-
-// AddedLine is one line the unpushed commits add to a file: its slash-form path
-// relative to the work-tree toplevel, and the line's text without the leading
-// "+". The parse stays here, in the adapter, so app never sees diff wire format.
-type AddedLine struct {
-	Path string
-	Text string
-}
-
-// AddedLines returns the lines that commits not yet on the upstream
-// (@{upstream}..HEAD) add under pathspec — what a `git push` from here would
-// publish. It is a best-effort DISPLAY read: any failure (no upstream
-// configured, detached HEAD) returns nil rather than an error, because no
-// caller should ever fail a sync over a summary line. --unified=0 keeps context
-// lines out so every "+" line really was added.
-//
-// The `+++` file header is recognized only where the format puts it — the
-// line after a `---` header — so a body line that itself starts with `++`
-// (rendered `+++…` as an added line) is content, not a path reset. The `b/`
-// prefix it strips is fixed by gitConfig, so an operator's diff.noprefix or
-// diff.mnemonicPrefix cannot turn every header into "no path" and silence the
-// activation-switch disclosure this feeds (t-3t68).
-func (r *Repo) AddedLines(ctx context.Context, pathspec string) []AddedLine {
-	out, _, err := runGit(ctx, r.git, r.top, "diff", "--no-ext-diff", "--unified=0", "@{upstream}..HEAD", "--", pathspec)
-	if err != nil {
-		return nil
-	}
-	var lines []AddedLine
-	path := ""
-	header := false // the previous line was a `---` file header
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "--- "):
-			header = true
-			continue
-		case header && strings.HasPrefix(l, "+++ b/"):
-			path = filepath.ToSlash(strings.TrimPrefix(l, "+++ b/"))
-		case header && strings.HasPrefix(l, "+++ "):
-			path = "" // a deletion's "+++ /dev/null"
-		case strings.HasPrefix(l, "+") && path != "":
-			lines = append(lines, AddedLine{Path: path, Text: strings.TrimPrefix(l, "+")})
-		}
-		header = false
-	}
-	return lines
 }
 
 // Commit stages and commits ONLY the given pathspecs (`git add -- <p>...` then
@@ -887,14 +841,15 @@ func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (s
 // config must not change what furrow parses. quotepath=false keeps a
 // non-ASCII path literal in status/diff output (furrow's ids are ASCII, but a
 // repo may hold other files under the pathspec, and a C-quoted path would land
-// in a sync-conflict's details as `"\343\201\202.md"`); diff.noprefix and
-// diff.mnemonicPrefix are pinned off so a file header is always `+++ b/<path>`
-// (AddedLines strips exactly that); color.ui is pinned off because an
-// operator's `color.ui = always` colours even a piped `diff`, and the escape
-// codes in front of every `+++`/`+` turned AddedLines into zero lines and the
-// activation-switch disclosure it feeds into silence — the noprefix defect in
-// another coat. One place, so no reader of git output carries its own copy —
-// three did, and two readers had none (t-3t68).
+// in a sync-conflict's details as `"\343\201\202.md"`). diff.noprefix,
+// diff.mnemonicPrefix and color.ui are pinned off for a reader of PATCH
+// output: an operator's noprefix turned every `+++ b/<path>` header into no
+// path, and `color.ui = always` colours even a piped `diff`, which silenced
+// the one such reader furrow had (t-3t68). None is left — sync's switches are
+// read from the shards the pushed commits moved, by --name-status and `show`,
+// which neither setting touches — and the pins stay so that the next one
+// starts from known output. One place, so no reader of git output carries its
+// own copy — three did, and two readers had none.
 func gitConfig() []string {
 	return []string{
 		"-c", "core.quotepath=false",

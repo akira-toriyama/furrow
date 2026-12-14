@@ -58,7 +58,7 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 	}
 }
 
-// The activation log and a note share one body, and neither clobbers the other:
+// The activated lines and a note share one body, and neither clobbers the other:
 // `epic activate --reason` appends through the same helper.
 func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
