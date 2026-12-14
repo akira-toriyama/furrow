@@ -306,41 +306,6 @@ func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 	}
 }
 
-// The session guard is judged on each box the switch writes, before either
-// write: a busy occupant in the NEXT box's repo refuses the whole switch, so
-// the closing box (in a free repo) stays open and active. A next box already
-// active is never written, so its repo is not guarded.
-func TestEpicDoneActivateGuardsBothBoxesBeforeWriting(t *testing.T) {
-	a, _ := guardedApp(t, time.Second, false)
-	var free, busy, freeToo, held *core.Epic
-	offGuard(a, func() {
-		free, _ = a.EpicAdd("free", EpicAddOpts{Repos: []string{"o/furrow"}})
-		busy, _ = a.EpicAdd("busy", EpicAddOpts{Repos: []string{"o/glyph"}})
-		freeToo, _ = a.EpicAdd("free too", EpicAddOpts{Repos: []string{"o/ridge"}})
-		held, _ = a.EpicAdd("held", EpicAddOpts{Repos: []string{"o/glyph"}})
-		mustActivate(t, a, free.ID)
-	})
-
-	snap := epicBoardBytes(t, a)
-	_, err := a.EpicDoneActivate(free.ID, busy.ID, "why")
-	wantSessionBusy(t, err, busy.ID)
-	if got := epicBoardBytes(t, a); got != snap {
-		t.Fatalf("a guard refusal on the next box closed the first anyway:\n%s", got)
-	}
-
-	offGuard(a, func() { mustActivate(t, a, held.ID) })
-	if _, err := a.EpicDoneActivate(free.ID, held.ID, "why"); err != nil {
-		t.Fatalf("an already-active next box is not written, so not guarded: %v", err)
-	}
-
-	snap = epicBoardBytes(t, a)
-	_, err = a.EpicDoneActivate(held.ID, freeToo.ID, "why")
-	wantSessionBusy(t, err, held.ID)
-	if got := epicBoardBytes(t, a); got != snap {
-		t.Fatalf("a guard refusal on the closing box wrote anyway:\n%s", got)
-	}
-}
-
 // Only a failed write can split the switch once the judgments passed. The
 // error then says what landed and which command finishes it, and that command
 // does: the close stands, the next box is untouched until the retry.

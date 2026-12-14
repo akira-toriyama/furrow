@@ -530,8 +530,8 @@ func TestSalvageBlanksTheWholeValueSpan(t *testing.T) {
 }
 
 // Two reads of one file word their warnings in one order: the map-walked
-// sections ([lint.severity], [alias], a salvaged [[board]], [session]) are
-// walked sorted.
+// sections ([lint.severity], [alias], a salvaged [[board]] and the unknown
+// tables beside it) are walked sorted.
 func TestWarningsAreOrderedDeterministically(t *testing.T) {
 	doc := "[alias]\nb = \"\"\na = \"\"\nc = \"\"\n\n[lint.severity]\nz = \"loud\"\ny = \"loud\"\nx = \"loud\"\n"
 	_, first, err := LoadBytes([]byte(doc), "config.toml")
@@ -547,7 +547,7 @@ func TestWarningsAreOrderedDeterministically(t *testing.T) {
 			t.Fatalf("run %d ordered the warnings differently:\n%v\n%v", i, first, again)
 		}
 	}
-	g := "[[board]]\npath = \"p\"\nscopes = [\"/s\"]\nzz = 1\nyy = 1\nxx = 1\nrepo = 1\n\n[session]\nbb = 1\naa = 1\n"
+	g := "[[board]]\npath = \"p\"\nscopes = [\"/s\"]\nzz = 1\nyy = 1\nxx = 1\nrepo = 1\n\n[zz]\nb = 1\n\n[yy]\na = 1\n"
 	_, gfirst, err := LoadGlobalBytes([]byte(g), "user.toml")
 	if err != nil {
 		t.Fatal(err)
@@ -560,14 +560,30 @@ func TestWarningsAreOrderedDeterministically(t *testing.T) {
 	}
 }
 
-// A [session] table in a BOARD config is the pre-#458 layout: the warning
-// says where it went, not just "unknown key".
-func TestBoardSessionTableIsATombstone(t *testing.T) {
-	_, warn, err := LoadBytes([]byte("[session]\nguard = \"warn\"\n"), "config.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(warn) != 1 || !strings.Contains(warn[0], "config set --user session.") {
-		t.Errorf("warnings = %v; want the tombstone pointing at --user", warn)
+// A table the user config does not know warns once on either decode path —
+// the strict one, and the salvage a type error elsewhere in the file falls
+// back to — and the [[board]] entry beside it still reads.
+func TestUserConfigUnknownTableWarnsOnBothPaths(t *testing.T) {
+	const entry = "[[board]]\npath = \"p\"\nscopes = [\"/s\"]\n"
+	for name, doc := range map[string]string{
+		"strict":  entry + "\n[nosuch]\nkey = \"v\"\n",
+		"salvage": entry + "\n[nosuch]\nkey = \"v\"\n\n[[board]]\npath = 1\n",
+	} {
+		g, warn, err := LoadGlobalBytes([]byte(doc), "user.toml")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(g.Boards) != 1 || g.Boards[0].Path != "p" {
+			t.Errorf("%s: boards = %+v; want the healthy entry", name, g.Boards)
+		}
+		n := 0
+		for _, w := range warn {
+			if strings.Contains(w, `unknown key "nosuch`) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s: warnings = %v; want one naming the unknown table", name, warn)
+		}
 	}
 }

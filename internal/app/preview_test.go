@@ -46,29 +46,24 @@ func repeatingRows(t *testing.T, a *App) []string {
 	}
 }
 
-// busyRows puts its second row on o/glyph, then arms the session guard with
-// an occupant of o/glyph that was active 30s ago — busy, so a write refuses.
-func busyRows(t *testing.T, a *App) []string {
+// unclosableRows makes its second row a repeating task whose due is gone — a
+// shard furrow would not write — so a close of it refuses at the write.
+func unclosableRows(t *testing.T, a *App) []string {
 	ids := []string{
 		mustAdd(t, a, "free", AddOpts{}).ID,
-		mustAdd(t, a, "contested", AddOpts{Repos: []string{"o/glyph"}}).ID,
+		mustAdd(t, a, "unclosable", AddOpts{Due: "2026-06-26", Repeat: "weekly"}).ID,
 		mustAdd(t, a, "free too", AddOpts{}).ID,
 	}
-	armGuard(t, a, 30*time.Second)
+	idx, err := a.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bt, _ := idx.Find(ids[1])
+	bt.Due = nil
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
 	return ids
-}
-
-// armGuard is guardedApp's registry on an existing App: self (pid 100) and
-// an older occupant of o/glyph last active `idle` ago.
-func armGuard(t *testing.T, a *App, idle time.Duration) {
-	t.Helper()
-	now := a.Clock.Now()
-	glyph := fakeCheckout(t, t.TempDir(), "glyph", "o/glyph")
-	a.Sessions = fakeRegistry{sessions: []core.Session{
-		{PID: 100, ID: "self", CWD: t.TempDir(), StartedAt: now.Add(-10 * time.Minute), LastActive: now},
-		{PID: 1, ID: "occ", Name: "glyph-ab", CWD: glyph, StartedAt: now.Add(-time.Hour), LastActive: now.Add(-idle)},
-	}}
-	a.Self = SessionRef{PID: 100, ID: "self"}
 }
 
 // storeBytes is every shard and body the store holds, for "nothing moved".
@@ -107,9 +102,9 @@ func TestPreviewWriteAgreesWithDo(t *testing.T) {
 		{"set over one passes", plainRows(2), SetWrite(SetOpts{Value: ptr(3)}), false},
 		{"set refuses an undated row", mixedDueRows, SetWrite(SetOpts{DueShift: ptr("+1d")}), true},
 		{"move passes with a note", plainRows(2), MoveWrite("ready", &note), false},
-		{"move refuses a busy row", busyRows, MoveWrite("ready", nil), true},
+		{"move refuses an unclosable row", unclosableRows, MoveWrite("done", nil), true},
 		{"done mints an occurrence", repeatingRows, DoneWrite(nil), false},
-		{"done refuses a busy row", busyRows, DoneWrite(&note), true},
+		{"done refuses an unclosable row", unclosableRows, DoneWrite(&note), true},
 		{"set --lane done mints an occurrence", repeatingRows, SetWrite(SetOpts{Lane: ptr("done")}), false},
 	}
 	for _, c := range cases {
@@ -207,12 +202,9 @@ func treeHashes(t *testing.T, roots ...string) map[string]string {
 	return out
 }
 
-// A preview writes nothing anywhere: not the store, not the state dir, not
-// the git dir — no body for the occurrence it mints, and no warn ledger for
-// the idle clash its guard meets.
+// A preview writes nothing anywhere: not the store, not the git dir — no
+// body for the occurrence it mints.
 func TestPreviewWriteLeavesNoTrace(t *testing.T) {
-	state := t.TempDir()
-	t.Setenv(EnvStateHome, state)
 	root := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
 		t.Skipf("git init: %v %s", err, out)
@@ -223,15 +215,12 @@ func TestPreviewWriteLeavesNoTrace(t *testing.T) {
 	a := openBoard(t, root)
 	a.Clock = &fixedClock{t: defaultNow}
 	a.Loc = jst
-	a.Sessions, a.Self = nil, SessionRef{}
 	water := mustAdd(t, a, "water", AddOpts{Due: "2026-06-26", Repeat: "weekly"}).ID
 	plain := mustAdd(t, a, "plain", AddOpts{}).ID
-	glyph := mustAdd(t, a, "glyph", AddOpts{Repos: []string{"o/glyph"}}).ID
-	armGuard(t, a, time.Hour)
-	all := []string{water, plain, glyph}
+	all := []string{water, plain}
 	note := "closing note"
 
-	before := treeHashes(t, root, state)
+	before := treeHashes(t, root)
 	writes := []Write{
 		SetWrite(SetOpts{AddLabels: []string{"x"}}),
 		MoveWrite("ready", &note),
@@ -254,7 +243,7 @@ func TestPreviewWriteLeavesNoTrace(t *testing.T) {
 	if len(minted) == 0 {
 		t.Fatal("no preview minted an occurrence")
 	}
-	if after := treeHashes(t, root, state); !reflect.DeepEqual(after, before) {
+	if after := treeHashes(t, root); !reflect.DeepEqual(after, before) {
 		for p, h := range after {
 			if before[p] != h {
 				t.Errorf("changed or added: %s", p)
@@ -271,18 +260,8 @@ func TestPreviewWriteLeavesNoTrace(t *testing.T) {
 			t.Errorf("bodies/%s.md exists after a preview (%v)", id, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(state, "furrow", warnLedgerFile)); !os.IsNotExist(err) {
-		t.Errorf("a preview left the warn ledger (%v)", err)
-	}
-	if w := a.TakeSessionWarn(); w != nil || a.TakeNotes() != nil || a.TakeSessionNotes() != nil {
-		t.Errorf("a preview queued on the caller: warn %+v", w)
-	}
-	// The fixture does clash: the apply records the idle occupant.
-	if _, err := a.Do(DoneWrite(nil), []string{glyph}); err != nil {
-		t.Fatal(err)
-	}
-	if a.TakeSessionWarn() == nil {
-		t.Fatal("the fixture's occupant never clashed, so the ledger check proved nothing")
+	if n := a.TakeNotes(); n != nil {
+		t.Errorf("a preview queued on the caller: %q", n)
 	}
 }
 
@@ -425,17 +404,6 @@ func TestPreviewReadsTheBoardOnce(t *testing.T) {
 	}
 }
 
-// countingRegistry counts the reads that reach the registry it wraps.
-type countingRegistry struct {
-	inner core.SessionRegistry
-	reads int
-}
-
-func (r *countingRegistry) Sessions() ([]core.Session, error) {
-	r.reads++
-	return r.inner.Sessions()
-}
-
 // tickClock answers one second later on every read and counts the reads.
 type tickClock struct {
 	next  time.Time
@@ -449,64 +417,27 @@ func (c *tickClock) Now() time.Time {
 	return now
 }
 
-// twoGuardedPasses is busyRows plus a row on an unoccupied repo: the
-// contested row refuses the first pass, and the second still reaches the
-// guard (a row with no repo never does).
-func twoGuardedPasses(t *testing.T, a *App) (ids []string, contested string) {
-	ids = busyRows(t, a)
-	return append(ids, mustAdd(t, a, "elsewhere", AddOpts{Repos: []string{"o/other"}}).ID), ids[1]
-}
-
-// The session registry is read once per preview: every pass judges the
-// sessions the one apply it previews would.
-func TestPreviewReadsTheRegistryOnce(t *testing.T) {
-	a := newApp()
-	ids, contested := twoGuardedPasses(t, a)
-	reg := &countingRegistry{inner: a.Sessions}
-	a.Sessions = reg
-
-	pv, err := a.PreviewWrite(MoveWrite("ready", nil), ids)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pv.Refusals) != 1 || !slices.Equal(pv.Refusals[0].IDs, []string{contested}) {
-		t.Fatalf("want the contested row refused and a second pass on the rest, got %+v", pv.Refusals)
-	}
-	if reg.reads != 1 {
-		t.Errorf("the registry was read %d times by one preview, want 1", reg.reads)
-	}
-}
-
 // The clock is read once per preview: every pass and every stamp sees the
-// instant the preview started at. The rows carry a repo so the guard reads
-// the clock before the stamp does.
+// instant the preview started at.
 func TestPreviewReadsTheClockOnce(t *testing.T) {
 	cases := []struct {
 		name   string
 		seed   previewSeed
 		passes bool
 	}{
-		{"a refused pass and the next", func(t *testing.T, a *App) []string { ids, _ := twoGuardedPasses(t, a); return ids }, false},
-		{"one pass that stamps", func(t *testing.T, a *App) []string {
-			ids := []string{
-				mustAdd(t, a, "elsewhere", AddOpts{Repos: []string{"o/other"}}).ID,
-				mustAdd(t, a, "elsewhere too", AddOpts{Repos: []string{"o/other"}}).ID,
-			}
-			armGuard(t, a, 30*time.Second)
-			return ids
-		}, true},
+		{"a refused pass and the next", unclosableRows, false},
+		{"one pass that stamps", plainRows(2), true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a := newApp()
+			a := newRepeatApp(defaultNow)
 			ids := c.seed(t, a)
-			// Within the busy window of the occupant armGuard planted, and
-			// after every row's creation stamp.
+			// After every row's creation stamp.
 			start := a.Clock.Now().Add(time.Minute)
 			clk := &tickClock{next: start}
 			a.Clock = clk
 
-			pv, err := a.PreviewWrite(MoveWrite("ready", nil), ids)
+			pv, err := a.PreviewWrite(MoveWrite("done", nil), ids)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -552,19 +483,17 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 // placed, a copied one must reach the fork and a zeroed one must not. Every
 // classified field is set on the source, or its check would pass on a zero.
 func TestPreviewForkFieldsClassified(t *testing.T) {
-	replaced := []string{"Store", "Clock", "Sessions"}
-	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultLabel", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "Self", "Session", "sleep"}
-	zeroed := []string{"AutoCommit", "sessionRead", "sessionSelf", "sessionSelfOK", "sessionOthers", "sessionRepos", "sessionWarn", "sessionNotes", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock"}
+	replaced := []string{"Store", "Clock"}
+	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultLabel", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "sleep"}
+	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc, a.DefaultLabel = "/board/.furrow", []string{"clamped"}, jst, "lbl"
 	a.DefaultRepo, a.AutoFilter, a.ScopeWarnings, a.BoardRepos = "o/r", true, []string{"scoped"}, []string{"o/r"}
 	a.Source, a.CopyOf, a.sleep, a.AutoCommit = SourceLocal, "/main/.furrow", func(time.Duration) {}, true
-	armGuard(t, a, time.Hour)
 	mustAdd(t, a, "dirty the per-process state", AddOpts{Repos: []string{"o/glyph"}})
 	a.note("queued")
 	a.noteWrite(&core.Index{}, "waiting for its save")
-	a.sessionNotes = []string{"stood down"}
 	a.bodiesTouched = map[string]bool{"t-0001": true}
 	a.bodyBefore = map[string]bodyState{"t-0001": {}}
 	a.preEpics, a.postEpics, a.epicsWritten = []core.Epic{{ID: "e-0001"}}, []core.Epic{{ID: "e-0001"}}, true

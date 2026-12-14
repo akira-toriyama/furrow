@@ -39,17 +39,14 @@ type GlobalBoard struct {
 	AutoCommit bool
 }
 
-// Global is the user-level config as read: the [[board]] entries and the
-// per-machine [session] section (see SessionGuard). Both are clamped, never
-// rejected — the file is ambient to every repo on the machine.
+// Global is the user-level config as read: the [[board]] entries, clamped,
+// never rejected — the file is ambient to every repo on the machine.
 type Global struct {
-	Boards  []GlobalBoard
-	Session GlobalSession
+	Boards []GlobalBoard
 }
 
 type rawGlobal struct {
-	Boards  []rawBoard `toml:"board"`
-	Session rawSession `toml:"session"`
+	Boards []rawBoard `toml:"board"`
 }
 
 type rawBoard struct {
@@ -67,15 +64,13 @@ type rawBoard struct {
 }
 
 // LoadGlobal parses the user-level furrow config at path: its [[board]]
-// entries (nil when there is no usable default board) and its [session]
-// section (the defaults when absent).
+// entries (nil when there is no usable default board).
 //
 // Unlike LoadPointer (which fails loud on a missing board, because a pointer is
 // an explicit per-repo redirect), the central board is CLAMP-DON'T-REJECT like
 // Load: it is ambient and affects every repo, so a half-written file must never
 // break furrow in an unrelated directory. Specifically:
-//   - a missing/empty file (no [[board]]) yields no board and the default
-//     [session], with no warning.
+//   - a missing/empty file (no [[board]]) yields no board, with no warning.
 //   - TOML that does not PARSE (a syntax error) is an error — nothing can be
 //     salvaged from a file with no readable structure.
 //   - an unknown key is ignored with a warning naming the file, line, and key
@@ -89,8 +84,6 @@ type rawBoard struct {
 //   - each surviving [[board]] is clamped on its own: an entry with no path, or
 //     no scopes once blank strings are pruned, is dropped with a warning.
 //   - if every entry is dropped the result is no board, with the warnings.
-//   - [session] clamps per key (clampSession): an unknown guard or a
-//     non-positive window falls back to the default with a warning.
 //
 // A legacy single [board] table decodes (via go-toml/v2) into a one-element
 // slice; its old `scope` key now WARNS as unknown, and with no `scopes` the
@@ -106,7 +99,7 @@ func LoadGlobal(path string) (*Global, []string, error) {
 	// (~/.config/furrow/config.toml), resolved by the app layer, not attacker-supplied.
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return &Global{Session: DefaultGlobalSession()}, nil, nil
+		return &Global{}, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
@@ -123,34 +116,38 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 		// A type error somewhere in the file. Salvage what still reads: the
 		// lenient pass below drops only the broken entries and keys. A syntax
 		// error falls through it unchanged (nothing decodes at all).
-		entries, session, warn, salvageErr := salvageGlobal(data, path)
+		entries, warn, salvageErr := salvageGlobal(data, path)
 		if salvageErr != nil {
 			return nil, nil, fmt.Errorf("furrow config.toml: %w", err)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
-		return &Global{Boards: boards, Session: session}, append(warn, clampWarn...), nil
+		return &Global{Boards: boards}, append(warn, clampWarn...), nil
 	}
 	boards, warn := clampGlobalBoards(r.Boards, path)
-	session, sessionWarn := clampSession(r.Session, path)
-	return &Global{Boards: boards, Session: session}, append(append(unknown, warn...), sessionWarn...), nil
+	return &Global{Boards: boards}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
 // file as untyped TOML and coerces each [[board]] entry field by field,
 // dropping ONLY the entries that hold a wrong-typed value (with a warning
-// naming the file, entry, and key) so the healthy boards survive, and the
-// [session] section key by key the same way. Positions are gone on this path
-// — go-toml reports them only while decoding into the typed struct, which is
-// what just failed — so the warnings name the entry by index instead of by
-// line.
-func salvageGlobal(data []byte, path string) ([]rawBoard, GlobalSession, []string, error) {
+// naming the file, entry, and key) so the healthy boards survive. A top-level
+// key that is not `board` warns as unknown, as the strict path warns.
+// Positions are gone on this path — go-toml reports them only while decoding
+// into the typed struct, which is what just failed — so the warnings name the
+// entry by index instead of by line.
+func salvageGlobal(data []byte, path string) ([]rawBoard, []string, error) {
 	var doc map[string]any
 	if err := toml.Unmarshal(data, &doc); err != nil {
-		return nil, GlobalSession{}, nil, err
+		return nil, nil, err
 	}
-	session, warn := coerceSession(doc["session"], path)
+	var warn []string
+	for _, key := range slices.Sorted(maps.Keys(doc)) {
+		if key != "board" {
+			warn = append(warn, fmt.Sprintf("%s: unknown key %q; ignored", path, key))
+		}
+	}
 	entries, w := salvageBoards(doc["board"], path)
-	return entries, session, append(warn, w...), nil
+	return entries, append(warn, w...), nil
 }
 
 // salvageBoards coerces the untyped `board` value of a salvaged document.

@@ -44,17 +44,6 @@ func deriveScopeRepo(mode, startDir string) (repo string, warn []string) {
 	}
 }
 
-// repoForDir is the whole derivation for an arbitrary directory — the nearest
-// enclosing checkout's owner/repo, or ok=false — shared by the "auto" scope
-// arm and the session guard (another session's cwd → the repo it occupies).
-func repoForDir(dir string) (string, bool) {
-	gd, ok := nearestGitDir(dir)
-	if !ok {
-		return "", false
-	}
-	return repoOfGitDir(gd)
-}
-
 // repoOfGitDir derives owner/repo for a directory that IS a checkout root:
 // the origin URL first, the ghq-style path as the fallback.
 func repoOfGitDir(gitDir string) (string, bool) {

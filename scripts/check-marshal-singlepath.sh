@@ -12,22 +12,10 @@ cd "$(dirname "$0")/.."
 #   - internal/core/marshal.go      (the one true path)
 #   - internal/core/passthrough.go  (its unknown-key half — same file family)
 #   - internal/cli/output.go        (renders CLI views/errors, never the *Index)
-#   - internal/claudecode/          (decodes ANOTHER TOOL's file — Claude Code's
-#                                    session registry — into its own struct;
-#                                    furrow never writes it back, so there is no
-#                                    unknown key to lose and no shard type in reach)
 #   - internal/cli/add_batch.go     (decodes the CALLER's NDJSON — `add --batch`'s
-#                                    input — into its own line struct, the same
-#                                    shape as claudecode: an unknown field is exit
-#                                    2, never parked, and no shard type is in reach)
-#   - internal/app/session_warn_ledger.go
-#                                   (reads and writes furrow's OWN per-user
-#                                    state file — the session guard's warning
-#                                    ledger, under $XDG_STATE_HOME — into its own
-#                                    struct: not a board file, no shard type in
-#                                    reach, and an unknown key there is nothing
-#                                    to preserve, so the single path has no
-#                                    invariant to protect)
+#                                    input — into its own line struct: an
+#                                    unknown field is exit 2, never parked, and
+#                                    no shard type is in reach)
 #   - *_test.go                     (tests may encode freely)
 #
 # DECODERS are guarded too, and that is not symmetry for its own sake: a raw
@@ -39,9 +27,7 @@ hits="$(grep -rnE 'json\.(Marshal|NewEncoder|Unmarshal|NewDecoder)' --include='*
   | grep -v '_test.go' \
   | grep -vE 'internal/core/(marshal|passthrough)\.go' \
   | grep -vE 'internal/cli/output\.go' \
-  | grep -vE 'internal/cli/add_batch\.go' \
-  | grep -vE 'internal/app/session_warn_ledger\.go' \
-  | grep -vE 'internal/claudecode/' || true)"
+  | grep -vE 'internal/cli/add_batch\.go' || true)"
 
 if [ -n "$hits" ]; then
   echo "✖ encoding/json used outside the sanctioned paths:" >&2

@@ -14,7 +14,6 @@ import (
 func TestRootHelpIsTheAgentContract(t *testing.T) {
 	help := mustRun(t, "--help")
 	for _, want := range []string{
-		"session-busy (exit 2)", "`add --draft`", "There is no force flag",
 		"emits an ARRAY at every arity", "{before, after, changed}", "emit ONE object whatever they took",
 		"A mutation\nthat changes nothing leaves `updated` alone",
 		"`furrow config set` is the one write that works on an older-layout",

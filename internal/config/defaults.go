@@ -65,19 +65,6 @@ var (
 	// stale_after_days of 0 disables the nudge. The GTD weekly-review cadence
 	// motivates the 14-day default (two missed weeks).
 	defaultReviewStaleAfterDays = 14
-
-	// defaultSessionBusySeconds is the user-level [session].busy_seconds: how
-	// long another AI agent session on this machine, whose turn is NOT known
-	// to have ended, keeps counting as WORKING in the repo it sits in after
-	// its last transcript write — which makes a later session's write into
-	// that repo refuse (session-busy) rather than merely warn (session_warn).
-	// An ended turn is idle at once, so the window only bounds the mid-turn
-	// reading: five minutes covers the ordinary gap between tool calls, and a
-	// long build or an unanswered permission prompt exceeding it demotes the
-	// refusal to a warning instead of refusing forever. A session whose
-	// transcript cannot be read is measured from its start instead, under the
-	// same ceiling. The section itself is session.go (GlobalSession).
-	defaultSessionBusySeconds = 300
 )
 
 // Config is the effective, validated configuration the rest of furrow reads.

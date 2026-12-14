@@ -27,36 +27,24 @@ func (a *App) EditPath(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Guarded like every other write: the path handed out is for $EDITOR to
-	// write the body through, and the empty body minted below is a write of
-	// furrow's own — one that used to land in an occupied repo and ride the
-	// next sync (t-8sgn: the one write path on neither the guarded nor the
-	// exempt list).
 	if epic {
 		if id, err = a.ResolveEpic(ref); err != nil {
 			return "", err
 		}
-		e, ok, err := a.Store.LoadEpic(id)
+		_, ok, err := a.Store.LoadEpic(id)
 		if err != nil {
 			return "", err
 		}
 		if !ok {
 			return "", core.NotFound(id)
 		}
-		if err := a.guardRepos(id, e.Repos, ""); err != nil {
-			return "", err
-		}
 	} else {
 		idx, lerr := a.load()
 		if lerr != nil {
 			return "", lerr
 		}
-		t, i := idx.Find(id)
-		if i < 0 {
+		if _, i := idx.Find(id); i < 0 {
 			return "", a.notFoundTask(id)
-		}
-		if err := a.guardTask(t); err != nil {
-			return "", err
 		}
 	}
 	if !a.Store.BodyExists(id) {
@@ -195,8 +183,8 @@ func (a *App) SetBody(id, text string) (*core.Task, bool, error) {
 }
 
 // replaceBody writes text as id's body unless the stored body already is text,
-// reporting whether it wrote. Call it inside the mutate closure: the session
-// guard must refuse before the body is compared. Shared by SetBody and
+// reporting whether it wrote. Call it inside the mutate closure, so a missing id
+// is refused before the body is compared. Shared by SetBody and
 // EpicSetBody so the two cannot diverge on what counts as unchanged.
 func (a *App) replaceBody(id, text string) (bool, error) {
 	cur, err := a.Store.LoadBody(id)
@@ -335,10 +323,11 @@ func (a *App) noteBodyBefore(id string) {
 
 // settleBodyTouched records the body of id as touched when now differs from
 // what this process found, and as untouched when a write put it back: a
-// refusal that undoes its own body write (EpicSetSpliced's heading sync) has
-// changed nothing. A body left marked there was committed or journaled with
-// whatever an operator had written into it by hand — a refused command
-// publishing prose that was not its own (t-xcty). bodiesTouched is the set
+// command that undoes its own body write when a later save fails
+// (EpicSetSpliced's heading sync) has changed nothing. A body left marked
+// there was committed or journaled with whatever an operator had written
+// into it by hand — a failed command publishing prose that was not its own
+// (t-xcty). bodiesTouched is the set
 // AutoCommitFlush passes as SyncOpts.Bodies so autocommit commits the
 // command's OWN body edits even when the file is already tracked.
 func (a *App) settleBodyTouched(id string, now bodyState) {

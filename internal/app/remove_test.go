@@ -212,29 +212,3 @@ func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 		t.Errorf("a removed box must be epic-not-found: %v", err)
 	}
 }
-
-// rm is guarded like every write: on the target, and under --force on every
-// entity it edits — even when the target itself sits in a free repo.
-func TestSessionGuardCoversRemove(t *testing.T) {
-	a, _ := guardedApp(t, time.Second, false)
-	var x, free, waits *core.Task
-	var box *core.Epic
-	offGuard(a, func() {
-		x, _ = a.Add("occupied", AddOpts{Repos: []string{"o/glyph"}})
-		free, _ = a.Add("free", AddOpts{Repos: []string{"o/furrow"}})
-		waits, _ = a.Add("waits", AddOpts{Repos: []string{"o/glyph"}, Deps: []string{free.ID}})
-		box, _ = a.EpicAdd("box", EpicAddOpts{Repos: []string{"o/glyph"}})
-	})
-	_, err := a.RemoveTasks([]string{x.ID}, RemoveOpts{Apply: true})
-	wantSessionBusy(t, err, x.ID)
-	_, err = a.RemoveTasks([]string{free.ID}, RemoveOpts{Force: true, Apply: true})
-	wantSessionBusy(t, err, waits.ID)
-	_, err = a.RemoveEpic(box.ID, RemoveOpts{Apply: true})
-	wantSessionBusy(t, err, box.ID)
-	if _, _, err := a.Get(free.ID); err != nil {
-		t.Fatalf("a refused --force removed the target: %v", err)
-	}
-	if _, err := a.RemoveTasks([]string{free.ID}, RemoveOpts{Apply: true}); core.AsError(err) == nil || core.AsError(err).Kind != core.KindReferenced {
-		t.Errorf("without --force the reference refusal comes first: %v", err)
-	}
-}

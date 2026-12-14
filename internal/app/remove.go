@@ -14,12 +14,11 @@ import (
 //
 // Role: delete a task or a box outright, shard AND body AND assets, the way
 // the operator used to do it by hand with `git rm` (2026-09-10, t-mc03). The
-// hand procedure had four holes this file closes: it bypassed the session
-// write guard; the reverse references (another task's dep edge, a [[link]]
-// in some body, a box's members) were checked by a human grep, and any that
-// slipped became lint's dep-missing / dangling-link; a plain `furrow sync`
-// would not push a commit furrow did not make; and the procedure lived in
-// one session's memory. Not `archive`: archive RETIRES done work into a
+// hand procedure had three holes this file closes: the reverse references
+// (another task's dep edge, a [[link]] in some body, a box's members) were
+// checked by a human grep, and any that slipped became lint's dep-missing /
+// dangling-link; a plain `furrow sync` would not push a commit furrow did
+// not make; and the procedure lived in one person's memory. Not `archive`: archive RETIRES done work into a
 // sibling store and is a round trip; rm withdraws a record that should not
 // have been filed, and is not.
 //
@@ -31,8 +30,6 @@ import (
 //     keeps its words), a member is unfiled, an epic dep is dropped. Severing
 //     never advances `updated` — bookkeeping, not progress (tidy's rule).
 //   - The id is never reused: ids are random, nothing recycles a freed one.
-//   - Guarded like every task/epic write, on the targets AND on every entity
-//     Force edits.
 //   - Write order: the index (the removal itself plus the severed edges)
 //     first, then the de-linked bodies, then the targets' bodies and assets.
 //     An interruption after the index write leaves an orphan body or a
@@ -228,16 +225,6 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	if err := a.Store.Writable(); err != nil {
 		return nil, err
 	}
-	// The guard runs over everything the write touches before anything lands:
-	// the targets, and under --force the owners of every severed reference.
-	for i := range targets {
-		if err := a.guardTask(&targets[i]); err != nil {
-			return nil, err
-		}
-	}
-	if err := a.guardReferenceOwners(idx, nil, refs); err != nil {
-		return nil, err
-	}
 
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
@@ -336,12 +323,6 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	if err := a.Store.Writable(); err != nil {
 		return nil, err
 	}
-	if err := a.guardRepos(id, e.Repos, ""); err != nil {
-		return nil, err
-	}
-	if err := a.guardReferenceOwners(idx, epics, refs); err != nil {
-		return nil, err
-	}
 
 	for i := range idx.Tasks {
 		if idx.Tasks[i].Epic == id {
@@ -433,54 +414,6 @@ func (a *App) unlinkBodies(links []LinkRef, re *regexp.Regexp, targetSet map[str
 			continue
 		}
 		if err := a.saveBody(l.Body, text); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// guardReferenceOwners runs the session guard over every entity a --force
-// removal edits besides the targets: the tasks losing a dep edge or a box, the
-// boxes losing a dep edge, and the owners of the de-linked bodies (a task, a
-// box, or nobody for an orphan body). epics may be nil when no box is in play.
-func (a *App) guardReferenceOwners(idx *core.Index, epics []core.Epic, refs References) error {
-	epicByID := core.EpicsByID(epics)
-	guardOwner := func(id string) error {
-		if t, i := idx.Find(id); i >= 0 {
-			return a.guardTask(t)
-		}
-		if e := epicByID[id]; e != nil {
-			return a.guardRepos(e.ID, e.Repos, "")
-		}
-		return nil
-	}
-	for _, d := range refs.Deps {
-		if err := guardOwner(d.From); err != nil {
-			return err
-		}
-	}
-	for _, m := range refs.Members {
-		if err := guardOwner(m.Task); err != nil {
-			return err
-		}
-	}
-	for _, m := range refs.Followers {
-		if err := guardOwner(m.Task); err != nil {
-			return err
-		}
-	}
-	for _, d := range refs.EpicDeps {
-		if err := guardOwner(d.From); err != nil {
-			return err
-		}
-	}
-	for _, d := range refs.Successors {
-		if err := guardOwner(d.From); err != nil {
-			return err
-		}
-	}
-	for _, l := range refs.Links {
-		if err := guardOwner(l.Body); err != nil {
 			return err
 		}
 	}

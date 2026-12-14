@@ -383,11 +383,8 @@ func newEditCmd() *cobra.Command {
 			// furrow's own part is over: the editor may stay open for an hour,
 			// and a body is free prose that needs no lock.
 			releaseBoardLock()
-			// EditPath is guarded like every write, so an idle occupant's
-			// warning has to be drained here as the mutators drain it.
-			warn := sessionGuardExtra(a)
 			if jsonMode() {
-				emitObject(mergeExtra(map[string]any{"path": path}, warn))
+				emitObject(map[string]any{"path": path})
 				return nil
 			}
 			// Non-interactive: emit the path; the caller (or Claude) edits it.

@@ -171,18 +171,6 @@ func (a *App) anchorFollowers(idx *core.Index, epic string) []string {
 	return ids
 }
 
-// followerRepos is the union of the moved followers' repos — what the session
-// write guard judges a move on, since the move is a write to each of them.
-func followerRepos(idx *core.Index, plan *AnchorPlan) []string {
-	var repos []string
-	for _, m := range plan.Moves {
-		if t, i := idx.Find(m.ID); i >= 0 {
-			repos = unionRepos(repos, t.Repos)
-		}
-	}
-	return repos
-}
-
 // applyAnchorMoves writes the plan's moves into the loaded index: each
 // follower takes its shifted due and the batch's one `updated` instant. It
 // saves nothing; the caller owns the store write.
@@ -218,7 +206,7 @@ func revertAnchorMoves(idx *core.Index, plan *AnchorPlan) {
 //
 // An undated box is NOT refused here: its remedy is a write to another object
 // (the box), so the callers refuse it (undatedBoxErr) after the refusals of
-// the task's own — a set after every one of them and its session guard, right
+// the task's own — a set after every one of them, right
 // before the write (Set's post hook, SetMany after its loop, which a
 // selection's preview runs too); an empty selection, which reaches no write,
 // in VetAnchorDay; an add after the

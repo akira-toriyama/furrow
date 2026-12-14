@@ -70,49 +70,14 @@ func staleReadExtra(id string, actual *time.Time, expected time.Time) map[string
 	return map[string]any{"stale_read": map[string]any{"expected": e, "actual": a}}
 }
 
-// sessionGuardExtra drains the session guard's per-process output (see
-// app/session_guard.go): its stand-down notes and its idle-occupant warning
-// go to stderr, and the warning also becomes the `session_warn` envelope key
-// ({clashes: [...]}) — nil when the guard had nothing to say, so a clean write
-// stays key-free. Draining clears the state, so the envelope annotate and the
-// root post-run hook can both call this and only the first one prints.
-//
-// The envelope carries EVERY clash of this write (a machine reader asks each
-// time); the stderr line carries only what is news to this Claude Code
-// session (app.UnheardClashes — a pair not yet reported, or an occupant that
-// has been active since), so a quiet occupant is one line per session, not
-// one per write. Under --json/--ndjson the line is one JSON object on stderr
-// (`{"session_warn": {message, clashes}}`) rather than prose, so a caller
-// that already parses stderr for the error envelope parses this the same way.
-// printNotes drains the app's queued stderr notes — the session guard's
-// stand-downs and the write-time notes — in that order, one `note:` line each.
-// Shared by the success path (the envelope annotate) and classifyFailure, so a
-// note queued before a later failure is printed exactly once either way.
+// printNotes drains the app's queued stderr notes (the write-time notes), one
+// `note:` line each. Draining clears them, so the success path (each
+// emitter, then the root post-run hook) and classifyFailure can all call
+// this and a note is printed exactly once.
 func printNotes(a *app.App) {
-	for _, n := range a.TakeSessionNotes() {
-		fmt.Fprintln(errOut, "note:", n)
-	}
 	for _, n := range a.TakeNotes() {
 		fmt.Fprintln(errOut, "note:", n)
 	}
-}
-
-func sessionGuardExtra(a *app.App) map[string]any {
-	clashes := a.TakeSessionWarn()
-	fresh := a.UnheardClashes(clashes)
-	printNotes(a)
-	if len(clashes) == 0 {
-		return nil
-	}
-	if len(fresh) > 0 {
-		line := app.SessionWarnLine(fresh)
-		if jsonMode() {
-			emitStderrObject(map[string]any{"session_warn": map[string]any{"message": line, "clashes": fresh}})
-		} else {
-			fmt.Fprintln(errOut, "warning:", line)
-		}
-	}
-	return map[string]any{"session_warn": map[string]any{"clashes": clashes}}
 }
 
 // mergeExtra folds add into extra, allocating only when there is something to
@@ -172,7 +137,7 @@ func emitMutationVerb(cmd *cobra.Command, a *app.App, verb func() string, id str
 	if guard && before != nil {
 		extra = mergeExtra(extra, staleReadExtra(before.ID, &before.Updated, expected))
 	}
-	extra = mergeExtra(extra, sessionGuardExtra(a))
+	printNotes(a)
 	printMutation(verb(), before, after, extra)
 	return nil
 }
@@ -243,10 +208,7 @@ func emitMutationManyTagged(cmd *cobra.Command, a *app.App, verb string, ids []s
 			stale = staleReadExtra(b.ID, &b.Updated, expected)
 		}
 	}
-	// The session warning describes the whole batch write, so unlike the
-	// one-task stale_read it rides on EVERY envelope: a consumer reading any
-	// element sees it.
-	session := sessionGuardExtra(a)
+	printNotes(a)
 	// annotate runs for every task in EVERY mode: its stderr side — the clamp
 	// and respace notes — is the human reader's only disclosure, and gating it
 	// on jsonMode was how `set --value 9` came to round silently while `value 9`
@@ -264,7 +226,6 @@ func emitMutationManyTagged(cmd *cobra.Command, a *app.App, verb string, ids []s
 			if t.ID == ids[0] {
 				extra = mergeExtra(extra, stale)
 			}
-			extra = mergeExtra(extra, session)
 			envs = append(envs, mutationEnvelope(befores[t.ID], t, extra))
 		}
 		if flagNDJSON {
@@ -347,9 +308,9 @@ func newDoneCmd() *cobra.Command {
 			"envelope and exit code when the write raises it first; raised once the\n" +
 			"refused rows are set aside, it is one more line, `refused (the whole\n" +
 			"write): <message>`, at exit 0. The verdict is as of the preview —\n" +
-			"`session-busy`, and whether a bounded rule repeats or completes, can\n" +
-			"change before --yes — and an I/O failure while the real write lands\n" +
-			"(exit 3) is not previewed.\n\n" +
+			"whether a bounded rule repeats or completes can change before --yes —\n" +
+			"and an I/O failure while the real write lands (exit 3) is not\n" +
+			"previewed.\n\n" +
 			"--note \"<text>\" records the closing word in the same command: the text is\n" +
 			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
 			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
