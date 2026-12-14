@@ -96,6 +96,9 @@ var lockFreeReads = map[string]bool{"epic ls": true, "epic show": true, "epic se
 var (
 	runningCmd  *cobra.Command
 	boardUnlock func()
+	// boardLockCmd is the command that took boardUnlock's lock — how openApp
+	// tells a lock a finished command left behind from the running one's own.
+	boardLockCmd *cobra.Command
 )
 
 // releaseBoardLock gives up the board lock the running command holds, if any.
@@ -105,7 +108,7 @@ var (
 func releaseBoardLock() {
 	if boardUnlock != nil {
 		boardUnlock()
-		boardUnlock = nil
+		boardUnlock, boardLockCmd = nil, nil
 	}
 }
 
@@ -615,7 +618,12 @@ func openApp() (*app.App, error) {
 // is exactly the stale read the lock exists to prevent — and it is a no-op
 // for a command that is not a writer.
 func openAppLockLater() (a *app.App, lock func() error, err error) {
-	releaseBoardLock() // a previous command of this process (the test harness) that failed mid-run
+	if boardLockCmd != runningCmd {
+		// A previous command of this process (the test harness runs many) that
+		// ended without releasing. The running command's own lock is kept: a
+		// second open inside one command must not drop it mid-write.
+		releaseBoardLock()
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, nil, core.Internalf("", "getwd: %v", err)
@@ -640,7 +648,7 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 		if err != nil {
 			return err
 		}
-		boardUnlock = unlock
+		boardUnlock, boardLockCmd = unlock, cmd
 		return nil
 	}
 	return a, lock, nil
