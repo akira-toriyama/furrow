@@ -33,7 +33,7 @@ import (
 // structurally (the embed keeps the flat JSON shape byte-compatible with what
 // this command has always printed).
 type BoardInfo struct {
-	Store        string `json:"store"`         // absolute .furrow path (where writes land)
+	Store        string `json:"store"`         // absolute .furrow path (where writes land, unless CopyOf says they are refused)
 	CopyOf       string `json:"copy_of"`       // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
 	Source       string `json:"source"`        // env|local|pointer|user-config
 	Mode         string `json:"mode"`          // shared|standalone — the board's own config.toml
@@ -110,14 +110,15 @@ type BoardVocab struct {
 //
 // Writable is the pre-flight's one key: false means a write to this store
 // from here is refused, whoever retries it. The layout is one reason
-// (SchemaState says which side is stale); `board` adds the other one, a
-// worktree copy (BoardInfo.CopyOf), which `boards` cannot meet — a store it
-// lists is the configured board itself.
+// (SchemaState says which side is stale). A worktree copy is the other: in
+// one, `board` (BoardInfo.CopyOf) and `doctor`'s row for the store the walk
+// reached answer false on a current layout. `boards` cannot meet a copy — a
+// store it lists is the configured board itself.
 type SchemaTriple struct {
 	SchemaVersion       int    `json:"schema_version"`        // the board's declared layout (0 = absent or unreadable)
 	BinarySchemaVersion int    `json:"binary_schema_version"` // the layout this furrow writes
 	SchemaState         string `json:"schema_state"`          // current|outdated|too-new|unreadable
-	Writable            bool   `json:"writable"`              // schema_state == "current", and in `board` also copy_of == ""
+	Writable            bool   `json:"writable"`              // schema_state == "current" and the store is not a worktree copy
 }
 
 // Board layouts — the LAYOUT axis. It is NOT a config key and must not become

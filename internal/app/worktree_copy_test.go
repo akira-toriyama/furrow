@@ -126,6 +126,10 @@ func TestWorktreeCopy_RefusedWriteLeavesNoResultNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	q := p + seeded.Cfg.PriorityStep
+	if _, err := seeded.Add("holds the next one in ready", AddOpts{Status: "ready", Priority: &q}); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(EnvDir, "")
 
 	a, err := Open(wt)
@@ -134,8 +138,8 @@ func TestWorktreeCopy_RefusedWriteLeavesNoResultNote(t *testing.T) {
 	}
 	_, err = a.Move(mover.ID, "backlog")
 	wantCopyRefusal(t, "move onto a held priority", err, board)
-	_, err = a.Reorder(mover.ID, p+a.Cfg.PriorityStep)
-	wantCopyRefusal(t, "reorder", err, board)
+	_, err = a.Reorder(mover.ID, q)
+	wantCopyRefusal(t, "reorder onto a held priority", err, board)
 	if notes := a.TakeNotes(); len(notes) != 0 {
 		t.Errorf("a refused write must leave stderr to its error, got notes %q", notes)
 	}
@@ -254,6 +258,22 @@ func TestWorktreeCopy_DoctorNamesItOnce(t *testing.T) {
 		}
 		if len(msgs) != 1 || !strings.Contains(msgs[0], "git worktree") || !strings.Contains(msgs[0], "FURROW_DIR="+board) {
 			t.Errorf("cwd %q: findings for the worktree = %q, want the copy named once with its way out", cwd, msgs)
+		}
+		if cwd != wt {
+			continue
+		}
+		// From inside the copy doctor lists the copy's store too, and answers
+		// for it as `furrow board` does there: not writable. The board is.
+		listed := false
+		for _, b := range r.Boards {
+			isCopy := canonicalPath(b.Store) == canonicalPath(filepath.Join(wt, DirName))
+			listed = listed || isCopy
+			if b.Writable == isCopy {
+				t.Errorf("doctor in the copy: %s writable = %t, want %t", b.Store, b.Writable, !isCopy)
+			}
+		}
+		if !listed {
+			t.Errorf("doctor in the copy must list the copy's store, got %+v", r.Boards)
 		}
 	}
 }

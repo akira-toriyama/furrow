@@ -340,9 +340,15 @@ func doctorOrderBoards(ctx context.Context, r *DoctorReport, cfgPath string, con
 			resolved = append(resolved, abs)
 		}
 	}
+	// The stores the walk reached that are worktree copies: `furrow board`
+	// answers writable false there, and the probe below must not say true.
+	copies := map[string]bool{}
 	for _, res := range r.Resolutions {
 		if res.Resolved {
 			resolved = append(resolved, res.Store)
+			if _, isCopy := worktreeCopyOf(res.Store); isCopy && res.Source == SourceLocal {
+				copies[canonicalPath(res.Store)] = true
+			}
 		}
 	}
 	for _, store := range resolved {
@@ -361,6 +367,9 @@ func doctorOrderBoards(ctx context.Context, r *DoctorReport, cfgPath string, con
 			continue
 		}
 		entry := probeBoardEntry(store, []string{}, config.GlobalBoard{}, isDir) // discovery opened it
+		if copies[canonicalPath(store)] {
+			entry.Writable = false
+		}
 		db := DoctorBoard{BoardEntry: entry, Git: DoctorGit{State: GitUnprobed}}
 		ps = append(ps, doctorBoardProblems(ctx, &db, cfgPath)...)
 		r.Boards = append(r.Boards, db)
