@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,9 +10,18 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// outdatedBoard inits a real board on disk, then walks its meta.json back one
-// layout — the state the operator's board is in whenever furrow's HEAD has moved
-// ahead of the release that last wrote it.
+// metaAt is a meta.json declaring layout v, in the marshaller's own bytes.
+func metaAt(v int) []byte {
+	return fmt.Appendf(nil, "{\n  \"schema_version\": %d\n}\n", v)
+}
+
+// floorMeta is the meta.json of an outdated board `furrow upgrade` still
+// reaches: core.UpgradeFloor, the layout the previous major wrote.
+var floorMeta = metaAt(core.UpgradeFloor)
+
+// outdatedBoard inits a real board on disk, then walks its meta.json back to
+// the upgrade floor — the state the operator's board is in whenever furrow's
+// HEAD has moved ahead of the release that last wrote it.
 func outdatedBoard(t *testing.T) (*App, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -23,7 +33,7 @@ func outdatedBoard(t *testing.T) (*App, string) {
 		t.Fatal(err)
 	}
 	meta := filepath.Join(dir, DirName, "meta.json")
-	if err := os.WriteFile(meta, []byte("{\n  \"schema_version\": 3\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(meta, floorMeta, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return a, meta
@@ -45,8 +55,8 @@ func TestUpgradeDryRunWritesNothing(t *testing.T) {
 	if !rep.Changed || rep.Applied {
 		t.Errorf("dry run = %+v, want changed:true applied:false", rep)
 	}
-	if rep.From != 3 || rep.To != core.SchemaVersion {
-		t.Errorf("report says %d -> %d, want 3 -> %d", rep.From, rep.To, core.SchemaVersion)
+	if rep.From != core.UpgradeFloor || rep.To != core.SchemaVersion {
+		t.Errorf("report says %d -> %d, want %d -> %d", rep.From, rep.To, core.UpgradeFloor, core.SchemaVersion)
 	}
 	if len(rep.Stores) != 1 || rep.Stores[0].Tasks != 1 {
 		t.Errorf("stores = %+v, want the one hot store with 1 shard", rep.Stores)
@@ -115,7 +125,7 @@ func TestUpgradeAlsoRaisesArchiveStore(t *testing.T) {
 		t.Fatalf("precondition: archive store must exist: %v", err)
 	}
 
-	old := []byte("{\n  \"schema_version\": 3\n}\n")
+	old := floorMeta
 	for _, p := range []string{filepath.Join(dir, DirName, "meta.json"), arcMeta} {
 		if err := os.WriteFile(p, old, 0o644); err != nil {
 			t.Fatal(err)
@@ -155,7 +165,7 @@ func TestArchiveOnAnOutdatedBoardWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, DirName, "meta.json"),
-		[]byte("{\n  \"schema_version\": 3\n}\n"), 0o644); err != nil {
+		floorMeta, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,8 +230,8 @@ func TestUpgradeRefusesNewerBoard(t *testing.T) {
 func TestBoardReportsSchemaAndNeverFails(t *testing.T) {
 	a, meta := outdatedBoard(t)
 	b := a.Board()
-	if b.SchemaVersion != 3 || b.BinarySchemaVersion != core.SchemaVersion {
-		t.Errorf("board = v%d/v%d, want v3/v%d", b.SchemaVersion, b.BinarySchemaVersion, core.SchemaVersion)
+	if b.SchemaVersion != core.UpgradeFloor || b.BinarySchemaVersion != core.SchemaVersion {
+		t.Errorf("board = v%d/v%d, want v%d/v%d", b.SchemaVersion, b.BinarySchemaVersion, core.UpgradeFloor, core.SchemaVersion)
 	}
 	if b.SchemaState != SchemaOutdated || b.Writable {
 		t.Errorf("state = %q writable=%t, want %q/false", b.SchemaState, b.Writable, SchemaOutdated)
@@ -363,8 +373,8 @@ func TestUpgradeReportFromIsTheOldestStore(t *testing.T) {
 	if !rep.Changed {
 		t.Fatal("precondition: the archive store is behind, so something changed")
 	}
-	if rep.From != 3 {
-		t.Errorf("report.from = %d, want 3 (the OLDEST store, not the hot one) — from == to would contradict changed:true", rep.From)
+	if rep.From != core.UpgradeFloor {
+		t.Errorf("report.from = %d, want %d (the OLDEST store, not the hot one) — from == to would contradict changed:true", rep.From, core.UpgradeFloor)
 	}
 	if rep.From == rep.To {
 		t.Error("from == to while changed is true — the two keys contradict each other")
@@ -398,7 +408,7 @@ func boardWithOutdatedArchive(t *testing.T) (string, *App) {
 	if _, err := os.Stat(arcMeta); err != nil {
 		t.Fatalf("precondition: the archive store must exist: %v", err)
 	}
-	if err := os.WriteFile(arcMeta, []byte("{\n  \"schema_version\": 3\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(arcMeta, floorMeta, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir, a

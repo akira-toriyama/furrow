@@ -130,7 +130,7 @@ furrow uses a **hybrid** layout: one machine-written JSON shard per task for str
 .furrow/
 ├── .gitattributes       # bodies/*.md merge=union
 ├── config.toml          # human config (furrow only READS this, except `furrow config set`'s surgical edit)
-├── meta.json            # board-wide layout version {"schema_version": 12} — written ONLY by furrow, raised ONLY by `furrow upgrade`
+├── meta.json            # board-wide layout version {"schema_version": 13} — written ONLY by furrow, raised ONLY by `furrow upgrade`
 ├── tasks/
 │   ├── t-k3m9p.json     # one metadata shard per task — written ONLY by the single core.MarshalTask path
 │   └── t-p4q2r.json
@@ -195,7 +195,7 @@ furrow upgrade              # 3. preview: which stores change, and how many shar
 furrow upgrade --yes && furrow sync
 ```
 
-On a [standalone board](#standalone-a-local-board-with-no-remote) `upgrade` drops the checklist and the `sync` step; the gate is unchanged. `furrow board` reports `writable`/`schema_state` and **never fails on a mismatch**, which makes it the CI pre-flight. The error details and the reasoning are `furrow --help`'s and [docs/architecture.md](docs/architecture.md#the-repos-field-and-the-two-sided-version-gate)'s; the 2026-07-13 outage the gate answers is in [docs/non-goals.md](docs/non-goals.md#no-automatic-schema-migration).
+`upgrade` starts from layout v12, what every furrow v10 writes: an older board is `schema-too-old`, exit 2, until a v10 release has upgraded it. On a [standalone board](#standalone-a-local-board-with-no-remote) `upgrade` drops the checklist and the `sync` step; the gate is unchanged. `furrow board` reports `writable`/`schema_state` and **never fails on a mismatch**, which makes it the CI pre-flight. The error details and the reasoning are `furrow --help`'s and [docs/architecture.md](docs/architecture.md#the-repos-field-and-the-two-sided-version-gate)'s; the 2026-07-13 outage the gate answers is in [docs/non-goals.md](docs/non-goals.md#no-automatic-schema-migration).
 
 ### A key furrow doesn't know is preserved, not dropped
 
@@ -643,7 +643,7 @@ Every shard and `meta.json` is written by its kind's one marshaller, with a fixe
 ## Status
 
 - **Working:** furrow is **CLI-only** and everything in this README ships, at
-  board layout v12 (what each layout added: `core.SchemaVersion` in
+  board layout v13 (what each layout added: `core.SchemaVersion` in
   `internal/core/task.go`). `sh scripts/check.sh` is the full local
   verification.
 - **Released:** with GoReleaser, to the Homebrew tap and the nix flake — see

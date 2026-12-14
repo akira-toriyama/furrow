@@ -10,7 +10,7 @@ func TestMarshalMetaCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  \"schema_version\": 12\n}\n"
+	want := "{\n  \"schema_version\": 13\n}\n"
 	if string(b) != want {
 		t.Errorf("MarshalMeta bytes = %q, want %q", b, want)
 	}
@@ -31,18 +31,16 @@ func TestUnmarshalMetaRejectsGarbage(t *testing.T) {
 	}
 }
 
-// SchemaVersion is 12: the per-epic `successor` — the box declared to open
-// after this one closes. A v11 binary that merely PRESERVED the field would
-// carry it faithfully and then, on `epic done`, point the session back at the
-// computed previous while the human's declared plan rode along unread — and
-// its lint would call the board clean. The field is omitempty, so no existing
-// shard rewrites: the gate exists for the BEHAVIOUR, not for the bytes.
+// SchemaVersion is 13: furrow v11's layout, the one bump of that major. Every
+// shard change v11 makes joins this version instead of taking a number of its
+// own, so the const moves once on the integration branch and once for every
+// board (the history on the const says what each change was).
 //
 // The literal is deliberate (not `!= SchemaVersion`): this test's whole job is to
 // make a bump impossible to do by accident, so it has to fail when the const moves
 // and force the author to confirm the flag day.
-func TestSchemaVersionIsTwelve(t *testing.T) {
-	if SchemaVersion != 12 {
-		t.Errorf("SchemaVersion = %d, want 12 (the per-epic successor: the box declared to open after this one closes)", SchemaVersion)
+func TestSchemaVersionIsThirteen(t *testing.T) {
+	if SchemaVersion != 13 {
+		t.Errorf("SchemaVersion = %d, want 13 (furrow v11's layout)", SchemaVersion)
 	}
 }

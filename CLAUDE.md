@@ -15,6 +15,10 @@ until the flag day, so nobody builds a half-changed furrow from it.
   on `main`: once the schema bump lands here, a furrow built from this branch
   refuses to write a v12 board (`schema-upgrade-required`).
 - No tag is cut from this branch: v11 is one release and one flag day.
+- The schema bump is done (v13) and is the only one: a shard change here joins
+  v13. Its conversion is a step in `convertV13` (`internal/app/upgrade.go`),
+  and `TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard`'s doc comment is the
+  recipe for moving the frozen board and the goldens with it.
 
 ## For Claude Code — integration contract (read first)
 
@@ -51,7 +55,7 @@ default, declared by omission), while a board on one machine with no remote sets
 one JSON shard per task, `.furrow/tasks/<id>.json` (likewise `epics/` and
 `repos/`; deterministic,
 machine-written), with the board-wide layout version in `.furrow/meta.json`
-(`{"schema_version": 12}`); long-form prose lives in
+(`{"schema_version": 13}`); long-form prose lives in
 `.furrow/bodies/<id>.md` (hand/agent-editable); human config is
 `.furrow/config.toml`. A cobra CLI drives it. Go,
 cross-platform, brew/nix packaged.

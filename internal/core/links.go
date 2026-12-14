@@ -192,8 +192,8 @@ func backtickRun(s string, i int) int {
 // [[t-…]] example survives verbatim. fn receives the id inside the brackets
 // and returns the replacement for the WHOLE [[id]] token plus whether to
 // replace it; false keeps the token as written. Reports how many tokens
-// changed. It is the one link-rewriting walker: the v6 migration (an id
-// changes) and `furrow rm --force` (an id ceases to exist) both go through it.
+// changed. It is the one link-rewriting walker: `furrow rm --force` (an id
+// ceases to exist) goes through it.
 func rewriteLinks(text string, re *regexp.Regexp, fn func(id string) (string, bool)) (string, int) {
 	n := 0
 	lines := strings.Split(text, "\n")

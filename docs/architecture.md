@@ -242,7 +242,11 @@ passthrough's (above).
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
 stores, every task, epic and repo shard re-serialized, idempotent, no
-downgrade). It is a **flag day** whose order furrow
+downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
+wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
+**`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
+`TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
+v12 board, upgraded, must be the frozen board. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
 [layout-gate section](../README.md#the-layout-version-gates-writes-and-only-furrow-upgrade-raises-it)
 states that order. `sync-task-status.yml` pre-flights
@@ -277,7 +281,7 @@ A `.furrow/` store directory contains:
   bodies/<id>.md       prose, one file per task OR epic (hand/agent editable;
                          ids are prefix-disjoint, so one directory is unambiguous)
   bodies/assets/       <id>-<sanitized-name>, written ONLY via Store.SaveAsset / SaveAssetRaw
-  meta.json            {"schema_version": 12} — MarshalMeta; stamped only on a
+  meta.json            {"schema_version": 13} — MarshalMeta; stamped only on a
                          fresh store (`init`) or by `furrow upgrade`; an ordinary
                          Save READS it (the write gate) and leaves it alone
   repos/<owner>__<repo>.json   one review shard per repo — MarshalRepo

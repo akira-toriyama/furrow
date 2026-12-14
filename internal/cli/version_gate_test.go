@@ -116,7 +116,7 @@ func TestBoardJSONDiagnosesAnyBoard(t *testing.T) {
 // guard) — a flag day is never one keystroke away.
 func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	initStore(t)
-	meta := setBoardSchema(t, "3")
+	meta := setBoardSchema(t, "12")
 
 	out, code := run(t, "upgrade")
 	if code != 0 {
@@ -125,7 +125,7 @@ func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	if !strings.Contains(out, "FLAG DAY") || !strings.Contains(out, "--yes") {
 		t.Errorf("the preview must state the flag day and how to apply it:\n%s", out)
 	}
-	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 3") {
+	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 12") {
 		t.Errorf("the preview wrote to the board: %s", b)
 	}
 
@@ -175,7 +175,7 @@ func setStandalone(t *testing.T) {
 func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 	initStore(t)
 	setStandalone(t)
-	setBoardSchema(t, "3")
+	setBoardSchema(t, "12")
 
 	out, code := run(t, "upgrade")
 	if code != 0 {
@@ -219,5 +219,39 @@ func TestSchemaBlockIsCIAgnostic(t *testing.T) {
 	}
 	if strings.Contains(fe.Msg, "sync-task-status.yml") || strings.Contains(fe.Msg, "flag day") {
 		t.Errorf("the block must not carry CI / flag-day prose (it misled standalone boards): %q", fe.Msg)
+	}
+}
+
+// `furrow upgrade` starts from core.UpgradeFloor: a board below it gets its own
+// kind, because the remedy is neither of the two the gate already has — not
+// "run `furrow upgrade`" (that is the command refusing) and not "update furrow"
+// (this one is new enough). It is an OLDER furrow, run first, and the message
+// names which. The preview refuses too, and the board is not touched.
+func TestUpgradeCLIRefusesABoardBelowTheFloor(t *testing.T) {
+	initStore(t)
+	mustRun(t, "add", "a task")
+	meta := setBoardSchema(t, "11")
+
+	for _, args := range [][]string{{"upgrade"}, {"upgrade", "--yes"}, {"upgrade", "--yes", "--json"}} {
+		fe, out := runErr(t, args...)
+		if fe == nil {
+			t.Fatalf("%v on a v11 board succeeded:\n%s", args, out)
+		}
+		if fe.Kind != core.KindSchemaTooOld || exitOf(fe) != 2 {
+			t.Errorf("%v: kind %q exit %d, want schema-too-old exit 2", args, fe.Kind, exitOf(fe))
+		}
+		if !strings.Contains(fe.Msg, "only from v12") || !strings.Contains(fe.Msg, "furrow v10 release") {
+			t.Errorf("%v: message = %q, want the floor (v12) and the furrow that reaches it (v10)", args, fe.Msg)
+		}
+		if out != "" {
+			t.Errorf("%v: a refused upgrade printed to stdout: %q", args, out)
+		}
+	}
+	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 11") {
+		t.Errorf("a refused upgrade wrote to the board: %s", b)
+	}
+	// The board itself still answers: reads work, and `board` reports it.
+	if _, code := run(t, "ls", "--json"); code != 0 {
+		t.Errorf("ls on a board below the floor: exit %d, want 0 (older boards stay readable)", code)
 	}
 }

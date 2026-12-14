@@ -29,6 +29,11 @@ import (
 // read-breaking layout change, and update docs/schema/ + goldens in the same
 // change. The history below is the only copy (the published meta schema's
 // description points here), so extend it on every bump.
+// v13 = furrow v11's layout, the one bump of that major: every shard change
+// v11 makes joins this version, and each appends its own line here in the
+// change that makes it (what moved, and what a binary that merely PRESERVED
+// the old shape would get wrong). It is also the first layout `furrow upgrade`
+// does not reach from every older one — see UpgradeFloor.
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
 // lint's epic-successor-* rules read it, and `epic rm` counts it as a
@@ -76,7 +81,21 @@ import (
 // write the loss back. v3 = shards whose tasks carry the required first-class
 // repos set (the repos pivot). v2 = per-task shards (tasks/<id>.json) +
 // meta.json (v1 was the monolithic index.json).
-const SchemaVersion = 12
+const SchemaVersion = 13
+
+// UpgradeFloor is the oldest layout `furrow upgrade` raises a board FROM, and
+// UpgradeFloorRelease the furrow major whose every release writes it. A hop's
+// conversion is code this binary carries only while a board can still be on
+// the far side of it: the v5 -> v6 one had no version condition, so it ran on
+// every later hop for six layouts, looking for `type` and `parent` keys. So the
+// major that bumps the layout also raises the floor to the layout the previous
+// major wrote, and drops every conversion below it. A board under the floor is
+// not lost: that previous major takes it to the floor, and this binary takes
+// it from there (CheckUpgradable).
+const (
+	UpgradeFloor        = 12
+	UpgradeFloorRelease = "v10"
+)
 
 // Index is the in-memory aggregate of every task: the store folds the per-task
 // shards (tasks/<id>.json) into one of these on Load, and splits it back into
@@ -176,6 +195,30 @@ func CheckWritable(v int) error {
 		}
 	}
 	return nil
+}
+
+// CheckUpgradable is `furrow upgrade`'s own gate, the third answer a board's
+// version can get: it is behind this binary AND below UpgradeFloor, so this
+// binary has no conversion for it. A kind of its own on purpose —
+// schema-upgrade-required's remedy is "run `furrow upgrade`", the very command
+// refusing here; this one's is an OLDER furrow, run first. v == 0 is a store
+// with shards and no meta.json at all (a fresh, empty store never reaches this
+// gate: there is nothing in it to convert, and upgrade stamps it).
+func CheckUpgradable(v int) error {
+	if v >= UpgradeFloor {
+		return nil
+	}
+	what := fmt.Sprintf("board is schema v%d", v)
+	if v == 0 {
+		what = "board has shards but no meta.json, so no schema version"
+	}
+	return &Error{
+		Code: CodeValidation,
+		Kind: KindSchemaTooOld,
+		Msg: fmt.Sprintf("%s; this furrow upgrades a board only from v%d — run `furrow upgrade --yes` with a furrow %s release first, then with this one",
+			what, UpgradeFloor, UpgradeFloorRelease),
+		Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion, "upgrade_floor": UpgradeFloor},
+	}
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in

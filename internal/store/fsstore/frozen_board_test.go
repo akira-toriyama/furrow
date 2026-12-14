@@ -46,7 +46,11 @@ import (
 // rewritten board in the diff. If you are doing that because the shard's shape
 // changed, `core.SchemaVersion` must go up in the same change (see CLAUDE.md's
 // flag-day rule) — preserving a field an old binary does not know is not the same
-// as it HONOURING one.
+// as it HONOURING one. A change that CONVERTS a shard (a key renamed or dropped)
+// does not regenerate the board here: a Load → Save of the old bytes only parks
+// the retired key at the end of the shard. internal/app's
+// TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard writes it instead, from the
+// upgrade of the previous layout's board — its doc comment has the recipe.
 var updateBoard = flag.Bool("update-board", false, "rewrite testdata/frozen-board from this binary's output (only alongside a deliberate schema bump)")
 
 const frozenBoardDir = "testdata/frozen-board"

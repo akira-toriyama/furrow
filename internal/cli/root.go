@@ -336,7 +336,7 @@ func newRootCmd() *cobra.Command {
 			"The board's layout version gates writes, and it is an INPUT — an ordinary write\n" +
 			"never raises it (only `furrow upgrade` does). Two kinds say which side is\n" +
 			"stale — branch on the kind; the exit codes differ too (2 and 3), but the\n" +
-			"kind is the contract:\n" +
+			"kind is the contract — and a third is `furrow upgrade`'s own:\n" +
 			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. It stays\n" +
 			"                                   fully READABLE but is read-only until\n" +
 			"                                   `furrow upgrade` runs.\n" +
@@ -344,7 +344,11 @@ func newRootCmd() *cobra.Command {
 			"                                   furrow (in CI: bump the pin). Note this is a\n" +
 			"                                   deliberate refusal that nonetheless exits 3:\n" +
 			"                                   the fix is the binary, not the input.\n" +
-			"Both carry details {board_schema, binary_schema}. `furrow board --json` reports\n" +
+			"  schema-too-old          (exit 2) the board is below the layout `furrow\n" +
+			"                                   upgrade` starts from. Only `upgrade`\n" +
+			"                                   returns it; the message names the older\n" +
+			"                                   furrow to run it with first.\n" +
+			"All carry details {board_schema, binary_schema}. `furrow board --json` reports\n" +
 			"the state (schema_state / writable) WITHOUT failing — read it as a pre-flight\n" +
 			"rather than provoking an error; `furrow lint` warns schema-outdated.\n" +
 			"`furrow upgrade` is a flag day with no downgrade (git revert on the board\n" +

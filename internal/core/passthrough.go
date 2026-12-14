@@ -243,29 +243,9 @@ func encodeCanonicalWithExtras(v any, extras extras) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// extrasStringValue decodes the extras value under EXACTLY this key as a JSON
-// string. ok is false when the key is absent; isString is false when it is
-// present but not a JSON string — the caller then leaves it alone, because a
-// value we cannot read is a value we must not consume. It lives here (not in
-// migrate_v6.go) because decoding a shard's bytes is this file's monopoly:
-// check-marshal-singlepath.sh guards every other file against encoding/json.
-//
-// The lookup is deliberately exact, not EqualFold: v5's own marshaller wrote
-// the retired keys canonically ("type", "parent"), so a case-variant can only
-// come from a hand edit — and those stay parked, where lint's
-// unknown-shard-key makes them a human's decision instead of a guess.
-func extrasStringValue(e extras, key string) (val string, ok, isString bool) {
-	raw, present := e[key]
-	if !present {
-		return "", false, false
-	}
-	val, isString = rawString(raw)
-	return val, true, isString
-}
-
 // rawString decodes one raw value as a JSON string; ok is false for null or
-// any non-string value. The one string decoder for shard values, shared by
-// extrasStringValue and the merge's timestamp reads (merge.go).
+// any non-string value. The one string decoder for shard values, used by the
+// merge's timestamp reads (merge.go).
 func rawString(raw json.RawMessage) (s string, ok bool) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return "", false
