@@ -43,7 +43,7 @@ func TestCLIRevisitBoxesListsFlaggedEpics(t *testing.T) {
 		t.Fatalf("want exactly the stuck box %s, got %+v", stuck, rows)
 	}
 	if len(rows[0].Revisit) != 1 || rows[0].Revisit[0].Code != core.RevisitEpicStuck {
-		t.Errorf("want one epic_stuck reason, got %+v", rows[0].Revisit)
+		t.Errorf("want one epic-stuck reason, got %+v", rows[0].Revisit)
 	}
 
 	hout, hcode := run(t, "revisit", "--epics")

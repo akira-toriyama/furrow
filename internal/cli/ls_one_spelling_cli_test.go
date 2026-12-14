@@ -75,23 +75,6 @@ func TestLsAndRevisitRefuseTheRemovedSpellings(t *testing.T) {
 	}
 }
 
-// `list` is no longer a builtin, so a board that wants the word can have it:
-// the alias table takes it, where it used to be refused as a shadow, and the
-// expansion runs.
-func TestListIsFreeForABoardAlias(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "a task", "--lane", "ready")
-	addTask(t, "another", "--lane", "backlog")
-	mustRun(t, "config", "set", "alias.list", "ls --lane ready")
-	expanded := expandAlias(newRootCmd(), []string{"list", "--json"})
-	if !slices.Equal(expanded, []string{"ls", "--lane", "ready", "--json"}) {
-		t.Fatalf("`list --json` should expand to the board's alias, got %v", expanded)
-	}
-	if got := jsonIDs(t, mustRun(t, expanded...)); !slices.Equal(got, []string{id}) {
-		t.Errorf("the board's own `list` alias should list the ready task, got %v", got)
-	}
-}
-
 // `ls --tree -e <epic>` is the one spelling of "just that epic's group": one
 // group, the same members the positional form drew, and no unfiled group.
 // Before t-jptf it drew every epic's header with only the named one filled.

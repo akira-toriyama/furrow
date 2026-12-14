@@ -64,7 +64,7 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("parse brief --json: %v\n%s", err, out)
 	}
-	for _, key := range []string{"epic_all_done", "epic_stuck"} {
+	for _, key := range []string{"epic-all-done", "epic-stuck"} {
 		if _, ok := b.Revisit[key]; ok {
 			t.Errorf("a waiting box must not raise %s:\n%s", key, out)
 		}
@@ -90,10 +90,10 @@ func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 
 	mustRun(t, "epic", "activate", box)
 	out := mustRun(t, "revisit", "--epics")
-	if want := "← epic_stuck: no open members, and 1 of 2 parked rather than done"; !strings.Contains(out, want) {
+	if want := "← epic-stuck: no open members, and 1 of 2 parked rather than done"; !strings.Contains(out, want) {
 		t.Errorf("revisit --epics: want %q in:\n%s", want, out)
 	}
-	if strings.Contains(out, "epic_all_done") {
+	if strings.Contains(out, "epic-all-done") {
 		t.Errorf("a member parked outside the done lane is not done:\n%s", out)
 	}
 	out = mustRun(t, "epic", "show", box, "--no-body")

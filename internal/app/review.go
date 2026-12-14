@@ -27,7 +27,7 @@ func (a *App) ReviewTask(id string) (*core.Task, error) {
 }
 
 // ReviewEpic stamps a box's `reviewed` timestamp — Task.Reviewed's box-level
-// twin, and the reset for revisit's epic_review_due cadence on a standing box.
+// twin, and the reset for revisit's epic-review-due cadence on a standing box.
 // The ref resolves under the epic-ref contract (exact id, unique id prefix,
 // unique title substring). Like ReviewTask it deliberately does NOT touch
 // `updated`: a review changes no content. Returns before and after for the

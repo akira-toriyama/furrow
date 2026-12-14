@@ -52,7 +52,7 @@ func TestReviewEpicStampsReviewedNotUpdated(t *testing.T) {
 }
 
 // The cadence: a STANDING box whose last review is past the
-// [review].stale_after_days clock raises epic_review_due; a never-reviewed box
+// [review].stale_after_days clock raises epic-review-due; a never-reviewed box
 // stays quiet (the first review opts it in); a non-standing box never fires it;
 // a fresh review silences it.
 func TestEpicReviewDueCadence(t *testing.T) {
@@ -103,7 +103,7 @@ func TestEpicReviewDueCadence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicReviewDue) != 1 || sum.EpicReviewDue[0] != standing.ID {
-		t.Errorf("summary.epic_review_due = %v, want [%s]", sum.EpicReviewDue, standing.ID)
+		t.Errorf("summary.epic-review-due = %v, want [%s]", sum.EpicReviewDue, standing.ID)
 	}
 
 	if _, _, err := a.ReviewEpic(standing.ID); err != nil {

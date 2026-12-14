@@ -38,17 +38,17 @@ func TestSyncOutsideGitPrintsProgressAndExits2(t *testing.T) {
 }
 
 func TestRevisitLineRendering(t *testing.T) {
-	// Non-empty: the stale count, scope tag, and the call-to-action. dep_done
+	// Non-empty: the stale count, scope tag, and the call-to-action. dep-done
 	// is in the summary and stays off the line.
 	got := revisitLine(app.RevisitSummary{DepDone: []string{"t-1", "t-2"}, Stale: []string{"t-3"}}, "furrow")
 	want := "revisit: 1 stale (furrow) — furrow revisit"
 	if got != want {
 		t.Errorf("revisitLine = %q, want %q", got, want)
 	}
-	// dep_done alone prints no line: a count that never falls to zero is not a
+	// dep-done alone prints no line: a count that never falls to zero is not a
 	// nudge.
 	if got := revisitLine(app.RevisitSummary{DepDone: []string{"t-1"}}, "furrow"); got != "" {
-		t.Errorf("dep_done-only revisitLine = %q, want \"\"", got)
+		t.Errorf("dep-done-only revisitLine = %q, want \"\"", got)
 	}
 	// Empty summary renders nothing (clean board stays quiet).
 	if got := revisitLine(app.RevisitSummary{}, "furrow"); got != "" {
@@ -58,17 +58,28 @@ func TestRevisitLineRendering(t *testing.T) {
 	if got := revisitLine(app.RevisitSummary{Stale: []string{"t-3"}}, "board"); !strings.Contains(got, "(board)") {
 		t.Errorf("board tag missing: %q", got)
 	}
+	// The stale tasks the count leaves out (members of an epic waiting its
+	// turn) are named on the line: `furrow revisit` lists them too, and the two
+	// numbers were compared and did not add up (t-fy67).
+	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1", "t-2"}, StaleWaiting: 5}, "board")
+	if want := "revisit: 2 stale (board; 5 more in epics waiting their turn) — furrow revisit"; got != want {
+		t.Errorf("revisitLine with waiting members = %q, want %q", got, want)
+	}
+	// Nothing to nudge about: the left-out ones alone print no line.
+	if got := revisitLine(app.RevisitSummary{StaleWaiting: 5}, "board"); got != "" {
+		t.Errorf("waiting-only revisitLine = %q, want \"\"", got)
+	}
 	// Box signals get their own line pointing at the read that lists boxes —
 	// never the task read, which would come back empty (t-3f5t).
 	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1"}, EpicStuck: []string{"e-1", "e-2"}, EpicAllDone: []string{"e-3"}}, "furrow")
-	want = "revisit: 1 stale (furrow) — furrow revisit\nepics: 1 epic_all_done, 2 epic_stuck (furrow) — furrow revisit --epics"
+	want = "revisit: 1 stale (furrow) — furrow revisit\nepics: 1 epic-all-done, 2 epic-stuck (furrow) — furrow revisit --epics"
 	if got != want {
 		t.Errorf("revisitLine with boxes = %q, want %q", got, want)
 	}
 	// Only box signals: no task line at all (a `0 stale` nudge would point at
 	// an empty read).
 	got = revisitLine(app.RevisitSummary{EpicReviewDue: []string{"e-9"}}, "board")
-	want = "epics: 1 epic_review_due (board) — furrow revisit --epics"
+	want = "epics: 1 epic-review-due (board) — furrow revisit --epics"
 	if got != want {
 		t.Errorf("box-only revisitLine = %q, want %q", got, want)
 	}
@@ -107,7 +118,7 @@ func TestSyncOutputJSONShape(t *testing.T) {
 	prog := &app.SyncProgress{Pulled: true, Pushed: true}
 	// With a summary: revisit object carries the ids.
 	withSum := mustJSON(syncOutput{prog, &app.RevisitSummary{DepDone: []string{"t-0046"}}, nil})
-	for _, want := range []string{`"pulled": true`, `"revisit"`, `"dep_done"`, `"t-0046"`} {
+	for _, want := range []string{`"pulled": true`, `"revisit"`, `"dep-done"`, `"t-0046"`} {
 		if !strings.Contains(string(withSum), want) {
 			t.Errorf("json missing %s:\n%s", want, withSum)
 		}
@@ -152,11 +163,11 @@ func initGitBoard(t *testing.T) string {
 	return clone
 }
 
-// dep_done reaches sync's JSON summary and stays off its human `revisit:` line.
+// dep-done reaches sync's JSON summary and stays off its human `revisit:` line.
 func TestSyncKeepsDepDoneInJSONAndOffTheRevisitLine(t *testing.T) {
 	initGitBoard(t)
 
-	// A done dependency and a ready task depending on it -> one dep_done.
+	// A done dependency and a ready task depending on it -> one dep-done.
 	dep := addTask(t, "dep")
 	if _, code := run(t, "done", dep); code != 0 {
 		t.Fatalf("done exit %d", code)
@@ -167,8 +178,8 @@ func TestSyncKeepsDepDoneInJSONAndOffTheRevisitLine(t *testing.T) {
 	if hcode != 0 {
 		t.Fatalf("sync exit %d:\n%s", hcode, hout)
 	}
-	if strings.Contains(hout, "revisit:") || strings.Contains(hout, "dep_done") {
-		t.Errorf("human sync must print no revisit line for dep_done alone:\n%s", hout)
+	if strings.Contains(hout, "revisit:") || strings.Contains(hout, "dep-done") {
+		t.Errorf("human sync must print no revisit line for dep-done alone:\n%s", hout)
 	}
 
 	jout, jcode := run(t, "--json", "sync")
@@ -180,7 +191,7 @@ func TestSyncKeepsDepDoneInJSONAndOffTheRevisitLine(t *testing.T) {
 		t.Fatalf("parse sync --json: %v\n%s", err, jout)
 	}
 	if got.Revisit == nil || len(got.Revisit.DepDone) != 1 || got.Revisit.DepDone[0] != user {
-		t.Errorf("revisit.dep_done = %+v, want [%s]", got.Revisit, user)
+		t.Errorf("revisit.dep-done = %+v, want [%s]", got.Revisit, user)
 	}
 }
 

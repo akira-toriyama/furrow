@@ -38,7 +38,7 @@ func TestCLIReviewAmbiguousRepoBeatsEpicTitle(t *testing.T) {
 
 // Every epic key the revisit summary COUNTS must render on the human line:
 // Empty() gates the line, so a counted-but-unrendered key prints a nudge that
-// names nothing (measured with epic_review_due pre-fix).
+// names nothing (measured with epic-review-due pre-fix).
 func TestRevisitLineRendersEveryEpicKey(t *testing.T) {
 	sum := app.RevisitSummary{
 		EpicAllDone:   []string{"e-a"},
@@ -48,7 +48,7 @@ func TestRevisitLineRendersEveryEpicKey(t *testing.T) {
 		EpicReviewDue: []string{"e-e"},
 	}
 	line := revisitLine(sum, "board")
-	for _, want := range []string{"epic_all_done", "epic_stuck", "epic_stale", "epic_dep_done", "epic_review_due"} {
+	for _, want := range []string{"epic-all-done", "epic-stuck", "epic-stale", "epic-dep-done", "epic-review-due"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("revisit line %q must name %s", line, want)
 		}

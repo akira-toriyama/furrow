@@ -262,6 +262,6 @@ func TestCLIRevisitNoRepoReason(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("expected the no_repo reason, got %+v", rows[0].Revisit)
+		t.Errorf("expected the no-repo reason, got %+v", rows[0].Revisit)
 	}
 }

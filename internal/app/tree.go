@@ -250,13 +250,13 @@ func parkedBox(e *core.Epic) bool { return e.IsOpen() && !nextReads(e) && !e.Sta
 //   - a box next does not read (nextReads). Work nobody can start yet is what
 //     a parked box is for, and the reader of the flag has no move to make.
 //   - a box with NO members (declaring it before filling it is a legitimate
-//     first step) or with every member in the done lane (epic_all_done's).
+//     first step) or with every member in the done lane (epic-all-done's).
 //   - a STANDING box: open members with none actionable (deposits awaiting
 //     triage, an `upstream` box whose members all wait) is its resting state.
 //   - a WAITING box: what remains is parked with a due still ahead, and the
 //     date's own surfaces take over once it arrives.
 //
-// The ONE definition: revisit's epic_stuck and every `stuck` a read prints
+// The ONE definition: revisit's epic-stuck and every `stuck` a read prints
 // (epic ls / epic show / ls --tree / brief, text and JSON) come from here, so
 // the signal and the flag cannot disagree about a box.
 func (s epicStats) stuck(e *core.Epic) bool {
@@ -330,8 +330,8 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 }
 
 // actionable is the task-level readiness test: the task sits in a next lane and
-// every dep it names is done. It is `ls --tree`'s ★, `ls --actionable`, and
-// `is:actionable`.
+// every dep it names is done. It is `ls`'s ★ and
+// `-q is:actionable`.
 //
 // It is deliberately NOT epic-aware, and that is a change from v5 worth stating:
 // `furrow next` now ALSO scopes to the active epic, so ★ is a strict superset of

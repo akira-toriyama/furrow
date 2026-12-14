@@ -486,10 +486,10 @@ func newEpicSetCmd() *cobra.Command {
 			"a reference.\n\n" +
 			"--standing and --pinned (v7) are the two PERMANENT-\n" +
 			"channel declarations: a standing box is exempt from the lifecycle nags\n" +
-			"(revisit's epic_all_done / epic_dep_done / epic_stuck, and the `stuck`\n" +
+			"(revisit's epic-all-done / epic-dep-done / epic-stuck, and the `stuck`\n" +
 			"flag epic ls / epic show / ls --tree print) and instead\n" +
 			"carries the review cadence — once `furrow review <epic-ref>` has stamped\n" +
-			"it, epic_review_due fires when that review outlives [review]'s staleness\n" +
+			"it, epic-review-due fires when that review outlives [review]'s staleness\n" +
 			"threshold (v9) — and a pinned\n" +
 			"box's actionable tasks lead `next`/`brief` regardless of the active scope.\n" +
 			"They are orthogonal to each other and to activate (a mandate box is\n" +
@@ -605,7 +605,7 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo, or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "detach a repo (same forms; repeatable; comma-separated)")
-	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent box (exempt from epic_all_done/epic_dep_done; --standing=false clears)")
+	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent box (exempt from epic-all-done/epic-dep-done; --standing=false clears)")
 	cmd.Flags().BoolVar(&pinned, "pinned", false, "surface this box's actionable tasks in next/brief regardless of the active scope (--pinned=false clears)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the box's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the box's day (followers keep their pointer and are disclosed)")
@@ -1074,7 +1074,7 @@ func newEpicDepCmd() *cobra.Command {
 			"title substring — a dangling edge is still removable by its literal id).\n\n" +
 			"The edge is INFORMATION, not enforcement — deliberately weaker than a task\n" +
 			"dep: `epic activate` warns about a still-open dep and proceeds, a dep on a\n" +
-			"closed epic is simply satisfied, and `furrow brief`/`sync` raise epic_dep_done\n" +
+			"closed epic is simply satisfied, and `furrow brief`/`sync` raise epic-dep-done\n" +
 			"when every box this one waited on is closed — its turn to open. Parallel\n" +
 			"branches need no feature: two epics sharing a dep are two branches. Task\n" +
 			"deps are never checked against it: a task edge may run either way across\n" +

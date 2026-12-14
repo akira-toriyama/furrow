@@ -149,7 +149,7 @@ stale_days = 30
 
 # Parked lanes (terminal, not the done lane) revisit keeps watching; unset, it
 # skips every terminal lane. A task in a lane named here raises the two signals
-# that say its wait may be over: dep_done when a dependency closes, and stale
+# that say its wait may be over: dep-done when a dependency closes, and stale
 # once nobody has touched it for stale_days — unless the wait has a clock of
 # its own (a due still ahead in a lane [due] tracks, or a dependency revisit
 # still reads). Answer a stale one with ` + "`furrow note <id> \"still waiting\"`" + `:
@@ -161,7 +161,7 @@ stale_days = 30
 # Days a repo may go without a human ` + "`furrow review <repo>`" + ` before
 # ` + "`furrow sync`" + ` nudges it as unreviewed (on the revisit line), AND days a
 # STANDING epic may go past its last ` + "`furrow review <epic-ref>`" + ` before
-# revisit raises epic_review_due — one review clock for the whole board.
+# revisit raises epic-review-due — one review clock for the whole board.
 # 0 disables both. A never-reviewed repo or box stays quiet either way.
 stale_after_days = 14
 

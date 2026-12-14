@@ -2,12 +2,14 @@
 # pre-push board hook: gate — refuse to publish a board with lint ERRORS.
 #
 # `furrow lint` exit codes ARE the policy:
-#   2   -> board has ERRORS (missing body, duplicate/misnamed shard, dep cycle,
-#          missing required label, ...): BLOCK the push.
+#   1   -> lint ran and the board has ERRORS (kind lint-errors: missing body,
+#          duplicate/misnamed shard, dep cycle, missing required label, ...):
+#          BLOCK the push.
 #   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
 #          by the post-merge / post-rewrite hooks, not here).
-#   3+  -> furrow could NOT evaluate the board (its schema is newer than this
-#          binary, or an IO error): an environment problem, not broken board
+#   2+  -> furrow could NOT evaluate the board (2: its layout is older than
+#          this binary and wants `furrow upgrade`; 3+: its layout is newer, or
+#          an IO error): a version or environment problem, not broken board
 #          content — surface it but DO NOT block. Blocking here would wedge every
 #          push (even branches that never touch .furrow/) over a version skew.
 #
@@ -37,7 +39,7 @@ command -v furrow >/dev/null 2>&1 || exit 0
 # `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both.
 report="$(furrow lint --exclude-code due-overdue 2>&1)"
 rc=$?
-if [ "$rc" -eq 2 ]; then
+if [ "$rc" -eq 1 ]; then
 	printf '%s\n' "$report" >&2
 	echo "pre-push: furrow lint found errors — refusing to publish a broken board." >&2
 	echo "          fix them, or bypass in an emergency with: git push --no-verify" >&2

@@ -83,7 +83,7 @@ func TestNextPinnedEdgeCases(t *testing.T) {
 	}
 }
 
-// standing silences the lifecycle nags: all_done, dep_done, and stuck.
+// standing silences the lifecycle nags: all-done, dep-done, and stuck.
 func TestStandingSilencesFinishNags(t *testing.T) {
 	a := newApp()
 	inbox := mustEpic(t, a, "mandate inbox", EpicAddOpts{Repos: []string{"o/r"}})
@@ -102,7 +102,7 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 		t.Errorf("a standing box must not be nagged to close: %v", sum.EpicAllDone)
 	}
 
-	// dep_done: a standing box waiting on a closed box is NOT nudged to open.
+	// dep-done: a standing box waiting on a closed box is NOT nudged to open.
 	dep := mustEpic(t, a, "gone box", EpicAddOpts{Repos: []string{"o/r2"}})
 	if _, _, err := a.EpicAddDeps(inbox, []string{dep}); err != nil {
 		t.Fatal(err)

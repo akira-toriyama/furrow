@@ -14,7 +14,7 @@ import (
 // id-shaped token naming a real task stamps that TASK's `reviewed` timestamp;
 // else the incumbent REPO resolution runs (a full owner/repo or a unique short
 // name); else the ref is tried under the epic-ref contract and stamps that
-// BOX's `reviewed` (v9) — the reset for the standing box's epic_review_due
+// BOX's `reviewed` (v9) — the reset for the standing box's epic-review-due
 // cadence. Repo mode honors --by: the default `human` advances the
 // staleness-nudge clock, while `agent` logs a sweep without advancing it
 // (so an autonomous re-evaluation never lets furrow stop nudging a human).
@@ -34,7 +34,7 @@ func newReviewCmd() *cobra.Command {
 			"    repo's backlog\" clock the sync staleness nudge reads).\n" +
 			"  • else the ref is tried under the epic-ref contract (exact id, unique id\n" +
 			"    prefix, unique title substring) and stamps that BOX's `reviewed` — the\n" +
-			"    reset for revisit's epic_review_due cadence on a STANDING box, which\n" +
+			"    reset for revisit's epic-review-due cadence on a STANDING box, which\n" +
 			"    starts at the box's first review (never-reviewed boxes stay quiet).\n\n" +
 			"--by selects the actor of a REPO review: the default `human` advances the\n" +
 			"nudge clock (last_reviewed); `agent` logs a sweep (last_agent_reviewed) WITHOUT\n" +

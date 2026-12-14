@@ -109,7 +109,7 @@ type Config struct {
 
 	// RevisitWatchLanes are the [revisit].watch_lanes: parked lanes (terminal,
 	// not the done lane) whose tasks revisit keeps watching for the two signals
-	// that say a wait may be over — stale and dep_done — and that lint's
+	// that say a wait may be over — stale and dep-done — and that lint's
 	// reconcile-gap keeps reading with them. Empty (the default) = every
 	// terminal lane is out of revisit's sight, which is what every board had
 	// before the key existed.
