@@ -56,7 +56,13 @@ type EpicDetail struct {
 	// box declares none); the raw id rides in Epic.Successor.
 	Successor *EpicRef
 	Tasks     []ListItem
-	Body      string
+	// Stages is each member's dep stage (core.DepStages): the round in which
+	// it can start, counted from the deps among the members. It holds the
+	// members outside the done lane, and is nil when the members' own edges
+	// hold a dep cycle (StageCycle) — the views then list them unstaged.
+	Stages     map[string]int
+	StageCycle bool
+	Body       string
 }
 
 // EpicAddOpts are the creation options for `furrow epic add`.
@@ -335,16 +341,19 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		}
 	}
 	st := a.epicMemberStats(idx, doneIDs, a.Clock.Now())[id]
+	stages, acyclic := core.DepStages(tasks, doneIDs)
 	return &EpicDetail{
-		Epic:      *e,
-		Progress:  st.progress(),
-		Stuck:     st.stuck(e),
-		Open:      st.Open,
-		Waiting:   st.waiting(),
-		Deps:      deps,
-		Successor: successor,
-		Tasks:     a.listItemsIn(idx, tasks, doneIDs),
-		Body:      body,
+		Epic:       *e,
+		Progress:   st.progress(),
+		Stuck:      st.stuck(e),
+		Open:       st.Open,
+		Waiting:    st.waiting(),
+		Deps:       deps,
+		Successor:  successor,
+		Tasks:      a.listItemsIn(idx, tasks, doneIDs),
+		Stages:     stages,
+		StageCycle: !acyclic,
+		Body:       body,
 	}, nil
 }
 

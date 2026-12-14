@@ -227,10 +227,23 @@ func newEpicShowCmd() *cobra.Command {
 	var noBody bool
 	cmd := &cobra.Command{
 		Use:   "show <epic>",
-		Short: "Show one epic: goal, meta, progress, member tasks, and its body",
-		Long: "Show one epic: goal, meta, progress, member tasks, and its body.\n\n" +
+		Short: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body",
+		Long: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body.\n\n" +
 			"--no-body omits the body (body_text under --json) — the lean metadata read,\n" +
 			"the same switch `furrow show <epic-id> --no-body` honors.\n\n" +
+			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +
+			"unfinished dep (what can start now), `stage N` the ones whose deps inside\n" +
+			"the box are all in stages before N. A stage is counted from the deps alone,\n" +
+			"never from the lane: a backlog member with no unfinished dep is in stage 0,\n" +
+			"and the row's glyph still says whether `next` hands it out. An unfinished\n" +
+			"dep OUTSIDE the box counts as one stage, however long its own chain is,\n" +
+			"and the row names it (`← waits on <id> (outside this box)`); a dep on a\n" +
+			"parked member is named the same way, with its lane. After the stages come\n" +
+			"the parked members under their lane, then the done ones. Under --json\n" +
+			"`tasks` keeps the canonical order and each row carries `stage` (an integer;\n" +
+			"null for a done or parked member). A box whose members form a dep cycle\n" +
+			"has no stages: the rows are listed flat with a note on stderr, `stage` is\n" +
+			"null on every row, and `furrow lint --code dep-cycle` names the cycle.\n\n" +
 			"A box with no non-terminal member left and a parked member whose due is\n" +
 			"still ahead is WAITING: it prints `⏳ waiting until <due> (<task>)` for the\n" +
 			"earliest such due (`waiting: {until, task}` in --json), and it is not\n" +
