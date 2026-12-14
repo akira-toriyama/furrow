@@ -62,6 +62,15 @@ name: sync-task-status
 # but the job stays GREEN — a red job read as "CI failure" contradicted the
 # non-blocking contract (t-rb4c). Valid directives are always applied; fixing
 # the footer in the PR body re-triggers the sync via `edited`.
+#
+# Several PRs may name one task, in one repo or in many, and merge seconds
+# apart. Each job applies its footer to the board as it then stands: a job
+# that finds another job's move of the same task in its way applies its
+# directives again on that job's board (the publish step). So both jobs
+# succeed, and a terminal target among the footers is the task's lane
+# whichever PR merges first, since a merge never reopens a terminal task.
+# Between two non-terminal targets, or two terminal ones, the footer applied
+# last stays.
 
 on:
   workflow_call:
@@ -315,24 +324,11 @@ jobs:
         env:
           REF: ${{ github.event.repository.name }}#${{ github.event.pull_request.number }}
           MODE: ${{ steps.gate.outputs.mode }}
+          OPEN_LANE: ${{ inputs.open-lane }}
         run: |
           set -euo pipefail
           git config user.name  "furrow-status[bot]"
           git config user.email "furrow-status@users.noreply.github.com"
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "no task changes to commit"
-            exit 0
-          fi
-          git add -A
-          # The subject carries a sigil for the same reason furrow's own
-          # auto-commits do: a board repo can only close its glyph
-          # v1-acceptance window once nothing still writes sigil-less history
-          # into it, and this workflow writes to the board on every PR across
-          # the fleet. `=` because a status change moves no version. The
-          # retired Conventional `chore(status):` token is gone with it —
-          # measured 2026-09-24: the old subject exits 3 against a
-          # `glyph init --gemoji` config with no window, this one exits 0.
-          git commit -q -m ":robot:(status)= ${REF} ${MODE}"
 
           # Publish with `furrow sync`, not a hand-rolled push loop.
           #
@@ -358,28 +354,78 @@ jobs:
           # contract is pinned by internal/app/sync_test.go's
           # TestSyncConflictAbortsAndReportsPaths and sync_merge_test.go.)
           #
-          # The commit above is made BEFORE sync on purpose, so the tracker keeps
-          # this workflow's own message; sync then sees a clean tree
+          # The commit is made BEFORE sync on purpose, so the tracker keeps this
+          # workflow's own message; sync then sees a clean tree
           # (`committed:false`) and only fetch/rebase/pushes.
           #
           # Branch on the envelope, never the exit code or the message — furrow's
           # own contract. The envelope's `retryable` flag IS the retry decision,
-          # which is why this step reads that one key instead of keeping its own
-          # table of retryable ids in lockstep with the binary.
+          # which is why the inner loop reads that one key instead of keeping its
+          # own table of retryable ids in lockstep with the binary.
           #
-          # Everything else is terminal by furrow's classification — sync-conflict,
+          # A `sync-conflict` is terminal for `furrow sync`, which cannot know
+          # which side is right. This step can: its commit holds nothing but what
+          # `furrow apply` wrote from the PR body, and apply decides from the
+          # board it finds. So the step drops that commit, applies the same
+          # directives to the board the other writer left, and publishes the
+          # result — at most three rounds. Measured before this existed (t-1c29):
+          # two PRs naming one task merged 15 seconds apart, each run moved the
+          # task from the same checkout state, the second push stopped on
+          # `status`, and the task kept the lane of whichever run pushed first.
+          #
+          # Everything else is terminal by furrow's classification —
           # sync-stash-stranded, sync-unmerged, a stale ref lock, a schema
           # mismatch — and retrying it only burns minutes to fail identically.
           sync_kind=unknown
-          for i in 1 2 3; do
-            furrow sync --json >/tmp/sync.json 2>/tmp/sync.err &&
-              { echo "pushed"; cat /tmp/sync.json; exit 0; }
-            sync_kind="$(jq -r '.error.kind // "unknown"' /tmp/sync.err 2>/dev/null || echo unknown)"
-            retryable="$(jq -r '.error.retryable // false' /tmp/sync.err 2>/dev/null || echo false)"
-            echo "furrow sync failed (attempt $i, kind=${sync_kind}, retryable=${retryable})" >&2
-            cat /tmp/sync.err >&2
-            [ "$retryable" = "true" ] || break
-            [ "$i" -ge 3 ] || sleep $((i * 5))
+          err="$RUNNER_TEMP/publish.err"
+          for round in 1 2 3; do
+            if [ -z "$(git status --porcelain)" ]; then
+              echo "no task changes to commit"
+              exit 0
+            fi
+            git add -A
+            # The subject carries a sigil for the same reason furrow's own
+            # auto-commits do: a board repo can only close its glyph
+            # v1-acceptance window once nothing still writes sigil-less history
+            # into it, and this workflow writes to the board on every PR across
+            # the fleet. `=` because a status change moves no version. The
+            # retired Conventional `chore(status):` token is gone with it —
+            # measured 2026-09-24: the old subject exits 3 against a
+            # `glyph init --gemoji` config with no window, this one exits 0.
+            git commit -q -m ":robot:(status)= ${REF} ${MODE}"
+
+            for i in 1 2 3; do
+              furrow sync --json >"$RUNNER_TEMP/sync.json" 2>"$err" &&
+                { echo "pushed"; cat "$RUNNER_TEMP/sync.json"; exit 0; }
+              sync_kind="$(jq -r '.error.kind // "unknown"' "$err" 2>/dev/null || echo unknown)"
+              retryable="$(jq -r '.error.retryable // false' "$err" 2>/dev/null || echo false)"
+              echo "furrow sync failed (round $round, attempt $i, kind=${sync_kind}, retryable=${retryable})" >&2
+              cat "$err" >&2
+              [ "$retryable" = "true" ] || break
+              [ "$i" -ge 3 ] || sleep $((i * 5))
+            done
+
+            { [ "$sync_kind" = "sync-conflict" ] && [ "$round" -lt 3 ]; } || break
+            echo "another writer changed the same field first — applying this PR's directives again on its board" >&2
+            # sync's pull already fetched the other writer's commit, and its
+            # abort left this checkout on the commit made above. A reset that
+            # fails must not reach the next round: with the commit still in
+            # place that round finds nothing to commit and would exit 0.
+            git reset -q --hard '@{upstream}' || break
+            # The same call as the Apply step's, which scripts/check-publish-step.sh
+            # holds to be the same line. A report with a failed directive is that
+            # step's to comment on; here only a report-less failure stops the
+            # round, as it stops that step.
+            code=0
+            furrow apply --on "$MODE" --ref "$REF" --open-lane "$OPEN_LANE" \
+              --body-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/reapply.json" 2>"$err" || code=$?
+            cat "$RUNNER_TEMP/reapply.json"
+            if [ "$code" -ne 0 ] && ! jq -e '.outcomes | type == "array"' "$RUNNER_TEMP/reapply.json" >/dev/null 2>&1; then
+              sync_kind="$(jq -r '.error.kind // "unknown"' "$err" 2>/dev/null || echo unknown)"
+              echo "furrow apply failed on the other writer's board (round $round, kind=${sync_kind})" >&2
+              cat "$err" >&2
+              break
+            fi
           done
 
           # The lane was computed and applied correctly and then could not be
@@ -390,7 +436,7 @@ jobs:
           {
             echo "outcome=lost"
             echo "error_kind=${sync_kind}"
-            echo "paths=$(jq -r '(.error.details.paths // []) | join(" ")' /tmp/sync.err 2>/dev/null || true)"
+            echo "paths=$(jq -r '(.error.details.paths // []) | join(" ")' "$err" 2>/dev/null || true)"
           } >> "$GITHUB_OUTPUT"
           exit 1
 

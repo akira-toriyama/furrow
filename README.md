@@ -353,7 +353,7 @@ furrow tracker. Add a footer to the PR body pointing at a task's body file:
 SetStatus-task: https://github.com/<owner>/<tracker>/blob/main/.furrow/bodies/<id>.md done
 ```
 
-The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --body-file <pr-body>` validates every directive and writes nothing.
+The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). Several PRs may name one task and merge seconds apart: each is applied to the board as it then stands, so a terminal target among them is the task's lane whichever merges first. The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --body-file <pr-body>` validates every directive and writes nothing.
 
 The GitHub wiring **ships with furrow** as a reusable workflow,
 [`.github/workflows/sync-task-status.yml`](.github/workflows/sync-task-status.yml).
@@ -522,7 +522,9 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   both sides set differently, a `closed` change on a repeating task,
   `meta.json`, or a shard one side deleted. The board is never left with
   markers and your local sync commit survives; `details.paths` and
-  `details.fields` name what needs a decision. No command sets `closed`, so
+  `details.fields` name what needs a decision (`sync-task-status.yml` makes
+  it itself: it drops its commit and applies the PR's directives again on
+  upstream's board, up to three rounds). No command sets `closed`, so
   for a task both sides closed the message prints the way out, runnable as it
   stands: take upstream's whole shard (when the closes differ), `furrow rm`
   the occurrences your own close minted (`details.occurrences`), sync, redo
