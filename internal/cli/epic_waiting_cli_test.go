@@ -81,7 +81,7 @@ func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 	addTask(t, "shelved", "--lane", "icebox", "-r", "o/r", "-e", box)
 
 	// Not read by next: no signal, no flag.
-	if out := mustRun(t, "revisit", "--boxes"); strings.Contains(out, box) {
+	if out := mustRun(t, "revisit", "--epics"); strings.Contains(out, box) {
 		t.Errorf("a box next does not read must raise no signal:\n%s", out)
 	}
 	if out := mustRun(t, "epic", "show", box, "--no-body"); strings.Contains(out, "⚠ stuck") {
@@ -89,9 +89,9 @@ func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 	}
 
 	mustRun(t, "epic", "activate", box)
-	out := mustRun(t, "revisit", "--boxes")
+	out := mustRun(t, "revisit", "--epics")
 	if want := "← epic_stuck: no open members, and 1 of 2 parked rather than done"; !strings.Contains(out, want) {
-		t.Errorf("revisit --boxes: want %q in:\n%s", want, out)
+		t.Errorf("revisit --epics: want %q in:\n%s", want, out)
 	}
 	if strings.Contains(out, "epic_all_done") {
 		t.Errorf("a member parked outside the done lane is not done:\n%s", out)

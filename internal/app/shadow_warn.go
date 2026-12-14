@@ -6,7 +6,7 @@ import "path/filepath"
 // from inside a configured board's own tree: there, plain local discovery
 // (source=local) wins over the `[[board]]` entry and carries none of its repo
 // scope, so the task lands with `repos: []` and no error — the operator finds
-// out at `ls --drafts`, sessions later. `furrow doctor` already detects the
+// out at `ls -q is:draft --all-repos`, sessions later. `furrow doctor` already detects the
 // layout (code `scope-shadowed`); this is the same finding raised at the
 // moment it actually bites. Returns "" whenever the situation does not apply.
 //

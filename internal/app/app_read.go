@@ -414,14 +414,11 @@ type QueryOpts struct {
 	// mechanism rather than a convention. Only Next reads it (the scope itself is
 	// computed inside Next — see NextScope).
 	AllEpics bool
-	// Actionable / Blocked are the `ls` derived-state filters, orthogonal to (and
-	// ANDing with) the lane/label/repo scope. Actionable keeps only tasks `furrow
-	// next` would hand you (a next lane, every dep done, not a container); Blocked
-	// keeps only tasks with an unsatisfied dep (a non-empty blocked_by). They are
-	// disjoint by construction, so the CLI marks them mutually exclusive. List
-	// (hence Tree) honours them; Next/Revisit ignore them.
-	Actionable bool
-	Blocked    bool
+	// Blocked keeps only tasks with an unsatisfied dep (a non-empty
+	// blocked_by), ANDing with the lane/label/repo scope: brief's blocked
+	// section reads through it. On the command line the same filter is -q
+	// is:blocked. List (hence Tree) honours it; Next/Revisit ignore it.
+	Blocked bool
 	// Lanes is a one-shot override of the configured [next].lanes for `furrow next`
 	// (the --lanes flag): when non-empty, next tests lane membership against THESE
 	// lanes instead of the config's, leaving config untouched (non-destructive).
@@ -465,7 +462,7 @@ func (o QueryOpts) match(t *core.Task) bool {
 	}
 	// The explicit -e filter is strict membership (a task's epic is 0..1, so this
 	// is equality, not set containment). It applies before the draft short-circuit:
-	// a draft can be filed in a box, and `-e travel --drafts` means both.
+	// a draft can be filed in an epic, and Epic beside Drafts means both.
 	if o.Epic != "" && t.Epic != o.Epic {
 		return false
 	}
@@ -573,13 +570,13 @@ func (a *App) listMatched(o QueryOpts) ([]core.Task, *core.Index, error) {
 }
 
 // matchIn applies o to an already-loaded index: filter, -q, sort, limit. The
-// --actionable/--blocked derived-state filters apply here, BEFORE the limit, so
-// `-n` caps the filtered set (not the pre-filter one); computing doneIDs is
-// skipped unless one of those filters is set. Callers holding a snapshot
+// Blocked derived-state filter applies here, BEFORE the limit, so `-n` caps
+// the filtered set (not the pre-filter one); computing doneIDs is skipped
+// unless it is set. Callers holding a snapshot
 // (EpicShow's member list) match against it here rather than loading again.
 func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 	var doneIDs map[string]bool
-	if o.Actionable || o.Blocked {
+	if o.Blocked {
 		doneIDs = a.doneSet(idx)
 	}
 	// Compile -q once (against the loaded index) into a per-task predicate; a
@@ -602,9 +599,6 @@ func (a *App) matchIn(idx *core.Index, o QueryOpts) ([]core.Task, error) {
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !o.match(t) {
-			continue
-		}
-		if o.Actionable && !a.actionable(idx, t, doneIDs) {
 			continue
 		}
 		if o.Blocked && len(blockedDeps(t, doneIDs)) == 0 {

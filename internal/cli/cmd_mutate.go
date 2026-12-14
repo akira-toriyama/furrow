@@ -1056,8 +1056,9 @@ func newRepoCmd() *cobra.Command {
 			"name matching exactly one repo already known to the board (case-insensitive,\n" +
 			"at a '/' boundary); anything else is a validation error — never a silent new\n" +
 			"repo. Attaching a repo already present, or detaching one already absent, is\n" +
-			"a no-op. A task with no repos is a draft (see ls --drafts). The validation\n" +
-			"error is exit 2 with the matching or known repos in candidates.",
+			"a no-op. A task with no repos is a draft (`ls -q is:draft --all-repos`\n" +
+			"lists them). The validation error is exit 2 with the matching or known\n" +
+			"repos in candidates.",
 		Example: "  furrow repo t-k3m9p --add akira-toriyama/furrow\n" +
 			"  furrow repo t-k3m9p --rm furrow                # detach by short name\n" +
 			"  furrow repo t-k3m9p --add cifail --rm furrow   # move across repos",

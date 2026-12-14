@@ -98,7 +98,7 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 	elsewhereBoard(t)
 	mustRun(t, "done", "--all-repos", "-q", "otter demo", "--yes")
 	mustRun(t, "done", "--all-repos", "-q", "otter other one", "--yes")
-	const drafts = "note: 1 draft(s) hidden — furrow ls --drafts\n"
+	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + "\n"
 	outside := func(n string) string {
 		return "note: " + n + " task(s) outside me/demo hidden — furrow ls ... --all-repos\n"
 	}
@@ -112,7 +112,7 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 		{[]string{"--all"}, "otter demo", drafts + outside("3")},
 		{[]string{"--all-repos"}, "only on board,otter draft,otter other two", closed("2")},
 		{[]string{"--all", "--all-repos"}, "only on board,otter demo,otter draft,otter other one,otter other two", ""},
-		{[]string{"--drafts"}, "otter draft", ""},
+		{[]string{"-q", "is:draft", "--all-repos"}, "otter draft", ""},
 	}
 	for _, c := range cases {
 		titles, se := lsTitles(t, c.args...)

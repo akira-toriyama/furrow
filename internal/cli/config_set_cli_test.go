@@ -168,7 +168,7 @@ func TestConfigSetUserEntry(t *testing.T) {
 func TestConfigSetRefusesAnAliasThatShadowsABuiltin(t *testing.T) {
 	initStore(t)
 	before := readBoardConfig(t)
-	for _, name := range []string{"ls", "list", "help"} {
+	for _, name := range []string{"ls", "help"} {
 		fe, _ := runErr(t, "config", "set", "alias."+name, "ls --lane inbox")
 		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, name) {
 			t.Errorf("alias.%s must be refused as a shadow, got %+v", name, fe)

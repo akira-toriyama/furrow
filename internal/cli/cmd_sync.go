@@ -45,8 +45,8 @@ func revisitScopeLabel(a *app.App) string {
 
 // revisitLine is the human nudge appended after the sync summary: one line per
 // entity, each ending with the command that answers it — the task signals
-// point at the read `furrow revisit`, the box signals at the read `furrow
-// revisit --boxes`, a lapsed review clock at the write `furrow review` that
+// point at the read `furrow revisit`, the epic signals at the read `furrow
+// revisit --epics`, a lapsed review clock at the write `furrow review` that
 // resets it. A line prints only when its own counts are non-zero (a nudge
 // whose read would come back empty teaches the reader to skip it: the box
 // counts once rode the task line and pointed at a read that never listed a
@@ -63,8 +63,8 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 	if len(sum.Stale) > 0 {
 		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s) — furrow revisit", len(sum.Stale), scope))
 	}
-	if b := boxCountsLine(sum); b != "" {
-		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --boxes", b, scope))
+	if b := epicCountsLine(sum); b != "" {
+		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --epics", b, scope))
 	}
 	if len(sum.Unreviewed) > 0 {
 		lines = append(lines, unreviewedLine(sum.Unreviewed))
@@ -72,12 +72,12 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 	return strings.Join(lines, "\n")
 }
 
-// boxCountsLine is the `boxes: N epic_all_done, M epic_stuck` counts, in the
-// summary's key order and only the non-zero keys; "" when no box signal fired.
+// epicCountsLine is the `epics: N epic_all_done, M epic_stuck` counts, in the
+// summary's key order and only the non-zero keys; "" when no epic signal fired.
 // EVERY epic key the summary counts must be in epicRevisitCounts: Empty() gates
 // the nudges, so a key counted but not rendered would print a nudge that names
 // nothing (measured with epic_review_due pre-fix).
-func boxCountsLine(sum app.RevisitSummary) string {
+func epicCountsLine(sum app.RevisitSummary) string {
 	var parts []string
 	for _, c := range epicRevisitCounts(sum) {
 		if len(c.ids) > 0 {
@@ -87,7 +87,7 @@ func boxCountsLine(sum app.RevisitSummary) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "boxes: " + strings.Join(parts, ", ")
+	return "epics: " + strings.Join(parts, ", ")
 }
 
 // unreviewedLine renders the per-repo staleness nudge: "⚠ N repo(s) unreviewed:
@@ -261,7 +261,7 @@ func newSyncCmd() *cobra.Command {
 			"task surfaces in the sync that pulled it, not on a later re-read. After a successful sync it also reports a\n" +
 			"revisit summary (repo-scoped counts of the tasks gone stale, the members\n" +
 			"of a box waiting its turn left out — `furrow revisit` lists them all; of\n" +
-			"boxes with a signal, on a `boxes:` line — `furrow revisit --boxes` lists them;\n" +
+			"boxes with a signal, on an `epics:` line — `furrow revisit --epics` lists them;\n" +
 			"the JSON also carries `dep_done`, tasks with a done dependency, which the\n" +
 			"human line leaves out; plus any repos whose human\n" +
 			"review is older than [review].stale_after_days\n" +

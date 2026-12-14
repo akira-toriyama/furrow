@@ -101,7 +101,7 @@ func TestBriefHonorsTheRepoScope(t *testing.T) {
 	if len(b.Blocked) != 0 {
 		t.Errorf("scoped blocked = %+v, want none (o/r tasks out of scope)", b.Blocked)
 	}
-	// A draft has no repo, so the count survives any scope (the ls --drafts rule).
+	// A draft has no repo, so the count survives any scope (the rule the drafts notes follow).
 	if b.Drafts != 1 {
 		t.Errorf("drafts = %d, want 1 under a scope too", b.Drafts)
 	}

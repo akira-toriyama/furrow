@@ -69,24 +69,24 @@ func TestLsInvalidDateExit2(t *testing.T) {
 	initStore(t)
 	addTask(t, "x")
 
-	_, code := run(t, "ls", "--since", "not-a-date")
+	_, code := run(t, "ls", "-q", "updated:>=not-a-date")
 	if code != int(core.CodeValidation) {
-		t.Fatalf("an invalid --since should exit 2, got %d", code)
+		t.Fatalf("an invalid date in -q updated: should exit 2, got %d", code)
 	}
 }
 
-func TestLsSinceUntilAcceptDates(t *testing.T) {
+func TestLsUpdatedWindowAcceptsDates(t *testing.T) {
 	initStore(t)
 	addTask(t, "x")
 
 	// A well-formed date window is accepted (exit 0); all tasks share the fixed
 	// test clock, so this asserts parsing/plumbing, not the boundary itself
 	// (covered at the app layer with seeded timestamps).
-	_, code := run(t, "ls", "--since", "2000-01-01", "--until", "2100-12-31")
+	_, code := run(t, "ls", "-q", "updated:>=2000-01-01 updated:<=2100-12-31")
 	if code != 0 {
 		t.Fatalf("a valid date window should exit 0, got %d", code)
 	}
-	out, code := run(t, "--json", "ls", "--since", "2099-01-01")
+	out, code := run(t, "--json", "ls", "-q", "updated:>=2099-01-01")
 	if code != 0 {
 		t.Fatalf("empty date window should exit 0, got %d:\n%s", code, out)
 	}

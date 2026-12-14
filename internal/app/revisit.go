@@ -125,7 +125,7 @@ func (s epicStats) stuckDetail() string {
 }
 
 // RevisitEpics lists the boxes with at least one signal, in EpicList's order
-// (active first) — the read behind `furrow revisit --boxes`, and the source of
+// (active first) — the read behind `furrow revisit --epics`, and the source of
 // RevisitSummary's epic keys. Read-only.
 func (a *App) RevisitEpics(o QueryOpts, staleDays int) ([]EpicRevisitItem, error) {
 	idx, err := a.load()

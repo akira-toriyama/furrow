@@ -16,7 +16,7 @@ const (
 	RevisitNoRepo      = "no_repo"      // repos is empty — the task is a draft awaiting a repo
 	// The EPIC signals are about a box, not a task: they need the member
 	// index, so RevisitReasons (pure, per-task) does not compute them — the app
-	// layer does (App.RevisitEpics, read as `furrow revisit --boxes`). They live
+	// layer does (App.RevisitEpics, read as `furrow revisit --epics`). They live
 	// here so the `furrow revisit --json` reason vocabulary has one home.
 	RevisitEpicAllDone = "epic_all_done" // an open epic whose members are ALL in the done lane — consider closing it
 	RevisitEpicStuck   = "epic_stuck"    // an epic `next` reads that holds unfinished members and hands out none (standing and waiting boxes exempt)

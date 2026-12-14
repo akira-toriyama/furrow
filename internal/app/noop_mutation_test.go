@@ -6,7 +6,7 @@ import (
 )
 
 // Updated is the clock `is:stale`, revisit's stale signal, lint's reconcile-gap
-// and `ls --since` all read. Every write path used to stamp it unconditionally,
+// and `-q updated:` all read. Every write path used to stamp it unconditionally,
 // so an idempotent retry — the shape an agent's error handling produces —
 // rewrote the shard, reset those clocks, and added one more commit for every
 // machine sharing the board to sync. The rule now: a write that changes nothing

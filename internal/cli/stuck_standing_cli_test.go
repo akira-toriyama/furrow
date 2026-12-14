@@ -83,9 +83,9 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	}
 
 	var boxes []flagged
-	mustJSON(&boxes, "revisit", "--boxes")
+	mustJSON(&boxes, "revisit", "--epics")
 	if len(boxes) != 1 || boxes[0].ID != plain {
-		t.Errorf("revisit --boxes: want only %s, got %+v", plain, boxes)
+		t.Errorf("revisit --epics: want only %s, got %+v", plain, boxes)
 	}
 	// brief carries the flag twice: revisit's summary, and the pinned band's
 	// rows (a mandate box is standing + pinned, the shape that showed it).
