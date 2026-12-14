@@ -31,7 +31,10 @@ func newBoardCmd() *cobra.Command {
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
 			"  binary_schema_version  the layout THIS furrow writes\n" +
 			"  schema_state           current | outdated | too-new | unreadable\n" +
-			"  writable               true only when the two agree\n" +
+			"  writable               true only when the two agree and copy_of is empty\n" +
+			"  copy_of                the board this store is a git worktree's copy of\n" +
+			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
+			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +
 			"Both stores are covered — a board that has archived anything is TWO stores\n" +
 			"(.furrow/ and .furrow/archive/), each with its own layout version; the worst\n" +
 			"state wins. This command NEVER fails on a version mismatch — it reports it, so\n" +
@@ -39,7 +42,7 @@ func newBoardCmd() *cobra.Command {
 			"pre-flight (`writable != true` -> stop) instead of watching every task read\n" +
 			"fail with \"task not found\".",
 		Example: "  furrow board            # human summary\n" +
-			"  furrow board --json     # {store, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
+			"  furrow board --json     # {store, copy_of, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
 			"  furrow board --json | jq -e '.writable'   # CI pre-flight: is this board writable?",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -151,6 +154,11 @@ func printBoardHuman(b app.BoardInfo) {
 		scope = "(whole board)"
 	}
 	fmt.Fprintf(out, "store:    %s\n", b.Store)
+	if b.CopyOf != "" {
+		// Stdout says it too: the warning every command in a copy prints is
+		// on stderr, and lost wherever only stdout is kept.
+		fmt.Fprintf(out, "copy of:  %s (this store is a git worktree's copy of it: writes and sync are refused — set FURROW_DIR to that path)\n", b.CopyOf)
+	}
 	fmt.Fprintf(out, "source:   %s\n", b.Source)
 	// One line per axis, each labelled with its own JSON key: the two are not the
 	// same KIND of fact (mode is the board's, layout is this invocation's), so a
@@ -235,6 +243,11 @@ func schemaLine(b app.BoardInfo) string {
 	case app.SchemaUnreadable:
 		return fmt.Sprintf("unreadable meta.json / v%d (binary) — restore it from git", b.BinarySchemaVersion)
 	default:
+		if !b.Writable {
+			// The layout is current and writes are refused all the same: the
+			// store is a worktree copy, which the `copy of:` line explains.
+			return fmt.Sprintf("v%d (board) / v%d (binary) — current; not writable (worktree copy)", b.SchemaVersion, b.BinarySchemaVersion)
+		}
 		return fmt.Sprintf("v%d (board) / v%d (binary) — writable", b.SchemaVersion, b.BinarySchemaVersion)
 	}
 }

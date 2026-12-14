@@ -149,10 +149,16 @@ type App struct {
 	sessionRepos  map[string]string
 	sessionWarn   []core.SessionClash
 	sessionNotes  []string
-	// notes are one-line disclosures a write queues for stderr that are not
-	// errors and not session-guard stand-downs (a priority relocated on a lane
-	// change, an explicit priority that landed on a tie). Drained by TakeNotes.
+	// notes are the one-line disclosures bound for stderr that are not errors
+	// and not session-guard stand-downs. Drained by TakeNotes.
 	notes []string
+	// writeNotes are the notes that say what a write DID (a priority relocated
+	// on a lane change, an explicit priority that landed on a tie). Each waits
+	// here, with the index it describes, until saveIndex writes that index:
+	// only then does it join notes. A write that is refused therefore reports
+	// no result — before this, a refused `set -s` printed "placed at the lane's
+	// tail" ahead of its error (t-4pvs).
+	writeNotes []writeNote
 
 	// bodiesTouched is the set of ids (tasks' and epics') whose bodies/<id>.md
 	// THIS process created, modified, or deleted (see saveBody/deleteBody).

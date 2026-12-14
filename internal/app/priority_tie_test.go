@@ -123,3 +123,46 @@ func TestExplicitPriorityTieIsDisclosed(t *testing.T) {
 		t.Fatalf("set -p tie note = %q", notes)
 	}
 }
+
+// A write note is printed for the index it describes, once that index is
+// written — never for an edit that was dropped before its save, even when a
+// later write of the same process lands.
+func TestWriteNotesWaitForTheirOwnSave(t *testing.T) {
+	a := newApp()
+	if _, err := a.Add("A", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	a.TakeNotes()
+
+	abandoned, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.noteWrite(abandoned, "an edit refused before its save")
+	landed, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.noteWrite(landed, "an edit that was saved")
+	if err := a.saveIndex(landed); err != nil {
+		t.Fatal(err)
+	}
+	if notes := a.TakeNotes(); len(notes) != 1 || notes[0] != "an edit that was saved" {
+		t.Fatalf("notes after the save = %q, want only the saved edit's", notes)
+	}
+
+	unsaved, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.noteWrite(unsaved, "taken before any save")
+	if notes := a.TakeNotes(); len(notes) != 0 {
+		t.Fatalf("a note whose write has not landed was printed: %q", notes)
+	}
+	if err := a.saveIndex(unsaved); err != nil {
+		t.Fatal(err)
+	}
+	if notes := a.TakeNotes(); len(notes) != 0 {
+		t.Fatalf("a note dropped with its failed command came back on a later save: %q", notes)
+	}
+}
