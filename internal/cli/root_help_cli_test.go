@@ -10,8 +10,7 @@ import (
 // it instead of restating (and contradicting) it. The decisions the three
 // used to disagree on are pinned too: the schema gate is branched on by
 // KIND; the furrow-owned files are tasks/epics/repos shards and meta.json;
-// the destructive list is the whole list; the front-ends are ridge and
-// vista.
+// the destructive list is the whole list; the one front-end is ridge.
 func TestRootHelpIsTheAgentContract(t *testing.T) {
 	help := mustRun(t, "--help")
 	for _, want := range []string{
@@ -28,7 +27,7 @@ func TestRootHelpIsTheAgentContract(t *testing.T) {
 		"`furrow board --json` reports",
 		"branch on the kind; the exit codes differ too",
 		"tasks/*.json,\nepics/*.json, repos/*.json, meta.json — is furrow-OWNED",
-		"ridge, a TUI; vista, a GUI",
+		"the front-end (ridge, a TUI) is a separate\nrepo",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow --help lacks %q", want)

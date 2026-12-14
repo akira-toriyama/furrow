@@ -614,8 +614,8 @@ func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, 
 		e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
 		var pe *query.ParseError
 		if errors.As(err, &pe) {
-			// term + offset: enough for a front-end (vista's filter bar) to
-			// underline the offending token without re-lexing the query.
+			// term + offset: enough for a front-end to underline the offending
+			// token without re-lexing the query.
 			e.Details = map[string]any{"term": pe.Term, "offset": pe.Offset}
 		}
 		return nil, e

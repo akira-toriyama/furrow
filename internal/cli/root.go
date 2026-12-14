@@ -274,8 +274,8 @@ func newRootCmd() *cobra.Command {
 			"epics/*.json, repos/*.json, meta.json — is furrow-OWNED: NEVER hand-edit those. One\n" +
 			"deterministic marshaller writes them, so a manual edit fights the next write\n" +
 			"and churns git; mutate through commands instead. Drive it from the CLI —\n" +
-			"furrow is CLI-only; the front-ends (ridge, a TUI; vista, a GUI) are separate\n" +
-			"repos that speak this CLI's JSON. This help is the agent contract: what\n" +
+			"furrow is CLI-only; the front-end (ridge, a TUI) is a separate\n" +
+			"repo that speaks this CLI's JSON. This help is the agent contract: what\n" +
 			"CLAUDE.md and README say about driving furrow points here.\n\n" +
 			"Session start on a shared (multi-machine) board: `furrow sync && furrow\n" +
 			"brief` — converge the board, then orient (due band, active epic, top\n" +

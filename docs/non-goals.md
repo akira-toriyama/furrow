@@ -261,7 +261,7 @@ remote backend.*
 furrow is **CLI-only**. The one presentation layer in-repo is `internal/cli`;
 any interactive TUI or GUI lives in its own front-end repo and drives furrow
 through the **CLI/JSON contract** (it does not import furrow's Go packages). —
-*The front-ends: **ridge** (a charm-v2 TUI) and **vista** (a GUI). A rich hosted
+*The front-end: **ridge** (a charm-v2 TUI). A rich hosted
 web or React UI remains out of scope.*
 
 If web does happen, the first step is a *read-only* static viewer — Go

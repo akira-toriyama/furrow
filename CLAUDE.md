@@ -20,8 +20,8 @@ user-level config.
   JSON cardinality, `session-busy`, destructive previews, the schema gates
   and the `upgrade` flag day. Each command's own contract is
   `furrow <cmd> --help`. This file holds only the rules for CHANGING furrow.
-- furrow is **non-interactive by default**; the front-ends (ridge, a TUI;
-  vista, a GUI) are separate repos driving its CLI/JSON contract.
+- furrow is **non-interactive by default**; the front-end (ridge, a TUI) is
+  a separate repo driving its CLI/JSON contract.
 
 ## What this is
 

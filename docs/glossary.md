@@ -128,8 +128,8 @@ word the shipped `--help` and README avoid for that concept.
 
 Every term above names shipped code: the packages are
 [`architecture.md` § Package responsibilities](architecture.md#package-responsibilities);
-furrow is CLI-only, and the TUI (**ridge**) and GUI (**vista**) are separate
-front-end repos ([`non-goals.md`](non-goals.md#any-ui-is-a-separate-front-end-not-part-of-this-repo)).
+furrow is CLI-only, and the TUI (**ridge**) is a separate
+front-end repo ([`non-goals.md`](non-goals.md#any-ui-is-a-separate-front-end-not-part-of-this-repo)).
 
 ---
 

@@ -64,7 +64,7 @@ library.
 A dependency arrow means "imports". Note what is **absent**: `internal/core`
 imports no other furrow package and no third-party library; `internal/cli` never
 imports a store adapter for mutation — it goes through `internal/app`. furrow is
-**CLI-only**: the front-ends (ridge, a TUI; vista, a GUI) are separate repos consuming the
+**CLI-only**: the front-end (ridge, a TUI) is a separate repo consuming the
 same `--json`/`--ndjson` contract an agent does.
 
 ### Package responsibilities

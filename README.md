@@ -12,8 +12,8 @@
 
 Written in Go (module `github.com/akira-toriyama/furrow/v10`, Go 1.26+). No database, no daemon, no cloud.
 
-> **Status:** **CLI-only** and shipping; the front-ends ridge (a TUI) and vista
-> (a GUI) are separate repos — see [Status](#status), and the
+> **Status:** **CLI-only** and shipping; the front-end ridge (a TUI) is a
+> separate repo — see [Status](#status), and the
 > [Releases page](https://github.com/akira-toriyama/furrow/releases) for downloads.
 
 ---
@@ -229,7 +229,7 @@ It renders wherever Markdown does, not in the terminal. Keep screenshots small a
 
 ## Command reference
 
-furrow is CLI-only; the front-ends (ridge, a TUI; vista, a GUI) are separate repos that drive it through the CLI/JSON contract (see [Status](#status)).
+furrow is CLI-only; the front-end (ridge, a TUI) is a separate repo that drives it through the CLI/JSON contract (see [Status](#status)).
 
 The table is **generated from the binary**: the cobra tree's `Use`/`Short`/aliases/flags are the single source of truth — `scripts/gen-command-table.sh` splices it in, and check.sh/CI fail when the block and the binary disagree — so no command or flag ships without appearing here. `furrow <cmd> --help` says the same one-liners; the [command notes](#command-notes) below carry the behavior contracts a one-liner can't.
 
@@ -648,7 +648,7 @@ Every shard and `meta.json` is written by its kind's one marshaller, with a fixe
   verification.
 - **Released:** with GoReleaser, to the Homebrew tap and the nix flake — see
   [Install](#install).
-- **Separate front-ends:** ridge (a TUI) and vista (a GUI) drive furrow through
+- **Separate front-end:** ridge (a TUI) drives furrow through
   its CLI/JSON contract
   ([non-goals](docs/non-goals.md#any-ui-is-a-separate-front-end-not-part-of-this-repo),
   which also scopes a future read-only web viewer).
