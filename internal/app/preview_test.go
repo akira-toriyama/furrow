@@ -565,6 +565,12 @@ func TestPreviewStorePortClassified(t *testing.T) {
 			t.Errorf("classified %s is no longer a Store method", name)
 		}
 	}
+	if t.Failed() {
+		// The calls below reach each classified method by name: against a
+		// port that lacks one they would panic, and a panic takes the whole
+		// test binary down with it, every test still to run included.
+		t.FailNow()
+	}
 
 	a := newApp()
 	mustAdd(t, a, "kept", AddOpts{})
