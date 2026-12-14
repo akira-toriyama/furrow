@@ -237,9 +237,8 @@ func retitleHeading(body, title string) (string, bool) {
 // Relabel adds and/or removes labels on a task. Adding a label already present,
 // and removing one already absent, are both no-ops (idempotent) so re-runs don't
 // churn the diff. A call with neither --add nor --rm is a bad-usage error
-// rather than a silent no-op. When [labels].required is set, a relabel that would
-// leave the task with zero labels is rejected. The marshaller keeps the stored
-// label set sorted and de-duplicated, so the in-memory order here doesn't matter.
+// rather than a silent no-op. The marshaller keeps the stored label set sorted
+// and de-duplicated, so the in-memory order here doesn't matter.
 func (a *App) Relabel(id string, add, remove []string) (*core.Task, error) {
 	if len(add) == 0 && len(remove) == 0 {
 		return nil, core.Validationf(id, "provide at least one --add or --rm label")
@@ -259,9 +258,6 @@ func (a *App) Relabel(id string, add, remove []string) (*core.Task, error) {
 		return nil, a.notFoundTask(id)
 	}
 	next := labelDelta(t.Labels, add, remove)
-	if a.Cfg.LabelsRequired && len(next) == 0 {
-		return nil, core.Validationf(id, "a label is required ([labels].required); this relabel would remove the last one")
-	}
 	return a.mutateIn(idx, id, func(t *core.Task) { t.Labels = next })
 }
 
@@ -333,8 +329,8 @@ func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
 // caller ALREADY holds, then stamps and saves on the same terms.
 //
 // It exists because a verb that must VALIDATE against the task before editing it
-// (a checklist index in range, a relabel that must not empty a required label
-// set, a repo arg resolved against the board's repo universe) used to check
+// (a checklist index in range, a repo arg resolved against the board's repo
+// universe) used to check
 // against one snapshot and then call mutate, which loaded a SECOND one. Two
 // loads, two snapshots, and at the time no lock between them (the board lock,
 // boardlock.go, now makes writers take turns) — so `check`/`check --rm` wrote

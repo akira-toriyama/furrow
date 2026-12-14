@@ -36,7 +36,7 @@ func (idx *Index) tasksByID() map[string]*Task {
 
 // Add appends a task. The caller is responsible for a unique id (NextID only
 // draws one; the app's mint checks it against the board and archive/); Add
-// does not check, so migrate can bulk-load.
+// does not check.
 func (idx *Index) Add(t Task) {
 	idx.Tasks = append(idx.Tasks, t)
 }

@@ -36,8 +36,7 @@ func TestTemplateCoversEveryShippedKey(t *testing.T) {
 					continue
 				}
 				// A map leaf is a dynamic SUB-table ([lint.severity]): free-form
-				// keys, so what the template must show is the header, exactly as
-				// the top-level [alias] case below.
+				// keys, so what the template must show is the header.
 				if sf.Type.Kind() == reflect.Map {
 					if !headerAppears(Template, tag+"."+leaf) {
 						t.Errorf("template is missing sub-table [%s.%s] (live or commented)", tag, leaf)
@@ -47,10 +46,6 @@ func TestTemplateCoversEveryShippedKey(t *testing.T) {
 				if !keyAppears(Template, leaf) {
 					t.Errorf("template is missing key %q of section %s (live or commented)", leaf, section)
 				}
-			}
-		case reflect.Map: // [alias]: free-form keys, the section itself must show
-			if !strings.Contains(Template, "["+tag+"]") {
-				t.Errorf("template is missing section [%s]", tag)
 			}
 		default: // a bare top-level key
 			if !keyAppears(Template, tag) {

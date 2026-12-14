@@ -37,7 +37,7 @@
 | **waiting** (lane) | The GTD *Waiting-For* lane: blocked on someone or something external (a `dep` is the internal kind). Terminal and parked — it does not stamp `closed`. |
 | **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), computed by `reorder`/`set --before|--after`; only an exhausted gap respaces the lane (`furrow reorder --help`). |
 | **id** | A task's permanent handle (`t-k3m9p`): a prefix plus a random suffix minted with no shared counter, **frozen** — never reused or renumbered ([`architecture.md`](architecture.md#frozen-collision-free-random-ids)). |
-| **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`; `[labels].required` makes a label-less task a validation error. A repository is **not** a label (README, "Fields, estimates and revisit"). |
+| **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (README, "Fields, estimates and revisit"). |
 | **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow value --help`). |
 | **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (README, "Fields, estimates and revisit"). |
 | **repo** (the `repos` field) | An `owner/repo` identifier a task relates to, 0..N per task as a set — what a **repo scope** filters on. |
@@ -70,14 +70,13 @@
 | **default_repo** | Two keys, one name: a **pointer**'s **repo scope** (`"auto"` allowed), and a board's own fallback repo scope in `config.toml` — a literal `owner/repo` that never outranks a pointer or `[[board]]` (README, "Discovery precedence"). |
 | **doctor** | The machine-wide board-setup health check: what is *wrong* and how to fix it (`boards` lists what is configured). Read-only, network-free, stable codes (`furrow vocab doctor-codes`; `furrow doctor --help`). |
 | **auto-filter** | The per-`[[board]]` `auto_filter` switch: whether the filtering reads apply the board's **repo scope** (writes attach regardless). A pointer and a board's own **default_repo** always filter (README, "User-level config (no per-repo file)"). |
-| **autocommit** | The per-machine `[[board]]` switch that git-commits `.furrow/` after every mutating command but `migrate` and `edit` in `$EDITOR` — the standalone board's backup. Keyed by the store, best-effort, never fetches or pushes (README, "User-level config (no per-repo file)"). |
+| **autocommit** | The per-machine `[[board]]` switch that git-commits `.furrow/` after every mutating command but `edit` in `$EDITOR` — the standalone board's backup. Keyed by the store, best-effort, never fetches or pushes (README, "User-level config (no per-repo file)"). |
 | **sync** | The shared-board ritual as one command: a scoped auto-commit of `.furrow/`, then `fetch` + `rebase --autostash @{u}` + `push` — a thin git wrapper, no daemon. Shards both sides wrote in *different* fields merge field by field (`furrow sync --help`; `furrow vocab sync-progress-keys` / `incoming-kinds`). |
 | **envelope** | The JSON object around a command's result: a mutation's `{before, after, changed}` on stdout, or `{"error": {…}}` on stderr (`furrow --help`). |
 | **kind** | The error envelope's stable kebab-case failure class — branch on it, never on the message or exit code (`furrow vocab error-kinds`). |
 | **retryable** | The error envelope's flag: `true` means re-running the same command is the documented recovery; anything else is terminal (`furrow --help`). |
 | **candidates** | The array an error envelope adds when an input *almost* resolved, so a caller picks an alternative instead of parsing prose (README, "Claude Code / agent integration"). |
 | **preview** | Without `--yes`, a destructive operation reports what would change and writes nothing. A selection's preview runs the write itself where nothing lands (`furrow done --help`). List: `furrow --help`. |
-| **alias** | A board `[alias]` entry naming a frequent command string, expanded git-style; a real command always wins (README, "Configuration"). |
 
 ## The determinism contract (why "never hand-edit a shard")
 

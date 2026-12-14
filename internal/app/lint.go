@@ -86,14 +86,11 @@ func lintErrorSummary(ps []core.Problem) LintErrorSummary {
 // named sweep per file kind, stitched here in dependency order: the store shape
 // yields the live id set the body scan resolves links against.
 //
-// extra are findings the caller owns (the CLI's alias-shadow rows need the
-// cobra tree, which this layer never sees); they are leveled, filtered and
-// sorted with the rest, so every consumer reads one list. Board policy is
-// applied HERE and nowhere later: [lint.severity] re-levels, then
+// Board policy is applied HERE and nowhere later: [lint.severity] re-levels, then
 // [lint].ignore_codes drops — so `furrow lint`'s exit code and the sync/brief
 // ride-along count (LintErrorCounts) cannot disagree about an ignored error,
 // which they did while the CLI alone applied ignore_codes.
-func (a *App) Lint(extra ...core.Problem) ([]core.Problem, error) {
+func (a *App) Lint() ([]core.Problem, error) {
 	idx, err := a.Store.Load()
 	if err != nil {
 		return nil, err
@@ -102,11 +99,11 @@ func (a *App) Lint(extra ...core.Problem) ([]core.Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.lintIn(idx, epics, extra...)
+	return a.lintIn(idx, epics)
 }
 
 // lintIn is Lint over a snapshot the caller already holds.
-func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) ([]core.Problem, error) {
+func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error) {
 	ps := a.lintIndex(idx, epics)
 	arcPs, err := a.lintArchive(idx)
 	if err != nil {
@@ -140,7 +137,6 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) 
 
 	ps = append(ps, a.lintConfigProblems()...)
 
-	ps = append(ps, extra...)
 	// [lint.severity] board policy, applied BEFORE the sort so the ordering (and
 	// every consumer — the exit code, LintErrorCounts' sync line, --severity)
 	// sees the effective level, never the shipped one.
@@ -362,12 +358,12 @@ type LintFilter struct {
 	Severity     string
 }
 
-// LintFiltered runs Lint with extra and narrows the result to f. hasErrors is
+// LintFiltered runs Lint and narrows the result to f. hasErrors is
 // the exit-code decision, judged AFTER the filter: a problem filtered out is
 // as if lint never found it, so excluding the last error exits 0 and
 // --severity warn always does.
-func (a *App) LintFiltered(f LintFilter, extra ...core.Problem) (ps []core.Problem, hasErrors bool, err error) {
-	ps, err = a.Lint(extra...)
+func (a *App) LintFiltered(f LintFilter) (ps []core.Problem, hasErrors bool, err error) {
+	ps, err = a.Lint()
 	if err != nil {
 		return nil, false, err
 	}
@@ -772,14 +768,6 @@ func (a *App) lintBoardRules(idx *core.Index) []core.Problem {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "archive-backlog", ID: "archive", Msg: fmt.Sprintf("%d done task(s) closed over %dd ago are ready to archive (>= [lint].archive_done=%d) — run `furrow archive --yes`", n, a.Cfg.ArchiveOlderThanDays, a.Cfg.LintArchiveDone)})
 		}
 	}
-
-	if a.Cfg.LabelsRequired {
-		for _, t := range idx.Tasks {
-			if len(t.Labels) == 0 {
-				ps = append(ps, core.Problem{Severity: core.SevError, Code: "label-required", ID: t.ID, Msg: "task has no label ([labels].required)"})
-			}
-		}
-	}
 	return ps
 }
 
@@ -913,8 +901,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 // lint code — the validated map core.ApplySeverity consumes. Levels were
 // already validated by the config loader (an invalid one clamped away with a
 // warning), so this only drops the dead codes that lintConfigProblems warns
-// about. Lint applies it to its own findings and to the caller's `extra` rows
-// (the CLI's alias-shadow ones) alike, so one map levels every list.
+// about.
 func (a *App) lintSeverityOverrides() map[string]string {
 	if len(a.Cfg.LintSeverity) == 0 {
 		return nil

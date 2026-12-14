@@ -22,7 +22,7 @@ type BoardsList struct {
 
 // BoardEntry is one configured board. Store and Scopes are resolved to absolute
 // paths (~ expanded, relative paths anchored at the config file's directory —
-// mechanical normalization, still cwd-independent); Repo and Label stay as
+// mechanical normalization, still cwd-independent); Repo stays as
 // DECLARED, because "auto" cannot resolve to an owner/repo without a checkout
 // to derive it from. The vocabulary and schema keys are `furrow board`'s own
 // (shared embedded structs), so one parser reads both views. When Exists is
@@ -33,7 +33,6 @@ type BoardEntry struct {
 	Store  string   `json:"store"`  // absolute .furrow path, as configured
 	Scopes []string `json:"scopes"` // directories this board activates under, resolved
 	Repo   string   `json:"repo"`   // declared scope repo: "auto" | "" | owner/repo
-	Label  string   `json:"label"`  // declared literal add-time tag ("" = none)
 	Exists bool     `json:"exists"` // a furrow store is present at Store
 	// OnDisk: a directory sits at Store, store or not — so a non-store
 	// directory reads as such, not as "missing (not on disk)". Emitted, because
@@ -137,7 +136,6 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 		Store:        store,
 		Scopes:       scopes,
 		Repo:         b.Repo,
-		Label:        b.Label,
 		OnDisk:       isDir(store),
 		BoardVocab:   emptyVocab(),
 		SchemaTriple: schemaTriple(0, SchemaUnreadable, false),

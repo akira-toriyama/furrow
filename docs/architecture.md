@@ -55,7 +55,7 @@ library.
                   imports: stdlib only
 
    leaves: internal/schema (JSON Schema source), internal/version (ldflags),
-     internal/migrate (Task.md parser), internal/query (`-q` parser -> AST),
+     internal/query (`-q` parser -> AST),
      internal/recur (`--repeat` -> RRULE; a stored rule -> next occurrence)
 ```
 
@@ -78,7 +78,6 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
 | `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
 | `internal/schema` | The four JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|repo\|epic]`. |
-| `internal/migrate` | Pure `Task.md` parser behind `furrow migrate` (dry-run by default; LOUD warnings for the unmappable). |
 | `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and the only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `refuseDtstart`, `OffLattice` and `naked`. |
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
@@ -430,7 +429,7 @@ command notes (the README table is generated from this tree), never a copy here:
 `init`, `add`, `ls` (alias `list`), `show`, `next`, `brief`, `revisit`, `search`, `stats`,
 `board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `reorder`,
 `retitle`, `set`, `value`, `effort`, `check`, `dep`, `epic`, `label`, `repo`, `ref`, `review`,
-`apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `migrate`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
+`apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
 (the hidden `commands` is the README table generator's own).
 
 ### Output, errors, and exit codes
@@ -480,8 +479,8 @@ defined twice included, since blanking the header would hand its keys to the
 table above.
 
 Sections and their defaults:
-`[lanes]`, `[next]`, `[priority]`, `[ids]`, `[labels]`, `[archive]`, `[lint]`,
-`[due]`, `[revisit]`, `[review]`, `[alias]`, and the top-level
+`[lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
+`[due]`, `[revisit]`, `[review]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), the exact file `furrow init` writes and
 check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to
@@ -489,9 +488,7 @@ check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to
 
 `lane` is just a name from `[lanes].order` — the lane enum and the sort
 rank at once. `mode` is presentation-only (no schema gate, no byte), so it lives
-in `config.toml`, not `meta.json`. `[alias]` expands before cobra dispatch,
-builtin-first (a shadowing alias is inert; `lint` warns `alias-shadow`), and
-command knowledge stays in `internal/cli`, so it needs no port.
+in `config.toml`, not `meta.json`.
 
 ### User-level config: central boards
 

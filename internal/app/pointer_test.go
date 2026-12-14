@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -73,41 +72,6 @@ func TestDiscover_PointerDefaultRepoAuto(t *testing.T) {
 	}
 	if a.DefaultRepo != "me/ptr" {
 		t.Errorf("DefaultRepo = %q, want me/ptr (derived)", a.DefaultRepo)
-	}
-}
-
-// The retired default_label key is ignored with a tombstone warning — it never
-// becomes a repo or a label.
-func TestDiscover_PointerRetiredDefaultLabelWarns(t *testing.T) {
-	t.Setenv(EnvDir, "")
-	root := t.TempDir()
-	central := filepath.Join(root, "central")
-	if _, err := Init(central); err != nil {
-		t.Fatal(err)
-	}
-	repoDir := filepath.Join(root, "repo")
-	if err := os.MkdirAll(repoDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "board = \"../central/.furrow\"\ndefault_label = \"chord\"\n"
-	if err := os.WriteFile(filepath.Join(repoDir, PointerName), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a, err := Open(repoDir)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	if a.DefaultRepo != "" || a.DefaultLabel != "" {
-		t.Errorf("repo=%q label=%q, want both empty (default_label is retired)", a.DefaultRepo, a.DefaultLabel)
-	}
-	found := false
-	for _, w := range a.ScopeWarnings {
-		if strings.Contains(w, "default_repo") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("ScopeWarnings = %v, want the default_label tombstone", a.ScopeWarnings)
 	}
 }
 
@@ -183,22 +147,13 @@ func TestDiscover_NearestPointerBeatsAncestorFurrow(t *testing.T) {
 	}
 }
 
-// The pointer's default_repo unions into repos on add — a repo, not a label, so
-// [labels].required is NOT satisfied by it (labels stayed a pure-tag concern).
-func TestAdd_PointerRepoDoesNotSatisfyLabelsRequired(t *testing.T) {
-	repoDir, boardDir := pointerLayout(t, "me/chord")
-	if err := os.WriteFile(filepath.Join(boardDir, "config.toml"), []byte("[labels]\nrequired = true\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+// The pointer's default_repo unions into repos on add, and labels stay what the
+// caller passed: a repo is never a label.
+func TestAdd_PointerRepoUnionsIntoReposNotLabels(t *testing.T) {
+	repoDir, _ := pointerLayout(t, "me/chord")
 	a, err := Open(repoDir)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !a.Cfg.LabelsRequired {
-		t.Fatal("precondition: labels.required should be on")
-	}
-	if _, err := a.Add("x", AddOpts{}); err == nil {
-		t.Fatal("expected a required-label error (default_repo is not a label), got nil")
 	}
 	task, err := a.Add("x", AddOpts{Labels: []string{"tagged"}})
 	if err != nil {
@@ -206,6 +161,9 @@ func TestAdd_PointerRepoDoesNotSatisfyLabelsRequired(t *testing.T) {
 	}
 	if !slices.Contains(task.Repos, "me/chord") {
 		t.Errorf("repos = %v, want me/chord unioned", task.Repos)
+	}
+	if !slices.Equal(task.Labels, []string{"tagged"}) {
+		t.Errorf("labels = %v, want [tagged]", task.Labels)
 	}
 }
 

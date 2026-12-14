@@ -20,15 +20,14 @@ import (
 )
 
 // resolution is the outcome of discovery: which .furrow to open, and (only when
-// reached via a pointer or central board) the repo/label to scope commands to.
+// reached via a pointer or central board) the repo to scope commands to.
 type resolution struct {
-	Dir          string
-	DefaultLabel string // literal board tag (add-time union; never read-filters)
-	DefaultRepo  string // board-scope repo ("" = none; a board's own default_repo is the fallback)
-	AutoFilter   bool   // scope reads by DefaultRepo (pointer: always; board: its auto_filter)
-	AutoCommit   bool   // git-commit .furrow/ after each mutating command (user-config [[board]] opt-in)
-	ScopeWarn    []string
-	Source       string // discovery mechanism: env|local|pointer|user-config
+	Dir         string
+	DefaultRepo string // board-scope repo ("" = none; a board's own default_repo is the fallback)
+	AutoFilter  bool   // scope reads by DefaultRepo (pointer: always; board: its auto_filter)
+	AutoCommit  bool   // git-commit .furrow/ after each mutating command (user-config [[board]] opt-in)
+	ScopeWarn   []string
+	Source      string // discovery mechanism: env|local|pointer|user-config
 	// ScopeDeclared marks an arm that CONSULTED an operator-authored scope
 	// declaration — a pointer's default_repo, a [[board]]'s repo — including
 	// when that declaration resolved to no repo. It gates the board's own
@@ -680,7 +679,7 @@ func resolveGlobalBoard(startDir string) (resolution, bool, error) {
 	if os.Getenv(EnvBoard) != "" {
 		source = SourceEnv
 	}
-	return resolution{Dir: winBoard, DefaultLabel: winner.Label, DefaultRepo: repo, AutoFilter: winner.AutoFilter, AutoCommit: winner.AutoCommit, ScopeDeclared: true, ScopeWarn: append(warn, rwarn...), Source: source}, true, nil
+	return resolution{Dir: winBoard, DefaultRepo: repo, AutoFilter: winner.AutoFilter, AutoCommit: winner.AutoCommit, ScopeDeclared: true, ScopeWarn: append(warn, rwarn...), Source: source}, true, nil
 }
 
 // pickBoard picks the board whose matching scope is the longest (most specific)

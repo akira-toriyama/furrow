@@ -38,8 +38,8 @@ const (
 )
 
 // Key is one settable config key: Section "" means a top-level key; Dynamic
-// marks a section whose key names are operator-chosen ([alias]), where Name is
-// the section itself.
+// marks a table whose key names are operator-chosen ([lint.severity]), where
+// Name is the table itself.
 type Key struct {
 	Section string
 	Name    string
@@ -98,10 +98,6 @@ func structKeys(t reflect.Type) []Key {
 				}
 				keys = append(keys, Key{Section: tag, Name: stag, Kind: kindOf(sf.Type)})
 			}
-			continue
-		}
-		if ft.Kind() == reflect.Map {
-			keys = append(keys, Key{Section: tag, Name: tag, Kind: KindString, Dynamic: true})
 			continue
 		}
 		keys = append(keys, Key{Name: tag, Kind: kindOf(ft)})
@@ -457,9 +453,8 @@ func findKeyLine(lines []string, start, end int, key string) (int, bool) {
 var bareKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // renderKey spells a key for a line the editor writes: bare when TOML allows
-// it, a basic string otherwise (an alias named 日本 or "has space" is a
-// legitimate key — written bare it was not TOML at all, and the set failed
-// as "report this").
+// it, a basic string otherwise (日本 or "has space" is a legitimate key —
+// written bare it was not TOML at all, and the set failed as "report this").
 func renderKey(key string) string {
 	if bareKeyPattern.MatchString(key) {
 		return key

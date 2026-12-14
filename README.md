@@ -282,7 +282,6 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `unarchive <id>...` | Restore archived tasks to the hot board (archive's inverse) | — |
 | `rm <id>...` | Delete tasks outright — withdraw a filing, never retire done work (preview unless --yes) | `--force`, `--yes` |
 | `tidy` | Prune dead bookkeeping: satisfied done-lane dep edges, parked unknown shard keys (preview unless --yes) | `--done-deps`, `--unknown-keys`, `--yes` |
-| `migrate <task-file.md>` | Import a Task.md-style tracker into furrow (preview unless --yes) | `-e/--epic`, `-l/--label`, `--yes` |
 | `upgrade` | Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes) | `--yes` |
 | `lint` | Check index<->body consistency, lanes, deps, links, assets, and config | `--code`, `--exclude-code`, `--severity` |
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
@@ -295,7 +294,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 
 On the read commands, `-r/--repo` is the scope control: a full `owner/repo` or a short name resolving to exactly one (ambiguity is exit 2 with `candidates`); an explicit `-r` overrides the board scope, `--all-repos` shows the whole board (an empty `-r` is exit 2). `-l/--label` is a pure tag filter that ANDs with the scope. Within `--lane` or `-l` a comma is OR and repeats union; the flags AND across fields. An unknown `-s` lane **exits 2 with the configured lanes in `candidates`** (a closed vocabulary), an unknown `-l` tag matches nothing — unless it uniquely names a repo and no `-r` was typed, which is exit 2 pointing at `-r` (the did-you-mean guard, on every filtering read). **A read never narrows or truncates silently**: a scope that hides drafts, boxes or (on `ls`, `search` and `epic search`) the rows of other repos prints one stderr note that counts them, `ls` and `epic ls` count the closed rows their open-only default hid, `search` and `epic search` also count some of the hits they left elsewhere (the `search` entry below says where), and a `-n` cap that bites prints `note: showing N of M (-n)`; the JSON stays a bare array. `furrow board` shows the lanes and the active scope without provoking an error.
 
-Global flags: `--json` and `--ndjson` are honored **wherever furrow emits JSON** — `--ndjson` is the same payload, compact, one value per line. A command that takes one id (`show`, `epic show`) emits **an object**; a command whose `Use` says `<id>...` (`done`, `move`, `set`, `unarchive`) is **always an array**; a one-id mutation emits `{before, after, changed}` (a lane respace adds `renumbered`); the report-shaped commands (`rm`, `archive`, `tidy`, `upgrade`, `apply`, `migrate`) emit one object. **A write that changes nothing leaves `updated` alone** — an idempotent retry resets no staleness clock and writes no shard; the prose writes (`note`, `done --note`, a body replacement, `attach`, `apply`'s annotation) advance it whenever they write — a replacement equal to the stored body, or an annotation already present, writes nothing. `edit` prefers `$FURROW_EDITOR`, then `$VISUAL`, then `$EDITOR`, falling back to `vi`.
+Global flags: `--json` and `--ndjson` are honored **wherever furrow emits JSON** — `--ndjson` is the same payload, compact, one value per line. A command that takes one id (`show`, `epic show`) emits **an object**; a command whose `Use` says `<id>...` (`done`, `move`, `set`, `unarchive`) is **always an array**; a one-id mutation emits `{before, after, changed}` (a lane respace adds `renumbered`); the report-shaped commands (`rm`, `archive`, `tidy`, `upgrade`, `apply`) emit one object. **A write that changes nothing leaves `updated` alone** — an idempotent retry resets no staleness clock and writes no shard; the prose writes (`note`, `done --note`, a body replacement, `attach`, `apply`'s annotation) advance it whenever they write — a replacement equal to the stored body, or an annotation already present, writes nothing. `edit` prefers `$FURROW_EDITOR`, then `$VISUAL`, then `$EDITOR`, falling back to `vi`.
 
 ### Command notes
 
@@ -332,7 +331,6 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`rm`** — deletes tasks outright (git history is the only way back): the withdrawal of a filing, not a retirement. Previews unless `--yes`; a target something still points at is refused (kind `referenced`) unless `--force` severs the references; **`epic rm`** is the box twin. Contract: `furrow rm --help`.
 - **`tidy`** — prunes dead bookkeeping, per-run opt-in: `--done-deps` and `--unknown-keys` (the operator's tool for parked unknown keys, since hand-editing a shard is off the table). Previews unless `--yes`. Contract: `furrow tidy --help`.
 - **`lint`** — every finding carries a stable kebab-case `code` (`dep-cycle`, `ready-blocked`, `due-overdue`, `unknown-shard-key`, …; the whole set is `vocab`'s lint-codes); branch on the code, not the message. A write that raises an error the board did not have says so on stderr in the same command, and never refuses. `--code` / `--exclude-code` / `--severity` and the `[lint]` config narrow the run, and **the filter drives the exit code**. Contract: `furrow lint --help`.
-- **`migrate`** — imports a hand-maintained Task.md, dry-run until `--yes`; unmapped headings and wikilinks are reported, never dropped. Contract: `furrow migrate --help`.
 
 ---
 
@@ -623,10 +621,8 @@ A board outside the code repo (e.g. `~/furrow-boards/app/.furrow`) works the sam
 The full annotated reference is the repo-root [`config.toml`](config.toml) — the
 **canonical copy**, byte-for-byte what `furrow init` writes (check.sh and CI
 diff the two). The sections: `[lanes]`, `[next]`, `[priority]`, `[ids]`,
-`[labels]`, `[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`, `[alias]`,
-plus the top-level `mode` and `default_repo`.
-
-A board `[alias]` names a frequent command string that `furrow <name> <extra args>` expands git-style; a builtin always wins (`furrow lint` warns `alias-shadow`), and global flags go *after* the alias (`furrow triage --json`) — `expandAlias` in `internal/cli/root.go`.
+`[archive]`, `[lint]`, `[due]`, `[revisit]`, `[review]`, plus the top-level
+`mode` and `default_repo`.
 
 `mode` (`"shared"`, the default, or `"standalone"`) changes **wording only** — see [Two questions, four shapes](#two-questions-four-shapes). `default_repo` is the board's *fallback* scope ([Discovery precedence](#discovery-precedence)). `config.toml` annotates both.
 

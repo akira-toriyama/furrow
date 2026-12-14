@@ -43,7 +43,7 @@ func newLintCmd() *cobra.Command {
 			"Every problem carries a stable kebab-case `code` — branch on that, never on the\n" +
 			"message (the `id` field is contextual: a task id, an epic id, a shard\n" +
 			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
-			"`alias`, `archive`, `config`, `global-config`, or `board` — the id of the\n" +
+			"`archive`, `config`, `global-config`, or `board` — the id of the\n" +
 			"folded epic-no-active row that names several idle repos).\n\n" +
 			"Narrow the output with --code (allow-list), --exclude-code (deny-list; wins\n" +
 			"over --code), and --severity error|warn (exact level). An unknown --code /\n" +
@@ -98,13 +98,9 @@ func newLintCmd() *cobra.Command {
 				}
 			}
 
-			// A board [alias] that shadows a builtin is inert; the CLI owns the
-			// command set, so it raises that finding and hands it to the app to
-			// level, filter and sort with the rest. The filter drives BOTH the
-			// printout AND the exit code — a problem removed by it is as if lint
-			// never found it (see the Long help).
-			ps, hasErrors, err := a.LintFiltered(app.LintFilter{Codes: codes, ExcludeCodes: exclude, Severity: severity},
-				aliasShadowProblems(cmd.Root(), a.Cfg.Alias)...)
+			// The filter drives BOTH the printout AND the exit code — a problem
+			// removed by it is as if lint never found it (see the Long help).
+			ps, hasErrors, err := a.LintFiltered(app.LintFilter{Codes: codes, ExcludeCodes: exclude, Severity: severity})
 			if err != nil {
 				return err
 			}

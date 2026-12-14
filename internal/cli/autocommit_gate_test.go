@@ -23,12 +23,12 @@ func TestMutatingCommandsAreRealAndExcludeReads(t *testing.T) {
 			t.Errorf("mutatingCommands has %q, which is not a registered command (typo? renamed?)", name)
 		}
 	}
-	// Reads, diagnostics, sync (its own git ritual), migrate (a rare,
-	// deliberately hand-committed rewrite) and vocab must NEVER autocommit.
+	// Reads, diagnostics, sync (its own git ritual) and vocab must NEVER
+	// autocommit.
 	reads := map[string]bool{
 		"ls": true, "show": true, "next": true, "brief": true, "revisit": true, "search": true, "stats": true,
 		"board": true, "boards": true, "doctor": true, "lint": true, "schema": true, "version": true,
-		"sync": true, "migrate": true, "vocab": true, "commands": true,
+		"sync": true, "vocab": true, "commands": true,
 	}
 	// Commands that open no App at all, so the hook has nothing to flush:
 	// init creates the store the hook would commit INTO; help and completion

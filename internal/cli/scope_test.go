@@ -68,15 +68,6 @@ func TestScopedQuery_ExplicitLabelKeepsScope(t *testing.T) {
 	}
 }
 
-// A board's literal label never read-filters: only DefaultRepo scopes.
-func TestScopedQuery_LiteralBoardLabelDoesNotScope(t *testing.T) {
-	cmd := queryCmd()
-	o, _ := scopedQuery(cmd, &app.App{DefaultLabel: "tracked", AutoFilter: true, Dir: "/b/.furrow"}, "", "", "")
-	if o.ScopeRepo != "" || o.Label != "" {
-		t.Errorf("scope = %q label = %q, want both empty (a literal label is add-time only)", o.ScopeRepo, o.Label)
-	}
-}
-
 // --all-repos lifts the board scope: the whole board.
 func TestScopedQuery_AllReposLiftsTheScope(t *testing.T) {
 	cmd := queryCmd()

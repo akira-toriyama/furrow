@@ -41,7 +41,7 @@ func TestLoadGlobal_EmptyFileIsNoOp(t *testing.T) {
 
 func TestLoadGlobal_SingleEntry(t *testing.T) {
 	global, warn, err := LoadGlobal(writeGlobal(t,
-		"[[board]]\npath = \"/ws/org/projects/.furrow\"\nscopes = [\"/ws/org\"]\nrepo = \"auto\"\nlabel = \"tracked\"\n"))
+		"[[board]]\npath = \"/ws/org/projects/.furrow\"\nscopes = [\"/ws/org\"]\nrepo = \"auto\"\n"))
 	if err != nil {
 		t.Fatalf("LoadGlobal: %v", err)
 	}
@@ -52,8 +52,8 @@ func TestLoadGlobal_SingleEntry(t *testing.T) {
 		t.Fatalf("global.Boards = %+v, want exactly one", global.Boards)
 	}
 	b := global.Boards[0]
-	if b.Path != "/ws/org/projects/.furrow" || b.Repo != "auto" || b.Label != "tracked" {
-		t.Errorf("board = %+v, want path/repo/label set", b)
+	if b.Path != "/ws/org/projects/.furrow" || b.Repo != "auto" {
+		t.Errorf("board = %+v, want path/repo set", b)
 	}
 	if len(b.Scopes) != 1 || b.Scopes[0] != "/ws/org" {
 		t.Errorf("scopes = %v, want [/ws/org]", b.Scopes)
@@ -70,27 +70,6 @@ func TestLoadGlobal_LiteralRepoCarried(t *testing.T) {
 	}
 	if len(global.Boards) != 1 || global.Boards[0].Repo != "me/proj" {
 		t.Errorf("global.Boards = %+v, want one with repo me/proj", global.Boards)
-	}
-}
-
-// label="auto" is a reserved word now (the retired scope mode): the board is
-// kept, the label is ignored — NOT treated as a literal tag — and a tombstone
-// warning points at repo="auto". This closes the window between this release
-// and the user's config switch without a compat shim.
-func TestLoadGlobal_LabelAutoTombstone(t *testing.T) {
-	global, warn, err := LoadGlobal(writeGlobal(t,
-		"[[board]]\npath = \"/a/.furrow\"\nscopes = [\"/a\"]\nlabel = \"auto\"\n"))
-	if err != nil {
-		t.Fatalf("LoadGlobal: %v", err)
-	}
-	if len(global.Boards) != 1 {
-		t.Fatalf("global.Boards = %+v, want the board kept", global.Boards)
-	}
-	if global.Boards[0].Label != "" {
-		t.Errorf("Label = %q, want empty (\"auto\" is reserved, never a literal)", global.Boards[0].Label)
-	}
-	if len(warn) != 1 || !strings.Contains(warn[0], `repo="auto"`) {
-		t.Errorf("warn = %v, want one tombstone warning pointing at repo=\"auto\"", warn)
 	}
 }
 

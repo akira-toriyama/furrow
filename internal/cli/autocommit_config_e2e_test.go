@@ -59,7 +59,7 @@ func TestAutoCommit_ConfigArmsOffTheBoardDoNotCommit(t *testing.T) {
 		sub  string // the `config` subcommand the row runs; "" is the bare `config`
 		args []string
 	}{
-		{"set", []string{"config", "set", "--user", "label", "infra"}},
+		{"set", []string{"config", "set", "--user", "repo", "o/infra"}},
 		{"path", []string{"config", "path"}},
 		{"", []string{"config"}},
 	}

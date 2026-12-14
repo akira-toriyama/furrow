@@ -510,7 +510,7 @@ done <<'CLAIMS'
 complete|commands||CLAUDE.md|^- Canonical commands:|^  \*\*`furrow brief \[--json\]`
 complete|config-keys||CLAUDE.md|^`furrow lint` surfaces\. Read it through `internal/config`|^### Schema
 complete|config-keys||docs/architecture.md|^Sections and their defaults:|^`lane` is just a name
-complete|config-keys||README.md|^## Configuration|^A board `\[alias\]` names
+complete|config-keys||README.md|^## Configuration|^`mode` \(`"shared"`, the default
 complete|modes||CLAUDE.md|^## What this is|^## Build / run
 complete|layouts||CLAUDE.md|^## What this is|^## Build / run
 complete|modes||README.md|^## Two questions, four shapes|^## Quickstart
@@ -523,7 +523,7 @@ complete|query-is||README.md|^- \*\*computed flags\*\*|^- \*\*free text\*\*
 complete|repeat-spellings||README.md|^- \*\*`add`\*\*|^- \*\*`ls`\*\*
 complete|incoming-kinds||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*revisit summary \(repo-scoped counts
 complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*revisit summary \(repo-scoped counts
-subset|lint-codes|^[a-z]+(-[a-z]+)+$|README.md|^- \*\*`lint`\*\* — every finding carries|^- \*\*`migrate`\*\*
+subset|lint-codes|^[a-z]+(-[a-z]+)+$|README.md|^- \*\*`lint`\*\* — every finding carries|^---$
 # doctor-codes is registered in `furrow vocab` but deliberately UNCLAIMED: every
 # doc region that names doctor codes (README's doctor bullet, CLAUDE.md's,
 # glossary's) also names `doctor-unhealthy` — an ERROR KIND, kebab-shaped, not a

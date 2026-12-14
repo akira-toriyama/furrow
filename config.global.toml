@@ -28,9 +28,6 @@ scopes = ["/path/to/the/tree/it/backs"]
 # .../github.com/<owner>/<repo> path; otherwise new tasks are drafts), "" = no
 # scope, or a literal "owner/repo". `furrow add` attaches it (`--draft` opts out).
 repo = "auto"
-# Optional LITERAL label `furrow add` tags new tasks with — a pure tag, like a
-# GitHub Issues label auto-applied per board. It never filters reads.
-label = ""
 # Auto-filter reads by the board repo; false shows the whole
 # board while `add` still attaches the repo.
 auto_filter = true

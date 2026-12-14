@@ -23,19 +23,29 @@ func userConfigPath(t *testing.T) string {
 // the guard used to compare against the document as it was, so a clamped
 // current value carried its warning before the edit too and "bogus" over
 // "bogus" was exit 0, "unchanged".
-func TestConfigSetUserRefusesAValueTheFileAlreadyHoldsClamped(t *testing.T) {
-	testutil.UserConfig(t, "[[board]]\npath = \"/b/.furrow\"\nscopes = [\"/b\"]\nlabel = \"auto\"\n")
-	before, _ := os.ReadFile(userConfigPath(t))
-	_, err := ConfigSetUser("", "label", "auto")
+func TestConfigSetBoardRefusesAValueTheFileAlreadyHoldsClamped(t *testing.T) {
+	t.Setenv(EnvDir, "")
+	t.Setenv(EnvBoard, "")
+	board := mustInitBoard(t, t.TempDir())
+	cfgPath := filepath.Join(board, "config.toml")
+	if err := os.WriteFile(cfgPath, []byte("[priority]\nstep = 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Open(filepath.Dir(board))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(cfgPath)
+	_, err = a.ConfigSetBoard("priority.step", "0")
 	fe := core.AsError(err)
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "label") {
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "priority.step") {
 		t.Fatalf("set of an already-clamped value = %v; want exit 2 naming the clamp", err)
 	}
-	after, _ := os.ReadFile(userConfigPath(t))
+	after, _ := os.ReadFile(cfgPath)
 	if string(after) != string(before) {
 		t.Error("a refused set wrote the file")
 	}
-	ed, err := ConfigSetUser("", "label", "infra")
+	ed, err := a.ConfigSetBoard("priority.step", "20")
 	if err != nil || len(ed.Changed) != 1 {
 		t.Fatalf("a valid value over a clamped one must be written: %v %+v", err, ed)
 	}
@@ -51,7 +61,7 @@ func TestConfigSetUserUnknownKeyOffersTheEntryKeys(t *testing.T) {
 		if fe == nil || fe.Code != core.CodeValidation {
 			t.Fatalf("--board %q: want exit 2, got %v", board, err)
 		}
-		if got := strings.Join(fe.Candidates, ","); got != "path,scopes,repo,label,auto_filter,autocommit" {
+		if got := strings.Join(fe.Candidates, ","); got != "path,scopes,repo,auto_filter,autocommit" {
 			t.Errorf("--board %q: candidates = %s; want the entry keys", board, got)
 		}
 	}

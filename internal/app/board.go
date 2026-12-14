@@ -33,15 +33,14 @@ import (
 // structurally (the embed keeps the flat JSON shape byte-compatible with what
 // this command has always printed).
 type BoardInfo struct {
-	Store        string `json:"store"`         // absolute .furrow path (where writes land, unless CopyOf says they are refused)
-	CopyOf       string `json:"copy_of"`       // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
-	Source       string `json:"source"`        // env|local|pointer|user-config
-	Mode         string `json:"mode"`          // shared|standalone — the board's own config.toml
-	Layout       string `json:"layout"`        // central|repo-local — how THIS invocation reached the board (see layoutOf)
-	ScopeRepo    string `json:"scope_repo"`    // board-scope repo ("" = whole board)
-	AutoFilter   bool   `json:"auto_filter"`   // reads auto-filter by scope_repo (meaningful only when set)
-	AutoCommit   bool   `json:"autocommit"`    // git-commit .furrow/ after each mutating command (user-config [[board]] opt-in)
-	DefaultLabel string `json:"default_label"` // literal add-time tag ("" = none)
+	Store      string `json:"store"`       // absolute .furrow path (where writes land, unless CopyOf says they are refused)
+	CopyOf     string `json:"copy_of"`     // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
+	Source     string `json:"source"`      // env|local|pointer|user-config
+	Mode       string `json:"mode"`        // shared|standalone — the board's own config.toml
+	Layout     string `json:"layout"`      // central|repo-local — how THIS invocation reached the board (see layoutOf)
+	ScopeRepo  string `json:"scope_repo"`  // board-scope repo ("" = whole board)
+	AutoFilter bool   `json:"auto_filter"` // reads auto-filter by scope_repo (meaningful only when set)
+	AutoCommit bool   `json:"autocommit"`  // git-commit .furrow/ after each mutating command (user-config [[board]] opt-in)
 	BoardVocab
 	SchemaTriple
 	Git BoardGit `json:"git"` // the board repo's local git state (never an error — see BoardGit)
@@ -93,7 +92,6 @@ type BoardVocab struct {
 	EpicIDPrefix         string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
 	StaleDays            int      `json:"stale_days"`     // revisit staleness window (0 disables)
 	ArchiveOlderThanDays int      `json:"archive_older_than_days"`
-	LabelsRequired       bool     `json:"labels_required"` // add/lint reject a label-less task
 	// Timezone is the calendar a wall-clock date binds in ([due].timezone).
 	// Empty = undeclared, i.e. the zone of whatever process runs the command —
 	// which is the one thing an operator could not otherwise read anywhere.
@@ -181,7 +179,6 @@ func (a *App) Board() BoardInfo {
 		ScopeRepo:    a.DefaultRepo,
 		AutoFilter:   a.AutoFilter,
 		AutoCommit:   a.AutoCommit,
-		DefaultLabel: a.DefaultLabel,
 		BoardVocab:   a.boardVocab(),
 		SchemaTriple: schemaTriple(a.schemaState()),
 		Git:          a.boardGit(),
@@ -299,7 +296,6 @@ func (a *App) boardVocab() BoardVocab {
 		EpicIDPrefix:         a.Cfg.EpicIDPrefix,
 		StaleDays:            a.Cfg.RevisitStaleDays,
 		ArchiveOlderThanDays: a.Cfg.ArchiveOlderThanDays,
-		LabelsRequired:       a.Cfg.LabelsRequired,
 		Timezone:             a.Cfg.DueTimezoneName,
 	}
 }

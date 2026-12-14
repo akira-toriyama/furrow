@@ -389,63 +389,6 @@ func TestCLIClampSignal(t *testing.T) {
 	}
 }
 
-// TestCLIAliasExpansion pins t-awsb: a board [alias] expands git-style before
-// dispatch, a builtin is never shadowed, and lint warns about a shadowing alias.
-func TestCLIAliasExpansion(t *testing.T) {
-	initStore(t)
-	// The board config is user-owned — hand-append alias entries. The scaffolded
-	// template already ENDS with the (commented) [alias] section, so bare keys
-	// appended at EOF bind to that table; repeating the header would be the
-	// duplicate-table TOML error.
-	cfgPath := filepath.Join(os.Getenv(app.EnvDir), "config.toml")
-	f, err := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("\ntriage = \"ls --lane inbox,backlog\"\nls = \"ls --lane ready\"\n")
-	f.Close()
-
-	root := newRootCmd()
-	joined := func(args []string) string { return strings.Join(expandAlias(root, args), " ") }
-
-	// a real command is never shadowed by an alias.
-	if got := joined([]string{"ls", "--lane", "ready"}); got != "ls --lane ready" {
-		t.Errorf("builtin ls must not be aliased, got %q", got)
-	}
-	// an alias expands and appends the remaining args (git-style).
-	if got := joined([]string{"triage", "-r", "furrow"}); got != "ls --lane inbox,backlog -r furrow" {
-		t.Errorf("triage should expand+append, got %q", got)
-	}
-	// an unknown non-alias and a leading flag both pass through untouched.
-	if got := joined([]string{"bogus"}); got != "bogus" {
-		t.Errorf("unknown non-alias must pass through, got %q", got)
-	}
-	if got := joined([]string{"--json", "triage"}); got != "--json triage" {
-		t.Errorf("a leading flag must pass through, got %q", got)
-	}
-	// lint warns about the shadowing `ls` alias (inert, but surfaced).
-	out, _ := run(t, "lint")
-	if !strings.Contains(out, "alias-shadow") || !strings.Contains(out, `"ls"`) {
-		t.Errorf("lint should warn about the shadowing alias:\n%s", out)
-	}
-	// ... and --json stays JSON on that board (t-8j5v: the shadow check used to
-	// build a second root mid-run, which reset --json to false and printed prose).
-	out, _ = run(t, "lint", "--json")
-	var ps []map[string]any
-	if err := json.Unmarshal([]byte(out), &ps); err != nil {
-		t.Fatalf("lint --json on a board with [alias] is not JSON: %v\n%s", err, out)
-	}
-	found := false
-	for _, p := range ps {
-		if p["code"] == "alias-shadow" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("lint --json should carry the alias-shadow problem:\n%s", out)
-	}
-}
-
 func TestCLIMutationJSONDiff(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "task", "--lane", "ready")
