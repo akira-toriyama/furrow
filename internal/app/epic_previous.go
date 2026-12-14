@@ -6,27 +6,31 @@ import (
 
 // PreviousActive is the "return here" candidate `epic done`/`epic deactivate`
 // attach to their output: among the open boxes sharing a free repo with the
-// box being left, the most recently activated one — i.e. the focus a session
-// in that repo most likely stepped away from. At is the activation stamp
+// box being left, the most recently activated one that can open — i.e. the
+// focus a session in that repo most likely stepped away from. At is the activation stamp
 // exactly as recordSwitch wrote it (switchStampLayout: minute precision, UTC,
 // no zone suffix).
 //
-// Reason is absent when the box can simply be activated. PreviousSlotHeld says
-// it cannot yet: another active box holds a repo it needs, named in Held (repo
-// -> epic) — the successor proposal's `slot-held`, and the slot rule `epic
-// activate` enforces.
+// A box named here can be activated as far as the slot rule goes: no repo it
+// spans is held by another active box. So `epic activate <id>` is the command
+// the caller prints, and a JSON consumer can run it.
 type PreviousActive struct {
-	ID     string            `json:"id"`
-	Title  string            `json:"title"`
-	At     string            `json:"at"`
-	Reason string            `json:"reason,omitempty"`
-	Held   map[string]string `json:"held,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	At    string `json:"at"`
 }
 
-// PreviousSlotHeld is the one reason a previous box is named with a caveat:
-// `epic activate` would refuse it (epic-active-clash) until the holder lets
-// go. The same word the successor proposal uses (SuccessorSlotHeld).
-const PreviousSlotHeld = SuccessorSlotHeld
+// PreviousWaiting is why there is no previous box although a record exists:
+// the newest-recorded candidate, which `epic activate` would refuse
+// (epic-active-clash) because another active box holds a repo it spans. Held
+// names those slots (repo -> epic). It is text for the human line only; the
+// JSON `previous` key stays null, as for every other "no suggestion".
+type PreviousWaiting struct {
+	ID    string
+	Title string
+	At    string
+	Held  map[string]string
+}
 
 // PreviousActiveSuggest computes the previous-active suggestion for leaving
 // exceptID (the box being closed/deactivated — the place being LEFT, so never
@@ -51,10 +55,11 @@ const PreviousSlotHeld = SuccessorSlotHeld
 //     box never qualifies, since it holds its own repos. A box with no repo
 //     shares none, so leaving it answers unknown.
 //   - A candidate may span MORE repos than the one it shares, and one of
-//     those may be held. The newest record still names it — "previous" is
-//     where the focus was, not the next-best box — with Reason slot-held and
-//     the holders, so the caller prints why instead of a command `epic
-//     activate` refuses (it printed the command until t-aerf).
+//     those may be held. Such a box is passed over: `epic activate` refuses
+//     it, so the next-newest box that can open is the answer (until t-aerf
+//     the held box was named with a command that was refused). When nothing
+//     can open, PreviousWaitingAmong names the newest box passed over, so
+//     the caller can say why instead of "no record".
 //   - Only OPEN boxes are candidates: a closed box cannot be activated.
 //   - Best-effort, never an error: an unreadable epic set or body is a silent
 //     skip — a suggestion must not fail the mutation it rides on. nil means
@@ -76,9 +81,23 @@ func (a *App) PreviousActiveSuggest(exceptID string) (prev *PreviousActive, held
 // return suggestion speaks only for what the plan left unanswered. nil =
 // every repo of the box (PreviousActiveSuggest's whole answer).
 func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string) {
+	prev, held, _ = a.previousAmong(exceptID, only)
+	return prev, held
+}
+
+// PreviousWaitingAmong answers for the same question as PreviousActiveAmong
+// when that one found no box: the newest-recorded candidate passed over
+// because a slot it needs is held, or nil when there was none. It is nil
+// whenever PreviousActiveAmong names a box.
+func (a *App) PreviousWaitingAmong(exceptID string, only []string) *PreviousWaiting {
+	_, _, waiting := a.previousAmong(exceptID, only)
+	return waiting
+}
+
+func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string, waiting *PreviousWaiting) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	holder := map[string]string{} // folded repo -> the active box holding its slot
 	var leaving []string
@@ -108,7 +127,10 @@ func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *Previou
 		free = append(free, r)
 	}
 	if len(free) == 0 {
-		return nil, held
+		return nil, held, nil
+	}
+	newer := func(at, id, thanAt, thanID string) bool {
+		return at > thanAt || (at == thanAt && id < thanID)
 	}
 	for i := range epics {
 		e := &epics[i]
@@ -123,21 +145,30 @@ func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *Previou
 		if at == "" {
 			continue
 		}
-		if prev == nil || at > prev.At || (at == prev.At && e.ID < prev.ID) {
-			prev = &PreviousActive{ID: e.ID, Title: e.Title, At: at}
-			// The left box holds nothing here, whether or not its write has
-			// landed yet — so the local holder map, not heldSlots.
-			for _, r := range e.Repos {
-				if id, ok := holder[strings.ToLower(r)]; ok {
-					if prev.Held == nil {
-						prev.Reason, prev.Held = PreviousSlotHeld, map[string]string{}
-					}
-					prev.Held[r] = id
+		// The left box holds nothing here, whether or not its write has
+		// landed yet — so the local holder map, not heldSlots.
+		var blocked map[string]string
+		for _, r := range e.Repos {
+			if id, ok := holder[strings.ToLower(r)]; ok {
+				if blocked == nil {
+					blocked = map[string]string{}
 				}
+				blocked[r] = id
 			}
 		}
+		switch {
+		case blocked != nil:
+			if waiting == nil || newer(at, e.ID, waiting.At, waiting.ID) {
+				waiting = &PreviousWaiting{ID: e.ID, Title: e.Title, At: at, Held: blocked}
+			}
+		case prev == nil || newer(at, e.ID, prev.At, prev.ID):
+			prev = &PreviousActive{ID: e.ID, Title: e.Title, At: at}
+		}
 	}
-	return prev, nil
+	if prev != nil {
+		waiting = nil
+	}
+	return prev, nil, waiting
 }
 
 // latestActivation returns the newest recordSwitch stamp in body ("" when it

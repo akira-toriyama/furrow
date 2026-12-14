@@ -199,49 +199,76 @@ func TestPreviousActiveSuggestUnknown(t *testing.T) {
 	}
 }
 
-// The previous box may span a second repo another active box holds. It is
-// still the answer — "previous" is where the focus was — but with the reason
-// `epic activate` would refuse it and the holder. Before t-aerf it was named bare, and the caller printed a
-// command that was refused (epic-active-clash).
-func TestPreviousActiveSuggestNamesAHeldSlot(t *testing.T) {
+// A recorded box may span a second repo another active box holds. `epic
+// activate` refuses it, so it is passed over for the next-newest box that
+// can open, and named as waiting only when nothing can. Before t-aerf it was
+// the answer, and the caller printed a command that was refused
+// (epic-active-clash).
+func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
-	eq, _ := a.EpicAdd("box q", EpicAddOpts{Repos: []string{"me/r1", "me/r2"}})
+	// q spells its repos in another case than the boxes that hold them:
+	// slots compare folded, from the candidate's side too.
+	eq, _ := a.EpicAdd("box q", EpicAddOpts{Repos: []string{"ME/R1", "me/r2", "me/r3"}})
+	eold, _ := a.EpicAdd("box old", EpicAddOpts{Repos: []string{"me/r2"}})
 	ec, _ := a.EpicAdd("box c", EpicAddOpts{Repos: []string{"me/r2"}})
-	et, _ := a.EpicAdd("box t", EpicAddOpts{Repos: []string{"Me/R1"}})
+	et, _ := a.EpicAdd("box t", EpicAddOpts{Repos: []string{"me/r1"}})
+	eu, _ := a.EpicAdd("box u", EpicAddOpts{Repos: []string{"Me/R3"}})
+	waitingFor := func() *PreviousWaiting { return a.PreviousWaitingAmong(ec.ID, nil) }
 
+	activateAndLeave(t, a, eold.ID)
+	clk.t = clk.t.Add(5 * time.Minute)
 	activateAndLeave(t, a, eq.ID)
 	clk.t = clk.t.Add(5 * time.Minute)
 	if _, _, _, err := a.EpicActivate(ec.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	// Nothing holds me/r1 yet: q can simply be activated, so no reason.
-	prev, _ := a.PreviousActiveSuggest(ec.ID)
-	if prev == nil || prev.ID != eq.ID || prev.Reason != "" || prev.Held != nil {
-		t.Fatalf("previous = %+v, want %s with no reason", prev, eq.ID)
+	// Nothing holds q's other repos yet: q is the newest and can open.
+	if prev, _ := a.PreviousActiveSuggest(ec.ID); prev == nil || prev.ID != eq.ID || waitingFor() != nil {
+		t.Fatalf("previous = %+v, waiting = %+v; want %s and nothing waiting", prev, waitingFor(), eq.ID)
 	}
 
-	// t takes me/r1 (spelled in another case: slots compare folded).
-	if _, _, _, err := a.EpicActivate(et.ID, ""); err != nil {
-		t.Fatal(err)
+	// t and u take two of q's slots: the older box that can open is the
+	// answer, and a box that can open leaves nothing to explain.
+	for _, id := range []string{et.ID, eu.ID} {
+		if _, _, _, err := a.EpicActivate(id, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	prev, held := a.PreviousActiveSuggest(ec.ID)
-	if prev == nil || prev.ID != eq.ID || held != nil {
-		t.Fatalf("previous = %+v, held = %v; want %s named", prev, held, eq.ID)
+	if prev == nil || prev.ID != eold.ID || held != nil || waitingFor() != nil {
+		t.Fatalf("previous = %+v, held = %v, waiting = %+v; want %s, the newest that can open", prev, held, waitingFor(), eold.ID)
 	}
-	if prev.Reason != PreviousSlotHeld || len(prev.Held) != 1 || prev.Held["me/r1"] != et.ID {
-		t.Errorf("previous = %+v, want reason %q and me/r1 held by %s", prev, PreviousSlotHeld, et.ID)
-	}
-	// The reason is the refusal `epic activate` gives, not a second rule.
+	// What is named is what `epic activate` accepts, and q is what it refuses.
 	if _, _, _, err := a.EpicActivate(eq.ID, ""); err == nil {
-		t.Errorf("fixture: activating %s should be refused while %s holds me/r1", eq.ID, et.ID)
+		t.Errorf("fixture: activating %s should be refused while its slots are held", eq.ID)
 	}
 
-	// The holder lets go: the reason goes with it.
+	// The only box that could open closes: no previous, and q is why.
+	if _, _, err := a.EpicDone(eold.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	prev, held = a.PreviousActiveSuggest(ec.ID)
+	w := waitingFor()
+	if prev != nil || held != nil || w == nil || w.ID != eq.ID {
+		t.Fatalf("previous = %+v, held = %v, waiting = %+v; want none, with %s waiting", prev, held, w, eq.ID)
+	}
+	if len(w.Held) != 2 || w.Held["ME/R1"] != et.ID || w.Held["me/r3"] != eu.ID {
+		t.Errorf("waiting.Held = %v, want ME/R1 by %s and me/r3 by %s (q's own spelling)", w.Held, et.ID, eu.ID)
+	}
+
+	// One holder lets go: q still waits, on the other alone.
 	if _, _, err := a.EpicDeactivate(et.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if prev, _ = a.PreviousActiveSuggest(ec.ID); prev == nil || prev.Reason != "" || prev.Held != nil {
-		t.Errorf("previous = %+v, want no reason once the slot is free", prev)
+	if w = waitingFor(); w == nil || len(w.Held) != 1 || w.Held["me/r3"] != eu.ID {
+		t.Errorf("waiting = %+v, want %s waiting on me/r3 alone", w, eq.ID)
+	}
+	// Both let go: q is the answer again.
+	if _, _, err := a.EpicDeactivate(eu.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _ = a.PreviousActiveSuggest(ec.ID); prev == nil || prev.ID != eq.ID || waitingFor() != nil {
+		t.Errorf("previous = %+v, waiting = %+v; want %s once its slots are free", prev, waitingFor(), eq.ID)
 	}
 }

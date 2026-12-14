@@ -712,12 +712,11 @@ func newEpicDoneCmd() *cobra.Command {
 			"suggestion). Another repo's box is never suggested. A box with no repo\n" +
 			"gets unknown, and one whose repos all still have an active epic gets\n" +
 			"none: that focus never left.\n" +
-			"A previous box that spans a second repo another active box holds cannot\n" +
-			"simply be activated. It is still named, with the reason in place of the\n" +
-			"command (`previous: <id> … cannot open yet — its slot is held (<repo> by\n" +
-			"<id>)`); in --json it carries `reason: \"slot-held\"` and `held`, the\n" +
-			"successor's fields, and `reason` is absent when the box can be activated.\n" +
-			"When the successor line already named that box, the line is not repeated.\n" +
+			"A box that spans a second repo another active box holds cannot be\n" +
+			"activated, so it is passed over for the next-newest one that can: a\n" +
+			"non-null `previous` is always a box `epic activate` accepts. When every\n" +
+			"recorded box is held that way, the line names the newest and its holders\n" +
+			"(`previous: none can open yet (…)`), and `previous` is null.\n" +
 			"The answer is COMPUTED fresh from the activation log `epic activate`\n" +
 			"already writes into each box's body — furrow stores no \"previous\"\n" +
 			"pointer that could go stale, and when no record decides it, it says\n" +
@@ -822,16 +821,14 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 	}
 	// A plan spanning none of the left repos speaks for no slot still to
 	// fill, so it gets no line.
-	named := ""
 	if a.SuccessorSpans(succ, left) {
 		printSuccessorLines(succ)
 		if left = a.UncoveredRepos(succ, left); len(left) == 0 {
 			return nil
 		}
-		named = succ.ID
 	}
 	prev, held := a.PreviousActiveAmong(res.Closed.ID, left)
-	printPreviousLineAfter(named, prev, held, left)
+	printPreviousLine(prev, held, a.PreviousWaitingAmong(res.Closed.ID, left), left)
 	return nil
 }
 
@@ -862,7 +859,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 		return nil
 	}
 	if succ == nil {
-		printPreviousLine(prev, held, after.Repos)
+		printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, nil), after.Repos)
 		return nil
 	}
 	printSuccessorLines(succ)
@@ -873,7 +870,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 	// printed even for a repo-less box, whose answer is the "unknown" reason.
 	if uncovered := a.UncoveredRepos(succ, before.Repos); len(uncovered) > 0 || !succ.Proposed() {
 		prev, held := a.PreviousActiveAmong(after.ID, uncovered)
-		printPreviousLineAfter(succ.ID, prev, held, uncovered)
+		printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, uncovered), uncovered)
 	}
 	return nil
 }
@@ -962,19 +959,8 @@ func emitWithPreviousSuggest(a *app.App, before, after *core.Epic, extra map[str
 	if jsonMode() {
 		return nil
 	}
-	printPreviousLine(prev, held, after.Repos)
+	printPreviousLine(prev, held, a.PreviousWaitingAmong(after.ID, nil), after.Repos)
 	return nil
-}
-
-// printPreviousLineAfter is printPreviousLine after a successor line that
-// named the box `named`: when the previous box is that same one, the line is
-// dropped. The successor line can only have left its slots uncovered by
-// saying the box cannot open yet, so a second line would say it again.
-func printPreviousLineAfter(named string, prev *app.PreviousActive, held map[string]string, repos []string) {
-	if prev != nil && prev.ID == named {
-		return
-	}
-	printPreviousLine(prev, held, repos)
 }
 
 // heldList renders a held map (repo -> the box holding its slot) the one way
@@ -989,16 +975,17 @@ func heldList(held map[string]string) string {
 }
 
 // printPreviousLine is the one human line of the previous-active suggestion,
-// which alone says WHY there is none (no repo, the repos' focus never left,
-// or no record). repos are the ones the answer was computed over.
-func printPreviousLine(prev *app.PreviousActive, held map[string]string, repos []string) {
+// which alone says WHY there is none: the repos' focus never left, every
+// recorded box waits on a held slot (waiting names the newest), no repo, or
+// no record. repos are the ones the answer was computed over.
+func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting *app.PreviousWaiting, repos []string) {
 	switch {
-	case prev != nil && prev.Reason == app.PreviousSlotHeld:
-		fmt.Fprintf(out, "previous: %s %q (activated %s) cannot open yet — its slot is held (%s)\n", prev.ID, prev.Title, switchStampHuman(prev.At), heldList(prev.Held))
 	case prev != nil:
 		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic activate %s`\n", prev.ID, prev.Title, switchStampHuman(prev.At), prev.ID)
 	case len(held) > 0:
 		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
+	case waiting != nil:
+		fmt.Fprintf(out, "previous: none can open yet (the newest record is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (this box has no repo, so no box shares one — pick one with `furrow epic ls`)")
 	default:
