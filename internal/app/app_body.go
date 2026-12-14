@@ -306,27 +306,69 @@ func prependedBody(body, text string) string {
 	return b.String()
 }
 
-// markBodyTouched records that this process created, modified, or deleted the
-// body of id, a task's or an epic's — the set AutoCommitFlush passes as
-// SyncOpts.Bodies so autocommit commits the command's OWN body edits even when
-// the file is already tracked. Cheap by design so every body write can call it
-// unconditionally, whether or not autocommit is on.
-func (a *App) markBodyTouched(id string) {
+// bodyState is one body file as git sees it: whether it exists, and its
+// content.
+type bodyState struct {
+	exists  bool
+	content string
+}
+
+// noteBodyBefore keeps the body of id as it stood before THIS process's first
+// write to it. Every body write goes through it (saveBody, saveBodies,
+// deleteBody), so settleBodyTouched can tell a body this process changed from
+// one it wrote and then put back.
+func (a *App) noteBodyBefore(id string) {
+	if _, seen := a.bodyBefore[id]; seen {
+		return
+	}
+	if a.bodyBefore == nil {
+		a.bodyBefore = map[string]bodyState{}
+	}
+	st := bodyState{exists: a.Store.BodyExists(id)}
+	if st.exists {
+		// An unreadable body compares unequal to whatever is written next,
+		// which is the safe side: the write counts as a change.
+		st.content, _ = a.Store.LoadBody(id)
+	}
+	a.bodyBefore[id] = st
+}
+
+// settleBodyTouched records the body of id as touched when now differs from
+// what this process found, and as untouched when a write put it back: a
+// refusal that undoes its own body write (EpicSetSpliced's heading sync) has
+// changed nothing. A body left marked there was committed or journaled with
+// whatever an operator had written into it by hand — a refused command
+// publishing prose that was not its own (t-xcty). bodiesTouched is the set
+// AutoCommitFlush passes as SyncOpts.Bodies so autocommit commits the
+// command's OWN body edits even when the file is already tracked.
+func (a *App) settleBodyTouched(id string, now bodyState) {
+	if before, seen := a.bodyBefore[id]; seen && before == now {
+		delete(a.bodiesTouched, id)
+		return
+	}
 	if a.bodiesTouched == nil {
 		a.bodiesTouched = map[string]bool{}
 	}
 	a.bodiesTouched[id] = true
 }
 
+// TouchedBodies reports whether this process changed a body and nothing has
+// committed it yet. The CLI's failure path asks it: a command can fail AFTER
+// a body write landed (an `apply` with one bad directive beside a good one,
+// an I/O error between two saves), and that body is owed the commit or the
+// journal entry a successful command's gets.
+func (a *App) TouchedBodies() bool { return len(a.bodiesTouched) > 0 }
+
 // saveBody persists a task's or an epic's body through the store AND records
 // the id as touched. It is the app-layer funnel for every HOT-store body write;
 // the archive substore's bodies land as machine-written archive/ paths (outside
 // bodies/) and so need no tracking.
 func (a *App) saveBody(id, body string) error {
+	a.noteBodyBefore(id)
 	if err := a.Store.SaveBody(id, body); err != nil {
 		return err
 	}
-	a.markBodyTouched(id)
+	a.settleBodyTouched(id, bodyState{exists: true, content: body})
 	return nil
 }
 
@@ -334,11 +376,14 @@ func (a *App) saveBody(id, body string) error {
 // failure leaves every body as it was (see core.Store.SaveBodies), which is
 // what lets a batch close carry a note without breaking all-or-nothing.
 func (a *App) saveBodies(bodies map[string]string) error {
+	for id := range bodies {
+		a.noteBodyBefore(id)
+	}
 	if err := a.Store.SaveBodies(bodies); err != nil {
 		return err
 	}
-	for id := range bodies {
-		a.markBodyTouched(id)
+	for id, body := range bodies {
+		a.settleBodyTouched(id, bodyState{exists: true, content: body})
 	}
 	return nil
 }
@@ -348,9 +393,10 @@ func (a *App) saveBodies(bodies map[string]string) error {
 // autocommit as the archive/ copy it was moved to — rather than being
 // classified as a tracked-dirty pending body and left out of the commit.
 func (a *App) deleteBody(id string) error {
+	a.noteBodyBefore(id)
 	if err := a.Store.DeleteBody(id); err != nil {
 		return err
 	}
-	a.markBodyTouched(id)
+	a.settleBodyTouched(id, bodyState{})
 	return nil
 }

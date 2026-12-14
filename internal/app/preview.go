@@ -226,9 +226,9 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock, reg core.SessionRegistr
 		sleep:         a.sleep,
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
 		// per-process write state — the session snapshot and its queues, notes,
-		// bodiesTouched, the pre/post write snapshots and their box twins — and
-		// boardLock: the lock is the process's, held (or not) by a, and a fork
-		// writes nothing to wait for.
+		// bodiesTouched and bodyBefore, the pre/post write snapshots and their
+		// box twins — and boardLock: the lock is the process's, held (or not)
+		// by a, and a fork writes nothing to wait for.
 	}
 }
 

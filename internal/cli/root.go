@@ -29,9 +29,10 @@ var (
 )
 
 // autoCommitApp carries the *app.App a mutating command opened (via openApp) to
-// the root PersistentPostRunE, which runs the post-mutation autocommit. furrow
+// whichever end the run reaches: the root PersistentPostRunE on success,
+// classifyFailure on failure. Both settle its writes (settleWrites). furrow
 // runs one command per process, so a package var is enough (and matches this
-// file's flagJSON/errOut style); the hook consumes it (sets nil) so a later
+// file's flagJSON/errOut style); each end consumes it (sets nil) so a later
 // non-store command never sees a stale App.
 var autoCommitApp *app.App
 
@@ -190,7 +191,9 @@ func Execute() int {
 // RunE, so a stand-down note queued before a later failure would be lost:
 // it is printed here, ahead of the envelope. The idle-clash WARNING is
 // dropped instead of printed: its wording and the `session_warn` contract say
-// the write went through, and on this path it did not. Shared with the test
+// the command went through, and on this path it did not. A body the failed
+// command changed before it failed is settled here too, for the same reason:
+// the hook that would have done it does not run. Shared with the test
 // harness (runCLI/runSplit) so the suite exercises the path the binary runs.
 func classifyFailure(err error) *core.Error {
 	fe := core.AsError(err)
@@ -205,13 +208,15 @@ func classifyFailure(err error) *core.Error {
 		// second directive names an unknown id); that write's error still
 		// deserves the note the success path would print.
 		noteNewLintErrors(a)
-		// And the write itself is owed what a successful command's gets. Left
-		// out, the body such a command wrote was neither committed nor
-		// journaled: on an autocommit board it stayed modified with no
-		// warning, since the next command's commit takes only the bodies
-		// that command wrote (t-xcty). A failure that wrote nothing — a
-		// refusal — settles nothing, as before.
-		if runningCmd != nil && a.Wrote() {
+		// A body it wrote is owed more: what a successful command's gets.
+		// Left out, that body was neither committed nor journaled — on an
+		// autocommit board it stayed modified with no warning, since a flush
+		// takes only the bodies its own process wrote (t-xcty). The gate is
+		// the body, not "did it write": a shard a failed command wrote is
+		// picked up by the next flush or sync as it always was, and a
+		// failure that changed no body must not sweep an already-dirty tree
+		// into a commit named after it.
+		if runningCmd != nil && a.TouchedBodies() {
 			settleWrites(runningCmd, a, runningArgs)
 		}
 	}
@@ -221,9 +226,14 @@ func classifyFailure(err error) *core.Error {
 // settleWrites gives a mutating command's writes their place in git: the
 // autocommit on a board that opted in, then the touched-bodies journal for
 // whatever body the flush did not commit. The success path (the root
-// PersistentPostRunE) and the failure path (classifyFailure, when the failed
-// command had already written) both end here, so the two cannot drift.
+// PersistentPostRunE) always ends here; the failure path (classifyFailure)
+// does when the failed command changed a body.
+//
+// The context is detached from cancellation: after a SIGINT the command's own
+// context is cancelled, every git call on it fails at once, and the flush
+// then reported "not inside a git repository" for a board that is one.
 func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
+	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
 	// LEAF command, so `epic activate` used to arrive as "activate", miss
 	// the set, and leave the activation record it wrote into the box's
@@ -235,14 +245,14 @@ func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 		return
 	}
 	if a.AutoCommit {
-		for _, w := range a.AutoCommitFlush(cmd.Context(), path, args, autoCommitOperands(cmd)).Warnings {
+		for _, w := range a.AutoCommitFlush(ctx, path, args, autoCommitOperands(cmd)).Warnings {
 			stderrWarn(w)
 		}
 	}
 	// Whatever this command's own body writes the flush did NOT commit
 	// (autocommit off, or a skipped/failed flush) is journaled so a later
 	// plain `furrow sync` — any process, this checkout — publishes them.
-	a.JournalTouchedBodies(cmd.Context())
+	a.JournalTouchedBodies(ctx)
 }
 
 // installSignalTrap wires SIGINT/SIGTERM to cancel the returned context and
@@ -422,8 +432,8 @@ func newRootCmd() *cobra.Command {
 		// in (user-config [[board]] autocommit=true). cobra runs only the nearest
 		// PersistentPostRunE up the tree and ONLY on RunE success; no subcommand
 		// defines one, so this covers them all. A FAILED command reaches the
-		// same settleWrites from classifyFailure, and only when it had already
-		// written. It is best-effort by design (AutoCommitFlush never errors —
+		// same settleWrites from classifyFailure, and only when it changed a
+		// body. It is best-effort by design (AutoCommitFlush never errors —
 		// it returns warnings), so a commit hiccup can't turn a successful mutation
 		// into a non-zero exit and make an agent retry.
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {

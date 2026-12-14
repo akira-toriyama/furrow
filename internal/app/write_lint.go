@@ -165,12 +165,3 @@ func (a *App) indexErrors(idx *core.Index, epics []core.Epic) []core.Problem {
 	}
 	return out
 }
-
-// Wrote reports whether this process wrote the board: a task-index save, an
-// epic save, or a body. The CLI's failure path asks it, since a command can
-// fail AFTER one of its writes landed (an `apply` with one bad directive
-// beside a good one, an I/O error between two saves) and that write is owed
-// the same commit or journal a successful command's gets.
-func (a *App) Wrote() bool {
-	return a.postWrite != nil || a.epicsWritten || len(a.bodiesTouched) > 0
-}

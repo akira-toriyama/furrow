@@ -81,7 +81,7 @@ func writeBodyJournal(ctx context.Context, r *gitrepo.Repo, ids []string) {
 // nothing has committed yet — AutoCommitFlush removes what it commits from
 // bodiesTouched first) into the checkout's journal, unioned with what earlier
 // processes left there. The CLI calls it after every successful mutating
-// command, and after a failed one that had already written (settleWrites); on
+// command, and after a failed one that changed a body (settleWrites); on
 // a board outside git it is a silent no-op, since there is no sync
 // to hand the knowledge to.
 func (a *App) JournalTouchedBodies(ctx context.Context) {
