@@ -34,6 +34,7 @@ import (
 // this command has always printed).
 type BoardInfo struct {
 	Store        string `json:"store"`         // absolute .furrow path (where writes land)
+	CopyOf       string `json:"copy_of"`       // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
 	Source       string `json:"source"`        // env|local|pointer|user-config
 	Mode         string `json:"mode"`          // shared|standalone — the board's own config.toml
 	Layout       string `json:"layout"`        // central|repo-local — how THIS invocation reached the board (see layoutOf)
@@ -106,11 +107,17 @@ type BoardVocab struct {
 // no other command can open, which is what makes it usable as a CI pre-flight.
 // Embedded by BoardInfo and BoardEntry for the same no-drift reason as
 // BoardVocab.
+//
+// Writable is the pre-flight's one key: false means a write to this store
+// from here is refused, whoever retries it. The layout is one reason
+// (SchemaState says which side is stale); `board` adds the other one, a
+// worktree copy (BoardInfo.CopyOf), which `boards` cannot meet — a store it
+// lists is the configured board itself.
 type SchemaTriple struct {
 	SchemaVersion       int    `json:"schema_version"`        // the board's declared layout (0 = absent or unreadable)
 	BinarySchemaVersion int    `json:"binary_schema_version"` // the layout this furrow writes
 	SchemaState         string `json:"schema_state"`          // current|outdated|too-new|unreadable
-	Writable            bool   `json:"writable"`              // == (schema_state == "current")
+	Writable            bool   `json:"writable"`              // schema_state == "current", and in `board` also copy_of == ""
 }
 
 // Board layouts — the LAYOUT axis. It is NOT a config key and must not become
@@ -164,8 +171,9 @@ func (a *App) Board() BoardInfo {
 	// sibling archive store, which carries its own meta.json and its own write
 	// gate. Folding them is schemaState's job (schema_state.go); doing it here
 	// would mean lint and upgrade each re-derive the rule and drift from it.
-	return BoardInfo{
+	info := BoardInfo{
 		Store:        a.Dir,
+		CopyOf:       a.CopyOf,
 		Source:       a.Source,
 		Mode:         a.Cfg.Mode,
 		Layout:       layoutOf(a.Source),
@@ -177,6 +185,14 @@ func (a *App) Board() BoardInfo {
 		SchemaTriple: schemaTriple(a.schemaState()),
 		Git:          a.boardGit(),
 	}
+	// A worktree copy refuses every write on a layout that is perfectly
+	// current, so the schema answer stays as it is and only the pre-flight's
+	// key turns: `writable: true` here sent the caller into a write that could
+	// only fail (kind worktree-copy). CopyOf says why, and where the board is.
+	if info.CopyOf != "" {
+		info.Writable = false
+	}
+	return info
 }
 
 // boardGit probes the board's enclosing repo. It returns a state for EVERY

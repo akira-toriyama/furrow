@@ -93,9 +93,59 @@ func TestWorktreeCopy_ReadsWarnAndWritesAreRefused(t *testing.T) {
 		t.Errorf("a refused write left the copy dirty:\n%s", out)
 	}
 	// The schema answer is untouched: the copy is on a current layout, and
-	// `furrow board` must not report the refusal as an outdated board.
-	if b := a.Board(); b.SchemaState != SchemaCurrent {
+	// `furrow board` must not report the refusal as an outdated board. What
+	// it reports is the copy: the board's path, and a pre-flight that says no.
+	b := a.Board()
+	if b.SchemaState != SchemaCurrent {
 		t.Errorf("schema_state = %q, want %q", b.SchemaState, SchemaCurrent)
+	}
+	if canonicalPath(b.CopyOf) != canonicalPath(board) || b.Writable {
+		t.Errorf("board in a copy: copy_of = %q, writable = %t; want the board %q and false", b.CopyOf, b.Writable, board)
+	}
+}
+
+// A refused write reports no result. A lane change onto a held priority
+// queues "placed at the lane's tail" while it edits; the copy's write gate
+// then refuses the save, and the note must go with the write it described.
+func TestWorktreeCopy_RefusedWriteLeavesNoResultNote(t *testing.T) {
+	_, board, wt, _ := copyLayout(t)
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", filepath.Dir(filepath.Dir(board))))
+
+	// The tie is written into the copy on purpose, the one way a copy takes a
+	// write, so the refused move below has a placement to report.
+	t.Setenv(EnvDir, filepath.Join(wt, DirName))
+	seeded, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := 100
+	if _, err := seeded.Add("holds the priority", AddOpts{Status: "backlog", Priority: &p}); err != nil {
+		t.Fatal(err)
+	}
+	mover, err := seeded.Add("mover", AddOpts{Status: "ready", Priority: &p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvDir, "")
+
+	a, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Move(mover.ID, "backlog")
+	wantCopyRefusal(t, "move onto a held priority", err, board)
+	_, err = a.Reorder(mover.ID, p+a.Cfg.PriorityStep)
+	wantCopyRefusal(t, "reorder", err, board)
+	if notes := a.TakeNotes(); len(notes) != 0 {
+		t.Errorf("a refused write must leave stderr to its error, got notes %q", notes)
+	}
+
+	// The same move, allowed, is what the note is for.
+	if _, err := seeded.Move(mover.ID, "backlog"); err != nil {
+		t.Fatal(err)
+	}
+	if notes := seeded.TakeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "placed at the lane's tail") {
+		t.Errorf("the move that lands must still say where it placed the task, got %q", notes)
 	}
 }
 
@@ -151,6 +201,9 @@ func TestWorktreeCopy_ExplicitDirAndMainCheckoutAreNotJudged(t *testing.T) {
 	}
 	if main.CopyOf != "" {
 		t.Errorf("the board's own checkout: CopyOf = %q, want none", main.CopyOf)
+	}
+	if b := main.Board(); b.CopyOf != "" || !b.Writable {
+		t.Errorf("the board's own checkout: copy_of = %q, writable = %t; want none and true", b.CopyOf, b.Writable)
 	}
 
 	t.Setenv(EnvDir, filepath.Join(wt, DirName))

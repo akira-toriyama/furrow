@@ -58,7 +58,8 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 // in the destination (the real board's t-8jpv/t-rgky: a backlog respace handed
 // out 280 while a ready task held 280, and `set -s backlog` later put both at
 // 280). A task landing on a tie is placed at the destination's tail instead,
-// and the relocation is queued as a note — never a silent undefined order.
+// and the relocation is queued as a write note (noteWrite) — never a silent
+// undefined order.
 func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Time) {
 	was := t.Status
 	t.Status = lane
@@ -75,7 +76,7 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
 		from := t.Priority
 		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
-		a.note("priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow reorder %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
+		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow reorder %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
 }
 
@@ -85,7 +86,7 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 // must not be silent until the next `lint`.
 func (a *App) noteSharedPriority(idx *core.Index, t *core.Task) {
 	if peers := idx.PriorityPeers(t.Status, t.Priority, t.ID); len(peers) > 0 {
-		a.note("priority %d in lane %q is now shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them", t.Priority, t.Status, strings.Join(peers, ", "), t.ID)
+		a.noteWrite(idx, "priority %d in lane %q is now shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them", t.Priority, t.Status, strings.Join(peers, ", "), t.ID)
 	}
 }
 

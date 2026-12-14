@@ -257,6 +257,8 @@ instead of raising: `board` is the last command that works when board and
 binary disagree, which is what makes it the CI pre-flight. `furrow lint`
 complements it with `schema-outdated` as a **warning**, because a read-only
 board is the legitimate middle of a flag day and must not red every repo's CI.
+`writable` is also false in a worktree copy, where `copy_of` names the board
+and `schema_state` stays what the layout says (`App.Board`).
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 
