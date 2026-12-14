@@ -93,8 +93,8 @@ type App struct {
 	// AutoCommit reports whether this board opted into post-mutation git commits
 	// (the user-config [[board]] `autocommit` key of the entry naming THIS store,
 	// whichever discovery arm reached it — see applyStoreAutoCommit; default
-	// false). When on, the CLI runs AutoCommitFlush after a successful mutating
-	// command.
+	// false). When on, the CLI runs AutoCommitFlush after a mutating command
+	// that wrote, whether or not it then failed.
 	AutoCommit bool
 
 	// ScopeWarnings are discovery-time notes bound for stderr (e.g. the global

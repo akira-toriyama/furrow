@@ -35,8 +35,9 @@ type FlagOperand struct {
 	Value string
 }
 
-// AutoCommitFlush git-commits the board's .furrow/ after a SUCCESSFUL mutating
-// command, when this board opted into autocommit (the user-config [[board]]
+// AutoCommitFlush git-commits the board's .furrow/ after a mutating command
+// that succeeded, or that failed after one of its writes landed, when this
+// board opted into autocommit (the user-config [[board]]
 // `autocommit = true` key; a per-machine choice, never the board's committed
 // config). It turns the standalone-board convention "touch furrow → always
 // commit" into a tool guarantee, so the backup/undo record no longer depends on

@@ -95,6 +95,7 @@ var lockFreeReads = map[string]bool{"epic ls": true, "epic show": true, "epic se
 // one: one command per process.
 var (
 	runningCmd  *cobra.Command
+	runningArgs []string
 	boardUnlock func()
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
@@ -204,8 +205,44 @@ func classifyFailure(err error) *core.Error {
 		// second directive names an unknown id); that write's error still
 		// deserves the note the success path would print.
 		noteNewLintErrors(a)
+		// And the write itself is owed what a successful command's gets. Left
+		// out, the body such a command wrote was neither committed nor
+		// journaled: on an autocommit board it stayed modified with no
+		// warning, since the next command's commit takes only the bodies
+		// that command wrote (t-xcty). A failure that wrote nothing — a
+		// refusal — settles nothing, as before.
+		if runningCmd != nil && a.Wrote() {
+			settleWrites(runningCmd, a, runningArgs)
+		}
 	}
 	return fe
+}
+
+// settleWrites gives a mutating command's writes their place in git: the
+// autocommit on a board that opted in, then the touched-bodies journal for
+// whatever body the flush did not commit. The success path (the root
+// PersistentPostRunE) and the failure path (classifyFailure, when the failed
+// command had already written) both end here, so the two cannot drift.
+func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
+	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
+	// LEAF command, so `epic activate` used to arrive as "activate", miss
+	// the set, and leave the activation record it wrote into the box's
+	// body neither committed nor journaled (measured 2026-09-10: a plain
+	// sync reported it pending). The `epic` entry always meant the whole
+	// subtree.
+	top, path := topLevel(cmd)
+	if !mutatingCommands[top] {
+		return
+	}
+	if a.AutoCommit {
+		for _, w := range a.AutoCommitFlush(cmd.Context(), path, args, autoCommitOperands(cmd)).Warnings {
+			stderrWarn(w)
+		}
+	}
+	// Whatever this command's own body writes the flush did NOT commit
+	// (autocommit off, or a skipped/failed flush) is journaled so a later
+	// plain `furrow sync` — any process, this checkout — publishes them.
+	a.JournalTouchedBodies(cmd.Context())
 }
 
 // installSignalTrap wires SIGINT/SIGTERM to cancel the returned context and
@@ -378,14 +415,15 @@ func newRootCmd() *cobra.Command {
 		// subcommand defines a persistent pre-run of its own, so cobra runs
 		// this one for every command.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			runningCmd = cmd
+			runningCmd, runningArgs = cmd, args
 			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
 		// in (user-config [[board]] autocommit=true). cobra runs only the nearest
 		// PersistentPostRunE up the tree and ONLY on RunE success; no subcommand
-		// defines one, so this covers them all, and a failed mutation is never
-		// committed. It is best-effort by design (AutoCommitFlush never errors —
+		// defines one, so this covers them all. A FAILED command reaches the
+		// same settleWrites from classifyFailure, and only when it had already
+		// written. It is best-effort by design (AutoCommitFlush never errors —
 		// it returns warnings), so a commit hiccup can't turn a successful mutation
 		// into a non-zero exit and make an agent retry.
 		PersistentPostRunE: func(cmd *cobra.Command, args []string) error {
@@ -399,25 +437,7 @@ func newRootCmd() *cobra.Command {
 			// envelope path already drained it.
 			sessionGuardExtra(a)
 			noteNewLintErrors(a)
-			// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
-			// LEAF command, so `epic activate` used to arrive as "activate", miss
-			// the set, and leave the activation record it wrote into the box's
-			// body neither committed nor journaled (measured 2026-09-10: a plain
-			// sync reported it pending). The `epic` entry always meant the whole
-			// subtree.
-			top, path := topLevel(cmd)
-			if !mutatingCommands[top] {
-				return nil
-			}
-			if a.AutoCommit {
-				for _, w := range a.AutoCommitFlush(cmd.Context(), path, args, autoCommitOperands(cmd)).Warnings {
-					stderrWarn(w)
-				}
-			}
-			// Whatever this command's own body writes the flush did NOT commit
-			// (autocommit off, or a skipped/failed flush) is journaled so a later
-			// plain `furrow sync` — any process, this checkout — publishes them.
-			a.JournalTouchedBodies(cmd.Context())
+			settleWrites(cmd, a, args)
 			return nil
 		},
 		// Version holds the full human line (e.g. "furrow v1.2.3 (abc1234, ...)")
