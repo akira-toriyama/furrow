@@ -128,21 +128,23 @@ func TestCLIDidYouMeanGuard(t *testing.T) {
 	}
 }
 
-func TestCLIDraftsFlag(t *testing.T) {
+func TestCLIDraftsQuery(t *testing.T) {
 	initStore(t)
 	did := addTask(t, "a draft", "--lane", "ready", "--draft")
 	rid := addTask(t, "attached", "--lane", "ready", "-r", "o/r")
 
-	out, code := run(t, "--json", "ls", "--drafts")
+	out, code := run(t, "--json", "ls", "-q", "is:draft", "--all-repos")
 	if code != 0 || !strings.Contains(out, did) || strings.Contains(out, rid) {
-		t.Errorf("ls --drafts should list only the draft (code %d):\n%s", code, out)
+		t.Errorf("ls -q is:draft --all-repos should list only the draft (code %d):\n%s", code, out)
 	}
 	if _, code := run(t, "add", "x", "--draft", "-r", "o/r"); code != int(core.CodeValidation) {
 		t.Errorf("--draft with -r should exit 2, got %d", code)
 	}
-	// --drafts conflicts with -r (a draft has no repo to filter on).
-	if _, code := run(t, "ls", "--drafts", "-r", "o/r"); code != int(core.CodeValidation) {
-		t.Errorf("--drafts with -r should exit 2, got %d", code)
+	// A draft has no repo, so -r hides it: an empty read, and the note names
+	// the read that lists it.
+	so, se, code := runSplit(t, "--json", "ls", "-q", "is:draft", "-r", "o/r")
+	if code != 0 || strings.TrimSpace(so) != "[]" || se != "note: 1 draft(s) hidden — "+lsDraftsRemedy+"\n" {
+		t.Errorf("ls -q is:draft -r o/r: exit %d, stdout %q, stderr %q", code, so, se)
 	}
 }
 
@@ -156,7 +158,7 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("ls -r exit = %d", code)
 	}
-	if want := "note: 1 draft(s) hidden — furrow ls --drafts\n"; se != want {
+	if want := "note: 1 draft(s) hidden — furrow ls -q is:draft --all-repos\n"; se != want {
 		t.Errorf("stderr = %q, want %q", se, want)
 	}
 	if strings.Contains(sout, "hidden") {
@@ -164,7 +166,7 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	}
 
 	_, se, _ = runSplit(t, "--json", "next", "-r", "furrow")
-	if !strings.Contains(se, "1 draft(s) hidden") {
+	if !strings.Contains(se, "1 draft(s) hidden — "+lsDraftsRemedy+"\n") {
 		t.Errorf("next -r should hint on stderr, got %q", se)
 	}
 

@@ -364,7 +364,7 @@ re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;
 `shardChanged` for the batch paths): equal bytes, no stamp — the `Save` still
 runs, since `Store.Save` writes only changed shards and a path that moved a
 NEIGHBOR (reorder's respace) must persist it. `updated` is the clock `is:stale`,
-`revisit`, `lint`'s reconcile-gap and `ls --since` read, so an idempotent retry
+`revisit`, `lint`'s reconcile-gap and `-q updated:` read, so an idempotent retry
 must not reset it. Boxes obey the same rule (`mutateEpic`); PROSE is the
 exception — `note`, `done --note`, a body replacement stamp whenever they
 write the body, which lives outside the shard where the comparison cannot see
@@ -376,8 +376,8 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
   clears it; other terminal lanes (`icebox`, `waiting`) leave it alone — *parked
   is not closed*.
 - **Actionable has one definition** (`App.actionable`: in a `[next].lanes` lane,
-  every dep done — deliberately NOT epic-aware), shared by `ls
-  --actionable`, `is:actionable` and `ls --tree`'s ★; `next` inlines it and narrows it further
+  every dep done — deliberately NOT epic-aware), shared by `-q
+  is:actionable` and `ls`'s ★; `next` inlines it and narrows it further
   with the active/pinned epic scope (`App.NextScope`), so ★ is a strict superset
   of what a plain `next` hands out. Lane semantics live in config, never in core.
 - **Epic roll-ups are derived, never stored**, and computed for every box in
@@ -426,7 +426,7 @@ Registered in [`internal/cli/root.go`](../internal/cli/root.go); each command's
 contract — flags, `--json` shape, exit codes — is its `--help` and README's
 command notes (the README table is generated from this tree), never a copy here:
 
-`init`, `add`, `ls` (alias `list`), `show`, `next`, `brief`, `revisit`, `search`, `stats`,
+`init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
 `board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `reorder`,
 `retitle`, `set`, `value`, `effort`, `check`, `dep`, `epic`, `label`, `repo`, `ref`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `migrate`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`

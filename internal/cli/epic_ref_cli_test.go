@@ -74,16 +74,18 @@ func TestEpicUnknownSubcommandNamesTheKnownOnes(t *testing.T) {
 	}
 }
 
-// `ls <epic>` without --tree names both flags that take a box instead of
-// "unknown command".
-func TestLsPositionalWithoutTreeNamesTheFlags(t *testing.T) {
+// `ls <epic>`, with --tree or without, names both spellings that take an epic
+// instead of "unknown command": ls takes no argument.
+func TestLsPositionalNamesTheFlag(t *testing.T) {
 	boxOne, _, _ := epicRefBoard(t)
-	fe, _ := runErr(t, "ls", boxOne)
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--tree "+boxOne) || !strings.Contains(fe.Msg, "-e "+boxOne) {
-		t.Errorf("ls <epic> = %+v; want a refusal naming --tree and -e", fe)
+	for _, args := range [][]string{{"ls", boxOne}, {"ls", "--tree", boxOne}} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "ls -e "+boxOne) || !strings.Contains(fe.Msg, "ls --tree -e "+boxOne) {
+			t.Errorf("%v = %+v; want a refusal naming `ls -e` and `ls --tree -e`", args, fe)
+		}
 	}
-	if out, code := run(t, "ls", "--tree", boxOne); code != 0 {
-		t.Errorf("ls --tree <epic> still works: %d\n%s", code, out)
+	if out, code := run(t, "ls", "--tree", "-e", boxOne); code != 0 {
+		t.Errorf("ls --tree -e <epic> works: %d\n%s", code, out)
 	}
 }
 

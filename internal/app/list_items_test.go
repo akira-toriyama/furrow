@@ -54,9 +54,10 @@ func TestListItemsDerivedFacts(t *testing.T) {
 	}
 }
 
-// TestListItemsActionableBlockedFilters pins that --actionable / --blocked narrow
-// the list by the derived state and AND with the lane scope, and that -n caps the
-// FILTERED set (the filter runs before the limit).
+// TestListItemsActionableBlockedFilters pins that -q is:actionable and the
+// Blocked filter (the same rows as -q is:blocked) narrow the list by the
+// derived state and AND with the lane scope, and that -n caps the FILTERED set
+// (the filter runs before the limit).
 func TestListItemsActionableBlockedFilters(t *testing.T) {
 	a := newApp()
 	mk := func(title string, o AddOpts) string {
@@ -69,12 +70,12 @@ func TestListItemsActionableBlockedFilters(t *testing.T) {
 	gate := mk("gate", AddOpts{Lane: "ready"})
 	blocked := mk("blocked", AddOpts{Lane: "ready", Deps: []string{gate}})
 
-	act, err := a.ListItems(QueryOpts{Actionable: true})
+	act, err := a.ListItems(QueryOpts{Query: "is:actionable"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := idsOf(act); len(got) != 1 || got[0] != gate {
-		t.Errorf("--actionable should keep only the gate: %v", got)
+		t.Errorf("is:actionable should keep only the gate: %v", got)
 	}
 
 	blk, err := a.ListItems(QueryOpts{Blocked: true})
@@ -82,17 +83,17 @@ func TestListItemsActionableBlockedFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := idsOf(blk); len(got) != 1 || got[0] != blocked {
-		t.Errorf("--blocked should keep only the blocked task: %v", got)
+		t.Errorf("Blocked should keep only the blocked task: %v", got)
 	}
 
-	// --blocked AND --lane ready: still the blocked ready task; a non-ready blocked
+	// Blocked AND --lane ready: still the blocked ready task; a non-ready blocked
 	// task would be filtered by the lane scope.
 	scoped, err := a.ListItems(QueryOpts{Lane: "ready", Blocked: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := idsOf(scoped); len(got) != 1 || got[0] != blocked {
-		t.Errorf("--lane ready --blocked: %v", got)
+		t.Errorf("--lane ready with Blocked: %v", got)
 	}
 }
 

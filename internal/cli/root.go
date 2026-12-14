@@ -563,7 +563,7 @@ func expandAlias(root *cobra.Command, args []string) []string {
 }
 
 // isBuiltinCommand reports whether name is one of root's subcommands or an alias
-// of one (e.g. `list` for `ls`, or the built-in `help`/`completion`).
+// of one (the built-in `help`/`completion` included).
 func isBuiltinCommand(root *cobra.Command, name string) bool {
 	for _, c := range root.Commands() {
 		if c.Name() == name {

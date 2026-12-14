@@ -170,9 +170,8 @@ func newEpicLsCmd() *cobra.Command {
 		f   filterFlags
 	)
 	cmd := &cobra.Command{
-		Use:     "ls",
-		Aliases: []string{"list"},
-		Short:   "List epics (open only by default), active first",
+		Use:   "ls",
+		Short: "List epics (open only by default), active first",
 		Long: "List the boxes: the active one first, then pinned open, then open by id,\n" +
 			"then closed (with --all; without it stderr counts the closed boxes the\n" +
 			"default hid). The board's repo scope applies exactly as on the\n" +
@@ -227,7 +226,7 @@ func newEpicLsCmd() *cobra.Command {
 				u := o
 				u.Repo = ""
 				if board, err := a.EpicList(u); err == nil && len(board) > len(matched) {
-					fmt.Fprintf(errOut, "note: %d box(es) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
+					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
 				}
 			}
 			// And what the open-only default hid, as `ls` does (t-vzd3): the
@@ -292,7 +291,7 @@ func newEpicShowCmd() *cobra.Command {
 
 // newEpicSearchCmd is `search` for epics, a command of its own rather than
 // rows mixed into `search`: tasks and epics are different entities (revisit
-// --boxes' rule), search's --lane, -q and --archived mean nothing for an epic, and
+// --epics' rule), search's --lane, -q and --archived mean nothing for an epic, and
 // its -e filters a box's members, not the epics this read returns.
 func newEpicSearchCmd() *cobra.Command {
 	var (
@@ -378,9 +377,7 @@ func newEpicSearchCmd() *cobra.Command {
 			if f.limit > 0 && len(hits) > f.limit {
 				hits = hits[:f.limit]
 			}
-			// epic ls's scope note, counting hidden hits. It says "epic(s)"
-			// where epic ls's says "box(es)": new notes name the entity
-			// "epic" (the user's call for this command, 2026-12-11).
+			// epic ls's scope note, counting hidden hits.
 			if repo != "" {
 				u := o
 				u.Repo, u.AllMatches = "", false
@@ -955,7 +952,7 @@ func openMembersNotes(epicID string, members []app.EpicOpenMember) []string {
 		return nil
 	}
 	lines := []string{fmt.Sprintf(
-		"note: %s closed with %d open member(s): %s — `furrow lint` warns epic-closed for each until it closes, moves to a terminal lane, is re-filed (`furrow set <id> -e <epic>`), or the box is reopened",
+		"note: %s closed with %d open member(s): %s — `furrow lint` warns epic-closed for each until it closes, moves to a terminal lane, is re-filed (`furrow set <id> -e <epic>`), or the epic is reopened",
 		epicID, len(members), namedMemberIDs(members))}
 	if rep := app.RepeatingMembers(members); len(rep) > 0 {
 		verb := "repeats"
@@ -963,7 +960,7 @@ func openMembersNotes(epicID string, members []app.EpicOpenMember) []string {
 			verb = "repeat"
 		}
 		lines = append(lines, fmt.Sprintf(
-			"note: %d of them %s: %s — closing an occurrence mints the next one under this CLOSED box, so the warn returns every cycle; re-file the live occurrence once (`furrow set %s -e <open-epic>`) and the whole series follows",
+			"note: %d of them %s: %s — closing an occurrence mints the next one under this CLOSED epic, so the warn returns every cycle; re-file the live occurrence once (`furrow set %s -e <open-epic>`) and the whole series follows",
 			len(rep), verb, namedMemberIDs(rep), rep[0].ID))
 	}
 	return lines

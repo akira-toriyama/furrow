@@ -79,7 +79,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 	return nil
 }
 
-// epicRevisitView is one `revisit --boxes` row in --json: the epic record plus
+// epicRevisitView is one `revisit --epics` row in --json: the epic record plus
 // the signals it triggered — the box twin of revisitView (task + `revisit`),
 // and like it the lean shape: no progress/stuck beside the stored keys, the
 // reasons' details already say what the row is here for.
@@ -88,19 +88,19 @@ type epicRevisitView struct {
 	Revisit []core.RevisitReason `json:"revisit"`
 }
 
-// emitRevisitBoxes renders `revisit --boxes`: --json an array of boxes (empty
+// emitRevisitEpics renders `revisit --epics`: --json an array of boxes (empty
 // -> [], never null; never mixed with task rows — the two are different
 // entities), --ndjson one box per line, the human form one `epic ls`-style row
 // per box ending `← code: detail` so the row alone says why. Empty is the
 // healthy "no box needs a look" state (exit 0), as for the task read.
-func emitRevisitBoxes(items []app.EpicRevisitItem) error {
+func emitRevisitEpics(items []app.EpicRevisitItem) error {
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
 		views = append(views, epicRevisitView{Epic: it.Epic, Revisit: it.Reasons})
 	}
 	emitList(views, func() {
 		if len(views) == 0 {
-			fmt.Fprintln(out, "(no boxes)")
+			fmt.Fprintln(out, "(no epics)")
 			return
 		}
 		for _, v := range views {
@@ -231,7 +231,7 @@ func memberStage(d *app.EpicDetail, t *core.Task) (int, bool) {
 // no stage: without it a null `stage` on every row reads as "all parked".
 func stageCycleNote(d *app.EpicDetail) {
 	if d.StageCycle {
-		stderrNote("this box's members form a dep cycle, so they are listed without stages; `furrow lint --code dep-cycle` names the cycle")
+		stderrNote("this epic's members form a dep cycle, so they are listed without stages; `furrow lint --code dep-cycle` names the cycle")
 	}
 }
 

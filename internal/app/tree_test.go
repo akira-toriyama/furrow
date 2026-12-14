@@ -56,7 +56,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 	mustAdd(t, a, "in closed", AddOpts{Epic: closed})
 	mustAdd(t, a, "unfiled", AddOpts{NoEpic: true}) // meant unfiled; inheritance would file it under the active box
 
-	groups, err := a.Tree(QueryOpts{}, "")
+	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestTreeKeepsUnfiledTasks(t *testing.T) {
 	a := newApp()
 	mustAdd(t, a, "orphan", AddOpts{})
 
-	groups, err := a.Tree(QueryOpts{}, "")
+	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	groups, err := a.Tree(QueryOpts{Lane: "ready"}, "")
+	groups, err := a.Tree(QueryOpts{Lane: "ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestTreeStuck(t *testing.T) {
 
 	empty := mustEpic(t, a, "empty box", EpicAddOpts{})
 
-	groups, err := a.Tree(QueryOpts{}, "")
+	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +167,8 @@ func TestTreeStuck(t *testing.T) {
 	}
 }
 
-// ls --tree <epic> narrows to one group, and drops the unfiled group: the reader
-// asked about one box, not about the backlog of unfiled work.
+// ls --tree -e <epic> narrows to one group, and drops the unfiled group: the
+// reader asked about one epic, not about the backlog of unfiled work.
 func TestTreeSingleEpic(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "the box", EpicAddOpts{})
@@ -177,7 +177,7 @@ func TestTreeSingleEpic(t *testing.T) {
 	mustAdd(t, a, "elsewhere", AddOpts{Epic: other})
 	mustAdd(t, a, "unfiled", AddOpts{})
 
-	groups, err := a.Tree(QueryOpts{}, box)
+	groups, err := a.Tree(QueryOpts{Epic: box})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestTreeSingleEpic(t *testing.T) {
 	}
 
 	// The reference resolves the same ways -e does: a title substring works too.
-	byTitle, err := a.Tree(QueryOpts{}, "the box")
+	byTitle, err := a.Tree(QueryOpts{Epic: "the box"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestTreeSingleEpic(t *testing.T) {
 
 	// An unknown reference is an error, never an empty tree that reads like "this
 	// box has nothing in it".
-	if _, err := a.Tree(QueryOpts{}, "no-such-box"); err == nil {
+	if _, err := a.Tree(QueryOpts{Epic: "no-such-box"}); err == nil {
 		t.Error("an unknown epic reference must fail, not draw an empty tree")
 	}
 }
@@ -210,7 +210,7 @@ func TestTreeLimitCapsGroups(t *testing.T) {
 		mustAdd(t, a, name+" m1", AddOpts{Epic: id})
 		mustAdd(t, a, name+" m2", AddOpts{Epic: id})
 	}
-	groups, err := a.Tree(QueryOpts{Limit: 2}, "")
+	groups, err := a.Tree(QueryOpts{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestTreeStarIsNotEpicScoped(t *testing.T) {
 	mustAdd(t, a, "in active", AddOpts{Epic: active, Lane: "ready"})
 	mustAdd(t, a, "in other", AddOpts{Epic: other, Lane: "ready"})
 
-	groups, err := a.Tree(QueryOpts{}, "")
+	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

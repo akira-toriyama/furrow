@@ -161,7 +161,7 @@ func parseDueInstant(s string, now time.Time, loc *time.Location) (time.Time, er
 	}
 	if t, err := time.Parse(dueDateLayout, s); err == nil {
 		// The END of the day, not its start (see the doc comment). 23:59:59 is the
-		// last whole second furrow ever stamps — the same convention `ls --until`
+		// last whole second furrow ever stamps — the same convention `stats --until`
 		// and the `-q` date bounds already use for a bare day.
 		//
 		// Built as a WALL-CLOCK 23:59:59, not midnight + 24h - 1s: a DST day is 23

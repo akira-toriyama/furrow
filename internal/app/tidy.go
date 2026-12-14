@@ -34,7 +34,7 @@ import (
 // The apply deliberately does NOT stamp `updated`: both prunes are positional
 // bookkeeping in the reorder-respace sense — no content, estimate, lane, or
 // promise changed — and a tidy that touched 30 tasks' clocks would reset
-// `is:stale`, revisit's stale, and `ls --since` across the board, making the
+// `is:stale`, revisit's stale, and `-q updated:` across the board, making the
 // staleness signals lie in bulk. The board repo's git history is the record of
 // what a tidy removed.
 type TidyOpts struct {

@@ -411,7 +411,7 @@ func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(
 // This is what the idempotence the list-editing write paths already promise in
 // prose ("re-runs don't churn the diff") actually costs.
 // Updated is the clock `is:stale`, revisit's stale signal, lint's reconcile-gap
-// and `ls --since` all read, so an agent's idempotent retry must not reset it —
+// and `-q updated:` all read, so an agent's idempotent retry must not reset it —
 // and on a shared board each retry was one more commit for everyone to sync.
 //
 // The paths that write PROSE (note, done --note, a body replacement) stamp

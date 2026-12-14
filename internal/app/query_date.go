@@ -11,7 +11,7 @@ import (
 )
 
 // The date qualifiers (created/updated/closed/due) — the -q
-// generalization of ls --since/--until. Every scalar is bound to an inclusive
+// generalization of stats' --since/--until. Every scalar is bound to an inclusive
 // INTERVAL of instants at compile time, which is what makes a bare day and a
 // comparison compose without a special case:
 //
@@ -32,7 +32,7 @@ import (
 
 // dateBound is one date scalar as an inclusive [lo, hi] instant interval: a
 // bare YYYY-MM-DD covers its whole UTC day (hi = 23:59:59, the last whole
-// second furrow ever stamps — the same convention as ls --until); an RFC3339
+// second furrow ever stamps — the same convention as stats --until); an RFC3339
 // instant and a relative offset are a single instant (lo == hi). rel marks a
 // relative offset, which equality rejects (see compileDate).
 type dateBound struct {

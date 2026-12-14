@@ -179,8 +179,8 @@ func TestEpicLs_BoardScopeAppliesAndDiscloses(t *testing.T) {
 	if strings.Contains(so, "other box") {
 		t.Errorf("the board scope must filter the other repo's box:\n%s", so)
 	}
-	if !strings.Contains(se, "box(es) outside me/demo hidden") || !strings.Contains(se, "--all-repos") {
-		t.Errorf("stderr should disclose the hidden box(es) with the --all-repos remedy, got:\n%s", se)
+	if !strings.Contains(se, "epic(s) outside me/demo hidden") || !strings.Contains(se, "--all-repos") {
+		t.Errorf("stderr should disclose the hidden epic(s) with the --all-repos remedy, got:\n%s", se)
 	}
 
 	so, se = mustSplit(t, "epic", "ls", "--all-repos")

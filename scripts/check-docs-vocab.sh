@@ -323,7 +323,7 @@ check_claim() {
     cc_dead=""
     for cc_token in $cc_tokens; do
       # `--` because a candidate may begin with a dash: without it, grep reads a
-      # token like `--drafts` as its own option and prints a usage error while
+      # token like `--all` as its own option and prints a usage error while
       # reporting the token as unknown. Measured, not hypothetical.
       printf '%s\n' "$cc_members" | grep -qxF -- "$cc_token" || cc_dead="$cc_dead $cc_token"
     done

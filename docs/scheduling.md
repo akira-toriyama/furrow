@@ -133,11 +133,11 @@ what you want for a housekeeping task.
 ## Recipe 4 — a weekly review digest
 
 furrow keeps no review clock: what a weekly review looks at is what `revisit`
-already reads — the tasks gone stale and the boxes with a signal. The same
+already reads — the tasks gone stale and the epics with a signal. The same
 launchd pattern as Recipe 2 — its `FURROW_DIR` export, a weekly
 `StartCalendarInterval` — schedules the nudge; point the script at
 `furrow brief --json | jq -c '.revisit'` and post the digest.
-`furrow revisit` and `furrow revisit --boxes` list what it counted (README →
+`furrow revisit` and `furrow revisit --epics` list what it counted (README →
 *Command notes*, `revisit`). Answering a stale task is a write to it —
 `furrow note <id> "still waiting"` advances `updated` — so the next digest
 shows only what nobody looked at.

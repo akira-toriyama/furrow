@@ -27,7 +27,7 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	if !strings.Contains(stdout, in) || strings.Contains(stdout, out1) || strings.Contains(stdout, out2) {
 		t.Fatalf("stdout must stay the scoped rows:\n%s", stdout)
 	}
-	if !strings.Contains(stderr, "note: 2 actionable task(s) in other box(es) hidden by the active-epic scope — furrow next --all-epics") {
+	if !strings.Contains(stderr, "note: 2 actionable task(s) in other epic(s) hidden by the active-epic scope — furrow next --all-epics") {
 		t.Errorf("stderr must count what the focus hid and name the escape, got:\n%s", stderr)
 	}
 
@@ -71,7 +71,7 @@ func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("next exit %d:\n%s", code, stderr)
 	}
-	if !strings.Contains(stderr, "deliberately empty (1 actionable in other box(es) hidden)") {
+	if !strings.Contains(stderr, "deliberately empty (1 actionable in other epic(s) hidden)") {
 		t.Errorf("the no-focus note must carry the hidden count:\n%s", stderr)
 	}
 }
