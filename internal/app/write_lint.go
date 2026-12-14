@@ -13,14 +13,17 @@ import (
 // Every index write in this package goes through here except two that have no
 // "before" worth comparing: Init stamping an empty store, and upgrade's
 // layout rewrite. A writer that never went through load() (none today) gets
-// its snapshot here, best effort.
+// its snapshot here, best effort. It is also where a write's notes become
+// printable (landWriteNotes): a note about a result waits for the save.
 func (a *App) saveIndex(idx *core.Index) error {
 	if a.preWrite == nil {
 		if before, err := a.Store.Load(); err == nil {
 			a.preWrite = before
 		}
 	}
-	if err := a.Store.Save(idx); err != nil {
+	err := a.Store.Save(idx)
+	a.landWriteNotes(idx, err == nil)
+	if err != nil {
 		return err
 	}
 	a.postWrite = idx

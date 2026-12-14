@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,15 @@ func TestLintWarnsUnreconciledDoneDep(t *testing.T) {
 	// It is advisory only: a reconcile gap alone must not make lint fail.
 	if core.HasErrors(ps) {
 		t.Errorf("a reconcile gap must not be an error: %+v", ps)
+	}
+	// The finding names the dep and both ways out as commands on THIS task —
+	// a write that clears it, and the close — not a word a reader has to know.
+	for _, p := range problemsWithCode(ps, "reconcile-gap") {
+		for _, want := range []string{"dep t-slice", "`furrow note t-epic", "`furrow done t-epic`"} {
+			if !strings.Contains(p.Msg, want) {
+				t.Errorf("reconcile-gap message %q does not name %q", p.Msg, want)
+			}
+		}
 	}
 }
 

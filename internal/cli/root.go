@@ -323,7 +323,8 @@ func newRootCmd() *cobra.Command {
 			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
 			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +
 			"or `config set` is refused, with the board's path in candidates. Re-run\n" +
-			"with FURROW_DIR=<that path> to reach the board.\n\n" +
+			"with FURROW_DIR=<that path> to reach the board. `furrow board --json`\n" +
+			"says so without a refusal: copy_of holds that path and writable is false.\n\n" +
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
 			"\"showing N of M\"). `search` also counts the hits it left outside the scope,\n" +

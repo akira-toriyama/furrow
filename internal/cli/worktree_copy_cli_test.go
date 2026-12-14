@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,4 +79,101 @@ func TestWorktreeCopy_ReadWarnsWriteRefusedEnvReaches(t *testing.T) {
 	if out := gittest.RunGit(t, git, filepath.Dir(board), "status", "--porcelain"); !strings.Contains(out, id) {
 		t.Errorf("the write must land on the board, git status there:\n%s", out)
 	}
+}
+
+// `board` is the pre-flight in a copy too: --json names the board the store
+// is a copy of and answers writable false on a layout that is current, and
+// the human view says the same on stdout. At the board both are back.
+func TestWorktreeCopy_BoardReportsTheCopy(t *testing.T) {
+	_, board, _, _ := worktreeCopyLayout(t)
+
+	type boardJSON struct {
+		Store       string  `json:"store"`
+		CopyOf      *string `json:"copy_of"`
+		SchemaState string  `json:"schema_state"`
+		Writable    bool    `json:"writable"`
+	}
+	read := func() boardJSON {
+		t.Helper()
+		var b boardJSON
+		so, _ := mustSplit(t, "--json", "board")
+		if err := json.Unmarshal([]byte(so), &b); err != nil {
+			t.Fatalf("parse board --json: %v\n%s", err, so)
+		}
+		if b.CopyOf == nil {
+			t.Fatalf("board --json has no copy_of key:\n%s", so)
+		}
+		return b
+	}
+
+	b := read()
+	if !samePath(t, *b.CopyOf, board) || b.Writable || b.SchemaState != app.SchemaCurrent {
+		t.Errorf("in the copy: copy_of = %q, writable = %t, schema_state = %q; want the board %q, false and %q",
+			*b.CopyOf, b.Writable, b.SchemaState, board, app.SchemaCurrent)
+	}
+	if samePath(t, b.Store, board) {
+		t.Errorf("store = %q must stay the copy that was read", b.Store)
+	}
+	so, _ := mustSplit(t, "board")
+	if !strings.Contains(so, "copy of:  ") || !strings.Contains(so, "not writable (worktree copy)") {
+		t.Errorf("the human view must name the copy on stdout:\n%s", so)
+	}
+
+	t.Setenv(app.EnvDir, board)
+	if b := read(); *b.CopyOf != "" || !b.Writable {
+		t.Errorf("at the board: copy_of = %q, writable = %t; want none and true", *b.CopyOf, b.Writable)
+	}
+	if so, _ := mustSplit(t, "board"); strings.Contains(so, "copy of:") || !strings.Contains(so, "— writable") {
+		t.Errorf("the board itself is no copy:\n%s", so)
+	}
+}
+
+// A refused write prints its refusal and nothing about a result: the notes a
+// lane change or an explicit priority queue for a tie describe a write the
+// copy never took. The same command, allowed, still prints its note.
+func TestWorktreeCopy_RefusedWriteHasNoResultNote(t *testing.T) {
+	_, _, wt, _ := worktreeCopyLayout(t)
+
+	// The tie is seeded into the copy on purpose (FURROW_DIR at the copy).
+	t.Setenv(app.EnvDir, filepath.Join(wt, app.DirName))
+	addTask(t, "holds the priority", "-s", "backlog", "-p", "100", "--draft")
+	mover := addTask(t, "mover", "-s", "ready", "-p", "100", "--draft")
+	t.Setenv(app.EnvDir, "")
+
+	for _, argv := range [][]string{
+		{"set", mover, "-s", "backlog"},
+		{"move", mover, "backlog"},
+		{"add", "another", "-s", "backlog", "-p", "100", "--draft"},
+	} {
+		fe, _, stderr := execCLI(t, "", argv...)
+		if fe == nil || fe.Kind != core.KindWorktreeCopy {
+			t.Errorf("%v: err = %+v, want kind %s", argv, fe, core.KindWorktreeCopy)
+			continue
+		}
+		// The envelope is Execute's to print; what the command itself wrote
+		// to stderr must be the copy warning and no line more.
+		lines := strings.Split(strings.TrimRight(stderr, "\n"), "\n")
+		if len(lines) != 1 || !strings.HasPrefix(lines[0], "warning: ") || !strings.Contains(lines[0], "worktree's copy") {
+			t.Errorf("%v: stderr before the error must be the copy warning alone, got:\n%s", argv, stderr)
+		}
+	}
+
+	t.Setenv(app.EnvDir, filepath.Join(wt, app.DirName))
+	if _, stderr := mustSplit(t, "set", mover, "-s", "backlog"); !strings.Contains(stderr, "note: priority 100 was already taken in lane \"backlog\"") {
+		t.Errorf("the write that lands must still print its note, stderr:\n%s", stderr)
+	}
+}
+
+// samePath compares two paths after resolving symlinks (macOS's /var).
+func samePath(t *testing.T, a, b string) bool {
+	t.Helper()
+	ra, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ra == rb
 }
