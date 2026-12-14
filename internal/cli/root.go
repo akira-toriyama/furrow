@@ -371,7 +371,10 @@ func newRootCmd() *cobra.Command {
 			"says so without a refusal: copy_of holds that path and writable is false.\n\n" +
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
-			"\"showing N of M\"). `ls`, `search`, `epic ls` and `epic search` count the\n" +
+			"\"showing N of M\"). `ls` and `epic ls` list what is open and count the\n" +
+			"closed rows they hid (\"N closed task(s) hidden\"); --all adds them, and\n" +
+			"`furrow ls --help` says which filters name closed tasks without it.\n" +
+			"`ls`, `search`, `epic ls` and `epic search` count the\n" +
 			"rows that the board's repo scope, or the -r that replaces it, left out (\"N\n" +
 			"task(s) outside <repo> hidden\"); --all-repos lifts that scope on every\n" +
 			"command that takes -r. `search` also counts the hits it left\n" +

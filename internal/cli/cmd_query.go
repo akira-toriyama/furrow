@@ -12,6 +12,7 @@ import (
 func newLsCmd() *cobra.Command {
 	var (
 		f          filterFlags
+		all        bool
 		drafts     bool
 		sortBy     string
 		reverse    bool
@@ -23,21 +24,29 @@ func newLsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "ls [<epic>]",
 		Aliases: []string{"list"},
-		Short:   "List tasks (canonical lane->priority->id order), or group them by epic with --tree",
+		Short:   "List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree",
 		Long: "List tasks in canonical lane->priority->id order (or reordered with\n" +
 			"--sort). --since/--until window by the updated timestamp (a bare\n" +
 			"YYYY-MM-DD, or a full RFC3339 instant; a bare --until includes the whole\n" +
 			"day). --sort reorders by updated|created|value|effort (newest/highest\n" +
 			"first; --reverse flips it, and an unset value/effort stays last either\n" +
-			"way); with --sort, -n takes the top N of the sorted set. With no --lane, every\n" +
-			"lane is listed — done and the terminal lanes included — and the default -n\n" +
-			"is already every row: --lane, -l, -r and -q only narrow (there is no --all).\n\n" +
+			"way); with --sort, -n takes the top N of the sorted set. With no --lane, the\n" +
+			"open tasks of every lane are listed, the parked lanes included, and the\n" +
+			"default -n is every row. A task is open until it is closed, and it is\n" +
+			"closed exactly while it sits in the done lane.\n\n" +
+			"--all adds the closed tasks (`furrow epic ls` has the same default and the\n" +
+			"same flag). Without it, a closed task is listed only when the read names\n" +
+			"it: --archived, the done lane in --lane or in -q lane:, a -q term on the\n" +
+			"closed state (is:closed, is:open, closed:, has:closed, no:closed), or -q\n" +
+			"id:. When the default hides rows, stderr counts them (`note: N closed\n" +
+			"task(s) hidden`).\n\n" +
 			"The board's repo scope applies: in a checkout the board scopes to a repo, a\n" +
 			"bare `ls` lists that repo's tasks, -r reads another repo instead, and\n" +
 			"--all-repos reads the whole board. Stderr counts what the scope or -r hid:\n" +
 			"the drafts (`note: N draft(s) hidden`), then the tasks of other repos\n" +
-			"(`note: N task(s) outside <repo> hidden`), each under the read's other\n" +
-			"filters. So a scoped listing with neither note is the whole board's.\n\n" +
+			"(`note: N task(s) outside <repo> hidden`). Each of the three notes counts\n" +
+			"what its own flag adds to this read, under the read's other filters, so a\n" +
+			"listing with none of them is all the board holds under those filters.\n\n" +
 			"Every row carries a one-character state glyph: ★ actionable (a next lane,\n" +
 			"every dep done — ready to pick up; `furrow next` additionally scopes to the\n" +
 			"active epic, so ★ is a superset of what next hands you), ✓ done, ~ parked\n" +
@@ -91,7 +100,9 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls --actionable    # only ★ — board-wide, unlike `furrow next`'s focus\n" +
 			"  furrow ls --lane ready --blocked   # ready rows that are actually stuck\n" +
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (see -q below)\n" +
-			"  furrow ls -q 'label:cli,dx -lane:done updated:>=-2w'\n" +
+			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
+			"  furrow ls --all           # closed tasks too\n" +
+			"  furrow ls --lane done --sort updated -n5   # the five most recently closed\n" +
 			"  furrow ls -e travel       # only that box's members\n" +
 			"  furrow ls --tree          # the board grouped by epic, ★ = ready now\n" +
 			"  furrow ls --tree e-k3m9p   # just that box's group",
@@ -127,6 +138,9 @@ func newLsCmd() *cobra.Command {
 			if err := f.window(cmd, &o); err != nil {
 				return err
 			}
+			// Open only, unless the read asks for closed tasks: --all, or a
+			// filter that names them.
+			o.OpenOnly = !all && !a.NamesClosed(o)
 			if tree {
 				root := ""
 				if len(args) == 1 {
@@ -137,7 +151,7 @@ func newLsCmd() *cobra.Command {
 					return err
 				}
 				// The tree is still `ls`: the did-you-mean guard and the
-				// repo-scope notes fire under the SAME conditions as the flat
+				// hidden-row notes fire under the SAME conditions as the flat
 				// listing — this branch used to early-return past both, so
 				// `--tree -l <repo-name>` printed an empty tree at exit 0 where
 				// the flat read was exit 2 with candidates.
@@ -148,7 +162,7 @@ func newLsCmd() *cobra.Command {
 				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
 					return err
 				}
-				hintRepoScope(o, a.List)
+				hintLsHidden(o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
@@ -164,7 +178,7 @@ func newLsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
-			hintRepoScope(o, a.List)
+			hintLsHidden(o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -181,6 +195,7 @@ func newLsCmd() *cobra.Command {
 		// behavioral difference the canonical line does not carry.
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
 		want("epic"), want("archived"), want("since"), want("until"))
+	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
 	cmd.Flags().BoolVar(&drafts, "drafts", false, "list only drafts (tasks with no repo); bypasses the board scope")
 	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|value|effort (default: canonical lane->priority->id)")
 	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; unset value/effort stay last)")
@@ -191,15 +206,6 @@ func newLsCmd() *cobra.Command {
 	// A task cannot be both actionable (all deps done) and blocked (a dep undone),
 	// so combining them would always be empty — refuse it rather than mislead.
 	cmd.MarkFlagsMutuallyExclusive("actionable", "blocked")
-	// `--all` is the spelling every other CLI uses for "the whole list"; here
-	// the whole list is the absence of caps, in two axes. Name both rather
-	// than leave a bare "unknown flag" (a drill session had to open --help).
-	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if msg := err.Error(); strings.HasPrefix(msg, "unknown flag: --all") {
-			return core.Validationf("", "%s — ls has no --all: `-n 0` lifts the row cap (the default is already every row), `--all-repos` lifts the board's repo scope, `--archived` reads the archive", msg)
-		}
-		return err
-	})
 	return cmd
 }
 
