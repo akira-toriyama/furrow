@@ -37,7 +37,7 @@ func TestSetAddRmRepos(t *testing.T) {
 	if _, code := run(t, "set", t1, "--rm-repo", "owner/lib"); code != 0 {
 		t.Fatal("removing the last repo must succeed")
 	}
-	if out, _ := run(t, "ls", "--drafts"); !strings.Contains(out, t1) {
+	if out, _ := run(t, "ls", "-q", "is:draft", "--all-repos"); !strings.Contains(out, t1) {
 		t.Errorf("a task stripped of every repo must list as a draft:\n%s", out)
 	}
 }

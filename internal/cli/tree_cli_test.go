@@ -112,7 +112,7 @@ func TestCLITreeHumanGroupsStarAndBlocker(t *testing.T) {
 func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 	epic, gate, waiter, _ := buildTreeBoard(t)
 
-	out, code := run(t, "--json", "ls", "--tree", epic)
+	out, code := run(t, "--json", "ls", "--tree", "-e", epic)
 	if code != int(core.CodeOK) {
 		t.Fatalf("exit=%d:\n%s", code, out)
 	}
@@ -170,16 +170,18 @@ func TestCLITreeRootErrors(t *testing.T) {
 
 	// An unknown epic reference is exit 2 with candidates — an empty tree would
 	// read as "this box has nothing in it", which is a different fact.
-	fe, _ := runErr(t, "ls", "--tree", "no-such-box")
+	fe, _ := runErr(t, "ls", "--tree", "-e", "no-such-box")
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("unknown epic reference must be exit 2, got %+v", fe)
 	}
 	if fe != nil && len(fe.Candidates) == 0 {
 		t.Errorf("an unknown epic must carry the board's epic ids as candidates: %+v", fe)
 	}
-	// A positional id without --tree is still bad usage (ls takes no args).
-	if fe, _ := runErr(t, "ls", epic); fe == nil || fe.Code != core.CodeValidation {
-		t.Errorf("a positional id without --tree must be exit 2, got %+v", fe)
+	// A positional id is bad usage with --tree or without (ls takes no args).
+	for _, args := range [][]string{{"ls", epic}, {"ls", "--tree", epic}} {
+		if fe, _ := runErr(t, args...); fe == nil || fe.Code != core.CodeValidation {
+			t.Errorf("%v must be exit 2, got %+v", args, fe)
+		}
 	}
 }
 

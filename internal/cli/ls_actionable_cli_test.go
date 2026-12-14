@@ -55,9 +55,9 @@ func TestCLILsDerivedFactsJSON(t *testing.T) {
 	}
 }
 
-// TestCLILsActionableBlockedFilters: the --actionable / --blocked filters narrow
-// the flat list by derived state, and are mutually exclusive (a task can't be
-// both), which cobra enforces as exit 2.
+// TestCLILsActionableBlockedFilters: -q is:actionable / is:blocked narrow the
+// flat list by derived state. A task can't be both, so the two together are an
+// empty read (exit 0), as any contradictory -q is.
 func TestCLILsActionableBlockedFilters(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
@@ -66,19 +66,24 @@ func TestCLILsActionableBlockedFilters(t *testing.T) {
 		t.Fatalf("dep exit = %d", code)
 	}
 
-	act := lsJSON(t, "--actionable")
+	act := lsJSON(t, "-q", "is:actionable")
 	if len(act) != 1 || act[0].ID != gate {
-		t.Errorf("--actionable should keep only the gate: %+v", act)
+		t.Errorf("is:actionable should keep only the gate: %+v", act)
 	}
-	blk := lsJSON(t, "--blocked")
+	blk := lsJSON(t, "-q", "is:blocked")
 	if len(blk) != 1 || blk[0].ID != blocked {
-		t.Errorf("--blocked should keep only the blocked task: %+v", blk)
+		t.Errorf("is:blocked should keep only the blocked task: %+v", blk)
 	}
 
-	// Mutually exclusive: combining them is a usage error (exit 2), not an
-	// always-empty result.
-	if _, code := run(t, "ls", "--actionable", "--blocked"); code != int(core.CodeValidation) {
-		t.Errorf("--actionable --blocked should be exit 2 (mutually exclusive), got %d", code)
+	// ANDed with a lane, as the flags they replace were.
+	if got := lsJSON(t, "--lane", "ready", "-q", "is:blocked"); len(got) != 1 || got[0].ID != blocked {
+		t.Errorf("--lane ready -q is:blocked should keep only the blocked task: %+v", got)
+	}
+	if got := lsJSON(t, "--lane", "backlog", "-q", "is:actionable"); len(got) != 0 {
+		t.Errorf("--lane backlog -q is:actionable should be empty: %+v", got)
+	}
+	if both := lsJSON(t, "-q", "is:actionable is:blocked"); len(both) != 0 {
+		t.Errorf("is:actionable is:blocked matches nothing: %+v", both)
 	}
 }
 

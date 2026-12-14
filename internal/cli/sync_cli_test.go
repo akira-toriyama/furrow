@@ -72,14 +72,14 @@ func TestRevisitLineRendering(t *testing.T) {
 	// Box signals get their own line pointing at the read that lists boxes —
 	// never the task read, which would come back empty (t-3f5t).
 	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1"}, EpicStuck: []string{"e-1", "e-2"}, EpicAllDone: []string{"e-3"}}, "furrow")
-	want = "revisit: 1 stale (furrow) — furrow revisit\nboxes: 1 epic-all-done, 2 epic-stuck (furrow) — furrow revisit --boxes"
+	want = "revisit: 1 stale (furrow) — furrow revisit\nepics: 1 epic-all-done, 2 epic-stuck (furrow) — furrow revisit --epics"
 	if got != want {
 		t.Errorf("revisitLine with boxes = %q, want %q", got, want)
 	}
 	// Only box signals: no task line at all (a `0 stale` nudge would point at
 	// an empty read).
 	got = revisitLine(app.RevisitSummary{EpicReviewDue: []string{"e-9"}}, "board")
-	want = "boxes: 1 epic-review-due (board) — furrow revisit --boxes"
+	want = "epics: 1 epic-review-due (board) — furrow revisit --epics"
 	if got != want {
 		t.Errorf("box-only revisitLine = %q, want %q", got, want)
 	}

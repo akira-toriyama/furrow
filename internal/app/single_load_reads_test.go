@@ -14,7 +14,7 @@ func TestReadVerbsLoadTheBoardOnce(t *testing.T) {
 	mustAdd(t, a, "member", AddOpts{Epic: box, Lane: "ready", Deps: []string{gate.ID}})
 
 	reads := map[string]func() error{
-		"Tree":           func() error { _, err := a.Tree(QueryOpts{}, ""); return err },
+		"Tree":           func() error { _, err := a.Tree(QueryOpts{}); return err },
 		"EpicList":       func() error { _, err := a.EpicList(EpicQueryOpts{}); return err },
 		"EpicShow":       func() error { _, err := a.EpicShow(box); return err },
 		"ShowBatch":      func() error { _, _, err := a.ShowBatch([]string{gate.ID, box}, true); return err },

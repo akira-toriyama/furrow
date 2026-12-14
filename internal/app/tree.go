@@ -71,8 +71,10 @@ type TreeNode struct {
 	BlockedBy []string
 }
 
-// Tree groups the tasks matching o by epic. rootID (optional) picks a single
-// epic's group instead of every group.
+// Tree groups the tasks matching o by epic. With o.Epic set (`ls --tree -e
+// <epic>`), the answer is that one epic's group instead of every group; the
+// reference resolves as -e does, and an unknown one is an error, never an
+// empty tree.
 //
 // Groups are ordered as `epic ls` orders its rows (epicRank): the active epic
 // first, then pinned open epics, then the remaining open epics by id, then
@@ -81,24 +83,22 @@ type TreeNode struct {
 //
 // o.Limit caps the number of GROUPS, never the tasks — a limit that truncated
 // mid-group would silently amputate members from a box it did show.
-func (a *App) Tree(o QueryOpts, rootID string) ([]TreeGroup, error) {
+func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	limit := o.Limit
 	o.Limit = 0 // the limit is on groups, applied after they are built
-	tasks, idx, err := a.listMatched(o)
-	if err != nil {
-		return nil, err
-	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil, err
 	}
-
-	if rootID != "" {
-		resolved, err := a.resolveEpicIn(rootID, epics)
-		if err != nil {
+	if o.Epic != "" {
+		if o.Epic, err = a.resolveEpicIn(o.Epic, epics); err != nil {
 			return nil, err
 		}
-		rootID = resolved
+	}
+	rootID := o.Epic
+	tasks, idx, err := a.listMatched(o)
+	if err != nil {
+		return nil, err
 	}
 
 	doneIDs := a.doneSet(idx)
@@ -139,8 +139,8 @@ func (a *App) Tree(o QueryOpts, rootID string) ([]TreeGroup, error) {
 	sortEpicGroups(groups)
 
 	// The unfiled group is appended LAST and is suppressed when a single epic was
-	// requested (`--tree <id>` asked about one box, not about the backlog of
-	// unfiled work).
+	// requested (`--tree -e <id>` asked about one epic, not about the backlog
+	// of unfiled work; -e already filtered the unfiled tasks out).
 	if rootID == "" && len(unfiled) > 0 {
 		groups = append(groups, TreeGroup{Tasks: a.treeNodes(idx, unfiled, doneIDs)})
 	}
@@ -330,8 +330,8 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 }
 
 // actionable is the task-level readiness test: the task sits in a next lane and
-// every dep it names is done. It is `ls --tree`'s ★, `ls --actionable`, and
-// `is:actionable`.
+// every dep it names is done. It is `ls`'s ★ and
+// `-q is:actionable`.
 //
 // It is deliberately NOT epic-aware, and that is a change from v5 worth stating:
 // `furrow next` now ALSO scopes to the active epic, so ★ is a strict superset of

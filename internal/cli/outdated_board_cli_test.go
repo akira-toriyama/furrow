@@ -81,7 +81,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"show":      {{"", []string{"show", task}}, {"", []string{"show", epic}}},
 		"next":      {{"", []string{"next"}}},
 		"brief":     {{"", []string{"brief"}}, {"", []string{"brief", "--json"}}},
-		"revisit":   {{"", []string{"revisit"}}, {"", []string{"revisit", "--boxes"}}},
+		"revisit":   {{"", []string{"revisit"}}, {"", []string{"revisit", "--epics"}}},
 		"search":    {{"", []string{"search", "frozen"}}},
 		"stats":     {{"", []string{"stats"}}},
 		"lint":      {{"", []string{"lint"}}},

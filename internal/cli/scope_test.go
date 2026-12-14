@@ -202,15 +202,16 @@ func TestLs_ScopeHidesDraftsHint(t *testing.T) {
 	if strings.Contains(so, "a draft") {
 		t.Errorf("a draft must be hidden from the scoped read:\n%s", so)
 	}
-	if !strings.Contains(se, "draft(s) hidden") || !strings.Contains(se, "--drafts") {
+	if !strings.Contains(se, "draft(s) hidden — "+lsDraftsRemedy+"\n") {
 		t.Errorf("stderr should hint at the hidden draft, got:\n%s", se)
 	}
-	so, se = mustSplit(t, "ls", "--drafts")
-	if !strings.Contains(so, "a draft") {
-		t.Errorf("--drafts should list the draft:\n%s", so)
+	// The read the note names lists the draft, and hides nothing.
+	so, se = mustSplit(t, strings.Fields(strings.TrimPrefix(lsDraftsRemedy, "furrow "))...)
+	if !strings.Contains(so, "a draft") || strings.Contains(so, "in scope") {
+		t.Errorf("%s should list the draft alone:\n%s", lsDraftsRemedy, so)
 	}
 	if strings.Contains(se, "draft(s) hidden") {
-		t.Errorf("--drafts must not re-hint, stderr:\n%s", se)
+		t.Errorf("%s must not re-hint, stderr:\n%s", lsDraftsRemedy, se)
 	}
 }
 

@@ -11,24 +11,18 @@ import (
 
 func newLsCmd() *cobra.Command {
 	var (
-		f          filterFlags
-		all        bool
-		drafts     bool
-		sortBy     string
-		reverse    bool
-		tree       bool
-		actionable bool
-		blocked    bool
-		queryStr   []string
+		f        filterFlags
+		all      bool
+		sortBy   string
+		reverse  bool
+		tree     bool
+		queryStr []string
 	)
 	cmd := &cobra.Command{
-		Use:     "ls [<epic>]",
-		Aliases: []string{"list"},
-		Short:   "List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree",
+		Use:   "ls",
+		Short: "List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree",
 		Long: "List tasks in canonical lane->priority->id order (or reordered with\n" +
-			"--sort). --since/--until window by the updated timestamp (a bare\n" +
-			"YYYY-MM-DD, or a full RFC3339 instant; a bare --until includes the whole\n" +
-			"day). --sort reorders by updated|created|value|effort (newest/highest\n" +
+			"--sort). --sort reorders by updated|created|value|effort (newest/highest\n" +
 			"first; --reverse flips it, and an unset value/effort stays last either\n" +
 			"way); with --sort, -n takes the top N of the sorted set. With no --lane, the\n" +
 			"open tasks of every lane are listed, the parked lanes included, and the\n" +
@@ -50,19 +44,22 @@ func newLsCmd() *cobra.Command {
 			"Every row carries a one-character state glyph: ★ actionable (a next lane,\n" +
 			"every dep done — ready to pick up; `furrow next` additionally scopes to the\n" +
 			"active epic, so ★ is a superset of what next hands you), ✓ done, ~ parked\n" +
-			"(a terminal lane that is not done), · open but not available. Filter on it\n" +
-			"with --actionable (only ★) or --blocked (only rows with an unsatisfied\n" +
-			"dependency); both AND with --lane/-l/-r — e.g. `--lane ready --blocked` is the\n" +
-			"ready rows that are actually stuck. -e <epic> keeps only that box's members\n" +
-			"(strict: the unfiled pile needs `-q no:epic`, not a box name).\n" +
+			"(a terminal lane that is not done), · open but not available. -e <epic>\n" +
+			"keeps only that epic's members (strict: the unfiled pile needs `-q\n" +
+			"no:epic`, not an epic name). A derived state or a date window is a -q\n" +
+			"term, ANDed with the flags: is:actionable (only ★), is:blocked (only rows\n" +
+			"with an unsatisfied dependency — `--lane ready -q is:blocked` is the ready\n" +
+			"rows that are actually stuck), is:draft (tasks with no repo; the repo\n" +
+			"scope hides them, so add --all-repos), `updated:>=2026-07-08` (touched\n" +
+			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
 			"--json/--ndjson add actionable and blocked_by to each row. A dated row\n" +
 			"carries `due <when>` (or `overdue …`) in its title cell, and a repeating\n" +
 			"row a bare `repeats` beside it — every human view that renders a task as a\n" +
 			"task carries that tag, since closing such a row writes another task.\n\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s\n" +
 			"order: the active epic first, then pinned open epics, then open epics by\n" +
-			"id, then closed ones, then the unfiled group — or a single box's group\n" +
-			"when an <epic> argument is given. Every filter\n" +
+			"id, then closed ones, then the unfiled group — or that one epic's group\n" +
+			"when -e names one. Every filter\n" +
 			"still applies, and the grouping is built over what matched, so --tree\n" +
 			"never shows fewer tasks than the same flags without it. With --tree, -n\n" +
 			"caps the number of GROUPS (never the tasks: truncating mid-group would\n" +
@@ -94,26 +91,23 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls --lane inbox,backlog     # comma = OR within a field\n" +
 			"  furrow ls -l bug -r furrow\n" +
 			"  furrow ls --all-repos     # the whole board, not just this repo\n" +
-			"  furrow ls --since 2026-07-08   # touched on/after a date\n" +
 			"  furrow ls --sort value -n5     # top 5 by value\n" +
-			"  furrow ls --drafts        # only repo-less draft tasks\n" +
-			"  furrow ls --actionable    # only ★ — board-wide, unlike `furrow next`'s focus\n" +
-			"  furrow ls --lane ready --blocked   # ready rows that are actually stuck\n" +
+			"  furrow ls -q is:actionable   # only ★ — board-wide, unlike `furrow next`'s focus\n" +
+			"  furrow ls --lane ready -q is:blocked   # ready rows that are actually stuck\n" +
+			"  furrow ls -q is:draft --all-repos   # only repo-less draft tasks\n" +
+			"  furrow ls -q 'updated:>=2026-07-08'   # touched on/after a date\n" +
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (see -q below)\n" +
 			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
 			"  furrow ls --all           # closed tasks too\n" +
 			"  furrow ls --lane done --sort updated -n5   # the five most recently closed\n" +
-			"  furrow ls -e travel       # only that box's members\n" +
+			"  furrow ls -e travel       # only that epic's members\n" +
 			"  furrow ls --tree          # the board grouped by epic, ★ = ready now\n" +
-			"  furrow ls --tree e-k3m9p   # just that box's group",
+			"  furrow ls --tree -e e-k3m9p   # just that epic's group",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("tree") {
-				return cobra.MaximumNArgs(1)(cmd, args)
-			}
 			if len(args) > 0 {
 				// A bare `ls <epic>` read as an unknown subcommand, naming
-				// neither flag that takes a box.
-				return core.Validationf("", "`ls` takes a box only with --tree: `ls --tree %s` prints that box's group, `ls -e %s` lists its members", args[0], args[0])
+				// neither spelling that takes an epic.
+				return core.Validationf("", "`ls` takes no argument, and an epic is named with -e: `ls -e %s` lists its members, `ls --tree -e %s` prints its group", args[0], args[0])
 			}
 			return nil
 		},
@@ -122,31 +116,18 @@ func newLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// --all-repos beside --drafts changes nothing (--drafts already
-			// bypasses the scope), so only -r is refused.
-			if drafts && cmd.Flags().Changed("repo") {
-				return core.Validationf("", "--drafts cannot be combined with -r/--repo (a draft has no repo)")
-			}
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
 				return err
 			}
-			o.Lane, o.Limit, o.Drafts = joinOrFilter(f.lane), f.limit, drafts
+			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			o.Sort, o.Reverse, o.Archived = sortBy, reverse, f.archived
-			o.Actionable, o.Blocked = actionable, blocked
 			o.Query = joinQuery(queryStr)
-			if err := f.window(cmd, &o); err != nil {
-				return err
-			}
 			// Open only, unless the read asks for closed tasks: --all, or a
 			// filter that names them.
 			o.OpenOnly = !all && !a.NamesClosed(o)
 			if tree {
-				root := ""
-				if len(args) == 1 {
-					root = args[0]
-				}
-				groups, err := a.Tree(o, root)
+				groups, err := a.Tree(o)
 				if err != nil {
 					return err
 				}
@@ -166,7 +147,7 @@ func newLsCmd() *cobra.Command {
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
-					all, err := a.Tree(u, root)
+					all, err := a.Tree(u)
 					return len(all), err
 				})
 				return emitTree(a, groups)
@@ -194,18 +175,12 @@ func newLsCmd() *cobra.Command {
 		// -n interacts with --sort here (the top N OF THE SORTED SET), a real
 		// behavioral difference the canonical line does not carry.
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
-		want("epic"), want("archived"), want("since"), want("until"))
+		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
-	cmd.Flags().BoolVar(&drafts, "drafts", false, "list only drafts (tasks with no repo); bypasses the board scope")
 	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|value|effort (default: canonical lane->priority->id)")
 	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; unset value/effort stay last)")
-	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with an <epic> argument, just that box's group")
-	cmd.Flags().BoolVar(&actionable, "actionable", false, "only ★ rows (a next lane, every dep done) — board-wide, so a superset of 'furrow next', which also scopes to the active epic; ANDs with --lane/-l/-r")
-	cmd.Flags().BoolVar(&blocked, "blocked", false, "only tasks with an unsatisfied dependency (a non-empty blocked_by); ANDs with --lane/-l/-r")
+	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
-	// A task cannot be both actionable (all deps done) and blocked (a dep undone),
-	// so combining them would always be empty — refuse it rather than mislead.
-	cmd.MarkFlagsMutuallyExclusive("actionable", "blocked")
 	return cmd
 }
 
@@ -415,7 +390,7 @@ func newNextCmd() *cobra.Command {
 			"a stderr hint): pick a box with `furrow epic activate <id>`. The scope is\n" +
 			"next's definition, not a silent filter: when it leaves actionable tasks\n" +
 			"out (members of other boxes), one stderr line counts them (`note: N\n" +
-			"actionable task(s) in other box(es) hidden …`) and names --all-epics as\n" +
+			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as\n" +
 			"the escape, so a scoped read is never mistaken for the whole board. A due date\n" +
 			"that has arrived is noted on stderr (`note: N due (M OVERDUE)`), never\n" +
 			"folded into the rows. -e <epic> reads one box explicitly (strict —\n" +
@@ -469,7 +444,7 @@ func newNextCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
 				return err
 			}
-			hintHiddenDrafts(o, a.Next, "furrow ls --drafts")
+			hintHiddenDrafts(o, a.Next, lsDraftsRemedy)
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -608,11 +583,11 @@ func newRevisitCmd() *cobra.Command {
 		f         filterFlags
 		staleDays int
 		queryStr  []string
-		boxes     bool
+		epics     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "revisit",
-		Short: "List tasks (or, with --boxes, epics) needing re-evaluation (agent re-weighing signal)",
+		Short: "List tasks (or, with --epics, epics) needing re-evaluation (agent re-weighing signal)",
 		Long: "List the tasks worth a fresh judgment, the read-only counterpart to\n" +
 			"`next`. An open task surfaces when it is a draft (no repo), an estimate is unset\n" +
 			"(value/effort), it has gone stale (no update within [revisit].stale_days),\n" +
@@ -635,11 +610,11 @@ func newRevisitCmd() *cobra.Command {
 			"and the body keeps the record. dep-done stays, as on an open task, until\n" +
 			"the task leaves the lane or the edge is pruned (`furrow tidy\n" +
 			"--done-deps`). `furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
-			"--boxes lists the EPICS with a signal instead — the five box codes\n" +
+			"--epics lists the EPICS with a signal instead — the five epic codes\n" +
 			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due)\n" +
 			"that `sync` and `brief` count — one row per box ending the same\n" +
 			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
-			"`revisit` array (an array of boxes, never mixed with task rows: the two\n" +
+			"`revisit` array (an array of epics, never mixed with task rows: the two\n" +
 			"are different entities). It honors -r, -n and --stale-days (epic-stale)\n" +
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
@@ -666,7 +641,7 @@ func newRevisitCmd() *cobra.Command {
 			"carrying the stale signal.",
 		Example: "  furrow revisit                 # everything worth a fresh look\n" +
 			"  furrow revisit --json -n5\n" +
-			"  furrow revisit --boxes         # the epics with a signal (stuck, all done, …)\n" +
+			"  furrow revisit --epics         # the epics with a signal (stuck, all done, …)\n" +
 			"  furrow revisit -q 'label:cli'  # only the flagged tasks tagged cli\n" +
 			"  furrow revisit --stale-days 7  # tighter staleness window",
 		Args: cobra.NoArgs,
@@ -676,10 +651,10 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			days := staleDaysOr(cmd, a, staleDays)
-			// Presence, not value: `-e ''` is as meaningless on a box row as
+			// Presence, not value: `-e ''` is as meaningless on an epic row as
 			// `-e e-x`, so the flag being given at all is the refusal.
-			if boxes && (cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("epic")) {
-				return core.Validationf("", "cannot combine --boxes with -q/-l/-e (those filter tasks; a box row is an epic)")
+			if epics && (cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("epic")) {
+				return core.Validationf("", "cannot combine --epics with -q/-l/-e (those filter tasks; --epics lists epics)")
 			}
 			o, err := scopedQuery(cmd, a, joinOrFilter(f.label), f.repoValue(), f.epicValue())
 			if err != nil {
@@ -687,7 +662,7 @@ func newRevisitCmd() *cobra.Command {
 			}
 			o.Limit = f.limit
 			o.Query = joinQuery(queryStr)
-			if boxes {
+			if epics {
 				all, err := a.RevisitEpics(o, days)
 				if err != nil {
 					return err
@@ -697,7 +672,7 @@ func newRevisitCmd() *cobra.Command {
 					shown = all[:o.Limit]
 				}
 				hintCapped(len(shown), o.Limit, "", func() (int, error) { return len(all), nil })
-				return emitRevisitBoxes(shown)
+				return emitRevisitEpics(shown)
 			}
 			items, err := a.Revisit(o, days)
 			if err != nil {
@@ -718,7 +693,7 @@ func newRevisitCmd() *cobra.Command {
 	}
 	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epic"))
 	addStaleDaysFlag(cmd, &staleDays)
-	cmd.Flags().BoolVar(&boxes, "boxes", false, "list the epics with a signal instead of tasks (the epic_* codes sync and brief count)")
+	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of tasks (the epic_* codes sync and brief count)")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
 }
@@ -742,7 +717,7 @@ func newStatsCmd() *cobra.Command {
 			"the distributions describe the QUERIED slice: `stats -q is:stale` is the\n" +
 			"shape of the stale board, `stats -q 'no:effort'` where the unestimated\n" +
 			"work sits.\n\n" +
-			"--since/--until window by the updated timestamp exactly like `ls` (a bare\n" +
+			"--since/--until window by the updated timestamp (a bare\n" +
 			"YYYY-MM-DD, or a full RFC3339 instant; a bare --until includes the whole\n" +
 			"day) AND add a `window` section reporting the FLOW inside those bounds:\n" +
 			"the ids created there and the ids closed there (counts are the lengths).\n" +
@@ -790,7 +765,7 @@ func newStatsCmd() *cobra.Command {
 		// stats' window MEANS more than ls's: besides filtering by updated it
 		// adds the created/closed flow section, which the canonical line
 		// cannot claim.
-		wantUsage("since", "window on/after this date (YYYY-MM-DD or RFC3339): filters by updated like 'ls' and adds the created/closed flow section"),
+		wantUsage("since", "window on/after this date (YYYY-MM-DD or RFC3339): filters by updated and adds the created/closed flow section"),
 		wantUsage("until", "window on/before this date (YYYY-MM-DD includes the whole day, or RFC3339): the flow window's other bound"))
 	addQueryFlag(cmd, &queryStr)
 	return cmd

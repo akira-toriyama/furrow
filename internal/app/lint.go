@@ -829,7 +829,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 
 	// updated-in-future: a hand-edited `updated` ahead of the clock (a 2099
 	// stamp was measured) is invisible to every reader of that clock —
-	// is:stale never fires, `ls --since` always does, revisit's stale never
+	// is:stale never fires, `-q 'updated:>=…'` always does, revisit's stale never
 	// nudges — and the next ordinary write silently rewinds it. A little skew
 	// between two machines' clocks is not a finding; an hour is (t-awr6).
 	now := a.Clock.Now()
@@ -837,7 +837,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 		t := &idx.Tasks[i]
 		if t.Updated.After(now.Add(updatedSkewTolerance)) {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "updated-in-future", ID: t.ID,
-				Msg: fmt.Sprintf("updated %s is ahead of the clock (now %s) — is:stale, `ls --since` and revisit's stale read that stamp; any write (`furrow note %s`) re-stamps it",
+				Msg: fmt.Sprintf("updated %s is ahead of the clock (now %s) — is:stale, `-q updated:` and revisit's stale read that stamp; any write (`furrow note %s`) re-stamps it",
 					t.Updated.UTC().Format(core.TimeLayout), now.UTC().Format(core.TimeLayout), t.ID)})
 		}
 	}

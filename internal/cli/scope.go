@@ -63,12 +63,12 @@ func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic s
 // labelDidYouMean applies the -l did-you-mean guard after an empty result: an
 // explicit tag filter that matched nothing, where the tag uniquely names a
 // repo that has tasks, exits 2 with the repo in candidates (the caller almost
-// certainly wanted -r). It never fires alongside an explicit -r or --drafts
-// (under --all-repos it does: the caller named no repo), and a tag with >0
+// certainly wanted -r). It never fires alongside an explicit -r (under
+// --all-repos it does: the caller named no repo), and a tag with >0
 // matches is unaffected. g is the App, or the SearchRun of
 // a search, whose run may still be loading on another goroutine.
 func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) error {
-	if n > 0 || o.Label == "" || o.Drafts || cmd.Flags().Changed("repo") {
+	if n > 0 || o.Label == "" || cmd.Flags().Changed("repo") {
 		return nil
 	}
 	return g.DidYouMeanRepo(o.Label)
@@ -114,14 +114,14 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		// A pinned channel can populate the result even with nothing active, so
 		// the wording must not call a non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: no active epic for %s — these are the PINNED box(es)' tasks only (%d actionable in other box(es) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s — these are the PINNED epic(s)' tasks only (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
 		} else {
-			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%d actionable in other box(es) hidden) — pick a box with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%d actionable in other epic(s) hidden) — pick one with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
 		}
 		return
 	}
 	if hidden > 0 {
-		fmt.Fprintf(errOut, "note: %d actionable task(s) in other box(es) hidden by the active-epic scope — furrow next --all-epics\n", hidden)
+		fmt.Fprintf(errOut, "note: %d actionable task(s) in other epic(s) hidden by the active-epic scope — furrow next --all-epics\n", hidden)
 	}
 	items, err := a.EpicList(app.EpicQueryOpts{})
 	if err != nil {
@@ -167,11 +167,12 @@ func hiddenByFocus(a *app.App, o app.QueryOpts) int {
 // the filter came from an explicit -r or from the board's auto scope. count
 // re-runs the same query with the repo filters swapped for drafts-only;
 // stdout stays pure data. remedy names the command-appropriate escape hatch
-// (`furrow ls --drafts` where the flag exists, --all-repos where it does not), so
-// the hint never advertises a flag the command would reject.
+// (lsDraftsRemedy, the read that lists the drafts, or --all-repos on a command
+// whose own flag lifts the scope), so the hint never advertises a flag the
+// command would reject.
 func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, error), remedy string) {
-	if o.Drafts || (o.Repo == "" && o.ScopeRepo == "") {
-		return // a drafts listing hides nothing; nor does an unscoped read
+	if o.Repo == "" && o.ScopeRepo == "" {
+		return // an unscoped read hides no draft
 	}
 	d := o
 	d.Repo, d.ScopeRepo, d.Drafts, d.Limit = "", "", true, 0
@@ -179,6 +180,11 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", len(hidden), remedy)
 	}
 }
+
+// lsDraftsRemedy is the read that lists the board's drafts, as the notes on
+// hidden drafts name it. A draft has no repo, so the repo scope hides it from
+// `-q is:draft` alone; --all-repos lifts the scope.
+const lsDraftsRemedy = "furrow ls -q is:draft --all-repos"
 
 // hintLsHidden prints `ls`'s notes on the rows it hid, so that a listing is
 // not read as everything the board holds (t-kr1g; a session read a scoped
@@ -197,9 +203,6 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 	repo := o.Repo
 	if repo == "" {
 		repo = o.ScopeRepo
-	}
-	if o.Drafts {
-		repo = "" // --drafts bypasses the scope
 	}
 	if repo == "" && !o.OpenOnly {
 		return
@@ -228,7 +231,7 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 		}
 	}
 	if drafts > 0 {
-		fmt.Fprintf(errOut, "note: %d draft(s) hidden — furrow ls --drafts\n", drafts)
+		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", drafts, lsDraftsRemedy)
 	}
 	if outside > 0 {
 		what := "task(s)"

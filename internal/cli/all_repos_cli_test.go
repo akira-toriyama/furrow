@@ -94,7 +94,7 @@ func TestAllReposReadsTheWholeBoard(t *testing.T) {
 // board has no record".
 func TestLs_CountsRowsOutsideTheScope(t *testing.T) {
 	elsewhereBoard(t)
-	const drafts = "note: 1 draft(s) hidden — furrow ls --drafts\n"
+	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + "\n"
 	outside := func(n, repo string) string {
 		return "note: " + n + " outside " + repo + " hidden — furrow ls ... --all-repos\n"
 	}
@@ -112,7 +112,8 @@ func TestLs_CountsRowsOutsideTheScope(t *testing.T) {
 		{"the counts come before the -n cap", []string{"ls", "-r", "me/other", "-n", "1"}, "", drafts + outside("1 task(s)", "me/other") + "note: showing 1 of 3 (-n)\n"},
 		{"--archived counts the archive", []string{"ls", "--archived"}, "otter retired from me/demo", outside("1 archived task(s)", "me/demo")},
 		{"nothing outside under the filter", []string{"ls", "-q", "demo"}, "otter demo", ""},
-		{"--drafts bypasses the scope", []string{"ls", "--drafts"}, "otter draft", ""},
+		{"the drafts, as the note spells the read", []string{"ls", "-q", "is:draft", "--all-repos"}, "otter draft", ""},
+		{"is:draft under the scope is a zero the scope made", []string{"ls", "-q", "is:draft"}, "", drafts},
 		{"the whole board", []string{"ls", "--all-repos"}, "otter other one", ""},
 	}
 	for _, c := range cases {

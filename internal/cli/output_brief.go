@@ -13,7 +13,7 @@ import (
 )
 
 // epicRevisitCounts is the revisit summary's five epic-level keys, labeled as
-// the JSON spells them, in one order (boxCountsLine, shared by sync and brief,
+// the JSON spells them, in one order (epicCountsLine, shared by sync and brief,
 // is the one line built from it). EVERY epic key the summary counts must appear here:
 // Empty() gates the nudges that print these, so a key counted but not rendered
 // prints a nudge that names nothing (measured with epic-review-due pre-fix).
@@ -187,8 +187,8 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 		fmt.Fprintf(out, "%s  ← %s\n", row, strings.Join(it.BlockedBy, ", "))
 	}
 	// The same split as sync's nudge (revisitLine): the task counts (plus the
-	// repo review clock) on the `revisit:` line, the box counts on their own
-	// `boxes:` line — what `furrow revisit --boxes` lists. brief's lines carry
+	// repo review clock) on the `revisit:` line, the epic counts on their own
+	// `epics:` line — what `furrow revisit --epics` lists. brief's lines carry
 	// no command pointer; sync's do. dep-done is left off the line for
 	// revisitLine's reason.
 	fmt.Fprintf(out, "revisit: %d stale", len(b.Revisit.Stale))
@@ -199,7 +199,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 		fmt.Fprintf(out, ", %d unreviewed", n)
 	}
 	fmt.Fprintln(out)
-	if l := boxCountsLine(b.Revisit); l != "" {
+	if l := epicCountsLine(b.Revisit); l != "" {
 		fmt.Fprintln(out, l)
 	}
 	fmt.Fprintf(out, "drafts: %d\n", b.Drafts)
