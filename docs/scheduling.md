@@ -136,13 +136,13 @@ what you want for a housekeeping task.
 per-repo review clock, and `furrow sync` / `furrow brief` surface the repos
 whose clock has lapsed (`unreviewed`). The same launchd pattern as Recipe 2 —
 its `FURROW_DIR` export, a weekly `StartCalendarInterval` — schedules the nudge;
-point the script at `furrow brief --json | jq -c '.revisit | .unreviewed // [], .epic_review_due // []'` and post
+point the script at `furrow brief --json | jq -c '.revisit | .unreviewed // [], .["epic-review-due"] // []'` and post
 the digest, then `furrow review <repo>` after the review to reset the clock.
 
 The box signals and the repo clock ride on the summary `sync` and `brief`
 return; `furrow revisit --boxes` lists the flagged boxes (README → *Command
 notes*, `revisit`). A STANDING box's review runs on the same clock: `furrow review
-<epic-ref>` stamps it, and `epic_review_due` fires when that review lapses —
+<epic-ref>` stamps it, and `epic-review-due` fires when that review lapses —
 fold the boxes into the same weekly ritual as the repos.
 
 ## Recipe 5 — a due-date digest
@@ -167,7 +167,7 @@ set -o pipefail   # or the pipe swallows lint's exit code (see below)
 
 Note the exit code: both codes are warnings, so `lint` exits 0 and the job only
 prints. A board that wants the job to FAIL while anything is overdue sets
-`[lint.severity]` `due-overdue = "error"`: `lint` then exits 2 every day until
+`[lint.severity]` `due-overdue = "error"`: `lint` then exits 1 every day until
 the promise is kept or pushed (`furrow set <id> --due +1d`). A POSIX pipeline
 reports only its LAST command's status, so without the `set -o pipefail` above
 the `jq` succeeds and that failure never surfaces.

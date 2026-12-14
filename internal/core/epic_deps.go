@@ -48,7 +48,7 @@ func EpicDependsOn(epics []Epic, from, to string) bool {
 //     a half-merged hand edit, not history.
 //   - epic-dep-cycle   (error) boxes waiting on each other. Prevented at
 //     mutation time (EpicAddDeps refuses the closing edge), so like dep-cycle
-//     this is the git-merge backstop; a cycle makes epic_dep_done unreachable
+//     this is the git-merge backstop; a cycle makes epic-dep-done unreachable
 //     for every box in it — silent starvation, hence an error.
 //   - epic-dep-open    (warn)  an ACTIVE epic still waiting on an open box.
 //     Deliberately a warning, never a gate: `epic activate` already said this

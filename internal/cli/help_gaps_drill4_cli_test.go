@@ -100,8 +100,8 @@ func TestLintHelpNamesTheJSONShape(t *testing.T) {
 	}
 	// The harness captures the envelope as the structured error the binary
 	// prints to stderr; stdout must still be the whole array.
-	if fe == nil || exitOf(fe) != 2 || overdue != 1 {
-		t.Errorf("error %+v, %d due-overdue finding(s) — want exit 2 and one finding in the stdout array", fe, overdue)
+	if fe == nil || exitOf(fe) != 1 || fe.Kind != "lint-errors" || overdue != 1 {
+		t.Errorf("error %+v, %d due-overdue finding(s) — want exit 1 (lint-errors) and one finding in the stdout array", fe, overdue)
 	}
 	if help, _ := run(t, "lint", "--help"); !strings.Contains(help, "ONE top-level array of {severity, code, id, message}") {
 		t.Errorf("lint --help does not name the --json shape")

@@ -16,7 +16,7 @@ import (
 // the JSON spells them, in one order (boxCountsLine, shared by sync and brief,
 // is the one line built from it). EVERY epic key the summary counts must appear here:
 // Empty() gates the nudges that print these, so a key counted but not rendered
-// prints a nudge that names nothing (measured with epic_review_due pre-fix).
+// prints a nudge that names nothing (measured with epic-review-due pre-fix).
 // Two renderers carried the list, one without that warning (t-3tq4).
 func epicRevisitCounts(sum app.RevisitSummary) []struct {
 	label string
@@ -26,8 +26,8 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 		label string
 		ids   []string
 	}{
-		{"epic_all_done", sum.EpicAllDone}, {"epic_stuck", sum.EpicStuck}, {"epic_stale", sum.EpicStale},
-		{"epic_dep_done", sum.EpicDepDone}, {"epic_review_due", sum.EpicReviewDue},
+		{"epic-all-done", sum.EpicAllDone}, {"epic-stuck", sum.EpicStuck}, {"epic-stale", sum.EpicStale},
+		{"epic-dep-done", sum.EpicDepDone}, {"epic-review-due", sum.EpicReviewDue},
 	}
 }
 
@@ -189,9 +189,12 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// The same split as sync's nudge (revisitLine): the task counts (plus the
 	// repo review clock) on the `revisit:` line, the box counts on their own
 	// `boxes:` line — what `furrow revisit --boxes` lists. brief's lines carry
-	// no command pointer; sync's do. dep_done is left off the line for
+	// no command pointer; sync's do. dep-done is left off the line for
 	// revisitLine's reason.
 	fmt.Fprintf(out, "revisit: %d stale", len(b.Revisit.Stale))
+	if note := staleWaitingNote("", b.Revisit); note != "" {
+		fmt.Fprintf(out, " (%s)", note)
+	}
 	if n := len(b.Revisit.Unreviewed); n > 0 {
 		fmt.Fprintf(out, ", %d unreviewed", n)
 	}

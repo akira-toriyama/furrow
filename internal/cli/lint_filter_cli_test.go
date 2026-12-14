@@ -67,15 +67,15 @@ func TestCLILintCodeAndExcludeFilter(t *testing.T) {
 }
 
 // TestCLILintSeverityDrivesExit is the load-bearing spec: the filter drives the
-// exit code. A real error (label-required) makes lint exit 2; excluding that code
+// exit code. A real error (label-required) makes lint exit 1; excluding that code
 // — or asking only for warnings — leaves no error in the reported set, so exit 0.
 func TestCLILintSeverityDrivesExit(t *testing.T) {
 	initStore(t)
 	addTask(t, "no labels here")                  // add BEFORE requiring labels (add would reject it otherwise)
 	writeConfig(t, "[labels]\nrequired = true\n") // now the label-less task is a label-required ERROR
 
-	if _, code := lintProblems(t, "--severity", "error"); code != int(core.CodeValidation) {
-		t.Fatalf("an error present -> exit 2, got %d", code)
+	if _, code := lintProblems(t, "--severity", "error"); code != int(core.CodeUnhealthy) {
+		t.Fatalf("an error present -> exit 1, got %d", code)
 	}
 	ps, code := lintProblems(t, "--exclude-code", "label-required")
 	if code != int(core.CodeOK) {
@@ -99,8 +99,8 @@ func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
 	writeConfig(t, "[labels]\nrequired = true\n")
 
 	ps, code := lintProblems(t)
-	if code != int(core.CodeValidation) {
-		t.Fatalf("an error present -> exit 2, got %d", code)
+	if code != int(core.CodeUnhealthy) {
+		t.Fatalf("an error present -> exit 1, got %d", code)
 	}
 	found := false
 	for _, p := range ps {

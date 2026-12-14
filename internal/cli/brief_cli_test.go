@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCLIBriefJSONShape(t *testing.T) {
@@ -50,12 +51,12 @@ func TestCLIBriefJSONShape(t *testing.T) {
 		t.Errorf("drafts = %d, want 1", b.Drafts)
 	}
 	// Sync's revisit shape: the key is present, its lists omitted when empty
-	// (nothing here has a done dep, so dep_done must not appear as null or []).
+	// (nothing here has a done dep, so dep-done must not appear as null or []).
 	if b.Revisit == nil {
 		t.Errorf("revisit summary must be present in brief:\n%s", out)
 	}
-	if _, ok := b.Revisit["dep_done"]; ok {
-		t.Errorf("an empty dep_done must be omitted, not emitted:\n%s", out)
+	if _, ok := b.Revisit["dep-done"]; ok {
+		t.Errorf("an empty dep-done must be omitted, not emitted:\n%s", out)
 	}
 }
 
@@ -90,11 +91,11 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 	mustRun(t, "done", dep)
 	user := addTask(t, "needs the dep", "--lane", "ready", "-r", "o/r", "--dep", dep)
 	out = mustRun(t, "brief")
-	if !strings.Contains(out, "revisit: 0 stale\n") || strings.Contains(out, "dep_done") {
+	if !strings.Contains(out, "revisit: 0 stale\n") || strings.Contains(out, "dep-done") {
 		t.Errorf("human brief's revisit line must count stale only:\n%s", out)
 	}
-	if jout := mustRun(t, "--json", "brief"); !strings.Contains(jout, `"dep_done"`) || !strings.Contains(jout, user) {
-		t.Errorf("brief --json must keep revisit.dep_done:\n%s", jout)
+	if jout := mustRun(t, "--json", "brief"); !strings.Contains(jout, `"dep-done"`) || !strings.Contains(jout, user) {
+		t.Errorf("brief --json must keep revisit.dep-done:\n%s", jout)
 	}
 }
 
@@ -261,5 +262,52 @@ func TestCLIBriefBlockedBandNamesItsScope(t *testing.T) {
 	}
 	if b.BlockedTotal != 1 {
 		t.Errorf("blocked_total = %d, want 1 (the backlog row; the icebox one is terminal)", b.BlockedTotal)
+	}
+}
+
+// The revisit line's stale count leaves out the open members of an epic
+// waiting its turn, and `furrow revisit` lists them: the line says how many it
+// left out, so the two numbers add up. A session had compared `36 stale` on
+// the line with 89 in the read and could not tell which was wrong (t-fy67).
+func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
+	initStore(t)
+	var box struct {
+		ID     string `json:"id"`
+		Active bool   `json:"active"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn", "--repo", "o/r")), &box); err != nil {
+		t.Fatal(err)
+	}
+	if box.Active {
+		t.Fatalf("this test needs an epic that is open and not active, got %+v", box)
+	}
+	addTask(t, "member of the waiting box", "--lane", "ready", "-r", "o/r", "-e", box.ID)
+	addTask(t, "on its own", "--lane", "ready", "-r", "o/r", "-e", "")
+
+	testClock = shiftedClock{400 * 24 * time.Hour}
+	t.Cleanup(func() { testClock = nil })
+
+	const line = "revisit: 1 stale (1 more in epics waiting their turn)\n"
+	if out := mustRun(t, "brief"); !strings.Contains(out, line) {
+		t.Errorf("brief should carry %q:\n%s", line, out)
+	}
+	var rows []struct {
+		Revisit []struct {
+			Code string `json:"code"`
+		} `json:"revisit"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "revisit")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	stale := 0
+	for _, r := range rows {
+		for _, s := range r.Revisit {
+			if s.Code == "stale" {
+				stale++
+			}
+		}
+	}
+	if stale != 2 {
+		t.Errorf("revisit lists %d stale task(s), want the line's 1 + 1", stale)
 	}
 }

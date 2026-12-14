@@ -25,8 +25,8 @@ func TestCLILintSeverityOverride(t *testing.T) {
 	if out, code := run(t, "config", "set", "lint.severity.due-overdue", "error"); code != 0 {
 		t.Fatalf("config set lint.severity.due-overdue error: exit %d\n%s", code, out)
 	}
-	if ps, code := lintProblems(t); code != 2 {
-		t.Fatalf("lint after the promotion = exit %d, want 2: %+v", code, ps)
+	if ps, code := lintProblems(t); code != 1 {
+		t.Fatalf("lint after the promotion = exit %d, want 1: %+v", code, ps)
 	}
 
 	if out, code := run(t, "config", "set", "lint.severity.due-overdue", "warn"); code != 0 {

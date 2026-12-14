@@ -431,8 +431,8 @@ func TestRevisitSummaryOmitsEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "dep_done") || !strings.Contains(string(data), `"stale":["t-1"]`) {
-		t.Errorf("summary JSON = %s; want dep_done omitted and stale kept", data)
+	if strings.Contains(string(data), "dep-done") || !strings.Contains(string(data), `"stale":["t-1"]`) {
+		t.Errorf("summary JSON = %s; want dep-done omitted and stale kept", data)
 	}
 	if data, _ := json.Marshal(RevisitSummary{}); string(data) != "{}" {
 		t.Errorf("an empty summary = %s; want {}", data)

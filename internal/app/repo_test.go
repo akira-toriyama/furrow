@@ -171,7 +171,7 @@ func TestListNextFilterByRepoAndDrafts(t *testing.T) {
 	}
 }
 
-// Revisit surfaces open drafts (no_repo) regardless of the board scope or a
+// Revisit surfaces open drafts (no-repo) regardless of the board scope or a
 // repo filter; repo-attached tasks still honor the scope.
 func TestRevisitSurfacesDraftsRegardlessOfScope(t *testing.T) {
 	a := newApp()
@@ -192,7 +192,7 @@ func TestRevisitSurfacesDraftsRegardlessOfScope(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("draft should carry the no_repo reason, got %+v", items[0].Reasons)
+		t.Errorf("draft should carry the no-repo reason, got %+v", items[0].Reasons)
 	}
 
 	// A repo filter keeps drafts visible too (the -r hidden-drafts hint is a

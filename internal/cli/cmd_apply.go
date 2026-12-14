@@ -40,9 +40,11 @@ func newApplyCmd() *cobra.Command {
 			"names why in `kept` (task-terminal | target-before-open-lane | target-parked),\n" +
 			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
 			"state, not a failure: exit 0.\n\n" +
-			"Validation is non-blocking: an unknown id or lane is reported per-directive (and\n" +
-			"sets a non-zero exit) while the valid directives still apply. --json prints the\n" +
-			"full per-directive report to stdout.\n\n" +
+			"Validation is non-blocking: an unknown id or lane is reported per-directive\n" +
+			"while the valid directives still apply. A run with a failed directive exits\n" +
+			"1 with kind apply-failed, whatever the reasons were; each outcome keeps its\n" +
+			"own `error` and `code`. --json prints the full per-directive report to\n" +
+			"stdout. Any other non-zero exit is an apply that did not get to report.\n\n" +
 			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
 			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
 			"`would annotate`, `no change`, `error`) — the local gate before\n" +
@@ -84,11 +86,14 @@ func newApplyCmd() *cobra.Command {
 				openLane = app.DefaultOpenLane
 			}
 			printApplyResult(a, res, openLane)
-			if code := res.WorstCode(); code != int(core.CodeOK) {
+			if res.WorstCode() != int(core.CodeOK) {
 				// Non-blocking by contract: stdout already carries the full report.
 				// sync-task-status.yml tells this exit from a report-less failure
 				// by that report, and comments and warns on a job it keeps green.
-				return &core.Error{Code: core.Code(code), Kind: core.KindForCode(core.Code(code)), Msg: applyErrorSummary(res)}
+				// One exit and one kind whatever the reasons were: a missing id
+				// was exit 1 and an unknown lane exit 2, so a mixed footer took
+				// the worse number and read as bad usage of apply itself.
+				return &core.Error{Code: core.CodeUnhealthy, Kind: core.KindApplyFailed, Msg: applyErrorSummary(res)}
 			}
 			return nil
 		},

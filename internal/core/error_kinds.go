@@ -30,14 +30,16 @@ const (
 	KindValidation = "validation" // bad usage or invalid input — fix the args, do not retry (exit 2)
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
+	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
 	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was read or written — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
-	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` found problems (exit 1, shared with not-found)
+	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
 	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several boxes; candidates carries them
 	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no box
 	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command
 	KindGitMissing            = "git-missing"             // git itself is not on PATH
+	KindLintErrors            = "lint-errors"             // `furrow lint` ran and found errors; stdout lists them (exit 1)
 	KindNoGitRepo             = "no-git-repo"             // the board dir is not inside a git repository
 	KindQueryParse            = "query-parse"             // -q query failed to parse
 	KindQueryType             = "query-type"              // -q term used a value form the field does not take
@@ -72,6 +74,7 @@ var errorKinds = map[string]bool{
 	KindValidation: true,
 	KindInternal:   true,
 
+	KindApplyFailed:           true,
 	KindBoardBusy:             true,
 	KindBodyConflictMarker:    true,
 	KindDoctorUnhealthy:       true,
@@ -80,6 +83,7 @@ var errorKinds = map[string]bool{
 	KindEpicNotFound:          true,
 	KindGitFailed:             true,
 	KindGitMissing:            true,
+	KindLintErrors:            true,
 	KindNoGitRepo:             true,
 	KindQueryParse:            true,
 	KindQueryType:             true,

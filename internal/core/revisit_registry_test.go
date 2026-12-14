@@ -19,7 +19,7 @@ func TestRevisitCodeListMatchesConstants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`(?m)^\tRevisit[A-Za-z]+\s+= "([a-z_]+)"`)
+	re := regexp.MustCompile(`(?m)^\tRevisit[A-Za-z]+\s+= "([a-z-]+)"`)
 	var declared []string
 	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
 		declared = append(declared, m[1])

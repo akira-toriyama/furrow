@@ -548,7 +548,7 @@ func newBriefCmd() *cobra.Command {
 			"blocked_by (started or queued work that plain `next` deliberately hides),\n" +
 			"beside blocked_total, the same count over every OPEN lane, so the band's\n" +
 			"own lane filter never reads as \"nothing on this board is stuck\";\n" +
-			"`revisit` = the summary sync reports ({dep_done, stale, …} id arrays; the\n" +
+			"`revisit` = the summary sync reports ({dep-done, stale, …} id arrays; the\n" +
 			"human line counts stale only);\n" +
 			"`drafts` = the repo-less count, board-wide by definition (a draft has no\n" +
 			"repo, so no scope can own it); `lint` = sync's error-count ride-along\n" +
@@ -611,7 +611,7 @@ func newRevisitCmd() *cobra.Command {
 			"`next`. An open task surfaces when it is a draft (no repo), an estimate is unset\n" +
 			"(value/effort), it has gone stale (no update within [revisit].stale_days),\n" +
 			"or a dependency is already done. Every row ends `← code: detail` (several\n" +
-			"signals joined by `; `) — `dep_done: dep t-xxxx is done` names the ONE dep\n" +
+			"signals joined by `; `) — `dep-done: dep t-xxxx is done` names the ONE dep\n" +
 			"that closed, not all of them; the task may still be blocked. --json/--ndjson\n" +
 			"attach the same reasons per task as a `revisit` array so an agent can fix\n" +
 			"them with the setters (repo/value/effort/dep); this command never mutates.\n" +
@@ -621,31 +621,32 @@ func newRevisitCmd() *cobra.Command {
 			"A terminal lane is out of this read: finished or parked work has nothing\n" +
 			"to re-weigh. A parked lane the board names in [revisit].watch_lanes is\n" +
 			"the exception, watched for the two signals that say a wait may be over:\n" +
-			"dep_done, and stale unless the wait has a clock of its own — a due still\n" +
+			"dep-done, and stale unless the wait has a clock of its own — a due still\n" +
 			"ahead in a lane [due] tracks, or a dependency this read still reads (one\n" +
 			"frozen in a lane it does not watch never reports back, so it holds\n" +
 			"nothing back). Answer a stale one with `furrow note <id> \"still\n" +
 			"waiting\"`: `updated` advances, stale stays off until the next window,\n" +
-			"and the body keeps the record. dep_done stays, as on an open task, until\n" +
+			"and the body keeps the record. dep-done stays, as on an open task, until\n" +
 			"the task leaves the lane or the edge is pruned (`furrow tidy\n" +
 			"--done-deps`). `furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
 			"--boxes lists the EPICS with a signal instead — the five box codes\n" +
-			"(epic_all_done, epic_stuck, epic_stale, epic_dep_done, epic_review_due)\n" +
+			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done, epic-review-due)\n" +
 			"that `sync` and `brief` count — one row per box ending the same\n" +
 			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
 			"`revisit` array (an array of boxes, never mixed with task rows: the two\n" +
-			"are different entities). It honors -r, -n and --stale-days (epic_stale)\n" +
+			"are different entities). It honors -r, -n and --stale-days (epic-stale)\n" +
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
-			"The two member signals name a state someone can act on. epic_all_done:\n" +
+			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the box is active — ask\n" +
-			"for the close. epic_stuck: a box `next` reads (open, and active or pinned)\n" +
+			"for the close. epic-stuck: a box `next` reads (open, and active or pinned)\n" +
 			"holds unfinished members and hands out none — open members with none\n" +
 			"actionable, or no open member while some sit parked outside the done lane.\n" +
 			"It is the `stuck` flag epic ls / epic show / ls --tree / brief print. A box\n" +
 			"that is neither stays quiet: one waiting its turn (open, not active, not\n" +
 			"pinned) is supposed to hold unstarted work, and for the same reason its\n" +
 			"open members are left out of the stale count `sync` and `brief` report\n" +
-			"(this read and `-q is:stale` still list them; a member in a\n" +
+			"(their line says how many it left out — `N more in epics waiting their\n" +
+			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its box is doing — it\n" +
 			"waits on something outside the box). A standing box raises neither\n" +
 			"signal, nor does a box whose remaining members are parked with a due\n" +

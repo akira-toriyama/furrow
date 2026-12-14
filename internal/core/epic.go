@@ -92,7 +92,7 @@ type Epic struct {
 	// dep, which gates `furrow next`. Nothing here is ever gated: `epic activate`
 	// WARNS about a still-open dependency and proceeds (furrow never chooses, and
 	// never refuses, which box a human opens), a dep on a CLOSED epic is simply a
-	// satisfied one, and revisit's epic_dep_done says "every box this one waited
+	// satisfied one, and revisit's epic-dep-done says "every box this one waited
 	// on is closed — its turn" without acting on it. Parallelism needs no
 	// feature: two epics with the same dep are two branches of the graph.
 	Deps []string `json:"deps"`
@@ -100,11 +100,11 @@ type Epic struct {
 	// Standing declares a PERMANENT box (schema v7): one whose goal is to sit
 	// there — an inbox-like channel (a mandate box), a parking lot. Its whole
 	// effect is to silence the lifecycle nags that assume a box is meant to
-	// finish: revisit's epic_all_done (every deposit consumed is this box's
-	// HEALTHY state, not "consider closing"), epic_dep_done (an always-on box
-	// has no "turn to open"), and epic_stuck (handing out nothing while
+	// finish: revisit's epic-all-done (every deposit consumed is this box's
+	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on box
+	// has no "turn to open"), and epic-stuck (handing out nothing while
 	// deposits await triage or sit parked is an inbox's OTHER resting state). The review
-	// cadence (epic_review_due) is its replacement signal, and furrow still
+	// cadence (epic-review-due) is its replacement signal, and furrow still
 	// never auto-closes anything.
 	// Which boxes get the flag is an operating convention (the operator's
 	// reserved-epics doc), not furrow's: furrow stays name-independent.
@@ -126,7 +126,7 @@ type Epic struct {
 	// bumping Updated would wrongly reset staleness). It exists for the STANDING
 	// box: exempted from the finish-shaped nags, such a box is where a task's
 	// premise quietly rots (a ready task whose tool was removed weeks ago), so
-	// revisit's epic_review_due fires when a standing box's last review is older
+	// revisit's epic-review-due fires when a standing box's last review is older
 	// than [review].stale_after_days — the same single clock the per-repo review
 	// nudge reads, never a second one. Like that nudge, nil (never reviewed)
 	// stays QUIET: the cadence is opted into by the first review. omitempty, so
