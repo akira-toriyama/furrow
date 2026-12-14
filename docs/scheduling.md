@@ -18,9 +18,8 @@ otherwise, so make the store explicit. Two clean options:
   absolute path (furrow does not expand `~`); it works from any cwd. Best for a
   central board, whatever number of repos it backs. It declares no repo scope,
   so the board's own `default_repo`, if set, still narrows the filtering reads
-  (same README section) and the `archive` sweep (`furrow archive --help`); `-r ''`
-  (in a plist, the one argument `--repo=`) widens such a command back to the
-  whole board.
+  (same README section) and the `archive` sweep (`furrow archive --help`);
+  `--all-repos` widens such a command back to the whole board.
 - **`WorkingDirectory=/abs/path/to/repo`** — run "inside" a repo whose store (or
   pointer, or enclosing board scope) discovery then finds normally.
 
@@ -150,7 +149,7 @@ fold the boxes into the same weekly ritual as the repos.
 
 A task can carry a **due** stamp (`furrow add --due` / `furrow set --due`), but
 nothing fires at the promised instant. `furrow brief` LEADS with it and
-`furrow lint` finds it (`due-overdue` an error, `due-today` a warning — the
+`furrow lint` finds it (`due-overdue` and `due-today`, both warnings — the
 codes: [glossary.md](glossary.md) → *due*). **Both are board-wide**: `lint` has
 no repo filter, and brief's band drops every AUTOMATIC narrowing (`furrow brief
 --help`), so a digest built on either sees the whole promise whichever repo you
@@ -166,12 +165,12 @@ set -o pipefail   # or the pipe swallows lint's exit code (see below)
   jq -r '.[] | "\(.severity)\t\(.id)\t\(.message)"'
 ```
 
-Note the exit code: `lint` exits non-zero while anything is overdue, so under
-`set -e` the job "fails" every day until the promise is kept or pushed (`furrow
-set <id> --due +1d`). That is the intended pressure — but a POSIX pipeline
+Note the exit code: both codes are warnings, so `lint` exits 0 and the job only
+prints. A board that wants the job to FAIL while anything is overdue sets
+`[lint.severity]` `due-overdue = "error"`: `lint` then exits 2 every day until
+the promise is kept or pushed (`furrow set <id> --due +1d`). A POSIX pipeline
 reports only its LAST command's status, so without the `set -o pipefail` above
-the `jq` succeeds and the failure never surfaces. Add `|| true` instead if the
-job does something else afterwards.
+the `jq` succeeds and that failure never surfaces.
 
 ## Not this
 

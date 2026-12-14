@@ -74,7 +74,7 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	mustRun(t, "epic", "activate", focus)
 	in := addTask(t, "in focus", "-e", focus, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
 	outside := addTask(t, "outside", "-e", other, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
-	out := mustRun(t, "--json", "brief", "-r", "")
+	out := mustRun(t, "--json", "brief", "--all-repos")
 	var b struct {
 		Due struct {
 			Overdue []struct {
@@ -93,7 +93,7 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	if got[in] != "" || got[outside] != "box "+other {
 		t.Errorf("outside_next = %v; want nothing for %s and \"box %s\" for %s", got, in, other, outside)
 	}
-	if human := mustRun(t, "brief", "-r", ""); !strings.Contains(human, "outside next: box "+other) {
+	if human := mustRun(t, "brief", "--all-repos"); !strings.Contains(human, "outside next: box "+other) {
 		t.Errorf("the human tag still prints:\n%s", human)
 	}
 }

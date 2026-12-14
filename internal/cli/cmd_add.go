@@ -64,8 +64,8 @@ func newAddCmd() *cobra.Command {
 			"never a task whose body is the path.\n\n" +
 			"An out-of-range --value/--effort clamps to 1..5 with a stderr note. An\n" +
 			"-e/--epic miss is exit 2 (epic-not-found, with the boxes in candidates\n" +
-			"when the board has any). Leaving a task unfiled is legal here, but an\n" +
-			"open unfiled task is lint's epic-required error once the board has a box.\n\n" +
+			"when the board has any). Leaving a task unfiled is legal; a board that\n" +
+			"sets [lint].epic_required gets lint's epic-required error for an open one.\n\n" +
 			"--due promises the task for an instant: `2026-08-04` (that WHOLE day — it\n" +
 			"binds 23:59:59 in the board's calendar, so the day never starts out\n" +
 			"overdue), `2026-08-04T10:30`, an RFC3339 instant, or a signed offset such\n" +

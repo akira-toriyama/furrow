@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -15,21 +16,23 @@ import (
 // (a pointer's or central board's DefaultRepo, honored when AutoFilter is on)
 // comes back as scope; an explicit -r X replaces it with repo (X resolved
 // strictly — a full owner/repo, or a short name matching exactly one repo
-// known to the board), and -r "" means the whole board. At most one of the
-// two is set.
+// known to the board), and --all-repos lifts it: the whole board, both empty.
+// At most one of the two is set. (An empty -r and -r beside --all-repos never
+// reach here: repoFlagsErr refuses them.)
 func repoScope(cmd *cobra.Command, a *app.App, flagRepo string) (scope, repo string, err error) {
+	if allRepos(cmd) {
+		return "", "", nil
+	}
+	if cmd.Flags().Changed("repo") {
+		if repo, err = a.ResolveRepo(flagRepo); err != nil {
+			return "", "", err
+		}
+		return "", repo, nil
+	}
 	if a.DefaultRepo != "" && a.AutoFilter {
 		scope = a.DefaultRepo
 	}
-	if cmd.Flags().Changed("repo") {
-		scope = ""
-		if flagRepo != "" {
-			if repo, err = a.ResolveRepo(flagRepo); err != nil {
-				return "", "", err
-			}
-		}
-	}
-	return scope, repo, nil
+	return scope, "", nil
 }
 
 // scopedQuery resolves the board scope and the repo/epic filters for a read;
@@ -60,8 +63,9 @@ func scopedQuery(cmd *cobra.Command, a *app.App, flagLabel, flagRepo, flagEpic s
 // labelDidYouMean applies the -l did-you-mean guard after an empty result: an
 // explicit tag filter that matched nothing, where the tag uniquely names a
 // repo that has tasks, exits 2 with the repo in candidates (the caller almost
-// certainly wanted -r). It never fires alongside an explicit -r or --drafts,
-// and a tag with >0 matches is unaffected. g is the App, or the SearchRun of
+// certainly wanted -r). It never fires alongside an explicit -r or --drafts
+// (under --all-repos it does: the caller named no repo), and a tag with >0
+// matches is unaffected. g is the App, or the SearchRun of
 // a search, whose run may still be loading on another goroutine.
 func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) error {
 	if n > 0 || o.Label == "" || o.Drafts || cmd.Flags().Changed("repo") {
@@ -163,7 +167,7 @@ func hiddenByFocus(a *app.App, o app.QueryOpts) int {
 // the filter came from an explicit -r or from the board's auto scope. count
 // re-runs the same query with the repo filters swapped for drafts-only;
 // stdout stays pure data. remedy names the command-appropriate escape hatch
-// (`furrow ls --drafts` where the flag exists, `-r ""` where it does not), so
+// (`furrow ls --drafts` where the flag exists, --all-repos where it does not), so
 // the hint never advertises a flag the command would reject.
 func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, error), remedy string) {
 	if o.Drafts || (o.Repo == "" && o.ScopeRepo == "") {
@@ -173,6 +177,51 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 	d.Repo, d.ScopeRepo, d.Drafts, d.Limit = "", "", true, 0
 	if hidden, err := count(d); err == nil && len(hidden) > 0 {
 		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", len(hidden), remedy)
+	}
+}
+
+// hintRepoScope prints `ls`'s two notes on what the repo scope hid, so that a
+// scoped listing is not read as the board's (t-kr1g; a session read a scoped
+// `ls -q` zero as "the board has no record", and found the task by grepping
+// .furrow/bodies). First the drafts, in hintHiddenDrafts's words, and then the
+// tasks that belong to other repos, in the search note's words. Both counts
+// come from one read of the same query with the scope lifted — what
+// --all-repos adds — so every other filter rides along and -n does not skew
+// them. It is quiet under --drafts and on an unscoped read, and a failed
+// count prints nothing: the notes are advisory, and the read already
+// succeeded.
+func hintRepoScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	if o.Drafts || repo == "" {
+		return
+	}
+	w := o
+	w.Repo, w.ScopeRepo, w.Limit = "", "", 0
+	whole, err := list(w)
+	if err != nil {
+		return
+	}
+	drafts, outside := 0, 0
+	for i := range whole {
+		switch rs := whole[i].Repos; {
+		case len(rs) == 0:
+			drafts++
+		case !slices.Contains(rs, repo):
+			outside++
+		}
+	}
+	if drafts > 0 {
+		fmt.Fprintf(errOut, "note: %d draft(s) hidden — furrow ls --drafts\n", drafts)
+	}
+	if outside > 0 {
+		what := "task(s)"
+		if o.Archived {
+			what = "archived task(s)"
+		}
+		fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow ls ... --all-repos\n", outside, what, repo)
 	}
 }
 
@@ -231,7 +280,8 @@ func uncappedCount(shown, limit int, recount func() (int, error)) func() (int, e
 
 // hintSearchOutsideScope counts the tasks the repo scope hid from a search,
 // drafts excepted: a draft has no repo, and hintHiddenDrafts counts it. Every
-// other filter rides along, so the count is what -r "" adds beyond the drafts.
+// other filter rides along, so the count is what --all-repos adds beyond the
+// drafts.
 // scoped is the read's uncapped hit count.
 func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (int, error)) {
 	repo := o.Repo
@@ -265,7 +315,7 @@ func hintSearchOutsideScope(run *app.SearchRun, o app.QueryOpts, scoped func() (
 	if o.Archived {
 		what = "archived task(s)"
 	}
-	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow search ... -r ''\n", n, what, repo)
+	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow search ... --all-repos\n", n, what, repo)
 }
 
 // otherStores is a search's count of its hits in the other task store (the
@@ -303,9 +353,9 @@ func (s *otherStores) wait() {
 func hintSearchOtherStores(s *otherStores) {
 	if n, err := s.tasks.get(); err == nil && n > 0 {
 		if s.archived {
-			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... -r '' without --archived\n", n)
+			fmt.Fprintf(errOut, "note: %d task(s) on the hot board also match — furrow search ... --all-repos without --archived\n", n)
 		} else {
-			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... -r '' --archived\n", n)
+			fmt.Fprintf(errOut, "note: %d archived task(s) also match — furrow search ... --all-repos --archived\n", n)
 		}
 	}
 	if s.epics == nil {
@@ -316,7 +366,7 @@ func hintSearchOtherStores(s *otherStores) {
 		if s.archived {
 			without = " without --archived" // epic search has no such flag
 		}
-		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... -r ''%s\n", n, without)
+		fmt.Fprintf(errOut, "note: %d epic(s) also match — furrow epic search ... --all-repos%s\n", n, without)
 	}
 }
 
@@ -329,7 +379,7 @@ func startEpicSearchTasks(run *app.SearchRun, label string) *count {
 
 func hintEpicSearchTasks(tasks *count) {
 	if n, err := tasks.get(); err == nil && n > 0 {
-		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... -r ''\n", n)
+		fmt.Fprintf(errOut, "note: %d task(s) also match — furrow search ... --all-repos\n", n)
 	}
 }
 

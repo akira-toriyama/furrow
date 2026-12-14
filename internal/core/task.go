@@ -340,7 +340,7 @@ type Task struct {
 	// A pointer, and omitempty rather than the explicit null Closed/Reviewed write:
 	// a due date is the rare exception, so a dateless task's shard keeps its exact
 	// pre-v8 bytes and no board rewrites on upgrade. lint reads it board-wide
-	// (due-overdue is an ERROR) and brief leads with it, which is why v8 is a bump
+	// (due-overdue) and brief leads with it, which is why v8 is a bump
 	// and not a preserved-but-ignored field. It lives at the END of the struct per
 	// the shard-shape rule.
 	Due *time.Time `json:"due,omitempty"`

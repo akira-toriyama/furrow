@@ -53,7 +53,7 @@ func firstOf(vs []string) string {
 // box is what a read scopes to; an OR over several is -q's job, and the
 // refusal names that spelling where the command has -q. Where it has none
 // (brief, epic ls, epic search) a -q remedy is exit 2 again, so a repeated -r
-// names -r "" instead.
+// names --all-repos instead.
 func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier string) error {
 	if len(vals) <= 1 {
 		return nil
@@ -63,7 +63,7 @@ func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier
 	case cmd.Flags().Lookup("query") != nil:
 		remedy = fmt.Sprintf("; for an OR over several use -q '%s:%s'", qualifier, strings.Join(vals, ","))
 	case name == "repo":
-		remedy = "; -r '' reads the whole board"
+		remedy = "; --all-repos reads the whole board"
 	}
 	return core.Validationf("", "-%s given %d times — a read scopes to one %s%s", short, len(vals), name, remedy)
 }
@@ -104,7 +104,8 @@ func wantUsage(name, usage string) filterFlag { return filterFlag{name: name, us
 const (
 	usageLane     = "filter by lane (OR; comma-separated or repeated --lane, e.g. --lane inbox,backlog or --lane inbox --lane backlog)"
 	usageLabel    = "filter by label (OR; comma-separated or repeated -l, e.g. -l bug,urgent or -l bug -l urgent); a pure tag that ANDs with the board scope"
-	usageRepo     = "filter by repo (owner/repo or a unique short name; '' = whole board)"
+	usageRepo     = "filter by repo (owner/repo or a unique short name) instead of the board's repo scope"
+	usageAllRepos = "lift the board's repo scope: the whole board"
 	usageEpic     = "only that epic's members (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
 	usageEpics    = "read only this epic (id, unique id prefix, or unique title substring); repeat -e to read several"
 	usageLimit    = "max rows (0 = all)"
@@ -131,8 +132,12 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 		case "label":
 			cmd.Flags().StringArrayVarP(&f.label, "label", "l", nil, use(usageLabel))
 		case "repo":
+			// -r narrows to one repo and --all-repos lifts the scope: the two
+			// answers to "which repos", so one registration carries both.
 			cmd.Flags().StringArrayVarP(&f.repo, "repo", "r", nil, use(usageRepo))
+			cmd.Flags().Bool(allReposFlag, false, usageAllRepos)
 			guardSingle(cmd, "repo", "r", &f.repo, "repo")
+			guardRepoFlags(cmd)
 		case "epic":
 			cmd.Flags().StringArrayVarP(&f.epic, "epic", "e", nil, use(usageEpic))
 			guardSingle(cmd, "epic", "e", &f.epic, "epic")
@@ -179,6 +184,62 @@ func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifi
 			}
 		}
 		return singleFlag(c, name, short, *vals, qualifier)
+	}
+}
+
+// allReposFlag is the flag that lifts the board's repo scope. It belongs to
+// the --all* family, the flags that widen a read (--all-epics, --all-bodies).
+const allReposFlag = "all-repos"
+
+// allRepos reports whether cmd was run with --all-repos.
+func allRepos(cmd *cobra.Command) bool {
+	f := cmd.Flags().Lookup(allReposFlag)
+	return f != nil && f.Changed && f.Value.String() == "true"
+}
+
+// repoFlagGiven reports whether the caller said which repos the command
+// reads: -r or --all-repos.
+func repoFlagGiven(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed("repo") || allRepos(cmd)
+}
+
+// repoFlagsErr refuses the two -r spellings that name no one repo. An empty
+// -r used to mean the whole board, and a shell that drops the quotes drops
+// the argument with them, so the next word became the repo (t-kr1g):
+// --all-repos is the one spelling of that. And -r beside --all-repos asks for
+// one repo and for every repo.
+func repoFlagsErr(cmd *cobra.Command) error {
+	f := cmd.Flags().Lookup("repo")
+	if f == nil || !f.Changed {
+		return nil
+	}
+	vals := []string{f.Value.String()}
+	if s, ok := f.Value.(interface{ GetSlice() []string }); ok {
+		vals = s.GetSlice()
+	}
+	named := false
+	for _, v := range vals {
+		named = named || strings.TrimSpace(v) != ""
+	}
+	if !named {
+		return core.Validationf("", "-r was given an empty value; name a repo (owner/repo or a unique short name), or pass --all-repos for the whole board")
+	}
+	if allRepos(cmd) {
+		return core.Validationf("", "-r and --all-repos cannot be combined — -r reads one repo, --all-repos the whole board")
+	}
+	return nil
+}
+
+// guardRepoFlags chains repoFlagsErr into cmd's PreRunE.
+func guardRepoFlags(cmd *cobra.Command) {
+	prev := cmd.PreRunE
+	cmd.PreRunE = func(c *cobra.Command, args []string) error {
+		if prev != nil {
+			if err := prev(c, args); err != nil {
+				return err
+			}
+		}
+		return repoFlagsErr(c)
 	}
 }
 

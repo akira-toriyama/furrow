@@ -723,7 +723,7 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 			case "overdue":
 				// The promised instant has passed — lint's due-overdue as a filter,
 				// through the same predicate, so a query can never disagree with the
-				// error. Lane exclusions are deliberately NOT applied: `-q` filters what
+				// finding. Lane exclusions are deliberately NOT applied: `-q` filters what
 				// the caller asked for (`is:overdue --lane icebox` is a legitimate audit),
 				// and the lint rule is where the "which lanes nag" policy lives.
 				return core.DueStateOf(t, c.now, a.loc()) == core.DueOverdue

@@ -118,14 +118,14 @@ func TestCLIDueDateOnlyIsEndOfDay(t *testing.T) {
 		t.Errorf("a task due today must not be overdue:\n%s", out)
 	}
 
-	// Yesterday, on the other hand, is an ERROR — lint exits 2.
+	// Yesterday, on the other hand, is overdue — still a warn, so exit 0.
 	late := addTask(t, "promised yesterday", "--lane", "waiting", "-r", "o/r", "--due", dayOffset(t, -1))
 	out, code = run(t, "lint")
-	if code == 0 {
-		t.Fatalf("lint with an overdue task should be non-zero:\n%s", out)
+	if code != 0 {
+		t.Fatalf("lint with an overdue task should stay exit 0 (warn only), got %d:\n%s", code, out)
 	}
 	if !strings.Contains(out, "due-overdue") || !strings.Contains(out, late) {
-		t.Errorf("lint should ERROR due-overdue on %s:\n%s", late, out)
+		t.Errorf("lint should warn due-overdue on %s:\n%s", late, out)
 	}
 }
 
@@ -400,6 +400,7 @@ func TestCLILintDueCodeFiltering(t *testing.T) {
 	initStore(t)
 	addTask(t, "promised yesterday", "--lane", "waiting", "-r", "o/r", "--due", dayOffset(t, -1))
 
+	mustRun(t, "config", "set", "lint.severity.due-overdue", "error")
 	out, code := run(t, "lint", "--code", "due-overdue")
 	if code == 0 || !strings.Contains(out, "due-overdue") {
 		t.Errorf("lint --code due-overdue should report the finding (exit %d):\n%s", code, out)
@@ -463,7 +464,7 @@ func TestCLIExemptLanesAreNeverRenderedOverdue(t *testing.T) {
 		t.Errorf("show marked a task finished before its date overdue:\n%s", detail)
 	}
 	// …and lint agrees, which is the point of routing both through one policy.
-	if lint, code := run(t, "lint"); code == 0 || !strings.Contains(lint, open) || strings.Contains(lint, parked) || strings.Contains(lint, shipped) {
+	if lint, code := run(t, "lint"); code != 0 || !strings.Contains(lint, open) || strings.Contains(lint, parked) || strings.Contains(lint, shipped) {
 		t.Errorf("lint should name only the open one (exit %d):\n%s", code, lint)
 	}
 }

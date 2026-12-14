@@ -10,6 +10,8 @@ import (
 // ride-along must not count an error `furrow lint` itself exits 0 on.
 func TestLintIgnoreCodesReachesErrorCounts(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
+	// Raised to an error first, so the ignore has an error to take away.
+	a.Cfg.LintSeverity = map[string]string{"due-overdue": "error"}
 	a.Cfg.LintIgnoreCodes = []string{"due-overdue"}
 	a.Add("late", AddOpts{Lane: "ready", Due: "2026-08-01"}) //nolint:errcheck // asserted via lint below
 

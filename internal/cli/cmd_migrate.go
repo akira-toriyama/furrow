@@ -27,9 +27,10 @@ func newMigrateCmd() *cobra.Command {
 			"--epic files every imported task under one box: the same\n" +
 			"one-flag-for-the-whole-batch shape as --label. Omitted, an import inherits\n" +
 			"the scope's single active box exactly as a bare `furrow add` does, and\n" +
-			"`-e ''` imports unfiled on purpose. On a board that HAS boxes, an import\n" +
-			"that lands open tasks under none is reported as a warning here rather than\n" +
-			"surfacing later as one `furrow lint` epic-required error per task. -e resolves\n" +
+			"`-e ''` imports unfiled on purpose. On a board that requires a box\n" +
+			"([lint].epic_required), an import that lands open tasks under none is\n" +
+			"reported as a warning here rather than surfacing later as one `furrow lint`\n" +
+			"epic-required error per task. -e resolves\n" +
 			"before anything is written, so the preview fails exactly as --yes would.",
 		Example: "  furrow migrate Task.md                       # dry-run preview\n" +
 			"  furrow migrate Task.md -e \"current work\" --yes\n" +

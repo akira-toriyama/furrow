@@ -17,8 +17,9 @@ import (
 //
 // The fix is the `--label` shape carried to boxes: `-e` files every imported
 // task, a bare import inherits the scope's single active box exactly as `add`
-// does, and the outcome "open tasks under no box on a board that has boxes" is
-// a warning in BOTH arms rather than a lint error after the write.
+// does, and the outcome "open tasks under no box on a board that requires one"
+// ([lint].epic_required, since v11) is a warning in BOTH arms rather than a
+// lint error after the write.
 
 // migrateSrc writes the shared fixture: two Open tasks (a `ready` lane) plus a
 // Done archive item. The Done one is load-bearing — epic-required exempts
@@ -136,6 +137,7 @@ func TestCLIMigrateFilesUnderEpic(t *testing.T) {
 // count excludes the terminal-lane task, so it equals what lint then reports.
 func TestCLIMigrateWarnsUnfiledImport(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "lint.epic_required", "true")
 	migrateBox(t, "current work")
 	src := migrateSrc(t)
 
@@ -182,10 +184,11 @@ func TestCLIMigrateWarnsUnfiledImport(t *testing.T) {
 }
 
 // TestCLIMigrateQuietWithoutBoxes is the other side of lint's own gate: a board
-// that never declared a box has not adopted membership, so an unfiled import is
-// not a defect and must not be nagged about.
+// that has no box yet has nothing to file under — even one that requires a box
+// — so an unfiled import is not a defect and must not be nagged about.
 func TestCLIMigrateQuietWithoutBoxes(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "lint.epic_required", "true")
 	src := migrateSrc(t)
 
 	if _, warnings := migrateJSON(t, src); hasUnfiledWarning(warnings) {
@@ -205,6 +208,7 @@ func TestCLIMigrateQuietWithoutBoxes(t *testing.T) {
 // about as one — the warning states the OUTCOME, not a mistake).
 func TestCLIMigrateInheritsActiveEpic(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "lint.epic_required", "true")
 	box := migrateBox(t, "focus box")
 	if _, code := run(t, "epic", "activate", box); code != 0 {
 		t.Fatalf("epic activate exit %d", code)

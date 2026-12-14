@@ -33,6 +33,12 @@ func newLsCmd() *cobra.Command {
 			"way); with --sort, -n takes the top N of the sorted set. With no --lane, every\n" +
 			"lane is listed — done and the terminal lanes included — and the default -n\n" +
 			"is already every row: --lane, -l, -r and -q only narrow (there is no --all).\n\n" +
+			"The board's repo scope applies: in a checkout the board scopes to a repo, a\n" +
+			"bare `ls` lists that repo's tasks, -r reads another repo instead, and\n" +
+			"--all-repos reads the whole board. Stderr counts what the scope or -r hid:\n" +
+			"the drafts (`note: N draft(s) hidden`), then the tasks of other repos\n" +
+			"(`note: N task(s) outside <repo> hidden`), each under the read's other\n" +
+			"filters. So a scoped listing with neither note is the whole board's.\n\n" +
 			"Every row carries a one-character state glyph: ★ actionable (a next lane,\n" +
 			"every dep done — ready to pick up; `furrow next` additionally scopes to the\n" +
 			"active epic, so ★ is a superset of what next hands you), ✓ done, ~ parked\n" +
@@ -79,6 +85,7 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls --lane ready --json\n" +
 			"  furrow ls --lane inbox,backlog     # comma = OR within a field\n" +
 			"  furrow ls -l bug -r furrow\n" +
+			"  furrow ls --all-repos     # the whole board, not just this repo\n" +
 			"  furrow ls --since 2026-07-08   # touched on/after a date\n" +
 			"  furrow ls --sort value -n5     # top 5 by value\n" +
 			"  furrow ls --drafts        # only repo-less draft tasks\n" +
@@ -105,6 +112,8 @@ func newLsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// --all-repos beside --drafts changes nothing (--drafts already
+			// bypasses the scope), so only -r is refused.
 			if drafts && cmd.Flags().Changed("repo") {
 				return core.Validationf("", "--drafts cannot be combined with -r/--repo (a draft has no repo)")
 			}
@@ -129,7 +138,7 @@ func newLsCmd() *cobra.Command {
 					return err
 				}
 				// The tree is still `ls`: the did-you-mean guard and the
-				// hidden-drafts hint fire under the SAME conditions as the flat
+				// repo-scope notes fire under the SAME conditions as the flat
 				// listing — this branch used to early-return past both, so
 				// `--tree -l <repo-name>` printed an empty tree at exit 0 where
 				// the flat read was exit 2 with candidates.
@@ -140,7 +149,7 @@ func newLsCmd() *cobra.Command {
 				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
 					return err
 				}
-				hintHiddenDrafts(o, a.List, "furrow ls --drafts")
+				hintRepoScope(o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
 					u.Limit = 0
@@ -156,7 +165,7 @@ func newLsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
-			hintHiddenDrafts(o, a.List, "furrow ls --drafts")
+			hintRepoScope(o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -188,7 +197,7 @@ func newLsCmd() *cobra.Command {
 	// than leave a bare "unknown flag" (a drill session had to open --help).
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		if msg := err.Error(); strings.HasPrefix(msg, "unknown flag: --all") {
-			return core.Validationf("", "%s — ls has no --all: `-n 0` lifts the row cap (the default is already every row), `-r ''` lifts the board's repo scope, `--archived` reads the archive", msg)
+			return core.Validationf("", "%s — ls has no --all: `-n 0` lifts the row cap (the default is already every row), `--all-repos` lifts the board's repo scope, `--archived` reads the archive", msg)
 		}
 		return err
 	})
@@ -771,9 +780,9 @@ func newStatsCmd() *cobra.Command {
 		Long: "Aggregate the tasks in scope into distributions — total, drafts, and counts\n" +
 			"by lane (a complete histogram in configured lane order), by repo, and by\n" +
 			"label (the used vocabulary, most-used first). It honors the same --lane/-l/-r\n" +
-			"scope as `ls`, so a bare `stats` describes THIS repo's slice; `stats -r ''`\n" +
-			"describes the whole board — the call that learns the label/repo vocabulary\n" +
-			"before guessing a -l/-r value. --json/--ndjson emit one object; an all-zero\n" +
+			"scope as `ls`, so a bare `stats` describes THIS repo's slice; `stats\n" +
+			"--all-repos` describes the whole board — the call that learns the label/repo\n" +
+			"vocabulary before guessing a -l/-r value. --json/--ndjson emit one object; an all-zero\n" +
 			"board is a clean result (exit 0).\n\n" +
 			"-q ANDs a typed query onto the scope — the same language as `ls -q` — so\n" +
 			"the distributions describe the QUERIED slice: `stats -q is:stale` is the\n" +
@@ -787,11 +796,11 @@ func newStatsCmd() *cobra.Command {
 			"the window and touched after it still counts — and the scan unions the\n" +
 			"archive store, so an archive sweep cannot deflate `closed`. That section\n" +
 			"answers \"what did this window create and close\" with ids, so a count\n" +
-			"claimed in prose is checked against `stats -r '' --since <t0>`.",
+			"claimed in prose is checked against `stats --all-repos --since <t0>`.",
 		Example: "  furrow stats               # this repo's board at a glance\n" +
-			"  furrow stats -r '' --json  # whole-board counts + full label/repo vocab\n" +
+			"  furrow stats --all-repos --json  # whole-board counts + full label/repo vocab\n" +
 			"  furrow stats -q is:stale   # where the stale work sits\n" +
-			"  furrow stats -r '' --since 2026-08-02 --json   # today's created/closed flow\n" +
+			"  furrow stats --all-repos --since 2026-08-02 --json   # today's created/closed flow\n" +
 			"  furrow stats --lane inbox,backlog",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -846,7 +855,7 @@ func newSearchCmd() *cobra.Command {
 		Long: "Search every task's text — its title, each checklist item, each ref, then\n" +
 			"its Markdown body — for a case-insensitive substring, in canonical order,\n" +
 			"honoring the same --lane/-l/-r scope and -n limit as `ls` (so a bare `search`\n" +
-			"stays within this repo's board; -r '' searches the whole board). Epics are\n" +
+			"stays within this repo's board; --all-repos searches the whole board). Epics are\n" +
 			"searched by `furrow epic search`. Each hit reports the first field that\n" +
 			"matched (title, checklist, refs or body) and a one-line snippet: a title,\n" +
 			"checklist item or ref whole, a body as an excerpt with the term in context;\n" +
@@ -905,7 +914,7 @@ func newSearchCmd() *cobra.Command {
 			"  furrow search --regex '\\bB\\b'               # B standing alone, not inside BGM\n" +
 			"  furrow search --regex '2026-11-21|11/21'    # one date, two spellings\n" +
 			"  furrow search handover --all-matches       # each hit's matches, under their headings\n" +
-			"  furrow search attach -r ''        # whole board, not just this repo\n" +
+			"  furrow search attach --all-repos  # whole board, not just this repo\n" +
 			"  furrow search reslice --archived  # the retired tasks, not the hot board",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -939,7 +948,7 @@ func newSearchCmd() *cobra.Command {
 			}
 			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
 			// flag, so the adapter re-runs the search drafts-only and the remedy
-			// names the escape hatch search does have (-r '').
+			// names the escape hatch search does have (--all-repos).
 			hintHiddenDrafts(o, func(q app.QueryOpts) ([]core.Task, error) {
 				q.AllMatches = false // the hints count hits; matches are not read
 				hs, err := run.Tasks(q)
@@ -951,7 +960,7 @@ func newSearchCmd() *cobra.Command {
 					ts[i] = hs[i].Task
 				}
 				return ts, nil
-			}, "furrow search ... -r '' includes them")
+			}, "furrow search ... --all-repos includes them")
 			total := uncappedCount(len(hits), f.limit, func() (int, error) {
 				u := o
 				u.Limit, u.AllMatches = 0, false

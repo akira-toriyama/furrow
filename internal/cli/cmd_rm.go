@@ -91,8 +91,9 @@ func newEpicRmCmd() *cobra.Command {
 			"members (each task's `epic` field), the followers of its day (each task's\n" +
 			"`follows` field), the boxes whose deps name it, and the live [[e-…]] links in\n" +
 			"any body but its own.\n\n" + rmLongTail + "\n\n" +
-			"--json prints one report: {dry_run, force, epic, references, assets}. An unfiled\n" +
-			"member is what `lint`'s epic-required then names — refile it with `set -e`.",
+			"--json prints one report: {dry_run, force, epic, references, assets}. On a\n" +
+			"board that sets [lint].epic_required, an unfiled member is what `lint`'s\n" +
+			"epic-required then names — refile it with `set -e`.",
 		Example: "  furrow epic rm e-k3m9p                 # preview (exit 2 while members or deps reference it)\n" +
 			"  furrow epic rm e-k3m9p --yes           # delete (refused while referenced)\n" +
 			"  furrow epic rm e-k3m9p --force --yes   # unfile the members, sever, delete",

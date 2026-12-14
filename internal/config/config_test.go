@@ -311,6 +311,30 @@ func TestLabelsRequired(t *testing.T) {
 	}
 }
 
+// [lint].epic_required is a switch, off unless the board sets it. The two
+// marker lists v11 removed are unknown keys now: they clamp with a warning
+// that names them instead of switching anything on.
+func TestLintEpicRequired(t *testing.T) {
+	c, _, _ := Load(filepath.Join(t.TempDir(), "absent.toml"))
+	if c.LintEpicRequired {
+		t.Error("lint.epic_required should default to false")
+	}
+	p := writeTOML(t, "[lint]\nepic_required = true\ntitle_scope_markers = [\"only:\"]\nprovenance_markers = [\"Source:\"]\n")
+	c, warn, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.LintEpicRequired {
+		t.Error("lint.epic_required = true should parse as true")
+	}
+	joined := strings.Join(warn, "\n")
+	for _, gone := range []string{"title_scope_markers", "provenance_markers"} {
+		if !strings.Contains(joined, gone) {
+			t.Errorf("no warning names the removed key %s: %v", gone, warn)
+		}
+	}
+}
+
 func TestClampDontReject(t *testing.T) {
 	p := writeTOML(t, `
 [lanes]

@@ -82,7 +82,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	}
 	sweep := func() report {
 		t.Helper()
-		out, code := run(t, "--json", "archive", "-r", "", "--yes")
+		out, code := run(t, "--json", "archive", "--all-repos", "--yes")
 		if code != 0 {
 			t.Fatalf("sweep exit %d:\n%s", code, out)
 		}
@@ -109,14 +109,14 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	if string(held) != want {
 		t.Errorf("held =\n%s\nwant\n%s", held, want)
 	}
-	if out, _ := run(t, "next", "-r", ""); !strings.Contains(out, "t-open") {
+	if out, _ := run(t, "next", "--all-repos"); !strings.Contains(out, "t-open") {
 		t.Errorf("the dependent must still be handed out by next:\n%s", out)
 	}
 	if out, _ := run(t, "lint"); strings.Contains(out, "dep-missing") || strings.Contains(out, "ready-blocked") {
 		t.Errorf("the sweep must not strand a dep edge:\n%s", out)
 	}
 
-	out, _ := run(t, "archive", "-r", "")
+	out, _ := run(t, "archive", "--all-repos")
 	if !strings.Contains(out, "would be held in the hot store: t-mid0  t-mid0 — still a dep of t-open") {
 		t.Errorf("the preview should name the held task and its dependent:\n%s", out)
 	}

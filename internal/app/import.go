@@ -19,10 +19,10 @@ type ImportPlan struct {
 	// Inherited reports that Epic came from the scope's single active box
 	// rather than an explicit ref — the disclosure `add` owes a bare capture.
 	Inherited bool
-	// Declared reports that the board has at least one box, which is exactly
-	// the gate lint's epic-required uses: on a board that never declared one,
-	// an unfiled task is not a defect.
-	Declared bool
+	// Required reports that lint's epic-required would fire here: the board
+	// switched it on ([lint].epic_required) and has at least one box. On any
+	// other board an unfiled task is not a defect.
+	Required bool
 }
 
 // PlanImport resolves the shared epic for an import. noEpic is the explicit
@@ -33,7 +33,7 @@ func (a *App) PlanImport(epicRef string, noEpic bool) (ImportPlan, error) {
 	if err != nil {
 		return ImportPlan{}, err
 	}
-	p := ImportPlan{Declared: len(epics) > 0}
+	p := ImportPlan{Required: a.Cfg.LintEpicRequired && len(epics) > 0}
 	switch {
 	case epicRef != "":
 		id, rerr := a.ResolveEpic(epicRef)
@@ -49,15 +49,15 @@ func (a *App) PlanImport(epicRef string, noEpic bool) (ImportPlan, error) {
 }
 
 // UnfiledImportWarning is lint's epic-required, said BEFORE the write instead of
-// after it: an import that lands open tasks under no box on a board that has
-// boxes exits 0 and turns `furrow lint` red, and nothing in migrate's own
+// after it: an import that lands open tasks under no box on a board that
+// requires one exits 0 and turns `furrow lint` red, and nothing in migrate's own
 // warnings used to mention it. lanes are the lanes the parsed tasks carry
 // ("" = the default lane). Terminal lanes are excluded for the same reason
 // epic-required exempts them — a Done archive predating the box is not a defect
 // — so the count is what lint will actually report, not the import size.
 // Returns "" when there is nothing to say.
 func (a *App) UnfiledImportWarning(p ImportPlan, lanes []string) string {
-	if !p.Declared || p.Epic != "" {
+	if !p.Required || p.Epic != "" {
 		return ""
 	}
 	open := 0

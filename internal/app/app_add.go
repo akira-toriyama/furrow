@@ -180,8 +180,7 @@ func (a *App) withDefaultLabel(labels []string) []string {
 
 // inheritableEpic returns the id of the ONE active epic visible in the board
 // scope, or "" — the box a plain `add` files new work under (the epic mirror of
-// withBoardRepo's repo union: on a board with boxes, every open task must name
-// one — lint's epic-required — so a capture during a declared focus defaults to
+// withBoardRepo's repo union: a capture during a declared focus defaults to
 // that focus, disclosed by the CLI and reversed with `set -e ”`). Exactly-one
 // is the rule: zero actives means no focus to inherit, and two or more (a
 // multi-repo board) would make furrow GUESS which focus the capture belongs to,

@@ -20,6 +20,23 @@ import (
 // and `ignore_codes = ["<new>"]` would warn about a code that really exists.
 // TestLintCodeRegistryCoversEmitted (internal/cli) greps the tree and fails if an
 // emitted code is missing here.
+//
+// What may be added: a check on furrow's own concepts, never one board's
+// operating convention — not even switched off by default (docs/non-goals.md,
+// "No board conventions in lint"). A candidate passes on either question:
+//
+//  1. Does a furrow command hide, refuse or get something wrong in that state
+//     (next/brief's scope, a write, sync)?
+//  2. Can it be written in furrow's own concepts alone, so that switching it on
+//     for a board run differently raises nothing false? A board may hand it a
+//     number or a switch whose meaning rides on a role furrow defines (the
+//     default lane, a box). It fails when the board hands it WORDS and the
+//     message fixes what those words mean.
+//
+// title-scope-marker and provenance-missing failed both and left in v11: each
+// shipped switched off, was switched on by one board, and made furrow carry
+// words whose meaning only that board knew. A board that wants such a rule
+// runs its own linter over `furrow ls --json`.
 var lintCodes = map[string]bool{
 	"alias-shadow":            true,
 	"anchor-invalid":          true,
@@ -67,7 +84,6 @@ var lintCodes = map[string]bool{
 	"orphan-asset":            true,
 	"orphan-body":             true,
 	"oversized-asset":         true,
-	"provenance-missing":      true,
 	"ready-blocked":           true,
 	"reconcile-gap":           true,
 	"repeat-fork":             true,
@@ -80,7 +96,6 @@ var lintCodes = map[string]bool{
 	"repo-shape":              true,
 	"shard-misnamed":          true,
 	"stale-inbox":             true,
-	"title-scope-marker":      true,
 	"unknown-lane":            true,
 	"unknown-shard-key":       true,
 	"value-range":             true,

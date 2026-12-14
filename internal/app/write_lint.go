@@ -36,8 +36,9 @@ func (a *App) saveIndex(idx *core.Index) error {
 // box it wrote into the "after" set in memory — never a re-read, so a
 // co-located writer landing in between is not blamed on this command. Without
 // this, a write that changed only a box was not compared at all: the first
-// `epic add` on a board put every unfiled task into epic-required, and the
-// note README promises for "every rule" stayed silent (t-dhzm).
+// `epic add` on a board that requires a box ([lint].epic_required) put every
+// unfiled task into epic-required, and the note README promises for "every
+// rule" stayed silent (t-dhzm).
 func (a *App) saveEpic(e *core.Epic) error {
 	if !a.epicsWritten {
 		// Non-nil even for a board with no box yet: nil is "no snapshot", and

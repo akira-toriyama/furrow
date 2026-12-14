@@ -37,8 +37,8 @@ func liveSeries(t *core.Task) bool { return t.Repeat != "" && t.Closed == nil }
 
 // LintErrorSummary counts lint ERRORS by code — the terse ride-along `furrow
 // sync` prints beside its revisit summary. Warnings are deliberately excluded:
-// the sync line exists so an error (a state someone must fix, e.g.
-// epic-required after a migration) surfaces in the loop that always runs, and
+// the sync line exists so an error (a state someone must fix, e.g. a
+// dep-cycle a merge produced) surfaces in the loop that always runs, and
 // folding warnings in would train the reader to ignore the line.
 type LintErrorSummary struct {
 	Errors int            `json:"errors"`
@@ -114,34 +114,6 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic, extra ...core.Problem) 
 	}
 	ps = append(ps, arcPs...)
 
-	// Provenance ([lint].provenance_markers, OFF by default): warn on an open,
-	// non-terminal task whose body carries none of the board's provenance
-	// markers. The rule exists because a tracker entry is read as FACT by every
-	// later session — a 2026-07-26 sweep task-ified 7 single-source observations
-	// unrefuted, and a later refutation pass killed 6 of 11 — and prose rules
-	// alone demonstrably do not stop it. The check only pressures the writer to
-	// state "where this came from / how it was verified"; it cannot judge
-	// correctness. The marker VOCABULARY is the operator's (a board convention,
-	// set in the board's own config so it syncs), never furrow's: shipping
-	// default wording would bless one language and one house style.
-	if len(a.Cfg.LintProvenanceMarkers) > 0 {
-		for i := range idx.Tasks {
-			t := &idx.Tasks[i]
-			if a.Cfg.IsTerminal(t.Lane) {
-				continue
-			}
-			body, err := a.Store.LoadBody(t.ID)
-			if err != nil {
-				return nil, err
-			}
-			if !containsAnyFold(body, a.Cfg.LintProvenanceMarkers) {
-				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "provenance-missing", ID: t.ID,
-					Msg: fmt.Sprintf("body records no provenance (none of the [lint].provenance_markers: %s) — say where this came from and how it was verified, e.g. `furrow note %s \"...\"`",
-						strings.Join(a.Cfg.LintProvenanceMarkers, ", "), t.ID)})
-			}
-		}
-	}
-
 	rps, err := a.lintRecordKeys()
 	if err != nil {
 		return nil, err
@@ -208,7 +180,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// The epic rules need a SECOND store read (the boxes), which is why they are
 	// their own entry point rather than another Validate parameter — Validate's
 	// contract is "everything derivable from the Index alone".
-	ps = append(ps, core.EpicProblems(idx, epics, a.Cfg.Terminal, a.Cfg.EpicIDPattern())...)
+	ps = append(ps, core.EpicProblems(idx, epics, a.Cfg.Terminal, a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)...)
 	// The anchor pair's integrity (anchor-*): every state here is one the
 	// write paths refuse, so a finding is a hand-edit or a merge — and the two
 	// a move would refuse on (undated, repeating) are named here first.
@@ -250,7 +222,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	}
 	ps = append(ps, core.ReadyBlockedProblems(idx, nextLanes, a.Cfg.Terminal, doneIDs)...)
 
-	// Due dates (due-overdue = ERROR, due-today = warn). Board-wide on purpose:
+	// Due dates (due-overdue and due-today, both warns). Board-wide on purpose:
 	// no epic scope and no `next` lane filter, because the work that carries a
 	// date is usually parked outside the focus — the case this exists for sat in
 	// `waiting`, under a box nobody had activated, where `next` could never have
@@ -859,13 +831,11 @@ const updatedSkewTolerance = time.Hour
 // lintHygieneProblems collects the board-hygiene findings that came out of
 // operating boards by hand (projects t-chad): states no invariant forbids but
 // that a periodic tidy pass kept re-finding. All warns — hygiene is advisory —
-// and the two config-driven ones ship OFF, for two different reasons.
-// title-scope-marker is off because its WORDS are a board's convention: furrow
-// has no idea what "残り:" means until a board says so (the provenance_markers
-// stance). stale-inbox is not a convention — the board supplies only a number
-// of days, and the meaning rides on a role furrow itself defines, the default
-// lane `add` files into — and is off because no number of days is right for
-// every board.
+// and the config-driven one ships OFF. stale-inbox is not a board's
+// convention — the board supplies only a number of days, and the meaning
+// rides on a role furrow itself defines, the default lane `add` files into —
+// and is off because no number of days is right for every board. A rule whose
+// WORDS are a board's own does not belong here at all (core.lintCodes).
 func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 	var ps []core.Problem
 
@@ -895,27 +865,6 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 				tie.prio, tie.lane, strings.Join(tie.ids[1:], ", "), tie.ids[0])})
 	}
 
-	// title-scope-marker ([lint].title_scope_markers, OFF by default): a title
-	// carrying the board's "scope narrowed in place" idiom — "fix X (残り: docs
-	// only)" — is a task whose remainder should be split out or retired, not
-	// annotated further. Title-only and case-insensitive (search's matcher), on
-	// open, non-terminal tasks: a parked or finished task's title is history.
-	if len(a.Cfg.LintTitleScopeMarkers) > 0 {
-		for i := range idx.Tasks {
-			t := &idx.Tasks[i]
-			if a.Cfg.IsTerminal(t.Lane) || t.Closed != nil {
-				continue
-			}
-			for _, m := range a.Cfg.LintTitleScopeMarkers {
-				if core.ContainsFold(t.Title, m) {
-					ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "title-scope-marker", ID: t.ID,
-						Msg: fmt.Sprintf("title carries the scope-narrowing marker %q — the remainder deserves its own task (or this one is done): split it out, then `furrow retitle %s` to the real scope", m, t.ID)})
-					break
-				}
-			}
-		}
-	}
-
 	// stale-inbox ([lint].stale_inbox_days, OFF by default): the DEFAULT lane
 	// ([lanes].default) is where `add` files a task nobody has placed yet, so
 	// it is for triage, not storage — every other lane is one somebody chose,
@@ -940,8 +889,8 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 		}
 	}
 
-	// done-draft (always on, but only once the board USES the repo dimension —
-	// the epic-required participation pattern): a done-lane task with no repo is
+	// done-draft (always on, but only once the board USES the repo dimension):
+	// a done-lane task with no repo is
 	// invisible to every repo-scoped read and mute on "which repo was this
 	// for", exactly when it has become a record. DONE lane only, deliberately
 	// narrower than "terminal": an icebox draft is a normal parked idea (the
@@ -1168,18 +1117,6 @@ func humanBytes(n int64) string {
 func hasBlank(vals []string) bool {
 	for _, v := range vals {
 		if strings.TrimSpace(v) == "" {
-			return true
-		}
-	}
-	return false
-}
-
-// containsAnyFold reports whether s contains any of the needles as a
-// case-insensitive substring (core.ContainsFold — search's matcher, so a
-// marker matches exactly the way a `furrow search` for it would).
-func containsAnyFold(s string, needles []string) bool {
-	for _, n := range needles {
-		if core.ContainsFold(s, n) {
 			return true
 		}
 	}

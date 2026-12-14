@@ -63,3 +63,37 @@ func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 		t.Errorf("two spellings of one idle repo: want one epic-no-active with id Foo-Bar/baz, got %+v", got)
 	}
 }
+
+// epic-required is the board's to switch on: an open unfiled task on a board
+// with a box is no finding until requireEpic, and even then the rule waits for
+// the first box and exempts a terminal-lane task.
+func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
+	idx := &Index{Tasks: []Task{
+		{ID: "t-open0", Lane: "ready"},
+		{ID: "t-done0", Lane: "done"},
+		{ID: "t-filed", Lane: "ready", Epic: "e-box"},
+	}}
+	terminal := map[string]bool{"done": true}
+	box := []Epic{{ID: "e-box", Title: "b", Active: true}}
+	required := func(ps []Problem) []string {
+		var ids []string
+		for _, p := range ps {
+			if p.Code == "epic-required" {
+				if p.Severity != SevError {
+					t.Errorf("epic-required = %+v, want an error", p)
+				}
+				ids = append(ids, p.ID)
+			}
+		}
+		return ids
+	}
+	if got := required(EpicProblems(idx, box, terminal, nil, false)); len(got) != 0 {
+		t.Errorf("off by default: got epic-required on %v", got)
+	}
+	if got := required(EpicProblems(idx, nil, terminal, nil, true)); len(got) != 0 {
+		t.Errorf("a board with no box has nothing to file under: got epic-required on %v", got)
+	}
+	if got := required(EpicProblems(idx, box, terminal, nil, true)); len(got) != 1 || got[0] != "t-open0" {
+		t.Errorf("switched on = %v, want only the open unfiled task t-open0", got)
+	}
+}

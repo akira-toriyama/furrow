@@ -368,7 +368,10 @@ func newRootCmd() *cobra.Command {
 			"says so without a refusal: copy_of holds that path and writable is false.\n\n" +
 			"A read never narrows or truncates silently: when a scope or default filter\n" +
 			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
-			"\"showing N of M\"). `search` also counts the hits it left outside the scope,\n" +
+			"\"showing N of M\"). `ls`, `search`, `epic ls` and `epic search` count the\n" +
+			"rows that the board's repo scope, or the -r that replaces it, left out (\"N\n" +
+			"task(s) outside <repo> hidden\"); --all-repos lifts that scope on every\n" +
+			"command that takes -r. `search` also counts the hits it left\n" +
 			"in the archive (the hot board under --archived) and, unless --lane, -e or -q\n" +
 			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
 			"unless -e names the epics to read. An explicit filter that matched nothing\n" +

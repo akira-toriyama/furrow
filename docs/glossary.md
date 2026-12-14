@@ -41,14 +41,14 @@
 | **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow value --help`). |
 | **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (README, "Fields, estimates and revisit"). |
 | **repo** (the `repos` field) | An `owner/repo` identifier a task relates to, 0..N per task as a set — what a **repo scope** filters on. |
-| **repo scope** | The repo filter a read applies: `-r` (`-r ''` = the whole board), else the scope repo the board was reached with (the help texts' *board scope*) — a pointer's or `[[board]]`'s, else **default_repo**. `add` unions it into `repos` (README, "Discovery precedence"). |
+| **repo scope** | The repo filter a read applies: `-r`, else the scope repo the board was reached with (the help texts' *board scope*) — a pointer's or `[[board]]`'s, else **default_repo**. `--all-repos` lifts it: the whole board. `add` unions it into `repos` (README, "Discovery precedence"). |
 | **draft** | A task whose `repos` set is empty — the GitHub-Issues-draft analogue: `add --draft` makes one, `ls --drafts` lists them, and a read whose **repo scope** hides them says so on stderr. |
 | **checklist item** | A `text` + `done` entry in `checklist`, too small for its own task (`furrow check --help`). An unticked item never blocks `done`: a close asserts the body's completion condition, not the boxes. |
 | **ref** | An entry in `refs`: a pointer *out* of furrow (`file:line` or URL). Context only; never affects `next`. |
 | **asset** | A file of any kind attached with `furrow attach` into `.furrow/bodies/assets/` and shown from the body by a relative markdown line. It moves by the **hold rule**: a store loses a file only when nothing there still shows or owns it (`internal/app/asset_hold.go`). |
 | **dep** (dependency) | An entry in `deps`: the id of another task this one waits on. A task is actionable only once every dep is in the done lane; `blocked_by` names the undone ones (`furrow dep --help`). |
 | **stage** (dep stage) | A box member's round in the dep order, derived on read: 0 with no unfinished dep, else one past its latest (`furrow epic show --help`). |
-| **epic** (the task field) | The optional `epic`: the box a task is filed under (0..1). Membership only, never a gate; `lint` errors `epic-required` on an open, unfiled task once the board has any box (`furrow set --help`). |
+| **epic** (the task field) | The optional `epic`: the box a task is filed under (0..1). Membership only, never a gate; a board that sets `[lint].epic_required` has `lint` error `epic-required` on an open, unfiled task (`furrow set --help`). |
 | **link** | A `[[<id>]]` reference in body prose; only the brackets count (a bare id is not a link; one inside code is inert). Human synonym: "mention"; definition: `internal/core/links.go`. |
 | **backlink** | The reverse view of a **link**: the tasks whose body links to a given one (`show --backlinks`, `mentioned_by` under `--json`). |
 | **terminal lane** | A lane whose tasks are not actionable: finished or parked (`[lanes].terminal`). The done lane is terminal *and* stamps `closed`; parked lanes do not (`furrow board`). |

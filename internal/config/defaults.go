@@ -131,29 +131,11 @@ type Config struct {
 	// and ready to archive. 0 (default) disables the nudge.
 	LintArchiveDone int
 
-	// LintProvenanceMarkers are the [lint].provenance_markers: when non-empty,
-	// `furrow lint` warns `provenance-missing` on every OPEN, non-terminal task
-	// whose body contains none of these substrings (case-insensitive). The list
-	// is the operator's own vocabulary for "where this came from / how it was
-	// verified" — furrow ships no default wording (empty = the check is off),
-	// because the words are a board convention, not the tool's.
-	LintProvenanceMarkers []string
-
 	// LintIgnoreCodes are the [lint].ignore_codes: lint codes suppressed on every
 	// `furrow lint`. Trimmed + deduped, stored verbatim (config is core-free and
 	// cannot know the code vocabulary); an entry naming no real code is a no-op the
 	// app-layer lint warns about (clamp-don't-reject). Empty = suppress nothing.
 	LintIgnoreCodes []string
-
-	// LintTitleScopeMarkers are the [lint].title_scope_markers: when non-empty,
-	// `furrow lint` warns `title-scope-marker` on every open, non-terminal task
-	// whose TITLE contains one of these substrings (case-insensitive). The
-	// marker is the board's own idiom for "this task's scope was narrowed in
-	// place" — a title like "fix X (残り: docs only)" — which is the signal to
-	// retire the task or split the remainder out, not to keep annotating.
-	// Furrow ships no default wording (empty = off): the words are a board
-	// convention, exactly like provenance_markers.
-	LintTitleScopeMarkers []string
 
 	// LintStaleInboxDays is the [lint].stale_inbox_days: when > 0, `furrow
 	// lint` warns `stale-inbox` on every open task that has sat in the DEFAULT
@@ -164,13 +146,19 @@ type Config struct {
 	// 0 (the default) keeps the check off.
 	LintStaleInboxDays int
 
+	// LintEpicRequired is the [lint].epic_required switch: when true, `furrow
+	// lint` errors `epic-required` on every open task filed under no box, once
+	// the board has a box. Off by default: an unfiled task is a state furrow
+	// itself handles (next hands it out beside the active box's), so requiring
+	// a box is a board's choice, never an integrity rule.
+	LintEpicRequired bool
+
 	// LintSeverity is the [lint.severity] table: lint code -> "error" | "warn",
 	// the board's own override of a code's shipped level. It exists for the code
-	// whose DEFAULT level fits one operation and not another — due-overdue is an
-	// error because a shared board's CI gate is its consumer, and a standalone
-	// board (which has no CI to redden) demotes it to warn in one committed line
-	// instead of chasing ignore_codes as hygiene codes accrue (severity keeps the
-	// finding VISIBLE; ignore erases it). Levels are validated on load (error |
+	// whose DEFAULT level fits one operation and not another — due-overdue ships
+	// as a warn, and a board whose scheduled CI run should go red on a passed
+	// date promotes it to error in one committed line (severity keeps a demoted
+	// finding VISIBLE; ignore_codes erases it). Levels are validated on load (error |
 	// warn — anything else clamps away with a warning, which is what lets `config
 	// set` refuse a typo'd level before writing it); whether the code names a
 	// real check is core's vocabulary, so app.Lint warns about a dead entry
@@ -321,7 +309,7 @@ const (
 
 // defaultMode is what a board declares by omission. Shared is the default
 // because it is the setup every fleet-facing guarantee assumes (sync, the
-// flag day, the SetStatus-task footer, due-overdue shipping as an error).
+// flag day, the SetStatus-task footer).
 const defaultMode = ModeShared
 
 // Modes returns the mode vocabulary in declaration order — the machine source

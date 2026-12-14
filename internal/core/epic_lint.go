@@ -15,6 +15,7 @@ import (
 //
 // Rules:
 //   - epic-required   (error) an OPEN task with no epic, once the board has any
+//     — only on a board that asks for it (requireEpic)
 //   - epic-missing    (error) a task pointing at an epic that does not exist
 //   - epic-closed     (warn)  an open task under a closed epic
 //   - epic-multi-active (error) two active epics naming the same repo
@@ -28,8 +29,9 @@ import (
 //
 // terminal is the configured terminal-lane set: a done or parked task predating
 // the box it would have belonged to is not a defect, so those are exempt from
-// epic-required. epicIDPattern may be nil (skip the shape check).
-func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPattern *regexp.Regexp) []Problem {
+// epic-required. epicIDPattern may be nil (skip the shape check). requireEpic is
+// the board's [lint].epic_required switch.
+func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
 	var out []Problem
 
 	byID := make(map[string]*Epic, len(epics))
@@ -47,12 +49,14 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPatt
 		}
 	}
 
-	// epic-required fires only once the board HAS a box. A board that never
-	// declared one has not adopted the feature, and erroring on every task there
-	// would be noise the reader learns to ignore — the failure mode a lint code
-	// cannot recover from. Declaring the first epic is what turns membership into
-	// a requirement.
-	out = append(out, epicMembershipProblems(idx, byID, terminal, len(epics) > 0)...)
+	// epic-required is the board's to switch on ([lint].epic_required), because
+	// nothing in furrow breaks on an unfiled task: `next` hands one out beside
+	// the active box's members, and `-q no:epic` lists them. Until v11 it fired
+	// on every board with a box, on the claim that an unfiled task is invisible
+	// to next's epic scope — which the scope's own rule (EpicScope.admits in
+	// internal/app) contradicts. Switched on, it still waits for the board's
+	// first box: with none there is nothing to file a task under.
+	out = append(out, epicMembershipProblems(idx, byID, terminal, requireEpic && len(epics) > 0)...)
 	out = append(out, activeEpicProblems(idx, epics, terminal)...)
 	out = append(out, epicDepProblems(epics)...)
 	out = append(out, epicSuccessorProblems(epics)...)
@@ -71,9 +75,9 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			continue // a finished task predating its box is not a defect
 		}
 		if t.Epic == "" {
-			// An ERROR, not a warn, and deliberately not enforced at `add`: capture
-			// stays frictionless, but an unfiled task is invisible to `next`'s epic
-			// scoping, so nothing but lint would ever mention it again.
+			// An ERROR, not a warn, because the board that switched it on did so
+			// to gate on it, and deliberately not enforced at `add`: capture
+			// stays frictionless.
 			if requireMembership {
 				out = append(out, Problem{SevError, "epic-required", t.ID,
 					"open task has no epic — file it with `furrow set " + t.ID + " -e <epic>`"})
@@ -154,9 +158,9 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 	// deliberately does not pick the next epic when one is closed — choosing is the
 	// judgement call — so this warning is what does the nagging until a human does.
 	//
-	// Like epic-required it stays quiet on a board that has declared no epics at
-	// all: nagging a board to activate one of the zero boxes it has is noise, and a
-	// warning that fires on every clean board is one the reader stops reading.
+	// It stays quiet on a board that has declared no epics at all: nagging a
+	// board to activate one of the zero boxes it has is noise, and a warning
+	// that fires on every clean board is one the reader stops reading.
 	if len(epics) == 0 {
 		return out
 	}

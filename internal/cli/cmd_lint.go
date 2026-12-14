@@ -22,9 +22,8 @@ func newLintCmd() *cobra.Command {
 			"the hot board and archive/, lanes, body path, the index<->body\n" +
 			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
-			"due (due-inversion, warn), the epic linkage — an open task filed under no\n" +
-			"box once the board has any (epic-required, error), under a missing box\n" +
-			"(epic-missing, error),\n" +
+			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
+			"missing box (epic-missing, error),\n" +
 			"or under a closed one (epic-closed, warn: the box closed with work left\n" +
 			"under it), and cycles in the epic dep graph (epic-dep-cycle, error),\n" +
 			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +
@@ -51,9 +50,13 @@ func newLintCmd() *cobra.Command {
 			"--exclude-code token is exit 2 with the known codes as candidates (a closed\n" +
 			"vocabulary, like a lane). Config's [lint].ignore_codes suppresses codes on\n" +
 			"every run (an unknown entry there only warns — clamp-don't-reject), and the\n" +
-			"[lint.severity] table re-levels one per board (`due-overdue = \"warn\"` where\n" +
-			"no CI consumes the red; promoting a warn to error also works) — every\n" +
-			"consumer, this exit code included, sees the effective level. THE FILTER\n" +
+			"[lint.severity] table re-levels one per board (`due-overdue = \"error\"` where\n" +
+			"a scheduled CI run should go red on a passed date; demoting an error to\n" +
+			"warn also works) — every consumer, this exit code included, sees the\n" +
+			"effective level. Two checks are off until the board's config switches\n" +
+			"them on: [lint].stale_inbox_days (stale-inbox, warn) and\n" +
+			"[lint].epic_required (epic-required, error: an open task filed under no\n" +
+			"box, once the board has one). THE FILTER\n" +
 			"DRIVES THE EXIT CODE: a problem filtered out is treated as if lint never found\n" +
 			"it, so excluding or ignoring the last error exits 0 (the point — silence a\n" +
 			"permanently-dead check so it stops reddening CI), and --severity warn always\n" +
