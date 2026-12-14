@@ -178,3 +178,78 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 		t.Errorf("done on a repo-less box should say it has no repo:\n%s", got)
 	}
 }
+
+// A previous box whose other repo is held is named with the reason, not with
+// a command: `epic done --activate` used to print `return with furrow epic
+// activate <q>` for a box the opened one had just taken a slot from, and that
+// command was refused (t-aerf). --json carries the successor's fields.
+func TestEpicDonePreviousNamesAHeldSlotInsteadOfACommand(t *testing.T) {
+	initStore(t)
+	ec := addEpic(t, "box c", "-r", "me/r1", "-r", "me/r2")
+	eq := addEpic(t, "box q", "-r", "me/r1", "-r", "me/r2")
+	eo := addEpic(t, "box o", "-r", "me/r1")
+	mustRun(t, "epic", "activate", eq)
+	mustRun(t, "epic", "deactivate", eq)
+	mustRun(t, "epic", "activate", ec)
+
+	jgot := mustRun(t, "--json", "epic", "done", ec, "--activate", eo)
+	var env struct {
+		Previous *struct {
+			ID     string            `json:"id"`
+			Reason string            `json:"reason"`
+			Held   map[string]string `json:"held"`
+		} `json:"previous"`
+	}
+	if err := json.Unmarshal([]byte(jgot), &env); err != nil || env.Previous == nil {
+		t.Fatalf("parse previous: %v\n%s", err, jgot)
+	}
+	if p := env.Previous; p.ID != eq || p.Reason != "slot-held" || len(p.Held) != 1 || p.Held["me/r1"] != eo {
+		t.Errorf("previous = %+v, want %s slot-held with me/r1 held by %s\n%s", p, eq, eo, jgot)
+	}
+
+	// The same situation through the standalone verbs: a third box holds the
+	// slot when the box is left.
+	mustRun(t, "epic", "reopen", ec)
+	mustRun(t, "epic", "set", ec, "--rm-repo", "me/r1")
+	mustRun(t, "epic", "activate", ec)
+	for _, verb := range []string{"deactivate", "done"} {
+		got := mustRun(t, "epic", verb, ec)
+		want := "previous: " + eq + ` "box q" (activated `
+		wantWhy := ") cannot open yet — its slot is held (me/r1 by " + eo + ")\n"
+		if !strings.Contains(got, want) || !strings.Contains(got, wantWhy) {
+			t.Errorf("epic %s should name the held slot (%q … %q):\n%s", verb, want, wantWhy, got)
+		}
+		if strings.Contains(got, "furrow epic activate "+eq) {
+			t.Errorf("epic %s must not print a command that is refused:\n%s", verb, got)
+		}
+		if verb == "deactivate" {
+			mustRun(t, "epic", "activate", ec)
+		}
+	}
+	// What the line says is the refusal itself.
+	if fe, _ := runErr(t, "epic", "activate", eq); fe == nil || fe.Kind != "epic-active-clash" {
+		t.Errorf("activating %s should be an epic-active-clash, got %+v", eq, fe)
+	}
+}
+
+// When the declared successor is the box whose slot is held, the successor
+// line already says so. The previous line would name the same box for the
+// same reason, so it is not printed a second time.
+func TestEpicDoneActivateDoesNotRepeatAHeldSuccessorAsPrevious(t *testing.T) {
+	initStore(t)
+	ec := addEpic(t, "box c", "-r", "me/r1", "-r", "me/r2")
+	ep := addEpic(t, "box p", "-r", "me/r1", "-r", "me/r2")
+	eo := addEpic(t, "box o", "-r", "me/r1")
+	mustRun(t, "epic", "activate", ep)
+	mustRun(t, "epic", "deactivate", ep)
+	mustRun(t, "epic", "activate", ec)
+	mustRun(t, "epic", "set", ec, "--successor", ep)
+
+	got := mustRun(t, "epic", "done", ec, "--activate", eo)
+	if want := "successor: " + ep + ` "box p" cannot open yet — its slot is held (me/r1 by ` + eo + ")"; !strings.Contains(got, want) {
+		t.Errorf("the successor line should say why it cannot open (%q):\n%s", want, got)
+	}
+	if strings.Contains(got, "previous:") {
+		t.Errorf("the previous line would repeat the successor line:\n%s", got)
+	}
+}

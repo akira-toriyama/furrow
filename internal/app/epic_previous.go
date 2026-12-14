@@ -10,11 +10,23 @@ import (
 // in that repo most likely stepped away from. At is the activation stamp
 // exactly as recordSwitch wrote it (switchStampLayout: minute precision, UTC,
 // no zone suffix).
+//
+// Reason is absent when the box can simply be activated. PreviousSlotHeld says
+// it cannot yet: another active box holds a repo it needs, named in Held (repo
+// -> epic) — the successor proposal's `slot-held`, and the slot rule `epic
+// activate` enforces.
 type PreviousActive struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	At    string `json:"at"`
+	ID     string            `json:"id"`
+	Title  string            `json:"title"`
+	At     string            `json:"at"`
+	Reason string            `json:"reason,omitempty"`
+	Held   map[string]string `json:"held,omitempty"`
 }
+
+// PreviousSlotHeld is the one reason a previous box is named with a caveat:
+// `epic activate` would refuse it (epic-active-clash) until the holder lets
+// go. The same word the successor proposal uses (SuccessorSlotHeld).
+const PreviousSlotHeld = SuccessorSlotHeld
 
 // PreviousActiveSuggest computes the previous-active suggestion for leaving
 // exceptID (the box being closed/deactivated — the place being LEFT, so never
@@ -38,6 +50,11 @@ type PreviousActive struct {
 //     a box suggested there would be one `epic activate` refuses. An active
 //     box never qualifies, since it holds its own repos. A box with no repo
 //     shares none, so leaving it answers unknown.
+//   - A candidate may span MORE repos than the one it shares, and one of
+//     those may be held. The newest record still names it — "previous" is
+//     where the focus was, not the next-best box — with Reason slot-held and
+//     the holders, so the caller prints why instead of a command `epic
+//     activate` refuses (it printed the command until t-aerf).
 //   - Only OPEN boxes are candidates: a closed box cannot be activated.
 //   - Best-effort, never an error: an unreadable epic set or body is a silent
 //     skip — a suggestion must not fail the mutation it rides on. nil means
@@ -108,6 +125,16 @@ func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *Previou
 		}
 		if prev == nil || at > prev.At || (at == prev.At && e.ID < prev.ID) {
 			prev = &PreviousActive{ID: e.ID, Title: e.Title, At: at}
+			// The left box holds nothing here, whether or not its write has
+			// landed yet — so the local holder map, not heldSlots.
+			for _, r := range e.Repos {
+				if id, ok := holder[strings.ToLower(r)]; ok {
+					if prev.Held == nil {
+						prev.Reason, prev.Held = PreviousSlotHeld, map[string]string{}
+					}
+					prev.Held[r] = id
+				}
+			}
 		}
 	}
 	return prev, nil

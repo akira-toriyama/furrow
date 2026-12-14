@@ -198,3 +198,50 @@ func TestPreviousActiveSuggestUnknown(t *testing.T) {
 		t.Fatalf("previous = %+v, held = %v; want unknown (no records)", prev, held)
 	}
 }
+
+// The previous box may span a second repo another active box holds. It is
+// still the answer — "previous" is where the focus was — but with the reason
+// `epic activate` would refuse it and the holder. Before t-aerf it was named bare, and the caller printed a
+// command that was refused (epic-active-clash).
+func TestPreviousActiveSuggestNamesAHeldSlot(t *testing.T) {
+	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	eq, _ := a.EpicAdd("box q", EpicAddOpts{Repos: []string{"me/r1", "me/r2"}})
+	ec, _ := a.EpicAdd("box c", EpicAddOpts{Repos: []string{"me/r2"}})
+	et, _ := a.EpicAdd("box t", EpicAddOpts{Repos: []string{"Me/R1"}})
+
+	activateAndLeave(t, a, eq.ID)
+	clk.t = clk.t.Add(5 * time.Minute)
+	if _, _, _, err := a.EpicActivate(ec.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing holds me/r1 yet: q can simply be activated, so no reason.
+	prev, _ := a.PreviousActiveSuggest(ec.ID)
+	if prev == nil || prev.ID != eq.ID || prev.Reason != "" || prev.Held != nil {
+		t.Fatalf("previous = %+v, want %s with no reason", prev, eq.ID)
+	}
+
+	// t takes me/r1 (spelled in another case: slots compare folded).
+	if _, _, _, err := a.EpicActivate(et.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	prev, held := a.PreviousActiveSuggest(ec.ID)
+	if prev == nil || prev.ID != eq.ID || held != nil {
+		t.Fatalf("previous = %+v, held = %v; want %s named", prev, held, eq.ID)
+	}
+	if prev.Reason != PreviousSlotHeld || len(prev.Held) != 1 || prev.Held["me/r1"] != et.ID {
+		t.Errorf("previous = %+v, want reason %q and me/r1 held by %s", prev, PreviousSlotHeld, et.ID)
+	}
+	// The reason is the refusal `epic activate` gives, not a second rule.
+	if _, _, _, err := a.EpicActivate(eq.ID, ""); err == nil {
+		t.Errorf("fixture: activating %s should be refused while %s holds me/r1", eq.ID, et.ID)
+	}
+
+	// The holder lets go: the reason goes with it.
+	if _, _, err := a.EpicDeactivate(et.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _ = a.PreviousActiveSuggest(ec.ID); prev == nil || prev.Reason != "" || prev.Held != nil {
+		t.Errorf("previous = %+v, want no reason once the slot is free", prev)
+	}
+}

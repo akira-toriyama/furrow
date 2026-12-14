@@ -712,6 +712,12 @@ func newEpicDoneCmd() *cobra.Command {
 			"suggestion). Another repo's box is never suggested. A box with no repo\n" +
 			"gets unknown, and one whose repos all still have an active epic gets\n" +
 			"none: that focus never left.\n" +
+			"A previous box that spans a second repo another active box holds cannot\n" +
+			"simply be activated. It is still named, with the reason in place of the\n" +
+			"command (`previous: <id> … cannot open yet — its slot is held (<repo> by\n" +
+			"<id>)`); in --json it carries `reason: \"slot-held\"` and `held`, the\n" +
+			"successor's fields, and `reason` is absent when the box can be activated.\n" +
+			"When the successor line already named that box, the line is not repeated.\n" +
 			"The answer is COMPUTED fresh from the activation log `epic activate`\n" +
 			"already writes into each box's body — furrow stores no \"previous\"\n" +
 			"pointer that could go stale, and when no record decides it, it says\n" +
@@ -816,14 +822,16 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 	}
 	// A plan spanning none of the left repos speaks for no slot still to
 	// fill, so it gets no line.
+	named := ""
 	if a.SuccessorSpans(succ, left) {
 		printSuccessorLines(succ)
 		if left = a.UncoveredRepos(succ, left); len(left) == 0 {
 			return nil
 		}
+		named = succ.ID
 	}
 	prev, held := a.PreviousActiveAmong(res.Closed.ID, left)
-	printPreviousLine(prev, held, left)
+	printPreviousLineAfter(named, prev, held, left)
 	return nil
 }
 
@@ -865,7 +873,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 	// printed even for a repo-less box, whose answer is the "unknown" reason.
 	if uncovered := a.UncoveredRepos(succ, before.Repos); len(uncovered) > 0 || !succ.Proposed() {
 		prev, held := a.PreviousActiveAmong(after.ID, uncovered)
-		printPreviousLine(prev, held, uncovered)
+		printPreviousLineAfter(succ.ID, prev, held, uncovered)
 	}
 	return nil
 }
@@ -879,12 +887,7 @@ func printSuccessorLines(s *app.SuccessorSuggest) {
 	case app.SuccessorActive:
 		fmt.Fprintf(out, "successor: %s %q is already active — no switch to make\n", s.ID, s.Title)
 	case app.SuccessorSlotHeld:
-		parts := make([]string, 0, len(s.Held))
-		for repo, id := range s.Held {
-			parts = append(parts, repo+" by "+id)
-		}
-		sort.Strings(parts)
-		fmt.Fprintf(out, "successor: %s %q cannot open yet — its slot is held (%s); the declaration stays\n", s.ID, s.Title, strings.Join(parts, ", "))
+		fmt.Fprintf(out, "successor: %s %q cannot open yet — its slot is held (%s); the declaration stays\n", s.ID, s.Title, heldList(s.Held))
 	case app.SuccessorNoRepo:
 		fmt.Fprintf(out, "successor: %s %q names no repo — attach one (`furrow epic set %s --add-repo <owner/repo>`), then activate it\n", s.ID, s.Title, s.ID)
 	case app.SuccessorClosed:
@@ -963,20 +966,39 @@ func emitWithPreviousSuggest(a *app.App, before, after *core.Epic, extra map[str
 	return nil
 }
 
+// printPreviousLineAfter is printPreviousLine after a successor line that
+// named the box `named`: when the previous box is that same one, the line is
+// dropped. The successor line can only have left its slots uncovered by
+// saying the box cannot open yet, so a second line would say it again.
+func printPreviousLineAfter(named string, prev *app.PreviousActive, held map[string]string, repos []string) {
+	if prev != nil && prev.ID == named {
+		return
+	}
+	printPreviousLine(prev, held, repos)
+}
+
+// heldList renders a held map (repo -> the box holding its slot) the one way
+// the successor and previous lines print it: `<repo> by <id>`, sorted.
+func heldList(held map[string]string) string {
+	parts := make([]string, 0, len(held))
+	for repo, id := range held {
+		parts = append(parts, repo+" by "+id)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ", ")
+}
+
 // printPreviousLine is the one human line of the previous-active suggestion,
 // which alone says WHY there is none (no repo, the repos' focus never left,
 // or no record). repos are the ones the answer was computed over.
 func printPreviousLine(prev *app.PreviousActive, held map[string]string, repos []string) {
 	switch {
+	case prev != nil && prev.Reason == app.PreviousSlotHeld:
+		fmt.Fprintf(out, "previous: %s %q (activated %s) cannot open yet — its slot is held (%s)\n", prev.ID, prev.Title, switchStampHuman(prev.At), heldList(prev.Held))
 	case prev != nil:
 		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic activate %s`\n", prev.ID, prev.Title, switchStampHuman(prev.At), prev.ID)
 	case len(held) > 0:
-		parts := make([]string, 0, len(held))
-		for repo, id := range held {
-			parts = append(parts, repo+" by "+id)
-		}
-		sort.Strings(parts)
-		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", strings.Join(parts, ", "))
+		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (this box has no repo, so no box shares one — pick one with `furrow epic ls`)")
 	default:
