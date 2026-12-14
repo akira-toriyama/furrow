@@ -23,7 +23,7 @@ Task
   due *time.Time (omitempty)
   repeat string (omitempty)
   repeat_anchor *time.Time (omitempty)
-  anchor string (omitempty)
+  follows string (omitempty)
 
 Meta
   schema_version int

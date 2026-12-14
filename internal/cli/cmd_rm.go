@@ -20,8 +20,8 @@ const rmLongTail = "It is NOT `archive`: archive RETIRES done work into .furrow/
 	"every reference in details.references — unless --force, which SEVERS them:\n" +
 	"a dep edge is dropped, a live [[id]] link is de-linked to the bare id (the\n" +
 	"prose keeps its words), a member is unfiled, an epic dep is dropped, a\n" +
-	"successor declaration naming the box is dropped, and a follower's anchor is\n" +
-	"dropped (its due stays the absolute instant it was).\n" +
+	"successor declaration naming the box is dropped, and a follower's `follows`\n" +
+	"is dropped (its due stays the absolute instant it was).\n" +
 	"Severing never advances `updated` (bookkeeping, not progress). The id is\n" +
 	"never reused.\n" +
 	"The deletion is one furrow-owned change, so a plain `furrow sync` (or\n" +
@@ -89,7 +89,7 @@ func newEpicRmCmd() *cobra.Command {
 		Short: "Delete an epic outright — withdraw a box, never close one (preview unless --yes)",
 		Long: "Delete a box — the record itself, not `epic done`. Its references are its\n" +
 			"members (each task's `epic` field), the followers of its day (each task's\n" +
-			"`anchor` field), the boxes whose deps name it, and the live [[e-…]] links in\n" +
+			"`follows` field), the boxes whose deps name it, and the live [[e-…]] links in\n" +
 			"any body but its own.\n\n" + rmLongTail + "\n\n" +
 			"--json prints one report: {dry_run, force, epic, references, assets}. On a\n" +
 			"board that sets [lint].epic_required, an unfiled member is what `lint`'s\n" +
@@ -126,7 +126,7 @@ func newEpicRmCmd() *cobra.Command {
 }
 
 func addRmFlags(cmd *cobra.Command, force, yes *bool) {
-	cmd.Flags().BoolVar(force, "force", false, "sever what still references the target (dep edges, [[links]], members, epic deps, anchors) instead of refusing")
+	cmd.Flags().BoolVar(force, "force", false, "sever what still references the target (dep edges, [[links]], members, epic deps, follows) instead of refusing")
 	addYesFlag(cmd, yes)
 }
 
@@ -191,7 +191,7 @@ func printReferences(r app.References, dry bool) {
 		fmt.Fprintf(out, "  epic dep %s -> %s\n", d.From, d.To)
 	}
 	for _, f := range r.Followers {
-		fmt.Fprintf(out, "  follower %s of %s (anchor dropped)\n", f.Task, f.Epic)
+		fmt.Fprintf(out, "  follower %s of %s (follows dropped)\n", f.Task, f.Epic)
 	}
 	for _, d := range r.Successors {
 		fmt.Fprintf(out, "  successor %s -> %s (declaration dropped)\n", d.From, d.To)

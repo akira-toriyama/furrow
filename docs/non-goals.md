@@ -96,7 +96,7 @@ NEVER piles up (there is only ever one open occurrence). The next-due rule is
 
 ### No stored offset, no cascade
 A box can carry a calendar day (`epic --anchor`, layout v11) and a task's
-due can **follow** it (`set --anchor <epic>`); the reschedule is README's `epic`
+due can **follow** it (`set --follows <epic>`); the reschedule is README's `epic`
 [command note](../README.md#command-notes). That is the whole of the schedule model. A due stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
 propagates along a dependency edge; a box's day is never rolled up from its

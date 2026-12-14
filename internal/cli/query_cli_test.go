@@ -95,7 +95,7 @@ func TestLsQueryErrors(t *testing.T) {
 		{"value:notanumber", "query-type"},
 		{`title:'unterminated`, "query-parse"},
 		{"epic:e-nope0", "epic-not-found"},
-		{"anchor:e-nope0", "epic-not-found"},
+		{"follows:e-nope0", "epic-not-found"},
 		{"blocks:t-nope0", "validation"},
 		{"depends-on:t-nope0", "validation"},
 	}

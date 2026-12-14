@@ -38,7 +38,7 @@ type batchLine struct {
 	Checklist []batchCheck `json:"checklist"`
 	Due       *string      `json:"due"`
 	Repeat    *string      `json:"repeat"`
-	Anchor    *string      `json:"anchor"`
+	Follows   *string      `json:"follows"`
 }
 
 // batchCheck is one checklist entry of a batch line: a JSON string is an
@@ -87,7 +87,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "deps", "refs", "body", "checklist", "due", "repeat", "anchor"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -228,8 +228,8 @@ func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	if l.Repeat != nil {
 		o.Repeat = *l.Repeat
 	}
-	if l.Anchor != nil {
-		o.Anchor = *l.Anchor
+	if l.Follows != nil {
+		o.Follows = *l.Follows
 	}
 	o.Labels = unionStrings(shared.Labels, l.Labels)
 	o.Repos = unionStrings(shared.Repos, l.Repos)

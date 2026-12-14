@@ -11,8 +11,13 @@ package core
 //   - `status` -> `lane`: the value moves to Lane and the old key goes. A
 //     shard that somehow carries both keeps its `lane`, and a `status` that
 //     is not a string stays parked.
+//   - `anchor` -> `follows`: the same move, into Follows. Only the task's key
+//     is renamed; an epic's `anchor` is the day itself and keeps its name.
 func (t *Task) ConvertV13() {
 	if lane, ok := t.extras.takeString("status"); ok && t.Lane == "" {
 		t.Lane = lane
+	}
+	if box, ok := t.extras.takeString("anchor"); ok && t.Follows == "" {
+		t.Follows = box
 	}
 }

@@ -241,8 +241,8 @@ func TestQueryGraph(t *testing.T) {
 	for _, c := range []struct{ q, kind string }{
 		{"epic:e-nope0", core.KindEpicNotFound},
 		{"epic:box", core.KindEpicAmbiguous},
-		{"anchor:e-nope0", core.KindEpicNotFound},
-		{"anchor:box", core.KindEpicAmbiguous},
+		{"follows:e-nope0", core.KindEpicNotFound},
+		{"follows:box", core.KindEpicAmbiguous},
 		{"blocks:t-nope0", core.KindValidation},
 		{"depends-on:t-nope0", core.KindValidation},
 		{"descendant-of:t-nope0", core.KindValidation},
@@ -610,11 +610,11 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	}
 	// The suffix holds an 'o', which the id alphabet lacks, so it never
 	// collides with a generated id.
-	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Lane: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Anchor: "e-ghost1", Body: core.BodyPath("t-carro")})
+	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Lane: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Follows: "e-ghost1", Body: core.BodyPath("t-carro")})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"depends-on:t-ghost1", "descendant-of:t-ghost1", "epic:e-ghost1", "anchor:e-ghost1"} {
+	for _, q := range []string{"depends-on:t-ghost1", "descendant-of:t-ghost1", "epic:e-ghost1", "follows:e-ghost1"} {
 		if got := qTitles(t, a, q); !slices.Equal(got, []string{"carrier"}) {
 			t.Errorf("-q %q = %v, want [carrier]", q, got)
 		}

@@ -19,5 +19,5 @@
   "due": "2026-08-10T14:59:59Z",
   "repeat": "FREQ=WEEKLY;BYDAY=MO",
   "repeat_anchor": "2026-08-10T14:59:59Z",
-  "anchor": "e-frzn2"
+  "follows": "e-frzn2"
 }

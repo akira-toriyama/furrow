@@ -95,7 +95,7 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 		{"set: --clear-due on a repeating row is refused", []string{"weekly", "plain"}, set("--clear-due"), nil, 2},
 		{"set: --repeat on an undated row is refused", []string{"undated", "plain"}, set("--repeat", "weekly"), nil, 2},
 		{"set: --due-shift on an undated row is refused", []string{"undated", "weekly"}, set("--due-shift", "+7d"), nil, 2},
-		{"set: --anchor on a repeating row is refused", []string{"weekly"}, set("--anchor", "会場"), nil, 2},
+		{"set: --follows on a repeating row is refused", []string{"weekly"}, set("--follows", "会場"), nil, 2},
 		{"set: --repeat on a closed row is refused", []string{"closed"}, set("--repeat", "weekly"), nil, 2},
 	}
 	for _, c := range cases {

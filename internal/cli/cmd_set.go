@@ -13,7 +13,7 @@ func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, epic, due, repeat, anchor)",
+		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, epic, due, repeat, follows)",
 		Long: "Combine the routine triage edits into a single write: move a lane (--lane),\n" +
 			"position the task (--priority, or --before/--after a task in the destination\n" +
 			"lane — so a cross-lane drop is lane + position in ONE write), set or clear\n" +
@@ -53,7 +53,7 @@ func newSetCmd() *cobra.Command {
 			"write: two occurrences of one predecessor, and a chain that passes through\n" +
 			"the archive. Neither sees a chain `rm --force` cut (it de-links it), and\n" +
 			"both believe a hand-written `previous:` line;\n" +
-			"--clear-repeat), and mark the due as FOLLOWING a box's day (--anchor <epic>:\n" +
+			"--clear-repeat), and mark the due as FOLLOWING a box's day (--follows <epic>:\n" +
 			"the box must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
 			"that day moves, this due moves with it by the same calendar-day delta —\n" +
 			"the reschedule, one command instead of a --due-shift per guess. The\n" +
@@ -61,9 +61,9 @@ func newSetCmd() *cobra.Command {
 			"details.undated, nothing written — promise one in the same write with\n" +
 			"--due) and never sits beside a repeat rule (a series follows its own\n" +
 			"repeat_anchor; details.repeating); --clear-due drops it with the due;\n" +
-			"--clear-anchor drops it alone, the due stays. `show` prints the due as\n" +
-			"D-N against the box's day; `-q anchor:<epic>` / `has:anchor` select the\n" +
-			"followers, `has:due no:anchor` the dates the other side or the calendar\n" +
+			"--clear-follows drops it alone, the due stays. `show` prints the due as\n" +
+			"D-N against the box's day; `-q follows:<epic>` / `has:follows` select the\n" +
+			"followers, `has:due no:follows` the dates the other side or the calendar\n" +
 			"fixed) — instead of running move + reorder + value +\n" +
 			"effort + label as separate commands. At least one change is required; an unknown lane is\n" +
 			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
@@ -98,7 +98,7 @@ func newSetCmd() *cobra.Command {
 			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
 			"preview contract; a flag the apply would refuse on its own, like a box or\n" +
 			"rule that does not resolve, is exit 2 before any preview — except an\n" +
-			"--anchor box with no day yet, which the apply judges after every row, so\n" +
+			"--follows box with no day yet, which the apply judges after every row, so\n" +
 			"a row the preview marks refused shows first), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
 			"refuses to combine with ids, --expect-updated, or the position flags (a\n" +
@@ -125,9 +125,9 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
 			"  furrow set -q 'id:t-k3m9p,t-x1y2z' -r '' --due-shift -1d   # ids, previewed via -q id: (-r '' = whole board)\n" +
-			"  furrow set t-k3m9p --due 2026-11-07 --anchor e-v0zdq   # promised for D-14 of the box's day, and follows it\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --anchor e-v0zdq   # preview: mark the dues that follow the box's day\n" +
-			"  furrow ls -q 'has:due no:anchor'        # the dates the other side (or the calendar) fixed\n" +
+			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the box's day, and follows it\n" +
+			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dues that follow the box's day\n" +
+			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +
 			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq --yes  # one write",
@@ -148,14 +148,14 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
 	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due; a raw RRULE line also works, minus a DTSTART)")
 	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "stop this task recurring (drops the rule and its anchor)")
-	cmd.Flags().StringVar(&f.anchorRef, "anchor", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the box must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
-	cmd.Flags().BoolVar(&f.clearAnchor, "clear-anchor", false, "stop the due following a box's day (the due stays)")
+	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the box must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
+	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the due following a box's day (the due stays)")
 	// Without this the rebind is silently discarded: applySetSeries's switch puts
 	// --clear-repeat first, so `--repeat X --clear-repeat` looked like it took.
 	cmd.MarkFlagsMutuallyExclusive("repeat", "clear-repeat")
-	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
-	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-due")
-	cmd.MarkFlagsMutuallyExclusive("anchor", "repeat")
+	cmd.MarkFlagsMutuallyExclusive("follows", "clear-follows")
+	cmd.MarkFlagsMutuallyExclusive("follows", "clear-due")
+	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	// StringSlice, not StringArray: these edit the SAME field `label --add` does
 	// (cmd_mutate.go's newLabelCmd), and comma is how every label surface splits —
 	// `-l a,b` is OR on reads. As StringArray, `set --add-label "a,b"` stored the
@@ -178,44 +178,44 @@ func newSetCmd() *cobra.Command {
 // phases (opts, the selection, the apply) are functions with a name and a
 // length of their own instead of one closure over twenty locals.
 type setFlags struct {
-	lane        string
-	value       int
-	effort      int
-	clearValue  bool
-	clearEffort bool
-	addLabels   []string
-	rmLabels    []string
-	addRepos    []string
-	rmRepos     []string
-	epicRef     string
-	priority    int
-	before      string
-	after       string
-	due         string
-	clearDue    bool
-	dueShift    string
-	repeatSpec  string
-	clearRepeat bool
-	anchorRef   string
-	clearAnchor bool
-	sel         writeSelector
+	lane         string
+	value        int
+	effort       int
+	clearValue   bool
+	clearEffort  bool
+	addLabels    []string
+	rmLabels     []string
+	addRepos     []string
+	rmRepos      []string
+	epicRef      string
+	priority     int
+	before       string
+	after        string
+	due          string
+	clearDue     bool
+	dueShift     string
+	repeatSpec   string
+	clearRepeat  bool
+	followsRef   string
+	clearFollows bool
+	sel          writeSelector
 }
 
 // opts is the edit the flags describe. A pointer field is set only when its
 // flag was passed, so the app can tell "clear" from "untouched".
 func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 	o := app.SetOpts{
-		Before:      f.before,
-		After:       f.after,
-		AddLabels:   f.addLabels,
-		RmLabels:    f.rmLabels,
-		AddRepos:    f.addRepos,
-		RmRepos:     f.rmRepos,
-		ClearValue:  f.clearValue,
-		ClearEffort: f.clearEffort,
-		ClearDue:    f.clearDue,
-		ClearRepeat: f.clearRepeat,
-		ClearAnchor: f.clearAnchor,
+		Before:       f.before,
+		After:        f.after,
+		AddLabels:    f.addLabels,
+		RmLabels:     f.rmLabels,
+		AddRepos:     f.addRepos,
+		RmRepos:      f.rmRepos,
+		ClearValue:   f.clearValue,
+		ClearEffort:  f.clearEffort,
+		ClearDue:     f.clearDue,
+		ClearRepeat:  f.clearRepeat,
+		ClearFollows: f.clearFollows,
 	}
 	changed := cmd.Flags().Changed
 	if changed("repeat") {
@@ -248,8 +248,8 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 	if changed("due-shift") {
 		o.DueShift = &f.dueShift
 	}
-	if changed("anchor") {
-		o.Anchor = &f.anchorRef
+	if changed("follows") {
+		o.Follows = &f.followsRef
 	}
 	return o
 }
@@ -259,7 +259,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 // refuse for carrying nothing.
 func setHasEdit(o app.SetOpts) bool {
 	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.Due != nil ||
-		o.DueShift != nil || o.Anchor != nil || o.ClearAnchor ||
+		o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
 		len(o.AddRepos) > 0 || len(o.RmRepos) > 0
@@ -286,7 +286,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	if err := emptyFlagRemedyErr(cmd, subject,
 		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
 		flagRemedy{"due-shift", "pass a signed offset like +7d"},
-		flagRemedy{"anchor", "pass the epic whose day the due follows, or use --clear-anchor to remove it"},
+		flagRemedy{"follows", "pass the epic whose day the due follows, or use --clear-follows to remove it"},
 	); err != nil {
 		return err
 	}

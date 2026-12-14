@@ -38,6 +38,10 @@ import (
 //   - a task's `status` is `lane` (the one word the CLI, the config and the
 //     docs already used). A binary that preserved `status` would read every
 //     task as laneless.
+//   - a task's `anchor` is `follows` (the epic whose day its due follows; an
+//     epic's `anchor`, the day itself, keeps its name, so the two keys no
+//     longer share one word for two things). A binary that preserved `anchor`
+//     on a task would move a box's day and leave every follower's due behind.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -47,11 +51,11 @@ import (
 // plan rode along unread. A board that plans nothing keeps its exact pre-v12
 // bytes and no shard rewrites on upgrade.
 // v11 = the anchor pair: an epic's `anchor` (the calendar day its
-// followers' dues are derived from) and a task's `anchor` (the epic whose day
-// its due follows). `epic set --anchor` moves every follower's due by the day
-// delta and `-q anchor:` / `has:anchor` select on it, so a binary that merely
-// PRESERVED the pair would leave a moved date behind on every task it wrote —
-// and report the board clean. Both are omitempty, so a board that anchors
+// followers' dues are derived from) and a task's pointer at that epic (spelled
+// `anchor` until v13, `follows` since). `epic set --anchor` moves every
+// follower's due by the day delta and `-q follows:` / `has:follows` select on
+// it, so a binary that merely PRESERVED the pair would leave a moved date
+// behind on every task it wrote — and report the board clean. Both are omitempty, so a board that anchors
 // nothing keeps its exact pre-v11 bytes and no shard rewrites on upgrade.
 // v10 = the per-task `repeat` rule and its `repeat_anchor` (a close writes the
 // next occurrence). v9 = the per-epic `reviewed` timestamp (omitempty): `furrow review
@@ -357,7 +361,7 @@ type Task struct {
 	// occurrence. With the anchor held apart, a snooze moves this occurrence only.
 	RepeatAnchor *time.Time `json:"repeat_anchor,omitempty"`
 
-	// Anchor is the epic whose anchor day this task's due FOLLOWS (schema v11):
+	// Follows is the epic whose anchor day this task's due FOLLOWS (schema v11):
 	// an epic id, or "" for a due that follows nothing — the default, and what
 	// every dated task on every board was before v11. It is the reschedule's
 	// one bit: when the box's day moves (`epic set --anchor`), every follower's
@@ -365,7 +369,7 @@ type Task struct {
 	// the other side, or the calendar, put it. The derivation itself (D-14) is
 	// NOT stored — Due stays the one absolute instant every reader already
 	// understands, and the offset is due − anchor whenever a renderer wants it —
-	// so an anchored task reads, sorts and lints exactly as a dated one does.
+	// so a follower reads, sorts and lints exactly as a dated one does.
 	//
 	// The marker sits on the MOVING side on purpose: a follower forgotten is a
 	// stale date that `due-overdue` names, where a "fixed" marker forgotten
@@ -378,7 +382,7 @@ type Task struct {
 	// series follows its own repeat_anchor), and the box it names has an anchor
 	// at the time the task is marked. It lives at the END of the struct per the
 	// shard-shape rule.
-	Anchor string `json:"anchor,omitempty"`
+	Follows string `json:"follows,omitempty"`
 
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the
 	// contract once). *** Task must NEVER grow a MarshalJSON method *** — the

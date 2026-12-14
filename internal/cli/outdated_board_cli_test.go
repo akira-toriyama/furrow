@@ -334,3 +334,122 @@ func TestTheOldStatusSpellingsAreRefused(t *testing.T) {
 		t.Errorf("the table header must say LANE:\n%s", out)
 	}
 }
+
+// A task's pointer at the box whose day its due follows is `follows`, with no
+// alias for the name it had on a v12 board (`anchor`): the flags, the query
+// words and the batch field are unknown under the old name, and the answers
+// name the new one. The epic's own `anchor` (the day) is untouched.
+func TestTheOldTaskAnchorSpellingsAreRefused(t *testing.T) {
+	initStore(t)
+	box := addEpicWithAnchor(t, "会場", "2026-11-21")
+	id := addTask(t, "follower", "-e", box, "--due", "2026-11-07", "--follows", box)
+
+	for _, args := range [][]string{
+		{"set", id, "--anchor", box}, {"set", id, "--clear-anchor"},
+		{"add", "x", "-e", box, "--due", "2026-11-07", "--anchor", box},
+	} {
+		fe, stdout := runErr(t, args...)
+		if fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "unknown flag") {
+			t.Errorf("%v = %+v, want an unknown-flag validation error", args, fe)
+		}
+		if stdout != "" {
+			t.Errorf("%v printed to stdout: %q", args, stdout)
+		}
+	}
+	for _, q := range []string{"anchor:" + box, "has:anchor", "no:anchor"} {
+		fe, _ := runErr(t, "ls", "-q", q)
+		if fe == nil || fe.Kind != "query-unknown-field" {
+			t.Errorf("ls -q %s = %+v, want query-unknown-field", q, fe)
+			continue
+		}
+		if c, _ := json.Marshal(fe.Candidates); !strings.Contains(string(c), `"follows"`) || strings.Contains(string(c), `"anchor"`) {
+			t.Errorf("ls -q %s: candidates = %s, want `follows` and no `anchor`", q, c)
+		}
+	}
+	fe, _ := runErrIn(t, `{"title":"a","due":"2026-11-07","anchor":"`+box+`"}`+"\n", "add", "--batch", "-", "-e", box)
+	if fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "unknown field(s) anchor") || !strings.Contains(fe.Msg, "follows") {
+		t.Fatalf("add --batch with `anchor` = %+v, want the unknown-field refusal that lists `follows`", fe)
+	}
+
+	// The one spelling, where it is printed: the shard, the row, the detail.
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(mustRun(t, "ls", "-q", "follows:"+box, "--json")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0]["follows"] != box {
+		t.Fatalf("ls -q follows:%s --json = %v, want the follower with `follows`", box, rows)
+	}
+	if _, old := rows[0]["anchor"]; old {
+		t.Error("a task row still carries `anchor`")
+	}
+	if show := mustRun(t, "show", id, "--no-body"); !strings.Contains(show, "follows:  "+box) || strings.Contains(show, "anchor:") {
+		t.Errorf("show prints the pointer as `follows:`:\n%s", show)
+	}
+	// The box keeps its word: the day is the epic's `anchor`, set by --anchor.
+	if show := mustRun(t, "epic", "show", box, "--no-body"); !strings.Contains(show, "anchor:   2026-11-21") {
+		t.Errorf("epic show lost the box's anchor:\n%s", show)
+	}
+}
+
+// The reschedule survives the upgrade: followers a v12 furrow wrote (`anchor`
+// on the task) are the same followers afterwards, and moving the box's day
+// moves exactly them. The v12 board here is this binary's own board with the
+// two task keys v13 renamed spelled the old way, so the upgrade must also give
+// back the bytes it started from.
+func TestUpgradeKeepsTheFollowersOfAV12Board(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	box := addEpicWithAnchor(t, "会場", "2026-11-21")
+	other := addEpicWithAnchor(t, "献立", "")
+	near := addTask(t, "申込書", "-e", box, "--due", "2026-11-07", "--follows", box)
+	cross := addTask(t, "試食会", "-e", other, "--due", "2026-11-14", "--follows", box)
+	fixed := addTask(t, "締切", "-e", box, "--due", "2026-10-12")
+	v13 := boardBytes(t, dir)
+
+	// Back to what a v12 furrow wrote.
+	shards, err := filepath.Glob(filepath.Join(dir, "tasks", "*.json"))
+	if err != nil || len(shards) != 3 {
+		t.Fatalf("task shards = %v, %v", shards, err)
+	}
+	for _, p := range shards {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := strings.NewReplacer(`"lane": `, `"status": `, `"follows": `, `"anchor": `).Replace(string(raw))
+		if err := os.WriteFile(p, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta := filepath.Join(dir, "meta.json")
+	if err := os.WriteFile(meta, []byte("{\n  \"schema_version\": 12\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fe, _ := runErr(t, "ls", "-q", "follows:"+box); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
+		t.Fatalf("the v12 board must be refused before the upgrade, got %+v", fe)
+	}
+
+	mustRun(t, "upgrade", "--yes")
+	if got := boardBytes(t, dir); got != v13 {
+		t.Fatalf("upgrade did not give back the v13 board:\n%s\n--- want ---\n%s", got, v13)
+	}
+
+	out := mustRun(t, "--json", "epic", "set", box, "--anchor", "2026-11-28", "--yes")
+	var env anchorEnvelope
+	if err := json.Unmarshal([]byte(out), &env); err != nil || env.Anchor == nil {
+		t.Fatalf("epic set --anchor --yes: %v\n%s", err, out)
+	}
+	var moved []string
+	for _, m := range env.Anchor.Moves {
+		moved = append(moved, m.ID)
+	}
+	if len(moved) != 2 || !strings.Contains(strings.Join(moved, ","), near) || !strings.Contains(strings.Join(moved, ","), cross) {
+		t.Errorf("the move must shift the two followers %s and %s, moved %v", near, cross, moved)
+	}
+	if show := mustRun(t, "show", fixed, "--no-body"); !strings.Contains(show, "due:      2026-10-12") {
+		t.Errorf("the fixed date moved:\n%s", show)
+	}
+	if show := mustRun(t, "show", near, "--no-body"); !strings.Contains(show, "due:      2026-11-14") {
+		t.Errorf("the follower did not move a week:\n%s", show)
+	}
+}

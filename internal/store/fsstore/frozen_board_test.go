@@ -215,7 +215,7 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if frzn2.Anchor != "2026-08-10" || len(frzn2.ExtraKeys()) != 0 {
 		t.Errorf("e-frzn2's anchor must read as the field: anchor=%q extras=%v", frzn2.Anchor, frzn2.ExtraKeys())
 	}
-	if series, j := idx.Find("t-frzn4"); j < 0 || series.Repeat != "FREQ=WEEKLY;BYDAY=MO" || series.RepeatAnchor == nil || series.Anchor != "e-frzn2" || len(series.ExtraKeys()) != 0 {
+	if series, j := idx.Find("t-frzn4"); j < 0 || series.Repeat != "FREQ=WEEKLY;BYDAY=MO" || series.RepeatAnchor == nil || series.Follows != "e-frzn2" || len(series.ExtraKeys()) != 0 {
 		t.Errorf("t-frzn4's repeat, repeat_anchor and anchor must read as fields: %+v", series)
 	}
 	meta, err := s.LoadMeta()

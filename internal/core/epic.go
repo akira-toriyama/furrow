@@ -137,7 +137,7 @@ type Epic struct {
 	// release, the deadline every derived date counts back from — as a bare
 	// YYYY-MM-DD, or "" for a box that has none. A DAY, not an instant: the
 	// derived dues are the instants, and "D-14" is a count of days. Its readers
-	// are `epic set --anchor <new day>`, which moves every task whose Anchor
+	// are `epic set --anchor <new day>`, which moves every task whose Follows
 	// names this box by the day delta, `show`, which renders a follower's due as
 	// D-N against it, and the epic rows of `epic ls`/`brief`, so a session sees
 	// the one date the box hangs from at its first read. A box carries at most

@@ -178,15 +178,15 @@ type SetOpts struct {
 	// one coherent write. ClearRepeat removes rule and anchor and wins.
 	Repeat      *string
 	ClearRepeat bool
-	// Anchor is the raw `--anchor` reference: the box whose day this task's
+	// Follows is the raw `--follows` reference: the box whose day this task's
 	// due follows (resolveAnchorRef — the box must exist and carry a day, the
 	// day judged after every refusal of the task's own, right before the
 	// write). It needs a due on the task (in this write or already there) and
 	// refuses a repeat rule; ClearAnchor drops the pointer and wins.
 	// ClearDue drops the pointer too: a due that is gone has nothing left to
 	// follow.
-	Anchor      *string
-	ClearAnchor bool
+	Follows      *string
+	ClearFollows bool
 }
 
 // optFlag pairs a flag as the operator spells it with whether the options
@@ -240,8 +240,8 @@ func (o SetOpts) requested() []optFlag {
 		{"--due-shift", o.DueShift != nil},
 		{"--repeat", o.Repeat != nil},
 		{"--clear-repeat", o.ClearRepeat},
-		{"--anchor", o.Anchor != nil},
-		{"--clear-anchor", o.ClearAnchor},
+		{"--follows", o.Follows != nil},
+		{"--clear-follows", o.ClearFollows},
 	}
 }
 
@@ -330,16 +330,16 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 			return err
 		}
 	}
-	if o.Anchor != nil {
+	if o.Follows != nil {
 		switch {
-		case o.ClearAnchor:
-			return core.Validationf(id, "--anchor and --clear-anchor say two different things about what the due follows; pass one")
+		case o.ClearFollows:
+			return core.Validationf(id, "--follows and --clear-follows say two different things about what the due follows; pass one")
 		case o.ClearDue:
-			return core.Validationf(id, "--anchor names what the due follows; it cannot ride with --clear-due, which removes the due")
+			return core.Validationf(id, "--follows names what the due follows; it cannot ride with --clear-due, which removes the due")
 		case o.Repeat != nil:
-			return core.Validationf(id, "a repeating task follows its own repeat_anchor, not a box's day; --anchor and --repeat cannot ride together")
-		case strings.TrimSpace(*o.Anchor) == "":
-			return core.Validationf(id, "--anchor needs an epic (the box whose day this due follows); use --clear-anchor to remove one")
+			return core.Validationf(id, "a repeating task follows its own repeat_anchor, not a box's day; --follows and --repeat cannot ride together")
+		case strings.TrimSpace(*o.Follows) == "":
+			return core.Validationf(id, "--follows needs an epic (the box whose day this due follows); use --clear-follows to remove one")
 		}
 	}
 	if o.empty() {
@@ -369,7 +369,7 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // board's repo universe (so it loads the index), not against a row — so a
 // selection's preview refuses up front, whatever the selection's size, what
 // --yes would refuse for the flags alone (SetWrite's vet). The row-bound
-// refusals (an undated row under --due-shift, a repeating row under --anchor,
+// refusals (an undated row under --due-shift, a repeating row under --follows,
 // a follower or a row whose series another task holds under --repeat) are the
 // previewed write's own, named per row by PreviewWrite. The anchor box's
 // missing day is neither: the apply judges it after every row (Set's post
@@ -405,7 +405,7 @@ func (a *App) VetSet(o SetOpts) error {
 	return nil
 }
 
-// VetAnchorDay is the refusal VetSet leaves out: `--anchor` naming a box with
+// VetAnchorDay is the refusal VetSet leaves out: `--follows` naming a box with
 // no day (undatedBoxErr). Only an empty selection, preview or --yes, asks it,
 // since it reaches no apply; over rows the preview runs the write and --yes
 // applies it, and both leave the box to Set and SetMany, after every row.
@@ -488,13 +488,13 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 			return nil, nil, repeatingAnchorErr(repeating, len(order))
 		}
 	}
-	if o.Repeat != nil && !o.ClearAnchor {
+	if o.Repeat != nil && !o.ClearFollows {
 		// The mirror scan: a rule bound onto a follower. The per-task check
 		// below would name --clear-repeat (the rule the caller just asked for)
 		// as the remedy; the pointer is what has to go.
 		var followers []string
 		for _, id := range order {
-			if t, _ := idx.Find(id); t.Anchor != "" {
+			if t, _ := idx.Find(id); t.Follows != "" {
 				followers = append(followers, id)
 			}
 		}
@@ -536,7 +536,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // applySet mutates one task in an ALREADY-LOADED index and returns any respace
 // the relative placement caused. It saves nothing: the caller owns the write, so
 // a batch is one Save. id must already resolve. anchor is the resolved epic id
-// a `--anchor` names ("" when the write does not set one; the caller refuses
+// a `--follows` names ("" when the write does not set one; the caller refuses
 // an undated box after this returns) and epic the resolved `-e` (nil =
 // untouched, "" = unfile), both resolved once by the caller (resolveAnchor,
 // resolveEpicOpt) so a batch cannot fan out into N epic reads; now is the
@@ -749,7 +749,7 @@ func (a *App) applySetDue(t *core.Task, o SetOpts, due *time.Time) error {
 		// A due that is gone has nothing left to follow: the pointer goes with
 		// it rather than lingering as an anchor-undated warn.
 		t.Due = nil
-		t.Anchor = ""
+		t.Follows = ""
 	case due != nil:
 		// The instant the CALLER resolved (resolveDue), not a fresh parse: a bulk
 		// set must stamp every task with the same promise, and `--due +1d` snoozes
@@ -800,21 +800,21 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
 		return core.Validationf(id, "task %s repeats, so it must keep a due date — to end the series, drop the rule in the same write: `furrow set %s --clear-repeat --clear-due`", id, id)
 	}
 	switch {
-	case o.ClearAnchor:
-		t.Anchor = ""
+	case o.ClearFollows:
+		t.Follows = ""
 	case anchor != "":
-		t.Anchor = anchor
+		t.Follows = anchor
 	}
 	// The follower invariants, checked on the END state so every ordering of
 	// the flags in one write is judged the same: a pointer needs a due to move
 	// and cannot sit beside a rule (a series follows its own repeat_anchor).
 	// The batch path names every offender up front (SetMany); this is the
 	// single-id refusal and the batch's per-task backstop.
-	if t.Anchor != "" && t.Due == nil {
+	if t.Follows != "" && t.Due == nil {
 		return undatedAnchorErr([]string{id}, 1)
 	}
-	if t.Anchor != "" && t.Repeat != "" {
-		if o.Repeat != nil && o.Anchor == nil {
+	if t.Follows != "" && t.Repeat != "" {
+		if o.Repeat != nil && o.Follows == nil {
 			// This write bound the rule onto an existing follower: the pointer
 			// is the thing to drop, not the rule just asked for.
 			return anchoredRepeatErr([]string{id}, 1)
@@ -842,19 +842,19 @@ func (a *App) resolveEpicOpt(o SetOpts) (*string, error) {
 	return &id, nil
 }
 
-// resolveAnchor binds a set's `--anchor` reference to the epic id it names,
+// resolveAnchor binds a set's `--follows` reference to the epic id it names,
 // once per call, and reports whether that box carries a day
 // (resolveAnchorRef's rules: the caller refuses an undated box after the
 // task's own refusals). "" when the call sets none.
 func (a *App) resolveAnchor(o SetOpts) (id string, dated bool, err error) {
-	if o.Anchor == nil {
+	if o.Follows == nil {
 		return "", false, nil
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return "", false, err
 	}
-	return a.resolveAnchorRef(*o.Anchor, epics)
+	return a.resolveAnchorRef(*o.Follows, epics)
 }
 
 // resolveBatch is the batch mutators' id resolution: the ids deduped to their

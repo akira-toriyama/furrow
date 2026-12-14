@@ -340,26 +340,26 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// are judged here so a bad spec fails before the first body hits disk —
 	// both before the box's missing day, which this write cannot cure
 	// (resolveAnchorRef).
-	if s.Anchor != "" {
+	if s.Follows != "" {
 		if b.epics == nil {
 			if b.epics, err = a.Store.LoadEpics(); err != nil {
 				return err
 			}
 		}
-		resolved, dated, err := a.resolveAnchorRef(s.Anchor, b.epics)
+		resolved, dated, err := a.resolveAnchorRef(s.Follows, b.epics)
 		if err != nil {
 			return specf(err)
 		}
 		if b.dues[i] == nil {
-			return specf(core.Validationf("", "--anchor needs a --due: the pointer says what the due follows, and there is no due"))
+			return specf(core.Validationf("", "--follows needs a --due: the pointer says what the due follows, and there is no due"))
 		}
 		if s.Repeat != "" {
-			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not a box's day; --anchor and --repeat cannot ride together"))
+			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not a box's day; --follows and --repeat cannot ride together"))
 		}
 		if !dated {
 			return specf(undatedBoxErr(resolved))
 		}
-		s.Anchor = resolved
+		s.Follows = resolved
 	}
 	return nil
 }
@@ -392,7 +392,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Labels: s.Labels, Repos: s.Repos, Deps: s.Deps, Refs: s.Refs,
 		Checklist: seedChecklist(s.Checklist),
 		Created:   b.now, Updated: b.now, Body: core.BodyPath(id),
-		Epic: s.Epic, Due: b.dues[i], Anchor: s.Anchor,
+		Epic: s.Epic, Due: b.dues[i], Follows: s.Follows,
 	}
 	if s.Priority != nil {
 		a.noteSharedPriority(b.idx, &t)

@@ -175,7 +175,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 
 // Every binder fault carries the term and its byte offset, the repo and lane
 // values included (README's claim, which the refutation pass measured false
-// for repo:/lane:), and the anchor: day slip gets the box hint.
+// for repo:/lane:), and the follows: day slip gets the box hint.
 func TestQueryRefFaultDetails(t *testing.T) {
 	initStore(t)
 	addTask(t, "x")
@@ -200,8 +200,8 @@ func TestQueryRefFaultDetails(t *testing.T) {
 	}
 	// The day slip keeps the resolver's kind and candidates, with the hint
 	// appended — a consumer branching on epic-not-found still lands here.
-	fe, _ := runErr(t, "ls", "-q", "anchor:2026-11-21")
+	fe, _ := runErr(t, "ls", "-q", "follows:2026-11-21")
 	if fe == nil || fe.Code != core.CodeValidation || fe.Kind != "epic-not-found" || !strings.Contains(fe.Msg, "names the BOX") {
-		t.Errorf("anchor:<day> should be epic-not-found saying the pointer names the box, got %+v", fe)
+		t.Errorf("follows:<day> should be epic-not-found saying the pointer names the box, got %+v", fe)
 	}
 }

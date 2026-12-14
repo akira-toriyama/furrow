@@ -68,12 +68,12 @@ func TestAnchorProblems(t *testing.T) {
 		{ID: "e-bad", Anchor: "someday"},
 	}
 	idx := &Index{Tasks: []Task{
-		{ID: "t-ok", Lane: "ready", Anchor: "e-day", Due: &due},
-		{ID: "t-gone", Lane: "ready", Anchor: "e-nope", Due: &due},
-		{ID: "t-unset", Lane: "ready", Anchor: "e-bare", Due: &due},
-		{ID: "t-undated", Lane: "ready", Anchor: "e-day"},
-		{ID: "t-repeats", Lane: "ready", Anchor: "e-day", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due},
-		{ID: "t-history", Lane: "done", Anchor: "e-nope"},
+		{ID: "t-ok", Lane: "ready", Follows: "e-day", Due: &due},
+		{ID: "t-gone", Lane: "ready", Follows: "e-nope", Due: &due},
+		{ID: "t-unset", Lane: "ready", Follows: "e-bare", Due: &due},
+		{ID: "t-undated", Lane: "ready", Follows: "e-day"},
+		{ID: "t-repeats", Lane: "ready", Follows: "e-day", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due},
+		{ID: "t-history", Lane: "done", Follows: "e-nope"},
 		{ID: "t-plain", Lane: "ready", Due: &due},
 	}}
 	ps := AnchorProblems(idx, epics, "done")
@@ -114,21 +114,21 @@ func TestAnchorProblems(t *testing.T) {
 // The pair round-trips through the one marshaller path and stays absent from
 // a shard that never carried it — the omitempty half of the flag-day case.
 func TestAnchorRoundTrip(t *testing.T) {
-	tk := &Task{ID: "t-a", Title: "x", Anchor: "e-day"}
+	tk := &Task{ID: "t-a", Title: "x", Follows: "e-day"}
 	b, err := MarshalTask(tk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"anchor": "e-day"`) {
-		t.Errorf("task anchor not written:\n%s", b)
+	if !strings.Contains(string(b), `"follows": "e-day"`) || strings.Contains(string(b), `"anchor"`) {
+		t.Errorf("a task's pointer is written as `follows` and never as `anchor`:\n%s", b)
 	}
 	back, err := UnmarshalTask(b)
-	if err != nil || back.Anchor != "e-day" {
-		t.Errorf("task anchor round-trip = %q, %v", back.Anchor, err)
+	if err != nil || back.Follows != "e-day" {
+		t.Errorf("task follows round-trip = %q, %v", back.Follows, err)
 	}
 	plain, _ := MarshalTask(&Task{ID: "t-b", Title: "y"})
-	if strings.Contains(string(plain), "anchor") {
-		t.Errorf("a task with no anchor must not carry the key:\n%s", plain)
+	if strings.Contains(string(plain), "follows") || strings.Contains(string(plain), "anchor") {
+		t.Errorf("a task that follows nothing must not carry the key:\n%s", plain)
 	}
 	e := &Epic{ID: "e-day", Title: "box", Anchor: "2026-11-21"}
 	eb, err := MarshalEpic(e)

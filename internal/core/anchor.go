@@ -137,25 +137,25 @@ func AnchorProblems(idx *Index, epics []Epic, doneLane string) []Problem {
 	}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Anchor == "" || t.Lane == doneLane {
+		if t.Follows == "" || t.Lane == doneLane {
 			continue
 		}
-		e, ok := byID[t.Anchor]
+		e, ok := byID[t.Follows]
 		switch {
 		case !ok:
 			out = append(out, Problem{SevError, "anchor-missing", t.ID, fmt.Sprintf(
-				"follows epic %q, which does not exist — point it at a box (`furrow set %s --anchor <epic>`) or drop it (`--clear-anchor`)", t.Anchor, t.ID)})
+				"follows epic %q, which does not exist — point it at a box (`furrow set %s --follows <epic>`) or drop it (`--clear-follows`)", t.Follows, t.ID)})
 		case e.Anchor == "":
 			out = append(out, Problem{SevWarn, "anchor-unset", t.ID, fmt.Sprintf(
-				"follows epic %s, which has no anchor — give the box its day (`furrow epic set %s --anchor <%s>`) or drop the pointer (`furrow set %s --clear-anchor`)", t.Anchor, t.Anchor, AnchorSpelling, t.ID)})
+				"follows epic %s, which has no anchor — give the box its day (`furrow epic set %s --anchor <%s>`) or drop the pointer (`furrow set %s --clear-follows`)", t.Follows, t.Follows, AnchorSpelling, t.ID)})
 		}
 		if t.Due == nil {
 			out = append(out, Problem{SevWarn, "anchor-undated", t.ID, fmt.Sprintf(
-				"follows an anchor but carries no due, so a move has nothing to shift — promise a date (`furrow set %s --due <date>`) or drop the pointer (`--clear-anchor`)", t.ID)})
+				"follows an anchor but carries no due, so a move has nothing to shift — promise a date (`furrow set %s --due <date>`) or drop the pointer (`--clear-follows`)", t.ID)})
 		}
 		if t.Repeat != "" {
 			out = append(out, Problem{SevWarn, "anchor-on-repeat", t.ID, fmt.Sprintf(
-				"follows an anchor AND repeats — a series follows its own repeat_anchor, and an anchor move would shift this occurrence alone; drop one of the two (`furrow set %s --clear-anchor` or `--clear-repeat`)", t.ID)})
+				"follows an anchor AND repeats — a series follows its own repeat_anchor, and an anchor move would shift this occurrence alone; drop one of the two (`furrow set %s --clear-follows` or `--clear-repeat`)", t.ID)})
 		}
 	}
 	sortProblems(out)

@@ -32,7 +32,7 @@ func TestDueShiftAndAnchorMoveKeepTheWallClockAcrossDST(t *testing.T) {
 	}
 
 	epic := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}, Anchor: "2026-10-25"})
-	follower := mustAdd(t, a, "follower", AddOpts{Epic: epic, Due: "2026-10-25T13:20", Anchor: epic})
+	follower := mustAdd(t, a, "follower", AddOpts{Epic: epic, Due: "2026-10-25T13:20", Follows: epic})
 	_, _, plan, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-11-08")})
 	if err != nil {
 		t.Fatal(err)
