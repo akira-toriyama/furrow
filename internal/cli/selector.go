@@ -17,7 +17,7 @@ import (
 // into partial applies, breaking the batch mutators' all-or-nothing contract).
 // The predicate is the read side's own (scopedQuery + app.List): no new
 // grammar, and `furrow ls <same flags>` previews exactly what a write would
-// touch, board scope included (-r "" escapes it, as everywhere).
+// touch, board scope included (--all-repos lifts it, as everywhere).
 //
 // The contract, shared by all three commands:
 //   - a selection and an id list are DIFFERENT ways of naming the targets, so
@@ -44,7 +44,7 @@ func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 	addQueryFlag(cmd, &s.query)
 	addFilterFlags(cmd, &s.filterFlags,
 		wantUsage("label", "select by label instead of ids (OR; comma-separated or repeated -l); ANDs with -q/-r and the board scope"),
-		wantUsage("repo", "select within this repo instead of the board scope (owner/repo or a unique short name; '' = whole board)"))
+		wantUsage("repo", "select within this repo instead of the board scope (owner/repo or a unique short name)"))
 	addYesFlag(cmd, &s.yes)
 }
 
@@ -55,11 +55,12 @@ func addYesFlag(cmd *cobra.Command, p *bool) {
 	cmd.Flags().BoolVar(p, "yes", false, "apply the previewed write (without --yes the command only previews and writes nothing)")
 }
 
-// active reports whether the caller selected by filter — any of -q/-l/-r was
-// passed (an explicitly-empty value still counts: `-q ""` deliberately matches
-// the whole scope, and the preview guard is what makes that survivable).
+// active reports whether the caller selected by filter — any of -q/-l/-r or
+// --all-repos was passed (an explicitly-empty value still counts: `-q ""`
+// deliberately matches the whole scope, as --all-repos alone matches the whole
+// board, and the preview guard is what makes that survivable).
 func (s *writeSelector) active(cmd *cobra.Command) bool {
-	return cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("repo")
+	return cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || repoFlagGiven(cmd)
 }
 
 // args is the positional rule the id-list selector commands share: a
@@ -110,7 +111,7 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
 		return nil, err
 	}
-	hintHiddenDrafts(o, a.List, "-r '' escapes the board scope")
+	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
 	return tasks, nil
 }
 

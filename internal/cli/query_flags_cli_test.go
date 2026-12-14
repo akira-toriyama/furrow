@@ -21,7 +21,7 @@ func TestRepeatedQueryFlagsAndOrRefuse(t *testing.T) {
 		t.Errorf("ls -q a -q b must AND the queries, got %v", ids)
 	}
 	// The write selector previews the SAME set.
-	out, code := run(t, "--json", "done", "-r", "", "-q", "label:bug", "-q", "lane:backlog")
+	out, code := run(t, "--json", "done", "--all-repos", "-q", "label:bug", "-q", "lane:backlog")
 	if code != 0 || strings.Count(out, `"id": "`) != 1 || !strings.Contains(out, both) {
 		t.Errorf("done -q a -q b must preview the AND set only (exit %d):\n%s", code, out)
 	}

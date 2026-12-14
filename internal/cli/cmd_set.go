@@ -112,7 +112,7 @@ func newSetCmd() *cobra.Command {
 			"no entry), --repeat hands the new rule on — from a row that carried\n" +
 			"none, too — and a --due or --due-shift moves the due the next occurrence\n" +
 			"is counted from. An explicit id list gets that preview through\n" +
-			"`-q 'id:<a>,<b>'` — under the board scope, so add -r '' to see every id\n" +
+			"`-q 'id:<a>,<b>'` — under the board scope, so add --all-repos to see every id\n" +
 			"the id form would write; there is no dry-run flag on the id form. A\n" +
 			"`set` that wrote a due echoes it on the human line, in the board's\n" +
 			"calendar.",
@@ -124,7 +124,7 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p --due 2026-08-04     # promise it for that whole day\n" +
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
-			"  furrow set -q 'id:t-k3m9p,t-x1y2z' -r '' --due-shift -1d   # ids, previewed via -q id: (-r '' = whole board)\n" +
+			"  furrow set -q 'id:t-k3m9p,t-x1y2z' --all-repos --due-shift -1d   # ids, previewed via -q id: over the whole board\n" +
 			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the box's day, and follows it\n" +
 			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dues that follow the box's day\n" +
 			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +

@@ -18,9 +18,8 @@ otherwise, so make the store explicit. Two clean options:
   absolute path (furrow does not expand `~`); it works from any cwd. Best for a
   central board, whatever number of repos it backs. It declares no repo scope,
   so the board's own `default_repo`, if set, still narrows the filtering reads
-  (same README section) and the `archive` sweep (`furrow archive --help`); `-r ''`
-  (in a plist, the one argument `--repo=`) widens such a command back to the
-  whole board.
+  (same README section) and the `archive` sweep (`furrow archive --help`);
+  `--all-repos` widens such a command back to the whole board.
 - **`WorkingDirectory=/abs/path/to/repo`** — run "inside" a repo whose store (or
   pointer, or enclosing board scope) discovery then finds normally.
 

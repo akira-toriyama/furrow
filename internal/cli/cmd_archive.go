@@ -73,14 +73,14 @@ func newArchiveCmd() *cobra.Command {
 			"preview reads the hot store alone, so these refusals come with --yes.\n\n" +
 			"The age sweep INHERITS THE BOARD SCOPE, like every read: with no -r it folds\n" +
 			"only the aged done of the repo your ls/next/search are already scoped to. An\n" +
-			"explicit -r (repeatable) swaps that scope; -r '' sweeps the whole board, and\n" +
-			"has to be typed. Both AND with the age guard. -r/--older-than apply to the\n" +
-			"sweep only, not to an explicit id list.",
+			"explicit -r (repeatable) swaps that scope; --all-repos sweeps the whole\n" +
+			"board, and has to be typed. Both AND with the age guard. -r, --all-repos and\n" +
+			"--older-than apply to the sweep only, not to an explicit id list.",
 		Args: cobra.ArbitraryArgs,
 		Example: "  furrow archive t-k3m9p --yes               # retire one finished task\n" +
 			"  furrow archive t-k3m9p t-a1b2c --yes       # retire several by id\n" +
 			"  furrow archive --yes                       # fold the board scope's aged done\n" +
-			"  furrow archive -r '' --yes                 # fold EVERY repo's aged done\n" +
+			"  furrow archive --all-repos --yes           # fold EVERY repo's aged done\n" +
 			"  furrow archive -r owner/app --older-than 7 --yes",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -91,8 +91,8 @@ func newArchiveCmd() *cobra.Command {
 			// By-id retire: an explicit list ignores the age/scope knobs, so reject
 			// them together rather than silently drop them.
 			if len(args) > 0 {
-				if cmd.Flags().Changed("older-than") || cmd.Flags().Changed("repo") {
-					return core.Validationf("", "archive <id>... cannot be combined with --older-than or -r/--repo (those scope the age sweep)")
+				if cmd.Flags().Changed("older-than") || repoFlagGiven(cmd) {
+					return core.Validationf("", "archive <id>... cannot be combined with --older-than, -r/--repo or --all-repos (those scope the age sweep)")
 				}
 				rep, err := a.ArchiveIDs(args, dry)
 				if err != nil {
@@ -108,6 +108,9 @@ func newArchiveCmd() *cobra.Command {
 			if cmd.Flags().Changed("older-than") {
 				days = olderThan
 			}
+			if err := repoFlagsErr(cmd); err != nil {
+				return err
+			}
 			repos, err := sweepRepos(cmd, a, repoArgs)
 			if err != nil {
 				return err
@@ -122,7 +125,8 @@ func newArchiveCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&olderThan, "older-than", 0, "age in days (default: config archive.older_than_days) — sweep only")
 	addYesFlag(cmd, &yes)
-	cmd.Flags().StringSliceVarP(&repoArgs, "repo", "r", nil, "scope the sweep to these repos (owner/repo or a unique short name; repeatable); -r '' = the whole board — sweep only")
+	cmd.Flags().StringSliceVarP(&repoArgs, "repo", "r", nil, "scope the sweep to these repos (owner/repo or a unique short name; repeatable) instead of the board's repo scope — sweep only")
+	cmd.Flags().Bool(allReposFlag, false, "sweep the whole board instead of the board's repo scope — sweep only")
 	return cmd
 }
 
@@ -156,7 +160,7 @@ func emitArchive(rep *app.ArchiveReport, dry, byID bool, days int, repos []strin
 		fmt.Fprintf(out, "%s %d task(s) by id\n", verb, len(moved))
 	} else {
 		// Name the scope in BOTH directions. The wide variant is now the one that had
-		// to be asked for (-r ''), which is exactly why it must still say so: it is
+		// to be asked for (--all-repos), which is exactly why it must still say so: it is
 		// the only shape whose blast radius exceeds what the reads in this cwd show.
 		// "whole board" is the word `board` already prints for an empty scope.
 		scope := " across the whole board"
@@ -185,14 +189,17 @@ func emitArchive(rep *app.ArchiveReport, dry, byID bool, days int, repos []strin
 // scopedQuery, and deliberately the same rule: -r is the scope control, and it
 // narrows FROM the board scope. With no -r the sweep inherits the board's
 // DefaultRepo (when AutoFilter is on), so it retires exactly the tasks the reads
-// in this cwd have been showing; an explicit -r replaces that scope, and -r ""
-// escapes to the whole board.
+// in this cwd have been showing; an explicit -r replaces that scope, and
+// --all-repos lifts it to the whole board.
 //
 // The sweep used to ignore the board scope entirely, which made -r mean "narrow
 // from ALL repos" here and "narrow from my board scope" in every read — one word,
 // two meanings, on the one command that moves files. Inheriting costs the widest
 // blast radius the most keystrokes instead of the fewest.
 func sweepRepos(cmd *cobra.Command, a *app.App, repoArgs []string) ([]string, error) {
+	if allRepos(cmd) {
+		return nil, nil
+	}
 	if cmd.Flags().Changed("repo") {
 		return a.ResolveRepos(repoArgs)
 	}

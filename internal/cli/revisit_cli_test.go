@@ -218,7 +218,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 	}
 	surfaces := func() (listed bool, briefLine string) {
 		t.Helper()
-		out, code := run(t, "--json", "revisit", "-r", "")
+		out, code := run(t, "--json", "revisit", "--all-repos")
 		if code != 0 {
 			t.Fatalf("revisit exit = %d:\n%s", code, out)
 		}
@@ -235,7 +235,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 			}
 			listed = true
 		}
-		out, code = run(t, "brief", "-r", "")
+		out, code = run(t, "brief", "--all-repos")
 		if code != 0 {
 			t.Fatalf("brief exit = %d:\n%s", code, out)
 		}
@@ -246,7 +246,7 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 		}
 		// The JSON agrees with the line: the id is in revisit.stale exactly
 		// when the row is listed.
-		out, code = run(t, "--json", "brief", "-r", "")
+		out, code = run(t, "--json", "brief", "--all-repos")
 		if code != 0 {
 			t.Fatalf("brief --json exit = %d:\n%s", code, out)
 		}
