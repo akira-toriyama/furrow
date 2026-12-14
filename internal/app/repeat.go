@@ -217,7 +217,7 @@ func unexpandableRule(id string, err error) error {
 // 17:20" was that day's own 23:59:59 point. And a chore closed one
 // afternoon late got an occurrence due that same night, which the next
 // afternoon's close was late for again — every close late, forever, with a
-// due-overdue ERROR on the board's gate each day. Settling the day heals
+// due-overdue finding on the board each day. Settling the day heals
 // the chain after one late close. Its cost is deliberate and documented: a
 // close just past midnight settles the NEW day, so closing yesterday's
 // daily at 00:10 consumes today's (re-date the occurrence with `set <id>

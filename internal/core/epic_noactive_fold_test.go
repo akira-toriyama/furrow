@@ -26,7 +26,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	idx := &Index{Tasks: []Task{
 		{ID: "t-1", Title: "a", Status: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
 	}}
-	got := noActive(EpicProblems(idx, epics, terminal, nil))
+	got := noActive(EpicProblems(idx, epics, terminal, nil, false))
 	if len(got) != 1 || got[0].ID != "me/a" || !strings.Contains(got[0].Msg, "furrow epic ls -r me/a") {
 		t.Fatalf("single idle repo should keep the per-repo line, got %+v", got)
 	}
@@ -37,7 +37,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 		{ID: "t-3", Title: "c", Status: "inbox", Repos: []string{"me/c"}, Epic: "e-1"},
 		{ID: "t-4", Title: "done elsewhere", Status: "done", Repos: []string{"me/quiet"}, Epic: "e-1"},
 	}}
-	got = noActive(EpicProblems(idx, epics, terminal, nil))
+	got = noActive(EpicProblems(idx, epics, terminal, nil, false))
 	if len(got) != 1 {
 		t.Fatalf("several idle repos should fold to ONE problem, got %+v", got)
 	}
@@ -58,7 +58,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	epics = []Epic{
 		{ID: "e-1", Title: "box", Repos: []string{"me/a"}, Active: true},
 	}
-	got = noActive(EpicProblems(idx, epics, terminal, nil))
+	got = noActive(EpicProblems(idx, epics, terminal, nil, false))
 	if len(got) != 1 || got[0].ID != "board" || strings.Contains(got[0].Msg, "me/a,") {
 		t.Fatalf("covered repo must drop out of the fold, got %+v", got)
 	}

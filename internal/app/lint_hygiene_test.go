@@ -7,36 +7,6 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// title-scope-marker is opt-in and title-only: with the board vocabulary set,
-// an OPEN task whose title carries a marker warns (case-insensitively, one
-// finding per task even when several markers hit), while terminal-lane tasks
-// and marker-free titles stay quiet. Off by default: furrow ships no wording.
-func TestLintTitleScopeMarker(t *testing.T) {
-	a := newDueApp(time.Date(2026, 8, 16, 3, 0, 0, 0, time.UTC))
-	hit, _ := a.Add("fix X (残り: docs のみ)", AddOpts{Status: "ready"})
-	a.Add("plain title", AddOpts{Status: "ready"}) //nolint:errcheck // asserted via lint
-	parked, _ := a.Add("park (残り: y)", AddOpts{Status: "ready"})
-	a.Move(parked.ID, "icebox") //nolint:errcheck // terminal tasks are exempt
-
-	ps, err := a.Lint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := problemsWithCode(ps, "title-scope-marker"); len(got) != 0 {
-		t.Fatalf("check must be OFF by default, got %+v", got)
-	}
-
-	a.Cfg.LintTitleScopeMarkers = []string{"残り:", "ONLY:"}
-	ps, err = a.Lint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := problemsWithCode(ps, "title-scope-marker")
-	if len(got) != 1 || got[0].ID != hit.ID || got[0].Severity != core.SevWarn {
-		t.Errorf("title-scope-marker = %+v, want one warn on %s (open task only)", got, hit.ID)
-	}
-}
-
 // stale-inbox fires only in the DEFAULT lane, only past the configured days,
 // and only when the knob is on — the inbox-zero nudge, not a general staleness
 // sweep (that is [revisit].stale_days' job).

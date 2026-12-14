@@ -1308,8 +1308,8 @@ type EpicScope struct {
 	// scope), and — deliberately — on a board with no epics at all: a board that
 	// never declared a box is not participating, and scoping it would make every
 	// `furrow next` empty until an epic exists. Declaring the first box is what
-	// switches the discipline on (the same rule epic-required/epic-no-active
-	// follow in lint).
+	// switches the discipline on (the same rule epic-no-active follows in
+	// lint).
 	Engaged bool
 	// Active is the set of open+active epic ids for the read's repo scope
 	// (o.Repo, else o.ScopeRepo, else board-wide). Empty while Engaged means

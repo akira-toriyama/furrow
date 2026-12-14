@@ -91,33 +91,27 @@ older_than_days = 30
 # exit code, so ignoring the last error makes lint exit 0. CLI twins: ` + "`--code`" + ` /
 # ` + "`--exclude-code`" + ` / ` + "`--severity error`" + ` (those reject an unknown code with exit 2).
 # ignore_codes = ["reconcile-gap", "epic-no-active"]
-# When set, ` + "`furrow lint`" + ` warns ` + "`provenance-missing`" + ` on every open, non-terminal
-# task whose body contains NONE of these substrings (case-insensitive) — the
-# "where did this come from / how was it verified" pressure, in the board's own
-# words. Empty (the default) keeps the check off; the vocabulary is the board's
-# convention, not furrow's.
-# provenance_markers = ["Source:", "Verified:"]
-# When set, ` + "`furrow lint`" + ` warns ` + "`title-scope-marker`" + ` on every open, non-terminal
-# task whose TITLE contains one of these substrings (case-insensitive) — the
-# board's idiom for "scope narrowed in place", the signal to split the remainder
-# out or retire the task instead of annotating further. Empty (default) = off.
-# title_scope_markers = ["残り:", "only:"]
 # When > 0, ` + "`furrow lint`" + ` warns ` + "`stale-inbox`" + ` on every open task sitting in the
 # default (intake) lane for at least this many days without an update — the
 # inbox-zero pressure (intake is for triage; backlog is where waiting is fine).
 # Shorter and lane-bound, unlike [revisit].stale_days. 0 (the default) = off.
 # stale_inbox_days = 0
+# When true, ` + "`furrow lint`" + ` errors ` + "`epic-required`" + ` on every open task filed under
+# no epic, once the board has an epic. Off by default: furrow itself works with
+# an unfiled task (` + "`next`" + ` hands it out beside the active epic's), so requiring
+# an epic is this board's choice.
+# epic_required = false
 
 # [lint.severity] re-levels one code for THIS board: code = "error" | "warn".
 # For the code whose shipped level fits one operation and not another —
-# ` + "`due-overdue`" + ` is an error because a shared board's CI gate consumes the red,
-# so a standalone board (no CI) demotes it to a warn in one committed line;
-# promoting a warn it wants gating works the same way. Unlike ignore_codes the
+# ` + "`due-overdue`" + ` is a warn because a date passes with no write, so a board whose
+# scheduled CI run should go red on it promotes it to an error in one committed
+# line; demoting an error works the same way. Unlike ignore_codes the
 # finding stays VISIBLE — only its level (and with it lint's exit code and the
 # sync ride-along's error count) changes. A level other than error/warn is
 # clamped away with a warning; a code naming no real check warns via ` + "`furrow lint`" + `.
 # [lint.severity]
-# due-overdue = "warn"
+# due-overdue = "error"
 
 [due]
 # Lanes where a due date raises NOTHING — no lint finding, no ` + "`furrow brief`" + `

@@ -48,11 +48,13 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 }
 
 // LintErrorCounts is a.Lint() plus counting: errors only, keyed by code — the
-// numbers the sync summary prints. A participating board (>=1 epic) with an
-// open unfiled task must show epic-required here, because surfacing that state
-// in the loop that always runs is the whole point of the ride-along.
+// numbers the sync summary prints. A board that requires a box
+// ([lint].epic_required) and has one must show an open unfiled task as
+// epic-required here, because surfacing that state in the loop that always
+// runs is the whole point of the ride-along.
 func TestLintErrorCountsCountsErrorsByCode(t *testing.T) {
 	a := newApp()
+	a.Cfg.LintEpicRequired = true
 	mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, err := a.Add("open and unfiled", AddOpts{}); err != nil {
 		t.Fatal(err)

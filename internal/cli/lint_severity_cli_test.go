@@ -8,18 +8,25 @@ import (
 )
 
 // The [lint.severity] loop, end to end through the CLI: a board with an
-// overdue task reds `furrow lint` (exit 2) until the board demotes the code —
-// written through `furrow config set lint.severity.due-overdue warn`, the
-// dynamic sub-table spelling — after which the finding is still shown but the
-// exit is 0. A typo'd LEVEL is refused at set time (the regression guard sees
+// overdue task leaves `furrow lint` at exit 0 (due-overdue ships as a warn)
+// until the board promotes the code — written through `furrow config set
+// lint.severity.due-overdue error`, the dynamic sub-table spelling — after
+// which the same finding is an error and the exit is 2; demoting it again
+// keeps the finding shown and returns the exit to 0. A typo'd LEVEL is refused at set time (the regression guard sees
 // the loader's clamp warning); a typo'd CODE writes fine and `furrow lint`
 // carries the config-clamp warn naming it (the ignore_codes split).
 func TestCLILintSeverityOverride(t *testing.T) {
 	initStore(t)
 	run(t, "add", "overdue promise", "--due", "2020-01-02")
 
-	if _, code := lintProblems(t); code != 2 {
-		t.Fatalf("lint on an overdue board = exit %d, want 2", code)
+	if _, code := lintProblems(t); code != 0 {
+		t.Fatalf("lint on an overdue board = exit %d, want 0 on the shipped level", code)
+	}
+	if out, code := run(t, "config", "set", "lint.severity.due-overdue", "error"); code != 0 {
+		t.Fatalf("config set lint.severity.due-overdue error: exit %d\n%s", code, out)
+	}
+	if ps, code := lintProblems(t); code != 2 {
+		t.Fatalf("lint after the promotion = exit %d, want 2: %+v", code, ps)
 	}
 
 	if out, code := run(t, "config", "set", "lint.severity.due-overdue", "warn"); code != 0 {

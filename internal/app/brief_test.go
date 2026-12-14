@@ -110,10 +110,11 @@ func TestBriefHonorsTheRepoScope(t *testing.T) {
 
 // The epic header: EpicsDeclared distinguishes a non-participating board from
 // one where nothing is active, Active carries the scoped focus with its
-// roll-up, and the lint ride-along surfaces the epic-required errors the same
-// board now has.
+// roll-up, and the lint ride-along surfaces the epic-required errors a board
+// that requires a box ([lint].epic_required) now has.
 func TestBriefCarriesTheEpicHeaderAndLintRideAlong(t *testing.T) {
 	a, ids := briefBoard(t)
+	a.Cfg.LintEpicRequired = true
 
 	b, err := a.Brief(QueryOpts{}, 3, 0)
 	if err != nil {

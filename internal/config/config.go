@@ -55,17 +55,14 @@ type raw struct {
 		StaleAfterDays *int `toml:"stale_after_days"`
 	} `toml:"review"`
 	Lint struct {
-		ArchiveDone       *int     `toml:"archive_done"`
-		IgnoreCodes       []string `toml:"ignore_codes"`
-		ProvenanceMarkers []string `toml:"provenance_markers"`
-		// TitleScopeMarkers and StaleInboxDays are opt-in hygiene checks (empty /
-		// 0 = off): a title substring that means "this task's scope was narrowed
-		// in place — retire or split it", and a days threshold for work stuck in
-		// the intake lane. The marker words are the operator's vocabulary, like
-		// provenance_markers; the days are only a number — which lane is intake
-		// is [lanes].default, furrow's own role.
-		TitleScopeMarkers []string `toml:"title_scope_markers"`
-		StaleInboxDays    *int     `toml:"stale_inbox_days"`
+		ArchiveDone *int     `toml:"archive_done"`
+		IgnoreCodes []string `toml:"ignore_codes"`
+		// StaleInboxDays and EpicRequired are the opt-in checks (0 / false =
+		// off). The board hands each a number or a switch and nothing else: which
+		// lane is intake is [lanes].default and what a box is is furrow's own, so
+		// neither carries a board's vocabulary (core.lintCodes' rule).
+		StaleInboxDays *int  `toml:"stale_inbox_days"`
+		EpicRequired   *bool `toml:"epic_required"`
 		// Severity is the [lint.severity] table: lint code -> "error" | "warn",
 		// a per-board override of a code's shipped level. A map decodes any code
 		// name; the LEVEL vocabulary is this package's to check (two literals),
@@ -504,19 +501,6 @@ func fromRaw(r raw) (*Config, []string, error) {
 		c.LintIgnoreCodes = dedupeNonEmpty(codes)
 	}
 
-	// [lint].title_scope_markers: the board's scope-narrowing title vocabulary.
-	// Trimmed + deduped like provenance_markers; empty (the default) keeps the
-	// check off — the words ("残り:", "only:") are a board convention, not furrow's.
-	if len(r.Lint.TitleScopeMarkers) > 0 {
-		var markers []string
-		for _, m := range r.Lint.TitleScopeMarkers {
-			if t := strings.TrimSpace(m); t != "" {
-				markers = append(markers, t)
-			}
-		}
-		c.LintTitleScopeMarkers = dedupeNonEmpty(markers)
-	}
-
 	// [lint].stale_inbox_days: a "days" knob like revisit.stale_days — 0 (the
 	// default) keeps the check off; only a negative value clamps.
 	if r.Lint.StaleInboxDays != nil {
@@ -525,6 +509,11 @@ func fromRaw(r raw) (*Config, []string, error) {
 		} else {
 			c.LintStaleInboxDays = *r.Lint.StaleInboxDays
 		}
+	}
+
+	// [lint].epic_required: a switch; unset or false keeps epic-required off.
+	if r.Lint.EpicRequired != nil {
+		c.LintEpicRequired = *r.Lint.EpicRequired
 	}
 
 	// [lint.severity]: per-code level overrides. The level vocabulary (error |
@@ -547,19 +536,6 @@ func fromRaw(r raw) (*Config, []string, error) {
 			c.LintSeverity = map[string]string{}
 		}
 		c.LintSeverity[sc] = sl
-	}
-
-	// [lint].provenance_markers: the board's own provenance vocabulary. Trimmed +
-	// deduped like ignore_codes; empty (the default) keeps the check off, so a
-	// board that never opts in sees no new warning.
-	if len(r.Lint.ProvenanceMarkers) > 0 {
-		var markers []string
-		for _, m := range r.Lint.ProvenanceMarkers {
-			if t := strings.TrimSpace(m); t != "" {
-				markers = append(markers, t)
-			}
-		}
-		c.LintProvenanceMarkers = dedupeNonEmpty(markers)
 	}
 
 	// [alias]: keep only entries with a non-blank name AND a non-blank command

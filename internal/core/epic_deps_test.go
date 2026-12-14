@@ -51,7 +51,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("dangling dep is an error", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-gone")}
-		ps := EpicProblems(idx, epics, terminal, nil)
+		ps := EpicProblems(idx, epics, terminal, nil, false)
 		if !hasProblem(ps, "epic-dep-missing", "e-a") {
 			t.Errorf("want epic-dep-missing for e-a, got %v", ps)
 		}
@@ -59,7 +59,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("a merged-in cycle is an error naming the knot", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-b"), depTestEpic("e-b", "e-a")}
-		ps := EpicProblems(idx, epics, terminal, nil)
+		ps := EpicProblems(idx, epics, terminal, nil, false)
 		found := false
 		for _, p := range ps {
 			if p.Code == "epic-dep-cycle" {
@@ -78,7 +78,7 @@ func TestEpicDepProblems(t *testing.T) {
 		waiting := depTestEpic("e-a", "e-open", "e-done")
 		waiting.Active = true
 		epics := []Epic{waiting, depTestEpic("e-open"), closedDepTestEpic("e-done")}
-		ps := EpicProblems(idx, epics, terminal, nil)
+		ps := EpicProblems(idx, epics, terminal, nil, false)
 		var warn *Problem
 		for i := range ps {
 			if ps[i].Code == "epic-dep-open" {
@@ -98,7 +98,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("a parked epic waiting on an open box says nothing", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-open"), depTestEpic("e-open")}
-		for _, p := range EpicProblems(idx, epics, terminal, nil) {
+		for _, p := range EpicProblems(idx, epics, terminal, nil, false) {
 			if p.Code == "epic-dep-open" {
 				t.Errorf("epic-dep-open must fire only for the ACTIVE epic: %+v", p)
 			}

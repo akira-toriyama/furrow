@@ -11,20 +11,21 @@ import (
 // [lint.severity] is a board POLICY knob, so what must hold is not "the string
 // changed" but that every consumer sees the effective level: the problem list,
 // the exit-code driver (HasErrors via the CLI), and the sync ride-along's
-// error count. due-overdue is the motivating code — an error whose consumer is
-// a shared board's CI gate, demoted on a board that has no CI to redden.
+// error count. ready-blocked stands in for any shipped error: a ready task
+// waiting on an open dep.
 func TestLintSeverityDemotesAnError(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	a.Cfg.LintSeverity = map[string]string{"due-overdue": "warn"}
-	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
+	a.Cfg.LintSeverity = map[string]string{"ready-blocked": "warn"}
+	blocker, _ := a.Add("blocker", AddOpts{})
+	waiter, _ := a.Add("waiter", AddOpts{Status: "ready", Deps: []string{blocker.ID}})
 
 	ps, err := a.Lint()
 	if err != nil {
 		t.Fatal(err)
 	}
-	over := problemsWithCode(ps, "due-overdue")
-	if len(over) != 1 || over[0].ID != late.ID || over[0].Severity != core.SevWarn {
-		t.Errorf("due-overdue = %+v, want one WARN on %s (demoted)", over, late.ID)
+	blocked := problemsWithCode(ps, "ready-blocked")
+	if len(blocked) != 1 || blocked[0].ID != waiter.ID || blocked[0].Severity != core.SevWarn {
+		t.Errorf("ready-blocked = %+v, want one WARN on %s (demoted)", blocked, waiter.ID)
 	}
 	// The demotion must reach the error count sync/brief ride along with — a
 	// demoted code that still reddened the sync line would be a policy the loop
@@ -33,8 +34,8 @@ func TestLintSeverityDemotesAnError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sum.Codes["due-overdue"] != 0 || sum.Errors != 0 {
-		t.Errorf("LintErrorCounts = %+v, want no due-overdue error after the demotion", sum)
+	if sum.Codes["ready-blocked"] != 0 || sum.Errors != 0 {
+		t.Errorf("LintErrorCounts = %+v, want no ready-blocked error after the demotion", sum)
 	}
 }
 

@@ -175,8 +175,18 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 	if !b.EpicsDeclared || len(b.Active) != 1 || !strings.HasPrefix(b.Active[0].ID, "e-") {
 		t.Fatalf("active/epics_declared = %+v, want the one active epic", b)
 	}
-	// The open task is unfiled, so the lint ride-along must surface
-	// epic-required — the state a session must fix.
+	// The open task is unfiled, which is no error until the board requires a
+	// box; once it does, the lint ride-along must surface epic-required — the
+	// state a session must fix.
+	if b.Lint != nil {
+		t.Errorf("an unfiled task is not a lint error on the shipped config, got %+v\n%s", b.Lint, out)
+	}
+	mustRun(t, "config", "set", "lint.epic_required", "true")
+	out, _ = run(t, "--json", "brief")
+	b.Lint = nil
+	if err := json.Unmarshal([]byte(out), &b); err != nil {
+		t.Fatalf("parse brief --json: %v\n%s", err, out)
+	}
 	if b.Lint == nil || b.Lint.Codes["epic-required"] == 0 {
 		t.Errorf("lint ride-along should count epic-required, got %+v\n%s", b.Lint, out)
 	}

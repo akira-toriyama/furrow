@@ -94,17 +94,16 @@ func TestDueProblems(t *testing.T) {
 	if len(ps) != 3 {
 		t.Fatalf("got %d problems, want 3: %+v", len(ps), ps)
 	}
-	// sortProblems' order — severity first, so the overdue ERRORs lead the
-	// due-today warn whatever their ids (the rule's own sort once dropped the
-	// severity key and interleaved the two by id; t-2xqp).
-	if ps[0].ID != "t-rdy00" || ps[0].Code != "due-overdue" || ps[0].Severity != SevError {
-		t.Errorf("first problem = %+v, want a due-overdue ERROR on t-rdy00", ps[0])
+	// Both codes ship as warns — a passed date is state, not a broken board
+	// (overdue was an ERROR until v11) — so sortProblems orders the three by id.
+	if ps[0].ID != "t-rdy00" || ps[0].Code != "due-overdue" || ps[0].Severity != SevWarn {
+		t.Errorf("first problem = %+v, want a due-overdue warn on t-rdy00", ps[0])
 	}
-	if ps[1].ID != "t-wait1" || ps[1].Code != "due-overdue" || ps[1].Severity != SevError {
-		t.Errorf("second problem = %+v, want a due-overdue ERROR on t-wait1", ps[1])
+	if ps[1].ID != "t-rdy01" || ps[1].Code != "due-today" || ps[1].Severity != SevWarn {
+		t.Errorf("second problem = %+v, want a due-today warn on t-rdy01", ps[1])
 	}
-	if ps[2].ID != "t-rdy01" || ps[2].Code != "due-today" || ps[2].Severity != SevWarn {
-		t.Errorf("third problem = %+v, want a due-today warn on t-rdy01", ps[2])
+	if ps[2].ID != "t-wait1" || ps[2].Code != "due-overdue" || ps[2].Severity != SevWarn {
+		t.Errorf("third problem = %+v, want a due-overdue warn on t-wait1", ps[2])
 	}
 	// The remedy follows the lane: an open lane is offered the work, a terminal
 	// lane the chase — "do it" is wrong for a task nobody is working — and both
@@ -112,7 +111,7 @@ func TestDueProblems(t *testing.T) {
 	if open := ps[0].Msg; !strings.Contains(open, "do it, close it (`furrow done t-rdy00`)") || strings.Contains(open, "parked") {
 		t.Errorf("open-lane remedy = %q, want the work, the close and the date, no chase", open)
 	}
-	if parked := ps[1].Msg; !strings.Contains(parked, `parked in "waiting"`) || !strings.Contains(parked, "chase or escalate, close it (`furrow done t-wait1`)") || strings.Contains(parked, "do it") {
+	if parked := ps[2].Msg; !strings.Contains(parked, `parked in "waiting"`) || !strings.Contains(parked, "chase or escalate, close it (`furrow done t-wait1`)") || strings.Contains(parked, "do it") {
 		t.Errorf("terminal-lane remedy = %q, want the chase and the close, never \"do it\"", parked)
 	}
 	// Both codes must be registered, or `lint --code due-overdue` would reject

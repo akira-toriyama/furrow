@@ -9,8 +9,8 @@ import (
 )
 
 // `furrow lint` is the twin of brief's section: an arrived date must be found by
-// a whole-board sweep, with overdue an ERROR (it drives the exit code) and today
-// a warning.
+// a whole-board sweep. Overdue and today both ship as warnings; a board that
+// wants overdue to drive the exit code raises it in [lint.severity].
 func TestLintDueSeverities(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC)) // 12:00 JST
 	late, _ := a.Add("late", AddOpts{Status: "ready", Due: "2026-08-01"})
@@ -22,21 +22,29 @@ func TestLintDueSeverities(t *testing.T) {
 		t.Fatal(err)
 	}
 	over := problemsWithCode(ps, "due-overdue")
-	if len(over) != 1 || over[0].ID != late.ID || over[0].Severity != core.SevError {
-		t.Errorf("due-overdue = %+v, want one ERROR on %s", over, late.ID)
+	if len(over) != 1 || over[0].ID != late.ID || over[0].Severity != core.SevWarn {
+		t.Errorf("due-overdue = %+v, want one warn on %s", over, late.ID)
 	}
 	td := problemsWithCode(ps, "due-today")
 	if len(td) != 1 || td[0].ID != today.ID || td[0].Severity != core.SevWarn {
 		t.Errorf("due-today = %+v, want one warn on %s", td, today.ID)
 	}
-	// The error must reach the count sync/brief ride along with, or an overdue
-	// board would report itself clean in the loop that always runs.
+	// A warn stays out of the count sync/brief ride along with; raised to an
+	// error by the board, it must reach that count, or the board that asked for
+	// the red would report itself clean in the loop that always runs.
 	sum, err := a.LintErrorCounts()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if sum.Errors != 0 {
+		t.Errorf("LintErrorCounts = %+v, want no error on the shipped levels", sum)
+	}
+	a.Cfg.LintSeverity = map[string]string{"due-overdue": "error"}
+	if sum, err = a.LintErrorCounts(); err != nil {
+		t.Fatal(err)
+	}
 	if sum.Codes["due-overdue"] != 1 {
-		t.Errorf("LintErrorCounts codes = %v, want one due-overdue", sum.Codes)
+		t.Errorf("LintErrorCounts codes = %v, want one due-overdue once the board raises it", sum.Codes)
 	}
 }
 

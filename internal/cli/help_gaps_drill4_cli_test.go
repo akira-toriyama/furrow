@@ -80,6 +80,7 @@ func TestLsHelpSaysTheDefaultSpansEveryLane(t *testing.T) {
 // with the exit-2 envelope on stderr beside it when an error is among them.
 func TestLintHelpNamesTheJSONShape(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "lint.severity.due-overdue", "error")
 	addTask(t, "late", "--due", "2000-01-01")
 	fe, stdout, _ := execCLI(t, "", "--json", "lint")
 	var findings []struct {

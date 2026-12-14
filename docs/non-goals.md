@@ -66,7 +66,7 @@ trigger lives outside furrow in your OS scheduler — see [scheduling.md](schedu
 A task can be **promised** for an instant (`due`), but nothing fires at it.
 furrow rings no bell and sends no notification: the date is state, surfaced by
 the reads you already run — `furrow brief` leads with what has come due, and
-`furrow lint` errors on `due-overdue` board-wide. — *A notifier needs an
+`furrow lint` warns `due-overdue` board-wide. — *A notifier needs an
 always-on process, which is the daemon non-goal above wearing a different hat.*
 Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.
@@ -177,6 +177,11 @@ to an outside service. Storing either is a binary store, which
 caller's job: the caller knows the spellings and synonyms it means and writes
 them as one OR, `furrow search --regex '引き継|handover'`. A synonym dictionary
 would fall out of date as an index would.*
+
+### No board conventions in lint
+`furrow lint` checks furrow's own concepts. One board's rule (a title idiom, a
+required section) is never added, even off by default: that board lints it over
+`furrow ls --json`. The test: `lintCodes` (`internal/core/lint_filter.go`).
 
 
 ## Storage format
