@@ -5,21 +5,22 @@ import (
 	"time"
 )
 
-// StaleDepProblems reports each task that has fallen out of sync with a
-// dependency that has since shipped: a task X outside the skip lanes with a dep
-// D in the done lane whose Closed time is strictly after X.Updated. That gap means D was
-// completed after X was last touched — so X has NOT been reconciled since its
-// dependency landed (the "reconcile-on-close" backstop). The motivating case is
-// an epic whose slice is wired as a dep (the house convention): when the slice
-// closes, the epic should be reconciled or closed, and this catches the ones
-// nobody went back to.
+// StaleDepProblems reports each task nobody has written to since a dependency
+// of it finished: a task X outside the skip lanes with a dep D in the done lane
+// whose Closed time is strictly after X.Updated. D finishing is the event X
+// waited for, and what D delivered can change X — unblock it, narrow it, or
+// make it unnecessary — so until someone goes back to X, its text may describe
+// a state that has since changed. That interval is the "reconcile gap" the
+// code's name refers to, and the check is the backstop for the tasks nobody
+// went back to. It assumes nothing about what a dep stands for on the board:
+// any edge counts, and the remedy is the same for all of them.
 //
 // It is the lint twin of the `dep_done` revisit signal, but time-gated so it
-// stays quiet: a task that WAS updated after its dep closed (i.e. already
-// reconciled) does not warn, and touching the task clears the warning. A warn,
-// never an error — an un-reconciled epic is advisory, not a broken invariant.
+// stays quiet: a task that WAS updated after its dep closed does not warn, and
+// any furrow write to the task clears the warning. A warn, never an error — a
+// task not yet re-read is advisory, not a broken invariant.
 //
-// Tasks in a `skip` lane are left out: there is nothing to reconcile about
+// Tasks in a `skip` lane are left out: there is nothing to re-read in
 // finished or parked work, so the caller passes the terminal lanes — minus the
 // parked lanes the board asked revisit to keep reading ([revisit].watch_lanes),
 // where a dep closing is the very event the task was parked for. A done dep with no Closed stamp is skipped too —
@@ -50,7 +51,8 @@ func StaleDepProblems(idx *Index, skip, doneIDs map[string]bool) []Problem {
 			}
 			if closed.After(t.Updated) {
 				out = append(out, Problem{SevWarn, "reconcile-gap", t.ID, fmt.Sprintf(
-					"dep %s is done but closed after this task's last update — reconcile or close this task", dep)})
+					"dep %s closed after this task's last update — re-read this task against it, then say what changed (`furrow note %s <text>` clears this) or close it (`furrow done %s`)",
+					dep, t.ID, t.ID)})
 			}
 		}
 	}
