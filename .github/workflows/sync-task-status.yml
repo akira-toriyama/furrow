@@ -119,9 +119,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     # Four external waits inside (curl --retry, gh attestation verify ×3,
-    # furrow sync ×3 with backoff) and a measured 1–2 min run: the 360-minute
-    # default would let a wedged wait hold a runner for six hours, on every
-    # repo that calls this reusable.
+    # furrow sync ×3 with backoff, in up to three rounds) and a measured 1–2
+    # min run: the 360-minute default would let a wedged wait hold a runner
+    # for six hours, on every repo that calls this reusable.
     timeout-minutes: 10
     steps:
       - name: Gate — resolve event mode and PAT auth
@@ -378,6 +378,10 @@ jobs:
           # mismatch — and retrying it only burns minutes to fail identically.
           sync_kind=unknown
           err="$RUNNER_TEMP/publish.err"
+          # furrow's error envelope, out of a stderr that can carry other lines
+          # before it: a refused push relays git's own under a `note:`, and jq
+          # over the whole file then read the kind as "unknown".
+          envelope() { sed -n '/^{$/,/^}$/p' "$err"; }
           for round in 1 2 3; do
             if [ -z "$(git status --porcelain)" ]; then
               echo "no task changes to commit"
@@ -397,8 +401,8 @@ jobs:
             for i in 1 2 3; do
               furrow sync --json >"$RUNNER_TEMP/sync.json" 2>"$err" &&
                 { echo "pushed"; cat "$RUNNER_TEMP/sync.json"; exit 0; }
-              sync_kind="$(jq -r '.error.kind // "unknown"' "$err" 2>/dev/null || echo unknown)"
-              retryable="$(jq -r '.error.retryable // false' "$err" 2>/dev/null || echo false)"
+              sync_kind="$(envelope | jq -r '.error.kind // "unknown"' 2>/dev/null || echo unknown)"
+              retryable="$(envelope | jq -r '.error.retryable // false' 2>/dev/null || echo false)"
               echo "furrow sync failed (round $round, attempt $i, kind=${sync_kind}, retryable=${retryable})" >&2
               cat "$err" >&2
               [ "$retryable" = "true" ] || break
@@ -413,19 +417,30 @@ jobs:
             # place that round finds nothing to commit and would exit 0.
             git reset -q --hard '@{upstream}' || break
             # The same call as the Apply step's, which scripts/check-publish-step.sh
-            # holds to be the same line. A report with a failed directive is that
-            # step's to comment on; here only a report-less failure stops the
-            # round, as it stops that step.
+            # holds to be the same call. As in that step, only a report-less
+            # failure stops here; a report goes on to be published.
             code=0
             furrow apply --on "$MODE" --ref "$REF" --open-lane "$OPEN_LANE" \
               --body-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/reapply.json" 2>"$err" || code=$?
             cat "$RUNNER_TEMP/reapply.json"
             if [ "$code" -ne 0 ] && ! jq -e '.outcomes | type == "array"' "$RUNNER_TEMP/reapply.json" >/dev/null 2>&1; then
-              sync_kind="$(jq -r '.error.kind // "unknown"' "$err" 2>/dev/null || echo unknown)"
+              sync_kind="$(envelope | jq -r '.error.kind // "unknown"' 2>/dev/null || echo unknown)"
               echo "furrow apply failed on the other writer's board (round $round, kind=${sync_kind})" >&2
               cat "$err" >&2
               break
             fi
+            # This report replaces the Apply step's: that one describes a commit
+            # this step has dropped. The other writer can have changed what a
+            # directive meets (removed its task), so a directive can fail here
+            # that did not fail there, and with nothing left to commit the next
+            # round exits 0. The comment and warning steps below read these
+            # two outputs first, or that failure would be in this log only.
+            {
+              echo "code=$code"
+              echo 'report<<FURROW_EOF'
+              cat "$RUNNER_TEMP/reapply.json"
+              echo 'FURROW_EOF'
+            } >> "$GITHUB_OUTPUT"
           done
 
           # The lane was computed and applied correctly and then could not be
@@ -436,7 +451,7 @@ jobs:
           {
             echo "outcome=lost"
             echo "error_kind=${sync_kind}"
-            echo "paths=$(jq -r '(.error.details.paths // []) | join(" ")' "$err" 2>/dev/null || true)"
+            echo "paths=$(envelope | jq -r '(.error.details.paths // []) | join(" ")' 2>/dev/null || true)"
           } >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -474,8 +489,8 @@ jobs:
             const body = [
               '❌ **furrow: this PR\'s task status was applied but could not be published.**',
               '',
-              `The \`${mode}\` lane change was computed and written to the tracker checkout, then the`,
-              `push failed (\`${id}\`) — so **the board still shows the old lane**. Nothing about this`,
+              `The \`${mode}\` lane change was computed and written to the tracker checkout, then`,
+              `publishing it failed (\`${id}\`) — so **the board still shows the old lane**. Nothing about this`,
               'PR is blocked; the tracker is simply behind.',
               paths ? `\nConflicted path(s): \`${paths}\`` : '',
               '',
@@ -497,11 +512,13 @@ jobs:
         run: |
           echo "::error title=furrow tracker write lost::the lane was applied but not published (${ERROR_KIND}); the board is behind. Paths: ${PATHS:-none}. Re-run this job — furrow apply is idempotent."
 
+      # The report is the publish step's when it applied the directives again
+      # (its `code` is then set, "0" included), else the Apply step's.
       - name: Comment validation failures on the PR
-        if: steps.gate.outputs.proceed == 'true' && steps.apply.outputs.code != '0'
+        if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          REPORT: ${{ steps.apply.outputs.report }}
+          REPORT: ${{ steps.publish.outputs.report || steps.apply.outputs.report }}
         with:
           script: |
             const report = (process.env.REPORT || '{}').trim();
@@ -527,10 +544,10 @@ jobs:
       # invalid directive now surfaces as a run annotation + the PR comment above,
       # and the job stays green.
       - name: Surface invalid directives as a warning (job stays green)
-        if: steps.gate.outputs.proceed == 'true' && steps.apply.outputs.code != '0'
+        if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
         env:
           # Env, not inline `${{ }}` in the script (zizmor template-injection):
           # the value is our own step output, but the pattern stays banned. t-yaxa
-          CODE: ${{ steps.apply.outputs.code }}
+          CODE: ${{ steps.publish.outputs.code || steps.apply.outputs.code }}
         run: |
           echo "::warning title=furrow SetStatus-task::furrow apply reported invalid directive(s) (exit ${CODE}). Valid directives were applied; invalid ones left their task unchanged — see the PR comment. Fixing the PR body re-triggers this sync."

@@ -16,8 +16,11 @@
 #     terminal lane (a merge never reopens a terminal task), and both PRs are
 #     in its body;
 #   - two closes of one repeating task leave one next occurrence;
-#   - a conflict that returns every round ends as a lost write after three
-#     rounds, and a failure that is not a conflict is not applied again.
+#   - a directive that fails only in the second round is handed to the
+#     comment steps, beside the directives that round did publish;
+#   - a second round that cannot report, a conflict that returns every round
+#     (three rounds), and a failure that is not a conflict (one attempt) each
+#     end as a lost write.
 # Between two non-terminal targets, or two terminal ones, the footer applied
 # last stays: that is `furrow apply`'s rule, not this step's, and is not held
 # here.
@@ -38,15 +41,20 @@ case "$BIN" in
 esac
 ln -s "$BIN" "$work/real/furrow"
 
-# The same isolation as check-apply-step.sh, plus git's: the steps commit and
-# push, and a developer's global config (a signing key, hooks, a default
-# branch) is not the runner's.
+# The same isolation as check-apply-step.sh, plus git's, since the steps
+# commit and push. A developer's global config (a signing key, hooks) is not
+# the runner's. And git exports the repository it runs in to a hook or a
+# `rebase -x` command: with those variables left set, every git below would
+# write to the repository this guard was started from, not to the scratch one.
 export XDG_CONFIG_HOME="$work/xdg"
 unset CLAUDECODE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
+: > "$work/gitconfig"
 export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
-git config --global user.name "check-publish-step"
-git config --global user.email "check-publish-step@example.invalid"
-git config --global init.defaultBranch main
+# This guard's own commits. No `git config --global`: a git that does not know
+# GIT_CONFIG_GLOBAL would write the developer's own file.
+gitc() { git -c user.name=check-publish-step -c user.email=check-publish-step@example.invalid "$@"; }
 
 # The furrow the steps find on PATH. It is the built binary, except that a
 # scenario may leave an executable $work/before-sync: it then runs before each
@@ -94,12 +102,18 @@ fi
 
 # The publish step applies again with its own copy of the Apply step's call.
 # The two must stay one call: a flag on one alone gives the second round other
-# rules than the first.
-call() { grep -A1 'furrow apply --on' "$1" | sed 's/^ *//; s/ > .*//'; }
+# rules than the first. The call is every line from `furrow apply` to the first
+# that does not end in a backslash, less the redirections, which differ.
+call() {
+  awk '
+    /furrow apply --on/ { on = 1 }
+    on { print; if ($0 !~ /\\$/) exit }
+  ' "$1" | tr -s ' \\\n' ' ' | sed 's/ --json .*/ --json/; s/^ //'
+}
 [ -n "$(call "$work/apply.sh")" ] && [ "$(call "$work/apply.sh")" = "$(call "$work/publish.sh")" ] || {
   echo "✖ the publish step's \`furrow apply\` is no longer the Apply step's call:" >&2
-  echo "  apply:   $(call "$work/apply.sh" | tr '\n' ' ')" >&2
-  echo "  publish: $(call "$work/publish.sh" | tr '\n' ' ')" >&2
+  echo "  apply:   $(call "$work/apply.sh")" >&2
+  echo "  publish: $(call "$work/publish.sh")" >&2
   exit 1
 }
 
@@ -112,7 +126,9 @@ new_tracker() {
   t="$work/t$n"
   mkdir "$t"
   git init -q --bare "$t/remote.git"
+  git -C "$t/remote.git" symbolic-ref HEAD refs/heads/main
   git clone -q "$t/remote.git" "$t/seed" 2>/dev/null
+  git -C "$t/seed" symbolic-ref HEAD refs/heads/main
   ( cd "$t/seed" && furrow init >/dev/null && furrow config set due.timezone UTC >/dev/null )
 }
 # $1.. = `furrow add` arguments, run in the seed. Sets $id.
@@ -122,25 +138,47 @@ seed_task() {
   [ -n "$id" ] || { echo "✖ could not read the scratch task's id" >&2; cat "$t/add.json" >&2; exit 1; }
 }
 publish_seed() {
-  ( cd "$t/seed" && git add -A && git commit -q -m seed && git push -q origin HEAD:main )
+  ( cd "$t/seed" && gitc add -A && gitc commit -q -m seed && gitc push -q origin HEAD:main )
 }
 
 # One job's checkout, as actions/checkout leaves it: a clone on main. $1 = name.
 checkout() {
   git clone -q "$t/remote.git" "$t/$1"
   mkdir "$t/$1.rt"
-  : > "$t/$1.out"
+  : > "$t/$1.applied"
+  : > "$t/$1.published"
   : > "$t/$1.log"
 }
-# $1 = job, $2 = step script, $3 = PR body, $4 = ref. The step's exit code.
+# $1 = job, $2 = step script, $3 = the step's GITHUB_OUTPUT, $4 = PR body,
+# $5 = ref. The step's exit code.
 step() {
   ( cd "$t/$1"
-    PATH="$work/bin:$PATH" PR_BODY="$3" REF="$4" MODE=merge OPEN_LANE=in-progress \
-      RUNNER_TEMP="$t/$1.rt" GITHUB_OUTPUT="$t/$1.out" bash -e "$2"
+    PATH="$work/bin:$PATH" PR_BODY="$4" REF="$5" MODE=merge OPEN_LANE=in-progress \
+      RUNNER_TEMP="$t/$1.rt" GITHUB_OUTPUT="$3" bash -e "$2"
   ) >> "$t/$1.log" 2>&1
 }
-apply() { step "$1" "$work/apply.sh" "$2" "$3"; }
-publish() { step "$1" "$work/publish.sh" "" "$2"; }
+# The two steps' outputs are kept apart, as `steps.apply.outputs` and
+# `steps.publish.outputs` are: $t/<job>.applied and $t/<job>.published.
+apply() { step "$1" "$work/apply.sh" "$t/$1.applied" "$2" "$3"; }
+publish() { step "$1" "$work/publish.sh" "$t/$1.published" "" "$2"; }
+
+# Another writer, for the scenarios that need one between a job's commit and
+# its push: $1 = shell commands, run once in a third clone before the job's
+# next `furrow sync` and pushed. `again` as $2 runs them before every sync.
+other_writer() {
+  [ -d "$t/other" ] || git clone -q "$t/remote.git" "$t/other"
+  {
+    echo '#!/bin/sh'
+    [ "${2:-}" = again ] || echo "rm -f \"$work/before-sync\""
+    echo "cd \"$t/other\" || exit 1"
+    echo "furrow() { \"$work/real/furrow\" \"\$@\"; }"
+    echo "g() { git -c user.name=other -c user.email=other@example.invalid \"\$@\"; }"
+    echo "g pull -q --rebase origin main"
+    echo "$1"
+    echo "g add -A && g commit -q -m 'another writer' && g push -q origin HEAD:main"
+  } > "$work/before-sync"
+  chmod +x "$work/before-sync"
+}
 
 die() {
   echo "✖ $1" >&2
@@ -148,8 +186,10 @@ die() {
     [ -f "$t/$j.log" ] || continue
     echo "--- job $j log ---" >&2
     cat "$t/$j.log" >&2
-    echo "--- job $j GITHUB_OUTPUT ---" >&2
-    cat "$t/$j.out" >&2
+    echo "--- job $j Apply step outputs ---" >&2
+    cat "$t/$j.applied" >&2
+    echo "--- job $j publish step outputs ---" >&2
+    cat "$t/$j.published" >&2
   done
   exit 1
 }
@@ -164,6 +204,11 @@ want_done_with_both_refs() {
   for ref in guard-a#1 guard-b#2; do
     grep -qF "\`$ref\` merged" "$t/final/.furrow/bodies/$id.md" || die "$1: the task's body does not name $ref"
   done
+}
+# $1 = job, $2 = what ran, $3 = the error kind the step must report.
+want_lost() {
+  grep -qx 'outcome=lost' "$t/$1.published" || die "$2: the write was not reported as outcome=lost"
+  grep -qx "error_kind=$3" "$t/$1.published" || die "$2: the lost write does not carry error_kind=$3"
 }
 
 # 1 and 2: the measured shape, one push order then the other. Both jobs apply
@@ -186,6 +231,7 @@ for first in A B; do
     [ "$rc" -eq 0 ] || die "job $j's publish step exited $rc when job $first pushed first — the later job must apply its directives again, not lose its write"
   done
   grep -q 'kind=sync-conflict' "$t/$second.log" || die "job $second pushed second and met no sync-conflict — this guard no longer builds the race it holds"
+  grep -qx 'code=0' "$t/$second.published" || die "job $second applied its directives again and did not hand on that round's code=0"
   want_done_with_both_refs "job $first pushed first"
 done
 
@@ -228,51 +274,79 @@ final
 count="$(find "$t/final/.furrow/tasks" -name '*.json' | wc -l | tr -d ' ')"
 [ "$count" -eq 2 ] || die "two closes of a repeating task left $count tasks, not 2 (the closed one and one next occurrence)"
 
-# 5: a conflict that returns every round. Before each sync of job A another
+# 5: a directive that fails only in the second round. Another writer removes
+# one of the PR's two tasks. The round that follows publishes the other task
+# and must hand the failed directive to the comment steps: the Apply step's
+# report, which found both tasks, describes a commit that is gone.
+new_tracker
+seed_task "removed by another writer" -s ready
+gone="$id"
+seed_task "still there" -s ready
+publish_seed
+checkout A
+apply A "SetStatus-task: $gone in-progress
+SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+grep -qx 'code=0' "$t/A.applied" || die "a directive failing in the second round: the first round was to succeed, and did not"
+other_writer "furrow rm $gone --yes"
+rc=0
+publish A "guard-a#1" || rc=$?
+[ "$rc" -eq 0 ] || die "a directive failing in the second round: the publish step exited $rc — the valid directive beside it must still be published"
+grep -q 'kind=sync-conflict' "$t/A.log" || die "a task removed by another writer met no sync-conflict — this guard no longer builds the race it holds"
+grep -qx 'code=1' "$t/A.published" || die "a directive that failed in the second round was not handed on as code=1 — only this step's log would say so"
+grep -q "\"id\": \"$gone\"" "$t/A.published" || die "the second round's report output does not carry the failed directive"
+final
+[ "$(lane "$id")" = "in-progress" ] || die "a directive failing in the second round: the valid directive beside it was not published (the task is in $(lane "$id"))"
+
+# 6: a second round that cannot report. Another writer moves the task and
+# leaves a board this furrow cannot read, so `furrow apply` fails with no
+# report: nothing can be published, and the write is lost under apply's kind.
+new_tracker
+seed_task "board raised by another writer" -s ready
+publish_seed
+checkout A
+apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+other_writer "furrow move $id backlog
+sed 's/\"schema_version\": [0-9]*/\"schema_version\": 999/' .furrow/meta.json > meta.tmp && mv meta.tmp .furrow/meta.json"
+rc=0
+publish A "guard-a#1" || rc=$?
+[ "$rc" -eq 1 ] || die "a second round that cannot report: the publish step exited $rc, not 1"
+want_lost A "a second round that cannot report" schema-too-new
+
+# 7: a conflict that returns every round. Before each sync of job A another
 # writer moves the task again, so no round can publish; the step gives up
 # after three and reports the write lost, as it did after one.
 new_tracker
 seed_task "contended" -s ready
 publish_seed
 checkout A
-git clone -q "$t/remote.git" "$t/other"
-cat > "$work/before-sync" <<EOF
-#!/bin/sh
-cd "$t/other" || exit 1
-git pull -q --rebase origin main
-to=backlog
-grep -q '"status": "backlog"' ".furrow/tasks/$id.json" && to=ready
-"$work/real/furrow" move "$id" "\$to"
-git add -A
-git commit -q -m "another writer"
-git push -q origin HEAD:main
-EOF
-chmod +x "$work/before-sync"
 apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+other_writer "to=backlog
+grep -q '\"status\": \"backlog\"' .furrow/tasks/$id.json && to=ready
+furrow move $id \$to" again
 rc=0
 publish A "guard-a#1" || rc=$?
 rm -f "$work/before-sync"
 [ "$rc" -eq 1 ] || die "a conflict that returns every round: the publish step exited $rc, not 1"
 rounds="$(grep -c 'kind=sync-conflict' "$t/A.log" || true)"
 [ "$rounds" -eq 3 ] || die "a conflict that returns every round was tried $rounds times, not 3"
-grep -qx 'outcome=lost' "$t/A.out" || die "a write lost after three rounds was not reported as outcome=lost"
-grep -qx 'error_kind=sync-conflict' "$t/A.out" || die "a write lost after three rounds does not carry error_kind=sync-conflict"
-grep -q "^paths=.*tasks/$id.json" "$t/A.out" || die "a write lost after three rounds does not name the conflicted shard"
+want_lost A "a conflict that returns every round" sync-conflict
+grep -q "^paths=.*tasks/$id.json" "$t/A.published" || die "a write lost after three rounds does not name the conflicted shard"
 
-# 6: a terminal failure that is not a conflict. The checkout has lost its
-# upstream, which no second round can change: one attempt, reported lost.
+# 8: a terminal failure that is not a conflict. The checkout's own pre-push
+# hook refuses, which no second round can change, and the checkout still has
+# the upstream a second round would reset to: one attempt, reported lost.
 new_tracker
-seed_task "no upstream" -s ready
+seed_task "push refused" -s ready
 publish_seed
 checkout A
 apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
-git -C "$t/A" branch -q --unset-upstream
+printf '#!/bin/sh\nexit 1\n' > "$t/A/.git/hooks/pre-push"
+chmod +x "$t/A/.git/hooks/pre-push"
 rc=0
 publish A "guard-a#1" || rc=$?
-[ "$rc" -eq 1 ] || die "a sync with no upstream: the publish step exited $rc, not 1"
+[ "$rc" -eq 1 ] || die "a refused push: the publish step exited $rc, not 1"
 tries="$(grep -c 'furrow sync failed' "$t/A.log" || true)"
-[ "$tries" -eq 1 ] || die "a sync with no upstream was tried $tries times — only a sync-conflict is applied again"
-grep -qx 'outcome=lost' "$t/A.out" || die "a failed publish was not reported as outcome=lost"
-grep -qx 'error_kind=sync-no-upstream' "$t/A.out" || die "a failed publish does not carry the sync's error kind"
+[ "$tries" -eq 1 ] || die "a refused push was tried $tries times — only a sync-conflict is applied again"
+want_lost A "a refused push" git-failed
 
-echo "  two jobs naming one task both publish, in either order and at once; the lane is the terminal footer's; a conflict that returns is lost after three rounds"
+echo "  two jobs naming one task both publish, in either order and at once; the lane is the terminal footer's; a second round's failed directive is handed on; a conflict that returns is lost after three rounds"
