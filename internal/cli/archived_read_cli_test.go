@@ -38,19 +38,19 @@ func TestShowPlainMissHintsArchived(t *testing.T) {
 	initStore(t)
 	id := archiveOne(t, "retired task")
 
-	fe, _ := runErr(t, "--json", "show", id)
-	if fe == nil || fe.Code != core.CodeNotFound {
+	fe, out := runErr(t, "--json", "show", id)
+	if fe == nil || fe.Code != core.CodeNotFound || fe.Subject != id {
 		t.Fatalf("a plain show of an archived id should miss, got %+v", fe)
 	}
-	d, ok := fe.Details.(map[string][]string)
-	if !ok {
-		t.Fatalf("details should be map[string][]string, got %T", fe.Details)
+	if out != "" {
+		t.Errorf("a miss prints nothing on stdout, got:\n%s", out)
 	}
-	if arc := d["archived"]; len(arc) != 1 || arc[0] != id {
-		t.Errorf("a miss on an archived id should list it in details.archived, got %+v", d)
+	// The same details every id-keyed command's miss on an archived id carries.
+	if got := detailIDs(fe, "archived"); len(got) != 1 || got[0] != id {
+		t.Errorf("a miss on an archived id should list it in details.archived, got %#v", fe.Details)
 	}
-	if !strings.Contains(fe.Msg, "archived") {
-		t.Errorf("the message should hint --archived, got %q", fe.Msg)
+	if !strings.Contains(fe.Msg, "furrow show "+id+" --archived") {
+		t.Errorf("the message should name the --archived read, got %q", fe.Msg)
 	}
 }
 
@@ -62,15 +62,27 @@ func TestShowGenuineMissHasNoArchivedKey(t *testing.T) {
 	if fe == nil || fe.Code != core.CodeNotFound {
 		t.Fatalf("unknown id should miss, got %+v", fe)
 	}
-	d, ok := fe.Details.(map[string][]string)
-	if !ok {
-		t.Fatalf("details should be map[string][]string, got %T", fe.Details)
+	if fe.Details != nil || strings.Contains(fe.Msg, "archived") {
+		t.Errorf("a genuine miss must NOT mention the archive, got %+v", fe)
 	}
-	if _, hasArchived := d["archived"]; hasArchived {
-		t.Errorf("a genuine miss must NOT carry an archived key, got %+v", d)
+}
+
+// --archived reads the archive ALONE: a live id misses there, and the miss says
+// which store was read.
+func TestShowArchivedMissesALiveTask(t *testing.T) {
+	initStore(t)
+	live := addTask(t, "live one")
+
+	fe, out := runErr(t, "--json", "show", live, "--archived")
+	if fe == nil || fe.Code != core.CodeNotFound || fe.Kind != core.KindNotFound || fe.Subject != live {
+		t.Fatalf("a live id under --archived should miss, got %+v", fe)
 	}
-	if fe.Msg != "1 of 1 ids not found" {
-		t.Errorf("a genuine miss reports the batch count shape, got %q", fe.Msg)
+	if out != "" || !strings.Contains(fe.Msg, "is not in the archive") || !strings.Contains(fe.Msg, "`furrow show "+live+"`") {
+		t.Errorf("the miss should name the archive and the read that finds the task, and print nothing, got %q / %q", fe.Msg, out)
+	}
+	// A typo is not a live task, and is not called one.
+	if fe, _ := runErr(t, "show", "t-zzzz9", "--archived"); fe == nil || fe.Kind != core.KindNotFound || strings.Contains(fe.Msg, "live") {
+		t.Errorf("an unknown id under --archived is a plain miss, got %+v", fe)
 	}
 }
 

@@ -60,12 +60,9 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 		mustJSON(&d, "epic", "show", id)
 		check("epic show", id, d.Stuck)
 
-		var viaShow []flagged
+		var viaShow flagged
 		mustJSON(&viaShow, "show", id)
-		if len(viaShow) != 1 {
-			t.Fatalf("show %s: want one element, got %+v", id, viaShow)
-		}
-		check("show <epic>", id, viaShow[0].Stuck)
+		check("show <epic>", id, viaShow.Stuck)
 	}
 
 	var groups []struct {

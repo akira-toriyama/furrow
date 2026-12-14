@@ -87,7 +87,7 @@ func TestCLIDoneAndMoveAcceptMultipleIds(t *testing.T) {
 	}
 	out, _ = run(t, "--json", "show", c, "--no-body")
 	var shown core.Task
-	if err := json.Unmarshal(showOne(t, out), &shown); err != nil {
+	if err := json.Unmarshal([]byte(out), &shown); err != nil {
 		t.Fatalf("show: %v\n%s", err, out)
 	}
 	if shown.Lane != "ready" {
@@ -136,7 +136,7 @@ func TestCLISetManyArityAndPositionGuard(t *testing.T) {
 		t.Fatalf("single set exit = %d:\n%s", code, out)
 	}
 	var single map[string]any
-	if err := json.Unmarshal(showOne(t, out), &single); err != nil {
+	if err := json.Unmarshal(soleElement(t, out), &single); err != nil {
 		t.Fatalf("one id must be a one-element envelope array: %v\n%s", err, out)
 	}
 	if _, ok := single["changed"]; !ok {

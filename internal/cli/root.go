@@ -343,10 +343,12 @@ func newRootCmd() *cobra.Command {
 			"jq is always clean. Branch on `kind` (a closed kebab-case vocabulary — `furrow\n" +
 			"vocab error-kinds` prints it) and on `retryable` (true = re-running the same\n" +
 			"command is the documented recovery), never on the message prose.\n\n" +
-			"JSON shapes are read off the signature: a command whose Use says <id>...\n" +
-			"(show, done, move, set, unarchive) emits an ARRAY at every arity, a one-id mutation\n" +
-			"emits {before, after, changed}, and the report-shaped commands (rm, archive,\n" +
-			"tidy, upgrade, apply, migrate) emit ONE object whatever they took. A mutation\n" +
+			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
+			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
+			"set, unarchive) emits an ARRAY at every arity, a one-id mutation emits\n" +
+			"{before, after, changed}, and the report-shaped commands (rm, archive,\n" +
+			"tidy, upgrade, apply, migrate) emit ONE object whatever they took. To read\n" +
+			"several tasks at once, `ls -q 'id:a,b,c'` returns their rows. A mutation\n" +
 			"that changes nothing leaves `updated` alone — an idempotent retry writes no\n" +
 			"shard — and the prose writes above advance it exactly when they write.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
