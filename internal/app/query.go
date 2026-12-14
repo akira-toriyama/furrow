@@ -20,7 +20,7 @@ import (
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
-	"lane", "epic", "anchor", "label", "repo", "id", "title", "body",
+	"lane", "epic", "follows", "label", "repo", "id", "title", "body",
 	"value", "effort", "priority", "roi",
 	"created", "updated", "closed", "reviewed", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
@@ -28,7 +28,7 @@ var qualifierVocab = []string{
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "reviewed", "body", "due", "repeat", "anchor",
+	"label", "repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "reviewed", "body", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
@@ -169,7 +169,7 @@ func (c *queryCompiler) depTargets() map[string]bool {
 // match set is non-empty by construction, so accepting it can never be a
 // silent 0 rows. That keeps reachable the repairs the resolver alone would
 // refuse — `set -q epic:<removed box> -e <new>` after `epic rm`, `set -q
-// anchor:<removed box> --clear-anchor`, `ls -q depends-on:<retired dep>` —
+// follows:<removed box> --clear-follows`, `ls -q depends-on:<retired dep>` —
 // and lets an --archived read name a box only the archive still carries.
 func carries(idx *core.Index, field, literal string) bool {
 	for i := range idx.Tasks {
@@ -179,8 +179,8 @@ func carries(idx *core.Index, field, literal string) bool {
 			if t.Epic == literal {
 				return true
 			}
-		case "anchor":
-			if t.Anchor == literal {
+		case "follows":
+			if t.Follows == literal {
 				return true
 			}
 		default:
@@ -200,7 +200,7 @@ func carriers(idx *core.Index, field, literal string) int {
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		switch {
-		case field == "epic" && t.Epic == literal, field == "anchor" && t.Anchor == literal:
+		case field == "epic" && t.Epic == literal, field == "follows" && t.Follows == literal:
 			n++
 		}
 	}
@@ -228,7 +228,7 @@ func epicNotFound(ref string, epics []core.Epic) *core.Error {
 // Beyond -e: a pointer the snapshot (or a union read's other snapshot) carries
 // in the field but no box answers to resolves as that literal — the carriers,
 // non-empty by construction, which keeps `set -q epic:<gone> -e <new>` and
-// `set -q anchor:<gone> --clear-anchor` reachable after `epic rm`; and past an
+// `set -q follows:<gone> --clear-follows` reachable after `epic rm`; and past an
 // exact id, a carried pointer beside a box the resolver found by prefix or
 // title is TWO targets, so it is epic-ambiguous with both as candidates —
 // each order of preference was measured wrong (a live box whose title
@@ -353,7 +353,7 @@ func (c *queryCompiler) hintOtherCarriers(field, lit string, rerr *core.Error) *
 // resolveEpicRefs binds an OR-set of epic refs (resolveEpicRef each), stamping
 // a fault with the term's position like every other binder fault; a miss
 // carries the ref in details.missing. The exact-id-only, silent-on-a-miss
-// form this replaces answered `anchor:会場` (a unique title substring the
+// form this replaces answered `follows:会場` (a unique title substring the
 // sibling flags resolve) with 0 rows at exit 0, which a drill session read as
 // "nothing is anchored" and started re-pointing 80 dues by hand (t-5mcm). A
 // dangling pointer on a SHARD stays lint's to report (epic-missing,
@@ -373,13 +373,13 @@ func (c *queryCompiler) resolveEpicRefs(term query.Term) ([]string, error) {
 		extra := map[string]any{"ref": v.Text}
 		if ce.Kind == core.KindEpicNotFound {
 			extra["missing"] = []string{v.Text}
-			if term.Field == "anchor" {
-				// The likeliest slip, the one `set --anchor` catches too: the
+			if term.Field == "follows" {
+				// The likeliest slip, the one `set --follows` catches too: the
 				// value is the box's DAY, but the pointer names the box. The
 				// kind and the candidates stay — a consumer branching on
 				// epic-not-found still lands here.
 				if _, perr := core.ParseAnchor(v.Text); perr == nil {
-					ce.Msg += fmt.Sprintf(" — anchor: names the BOX whose day the due follows, not the day itself: `due:%s` selects by date, and the day lives on the box (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
+					ce.Msg += fmt.Sprintf(" — follows: names the BOX whose day the due follows, not the day itself: `due:%s` selects by date, and the day lives on the box (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
 				}
 			}
 		}
@@ -764,11 +764,11 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// The live occurrence of a series is the only task that carries
 				// the rule, so has:repeat is "the recurring work on this board".
 				return t.Repeat != ""
-			case "anchor":
+			case "follows":
 				// The dues that follow a box's day — the reschedule's moving
-				// side; `has:due no:anchor` is the other side, the dates the
+				// side; `has:due no:follows` is the other side, the dates the
 				// other side or the calendar fixed.
-				return t.Anchor != ""
+				return t.Follows != ""
 			case "body":
 				// Non-whitespace body content. Note `add` seeds every body with
 				// a heading, so no:body means a body someone deliberately
@@ -826,18 +826,18 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		}
 		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Epic) }), nil
 
-	case "anchor":
+	case "follows":
 		// The tasks whose due follows a box's day. The ref resolves as -e does
-		// (resolveEpicRefs) — NOT as `set --anchor` does: that write also
+		// (resolveEpicRefs) — NOT as `set --follows` does: that write also
 		// demands the box carry a day, because a due cannot follow a day never
 		// declared; a read must still list the followers of a box whose day
-		// was cleared, which is exactly the `set -q 'anchor:<epic>'
-		// --clear-anchor` the clear's own stderr note prescribes.
+		// was cleared, which is exactly the `set -q 'follows:<epic>'
+		// --clear-follows` the clear's own stderr note prescribes.
 		vals, err := c.resolveEpicRefs(term)
 		if err != nil {
 			return nil, err
 		}
-		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Anchor) }), nil
+		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Follows) }), nil
 
 	case "label":
 		// A value containing `*` is a wildcard (the v2 token reserved since v1):

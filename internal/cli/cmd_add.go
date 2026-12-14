@@ -30,7 +30,7 @@ func newAddCmd() *cobra.Command {
 		epicRef    string
 		due        string
 		repeatSpec string
-		anchorRef  string
+		followsRef string
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
@@ -42,7 +42,7 @@ func newAddCmd() *cobra.Command {
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each\n" +
 			"— and create them all in a single write with per-task fields: title (required),\n" +
 			"lane, priority, value, effort, labels, repos, draft, epic (\"\" = unfiled on\n" +
-			"purpose), deps, refs, body, checklist, due, repeat, anchor (the epic whose\n" +
+			"purpose), deps, refs, body, checklist, due, repeat, follows (the epic whose\n" +
 			"day the due follows) and key. An unknown field is exit 2 with the\n" +
 			"vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
@@ -122,7 +122,7 @@ func newAddCmd() *cobra.Command {
 			if err := emptyFlagRemedyErr(cmd, "",
 				flagRemedy{"due", "pass a date, or drop the flag to create the task without one"},
 				flagRemedy{"repeat", "pass a rule, or drop the flag to create the task without one"},
-				flagRemedy{"anchor", "pass the epic whose day the due follows, or drop the flag"},
+				flagRemedy{"follows", "pass the epic whose day the due follows, or drop the flag"},
 			); err != nil {
 				return err
 			}
@@ -148,7 +148,7 @@ func newAddCmd() *cobra.Command {
 			opts := app.AddOpts{
 				Lane: lane, Labels: labels, Repos: repos, Draft: draft,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
-				Epic: epicRef, Due: due, Repeat: repeatSpec, Anchor: anchorRef,
+				Epic: epicRef, Due: due, Repeat: repeatSpec, Follows: followsRef,
 				// An explicit `-e ''` means "unfiled, on purpose" — suppress the
 				// active-epic inheritance a bare add gets.
 				NoEpic: cmd.Flags().Changed("epic") && epicRef == "",
@@ -201,8 +201,8 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic, '' stays unfiled)")
 	cmd.Flags().StringVar(&due, "due", "", "promise this for a date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
 	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due; a raw RRULE line also works, minus a DTSTART — --due is the series start)")
-	cmd.Flags().StringVar(&anchorRef, "anchor", "", "make the due follow this epic's day (the box must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
-	cmd.MarkFlagsMutuallyExclusive("anchor", "repeat")
+	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the box must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
+	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	cmd.Flags().StringSliceVar(&deps, "dep", nil, "dependency task id (repeatable; comma-separated)")
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "reference (file:line or URL; verbatim; repeatable)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")

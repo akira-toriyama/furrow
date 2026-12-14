@@ -246,16 +246,16 @@ func epicDetailLine(id string, ref *app.EpicRef) string {
 	return line
 }
 
-// anchorDetailLine renders the `anchor:` value: the box the due follows, its
+// anchorDetailLine renders the `follows:` value: the box the due follows, its
 // title, its day, and the due as a D-N count against that day — the
 // derivation furrow never stores, computed here from due − anchor in the
 // board's calendar. ref is nil when the pointer names no box (the bare id,
 // lint's anchor-missing) and Date is "" when the box has no day (anchor-unset).
 func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 	if ref == nil {
-		return t.Anchor
+		return t.Follows
 	}
-	line := epicDetailLine(t.Anchor, &ref.EpicRef)
+	line := epicDetailLine(t.Follows, &ref.EpicRef)
 	if ref.Date == "" {
 		return line + "  (no day set on the box)"
 	}
@@ -360,8 +360,8 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	if d := dueDetail(a, t); d != "" {
 		fmt.Fprintf(out, "due:      %s\n", d)
 	}
-	if t.Anchor != "" {
-		fmt.Fprintf(out, "anchor:   %s\n", anchorDetailLine(a, t, it.AnchorRef))
+	if t.Follows != "" {
+		fmt.Fprintf(out, "follows:  %s\n", anchorDetailLine(a, t, it.AnchorRef))
 	}
 	fmt.Fprintf(out, "created:  %s\n", humanTime(t.Created))
 	fmt.Fprintf(out, "updated:  %s\n", humanTime(t.Updated))

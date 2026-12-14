@@ -67,7 +67,7 @@ func newEpicAddCmd() *cobra.Command {
 			"interprets or indexes it. Read it back with `epic show --json | jq`.\n\n" +
 			"--anchor YYYY-MM-DD is the box's own calendar day — the event, the\n" +
 			"release, the deadline its members' dates count back from. Tasks whose\n" +
-			"due follows it are marked with `set --anchor <this epic>`; when the day\n" +
+			"due follows it are marked with `set --follows <this epic>`; when the day\n" +
 			"moves (`epic set --anchor <new day>`) every follower's due moves with\n" +
 			"it. See `furrow epic set --help`.\n\n" +
 			"`epic add` only CREATES a box. A task joins one with `furrow set <task>\n" +
@@ -413,8 +413,8 @@ func newEpicSetCmd() *cobra.Command {
 			"`retitle` differs: it rewrites the heading whatever it says.\n\n" +
 			"--anchor YYYY-MM-DD sets or MOVES the box's calendar day — the one date\n" +
 			"its derived dates count back from (an event, a release, a deadline).\n" +
-			"Tasks whose due follows it carry `anchor: <this epic>` (`furrow set\n" +
-			"--anchor <epic>`; `-q anchor:<epic>` lists them, `-q has:due no:anchor`\n" +
+			"Tasks whose due follows it carry `follows: <this epic>` (`furrow set\n" +
+			"--follows <epic>`; `-q follows:<epic>` lists them, `-q has:due no:follows`\n" +
 			"the dates the other side or the calendar fixed). A FIRST set moves\n" +
 			"nothing: the dues the followers already carry are their distances from\n" +
 			"the day being declared. A later set that changes the day is the\n" +
@@ -431,7 +431,7 @@ func newEpicSetCmd() *cobra.Command {
 			"day again is a no-op. --clear-anchor drops the day; followers keep their\n" +
 			"pointer, are named in the envelope's anchor.followers and warned by lint\n" +
 			"(anchor-unset) until they are re-pointed or cleared (`furrow set -q\n" +
-			"'anchor:<epic>' -r '' --clear-anchor --yes`). The derivation itself is\n" +
+			"'follows:<epic>' -r '' --clear-follows --yes`). The derivation itself is\n" +
 			"never stored: a due stays one absolute instant, and `show` prints a\n" +
 			"follower's D-N against the box's day.\n\n" +
 			"--successor <epic> declares the box to open AFTER this one closes — the\n" +
@@ -480,7 +480,7 @@ func newEpicSetCmd() *cobra.Command {
 			"stored value. Which boxes carry them is an operating convention, not\n" +
 			"furrow's: furrow stays name-independent.",
 		Example: "  furrow epic add \"会場\" --anchor 2026-11-21             # the event day\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due' --anchor e-v0zdq --yes  # mark the dues that follow it\n" +
+			"  furrow set -q 'epic:e-v0zdq has:due' --follows e-v0zdq --yes  # mark the dues that follow it\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new due\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
 			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +

@@ -206,7 +206,7 @@ type AnchorRef struct {
 	Date string
 }
 
-// anchorRefFor resolves a task's Anchor pointer against the loaded epic set —
+// anchorRefFor resolves a task's Follows pointer against the loaded epic set —
 // epicRefFor's twin for the second pointer a task can carry. Nil when the id
 // names no box, so the renderer falls back to the bare id.
 func anchorRefFor(epics []core.Epic, id string) *AnchorRef {

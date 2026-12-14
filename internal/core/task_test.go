@@ -37,7 +37,7 @@ func sampleTask() *Task {
 		// renamed tag would silently rewrite every series on the board.
 		Repeat:       "FREQ=WEEKLY;BYDAY=MO",
 		RepeatAnchor: tp(time.Date(2026, 7, 1, 14, 59, 59, 123_000_000, time.UTC)), // sub-second: must truncate
-		Anchor:       "e-k3m9p",
+		Follows:      "e-k3m9p",
 	}
 }
 

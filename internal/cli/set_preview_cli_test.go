@@ -18,7 +18,7 @@ func previewBoard(t *testing.T) (dated, undated, repeating, follower, box string
 	dated = addTask(t, "dated", "-e", box, "--due", "2026-10-12")
 	undated = addTask(t, "undated", "-e", box)
 	repeating = addTask(t, "weekly", "-e", box, "--due", "2026-10-05", "--repeat", "weekly")
-	follower = addTask(t, "follower", "-e", box, "--due", "2026-11-07", "--anchor", box)
+	follower = addTask(t, "follower", "-e", box, "--due", "2026-11-07", "--follows", box)
 	return
 }
 
@@ -43,17 +43,17 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 		{"clear-due", all, []string{"--clear-due"}},
 		{"shift over dated", func(d, u, r, f string) string { return d + "," + r + "," + f }, []string{"--due-shift", "+7d"}},
 		{"shift over undated", all, []string{"--due-shift", "+7d"}},
-		{"anchor over dated", func(d, u, r, f string) string { return d }, []string{"--anchor", "会場"}},
-		{"anchor over repeating", func(d, u, r, f string) string { return d + "," + r }, []string{"--anchor", "会場"}},
-		{"anchor over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--anchor", "会場"}},
-		{"anchor with due over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--anchor", "会場", "--due", "2026-12-01"}},
+		{"anchor over dated", func(d, u, r, f string) string { return d }, []string{"--follows", "会場"}},
+		{"anchor over repeating", func(d, u, r, f string) string { return d + "," + r }, []string{"--follows", "会場"}},
+		{"anchor over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--follows", "会場"}},
+		{"anchor with due over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--follows", "会場", "--due", "2026-12-01"}},
 		{"repeat over dated", func(d, u, r, f string) string { return d }, []string{"--repeat", "weekly"}},
 		{"repeat over follower", func(d, u, r, f string) string { return d + "," + f }, []string{"--repeat", "weekly"}},
-		{"repeat over follower with clear-anchor", func(d, u, r, f string) string { return d + "," + f }, []string{"--repeat", "weekly", "--clear-anchor"}},
+		{"repeat over follower with clear-anchor", func(d, u, r, f string) string { return d + "," + f }, []string{"--repeat", "weekly", "--clear-follows"}},
 		{"repeat over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--repeat", "weekly"}},
-		{"shift and anchor over dated", func(d, u, r, f string) string { return d }, []string{"--due-shift", "+7d", "--anchor", "会場"}},
-		{"shift and anchor over repeating", func(d, u, r, f string) string { return d + "," + r }, []string{"--due-shift", "+7d", "--anchor", "会場"}},
-		{"shift and anchor over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--due-shift", "+7d", "--anchor", "会場"}},
+		{"shift and anchor over dated", func(d, u, r, f string) string { return d }, []string{"--due-shift", "+7d", "--follows", "会場"}},
+		{"shift and anchor over repeating", func(d, u, r, f string) string { return d + "," + r }, []string{"--due-shift", "+7d", "--follows", "会場"}},
+		{"shift and anchor over undated", func(d, u, r, f string) string { return d + "," + u }, []string{"--due-shift", "+7d", "--follows", "会場"}},
 	}
 	for _, rw := range rows {
 		d, u, r, f, _ := previewBoard(t)
@@ -84,8 +84,8 @@ func TestSetSelectionPreviewNeverPromisesWhatYesRefuses(t *testing.T) {
 	// Flag-level refusals come before any preview.
 	d, _, _, _, _ := previewBoard(t)
 	for _, flags := range [][]string{
-		{"-e", "nosuchbox"}, {"--repeat", "bogus rule"}, {"--anchor", "nosuchbox"}, {"--due", "2026-13-45"}, {"--lane", "nolane"},
-		{"--due-shift", "+7d", "--due", "2026-12-01"}, {"--anchor", "会場", "--repeat", "weekly"},
+		{"-e", "nosuchbox"}, {"--repeat", "bogus rule"}, {"--follows", "nosuchbox"}, {"--due", "2026-13-45"}, {"--lane", "nolane"},
+		{"--due-shift", "+7d", "--due", "2026-12-01"}, {"--follows", "会場", "--repeat", "weekly"},
 	} {
 		fe, out := runErr(t, append([]string{"set", "-q", "id:" + d}, flags...)...)
 		if fe == nil || fe.Code != core.CodeValidation || strings.Contains(out, "would set") {
@@ -129,23 +129,23 @@ func TestSetDueShiftPreviewJSONNamesTheLanding(t *testing.T) {
 }
 
 // A rule bound onto a follower is refused naming the POINTER as the remedy
-// (--clear-anchor); the message used to say --clear-repeat, the rule the
+// (--clear-follows); the message used to say --clear-repeat, the rule the
 // caller had just asked for. The batch names every follower up front.
 func TestSetRepeatOnAFollowerNamesThePointer(t *testing.T) {
 	d, _, _, f, _ := previewBoard(t)
 	fe, _ := runErr(t, "set", f, "--repeat", "weekly")
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--clear-anchor") || strings.Contains(fe.Msg, "--clear-repeat") {
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--clear-follows") || strings.Contains(fe.Msg, "--clear-repeat") {
 		t.Errorf("single follower: %+v", fe)
 	}
 	fe, _ = runErr(t, "set", d, f, "--repeat", "weekly")
 	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "1 of 2") {
 		t.Fatalf("batch with a follower: %+v", fe)
 	}
-	if details, _ := fe.Details.(map[string]any); details == nil || details["anchored"] == nil {
-		t.Errorf("batch refusal must name the followers in details.anchored: %+v", fe.Details)
+	if details, _ := fe.Details.(map[string]any); details == nil || details["followers"] == nil {
+		t.Errorf("batch refusal must name the followers in details.followers: %+v", fe.Details)
 	}
 	// Dropping the pointer in the same write is the remedy the message names.
-	if out, code := run(t, "set", f, "--repeat", "weekly", "--clear-anchor"); code != 0 {
-		t.Errorf("--repeat with --clear-anchor on a follower: %d\n%s", code, out)
+	if out, code := run(t, "set", f, "--repeat", "weekly", "--clear-follows"); code != 0 {
+		t.Errorf("--repeat with --clear-follows on a follower: %d\n%s", code, out)
 	}
 }

@@ -251,7 +251,7 @@ func TestRmKeepsAssetAnotherBodyShows(t *testing.T) {
 func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	initStore(t)
 	box := addEpicWithAnchor(t, "box", "2026-11-21")
-	dated := addTask(t, "dated", "--due", "2026-11-14", "--anchor", box)
+	dated := addTask(t, "dated", "--due", "2026-11-14", "--follows", box)
 
 	fe, _ := runErr(t, "epic", "rm", box, "--yes")
 	if fe == nil || fe.Kind != core.KindReferenced {
@@ -281,7 +281,7 @@ func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	// severed means the pointer is dropped and the due stays put
 	shown, _ := run(t, "show", dated, "--json", "--no-body")
 	if strings.Contains(shown, box) {
-		t.Errorf("anchor survived epic rm --force:\n%s", shown)
+		t.Errorf("the follows pointer survived epic rm --force:\n%s", shown)
 	}
 	var rows []struct {
 		Due string `json:"due"`

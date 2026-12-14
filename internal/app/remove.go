@@ -270,7 +270,7 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 // holds — resolving ref like every
 // epic command (exact id, unique prefix, unique title substring). Its
 // references are its members (the `epic` field of each), the followers of its
-// day (the `anchor` field of each), the boxes whose deps name it, the boxes
+// day (the `follows` field of each), the boxes whose deps name it, the boxes
 // declaring it as their successor, and the live [[e-id]] links in any body but
 // its own.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
@@ -299,7 +299,7 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 		if idx.Tasks[i].Epic == id {
 			refs.Members = append(refs.Members, MemberRef{Task: idx.Tasks[i].ID, Epic: id})
 		}
-		if idx.Tasks[i].Anchor == id {
+		if idx.Tasks[i].Follows == id {
 			refs.Followers = append(refs.Followers, MemberRef{Task: idx.Tasks[i].ID, Epic: id})
 		}
 	}
@@ -347,8 +347,8 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 		if idx.Tasks[i].Epic == id {
 			idx.Tasks[i].Epic = ""
 		}
-		if idx.Tasks[i].Anchor == id {
-			idx.Tasks[i].Anchor = ""
+		if idx.Tasks[i].Follows == id {
+			idx.Tasks[i].Follows = ""
 		}
 	}
 	if err := a.saveIndex(idx); err != nil {

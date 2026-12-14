@@ -104,7 +104,7 @@ func (a *App) planAnchorIn(idx *core.Index, e *core.Epic, date string) (*AnchorP
 	var undated, repeating []string
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Anchor != e.ID {
+		if t.Follows != e.ID {
 			continue
 		}
 		switch {
@@ -158,13 +158,13 @@ func followerRefusalErr(epic string, undated, repeating []string) *core.Error {
 	}
 }
 
-// anchorFollowers lists the open tasks whose Anchor names epic, in index
+// anchorFollowers lists the open tasks whose Follows names epic, in index
 // order — the disclosure a clear owes.
 func (a *App) anchorFollowers(idx *core.Index, epic string) []string {
 	ids := []string{}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Anchor == epic && t.Lane != a.Cfg.DoneLane {
+		if t.Follows == epic && t.Lane != a.Cfg.DoneLane {
 			ids = append(ids, t.ID)
 		}
 	}
@@ -211,10 +211,10 @@ func revertAnchorMoves(idx *core.Index, plan *AnchorPlan) {
 	}
 }
 
-// resolveAnchorRef resolves a task-side `--anchor` value: the box it names,
+// resolveAnchorRef resolves a task-side `--follows` value: the box it names,
 // which must exist, and whether it already carries a day (dated). A value
-// that parses as a calendar day is the likeliest slip (the two --anchor flags
-// take different things), so that miss says where the day goes.
+// that parses as a calendar day is the likeliest slip (the day is what the
+// box's own `epic set --anchor` takes), so that miss says where the day goes.
 //
 // An undated box is NOT refused here: its remedy is a write to another object
 // (the box), so the callers refuse it (undatedBoxErr) after the refusals of
@@ -227,12 +227,12 @@ func revertAnchorMoves(idx *core.Index, plan *AnchorPlan) {
 func (a *App) resolveAnchorRef(ref string, epics []core.Epic) (id string, dated bool, err error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return "", false, core.Validationf("", "--anchor needs an epic (the box whose day this due follows); use --clear-anchor to remove one")
+		return "", false, core.Validationf("", "--follows needs an epic (the box whose day this due follows); use --clear-follows to remove one")
 	}
 	id, err = a.resolveEpicIn(ref, epics)
 	if err != nil {
 		if _, perr := core.ParseAnchor(ref); perr == nil {
-			return "", false, core.Validationf("", "--anchor on a task names the BOX whose day the due follows (an epic id or ref), not the day itself — the day lives on the box: `furrow epic set <epic> --anchor %s`, then `--anchor <epic>` here", ref)
+			return "", false, core.Validationf("", "--follows on a task names the BOX whose day the due follows (an epic id or ref), not the day itself — the day lives on the box: `furrow epic set <epic> --anchor %s`, then `--follows <epic>` here", ref)
 		}
 		return "", false, err
 	}
@@ -243,14 +243,14 @@ func (a *App) resolveAnchorRef(ref string, epics []core.Epic) (id string, dated 
 	return id, e.Anchor != "", nil
 }
 
-// undatedBoxErr is `--anchor` naming a box that has no day yet: a task cannot
+// undatedBoxErr is `--follows` naming a box that has no day yet: a task cannot
 // follow a day the box has not declared, and declaring it is one command.
 // Judged after the task's own refusals (see resolveAnchorRef).
 func undatedBoxErr(id string) *core.Error {
 	return core.Validationf("", "epic %s has no anchor yet — give the box its day first: `furrow epic set %s --anchor <%s>`", id, id, core.AnchorSpelling)
 }
 
-// undatedAnchorErr is `--anchor` on a task that carries no due: a pointer
+// undatedAnchorErr is `--follows` on a task that carries no due: a pointer
 // with nothing to move. Refused all-or-nothing like a batch miss, every
 // undated id in details.undated; subject is the task when there is exactly one.
 func undatedAnchorErr(undated []string, total int) *core.Error {
@@ -259,13 +259,13 @@ func undatedAnchorErr(undated []string, total int) *core.Error {
 
 // anchoredRepeatErr is `--repeat` on a task that FOLLOWS a box's day: the
 // same invariant seen from the other side, so the remedy names the pointer
-// (--clear-anchor), not the rule the caller just asked for. Ids in
-// details.anchored.
+// (--clear-follows), not the rule the caller just asked for. Ids in
+// details.followers.
 func anchoredRepeatErr(anchored []string, total int) *core.Error {
-	return refusedBatchErr(anchored, total, "anchored", "follow a box's day (anchor), and a series follows its own repeat_anchor, not a box's — nothing was set; narrow the selection (-q no:anchor) or drop the pointer in the same write (--clear-anchor)")
+	return refusedBatchErr(anchored, total, "followers", "follow a box's day, and a series follows its own repeat_anchor, not a box's — nothing was set; narrow the selection (-q no:follows) or drop the pointer in the same write (--clear-follows)")
 }
 
-// repeatingAnchorErr is `--anchor` on a task that repeats: a series follows
+// repeatingAnchorErr is `--follows` on a task that repeats: a series follows
 // its own repeat_anchor, and a box's day moving would shift this occurrence
 // alone. Same all-or-nothing shape, ids in details.repeating.
 func repeatingAnchorErr(repeating []string, total int) *core.Error {
