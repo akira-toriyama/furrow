@@ -4,15 +4,15 @@
 # English-only; translations are not stored), so "parity" now means README ⇄ the
 # source of truth, not README ⇄ README. Two pure-text-extraction guards, no
 # git-tag or network dependency (deterministic):
-#   1. the concrete sync-task-status.yml@vN.N.N pin the README teaches in its
+#   1. the concrete sync-task-lane.yml@vN.N.N pin the README teaches in its
 #      `uses:` example must match flake.nix's `version` — the release pin, the
 #      one version literal release-prep bumps (check-version-lockstep.sh holds
 #      it to the tag at release time) — so a reader never copies a stale pin.
 #      NOT the reusable's own `furrow-version` input: it has no literal any
-#      more, it derives the version from the tag. And NOT
-#      .github/workflows/task-status.yml: that file is a fleet-synced COPY
-#      owned by akira-toriyama/.github's fleet/task-status.yml (its header says
-#      so), and this guard used to compare against it, which made release-prep
+#      more, it derives the version from the tag. And NOT this repo's own
+#      caller of the reusable under .github/workflows/: that file is a
+#      fleet-synced COPY owned by akira-toriyama/.github's fleet/ (its header
+#      says so), and this guard used to compare against it, which made release-prep
 #      bump a file furrow does not own — the next scheduled fleet-sync then
 #      overwrote it back, reverting 3 of 4 caller-bump releases (once for ~46h,
 #      t-2268). It catches up when the hub rollout lands; release-prep must
@@ -28,11 +28,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Extract the first concrete sync-task-status.yml@vN.N.N pin from a file. The
+# Extract the first concrete sync-task-lane.yml@vN.N.N pin from a file. The
 # vX.Y.Z placeholder used in prose has no digit after @v, so it is skipped; a
 # pre-release suffix is kept, so an -rc pin compares like-for-like.
 pin_tag() {
-  sed -n 's/.*sync-task-status\.yml@\(v[0-9][0-9A-Za-z.+-]*\).*/\1/p' "$1" | head -1
+  sed -n 's/.*sync-task-lane\.yml@\(v[0-9][0-9A-Za-z.+-]*\).*/\1/p' "$1" | head -1
 }
 
 readme="$(pin_tag README.md)"
@@ -44,20 +44,20 @@ release="${flake_ver:+v$flake_ver}"
 
 if [ -z "$readme" ] || [ -z "$release" ]; then
   echo "✖ could not find a concrete release pin in both files:" >&2
-  echo "  README.md sync-task-status.yml@vN.N.N: ${readme:-<none>}" >&2
+  echo "  README.md sync-task-lane.yml@vN.N.N: ${readme:-<none>}" >&2
   echo "  flake.nix version:                     ${flake_ver:-<none>}" >&2
   exit 1
 fi
 
 if [ "$readme" != "$release" ]; then
-  echo "✖ README's sync-task-status pin does not match the release pin:" >&2
+  echo "✖ README's sync-task-lane pin does not match the release pin:" >&2
   echo "  README.md:         $readme" >&2
   echo "  flake.nix version: $flake_ver" >&2
   echo >&2
   echo "The concrete pin in README's uses: example must match flake.nix's version" >&2
   echo "— bump them together (release-prep) so a reader never copies a stale pin." >&2
-  echo "Do NOT bump .github/workflows/task-status.yml to match: that file is a" >&2
-  echo "fleet-synced copy owned by the hub canonical; it catches up when the hub" >&2
+  echo "Do NOT bump this repo's own caller of the reusable to match: that file is" >&2
+  echo "a fleet-synced copy owned by the hub canonical; it catches up when the hub" >&2
   echo "rollout lands." >&2
   exit 1
 fi

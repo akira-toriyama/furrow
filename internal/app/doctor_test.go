@@ -418,6 +418,42 @@ func TestDoctorGitAheadBehind(t *testing.T) {
 	}
 }
 
+// A board whose repo has not been pushed yet — no commits, or a clone of an
+// empty remote — has no upstream. Doctor compared against `@{u}` without
+// asking whether there was a commit, git answered in a wording that was not
+// classified, and the column said `unavailable`: "git could not be probed",
+// for a board that is merely new (t-g0s9).
+func TestDoctorGitNotPushedYetIsNoUpstreamNotUnavailable(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	for _, c := range []struct {
+		name  string
+		setup func(dir string)
+	}{
+		{"git init, no commit", func(dir string) { gittest.RunGit(t, git, dir, "init", "-q", "-b", "main") }},
+		{"a clone of an empty remote", func(dir string) { gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir) }},
+		{"a clone of an empty remote with a commit", func(dir string) {
+			gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
+			gittest.RunGit(t, git, dir, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "first")
+		}},
+	} {
+		dir := filepath.Join(t.TempDir(), "board")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c.setup(dir)
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+		testutil.UserConfig(t, testutil.BoardEntry(filepath.Join(dir, DirName), "auto", filepath.Dir(dir)))
+		r := mustDoctor(t, "")
+		if len(r.Boards) != 1 || r.Boards[0].Git.State != GitNoUpstream {
+			t.Errorf("%s: git = %+v, want state %q", c.name, r.Boards, GitNoUpstream)
+		}
+	}
+}
+
 // The board the invocation actually resolves to — FURROW_DIR, or a repo-local
 // .furrow at cwd — is probed FIRST, whether or not a [[board]] names it, and
 // its findings carry ITS path. Doctor used to enumerate the user config's

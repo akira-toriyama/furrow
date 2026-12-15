@@ -325,7 +325,7 @@ func TestInterruptError(t *testing.T) {
 // pushWithRetry: the co-writer push race. Losing it is RETRYABLE and must say so
 // with its own id — folded into the generic "sync" id (as it was), a caller could
 // only tell "run me again" from "stop and fix me" by matching the message, which
-// furrow's error contract forbids. sync-task-status.yml's publish retry branches
+// furrow's error contract forbids. sync-task-lane.yml's publish retry branches
 // on exactly this id.
 func TestPushWithRetryClassifiesTheExhaustedRace(t *testing.T) {
 	nfe := fmt.Errorf("rejected: %w", gitrepo.ErrNonFastForward)

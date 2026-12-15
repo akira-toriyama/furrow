@@ -22,37 +22,54 @@ const (
 // opened. It is overridable (--open-lane) for non-default lane schemes.
 const DefaultOpenLane = "in-progress"
 
-// directive is one `SetStatus-task:` line parsed from PR/commit text. Link is
+// DirectiveKeyword is the one keyword a directive line starts with. There is
+// no second spelling: a task's lane was `status` until schema v13 and the
+// footer was named for it, and the old keyword is not read.
+const DirectiveKeyword = "SetLane-task"
+
+// directive is one `SetLane-task:` line parsed from PR/commit text. Link is
 // the first token verbatim (a body-file URL or a bare id); ID is the task id
 // pulled out of it; Lane is the optional merge-target lane (empty = annotate
-// only, the GTD "just referenced" case).
+// only, the GTD "just referenced" case). Unreadable marks a line that has a
+// directive's shape and is not one (directiveShape); it carries Raw alone.
 type directive struct {
-	Link string
-	ID   string
-	Lane string
-	Raw  string
+	Link       string
+	ID         string
+	Lane       string
+	Raw        string
+	Unreadable bool
 }
 
 var (
-	// directiveRe matches a `SetStatus-task:` line (case-insensitive key,
-	// tolerant of leading markdown list/quote markers) and captures the rest.
-	directiveRe = regexp.MustCompile(`(?im)^[ \t>*-]*SetStatus-task:[ \t]*(.+?)[ \t]*$`)
+	// directiveShape matches a line that reads as a directive to its author: a
+	// first word that starts with `Set` and contains `-task`, then a colon
+	// (tolerant of leading markdown list/quote markers, case-insensitive). It
+	// captures the word, the blanks before the colon and the rest. Only the
+	// word DirectiveKeyword with the colon directly after it and a task named
+	// IS a directive; every other match is reported, not skipped. A misspelt
+	// keyword used to match nothing at all, so the apply said "no directives
+	// found", exited 0, and the PR merged with its task left where it was.
+	directiveShape = regexp.MustCompile(`(?im)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
 	// idFromLink pulls the body-file stem out of a .../bodies/<id>.md link. It is
 	// prefix-agnostic (does not assume "t-") since the store owns the id format.
 	idFromLink = regexp.MustCompile(`/bodies/([A-Za-z0-9_-]+)\.md`)
 )
 
-// parseDirectives extracts every SetStatus-task directive from arbitrary text
-// (a PR body, a commit message). The id is taken from a /bodies/<id>.md link,
-// else the first token verbatim (a bare id). Lines with no payload are skipped.
+// parseDirectives extracts every directive-shaped line from arbitrary text (a
+// PR body, a commit message), in the order written. The id is taken from a
+// /bodies/<id>.md link, else the first token verbatim (a bare id). A line
+// that does not start with `Set` is prose and is never looked at.
 func parseDirectives(text string) []directive {
 	var out []directive
-	for _, m := range directiveRe.FindAllStringSubmatch(text, -1) {
-		fields := strings.Fields(m[1])
-		if len(fields) == 0 {
+	for _, m := range directiveShape.FindAllStringSubmatch(text, -1) {
+		d := directive{Raw: strings.TrimSpace(m[0])}
+		fields := strings.Fields(m[3])
+		if !strings.EqualFold(m[1], DirectiveKeyword) || m[2] != "" || len(fields) == 0 {
+			d.Unreadable = true
+			out = append(out, d)
 			continue
 		}
-		d := directive{Link: fields[0], Raw: strings.TrimSpace(m[0])}
+		d.Link = fields[0]
 		if len(fields) >= 2 {
 			d.Lane = fields[1]
 		}
@@ -68,7 +85,10 @@ func parseDirectives(text string) []directive {
 
 // ApplyOutcome is what happened for one directive (one row of JSON output).
 type ApplyOutcome struct {
-	ID     string `json:"id"`
+	// ID is the task the directive names. A line that has a directive's shape
+	// and is not one names no task: its outcome has no id, and its message
+	// quotes the line.
+	ID     string `json:"id,omitempty"`
 	Lane   string `json:"lane,omitempty"` // the directive's merge-target lane
 	Action string `json:"action"`         // moved | annotated | skipped | error
 	To     string `json:"to,omitempty"`   // the task's lane after a lane-naming directive: moved to, or stayed in
@@ -148,7 +168,7 @@ func (r ApplyResult) WorstCode() int {
 	return worst
 }
 
-// ApplyDirectives parses SetStatus-task directives from text and applies them to
+// ApplyDirectives parses SetLane-task directives from text and applies them to
 // the store per mode. A directive's lane is its task's MERGE TARGET — where the
 // task should be once the PR lands; no lane = annotate only:
 //
@@ -171,9 +191,10 @@ func (r ApplyResult) WorstCode() int {
 //
 // When ref is non-empty each touched task gets a one-line body annotation
 // recording the ref + event, deduped by exact line so re-runs are idempotent.
-// Validation (unknown id/lane) is per-directive and non-fatal: invalid directives
-// are reported with a non-zero Code while valid ones still apply. A returned
-// error is reserved for IO failures (the store layer).
+// Validation (an unknown id or lane, a line that has a directive's shape and
+// is not one) is per-directive and non-fatal: invalid directives are reported
+// with a non-zero Code while valid ones still apply. A returned error is
+// reserved for IO failures (the store layer).
 func (a *App) ApplyDirectives(text, ref string, mode ApplyMode, openLane string) (ApplyResult, error) {
 	return a.applyDirectives(text, ref, mode, openLane)
 }
@@ -219,8 +240,8 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 
 		t, i := idx.Find(d.ID)
 		switch {
-		case d.ID == "":
-			fail(&out, core.Validationf("", "could not parse a task id from %q", d.Link))
+		case d.Unreadable:
+			fail(&out, core.Validationf("", "%q is not a directive and moved no task: a directive is `%s: <body URL or id> [<lane>]`", d.Raw, DirectiveKeyword))
 		case i < 0:
 			fail(&out, a.notFoundTask(d.ID))
 		case d.Lane != "" && !a.Cfg.IsLane(d.Lane):

@@ -338,7 +338,7 @@ func TestCLINDJSONEverywhere(t *testing.T) {
 	compactLine("version", out)
 
 	// apply --ndjson -> the {on, ref, outcomes} report on one compact line.
-	out, _ = runIn(t, "SetStatus-task: "+id+" done\n", "--ndjson", "apply", "--on", "merge")
+	out, _ = runIn(t, "SetLane-task: "+id+" done\n", "--ndjson", "apply", "--on", "merge")
 	compactLine("apply", out)
 	if !strings.Contains(out, `"outcomes":`) {
 		t.Errorf("apply --ndjson should carry the outcomes array:\n%s", out)

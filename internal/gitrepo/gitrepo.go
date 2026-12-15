@@ -650,7 +650,8 @@ func isNoCommits(stderr string) bool {
 // not local — from LOCAL knowledge only: it never fetches (`furrow doctor` is
 // read-only and network-free), so the counts are as fresh as the last fetch.
 // hasUpstream is false (with zero counts and a nil error) when there is no
-// tracking ref to compare against — an un-tracked branch or a detached HEAD —
+// tracking ref to compare against — an un-tracked branch, a detached HEAD, or
+// a branch that has not been pushed yet (isNoUpstream, upstreamNotPushedYet) —
 // because a board without an upstream (every standalone board — git, no
 // remote — and any un-tracked branch) is a state to report, not a failure.
 func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream bool, err error) {
@@ -658,7 +659,7 @@ func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream 
 	// own commits (behind), the right is HEAD's (ahead).
 	out, stderr, err := runGit(ctx, r.git, r.top, "rev-list", "--left-right", "--count", "@{u}...HEAD")
 	if err != nil {
-		if isNoUpstream(stderr) {
+		if isNoUpstream(stderr) || r.upstreamNotPushedYet(ctx, stderr) {
 			return 0, 0, false, nil
 		}
 		return 0, 0, false, gitFailed("git rev-list @{u}...HEAD: %s", firstLine(stderr))
@@ -678,13 +679,43 @@ func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream 
 
 // isNoUpstream classifies the rev-parse/rev-list stderr for "@{u} names
 // nothing here": an un-tracked branch ("no upstream configured", or "no
-// tracking information" from older gits) or a detached HEAD ("HEAD does not
-// point to a branch"). Any other failure is a real error.
+// tracking information" from older gits), a detached HEAD ("HEAD does not
+// point to a branch"), or a branch with no commits and no upstream configured
+// ("no such branch": git looks the branch up before its upstream, and an
+// unborn branch has no ref). Any other failure is a real error.
 func isNoUpstream(stderr string) bool {
 	s := strings.ToLower(stderr)
 	return strings.Contains(s, "no upstream") ||
 		strings.Contains(s, "no tracking information") ||
-		strings.Contains(s, "does not point to a branch")
+		strings.Contains(s, "does not point to a branch") ||
+		strings.Contains(s, "no such branch")
+}
+
+// upstreamNotPushedYet is the other way a branch has nothing upstream: the
+// upstream IS configured, and the remote it names has no ref here at all — a
+// clone of an empty remote, before and after its first commit. git's answer
+// for `@{u}` is then "ambiguous argument '@{u}': unknown revision", which it
+// also gives when the upstream branch was deleted or renamed on the remote,
+// or when its ref file is damaged. So the wording alone decides nothing: the
+// remote must list no ref, and git must list that without a complaint (a
+// broken ref is a warning on stderr and an empty list). An upstream that is
+// gone from a remote that has other branches stays the error it was — "push
+// it" would recreate a branch someone removed.
+func (r *Repo) upstreamNotPushedYet(ctx context.Context, stderr string) bool {
+	s := strings.ToLower(stderr)
+	if !strings.Contains(s, "'@{u}") || !strings.Contains(s, "unknown revision") {
+		return false
+	}
+	branch, detached, err := r.Branch(ctx)
+	if err != nil || detached {
+		return false
+	}
+	remote, _, err := runGit(ctx, r.git, r.top, "config", "--get", "branch."+branch+".remote")
+	if remote = strings.TrimSpace(remote); err != nil || remote == "" || remote == "." {
+		return false
+	}
+	refs, warn, err := runGit(ctx, r.git, r.top, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/"+remote+"/")
+	return err == nil && strings.TrimSpace(refs) == "" && strings.TrimSpace(warn) == ""
 }
 
 // Branch reports the checked-out branch's short name; detached is true (with
@@ -705,11 +736,12 @@ func (r *Repo) Branch(ctx context.Context) (branch string, detached bool, err er
 
 // HasUpstream reports whether the checked-out branch tracks an upstream ref —
 // the thing sync pulls from and pushes to. false (with a nil error) on an
-// un-tracked branch and on a detached HEAD, classified by isNoUpstream.
+// un-tracked branch, on a detached HEAD, and on a branch that has not been
+// pushed yet (isNoUpstream, upstreamNotPushedYet).
 func (r *Repo) HasUpstream(ctx context.Context) (bool, error) {
 	_, stderr, err := runGit(ctx, r.git, r.top, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
 	if err != nil {
-		if isNoUpstream(stderr) {
+		if isNoUpstream(stderr) || r.upstreamNotPushedYet(ctx, stderr) {
 			return false, nil
 		}
 		return false, gitFailed("git rev-parse @{u}: %s", firstLine(stderr))

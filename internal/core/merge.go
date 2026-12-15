@@ -13,7 +13,7 @@ import (
 // `furrow sync` runs when a pull --rebase stops on a shard both sides wrote.
 //
 // Why it exists: every write stamps `updated`, so two writes to the same shard
-// conflict TEXTUALLY even when they touch unrelated fields — the task-status
+// conflict TEXTUALLY even when they touch unrelated fields — the task-lane
 // bot closing a task (lane / closed / updated) one second before a session
 // ticks its checklist (checklist / updated) stalled a whole shared board's
 // pushes for a quarter of an hour (t-v1fg). Bodies have git's union driver for

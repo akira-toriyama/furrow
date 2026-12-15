@@ -21,7 +21,7 @@ func TestApplySurfacesTheLoadErrorInsteadOfNotFound(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Dir, "meta.json"), []byte("{\n  \"schema_version\": 99\n}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.ApplyDirectives("SetStatus-task: "+tk.ID+" done\n", "#1", OnMerge, "")
+	_, err = a.ApplyDirectives("SetLane-task: "+tk.ID+" done\n", "#1", OnMerge, "")
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindSchemaTooNew {
 		t.Fatalf("want schema-too-new from apply, got %v", err)
@@ -46,7 +46,7 @@ func TestApplyNamesAnArchivedTaskAndContinues(t *testing.T) {
 	if _, err := a.ArchiveIDs([]string{gone.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	res, err := a.ApplyDirectives("SetStatus-task: "+gone.ID+" done\nSetStatus-task: "+live.ID+" done\n", "#1", OnMerge, "")
+	res, err := a.ApplyDirectives("SetLane-task: "+gone.ID+" done\nSetLane-task: "+live.ID+" done\n", "#1", OnMerge, "")
 	if err != nil {
 		t.Fatalf("a per-directive miss must not abort the run: %v", err)
 	}

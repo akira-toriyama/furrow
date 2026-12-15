@@ -24,11 +24,11 @@ func TestCheckSchemaVersion(t *testing.T) {
 		t.Errorf("exit code = %d, want %d (internal)", got, CodeInternal)
 	}
 	// CI-agnostic on purpose (core is pure): the fix is stated as "update furrow",
-	// not "bump the sync-task-status.yml pin" — presentation adds any CI specifics.
+	// not "bump the sync-task-lane.yml pin" — presentation adds any CI specifics.
 	if !strings.Contains(err.Error(), "update furrow") {
 		t.Errorf("message should tell the agent the fix (update furrow): %q", err.Error())
 	}
-	if strings.Contains(err.Error(), "sync-task-status.yml") {
+	if strings.Contains(err.Error(), "sync-task-lane.yml") {
 		t.Errorf("core is pure and must not name a CI workflow: %q", err.Error())
 	}
 	fe := AsError(err)

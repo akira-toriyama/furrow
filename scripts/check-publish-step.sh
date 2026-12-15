@@ -1,6 +1,6 @@
 #!/bin/sh
-# check-publish-step.sh — runs sync-task-status.yml's "Apply SetStatus-task
-# directives" and "Commit and push status changes" step scripts, byte for
+# check-publish-step.sh — runs sync-task-lane.yml's "Apply SetLane-task
+# directives" and "Commit and push lane changes" step scripts, byte for
 # byte, the way the runner starts them (`bash -e`), as two jobs writing one
 # scratch tracker: two clones of one bare remote, a BUILT furrow.
 #
@@ -30,7 +30,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 BIN="${FURROW_BIN:?set FURROW_BIN to the built furrow binary}"
-wf=.github/workflows/sync-task-status.yml
+wf=.github/workflows/sync-task-lane.yml
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -92,8 +92,8 @@ extract_step() {
     exit 1
   }
 }
-extract_step "Apply SetStatus-task directives" "$work/apply.sh"
-extract_step "Commit and push status changes" "$work/publish.sh"
+extract_step "Apply SetLane-task directives" "$work/apply.sh"
+extract_step "Commit and push lane changes" "$work/publish.sh"
 if grep -qE '^(    )?defaults:' "$wf"; then
   echo "✖ $wf now carries a defaults: block, which can replace the shell the steps start in — this guard assumes the runner's default, \`bash -e\`" >&2
   exit 1
@@ -220,8 +220,8 @@ for first in A B; do
   publish_seed
   checkout A
   checkout B
-  apply A "SetStatus-task: $id done" "guard-a#1" || die "job A's Apply step failed"
-  apply B "SetStatus-task: $id backlog" "guard-b#2" || die "job B's Apply step failed"
+  apply A "SetLane-task: $id done" "guard-a#1" || die "job A's Apply step failed"
+  apply B "SetLane-task: $id backlog" "guard-b#2" || die "job B's Apply step failed"
   for j in "$first" "$second"; do
     ref="guard-a#1"
     [ "$j" = A ] || ref="guard-b#2"
@@ -241,9 +241,9 @@ seed_task "two PRs at once" --lane in-progress
 publish_seed
 checkout A
 checkout B
-( apply A "SetStatus-task: $id done" "guard-a#1" && publish A "guard-a#1" ) &
+( apply A "SetLane-task: $id done" "guard-a#1" && publish A "guard-a#1" ) &
 pid_a=$!
-( apply B "SetStatus-task: $id backlog" "guard-b#2" && publish B "guard-b#2" ) &
+( apply B "SetLane-task: $id backlog" "guard-b#2" && publish B "guard-b#2" ) &
 pid_b=$!
 rc_a=0
 rc_b=0
@@ -261,8 +261,8 @@ seed_task "weekly chore" --lane in-progress --due +7d --repeat weekly
 publish_seed
 checkout A
 checkout B
-apply A "SetStatus-task: $id done" "guard-a#1" || die "job A's Apply step failed"
-apply B "SetStatus-task: $id done" "guard-b#2" || die "job B's Apply step failed"
+apply A "SetLane-task: $id done" "guard-a#1" || die "job A's Apply step failed"
+apply B "SetLane-task: $id done" "guard-b#2" || die "job B's Apply step failed"
 publish A "guard-a#1" || die "job A's publish step failed on a repeating task"
 rc=0
 publish B "guard-b#2" || rc=$?
@@ -283,8 +283,8 @@ gone="$id"
 seed_task "still there" --lane ready
 publish_seed
 checkout A
-apply A "SetStatus-task: $gone in-progress
-SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+apply A "SetLane-task: $gone in-progress
+SetLane-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
 grep -qx 'code=0' "$t/A.applied" || die "a directive failing in the second round: the first round was to succeed, and did not"
 other_writer "furrow rm $gone --yes"
 rc=0
@@ -303,7 +303,7 @@ new_tracker
 seed_task "board raised by another writer" --lane ready
 publish_seed
 checkout A
-apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+apply A "SetLane-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
 other_writer "furrow move $id backlog
 sed 's/\"schema_version\": [0-9]*/\"schema_version\": 999/' .furrow/meta.json > meta.tmp && mv meta.tmp .furrow/meta.json"
 rc=0
@@ -318,7 +318,7 @@ new_tracker
 seed_task "contended" --lane ready
 publish_seed
 checkout A
-apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+apply A "SetLane-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
 other_writer "to=backlog
 grep -q '\"lane\": \"backlog\"' .furrow/tasks/$id.json && to=ready
 furrow move $id \$to" again
@@ -338,7 +338,7 @@ new_tracker
 seed_task "push refused" --lane ready
 publish_seed
 checkout A
-apply A "SetStatus-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
+apply A "SetLane-task: $id in-progress" "guard-a#1" || die "job A's Apply step failed"
 printf '#!/bin/sh\nexit 1\n' > "$t/A/.git/hooks/pre-push"
 chmod +x "$t/A/.git/hooks/pre-push"
 rc=0

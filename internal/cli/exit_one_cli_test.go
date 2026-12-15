@@ -92,9 +92,13 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 		codes []int
 		kinds []string
 	}{
-		{"missing id", "SetStatus-task: t-zzzz9 done\n", []int{1}, []string{core.KindNotFound}},
-		{"unknown lane", "SetStatus-task: " + other + " ghostlane\n", []int{2}, []string{core.KindUnknownLane}},
-		{"both", "SetStatus-task: t-zzzz9 done\nSetStatus-task: " + other + " ghostlane\n", []int{1, 2}, []string{core.KindNotFound, core.KindUnknownLane}},
+		{"missing id", "SetLane-task: t-zzzz9 done\n", []int{1}, []string{core.KindNotFound}},
+		{"unknown lane", "SetLane-task: " + other + " ghostlane\n", []int{2}, []string{core.KindUnknownLane}},
+		{"both", "SetLane-task: t-zzzz9 done\nSetLane-task: " + other + " ghostlane\n", []int{1, 2}, []string{core.KindNotFound, core.KindUnknownLane}},
+		// A line that is not a directive fails the run as a bad directive does
+		// (t-e2f8): the keyword before v11, and a directive naming no task.
+		{"old keyword", "SetStatus-task: " + other + " done\n", []int{2}, []string{core.KindValidation}},
+		{"no task named", "SetLane-task:\n", []int{2}, []string{core.KindValidation}},
 	} {
 		for _, dry := range []bool{true, false} {
 			var args []string
@@ -112,7 +116,7 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 	}
 
 	// Non-blocking: the valid directive beside a failed one still applies.
-	fe, os := apply("SetStatus-task: " + good + " done\nSetStatus-task: " + other + " ghostlane\n")
+	fe, os := apply("SetLane-task: " + good + " done\nSetLane-task: " + other + " ghostlane\n")
 	if fe == nil || fe.Kind != core.KindApplyFailed || len(os) != 2 {
 		t.Fatalf("a mixed footer want apply-failed with both outcomes, got %+v %+v", fe, os)
 	}
@@ -121,7 +125,51 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 	}
 
 	// A bad call of apply itself is not a failed directive: exit 2, no report.
-	if fe, stdout := runErrIn(t, "SetStatus-task: "+good+" done\n", "--json", "apply", "--on", "sideways"); fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || stdout != "" {
+	if fe, stdout := runErrIn(t, "SetLane-task: "+good+" done\n", "--json", "apply", "--on", "sideways"); fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || stdout != "" {
 		t.Errorf("apply --on sideways want exit 2 kind validation and no report, got %+v\n%s", fe, stdout)
+	}
+}
+
+// The footer's keyword is SetLane-task and there is no second spelling. A
+// footer written with the keyword before v11 used to be the same as no footer
+// at all: "no directives found", exit 0, and the PR merged with its task left
+// where it was (t-e2f8).
+func TestApplyDoesNotReadTheOldKeywordAndSaysSo(t *testing.T) {
+	initStore(t)
+	habit := addTask(t, "written from habit")
+	moved := addTask(t, "moved")
+	text := "Fixes the thing.\n\nSetStatus-task: " + habit + " done\nSetLane-task: " + moved + " done\n"
+
+	fe, stdout := runErrIn(t, text, "--json", "apply", "--on", "merge")
+	if fe == nil || fe.Code != 1 || fe.Kind != core.KindApplyFailed {
+		t.Fatalf("the old keyword want exit 1 kind apply-failed, got %+v", fe)
+	}
+	var report struct {
+		Outcomes []map[string]any `json:"outcomes"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &report); err != nil || len(report.Outcomes) != 2 {
+		t.Fatalf("want a report of 2 outcomes: %v\n%s", err, stdout)
+	}
+	bad := report.Outcomes[0]
+	if _, has := bad["id"]; has || bad["action"] != "error" || bad["kind"] != core.KindValidation {
+		t.Errorf("a line that is not a directive names no task: want no id, action error, kind validation, got %v", bad)
+	}
+	if msg, _ := bad["message"].(string); !strings.Contains(msg, "SetStatus-task: "+habit+" done") || !strings.Contains(msg, "SetLane-task: <body URL or id> [<lane>]") {
+		t.Errorf("the message quotes the line and names the directive, got %q", msg)
+	}
+	rows := mustRun(t, "--json", "ls", "--all", "-q", "id:"+habit+","+moved)
+	if strings.Count(rows, `"lane": "done"`) != 1 || !strings.Contains(mustRun(t, "--json", "show", moved), `"lane": "done"`) {
+		t.Errorf("only the SetLane-task directive's task moves:\n%s", rows)
+	}
+
+	// Outside --json the row has no id to lead with.
+	_, human := runErrIn(t, "SetStatus-task: "+habit+" done\n", "apply", "--on", "merge", "--dry-run")
+	if !strings.HasPrefix(human, "error: ") || strings.Contains(human, "no SetLane-task directives found") {
+		t.Errorf("want one `error: …` line, got %q", human)
+	}
+
+	// Prose that mentions a keyword is not a directive-shaped line.
+	if out, code := runIn(t, "Renames the footer from SetStatus-task: to SetLane-task: everywhere.\n", "apply", "--on", "merge"); code != 0 || !strings.Contains(out, "no SetLane-task directives found") {
+		t.Errorf("prose must stay a clean no-op, got exit %d %q", code, out)
 	}
 }

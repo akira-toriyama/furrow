@@ -19,8 +19,8 @@ func newApplyCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "apply --on <open|merge> [--source <src>] [--text-file <path>] [--dry-run]",
-		Short: "Apply SetStatus-task directives parsed from PR/commit text",
-		Long: "Parse `SetStatus-task: <body-link> [<lane>]` directives from a blob of text\n" +
+		Short: "Apply SetLane-task directives parsed from PR/commit text",
+		Long: "Parse `SetLane-task: <body-link> [<lane>]` directives from a blob of text\n" +
 			"(a PR body or commit message, via --text-file or stdin) and apply them to the\n" +
 			"store. CI/VCS-agnostic: any GitHub specifics stay in the calling workflow.\n\n" +
 			"A directive's lane is the MERGE TARGET: where the task should be once the PR\n" +
@@ -41,8 +41,17 @@ func newApplyCmd() *cobra.Command {
 			"target-parked),\n" +
 			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
 			"state, not a failure: exit 0.\n\n" +
-			"Validation is non-blocking: an unknown id or lane is reported per-directive\n" +
-			"while the valid directives still apply. A run with a failed directive exits\n" +
+			"A line is a directive attempt when its first word starts with `Set`,\n" +
+			"contains `-task` and is followed by a colon (`-`, `*` and `>` markers\n" +
+			"before it, and letter case, are ignored). Only `SetLane-task:` naming a\n" +
+			"task is a directive. Any other such line — `SetLanes-task:`, a blank\n" +
+			"before the colon, no task named — is a failed directive: kind validation,\n" +
+			"no `id`, the line quoted in `message`. Every other line is prose and is\n" +
+			"never read, so a keyword misspelt out of that shape (no colon, no\n" +
+			"`-task`) is still silent: --dry-run shows what was read.\n\n" +
+			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
+			"line that is not a directive) is reported in its own outcome while the\n" +
+			"valid directives still apply. A run with a failed directive exits\n" +
 			"1 with kind apply-failed, whatever the reasons were; each outcome keeps its\n" +
 			"own reason, spelled as a failed command spells it: `kind` to branch on,\n" +
 			"`message`, and `exit`, the code that error is on its own. --json prints the\n" +
@@ -91,7 +100,7 @@ func newApplyCmd() *cobra.Command {
 			printApplyResult(a, res, openLane)
 			if res.WorstCode() != int(core.CodeOK) {
 				// Non-blocking by contract: stdout already carries the full report.
-				// sync-task-status.yml tells this exit from a report-less failure
+				// sync-task-lane.yml tells this exit from a report-less failure
 				// by that report, and comments and warns on a job it keeps green.
 				// One exit and one kind whatever the reasons were: a missing id
 				// was exit 1 and an unknown lane exit 2, so a mixed footer took
@@ -121,7 +130,7 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 		// and edit were promised a body. This text is a PR description, and an
 		// empty one names no directive — the empty report stdin already gets.
 		// From v10.0.0 the shared reader brought that refusal here, where
-		// sync-task-status.yml turns it into a red job for a PR that has no
+		// sync-task-lane.yml turns it into a red job for a PR that has no
 		// description (t-264j).
 		return readFileArg("--text-file", path)
 	}
@@ -141,7 +150,7 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 		return
 	}
 	if len(res.Outcomes) == 0 {
-		fmt.Fprintln(out, "no SetStatus-task directives found")
+		fmt.Fprintln(out, "no SetLane-task directives found")
 		return
 	}
 	moved, annotated, kept := "moved", "annotated", "kept in"
@@ -182,6 +191,12 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 		case "annotated":
 			fmt.Fprintf(out, "%s  %s\n", o.ID, annotated)
 		case "error":
+			// A line that is not a directive names no task: its message
+			// quotes the line, and there is no id to lead with.
+			if o.ID == "" {
+				fmt.Fprintf(out, "error: %s\n", o.Error)
+				continue
+			}
 			fmt.Fprintf(out, "%s  error: %s\n", o.ID, o.Error)
 		default: // skipped
 			fmt.Fprintf(out, "%s  no change\n", o.ID)
@@ -213,5 +228,6 @@ func applyErrorSummary(res app.ApplyResult) string {
 			n++
 		}
 	}
-	return fmt.Sprintf("%d of %d SetStatus-task directive(s) failed", n, len(res.Outcomes))
+	// "footer line", not "directive": a row can be a line that is not one.
+	return fmt.Sprintf("%d of %d footer line(s) failed", n, len(res.Outcomes))
 }

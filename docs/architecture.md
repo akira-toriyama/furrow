@@ -243,7 +243,7 @@ wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 v12 board, upgraded, must be the frozen board. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
 [layout-gate section](../README.md#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it)
-states that order. `sync-task-status.yml` pre-flights
+states that order. `sync-task-lane.yml` pre-flights
 `furrow board --json` and fails with one annotated error when
 `.writable != true`.
 

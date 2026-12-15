@@ -208,9 +208,10 @@ func (a *App) boardGit() BoardGit {
 	}
 	g := BoardGit{State: GitOK}
 	// hasHEAD gates the upstream comparison below: on a repo with no commits
-	// there is no HEAD to compare, and git's complaint about that is NOT the
-	// "no upstream configured" wording AheadBehind classifies — it would surface
-	// as `unavailable`, i.e. "the probe broke", for a board that is merely new.
+	// there is no HEAD to compare, so a board that is merely new is no-upstream
+	// without asking. (AheadBehind answers the same for it since t-g0s9; before,
+	// git's complaint there was not a wording it classified, and the board
+	// would have surfaced as `unavailable`, i.e. "the probe broke".)
 	hasHEAD := false
 	if c, ok, cerr := repo.LastCommit(ctx); cerr != nil {
 		g.State = GitUnavailable

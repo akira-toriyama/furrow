@@ -59,7 +59,7 @@ homebrew_casks:
         url: "git@github.com:akira-toriyama/homebrew-tap.git"
         private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
     # `auto` = no tap push for a tag carrying a prerelease part (v8.0.0-rc.1).
-    # A candidate exists for sync-task-status to install on a caller pinned to
+    # A candidate exists for sync-task-lane to install on a caller pinned to
     # it; without this every `v*` tag regenerates the cask, so an rc would be
     # what `brew upgrade` hands out.
     skip_upload: auto

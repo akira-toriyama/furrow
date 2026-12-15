@@ -182,7 +182,7 @@ func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("standalone upgrade preview: exit %d\n%s", code, out)
 	}
-	if strings.Contains(out, "FLAG DAY") || strings.Contains(out, "sync-task-status.yml") {
+	if strings.Contains(out, "FLAG DAY") || strings.Contains(out, "sync-task-lane.yml") {
 		t.Errorf("a standalone board has no flag day / CI pins to coordinate:\n%s", out)
 	}
 	if !strings.Contains(out, "standalone board") || !strings.Contains(out, "--yes") {
@@ -202,7 +202,7 @@ func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 }
 
 // The write-block error (schema-upgrade-required) is now CI-agnostic: it no
-// longer carries the sync-task-status.yml / flag-day narrative that misled a
+// longer carries the sync-task-lane.yml / flag-day narrative that misled a
 // standalone operator (who has no CI to coordinate). It simply points at `furrow
 // upgrade`, which is where the board-type guidance — shared flag day vs
 // standalone — now lives (see TestStandaloneUpgradeDropsFlagDay). This holds
@@ -218,7 +218,7 @@ func TestSchemaBlockIsCIAgnostic(t *testing.T) {
 	if !strings.Contains(fe.Msg, "furrow upgrade") {
 		t.Errorf("the block must point at the fix (`furrow upgrade`): %q", fe.Msg)
 	}
-	if strings.Contains(fe.Msg, "sync-task-status.yml") || strings.Contains(fe.Msg, "flag day") {
+	if strings.Contains(fe.Msg, "sync-task-lane.yml") || strings.Contains(fe.Msg, "flag day") {
 		t.Errorf("the block must not carry CI / flag-day prose (it misled standalone boards): %q", fe.Msg)
 	}
 }
