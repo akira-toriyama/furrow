@@ -38,17 +38,11 @@ func TestSyncOutsideGitPrintsProgressAndExits2(t *testing.T) {
 }
 
 func TestRevisitLineRendering(t *testing.T) {
-	// Non-empty: the stale count, scope tag, and the call-to-action. dep-done
-	// is in the summary and stays off the line.
-	got := revisitLine(app.RevisitSummary{DepDone: []string{"t-1", "t-2"}, Stale: []string{"t-3"}}, "furrow")
+	// Non-empty: the stale count, scope tag, and the call-to-action.
+	got := revisitLine(app.RevisitSummary{Stale: []string{"t-3"}}, "furrow")
 	want := "revisit: 1 stale (furrow) — furrow revisit"
 	if got != want {
 		t.Errorf("revisitLine = %q, want %q", got, want)
-	}
-	// dep-done alone prints no line: a count that never falls to zero is not a
-	// nudge.
-	if got := revisitLine(app.RevisitSummary{DepDone: []string{"t-1"}}, "furrow"); got != "" {
-		t.Errorf("dep-done-only revisitLine = %q, want \"\"", got)
 	}
 	// Empty summary renders nothing (clean board stays quiet).
 	if got := revisitLine(app.RevisitSummary{}, "furrow"); got != "" {
@@ -117,8 +111,8 @@ func TestRevisitScopeLabelAndSyncScope(t *testing.T) {
 func TestSyncOutputJSONShape(t *testing.T) {
 	prog := &app.SyncProgress{Pulled: true, Pushed: true}
 	// With a summary: revisit object carries the ids.
-	withSum := mustJSON(syncOutput{prog, &app.RevisitSummary{DepDone: []string{"t-0046"}}, nil})
-	for _, want := range []string{`"pulled": true`, `"revisit"`, `"dep-done"`, `"t-0046"`} {
+	withSum := mustJSON(syncOutput{prog, &app.RevisitSummary{Stale: []string{"t-0046"}}, nil})
+	for _, want := range []string{`"pulled": true`, `"revisit"`, `"stale"`, `"t-0046"`} {
 		if !strings.Contains(string(withSum), want) {
 			t.Errorf("json missing %s:\n%s", want, withSum)
 		}
@@ -163,8 +157,10 @@ func initGitBoard(t *testing.T) string {
 	return clone
 }
 
-// dep-done reaches sync's JSON summary and stays off its human `revisit:` line.
-func TestSyncKeepsDepDoneInJSONAndOffTheRevisitLine(t *testing.T) {
+// dep-done is no nudge: it holds until the task closes, so sync says nothing
+// about it — not on the human `revisit:` line, and not in the JSON summary,
+// which carries what the line does. `furrow revisit` still lists the task.
+func TestSyncLeavesDepDoneToRevisit(t *testing.T) {
 	initGitBoard(t)
 
 	// A done dependency and a ready task depending on it -> one dep-done.
@@ -190,8 +186,11 @@ func TestSyncKeepsDepDoneInJSONAndOffTheRevisitLine(t *testing.T) {
 	if err := json.Unmarshal([]byte(jout), &got); err != nil {
 		t.Fatalf("parse sync --json: %v\n%s", err, jout)
 	}
-	if got.Revisit == nil || len(got.Revisit.DepDone) != 1 || got.Revisit.DepDone[0] != user {
-		t.Errorf("revisit.dep-done = %+v, want [%s]", got.Revisit, user)
+	if got.Revisit != nil || strings.Contains(jout, "dep-done") {
+		t.Errorf("sync --json must carry no summary for dep-done alone:\n%s", jout)
+	}
+	if rout, _ := run(t, "--json", "revisit"); !strings.Contains(rout, user) || !strings.Contains(rout, `"dep-done"`) {
+		t.Errorf("revisit must still list %s under dep-done:\n%s", user, rout)
 	}
 }
 

@@ -373,12 +373,12 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 			warnClamp("effort", o.Effort, after.Effort)
 			warnedClamp = true
 		}
-		clamped := map[string]any{}
-		if e := clampEntry(o.Value, after.Value); e != nil {
-			clamped["value"] = e
+		var clamped []clampedView
+		if e := clampEntry("value", o.Value, after.Value); e != nil {
+			clamped = append(clamped, *e)
 		}
-		if e := clampEntry(o.Effort, after.Effort); e != nil {
-			clamped["effort"] = e
+		if e := clampEntry("effort", o.Effort, after.Effort); e != nil {
+			clamped = append(clamped, *e)
 		}
 		if len(clamped) == 0 {
 			return nil

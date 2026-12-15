@@ -86,7 +86,7 @@ func TestSetDueOffTheSeriesSaysSoOnBothChannels(t *testing.T) {
 	if strings.Contains(se, said) || strings.Contains(stdout, "repeat_warnings") {
 		t.Errorf("a close that re-dated was warned about:\nstdout: %s\nstderr: %s", stdout, se)
 	}
-	if !strings.Contains(stdout, `"created"`) {
+	if !strings.Contains(stdout, `"occurrence": "t-`) {
 		t.Errorf("the close minted no occurrence:\n%s", stdout)
 	}
 }

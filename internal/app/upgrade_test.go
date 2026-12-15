@@ -53,7 +53,7 @@ func TestUpgradeDryRunWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Changed || rep.Applied {
+	if !rep.Pending || rep.Applied {
 		t.Errorf("dry run = %+v, want changed:true applied:false", rep)
 	}
 	if rep.From != core.UpgradeFloor || rep.To != core.SchemaVersion {
@@ -85,7 +85,7 @@ func TestUpgradeApplies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Changed || !rep.Applied {
+	if rep.Pending || !rep.Applied || len(rep.Stores) == 0 {
 		t.Errorf("apply = %+v, want changed:true applied:true", rep)
 	}
 
@@ -199,7 +199,7 @@ func TestUpgradeIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Changed || rep.Applied || len(rep.Stores) != 0 {
+	if rep.Pending || rep.Applied || len(rep.Stores) != 0 {
 		t.Errorf("upgrade of a current board = %+v, want a no-op", rep)
 	}
 }
@@ -357,7 +357,7 @@ func TestBoardAndLintSeeAnOutdatedArchive(t *testing.T) {
 // The report's top-level from/to must not contradict `changed`. It used to take
 // `from` from the hot store alone, so a board whose ONLY outdated store was the
 // archive emitted {"from":4,"to":4,"changed":true} — a machine branching on
-// from != to reads "nothing to do" while changed says otherwise.
+// from != to reads "nothing to do" while pending says otherwise.
 func TestUpgradeReportFromIsTheOldestStore(t *testing.T) {
 	_, a := boardWithOutdatedArchive(t)
 
@@ -365,11 +365,11 @@ func TestUpgradeReportFromIsTheOldestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Changed {
-		t.Fatal("precondition: the archive store is behind, so something changed")
+	if !rep.Pending {
+		t.Fatal("precondition: the archive store is behind, so an upgrade is pending")
 	}
 	if rep.From != core.UpgradeFloor {
-		t.Errorf("report.from = %d, want %d (the OLDEST store, not the hot one) — from == to would contradict changed:true", rep.From, core.UpgradeFloor)
+		t.Errorf("report.from = %d, want %d (the OLDEST store, not the hot one) — from == to would contradict pending:true", rep.From, core.UpgradeFloor)
 	}
 	if rep.From == rep.To {
 		t.Error("from == to while changed is true — the two keys contradict each other")

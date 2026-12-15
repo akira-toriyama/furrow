@@ -18,7 +18,7 @@ func TestEpicSetAnchorPreviewNamesPendingEdits(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.Contains(stdout, `"pending": [`) || !strings.Contains(stdout, `"title"`) {
+	if !strings.Contains(stdout, `"pending_flags": [`) || !strings.Contains(stdout, `"title"`) {
 		t.Fatalf("JSON preview lacks pending: %s", stdout)
 	}
 }

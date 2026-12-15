@@ -53,7 +53,9 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 	type outcome struct {
 		ID         string   `json:"id"`
 		Action     string   `json:"action"`
-		Code       int      `json:"code"`
+		Kind       string   `json:"kind"`
+		Message    string   `json:"message"`
+		Code       int      `json:"exit"`
 		Candidates []string `json:"candidates"`
 	}
 	apply := func(text string, args ...string) (*core.Error, []outcome) {
@@ -67,26 +69,32 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 		}
 		return fe, report.Outcomes
 	}
-	failed := func(os []outcome) (codes []int) {
+	failed := func(os []outcome) (codes []int, kinds []string) {
 		for _, o := range os {
 			if o.Action == "error" {
-				codes = append(codes, o.Code)
+				codes, kinds = append(codes, o.Code), append(kinds, o.Kind)
+				if o.Message == "" {
+					t.Errorf("a failed directive must carry its message: %+v", o)
+				}
 			}
 		}
-		return codes
+		return codes, kinds
 	}
 
 	// A missing id was exit 1 and an unknown lane exit 2; together they took
 	// the worse number. Each is now exit 1, kind apply-failed, alone or mixed,
-	// in the dry run as in the apply — and the outcome keeps its own reason.
+	// in the dry run as in the apply — and the outcome keeps its own reason,
+	// spelled as a failed command spells it: the exit code it would have been
+	// alone, and the kind to branch on.
 	for _, c := range []struct {
 		name  string
 		text  string
 		codes []int
+		kinds []string
 	}{
-		{"missing id", "SetStatus-task: t-zzzz9 done\n", []int{1}},
-		{"unknown lane", "SetStatus-task: " + other + " ghostlane\n", []int{2}},
-		{"both", "SetStatus-task: t-zzzz9 done\nSetStatus-task: " + other + " ghostlane\n", []int{1, 2}},
+		{"missing id", "SetStatus-task: t-zzzz9 done\n", []int{1}, []string{core.KindNotFound}},
+		{"unknown lane", "SetStatus-task: " + other + " ghostlane\n", []int{2}, []string{core.KindUnknownLane}},
+		{"both", "SetStatus-task: t-zzzz9 done\nSetStatus-task: " + other + " ghostlane\n", []int{1, 2}, []string{core.KindNotFound, core.KindUnknownLane}},
 	} {
 		for _, dry := range []bool{true, false} {
 			var args []string
@@ -97,8 +105,8 @@ func TestApplyFailedIsExitOneWhateverTheReason(t *testing.T) {
 			if fe == nil || fe.Code != 1 || fe.Kind != core.KindApplyFailed {
 				t.Errorf("%s (dry run %v): want exit 1 kind apply-failed, got %+v", c.name, dry, fe)
 			}
-			if got := failed(os); !slices.Equal(got, c.codes) {
-				t.Errorf("%s (dry run %v): the outcomes keep each reason's own code, got %v want %v", c.name, dry, got, c.codes)
+			if codes, kinds := failed(os); !slices.Equal(codes, c.codes) || !slices.Equal(kinds, c.kinds) {
+				t.Errorf("%s (dry run %v): the outcomes keep each reason's own exit and kind, got %v %v want %v %v", c.name, dry, codes, kinds, c.codes, c.kinds)
 			}
 		}
 	}

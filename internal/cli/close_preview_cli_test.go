@@ -171,9 +171,9 @@ func TestClosePreviewSaysWhatYesThenDoes(t *testing.T) {
 					ID string `json:"id"`
 				} `json:"after"`
 				Repeat *struct {
-					Created   *string `json:"created"`
+					Created   *string `json:"occurrence"`
 					Completed bool    `json:"completed"`
-				} `json:"repeat"`
+				} `json:"repeat_report"`
 			}
 			if err := json.Unmarshal([]byte(yes), &envs); err != nil || len(envs) != len(picked) {
 				t.Fatalf("--yes = %s (%v)", yes, err)

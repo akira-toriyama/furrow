@@ -9,19 +9,22 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// groupView is one epic's group in `ls --tree --json`. Epic is a pointer so the
-// trailing unfiled group serializes as `"epic": null` rather than a fabricated
-// empty box — a reader must be able to tell "no epic" from "an epic with blank
-// fields".
+// groupView is one epic's group in `ls --tree --json`: the box's `epic ls`
+// row with its tasks beside it, so a reader parses one epic shape and the key
+// `epic` stays what it is on a task — an id.
 type groupView struct {
-	Epic     *core.Epic     `json:"epic"`
-	Active   bool           `json:"active"`
-	Progress *app.Progress  `json:"progress,omitempty"`
-	Stuck    bool           `json:"stuck"`
-	Tasks    []listItemView `json:"tasks"`
+	epicView
+	Tasks []listItemView `json:"tasks"`
+}
+
+// unfiledGroupView is the trailing group of tasks in no epic: `"id": null`
+// rather than a fabricated empty box — a reader must be able to tell "no
+// epic" from "an epic with blank fields" — and none of a box's other keys.
+type unfiledGroupView struct {
+	ID    *string        `json:"id"`
+	Tasks []listItemView `json:"tasks"`
 }
 
 func toTreeViews(nodes []app.TreeNode) []listItemView {
@@ -32,14 +35,15 @@ func toTreeViews(nodes []app.TreeNode) []listItemView {
 	return out
 }
 
-func toGroupViews(groups []app.TreeGroup) []groupView {
-	out := make([]groupView, 0, len(groups))
+func toGroupViews(groups []app.TreeGroup) []any {
+	out := make([]any, 0, len(groups))
 	for _, g := range groups {
+		if g.Epic == nil {
+			out = append(out, unfiledGroupView{Tasks: toTreeViews(g.Tasks)})
+			continue
+		}
 		out = append(out, groupView{
-			Epic:     g.Epic,
-			Active:   g.Active,
-			Progress: g.Progress,
-			Stuck:    g.Stuck,
+			epicView: epicView{Epic: *g.Epic, Progress: *g.Progress, Stuck: g.Stuck, OpenDeps: g.OpenDeps, Waiting: g.Waiting},
 			Tasks:    toTreeViews(g.Tasks),
 		})
 	}

@@ -65,11 +65,12 @@ type TidyUnknownKeys struct {
 }
 
 // TidyReport is what `furrow tidy` emits — preview and apply share the shape,
-// upgrade-style: Changed says whether the selected classes found anything,
-// Applied whether --yes made it real.
+// upgrade-style: Pending says the selected classes found something this run
+// did not prune (re-run with --yes), Applied that --yes made it real. Both
+// false is a board with nothing to tidy.
 type TidyReport struct {
 	Applied     bool              `json:"applied"`
-	Changed     bool              `json:"changed"`
+	Pending     bool              `json:"pending"`
 	DoneDeps    []TidyDoneDep     `json:"done_deps,omitempty"`
 	UnknownKeys []TidyUnknownKeys `json:"unknown_keys,omitempty"`
 }
@@ -114,8 +115,8 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		}
 	}
 
-	rep.Changed = len(rep.DoneDeps) > 0 || len(rep.UnknownKeys) > 0
-	if !o.Apply || !rep.Changed {
+	rep.Pending = len(rep.DoneDeps) > 0 || len(rep.UnknownKeys) > 0
+	if !o.Apply || !rep.Pending {
 		return rep, nil
 	}
 
@@ -169,7 +170,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 			return nil, err
 		}
 	}
-	rep.Applied = true
+	rep.Applied, rep.Pending = true, false
 	return rep, nil
 }
 

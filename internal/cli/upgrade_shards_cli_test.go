@@ -155,7 +155,7 @@ func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 			EpicsRewritten *int   `json:"epics_rewritten"`
 			Dropped        *struct {
 				Reviewed *int `json:"reviewed"`
-				Repos    *int `json:"repos"`
+				Repos    *int `json:"repo_shards"`
 			} `json:"dropped"`
 		} `json:"stores"`
 	}
@@ -170,7 +170,7 @@ func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 		for i, want := range [][3]int{{2, 2, 2}, {1, 1, 0}} {
 			s := rep.Stores[i]
 			if s.EpicsRewritten == nil || s.Dropped == nil || s.Dropped.Reviewed == nil || s.Dropped.Repos == nil {
-				t.Fatalf("%s: %s lacks epics_rewritten or dropped.{reviewed,repos}", label, s.Path)
+				t.Fatalf("%s: %s lacks epics_rewritten or dropped.{reviewed,repo_shards}", label, s.Path)
 			}
 			if got := [3]int{*s.EpicsRewritten, *s.Dropped.Reviewed, *s.Dropped.Repos}; got != want {
 				t.Errorf("%s: %s {epics rewritten, reviewed dropped, repos dropped} = %v; want %v", label, s.Path, got, want)

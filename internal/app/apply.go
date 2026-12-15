@@ -69,12 +69,16 @@ func parseDirectives(text string) []directive {
 // ApplyOutcome is what happened for one directive (one row of JSON output).
 type ApplyOutcome struct {
 	ID     string `json:"id"`
-	Lane   string `json:"lane,omitempty"`  // the directive's merge-target lane
-	Action string `json:"action"`          // moved | annotated | skipped | error
-	To     string `json:"to,omitempty"`    // the task's lane after a lane-naming directive: moved to, or stayed in
-	Note   string `json:"note,omitempty"`  // body line appended (if any)
-	Error  string `json:"error,omitempty"` // message when Action == error
-	Code   int    `json:"code,omitempty"`  // furrow exit code for this directive's error
+	Lane   string `json:"lane,omitempty"` // the directive's merge-target lane
+	Action string `json:"action"`         // moved | annotated | skipped | error
+	To     string `json:"to,omitempty"`   // the task's lane after a lane-naming directive: moved to, or stayed in
+	Note   string `json:"note,omitempty"` // body line appended (if any)
+	// A failed directive (Action == error) is reported the way a failed
+	// command is: the error's kind to branch on, its message to read, and the
+	// exit code that error would have been on its own.
+	Kind  string `json:"kind,omitempty"`
+	Error string `json:"message,omitempty"`
+	Code  int    `json:"exit,omitempty"`
 	// Candidates carries the concrete alternatives when a directive's error
 	// almost resolved (an unknown lane → the configured lanes), so an agent
 	// triaging a batch branches on the array rather than regexing the message.
@@ -83,7 +87,7 @@ type ApplyOutcome struct {
 	// the same shape `done` puts on its envelope. Without it the CI that closes a
 	// task on merge would create the next occurrence and say nothing, and the
 	// only trace would be a task appearing out of nowhere in someone's next sync.
-	Repeat *RepeatReport `json:"repeat,omitempty"`
+	Repeat *RepeatReport `json:"repeat_report,omitempty"`
 	// WillRepeat is a DRY-RUN close's Repeat folded to a flag: the close the
 	// fork ran minted an occurrence. A dry run never carries Repeat — the id the
 	// fork drew is not the id the real apply will draw — but reporting the close
@@ -100,7 +104,7 @@ type ApplyOutcome struct {
 	// was (one of the Kept* reasons; empty = nothing was held back). Without it a
 	// kept directive read as "annotated", indistinguishable from a lane-less
 	// footer, and the footer's author could not tell their lane was not applied.
-	Kept string `json:"kept,omitempty"`
+	Kept string `json:"kept_reason,omitempty"`
 }
 
 // Kept reasons — a closed set; ApplyDirectives has the rule each one names.
@@ -333,6 +337,10 @@ func (a *App) openKeeps(target, openLane string) string {
 // to the outcome so a batch consumer branches on the array, not the prose.
 func fail(out *ApplyOutcome, err error) {
 	out.Action = "error"
+	out.Kind = core.KindForCode(core.Code(core.ExitCode(err)))
+	if fe := core.AsError(err); fe != nil && fe.Kind != "" {
+		out.Kind = fe.Kind
+	}
 	out.Error = err.Error()
 	out.Code = core.ExitCode(err)
 	if fe := core.AsError(err); fe != nil && len(fe.Candidates) > 0 {

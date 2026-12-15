@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -367,10 +368,7 @@ func TestCLIClampSignal(t *testing.T) {
 		After struct {
 			Value int `json:"value"`
 		} `json:"after"`
-		Clamped map[string]struct {
-			Requested int `json:"requested"`
-			Stored    int `json:"stored"`
-		} `json:"clamped"`
+		Clamped []clampedView `json:"clamped"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("parse value --json: %v\n%s", err, out)
@@ -378,7 +376,7 @@ func TestCLIClampSignal(t *testing.T) {
 	if res.After.Value != 5 {
 		t.Errorf("value 9 should clamp to 5, got %d", res.After.Value)
 	}
-	if res.Clamped["value"].Requested != 9 || res.Clamped["value"].Stored != 5 {
+	if !slices.Equal(res.Clamped, []clampedView{{Field: "value", Requested: 9, Stored: 5}}) {
 		t.Errorf("clamped signal missing/wrong: %+v", res.Clamped)
 	}
 
@@ -482,10 +480,7 @@ func TestCLIClampSignalBatch(t *testing.T) {
 			Value  int `json:"value"`
 			Effort int `json:"effort"`
 		} `json:"after"`
-		Clamped map[string]struct {
-			Requested int `json:"requested"`
-			Stored    int `json:"stored"`
-		} `json:"clamped"`
+		Clamped []clampedView `json:"clamped"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("parse set --json: %v\n%s", err, out)
@@ -497,11 +492,8 @@ func TestCLIClampSignalBatch(t *testing.T) {
 		if env.After.Value != 5 || env.After.Effort != 1 {
 			t.Errorf("envelope %d: value/effort should clamp to 5/1, got %d/%d", i, env.After.Value, env.After.Effort)
 		}
-		if env.Clamped["value"].Requested != 9 || env.Clamped["value"].Stored != 5 {
-			t.Errorf("envelope %d: value clamp signal missing/wrong: %+v", i, env.Clamped)
-		}
-		if env.Clamped["effort"].Requested != 0 || env.Clamped["effort"].Stored != 1 {
-			t.Errorf("envelope %d: effort clamp signal missing/wrong: %+v", i, env.Clamped)
+		if want := []clampedView{{Field: "value", Requested: 9, Stored: 5}, {Field: "effort", Requested: 0, Stored: 1}}; !slices.Equal(env.Clamped, want) {
+			t.Errorf("envelope %d: clamped = %+v, want %+v", i, env.Clamped, want)
 		}
 	}
 

@@ -66,17 +66,17 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	}
 
 	var groups []struct {
-		Epic  *struct{ ID string } `json:"epic"`
-		Stuck *bool                `json:"stuck"`
+		ID    *string `json:"id"`
+		Stuck *bool   `json:"stuck"`
 	}
 	mustJSON(&groups, "ls", "--tree")
 	seen := 0
 	for _, g := range groups {
-		if g.Epic == nil {
+		if g.ID == nil {
 			continue
 		}
 		seen++
-		check("ls --tree", g.Epic.ID, g.Stuck)
+		check("ls --tree", *g.ID, g.Stuck)
 	}
 	if seen != 2 {
 		t.Fatalf("ls --tree: want both boxes' groups, got %d", seen)
@@ -90,7 +90,7 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	// brief carries the flag twice: revisit's summary, and the pinned band's
 	// rows (a mandate box is standing + pinned, the shape that showed it).
 	var brief struct {
-		Pinned  []flagged `json:"pinned"`
+		Pinned  []flagged `json:"pinned_epics"`
 		Revisit struct {
 			EpicStuck []string `json:"epic-stuck"`
 		} `json:"revisit"`

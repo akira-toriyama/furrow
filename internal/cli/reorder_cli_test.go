@@ -14,8 +14,8 @@ type reorderEnv struct {
 	Changed    []string `json:"changed"`
 	Renumbered []struct {
 		ID   string `json:"id"`
-		From int    `json:"from"`
-		To   int    `json:"to"`
+		From int    `json:"from_priority"`
+		To   int    `json:"to_priority"`
 	} `json:"renumbered"`
 }
 

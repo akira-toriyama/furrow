@@ -29,7 +29,7 @@ func TestCLINextReasons(t *testing.T) {
 		Reason struct {
 			InNextLane    string   `json:"in_next_lane"`
 			DepsSatisfied []string `json:"deps_satisfied"`
-		} `json:"reason"`
+		} `json:"why"`
 	}
 	if err := json.Unmarshal([]byte(out), &views); err != nil {
 		t.Fatalf("next --json should be an array with reasons, got %v:\n%s", err, out)
@@ -39,7 +39,7 @@ func TestCLINextReasons(t *testing.T) {
 		Reason struct {
 			InNextLane    string   `json:"in_next_lane"`
 			DepsSatisfied []string `json:"deps_satisfied"`
-		} `json:"reason"`
+		} `json:"why"`
 	}
 	for i := range views {
 		if views[i].ID == follow {
@@ -50,10 +50,10 @@ func TestCLINextReasons(t *testing.T) {
 		t.Fatalf("%s (follow) should be actionable after its dep is done:\n%s", follow, out)
 	}
 	if got.Reason.InNextLane != "ready" {
-		t.Errorf("reason.in_next_lane = %q, want ready", got.Reason.InNextLane)
+		t.Errorf("why.in_next_lane = %q, want ready", got.Reason.InNextLane)
 	}
 	if len(got.Reason.DepsSatisfied) != 1 || got.Reason.DepsSatisfied[0] != base {
-		t.Errorf("reason.deps_satisfied = %v, want [%s]", got.Reason.DepsSatisfied, base)
+		t.Errorf("why.deps_satisfied = %v, want [%s]", got.Reason.DepsSatisfied, base)
 	}
 }
 
@@ -482,13 +482,15 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 	so, _, code := runSplitIn(t, merge, "--json", "apply", "--on", "merge", "--ref", "x#2")
 	var res struct {
 		Outcomes []struct {
-			Action, To, Kept string
+			Action string `json:"action"`
+			To     string `json:"to"`
+			Kept   string `json:"kept_reason"`
 		} `json:"outcomes"`
 	}
 	if err := json.Unmarshal([]byte(so), &res); err != nil {
 		t.Fatalf("apply --json: %v\n%s", err, so)
 	}
-	if code != 0 || len(res.Outcomes) != 1 || res.Outcomes[0] != (struct{ Action, To, Kept string }{"annotated", "done", app.KeptTaskTerminal}) {
+	if code != 0 || len(res.Outcomes) != 1 || res.Outcomes[0].Action != "annotated" || res.Outcomes[0].To != "done" || res.Outcomes[0].Kept != app.KeptTaskTerminal {
 		t.Errorf("a merge over a done task must report it kept (exit %d):\n%s", code, so)
 	}
 	so, se, code := runSplitIn(t, merge, "apply", "--on", "merge", "--ref", "x#2")

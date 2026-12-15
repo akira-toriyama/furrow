@@ -78,7 +78,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 		Tasks []struct {
 			ID string `json:"id"`
 		} `json:"tasks"`
-		Held []app.HeldTask `json:"held"`
+		Held []app.HeldTask `json:"held_tasks"`
 	}
 	sweep := func() report {
 		t.Helper()

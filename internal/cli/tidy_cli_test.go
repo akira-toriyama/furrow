@@ -38,7 +38,7 @@ func TestCLITidy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatalf("parse tidy --json: %v\n%s", err, out)
 	}
-	if rep.Applied || !rep.Changed || len(rep.DoneDeps) != 1 || rep.DoneDeps[0].ID != holder.ID {
+	if rep.Applied || !rep.Pending || len(rep.DoneDeps) != 1 || rep.DoneDeps[0].ID != holder.ID {
 		t.Fatalf("preview = %+v, want the %s edge unapplied", rep, holder.ID)
 	}
 
@@ -53,8 +53,8 @@ func TestCLITidy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Applied || len(rep.DoneDeps) != 1 {
-		t.Fatalf("apply = %+v, want applied with the one edge", rep)
+	if !rep.Applied || rep.Pending || len(rep.DoneDeps) != 1 {
+		t.Fatalf("apply = %+v, want applied with the one edge and nothing pending", rep)
 	}
 
 	out, _ = run(t, "--json", "show", holder.ID)

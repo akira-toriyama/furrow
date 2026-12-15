@@ -117,8 +117,8 @@ func TestEpicRmForce(t *testing.T) {
 		t.Fatalf("epic rm: exit %d\n%s", code, out)
 	}
 	var rep struct {
-		DryRun     bool       `json:"dry_run"`
-		Epic       *core.Epic `json:"epic"`
+		DryRun     bool        `json:"dry_run"`
+		Epics      []core.Epic `json:"epics"`
 		References struct {
 			Members []struct {
 				Task string `json:"task"`
@@ -129,7 +129,7 @@ func TestEpicRmForce(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatalf("parse: %v\n%s", err, out)
 	}
-	if rep.DryRun || rep.Epic == nil || rep.Epic.ID != box || len(rep.References.Members) != 1 || rep.References.Members[0].Task != member {
+	if rep.DryRun || len(rep.Epics) != 1 || rep.Epics[0].ID != box || len(rep.References.Members) != 1 || rep.References.Members[0].Task != member {
 		t.Errorf("report = %+v", rep)
 	}
 	for _, p := range []string{filepath.Join("epics", box+".json"), filepath.Join("bodies", box+".md")} {

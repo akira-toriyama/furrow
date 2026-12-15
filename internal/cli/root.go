@@ -344,12 +344,19 @@ func newRootCmd() *cobra.Command {
 			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
 			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
 			"set, unarchive) emits an ARRAY at every arity, a one-id mutation emits\n" +
-			"{before, after, changed}, and the report-shaped commands (rm, archive,\n" +
+			"{before, after, changed}, a command that creates (add, epic add) emits\n" +
+			"what it created, and the report-shaped commands (rm, archive,\n" +
 			"tidy, upgrade, apply) emit ONE object whatever they took. To read several\n" +
 			"tasks at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show\n" +
 			"takes one id; a second is exit 2). A mutation\n" +
 			"that changes nothing leaves `updated` alone — an idempotent retry writes no\n" +
 			"shard — and the prose writes above advance it exactly when they write.\n\n" +
+			"A key is one thing wherever it appears: the same JSON type in every\n" +
+			"command's output (`epic` is an id and `active` a bool on every row, so the\n" +
+			"epics brief lists are `active_epics`). Keys are snake_case; the values of\n" +
+			"a closed vocabulary (kinds, codes) are kebab-case, and so is an object\n" +
+			"keyed by them (sync's `revisit`). An instant is RFC 3339 in UTC, a\n" +
+			"calendar day YYYY-MM-DD.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
 			"epic rm, tidy, upgrade, a day move on `epic set --anchor` (it re-dates\n" +
 			"every follower), and a -q/-l/-r selection on done/move/set. rm\n" +

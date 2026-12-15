@@ -40,7 +40,11 @@ func newTidyCmd() *cobra.Command {
 			"apply. The apply never advances `updated` (a prune is bookkeeping, not\n" +
 			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
 			"is idempotent: a re-run finds only what is still there. The board repo's git\n" +
-			"history is the record of what a tidy removed.",
+			"history is the record of what a tidy removed.\n\n" +
+			"--json is one report, {applied, pending, done_deps, unknown_keys}: `pending`\n" +
+			"says the preview found something a --yes run would prune, `applied` that\n" +
+			"this run pruned what it lists, and both false is a board with nothing to\n" +
+			"tidy.",
 		Example: "  furrow tidy                        # preview both classes\n" +
 			"  furrow tidy --unknown-keys --yes   # drop the parked legacy keys\n" +
 			"  furrow tidy --done-deps --yes      # prune satisfied dep edges\n" +
@@ -74,7 +78,7 @@ func newTidyCmd() *cobra.Command {
 				fmt.Fprintf(out, "unknown-keys  %-8s  %s (%s)\n", u.ID, strings.Join(u.Keys, ", "), u.File)
 			}
 			switch {
-			case !rep.Changed:
+			case !rep.Pending && !rep.Applied:
 				fmt.Fprintln(out, "ok — nothing to tidy")
 			case rep.Applied:
 				fmt.Fprintf(out, "pruned: %d task(s) with satisfied dep edges, %d record(s) with unknown keys\n",

@@ -41,14 +41,13 @@ type statsView struct {
 	Window  *statsWindowView `json:"window,omitempty"`
 }
 
-// statsWindowView is the flow section: counts AND the ids behind them, so a
-// consumer can verify each count with `furrow show` instead of trusting it. A
-// nil bound is omitted (an open side of the window).
+// statsWindowView is the flow section: the ids created and closed in the
+// window, so a consumer can verify each one with `furrow show`. The count is
+// the array's length — `created` and `closed` are a record's timestamps and
+// name nothing else. A nil bound is omitted (an open side of the window).
 type statsWindowView struct {
 	Since      *time.Time `json:"since,omitempty"`
 	Until      *time.Time `json:"until,omitempty"`
-	Created    int        `json:"created"`
-	Closed     int        `json:"closed"`
 	CreatedIDs []string   `json:"created_ids"`
 	ClosedIDs  []string   `json:"closed_ids"`
 }
@@ -59,8 +58,6 @@ func toStatsView(s app.Stats) statsView {
 		v.Window = &statsWindowView{
 			Since:      s.Window.Since,
 			Until:      s.Window.Until,
-			Created:    len(s.Window.Created),
-			Closed:     len(s.Window.Closed),
 			CreatedIDs: s.Window.Created,
 			ClosedIDs:  s.Window.Closed,
 		}

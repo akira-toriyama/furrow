@@ -241,7 +241,7 @@ func TestCLIBriefDueSection(t *testing.T) {
 			Today []struct {
 				ID string `json:"id"`
 			} `json:"today"`
-		} `json:"due"`
+		} `json:"due_now"`
 	}
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("parse brief --json: %v\n%s", err, out)
@@ -295,7 +295,7 @@ func TestCLIBriefDueIgnoresTheBoardRepoScope(t *testing.T) {
 			Overdue []struct {
 				ID string `json:"id"`
 			} `json:"overdue"`
-		} `json:"due"`
+		} `json:"due_now"`
 	}
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("parse brief --json: %v\n%s", err, out)

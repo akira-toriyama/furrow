@@ -77,10 +77,19 @@ func warnClamp(field string, requested, stored *int) {
 	fmt.Fprintf(errOut, "note: %s %d clamped to %d (valid range %d..%d)\n", field, *requested, s, core.EstimateMin, core.EstimateMax)
 }
 
-// clampEntry returns the {requested, stored} envelope entry when an explicit
-// estimate was clamped, else nil — the machine-readable twin of warnClamp for
-// the mutation's --json/--ndjson `clamped` field.
-func clampEntry(requested, stored *int) map[string]any {
+// clampedView is one entry of a mutation's `clamped` array: the field whose
+// explicit estimate was out of range, what was asked and what was stored. An
+// array of {field, …} rather than an object keyed by the field's name, so
+// `value` and `effort` stay what they are everywhere else — the number.
+type clampedView struct {
+	Field     string `json:"field"`
+	Requested int    `json:"requested"`
+	Stored    int    `json:"stored"`
+}
+
+// clampEntry returns field's `clamped` entry when its explicit estimate was
+// clamped, else nil — the machine-readable twin of warnClamp.
+func clampEntry(field string, requested, stored *int) *clampedView {
 	if requested == nil || (*requested >= core.EstimateMin && *requested <= core.EstimateMax) {
 		return nil
 	}
@@ -88,7 +97,7 @@ func clampEntry(requested, stored *int) map[string]any {
 	if stored != nil {
 		s = *stored
 	}
-	return map[string]any{"requested": *requested, "stored": s}
+	return &clampedView{Field: field, Requested: *requested, Stored: s}
 }
 
 // changedFields lists the task fields that differ between before and after
