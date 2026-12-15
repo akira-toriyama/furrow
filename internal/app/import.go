@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -22,9 +23,9 @@ type AddSpec struct {
 	// or 0 when the caller tracks no line; specAt then falls back to the
 	// position.
 	Line int
-	// assigneeRepo is what placeAdd derived for the spec (the scope repo, when
-	// the spec's own repos leave it out). Set by validation; no front-end names
-	// an assignee repo on add.
+	// assigneeRepo is the assignee repo the task is created with: the spec's
+	// own AssigneeRepo resolved, else what placeAdd derived (the scope repo,
+	// when the spec's repos leave it out). Set by validation.
 	assigneeRepo string
 }
 
@@ -221,6 +222,16 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		return specf(err)
 	}
 	s.Repos, s.assigneeRepo = a.placeAdd(repos, s.Draft)
+	if s.AssigneeRepo != "" {
+		// A short name may name one of the task's own repos even when this add
+		// is that repo's first mention on the board (`-r o/new --assignee-repo
+		// new`), so they join the universe it is resolved in.
+		named, err := resolveRepoIn(s.AssigneeRepo, "", slices.Concat(b.universe, s.Repos))
+		if err != nil {
+			return specf(err)
+		}
+		s.assigneeRepo = named
+	}
 	// A dep must pre-exist (validated against the pre-batch index) or name an
 	// id this batch pre-minted (AddBatch, which resolves keys to ids before
 	// calling here) — a dangling one would silently drop the task out of

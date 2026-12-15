@@ -32,6 +32,7 @@ type batchLine struct {
 	Labels    []string     `json:"labels"`
 	Repos     []string     `json:"repos"`
 	Draft     *bool        `json:"draft"`
+	Assignee  *string      `json:"assignee_repo"`
 	Epic      *string      `json:"epic"`
 	Unfiled   *bool        `json:"unfiled"`
 	Deps      []string     `json:"deps"`
@@ -89,7 +90,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "unfiled", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -131,7 +132,15 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 		}
 	}
 	noteInheritedEpic(cmd, inherited)
-	noteDelegatedHere(created)
+	// Likewise only the lines that named no assignee repo, on the line or by
+	// the shared flag, had one derived.
+	var derived []core.Task
+	for i := range created {
+		if specs[i].AssigneeRepo == "" {
+			derived = append(derived, created[i])
+		}
+	}
+	noteDelegatedHere(app.AddOpts{}, derived)
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
@@ -198,7 +207,7 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		for _, f := range []struct {
 			name  string
 			value *string
-		}{{"lane", l.Lane}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
+		}{{"lane", l.Lane}, {"assignee_repo", l.Assignee}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
 			if f.value != nil && strings.TrimSpace(*f.value) == "" {
 				return nil, core.Validationf("", "--batch line %d: %q is empty; give it a value or leave the key out", lineNo, f.name)
 			}
@@ -238,6 +247,9 @@ func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	}
 	if l.Draft != nil {
 		o.Draft = *l.Draft
+	}
+	if l.Assignee != nil {
+		o.AssigneeRepo = *l.Assignee
 	}
 	if l.Epic != nil {
 		o.Epic, o.NoEpic = *l.Epic, false
