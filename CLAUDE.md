@@ -32,7 +32,7 @@ user-level config.
   `show <id>` in ONE process; it never touches git): orient a shared board
   with `furrow sync && furrow brief`, and run `furrow sync` before reading
   and after writing.
-- **`furrow --help` is the agent contract** (`newRootCmd`'s `Long` in
+- **`furrow --help` is the contract** (`newRootCmd`'s `Long` in
   `internal/cli/root.go`): owned shards vs. free bodies, the error envelope
   (branch on `kind` and `retryable`, never on the message or exit code),
   JSON cardinality, `board-busy`, destructive previews, the schema gates

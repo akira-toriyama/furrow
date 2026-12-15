@@ -313,7 +313,7 @@ func newRootCmd() *cobra.Command {
 			"deterministic marshaller writes them, so a manual edit fights the next write\n" +
 			"and churns git; mutate through commands instead. Drive it from the CLI —\n" +
 			"furrow is CLI-only; the front-end (ridge, a TUI) is a separate\n" +
-			"repo that speaks this CLI's JSON. This help is the agent contract: what\n" +
+			"repo that speaks this CLI's JSON. This help is the contract: what\n" +
 			"CLAUDE.md and README say about driving furrow points here.\n\n" +
 			"Session start on a shared (multi-machine) board: `furrow sync && furrow\n" +
 			"brief` — converge the board, then orient (due band, active epic, top\n" +
@@ -345,7 +345,8 @@ func newRootCmd() *cobra.Command {
 			"command is the documented recovery), never on the message prose.\n\n" +
 			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
 			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
-			"set, unarchive) emits an ARRAY at every arity, a one-id mutation emits\n" +
+			"set, unarchive) emits an ARRAY at every arity (the preview of a -q\n" +
+			"selection is one {dry_run, tasks} object instead), a one-id mutation emits\n" +
 			"{before, after, changed}, a command that creates (add, epic add) emits\n" +
 			"what it created, and the report-shaped commands (rm, archive,\n" +
 			"tidy, upgrade, apply) emit ONE object whatever they took. To read several\n" +
@@ -360,8 +361,9 @@ func newRootCmd() *cobra.Command {
 			"keyed by them (sync's `revisit`). An instant is RFC 3339 in UTC, a\n" +
 			"calendar day YYYY-MM-DD.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
-			"epic rm, tidy, upgrade, a day move on `epic set --anchor` (it re-dates\n" +
-			"every follower), and a -q selection on done/move/set. rm\n" +
+			"epic rm, tidy, upgrade, a day move on `epic set --anchor` that re-dates a\n" +
+			"follower (with no follower it writes at once), and a\n" +
+			"-q selection on done/move/set. rm\n" +
 			"refuses a target something still references (kind referenced,\n" +
 			"details.references) unless --force; archive has no force.\n\n" +
 			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
@@ -402,7 +404,9 @@ func newRootCmd() *cobra.Command {
 			"rows that the board's repo scope, or the -r that replaces it, left out (\"N\n" +
 			"task(s) outside <repo> hidden\"), and so does a -q selection on\n" +
 			"done/move/set; --all-repos lifts that scope on every command that reads\n" +
-			"under it. `search` also counts the hits it left\n" +
+			"under it. `revisit` and `stats` read under the same scope and print no\n" +
+			"such count — their answer is about the scope they were asked for.\n" +
+			"`search` also counts the hits it left\n" +
 			"in the archive (the hot board under --archived) and, unless --lane, -e or -q\n" +
 			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
 			"unless -e names the epics to read. An explicit filter that matched nothing\n" +

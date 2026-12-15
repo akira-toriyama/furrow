@@ -67,7 +67,10 @@ func newSetCmd() *cobra.Command {
 			"and hours are exact. A task with no due is refused, every undated id\n" +
 			"named in details.undated and nothing written, and it never rides with\n" +
 			"--due/--clear-due; on a repeating task it, too, moves this occurrence\n" +
-			"only), and bind or drop a recurrence rule (--repeat,\n" +
+			"only), and bind or drop a recurrence rule (--repeat <rule>: the\n" +
+			"spellings of `furrow add --help` — `weekly on mon,thu`, `monthly on last\n" +
+			"fri`, a raw RRULE line — with the same endings, `until <date>` or `for <n>\n" +
+			"times`;\n" +
 			"anchored to the due of the same write — so `--due <date> --repeat <rule>`\n" +
 			"in ONE write is how a series is re-anchored, --due alone never is, and\n" +
 			"--repeat alone re-anchors the rule to the due the task already carries;\n" +
@@ -120,7 +123,8 @@ func newSetCmd() *cobra.Command {
 			"Several ids apply the SAME edits to all of them in ONE all-or-nothing\n" +
 			"write (bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
 			"details.missing, and --json is ALWAYS an array of envelopes, one per id\n" +
-			"(a single id is a one-element array). The position flags\n" +
+			"(a single id is a one-element array; the preview of a -q selection is\n" +
+			"one {dry_run, tasks} object instead). The position flags\n" +
 			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or\n" +
 			"more ids, and so is --title.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +

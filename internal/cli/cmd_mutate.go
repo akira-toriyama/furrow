@@ -261,7 +261,8 @@ func newDoneCmd() *cobra.Command {
 			"with an unknown id closes NOTHING and exits 1 with every miss in\n" +
 			"details.missing. --json is ALWAYS an array of\n" +
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
-			"array); --ndjson streams one envelope per line. Entering the done lane\n" +
+			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
+			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
 			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
 			"A close settles the TASK, not its checklist: unticked items neither block\n" +
 			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
@@ -422,7 +423,8 @@ func newMoveCmd() *cobra.Command {
 			"with every miss in details.missing; an unknown lane is exit 2 with the\n" +
 			"configured lanes in candidates. --json is ALWAYS an array of\n" +
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
-			"array); --ndjson streams one envelope per line. Entering the done lane\n" +
+			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
+			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
 			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
 			"A close settles the TASK, not its checklist: unticked items neither block\n" +
 			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
@@ -662,7 +664,7 @@ func newCheckCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "check <id> [item-index]",
-		Short: "Toggle, add, remove, or reword a checklist item",
+		Short: "Check, uncheck, add, remove, or reword a checklist item",
 		Long: "Edit a task's checklist. With no mode flag, mark the item at the given\n" +
 			"zero-based index done — an idempotent set, not a toggle (--off unchecks).\n" +
 			"The index is the number `show` prints beside each row; an index is a\n" +

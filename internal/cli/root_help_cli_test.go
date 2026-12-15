@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// `furrow --help` is the agent contract's one source: every rule CLAUDE.md
+// `furrow --help` is the contract's one source: every rule CLAUDE.md
 // and README state about driving furrow is here, so those two can point at
 // it instead of restating (and contradicting) it. The decisions the three
 // used to disagree on are pinned too: the schema gate is branched on by
