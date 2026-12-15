@@ -37,8 +37,8 @@ const (
 	KindClaimUnnamed          = "claim-unnamed"           // `claim` or `release` ran with no usable name in FURROW_AS; details.env names the variable (exit 2)
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
-	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several boxes; candidates carries them
-	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no box
+	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several epics; candidates carries them
+	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no epic
 	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command
 	KindGitMissing            = "git-missing"             // git itself is not on PATH
 	KindLintErrors            = "lint-errors"             // `furrow lint` ran and found errors; stdout lists them (exit 1)

@@ -25,19 +25,19 @@ func findGroup(gs []TreeGroup, id string) *TreeGroup {
 }
 
 // The tree groups tasks by epic and orders the groups as `epic ls` orders its
-// rows: active box first, then pinned open boxes, then the other open boxes by
+// rows: active epic first, then pinned open epics, then the other open epics by
 // id, then closed ones, then the unfiled tasks. That order is the reader's
 // attention order, and it must be total — a tie would make two runs print
 // differently. The pinned tier is asserted because the tree once carried a rank
-// of its own without it, so a pinned box sat among the plain open ones here and
+// of its own without it, so a pinned epic sat among the plain open ones here and
 // above them in `epic ls` (t-bt89); the two ids are drawn so that id order
-// alone would put the pinned box LAST among the open ones.
+// alone would put the pinned epic LAST among the open ones.
 func TestTreeGroupsAndOrder(t *testing.T) {
 	a := newApp()
-	active := mustEpic(t, a, "active box", EpicAddOpts{Repos: []string{"o/r"}})
-	other := mustEpic(t, a, "other box", EpicAddOpts{})
-	pinned := mustEpic(t, a, "pinned box", EpicAddOpts{})
-	closed := mustEpic(t, a, "closed box", EpicAddOpts{})
+	active := mustEpic(t, a, "active epic", EpicAddOpts{Repos: []string{"o/r"}})
+	other := mustEpic(t, a, "other epic", EpicAddOpts{})
+	pinned := mustEpic(t, a, "pinned epic", EpicAddOpts{})
+	closed := mustEpic(t, a, "closed epic", EpicAddOpts{})
 	if pinned < other {
 		other, pinned = pinned, other
 	}
@@ -54,7 +54,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 	mustAdd(t, a, "in other", AddOpts{Epic: other})
 	mustAdd(t, a, "in pinned", AddOpts{Epic: pinned})
 	mustAdd(t, a, "in closed", AddOpts{Epic: closed})
-	mustAdd(t, a, "unfiled", AddOpts{NoEpic: true}) // meant unfiled; inheritance would file it under the active box
+	mustAdd(t, a, "unfiled", AddOpts{NoEpic: true}) // meant unfiled; inheritance would file it under the active epic
 
 	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
@@ -71,7 +71,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 		}
 	}
 	if g := findGroup(groups, active); g == nil || !g.Active {
-		t.Error("the active box's group must report Active")
+		t.Error("the active epic's group must report Active")
 	}
 }
 
@@ -94,17 +94,17 @@ func TestTreeKeepsUnfiledTasks(t *testing.T) {
 		t.Errorf("unfiled group = %v, want [orphan]", titles)
 	}
 	if groups[0].Progress != nil {
-		t.Error("the unfiled group must carry no progress — 'not in a box' is not progress toward anything")
+		t.Error("the unfiled group must carry no progress — 'not in an epic' is not progress toward anything")
 	}
 }
 
 // Progress is computed over the FULL index, never the filtered set: a read filter
-// that hides some members must not make a box look finished. This is the
+// that hides some members must not make an epic look finished. This is the
 // regression that matters most about the roll-up, and it is easy to reintroduce
 // by counting the rows you are about to draw.
 func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	mustAdd(t, a, "m1", AddOpts{Epic: box, Lane: "ready"})
 	m2 := mustAdd(t, a, "m2", AddOpts{Epic: box, Lane: "ready"})
 	mustAdd(t, a, "m3", AddOpts{Epic: box, Lane: "ready"})
@@ -118,7 +118,7 @@ func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 	}
 	g := findGroup(groups, box)
 	if g == nil {
-		t.Fatal("box group missing")
+		t.Fatal("epic group missing")
 	}
 	if len(g.Tasks) != 2 {
 		t.Errorf("drawn tasks = %d, want 2 (the filter applies to the drawing)", len(g.Tasks))
@@ -128,42 +128,42 @@ func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 	}
 }
 
-// A box `next` reads with open members but not one actionable is stuck — the
+// An epic `next` reads with open members but not one actionable is stuck — the
 // state next structurally cannot show (it would just return empty, which reads
 // as "nothing to do" rather than "everything here is blocked"). The same shape
-// in a box next does not read is a box waiting its turn.
+// in an epic next does not read is an epic waiting its turn.
 func TestTreeStuck(t *testing.T) {
 	a := newApp()
 	gate := mustAdd(t, a, "gate", AddOpts{Lane: "backlog"}) // backlog is not a next lane
-	stuck := mustEpic(t, a, "stuck box", EpicAddOpts{Repos: []string{"o/s"}})
+	stuck := mustEpic(t, a, "stuck epic", EpicAddOpts{Repos: []string{"o/s"}})
 	mustAdd(t, a, "blocked member", AddOpts{Epic: stuck, Lane: "ready", Deps: []string{gate.ID}})
 	mustActivate(t, a, stuck)
-	parked := mustEpic(t, a, "parked box", EpicAddOpts{Repos: []string{"o/p"}})
+	parked := mustEpic(t, a, "parked epic", EpicAddOpts{Repos: []string{"o/p"}})
 	mustAdd(t, a, "blocked member", AddOpts{Epic: parked, Lane: "ready", Deps: []string{gate.ID}})
 
 	// Active too: without that, "not read by next" alone would explain the
 	// missing flag and the actionable member would be untested.
-	live := mustEpic(t, a, "live box", EpicAddOpts{Repos: []string{"o/l"}})
+	live := mustEpic(t, a, "live epic", EpicAddOpts{Repos: []string{"o/l"}})
 	mustAdd(t, a, "ready member", AddOpts{Epic: live, Lane: "ready"})
 	mustActivate(t, a, live)
 
-	empty := mustEpic(t, a, "empty box", EpicAddOpts{})
+	empty := mustEpic(t, a, "empty epic", EpicAddOpts{})
 
 	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if g := findGroup(groups, stuck); g == nil || !g.Stuck {
-		t.Error("an active box whose only open member is blocked must be stuck")
+		t.Error("an active epic whose only open member is blocked must be stuck")
 	}
 	if g := findGroup(groups, parked); g == nil || g.Stuck {
-		t.Error("the same box, not read by next, must NOT be stuck — it is waiting its turn")
+		t.Error("the same epic, not read by next, must NOT be stuck — it is waiting its turn")
 	}
 	if g := findGroup(groups, live); g == nil || g.Stuck {
-		t.Error("an active box with an actionable member must NOT be stuck")
+		t.Error("an active epic with an actionable member must NOT be stuck")
 	}
 	if g := findGroup(groups, empty); g == nil || g.Stuck {
-		t.Error("an empty box must NOT be stuck — declaring it before filling it is legitimate")
+		t.Error("an empty epic must NOT be stuck — declaring it before filling it is legitimate")
 	}
 }
 
@@ -171,8 +171,8 @@ func TestTreeStuck(t *testing.T) {
 // reader asked about one epic, not about the backlog of unfiled work.
 func TestTreeSingleEpic(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "the box", EpicAddOpts{})
-	other := mustEpic(t, a, "another box", EpicAddOpts{})
+	box := mustEpic(t, a, "the epic", EpicAddOpts{})
+	other := mustEpic(t, a, "another epic", EpicAddOpts{})
 	mustAdd(t, a, "member", AddOpts{Epic: box})
 	mustAdd(t, a, "elsewhere", AddOpts{Epic: other})
 	mustAdd(t, a, "unfiled", AddOpts{})
@@ -186,7 +186,7 @@ func TestTreeSingleEpic(t *testing.T) {
 	}
 
 	// The reference resolves the same ways -e does: a title substring works too.
-	byTitle, err := a.Tree(QueryOpts{Epic: "the box"})
+	byTitle, err := a.Tree(QueryOpts{Epic: "the epic"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,17 +195,17 @@ func TestTreeSingleEpic(t *testing.T) {
 	}
 
 	// An unknown reference is an error, never an empty tree that reads like "this
-	// box has nothing in it".
-	if _, err := a.Tree(QueryOpts{Epic: "no-such-box"}); err == nil {
+	// epic has nothing in it".
+	if _, err := a.Tree(QueryOpts{Epic: "no-such-epic"}); err == nil {
 		t.Error("an unknown epic reference must fail, not draw an empty tree")
 	}
 }
 
 // -n caps the number of GROUPS, never the tasks: a limit that truncated
-// mid-group would silently amputate members from a box it did show.
+// mid-group would silently amputate members from an epic it did show.
 func TestTreeLimitCapsGroups(t *testing.T) {
 	a := newApp()
-	for _, name := range []string{"box a", "box b", "box c"} {
+	for _, name := range []string{"epic a", "epic b", "epic c"} {
 		id := mustEpic(t, a, name, EpicAddOpts{})
 		mustAdd(t, a, name+" m1", AddOpts{Epic: id})
 		mustAdd(t, a, name+" m2", AddOpts{Epic: id})
@@ -226,11 +226,11 @@ func TestTreeLimitCapsGroups(t *testing.T) {
 
 // ★ is the TASK-level predicate and is deliberately NOT epic-scoped, so it stays
 // a strict superset of what `next` hands you. A glyph whose meaning shifted with
-// whichever box happens to be open could not be read at a glance.
+// whichever epic happens to be open could not be read at a glance.
 func TestTreeStarIsNotEpicScoped(t *testing.T) {
 	a := newApp()
-	active := mustEpic(t, a, "active box", EpicAddOpts{Repos: []string{"o/r"}})
-	other := mustEpic(t, a, "other box", EpicAddOpts{})
+	active := mustEpic(t, a, "active epic", EpicAddOpts{Repos: []string{"o/r"}})
+	other := mustEpic(t, a, "other epic", EpicAddOpts{})
 	mustActivate(t, a, active)
 	mustAdd(t, a, "in active", AddOpts{Epic: active, Lane: "ready"})
 	mustAdd(t, a, "in other", AddOpts{Epic: other, Lane: "ready"})
@@ -241,9 +241,9 @@ func TestTreeStarIsNotEpicScoped(t *testing.T) {
 	}
 	g := findGroup(groups, other)
 	if g == nil || len(g.Tasks) != 1 {
-		t.Fatal("other box's member missing")
+		t.Fatal("other epic's member missing")
 	}
 	if !g.Tasks[0].Actionable {
-		t.Error("a ready task outside the active box must still be ★ — ls is the board-wide view")
+		t.Error("a ready task outside the active epic must still be ★ — ls is the board-wide view")
 	}
 }

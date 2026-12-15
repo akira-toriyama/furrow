@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// groupJSON mirrors `ls --tree --json`: one group per epic — the box's
+// groupJSON mirrors `ls --tree --json`: one group per epic — the epic's
 // `epic ls` row, its tasks beside it — and `"id": null` for the unfiled group.
 type groupJSON struct {
 	ID       *string `json:"id"`
@@ -34,7 +34,7 @@ type groupJSON struct {
 func buildTreeBoard(t *testing.T) (epic, gate, waiter, loose string) {
 	t.Helper()
 	initStore(t)
-	out, code := run(t, "--json", "epic", "add", "the box")
+	out, code := run(t, "--json", "epic", "add", "the epic")
 	if code != 0 {
 		t.Fatalf("epic add: exit %d:\n%s", code, out)
 	}
@@ -76,14 +76,14 @@ func TestCLITreeHumanGroupsStarAndBlocker(t *testing.T) {
 	}
 	for _, id := range []string{epic, gate, waiter, loose} {
 		if byID[id] == "" {
-			t.Fatalf("every task and its box must appear (%s missing):\n%s", id, out)
+			t.Fatalf("every task and its epic must appear (%s missing):\n%s", id, out)
 		}
 	}
 	if strings.HasPrefix(byID[epic], "    ") {
 		t.Errorf("the epic heads its group and must not be indented like a member: %q", byID[epic])
 	}
 	if !strings.HasPrefix(byID[gate], "    ") {
-		t.Errorf("a member must be indented under its box: %q", byID[gate])
+		t.Errorf("a member must be indented under its epic: %q", byID[gate])
 	}
 	if !strings.Contains(byID[epic], "(0/2)") {
 		t.Errorf("the group header must carry progress: %q", byID[epic])
@@ -122,7 +122,7 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 	if len(groups) != 1 || groups[0].ID == nil || *groups[0].ID != epic || groups[0].Title == "" {
 		t.Fatalf("an epic reference draws just that group: %+v", groups)
 	}
-	// The group IS the box's `epic ls` row with `tasks` beside it: one epic
+	// The group IS the epic's `epic ls` row with `tasks` beside it: one epic
 	// shape, and `epic` stays a task's id.
 	var group, row []map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(out), &group); err != nil {
@@ -132,7 +132,7 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 		t.Fatalf("epic ls: %v %v", err, row)
 	}
 	if _, nested := group[0]["epic"]; nested {
-		t.Errorf("the group must not nest its box under `epic`:\n%s", out)
+		t.Errorf("the group must not nest its epic under `epic`:\n%s", out)
 	}
 	for k, v := range row[0] {
 		if string(group[0][k]) != string(v) {
@@ -173,7 +173,7 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 		t.Fatalf("exit=%d", code)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if len(lines) != 2 { // the box's group, and the unfiled one
+	if len(lines) != 2 { // the epic's group, and the unfiled one
 		t.Fatalf("want one line per group, got %d:\n%s", len(lines), out)
 	}
 	unfiled := 0
@@ -198,8 +198,8 @@ func TestCLITreeRootErrors(t *testing.T) {
 	epic, _, _, _ := buildTreeBoard(t)
 
 	// An unknown epic reference is exit 2 with candidates — an empty tree would
-	// read as "this box has nothing in it", which is a different fact.
-	fe, _ := runErr(t, "ls", "--tree", "-e", "no-such-box")
+	// read as "this epic has nothing in it", which is a different fact.
+	fe, _ := runErr(t, "ls", "--tree", "-e", "no-such-epic")
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("unknown epic reference must be exit 2, got %+v", fe)
 	}

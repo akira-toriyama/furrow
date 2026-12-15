@@ -20,7 +20,7 @@ func itemFor(items []ListItem, id string) *ListItem {
 // what `ls --tree` computes (same helper, factsFor), so the flat list and the
 // grouped one can never disagree.
 //
-// Epic-level state (progress, stuck) is deliberately NOT here: a box is no longer
+// Epic-level state (progress, stuck) is deliberately NOT here: an epic is no longer
 // a row in this list, so those facts live on the group / `epic ls`.
 func TestListItemsDerivedFacts(t *testing.T) {
 	a := newApp()
@@ -33,7 +33,7 @@ func TestListItemsDerivedFacts(t *testing.T) {
 	}
 	gate := mk("gate", AddOpts{Lane: "ready"})
 	blocked := mk("waits on gate", AddOpts{Lane: "ready", Deps: []string{gate}})
-	box := mustEpic(t, a, "box", EpicAddOpts{})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	member := mk("member blocked", AddOpts{Epic: box, Lane: "ready", Deps: []string{gate}})
 
 	items, err := a.ListItems(QueryOpts{})

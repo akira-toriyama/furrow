@@ -130,7 +130,7 @@ func TestAnchorRoundTrip(t *testing.T) {
 	if strings.Contains(string(plain), "follows") || strings.Contains(string(plain), "anchor") {
 		t.Errorf("a task that follows nothing must not carry the key:\n%s", plain)
 	}
-	e := &Epic{ID: "e-day", Title: "box", Anchor: "2026-11-21"}
+	e := &Epic{ID: "e-day", Title: "epic", Anchor: "2026-11-21"}
 	eb, err := MarshalEpic(e)
 	if err != nil {
 		t.Fatal(err)

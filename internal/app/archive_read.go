@@ -122,11 +122,11 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 	if err != nil {
 		return nil, nil, err
 	}
-	// The box title DOES cross the line (fillHandedOnTo's pointer is the only
+	// The epic title DOES cross the line (fillHandedOnTo's pointer is the only
 	// other fact that does), and for a reason
-	// the deps do not share: boxes are never archived, so the live epic store is
-	// not "the other snapshot" — it is the only store a box has ever lived in,
-	// and no listing read renders a box title to disagree with. Read at most
+	// the deps do not share: epics are never archived, so the live epic store is
+	// not "the other snapshot" — it is the only store an epic has ever lived in,
+	// and no listing read renders an epic title to disagree with. Read at most
 	// once, and only when something in the batch is actually filed.
 	var epics []core.Epic
 	loaded := false
@@ -136,7 +136,7 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 		}
 		if !loaded {
 			// Best effort, exactly as the hot read's task branch is: an
-			// unreadable box store must not turn a retired task's read into an
+			// unreadable epic store must not turn a retired task's read into an
 			// error, and a nil ref falls back to the bare id.
 			epics, _ = a.Store.LoadEpics()
 			loaded = true
@@ -151,8 +151,8 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 
 // ShowArchived is the read behind `furrow show <id> --archived`: ONE task, from
 // the archive alone (GetBatchArchived's snapshot rule). The archive holds tasks
-// only, so a ref that names a box is refused as bad usage rather than reported
-// missing — the box may well exist, and a caller branching on not-found would
+// only, so a ref that names an epic is refused as bad usage rather than reported
+// missing — the epic may well exist, and a caller branching on not-found would
 // conclude it is gone.
 func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 	items, _, err := a.GetBatchArchived([]string{id}, withBody)
@@ -177,7 +177,7 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 
 // fillHandedOnTo names each archived item's successor: from the archive when
 // it holds it, else from the HOT store — the second fact that crosses the
-// line, on the box title's own grounds. No listing read renders the pointer,
+// line, on the epic title's own grounds. No listing read renders the pointer,
 // so no two reads can disagree about it; and a series runs out of the archive
 // toward the hot store, never back: archive/ takes done tasks only, so the
 // open occurrence is never in it, and the age sweep retires a predecessor no
@@ -192,7 +192,7 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 //
 // The hot index is loaded at most once per batch, and only when some item's
 // successor is not in the archive; each pool reads a candidate body at most
-// once per batch (seriesPool.previous). Best effort, as the box title is: an
+// once per batch (seriesPool.previous). Best effort, as the epic title is: an
 // unreadable hot store must not turn a retired task's read into an error.
 func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
 	var hot *seriesPool

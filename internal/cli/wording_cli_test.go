@@ -63,7 +63,7 @@ func TestCLISchemaModes(t *testing.T) {
 
 func TestCLIEpicShowNoBody(t *testing.T) {
 	initStore(t)
-	out, code := run(t, "--json", "epic", "add", "box", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "epic", "--repo", "o/r")
 	if code != 0 {
 		t.Fatalf("epic add: %s", out)
 	}
@@ -83,6 +83,6 @@ func TestCLIEpicShowNoBody(t *testing.T) {
 		t.Errorf("--no-body must omit body: %s", out)
 	}
 	if v["id"] != e.ID {
-		t.Errorf("the box's metadata must remain: %s", out)
+		t.Errorf("the epic's metadata must remain: %s", out)
 	}
 }

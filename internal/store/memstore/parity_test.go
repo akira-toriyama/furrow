@@ -230,7 +230,7 @@ func parityTask(id, title string) core.Task {
 }
 
 // Four more places the double promised less (or more) than fsstore (t-hw7m):
-// SaveAssetRaw bypassed the write gate; a box's stamp (`reviewed` then,
+// SaveAssetRaw bypassed the write gate; an epic's stamp (`reviewed` then,
 // `activated` now) and a task's RepeatAnchor were handed out by pointer, so a caller could rewrite the
 // store without saving; and the id listings answered [] where fsstore answers
 // nil for an empty store.
@@ -247,7 +247,7 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 			if err != nil || bodies != nil {
 				t.Errorf("ListBodyIDs on an empty store = %#v (%v); want nil", bodies, err)
 			}
-			// A read never aliases the store: a task's repeat anchor and a box's
+			// A read never aliases the store: a task's repeat anchor and an epic's
 			// activation stamp survive a caller scribbling on what it was handed.
 			anchor := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 			idx := &core.Index{Tasks: []core.Task{{ID: "t-00001", Title: "x", Lane: "inbox", Priority: 10, Created: anchor, Updated: anchor, Due: &anchor, Repeat: "FREQ=DAILY", RepeatAnchor: &anchor}}}
@@ -264,7 +264,7 @@ func TestFourDriftsCloseLikeFsstore(t *testing.T) {
 				t.Errorf("a Load result aliased the store's repeat anchor")
 			}
 			activated := anchor.Add(time.Hour)
-			if err := s.SaveEpic(&core.Epic{ID: "e-00001", Title: "box", Created: anchor, Updated: anchor, Activated: &activated}); err != nil {
+			if err := s.SaveEpic(&core.Epic{ID: "e-00001", Title: "epic", Created: anchor, Updated: anchor, Activated: &activated}); err != nil {
 				t.Fatal(err)
 			}
 			e, ok, err := s.LoadEpic("e-00001")

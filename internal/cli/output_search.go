@@ -138,7 +138,7 @@ func printSearchMatches(rows []searchRow) {
 // printSearchTable renders search hits as a plain aligned table: id, matched
 // field, and the match text. For any hit outside the title, the title is shown
 // before the snippet (so the id is never the only clue to which task or epic
-// matched); a title hit shows the title alone. Deliberately plain (no box
+// matched); a title hit shows the title alone. Deliberately plain (no epic
 // drawing) so it greps and copies cleanly, like printTaskTable.
 func printSearchTable(rows []searchRow) {
 	if len(rows) == 0 {

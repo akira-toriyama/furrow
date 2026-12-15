@@ -2,13 +2,13 @@ package core
 
 import "time"
 
-// Epic is one box of work: the object in a single .furrow/epics/<id>.json shard.
-// It is NOT a task and deliberately does not reuse Task — a box is not a work
+// Epic is one epic of work: the object in a single .furrow/epics/<id>.json shard.
+// It is NOT a task and deliberately does not reuse Task — an epic is not a work
 // item, and the fields a work item needs (lane, priority, value/effort) are
-// exactly the ones a box must not have, because furrow would then have to
+// exactly the ones an epic must not have, because furrow would then have to
 // answer "what is the ROI of a container?" for every query it owns. Deps is
 // the one deliberate exception (v7): an epic-to-epic edge is about the order
-// boxes OPEN in, not about a work item's readiness, so it carries none of the
+// epics OPEN in, not about a work item's readiness, so it carries none of the
 // ROI arithmetic the other task fields would drag in — see the field comment.
 //
 // Like a task shard it is one entity per file (concurrent edits to different
@@ -21,7 +21,7 @@ import "time"
 //
 // The state model is deliberately two-valued: an epic is open (Closed == nil) or
 // closed. It does NOT live in a lane. Lanes describe how work is progressing;
-// a box's progress is derived from its members, so giving it a lane would create
+// an epic's progress is derived from its members, so giving it a lane would create
 // a second, hand-maintained copy of a number furrow can always compute.
 type Epic struct {
 	// ID is frozen and never reused, like a task's. It carries its own prefix
@@ -31,15 +31,15 @@ type Epic struct {
 	// so the id-keyed commands decide by store membership (see BodyPath) and the shape
 	// only picks whose error an unresolvable ref gets.
 	ID string `json:"id"`
-	// Title is the one-line name of the box.
+	// Title is the one-line name of the epic.
 	Title string `json:"title"`
-	// Goal is the closing condition in one line: what has to be true for this box
+	// Goal is the closing condition in one line: what has to be true for this epic
 	// to be done. OPTIONAL — an epic whose title already says it ("make curry")
 	// gains nothing from restating it, so furrow neither requires it nor lints its
 	// absence. Its value is that `epic ls` can show it, which is what you read when
-	// deciding which box to open next.
+	// deciding which epic to open next.
 	Goal string `json:"goal"`
-	// Active marks the ONE box currently being worked. `furrow next` scopes to it,
+	// Active marks the ONE epic currently being worked. `furrow next` scopes to it,
 	// which is the whole point of the entity: without it, every session picks the
 	// juiciest single task from the whole board and the work scatters. At most one
 	// epic may be active PER REPO (an epic naming several repos holds a slot in
@@ -52,7 +52,7 @@ type Epic struct {
 	Active bool `json:"active"`
 	// Labels are pure free-form tags, exactly as on a task.
 	Labels []string `json:"labels"`
-	// Repos are the owner/repo identifiers this box spans, same shape and
+	// Repos are the owner/repo identifiers this epic spans, same shape and
 	// semantics as Task.Repos.
 	Repos []string `json:"repos"`
 	// Meta is the deliberate escape hatch: free-form key/value that furrow stores,
@@ -79,10 +79,10 @@ type Epic struct {
 	// are prefix-disjoint, so the id-keyed commands (`furrow note`/`edit`/`show`,
 	// which route by store MEMBERSHIP — never by the prefix — and address THIS
 	// shard), `furrow sync --include-body <id>`, the bodies/*.md union-merge .gitattributes
-	// rule, and the orphan-body lint all work on a box unchanged. A separate
+	// rule, and the orphan-body lint all work on an epic unchanged. A separate
 	// epics/bodies/ dir would have duplicated every one of them.
 
-	// Deps are the epic ids this box waits on: "open this one after those close"
+	// Deps are the epic ids this epic waits on: "open this one after those close"
 	// (schema v7). Same set semantics as a task's Deps — sorted+deduped, [] not
 	// null, acyclic (enforced on the write path, with lint's epic-dep-cycle as
 	// the git-merge backstop).
@@ -90,59 +90,59 @@ type Epic struct {
 	// The edge is INFORMATION, not enforcement — deliberately weaker than a task
 	// dep, which gates `furrow next`. Nothing here is ever gated: `epic activate`
 	// WARNS about a still-open dependency and proceeds (furrow never chooses, and
-	// never refuses, which box a human opens), a dep on a CLOSED epic is simply a
-	// satisfied one, and revisit's epic-dep-done says "every box this one waited
+	// never refuses, which epic a human opens), a dep on a CLOSED epic is simply a
+	// satisfied one, and revisit's epic-dep-done says "every epic this one waited
 	// on is closed — its turn" without acting on it. Parallelism needs no
 	// feature: two epics with the same dep are two branches of the graph.
 	Deps []string `json:"deps"`
 
-	// Standing declares a PERMANENT box (schema v7): one whose goal is to sit
-	// there — an inbox-like channel (a mandate box), a parking lot. Its whole
-	// effect is to silence the lifecycle nags that assume a box is meant to
-	// finish: revisit's epic-all-done (every deposit consumed is this box's
-	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on box
+	// Standing declares a PERMANENT epic (schema v7): one whose goal is to sit
+	// there — an inbox-like channel (a mandate epic), a parking lot. Its whole
+	// effect is to silence the lifecycle nags that assume an epic is meant to
+	// finish: revisit's epic-all-done (every deposit consumed is this epic's
+	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on epic
 	// has no "turn to open"), and epic-stuck (handing out nothing while
 	// deposits await triage or sit parked is an inbox's OTHER resting state).
 	// It keeps epic-stale, which reads `active` and `updated` and nothing
 	// else, and furrow still never auto-closes anything.
-	// Which boxes get the flag is an operating convention (the operator's
+	// Which epics get the flag is an operating convention (the operator's
 	// reserved-epics doc), not furrow's: furrow stays name-independent.
 	Standing bool `json:"standing"`
-	// Pinned makes the box's actionable tasks surface in `next`/`brief`
+	// Pinned makes the epic's actionable tasks surface in `next`/`brief`
 	// REGARDLESS of the active-epic scope, at the top (schema v7) — the
-	// pass-through channel a mandate box needs: its instructions must be seen
-	// without stealing `active` from the box being worked. Orthogonal to both
-	// Active (a box can be pinned and active) and Standing (mandate = standing +
+	// pass-through channel a mandate epic needs: its instructions must be seen
+	// without stealing `active` from the epic being worked. Orthogonal to both
+	// Active (an epic can be pinned and active) and Standing (mandate = standing +
 	// pinned; a parking lot = standing only). Unlike activation it needs no repo
 	// slot and no repo at all — the read's own repo filter already scopes the
 	// TASKS it surfaces. It shows and never opens: `furrow next` still hands out
-	// work, and which box is "the focus" stays the human's declaration.
+	// work, and which epic is "the focus" stays the human's declaration.
 	Pinned bool `json:"pinned"`
 
-	// Anchor is the box's own calendar day (schema v11) — the event, the
+	// Anchor is the epic's own calendar day (schema v11) — the event, the
 	// release, the deadline every derived date counts back from — as a bare
-	// YYYY-MM-DD, or "" for a box that has none. A DAY, not an instant: the
+	// YYYY-MM-DD, or "" for an epic that has none. A DAY, not an instant: the
 	// derived dues are the instants, and "D-14" is a count of days. Its readers
 	// are `epic set --anchor <new day>`, which moves every task whose Follows
-	// names this box by the day delta, `show`, which renders a follower's due as
+	// names this epic by the day delta, `show`, which renders a follower's due as
 	// D-N against it, and the epic rows of `epic ls`/`brief`, so a session sees
-	// the one date the box hangs from at its first read. A box carries at most
-	// one; a project with several dates is several boxes. Meta was where this
+	// the one date the epic hangs from at its first read. An epic carries at most
+	// one; a project with several dates is several epics. Meta was where this
 	// lived before v11 (`event_date`), and Meta's contract is that furrow never
 	// interprets it — which is exactly why the reschedule could not. omitempty,
-	// so a board that anchors no box keeps its exact pre-v11 bytes.
+	// so a board that anchors no epic keeps its exact pre-v11 bytes.
 	Anchor string `json:"anchor,omitempty"`
 
-	// Successor is the box declared to open after THIS one closes (schema
+	// Successor is the epic declared to open after THIS one closes (schema
 	// v12): an epics/<id>.json id, or "" for no plan. It is the human's
-	// SCHEDULE where Deps are the WAIT: a dep sits on the box that waits ("B
+	// SCHEDULE where Deps are the WAIT: a dep sits on the epic that waits ("B
 	// opens after A closes" is B's edge, and B may have many), a successor
-	// sits on the box that closes ("after A, open B" is A's declaration, and
+	// sits on the epic that closes ("after A, open B" is A's declaration, and
 	// A has at most one) — a chain A→B→C is a queue. Nothing is ever opened by
-	// it: `epic done` PROPOSES the declared box, resolved at the close (a
+	// it: `epic done` PROPOSES the declared epic, resolved at the close (a
 	// closed target is walked past along its own chain; an active, slot-held
 	// or repo-less one is reported as such), and falls back to the computed
-	// previous only for a freed slot no declaration covers. A standing box
+	// previous only for a freed slot no declaration covers. A standing epic
 	// never closes, so it carries none (the write path refuses both
 	// directions). lint keeps an OPEN declarer honest afterwards
 	// (epic-successor-missing / -closed / -dep / -standing); a closed declarer keeps
@@ -150,19 +150,19 @@ type Epic struct {
 	// its exact pre-v12 bytes.
 	Successor string `json:"successor,omitempty"`
 
-	// Activated is when this box was last activated (schema v13): the instant
+	// Activated is when this epic was last activated (schema v13): the instant
 	// `epic activate` (or `epic done --activate`) last set Active on it, and
-	// nil for a box that never was. It is the activation record furrow READS:
-	// `epic done` / `epic deactivate` name as `previous` the open box with the
-	// newest one, and `furrow sync` reports as a switch each box whose stamp
+	// nil for an epic that never was. It is the activation record furrow READS:
+	// `epic done` / `epic deactivate` name as `previous` the open epic with the
+	// newest one, and `furrow sync` reports as a switch each epic whose stamp
 	// the commits it publishes moved. It stays through a deactivate, a close
-	// and a reopen — it says when the box was last opened for work, not
+	// and a reopen — it says when the epic was last opened for work, not
 	// whether it is open now (Active says that). Until v13 the record was a
-	// `YYYY-MM-DD HH:MM activated` line in the box's BODY, read back by a
+	// `YYYY-MM-DD HH:MM activated` line in the epic's BODY, read back by a
 	// regular expression — prose the body's contract ("yours, edit freely")
 	// lets anyone rewrite, so replacing a body erased the record and a line
 	// typed by hand counted as one. The body still gets that line, for the
-	// human reading it; nothing reads it back. omitempty, so a box never
+	// human reading it; nothing reads it back. omitempty, so an epic never
 	// activated keeps its exact pre-v13 bytes.
 	Activated *time.Time `json:"activated,omitempty"`
 

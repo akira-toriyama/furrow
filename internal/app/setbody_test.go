@@ -60,7 +60,7 @@ func TestSetBodyValidation(t *testing.T) {
 
 func TestEpicSetBodyReplacesAndBumpsUpdated(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestEpicSetBodyReplacesAndBumpsUpdated(t *testing.T) {
 
 	clk.t = clk.t.Add(24 * time.Hour)
 
-	before, after, _, err := a.EpicSetBody(e.ID, "# box plan", nil)
+	before, after, _, err := a.EpicSetBody(e.ID, "# epic plan", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestEpicSetBodyReplacesAndBumpsUpdated(t *testing.T) {
 		t.Errorf("epic Updated should advance to the write's clock time: got %s want %s", after.Updated, clk.Now())
 	}
 	body, _ := a.Store.LoadBody(e.ID)
-	if want := "# box plan\n"; body != want {
+	if want := "# epic plan\n"; body != want {
 		t.Errorf("epic body = %q, want %q", body, want)
 	}
 
@@ -135,10 +135,10 @@ func TestSetBodyRefusesAStaleRead(t *testing.T) {
 	}
 }
 
-// The box twin: the epic's own `updated` is what the stamp is compared with.
+// The epic twin: the epic's own `updated` is what the stamp is compared with.
 func TestEpicSetBodyRefusesAStaleRead(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,17 +153,17 @@ func TestEpicSetBodyRefusesAStaleRead(t *testing.T) {
 	_, _, replaced, err := a.EpicSetBody(e.ID, "rewritten from the old read", &read)
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindStaleRead || fe.Subject != e.ID || replaced {
-		t.Fatalf("a stale read of a box want stale-read on %s, got %+v", e.ID, fe)
+		t.Fatalf("a stale read of an epic want stale-read on %s, got %+v", e.ID, fe)
 	}
 	details, _ := fe.Details.(map[string]any)
 	if details["expected"] != "2026-08-10T12:00:00Z" || details["actual"] != "2026-08-10T13:00:00Z" {
 		t.Errorf("details = %v, want the read's stamp and the note's", fe.Details)
 	}
 	if body, _ := a.Store.LoadBody(e.ID); body != withNote {
-		t.Errorf("the refused replacement touched the box's body: %q", body)
+		t.Errorf("the refused replacement touched the epic's body: %q", body)
 	}
 	if box, _, _ := a.Store.LoadEpic(e.ID); !box.Updated.Equal(clk.Now()) {
-		t.Errorf("the refused replacement moved the box's Updated: %s", box.Updated)
+		t.Errorf("the refused replacement moved the epic's Updated: %s", box.Updated)
 	}
 	now := clk.Now()
 	if _, _, replaced, err := a.EpicSetBody(e.ID, "rewritten from the new read", &now); err != nil || !replaced {
@@ -235,8 +235,8 @@ func TestSetBodyIdenticalWritesNothing(t *testing.T) {
 	}
 }
 
-// The box twin: EpicSetBody leaves an unchanged body, the journal and the
-// box's clock alone, and still stamps a real change.
+// The epic twin: EpicSetBody leaves an unchanged body, the journal and the
+// epic's clock alone, and still stamps a real change.
 func TestEpicSetBodyIdenticalWritesNothing(t *testing.T) {
 	for name, text := range identicalBodies {
 		t.Run(name, func(t *testing.T) {
@@ -259,10 +259,10 @@ func TestEpicSetBodyIdenticalWritesNothing(t *testing.T) {
 				t.Error("an identical replacement must report replaced=false")
 			}
 			if !before.Updated.Equal(e.Updated) || !after.Updated.Equal(e.Updated) {
-				t.Errorf("box updated moved on an identical body: %s -> %s", e.Updated, after.Updated)
+				t.Errorf("epic updated moved on an identical body: %s -> %s", e.Updated, after.Updated)
 			}
 			if stored, _, _ := a.Store.LoadEpic(e.ID); !stored.Updated.Equal(e.Updated) {
-				t.Errorf("stored box updated moved on an identical body: %s -> %s", e.Updated, stored.Updated)
+				t.Errorf("stored epic updated moved on an identical body: %s -> %s", e.Updated, stored.Updated)
 			}
 			if st.bodyCalls != 0 {
 				t.Errorf("an identical body must not be written; SaveBody ran %d time(s)", st.bodyCalls)
@@ -282,7 +282,7 @@ func TestEpicSetBodyIdenticalWritesNothing(t *testing.T) {
 				t.Errorf("a real change must write and journal: replaced=%t writes=%d journaled=%t", replaced, st.bodyCalls, a.bodiesTouched[e.ID])
 			}
 			if !after.Updated.Equal(a.Clock.Now()) {
-				t.Errorf("a real change must stamp the box: got %s want %s", after.Updated, a.Clock.Now())
+				t.Errorf("a real change must stamp the epic: got %s want %s", after.Updated, a.Clock.Now())
 			}
 		})
 	}

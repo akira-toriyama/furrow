@@ -169,7 +169,7 @@ func TestQueryIsStale(t *testing.T) {
 // depends-on: and blocks: (the two directions of the Deps edge), and the ref
 // contract each shares with its sibling flag (t-5mcm): an epic ref resolves as
 // -e does (exact id, unique id prefix, unique case-folded title substring; a
-// miss is exit 2 epic-not-found with the box ids as candidates, an ambiguity
+// miss is exit 2 epic-not-found with the epic ids as candidates, an ambiguity
 // epic-ambiguous with the contenders), and a task ref must exist (exit 2
 // validation, the misses in details.missing). Neither answers a bad ref with
 // 0 rows at exit 0 any more.
@@ -178,8 +178,8 @@ func TestQueryIsStale(t *testing.T) {
 // that replaced them.
 func TestQueryGraph(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "alpha box", EpicAddOpts{})
-	other := mustEpic(t, a, "beta box", EpicAddOpts{})
+	box := mustEpic(t, a, "alpha epic", EpicAddOpts{})
+	other := mustEpic(t, a, "beta epic", EpicAddOpts{})
 	mustAdd(t, a, "p", AddOpts{})
 	c1 := mustAdd(t, a, "c1", AddOpts{Epic: box})
 	c2 := mustAdd(t, a, "c2", AddOpts{Epic: box, Deps: []string{c1.ID}})
@@ -190,8 +190,8 @@ func TestQueryGraph(t *testing.T) {
 		want []string
 	}{
 		{"epic:" + box, []string{"c1", "c2"}},
-		{"epic:ALPHA", []string{"c1", "c2"}},       // unique title substring, case-folded — what -e resolves
-		{"epic:'alpha box'", []string{"c1", "c2"}}, // quoting only protects the space; the value still resolves
+		{"epic:ALPHA", []string{"c1", "c2"}},        // unique title substring, case-folded — what -e resolves
+		{"epic:'alpha epic'", []string{"c1", "c2"}}, // quoting only protects the space; the value still resolves
 		{"-epic:" + box, []string{"d3", "p"}},
 		{"epic:" + box + "," + other, []string{"c1", "c2"}}, // comma = OR, each ref resolved
 		{"depends-on:" + c1.ID, []string{"c2", "d3"}},
@@ -218,9 +218,9 @@ func TestQueryGraph(t *testing.T) {
 	// misses for a task ref (all-or-nothing, as `dep` refuses a whole batch).
 	for _, c := range []struct{ q, kind string }{
 		{"epic:e-nope0", core.KindEpicNotFound},
-		{"epic:box", core.KindEpicAmbiguous},
+		{"epic:epic", core.KindEpicAmbiguous},
 		{"follows:e-nope0", core.KindEpicNotFound},
-		{"follows:box", core.KindEpicAmbiguous},
+		{"follows:epic", core.KindEpicAmbiguous},
 		{"blocks:t-nope0", core.KindValidation},
 		{"depends-on:t-nope0", core.KindValidation},
 		{"descendant-of:t-nope0", core.KindValidation},
@@ -236,10 +236,10 @@ func TestQueryGraph(t *testing.T) {
 		}
 	}
 	if ce := qErr(t, a, "epic:e-nope0"); !slices.Contains(ce.Candidates, box) || !slices.Contains(ce.Candidates, other) {
-		t.Errorf("epic:e-nope0 candidates = %v, want both boxes", ce.Candidates)
+		t.Errorf("epic:e-nope0 candidates = %v, want both epics", ce.Candidates)
 	}
-	if ce := qErr(t, a, "epic:box"); len(ce.Candidates) != 2 || !slices.Contains(ce.Candidates, box) || !slices.Contains(ce.Candidates, other) {
-		t.Errorf("epic:box candidates = %v, want the two contenders", ce.Candidates)
+	if ce := qErr(t, a, "epic:epic"); len(ce.Candidates) != 2 || !slices.Contains(ce.Candidates, box) || !slices.Contains(ce.Candidates, other) {
+		t.Errorf("epic:epic candidates = %v, want the two contenders", ce.Candidates)
 	}
 	ce := qErr(t, a, "depends-on:"+c1.ID+",t-nope0")
 	d, _ := ce.Details.(map[string]any)
@@ -569,14 +569,14 @@ func TestSearchQuerySharesBodyCache(t *testing.T) {
 	}
 }
 
-// A ref this snapshot only POINTS AT — a dep whose far end is in no store, a
-// box pointer whose box is gone (a hand edit, an interrupted write: lint's
+// A ref this snapshot only POINTS AT — a dep whose far end is in no store, an
+// epic pointer whose epic is gone (a hand edit, an interrupted write: lint's
 // dep-missing / epic-missing / anchor-missing) — resolves as the literal, and
 // the carriers are the answer: non-empty by construction, so never a silent
 // 0 rows, and the repair (`set -q epic:<gone> -e <new>`) stays reachable.
 // Reading the ghost's OWN edges (blocks:, ancestor-of:) is refused, since no
 // store has them; a ghost nothing carries is still a miss. A pointer that
-// ALSO matches a live box by prefix or title names two targets, and neither
+// ALSO matches a live epic by prefix or title names two targets, and neither
 // may win silently (both orders were measured wrong by the refutation
 // passes): epic-ambiguous with both as candidates, like two title hits.
 func TestQueryRefCarriedLiteral(t *testing.T) {
@@ -609,7 +609,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 		t.Errorf("an uncarried ghost is a miss: %+v", ce)
 	}
 
-	// A live box whose title mentions the ghost id: two targets, ambiguous —
+	// A live epic whose title mentions the ghost id: two targets, ambiguous —
 	// and the quoted spelling is the exact one that selects the carriers.
 	mention := mustEpic(t, a, "follow-up to e-ghost1", EpicAddOpts{})
 	ce = qErr(t, a, "epic:e-ghost1")
@@ -619,7 +619,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if got := qTitles(t, a, "epic:'e-ghost1'"); !slices.Equal(got, []string{"carrier"}) {
 		t.Errorf("epic:'<pointer>' (quoted = exact) = %v, want [carrier]", got)
 	}
-	// Two boxes the title matches AND the pointer: the pointer joins the
+	// Two epics the title matches AND the pointer: the pointer joins the
 	// resolver's ambiguity (this branch was measured dead once: the pointer
 	// silently won and a write landed on its carrier alone).
 	two := mustEpic(t, a, "ghost1 stage", EpicAddOpts{})
@@ -631,16 +631,16 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
-	// "ghost1" is a substring of the mention box's title too: three boxes.
+	// "ghost1" is a substring of the mention epic's title too: three epics.
 	ce = qErr(t, a, "epic:ghost1")
 	if ce.Kind != core.KindEpicAmbiguous || len(ce.Candidates) != 4 || ce.Candidates[0] != "ghost1" || !slices.Contains(ce.Candidates, two) || !slices.Contains(ce.Candidates, three) || !slices.Contains(ce.Candidates, mention) {
-		t.Errorf("epic:<pointer beside three title hits> = %q %v, want epic-ambiguous [pointer, box, box, box]", ce.Kind, ce.Candidates)
+		t.Errorf("epic:<pointer beside three title hits> = %q %v, want epic-ambiguous [pointer, epic, epic, epic]", ce.Kind, ce.Candidates)
 	}
 	if got := qTitles(t, a, "epic:'ghost1'"); !slices.Equal(got, []string{"points at a title fragment"}) {
 		t.Errorf("epic:'ghost1' (quoted = exact) = %v, want the carrier", got)
 	}
-	// The mirror image: a corrupt pointer holding a box's TITLE must not hide
-	// that box's members from epic: while -e lists them — ambiguous too.
+	// The mirror image: a corrupt pointer holding an epic's TITLE must not hide
+	// that epic's members from epic: while -e lists them — ambiguous too.
 	box := mustEpic(t, a, "会場", EpicAddOpts{})
 	mustAdd(t, a, "member", AddOpts{Epic: box})
 	if idx, err = a.load(); err != nil {
@@ -660,7 +660,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if ce.Kind != core.KindEpicAmbiguous || !slices.Contains(ce.Candidates, "会場") || !slices.Contains(ce.Candidates, box) || strings.Contains(ce.Msg, "quote it") {
 		t.Errorf("epic:'<pointer that is also a whole title>' = %q %v %q, want epic-ambiguous naming both", ce.Kind, ce.Candidates, ce.Msg)
 	}
-	// A quoted whole title with no pointer behind it is the box.
+	// A quoted whole title with no pointer behind it is the epic.
 	if got := qTitles(t, a, "epic:'follow-up to e-ghost1'"); len(got) != 0 {
 		t.Errorf("epic:'<whole title, no members>' = %v, want []", got)
 	}

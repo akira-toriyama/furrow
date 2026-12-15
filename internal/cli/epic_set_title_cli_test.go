@@ -14,7 +14,7 @@ import (
 // times — the body is not a shard field.
 func TestEpicSetTitleCarriesTheHeadingOnDisk(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "old box", "-r", "o/r") // body seeded "# old box\n"
+	box := addEpic(t, "old epic", "-r", "o/r") // body seeded "# old epic\n"
 	bodyPath := filepath.Join(os.Getenv(app.EnvDir), "bodies", box+".md")
 	rename := func(title string) {
 		t.Helper()
@@ -46,12 +46,12 @@ func TestEpicSetTitleCarriesTheHeadingOnDisk(t *testing.T) {
 		}
 	}
 
-	rename("new box")
-	wantBody("# new box\n")
+	rename("new epic")
+	wantBody("# new epic\n")
 
 	if err := os.WriteFile(bodyPath, []byte("# short name\n\nprose\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rename("newer box")
+	rename("newer epic")
 	wantBody("# short name\n\nprose\n")
 }

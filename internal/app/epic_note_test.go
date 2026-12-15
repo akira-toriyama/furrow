@@ -11,13 +11,13 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// A box's progress record is the SAME operation as a task's: the paragraph
-// lands in the shared bodies/ file and the BOX's shard stamps updated — the
+// An epic's progress record is the SAME operation as a task's: the paragraph
+// lands in the shared bodies/ file and the EPIC's shard stamps updated — the
 // half a hand-edit cannot do, and the whole reason `furrow note` takes either
 // entity's id instead of an `epic note` verb.
 func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("a box", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 	}
 
 	body, _ := a.Store.LoadBody(e.ID)
-	if want := "# a box\n\n方針: pinned に寄せる。\n"; body != want {
+	if want := "# an epic\n\n方針: pinned に寄せる。\n"; body != want {
 		t.Errorf("body = %q, want %q", body, want)
 	}
 
@@ -62,7 +62,7 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 // `epic activate --reason` appends through the same helper.
 func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("a box", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +80,11 @@ func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 	}
 }
 
-// A box reference resolves the way every other epic ref does — and that is why
-// an unknown box is exit 2 with candidates where an unknown task id is exit 1.
+// An epic reference resolves the way every other epic ref does — and that is why
+// an unknown epic is exit 2 with candidates where an unknown task id is exit 1.
 func TestEpicNoteResolutionAndValidation(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("a box", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestEpicNoteResolutionAndValidation(t *testing.T) {
 	} else if after.ID != e.ID {
 		t.Errorf("prefix resolved to %s, want %s", after.ID, e.ID)
 	}
-	if _, after, err := a.EpicNote("box", "by title"); err != nil {
+	if _, after, err := a.EpicNote("epic", "by title"); err != nil {
 		t.Errorf("title substring should resolve: %v", err)
 	} else if after.ID != e.ID {
 		t.Errorf("title resolved to %s, want %s", after.ID, e.ID)
@@ -108,15 +108,15 @@ func TestEpicNoteResolutionAndValidation(t *testing.T) {
 		t.Errorf("empty note want CodeValidation, got %v", err)
 	}
 
-	// Unknown box: the epic resolver's exit 2 + candidates, NOT the task path's
+	// Unknown epic: the epic resolver's exit 2 + candidates, NOT the task path's
 	// NotFound — pinned because the two entities' misses differ on purpose.
 	_, _, err = a.EpicNote("e-nope0", "x")
 	fe := core.AsError(err)
 	if fe == nil || fe.Code != core.CodeValidation {
-		t.Fatalf("unknown box want CodeValidation, got %v", err)
+		t.Fatalf("unknown epic want CodeValidation, got %v", err)
 	}
 	if len(fe.Candidates) == 0 {
-		t.Errorf("unknown box should carry candidates, got %+v", fe)
+		t.Errorf("unknown epic should carry candidates, got %+v", fe)
 	}
 
 	body, _ := a.Store.LoadBody(e.ID)
@@ -134,7 +134,7 @@ func TestRefTargetsEpicRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := a.EpicAdd("a box", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,9 +146,9 @@ func TestRefTargetsEpicRoutes(t *testing.T) {
 		{tk.ID, false, "a real task id"},
 		{e.ID, true, "a real epic id"},
 		{e.ID[:4], true, "a unique epic id prefix"},
-		{"box", true, "a unique epic title substring"},
+		{"epic", true, "a unique epic title substring"},
 		{"t-nope0", false, "an unknown task-shaped id: the task path's exit 1"},
-		{"e-nope0", true, "an unknown epic-shaped id: the box resolver's candidates"},
+		{"e-nope0", true, "an unknown epic-shaped id: the epic resolver's candidates"},
 		{"nothing like this", false, "an unresolvable non-id ref"},
 		{"E-K3M9", false, "ids are lowercase base32"},
 		{config.Default().EpicIDPrefix, true, "a bare prefix still resolves while it is UNIQUE — the epic ref rule, not a shape rule"},
@@ -169,7 +169,7 @@ func TestRefTargetsEpicRoutes(t *testing.T) {
 // prefix + random base32 — so on such a board ~1 task id in 32 is SHAPED like
 // an epic id, and ~1 epic id in 32 like a task id. A prefix guess sends those
 // to the wrong store: real tasks lost `furrow note` entirely (exit 2 "unknown
-// epic"), and real boxes were unreachable (exit 1 "task not found"). Membership
+// epic"), and real epics were unreachable (exit 1 "task not found"). Membership
 // decides instead, so both stay reachable. The ids here are planted rather than
 // minted because the collision is random.
 func TestRefTargetsEpicIgnoresOverlappingPrefixes(t *testing.T) {
@@ -198,7 +198,7 @@ func TestRefTargetsEpicIgnoresOverlappingPrefixes(t *testing.T) {
 			plantEpic(t, a, tc.epicID)
 
 			if got, err := a.RefTargetsEpic(tc.taskID); err != nil || got {
-				t.Errorf("task %s routed to the box path (%v, %v)", tc.taskID, got, err)
+				t.Errorf("task %s routed to the epic path (%v, %v)", tc.taskID, got, err)
 			}
 			if got, err := a.RefTargetsEpic(tc.epicID); err != nil || !got {
 				t.Errorf("epic %s routed to the task path (%v, %v)", tc.epicID, got, err)
@@ -208,7 +208,7 @@ func TestRefTargetsEpicIgnoresOverlappingPrefixes(t *testing.T) {
 			if _, err := a.AddNote(tc.taskID, "task progress"); err != nil {
 				t.Errorf("note on task %s: %v", tc.taskID, err)
 			}
-			if _, _, err := a.EpicNote(tc.epicID, "box progress"); err != nil {
+			if _, _, err := a.EpicNote(tc.epicID, "epic progress"); err != nil {
 				t.Errorf("note on epic %s: %v", tc.epicID, err)
 			}
 			if !a.isEpicIDShape(tc.bothShapes) && !a.Cfg.EpicIDPattern().MatchString(tc.bothShapes) {
@@ -255,7 +255,7 @@ func plantTask(t *testing.T, a *App, id string) {
 	}
 }
 
-// plantEpic is plantTask's box twin.
+// plantEpic is plantTask's epic twin.
 func plantEpic(t *testing.T, a *App, id string) {
 	t.Helper()
 	now := a.Clock.Now()

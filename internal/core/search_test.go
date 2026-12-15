@@ -475,13 +475,13 @@ func TestFindAllText(t *testing.T) {
 // but its `# <title>` line; labels and repos are not read.
 func TestFindAllEpicText(t *testing.T) {
 	e := &Epic{
-		Title:  "the fox box",
+		Title:  "the fox epic",
 		Goal:   "every fox is home",
 		Meta:   map[string]string{"zeta": "fox den", "alpha": "fox run", "mid": "hound"},
 		Labels: []string{"fox"},
 		Repos:  []string{"me/fox"},
 	}
-	body := func() (string, error) { return "# the fox box\n## Log\na fox came\n", nil }
+	body := func() (string, error) { return "# the fox epic\n## Log\na fox came\n", nil }
 	got, err := FindAllEpicText(e, SubstringNeedle("fox"), body, 60)
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +491,7 @@ func TestFindAllEpicText(t *testing.T) {
 		fields, snippets = append(fields, m.Field), append(snippets, m.Snippet)
 	}
 	wantFields := []string{FieldTitle, FieldGoal, FieldMeta, FieldMeta, FieldBody}
-	wantSnippets := []string{"the fox box", "every fox is home", "alpha=fox run", "zeta=fox den", "a fox came"}
+	wantSnippets := []string{"the fox epic", "every fox is home", "alpha=fox run", "zeta=fox den", "a fox came"}
 	if !slices.Equal(fields, wantFields) || !slices.Equal(snippets, wantSnippets) {
 		t.Errorf("got fields %q snippets %q, want %q %q", fields, snippets, wantFields, wantSnippets)
 	}

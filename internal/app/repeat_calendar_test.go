@@ -150,14 +150,14 @@ func TestAChainOfAfternoonClosesIsOnTimeAfterOneLateDay(t *testing.T) {
 
 // TestOccurrenceInheritsTheEpicEvenWhenItIsClosed pins the membership half of the
 // inheritance, the half v10 shipped with no coverage at all, and the loop it
-// creates. The occurrence stays in the box whatever state the box is in —
+// creates. The occurrence stays in the epic whatever state the epic is in —
 // dropping it for a CLOSED one would trade lint's epic-closed WARN for an
 // epic-required ERROR — so `epic done`'s disclosure (EpicOpenMembers) is what
 // makes the loop visible, and re-filing ONCE is what ends it: every later
-// occurrence inherits the new box.
+// occurrence inherits the new epic.
 func TestOccurrenceInheritsTheEpicEvenWhenItIsClosed(t *testing.T) {
 	a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))
-	eid := mustEpic(t, a, "box", EpicAddOpts{})
+	eid := mustEpic(t, a, "epic", EpicAddOpts{})
 	pred := mustAddRepeating(t, a, "水やり", "2026-03-01", "daily", AddOpts{Epic: eid})
 	if _, _, err := a.EpicDone(eid, ""); err != nil {
 		t.Fatalf("epic done: %v", err)
@@ -172,10 +172,10 @@ func TestOccurrenceInheritsTheEpicEvenWhenItIsClosed(t *testing.T) {
 	}
 	succ := other(t, a, closed.ID)
 	if succ.Epic != eid {
-		t.Fatalf("occurrence epic = %q, want %q — the box's state is not a filing decision", succ.Epic, eid)
+		t.Fatalf("occurrence epic = %q, want %q — the epic's state is not a filing decision", succ.Epic, eid)
 	}
 	// The warn does not accumulate, it MOVES: the closed occurrence is terminal
-	// and drops out, the fresh one takes its place under the same closed box.
+	// and drops out, the fresh one takes its place under the same closed epic.
 	left := a.EpicOpenMembers(eid)
 	if len(left) != 1 || left[0].ID != succ.ID || left[0].Repeat == "" {
 		t.Fatalf("open members after the close = %+v, want only the live occurrence %s carrying the rule", left, succ.ID)
@@ -183,7 +183,7 @@ func TestOccurrenceInheritsTheEpicEvenWhenItIsClosed(t *testing.T) {
 
 	// Re-filing once carries the whole series, which is why the disclosure spells
 	// that remedy out rather than refusing the close.
-	open := mustEpic(t, a, "open box", EpicAddOpts{})
+	open := mustEpic(t, a, "open epic", EpicAddOpts{})
 	if _, _, _, err := a.Set(succ.ID, SetOpts{Epic: &open}); err != nil {
 		t.Fatalf("re-file: %v", err)
 	}
@@ -202,7 +202,7 @@ func TestOccurrenceInheritsTheEpicEvenWhenItIsClosed(t *testing.T) {
 		t.Errorf("next occurrence epic = %q, want %q — re-filing once must carry the series", next.Epic, open)
 	}
 	if left := a.EpicOpenMembers(eid); len(left) != 0 {
-		t.Errorf("closed box still holds %+v — the series left it for good", left)
+		t.Errorf("closed epic still holds %+v — the series left it for good", left)
 	}
 }
 

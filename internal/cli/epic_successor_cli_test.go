@@ -35,7 +35,7 @@ func parseDone(t *testing.T, out string) doneEnvelope {
 	return env
 }
 
-// `epic done` proposes the declared successor in place of the previous box:
+// `epic done` proposes the declared successor in place of the previous epic:
 // one human line with the command, a `successor` object in --json, and no
 // previous line when the proposal covers every freed slot.
 func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
@@ -66,7 +66,7 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 		t.Fatalf("epic done exit = %d:\n%s", code, got)
 	}
 	if !strings.Contains(got, "successor: "+eb) || !strings.Contains(got, "furrow epic activate "+eb) {
-		t.Errorf("the successor line must name the box and the command:\n%s", got)
+		t.Errorf("the successor line must name the epic and the command:\n%s", got)
 	}
 	if strings.Contains(got, "previous:") {
 		t.Errorf("the proposal covers the freed slot, so no previous line:\n%s", got)
@@ -120,7 +120,7 @@ func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
 
 	env := parseDone(t, mustRun(t, "--json", "epic", "done", older))
 	if env.Successor != nil {
-		t.Errorf("a box that declared nothing carries successor: null, got %+v", env.Successor)
+		t.Errorf("an epic that declared nothing carries successor: null, got %+v", env.Successor)
 	}
 
 	// An INACTIVE declarer frees no slot: the spent plan is reported and no
@@ -164,9 +164,9 @@ func TestEpicSetSuccessorRefusals(t *testing.T) {
 	}
 }
 
-// `epic set --successor <next> --splice` puts <next> between a box and the
+// `epic set --successor <next> --splice` puts <next> between an epic and the
 // successor it already declared, in one command: the chain reads A→B→S in
-// `epic ls`, the second box rides the envelope as `spliced`, and the text
+// `epic ls`, the second epic rides the envelope as `spliced`, and the text
 // output names it on a second line.
 func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
 	initStore(t)
@@ -210,23 +210,23 @@ func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
 		}
 	}
 
-	// Text mode: a second line for the box that went in. A plain --successor
+	// Text mode: a second line for the epic that went in. A plain --successor
 	// (nothing to hand over) prints no such line.
 	ec := addEpic(t, "another", "-r", "me/r1")
 	text := mustRun(t, "epic", "set", eb, "--successor", ec, "--splice")
 	if !strings.Contains(text, "spliced: "+ec) || !strings.Contains(text, "→ then "+es) {
-		t.Errorf("text output must name the spliced box and what it now leads to:\n%s", text)
+		t.Errorf("text output must name the spliced epic and what it now leads to:\n%s", text)
 	}
 	ed := addEpic(t, "tail", "-r", "me/r1")
 	if plain := mustRun(t, "epic", "set", es, "--successor", ed, "--splice"); strings.Contains(plain, "spliced:") {
-		t.Errorf("a box with no successor takes --splice as a plain declaration:\n%s", plain)
+		t.Errorf("an epic with no successor takes --splice as a plain declaration:\n%s", plain)
 	}
 
 	fe, _ := runErr(t, "epic", "set", ea, "--splice", "--title", "x")
 	if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "pass --successor") {
 		t.Errorf("--splice without --successor is exit 2: %+v", fe)
 	}
-	// The box going in already declares another successor: refused, and the
+	// The epic going in already declares another successor: refused, and the
 	// message names the plain command that would replace it.
 	fe, _ = runErr(t, "epic", "set", ea, "--successor", es, "--splice")
 	if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "already declares") {

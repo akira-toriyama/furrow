@@ -9,7 +9,7 @@ import (
 )
 
 // The per-repo single-active invariant, from both sides. This is the rule the
-// whole feature rests on — if two boxes can be active for one repo, `next` has no
+// whole feature rests on — if two epics can be active for one repo, `next` has no
 // answer to "which one" and the scoping means nothing.
 //
 // It went untested in the first draft of this change, which is exactly how
@@ -17,13 +17,13 @@ import (
 // the check and watching nothing fail) is what surfaced the gap.
 func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first box", EpicAddOpts{Repos: []string{"o/r"}})
-	second := mustEpic(t, a, "second box", EpicAddOpts{Repos: []string{"o/r"}})
-	elsewhere := mustEpic(t, a, "other repo box", EpicAddOpts{Repos: []string{"o/other"}})
+	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
+	second := mustEpic(t, a, "second epic", EpicAddOpts{Repos: []string{"o/r"}})
+	elsewhere := mustEpic(t, a, "other repo epic", EpicAddOpts{Repos: []string{"o/other"}})
 
 	mustActivate(t, a, first)
 
-	// A second box for the SAME repo is refused, and says which box holds the slot
+	// A second epic for the SAME repo is refused, and says which epic holds the slot
 	// — an agent has to be able to act on the answer without parsing prose.
 	_, _, _, err := a.EpicActivate(second, "")
 	if err == nil {
@@ -39,56 +39,56 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 		t.Errorf("details must name the incumbent per repo, got %v", fe.Details)
 	}
 
-	// A box for a DIFFERENT repo is unaffected: the limit is per repo, not per
+	// An epic for a DIFFERENT repo is unaffected: the limit is per repo, not per
 	// board, because reads are repo-scoped by default.
 	if _, _, _, err := a.EpicActivate(elsewhere, ""); err != nil {
-		t.Errorf("a box for another repo must still be activatable: %v", err)
+		t.Errorf("an epic for another repo must still be activatable: %v", err)
 	}
 }
 
 // An epic naming several repos consumes a slot in EVERY one of them: a cross-repo
-// box really is "the current core" on both sides, and holding only one slot would
-// let a second box open behind it.
+// epic really is "the current core" on both sides, and holding only one slot would
+// let a second epic open behind it.
 func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 	a := newApp()
-	fleet := mustEpic(t, a, "fleet box", EpicAddOpts{Repos: []string{"o/a", "o/b"}})
-	justB := mustEpic(t, a, "b box", EpicAddOpts{Repos: []string{"o/b"}})
+	fleet := mustEpic(t, a, "fleet epic", EpicAddOpts{Repos: []string{"o/a", "o/b"}})
+	justB := mustEpic(t, a, "b epic", EpicAddOpts{Repos: []string{"o/b"}})
 
 	mustActivate(t, a, fleet)
 	if _, _, _, err := a.EpicActivate(justB, ""); err == nil {
-		t.Error("a multi-repo active box must hold the slot in each of its repos")
+		t.Error("a multi-repo active epic must hold the slot in each of its repos")
 	}
 }
 
 // A repo-less epic cannot be activated: with no slot to consume it would slip
 // past the per-repo count entirely, and you could hold arbitrarily many "current"
-// boxes at once.
+// epics at once.
 func TestEpicActivateRefusesARepolessBox(t *testing.T) {
 	a := newApp()
-	draft := mustEpic(t, a, "draft box", EpicAddOpts{})
+	draft := mustEpic(t, a, "draft epic", EpicAddOpts{})
 	if _, _, _, err := a.EpicActivate(draft, ""); err == nil {
-		t.Error("a box naming no repo must not be activatable")
+		t.Error("an epic naming no repo must not be activatable")
 	}
 }
 
-// Re-activating the box that is already active is a no-op, not an error: an
+// Re-activating the epic that is already active is a no-op, not an error: an
 // idempotent verb is safe to run from a script that cannot see current state.
 func TestEpicActivateIsIdempotent(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, box)
 	if _, _, _, err := a.EpicActivate(box, ""); err != nil {
-		t.Errorf("re-activating the active box must be a no-op, got %v", err)
+		t.Errorf("re-activating the active epic must be a no-op, got %v", err)
 	}
 }
 
-// `epic done` clears Active in the SAME write. Without that a closed box keeps
+// `epic done` clears Active in the SAME write. Without that a closed epic keeps
 // its repos' slots forever and nothing can ever be opened after it — the board
 // wedges, and the only symptom is a confusing refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first box", EpicAddOpts{Repos: []string{"o/r"}})
-	next := mustEpic(t, a, "next box", EpicAddOpts{Repos: []string{"o/r"}})
+	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
+	next := mustEpic(t, a, "next epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, first)
 
 	_, after, err := a.EpicDone(first, "")
@@ -96,29 +96,29 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if after.Active {
-		t.Error("closing a box must clear its active flag in the same write")
+		t.Error("closing an epic must clear its active flag in the same write")
 	}
 	if after.IsOpen() {
-		t.Error("closing a box must stamp closed")
+		t.Error("closing an epic must stamp closed")
 	}
 	if _, _, _, err := a.EpicActivate(next, ""); err != nil {
-		t.Errorf("the closed box must have released its repo's slot: %v", err)
+		t.Errorf("the closed epic must have released its repo's slot: %v", err)
 	}
-	// furrow does NOT open the next box itself — that act is the human's.
-	// Between the close and the human's choice the repo has no active box, which is
+	// furrow does NOT open the next epic itself — that act is the human's.
+	// Between the close and the human's choice the repo has no active epic, which is
 	// what epic-no-active exists to nag about.
 }
 
-// A closed box is not activatable: reopening is a deliberate act, and silently
+// A closed epic is not activatable: reopening is a deliberate act, and silently
 // re-opening one from `activate` would lose the record that it was ever finished.
 func TestEpicActivateRefusesAClosedBox(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, err := a.EpicDone(box, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := a.EpicActivate(box, ""); err == nil {
-		t.Error("a closed box must not be activatable")
+		t.Error("a closed epic must not be activatable")
 	}
 }
 
@@ -127,7 +127,7 @@ func TestEpicActivateRefusesAClosedBox(t *testing.T) {
 // misread instruction visible in the same session instead of weeks later.
 func TestEpicActivateRecordsTheSwitch(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, _, err := a.EpicActivate(box, "asked for by the human at standup"); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestEpicActivateRecordsTheSwitch(t *testing.T) {
 
 // ResolveEpic accepts the same spellings ResolveRepo does, and fails LOUDLY with
 // candidates rather than silently matching nothing — `-e` has to be as typo-safe
-// as `-r` or a mis-typed box files work into the void.
+// as `-r` or a mis-typed epic files work into the void.
 func TestResolveEpicSpellingsAndAmbiguity(t *testing.T) {
 	a := newApp()
 	travel := mustEpic(t, a, "travel prep", EpicAddOpts{})
@@ -178,8 +178,8 @@ func TestResolveEpicSpellingsAndAmbiguity(t *testing.T) {
 		t.Errorf("an ambiguous reference must list both candidates, got %v", err)
 	}
 
-	// A miss lists the board's boxes, so the caller can pick one.
-	_, err = a.ResolveEpic("no-such-box")
+	// A miss lists the board's epics, so the caller can pick one.
+	_, err = a.ResolveEpic("no-such-epic")
 	if !errors.As(err, &fe) || len(fe.Candidates) == 0 {
 		t.Errorf("an unknown reference must carry candidates, got %v", err)
 	}
@@ -189,7 +189,7 @@ func TestResolveEpicSpellingsAndAmbiguity(t *testing.T) {
 // `updated` bump it did not ask for.
 func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Meta: map[string]string{"place": "here"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Meta: map[string]string{"place": "here"}})
 
 	goal := "done when the pamphlet is printed"
 	_, after, _, err := a.EpicSet(box, EpicSetOpts{
@@ -214,17 +214,17 @@ func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
 	}
 }
 
-// `epic add` never opens the box. Creating one must not change what `next` hands
+// `epic add` never opens the epic. Creating one must not change what `next` hands
 // out — opening is a separate, deliberate act.
 func TestEpicAddNeverActivates(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	e, ok, err := a.Store.LoadEpic(box)
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
 	if e.Active {
-		t.Error("a freshly created box must not be active")
+		t.Error("a freshly created epic must not be active")
 	}
 }
 
@@ -235,7 +235,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 // (NoEpic, the CLI's `--unfiled`) all inherit nothing.
 func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "focus box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
 
 	t0, err := a.Add("before activate", AddOpts{})
 	if err != nil {
@@ -265,7 +265,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 		t.Errorf("NoEpic must suppress inheritance, got %q", t2.Epic)
 	}
 
-	other := mustEpic(t, a, "other box", EpicAddOpts{})
+	other := mustEpic(t, a, "other epic", EpicAddOpts{})
 	t3, err := a.Add("explicitly filed", AddOpts{Epic: other})
 	if err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 }
 
 // t-2z4t: `epic add` falls back to the board-scope repo when no -r is given
-// — without it, a box created on a scoped board carried no repo
+// — without it, an epic created on a scoped board carried no repo
 // and was invisible to the scoped `epic ls` (and brief's epic header) from
 // birth: the state a task reaches only by asking for --draft.
 func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
@@ -311,25 +311,25 @@ func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
 		return core.Epic{}
 	}
 
-	plain := mustEpic(t, a, "scoped box", EpicAddOpts{})
+	plain := mustEpic(t, a, "scoped epic", EpicAddOpts{})
 	if got := find(plain).Repos; len(got) != 1 || got[0] != "o/scope" {
 		t.Errorf("plain epic add must union the scope repo, got %v", got)
 	}
 	// Deliberately weaker than the task-side union: an explicit -r names the
-	// box's realm on purpose (a cross-repo requests box), so the scope repo is
+	// epic's realm on purpose (a cross-repo requests epic), so the scope repo is
 	// NOT glued on top.
-	explicit := mustEpic(t, a, "explicit box", EpicAddOpts{Repos: []string{"o/other"}})
+	explicit := mustEpic(t, a, "explicit epic", EpicAddOpts{Repos: []string{"o/other"}})
 	if got := find(explicit).Repos; len(got) != 1 || got[0] != "o/other" {
 		t.Errorf("an explicit -r must stand alone: got %v", got)
 	}
 }
 
-// t-3z2k: `epic reopen` is the CLI way back for a mis-closed box — before it,
+// t-3z2k: `epic reopen` is the CLI way back for a mis-closed epic — before it,
 // two furrow messages instructed "reopen" while no such verb existed and the
 // only recovery was a forbidden hand-edit or a git revert.
 func TestEpicReopen(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "oops box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "oops epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, box)
 	if _, _, err := a.EpicDone(box, ""); err != nil {
 		t.Fatal(err)
@@ -345,32 +345,32 @@ func TestEpicReopen(t *testing.T) {
 	if after.Active {
 		t.Error("reopen must NOT re-activate — choosing again is the human's own activate")
 	}
-	// And the box is activatable again (the message that used to dead-end).
+	// And the epic is activatable again (the message that used to dead-end).
 	if _, _, _, err := a.EpicActivate(box, ""); err != nil {
-		t.Errorf("a reopened box must be activatable: %v", err)
+		t.Errorf("a reopened epic must be activatable: %v", err)
 	}
 
-	// Reopening an open box is exit 2, mirroring done's already-closed.
+	// Reopening an open epic is exit 2, mirroring done's already-closed.
 	_, _, err = a.EpicReopen(box)
 	if err == nil || core.ExitCode(err) != int(core.CodeValidation) {
-		t.Errorf("reopen on an open box must be exit 2, got %v", err)
+		t.Errorf("reopen on an open epic must be exit 2, got %v", err)
 	}
 }
 
 // `epic set --rm-repo` resolves its argument exactly as --add-repo and the task
 // side do (t-8sgn: it took the raw string, so a short name shed nothing and an
 // unknown name said nothing, both exit 0) — against the board's universe plus
-// the box's OWN repos, since the repo being shed may be one no task carries.
+// the epic's OWN repos, since the repo being shed may be one no task carries.
 func TestEpicSetRmRepoResolvesLikeAddRepo(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"acme/widget", "acme/gadget"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"acme/widget", "acme/gadget"}})
 
 	_, after, _, err := a.EpicSet(box, EpicSetOpts{RmRepos: []string{"widget"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(after.Repos) != 1 || after.Repos[0] != "acme/gadget" {
-		t.Errorf("a short --rm-repo must shed the box's own repo, got %v", after.Repos)
+		t.Errorf("a short --rm-repo must shed the epic's own repo, got %v", after.Repos)
 	}
 
 	_, _, _, err = a.EpicSet(box, EpicSetOpts{RmRepos: []string{"nope"}})
@@ -379,6 +379,6 @@ func TestEpicSetRmRepoResolvesLikeAddRepo(t *testing.T) {
 		t.Fatalf("an unknown --rm-repo must be exit 2 repo-unknown, got %v", err)
 	}
 	if len(fe.Candidates) == 0 || fe.Candidates[0] != "acme/gadget" {
-		t.Errorf("candidates must carry the box's repos, got %v", fe.Candidates)
+		t.Errorf("candidates must carry the epic's repos, got %v", fe.Candidates)
 	}
 }

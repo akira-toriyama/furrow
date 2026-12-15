@@ -137,7 +137,7 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	shard := filepath.Join(fdir, "tasks", "t-old01.json")
 	raw := `{
   "id": "t-old01",
-  "title": "filed under a box, the v5 way",
+  "title": "filed under an epic, the v5 way",
   "status": "backlog",
   "priority": 100,
   "labels": [],

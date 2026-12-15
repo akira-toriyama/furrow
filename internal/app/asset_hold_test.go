@@ -9,8 +9,8 @@ import (
 // The t-7hhb contract: a store loses an asset only when nothing remaining in
 // it holds the file — archive, unarchive, rm, and epic rm all through
 // planAssets. Before, the "<id>-" prefix alone decided, so archiving or
-// removing the owner took a file another live body (a repeat occurrence's, a
-// box's) was showing.
+// removing the owner took a file another live body (a repeat occurrence's, an
+// epic's) was showing.
 
 func assetOnDisk(t *testing.T, s assetSide, name string) bool {
 	t.Helper()
@@ -19,7 +19,7 @@ func assetOnDisk(t *testing.T, s assetSide, name string) bool {
 }
 
 // sharedAssetBoard: owner attaches shot.png and shows it; reader (a task) and
-// box (an epic) show the same file from their own bodies.
+// epic (an epic) show the same file from their own bodies.
 func sharedAssetBoard(t *testing.T, a *App) (owner, reader *core.Task, box *core.Epic, name string) {
 	t.Helper()
 	var err error
@@ -29,7 +29,7 @@ func sharedAssetBoard(t *testing.T, a *App) (owner, reader *core.Task, box *core
 	if reader, err = a.Add("reader", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if box, err = a.EpicAdd("box", EpicAddOpts{}); err != nil {
+	if box, err = a.EpicAdd("epic", EpicAddOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if name, err = a.Store.SaveAsset(owner.ID, "shot.png", []byte("png")); err != nil {
@@ -41,7 +41,7 @@ func sharedAssetBoard(t *testing.T, a *App) (owner, reader *core.Task, box *core
 			t.Fatal(err)
 		}
 	}
-	if err := a.Store.SaveBody(box.ID, "# box\n\n"+line+"\n"); err != nil {
+	if err := a.Store.SaveBody(box.ID, "# epic\n\n"+line+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	return owner, reader, box, name
@@ -79,7 +79,7 @@ func TestArchiveKeepsAssetAnotherBodyShows(t *testing.T) {
 		t.Errorf("hot store must lint clean, got %+v", hits)
 	}
 
-	// The last hot holders leave: reader is archived, the box removed — the hot
+	// The last hot holders leave: reader is archived, the epic removed — the hot
 	// copy goes with the LAST of them, no reaper needed.
 	if _, err := a.Done(reader.ID); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestArchiveKeepsAssetAnotherBodyShows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if kept := rep.Assets.Kept; len(kept) != 1 || kept[0].HeldBy[0] != box.ID {
-		t.Fatalf("reader's archive must keep the asset for the box: %+v", rep.Assets)
+		t.Fatalf("reader's archive must keep the asset for the epic: %+v", rep.Assets)
 	}
 	erep, err := a.RemoveEpic(box.ID, RemoveOpts{Apply: true})
 	if err != nil {
@@ -185,7 +185,7 @@ func TestArchiveConvergesOnDoubleRegisteredTask(t *testing.T) {
 		t.Fatalf("retry must converge: %v", err)
 	}
 	if kept := rep.Assets.Kept; len(kept) != 1 || len(kept[0].HeldBy) != 2 || kept[0].HeldBy[1] != reader.ID {
-		t.Fatalf("assets = %+v; want kept for the box and %s", rep.Assets, reader.ID)
+		t.Fatalf("assets = %+v; want kept for the epic and %s", rep.Assets, reader.ID)
 	}
 	hot, _ := a.Store.Load()
 	if hot.Has(owner.ID) || a.Store.BodyExists(owner.ID) {
@@ -223,14 +223,14 @@ func TestRemoveTasksKeepsAssetAnotherBodyShows(t *testing.T) {
 	if hits := problemsWithCode(mustLint(t, a), "asset-missing", "orphan-asset"); len(hits) != 0 {
 		t.Errorf("must lint clean, got %+v", hits)
 	}
-	// The remaining holders go: the reader's removal keeps it for the box, the
-	// box's removal reaps it.
+	// The remaining holders go: the reader's removal keeps it for the epic, the
+	// epic's removal reaps it.
 	if rep, err = a.RemoveTasks([]string{reader.ID}, RemoveOpts{Apply: true}); err != nil || len(rep.Assets.Kept) != 1 {
 		t.Fatalf("reader rm: %+v %v", rep, err)
 	}
 	erep, err := a.RemoveEpic(box.ID, RemoveOpts{Apply: true})
 	if err != nil || len(erep.Assets.Deleted) != 1 || assetOnDisk(t, a.Store, name) {
-		t.Fatalf("box rm must reap the ownerless file it alone showed: %+v %v", erep, err)
+		t.Fatalf("epic rm must reap the ownerless file it alone showed: %+v %v", erep, err)
 	}
 }
 

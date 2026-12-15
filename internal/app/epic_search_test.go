@@ -27,9 +27,9 @@ func epicSearchIDs(t *testing.T, a *App, o EpicSearchOpts, term string, regex bo
 func TestEpicSearchFields(t *testing.T) {
 	a := newApp()
 	title := mustEpic(t, a, "ship the otter", EpicAddOpts{})
-	goal := mustEpic(t, a, "box b", EpicAddOpts{Goal: "every otter is home"})
-	meta := mustEpic(t, a, "box c", EpicAddOpts{Meta: map[string]string{"origin": "otter-triage"}})
-	body := mustEpic(t, a, "box d", EpicAddOpts{Body: "# box d\n\nthe river otter returns\n"})
+	goal := mustEpic(t, a, "epic b", EpicAddOpts{Goal: "every otter is home"})
+	meta := mustEpic(t, a, "epic c", EpicAddOpts{Meta: map[string]string{"origin": "otter-triage"}})
+	body := mustEpic(t, a, "epic d", EpicAddOpts{Body: "# epic d\n\nthe river otter returns\n"})
 	closed := mustEpic(t, a, "the otter was shipped", EpicAddOpts{})
 	if _, _, err := a.EpicDone(closed, ""); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestEpicSearchFields(t *testing.T) {
 		title:  {core.FieldTitle, "ship the otter"},
 		goal:   {core.FieldGoal, "every otter is home"},
 		meta:   {core.FieldMeta, "origin=otter-triage"},
-		body:   {core.FieldBody, "# box d the river otter returns"},
+		body:   {core.FieldBody, "# epic d the river otter returns"},
 		closed: {core.FieldTitle, "the otter was shipped"},
 	}
 	if len(got) != len(want) {
@@ -131,7 +131,7 @@ func TestEpicSearchNamedEpics(t *testing.T) {
 		t.Errorf("-e by title and id, one repeated = %v, want %v", got, want)
 	}
 
-	_, err := a.EpicSearch(EpicSearchOpts{Epics: []string{"no such box"}}, "otter", false)
+	_, err := a.EpicSearch(EpicSearchOpts{Epics: []string{"no such epic"}}, "otter", false)
 	var ce *core.Error
 	if !errors.As(err, &ce) || ce.Kind != core.KindEpicNotFound || len(ce.Candidates) == 0 {
 		t.Errorf("an unknown -e must be epic-not-found with candidates, got %v", err)
@@ -147,8 +147,8 @@ func TestEpicSearchNamedEpics(t *testing.T) {
 func TestEpicSearchRegexAndRefusals(t *testing.T) {
 	a := newApp()
 	hand := mustEpic(t, a, "the Handover", EpicAddOpts{})
-	off := mustEpic(t, a, "box b", EpicAddOpts{Body: "# box b\n\nhand-off notes\n"})
-	mustEpic(t, a, "box c", EpicAddOpts{})
+	off := mustEpic(t, a, "epic b", EpicAddOpts{Body: "# epic b\n\nhand-off notes\n"})
+	mustEpic(t, a, "epic c", EpicAddOpts{})
 
 	got := epicSearchIDs(t, a, EpicSearchOpts{}, "handover|hand-off", true)
 	want := []string{hand, off}
@@ -177,8 +177,8 @@ func TestSearchesWindowABodyHitOnly(t *testing.T) {
 	filler := strings.Repeat("lorem ipsum ", 12) // 144 runes, over the 60-rune radius
 	body := "# b\n\n" + filler + "the otter returns " + filler + "\n"
 	longGoal := filler + "otter " + filler
-	mustEpic(t, a, "box b", EpicAddOpts{Body: body})
-	mustEpic(t, a, "box g", EpicAddOpts{Goal: longGoal})
+	mustEpic(t, a, "epic b", EpicAddOpts{Body: body})
+	mustEpic(t, a, "epic g", EpicAddOpts{Goal: longGoal})
 	a.Add("task b", AddOpts{Body: body})
 
 	epicHits, err := a.EpicSearch(EpicSearchOpts{}, "otter", false)
@@ -208,10 +208,10 @@ func TestSearchesWindowABodyHitOnly(t *testing.T) {
 // its own; the scope re-read and -n count epics, not matches.
 func TestEpicSearchAllMatches(t *testing.T) {
 	a := newApp()
-	id := mustEpic(t, a, "otter box", EpicAddOpts{
+	id := mustEpic(t, a, "otter epic", EpicAddOpts{
 		Goal: "every otter is home",
 		Meta: map[string]string{"origin": "otter-triage", "kind": "otter"},
-		Body: "# otter box\n## Log\nan otter came\n```\n## otter in code\n```\n",
+		Body: "# otter epic\n## Log\nan otter came\n```\n## otter in code\n```\n",
 	})
 	mustEpic(t, a, "unrelated", EpicAddOpts{Body: "# unrelated\n\nbeaver\n"})
 
@@ -220,7 +220,7 @@ func TestEpicSearchAllMatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"title||otter box",
+		"title||otter epic",
 		"goal||every otter is home",
 		"meta||kind=otter",
 		"meta||origin=otter-triage",

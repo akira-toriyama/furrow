@@ -109,10 +109,10 @@ func TestConvertV13MovesATasksAnchorToFollows(t *testing.T) {
 	}
 }
 
-// The epic step: a v12 box's activation record was the newest line of its
+// The epic step: a v12 epic's activation record was the newest line of its
 // body in the one shape `epic activate` wrote, and that stamp becomes
 // `activated`. The lines are read exactly as the v12 furrow read them, so the
-// box that furrow named as previous is the one this furrow names.
+// epic that furrow named as previous is the one this furrow names.
 func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 	at := func(s string) *time.Time {
 		v, err := time.Parse(time.RFC3339, s)
@@ -125,7 +125,7 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 		name, body string
 		had, want  *time.Time
 	}{
-		{"one bare line", "# box\n\n2026-11-05 14:21 activated\n", nil, at("2026-11-05T14:21:00Z")},
+		{"one bare line", "# epic\n\n2026-11-05 14:21 activated\n", nil, at("2026-11-05T14:21:00Z")},
 		{"a line with a reason", "2026-11-05 14:21 activated — user: start here\n", nil, at("2026-11-05T14:21:00Z")},
 		{"the newest stamp, not the last line (bodies are union-merged)",
 			"2026-12-13 03:54 activated — c\n\nprose\n\n2026-11-05 14:21 activated — a\n\n2026-11-09 04:07 activated\n", nil, at("2026-12-13T03:54:00Z")},
@@ -135,10 +135,10 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 		{"a line that only starts like one", "2026-11-05 14:21 activated, then left\n", nil, nil},
 		{"digits that are no real time are passed over", "2026-13-01 25:00 activated\n2026-11-05 14:21 activated\n", nil, at("2026-11-05T14:21:00Z")},
 		{"only digits that are no real time", "2026-13-01 25:00 activated\n", nil, nil},
-		{"a box that has the key keeps it", "2026-12-13 03:54 activated\n", at("2026-12-14T01:02:03Z"), at("2026-12-14T01:02:03Z")},
+		{"an epic that has the key keeps it", "2026-12-13 03:54 activated\n", at("2026-12-14T01:02:03Z"), at("2026-12-14T01:02:03Z")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := &Epic{ID: "e-0001", Title: "box", Activated: c.had}
+			e := &Epic{ID: "e-0001", Title: "epic", Activated: c.had}
 			changed, _ := e.ConvertV13(c.body)
 			switch {
 			case c.want == nil && e.Activated != nil:
@@ -149,17 +149,17 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 			if wantChanged := c.had == nil && c.want != nil; changed != wantChanged {
 				t.Errorf("changed = %v, want %v", changed, wantChanged)
 			}
-			// Idempotent: a converted box is left alone, whatever its body says.
+			// Idempotent: a converted epic is left alone, whatever its body says.
 			before, err := MarshalEpic(e)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if again, _ := e.ConvertV13(c.body + "\n2031-01-01 00:00 activated\n"); again != (c.want == nil) {
-				t.Errorf("a second pass must change only a box that still has no activated")
+				t.Errorf("a second pass must change only an epic that still has no activated")
 			}
 			if c.want != nil {
 				if after, _ := MarshalEpic(e); string(after) != string(before) {
-					t.Errorf("a second ConvertV13 changed the box:\n%s\n%s", before, after)
+					t.Errorf("a second ConvertV13 changed the epic:\n%s\n%s", before, after)
 				}
 			}
 		})
@@ -167,7 +167,7 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 }
 
 // The `reviewed` step: v13 has no review record, so the key goes from a task
-// and from a box, null or stamped, and the step reports the shards that held
+// and from an epic, null or stamped, and the step reports the shards that held
 // a stamp — what `furrow upgrade` counts as dropped. A task's null (every
 // v12 task shard carries one) is not a stamp.
 //
@@ -209,19 +209,19 @@ func TestConvertV13DropsTheReviewStamp(t *testing.T) {
 	}
 
 	box := func(reviewed string) []byte {
-		return []byte(`{"id":"e-0001","title":"box","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"body":"bodies/e-0001.md","deps":[],"standing":true,"pinned":false` + reviewed + `}`)
+		return []byte(`{"id":"e-0001","title":"epic","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"body":"bodies/e-0001.md","deps":[],"standing":true,"pinned":false` + reviewed + `}`)
 	}
-	// Every v12 box carries `body`, the path v13 no longer stores, so every
-	// one is changed; a box already in the v13 shape is left alone.
-	v13 := []byte(`{"id":"e-0001","title":"box","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"deps":[],"standing":true,"pinned":false,"activated":"2026-06-02T10:00:00Z"}`)
+	// Every v12 epic carries `body`, the path v13 no longer stores, so every
+	// one is changed; an epic already in the v13 shape is left alone.
+	v13 := []byte(`{"id":"e-0001","title":"epic","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"deps":[],"standing":true,"pinned":false,"activated":"2026-06-02T10:00:00Z"}`)
 	for _, c := range []struct {
 		name             string
 		shard            []byte
 		changed, dropped bool
 	}{
-		{"a v12 box never reviewed loses its body path alone", box(``), true, false},
-		{"a v12 box with a stamp", box(`,"reviewed":"2026-10-20T01:02:03Z"`), true, true},
-		{"a box already in the v13 shape", v13, false, false},
+		{"a v12 epic never reviewed loses its body path alone", box(``), true, false},
+		{"a v12 epic with a stamp", box(`,"reviewed":"2026-10-20T01:02:03Z"`), true, true},
+		{"an epic already in the v13 shape", v13, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e, err := UnmarshalEpic(c.shard)
@@ -237,25 +237,25 @@ func TestConvertV13DropsTheReviewStamp(t *testing.T) {
 				t.Fatal(err)
 			}
 			if strings.Contains(string(out), "reviewed") || strings.Contains(string(out), `"body"`) || len(e.ExtraKeys()) != 0 {
-				t.Errorf("the converted box still carries a v12 key (parked: %v):\n%s", e.ExtraKeys(), out)
+				t.Errorf("the converted epic still carries a v12 key (parked: %v):\n%s", e.ExtraKeys(), out)
 			}
 		})
 	}
 }
 
 // `activated` is written like every other instant in a shard — whole seconds,
-// UTC, RFC3339 — and a box never activated has no key at all, so its bytes
+// UTC, RFC3339 — and an epic never activated has no key at all, so its bytes
 // are the ones a v12 furrow wrote.
 func TestMarshalEpicActivated(t *testing.T) {
-	never, err := MarshalEpic(&Epic{ID: "e-0001", Title: "box"})
+	never, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(never), "activated") {
-		t.Errorf("a box never activated must carry no `activated` key:\n%s", never)
+		t.Errorf("an epic never activated must carry no `activated` key:\n%s", never)
 	}
 	when := time.Date(2026, 12, 14, 22, 50, 7, 999, time.FixedZone("JST", 9*3600))
-	data, err := MarshalEpic(&Epic{ID: "e-0001", Title: "box", Activated: &when})
+	data, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic", Activated: &when})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ func TestRemovingADepNotHeldIsANoOp(t *testing.T) {
 	gate, _ := a.Add("gate", AddOpts{})
 	other, _ := a.Add("other", AddOpts{})
 	waits, _ := a.Add("waits", AddOpts{Deps: []string{gate.ID}})
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	first := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
 	unrelated := mustEpic(t, a, "unrelated", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, err := a.EpicAddDeps(box, []string{first}); err != nil {
@@ -41,15 +41,15 @@ func TestRemovingADepNotHeldIsANoOp(t *testing.T) {
 		}
 	}
 	for name, o := range map[string]EpicSetOpts{
-		"--rm-dep of a box not waited on": {RmDeps: []string{unrelated}},
-		"--add-dep of a dep held":         {AddDeps: []string{first}},
+		"--rm-dep of an epic not waited on": {RmDeps: []string{unrelated}},
+		"--add-dep of a dep held":           {AddDeps: []string{first}},
 	} {
 		_, after, _, err := a.EpicSet(box, o)
 		if err != nil {
 			t.Fatalf("epic %s: %v", name, err)
 		}
 		if !after.Updated.Equal(boxWas.Updated) || len(after.Deps) != 1 || after.Deps[0] != first {
-			t.Errorf("epic %s moved the box: updated %v (was %v), deps %v", name, after.Updated, boxWas.Updated, after.Deps)
+			t.Errorf("epic %s moved the epic: updated %v (was %v), deps %v", name, after.Updated, boxWas.Updated, after.Deps)
 		}
 	}
 

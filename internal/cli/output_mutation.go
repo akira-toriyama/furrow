@@ -49,7 +49,7 @@ func mutationEnvelope(before, after *core.Task, extra map[string]any) map[string
 
 // envelope is the {before, after, changed} shape every mutation's --json
 // carries, plus the caller's extras — assembled ONCE, so a key added to the
-// envelope is added for tasks and boxes alike (t-3tq4).
+// envelope is added for tasks and epics alike (t-3tq4).
 func envelope(before, after any, changed []string, extra map[string]any) map[string]any {
 	m := map[string]any{
 		"before":  before,

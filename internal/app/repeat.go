@@ -29,7 +29,7 @@ import (
 // receipt ends `— settled through <day>` on the same condition.
 //
 // Created and Skipped are `occurrence` and `lapsed` in JSON: `created` is a
-// record's timestamp and `skipped` the boxes a successor walk passed, and a
+// record's timestamp and `skipped` the epics a successor walk passed, and a
 // key is one thing wherever it appears.
 type RepeatReport struct {
 	Created   *string    `json:"occurrence"` // the next occurrence's id; null when the series ended
@@ -461,7 +461,7 @@ func (a *App) handedOnTo(t *core.Task, p *seriesPool) *TaskRef {
 	return nil
 }
 
-// resetChecklist copies the items with every box unchecked: the steps are the
+// resetChecklist copies the items with every epic unchecked: the steps are the
 // chore's, the ticks were this occurrence's.
 func resetChecklist(items []core.ChecklistItem) []core.ChecklistItem {
 	if len(items) == 0 {

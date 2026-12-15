@@ -81,7 +81,7 @@ func formatDue(t *Task, loc *time.Location) string {
 // or passed (`due-overdue`), both warns. It is deliberately board-wide — no
 // epic scope, no `next` lane filter — because the work that carries a date is
 // usually parked outside the focus: the case this exists for was a task in
-// `waiting`, in a box nobody had activated, whose only remaining step was to look
+// `waiting`, in an epic nobody had activated, whose only remaining step was to look
 // at something the next morning.
 //
 // Overdue ships as a warn: it is the one finding that turns up with no write —

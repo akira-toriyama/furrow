@@ -14,7 +14,7 @@ import (
 // `epic done` report work lint is deliberately silent about.
 func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	a := newRepeatApp(defaultNow)
-	eid := mustEpic(t, a, "box", EpicAddOpts{})
+	eid := mustEpic(t, a, "epic", EpicAddOpts{})
 	chore := mustAddRepeating(t, a, "daily chore", "2026-06-26", "daily", AddOpts{Epic: eid})
 	plain := mustAdd(t, a, "plain member", AddOpts{Epic: eid, Lane: "ready"})
 	parked := mustAdd(t, a, "parked member", AddOpts{Epic: eid, Lane: "icebox"})
@@ -22,7 +22,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 	if _, err := a.Done(shut.ID); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, a, "another box's member", AddOpts{Epic: mustEpic(t, a, "other box", EpicAddOpts{})})
+	mustAdd(t, a, "another epic's member", AddOpts{Epic: mustEpic(t, a, "other epic", EpicAddOpts{})})
 
 	if _, _, err := a.EpicDone(eid, ""); err != nil {
 		t.Fatalf("epic done: %v", err)
@@ -73,7 +73,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 // such instead of printing a false all-clear.
 func TestEpicOpenMembersOnABoxWithNothingOpen(t *testing.T) {
 	a := newApp()
-	eid := mustEpic(t, a, "box", EpicAddOpts{})
+	eid := mustEpic(t, a, "epic", EpicAddOpts{})
 	if got := a.EpicOpenMembers(eid); got == nil || len(got) != 0 {
 		t.Errorf("open members = %#v, want an empty non-nil slice", got)
 	}

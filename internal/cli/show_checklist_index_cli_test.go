@@ -32,7 +32,7 @@ func TestCLIShowChecklistRowsCarryTheIndexCheckTakes(t *testing.T) {
 		}
 	}
 
-	// Past ten rows the column widens to the last index, so the boxes stay
+	// Past ten rows the column widens to the last index, so the epics stay
 	// aligned and a two-digit index cannot be misread as a one-digit one.
 	args := []string{"eleven steps", "-r", "o/r"}
 	for i := 0; i < 11; i++ {

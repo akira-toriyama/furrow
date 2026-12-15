@@ -410,7 +410,7 @@ func TestAutoCommitDefaultsFalseFromUserConfig(t *testing.T) {
 	}
 }
 
-// The subject echoes ids by the board's patterns — a task AND a box id — not
+// The subject echoes ids by the board's patterns — a task AND an epic id — not
 // by a `t-` prefix test that read the title word "t-shirt" as an id and no
 // epic id at all.
 func TestAutoCommitMessageEchoesIDsByPattern(t *testing.T) {
@@ -419,7 +419,7 @@ func TestAutoCommitMessageEchoesIDsByPattern(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, err := a.EpicAdd("box", EpicAddOpts{})
+	box, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,9 +429,9 @@ func TestAutoCommitMessageEchoesIDsByPattern(t *testing.T) {
 	}
 }
 
-// A flag operand's id is echoed after its flag, so the box `epic done
-// --activate` opens never reads as a second box closed; for a value that is
-// no id (a box named by its title), the subject echoes the flag alone. A
+// A flag operand's id is echoed after its flag, so the epic `epic done
+// --activate` opens never reads as a second epic closed; for a value that is
+// no id (an epic named by its title), the subject echoes the flag alone. A
 // positional arg shaped `--<flag>=<id>` is free text after `--`, never an
 // operand.
 func TestAutoCommitMessageEchoesAFlagOperandWithItsFlag(t *testing.T) {
@@ -451,9 +451,9 @@ func TestAutoCommitMessageEchoesAFlagOperandWithItsFlag(t *testing.T) {
 		operands  []FlagOperand
 		want      string
 	}{
-		{"both boxes by id", "epic done", []string{from.ID}, activate(to.ID), "furrow epic done " + from.ID + " --activate " + to.ID},
-		{"the opened box by title", "epic done", []string{from.ID}, activate("to"), "furrow epic done " + from.ID + " --activate"},
-		{"the closed box by title", "epic done", []string{"from"}, activate(to.ID), "furrow epic done --activate " + to.ID},
+		{"both epics by id", "epic done", []string{from.ID}, activate(to.ID), "furrow epic done " + from.ID + " --activate " + to.ID},
+		{"the opened epic by title", "epic done", []string{from.ID}, activate("to"), "furrow epic done " + from.ID + " --activate"},
+		{"the closed epic by title", "epic done", []string{"from"}, activate(to.ID), "furrow epic done --activate " + to.ID},
 		{"free text shaped like an operand", "note", []string{from.ID, "--see=" + to.ID}, nil, "furrow note " + from.ID},
 	} {
 		if got, want := autoCommitMessage(c.cmd, a.targetedID, c.args, c.operands), ":card_file_box:(board)= "+c.want; got != want {

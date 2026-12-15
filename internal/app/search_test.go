@@ -416,7 +416,7 @@ func TestSearchAllMatchesExcerptRadius(t *testing.T) {
 	a := newApp()
 	long := strings.Repeat("calm ", 16) + "otter" + strings.Repeat(" swims", 14)
 	mustAdd(t, a, "river", AddOpts{Body: long})
-	mustEpic(t, a, "box", EpicAddOpts{Body: long})
+	mustEpic(t, a, "epic", EpicAddOpts{Body: long})
 	check := func(what, snippet string, ms []core.Match) {
 		t.Helper()
 		if len(ms) != 1 || ms[0].Snippet != snippet || !strings.HasPrefix(snippet, "…") || !strings.HasSuffix(snippet, "…") {

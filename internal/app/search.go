@@ -416,7 +416,7 @@ type EpicSearchHit struct {
 
 // EpicSearch is Search for epics: the epics whose text holds term, in
 // `epic ls --all` order — closed epics included, since an epic is never
-// archived and a decision recorded in a closed box is still the record. An
+// archived and a decision recorded in a closed epic is still the record. An
 // unresolvable -e reference is exit 2 with the candidates, never an empty
 // result. No row cap: the caller slices -n off the full result, as `epic ls`
 // does, so the cap note needs no second read. It is one read of a SearchRun,

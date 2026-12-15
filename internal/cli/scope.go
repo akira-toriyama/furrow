@@ -80,15 +80,15 @@ type repoGuard interface{ DidYouMeanRepo(label string) error }
 // hintEpicScope explains `furrow next`'s active-epic scope on stderr, in the three
 // states where the data alone misleads:
 //
-//   - scope engaged, nothing active: the empty result is deliberate ("no box
+//   - scope engaged, nothing active: the empty result is deliberate ("no epic
 //     open"), not "nothing to do" — name the fix, since this is the one state
 //     where next's contract differs from the classic board.
 //   - an active epic has open members and none actionable: next structurally
 //     cannot show why it skipped the focus (it just returns rescue tasks or
-//     nothing), so it says so — unblocking the box is the day's move. A
+//     nothing), so it says so — unblocking the epic is the day's move. A
 //     standing focus gets the note too, minus the word "stuck" its flag never
 //     carries.
-//   - the scope left actionable tasks out (members of other boxes): one line
+//   - the scope left actionable tasks out (members of other epics): one line
 //     with the count and the escape (--all-epics). The focus is next's
 //     definition, not a filter, but the root contract — a read never narrows
 //     silently — holds for it too: on a 100-task board the scope hid a

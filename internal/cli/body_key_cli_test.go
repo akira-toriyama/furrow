@@ -24,9 +24,9 @@ import (
 func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
-	box := addEpic(t, "a box", "-r", "o/r", "--body", "box prose\n")
+	box := addEpic(t, "an epic", "-r", "o/r", "--body", "epic prose\n")
 	id := addTask(t, "a task", "--lane", "ready", "-r", "o/r", "-e", box, "--body", "task prose\n")
-	mustRun(t, "epic", "activate", box) // brief hands out the active box's tasks
+	mustRun(t, "epic", "activate", box) // brief hands out the active epic's tasks
 
 	object := func(args ...string) map[string]any {
 		t.Helper()
@@ -55,8 +55,8 @@ func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 	}{
 		{[]string{"--json", "show", id}, "task prose"},
 		{[]string{"--json", "show", id, "--backlinks"}, "task prose"},
-		{[]string{"--json", "show", box}, "box prose"},
-		{[]string{"--json", "epic", "show", box}, "box prose"},
+		{[]string{"--json", "show", box}, "epic prose"},
+		{[]string{"--json", "epic", "show", box}, "epic prose"},
 	} {
 		got, ok := object(c.args...)["body"].(string)
 		if !ok || !strings.Contains(got, c.want) || strings.Contains(got, "bodies/") {
@@ -95,7 +95,7 @@ func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 			}
 		}
 	}
-	// `epic show` lists its members as ls rows: the box's prose, no member's.
+	// `epic show` lists its members as ls rows: the epic's prose, no member's.
 	members, _ := object("--json", "epic", "show", box)["tasks"].([]any)
 	if len(members) != 1 || hasKeyAnywhere(members[0], "body") {
 		t.Errorf("epic show's member rows = %v; want one row with no `body` key", members)

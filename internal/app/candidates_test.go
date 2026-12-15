@@ -20,9 +20,9 @@ import (
 func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 	lanes := []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"}
 
-	// The epic cases need a box to suggest: candidates are the board's epic ids,
+	// The epic cases need an epic to suggest: candidates are the board's epic ids,
 	// not a compiled-in vocabulary, so a helper seeds one and reports its id.
-	seedEpic := func(a *App) []string { return []string{mustEpic(t, a, "seed box", EpicAddOpts{})} }
+	seedEpic := func(a *App) []string { return []string{mustEpic(t, a, "seed epic", EpicAddOpts{})} }
 
 	cases := []struct {
 		name string
@@ -40,7 +40,7 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 		},
 		{
 			name:   "add -e",
-			call:   func(a *App) error { _, err := a.Add("x", AddOpts{Epic: "no-such-box"}); return err },
+			call:   func(a *App) error { _, err := a.Add("x", AddOpts{Epic: "no-such-epic"}); return err },
 			wantFn: seedEpic,
 		},
 		{
@@ -55,7 +55,7 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 		{
 			name: "add --stdin -e",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Epic: "no-such-box"}, Line: 1}}, "--stdin")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Epic: "no-such-epic"}, Line: 1}}, "--stdin")
 				return err
 			},
 			wantFn: seedEpic,
@@ -68,7 +68,7 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				bad := "no-such-box"
+				bad := "no-such-epic"
 				_, _, _, err = a.Set(task.ID, SetOpts{Epic: &bad})
 				return err
 			},

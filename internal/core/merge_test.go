@@ -278,7 +278,7 @@ func TestMergeShardWithoutBase(t *testing.T) {
 }
 
 // Two clones that each wrote the same new shard — no common ancestor — and
-// each set a field the other left unset: one closed the box (`closed` is an
+// each set a field the other left unset: one closed the epic (`closed` is an
 // explicit null on the other side), one gave it an anchor day (an omitted key
 // on the other side). Null and absent are "not set here", not a change, so
 // the merge carries both; against a literally empty base every such pair read
@@ -286,7 +286,7 @@ func TestMergeShardWithoutBase(t *testing.T) {
 func TestMergeShardWithoutBaseTreatsNullAsUnset(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 4, 47, 0, 0, time.UTC)
 	box := func(mut func(*Epic)) []byte {
-		e := &Epic{ID: "e-k3m9", Title: "box", Created: t0, Updated: t0}
+		e := &Epic{ID: "e-k3m9", Title: "epic", Created: t0, Updated: t0}
 		mut(e)
 		data, err := MarshalEpic(e)
 		if err != nil {
@@ -307,13 +307,13 @@ func TestMergeShardWithoutBaseTreatsNullAsUnset(t *testing.T) {
 			t.Fatal(err)
 		}
 		if e.Closed == nil || !e.Closed.Equal(closedAt) || e.Anchor != "2026-11-01" {
-			t.Errorf("%s: merged box = %s; want both fields", name, merged)
+			t.Errorf("%s: merged epic = %s; want both fields", name, merged)
 		}
 	}
 }
 
-// A box two clones each activated merges to one active box whose `activated`
-// is the later of the two instants: the field says when the box was LAST
+// An epic two clones each activated merges to one active epic whose `activated`
+// is the later of the two instants: the field says when the epic was LAST
 // activated, so the later activation is the truth, as with `updated`. Without
 // the rule every such pair stopped the sync on `activated` — the same
 // command, typed twice. An activation on one side and an unrelated edit on
@@ -322,7 +322,7 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 	t0 := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
 	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
 	epic := func(mut func(*Epic)) []byte {
-		e := &Epic{ID: "e-act", Title: "box", Repos: []string{"me/r"}, Created: t0, Updated: t0}
+		e := &Epic{ID: "e-act", Title: "epic", Repos: []string{"me/r"}, Created: t0, Updated: t0}
 		if mut != nil {
 			mut(e)
 		}
@@ -340,9 +340,9 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 		want               time.Time
 		title              string
 	}{
-		"both activate a box never opened": {epic(nil), epic(activated(t1)), epic(activated(t2)), t2, "box"},
-		"the later one is ours":            {epic(nil), epic(activated(t2)), epic(activated(t1)), t2, "box"},
-		"both re-activate":                 {epic(func(e *Epic) { e.Activated = &t0 }), epic(activated(t2)), epic(activated(t1)), t2, "box"},
+		"both activate an epic never opened": {epic(nil), epic(activated(t1)), epic(activated(t2)), t2, "epic"},
+		"the later one is ours":              {epic(nil), epic(activated(t2)), epic(activated(t1)), t2, "epic"},
+		"both re-activate":                   {epic(func(e *Epic) { e.Activated = &t0 }), epic(activated(t2)), epic(activated(t1)), t2, "epic"},
 		"an activation and a retitle": {epic(nil), epic(activated(t1)),
 			epic(func(e *Epic) { e.Title, e.Updated = "renamed", t2 }), t1, "renamed"},
 	} {
@@ -380,7 +380,7 @@ func TestMergeShardRejectsNonObjects(t *testing.T) {
 func TestMergeShardEpicKind(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	epic := func(mut func(*Epic)) []byte {
-		e := &Epic{ID: "e-k3m9", Title: "box", Created: t0, Updated: t0}
+		e := &Epic{ID: "e-k3m9", Title: "epic", Created: t0, Updated: t0}
 		mut(e)
 		data, err := MarshalEpic(e)
 		if err != nil {
@@ -389,7 +389,7 @@ func TestMergeShardEpicKind(t *testing.T) {
 		return data
 	}
 	base := epic(func(*Epic) {})
-	retitled := epic(func(e *Epic) { e.Title, e.Updated = "box!", t0.Add(time.Second) })
+	retitled := epic(func(e *Epic) { e.Title, e.Updated = "epic!", t0.Add(time.Second) })
 	closedAt := t0.Add(2 * time.Second)
 	closed := epic(func(e *Epic) { e.Closed, e.Updated = &closedAt, closedAt })
 	merged, conflicts, err := MergeShard(ShardEpic, base, retitled, closed)
@@ -400,7 +400,7 @@ func TestMergeShardEpicKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Title != "box!" || e.Closed == nil || !e.Updated.Equal(closedAt) {
+	if e.Title != "epic!" || e.Closed == nil || !e.Updated.Equal(closedAt) {
 		t.Errorf("epic merge lost a side: %+v", e)
 	}
 }

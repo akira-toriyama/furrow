@@ -117,9 +117,9 @@ func TestWriteLintNoteSurvivesAFailedCommand(t *testing.T) {
 	}
 }
 
-// The note covers a write that changes only a BOX: on a board that requires a
-// box, the first `epic add` puts every unfiled task into epic-required (the
-// rule only fires once a box exists), and the writer heard nothing — the
+// The note covers a write that changes only a EPIC: on a board that requires an
+// epic, the first `epic add` puts every unfiled task into epic-required (the
+// rule only fires once an epic exists), and the writer heard nothing — the
 // comparison skipped a write that left the task index alone.
 func TestWriteNamesTheLintErrorABoxWriteCreates(t *testing.T) {
 	freezeClock(t)
@@ -127,14 +127,14 @@ func TestWriteNamesTheLintErrorABoxWriteCreates(t *testing.T) {
 	mustRun(t, "config", "set", "lint.epic_required", "true")
 	x := addTask(t, "x")
 	if out, code := run(t, "lint"); code != 0 {
-		t.Fatalf("a board with no box has no epic-required: %d\n%s", code, out)
+		t.Fatalf("a board with no epic has no epic-required: %d\n%s", code, out)
 	}
-	_, se, code := runSplit(t, "epic", "add", "first box")
+	_, se, code := runSplit(t, "epic", "add", "first epic")
 	if code != 0 || !strings.Contains(se, "note: this write raised lint error epic-required on "+x+": ") {
 		t.Errorf("the first epic add must name the epic-required it raised on %s (exit %d):\n%s", x, code, se)
 	}
-	// A second box changes nothing for x: no new error, no note.
-	if _, se, _ := runSplit(t, "epic", "add", "second box"); strings.Contains(se, "lint error") {
-		t.Errorf("a box write that creates no new error must stay quiet:\n%s", se)
+	// A second epic changes nothing for x: no new error, no note.
+	if _, se, _ := runSplit(t, "epic", "add", "second epic"); strings.Contains(se, "lint error") {
+		t.Errorf("an epic write that creates no new error must stay quiet:\n%s", se)
 	}
 }

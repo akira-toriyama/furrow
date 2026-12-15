@@ -142,8 +142,8 @@ func TestCapDisclosure(t *testing.T) {
 // ls --tree -n caps GROUPS; the disclosure says so in the same stderr shape.
 func TestCapDisclosure_TreeGroups(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "box one")
-	mustRun(t, "epic", "add", "box two")
+	mustRun(t, "epic", "add", "epic one")
+	mustRun(t, "epic", "add", "epic two")
 	addTask(t, "unfiled")
 
 	_, se := mustSplit(t, "ls", "--tree", "-n", "1")
@@ -155,8 +155,8 @@ func TestCapDisclosure_TreeGroups(t *testing.T) {
 // epic ls -n discloses like every other read.
 func TestCapDisclosure_EpicLs(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "box one")
-	mustRun(t, "epic", "add", "box two")
+	mustRun(t, "epic", "add", "epic one")
+	mustRun(t, "epic", "add", "epic two")
 
 	_, se := mustSplit(t, "epic", "ls", "-n", "1")
 	if !strings.Contains(se, "showing 1 of 2 (-n)") {
@@ -169,22 +169,22 @@ func TestCapDisclosure_EpicLs(t *testing.T) {
 // discloses what the scope hid, and --all-repos escapes to the whole board.
 func TestEpicLs_BoardScopeAppliesAndDiscloses(t *testing.T) {
 	_, _ = pointerRepoLayout(t)
-	mustRun(t, "epic", "add", "demo box", "-r", "me/demo")
-	mustRun(t, "epic", "add", "other box", "-r", "me/other")
+	mustRun(t, "epic", "add", "demo epic", "-r", "me/demo")
+	mustRun(t, "epic", "add", "other epic", "-r", "me/other")
 
 	so, se := mustSplit(t, "epic", "ls")
-	if !strings.Contains(so, "demo box") {
-		t.Errorf("in-scope box missing:\n%s", so)
+	if !strings.Contains(so, "demo epic") {
+		t.Errorf("in-scope epic missing:\n%s", so)
 	}
-	if strings.Contains(so, "other box") {
-		t.Errorf("the board scope must filter the other repo's box:\n%s", so)
+	if strings.Contains(so, "other epic") {
+		t.Errorf("the board scope must filter the other repo's epic:\n%s", so)
 	}
 	if !strings.Contains(se, "epic(s) outside me/demo hidden") || !strings.Contains(se, "--all-repos") {
 		t.Errorf("stderr should disclose the hidden epic(s) with the --all-repos remedy, got:\n%s", se)
 	}
 
 	so, se = mustSplit(t, "epic", "ls", "--all-repos")
-	if !strings.Contains(so, "demo box") || !strings.Contains(so, "other box") {
+	if !strings.Contains(so, "demo epic") || !strings.Contains(so, "other epic") {
 		t.Errorf("--all-repos should list the whole board:\n%s", so)
 	}
 	if strings.Contains(se, "hidden") {
@@ -196,20 +196,20 @@ func TestEpicLs_BoardScopeAppliesAndDiscloses(t *testing.T) {
 // repeated); the old single-token match silently dropped the second value.
 func TestEpicLs_LabelCommaOR(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "box a", "-l", "aa")
-	mustRun(t, "epic", "add", "box b", "-l", "bb")
-	mustRun(t, "epic", "add", "box c", "-l", "cc")
+	mustRun(t, "epic", "add", "epic a", "-l", "aa")
+	mustRun(t, "epic", "add", "epic b", "-l", "bb")
+	mustRun(t, "epic", "add", "epic c", "-l", "cc")
 
 	so, _ := mustSplit(t, "epic", "ls", "-l", "aa,bb")
-	if !strings.Contains(so, "box a") || !strings.Contains(so, "box b") {
-		t.Errorf("-l aa,bb should OR both boxes:\n%s", so)
+	if !strings.Contains(so, "epic a") || !strings.Contains(so, "epic b") {
+		t.Errorf("-l aa,bb should OR both epics:\n%s", so)
 	}
-	if strings.Contains(so, "box c") {
+	if strings.Contains(so, "epic c") {
 		t.Errorf("-l aa,bb must still filter:\n%s", so)
 	}
 
 	so, _ = mustSplit(t, "epic", "ls", "-l", "aa", "-l", "bb")
-	if !strings.Contains(so, "box a") || !strings.Contains(so, "box b") {
+	if !strings.Contains(so, "epic a") || !strings.Contains(so, "epic b") {
 		t.Errorf("repeated -l should union:\n%s", so)
 	}
 }

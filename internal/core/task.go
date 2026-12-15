@@ -42,13 +42,13 @@ import (
 //   - a task's `anchor` is `follows` (the epic whose day its due follows; an
 //     epic's `anchor`, the day itself, keeps its name, so the two keys no
 //     longer share one word for two things). A binary that preserved `anchor`
-//     on a task would move a box's day and leave every follower's due behind.
+//     on a task would move an epic's day and leave every follower's due behind.
 //   - an epic gains `activated` (omitempty): the instant it was last
 //     activated, which `epic done` / `epic deactivate` read to name the
-//     previous box and `sync` reads to name a switch. It was a line in the
-//     box's body, and `upgrade` carries the newest one into the field. A
+//     previous epic and `sync` reads to name a switch. It was a line in the
+//     epic's body, and `upgrade` carries the newest one into the field. A
 //     binary that preserved the key would go on reading bodies, and name as
-//     previous a box other than the one this furrow names.
+//     previous an epic other than the one this furrow names.
 //   - the review record is gone: a task's `reviewed`, an epic's `reviewed`
 //     and the repos/ shards (`last_reviewed`, `last_agent_reviewed`), with
 //     `furrow review`, `[review]`, revisit's epic_review_due and the
@@ -75,10 +75,10 @@ import (
 //     the task names the holder. A binary that preserved the key would let
 //     two sessions take one task and tell neither.
 //
-// v12 = the per-epic `successor` (omitempty): the box declared to open after
+// v12 = the per-epic `successor` (omitempty): the epic declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
 // lint's epic-successor-* rules read it, and `epic rm` counts it as a
-// reference — so a binary that merely PRESERVED it would close a box and
+// reference — so a binary that merely PRESERVED it would close an epic and
 // point the session back at the previous focus while the human's declared
 // plan rode along unread. A board that plans nothing keeps its exact pre-v12
 // bytes and no shard rewrites on upgrade.
@@ -92,10 +92,10 @@ import (
 // v10 = the per-task `repeat` rule and its `repeat_anchor` (a close writes the
 // next occurrence). v9 = the per-epic `reviewed` timestamp (omitempty): `furrow review
 // <epic-ref>` stamps it and revisit's epic-review-due reads it — the STANDING
-// box's review cadence on the [review].stale_after_days clock. An older binary
+// epic's review cadence on the [review].stale_after_days clock. An older binary
 // would PRESERVE the stamp but silently never nag, and a `furrow review` run
 // through it would stamp nothing — the review record a human believes they
-// wrote, lost — so the bump gates it. Being omitempty, an unreviewed box keeps
+// wrote, lost — so the bump gates it. Being omitempty, an unreviewed epic keeps
 // its exact pre-v9 bytes and no board rewrites on upgrade.
 // v8 = the per-task `due` stamp: the instant a task is promised for.
 // `lint` ERRORS on an overdue task and `brief` leads with the arrived ones, so a
@@ -103,16 +103,16 @@ import (
 // session past a missed date — the bump rule's central case. It is omitempty, so
 // a dateless task keeps its exact pre-v8 bytes and no board rewrites on upgrade.
 // v7 = epic-to-epic deps: the epic shard (epics/<id>.json) gains the
-// required `deps` set — the order boxes open in. The edge is informational
+// required `deps` set — the order epics open in. The edge is informational
 // (activate warns, never refuses), but revisit's epic-dep-done and lint's
 // epic-dep-* rules read it, so a binary that merely PRESERVED it would report a
 // clean board while silently ignoring the ordering it encodes — and, being a
 // non-omitempty set, every epic shard rewrites on its next save, which alone is
 // the flag-day case. v6 = the epic pivot: `parent` and `type` are REMOVED and the per-task
-// `epic` field added, alongside a new shard kind (epics/<id>.json). A box is now
+// `epic` field added, alongside a new shard kind (epics/<id>.json). An epic is now
 // an entity, not a task wearing a type. `next` scopes on `epic` and `lint`
 // errors on its absence, so a binary that merely PRESERVED the field would hand
-// out work from the wrong box while reporting a clean board — the bump rule's
+// out work from the wrong epic while reporting a clean board — the bump rule's
 // central case. v5 = added the per-task `type` field (the work-item type; empty
 // == the config default, normally "task"). `next` read it to skip containers
 // (epics), so an older binary that merely PRESERVED it would still hand you an
@@ -331,8 +331,8 @@ type Task struct {
 	Updated   time.Time       `json:"updated"`
 	Closed    *time.Time      `json:"closed"` // nil (-> null) while open; stamped by the DONE lane alone (parked lanes are terminal and leave it nil)
 
-	// Epic is the box this task belongs to (an Epic id, e.g. "e-k3m9"), 0..1.
-	// Membership, not a relationship: a task is worked as part of ONE box, which
+	// Epic is the epic this task belongs to (an Epic id, e.g. "e-k3m9"), 0..1.
+	// Membership, not a relationship: a task is worked as part of ONE epic, which
 	// is why this is a single id and not a set like Repos — with several, "close
 	// this epic" stops having an answer, and `next`'s scoping loses its meaning.
 	//
@@ -340,11 +340,11 @@ type Task struct {
 	// by `add`: the write path must stay frictionless enough that a thought can be
 	// captured before it is filed, and hiding an unfiled task from `next` would
 	// only make it invisible instead of fixed. Terminal-lane tasks are exempt (a
-	// finished task predating the box it would have belonged to is not a defect).
+	// finished task predating the epic it would have belonged to is not a defect).
 	//
 	// `next` scopes on it, so by the bump rule this is a schema field, not a
 	// label: a binary that merely PRESERVED it would keep handing out work from
-	// the wrong box. It lives at the END of the struct per the shard-shape rule —
+	// the wrong epic. It lives at the END of the struct per the shard-shape rule —
 	// a mid-struct field churns key order against an old binary's extras re-emit
 	// (see the extras note below).
 	Epic string `json:"epic,omitempty"`
@@ -395,7 +395,7 @@ type Task struct {
 	// Follows is the epic whose anchor day this task's due FOLLOWS (schema v11):
 	// an epic id, or "" for a due that follows nothing — the default, and what
 	// every dated task on every board was before v11. It is the reschedule's
-	// one bit: when the box's day moves (`epic set --anchor`), every follower's
+	// one bit: when the epic's day moves (`epic set --anchor`), every follower's
 	// due moves by the same calendar-day delta and every other due stays where
 	// the other side, or the calendar, put it. The derivation itself (D-14) is
 	// NOT stored — Due stays the one absolute instant every reader already
@@ -405,12 +405,12 @@ type Task struct {
 	// The marker sits on the MOVING side on purpose: a follower forgotten is a
 	// stale date that `due-overdue` names, where a "fixed" marker forgotten
 	// would be a deadline the other side never set, moved silently. Pointing at
-	// a box rather than being a bool is what lets one day serve several boxes
-	// (a venue box's event date, followed by the menu and prep boxes' tasks).
+	// an epic rather than being a bool is what lets one day serve several epics
+	// (a venue epic's event date, followed by the menu and prep epics' tasks).
 	//
 	// Write-path invariants (lint's anchor-* rules backstop a hand-edit): a
 	// follower carries a due (nothing else can move) and never a repeat rule (a
-	// series follows its own repeat_anchor), and the box it names has an anchor
+	// series follows its own repeat_anchor), and the epic it names has an anchor
 	// at the time the task is marked. It lives at the END of the struct per the
 	// shard-shape rule.
 	Follows string `json:"follows,omitempty"`

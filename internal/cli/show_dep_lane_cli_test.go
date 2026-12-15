@@ -20,7 +20,7 @@ import (
 // from either end.
 func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "demo box", "-r", "o/r")
+	box := addEpic(t, "demo epic", "-r", "o/r")
 	upstream := addTask(t, "upstream A", "-r", "o/r", "--lane", "icebox")
 	settled := addTask(t, "settled B", "-r", "o/r")
 	subject := addTask(t, "downstream C", "-r", "o/r", "-e", box)
@@ -43,7 +43,7 @@ func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 		"deps:     1/2 done\n",
 		"  " + upstream + "  [icebox]  upstream A\n",
 		"  " + settled + "  [done]  settled B\n",
-		"epic:     " + box + "  demo box\n",
+		"epic:     " + box + "  demo epic\n",
 	} {
 		if !strings.Contains(human, want) {
 			t.Errorf("show must print %q:\n%s", want, human)
@@ -79,25 +79,25 @@ func TestCLIShowOmitsDepsAndEpicWhenThereAreNone(t *testing.T) {
 	}
 }
 
-// A CLOSED box is annotated and an open one is not — dueDetail's rule, spending
-// the width on the abnormal state. An open box is what every filed task is
+// A CLOSED epic is annotated and an open one is not — dueDetail's rule, spending
+// the width on the abnormal state. An open epic is what every filed task is
 // supposed to have, so saying so on every read would be noise.
 func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "retired box", "-r", "o/r")
+	box := addEpic(t, "retired epic", "-r", "o/r")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
 	human, _ := run(t, "show", filed)
-	if !strings.Contains(human, "epic:     "+box+"  retired box\n") {
-		t.Errorf("an open box carries no state annotation:\n%s", human)
+	if !strings.Contains(human, "epic:     "+box+"  retired epic\n") {
+		t.Errorf("an open epic carries no state annotation:\n%s", human)
 	}
 
 	if out, code := run(t, "epic", "done", box); code != 0 {
 		t.Fatalf("epic done exit %d:\n%s", code, out)
 	}
 	human, _ = run(t, "show", filed)
-	if !strings.Contains(human, "epic:     "+box+"  retired box  (closed)\n") {
-		t.Errorf("a closed box must say so — an open member of one is a defect lint owns:\n%s", human)
+	if !strings.Contains(human, "epic:     "+box+"  retired epic  (closed)\n") {
+		t.Errorf("a closed epic must say so — an open member of one is a defect lint owns:\n%s", human)
 	}
 }
 
@@ -277,7 +277,7 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 // `show` owns showTaskView; taskView stays the shared two-field shape.
 func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "focus box", "-r", "o/r")
+	box := addEpic(t, "focus epic", "-r", "o/r")
 	if out, code := run(t, "epic", "activate", box); code != 0 {
 		t.Fatalf("epic activate exit %d:\n%s", code, out)
 	}
@@ -306,13 +306,13 @@ func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	}
 }
 
-// `show --archived` resolves the box title too. Boxes are never archived, so the
+// `show --archived` resolves the epic title too. Epics are never archived, so the
 // membership resolves against the one live epic store — without it the archived
 // read printed a bare id while the hot read printed the title, which is the
 // two-shapes-of-one-command split this change exists to remove.
 func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "shipped box", "-r", "o/r")
+	box := addEpic(t, "shipped epic", "-r", "o/r")
 	retired := addTask(t, "retired member", "-r", "o/r", "-e", box)
 	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
@@ -325,22 +325,22 @@ func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("show --archived exit %d:\n%s", code, human)
 	}
-	if !strings.Contains(human, "epic:     "+box+"  shipped box\n") {
-		t.Errorf("the archived read resolves the box title like the hot read:\n%s", human)
+	if !strings.Contains(human, "epic:     "+box+"  shipped epic\n") {
+		t.Errorf("the archived read resolves the epic title like the hot read:\n%s", human)
 	}
 }
 
-// Reading a TASK never touched epics/ before the box title was added to the
-// `epic:` line — so an unreadable box store must not turn `show <task>`, the
+// Reading a TASK never touched epics/ before the epic title was added to the
+// `epic:` line — so an unreadable epic store must not turn `show <task>`, the
 // most-used read furrow has, into an exit 2. It degrades to the bare id it
-// printed for nine schema versions. The reads whose ANSWER is the box store
-// still fail: `epic ls`, and `show` given a box ref.
+// printed for nine schema versions. The reads whose ANSWER is the epic store
+// still fail: `epic ls`, and `show` given an epic ref.
 func TestCLIShowDegradesToABareEpicIdWhenTheBoxStoreIsUnreadable(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "readable box", "-r", "o/r")
+	box := addEpic(t, "readable epic", "-r", "o/r")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
-	if human, _ := run(t, "show", filed); !strings.Contains(human, "epic:     "+box+"  readable box\n") {
+	if human, _ := run(t, "show", filed); !strings.Contains(human, "epic:     "+box+"  readable epic\n") {
 		t.Fatalf("fixture: the title must resolve before the shard is corrupted:\n%s", human)
 	}
 
@@ -351,18 +351,18 @@ func TestCLIShowDegradesToABareEpicIdWhenTheBoxStoreIsUnreadable(t *testing.T) {
 
 	human, code := run(t, "show", filed)
 	if code != 0 {
-		t.Errorf("a corrupt box shard must not fail a task read (exit %d):\n%s", code, human)
+		t.Errorf("a corrupt epic shard must not fail a task read (exit %d):\n%s", code, human)
 	}
 	if !strings.Contains(human, "epic:     "+box+"\n") {
 		t.Errorf("the epic line falls back to the bare id:\n%s", human)
 	}
 
-	// The reads the box store IS the answer to still surface it.
+	// The reads the epic store IS the answer to still surface it.
 	if _, code := run(t, "epic", "ls"); code == 0 {
 		t.Errorf("epic ls must still report an unreadable shard")
 	}
 	if _, code := run(t, "show", box); code == 0 {
-		t.Errorf("show given a BOX ref must still report an unreadable shard")
+		t.Errorf("show given a EPIC ref must still report an unreadable shard")
 	}
 }
 

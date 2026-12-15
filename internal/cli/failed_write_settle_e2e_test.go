@@ -83,21 +83,21 @@ func TestRefusedCommandCommitsNothing(t *testing.T) {
 }
 
 // A failure that wrote a body and put it back changed nothing either. `epic
-// set --title …` syncs the heading into the box's body and then saves the
-// box; when that save fails, the old body is put back. The body then holds
+// set --title …` syncs the heading into the epic's body and then saves the
+// epic; when that save fails, the old body is put back. The body then holds
 // what it held before the command — here an operator's uncommitted edit —
 // and that edit is not the command's to commit or to journal.
 //
-// renameFixture builds the box, runs settle (what clears the fixture's own
+// renameFixture builds the epic, runs settle (what clears the fixture's own
 // writes off the books, so the test reads the failure alone), then makes the
 // operator's edit; failRename makes epics/ read-only for the one command,
 // runs it and checks it failed with the body put back.
 func renameFixture(t *testing.T, boardRoot string, settle func()) (box, body string) {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root writes into a read-only directory, so the box save cannot be made to fail")
+		t.Skip("root writes into a read-only directory, so the epic save cannot be made to fail")
 	}
-	box = addEpic(t, "box a", "-r", "o/r")
+	box = addEpic(t, "epic a", "-r", "o/r")
 	if settle != nil {
 		settle()
 	}
@@ -120,14 +120,14 @@ func failRename(t *testing.T, boardRoot, box, body string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(epics, 0o755) })
-	fe, out := runErr(t, "epic", "set", box, "--title", "box a renamed")
+	fe, out := runErr(t, "epic", "set", box, "--title", "epic a renamed")
 	if err := os.Chmod(epics, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if fe == nil || fe.Code != core.CodeInternal {
-		t.Fatalf("fixture: the box save into a read-only epics/ should fail (exit 3), got %+v\n%s", fe, out)
+		t.Fatalf("fixture: the epic save into a read-only epics/ should fail (exit 3), got %+v\n%s", fe, out)
 	}
-	if now, _ := os.ReadFile(body); !strings.Contains(string(now), "# box a\n") || !strings.Contains(string(now), "operator WIP") {
+	if now, _ := os.ReadFile(body); !strings.Contains(string(now), "# epic a\n") || !strings.Contains(string(now), "operator WIP") {
 		t.Fatalf("fixture: the failure should leave the body as the operator had it:\n%s", now)
 	}
 }
@@ -153,7 +153,7 @@ func TestFailureThatPutItsBodyBackCommitsNothing(t *testing.T) {
 func TestFailureThatPutItsBodyBackJournalsNothing(t *testing.T) {
 	boardRoot, gitAt := sharedBoard(t)
 	box, body := renameFixture(t, boardRoot, func() {
-		// The fixture's own `epic add` journaled the box's body; publish it,
+		// The fixture's own `epic add` journaled the epic's body; publish it,
 		// so the journal is empty when the operator starts typing.
 		if out, code := run(t, "sync"); code != 0 {
 			t.Fatalf("fixture sync exit %d\n%s", code, out)

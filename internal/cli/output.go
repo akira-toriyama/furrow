@@ -163,7 +163,7 @@ func isTTY() bool {
 // ALSO scopes to the active epic and to the repo that works a task, so across
 // the board ★ is a superset. Making the glyph
 // epic-aware was the alternative and it is worse — a mark whose meaning shifts
-// with whichever box happens to be open cannot be read at a glance, and `ls` is
+// with whichever epic happens to be open cannot be read at a glance, and `ls` is
 // the board-wide view by design.
 func stateGlyph(a *app.App, actionable bool, lane string) string {
 	switch {
@@ -207,7 +207,7 @@ func calendarTime(a *app.App, t time.Time) string {
 	return t.In(a.Calendar()).Format(core.TimeLayout)
 }
 
-// waitingUntil renders a box's EpicWait for the human rows: the earliest parked
+// waitingUntil renders an epic's EpicWait for the human rows: the earliest parked
 // due in the board's calendar (the same calendarTime `show` prints a task's due
 // with) and the member carrying it, so "until when" and "on whose account" are
 // one glance.

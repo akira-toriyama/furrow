@@ -9,8 +9,8 @@ import (
 )
 
 // previewBoard seeds the four row shapes a set selection can meet: dated,
-// undated, repeating, and a follower of a box with a day. Returns the ids and
-// the box.
+// undated, repeating, and a follower of an epic with a day. Returns the ids and
+// the epic.
 func previewBoard(t *testing.T) (dated, undated, repeating, follower, box string) {
 	t.Helper()
 	initStore(t)
@@ -24,7 +24,7 @@ func previewBoard(t *testing.T) (dated, undated, repeating, follower, box string
 
 // The preview's contract, as a table: what a selection preview shows at exit
 // 0 with no refused row, --yes writes at exit 0; what it marks refused, --yes
-// refuses at exit 2; and a flag the apply would refuse on its own (a box that
+// refuses at exit 2; and a flag the apply would refuse on its own (an epic that
 // does not exist, a rule that does not parse) is refused BEFORE the preview —
 // the preview used to say "would set N" for `-e nosuchbox` and `--repeat
 // bogus`, and only --yes said no.

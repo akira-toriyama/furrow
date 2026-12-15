@@ -109,7 +109,7 @@ func SameTask(a, b *Task) bool {
 //
 // The epic-membership rules are NOT here: they need the epic set, which is a
 // second store read, so they live in EpicProblems (epic_lint.go) beside the rest
-// of the box vocabulary rather than being smuggled in through another parameter.
+// of the epic vocabulary rather than being smuggled in through another parameter.
 func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Problem {
 	var out []Problem
 	seen := map[string]int{}

@@ -121,11 +121,11 @@ func releaseBoardLock() {
 func disarmAutoCommit() { autoCommitApp = nil }
 
 // operandAnnotation marks a flag whose value is an operand of its command, as
-// a positional arg is: `epic done --activate` names the box the command opens.
+// a positional arg is: `epic done --activate` names the epic the command opens.
 // The autocommit subject echoes a marked flag (app's autoCommitMessage says
 // how) and no other. The subject names operands, not the files a commit
 // holds: a command can write shards it does not name (a placement respacing
-// a lane), and a named box can need no write (a next box already active).
+// a lane), and a named epic can need no write (a next epic already active).
 const operandAnnotation = "furrow-operand"
 
 // autoCommitOperands is the set flags marked operandAnnotation, for the
@@ -227,7 +227,7 @@ func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
 	// LEAF command, so `epic activate` used to arrive as "activate", miss
-	// the set, and leave the activated line it wrote into the box's
+	// the set, and leave the activated line it wrote into the epic's
 	// body neither committed nor journaled (measured 2026-09-10: a plain
 	// sync reported it pending). The `epic` entry always meant the whole
 	// subtree.
@@ -318,13 +318,13 @@ func newRootCmd() *cobra.Command {
 			"Session start on a shared (multi-machine) board: `furrow sync && furrow\n" +
 			"brief` — converge the board, then orient (due band, active epic, top\n" +
 			"actionable picks with bodies, blocked, revisit) in one read.\n\n" +
-			"Where the verbs live: a task joins a box with `set <id> -e <epic>` (`epic add`\n" +
-			"only CREATES a box); every field edit is a flag of `set <id>` (--title,\n" +
+			"Where the verbs live: a task joins an epic with `set <id> -e <epic>` (`epic add`\n" +
+			"only CREATES an epic); every field edit is a flag of `set <id>` (--title,\n" +
 			"--priority, --value, --add-label, --add-repo, --add-ref, --add-dep, …;\n" +
 			"`furrow set --help`), and `show <id>` reads a task's dependency edges both\n" +
 			"ways (`deps` and `blocks`). The prose writes — `note`, `edit --body`\n" +
 			"/ `--body-file`, a transition's `--note` (done, move, set --lane, and a\n" +
-			"box's activate / deactivate / done), `attach`, `apply`'s annotation —\n" +
+			"epic's activate / deactivate / done), `attach`, `apply`'s annotation —\n" +
 			"append to or replace the body AND advance `updated` whenever they write (a\n" +
 			"replacement equal to the stored body, or an annotation already present,\n" +
 			"writes nothing); a hand edit of bodies/<id>.md never advances it, which is\n" +

@@ -14,19 +14,19 @@ const (
 	RevisitStale       = "stale"        // not updated within the stale threshold
 	RevisitDepDone     = "dep-done"     // a dependency is already in the done lane
 	RevisitNoRepo      = "no-repo"      // repos is empty — the task is a draft awaiting a repo
-	// The EPIC signals are about a box, not a task: they need the member
+	// The EPIC signals are about an epic, not a task: they need the member
 	// index, so RevisitReasons (pure, per-task) does not compute them — the app
 	// layer does (App.RevisitEpics, read as `furrow revisit --epics`). They live
 	// here so the `furrow revisit --json` reason vocabulary has one home.
 	RevisitEpicAllDone = "epic-all-done" // an open epic whose members are ALL in the done lane — consider closing it
-	RevisitEpicStuck   = "epic-stuck"    // an epic `next` reads that holds unfinished members and hands out none (standing and waiting boxes exempt)
+	RevisitEpicStuck   = "epic-stuck"    // an epic `next` reads that holds unfinished members and hands out none (standing and waiting epics exempt)
 	// RevisitEpicStale is the ACTIVE-epic-untouched signal. It is measured in DAYS
 	// (the [revisit].stale_days clock every other signal uses), not in sessions:
 	// furrow has no notion of a session, and inventing a second clock so that one
 	// signal could use it would put two thresholds on the same board.
 	RevisitEpicStale = "epic-stale"
-	// RevisitEpicDepDone is dep-done's box-level twin (v7): a parked epic whose
-	// Deps are ALL closed — every box it waited on is done, so it is this one's
+	// RevisitEpicDepDone is dep-done's epic-level twin (v7): a parked epic whose
+	// Deps are ALL closed — every epic it waited on is done, so it is this one's
 	// turn to be opened. It never fires for the active epic (already open) and
 	// stays quiet while any dep is open or dangling: a broken edge is lint's
 	// epic-dep-missing, and "time to open" must not be said on a broken graph.

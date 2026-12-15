@@ -49,7 +49,7 @@ func firstOf(vs []string) string {
 // a second occurrence silently replaced the first: `ls -r o/a -r o/b` listed
 // o/b alone, and a write selector `-r a -r b` previewed — and with --yes
 // applied — a narrower set than the operator had asked for. One repo and one
-// box is what a read scopes to; an OR over several is -q's job, and the
+// epic is what a read scopes to; an OR over several is -q's job, and the
 // refusal names that spelling where the command has -q. Where it has none
 // (brief, epic ls, epic search) a -q remedy is exit 2 again, so a repeated -r
 // names --all-repos instead.
@@ -83,7 +83,7 @@ func joinQuery(qs []string) string {
 
 // filterFlag selects one shared flag, optionally overriding the canonical
 // usage line. An override is for a command where the flag's MEANING differs
-// (next's -e reads one box explicitly instead of filtering members; brief's
+// (next's -e reads one epic explicitly instead of filtering members; brief's
 // -n caps body-attached picks, not rows) — a preferred spelling of the same
 // meaning is not a reason, that is exactly the drift this registrar removes.
 type filterFlag struct {
@@ -141,7 +141,7 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 			cmd.Flags().StringArrayVarP(&f.epic, "epic", "e", nil, use(usageEpic))
 			guardSingle(cmd, "epic", "e", &f.epic, "epic")
 		case "epics":
-			// -e on a read OF epics: it names the epics read, not a box whose
+			// -e on a read OF epics: it names the epics read, not an epic whose
 			// members are read, and it repeats — such a read has no -q for
 			// singleFlag's "an OR over several".
 			cmd.Flags().StringArrayVarP(&f.epics, "epic", "e", nil, use(usageEpics))

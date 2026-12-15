@@ -31,24 +31,24 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 // epicSuccessorProblems runs the rules over the declarations alone. Called
 // from EpicProblems so every lint caller gets them for free.
 //
-//   - epic-successor-missing (error) an OPEN box naming a successor that does
+//   - epic-successor-missing (error) an OPEN epic naming a successor that does
 //     not exist — the epic twin of epic-dep-missing: ids are never reused, so
 //     this is a typo or a half-merged hand edit, and the plan it stands for
-//     cannot be proposed when the box closes.
-//   - epic-successor-closed  (warn)  an OPEN box whose declared successor has
+//     cannot be proposed when the epic closes.
+//   - epic-successor-closed  (warn)  an OPEN epic whose declared successor has
 //     already closed. `epic done` would walk past it along its own chain, but
-//     the plan as written is stale, and prose that named a box which closed
+//     the plan as written is stale, and prose that named an epic which closed
 //     first is exactly what this field replaced — so the declarer is nudged to
 //     re-point or clear it while it can still be judged.
-//   - epic-successor-dep     (error) an OPEN box that waits (epic dep, through
-//     any chain) on the box it declares to open after it — the contradiction
+//   - epic-successor-dep     (error) an OPEN epic that waits (epic dep, through
+//     any chain) on the epic it declares to open after it — the contradiction
 //     both flags refuse (`epic set --successor`, `--add-dep`), landed by
 //     a merge of two consistent halves.
-//   - epic-successor-standing (warn) an OPEN standing box carrying a
+//   - epic-successor-standing (warn) an OPEN standing epic carrying a
 //     declaration: it never closes, so the plan never fires, and `epic set`
 //     refuses either flag on it until one is cleared.
 //
-// Only OPEN declarers are judged: a closed box's pointer is history, and a
+// Only OPEN declarers are judged: a closed epic's pointer is history, and a
 // target that closes after its declarer did is the ordinary order of events.
 // No cycle rule: the write path refuses the closing edge, and a cycle landing
 // through a merge is walked with a visited set everywhere it is read.
@@ -72,7 +72,7 @@ func epicSuccessorProblems(epics []Epic) []Problem {
 		}
 		if EpicDependsOn(epics, e.ID, e.Successor) {
 			out = append(out, Problem{SevError, "epic-successor-dep", e.ID, fmt.Sprintf(
-				"waits on %s and declares it as the successor — a box cannot open after one that opens after it; drop the dep that leads there (`%s`) or the declaration (`furrow epic set %s --clear-successor`)", e.Successor, EpicRmDepsRemedy(epics, e.ID, e.Successor), e.ID)})
+				"waits on %s and declares it as the successor — an epic cannot open after one that opens after it; drop the dep that leads there (`%s`) or the declaration (`furrow epic set %s --clear-successor`)", e.Successor, EpicRmDepsRemedy(epics, e.ID, e.Successor), e.ID)})
 		}
 		if e.Standing {
 			out = append(out, Problem{SevWarn, "epic-successor-standing", e.ID, fmt.Sprintf(

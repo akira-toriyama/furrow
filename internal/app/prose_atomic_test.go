@@ -86,10 +86,10 @@ func TestDoneManyNoteFailedProseLeavesEveryBodyAndLaneAlone(t *testing.T) {
 
 // An activation whose record cannot be written does not activate: the record
 // is the only place PreviousActiveSuggest and sync's publishedSwitches read,
-// so a box open without one has lost its "previous" for good.
+// so an epic open without one has lost its "previous" for good.
 func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 	a, st := newProseFailApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	st.failBody = true
 	if _, _, _, err := a.EpicActivate(box, "go"); err == nil {
 		t.Fatal("a failed activation record must fail the activation")
@@ -100,7 +100,7 @@ func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.Active {
-		t.Error("the box is active although its activation record was never written")
+		t.Error("the epic is active although its activation record was never written")
 	}
 	body, _ := a.Store.LoadBody(box)
 	if strings.Contains(body, "activated") {

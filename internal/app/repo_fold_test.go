@@ -8,7 +8,7 @@ import (
 
 // A repo name compares case-insensitively everywhere a repo is matched; the
 // active-slot check compared exactly, so `O/R` and `o/r` held two active
-// boxes for one repo — activate accepted the second and next admitted both.
+// epics for one repo — activate accepted the second and next admitted both.
 func TestEpicActivateFoldsRepoCase(t *testing.T) {
 	a := newApp()
 	upper, err := a.EpicAdd("upper", EpicAddOpts{Repos: []string{"O/R"}})

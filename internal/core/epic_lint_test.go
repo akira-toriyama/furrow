@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-// Two active boxes naming one repo in two spellings are one repo twice:
+// Two active epics naming one repo in two spellings are one repo twice:
 // the slot arithmetic folds case, as every repo match does, and the problem
-// names the repo in the smallest spelling the boxes carry, not the fold's.
-// One box listing the same repo in two spellings holds ONE slot.
+// names the repo in the smallest spelling the epics carry, not the fold's.
+// One epic listing the same repo in two spellings holds ONE slot.
 func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 	epics := []Epic{
 		{ID: "e-upper", Title: "u", Active: true, Repos: []string{"O/R"}},
@@ -28,22 +28,22 @@ func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 	one := []Epic{{ID: "e-both", Title: "b", Active: true, Repos: []string{"O/R", "o/r"}}}
 	for _, p := range activeEpicProblems(&Index{}, one, map[string]bool{}) {
 		if p.Code == "epic-multi-active" {
-			t.Errorf("one box naming O/R and o/r: got %+v", p)
+			t.Errorf("one epic naming O/R and o/r: got %+v", p)
 		}
 	}
 }
 
-// The idle-repo direction folds the same way: an active box spelled
+// The idle-repo direction folds the same way: an active epic spelled
 // `Foo-Bar/baz` covers open work spelled `Foo-Bar/baz` (the slot map is keyed
 // folded since #489, and the lookup compared the task's raw spelling against
-// it — t-5h94), and open work in two spellings of one repo with no box is ONE
+// it — t-5h94), and open work in two spellings of one repo with no epic is ONE
 // idle repo, reported in the spelling its tasks carry.
 func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
-	epics := []Epic{{ID: "e-box", Title: "box", Active: true, Repos: []string{"Foo-Bar/baz"}}}
+	epics := []Epic{{ID: "e-epic", Title: "epic", Active: true, Repos: []string{"Foo-Bar/baz"}}}
 	idx := &Index{Tasks: []Task{{ID: "t-1", Lane: "ready", Repos: []string{"Foo-Bar/baz"}}}}
 	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}) {
 		if p.Code == "epic-no-active" {
-			t.Errorf("active box Foo-Bar/baz, open task Foo-Bar/baz: got %+v", p)
+			t.Errorf("active epic Foo-Bar/baz, open task Foo-Bar/baz: got %+v", p)
 		}
 	}
 
@@ -65,16 +65,16 @@ func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 }
 
 // epic-required is the board's to switch on: an open unfiled task on a board
-// with a box is no finding until requireEpic, and even then the rule waits for
-// the first box and exempts a terminal-lane task.
+// with an epic is no finding until requireEpic, and even then the rule waits for
+// the first epic and exempts a terminal-lane task.
 func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 	idx := &Index{Tasks: []Task{
 		{ID: "t-open0", Lane: "ready"},
 		{ID: "t-done0", Lane: "done"},
-		{ID: "t-filed", Lane: "ready", Epic: "e-box"},
+		{ID: "t-filed", Lane: "ready", Epic: "e-epic"},
 	}}
 	terminal := map[string]bool{"done": true}
-	box := []Epic{{ID: "e-box", Title: "b", Active: true}}
+	box := []Epic{{ID: "e-epic", Title: "b", Active: true}}
 	required := func(ps []Problem) []string {
 		var ids []string
 		for _, p := range ps {
@@ -91,7 +91,7 @@ func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 		t.Errorf("off by default: got epic-required on %v", got)
 	}
 	if got := required(EpicProblems(idx, nil, terminal, nil, true)); len(got) != 0 {
-		t.Errorf("a board with no box has nothing to file under: got epic-required on %v", got)
+		t.Errorf("a board with no epic has nothing to file under: got epic-required on %v", got)
 	}
 	if got := required(EpicProblems(idx, box, terminal, nil, true)); len(got) != 1 || got[0] != "t-open0" {
 		t.Errorf("switched on = %v, want only the open unfiled task t-open0", got)

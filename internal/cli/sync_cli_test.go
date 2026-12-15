@@ -63,19 +63,19 @@ func TestRevisitLineRendering(t *testing.T) {
 	if got := revisitLine(app.RevisitSummary{StaleWaiting: 5}, "board"); got != "" {
 		t.Errorf("waiting-only revisitLine = %q, want \"\"", got)
 	}
-	// Box signals get their own line pointing at the read that lists boxes —
+	// Epic signals get their own line pointing at the read that lists epics —
 	// never the task read, which would come back empty (t-3f5t).
 	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1"}, EpicStuck: []string{"e-1", "e-2"}, EpicAllDone: []string{"e-3"}}, "furrow")
 	want = "revisit: 1 stale (furrow) — furrow revisit\nepics: 1 epic-all-done, 2 epic-stuck (furrow) — furrow revisit --epics"
 	if got != want {
-		t.Errorf("revisitLine with boxes = %q, want %q", got, want)
+		t.Errorf("revisitLine with epics = %q, want %q", got, want)
 	}
-	// Only box signals: no task line at all (a `0 stale` nudge would point at
+	// Only epic signals: no task line at all (a `0 stale` nudge would point at
 	// an empty read).
 	got = revisitLine(app.RevisitSummary{EpicDepDone: []string{"e-9"}}, "board")
 	want = "epics: 1 epic-dep-done (board) — furrow revisit --epics"
 	if got != want {
-		t.Errorf("box-only revisitLine = %q, want %q", got, want)
+		t.Errorf("epic-only revisitLine = %q, want %q", got, want)
 	}
 }
 
@@ -222,7 +222,7 @@ func TestSyncRelaysPushHookStderr(t *testing.T) {
 
 	hook := filepath.Join(boardRoot, ".git", "hooks", "pre-push")
 	script := "#!/bin/sh\n" +
-		"echo 'error  epic-required: the new task is filed under no box' >&2\n" +
+		"echo 'error  epic-required: the new task is filed under no epic' >&2\n" +
 		"echo 'escape hatch: git push --no-verify' >&2\n" +
 		"exit 1\n"
 	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {

@@ -148,7 +148,7 @@ func (s *Store) load() (*core.Index, error) {
 	return idx, nil
 }
 
-// cloneEpic is core.CloneTask's box twin (slices + the Meta map).
+// cloneEpic is core.CloneTask's epic twin (slices + the Meta map).
 func cloneEpic(e core.Epic) core.Epic {
 	e.Labels = cloneStrings(e.Labels)
 	e.Repos = cloneStrings(e.Repos)
@@ -257,7 +257,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 }
 
 // LoadEpics returns every epic, sorted by ID — the in-memory twin of listing
-// epics/. An empty store yields nil (a board with no boxes declared).
+// epics/. An empty store yields nil (a board with no epics declared).
 func (s *Store) LoadEpics() ([]core.Epic, error) {
 	if err := s.readable(); err != nil {
 		return nil, err

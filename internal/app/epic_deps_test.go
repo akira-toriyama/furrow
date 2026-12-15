@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// mustEpicDone closes a box, failing the test on error.
+// mustEpicDone closes an epic, failing the test on error.
 func mustEpicDone(t *testing.T, a *App, id string) {
 	t.Helper()
 	if _, _, err := a.EpicDone(id, ""); err != nil {
@@ -17,7 +17,7 @@ func mustEpicDone(t *testing.T, a *App, id string) {
 }
 
 // The write funnel's contract: variadic, all-or-nothing, acyclic, idempotent —
-// the task-side AddDeps contract carried over to boxes.
+// the task-side AddDeps contract carried over to epics.
 func TestEpicAddDeps(t *testing.T) {
 	a := newApp()
 	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
@@ -37,7 +37,7 @@ func TestEpicAddDeps(t *testing.T) {
 
 	// Self and cycle are refused before anything is written.
 	if _, _, err := a.EpicAddDeps(walk, []string{walk}); err == nil {
-		t.Error("a box must not depend on itself")
+		t.Error("an epic must not depend on itself")
 	}
 	if _, _, err := a.EpicAddDeps(moving, []string{walk}); err == nil {
 		t.Error("the closing edge of a cycle must be refused")
@@ -69,13 +69,13 @@ func TestEpicRemoveDeps(t *testing.T) {
 	if _, _, err := a.EpicAddDeps(second, []string{first}); err != nil {
 		t.Fatal(err)
 	}
-	// Removing a box this one does not wait on is a no-op, the rule of every
-	// list (t-h47w); a reference that names no box is still refused.
+	// Removing an epic this one does not wait on is a no-op, the rule of every
+	// list (t-h47w); a reference that names no epic is still refused.
 	if _, after, err := a.EpicRemoveDeps(first, []string{second}); err != nil || len(after.Deps) != 0 {
 		t.Errorf("removing a dep not held should be a no-op, got %v", err)
 	}
 	if _, _, err := a.EpicRemoveDeps(first, []string{"e-nope"}); core.ExitCode(err) != 2 {
-		t.Errorf("a removal that names no box must be exit 2, got %v", err)
+		t.Errorf("a removal that names no epic must be exit 2, got %v", err)
 	}
 	if _, after, err := a.EpicRemoveDeps(second, []string{first}); err != nil {
 		t.Fatalf("remove: %v", err)
@@ -89,14 +89,14 @@ func TestEpicRemoveDeps(t *testing.T) {
 // epic-dep-missing unfixable from the CLI.
 func TestEpicRemoveDepsAcceptsDanglingLiteral(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	dep := mustEpic(t, a, "doomed dep", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, err := a.EpicAddDeps(box, []string{dep}); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate the dangle the way it happens in the wild: the dep's shard is
 	// hand-deleted / lost in a merge. memstore has no delete, so write the
-	// edge onto a box whose dep never existed via the store directly.
+	// edge onto an epic whose dep never existed via the store directly.
 	e, ok, err := a.Store.LoadEpic(box)
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestEpicShowResolvesDepsBothDirections(t *testing.T) {
 		t.Errorf("deps must resolve the closed dep: %+v", res.Deps)
 	}
 	if res.Blocks == nil || len(res.Blocks) != 0 {
-		t.Errorf("a box nothing waits on has blocks [], got %+v", res.Blocks)
+		t.Errorf("an epic nothing waits on has blocks [], got %+v", res.Blocks)
 	}
 	rev, err := a.EpicShow(moving)
 	if err != nil {
@@ -149,14 +149,14 @@ func TestEpicShowResolvesDepsBothDirections(t *testing.T) {
 	}
 }
 
-// Activate on a box with open deps WARNS (returns them) and proceeds — the
+// Activate on an epic with open deps WARNS (returns them) and proceeds — the
 // ratified semantics: the edge is information, furrow never refuses the human's
-// choice of box.
+// choice of epic.
 func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 	a := newApp()
 	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
 	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/other"}})
-	closedDep := mustEpic(t, a, "done box", EpicAddOpts{Repos: []string{"o/r2"}})
+	closedDep := mustEpic(t, a, "done epic", EpicAddOpts{Repos: []string{"o/r2"}})
 	mustEpicDone(t, a, closedDep)
 	if _, _, err := a.EpicAddDeps(furniture, []string{moving, closedDep}); err != nil {
 		t.Fatal(err)
@@ -167,15 +167,15 @@ func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 		t.Fatalf("activate must proceed despite open deps: %v", err)
 	}
 	if !after.Active {
-		t.Error("the box must actually be active")
+		t.Error("the epic must actually be active")
 	}
 	if len(openDeps) != 1 || openDeps[0] != moving {
 		t.Errorf("openDeps must name exactly the still-open dep: %v", openDeps)
 	}
 }
 
-// The box-level revisit signal: a PARKED box whose deps are all closed raises
-// epic-dep-done; the active box and a box with an open dep stay silent.
+// The epic-level revisit signal: a PARKED epic whose deps are all closed raises
+// epic-dep-done; the active epic and an epic with an open dep stay silent.
 func TestRevisitEpicDepDone(t *testing.T) {
 	a := newApp()
 	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
@@ -212,7 +212,7 @@ func TestRevisitEpicDepDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicDepDone) != 0 {
-		t.Errorf("an active box must not be nudged to open: %v", sum.EpicDepDone)
+		t.Errorf("an active epic must not be nudged to open: %v", sum.EpicDepDone)
 	}
 }
 

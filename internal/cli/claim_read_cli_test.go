@@ -9,7 +9,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// claimedBoard is a box with three ready tasks, the middle one claimed by
+// claimedBoard is an epic with three ready tasks, the middle one claimed by
 // thread-7 at a fixed instant; the clock is the test's to move.
 func claimedBoard(t *testing.T) (box, held string, at time.Time) {
 	t.Helper()
@@ -17,7 +17,7 @@ func claimedBoard(t *testing.T) (box, held string, at time.Time) {
 	at = time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	testClock = instantClock{at}
 	t.Cleanup(func() { testClock = nil })
-	mustRun(t, "epic", "add", "box", "-r", "acme/app")
+	mustRun(t, "epic", "add", "epic", "-r", "acme/app")
 	var epics []struct {
 		ID string `json:"id"`
 	}

@@ -41,17 +41,17 @@ type briefView struct {
 	Repo string `json:"repo"`
 	// active_epics is the open+active epic(s) next scopes to ([], never
 	// null); epics_declared tells the two empty cases apart (false = the board
-	// has no boxes and the scope discipline is off; true = empty means nothing
+	// has no epics and the scope discipline is off; true = empty means nothing
 	// active, so next is deliberately empty). Not `active`: that key is an
 	// epic's own bool.
 	Active        []epicView `json:"active_epics"`
 	EpicsDeclared bool       `json:"epics_declared"`
-	// successor_resolved is the plan a closed box left when nothing is active
+	// successor_resolved is the plan a closed epic left when nothing is active
 	// — the declared successor that can simply be activated now, the object
-	// `epic show` and `epic done` carry under the same key; omitted when a box
+	// `epic show` and `epic done` carry under the same key; omitted when an epic
 	// is active or no declaration resolves (app.BriefData.Successor).
 	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved,omitempty"`
-	// pinned_epics is the open pinned box(es) not already in active_epics —
+	// pinned_epics is the open pinned epic(es) not already in active_epics —
 	// the always-visible channels whose tasks lead next (omitted when none).
 	// Only channels with an open member are listed; pinned_quiet counts the
 	// ones hidden because everything inside is closed (the next_total pattern
@@ -75,7 +75,7 @@ type briefView struct {
 	NextHidden []hiddenLaneView `json:"next_hidden,omitempty"`
 	// delegated is every task delegated to this read's repo — worked here,
 	// belonging to another repo — in any open lane (blocked_total's set),
-	// whatever its box ([], never null; empty too on a read of the whole
+	// whatever its epic ([], never null; empty too on a read of the whole
 	// board). next hands out the
 	// actionable ones after the focus; this is the whole list, which neither
 	// -n nor a lane hides.
@@ -101,8 +101,8 @@ type briefDueView struct {
 }
 
 // briefDelegatedView is one delegated row: the ls row (the task with
-// actionable / blocked_by) plus epic_title, the title of the box it is filed
-// under — another repo's box, which no other section of this read names.
+// actionable / blocked_by) plus epic_title, the title of the epic it is filed
+// under — another repo's epic, which no other section of this read names.
 // Omitted for an unfiled task.
 type briefDelegatedView struct {
 	listItemView
@@ -111,7 +111,7 @@ type briefDelegatedView struct {
 
 // briefDueRowView is one due row: the ls row plus outside_next — why `next`
 // cannot hand this task out under the read's scope (`assignee-repo …`,
-// `repo …`, `draft`, `box …`, `unfiled`; see app.BriefData.OutsideNext) — the fact the human
+// `repo …`, `draft`, `epic …`, `unfiled`; see app.BriefData.OutsideNext) — the fact the human
 // band's `outside next:` tag carried alone. Omitted when next can reach it.
 type briefDueRowView struct {
 	listItemView
@@ -279,10 +279,10 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 	// Printed only when there is something to say — an empty band every session
 	// would train the eye to skip the place the dates land.
 	if !b.Due.Empty() {
-		// On a board with boxes the band says it is not scoped to the focus the
+		// On a board with epics the band says it is not scoped to the focus the
 		// next band obeys: a due-today task outside the active epic appears here
 		// and not below, and a drill session read the two bands as one scope
-		// (t-kvsa). A board with no boxes has no focus to differ from.
+		// (t-kvsa). A board with no epics has no focus to differ from.
 		scopeNote := ""
 		if b.EpicsDeclared {
 			scopeNote = ", every epic"
@@ -304,7 +304,7 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 // are handed nothing, and a band that is empty every session trains the eye
 // past it (the due band's rule). ★ marks a row next can hand out now, as in
 // the next band; each row ends with where the task belongs, as a table row
-// tags it, and the box it is filed under in the due band's words, since both
+// tags it, and the epic it is filed under in the due band's words, since both
 // are another repo's.
 func printBriefDelegated(b *app.BriefData, wLane int) {
 	if len(b.Delegated) == 0 {
@@ -322,19 +322,19 @@ func printBriefDelegated(b *app.BriefData, wLane int) {
 		}
 		box := "unfiled"
 		if it.Task.Epic != "" {
-			box = strings.TrimSpace("box " + it.Task.Epic + " " + it.EpicTitle)
+			box = strings.TrimSpace("epic " + it.Task.Epic + " " + it.EpicTitle)
 		}
 		row := fmt.Sprintf("  %s %s  %-*s %s", glyph, it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
 		fmt.Fprintln(out, withTags(row, belongs, box, repeatTag(&it.Task), claimTag(&it.Task)))
 	}
 }
 
-// printBriefEpics is the focus header: which box `next` is scoped to, or the
+// printBriefEpics is the focus header: which epic `next` is scoped to, or the
 // fact that none is, plus the pinned channels riding under it.
 func printBriefEpics(a *app.App, b *app.BriefData) {
-	// The focus header, only on a participating board: which box `next` is
+	// The focus header, only on a participating board: which epic `next` is
 	// scoped to — or the fact that none is, which is WHY next holds no plan
-	// (a pinned box's tasks and the tasks assigned to the repo are all it has).
+	// (a pinned epic's tasks and the tasks assigned to the repo are all it has).
 	if b.EpicsDeclared {
 		switch {
 		case len(b.Active) > 0:
@@ -355,7 +355,7 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			fmt.Fprintln(out, withTags(line, anchorTag(&it.Epic), successorTag(&it.Epic)))
 		}
 		// The pinned channels ride under the focus line: their tasks lead next,
-		// so the header must say which boxes injected them.
+		// so the header must say which epics injected them.
 		for _, it := range b.Pinned {
 			fmt.Fprintln(out, withTags(fmt.Sprintf("epic: 📌 %s  %d/%d  %s", it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title), anchorTag(&it.Epic)))
 		}

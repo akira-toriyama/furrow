@@ -105,10 +105,10 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 		t.Errorf("brief's line names the plan and its declarer:\n%s", human)
 	}
 
-	// Taken: the plan leaves brief the moment a box is active again.
+	// Taken: the plan leaves brief the moment an epic is active again.
 	mustRun(t, "epic", "activate", to)
 	if _, there := keysOf(t, mustRun(t, "--json", "brief"))["successor_resolved"]; there {
-		t.Errorf("a box is active, so brief carries no successor_resolved")
+		t.Errorf("an epic is active, so brief carries no successor_resolved")
 	}
 }
 

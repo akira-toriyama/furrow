@@ -80,7 +80,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 	other := addTask(t, "other", "--lane", "ready")
 	aged := addTask(t, "to archive", "--lane", "done")
 	mustRun(t, "archive", aged, "--yes")
-	epic := addEpic(t, "box")
+	epic := addEpic(t, "epic")
 	file := filepath.Join(t.TempDir(), "file.md")
 	if err := os.WriteFile(file, []byte("## Backlog\n### imported\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -121,8 +121,8 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"edit", id}},
 		{"", []string{"edit", id, "--body", "replaced"}},
 		{"replaced\n", []string{"edit", id, "--body", "-"}},
-		{"", []string{"epic", "add", "another box"}},
-		{"body\n", []string{"epic", "add", "another box", "--body", "-"}},
+		{"", []string{"epic", "add", "another epic"}},
+		{"body\n", []string{"epic", "add", "another epic", "--body", "-"}},
 		{"", []string{"epic", "set", epic, "--goal", "g"}},
 		{"", []string{"epic", "done", epic}},
 		{"", []string{"epic", "rm", epic, "--yes"}},
@@ -146,7 +146,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 
 	readers := [][]string{
 		{"ls"}, {"show", id}, {"next"}, {"brief"}, {"revisit"}, {"search", "target"}, {"stats"},
-		{"board"}, {"lint"}, {"epic", "ls"}, {"epic", "show", epic}, {"epic", "search", "box"},
+		{"board"}, {"lint"}, {"epic", "ls"}, {"epic", "show", epic}, {"epic", "search", "epic"},
 		{"vocab", "error-kinds"}, {"schema", "task"}, {"version"},
 	}
 	for _, args := range readers {
@@ -193,7 +193,7 @@ func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 		{"a title\nanother\n", []string{"add", "--stdin"}},
 		{`{"title":"batched"}` + "\n", []string{"add", "--batch", "-"}},
 		{"a body\n", []string{"add", "with body", "--body", "-"}},
-		{"a box body\n", []string{"epic", "add", "box", "--body", "-"}},
+		{"an epic body\n", []string{"epic", "add", "epic", "--body", "-"}},
 		{"replaced\n", []string{"edit", id, "--body", "-"}},
 		{"SetLane-task: " + id + " done\n", []string{"apply", "--on", "open"}},
 		{"closing word\n", []string{"done", id, "--note", "-"}},

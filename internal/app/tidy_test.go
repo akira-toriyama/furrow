@@ -110,7 +110,7 @@ func TestTidyPreviewAndApply(t *testing.T) {
 // pinned in the store's own test).
 func TestTidyUnknownKeysEpicShard(t *testing.T) {
 	a := newFSApp(t)
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ const pastStamp = "2020-01-02T03:04:05Z"
 var past = time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // archivedBoard retires one task and gives archive/ an epic shard (the v6
-// migration files converted boxes there), with no key planted. It returns the
+// migration files converted epics there), with no key planted. It returns the
 // archived task and epic ids.
 func archivedBoard(t *testing.T, a *App) (taskID, epicID string) {
 	t.Helper()
@@ -178,7 +178,7 @@ func archivedBoard(t *testing.T, a *App) (taskID, epicID string) {
 		t.Fatal(err)
 	}
 	now := a.Clock.Now()
-	e := core.Epic{ID: "e-9zz9z", Title: "v5 box", Created: now, Updated: now, Closed: &now}
+	e := core.Epic{ID: "e-9zz9z", Title: "v5 epic", Created: now, Updated: now, Closed: &now}
 	if err := arc.SaveEpic(&e); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestTidyNeverWritesACleanArchive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		box, err := a.EpicAdd("a box", EpicAddOpts{})
+		box, err := a.EpicAdd("an epic", EpicAddOpts{})
 		if err != nil {
 			t.Fatal(err)
 		}

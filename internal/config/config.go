@@ -53,7 +53,7 @@ type raw struct {
 		IgnoreCodes []string `toml:"ignore_codes"`
 		// StaleInboxDays and EpicRequired are the opt-in checks (0 / false =
 		// off). The board hands each a number or a switch and nothing else: which
-		// lane is intake is [lanes].default and what a box is is furrow's own, so
+		// lane is intake is [lanes].default and what an epic is is furrow's own, so
 		// neither carries a board's vocabulary (core.lintCodes' rule).
 		StaleInboxDays *int  `toml:"stale_inbox_days"`
 		EpicRequired   *bool `toml:"epic_required"`

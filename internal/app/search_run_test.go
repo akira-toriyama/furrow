@@ -378,7 +378,7 @@ func TestSearchRunAllMatchesReportsTheFirstUnreadableBody(t *testing.T) {
 func TestSearchRunEpicsAgreeWithALoneRead(t *testing.T) {
 	a := newApp()
 	for i := range 60 {
-		o := EpicAddOpts{Body: fmt.Sprintf("# box %d\n\nplain\n", i)}
+		o := EpicAddOpts{Body: fmt.Sprintf("# epic %d\n\nplain\n", i)}
 		switch {
 		case i%7 == 0:
 			o.Body += "\n## Log\nan otter came by\n"
@@ -391,7 +391,7 @@ func TestSearchRunEpicsAgreeWithALoneRead(t *testing.T) {
 		if i%3 == 0 {
 			o.Labels = []string{"river"}
 		}
-		mustEpic(t, a, fmt.Sprintf("box %d", i), o)
+		mustEpic(t, a, fmt.Sprintf("epic %d", i), o)
 	}
 	run, err := a.NewSearchRun("otter", false)
 	if err != nil {
@@ -412,7 +412,7 @@ func TestSearchRunEpicsAgreeWithALoneRead(t *testing.T) {
 		{Repo: "me/x"},
 		{Label: "river"},
 		{AllMatches: true},
-		{Epics: []string{"box 14", "box 22"}},
+		{Epics: []string{"epic 14", "epic 22"}},
 	} {
 		lone, err := a.EpicSearch(o, "otter", false)
 		if err != nil {
@@ -429,7 +429,7 @@ func TestSearchRunEpicsAgreeWithALoneRead(t *testing.T) {
 			t.Errorf("CountEpics(%+v) = %d, %v; want %d", o, n, err, len(lone))
 		}
 	}
-	if _, err := run.Epics(EpicSearchOpts{Epics: []string{"no such box"}}); core.AsError(err) == nil || !strings.Contains(err.Error(), "no such box") {
+	if _, err := run.Epics(EpicSearchOpts{Epics: []string{"no such epic"}}); core.AsError(err) == nil || !strings.Contains(err.Error(), "no such epic") {
 		t.Errorf("an unknown -e must fail as on a lone read, got %v", err)
 	}
 }

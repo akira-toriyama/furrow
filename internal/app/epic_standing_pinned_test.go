@@ -16,11 +16,11 @@ func setFlag(t *testing.T, a *App, id string, standing, pinned *bool) {
 }
 
 // The pass-through contract, in all three configurations that matter:
-// a DIFFERENT box active, NOTHING active, and an explicit -e bypass.
+// a DIFFERENT epic active, NOTHING active, and an explicit -e bypass.
 func TestNextPinnedPassesThroughActiveScope(t *testing.T) {
 	a := newApp()
-	focus := mustEpic(t, a, "the focus box", EpicAddOpts{Repos: []string{"o/r"}})
-	mandate := mustEpic(t, a, "mandate box", EpicAddOpts{Repos: []string{"o/r"}})
+	focus := mustEpic(t, a, "the focus epic", EpicAddOpts{Repos: []string{"o/r"}})
+	mandate := mustEpic(t, a, "mandate epic", EpicAddOpts{Repos: []string{"o/r"}})
 	setFlag(t, a, mandate, ptr(true), ptr(true))
 
 	focusTask := mustAddReady(t, a, "focus work", focus)
@@ -34,7 +34,7 @@ func TestNextPinnedPassesThroughActiveScope(t *testing.T) {
 		t.Fatalf("with nothing active only the pinned band may show: got %v", idsOf(got))
 	}
 
-	// A different box active: pinned tasks LEAD, focus follows, unfiled rescues.
+	// A different epic active: pinned tasks LEAD, focus follows, unfiled rescues.
 	mustActivate(t, a, focus)
 	got = mustNext(t, a)
 	if len(got) != 3 || got[0].ID != order || got[1].ID != focusTask || got[2].ID != unfiled {
@@ -56,11 +56,11 @@ func TestNextPinnedPassesThroughActiveScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(scoped) != 1 || scoped[0].ID != focusTask {
-		t.Fatalf("-e must read one box only: got %v", idsOf(scoped))
+		t.Fatalf("-e must read one epic only: got %v", idsOf(scoped))
 	}
 }
 
-// A closed pinned box injects nothing, and a box both pinned and active shows
+// A closed pinned epic injects nothing, and an epic both pinned and active shows
 // its tasks once (in the pinned band).
 func TestNextPinnedEdgeCases(t *testing.T) {
 	a := newApp()
@@ -79,7 +79,7 @@ func TestNextPinnedEdgeCases(t *testing.T) {
 	}
 	got = mustNext(t, a)
 	if len(got) != 0 {
-		t.Fatalf("a closed pinned box must inject nothing: got %v", idsOf(got))
+		t.Fatalf("a closed pinned epic must inject nothing: got %v", idsOf(got))
 	}
 }
 
@@ -99,11 +99,11 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicAllDone) != 0 {
-		t.Errorf("a standing box must not be nagged to close: %v", sum.EpicAllDone)
+		t.Errorf("a standing epic must not be nagged to close: %v", sum.EpicAllDone)
 	}
 
-	// dep-done: a standing box waiting on a closed box is NOT nudged to open.
-	dep := mustEpic(t, a, "gone box", EpicAddOpts{Repos: []string{"o/r2"}})
+	// dep-done: a standing epic waiting on a closed epic is NOT nudged to open.
+	dep := mustEpic(t, a, "gone epic", EpicAddOpts{Repos: []string{"o/r2"}})
 	if _, _, err := a.EpicAddDeps(inbox, []string{dep}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicDepDone) != 0 {
-		t.Errorf("a standing box has no turn to open: %v", sum.EpicDepDone)
+		t.Errorf("a standing epic has no turn to open: %v", sum.EpicDepDone)
 	}
 
 	// stuck is silenced too: deposits sitting non-actionable (an inbox full of
@@ -128,7 +128,7 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sum.EpicStuck) != 0 {
-		t.Errorf("a standing box must not report stuck: %v", sum.EpicStuck)
+		t.Errorf("a standing epic must not report stuck: %v", sum.EpicStuck)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 func TestBriefListsPinnedChannels(t *testing.T) {
 	a := newApp()
 	focus := mustEpic(t, a, "the focus", EpicAddOpts{Repos: []string{"o/r"}})
-	mandate := mustEpic(t, a, "mandate box", EpicAddOpts{Repos: []string{"o/other"}})
+	mandate := mustEpic(t, a, "mandate epic", EpicAddOpts{Repos: []string{"o/other"}})
 	setFlag(t, a, mandate, ptr(true), ptr(true))
 	mustActivate(t, a, focus)
 	mustAddReady(t, a, "an instruction", mandate)
@@ -149,7 +149,7 @@ func TestBriefListsPinnedChannels(t *testing.T) {
 		t.Fatalf("brief must list the pinned channel: %+v", b.Pinned)
 	}
 
-	// A box both pinned and active appears once, as the focus.
+	// An epic both pinned and active appears once, as the focus.
 	setFlag(t, a, focus, nil, ptr(true))
 	b, err = a.Brief(QueryOpts{}, 0, 0)
 	if err != nil {
@@ -157,7 +157,7 @@ func TestBriefListsPinnedChannels(t *testing.T) {
 	}
 	for _, it := range b.Pinned {
 		if it.Epic.ID == focus {
-			t.Errorf("an active box must not repeat in pinned: %+v", b.Pinned)
+			t.Errorf("an active epic must not repeat in pinned: %+v", b.Pinned)
 		}
 	}
 }

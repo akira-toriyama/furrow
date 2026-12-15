@@ -43,8 +43,8 @@ func TestNextEpicScopeTable(t *testing.T) {
 	setup := func(t *testing.T) (a *App, eA, eB, inA, inB, unfiled string) {
 		t.Helper()
 		a = newApp()
-		eA = mustEpic(t, a, "box a", EpicAddOpts{Repos: []string{"o/r"}})
-		eB = mustEpic(t, a, "box b", EpicAddOpts{Repos: []string{"o/r"}})
+		eA = mustEpic(t, a, "epic a", EpicAddOpts{Repos: []string{"o/r"}})
+		eB = mustEpic(t, a, "epic b", EpicAddOpts{Repos: []string{"o/r"}})
 		mustActivate(t, a, eA)
 		// NoEpic: this fixture MEANS "unfiled" — without it the new active-epic
 		// inheritance would file the task under eA and dissolve the partition.
@@ -52,18 +52,18 @@ func TestNextEpicScopeTable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ta, err := a.Add("in box a", AddOpts{Lane: "ready", Epic: eA})
+		ta, err := a.Add("in epic a", AddOpts{Lane: "ready", Epic: eA})
 		if err != nil {
 			t.Fatal(err)
 		}
-		tb, err := a.Add("in box b", AddOpts{Lane: "ready", Epic: eB})
+		tb, err := a.Add("in epic b", AddOpts{Lane: "ready", Epic: eB})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return a, eA, eB, ta.ID, tb.ID, tu.ID
 	}
 
-	t.Run("active box: its tasks lead, the unfiled pile rides behind, the other box is out", func(t *testing.T) {
+	t.Run("active epic: its tasks lead, the unfiled pile rides behind, the other epic is out", func(t *testing.T) {
 		a, _, _, inA, inB, unfiled := setup(t)
 		got, err := a.Next(QueryOpts{})
 		if err != nil {
@@ -86,7 +86,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 		}
 	})
 
-	t.Run("no active box: deliberately empty, never the unfiled pile", func(t *testing.T) {
+	t.Run("no active epic: deliberately empty, never the unfiled pile", func(t *testing.T) {
 		a, eA, _, _, _, _ := setup(t)
 		if _, _, err := a.EpicDeactivate(eA, ""); err != nil {
 			t.Fatal(err)
@@ -96,7 +96,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(got) != 0 {
-			t.Fatalf("next with no active epic = %v, want [] (\"no box open\" must not degrade into \"show me the unfiled pile\")", idsOf(got))
+			t.Fatalf("next with no active epic = %v, want [] (\"no epic open\" must not degrade into \"show me the unfiled pile\")", idsOf(got))
 		}
 	})
 
@@ -111,18 +111,18 @@ func TestNextEpicScopeTable(t *testing.T) {
 		}
 	})
 
-	t.Run("-e names a box strictly: its members only, no unfiled carve-out", func(t *testing.T) {
+	t.Run("-e names an epic strictly: its members only, no unfiled carve-out", func(t *testing.T) {
 		a, _, eB, _, inB, _ := setup(t)
 		got, err := a.Next(QueryOpts{Epic: eB})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !sameIDs(got, []string{inB}) {
-			t.Fatalf("next -e %s = %v, want only %s (explicit -e overrides the active box AND excludes unfiled)", eB, idsOf(got), inB)
+			t.Fatalf("next -e %s = %v, want only %s (explicit -e overrides the active epic AND excludes unfiled)", eB, idsOf(got), inB)
 		}
 	})
 
-	t.Run("a closed active box frees the scope", func(t *testing.T) {
+	t.Run("a closed active epic frees the scope", func(t *testing.T) {
 		// EpicDone clears Active in the same write; the scope must see that, not
 		// the stale flag.
 		a, eA, _, _, _, _ := setup(t)
@@ -134,12 +134,12 @@ func TestNextEpicScopeTable(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(got) != 0 {
-			t.Fatalf("next after closing the active box = %v, want [] until a new box opens", idsOf(got))
+			t.Fatalf("next after closing the active epic = %v, want [] until a new epic opens", idsOf(got))
 		}
 	})
 }
 
-// A board that never declared a box is not participating: `furrow next` behaves
+// A board that never declared an epic is not participating: `furrow next` behaves
 // classically (the same rule lint's epic-required/epic-no-active follow). The
 // alternative — scoping an epic-less board — would make every fresh board's
 // `next` permanently empty until an epic exists.
@@ -166,11 +166,11 @@ func TestNextEpicScopeDisengagedOnEpiclessBoard(t *testing.T) {
 }
 
 // The scope is per REPO: a repo-scoped read sees only the active epic(s) naming
-// that repo, and a board-wide read unions every repo's active box.
+// that repo, and a board-wide read unions every repo's active epic.
 func TestNextEpicScopePerRepo(t *testing.T) {
 	a := newApp()
-	eR := mustEpic(t, a, "box for r", EpicAddOpts{Repos: []string{"o/r"}})
-	eS := mustEpic(t, a, "box for s", EpicAddOpts{Repos: []string{"o/s"}})
+	eR := mustEpic(t, a, "epic for r", EpicAddOpts{Repos: []string{"o/r"}})
+	eS := mustEpic(t, a, "epic for s", EpicAddOpts{Repos: []string{"o/s"}})
 	mustActivate(t, a, eR)
 	mustActivate(t, a, eS)
 	tr, err := a.Add("r task", AddOpts{Lane: "ready", Epic: eR, Repos: []string{"o/r"}})
@@ -182,7 +182,7 @@ func TestNextEpicScopePerRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Repo-scoped: only that repo's active box (its other-repo sibling is out of
+	// Repo-scoped: only that repo's active epic (its other-repo sibling is out of
 	// scope by the repo filter anyway; the point is the ACTIVE SET is narrowed,
 	// so the read is not emptied by "two actives exist board-wide").
 	got, err := a.Next(QueryOpts{Repo: "o/r"})
@@ -193,14 +193,14 @@ func TestNextEpicScopePerRepo(t *testing.T) {
 		t.Fatalf("next -r o/r = %v, want [%s]", idsOf(got), tr.ID)
 	}
 
-	// Board-wide: both repos' active boxes, unioned — a cross-repo listing has
+	// Board-wide: both repos' active epics, unioned — a cross-repo listing has
 	// no single focus to pick, and erroring would make `--all-repos` useless.
 	got, err = a.Next(QueryOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !sameIDs(got, []string{tr.ID, ts.ID}) {
-		t.Fatalf("board-wide next = %v, want both active boxes' tasks", idsOf(got))
+		t.Fatalf("board-wide next = %v, want both active epics' tasks", idsOf(got))
 	}
 
 	scope, err := a.NextScope(QueryOpts{ScopeRepo: "o/s"})
@@ -213,12 +213,12 @@ func TestNextEpicScopePerRepo(t *testing.T) {
 }
 
 // The explicit -e filter is match()'s, not just Next's: every filtering read
-// (ls and friends) narrows to the named box, strictly. This is also the
+// (ls and friends) narrows to the named epic, strictly. This is also the
 // predicate `epic show` uses to list members — before it existed, EpicShow's
 // ListItems(QueryOpts{Epic: id}) matched the WHOLE BOARD.
 func TestListEpicFilterIsStrict(t *testing.T) {
 	a := newApp()
-	eA := mustEpic(t, a, "box a", EpicAddOpts{Repos: []string{"o/r"}})
+	eA := mustEpic(t, a, "epic a", EpicAddOpts{Repos: []string{"o/r"}})
 	inA, err := a.Add("member", AddOpts{Epic: eA})
 	if err != nil {
 		t.Fatal(err)

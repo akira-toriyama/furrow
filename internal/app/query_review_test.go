@@ -41,11 +41,11 @@ func TestQueryOrdinalCommaIsOR(t *testing.T) {
 
 // `is:unfiled` selects the tasks with no epic — the epic-required lint state,
 // made queryable so a backfill sweep is one read rather than diffing two lists.
-// It replaces v5's is:stuck/is:container, which described a box; a box is no
+// It replaces v5's is:stuck/is:container, which described an epic; an epic is no
 // longer a task, so a TASK-level flag about it cannot exist.
 func TestQueryIsUnfiled(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "a box", EpicAddOpts{})
+	box := mustEpic(t, a, "an epic", EpicAddOpts{})
 	if _, err := a.Add("filed", AddOpts{Epic: box}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,13 +127,13 @@ func TestQueryIsUnlanedMatchesLintUnknownLane(t *testing.T) {
 	}
 }
 
-// epic:<ref> selects a box's members, the ref resolved exactly as -e resolves
-// it (t-5mcm): an unknown box is exit 2 epic-not-found with the box ids as
+// epic:<ref> selects an epic's members, the ref resolved exactly as -e resolves
+// it (t-5mcm): an unknown epic is exit 2 epic-not-found with the epic ids as
 // candidates, never 0 rows — the dangling pointer a SHARD may carry stays
 // lint's (epic-missing) to report, a ref a QUERY names must resolve.
 func TestQueryEpicQualifier(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "a box", EpicAddOpts{})
+	box := mustEpic(t, a, "an epic", EpicAddOpts{})
 	if _, err := a.Add("filed", AddOpts{Epic: box}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,8 @@ func TestQueryEpicQualifier(t *testing.T) {
 	if got := qTitles(t, a, "epic:"+box); !slices.Equal(got, []string{"filed"}) {
 		t.Errorf("epic:%s = %v, want [filed]", box, got)
 	}
-	if got := qTitles(t, a, "epic:'a box'"); !slices.Equal(got, []string{"filed"}) {
-		t.Errorf("epic:'a box' (title substring, as -e) = %v, want [filed]", got)
+	if got := qTitles(t, a, "epic:'an epic'"); !slices.Equal(got, []string{"filed"}) {
+		t.Errorf("epic:'an epic' (title substring, as -e) = %v, want [filed]", got)
 	}
 	if e := qErr(t, a, "epic:e-ghost"); e.Code != core.CodeValidation || e.Kind != core.KindEpicNotFound || !slices.Contains(e.Candidates, box) {
 		t.Errorf("epic:e-ghost = exit %d kind %q candidates %v, want exit 2 epic-not-found naming %s", e.Code, e.Kind, e.Candidates, box)

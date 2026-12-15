@@ -153,7 +153,7 @@ type Store interface {
 	// per-epic twin of loading a task shard.
 	LoadEpic(id string) (e *Epic, ok bool, err error)
 	// LoadEpics returns every epic, sorted by ID. A board with no epics/ dir
-	// yields nil, not an error — a board that has never declared a box is a
+	// yields nil, not an error — a board that has never declared an epic is a
 	// legitimate state, not a broken one.
 	LoadEpics() ([]Epic, error)
 	// SaveEpic writes one epic shard (via core.MarshalEpic), atomically and only
@@ -164,8 +164,8 @@ type Store interface {
 	// DeleteEpic removes one epic shard (epics/<id>.json). Absent is not an
 	// error (mirrors DeleteBody), so a re-run after a partial `furrow epic rm`
 	// is idempotent. Gated like every write. It deletes the SHARD only: the
-	// box's body and any member's `epic` field are the app's to settle first —
-	// a store cannot know what still points at the box.
+	// epic's body and any member's `epic` field are the app's to settle first —
+	// a store cannot know what still points at the epic.
 	DeleteEpic(id string) error
 	// ListEpicIDs returns the filename stems of epics/<id>.json — the epics/
 	// twin of ListTaskIDs. No lint compares them with the ids the shards carry

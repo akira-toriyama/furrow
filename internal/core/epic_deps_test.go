@@ -8,7 +8,7 @@ import (
 
 func depTestEpic(id string, deps ...string) Epic {
 	now := time.Date(2026, 7, 30, 1, 2, 3, 0, time.UTC)
-	return Epic{ID: id, Title: "box " + id, Repos: []string{"o/r"},
+	return Epic{ID: id, Title: "epic " + id, Repos: []string{"o/r"},
 		Created: now, Updated: now, Deps: deps}
 }
 
@@ -65,7 +65,7 @@ func TestEpicDepProblems(t *testing.T) {
 			if p.Code == "epic-dep-cycle" {
 				found = true
 				if !strings.Contains(p.Msg, "e-a") || !strings.Contains(p.Msg, "e-b") {
-					t.Errorf("the cycle message must name every box in it: %q", p.Msg)
+					t.Errorf("the cycle message must name every epic in it: %q", p.Msg)
 				}
 			}
 		}
@@ -74,7 +74,7 @@ func TestEpicDepProblems(t *testing.T) {
 		}
 	})
 
-	t.Run("an active epic waiting on an open box warns", func(t *testing.T) {
+	t.Run("an active epic waiting on an open epic warns", func(t *testing.T) {
 		waiting := depTestEpic("e-a", "e-open", "e-done")
 		waiting.Active = true
 		epics := []Epic{waiting, depTestEpic("e-open"), closedDepTestEpic("e-done")}
@@ -86,7 +86,7 @@ func TestEpicDepProblems(t *testing.T) {
 			}
 		}
 		if warn == nil {
-			t.Fatalf("want epic-dep-open for the active waiting box, got %v", ps)
+			t.Fatalf("want epic-dep-open for the active waiting epic, got %v", ps)
 		}
 		if warn.Severity != SevWarn || warn.ID != "e-a" {
 			t.Errorf("epic-dep-open must be a warn on the active epic, got %+v", warn)
@@ -96,7 +96,7 @@ func TestEpicDepProblems(t *testing.T) {
 		}
 	})
 
-	t.Run("a parked epic waiting on an open box says nothing", func(t *testing.T) {
+	t.Run("a parked epic waiting on an open epic says nothing", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-open"), depTestEpic("e-open")}
 		for _, p := range EpicProblems(idx, epics, terminal, nil, false) {
 			if p.Code == "epic-dep-open" {

@@ -41,7 +41,7 @@ func rowOf(t *testing.T, a *App, id string) EpicItem {
 	return EpicItem{}
 }
 
-// A box next reads whose open work is done but whose remaining member is
+// An epic next reads whose open work is done but whose remaining member is
 // parked with a due still ahead is WAITING, not stuck: revisit stays quiet, and
 // epic ls/show say until when and on whose account.
 func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
@@ -58,11 +58,11 @@ func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 	park(t, a, later, "2026-12-01")
 
 	if done, stuck := boxSignals(t, a); len(done)+len(stuck) != 0 {
-		t.Errorf("a waiting box must raise neither signal: all_done=%v stuck=%v", done, stuck)
+		t.Errorf("a waiting epic must raise neither signal: all_done=%v stuck=%v", done, stuck)
 	}
 	row := rowOf(t, a, box)
 	if row.Stuck {
-		t.Errorf("a waiting box must not carry the stuck flag: %+v", row)
+		t.Errorf("a waiting epic must not carry the stuck flag: %+v", row)
 	}
 	if row.Waiting == nil || row.Waiting.Task != watch {
 		t.Fatalf("epic ls must name the EARLIEST parked due's carrier, got %+v", row.Waiting)
@@ -79,7 +79,7 @@ func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 		t.Errorf("epic show must carry the same state, got %+v", d.Waiting)
 	}
 
-	// Once the date has passed the wait is over and the box is stuck: what is
+	// Once the date has passed the wait is over and the epic is stuck: what is
 	// left is parked, not done, so "consider closing" would still be false.
 	a.Clock = &fixedClock{t: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
 	if done, stuck := boxSignals(t, a); len(done) != 0 || len(stuck) != 1 || stuck[0] != box {
@@ -90,9 +90,9 @@ func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 	}
 }
 
-// The states that must NOT count as waiting, each in a box next reads: a
+// The states that must NOT count as waiting, each in an epic next reads: a
 // parked member with no due (nobody can say what it waits for), a due in a
-// [due].ignore_lanes lane, and a box that still has open work. All three are
+// [due].ignore_lanes lane, and an epic that still has open work. All three are
 // stuck.
 func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 	a := newApp()
@@ -119,7 +119,7 @@ func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 	}
 	want := map[string]bool{dateless: true, iced: true, busy: true}
 	if len(stuck) != 3 || !want[stuck[0]] || !want[stuck[1]] || !want[stuck[2]] {
-		t.Errorf("stuck = %v, want the dateless, the iced and the busy box", stuck)
+		t.Errorf("stuck = %v, want the dateless, the iced and the busy epic", stuck)
 	}
 	for _, id := range []string{dateless, iced, busy} {
 		row := rowOf(t, a, id)
@@ -132,8 +132,8 @@ func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 	}
 }
 
-// standing stays exempt on its own terms: a waiting standing box is silent
-// for both reasons, and reports its wait like any other box.
+// standing stays exempt on its own terms: a waiting standing epic is silent
+// for both reasons, and reports its wait like any other epic.
 func TestWaitingStandingBoxStaysQuiet(t *testing.T) {
 	a := newApp()
 	inbox := mustEpic(t, a, "mandate", EpicAddOpts{Repos: []string{"o/r"}})

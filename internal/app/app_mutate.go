@@ -286,7 +286,7 @@ func shardChanged(t *core.Task, before []byte) (bool, error) {
 	return !bytes.Equal(before, after), nil
 }
 
-// stampEpicIfChanged is stampIfChanged's box twin, over an epic's shard bytes.
+// stampEpicIfChanged is stampIfChanged's epic twin, over an epic's shard bytes.
 func (a *App) stampEpicIfChanged(e *core.Epic, before []byte) error {
 	after, err := core.MarshalEpic(e)
 	if err != nil {

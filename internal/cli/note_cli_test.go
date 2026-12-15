@@ -62,13 +62,13 @@ func TestCLINoteErrors(t *testing.T) {
 	}
 }
 
-// One command, either entity: an `e-` id routes to the box, whose body lives in
+// One command, either entity: an `e-` id routes to the epic, whose body lives in
 // the SAME bodies/ dir, and whose shard is the one that stamps updated. The
 // envelope keeps the task path's shape (`appended` beside {before,after,changed})
 // so a caller reads one thing whichever id it passed.
 func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
 
 	out, code := run(t, "--json", "note", epic, "方針: pinned に寄せる。")
 	if code != 0 {
@@ -80,7 +80,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 		After    struct {
 			ID      string `json:"id"`
 			Updated string `json:"updated"`
-			// A box has no lane/priority: the epic envelope, not the task one.
+			// An epic has no lane/priority: the epic envelope, not the task one.
 			Goal string `json:"goal"`
 		} `json:"after"`
 	}
@@ -105,7 +105,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("note on epic (human) exit = %d:\n%s", code, out)
 	}
-	if want := "noted " + epic + "  a box\n"; out != want {
+	if want := "noted " + epic + "  an epic\n"; out != want {
 		t.Errorf("human line = %q, want %q", out, want)
 	}
 
@@ -115,7 +115,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	}
 
 	body := readBody(t, epic)
-	want := "# a box\n\n方針: pinned に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
+	want := "# an epic\n\n方針: pinned に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
 	if body != want {
 		t.Errorf("body =\n%q\nwant\n%q", body, want)
 	}
@@ -123,19 +123,19 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 
 func TestCLINoteOnEpicErrors(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
 
 	if _, code := run(t, "note", epic, "   "); code != 2 {
 		t.Errorf("empty note want exit 2, got %d", code)
 	}
-	// An unknown BOX is the epic resolver's exit 2 + candidates, not the task
+	// An unknown EPIC is the epic resolver's exit 2 + candidates, not the task
 	// path's exit 1 — the divergence the command's help documents.
 	fe, _ := runErr(t, "note", "e-nope0", "x")
 	if fe == nil || int(fe.Code) != 2 {
-		t.Fatalf("unknown box want exit 2, got %v", fe)
+		t.Fatalf("unknown epic want exit 2, got %v", fe)
 	}
 	if len(fe.Candidates) == 0 {
-		t.Errorf("unknown box should carry candidates: %+v", fe)
+		t.Errorf("unknown epic should carry candidates: %+v", fe)
 	}
 	// A ref naming NOTHING in either store falls to the side its shape suggests:
 	// no epic prefix, so the task path's exit 1.
@@ -147,7 +147,7 @@ func TestCLINoteOnEpicErrors(t *testing.T) {
 // Routing is by MEMBERSHIP, not by the id's prefix. The regression: [ids]
 // accepts an epic_prefix that extends the task prefix, and ids are prefix +
 // random base32, so on such a board some real TASK ids are shaped like epic
-// ids. A prefix guess sent those to the box path and `furrow note` stopped
+// ids. A prefix guess sent those to the epic path and `furrow note` stopped
 // working on an ordinary task.
 func TestCLINoteRoutesByMembershipNotPrefix(t *testing.T) {
 	dir := t.TempDir()
@@ -183,7 +183,7 @@ func TestCLINoteRoutesByMembershipNotPrefix(t *testing.T) {
 	}
 	out, code := run(t, "note", overlapping, "progress")
 	if code != 0 {
-		t.Fatalf("note on the task %s exit = %d (a real task must never route to the box path):\n%s", overlapping, code, out)
+		t.Fatalf("note on the task %s exit = %d (a real task must never route to the epic path):\n%s", overlapping, code, out)
 	}
 	if !strings.Contains(readBody(t, overlapping), "progress") {
 		t.Errorf("the note did not land in %s's body", overlapping)

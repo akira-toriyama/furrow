@@ -75,11 +75,11 @@ func TestStderrLinesCarryAPrefix(t *testing.T) {
 }
 
 // Blank values are refused on every list, in the app: a blank checklist item,
-// `epic set --rm-label ""`, and a blank box repo (which read as repo-unknown).
+// `epic set --rm-label ""`, and a blank epic repo (which read as repo-unknown).
 func TestBlankListValuesAreRefusedEverywhere(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "x")
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	// "" is dropped by the flag parser (the CLI names the empty flag), " " reaches
 	// the app (which names the blank value); both are exit 2 naming the flag.
 	for _, args := range [][]string{

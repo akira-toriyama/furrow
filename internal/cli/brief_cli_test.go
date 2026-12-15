@@ -183,8 +183,8 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 	if !b.EpicsDeclared || len(b.Active) != 1 || !strings.HasPrefix(b.Active[0].ID, "e-") {
 		t.Fatalf("active/epics_declared = %+v, want the one active epic", b)
 	}
-	// The open task is unfiled, which is no error until the board requires a
-	// box; once it does, the lint ride-along must surface epic-required — the
+	// The open task is unfiled, which is no error until the board requires an
+	// epic; once it does, the lint ride-along must surface epic-required — the
 	// state a session must fix.
 	if b.Lint != nil {
 		t.Errorf("an unfiled task is not a lint error on the shipped config, got %+v\n%s", b.Lint, out)
@@ -288,7 +288,7 @@ func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 	if box.Active {
 		t.Fatalf("this test needs an epic that is open and not active, got %+v", box)
 	}
-	addTask(t, "member of the waiting box", "--lane", "ready", "-r", "o/r", "-e", box.ID)
+	addTask(t, "member of the waiting epic", "--lane", "ready", "-r", "o/r", "-e", box.ID)
 	addTask(t, "on its own", "--lane", "ready", "-r", "o/r", "--unfiled")
 
 	testClock = shiftedClock{400 * 24 * time.Hour}

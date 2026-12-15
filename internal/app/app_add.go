@@ -57,18 +57,18 @@ type AddOpts struct {
 	// (full owner/repo, or a short name naming exactly one repo in the board's
 	// universe — see resolveRepoIn).
 	Repos []string
-	// Epic is the box to file this task under: an epic REFERENCE (id, unique id
+	// Epic is the epic to file this task under: an epic REFERENCE (id, unique id
 	// prefix, or unique title substring), resolved by Add through ResolveEpic so a
 	// typo is exit 2 with candidates rather than a task filed under nothing.
 	// Resolution lives here, not in the CLI, so every front-end gets the same
 	// spelling rules. "" INHERITS the board scope's single active epic when there
 	// is exactly one (see inheritableEpic) — the epic mirror of placeAdd's
 	// scope repo — and otherwise leaves the task unfiled (legal at add time, an error
-	// in `furrow lint` while the task is open once the board has boxes).
+	// in `furrow lint` while the task is open once the board has epics).
 	Epic string
 	// NoEpic suppresses the active-epic inheritance (the CLI's `--unfiled`):
 	// the task is created unfiled even when the scope has exactly one
-	// active box.
+	// active epic.
 	NoEpic bool
 	Deps   []string
 	Refs   []string
@@ -76,8 +76,8 @@ type AddOpts struct {
 	// Repeat is the raw `--repeat` spelling (see recur.Compile), anchored to
 	// this task's own Due — which is therefore required alongside it.
 	Repeat string
-	// Follows is the raw `--follows` reference: the box whose day this task's due
-	// follows, resolved by resolveAnchorRef (the box exists and carries a day,
+	// Follows is the raw `--follows` reference: the epic whose day this task's due
+	// follows, resolved by resolveAnchorRef (the epic exists and carries a day,
 	// the day judged after the spec's missing due and repeat rule). It needs a
 	// Due and refuses Repeat, exactly as `set --follows` does.
 	Follows string
@@ -170,7 +170,7 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 }
 
 // inheritableEpic returns the id of the ONE active epic visible in the board
-// scope, or "" — the box a plain `add` files new work under (the epic mirror of
+// scope, or "" — the epic a plain `add` files new work under (the epic mirror of
 // placeAdd's scope repo: a capture during a declared focus defaults to
 // that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
 // is the rule: zero actives means no focus to inherit, and two or more (a
@@ -183,7 +183,7 @@ func (a *App) inheritableEpic() string {
 	if a.AutoFilter {
 		scope = a.DefaultRepo
 	}
-	// The boxes alone decide (open, active, in scope — EpicList's own filter
+	// The epics alone decide (open, active, in scope — EpicList's own filter
 	// minus the member stats): going through EpicList read the task index a
 	// second time on every add.
 	epics, err := a.Store.LoadEpics()

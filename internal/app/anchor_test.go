@@ -10,8 +10,8 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// anchorFixture is the reschedule drill in miniature on a JST board: a box
-// with a day, a follower in it and one in another box, a fixed date with no
+// anchorFixture is the reschedule drill in miniature on a JST board: an epic
+// with a day, a follower in it and one in another epic, a fixed date with no
 // pointer, and a done follower. now is a weekday well before every due.
 func anchorFixture(t *testing.T) (a *App, clk *fixedClock, epic string, follower, cross, fixed, done *core.Task) {
 	t.Helper()
@@ -38,7 +38,7 @@ func dueOf(t *testing.T, a *App, id string) time.Time {
 }
 
 // A first set moves nothing; a move shifts every open follower by the day
-// delta with its wall clock kept, across boxes, and stamps only them; the
+// delta with its wall clock kept, across epics, and stamps only them; the
 // fixed date and the done follower stay; the same day again is a no-op that
 // leaves `updated` alone; the plan the preview computes is the plan the write
 // applies.
@@ -76,7 +76,7 @@ func TestEpicSetAnchorMove(t *testing.T) {
 		t.Errorf("follower due = %s, want %s (wall clock kept)", got.In(jst), want)
 	}
 	if got, want := dueOf(t, a, cross.ID), time.Date(2026, 11, 21, 23, 59, 59, 0, jst); !got.Equal(want) {
-		t.Errorf("cross-box follower due = %s, want %s", got.In(jst), want)
+		t.Errorf("cross-epic follower due = %s, want %s", got.In(jst), want)
 	}
 	for _, tk := range []*core.Task{fixed, done} {
 		if got := dueOf(t, a, tk.ID); !got.Equal(before[tk.ID]) {
@@ -108,7 +108,7 @@ func TestEpicSetAnchorMove(t *testing.T) {
 	}
 }
 
-// A first set on a box with followers already pointing at it (a cleared and
+// A first set on an epic with followers already pointing at it (a cleared and
 // re-set day) declares the dues as they are; a clear discloses the followers
 // and lint names them; a hand-edited follower the move cannot shift refuses
 // the whole move up front with every id in details.
@@ -127,7 +127,7 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 		t.Errorf("anchor-unset findings = %+v (the done follower is exempt)", got)
 	}
 	if _, _, _, err := a.Set(cross.ID, SetOpts{Follows: ptr(epic)}); err == nil {
-		t.Error("a task cannot follow a box that has no day")
+		t.Error("a task cannot follow an epic that has no day")
 	}
 	_, _, plan, err = a.EpicSet(epic, EpicSetOpts{Anchor: ptr("2026-12-05")})
 	if err != nil || plan.From != "" || len(plan.Moves) != 0 {
@@ -137,7 +137,7 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 		t.Error("a first set moved a follower")
 	}
 	if ps, _ = a.Lint(); len(problemsWithCode(ps, "anchor-unset")) != 0 {
-		t.Error("anchor-unset should clear once the box has a day again")
+		t.Error("anchor-unset should clear once the epic has a day again")
 	}
 
 	// A hand-edited follower: a rule planted beside the pointer.
@@ -173,7 +173,7 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 }
 
 // The task side: the pointer needs a due (this write's counts), refuses a
-// rule, resolves the box strictly with the day-shaped hint, goes with the due
+// rule, resolves the epic strictly with the day-shaped hint, goes with the due
 // on --clear-due, and the batch names every offender before writing anything.
 func TestSetAnchorInvariants(t *testing.T) {
 	a, _, epic, follower, _, fixed, _ := anchorFixture(t)
@@ -215,10 +215,10 @@ func TestSetAnchorInvariants(t *testing.T) {
 	}
 	_, _, _, err = a.Set(fixed.ID, SetOpts{Follows: ptr("2026-11-28"), ClearRepeat: true})
 	if err == nil || !strings.Contains(err.Error(), "furrow epic set <epic> --anchor 2026-11-28") {
-		t.Errorf("a day where the box goes: %v", err)
+		t.Errorf("a day where the epic goes: %v", err)
 	}
-	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr("no-such-box"), ClearRepeat: true}); err == nil {
-		t.Error("an unknown box must be refused")
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr("no-such-epic"), ClearRepeat: true}); err == nil {
+		t.Error("an unknown epic must be refused")
 	}
 
 	cleared, _, _, err := a.Set(follower.ID, SetOpts{ClearDue: true})
@@ -351,7 +351,7 @@ func TestRemoveEpicSeversFollowers(t *testing.T) {
 	}
 }
 
-// show resolves the pointer to the box, its title and its day.
+// show resolves the pointer to the epic, its title and its day.
 func TestShowResolvesAnchor(t *testing.T) {
 	a, _, epic, follower, _, _, _ := anchorFixture(t)
 	entries, _, err := a.ShowBatch([]string{follower.ID}, false)

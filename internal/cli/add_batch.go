@@ -123,7 +123,7 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 	// Only the lines that named no epic of their own inherited the active one;
 	// a line with an explicit epic is exactly the `-e` case and must not be
 	// disclosed as inherited (a batch of 100 filed lines used to print the
-	// note, naming the last line's box as "the active epic").
+	// note, naming the last line's epic as "the active epic").
 	var inherited []core.Task
 	for i := range created {
 		if specs[i].Epic == "" && !specs[i].NoEpic {
@@ -184,13 +184,13 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		if strings.TrimSpace(l.Title) == "" {
 			return nil, core.Validationf("", "--batch line %d: title is required", lineNo)
 		}
-		// The line's box follows the flags' grammar: an empty epic is never
-		// the spelling of "none", and a line names a box or no box, not both.
+		// The line's epic follows the flags' grammar: an empty epic is never
+		// the spelling of "none", and a line names an epic or no epic, not both.
 		switch {
 		case l.Epic != nil && strings.TrimSpace(*l.Epic) == "":
 			return nil, core.Validationf("", "--batch line %d: \"epic\" is empty; name the epic, or write \"unfiled\": true to create the task in none", lineNo)
 		case l.Epic != nil && l.Unfiled != nil && *l.Unfiled:
-			return nil, core.Validationf("", "--batch line %d: \"epic\" and \"unfiled\": true say two different things about the task's box; write one", lineNo)
+			return nil, core.Validationf("", "--batch line %d: \"epic\" and \"unfiled\": true say two different things about the task's epic; write one", lineNo)
 		}
 		// A scalar the line names replaces the shared flag's, so an empty one
 		// would be a clear by another spelling: the flags refuse it, and so
@@ -215,7 +215,7 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 }
 
 // merge lays the line's fields over the shared flags: a present scalar
-// replaces, a list unions (flag values first). The box is one choice with two
+// replaces, a list unions (flag values first). The epic is one choice with two
 // spellings, so either on the line replaces whichever the flags gave: a
 // line's `epic` files it there under a shared --unfiled, and a line's
 // `"unfiled": true` leaves it in none under a shared -e.

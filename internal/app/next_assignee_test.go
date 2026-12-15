@@ -8,7 +8,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// assigneeBoard is two repos with one active box each. o/home owns the work
+// assigneeBoard is two repos with one active epic each. o/home owns the work
 // and o/worker is handed some of it. The tasks are added so that canonical
 // order alone would put the unfiled and the handed task ahead of o/worker's
 // focus — the bands, not insertion order, decide the result.
@@ -16,7 +16,7 @@ type assigneeBoard struct {
 	a            *App
 	homeBox      string // active for o/home
 	workerBox    string // active for o/worker
-	unfiled      string // o/worker, no box
+	unfiled      string // o/worker, no epic
 	handed       string // o/home's, in homeBox, assignee o/worker (delegated)
 	narrowed     string // o/home + o/worker, in homeBox, assignee o/worker
 	workerFocus  string // o/worker, in workerBox
@@ -95,7 +95,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("no active box here: the handed tasks alone, never the unfiled pile", func(t *testing.T) {
+	t.Run("no active epic here: the handed tasks alone, never the unfiled pile", func(t *testing.T) {
 		b := newAssigneeBoard(t)
 		if _, _, err := b.a.EpicDeactivate(b.workerBox, ""); err != nil {
 			t.Fatal(err)
@@ -106,7 +106,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("the box a handed task is filed under need not be active", func(t *testing.T) {
+	t.Run("the epic a handed task is filed under need not be active", func(t *testing.T) {
 		b := newAssigneeBoard(t)
 		if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
 			t.Fatal(err)
@@ -119,7 +119,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("a handed task filed under this repo's focus stays in the focus band", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		// Filed under o/worker's own active box, the handed task is the plan's:
+		// Filed under o/worker's own active epic, the handed task is the plan's:
 		// canonical order inside the focus puts it ahead of the later task.
 		if _, _, _, err := b.a.Set(b.handed, SetOpts{Epic: strp(b.workerBox)}); err != nil {
 			t.Fatal(err)
@@ -130,7 +130,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("a pinned box leads the handed tasks too", func(t *testing.T) {
+	t.Run("a pinned epic leads the handed tasks too", func(t *testing.T) {
 		b := newAssigneeBoard(t)
 		on := true
 		pinned := mustEpic(t, b.a, "channel", EpicAddOpts{Repos: []string{"o/worker"}})
@@ -160,11 +160,11 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("a read of the whole board keeps every task once, under the epic scope", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		// A handed task in a box nobody opened: its assignee's read passes it
+		// A handed task in an epic nobody opened: its assignee's read passes it
 		// through the epic scope; a read of the whole board is nobody's
 		// checkout, so the scope holds.
 		idle := mustEpic(t, b.a, "not started", EpicAddOpts{Repos: []string{"o/home"}})
-		waitingForGo := mustAdd(t, b.a, "handed, box not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
+		waitingForGo := mustAdd(t, b.a, "handed, epic not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
 		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
-			t.Fatalf("next over the whole board = %v, want %v (%s is outside every active box)", got, want, waitingForGo)
+			t.Fatalf("next over the whole board = %v, want %v (%s is outside every active epic)", got, want, waitingForGo)
 		}
 	})
 }
@@ -207,12 +207,12 @@ func TestNextWorkedElsewhereCountsWhatTheAssigneeRuleLeftOut(t *testing.T) {
 	if got := count(QueryOpts{}); got != 0 {
 		t.Errorf("worked elsewhere over the whole board = %d, want 0 (the rule narrows no such read)", got)
 	}
-	// With the box closed to next, the epic scope is what keeps them out.
+	// With the epic closed to next, the epic scope is what keeps them out.
 	if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(QueryOpts{ScopeRepo: "o/home"}); got != 0 {
-		t.Errorf("worked elsewhere with the box inactive = %d, want 0", got)
+		t.Errorf("worked elsewhere with the epic inactive = %d, want 0", got)
 	}
 }
 
@@ -237,8 +237,8 @@ func TestListKeepsReadingReposUnderAnAssignee(t *testing.T) {
 }
 
 // brief's delegated band is every task this checkout works for another repo
-// in an open lane, whatever its box and whatever next's cap — each with the
-// title of the box it is filed under. A parked one (a terminal lane) is out,
+// in an open lane, whatever its epic and whatever next's cap — each with the
+// title of the epic it is filed under. A parked one (a terminal lane) is out,
 // as it is out of blocked_total.
 func TestBriefListsTheDelegatedTasks(t *testing.T) {
 	b := newAssigneeBoard(t)
@@ -258,7 +258,7 @@ func TestBriefListsTheDelegatedTasks(t *testing.T) {
 	}
 	for _, it := range worker.Delegated {
 		if it.EpicTitle != "home plan" {
-			t.Errorf("delegated %s: epic title %q, want the box's %q", it.Task.ID, it.EpicTitle, "home plan")
+			t.Errorf("delegated %s: epic title %q, want the epic's %q", it.Task.ID, it.EpicTitle, "home plan")
 		}
 	}
 	if worker.Delegated[0].Actionable || !worker.Delegated[1].Actionable {
@@ -330,7 +330,7 @@ func TestBriefBlockedReadsTheAssigneeRepo(t *testing.T) {
 
 // outsideNext names the scope that keeps a task out of next. For a task
 // another repo works that is its assignee repo, whatever its own repos say;
-// in the assignee's read nothing keeps it out, though its box is not active
+// in the assignee's read nothing keeps it out, though its epic is not active
 // there.
 func TestOutsideNextNamesTheAssigneeRepo(t *testing.T) {
 	b := newAssigneeBoard(t)

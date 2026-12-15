@@ -123,7 +123,7 @@ func TestLintFlagsBlankListEntry(t *testing.T) {
 // front-ends and tests that build the options themselves.
 func TestAnEmptyScalarIsNeverAClear(t *testing.T) {
 	a := newApp()
-	box, err := a.EpicAdd("box", EpicAddOpts{Goal: "ship it"})
+	box, err := a.EpicAdd("epic", EpicAddOpts{Goal: "ship it"})
 	if err != nil {
 		t.Fatal(err)
 	}

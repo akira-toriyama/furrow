@@ -25,7 +25,7 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, err := a.EpicAdd("a box", EpicAddOpts{})
+	box, err := a.EpicAdd("an epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

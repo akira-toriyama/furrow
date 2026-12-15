@@ -144,10 +144,10 @@ func AnchorProblems(idx *Index, epics []Epic, doneLane string) []Problem {
 		switch {
 		case !ok:
 			out = append(out, Problem{SevError, "anchor-missing", t.ID, fmt.Sprintf(
-				"follows epic %q, which does not exist — point it at a box (`furrow set %s --follows <epic>`) or drop it (`--clear-follows`)", t.Follows, t.ID)})
+				"follows epic %q, which does not exist — point it at an epic (`furrow set %s --follows <epic>`) or drop it (`--clear-follows`)", t.Follows, t.ID)})
 		case e.Anchor == "":
 			out = append(out, Problem{SevWarn, "anchor-unset", t.ID, fmt.Sprintf(
-				"follows epic %s, which has no anchor — give the box its day (`furrow epic set %s --anchor <%s>`) or drop the pointer (`furrow set %s --clear-follows`)", t.Follows, t.Follows, AnchorSpelling, t.ID)})
+				"follows epic %s, which has no anchor — give the epic its day (`furrow epic set %s --anchor <%s>`) or drop the pointer (`furrow set %s --clear-follows`)", t.Follows, t.Follows, AnchorSpelling, t.ID)})
 		}
 		if t.Due == nil {
 			out = append(out, Problem{SevWarn, "anchor-undated", t.ID, fmt.Sprintf(

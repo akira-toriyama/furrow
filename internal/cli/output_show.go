@@ -201,12 +201,12 @@ func dueDetail(a *app.App, t *core.Task) string {
 }
 
 // epicDetailLine renders the `epic:` value: the membership id followed by the
-// box's title, so reading one task no longer means a second `epic show` to learn
-// which box "e-k3m9" is (t-3acv; six drill runs and an independent refutation
-// agent each stopped at the bare id). A CLOSED box is annotated, an open one is
+// epic's title, so reading one task no longer means a second `epic show` to learn
+// which epic "e-k3m9" is (t-3acv; six drill runs and an independent refutation
+// agent each stopped at the bare id). A CLOSED epic is annotated, an open one is
 // not — the dueDetail rule: spend the width on the abnormal state, since an open
-// box is what every filed task is supposed to have. ref is nil when the
-// membership names no box at all; the bare id is then the honest rendering, and
+// epic is what every filed task is supposed to have. ref is nil when the
+// membership names no epic at all; the bare id is then the honest rendering, and
 // lint's epic-missing is what calls it a defect.
 func epicDetailLine(id string, ref *app.EpicRef) string {
 	if ref == nil || ref.Title == "" {
@@ -219,18 +219,18 @@ func epicDetailLine(id string, ref *app.EpicRef) string {
 	return line
 }
 
-// anchorDetailLine renders the `follows:` value: the box the due follows, its
+// anchorDetailLine renders the `follows:` value: the epic the due follows, its
 // title, its day, and the due as a D-N count against that day — the
 // derivation furrow never stores, computed here from due − anchor in the
-// board's calendar. ref is nil when the pointer names no box (the bare id,
-// lint's anchor-missing) and Date is "" when the box has no day (anchor-unset).
+// board's calendar. ref is nil when the pointer names no epic (the bare id,
+// lint's anchor-missing) and Date is "" when the epic has no day (anchor-unset).
 func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 	if ref == nil {
 		return t.Follows
 	}
 	line := epicDetailLine(t.Follows, &ref.EpicRef)
 	if ref.Date == "" {
-		return line + "  (no day set on the box)"
+		return line + "  (no day set on the epic)"
 	}
 	line += "  " + ref.Date
 	if t.Due != nil {
@@ -309,8 +309,8 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	if len(t.Refs) > 0 {
 		fmt.Fprintf(out, "refs:     %s\n", strings.Join(t.Refs, ", "))
 	}
-	// The tally leads the items: "which of twelve boxes are ticked" is what a
-	// closer asks, and counting boxes by eye is where three drill sessions on
+	// The tally leads the items: "which of twelve epics are ticked" is what a
+	// closer asks, and counting epics by eye is where three drill sessions on
 	// a hundred-task board stopped (t-c7kw). JSON carries the items; the
 	// count is derived, never stored.
 	if n := len(t.Checklist); n > 0 {

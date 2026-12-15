@@ -297,7 +297,7 @@ func TestBulkAddAndEpicAddResolveTheBody(t *testing.T) {
 		{name: "--stdin with --body-file", stdin: "one\ntwo\n", args: []string{"add", "--stdin", "--body-file", path}, n: 2},
 		{name: "--batch file with --body -", stdin: content, args: []string{"add", "--batch", batch, "--body", "-"}, n: 2},
 		{name: "--batch file with --body-file", args: []string{"add", "--batch", batch, "--body-file", path}, n: 2},
-		{name: "epic add with --body -", stdin: content, args: []string{"epic", "add", "box", "--body", "-"}, n: 1},
+		{name: "epic add with --body -", stdin: content, args: []string{"epic", "add", "epic", "--body", "-"}, n: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			initStore(t)

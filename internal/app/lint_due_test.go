@@ -97,7 +97,7 @@ func TestLintDueRespectsConfiguredIgnoreLanes(t *testing.T) {
 	}
 }
 
-// The board-wide claim: no epic scope. A dated task filed under a box nobody
+// The board-wide claim: no epic scope. A dated task filed under an epic nobody
 // activated — the case the field exists for — must still be found.
 func TestLintDueIgnoresEpicScope(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
@@ -132,7 +132,7 @@ func TestLintDueIgnoresEpicScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	if over := problemsWithCode(ps, "due-overdue"); len(over) != 1 || over[0].ID != parked.ID {
-		t.Errorf("due-overdue = %+v, want %s (a box nobody activated)", over, parked.ID)
+		t.Errorf("due-overdue = %+v, want %s (an epic nobody activated)", over, parked.ID)
 	}
 }
 

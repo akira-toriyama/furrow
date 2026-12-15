@@ -68,8 +68,8 @@ type assetPlan struct {
 }
 
 // planAssets reads the source once. leaving is the id set of every entity the
-// operation takes out of src (tasks, or a box); remaining is the id set of
-// every entity still filed there afterwards (the other tasks and every box, or
+// operation takes out of src (tasks, or an epic); remaining is the id set of
+// every entity still filed there afterwards (the other tasks and every epic, or
 // on the archive side its own). A body in neither set — an orphan body — still
 // holds what it references: nothing furrow removes is ever what some prose in
 // the store is showing.
@@ -449,7 +449,7 @@ func reapAssets(src assetSide, p *assetPlan) ([]string, []KeptAsset, error) {
 }
 
 // remainingIDs is the id set of every entity still in the store after ids
-// leave: the index's other tasks plus every box (a box owns nothing today —
+// leave: the index's other tasks plus every epic (an epic owns nothing today —
 // attach takes a task id — but a hand-placed "e-…-" file is its to hold).
 func remainingIDs(idx *core.Index, epics []core.Epic, leaving map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(idx.Tasks)+len(epics))

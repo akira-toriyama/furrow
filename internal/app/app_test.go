@@ -128,12 +128,12 @@ func TestAddManyMatchesSingleAdd(t *testing.T) {
 // TestAddManyCarriesAndResolvesEpic guards the `epic` field across the same
 // bulk-vs-single parity the --type field needed: `add --stdin -e <ref>` must
 // RESOLVE the reference exactly as single Add does (storing the raw ref would
-// file the task under a box that does not exist, visible only to lint), an
+// file the task under an epic that does not exist, visible only to lint), an
 // epic-less spec must stay epic-less, and an unknown epic must fail the whole
 // batch up front rather than being silently created.
 func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "the travel box", EpicAddOpts{})
+	box := mustEpic(t, a, "the travel epic", EpicAddOpts{})
 
 	created, err := a.AddMany([]AddSpec{
 		// Deliberately a TITLE SUBSTRING, not the id: that is what makes this a
@@ -159,7 +159,7 @@ func TestAddManyCarriesAndResolvesEpic(t *testing.T) {
 		t.Errorf("persisted epic diverges from a read: got %q, want %q", got.Epic, box)
 	}
 	// An unknown epic fails the whole batch up front (exit 2), like single Add.
-	if _, err := a.AddMany([]AddSpec{{Title: "bad", AddOpts: AddOpts{Epic: "no-such-box"}}}, "--stdin"); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := a.AddMany([]AddSpec{{Title: "bad", AddOpts: AddOpts{Epic: "no-such-epic"}}}, "--stdin"); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("AddMany with an unknown epic should be a validation error, got %v", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestAddRejectsDanglingDepAndEpic(t *testing.T) {
 		t.Errorf("add with a non-existent epic should be a validation error, got %v", err)
 	}
 	base, _ := a.Add("base", AddOpts{})
-	box := mustEpic(t, a, "a box", EpicAddOpts{})
+	box := mustEpic(t, a, "an epic", EpicAddOpts{})
 	if _, err := a.Add("member", AddOpts{Deps: []string{base.ID}, Epic: box}); err != nil {
 		t.Errorf("add with an existing dep/epic should succeed, got %v", err)
 	}

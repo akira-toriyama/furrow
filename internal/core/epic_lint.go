@@ -24,11 +24,11 @@ import (
 //   - epic-dep-missing / epic-dep-cycle (error), epic-dep-open (warn) — the
 //     epic dep graph rules (epic_deps.go)
 //   - epic-successor-missing / epic-successor-dep (error),
-//     epic-successor-closed / epic-successor-standing (warn) — an open box's
+//     epic-successor-closed / epic-successor-standing (warn) — an open epic's
 //     declared successor (epic_successor.go)
 //
 // terminal is the configured terminal-lane set: a done or parked task predating
-// the box it would have belonged to is not a defect, so those are exempt from
+// the epic it would have belonged to is not a defect, so those are exempt from
 // epic-required. epicIDPattern may be nil (skip the shape check). requireEpic is
 // the board's [lint].epic_required switch.
 func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
@@ -51,11 +51,11 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPatt
 
 	// epic-required is the board's to switch on ([lint].epic_required), because
 	// nothing in furrow breaks on an unfiled task: `next` hands one out beside
-	// the active box's members, and `-q no:epic` lists them. Until v11 it fired
-	// on every board with a box, on the claim that an unfiled task is invisible
+	// the active epic's members, and `-q no:epic` lists them. Until v11 it fired
+	// on every board with an epic, on the claim that an unfiled task is invisible
 	// to next's epic scope — which the scope's own rule (EpicScope.admits in
 	// internal/app) contradicts. Switched on, it still waits for the board's
-	// first box: with none there is nothing to file a task under.
+	// first epic: with none there is nothing to file a task under.
 	out = append(out, epicMembershipProblems(idx, byID, terminal, requireEpic && len(epics) > 0)...)
 	out = append(out, activeEpicProblems(idx, epics, terminal)...)
 	out = append(out, epicDepProblems(epics)...)
@@ -66,13 +66,13 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPatt
 }
 
 // epicMembershipProblems covers the task->epic edge: unfiled, dangling, and
-// filed-under-a-closed-box.
+// filed-under-a-closed-epic.
 func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[string]bool, requireMembership bool) []Problem {
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if terminal[t.Lane] {
-			continue // a finished task predating its box is not a defect
+			continue // a finished task predating its epic is not a defect
 		}
 		if t.Epic == "" {
 			// An ERROR, not a warn, because the board that switched it on did so
@@ -90,7 +90,7 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			continue
 		}
 		if !e.IsOpen() {
-			// Warn, not error: closing a box ahead of its tail is untidy, not broken,
+			// Warn, not error: closing an epic ahead of its tail is untidy, not broken,
 			// and the data is intact. It clears when the task closes, moves to a
 			// terminal lane, is re-filed, or the epic is reopened.
 			out = append(out, Problem{SevWarn, "epic-closed", t.ID, fmt.Sprintf(
@@ -114,7 +114,7 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 	// A repo name compares case-insensitively, as every match of one does
 	// (anyRepoMatch), so both maps below are keyed by fold(r). #489 folded the
 	// slot map alone and the idle lookup joined it by the task's raw spelling,
-	// so a box spelled Foo-Bar/baz covered no open work spelled the same way
+	// so an epic spelled Foo-Bar/baz covered no open work spelled the same way
 	// (t-5h94). A problem names the repo in the smallest spelling the live
 	// entities carry, never the fold's: the fold is a key, not a name.
 	spelling := map[string]string{} // fold(r) -> the spelling to report
@@ -126,7 +126,7 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 		return k
 	}
 
-	// fold(repo) -> the open+active epics naming it, each once: a box listing
+	// fold(repo) -> the open+active epics naming it, each once: an epic listing
 	// one repo in two spellings holds one slot, not two.
 	activeByRepo := map[string][]string{}
 	for i := range epics {
@@ -154,12 +154,12 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 			len(ids), repo, strings.Join(ids, ", "))})
 	}
 
-	// The other direction: a repo carrying open work with no box open. furrow
+	// The other direction: a repo carrying open work with no epic open. furrow
 	// deliberately does not pick the next epic when one is closed — choosing is the
 	// judgement call — so this warning is what does the nagging until a human does.
 	//
 	// It stays quiet on a board that has declared no epics at all: nagging a
-	// board to activate one of the zero boxes it has is noise, and a warning
+	// board to activate one of the zero epics it has is noise, and a warning
 	// that fires on every clean board is one the reader stops reading.
 	if len(epics) == 0 {
 		return out

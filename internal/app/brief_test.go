@@ -113,7 +113,7 @@ func TestBriefHonorsTheRepoScope(t *testing.T) {
 // The epic header: EpicsDeclared distinguishes a non-participating board from
 // one where nothing is active, Active carries the scoped focus with its
 // roll-up, and the lint ride-along surfaces the epic-required errors a board
-// that requires a box ([lint].epic_required) now has.
+// that requires an epic ([lint].epic_required) now has.
 func TestBriefCarriesTheEpicHeaderAndLintRideAlong(t *testing.T) {
 	a, ids := briefBoard(t)
 	a.Cfg.LintEpicRequired = true
@@ -149,7 +149,7 @@ func TestBriefCarriesTheEpicHeaderAndLintRideAlong(t *testing.T) {
 		t.Fatalf("Brief: %v", err)
 	}
 	if !b.EpicsDeclared {
-		t.Error("EpicsDeclared must be true once a box exists")
+		t.Error("EpicsDeclared must be true once an epic exists")
 	}
 	if len(b.Active) != 1 || b.Active[0].Epic.ID != e.ID {
 		t.Fatalf("Active = %+v, want the one activated epic", b.Active)
@@ -164,7 +164,7 @@ func TestBriefCarriesTheEpicHeaderAndLintRideAlong(t *testing.T) {
 
 // TestBriefCollapsesQuietPinnedChannels: the pinned band lists only channels
 // with an OPEN member; the empty ones — a mandate inbox's healthy state —
-// collapse to PinnedQuiet, so a fleet of standing boxes is one count line, not
+// collapse to PinnedQuiet, so a fleet of standing epics is one count line, not
 // a band of inert headers, and nothing is hidden silently.
 func TestBriefCollapsesQuietPinnedChannels(t *testing.T) {
 	a, ids := briefBoard(t)
@@ -197,7 +197,7 @@ func TestBriefCollapsesQuietPinnedChannels(t *testing.T) {
 		t.Fatalf("Pinned = %+v, want only the channel with an open member", b.Pinned)
 	}
 	if b.PinnedQuiet != 1 {
-		t.Errorf("PinnedQuiet = %d, want 1 (the empty box, counted not listed)", b.PinnedQuiet)
+		t.Errorf("PinnedQuiet = %d, want 1 (the empty epic, counted not listed)", b.PinnedQuiet)
 	}
 
 	if _, err := a.Done(ids["ready-a"]); err != nil {

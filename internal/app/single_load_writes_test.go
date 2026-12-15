@@ -48,12 +48,12 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 	}
 }
 
-// A batch `set -e` resolved the box once per task; it resolves once per
-// write, and EpicActivate judges and writes on one read of the boxes (three
+// A batch `set -e` resolved the epic once per task; it resolves once per
+// write, and EpicActivate judges and writes on one read of the epics (three
 // reads used to put the slot check and the write on different snapshots).
 func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 	a, spy := spyApp(t)
-	box, err := a.EpicAdd("box", EpicAddOpts{Repos: []string{"me/x"}})
+	box, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"me/x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,14 +71,14 @@ func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if spy.epicLoads > 2 { // validateSetOpts resolves once, resolveEpicOpt once
-		t.Errorf("set -e over 3 ids read the boxes %d times; want at most 2, never per task", spy.epicLoads)
+		t.Errorf("set -e over 3 ids read the epics %d times; want at most 2, never per task", spy.epicLoads)
 	}
 	spy.epicLoads = 0
 	if _, _, _, err := a.EpicActivate(box.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if spy.epicLoads != 1 {
-		t.Errorf("epic activate read the boxes %d times; want 1", spy.epicLoads)
+		t.Errorf("epic activate read the epics %d times; want 1", spy.epicLoads)
 	}
 }
 

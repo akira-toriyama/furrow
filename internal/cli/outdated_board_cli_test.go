@@ -104,7 +104,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"tidy":      {{"", []string{"tidy"}}, {"", []string{"tidy", "--unknown-keys"}}},
 		"epic": {
 			{"", []string{"epic", "ls"}}, {"", []string{"epic", "show", epic}}, {"", []string{"epic", "search", "frozen"}},
-			{"", []string{"epic", "add", "box"}},
+			{"", []string{"epic", "add", "epic"}},
 			{"", []string{"epic", "set", epic, "--title", "x"}}, {"", []string{"epic", "activate", epic}},
 			{"", []string{"epic", "deactivate", epic}}, {"", []string{"epic", "done", epic}},
 			{"", []string{"epic", "reopen", epic}}, {"", []string{"epic", "rm", epic}},
@@ -331,7 +331,7 @@ func TestTheOldStatusSpellingsAreRefused(t *testing.T) {
 	}
 }
 
-// A task's pointer at the box whose day its due follows is `follows`, with no
+// A task's pointer at the epic whose day its due follows is `follows`, with no
 // alias for the name it had on a v12 board (`anchor`): the flags, the query
 // words and the batch field are unknown under the old name, and the answers
 // name the new one. The epic's own `anchor` (the day) is untouched.
@@ -381,14 +381,14 @@ func TestTheOldTaskAnchorSpellingsAreRefused(t *testing.T) {
 	if show := mustRun(t, "show", id, "--no-body"); !strings.Contains(show, "follows:  "+box) || strings.Contains(show, "anchor:") {
 		t.Errorf("show prints the pointer as `follows:`:\n%s", show)
 	}
-	// The box keeps its word: the day is the epic's `anchor`, set by --anchor.
+	// The epic keeps its word: the day is the epic's `anchor`, set by --anchor.
 	if show := mustRun(t, "epic", "show", box, "--no-body"); !strings.Contains(show, "anchor:   2026-11-21") {
-		t.Errorf("epic show lost the box's anchor:\n%s", show)
+		t.Errorf("epic show lost the epic's anchor:\n%s", show)
 	}
 }
 
 // The reschedule survives the upgrade: followers a v12 furrow wrote (`anchor`
-// on the task) are the same followers afterwards, and moving the box's day
+// on the task) are the same followers afterwards, and moving the epic's day
 // moves exactly them. The v12 board here is this binary's own board with the
 // two task keys v13 renamed spelled the old way, so the upgrade must also give
 // back the bytes it started from.
@@ -451,20 +451,20 @@ func TestUpgradeKeepsTheFollowersOfAV12Board(t *testing.T) {
 }
 
 // The return suggestion survives the upgrade: the activation record a v12
-// furrow kept as a line in each box's body is the box's `activated`
-// afterwards, so `epic done` names the same previous box. The v12 board here
+// furrow kept as a line in each epic's body is the epic's `activated`
+// afterwards, so `epic done` names the same previous epic. The v12 board here
 // is this binary's own board with the key v13 added taken out again — every
 // stamp is a whole minute, as a body line's is — so the upgrade must also
 // give back the bytes it started from.
 //
 // After it no body is read. This is the measure the change was made for:
-// replace the bodies whole, type an activation line by hand into a box that
+// replace the bodies whole, type an activation line by hand into an epic that
 // was never activated, and the answer does not move.
 func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
 	initStore(t)
 	dir := os.Getenv(app.EnvDir)
-	ea := addEpic(t, "box a", "-r", "me/r1")
-	eb := addEpic(t, "box b", "-r", "me/r1")
+	ea := addEpic(t, "epic a", "-r", "me/r1")
+	eb := addEpic(t, "epic b", "-r", "me/r1")
 	never := addEpic(t, "never opened", "-r", "me/r1")
 	clockAt(t, 8)
 	mustRun(t, "epic", "activate", ea)
@@ -498,7 +498,7 @@ func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
 		t.Fatalf("the v12 board must be refused before the upgrade, got %+v", fe)
 	}
 
-	// The preview counts the two boxes it will write, and writes nothing.
+	// The preview counts the two epics it will write, and writes nothing.
 	var rep struct {
 		Stores []struct {
 			EpicsRewritten int `json:"epics_rewritten"`
@@ -506,7 +506,7 @@ func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
 	}
 	v12 := boardBytes(t, dir)
 	if out := mustRun(t, "--json", "upgrade"); json.Unmarshal([]byte(out), &rep) != nil || len(rep.Stores) != 1 || rep.Stores[0].EpicsRewritten != 2 {
-		t.Fatalf("upgrade preview should count the 2 boxes whose record it carries over:\n%s", out)
+		t.Fatalf("upgrade preview should count the 2 epics whose record it carries over:\n%s", out)
 	}
 	if got := boardBytes(t, dir); got != v12 {
 		t.Fatal("the upgrade preview wrote the board")

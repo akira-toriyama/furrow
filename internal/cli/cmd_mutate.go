@@ -216,7 +216,7 @@ func readTextArg(cmd *cobra.Command, s string) (string, error) {
 }
 
 // addNoteFlag registers --note: the word a transition carries into the body
-// it moves (a close, a lane move, a box's switch). ONE name for it — `epic
+// it moves (a close, a lane move, an epic's switch). ONE name for it — `epic
 // activate` called it --reason (t-dv7h) — and one input rule, noteFlagText's.
 // usage says what the note records on this command.
 func addNoteFlag(cmd *cobra.Command, p *string, usage string) {
@@ -315,11 +315,11 @@ func newDoneCmd() *cobra.Command {
 			"it, so exactly one live task carries a series and re-closing (or reopen\n" +
 			"then close) mints nothing; `furrow show <closed-id>` names the occurrence\n" +
 			"it was handed on to. The occurrence is born in the default lane with\n" +
-			"the body and checklist copied (boxes unchecked, the body as it stood before\n" +
+			"the body and checklist copied (epics unchecked, the body as it stood before\n" +
 			"this close's --note) under a `previous: [[id]]` line, inheriting everything\n" +
 			"but what the close settled (closed), what the rule computes\n" +
 			"(due), this run's deps and its position — the epic included, whatever\n" +
-			"state that box is in. Its due is the first occurrence after what the close\n" +
+			"state that epic is in. Its due is the first occurrence after what the close\n" +
 			"SETTLES: for a bare-date series the whole board-calendar day of the later\n" +
 			"of now and the due, for a timed one the later of the two as instants — so\n" +
 			"an on-time or early close advances one step, a snoozed one never hands the\n" +
@@ -550,11 +550,11 @@ func newNoteCmd() *cobra.Command {
 			"rest of the body is kept byte-for-byte; `--json` then carries `prepended`\n" +
 			"instead of `appended`.\n\n" +
 			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so a\n" +
-			"box's progress record is the same operation on the same file, and only the\n" +
+			"epic's progress record is the same operation on the same file, and only the\n" +
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
 			"prefix: a ref naming a real task is always the task, else a ref the epic\n" +
 			"store resolves (exact id, unique id prefix, unique title substring — every\n" +
-			"other epic reference's contract) is that box. A ref that resolves to neither\n" +
+			"other epic reference's contract) is that epic. A ref that resolves to neither\n" +
 			"fails on the side its prefix suggests: an unknown `e-` id is exit 2 with\n" +
 			"candidates, an unknown task id exit 1.",
 		Example: "  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +

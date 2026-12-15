@@ -11,29 +11,29 @@ import (
 func epicRefBoard(t *testing.T) (boxOne, boxTwo, task string) {
 	t.Helper()
 	initStore(t)
-	boxOne = addEpicWithAnchor(t, "box one", "")
-	boxTwo = addEpicWithAnchor(t, "box two", "")
+	boxOne = addEpicWithAnchor(t, "epic one", "")
+	boxTwo = addEpicWithAnchor(t, "epic two", "")
 	task = addTask(t, "member", "-e", boxOne)
 	return
 }
 
-// A task read handed a box ref fails as `epic show` would: an ambiguous title
+// A task read handed an epic ref fails as `epic show` would: an ambiguous title
 // is epic-ambiguous with the candidates (it used to fold into "1 of 1 ids not
-// found", exit 1, candidates lost); an epic-shaped id naming no box is
-// epic-not-found at exit 2 like every other reader; a LIVE box's id says it is
-// a box and points at `epic show`; a task miss stays not-found exit 1.
+// found", exit 1, candidates lost); an epic-shaped id naming no epic is
+// epic-not-found at exit 2 like every other reader; a LIVE epic's id says it is
+// an epic and points at `epic show`; a task miss stays not-found exit 1.
 func TestShowReportsABoxRefAsTheBoxResolutionWould(t *testing.T) {
 	boxOne, boxTwo, _ := epicRefBoard(t)
-	fe, _ := runErr(t, "show", "box")
+	fe, _ := runErr(t, "show", "epic")
 	if fe == nil || fe.Kind != core.KindEpicAmbiguous || fe.Code != core.CodeValidation || !slices.Contains(fe.Candidates, boxOne) || !slices.Contains(fe.Candidates, boxTwo) {
-		t.Errorf("show <ambiguous title> = %+v; want epic-ambiguous exit 2 naming both boxes", fe)
+		t.Errorf("show <ambiguous title> = %+v; want epic-ambiguous exit 2 naming both epics", fe)
 	}
 	fe, _ = runErr(t, "show", "e-nope0")
 	if fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation {
 		t.Errorf("show e-nope0 = %+v; want epic-not-found exit 2", fe)
 	}
 	if out, code := run(t, "--json", "show", boxOne, "--no-body"); code != 0 || !strings.Contains(out, boxOne) {
-		t.Errorf("show <box id> still reads the box: %d\n%s", code, out)
+		t.Errorf("show <epic id> still reads the epic: %d\n%s", code, out)
 	}
 	fe, _ = runErr(t, "show", "t-nope0")
 	if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound {
@@ -42,7 +42,7 @@ func TestShowReportsABoxRefAsTheBoxResolutionWould(t *testing.T) {
 }
 
 // One kind, one exit code: epic-not-found is exit 2 on every command that
-// resolves a box ref (show used to say exit 1 for the same kind).
+// resolves an epic ref (show used to say exit 1 for the same kind).
 func TestEpicNotFoundExitsTheSameEverywhere(t *testing.T) {
 	_, _, task := epicRefBoard(t)
 	for _, args := range [][]string{
@@ -92,11 +92,11 @@ func TestLsPositionalNamesTheFlag(t *testing.T) {
 // `epic add <task> <epic>` in either order points at the exact `set -e`
 // call, by resolution: the reversed spelling used to propose `set <epic> -e
 // <task>`, and ids that did not exist got a call too. A title spelling of the
-// box resolves as well.
+// epic resolves as well.
 func TestEpicAddRedirectResolvesEitherOrder(t *testing.T) {
 	boxOne, _, task := epicRefBoard(t)
 	want := "furrow set " + task + " -e " + boxOne
-	for _, args := range [][]string{{task, boxOne}, {boxOne, task}, {"box one", task}} {
+	for _, args := range [][]string{{task, boxOne}, {boxOne, task}, {"epic one", task}} {
 		fe, _ := runErr(t, append([]string{"epic", "add"}, args...)...)
 		if fe == nil || fe.Code != core.CodeValidation || !slices.Equal(fe.Candidates, []string{want}) {
 			t.Errorf("epic add %v = %+v; want candidates [%s]", args, fe, want)

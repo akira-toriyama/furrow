@@ -11,7 +11,7 @@ import (
 // way, so the filters are unaffected.
 func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	terminal := map[string]bool{"done": true, "icebox": true}
-	epics := []Epic{{ID: "e-1", Title: "box", Repos: []string{"me/x"}}}
+	epics := []Epic{{ID: "e-1", Title: "epic", Repos: []string{"me/x"}}}
 
 	noActive := func(ps []Problem) []Problem {
 		var out []Problem
@@ -56,7 +56,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 
 	// A repo with an ACTIVE epic is not idle: only the uncovered ones fold.
 	epics = []Epic{
-		{ID: "e-1", Title: "box", Repos: []string{"me/a"}, Active: true},
+		{ID: "e-1", Title: "epic", Repos: []string{"me/a"}, Active: true},
 	}
 	got = noActive(EpicProblems(idx, epics, terminal, nil, false))
 	if len(got) != 1 || got[0].ID != "board" || strings.Contains(got[0].Msg, "me/a,") {

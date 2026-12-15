@@ -9,14 +9,14 @@ import (
 )
 
 // t-5r9g: `epic add <epic> <task>` is the other first-time mistake (the agent
-// means "put this task into that box"). The usage error must say which
+// means "put this task into that epic"). The usage error must say which
 // command does that, and when the arguments look like ids it names the exact
 // call in candidates. A multi-word unquoted title gets the quoting hint and no
 // candidate.
 func TestEpicAddWithIDsPointsAtSetEpic(t *testing.T) {
 	initStore(t)
 	task := addTask(t, "a task")
-	box := addEpic(t, "a box")
+	box := addEpic(t, "an epic")
 
 	fe, _ := runErr(t, "epic", "add", box, task)
 	if fe == nil || fe.Code != core.CodeValidation {

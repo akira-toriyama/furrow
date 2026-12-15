@@ -18,7 +18,7 @@ import (
 // under test did not write them.
 const preV7EpicShard = `{
   "id": "e-0007",
-  "title": "an old box",
+  "title": "an old epic",
   "goal": "",
   "active": false,
   "labels": [
@@ -103,8 +103,8 @@ func missingKeys(t *testing.T, path string, required []string) []string {
 func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
-	fresh := addEpic(t, "a box written today")
-	stampedBox := addEpic(t, "a box stamped once")
+	fresh := addEpic(t, "an epic written today")
+	stampedBox := addEpic(t, "an epic stamped once")
 	stamped := addTask(t, "reviewed once")
 	never := addTask(t, "never reviewed")
 	done := addTask(t, "to be archived", "--lane", "done")
@@ -164,8 +164,8 @@ func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 		if len(rep.Stores) != 2 {
 			t.Fatalf("%s: want the hot store and archive/, got %+v", label, rep.Stores)
 		}
-		// The hot store: one old epic and the stamped box, a task's stamp and
-		// that box's (the null is no stamp), two repos/ files. archive/: one
+		// The hot store: one old epic and the stamped epic, a task's stamp and
+		// that epic's (the null is no stamp), two repos/ files. archive/: one
 		// old epic, one task stamp, no repos/.
 		for i, want := range [][3]int{{2, 2, 2}, {1, 1, 0}} {
 			s := rep.Stores[i]

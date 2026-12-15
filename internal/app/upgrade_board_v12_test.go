@@ -198,7 +198,7 @@ func (s *failingEpicStore) SaveEpic(e *core.Epic) error {
 }
 
 // An upgrade whose write fails part-way must not leave the store declaring
-// v13: the next run skips a store that does, and the boxes it had not reached
+// v13: the next run skips a store that does, and the epics it had not reached
 // would stay without their `activated` with nothing to say so — no code reads
 // the body it comes from once the board is v13. The store is declared v12
 // again, the error says to run the upgrade again, and that run ends on the

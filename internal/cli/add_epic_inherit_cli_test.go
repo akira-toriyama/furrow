@@ -14,8 +14,8 @@ import (
 // titles from the command's input stream.
 func TestCLIAddInheritsActiveEpic(t *testing.T) {
 	initStore(t)
-	// A box with a repo (activate requires one), then activate it.
-	out, code := run(t, "--json", "epic", "add", "focus box", "--repo", "o/r")
+	// An epic with a repo (activate requires one), then activate it.
+	out, code := run(t, "--json", "epic", "add", "focus epic", "--repo", "o/r")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}

@@ -118,20 +118,20 @@ func TestCLIAddBatchFromFileHumanTable(t *testing.T) {
 // inherited, so the note must name only the lines that carried no epic — and
 // stay silent when every line filed itself. Caught rebuilding
 // furrow-usage-example: 100 lines, each with an epic, printed "filed under
-// active epic <last line's box> (inherited)".
+// active epic <last line's epic> (inherited)".
 func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 	initStore(t)
 	var box struct {
 		ID string `json:"id"`
 	}
-	out, code := run(t, "--json", "epic", "add", "focus box", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "focus epic", "--repo", "o/r")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatal(err)
 	}
-	out, code = run(t, "--json", "epic", "add", "other box", "--repo", "o/r")
+	out, code = run(t, "--json", "epic", "add", "other epic", "--repo", "o/r")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}
@@ -146,7 +146,7 @@ func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 	}
 
 	// Every line filed: no inheritance, no note.
-	in := "{\"title\":\"a\",\"epic\":\"other box\"}\n{\"title\":\"b\",\"epic\":\"other box\"}\n"
+	in := "{\"title\":\"a\",\"epic\":\"other epic\"}\n{\"title\":\"b\",\"epic\":\"other epic\"}\n"
 	so, se, code := runSplitIn(t, in, "--json", "add", "--batch", "-", "-r", "o/r")
 	if code != 0 {
 		t.Fatalf("add --batch exit %d:\n%s\n%s", code, so, se)
@@ -155,8 +155,8 @@ func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 		t.Errorf("every line named its epic; nothing was inherited: %q", se)
 	}
 
-	// One bare line among filed ones: one note, naming the ACTIVE box.
-	in = "{\"title\":\"c\",\"epic\":\"other box\"}\n{\"title\":\"d\"}\n"
+	// One bare line among filed ones: one note, naming the ACTIVE epic.
+	in = "{\"title\":\"c\",\"epic\":\"other epic\"}\n{\"title\":\"d\"}\n"
 	so, se, code = runSplitIn(t, in, "--json", "add", "--batch", "-", "-r", "o/r")
 	if code != 0 {
 		t.Fatalf("add --batch exit %d:\n%s\n%s", code, so, se)

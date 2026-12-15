@@ -15,7 +15,7 @@ import (
 // produced by the code under test.
 const preV7Epic = `{
   "id": "e-0007",
-  "title": "an old box",
+  "title": "an old epic",
   "goal": "",
   "active": false,
   "labels": [

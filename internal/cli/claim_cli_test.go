@@ -263,10 +263,10 @@ func TestCLIClaimRefusesAClosedTask(t *testing.T) {
 // compare `until` with its own clock or look the lane up.
 func TestCLINoReadShowsAClaimThatDoesNotHold(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "box")
-	held := addTask(t, "held", "--lane", "ready", "-e", "box")
-	expired := addTask(t, "expired", "--lane", "ready", "-e", "box")
-	closed := addTask(t, "closed", "--lane", "ready", "-e", "box")
+	mustRun(t, "epic", "add", "epic")
+	held := addTask(t, "held", "--lane", "ready", "-e", "epic")
+	expired := addTask(t, "expired", "--lane", "ready", "-e", "epic")
+	closed := addTask(t, "closed", "--lane", "ready", "-e", "epic")
 	as(t, "X")
 	for _, id := range []string{held, expired, closed} {
 		mustRun(t, "claim", id)
@@ -306,7 +306,7 @@ func TestCLINoReadShowsAClaimThatDoesNotHold(t *testing.T) {
 		{"show", held}, {"show", expired}, {"show", closed},
 		{"ls"}, {"ls", "--all"}, {"ls", "--tree"},
 		{"next", "-n", "5"}, {"brief"}, {"search", "e"},
-		{"epic", "show", "box"}, {"revisit"},
+		{"epic", "show", "epic"}, {"revisit"},
 	} {
 		stdout := mustRun(t, append([]string{"--json"}, args...)...)
 		for id, by := range holders(stdout) {

@@ -204,12 +204,12 @@ func TestMoveManyStampsOnlyWhatMoved(t *testing.T) {
 	}
 }
 
-// Boxes obey the same rule through their own funnel (mutateEpic), with the same
+// Epics obey the same rule through their own funnel (mutateEpic), with the same
 // prose exception (mutateEpicProse).
 func TestEpicNoOpLeavesUpdatedAloneButProseStamps(t *testing.T) {
 	a := newApp()
 	goal := "ship it"
-	e, err := a.EpicAdd("box", EpicAddOpts{Goal: goal})
+	e, err := a.EpicAdd("epic", EpicAddOpts{Goal: goal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +232,6 @@ func TestEpicNoOpLeavesUpdatedAloneButProseStamps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := a.Clock.Now(); !after.Epic.Updated.Equal(want) {
-		t.Errorf("a box note must stamp updated: got %s want %s", after.Epic.Updated, want)
+		t.Errorf("an epic note must stamp updated: got %s want %s", after.Epic.Updated, want)
 	}
 }

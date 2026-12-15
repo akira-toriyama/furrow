@@ -10,7 +10,7 @@ import (
 
 // Every Example line of every command parses against the tree it documents:
 // the command resolves, its flags parse, its arity holds, every id in it has
-// the board's real shape (prefix + 5 chars — a 4-char box id resolves only as
+// the board's real shape (prefix + 5 chars — a 4-char epic id resolves only as
 // a prefix), and no example carries a literal `\n`. The lines are shell: a
 // `# comment` tail is dropped, `&&`/`|` split them, redirections are skipped.
 func TestEveryExampleParses(t *testing.T) {

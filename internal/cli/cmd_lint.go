@@ -23,8 +23,8 @@ func newLintCmd() *cobra.Command {
 			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
 			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
-			"missing box (epic-missing, error),\n" +
-			"or under a closed one (epic-closed, warn: the box closed with work left\n" +
+			"missing epic (epic-missing, error),\n" +
+			"or under a closed one (epic-closed, warn: the epic closed with work left\n" +
 			"under it), and cycles in the epic dep graph (epic-dep-cycle, error),\n" +
 			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +
 			"record (error; `furrow sync` refuses to commit one, this catches the ones\n" +
@@ -58,7 +58,7 @@ func newLintCmd() *cobra.Command {
 			"effective level. Two checks are off until the board's config switches\n" +
 			"them on: [lint].stale_inbox_days (stale-inbox, warn) and\n" +
 			"[lint].epic_required (epic-required, error: an open task filed under no\n" +
-			"box, once the board has one). THE FILTER\n" +
+			"epic, once the board has one). THE FILTER\n" +
 			"DRIVES THE EXIT CODE: a problem filtered out is treated as if lint never found\n" +
 			"it, so excluding or ignoring the last error exits 0 (the point — silence a\n" +
 			"permanently-dead check so it stops reddening CI), and --severity warn always\n" +

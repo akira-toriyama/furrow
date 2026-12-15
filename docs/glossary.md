@@ -15,18 +15,18 @@
 | Term | Meaning |
 |---|---|
 | **task** | furrow's unit of work: a **shard** of metadata plus a **body** of prose. The fields are `core.Task` (`internal/core/task.go`; struct order is key order), the schema `furrow schema task`. |
-| **epic** | A **box of work**: a first-class entity (`.furrow/epics/<id>.json`, `e-` ids), not a task wearing a type. `next` scopes to the active box; furrow never auto-closes or auto-picks one — choosing stays the human's (`furrow epic --help`). |
-| **standing** | An epic declaration for a permanent box: no lifecycle nags (`furrow epic set --help`). |
-| **pinned** | An epic declaration: the box's actionable tasks lead `next`/`brief` regardless of the active scope (`furrow epic set --help`). |
-| **mandate** / **parking lot** | The convention's reserved boxes: a mandate is standing + pinned, a parking lot standing only; furrow stays name-independent (`furrow epic set --help`). |
-| **successor** (box) | A box's declared "open this after me" (`successor` on the epic, `epic set --successor`): the human's schedule, where a **dep** is the wait — a dep sits on the box that waits and may be many, a successor on the box that closes and is one; a chain is a queue. `epic done` proposes it (activates only what `--activate` names), `epic show` answers ahead of the close and `brief` names it while nothing is active — one object, `successor_resolved`; `lint` keeps an open declarer honest (`epic-successor-missing` / `epic-successor-closed`). Not the repeat side's next **occurrence** (`furrow epic set --help`). |
-| **activated** (box) | When a box was last activated (`activated` on the epic): what `epic done` computes the previous box from and `sync` names a switch by. The body's `… activated` line is a note no command reads (`furrow epic activate --help`). |
-| **waiting** (box) | A box's derived "parked until" state: open work done, a parked member's due still ahead. The epic reads and `brief` print `⏳ waiting until <due> (<task>)`; a waiting box is not `stuck` (`furrow revisit --help`). |
+| **epic** | A **box of work**: a first-class entity (`.furrow/epics/<id>.json`, `e-` ids), not a task wearing a type. `next` scopes to the active epic; furrow never auto-closes or auto-picks one — choosing stays the human's (`furrow epic --help`). |
+| **standing** | An epic declaration for a permanent epic: no lifecycle nags (`furrow epic set --help`). |
+| **pinned** | An epic declaration: the epic's actionable tasks lead `next`/`brief` regardless of the active scope (`furrow epic set --help`). |
+| **mandate** / **parking lot** | The convention's reserved epics: a mandate is standing + pinned, a parking lot standing only; furrow stays name-independent (`furrow epic set --help`). |
+| **successor** (epic) | An epic's declared "open this after me" (`successor` on the epic, `epic set --successor`): the human's schedule, where a **dep** is the wait — a dep sits on the epic that waits and may be many, a successor on the epic that closes and is one; a chain is a queue. `epic done` proposes it (activates only what `--activate` names), `epic show` answers ahead of the close and `brief` names it while nothing is active — one object, `successor_resolved`; `lint` keeps an open declarer honest (`epic-successor-missing` / `epic-successor-closed`). Not the repeat side's next **occurrence** (`furrow epic set --help`). |
+| **activated** (epic) | When an epic was last activated (`activated` on the epic): what `epic done` computes the previous epic from and `sync` names a switch by. The body's `… activated` line is a note no command reads (`furrow epic activate --help`). |
+| **waiting** (epic) | An epic's derived "parked until" state: open work done, a parked member's due still ahead. The epic reads and `brief` print `⏳ waiting until <due> (<task>)`; a waiting epic is not `stuck` (`furrow revisit --help`). |
 | **due** | The instant a task is **promised** for (`due`, optional) — a bare date binds the end of that day in the board's calendar. `brief` leads with it and `lint` checks it board-wide; furrow never rings ([`scheduling.md`](scheduling.md), `furrow set --help`). |
 | **snooze** | Re-dating a promise from now (`set --due +1d`); on a repeating task it moves this occurrence only, and an absolute `--due` the series does not land on, or one past occurrences that are then never created, says so. `--due-shift` moves the dues tasks already carry (`furrow set --help`). |
 | **repeat** | The recurrence rule a task runs on (`repeat`, one RFC 5545 RRULE, plus the immutable `repeat_anchor`). Only a **close** advances it, minting the next occurrence in the same write (`furrow done --help`); spellings: `furrow vocab repeat-spellings`; code: `internal/recur`. |
-| **anchor** | A box's own **calendar day** (`anchor` on the epic). Moving the day re-dates every open follower by the calendar-day delta in one previewed write; no offset is stored (`furrow epic set --help`, [non-goals.md](non-goals.md#no-stored-offset-no-cascade)). Distinct from `repeat_anchor`. |
-| **follower** | A task whose due follows a box's **anchor** day: its `follows` field names the epic (`set --follows <epic>`; `-q follows:<epic>` lists them). |
+| **anchor** | An epic's own **calendar day** (`anchor` on the epic). Moving the day re-dates every open follower by the calendar-day delta in one previewed write; no offset is stored (`furrow epic set --help`, [non-goals.md](non-goals.md#no-stored-offset-no-cascade)). Distinct from `repeat_anchor`. |
+| **follower** | A task whose due follows an epic's **anchor** day: its `follows` field names the epic (`set --follows <epic>`; `-q follows:<epic>` lists them). |
 | **index** | The in-memory aggregate folded from the per-task **shards** — there is no `.furrow/index.json`. Query it with `ls`/`show`/`next --json` ([`architecture.md`](architecture.md#the-store)). |
 | **shard** | One task's metadata on disk, `.furrow/tasks/<id>.json`, written only by `core.MarshalTask`; `epics/` holds shards too. One file per task is why concurrent edits merge as a union ([`architecture.md`](architecture.md#the-store)). |
 | **meta** | `.furrow/meta.json` — `{"schema_version": 13}`, the board's layout version: an input to every read and write, never an output. An older or newer board is refused, and only `furrow upgrade` raises it (`furrow --help`). |
@@ -50,13 +50,13 @@
 | **ref** | An entry in `refs`: a pointer *out* of furrow (`file:line` or URL). Context only; never affects `next`. |
 | **asset** | A file of any kind attached with `furrow attach` into `.furrow/bodies/assets/` and shown from the body by a relative markdown line. It moves by the **hold rule**: a store loses a file only when nothing there still shows or owns it (`internal/app/asset_hold.go`). |
 | **dep** (dependency) | An entry in `deps`: the id of another task this one waits on. A task is actionable only once every dep is in the done lane; `blocked_by` names the undone ones. Written with `set --add-dep` / `--rm-dep`; `show` reads the edge both ways — `deps`, and `blocks` for the tasks waiting on this one. |
-| **stage** (dep stage) | A box member's round in the dep order, derived on read: 0 with no unfinished dep, else one past its latest (`furrow epic show --help`). |
-| **epic** (the task field) | The optional `epic`: the box a task is filed under (0..1). Membership only, never a gate; a board that sets `[lint].epic_required` has `lint` error `epic-required` on an open, unfiled task (`furrow set --help`). |
+| **stage** (dep stage) | An epic member's round in the dep order, derived on read: 0 with no unfinished dep, else one past its latest (`furrow epic show --help`). |
+| **epic** (the task field) | The optional `epic`: the epic a task is filed under (0..1). Membership only, never a gate; a board that sets `[lint].epic_required` has `lint` error `epic-required` on an open, unfiled task (`furrow set --help`). |
 | **link** | A `[[<id>]]` reference in body prose; only the brackets count (a bare id is not a link; one inside code is inert). Human synonym: "mention"; definition: `internal/core/links.go`. |
 | **backlink** | The reverse view of a **link**: the tasks whose body links to a given one (`show --backlinks`, `mentioned_by` under `--json`). |
 | **terminal lane** | A lane whose tasks are not actionable: finished or parked (`[lanes].terminal`). The done lane is terminal *and* stamps `closed`; parked lanes do not (`furrow board`). |
 | **close** | Moving a task into the done lane, which stamps `closed`. A close asserts the completion condition is **met or gone** (the reason in `done --note`); there is no cancelled close ([non-goals.md](non-goals.md#no-cancelled-close)), and parking and `rm` are separate verbs. |
-| **actionable** | A task in a non-terminal `[next].lanes` lane with every dep in the done lane (`-q is:actionable`). `next` further scopes them to the active box (`furrow next --help`). |
+| **actionable** | A task in a non-terminal `[next].lanes` lane with every dep in the done lane (`-q is:actionable`). `next` further scopes them to the active epic (`furrow next --help`). |
 | **typed query** (`-q`) | One filter string on every filtering read and, as a selector, on the batch mutators: an AND-list of `field:value`, presence, comparison, graph and `is:` terms. Grammar: README, "Typed query — `-q`"; vocabularies: `furrow vocab query-qualifiers` / `query-presence` / `query-is`. |
 | **revisit** | The read-only re-evaluation query, the counterpart to `next`: tasks whose metadata may be out of date, each with its signals (`furrow vocab revisit-codes`); `--epics` lists the epics with a signal instead. An empty result is healthy (`furrow revisit --help`). |
 | **stale** | The revisit signal for a task whose `updated` is older than `[revisit].stale_days` — the one keyed on elapsed time: open tasks, and parked ones in a `[revisit].watch_lanes` lane (`furrow revisit --help`). |
@@ -110,11 +110,11 @@ word the shipped `--help` and README avoid for that concept.
 | upload, screenshot, media file | **asset** | A file from `furrow attach`, shown from the body — never a `refs` entry. |
 | see-also, cross-reference | **link** (a `[[id]]` in a body) / **backlink** (its reverse view) | "Mention" is fine; the person-directed `@mention` is unbuilt ([`non-goals.md`](non-goals.md#built-vs-planned--honesty-note)). |
 | blocker, requirement, prerequisite, "depends on" (as a noun) | **dep** | The `deps` field; what `next` waits on. |
-| initiative, project (as a box of work) | **epic** (the entity) | A first-class entity, not a task wearing a type. |
-| sub-project, hierarchy | **epic membership** (the `epic` field) | One level, task → box; epics do not nest. |
-| next box, queue, "then", follow-up epic | **successor** (an epic's `successor` field) | The declared plan for what opens after a box closes; a **dep** is the wait, not the schedule. |
+| box, initiative, project (as a body of work) | **epic** (the entity) | A first-class entity, not a task wearing a type. |
+| sub-project, hierarchy | **epic membership** (the `epic` field) | One level, task → epic; epics do not nest. |
+| next epic, queue, "then", follow-up epic | **successor** (an epic's `successor` field) | The declared plan for what opens after an epic closes; a **dep** is the wait, not the schedule. |
 | deadline, ETA, target date, reminder, due_date | **due** (the `due` field) | When a task is promised for; furrow reports it, never rings. |
-| milestone | **anchor** (an epic's `anchor` field) | A box's reference day its followers' dues count from; nothing is due on it unless a task says so. |
+| milestone | **anchor** (an epic's `anchor` field) | An epic's reference day its followers' dues count from; nothing is due on it unless a task says so. |
 | closed lane, final lane, done-only | **terminal lane** | Done *and* parked; only done stamps `closed`. |
 | close out | **archive** | Moves aged done tasks to cold storage; it never deletes them. |
 | purge, trash | **rm** (`furrow rm` / `epic rm`) | The one real deletion, for a filing that should not have been made (`furrow rm --help`). |

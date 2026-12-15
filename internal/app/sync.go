@@ -72,7 +72,7 @@ type SyncProgress struct {
 	// silently skipped; delete them or move them out to quiet the report. They
 	// are not board content, so they do not affect Complete. Omitted when empty.
 	ForeignFiles []string `json:"foreign_files,omitempty"`
-	// Switches lists the epic activations this sync is publishing — each box
+	// Switches lists the epic activations this sync is publishing — each epic
 	// whose `activated` the pushed commits moved (publishedSwitches) — so a
 	// session that changed focus sees the switch named in its own sync summary
 	// rather than weeks later in a diff. The risk this catches is not "the

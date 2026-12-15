@@ -14,10 +14,10 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/gitrepo"
 )
 
-// EpicSwitch is one published activation: the box, its title (resolved at
+// EpicSwitch is one published activation: the epic, its title (resolved at
 // sync time so the summary is readable without a second command), and At, the
-// box's `activated` (core.Epic.Activated) — RFC3339 in --json, like every
-// other instant. Why the box was opened is prose in its body (`epic activate
+// epic's `activated` (core.Epic.Activated) — RFC3339 in --json, like every
+// other instant. Why the epic was opened is prose in its body (`epic activate
 // --note`), and `epic show` prints it; sync reads shards only.
 type EpicSwitch struct {
 	Epic  string    `json:"epic"`
@@ -25,16 +25,16 @@ type EpicSwitch struct {
 	At    time.Time `json:"at"`
 }
 
-// publishedSwitches names each box whose `activated` the unpushed commits
+// publishedSwitches names each epic whose `activated` the unpushed commits
 // (@{upstream}..HEAD) moved: the shard the push will publish carries a stamp
 // the upstream's copy does not. It is a tree diff, so several activations of
-// one box between two syncs are one switch (the last), and a box activated
+// one epic between two syncs are one switch (the last), and an epic activated
 // and then deactivated again is still named — the switch happened.
 //
 // A range that also carries the layout upgrade names none. `furrow upgrade`
-// is the one other writer of `activated` (it carries each box's last v12 body
+// is the one other writer of `activated` (it carries each epic's last v12 body
 // record into the field), so against an upstream still on an older layout
-// every converted box would read as a switch made now. The upstream's shards
+// every converted epic would read as a switch made now. The upstream's shards
 // pass the gate every other read passes (core.Meta.Readable): a layout this
 // binary does not write is not read.
 //
@@ -75,7 +75,7 @@ func (a *App) publishedSwitches(ctx context.Context, r *gitrepo.Repo, spec strin
 		if after == nil || after.Activated == nil {
 			continue
 		}
-		// An added shard has no upstream copy: a box created and activated
+		// An added shard has no upstream copy: an epic created and activated
 		// since the last push is a switch too.
 		if before := epicAt(upstream, fc.Path); before != nil && before.Activated != nil && before.Activated.Equal(*after.Activated) {
 			continue

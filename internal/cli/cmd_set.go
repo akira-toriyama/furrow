@@ -10,7 +10,7 @@ import (
 
 // newSetCmd is the one field editor: every edit to a task's shard fields is a
 // flag here (the title, the lane and position, the estimates, the label, repo
-// and ref lists, the box, the due and its rule), and several ride one write.
+// and ref lists, the epic, the due and its rule), and several ride one write.
 func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
@@ -83,8 +83,8 @@ func newSetCmd() *cobra.Command {
 			"write: two occurrences of one predecessor, and a chain that passes through\n" +
 			"the archive. Neither sees a chain `rm --force` cut (it de-links it), and\n" +
 			"both believe a hand-written `previous:` line;\n" +
-			"--clear-repeat), and mark the due as FOLLOWING a box's day (--follows <epic>:\n" +
-			"the box must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
+			"--clear-repeat), and mark the due as FOLLOWING an epic's day (--follows <epic>:\n" +
+			"the epic must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
 			"that day moves, this due moves with it by the same calendar-day delta —\n" +
 			"the reschedule, one command instead of a --due-shift per guess. The\n" +
 			"pointer needs a due (a task with none is refused, every undated id in\n" +
@@ -92,11 +92,11 @@ func newSetCmd() *cobra.Command {
 			"--due) and never sits beside a repeat rule (a series follows its own\n" +
 			"repeat_anchor; details.repeating); --clear-due drops it with the due;\n" +
 			"--clear-follows drops it alone, the due stays. `show` prints the due as\n" +
-			"D-N against the box's day; `-q follows:<epic>` / `has:follows` select the\n" +
+			"D-N against the epic's day; `-q follows:<epic>` / `has:follows` select the\n" +
 			"followers, `has:due no:follows` the dates the other side or the calendar\n" +
 			"fixed). At least one change is required; an unknown lane is\n" +
 			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
-			"unresolvable -e epic exits 2 with the known boxes,\n" +
+			"unresolvable -e epic exits 2 with the known epics,\n" +
 			"and a relative target outside the destination lane is exit 2. A\n" +
 			"relative placement that has to respace the lane does so in the same write\n" +
 			"(all-or-nothing) and reports the neighbors' {id, from_priority,\n" +
@@ -129,9 +129,9 @@ func newSetCmd() *cobra.Command {
 			"label is selected with `-q label:<label>` and added with --add-label. The\n" +
 			"selection previews until --yes by running the write where nothing lands\n" +
 			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
-			"preview contract; a flag the apply would refuse on its own, like a box or\n" +
+			"preview contract; a flag the apply would refuse on its own, like an epic or\n" +
 			"rule that does not resolve, is exit 2 before any preview — except an\n" +
-			"--follows box with no day yet, which the apply judges after every row, so\n" +
+			"--follows epic with no day yet, which the apply judges after every row, so\n" +
 			"a row the preview marks refused shows first), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
 			"refuses to combine with ids, the position flags (a position places ONE\n" +
@@ -165,8 +165,8 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
 			"  furrow set -q 'id:t-k3m9p,t-x1y2z' --all-repos --due-shift -1d   # ids, previewed via -q id: over the whole board\n" +
-			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the box's day, and follows it\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dues that follow the box's day\n" +
+			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the epic's day, and follows it\n" +
+			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dues that follow the epic's day\n" +
 			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +
 			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
@@ -191,8 +191,8 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
 	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due; a raw RRULE line also works, minus a DTSTART)")
 	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "stop this task recurring (drops the rule and its anchor)")
-	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the box must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
-	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the due following a box's day (the due stays)")
+	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the epic must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
+	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the due following an epic's day (the due stays)")
 	// Without this the rebind is silently discarded: applySetSeries's switch puts
 	// --clear-repeat first, so `--repeat X --clear-repeat` looked like it took.
 	cmd.MarkFlagsMutuallyExclusive("repeat", "clear-repeat")
@@ -427,7 +427,7 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	}
 	if len(tasks) == 0 {
 		// A selection of nothing reaches no apply, so the one refusal the
-		// apply judges after every row — the anchor box's missing day — is
+		// apply judges after every row — the anchor epic's missing day — is
 		// asked here, preview or --yes alike.
 		if err := a.VetAnchorDay(o); err != nil {
 			return nil, false, err

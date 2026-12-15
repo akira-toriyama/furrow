@@ -54,8 +54,8 @@ func readBriefDelegated(t *testing.T) (briefDelegated, string) {
 }
 
 // The measurement in t-zcas, as a test. o/home owns a task in its own active
-// box and hands it to o/worker. In o/worker's checkout brief lists it in the
-// delegated band — with where it belongs and the box it is filed under, both
+// epic and hands it to o/worker. In o/worker's checkout brief lists it in the
+// delegated band — with where it belongs and the epic it is filed under, both
 // another repo's — and next hands it out after o/worker's own focus. In
 // o/home's checkout it has left next, and brief says who works it.
 func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
@@ -90,7 +90,7 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 		if next, band, blocked := at("next ("), at("delegated (2):"), at("blocked ("); next >= band || band >= blocked {
 			t.Fatalf("the delegated band sits between next and blocked:\n%s", out)
 		}
-		tag := "  (o/home)  box " + homeBox + " home plan"
+		tag := "  (o/home)  epic " + homeBox + " home plan"
 		var rows []string
 		for _, l := range strings.Split(out[at("delegated (2):"):at("blocked (")], "\n")[1:] {
 			if strings.TrimSpace(l) != "" {
@@ -170,7 +170,7 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 }
 
 // With nothing active in the assignee's checkout, next is the handed tasks
-// alone, and the stderr note does not call them a pinned box's.
+// alone, and the stderr note does not call them a pinned epic's.
 func TestCLINextWithNoFocusStillHandsOutAnAssignedTask(t *testing.T) {
 	initStore(t)
 	homeBox := addEpic(t, "home plan", "--repo", "o/home")

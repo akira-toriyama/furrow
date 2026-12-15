@@ -75,7 +75,7 @@ func newAddCmd() *cobra.Command {
 			"existing file is exit 2 with the spellings that work in candidates —\n" +
 			"never a task whose body is the path.\n\n" +
 			"An out-of-range --value/--effort clamps to 1..5 with a stderr note. An\n" +
-			"-e/--epic miss is exit 2 (epic-not-found, with the boxes in candidates\n" +
+			"-e/--epic miss is exit 2 (epic-not-found, with the epics in candidates\n" +
 			"when the board has any). --unfiled creates the task in no epic, also\n" +
 			"where a bare add would inherit the scope's one active epic; an empty\n" +
 			"-e '' is exit 2, never that. Leaving a task unfiled is legal; a board that\n" +
@@ -223,7 +223,7 @@ func newAddCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
 	cmd.Flags().StringVar(&due, "due", "", "promise this for a date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
 	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due; a raw RRULE line also works, minus a DTSTART — --due is the series start)")
-	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the box must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
+	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the epic must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	cmd.Flags().StringSliceVar(&deps, "dep", nil, "dependency task id (repeatable; comma-separated)")
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "reference (file:line or URL; verbatim; repeatable)")

@@ -12,10 +12,10 @@ import (
 
 // `furrow rm` / `furrow epic rm` — withdrawing a filing.
 //
-// Role: delete a task or a box outright, shard AND body AND assets, the way
+// Role: delete a task or an epic outright, shard AND body AND assets, the way
 // the operator used to do it by hand with `git rm` (2026-09-10, t-mc03). The
 // hand procedure had three holes this file closes: the reverse references
-// (another task's dep edge, a [[link]] in some body, a box's members) were
+// (another task's dep edge, a [[link]] in some body, an epic's members) were
 // checked by a human grep, and any that slipped became lint's dep-missing /
 // dangling-link; a plain `furrow sync` would not push a commit furrow did
 // not make; and the procedure lived in one person's memory. Not `archive`: archive RETIRES done work into a
@@ -42,7 +42,7 @@ type RemoveOpts struct {
 }
 
 // DepEdge is one dependency edge: From's deps names To (task→task, or with
-// epic ids, box→box).
+// epic ids, epic→epic).
 type DepEdge struct {
 	From string `json:"from"`
 	To   string `json:"to"`
@@ -56,7 +56,7 @@ type LinkRef struct {
 	To   string `json:"to"`
 }
 
-// MemberRef is a task filed under a box.
+// MemberRef is a task filed under an epic.
 type MemberRef struct {
 	Task string `json:"task"`
 	Epic string `json:"epic"`
@@ -71,10 +71,10 @@ type References struct {
 	Members  []MemberRef `json:"members"`   // tasks filed under a target epic
 	EpicDeps []DepEdge   `json:"epic_deps"` // epic dep edges naming a target epic
 	// Followers are the tasks whose due follows a target epic's day (their
-	// `anchor` names it) — a second pointer from task to box, severed like
+	// `anchor` names it) — a second pointer from task to epic, severed like
 	// membership: the pointer is dropped, the due stays where it is.
 	Followers []MemberRef `json:"followers"`
-	// Successors are the boxes declaring a target epic as what opens after
+	// Successors are the epics declaring a target epic as what opens after
 	// them (their `successor` field, v12) — From the declarer, To the target.
 	Successors []DepEdge `json:"successors"`
 }
@@ -255,11 +255,11 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	return rep, nil
 }
 
-// RemoveEpic deletes one box — shard, body, and the assets nothing else still
+// RemoveEpic deletes one epic — shard, body, and the assets nothing else still
 // holds — resolving ref like every
 // epic command (exact id, unique prefix, unique title substring). Its
 // references are its members (the `epic` field of each), the followers of its
-// day (the `follows` field of each), the boxes whose deps name it, the boxes
+// day (the `follows` field of each), the epics whose deps name it, the epics
 // declaring it as their successor, and the live [[e-id]] links in any body but
 // its own.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {

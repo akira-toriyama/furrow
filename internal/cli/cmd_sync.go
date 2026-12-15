@@ -48,9 +48,9 @@ func revisitScopeLabel(a *app.App) string {
 // entity, each ending with the command that answers it — the task signals
 // point at the read `furrow revisit`, the epic signals at the read `furrow
 // revisit --epics`. A line prints only when its own counts are non-zero (a nudge
-// whose read would come back empty teaches the reader to skip it: the box
-// counts once rode the task line and pointed at a read that never listed a
-// box, t-3f5t). Empty summary -> "" (the caller prints nothing, so a clean
+// whose read would come back empty teaches the reader to skip it: the epic
+// counts once rode the task line and pointed at a read that never listed an
+// epic, t-3f5t). Empty summary -> "" (the caller prints nothing, so a clean
 // board stays quiet).
 func revisitLine(sum app.RevisitSummary, scope string) string {
 	if sum.Empty() {
@@ -266,9 +266,9 @@ func newSyncCmd() *cobra.Command {
 			"— and prints as one \"incoming:\" line, so the CI that closed your in-progress\n" +
 			"task surfaces in the sync that pulled it, not on a later re-read. After a successful sync it also reports a\n" +
 			"revisit summary (repo-scoped counts of the tasks gone stale, the members\n" +
-			"of a box waiting its turn left out and counted beside it, `N more in\n" +
+			"of an epic waiting its turn left out and counted beside it, `N more in\n" +
 			"epics waiting their turn` — `furrow revisit` lists them all; of\n" +
-			"boxes with a signal, on an `epics:` line — `furrow revisit --epics` lists them)\n" +
+			"epics with a signal, on an `epics:` line — `furrow revisit --epics` lists them)\n" +
 			"so freshly-pulled staleness surfaces in the loop;\n" +
 			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
 			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +

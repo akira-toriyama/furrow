@@ -7,14 +7,14 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// The board, grouped by box. Before v6 this drew a task->task `parent` forest of
+// The board, grouped by epic. Before v6 this drew a task->task `parent` forest of
 // arbitrary depth; measured on the real board, 107 of 108 parent edges pointed at
 // a task typed "epic", i.e. the hierarchy WAS epic membership wearing a general
 // mechanism. v6 makes that explicit: one level of grouping (epic -> its tasks),
 // and a task's internal breakdown lives in its checklist, where the one genuine
 // task-under-task edge on that board had no business being either.
 //
-// Deps are a different relation and stay separate: they form a DAG ACROSS boxes —
+// Deps are a different relation and stay separate: they form a DAG ACROSS epics —
 // a task in one epic can wait on a task in another — so they can never nest, and
 // appear as an annotation (BlockedBy) on the node they block.
 //
@@ -36,7 +36,7 @@ type Progress struct {
 
 // TreeGroup is one epic with its member tasks — the unit `ls --tree` prints.
 type TreeGroup struct {
-	// Epic is the box. Nil for the synthetic trailing group that collects tasks
+	// Epic is the epic. Nil for the synthetic trailing group that collects tasks
 	// belonging to no epic: they are a lint error, not a fiction to hide, and a
 	// tree that dropped them would show fewer tasks than the same flags without
 	// --tree.
@@ -45,16 +45,16 @@ type TreeGroup struct {
 	// the pointer to answer the question every reader asks first.
 	Active bool
 	// Progress is the member-completion roll-up over the FULL index, so a read
-	// filter that hides some members cannot under-count the box. Nil for the
-	// unfiled group (a count of "not in a box" is not progress toward anything).
+	// filter that hides some members cannot under-count the epic. Nil for the
+	// unfiled group (a count of "not in an epic" is not progress toward anything).
 	Progress *Progress
-	// Stuck is epicStats.stuck: a box `next` reads that holds unfinished members
+	// Stuck is epicStats.stuck: an epic `next` reads that holds unfinished members
 	// and hands out none. It is the state `next` cannot show you (it would just
 	// return empty), which is exactly why the group carries it.
 	Stuck bool
-	// OpenDeps and Waiting are the rest of the box's `epic ls` row (EpicItem),
+	// OpenDeps and Waiting are the rest of the epic's `epic ls` row (EpicItem),
 	// so the group's JSON is that row plus its tasks rather than a second
-	// shape for the same box. Empty and nil for the unfiled group.
+	// shape for the same epic. Empty and nil for the unfiled group.
 	OpenDeps []string
 	Waiting  *EpicWait
 	Tasks    []TreeNode
@@ -66,7 +66,7 @@ type TreeNode struct {
 	Task core.Task
 	// Actionable is `furrow next`'s task-level predicate: in a next lane, every
 	// dep done. It is deliberately NOT epic-scoped — the ★ means "ready to pick
-	// up", and a glyph whose meaning changed with which box happens to be active
+	// up", and a glyph whose meaning changed with which epic happens to be active
 	// would be unreadable. `next` narrows ★ further with its own scope filters
 	// (the epic scope, and the repo that works a task), so across the board ★
 	// is a superset of what it hands you.
@@ -88,7 +88,7 @@ type TreeNode struct {
 // attention should go in, and it is total (no ties), so two runs print alike.
 //
 // o.Limit caps the number of GROUPS, never the tasks — a limit that truncated
-// mid-group would silently amputate members from a box it did show.
+// mid-group would silently amputate members from an epic it did show.
 func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	limit := o.Limit
 	o.Limit = 0 // the limit is on groups, applied after they are built
@@ -122,7 +122,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	}
 
 	// Roll-ups run over the FULL index, never the filtered set, so `--lane ready` can
-	// not make a box look 1/1 when it is 1/7. The filtered `members` map drives
+	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
 	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
 
@@ -171,7 +171,7 @@ func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]b
 // sortEpicGroups orders `ls --tree`'s groups as `epic ls` orders its rows
 // (epicRank: active, pinned, open, closed), the unfiled group last. Stable and
 // total, so the print order never depends on map iteration. The tree used to
-// carry its own rank with no pinned tier, so a pinned box sat among the plain
+// carry its own rank with no pinned tier, so a pinned epic sat among the plain
 // open ones here and above them in `epic ls`; one rank, two views (t-bt89).
 func sortEpicGroups(gs []TreeGroup) {
 	rank := func(g TreeGroup) int {
@@ -217,10 +217,10 @@ func blockedDeps(t *core.Task, doneIDs map[string]bool) []string {
 	return out
 }
 
-// epicStats is one box's member roll-up. Every box's stats come out of ONE
+// epicStats is one epic's member roll-up. Every epic's stats come out of ONE
 // pass over the full index (epicMemberStats); the four consumers — progress,
 // stuck, waiting, and the revisit signals — used to walk the whole index once
-// per box each, O(boxes × tasks), and epicWaiting allocated the due-skip lane
+// per epic each, O(epics × tasks), and epicWaiting allocated the due-skip lane
 // set on every call.
 type epicStats struct {
 	Total      int // every member
@@ -235,38 +235,38 @@ type epicStats struct {
 
 // progress is the done/total roll-up `ls --tree`, `epic ls` and `epic show`
 // print. With no nesting there is no subtree to walk, no `seen` set, and no
-// cycle to defend against — the flattening is the point of making a box an
+// cycle to defend against — the flattening is the point of making an epic an
 // entity instead of a task.
 func (s epicStats) progress() Progress { return Progress{Done: s.Done, Total: s.Total} }
 
-// nextReads reports whether `furrow next` reads the box: open, and active or
+// nextReads reports whether `furrow next` reads the epic: open, and active or
 // pinned — nextScopeIn's two sets, without its repo filter.
 func nextReads(e *core.Epic) bool { return e.IsOpen() && (e.Active || e.Pinned) }
 
-// parkedBox reports a box waiting its turn: open, not read by `next`, and not
+// parkedBox reports an epic waiting its turn: open, not read by `next`, and not
 // a standing channel. Its members are SUPPOSED to sit unstarted and untouched,
-// so the signals that mean "act on this box now" skip it and them.
+// so the signals that mean "act on this epic now" skip it and them.
 func parkedBox(e *core.Epic) bool { return e.IsOpen() && !nextReads(e) && !e.Standing }
 
-// stuck is the state of a box `furrow next` reads that still holds unfinished
+// stuck is the state of an epic `furrow next` reads that still holds unfinished
 // members and hands out none of them. It is the state next structurally cannot
 // show — next would simply return empty, and "empty" reads as "nothing to do".
 // Two shapes: open members with none actionable (org-mode's "stuck project"),
 // and no open member at all while some sit parked outside the done lane.
 //
 // Not stuck:
-//   - a box next does not read (nextReads). Work nobody can start yet is what
-//     a parked box is for, and the reader of the flag has no move to make.
-//   - a box with NO members (declaring it before filling it is a legitimate
+//   - an epic next does not read (nextReads). Work nobody can start yet is what
+//     a parked epic is for, and the reader of the flag has no move to make.
+//   - an epic with NO members (declaring it before filling it is a legitimate
 //     first step) or with every member in the done lane (epic-all-done's).
-//   - a STANDING box: open members with none actionable (deposits awaiting
-//     triage, an `upstream` box whose members all wait) is its resting state.
-//   - a WAITING box: what remains is parked with a due still ahead, and the
+//   - a STANDING epic: open members with none actionable (deposits awaiting
+//     triage, an `upstream` epic whose members all wait) is its resting state.
+//   - a WAITING epic: what remains is parked with a due still ahead, and the
 //     date's own surfaces take over once it arrives.
 //
 // The ONE definition: revisit's epic-stuck and every `stuck` a read prints
 // (epic ls / epic show / ls --tree / brief, text and JSON) come from here, so
-// the signal and the flag cannot disagree about a box.
+// the signal and the flag cannot disagree about an epic.
 func (s epicStats) stuck(e *core.Epic) bool {
 	if !nextReads(e) || e.Standing || s.Total == 0 || s.Done == s.Total {
 		return false
@@ -275,12 +275,12 @@ func (s epicStats) stuck(e *core.Epic) bool {
 }
 
 // noneActionable is open members with not one of them actionable, whatever
-// the box declares. `next` explains its empty focus from this, not from stuck
-// — a standing box that is the active focus hands out nothing just the same,
+// the epic declares. `next` explains its empty focus from this, not from stuck
+// — a standing epic that is the active focus hands out nothing just the same,
 // and the exemption is about nagging, not about why the read came back empty.
 func (s epicStats) noneActionable() bool { return s.Open > 0 && s.Actionable == 0 }
 
-// waiting is the EpicWait for a box; nil when the box has open (non-terminal)
+// waiting is the EpicWait for an epic; nil when the epic has open (non-terminal)
 // work — then it is not merely waiting — or no future-due parked member.
 func (s epicStats) waiting() *EpicWait {
 	if s.Open > 0 {
@@ -289,25 +289,25 @@ func (s epicStats) waiting() *EpicWait {
 	return s.wait
 }
 
-// EpicWait is the "parked until" state of a box: every non-terminal member is
+// EpicWait is the "parked until" state of an epic: every non-terminal member is
 // done and at least one member sits in a due-tracked parked lane (a terminal
 // lane outside the done lane and [due].ignore_lanes — `waiting` on the shipped
 // config) with a due still ahead. It names the EARLIEST such due and the member
-// carrying it, so a row can say what the box waits for without a second read.
+// carrying it, so a row can say what the epic waits for without a second read.
 //
 // The lane test is dueSkipLanes, not the lane's name: furrow never binds a lane
 // name to a meaning, and the board's own due policy already says which parked
 // lanes carry a date that counts. A parked member with NO due (or an arrived
-// one) never makes a box wait — nobody could say what it waits for, which is
-// exactly the box that is stuck when next reads it.
+// one) never makes an epic wait — nobody could say what it waits for, which is
+// exactly the epic that is stuck when next reads it.
 type EpicWait struct {
 	Until time.Time `json:"until"`
 	Task  string    `json:"task"`
 }
 
-// epicMemberStats tallies every box's members in one pass over the full index.
+// epicMemberStats tallies every epic's members in one pass over the full index.
 // A same-instant tie for the waiting carrier breaks by task id so it is
-// deterministic. A box with no members is absent from the map; the zero
+// deterministic. An epic with no members is absent from the map; the zero
 // epicStats reads as empty, which every consumer treats as "nothing to say".
 func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time.Time) map[string]epicStats {
 	skip := a.dueSkipLanes()
@@ -344,7 +344,7 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 // It is deliberately NOT epic-aware, and that is a change from v5 worth stating:
 // `furrow next` now ALSO scopes to the active epic (and reads its repo scope by
 // who works a task), so across the board ★ is a superset of what next hands you. Making the glyph epic-aware was the alternative and it is
-// worse — a mark whose meaning shifts with which box happens to be open cannot be
+// worse — a mark whose meaning shifts with which epic happens to be open cannot be
 // read at a glance, and `ls` is the board-wide view by design.
 func (a *App) actionable(idx *core.Index, t *core.Task, doneIDs map[string]bool) bool {
 	return a.Cfg.IsNextLane(t.Lane) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)

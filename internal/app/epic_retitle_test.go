@@ -11,21 +11,21 @@ import (
 // same text further down the body is prose.
 func TestEpicSetTitleCarriesTheSeededHeading(t *testing.T) {
 	a, clk := newAppWith()
-	box := mustEpic(t, a, "old box", EpicAddOpts{}) // body seeded "# old box\n"
-	if err := a.Store.SaveBody(box, "\n# old box\n\nprose\n# old box\n"); err != nil {
+	box := mustEpic(t, a, "old epic", EpicAddOpts{}) // body seeded "# old epic\n"
+	if err := a.Store.SaveBody(box, "\n# old epic\n\nprose\n# old epic\n"); err != nil {
 		t.Fatal(err)
 	}
 	a.bodiesTouched = nil // the seed is `epic add`'s write, not the rename's
 	clk.t = clk.t.Add(time.Hour)
-	title := "  new box  "
+	title := "  new epic  "
 	before, after, _, err := a.EpicSet(box, EpicSetOpts{Title: &title})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Title != "old box" || after.Title != "new box" {
-		t.Errorf("title %q → %q, want old box → new box", before.Title, after.Title)
+	if before.Title != "old epic" || after.Title != "new epic" {
+		t.Errorf("title %q → %q, want old epic → new epic", before.Title, after.Title)
 	}
-	if body, _ := a.Store.LoadBody(box); body != "\n# new box\n\nprose\n# old box\n" {
+	if body, _ := a.Store.LoadBody(box); body != "\n# new epic\n\nprose\n# old epic\n" {
 		t.Errorf("heading not carried: %q", body)
 	}
 	if !after.Updated.Equal(clk.Now()) {
@@ -44,22 +44,22 @@ func TestEpicSetTitleCarriesTheSeededHeading(t *testing.T) {
 func TestEpicSetTitleLeavesAHandWrittenBody(t *testing.T) {
 	for name, body := range map[string]string{
 		"a heading that is not the title": "# short name\n\nprose\n",
-		"no leading heading":              "prose first\n# old box\n",
+		"no leading heading":              "prose first\n# old epic\n",
 		"an empty body":                   "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newApp()
-			box := mustEpic(t, a, "old box", EpicAddOpts{})
+			box := mustEpic(t, a, "old epic", EpicAddOpts{})
 			if err := a.Store.SaveBody(box, body); err != nil {
 				t.Fatal(err)
 			}
 			a.bodiesTouched = nil
-			title := "new box"
+			title := "new epic"
 			_, after, _, err := a.EpicSet(box, EpicSetOpts{Title: &title})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.Title != "new box" {
+			if after.Title != "new epic" {
 				t.Errorf("title = %q", after.Title)
 			}
 			if got, _ := a.Store.LoadBody(box); got != body {
@@ -72,20 +72,20 @@ func TestEpicSetTitleLeavesAHandWrittenBody(t *testing.T) {
 	}
 }
 
-// An edit that renames nothing never opens the body, on a box that still
+// An edit that renames nothing never opens the body, on an epic that still
 // carries its seeded heading: the title it already holds, or another field
 // alone. Opening it would make every `epic set` depend on a readable bodies/,
 // and rewriting the heading with its own bytes would journal the body — so the
 // next plain `furrow sync` would publish whatever uncommitted prose sits in it.
 func TestEpicSetWithoutARenameNeverOpensTheBody(t *testing.T) {
 	a, clk := newAppWith()
-	box := mustEpic(t, a, "old box", EpicAddOpts{}) // body seeded "# old box\n"
+	box := mustEpic(t, a, "old epic", EpicAddOpts{}) // body seeded "# old epic\n"
 	a.bodiesTouched = nil
 	rec := &bodySaves{Store: refusingBodyLoad{a.Store}}
 	a.Store = rec
 	clk.t = clk.t.Add(time.Hour)
 
-	title := "old box"
+	title := "old epic"
 	before, after, _, err := a.EpicSet(box, EpicSetOpts{Title: &title})
 	if err != nil {
 		t.Fatalf("the same title read the body: %v", err)
@@ -157,33 +157,33 @@ func TestEpicSetTitleRefusedHeadingSaveLeavesTheBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.Title != "会場" || e.Anchor != "2026-11-21" {
-		t.Fatalf("box landed (title %q, day %s) although its heading was refused", e.Title, e.Anchor)
+		t.Fatalf("epic landed (title %q, day %s) although its heading was refused", e.Title, e.Anchor)
 	}
 	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
 		t.Fatalf("follower left at %s after the heading was refused (want %s back)", got, wasDue)
 	}
 }
 
-// The box save failing after the heading landed is the one window left: the
+// The epic save failing after the heading landed is the one window left: the
 // old body is put back, so the heading does not run ahead of the title.
 func TestEpicSetTitleRefusedBoxSavePutsTheHeadingBack(t *testing.T) {
 	seed := newApp()
-	box := mustEpic(t, seed, "old box", EpicAddOpts{})
-	// A second App on the same store: the one that made the box has its body
+	box := mustEpic(t, seed, "old epic", EpicAddOpts{})
+	// A second App on the same store: the one that made the epic has its body
 	// on the books as its own write, and the rename is judged alone.
 	a := NewWithStore(seed.Store, seed.Cfg, seed.Clock)
 	inner := a.Store
 	rec := &bodySaves{Store: inner}
 	a.Store = refusingEpicSave{rec}
-	title := "new box"
+	title := "new epic"
 	if _, _, _, err := a.EpicSet(box, EpicSetOpts{Title: &title}); err == nil {
 		t.Fatal("the refused epic save must surface")
 	}
 	a.Store = inner
-	if want := []string{"# new box\n", "# old box\n"}; !slices.Equal(rec.saved, want) {
+	if want := []string{"# new epic\n", "# old epic\n"}; !slices.Equal(rec.saved, want) {
 		t.Fatalf("body writes = %q, want %q (the sync, then the way back)", rec.saved, want)
 	}
-	if body, _ := a.Store.LoadBody(box); body != "# old box\n" {
+	if body, _ := a.Store.LoadBody(box); body != "# old epic\n" {
 		t.Fatalf("heading left ahead of the title: %q", body)
 	}
 	if a.TouchedBodies() {
@@ -207,7 +207,7 @@ func TestRenameHeading(t *testing.T) {
 		{"an empty body is not seeded", "", "old", "new", "", false},
 		{"a whitespace body is not seeded", "  \n\n", "old", "new", "  \n\n", false},
 		{"the same title is not a rewrite", "# old\nbody\n", "old", "old", "# old\nbody\n", false},
-		// A task occurrence's back-link is retitleHeading's concern; a box has none.
+		// A task occurrence's back-link is retitleHeading's concern; an epic has none.
 		{"a back-link line is prose here", "previous: [[e-abc1]]\n\n# old\n", "old", "new", "previous: [[e-abc1]]\n\n# old\n", false},
 	}
 	for _, c := range cases {

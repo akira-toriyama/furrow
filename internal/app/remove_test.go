@@ -155,12 +155,12 @@ func TestRemoveTasksChainAndAllOrNothing(t *testing.T) {
 	}
 }
 
-// A box's references are its members, the boxes that wait on it, and the
+// An epic's references are its members, the epics that wait on it, and the
 // [[e-…]] links in other bodies; --force unfiles, drops the edge, de-links,
 // and deletes shard + body.
 func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 	a := newApp()
-	box, _ := a.EpicAdd("box", EpicAddOpts{Repos: []string{"o/r"}})
+	box, _ := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"o/r"}})
 	later, _ := a.EpicAdd("later", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, err := a.EpicAddDeps(later.ID, []string{box.ID}); err != nil {
 		t.Fatal(err)
@@ -180,10 +180,10 @@ func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 		t.Errorf("links = %+v", refs.Links)
 	}
 	if _, ok, _ := a.Store.LoadEpic(box.ID); !ok {
-		t.Fatal("a refusal removed the box")
+		t.Fatal("a refusal removed the epic")
 	}
 
-	rep, err := a.RemoveEpic("box", RemoveOpts{Force: true, Apply: true}) // by title
+	rep, err := a.RemoveEpic("epic", RemoveOpts{Force: true, Apply: true}) // by title
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +209,6 @@ func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 		t.Errorf("body = %q", body)
 	}
 	if _, err := a.RemoveEpic(box.ID, RemoveOpts{}); core.AsError(err) == nil || core.AsError(err).Kind != core.KindEpicNotFound {
-		t.Errorf("a removed box must be epic-not-found: %v", err)
+		t.Errorf("a removed epic must be epic-not-found: %v", err)
 	}
 }

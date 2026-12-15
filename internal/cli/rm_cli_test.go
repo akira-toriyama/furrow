@@ -101,10 +101,10 @@ func TestRmArchivedIdSaysSo(t *testing.T) {
 }
 
 // epic rm: refused on members, --force unfiles them and deletes the shard +
-// body; the report carries the box as it was.
+// body; the report carries the epic as it was.
 func TestEpicRmForce(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	member := addTask(t, "member", "-e", box)
 	dir := os.Getenv(app.EnvDir)
 
@@ -242,20 +242,20 @@ func TestRmKeepsAssetAnotherBodyShows(t *testing.T) {
 	}
 }
 
-// A follower's anchor is the second pointer from task to box, so it alone makes
+// A follower's anchor is the second pointer from task to epic, so it alone makes
 // `epic rm` refuse — and the human output has to NAME what --force severed.
 // printReferences rendered four of the five reference kinds when v11 added the
 // fifth, so the severed followers were visible only in --json and in the
 // refusal message: a reader of the apply could not learn that a due had stopped
-// following the box.
+// following the epic.
 func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	initStore(t)
-	box := addEpicWithAnchor(t, "box", "2026-11-21")
+	box := addEpicWithAnchor(t, "epic", "2026-11-21")
 	dated := addTask(t, "dated", "--due", "2026-11-14", "--follows", box)
 
 	fe, _ := runErr(t, "epic", "rm", box, "--yes")
 	if fe == nil || fe.Kind != core.KindReferenced {
-		t.Fatalf("a box whose only pointer is a follower must refuse: got %v", fe)
+		t.Fatalf("an epic whose only pointer is a follower must refuse: got %v", fe)
 	}
 	if !strings.Contains(fe.Msg, dated) {
 		t.Errorf("refusal does not name the follower %s:\n%s", dated, fe.Msg)

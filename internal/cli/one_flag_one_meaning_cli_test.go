@@ -21,7 +21,7 @@ import (
 // spellings are gone, with no alias.
 func TestTheRenamedFlagsAreGone(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	for _, args := range [][]string{
 		{"sync", "--body", "t-x"},
 		{"sync", "-b", "t-x"},
@@ -36,7 +36,7 @@ func TestTheRenamedFlagsAreGone(t *testing.T) {
 		}
 	}
 	if body := readBody(t, box); strings.Contains(body, "why") {
-		t.Errorf("a refused flag wrote the box's body:\n%s", body)
+		t.Errorf("a refused flag wrote the epic's body:\n%s", body)
 	}
 }
 
@@ -53,7 +53,7 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	"label": {"stringArray stringSlice", "add / epic add attach labels (comma list); a read filters by them (repeatable, comma = OR)"},
 	"repo":  {"stringArray stringSlice", "add / epic add attach repos and archive sweeps several (comma list); a read scopes to one"},
 	"lane":  {"string stringArray", "add / set write one lane; a read filters by several"},
-	"epic":  {"string stringArray", "add / set file under one box; a read of tasks takes one box (a list, so a repeat is refused by name) and epic search names several epics"},
+	"epic":  {"string stringArray", "add / set file under one epic; a read of tasks takes one epic (a list, so a repeat is refused by name) and epic search names several epics"},
 	// One meaning, two value grammars: a task dep is an id (no comma inside),
 	// an epic dep is a reference that may be a title substring holding one.
 	"add-dep": {"stringArray stringSlice", "set takes task ids (comma-separated); epic set takes epic references (verbatim, repeated)"},
@@ -76,14 +76,14 @@ var sharedFlagWordings = map[string]int{
 	"anchor":    2,                                                                    // epic add declares the day, epic set moves it
 	"body":      2,                                                                    // add / epic add seed it, edit replaces it
 	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "value": 2, // add declares, set changes
-	"epic":    5, // add, set, the member filter, next's one box, epic search's epics
+	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
 	"lane":    3, // add, set, the filter
 	"limit":   3, // rows; ls's top N under --sort; brief's picks
 	"meta":    2, // epic add / epic set
 	"no-body": 2, // show / epic show
-	"note":    6, // what the note records: a close, a move, a set's lane move, and the three box switches
+	"note":    6, // what the note records: a close, a move, a set's lane move, and the three epic switches
 	"repo":    4, // add, epic add, the read scope, archive's sweep
 	"title":   2, // a task's / an epic's
 	"yes":     2, // every preview; epic set's is for an --anchor move alone
@@ -346,12 +346,12 @@ func TestSetNoteRidesTheOtherProse(t *testing.T) {
 	}
 }
 
-// A box's switch takes its word as --note, read as every note is: `-` is
+// An epic's switch takes its word as --note, read as every note is: `-` is
 // stdin, and an empty note is exit 2 with nothing written — it was a silent
 // plain switch while the flag was --reason.
 func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	for _, verb := range []string{"activate", "deactivate", "done"} {
 		for _, blank := range []string{"", "  ", "\n"} {
 			if fe, _ := runErr(t, "epic", verb, box, "--note", blank); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {
@@ -360,13 +360,13 @@ func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 		}
 	}
 	if out := mustRun(t, "--json", "epic", "show", box); !strings.Contains(out, `"active": false`) || !strings.Contains(out, `"closed": null`) {
-		t.Errorf("a refused note switched the box:\n%s", out)
+		t.Errorf("a refused note switched the epic:\n%s", out)
 	}
 
-	if _, code := runIn(t, "user: box is next\n", "epic", "activate", box, "--note", "-"); code != 0 {
+	if _, code := runIn(t, "user: epic is next\n", "epic", "activate", box, "--note", "-"); code != 0 {
 		t.Fatalf("epic activate --note -: exit %d", code)
 	}
-	if body := readBody(t, box); !strings.HasSuffix(body, " activated — user: box is next\n") {
+	if body := readBody(t, box); !strings.HasSuffix(body, " activated — user: epic is next\n") {
 		t.Errorf("the note read from stdin must be on the activated line:\n%s", body)
 	}
 }

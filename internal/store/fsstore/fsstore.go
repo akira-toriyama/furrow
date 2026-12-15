@@ -479,7 +479,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 }
 
 // LoadEpics returns every epic, sorted by ID. A missing epics/ dir yields nil (a
-// board that has never declared a box), not an error.
+// board that has never declared an epic), not an error.
 func (s *Store) LoadEpics() ([]core.Epic, error) {
 	if err := s.readable(); err != nil {
 		return nil, err

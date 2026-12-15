@@ -30,7 +30,7 @@ import (
 //  2. Can it be written in furrow's own concepts alone, so that switching it on
 //     for a board run differently raises nothing false? A board may hand it a
 //     number or a switch whose meaning rides on a role furrow defines (the
-//     default lane, a box). It fails when the board hands it WORDS and the
+//     default lane, an epic). It fails when the board hands it WORDS and the
 //     message fixes what those words mean.
 //
 // title-scope-marker and provenance-missing failed both and left in v11: each

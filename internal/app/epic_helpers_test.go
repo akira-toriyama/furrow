@@ -3,7 +3,7 @@ package app
 import "testing"
 
 // mustEpic creates an epic and fails the test on error — the epic twin of
-// mustAdd, so a test that only needs "a box to file this under" is one line.
+// mustAdd, so a test that only needs "an epic to file this under" is one line.
 func mustEpic(t *testing.T, a *App, title string, o EpicAddOpts) string {
 	t.Helper()
 	e, err := a.EpicAdd(title, o)

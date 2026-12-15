@@ -98,7 +98,7 @@ func (a *App) Do(w Write, ids []string) (WriteResult, error) {
 // apply stops at its first refusal, so the rows that refusal names are set
 // aside and the write runs again on the rest, until it passes or refuses
 // without naming a row. A refusal that names no row on the first pass is not
-// about the selection (a bad option, the anchor box's missing day over rows
+// about the selection (a bad option, the anchor epic's missing day over rows
 // that all pass the rest) and comes back as the error, as does any error that
 // is not exit 2: neither is a row the selection can be narrowed by.
 func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
@@ -218,7 +218,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
 		// per-process write state — notes and claimNoted,
 		// bodiesTouched and bodyBefore, the pre/post write snapshots and their
-		// box twins — and boardLock: the lock is the process's, held (or not)
+		// epic twins — and boardLock: the lock is the process's, held (or not)
 		// by a, and a fork writes nothing to wait for.
 	}
 }

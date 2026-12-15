@@ -8,12 +8,12 @@ import (
 )
 
 // refusingIndexSave is the followers' store refusing (a duplicate id on disk,
-// a marshal failure) after the box's edit was accepted.
+// a marshal failure) after the epic's edit was accepted.
 type refusingIndexSave struct{ Store }
 
 func (refusingIndexSave) Save(*core.Index) error { return errors.New("index refused") }
 
-// A refused follower write leaves the box's day where it was: the box landing
+// A refused follower write leaves the epic's day where it was: the epic landing
 // first made a re-run compute a delta of zero while the followers never caught
 // up (t-r6vt).
 func TestEpicSetAnchorRefusedFollowerSaveLeavesTheBoxUntouched(t *testing.T) {
@@ -31,14 +31,14 @@ func TestEpicSetAnchorRefusedFollowerSaveLeavesTheBoxUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.Anchor != "2026-11-21" {
-		t.Fatalf("box day landed (%s) although its followers were refused", e.Anchor)
+		t.Fatalf("epic day landed (%s) although its followers were refused", e.Anchor)
 	}
 	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
 		t.Fatalf("follower moved to %s although the write was refused", got)
 	}
 }
 
-// refusingEpicSave is the box's own store refusing after the followers landed.
+// refusingEpicSave is the epic's own store refusing after the followers landed.
 type refusingEpicSave struct{ Store }
 
 func (refusingEpicSave) SaveEpic(*core.Epic) error { return errors.New("epic refused") }
@@ -54,16 +54,16 @@ func TestEpicSetAnchorRefusedBoxSaveRevertsTheFollowers(t *testing.T) {
 	}
 	a.Store = inner
 	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
-		t.Fatalf("follower left at %s after the box save was refused (want %s back)", got, wasDue)
+		t.Fatalf("follower left at %s after the epic save was refused (want %s back)", got, wasDue)
 	}
 }
 
-// The envelope's `before` is a snapshot, not a view sharing the box's maps and
+// The envelope's `before` is a snapshot, not a view sharing the epic's maps and
 // slices with the edit: --meta showed the new map on both sides and `changed`
 // omitted it.
 func TestEpicSetBeforeSnapshotDoesNotShareMeta(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "box", EpicAddOpts{Meta: map[string]string{"place": "here"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{Meta: map[string]string{"place": "here"}})
 	before, after, _, err := a.EpicSet(box, EpicSetOpts{SetMeta: map[string]string{"place": "there"}, AddLabels: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)

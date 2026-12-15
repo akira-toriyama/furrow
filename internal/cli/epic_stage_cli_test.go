@@ -73,19 +73,19 @@ func fmtStage(s *int) string {
 	return fmt.Sprint(*s)
 }
 
-// The box view answers "what can start now, and what does finishing it free"
+// The epic view answers "what can start now, and what does finishing it free"
 // from the deps: members are grouped by dep stage, parked ones by lane, done
-// ones last. A dep outside the box counts as one stage and a parked dep
+// ones last. A dep outside the epic counts as one stage and a parked dep
 // inside it counts too; the row names both, since no stage above shows them.
 func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
-	other := addEpic(t, "another box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
+	other := addEpic(t, "another epic", "-r", "o/r")
 
 	// The outside task has a chain of its own: it still counts as ONE stage
-	// here, so another box's shape never renumbers this one.
+	// here, so another epic's shape never renumbers this one.
 	deeper := addTask(t, "deeper outside", "-e", other, "--lane", "ready")
-	outside := addTask(t, "outside the box", "-e", other, "--lane", "backlog", "--dep", deeper)
+	outside := addTask(t, "outside the epic", "-e", other, "--lane", "backlog", "--dep", deeper)
 	first := addTask(t, "first", "-e", epic, "--lane", "ready")
 	finished := addTask(t, "finished", "-e", epic, "--lane", "ready")
 	parked := addTask(t, "parked", "-e", epic, "--lane", "icebox")
@@ -184,15 +184,15 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 		t.Fatalf("no row for %s:\n%s", id, text)
 		return ""
 	}
-	if row := rowOf(waitsOutside); !strings.HasSuffix(row, "← waits on "+outside+" (outside this box)") {
-		t.Errorf("a dep outside the box should be named on the row:\n%s", row)
+	if row := rowOf(waitsOutside); !strings.HasSuffix(row, "← waits on "+outside+" (outside this epic)") {
+		t.Errorf("a dep outside the epic should be named on the row:\n%s", row)
 	}
 	if row := rowOf(waitsParked); !strings.HasSuffix(row, "← waits on "+parked+" (icebox)") {
 		t.Errorf("a parked dep should be named on the row:\n%s", row)
 	}
 	// A dep the stages above already show needs no tag.
 	if row := rowOf(second); strings.Contains(row, "waits on") {
-		t.Errorf("a dep inside the box, in an earlier stage, should not be tagged:\n%s", row)
+		t.Errorf("a dep inside the epic, in an earlier stage, should not be tagged:\n%s", row)
 	}
 
 	// `show <epic>` is the same view.
@@ -201,8 +201,8 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 	}
 }
 
-// A box whose members have no deps is one stage; a box whose members are all
-// done has no stage at all; an empty box prints only its header.
+// An epic whose members have no deps is one stage; an epic whose members are all
+// done has no stage at all; an empty epic prints only its header.
 func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	initStore(t)
 
@@ -213,7 +213,7 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	wantStage(t, stage, a, 0)
 	wantStage(t, stage, b, 0)
 	if block := memberBlock(t, mustRun(t, "epic", "show", flat)); len(block) != 3 || block[0] != "  stage 0 (2):" {
-		t.Errorf("a box with no deps should be one stage 0 group:\n%s", strings.Join(block, "\n"))
+		t.Errorf("an epic with no deps should be one stage 0 group:\n%s", strings.Join(block, "\n"))
 	}
 
 	finished := addEpic(t, "all done", "-r", "o/r")
@@ -225,21 +225,21 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	wantNoStage(t, stage, c)
 	wantNoStage(t, stage, d)
 	if block := memberBlock(t, mustRun(t, "epic", "show", finished)); len(block) != 3 || block[0] != "  done (2):" {
-		t.Errorf("a finished box should be one done group:\n%s", strings.Join(block, "\n"))
+		t.Errorf("a finished epic should be one done group:\n%s", strings.Join(block, "\n"))
 	}
 
 	empty := addEpic(t, "empty", "-r", "o/r")
 	if text := mustRun(t, "epic", "show", empty, "--no-body"); !strings.HasSuffix(text, "tasks (0):\n") {
-		t.Errorf("an empty box should print only the header:\n%s", text)
+		t.Errorf("an empty epic should print only the header:\n%s", text)
 	}
 }
 
-// A dep cycle has no true stage, so the box is listed as it was before stages
+// A dep cycle has no true stage, so the epic is listed as it was before stages
 // existed: flat, canonical order, with one note on stderr naming the lint
 // code. The read still succeeds — `lint` is where a cycle fails.
 func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
 	a := addTask(t, "a", "-e", epic, "--lane", "backlog")
 	b := addTask(t, "b", "-e", epic, "--lane", "backlog", "--dep", a)
 	// A member that only WAITS on the cycle has no stage either.
@@ -266,7 +266,7 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	}
 	block := memberBlock(t, text)
 	if len(block) != len(ids) {
-		t.Fatalf("a cycle box should list its members flat, one row each:\n%s", text)
+		t.Fatalf("a cycle epic should list its members flat, one row each:\n%s", text)
 	}
 	for i, line := range block {
 		if f := strings.Fields(line); len(f) < 2 || f[1] != ids[i] {
@@ -307,13 +307,13 @@ func rowIn(t *testing.T, block []string, id string) string {
 }
 
 // A parked member has no stage and gives none to what waits on it: a dep on
-// it is one stage, like a dep outside the box, however long the parked chain
+// it is one stage, like a dep outside the epic, however long the parked chain
 // behind it. Counting the parked members' own stages printed `stage 0, stage
 // 2` with nothing in between. The parked rows come after the stages, lane by
 // lane in lane order, and carry no `waits on` tag.
 func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
 	p1 := addTask(t, "parked root", "-e", epic, "--lane", "icebox")
 	p2 := addTask(t, "parked behind the root", "-e", epic, "--lane", "icebox", "--dep", p1)
 	held := addTask(t, "parked in another lane", "-e", epic, "--lane", "waiting")
@@ -356,20 +356,20 @@ func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
 	}
 
 	// A dep loop through a parked member is not a cycle among the staged
-	// members: the box keeps its stages (lint still reports the loop).
+	// members: the epic keeps its stages (lint still reports the loop).
 	addDanglingDep(t, p2, b)
 	_, stage = stagesOf(t, epic)
 	wantStage(t, stage, b, 1)
 	wantStage(t, stage, c, 2)
 }
 
-// When every member waits on something the box cannot show, nothing can
+// When every member waits on something the epic cannot show, nothing can
 // start, and the list says so by beginning at stage 1. An id the board does
-// not hold is called missing, not a task outside the box.
+// not hold is called missing, not a task outside the epic.
 func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a box", "-r", "o/r")
-	other := addEpic(t, "another box", "-r", "o/r")
+	epic := addEpic(t, "an epic", "-r", "o/r")
+	other := addEpic(t, "another epic", "-r", "o/r")
 	outside := addTask(t, "outside", "-e", other, "--lane", "ready")
 	m := addTask(t, "waits outside", "-e", epic, "--lane", "backlog", "--dep", outside)
 	lost := addTask(t, "waits on nothing the board holds", "-e", epic, "--lane", "backlog")
@@ -382,7 +382,7 @@ func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 	if got := groupHeaders(block); !slices.Equal(got, []string{"stage 1 (2):"}) {
 		t.Errorf("groups = %v, want one stage 1 group\n%s", got, strings.Join(block, "\n"))
 	}
-	if row := rowIn(t, block, m); !strings.HasSuffix(row, "← waits on "+outside+" (outside this box)") {
+	if row := rowIn(t, block, m); !strings.HasSuffix(row, "← waits on "+outside+" (outside this epic)") {
 		t.Errorf("row = %q", row)
 	}
 	if row := rowIn(t, block, lost); !strings.HasSuffix(row, "← waits on t-zzzzz (missing)") {

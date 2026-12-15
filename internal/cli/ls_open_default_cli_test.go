@@ -129,19 +129,19 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 // hid, as ls does.
 func TestEpicLsCountsTheClosedEpicsItHid(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "open box")
-	shut := addEpic(t, "shut box")
+	mustRun(t, "epic", "add", "open epic")
+	shut := addEpic(t, "shut epic")
 	mustRun(t, "epic", "done", shut)
 
 	so, se := mustSplit(t, "epic", "ls")
-	if !strings.Contains(so, "open box") || strings.Contains(so, "shut box") {
+	if !strings.Contains(so, "open epic") || strings.Contains(so, "shut epic") {
 		t.Errorf("epic ls lists the open epics:\n%s", so)
 	}
 	if want := "note: 1 closed epic(s) hidden — furrow epic ls --all\n"; se != want {
 		t.Errorf("epic ls stderr = %q, want %q", se, want)
 	}
 	so, se = mustSplit(t, "epic", "ls", "--all")
-	if !strings.Contains(so, "shut box") || se != "" {
+	if !strings.Contains(so, "shut epic") || se != "" {
 		t.Errorf("epic ls --all lists the closed epic with no note:\n%s%s", so, se)
 	}
 }

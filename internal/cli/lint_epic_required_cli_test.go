@@ -6,13 +6,13 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// epic-required through the CLI: an open unfiled task on a board with a box is
+// epic-required through the CLI: an open unfiled task on a board with an epic is
 // no finding on the shipped config, and `furrow config set lint.epic_required
 // true` — the one line a board that gates on it writes — makes it the exit-2
 // error it was on every board until v11.
 func TestCLILintEpicRequiredIsOptIn(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "the box", "-r", "o/r")
+	mustRun(t, "epic", "add", "the epic", "-r", "o/r")
 	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "--unfiled")
 
 	if ps, code := lintProblems(t); code != 0 || hasCode(ps, "epic-required") {

@@ -14,7 +14,7 @@ import (
 // A sync publishing an `epic activate` reports the switch in its progress.
 // Real-git e2e (the setupClones harness), because the capture reads the epic
 // shards the unpushed commits moved (@{upstream}..HEAD), which no memstore
-// can fake. `at` is the box's `activated`, the instant the clock gave — the
+// can fake. `at` is the epic's `activated`, the instant the clock gave — the
 // machine zone is moved off UTC so a local rendering of it cannot pass.
 func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	orig := time.Local
@@ -25,7 +25,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	now := time.Date(2026, 10, 28, 8, 51, 7, 0, time.UTC)
 	clk := &fixedClock{t: now}
 	a.Clock = clk
-	id := mustEpic(t, a, "focus box", EpicAddOpts{Repos: []string{"o/r"}})
+	id := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
 	quiet := mustEpic(t, a, "never opened", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, _, _, err := a.EpicActivate(id, "session start"); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	if len(sws) != 1 {
 		t.Fatalf("switches = %+v, want exactly the one activation", sws)
 	}
-	if sw := sws[0]; sw.Epic != id || sw.Title != "focus box" || !sw.At.Equal(now) || sw.At.Location() != time.UTC {
+	if sw := sws[0]; sw.Epic != id || sw.Title != "focus epic" || !sw.At.Equal(now) || sw.At.Location() != time.UTC {
 		t.Errorf("switch = %+v, want epic %s titled, at its activated %s in UTC", sw, id, now)
 	}
 
@@ -65,7 +65,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 		t.Errorf("a deactivation reported as a switch: %+v", sws)
 	}
 
-	// Opening it again is a switch again, at the new instant. A box opened
+	// Opening it again is a switch again, at the new instant. An epic opened
 	// and left before the sync is named too: the switch happened.
 	clk.t = now.Add(time.Hour)
 	mustActivate(t, a, id)
@@ -78,8 +78,8 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 }
 
 // The sync that publishes a `furrow upgrade` names no switch. The upgrade
-// fills `activated` from each box's v12 body record, so against the upstream
-// — still on v12 — every such box would read as activated just now (104 of
+// fills `activated` from each epic's v12 body record, so against the upstream
+// — still on v12 — every such epic would read as activated just now (104 of
 // them on the board this was written for). The first activation after it is
 // reported as usual.
 func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
@@ -138,14 +138,14 @@ func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
 }
 
 // LintErrorCounts is a.Lint() plus counting: errors only, keyed by code — the
-// numbers the sync summary prints. A board that requires a box
+// numbers the sync summary prints. A board that requires an epic
 // ([lint].epic_required) and has one must show an open unfiled task as
 // epic-required here, because surfacing that state in the loop that always
 // runs is the whole point of the ride-along.
 func TestLintErrorCountsCountsErrorsByCode(t *testing.T) {
 	a := newApp()
 	a.Cfg.LintEpicRequired = true
-	mustEpic(t, a, "box", EpicAddOpts{Repos: []string{"o/r"}})
+	mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if _, err := a.Add("open and unfiled", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}

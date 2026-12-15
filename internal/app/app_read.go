@@ -34,7 +34,7 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 // batch was read without bodies) and the derived facts a reader needs to act on
 // it without a second command.
 //
-// Deps / Actionable / BlockedBy mirror what the box already had: EpicDetail
+// Deps / Actionable / BlockedBy mirror what the epic already had: EpicDetail
 // resolves an epic's dep edges so `epic show` can print what it waits on
 // "without a second read", and ListItem carries actionable/blocked_by on every
 // `ls`, `next`, `--tree`, `brief` and `epic show` member row. A TASK read
@@ -63,7 +63,7 @@ type ShowItem struct {
 	// when the caller had no epic store to resolve against — a renderer must
 	// fall back to the bare Task.Epic id, never print a blank title.
 	EpicRef *EpicRef
-	// AnchorRef resolves Task.Follows to the box it names and that box's day,
+	// AnchorRef resolves Task.Follows to the epic it names and that epic's day,
 	// under the same nil rule as EpicRef: absent pointer, or no epic store to
 	// resolve against, and the renderer prints the bare id.
 	AnchorRef *AnchorRef
@@ -154,9 +154,9 @@ func (a *App) showItem(idx *core.Index, t *core.Task, body string, doneIDs map[s
 }
 
 // ShowEntry is one result of ShowBatch: exactly one of Task / Epic is set. A
-// sum type rather than a widened ShowItem, because a box is not a task wearing
+// sum type rather than a widened ShowItem, because an epic is not a task wearing
 // a type (core.Epic) and the two views a reader wants are genuinely different —
-// a task's lane/priority dashboard vs a box's goal + member roll-up.
+// a task's lane/priority dashboard vs an epic's goal + member roll-up.
 type ShowEntry struct {
 	Task *ShowItem
 	Epic *EpicDetail
@@ -166,23 +166,23 @@ type ShowEntry struct {
 // behind `furrow show <id>` taking an epic id (Show calls it with the one ref
 // the command takes). MEMBERSHIP routes each ref, the same
 // rule RefTargetsEpic states: a ref naming a real task is that task, else a ref
-// the epic store resolves is that box, else it is missing. Duplicates collapse
+// the epic store resolves is that epic, else it is missing. Duplicates collapse
 // to their first occurrence, as in GetBatch.
 //
-// A miss stays a MISS here rather than becoming the box resolver's exit 2: a
+// A miss stays a MISS here rather than becoming the epic resolver's exit 2: a
 // batch's partial failure is data, and a resolution error would throw away the
 // entries that were found. Show is where one ref's miss becomes its error.
 // withBody=false drops both entities' prose, so --no-body means one thing.
 //
 // Two things it must NOT do, both learned the hard way:
-//   - Read the epic store per ref and treat ANY failure as "not a box".
+//   - Read the epic store per ref and treat ANY failure as "not an epic".
 //     core.UnmarshalEpic reports a corrupt shard as a VALIDATION error, exactly
 //     like an unresolvable ref, so that shape launders store corruption into
-//     "this id names nothing" — `show` would report a box that is on disk as
+//     "this id names nothing" — `show` would report an epic that is on disk as
 //     missing while `epic show`, `note`, `edit` and `lint` all report the
 //     unreadable shard. The store is therefore read ONCE, up front, and a read
 //     failure is returned: "not found" and "unreadable" are different answers.
-//   - Dedupe by the REF. A box takes several refs (id, unique prefix, unique
+//   - Dedupe by the REF. An epic takes several refs (id, unique prefix, unique
 //     title substring), so `show <id> <prefix>` would render it twice and
 //     inflate the "N of M ids not found" arithmetic. Dedup is by the RESOLVED
 //     id; the ref-level set only keeps a repeated MISS from being listed twice.
@@ -197,7 +197,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 		epicsErr    error
 	)
 	// The epic store is read AT MOST ONCE per batch, whichever branch needs it
-	// first: a ref that named no task (the box lookup) or a found task that is
+	// first: a ref that named no task (the epic lookup) or a found task that is
 	// filed (its epic's title). A batch of unfiled tasks never touches it. The
 	// outcome is memoised INCLUDING the failure, so a corrupt store is not
 	// re-read once per ref.
@@ -246,13 +246,13 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 			if t.Epic != "" {
 				// BEST EFFORT, and the asymmetry with the branch below is the
 				// point: reading a TASK never touched epics/ before this, so an
-				// unreadable box store must not turn `show <task>` (furrow's most
+				// unreadable epic store must not turn `show <task>` (furrow's most
 				// used read) into an exit 2 — measured: it did, until this
 				// swallow. The title is a legibility gain, not a fact the task
 				// depends on; without it the line falls back to the bare id it
 				// printed for nine schema versions. `epic ls`, `epic show` and
 				// `lint` are where a corrupt shard is SUPPOSED to surface, and
-				// the box-ref branch below still returns the error, because
+				// the epic-ref branch below still returns the error, because
 				// there the store IS the answer. Same contract as
 				// ArchivedContains: no enrichment, never a different error.
 				if es, eerr := loadEpicsOnce(); eerr == nil {
@@ -267,7 +267,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 		}
 		id, rerr := a.resolveEpicIn(ref, epics)
 		if rerr != nil {
-			// The store READ succeeded above, so this can only be "no such box"
+			// The store READ succeeded above, so this can only be "no such epic"
 			// (or an ambiguous ref, which for a batch read is equally a miss).
 			missing = append(missing, ref)
 			continue
@@ -286,12 +286,12 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 }
 
 // Show is the read behind `furrow show <id>`: ONE ref, resolved by ShowBatch's
-// rule (a real task first, else the box the epic store resolves), so the entry
+// rule (a real task first, else the epic that store resolves), so the entry
 // carries exactly one of Task / Epic.
 //
 // A miss is an error here, and it is the SAME error the entity's own reader
-// returns, so the two entrances to a box cannot disagree on a failure either:
-// a ref that reads as a box (an ambiguous title, an epic-shaped id naming
+// returns, so the two entrances to an epic cannot disagree on a failure either:
+// a ref that reads as an epic (an ambiguous title, an epic-shaped id naming
 // nothing) gets `epic show`'s verdict — epic-ambiguous / epic-not-found, exit
 // 2, candidates — and every other miss is not-found (exit 1), carrying the
 // details.archived every id-keyed command's miss on a retired task carries
@@ -310,7 +310,7 @@ func (a *App) Show(ref string, withBody bool) (ShowEntry, error) {
 			return ShowEntry{}, ce
 		}
 		// notFoundTask's two cases in show's own words: the ref may have been
-		// meant as a box's title, so "task not found" would say too little.
+		// meant as an epic's title, so "task not found" would say too little.
 		e := core.NotFound(ref)
 		if arch := a.ArchivedContains([]string{ref}); len(arch) > 0 {
 			e.Msg = fmt.Sprintf("%s is archived — read it with `furrow show %s --archived`, or restore it with `furrow unarchive %s`", ref, ref, ref)
@@ -410,10 +410,10 @@ type QueryOpts struct {
 	Archived bool
 	// Epic is an explicit -e filter, ALREADY resolved to an epic id; "" = none.
 	// It is STRICT: unlike Next's implicit active-epic scope it has no carve-out
-	// for unfiled tasks, because naming a box means you want that box.
+	// for unfiled tasks, because naming an epic means you want that epic.
 	Epic string
 	// AllEpics is the `--all-epics` escape hatch: ignore Next's active-epic scope
-	// and read the whole board. Stepping outside the box is allowed — it just has
+	// and read the whole board. Stepping outside the epic is allowed — it just has
 	// to leave a trace in the shell history, which is what makes the scope a
 	// mechanism rather than a convention. Only Next reads it (the scope itself is
 	// computed inside Next — see NextScope).
@@ -511,8 +511,8 @@ func (o QueryOpts) here() string {
 
 // AssignedHere reports whether the repo this read is scoped to is t's
 // assignee repo — the task was handed to this checkout by name. Such a task
-// is in this checkout's next whatever box it is filed under: the hand-off is
-// the instruction, and the box may be another repo's, which is never this
+// is in this checkout's next whatever epic it is filed under: the hand-off is
+// the instruction, and the epic may be another repo's, which is never this
 // repo's focus. Without this a task handed to a repo whose focus is elsewhere
 // would be in nobody's next — its own repos lose it (inRepo).
 func (o QueryOpts) AssignedHere(t *core.Task) bool {
@@ -687,7 +687,7 @@ type ListItem struct {
 // reuses listMatched's single load and computes each fact through the SAME
 // helper the tree uses (factsFor), so flat and tree never disagree.
 //
-// The v5 `container`/`stuck` columns are gone with the type: a box is no longer a
+// The v5 `container`/`stuck` columns are gone with the type: an epic is no longer a
 // row in this list at all. Epic-level state lives on the epic, where `epic ls`
 // and `ls --tree`'s groups report it.
 func (a *App) ListItems(o QueryOpts) ([]ListItem, error) {
@@ -745,15 +745,15 @@ func validateSortField(field string) error {
 // On a board that has declared at least one epic, the result is ALSO scoped to
 // the active epic(s) for the read's repo scope, plus the unfiled pile (see
 // NextScope) — the mechanism that keeps a session on the declared focus. A
-// PINNED box's tasks pass through that scope entirely and lead the result (v7):
-// a pinned channel (a mandate box) must be seen without stealing `active` from
-// the box being worked. Then the active epics' tasks (they ARE the focus), then
+// PINNED epic's tasks pass through that scope entirely and lead the result (v7):
+// a pinned channel (a mandate epic) must be seen without stealing `active` from
+// the epic being worked. Then the active epics' tasks (they ARE the focus), then
 // the tasks ASSIGNED to the read's repo (QueryOpts.AssignedHere — they pass
-// the scope like a pinned box's, since the hand-off names this checkout
-// whatever box they are filed under, and they come after the focus so a
+// the scope like a pinned epic's, since the hand-off names this checkout
+// whatever epic they are filed under, and they come after the focus so a
 // hand-off never outranks the plan), then the unfiled rescue — canonical order
 // within each band. An engaged scope with nothing active matches nothing BUT
-// the pinned and assigned bands: "no box open" must not silently degrade into
+// the pinned and assigned bands: "no epic open" must not silently degrade into
 // "show me the unfiled pile", while an always-visible channel stays visible
 // by definition. An explicit -e (o.Epic)
 // or --all-epics bypasses the scope, the bands included.
@@ -870,7 +870,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 		}
 		switch {
 		case scope.Engaged && scope.Pinned[t.Epic]:
-			// A box both pinned and active lands here: the pass-through band is
+			// An epic both pinned and active lands here: the pass-through band is
 			// the stronger claim on attention.
 			pinned = append(pinned, *t)
 			continue

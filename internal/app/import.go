@@ -152,7 +152,7 @@ type addBatch struct {
 	// uniqueIDExcluding), which a dep may name before the task exists.
 	preminted map[string]bool
 	dues      []*time.Time // per spec, the bound --due (nil = none)
-	// inheritedEpic is the scope's single active box, computed once for the
+	// inheritedEpic is the scope's single active epic, computed once for the
 	// batch on the first spec that needs it (nil = not yet computed).
 	inheritedEpic *string
 	// epics is the epic set read once for the batch, on the first --anchor
@@ -233,7 +233,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	}
 	// Mirror single Add's epic resolution. Without this the bulk path would
 	// store the raw REFERENCE (a title substring, an id prefix) as if it were an
-	// epic id — a task filed under a box that does not exist, reported only by
+	// epic id — a task filed under an epic that does not exist, reported only by
 	// lint. This is the exact bulk-vs-single divergence add_parity_test.go
 	// exists to catch, and --type had it before this field did.
 	switch {
@@ -245,7 +245,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		s.Epic = resolved
 	case !s.NoEpic:
 		// Mirror single Add's active-epic inheritance (computed once — the
-		// scope's single active box is the same for the whole batch).
+		// scope's single active epic is the same for the whole batch).
 		if b.inheritedEpic == nil {
 			inherited := a.inheritableEpic()
 			b.inheritedEpic = &inherited
@@ -265,7 +265,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// The anchor pointer resolves against the epic set read once for the
 	// batch, and its two invariants (a due to follow with, no repeat rule)
 	// are judged here so a bad spec fails before the first body hits disk —
-	// both before the box's missing day, which this write cannot cure
+	// both before the epic's missing day, which this write cannot cure
 	// (resolveAnchorRef).
 	if s.Follows != "" {
 		if b.epics == nil {
@@ -281,7 +281,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 			return specf(core.Validationf("", "--follows needs a --due: the pointer says what the due follows, and there is no due"))
 		}
 		if s.Repeat != "" {
-			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not a box's day; --follows and --repeat cannot ride together"))
+			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together"))
 		}
 		if !dated {
 			return specf(undatedBoxErr(resolved))

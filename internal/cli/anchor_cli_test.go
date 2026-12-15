@@ -9,10 +9,10 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// anchorBoard seeds the reschedule drill in miniature: a box with a day, a
-// follower in that box and one in another box (one day serves several boxes),
+// anchorBoard seeds the reschedule drill in miniature: an epic with a day, a
+// follower in that epic and one in another epic (one day serves several epics),
 // a dated task the other side fixed (no pointer), and a done follower whose
-// due is history. Returns the box id and the four task ids in that order.
+// due is history. Returns the epic id and the four task ids in that order.
 func anchorBoard(t *testing.T) (epic string, follower, crossFollower, fixed, done string) {
 	t.Helper()
 	initStore(t)
@@ -66,7 +66,7 @@ type anchorEnvelope struct {
 }
 
 // The reschedule: the day moves a week, every open follower's due moves with
-// it — the cross-box one too — the fixed date and the done follower stay, and
+// it — the cross-epic one too — the fixed date and the done follower stay, and
 // nothing lands until --yes. What the preview shows is what --yes writes.
 func TestEpicSetAnchorMovesFollowersAfterPreview(t *testing.T) {
 	epic, follower, cross, fixed, done := anchorBoard(t)
@@ -160,7 +160,7 @@ func TestEpicClearAnchorDisclosesFollowers(t *testing.T) {
 		t.Errorf("a clear reports the day it dropped and moves nothing: %s", out)
 	}
 	if got := strings.Join(cleared.Anchor.Followers, ","); got != follower+","+cross && got != cross+","+follower {
-		t.Errorf("the envelope's followers must name the two tasks left pointing at the box, got %q", got)
+		t.Errorf("the envelope's followers must name the two tasks left pointing at the epic, got %q", got)
 	}
 	lint, code := run(t, "lint", "--code", "anchor-unset")
 	if code != 0 {
@@ -171,13 +171,13 @@ func TestEpicClearAnchorDisclosesFollowers(t *testing.T) {
 			t.Errorf("lint does not name %s:\n%s", id, lint)
 		}
 	}
-	if show := mustRun(t, "show", follower, "--no-body"); !strings.Contains(show, "follows:  "+epic+"  会場  (no day set on the box)") {
-		t.Errorf("show should say the box has no day:\n%s", show)
+	if show := mustRun(t, "show", follower, "--no-body"); !strings.Contains(show, "follows:  "+epic+"  会場  (no day set on the epic)") {
+		t.Errorf("show should say the epic has no day:\n%s", show)
 	}
 }
 
 // The task side's refusals, each exit 2 with the ids a fix needs: no due
-// (unless the same write promises one), a repeat rule, a day where the box
+// (unless the same write promises one), a repeat rule, a day where the epic
 // was expected, and --yes / an empty value with nothing behind them.
 func TestSetAnchorRefusals(t *testing.T) {
 	freezeClock(t)
@@ -207,12 +207,12 @@ func TestSetAnchorRefusals(t *testing.T) {
 
 	fe, _ = runErr(t, "set", follower, "--follows", "2026-11-28")
 	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "furrow epic set <epic> --anchor 2026-11-28") {
-		t.Errorf("a day where the box goes should say where the day lives: %v", fe)
+		t.Errorf("a day where the epic goes should say where the day lives: %v", fe)
 	}
 	bare := addEpicWithAnchor(t, "no day", "")
 	fe, _ = runErr(t, "set", follower, "--follows", bare)
 	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "has no anchor yet") {
-		t.Errorf("a box with no day: %v", fe)
+		t.Errorf("an epic with no day: %v", fe)
 	}
 	if fe, _ := runErr(t, "set", follower, "--follows", ""); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "--clear-follows") {
 		t.Errorf("an empty --anchor must be exit 2 naming the clear: %v", fe)
@@ -271,7 +271,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 }
 
 // The selectors and the rows: follows:<epic> and has:follows are the moving
-// side, has:due no:follows the fixed side, and the box's day rides the epic
+// side, has:due no:follows the fixed side, and the epic's day rides the epic
 // rows of ls and brief.
 func TestAnchorSelectorsAndRows(t *testing.T) {
 	epic, follower, cross, fixed, done := anchorBoard(t)
@@ -291,7 +291,7 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 		t.Errorf("follows:会場 should list what follows:%s lists:\n%s\n---\n%s", epic, bySub, following)
 	}
 	if fe, _ := runErr(t, "ls", "-q", "follows:e-nope0"); fe == nil || fe.Code != 2 || fe.Kind != "epic-not-found" || len(fe.Candidates) == 0 {
-		t.Errorf("follows: on an unknown box is exit 2 epic-not-found with candidates: %+v", fe)
+		t.Errorf("follows: on an unknown epic is exit 2 epic-not-found with candidates: %+v", fe)
 	}
 	fixedRows := mustRun(t, "ls", "--all", "-q", "has:due no:follows", "--all-repos", "-n", "0")
 	if !strings.Contains(fixedRows, fixed) || strings.Contains(fixedRows, follower) {
@@ -335,7 +335,7 @@ func TestAnchorBatchAndRm(t *testing.T) {
 		t.Errorf("epic rm should count followers: %v", fe)
 	}
 	other := addEpicWithAnchor(t, "elsewhere", "2026-12-01")
-	mover := addTask(t, "moves boxes", "-e", other, "--due", "2026-11-30", "--follows", other)
+	mover := addTask(t, "moves epics", "-e", other, "--due", "2026-11-30", "--follows", other)
 	mustRun(t, "epic", "rm", other, "--force", "--yes")
 	if show := mustRun(t, "show", mover, "--no-body"); strings.Contains(show, "follows:") || !strings.Contains(show, "due:      2026-11-30") {
 		t.Errorf("--force must unpoint the follower and keep its due:\n%s", show)
@@ -349,7 +349,7 @@ func detailIDs(fe *core.Error, key string) []string {
 	return ids
 }
 
-// taskFollows is the box a task's due follows, as the shard holds it.
+// taskFollows is the epic a task's due follows, as the shard holds it.
 func taskFollows(t *testing.T, id string) string {
 	t.Helper()
 	var task struct {
@@ -361,10 +361,10 @@ func taskFollows(t *testing.T, id string) string {
 	return task.Follows
 }
 
-// An undated box is the one --anchor refusal whose remedy is a write to
+// An undated epic is the one --anchor refusal whose remedy is a write to
 // another object, so a set reports it after every refusal of the task's own:
 // its not-found, its missing due, its repeat rule. Reported first, it sent the
-// operator to date the box, and the retry then refused on the task (t-91gm).
+// operator to date the epic, and the retry then refused on the task (t-91gm).
 func TestSetAnchorUndatedBoxComesLast(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
@@ -377,7 +377,7 @@ func TestSetAnchorUndatedBoxComesLast(t *testing.T) {
 	for _, ids := range [][]string{{repeating}, {repeating, plain}} {
 		fe, _ := runErr(t, append(append([]string{"set"}, ids...), "--follows", box)...)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "--clear-repeat") {
-			t.Fatalf("set %v --follows <undated box> must refuse the repeat first: %v", ids, fe)
+			t.Fatalf("set %v --follows <undated epic> must refuse the repeat first: %v", ids, fe)
 		}
 		if got := detailIDs(fe, "repeating"); !slices.Equal(got, []string{repeating}) {
 			t.Errorf("set %v: details.repeating = %v, want [%s]", ids, fe.Details, repeating)
@@ -394,11 +394,11 @@ func TestSetAnchorUndatedBoxComesLast(t *testing.T) {
 	}
 	fe, _ = runErr(t, "set", "t-zzzzz", "--follows", box)
 	if fe == nil || fe.Code != 1 || fe.Kind != core.KindNotFound {
-		t.Errorf("a missing task must be not-found before the box: %v", fe)
+		t.Errorf("a missing task must be not-found before the epic: %v", fe)
 	}
 
 	// The control: once the task side holds (or this write cures it), the
-	// box's missing day is what is left, on both paths.
+	// epic's missing day is what is left, on both paths.
 	for _, args := range [][]string{
 		{plain},
 		{plain, plain2},
@@ -407,13 +407,13 @@ func TestSetAnchorUndatedBoxComesLast(t *testing.T) {
 	} {
 		fe, _ := runErr(t, append(append([]string{"set"}, args...), "--follows", box)...)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "epic "+box+" has no anchor yet") {
-			t.Errorf("set %v --follows <undated box>: %v", args, fe)
+			t.Errorf("set %v --follows <undated epic>: %v", args, fe)
 		}
 	}
 }
 
 // add and a --batch line share the order: the spec's own due and repeat
-// refusals first, the box's missing day last.
+// refusals first, the epic's missing day last.
 func TestAddAnchorUndatedBoxComesLast(t *testing.T) {
 	initStore(t)
 	box := addEpicWithAnchor(t, "no day", "")
@@ -425,12 +425,12 @@ func TestAddAnchorUndatedBoxComesLast(t *testing.T) {
 		t.Errorf("a batch line with anchor+repeat+due: %v", fe)
 	}
 	if fe, _ := runErr(t, "add", "x", "-e", box, "--due", "2026-11-10", "--follows", box); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "epic "+box+" has no anchor yet") {
-		t.Errorf("add --due --follows <undated box>: %v", fe)
+		t.Errorf("add --due --follows <undated epic>: %v", fe)
 	}
 }
 
 // A -q preview shows the rows --yes would refuse (exit 0) before it says the
-// box has no day; with no refused row, and on an empty selection, the box is
+// epic has no day; with no refused row, and on an empty selection, the epic is
 // the refusal (exit 2).
 func TestSetSelectAnchorUndatedBoxPreviewsRefusedRows(t *testing.T) {
 	freezeClock(t)
@@ -449,16 +449,16 @@ func TestSetSelectAnchorUndatedBoxPreviewsRefusedRows(t *testing.T) {
 	}
 	for _, q := range []string{"no:repeat", "has:follows"} {
 		if fe, _ := runErr(t, "set", "-q", q, "--all-repos", "--follows", box); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "epic "+box+" has no anchor yet") {
-			t.Errorf("set -q %s --follows <undated box>: %v", q, fe)
+			t.Errorf("set -q %s --follows <undated epic>: %v", q, fe)
 		}
 	}
 }
 
-// One id or several, the box's missing day comes after every refusal of a
+// One id or several, the epic's missing day comes after every refusal of a
 // task's own — including the per-row ones a bulk set judges inside its loop
 // (a --due-shift past year 9999, an unknown --add-repo). Judged before that
-// loop, a bulk set reported the box while one id reported the row, and a
-// selection previewed the row as refused while --yes refused on the box.
+// loop, a bulk set reported the epic while one id reported the row, and a
+// selection previewed the row as refused while --yes refused on the epic.
 func TestSetAnchorUndatedBoxComesAfterEveryRow(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
@@ -469,19 +469,19 @@ func TestSetAnchorUndatedBoxComesAfterEveryRow(t *testing.T) {
 	for _, ids := range [][]string{{far}, {far, near}} {
 		fe, _ := runErr(t, append(append([]string{"set"}, ids...), "--due-shift", "+30d", "--follows", box)...)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "year 10000") {
-			t.Errorf("set %v --due-shift +30d --anchor <undated box>: want the shift's own refusal, got %v", ids, fe)
+			t.Errorf("set %v --due-shift +30d --anchor <undated epic>: want the shift's own refusal, got %v", ids, fe)
 		}
 		fe, _ = runErr(t, append(append([]string{"set"}, ids...), "--add-repo", "nosuchrepo", "--follows", box)...)
 		if fe == nil || fe.Kind != core.KindRepoUnknown {
-			t.Errorf("set %v --add-repo nosuchrepo --follows <undated box>: want the repo's own refusal, got %v", ids, fe)
+			t.Errorf("set %v --add-repo nosuchrepo --follows <undated epic>: want the repo's own refusal, got %v", ids, fe)
 		}
 	}
 	// The selection form is the same write: a row's own refusal the preview
-	// cannot mark (an unknown repo) still comes before the box under --yes.
+	// cannot mark (an unknown repo) still comes before the epic under --yes.
 	if fe, _ := runErr(t, "set", "-q", "label:edge", "--add-repo", "nosuchrepo", "--follows", box, "--yes"); fe == nil || fe.Kind != core.KindRepoUnknown {
-		t.Errorf("set -q … --add-repo nosuchrepo --follows <undated box> --yes: want the repo's own refusal, got %v", fe)
+		t.Errorf("set -q … --add-repo nosuchrepo --follows <undated epic> --yes: want the repo's own refusal, got %v", fe)
 	}
-	// The preview marks the row, and --yes refuses on that row, not the box.
+	// The preview marks the row, and --yes refuses on that row, not the epic.
 	if out, code := run(t, "set", "-q", "label:edge", "--due-shift", "+30d", "--follows", box); code != 0 || !strings.Contains(out, far) {
 		t.Errorf("the preview should show the refused row at exit 0, got exit %d:\n%s", code, out)
 	}
@@ -489,14 +489,14 @@ func TestSetAnchorUndatedBoxComesAfterEveryRow(t *testing.T) {
 	if fe == nil || !strings.Contains(fe.Msg, "year 10000") {
 		t.Errorf("--yes should refuse on the row the preview marked, got %v", fe)
 	}
-	// With nothing refused on the task side, the box is what is left, for a
+	// With nothing refused on the task side, the epic is what is left, for a
 	// bulk set too, and for a selection that matches nothing.
 	fe, _ = runErr(t, "set", far, near, "--due", "2026-12-20", "--follows", box)
 	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "has no anchor yet") {
-		t.Errorf("a bulk set with every row clean should refuse the box, got %v", fe)
+		t.Errorf("a bulk set with every row clean should refuse the epic, got %v", fe)
 	}
 	if fe, _ = runErr(t, "set", "-q", "label:nosuchlabel", "--due", "2026-12-20", "--follows", box, "--yes"); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "has no anchor yet") {
-		t.Errorf("an empty --yes selection should still refuse the undated box, got %v", fe)
+		t.Errorf("an empty --yes selection should still refuse the undated epic, got %v", fe)
 	}
 	for _, id := range []string{far, near} {
 		if a := taskFollows(t, id); a != "" {

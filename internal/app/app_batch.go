@@ -177,12 +177,12 @@ type SetOpts struct {
 	// here. Removals land first, so a dep in both lists ends held.
 	AddDeps []string
 	RmDeps  []string
-	// Epic re-files the task into a box: an epic REFERENCE, resolved by Set
+	// Epic re-files the task into an epic: an epic REFERENCE, resolved by Set
 	// through ResolveEpic exactly as Add resolves its own — storing a raw ref
-	// would file the task under a box that does not exist. nil leaves
+	// would file the task under an epic that does not exist. nil leaves
 	// membership untouched, and a blank reference is refused: ClearEpic is the
 	// one spelling that unfiles (the deliberate escape, still a lint error
-	// where the board requires a box). The two together are refused.
+	// where the board requires an epic). The two together are refused.
 	Epic      *string
 	ClearEpic bool
 	// Due is the raw `--due` spelling (see parseDueAt) — a non-nil pointer sets or
@@ -205,8 +205,8 @@ type SetOpts struct {
 	// one coherent write. ClearRepeat removes rule and anchor and wins.
 	Repeat      *string
 	ClearRepeat bool
-	// Follows is the raw `--follows` reference: the box whose day this task's
-	// due follows (resolveAnchorRef — the box must exist and carry a day, the
+	// Follows is the raw `--follows` reference: the epic whose day this task's
+	// due follows (resolveAnchorRef — the epic must exist and carry a day, the
 	// day judged after every refusal of the task's own, right before the
 	// write). It needs a due on the task (in this write or already there) and
 	// refuses a repeat rule; ClearAnchor drops the pointer and wins.
@@ -339,7 +339,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	// stamp is the skeleton's); the occurrence
 	// a `--lane done` mints goes in through the post hook — inserting moves the
 	// index's backing array, so it must wait until every task pointer is dead.
-	// The anchor box's missing day is refused there too, first: after
+	// The anchor epic's missing day is refused there too, first: after
 	// not-found and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
@@ -384,7 +384,7 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	if o.Epic != nil {
 		switch {
 		case o.ClearEpic:
-			return core.Validationf(id, "-e and --clear-epic say two different things about the task's box; pass one")
+			return core.Validationf(id, "-e and --clear-epic say two different things about the task's epic; pass one")
 		case strings.TrimSpace(*o.Epic) == "":
 			return core.Validationf(id, "-e needs an epic (id, unique id prefix, or unique title substring); use --clear-epic to unfile the task")
 		}
@@ -416,9 +416,9 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 		case o.ClearDue:
 			return core.Validationf(id, "--follows names what the due follows; it cannot ride with --clear-due, which removes the due")
 		case o.Repeat != nil:
-			return core.Validationf(id, "a repeating task follows its own repeat_anchor, not a box's day; --follows and --repeat cannot ride together")
+			return core.Validationf(id, "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together")
 		case strings.TrimSpace(*o.Follows) == "":
-			return core.Validationf(id, "--follows needs an epic (the box whose day this due follows); use --clear-follows to remove one")
+			return core.Validationf(id, "--follows needs an epic (the epic whose day this due follows); use --clear-follows to remove one")
 		}
 	}
 	if o.AssigneeRepo != nil {
@@ -470,7 +470,7 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 // --yes would refuse for the flags alone (SetWrite's vet). The row-bound
 // refusals (an undated row under --due-shift, a repeating row under --follows,
 // a follower or a row whose series another task holds under --repeat) are the
-// previewed write's own, named per row by PreviewWrite. The anchor box's
+// previewed write's own, named per row by PreviewWrite. The anchor epic's
 // missing day is neither: the apply judges it after every row (Set's post
 // hook, SetMany after its loop), so a preview over rows gets it from the
 // write, and an empty selection asks VetAnchorDay.
@@ -509,10 +509,10 @@ func (a *App) VetSet(o SetOpts) error {
 	return nil
 }
 
-// VetAnchorDay is the refusal VetSet leaves out: `--follows` naming a box with
+// VetAnchorDay is the refusal VetSet leaves out: `--follows` naming an epic with
 // no day (undatedBoxErr). Only an empty selection, preview or --yes, asks it,
 // since it reaches no apply; over rows the preview runs the write and --yes
-// applies it, and both leave the box to Set and SetMany, after every row.
+// applies it, and both leave the epic to Set and SetMany, after every row.
 func (a *App) VetAnchorDay(o SetOpts) error {
 	id, dated, err := a.resolveAnchor(o)
 	if err != nil {
@@ -623,7 +623,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 		occurrences = append(occurrences, succ)
 		reports[id] = rep
 	}
-	// After the loop: every refusal of a task's own comes first, the box's
+	// After the loop: every refusal of a task's own comes first, the epic's
 	// day being another object's write (resolveAnchorRef).
 	// Nothing has been saved yet.
 	if anchor != "" && !dated {
@@ -645,7 +645,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // the relative placement caused. It saves nothing: the caller owns the write, so
 // a batch is one Save. id must already resolve. anchor is the resolved epic id
 // a `--follows` names ("" when the write does not set one; the caller refuses
-// an undated box after this returns) and epic the resolved `-e` (nil =
+// an undated epic after this returns) and epic the resolved `-e` (nil =
 // untouched, "" = unfile), both resolved once by the caller (resolveAnchor,
 // resolveEpicOpt) so a batch cannot fan out into N epic reads; now is the
 // write's one instant (the lane's closed stamp, the `created` of the
@@ -747,7 +747,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	}
 	if epic != nil {
 		// Resolved ONCE by the caller (resolveEpicOpt) — a batch used to read
-		// the box store for every id it touched.
+		// the epic store for every id it touched.
 		t.Epic = *epic
 	}
 	t.Labels = nextLabels
@@ -792,7 +792,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		// its due cannot start, a close that cannot advance: the write itself
 		// can cure those or they deny the request outright, while this one is
 		// cured by writing ANOTHER task (the order undatedBoxErr keeps for the
-		// box's day). BEFORE closedRuleErr, whose "reopen it first" is the
+		// epic's day). BEFORE closedRuleErr, whose "reopen it first" is the
 		// very step that forks a series whose occurrence is still open.
 		if err := a.seriesForkErr(forks, t, *o.Repeat); err != nil {
 			return renumbered, nil, nil, err
@@ -1061,7 +1061,7 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
 }
 
 // resolveEpicOpt resolves a `-e` once for a whole write: nil when the write
-// does not touch the box, a pointer to "" for `--clear-epic` (unfile), else the
+// does not touch the epic, a pointer to "" for `--clear-epic` (unfile), else the
 // resolved id. validateSetOpts already refused a ref that does not resolve.
 func (a *App) resolveEpicOpt(o SetOpts) (*string, error) {
 	if o.ClearEpic {
@@ -1079,8 +1079,8 @@ func (a *App) resolveEpicOpt(o SetOpts) (*string, error) {
 }
 
 // resolveAnchor binds a set's `--follows` reference to the epic id it names,
-// once per call, and reports whether that box carries a day
-// (resolveAnchorRef's rules: the caller refuses an undated box after the
+// once per call, and reports whether that epic carries a day
+// (resolveAnchorRef's rules: the caller refuses an undated epic after the
 // task's own refusals). "" when the call sets none.
 func (a *App) resolveAnchor(o SetOpts) (id string, dated bool, err error) {
 	if o.Follows == nil {

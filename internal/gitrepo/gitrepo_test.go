@@ -459,7 +459,7 @@ func TestPushCarriesHookStderrInDetails(t *testing.T) {
 
 	hook := filepath.Join(dir, ".git", "hooks", "pre-push")
 	script := "#!/bin/sh\n" +
-		"echo 'error  epic-required: t-xxxxx is filed under no box' >&2\n" +
+		"echo 'error  epic-required: t-xxxxx is filed under no epic' >&2\n" +
 		"echo 'pre-push: projects lint found errors' >&2\n" +
 		"echo 'escape hatch: git push --no-verify' >&2\n" +
 		"exit 1\n"
@@ -532,7 +532,7 @@ func TestUnpushedChangesReadTheSameUnderOperatorDiffConfig(t *testing.T) {
 	origin := t.TempDir()
 	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
 	seed := initRepo(t, git)
-	shard := filepath.Join(seed, "box.json")
+	shard := filepath.Join(seed, "epic.json")
 	if err := os.WriteFile(shard, []byte("{\"active\": false}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -559,11 +559,11 @@ func TestUnpushedChangesReadTheSameUnderOperatorDiffConfig(t *testing.T) {
 	}
 	ctx := context.Background()
 	got := r.ChangedFiles(ctx, "@{upstream}", "HEAD", ".")
-	want := []FileChange{{Status: 'M', Path: "box.json"}, {Status: 'A', Path: "new.json"}}
+	want := []FileChange{{Status: 'M', Path: "epic.json"}, {Status: 'A', Path: "new.json"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ChangedFiles(@{upstream}..HEAD) = %+v, want %+v", got, want)
 	}
-	if before, after := string(r.FileAt(ctx, "@{upstream}", "box.json")), string(r.FileAt(ctx, "HEAD", "box.json")); before != "{\"active\": false}\n" || after != "{\"active\": true}\n" {
+	if before, after := string(r.FileAt(ctx, "@{upstream}", "epic.json")), string(r.FileAt(ctx, "HEAD", "epic.json")); before != "{\"active\": false}\n" || after != "{\"active\": true}\n" {
 		t.Errorf("FileAt: upstream %q, HEAD %q; want the published and the unpushed bytes", before, after)
 	}
 	if got := r.FileAt(ctx, "@{upstream}", "new.json"); got != nil {

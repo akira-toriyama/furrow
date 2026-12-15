@@ -32,7 +32,7 @@ func (s *loadSpy) Load() (*core.Index, error) {
 }
 
 // LoadEpics is counted separately: `show`'s task branch resolves a membership
-// id to its box title, and that is the ONE read on which a task-only `show`
+// id to its epic title, and that is the ONE read on which a task-only `show`
 // touches epics/ at all. The cost claim it rests on — at most one epic-store
 // read per batch, none when nothing in the batch is filed — is only a claim
 // until something counts.
@@ -214,14 +214,14 @@ func TestRepoDeltaMatchesLabelAndRefDelta(t *testing.T) {
 	}
 }
 
-// `show`'s task branch resolves a membership id to its box title, which is the
+// `show`'s task branch resolves a membership id to its epic title, which is the
 // only reason a task-only read touches epics/ at all. The batch pays for that
 // AT MOST ONCE however many filed tasks it names, and NOT AT ALL when nothing
 // in it is filed — otherwise the title would cost one store read per id on
 // furrow's most-used read.
 func TestShowBatchReadsTheEpicStoreAtMostOncePerBatch(t *testing.T) {
 	a, spy := spyApp(t)
-	box := mustEpic(t, a, "box", EpicAddOpts{})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	unfiled := mustAdd(t, a, "unfiled", AddOpts{Lane: "ready"})
 	filedA := mustAdd(t, a, "filed A", AddOpts{Epic: box, Lane: "ready"})
 	filedB := mustAdd(t, a, "filed B", AddOpts{Epic: box, Lane: "ready"})
@@ -246,8 +246,8 @@ func TestShowBatchReadsTheEpicStoreAtMostOncePerBatch(t *testing.T) {
 		if e.Task == nil || e.Task.Task.Epic == "" {
 			continue
 		}
-		if e.Task.EpicRef == nil || e.Task.EpicRef.Title != "box" {
-			t.Errorf("%s: the membership must resolve to its box title, got %+v", e.Task.Task.ID, e.Task.EpicRef)
+		if e.Task.EpicRef == nil || e.Task.EpicRef.Title != "epic" {
+			t.Errorf("%s: the membership must resolve to its epic title, got %+v", e.Task.Task.ID, e.Task.EpicRef)
 		}
 	}
 }

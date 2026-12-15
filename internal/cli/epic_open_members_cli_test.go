@@ -11,13 +11,13 @@ import (
 // while the test runs — the disclosure is about membership, not dates.
 func futureDay() string { return time.Now().AddDate(0, 0, 30).Format("2006-01-02") }
 
-// `epic done` never refuses a box with open members — it DISCLOSES them: one
+// `epic done` never refuses an epic with open members — it DISCLOSES them: one
 // stderr note naming them, a second calling out the repeating ones (whose
 // epic-closed comes back every cycle because the occurrence inherits the epic),
 // and an open_members array beside the envelope. stdout stays the envelope.
 func TestEpicDoneDisclosesOpenMembers(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "repeat box", "-r", "me/r1")
+	box := addEpic(t, "repeat epic", "-r", "me/r1")
 	chore := addTask(t, "daily chore", "-e", box, "--due", futureDay(), "--repeat", "daily")
 	plain := addTask(t, "plain member", "-e", box)
 	parked := addTask(t, "parked member", "-e", box)
@@ -71,7 +71,7 @@ func TestEpicDoneDisclosesOpenMembers(t *testing.T) {
 // Nothing open: no note at all, and the key is [] rather than missing.
 func TestEpicDoneOnATidyBoxSaysNothing(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "tidy box", "-r", "me/r1")
+	box := addEpic(t, "tidy epic", "-r", "me/r1")
 	id := addTask(t, "finished member", "-e", box)
 	mustRun(t, "done", id)
 
@@ -80,7 +80,7 @@ func TestEpicDoneOnATidyBoxSaysNothing(t *testing.T) {
 		t.Fatalf("epic done exit = %d:\n%s", code, stdout)
 	}
 	if strings.Contains(stderr, "open member") {
-		t.Errorf("a box closed with nothing open must say nothing:\n%s", stderr)
+		t.Errorf("an epic closed with nothing open must say nothing:\n%s", stderr)
 	}
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
@@ -92,12 +92,12 @@ func TestEpicDoneOnATidyBoxSaysNothing(t *testing.T) {
 	}
 }
 
-// deactivate does not close the box, so nothing is left BEHIND one: the
-// disclosure is `done`'s alone. Asserted as a contrast on ONE box, so the two
+// deactivate does not close the epic, so nothing is left BEHIND one: the
+// disclosure is `done`'s alone. Asserted as a contrast on ONE epic, so the two
 // halves can never drift apart.
 func TestOpenMembersRideDoneNotDeactivate(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "box", "-r", "me/r1")
+	box := addEpic(t, "epic", "-r", "me/r1")
 	member := addTask(t, "member", "-e", box)
 	mustRun(t, "epic", "activate", box)
 
@@ -121,7 +121,7 @@ func TestOpenMembersRideDoneNotDeactivate(t *testing.T) {
 		t.Fatalf("epic done exit = %d:\n%s", code, stdout)
 	}
 	if !strings.Contains(stderr, "1 open member(s)") || !strings.Contains(stderr, member) {
-		t.Errorf("closing the same box must disclose the member deactivate stayed quiet about:\n%s", stderr)
+		t.Errorf("closing the same epic must disclose the member deactivate stayed quiet about:\n%s", stderr)
 	}
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, stdout)

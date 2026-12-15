@@ -40,8 +40,8 @@ const (
 // mergeTimestamps names the keys whose both-sides-changed case is a CLOCK
 // disagreement rather than a disagreement about the task, and how it resolves:
 // `updated` is advanced by every write, so the later stamp is the truthful
-// "last written"; a box's `activated` is the same kind of clock (`epic
-// activate` can only ever press "now", and the field says when the box was
+// "last written"; an epic's `activated` is the same kind of clock (`epic
+// activate` can only ever press "now", and the field says when the epic was
 // LAST activated, so two activations are one, the later); `closed` set by
 // both sides means both closed it, and the first close is when it was closed
 // (the double-`done` of a PR footer and a session closing the same task).

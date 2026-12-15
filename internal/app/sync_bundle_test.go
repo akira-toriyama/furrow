@@ -276,13 +276,13 @@ func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
 // An epic keeps its prose in bodies/ beside the tasks' and is hand-edited the
 // same way, so --include-body names it the same way: refusing its id left --all-bodies,
 // which sweeps a co-located operator's WIP, as the only way to publish it
-// (t-8k4t). The epic is closed, as the retired repo's box whose record first
+// (t-8k4t). The epic is closed, as the retired repo's epic whose record first
 // hit this was. The task body nobody named stays pending.
 func TestSyncBodyNamesAnEpic(t *testing.T) {
 	t.Parallel()
 	_, cloneA, cloneB := setupClones(t)
 	a := openBoard(t, cloneA)
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 	t.Parallel()
 	_, cloneA, _ := setupClones(t)
 	a := openBoard(t, cloneA)
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,11 +358,11 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	refused := []string{"box", e.ID[:len(e.ID)-1], strings.ToUpper(e.ID), y.ID[:len(y.ID)-1], strings.ToUpper(y.ID), "notes", "draft"}
+	refused := []string{"epic", e.ID[:len(e.ID)-1], strings.ToUpper(e.ID), y.ID[:len(y.ID)-1], strings.ToUpper(y.ID), "notes", "draft"}
 	ids := append([]string{y.ID, e.ID}, refused...)
 	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: ids})
 	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindValidation || fe.Subject != "box" || !strings.Contains(fe.Msg, strings.Join(refused, ", ")+" — ") {
+	if fe == nil || fe.Kind != core.KindValidation || fe.Subject != "epic" || !strings.Contains(fe.Msg, strings.Join(refused, ", ")+" — ") {
 		t.Fatalf("--include-body %v = %+v; want a validation refusal naming exactly %v", ids, err, refused)
 	}
 	if !slices.Equal(fe.Candidates, []string{"notes", x.ID}) {
@@ -383,7 +383,7 @@ func TestSyncBodyRetryAfterALostPushNamesTheSameBodies(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)
 	a := openBoard(t, cloneA)
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestSyncBodyReportsAnUnreadableEpicShard(t *testing.T) {
 	t.Parallel()
 	_, cloneA, _ := setupClones(t)
 	a := openBoard(t, cloneA)
-	e, err := a.EpicAdd("box", EpicAddOpts{})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

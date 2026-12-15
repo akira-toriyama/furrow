@@ -19,7 +19,7 @@ import (
 func TestEpicShowJSONCarriesResolvedDeps(t *testing.T) {
 	initStore(t)
 	gate := addEpic(t, "gate", "-r", "o/r")
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	mustRun(t, "epic", "set", box, "--add-dep", gate)
 	for _, args := range [][]string{{"--json", "epic", "show", box}, {"--json", "epic", "show", box, "--no-body"}, {"--json", "show", box}, {"--json", "show", box, "--no-body"}} {
 		out := mustRun(t, args...)
@@ -75,10 +75,10 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	for _, r := range b.Due.Overdue {
 		got[r.ID] = r.OutsideNext
 	}
-	if got[in] != "" || got[outside] != "box "+other {
-		t.Errorf("outside_next = %v; want nothing for %s and \"box %s\" for %s", got, in, other, outside)
+	if got[in] != "" || got[outside] != "epic "+other {
+		t.Errorf("outside_next = %v; want nothing for %s and \"epic %s\" for %s", got, in, other, outside)
 	}
-	if human := mustRun(t, "brief", "--all-repos"); !strings.Contains(human, "outside next: box "+other) {
+	if human := mustRun(t, "brief", "--all-repos"); !strings.Contains(human, "outside next: epic "+other) {
 		t.Errorf("the human tag still prints:\n%s", human)
 	}
 }

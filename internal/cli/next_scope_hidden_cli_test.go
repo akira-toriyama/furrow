@@ -12,8 +12,8 @@ import (
 // actionable set. The count rides stderr; stdout stays the scoped rows.
 func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	initStore(t)
-	focus := addEpic(t, "focus box", "--repo", "o/r")
-	other := addEpic(t, "other box", "--repo", "o/r")
+	focus := addEpic(t, "focus epic", "--repo", "o/r")
+	other := addEpic(t, "other epic", "--repo", "o/r")
 	mustRun(t, "epic", "activate", focus)
 	in := addTask(t, "in focus", "-e", focus, "--lane", "ready")
 	out1 := addTask(t, "elsewhere one", "-e", other, "--lane", "ready")
@@ -44,7 +44,7 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 		t.Errorf("--all-epics hides nothing, so no note:\n%s", stderr)
 	}
 
-	// -e reads one box explicitly: the scope is off, the note with it.
+	// -e reads one epic explicitly: the scope is off, the note with it.
 	_, stderr, code = runSplit(t, "next", "-e", other)
 	if code != 0 || strings.Contains(stderr, "hidden by the active-epic scope") {
 		t.Errorf("-e bypasses the scope, so no note (exit %d):\n%s", code, stderr)
@@ -60,12 +60,12 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 }
 
 // With nothing active the existing "deliberately empty" note carries the same
-// count, so a session sees at once that the board has work and that a box
+// count, so a session sees at once that the board has work and that an epic
 // must be opened to reach it.
 func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "closed for now", "--repo", "o/r")
-	addTask(t, "waiting in the box", "-e", box, "--lane", "ready")
+	addTask(t, "waiting in the epic", "-e", box, "--lane", "ready")
 
 	_, stderr, code := runSplit(t, "next")
 	if code != 0 {

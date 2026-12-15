@@ -11,7 +11,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 )
 
-// groupView is one epic's group in `ls --tree --json`: the box's `epic ls`
+// groupView is one epic's group in `ls --tree --json`: the epic's `epic ls`
 // row with its tasks beside it, so a reader parses one epic shape and the key
 // `epic` stays what it is on a task — an id.
 type groupView struct {
@@ -20,8 +20,8 @@ type groupView struct {
 }
 
 // unfiledGroupView is the trailing group of tasks in no epic: `"id": null`
-// rather than a fabricated empty box — a reader must be able to tell "no
-// epic" from "an epic with blank fields" — and none of a box's other keys.
+// rather than a fabricated empty epic — a reader must be able to tell "no
+// epic" from "an epic with blank fields" — and none of an epic's other keys.
 type unfiledGroupView struct {
 	ID    *string        `json:"id"`
 	Tasks []listItemView `json:"tasks"`

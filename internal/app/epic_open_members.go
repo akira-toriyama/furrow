@@ -1,7 +1,7 @@
 package app
 
 // EpicOpenMember is one member `epic done` leaves behind: a task still in a
-// NON-TERMINAL lane under the box that just closed — exactly the set
+// NON-TERMINAL lane under the epic that just closed — exactly the set
 // core.EpicProblems raises `epic-closed` for, so the disclosure and the lint
 // warning can never count different things.
 //
@@ -10,7 +10,7 @@ package app
 // `epic-closed` clears the moment the task closes; a REPEATING member's does
 // not — closing it mints the next occurrence, which inherits `epic` (repeat.go:
 // the occurrence carries everything the close did not settle) and so re-raises
-// the warn under the same closed box every cycle. Not a defect to refuse: the
+// the warn under the same closed epic every cycle. Not a defect to refuse: the
 // remedy is one `furrow set <live-id> -e <open-epic>`, which every later
 // occurrence inherits in turn. Disclosing it at close time is what makes that
 // choice visible while the operator is still looking.
@@ -24,12 +24,12 @@ type EpicOpenMember struct {
 	Repeat string `json:"repeat"`
 }
 
-// EpicOpenMembers lists the box's members still in a non-terminal lane, in the
+// EpicOpenMembers lists the epic's members still in a non-terminal lane, in the
 // canonical read order (lane, priority, id) every list read uses — it goes
 // through ListItems for exactly that reason, so two views of the same members
 // can never disagree about their order (`epic show --json` keeps it too; its
 // text groups the rows by dep stage). Board-wide: no repo scope narrows it, because the
-// box being closed is not scoped either and a member hidden by the reader's cwd
+// epic being closed is not scoped either and a member hidden by the reader's cwd
 // would be left behind in silence.
 //
 // It is DISPLAY data in the shape of PreviousActiveSuggest: computed AFTER the

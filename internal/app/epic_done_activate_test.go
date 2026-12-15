@@ -13,7 +13,7 @@ import (
 // stamp is how the default test clock renders in a body record.
 const stamp = "2026-06-25 12:00"
 
-// epicBoardBytes is every box's shard and body as the store holds them — what a
+// epicBoardBytes is every epic's shard and body as the store holds them — what a
 // refused switch must leave byte-for-byte as it found it.
 func epicBoardBytes(t *testing.T, a *App) string {
 	t.Helper()
@@ -56,10 +56,10 @@ func mustLoadEpic(t *testing.T, a *App, id string) *core.Epic {
 	return e
 }
 
-// One decision, one command: the closing box ends closed and inactive, the
-// named box active in the slot it freed — which `epic activate` alone would
-// refuse while the closing box holds it — and the reason sits in both bodies
-// at one stamp, the opened box's line in activate's own shape.
+// One decision, one command: the closing epic ends closed and inactive, the
+// named epic active in the slot it freed — which `epic activate` alone would
+// refuse while the closing epic holds it — and the reason sits in both bodies
+// at one stamp, the opened epic's line in activate's own shape.
 func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 	a := newApp()
 	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
@@ -74,10 +74,10 @@ func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !res.ClosedBefore.Active || res.Closed.Active || res.Closed.IsOpen() {
-		t.Errorf("closed box: before active=%v, after active=%v open=%v", res.ClosedBefore.Active, res.Closed.Active, res.Closed.IsOpen())
+		t.Errorf("closed epic: before active=%v, after active=%v open=%v", res.ClosedBefore.Active, res.Closed.Active, res.Closed.IsOpen())
 	}
 	if res.OpenedBefore.Active || !res.Opened.Active {
-		t.Errorf("opened box: before active=%v, after active=%v", res.OpenedBefore.Active, res.Opened.Active)
+		t.Errorf("opened epic: before active=%v, after active=%v", res.OpenedBefore.Active, res.Opened.Active)
 	}
 	if e := mustLoadEpic(t, a, from); e.Active || e.IsOpen() {
 		t.Errorf("stored %s: active=%v open=%v, want closed", from, e.Active, e.IsOpen())
@@ -87,19 +87,19 @@ func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 	}
 	closedBody := mustBody(t, a, from)
 	if !strings.HasSuffix(closedBody, "\n"+stamp+" closed — user: from is finished\n") {
-		t.Errorf("the closed box's body must end with the closed line:\n%s", closedBody)
+		t.Errorf("the closed epic's body must end with the closed line:\n%s", closedBody)
 	}
 	openedBody := mustBody(t, a, to)
 	if !strings.HasSuffix(openedBody, "\n"+stamp+" activated — user: from is finished\n") {
-		t.Errorf("the opened box's body must end with activate's line:\n%s", openedBody)
+		t.Errorf("the opened epic's body must end with activate's line:\n%s", openedBody)
 	}
-	// The opened box's `activated` is the switch's instant. The closed box
+	// The opened epic's `activated` is the switch's instant. The closed epic
 	// keeps its own, from when it was opened.
 	if got := res.Opened.Activated; got == nil || !got.Equal(defaultNow) {
-		t.Errorf("the opened box's activated = %v, want the switch's instant %s", got, defaultNow)
+		t.Errorf("the opened epic's activated = %v, want the switch's instant %s", got, defaultNow)
 	}
 	if before, after := res.ClosedBefore.Activated, res.Closed.Activated; before == nil || after == nil || !after.Equal(*before) {
-		t.Errorf("the close moved the closed box's activated: %v -> %v", before, after)
+		t.Errorf("the close moved the closed epic's activated: %v -> %v", before, after)
 	}
 }
 
@@ -109,7 +109,7 @@ func lastLine(body string) string {
 }
 
 // No reason, no closed line: the close half writes the body only to carry a
-// reason, as `epic done` alone writes none. The opened box still gets its
+// reason, as `epic done` alone writes none. The opened epic still gets its
 // bare activated line, as `epic activate` writes one with or without a reason.
 func TestEpicDoneActivateWithoutReasonLeavesTheClosedBodyAlone(t *testing.T) {
 	a := newApp()
@@ -122,10 +122,10 @@ func TestEpicDoneActivateWithoutReasonLeavesTheClosedBodyAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := mustBody(t, a, from); got != before {
-		t.Errorf("a reason-less switch wrote the closed box's body:\n%q\nwant\n%q", got, before)
+		t.Errorf("a reason-less switch wrote the closed epic's body:\n%q\nwant\n%q", got, before)
 	}
 	if body := mustBody(t, a, to); !strings.HasSuffix(body, "\n"+stamp+" activated\n") {
-		t.Errorf("the opened box needs its bare activated line:\n%s", body)
+		t.Errorf("the opened epic needs its bare activated line:\n%s", body)
 	}
 }
 
@@ -140,7 +140,7 @@ func (c *minuteClock) Now() time.Time {
 }
 
 // The switch reads the clock once for its instant: the closed line, the
-// activated line, the closed box's Closed and the opened box's Activated all
+// activated line, the closed epic's Closed and the opened epic's Activated all
 // carry that one instant, on a clock where any second read would land on
 // another minute.
 func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
@@ -156,7 +156,7 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 	}
 	closed := mustLoadEpic(t, a, from).Closed
 	if closed == nil {
-		t.Fatal("the closed box has no Closed stamp")
+		t.Fatal("the closed epic has no Closed stamp")
 	}
 	at := closed.UTC().Format(bodyStampLayout)
 	if l := lastLine(mustBody(t, a, from)); l != at+" closed — why" {
@@ -166,7 +166,7 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 		t.Errorf("activated line %q, want it stamped %s, the Closed instant", l, at)
 	}
 	if got := res.Opened.Activated; got == nil || !got.Equal(*closed) {
-		t.Errorf("the opened box's activated = %v, want the Closed instant %s", got, closed)
+		t.Errorf("the opened epic's activated = %v, want the Closed instant %s", got, closed)
 	}
 	if res.Closed.Closed == nil || !res.Closed.Closed.Equal(*closed) {
 		t.Errorf("the result's Closed %v is not the stored %v", res.Closed.Closed, closed)
@@ -174,10 +174,10 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 }
 
 // Every refusal either half can meet is judged before the first write, so
-// each leaves every shard and body as it was — above all the closing box,
-// which a half-applied switch would leave closed with nothing open. A box
+// each leaves every shard and body as it was — above all the closing epic,
+// which a half-applied switch would leave closed with nothing open. An epic
 // already closed is refused with a hint to run `epic activate` alone only
-// when the next box passes that command's own checks; otherwise the hint
+// when the next epic passes that command's own checks; otherwise the hint
 // would send the reader to a second refusal.
 func TestEpicDoneActivateRefusalsWriteNothing(t *testing.T) {
 	a := newApp()
@@ -198,18 +198,18 @@ func TestEpicDoneActivateRefusalsWriteNothing(t *testing.T) {
 		name, ref, next, want, kind string
 		not                         []string
 	}{
-		{"closing box already closed, next can open", shut, free, "epic " + shut + " is already closed — `furrow epic activate " + free + "` opens " + free + " on its own", core.KindValidation, nil},
-		{"closing box already closed, next already active", shut, from, "epic " + shut + " is already closed, and " + from + " is already active — there is no switch to make", core.KindValidation, []string{"furrow epic activate"}},
-		{"closing box already closed, next names no repo", shut, bare, "epic " + shut + " is already closed", core.KindValidation, noHint},
-		{"closing box already closed, next's slot is held", shut, wide, "epic " + shut + " is already closed", core.KindValidation, noHint},
-		{"a closed box names itself", shut, shut, "the box being closed", core.KindValidation, []string{"already closed"}},
-		{"next is the closing box", from, from, "the box being closed", core.KindValidation, nil},
-		{"next is blank", from, " ", "needs the box to open next", core.KindValidation, nil},
+		{"closing epic already closed, next can open", shut, free, "epic " + shut + " is already closed — `furrow epic activate " + free + "` opens " + free + " on its own", core.KindValidation, nil},
+		{"closing epic already closed, next already active", shut, from, "epic " + shut + " is already closed, and " + from + " is already active — there is no switch to make", core.KindValidation, []string{"furrow epic activate"}},
+		{"closing epic already closed, next names no repo", shut, bare, "epic " + shut + " is already closed", core.KindValidation, noHint},
+		{"closing epic already closed, next's slot is held", shut, wide, "epic " + shut + " is already closed", core.KindValidation, noHint},
+		{"a closed epic names itself", shut, shut, "the epic being closed", core.KindValidation, []string{"already closed"}},
+		{"next is the closing epic", from, from, "the epic being closed", core.KindValidation, nil},
+		{"next is blank", from, " ", "needs the epic to open next", core.KindValidation, nil},
 		{"next is closed", from, shut, "is closed", core.KindValidation, nil},
 		{"next names no repo", from, bare, "names no repo", core.KindValidation, nil},
-		{"a third box holds a slot the close does not free", from, wide, "o/x (held by " + third + ")", core.KindEpicActiveClash, nil},
+		{"a third epic holds a slot the close does not free", from, wide, "o/x (held by " + third + ")", core.KindEpicActiveClash, nil},
 		{"unknown next", from, "e-nothere", "unknown epic", core.KindEpicNotFound, nil},
-		{"unknown closing box", "e-nothere", from, "unknown epic", core.KindEpicNotFound, nil},
+		{"unknown closing epic", "e-nothere", from, "unknown epic", core.KindEpicNotFound, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			snap := epicBoardBytes(t, a)
@@ -232,8 +232,8 @@ func TestEpicDoneActivateRefusalsWriteNothing(t *testing.T) {
 		})
 	}
 
-	// The slot refusal is judged after the close: o/r, which the closing box
-	// frees, is not held — only the third box's o/x is.
+	// The slot refusal is judged after the close: o/r, which the closing epic
+	// frees, is not held — only the third epic's o/x is.
 	_, err := a.EpicDoneActivate(from, wide, "")
 	d, _ := core.AsError(err).Details.(map[string]any)
 	if held, _ := d["held"].(map[string]any); len(held) != 1 || held["o/x"] != third {
@@ -242,7 +242,7 @@ func TestEpicDoneActivateRefusalsWriteNothing(t *testing.T) {
 }
 
 // The activation is judged on the board as it stands after the close: a dep
-// on the closing box is satisfied by it, while a dep on any other open box is
+// on the closing epic is satisfied by it, while a dep on any other open epic is
 // activate's warning — returned, never a refusal.
 func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 	a := newApp()
@@ -258,7 +258,7 @@ func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(res.OpenDeps) != 0 {
-		t.Errorf("a dep on the box just closed is satisfied, got open deps %v", res.OpenDeps)
+		t.Errorf("a dep on the epic just closed is satisfied, got open deps %v", res.OpenDeps)
 	}
 
 	next := mustEpic(t, a, "next", EpicAddOpts{Repos: []string{"o/r"}})
@@ -270,15 +270,15 @@ func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 		t.Fatalf("an open dep warns, it does not refuse: %v", err)
 	}
 	if len(res.OpenDeps) != 1 || res.OpenDeps[0] != other {
-		t.Errorf("open deps = %v, want [%s] (the dep on the closed box no longer waits)", res.OpenDeps, other)
+		t.Errorf("open deps = %v, want [%s] (the dep on the closed epic no longer waits)", res.OpenDeps, other)
 	}
 	if !res.Opened.Active {
-		t.Error("the warned box must still open")
+		t.Error("the warned epic must still open")
 	}
 }
 
-// A next box that is already active is activate's idempotent no-op: the
-// close lands, the active box is not written at all — no shard stamp, no
+// A next epic that is already active is activate's idempotent no-op: the
+// close lands, the active epic is not written at all — no shard stamp, no
 // second activation record.
 func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 	a, clk := newAppWith()
@@ -295,13 +295,13 @@ func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !res.OpenedBefore.Active || !res.Opened.Active {
-		t.Errorf("the next box was active before and after: %v / %v", res.OpenedBefore.Active, res.Opened.Active)
+		t.Errorf("the next epic was active before and after: %v / %v", res.OpenedBefore.Active, res.Opened.Active)
 	}
 	if got := mustLoadEpic(t, a, to); !got.Updated.Equal(shard.Updated) {
-		t.Errorf("an already-active box was written: updated %v -> %v", shard.Updated, got.Updated)
+		t.Errorf("an already-active epic was written: updated %v -> %v", shard.Updated, got.Updated)
 	}
 	if got := mustBody(t, a, to); got != body {
-		t.Errorf("an already-active box got a second record:\n%s", got)
+		t.Errorf("an already-active epic got a second record:\n%s", got)
 	}
 	if e := mustLoadEpic(t, a, from); e.IsOpen() {
 		t.Error("the close must still land")
@@ -313,7 +313,7 @@ func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 
 // Only a failed write can split the switch once the judgments passed. The
 // error then says what landed and which command finishes it, and that command
-// does: the close stands, the next box is untouched until the retry.
+// does: the close stands, the next epic is untouched until the retry.
 func TestEpicDoneActivateFailedOpenNamesTheFinishingCommand(t *testing.T) {
 	a, st := newProseFailApp()
 	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
@@ -335,7 +335,7 @@ func TestEpicDoneActivateFailedOpenNamesTheFinishingCommand(t *testing.T) {
 		t.Errorf("the close landed before the failure: open=%v active=%v", e.IsOpen(), e.Active)
 	}
 	if e := mustLoadEpic(t, a, to); e.Active {
-		t.Error("the next box opened although its record failed")
+		t.Error("the next epic opened although its record failed")
 	}
 	if _, _, _, err := a.EpicActivate(to, "why"); err != nil {
 		t.Fatalf("the named command must finish the switch: %v", err)

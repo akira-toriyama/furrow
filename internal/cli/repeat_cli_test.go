@@ -581,7 +581,7 @@ func TestCLITreeShowsRepeat(t *testing.T) {
 	}
 	assertRepeatTag(t, out, []string{series}, []string{dated})
 
-	// The box's own detail view lists the same members and is a place a close is
+	// The epic's own detail view lists the same members and is a place a close is
 	// launched from just as much as the tree is.
 	out, code = run(t, "epic", "show", e.ID)
 	if code != 0 {

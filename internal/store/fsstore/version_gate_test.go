@@ -82,7 +82,7 @@ func TestReadGateRefusesAnOlderBoard(t *testing.T) {
 			}}); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.SaveEpic(&core.Epic{ID: "e-0001", Title: "box"}); err != nil {
+			if err := s.SaveEpic(&core.Epic{ID: "e-0001", Title: "epic"}); err != nil {
 				t.Fatal(err)
 			}
 			meta := []byte("{\n  \"schema_version\": " + strconv.Itoa(tc.version) + "\n}\n")
@@ -259,7 +259,7 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 	writes := map[string]func() error{
 		"Save":     func() error { return s.Save(&core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "x"}}}) },
 		"SaveBody": func() error { return s.SaveBody("t-0001", "# x\n") },
-		"SaveEpic": func() error { return s.SaveEpic(&core.Epic{ID: "e-0001", Title: "box"}) },
+		"SaveEpic": func() error { return s.SaveEpic(&core.Epic{ID: "e-0001", Title: "epic"}) },
 		"RemoveRetiredShards": func() error {
 			_, err := s.RemoveRetiredShards()
 			return err

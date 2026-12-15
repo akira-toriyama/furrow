@@ -13,30 +13,30 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// The epic entity's app layer: the single mutation funnel for boxes, shaped like
-// repo.go. Every edit to an existing box goes through
+// The epic entity's app layer: the single mutation funnel for epics, shaped like
+// repo.go. Every edit to an existing epic goes through
 // mutateEpicStamping (via mutateEpic / mutateEpicProse) so the `updated` stamp
 // and the store call live in one place.
 
-// EpicItem is one `epic ls` row: the box plus its derived member roll-up.
+// EpicItem is one `epic ls` row: the epic plus its derived member roll-up.
 type EpicItem struct {
 	Epic     core.Epic
 	Progress Progress
 	Stuck    bool
-	// NoneActionable is open members with none actionable, whatever the box
+	// NoneActionable is open members with none actionable, whatever the epic
 	// declares (epicStats.noneActionable). Not rendered as a flag; `next`'s
 	// focus note reads it.
 	NoneActionable bool
 	// OpenDeps are the epic's deps still open (openEpicDeps) — the unsatisfied
 	// "open after" edges, resolved here so a row can say what it waits on
-	// without a second read. Empty for a box whose deps are all closed.
+	// without a second read. Empty for an epic whose deps are all closed.
 	OpenDeps []string
-	// Waiting is the box's "parked until" state (epicWaiting): nil unless every
+	// Waiting is the epic's "parked until" state (epicWaiting): nil unless every
 	// non-terminal member is done and a parked member's due is still ahead.
 	Waiting *EpicWait
 }
 
-// EpicDetail is `epic show`: the box, its roll-up, its members in canonical
+// EpicDetail is `epic show`: the epic, its roll-up, its members in canonical
 // order (lane -> priority -> id, the same order `ls` prints), and its body —
 // the prose record (goal context, why it was opened and closed) a task's `show` would
 // print, folded in for the same reason: the follow-up read is the read.
@@ -49,13 +49,13 @@ type EpicDetail struct {
 	Open    int
 	Waiting *EpicWait
 	// Deps are the epic's dep edges resolved to id+title+state (EpicRef), so
-	// `epic show` can print what this box waits on without a second read; the
+	// `epic show` can print what this epic waits on without a second read; the
 	// raw id set rides in Epic.Deps.
 	Deps []EpicRef
-	// Blocks is the reverse edge: the boxes that name this one in THEIR deps,
+	// Blocks is the reverse edge: the epics that name this one in THEIR deps,
 	// resolved the same way, by id. Always non-nil.
 	Blocks []EpicRef
-	// Successor is what the box's declaration resolves to (nil when it
+	// Successor is what the epic's declaration resolves to (nil when it
 	// declares none) — the answer `epic done` will give, see
 	// ResolvedSuccessor; the raw id rides in Epic.Successor.
 	Successor *ResolvedSuccessor
@@ -69,7 +69,7 @@ type EpicDetail struct {
 	StageCycle bool
 	// MissingDeps are the unfinished deps of members that name no task on the
 	// board (lint: dep-missing), so a view can say so instead of calling the
-	// id a task outside the box.
+	// id a task outside the epic.
 	MissingDeps map[string]bool
 	Body        string
 }
@@ -81,7 +81,7 @@ type EpicAddOpts struct {
 	Labels []string
 	Repos  []string
 	Body   string // initial body markdown; "" seeds a heading from the title
-	// Anchor is the box's calendar day (core.AnchorLayout); "" declares none.
+	// Anchor is the epic's calendar day (core.AnchorLayout); "" declares none.
 	// Validated like `epic set --anchor`, and with no members yet nothing can
 	// move, so it is a plain field write.
 	Anchor string
@@ -103,11 +103,11 @@ type EpicSetOpts struct {
 	RmLabels  []string
 	AddRepos  []string
 	RmRepos   []string
-	// AddDeps/RmDeps add and drop the boxes this one waits on. Each resolves
+	// AddDeps/RmDeps add and drop the epics this one waits on. Each resolves
 	// like any epic reference; a removal that exactly names a stored edge is
 	// taken verbatim first, so a dangling edge (lint's epic-dep-missing) can
-	// still be dropped. An added dep must not be the box itself, close a
-	// cycle, or be the box declared to open after this one; one already held,
+	// still be dropped. An added dep must not be the epic itself, close a
+	// cycle, or be the epic declared to open after this one; one already held,
 	// and a removed one not held, are no-ops.
 	AddDeps []string
 	RmDeps  []string
@@ -116,32 +116,32 @@ type EpicSetOpts struct {
 	// default.
 	Standing *bool
 	Pinned   *bool
-	// Anchor sets or MOVES the box's day (core.AnchorLayout). A move — the box
+	// Anchor sets or MOVES the epic's day (core.AnchorLayout). A move — the epic
 	// already had a different day — shifts every open follower's due by the
 	// calendar-day delta in the same call (planAnchorIn), which is the one
-	// write where a box's field changes a task's; the CLI previews it until
+	// write where an epic's field changes a task's; the CLI previews it until
 	// --yes. ClearAnchor drops the day and wins, leaving the followers'
 	// pointers in place and disclosed (AnchorPlan.Followers).
 	Anchor      *string
 	ClearAnchor bool
-	// Successor declares the box to open after this one closes (core.Epic
+	// Successor declares the epic to open after this one closes (core.Epic
 	// .Successor): any epic reference, stored as the id. The write refuses a
 	// self-reference, a closed target, a cycle through the chain, a target
-	// this box already waits on (--add-dep), and a standing declarer — the
+	// this epic already waits on (--add-dep), and a standing declarer — the
 	// judgments only the write path can make before a merge lands them.
 	// ClearSuccessor drops the plan and is exclusive with Successor.
 	Successor      *string
 	ClearSuccessor bool
-	// Splice puts the Successor box INTO the chain instead of replacing what
-	// followed this one: when this box already declared another successor S,
+	// Splice puts the Successor epic INTO the chain instead of replacing what
+	// followed this one: when this epic already declared another successor S,
 	// the same call declares S on the new successor, so A→S becomes A→B→S
-	// with no moment where S is nobody's successor. It needs Successor; on a
-	// box that declares nothing it changes nothing (EpicSetSpliced).
+	// with no moment where S is nobody's successor. It needs Successor; on an
+	// epic that declares nothing it changes nothing (EpicSetSpliced).
 	Splice bool
 }
 
 // requested is the one table EpicSet's no-op refusal reads, in flag order —
-// the box twin of SetOpts.requested, and the same reason: the message that
+// the epic twin of SetOpts.requested, and the same reason: the message that
 // listed the flags by hand forgot --standing/--pinned when v7 added them.
 func (o EpicSetOpts) requested() []optFlag {
 	return []optFlag{
@@ -168,7 +168,7 @@ func (o EpicSetOpts) requested() []optFlag {
 
 func (o EpicSetOpts) empty() bool { return !anyRequested(o.requested()) }
 
-// EpicAdd creates a box. It never sets Active: opening a box is a separate,
+// EpicAdd creates an epic. It never sets Active: opening an epic is a separate,
 // deliberate act (`furrow epic activate`), so creating one can never silently
 // change what `furrow next` hands out.
 func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
@@ -204,12 +204,12 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err != nil {
 		return nil, err
 	}
-	// FALLBACK to the board-scope repo when no -r was given: a repo-less box
+	// FALLBACK to the board-scope repo when no -r was given: a repo-less epic
 	// on a scoped board was invisible to the scoped `epic ls` (and to brief's
 	// epic header) the moment it was made — the state a task only reaches by
 	// asking for --draft. As on a task's add (placeAdd), an explicit `epic add
-	// -r other/repo` names the box's realm on purpose (a requests/cross-repo
-	// box is a normal shape), so the scope repo is not glued on top. Shed a
+	// -r other/repo` names the epic's realm on purpose (a requests/cross-repo
+	// epic is a normal shape), so the scope repo is not glued on top. Shed a
 	// wrong fallback with `epic set --rm-repo`.
 	if len(repos) == 0 && a.DefaultRepo != "" {
 		repos = []string{a.DefaultRepo}
@@ -248,7 +248,7 @@ type EpicQueryOpts struct {
 	Repo  string // owner/repo filter, already resolved
 }
 
-// EpicList returns the boxes matching o, sorted by epicRank then id — the order
+// EpicList returns the epics matching o, sorted by epicRank then id — the order
 // attention should go in.
 func (a *App) EpicList(o EpicQueryOpts) ([]EpicItem, error) {
 	epics, err := a.Store.LoadEpics()
@@ -272,8 +272,8 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 		if !o.All && !e.IsOpen() {
 			continue
 		}
-		// matchAnyLabel is the task reads' -l matcher (comma = OR, exact), so a
-		// box filter can never mean something different from `ls -l` — the old
+		// matchAnyLabel is the task reads' -l matcher (comma = OR, exact), so an
+		// epic filter can never mean something different from `ls -l` — the old
 		// single-token containsFold silently dropped every value after a comma.
 		if !matchAnyLabel(o.Label, e.Labels) {
 			continue
@@ -296,9 +296,9 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 	return out
 }
 
-// epicRank orders `epic ls`: the active box first (the focus), then pinned
-// open boxes (the always-visible channels), then plain open, then closed. A
-// box both active and pinned ranks as active — focus outranks channel.
+// epicRank orders `epic ls`: the active epic first (the focus), then pinned
+// open epics (the always-visible channels), then plain open, then closed. An
+// epic both active and pinned ranks as active — focus outranks channel.
 func epicRank(e core.Epic) int {
 	switch {
 	case e.Active && e.IsOpen():
@@ -312,7 +312,7 @@ func epicRank(e core.Epic) int {
 	}
 }
 
-// EpicShow resolves ref and returns the box with its members. It loads the
+// EpicShow resolves ref and returns the epic with its members. It loads the
 // whole epic set (not just the one shard) so the dep edges can be resolved to
 // titles+states in the same read, and the index once — the members and every
 // roll-up come from that one snapshot.
@@ -333,7 +333,7 @@ func (a *App) EpicShow(ref string) (*EpicDetail, error) {
 }
 
 // epicDetailIn builds EpicShow's answer for an already-resolved id from the
-// caller's snapshots — EpicShow's engine, and what ShowBatch calls per box ref
+// caller's snapshots — EpicShow's engine, and what ShowBatch calls per epic ref
 // so a batch of refs is still one index read and one epic read. withBody false
 // skips the body file.
 func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBody bool) (*EpicDetail, error) {
@@ -399,7 +399,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 // LaneIsStaged reports whether members in lane are listed by dep stage: every
 // lane but done and the parked (terminal) ones. A parked member may never
 // run, so its place in the order says nothing about when the others start —
-// a dep on it counts like a dep outside the box.
+// a dep on it counts like a dep outside the epic.
 func (a *App) LaneIsStaged(lane string) bool {
 	return !a.Cfg.IsTerminal(lane) && lane != a.Cfg.DoneLane
 }
@@ -409,7 +409,7 @@ func (a *App) LaneIsStaged(lane string) bool {
 //
 // The third result is the anchor report: nil unless --anchor/--clear-anchor
 // was requested, else what the day change did to the followers (AnchorPlan).
-// A MOVE writes the followers' index and then the box, and a rename writes the
+// A MOVE writes the followers' index and then the epic, and a rename writes the
 // body's heading between the two; the order, and what each failure leaves
 // behind, are reasoned where the writes are made, below.
 func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, error) {
@@ -417,17 +417,17 @@ func (a *App) EpicSet(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *Ancho
 	return before, after, plan, err
 }
 
-// EpicSplice is the second box a --splice wrote: the new successor, before and
-// after it took over the declaration the edited box held (After.Successor).
+// EpicSplice is the second epic a --splice wrote: the new successor, before and
+// after it took over the declaration the edited epic held (After.Successor).
 type EpicSplice struct {
 	Before, After *core.Epic
 }
 
-// EpicSetSpliced is EpicSet plus the box a --splice wrote: nil unless
-// o.Splice handed the edited box's old successor to the new one.
+// EpicSetSpliced is EpicSet plus the epic a --splice wrote: nil unless
+// o.Splice handed the edited epic's old successor to the new one.
 //
-// The new successor is written BEFORE the edited box. If the second save then
-// fails, A→S and B→S both stand — two boxes declaring one successor, a state
+// The new successor is written BEFORE the edited epic. If the second save then
+// fails, A→S and B→S both stand — two epics declaring one successor, a state
 // EpicSet allows — and the same command re-run finishes the splice (B already
 // leading to S is not a refusal). The other order would leave A→B with S
 // declared by nobody, the broken chain --splice exists to avoid.
@@ -438,19 +438,19 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	if o.Goal != nil {
 		switch {
 		case o.ClearGoal:
-			return nil, nil, nil, nil, core.Validationf(ref, "--goal and --clear-goal say two different things about the box's closing condition; pass one")
+			return nil, nil, nil, nil, core.Validationf(ref, "--goal and --clear-goal say two different things about the epic's closing condition; pass one")
 		case strings.TrimSpace(*o.Goal) == "":
 			return nil, nil, nil, nil, core.Validationf(ref, "--goal needs the closing condition, in one line; use --clear-goal to remove it")
 		}
 	}
 	if o.Anchor != nil && o.ClearAnchor {
-		return nil, nil, nil, nil, core.Validationf(ref, "--anchor and --clear-anchor say two different things about the box's day; pass one")
+		return nil, nil, nil, nil, core.Validationf(ref, "--anchor and --clear-anchor say two different things about the epic's day; pass one")
 	}
 	if o.Successor != nil && o.ClearSuccessor {
-		return nil, nil, nil, nil, core.Validationf(ref, "--successor and --clear-successor say two different things about what opens after this box; pass one")
+		return nil, nil, nil, nil, core.Validationf(ref, "--successor and --clear-successor say two different things about what opens after this epic; pass one")
 	}
 	if o.Splice && o.Successor == nil {
-		return nil, nil, nil, nil, core.Validationf(ref, "--splice puts the --successor box into the chain; pass --successor with it")
+		return nil, nil, nil, nil, core.Validationf(ref, "--splice puts the --successor epic into the chain; pass --successor with it")
 	}
 	for _, l := range []struct {
 		flag string
@@ -496,21 +496,21 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return nil, nil, nil, nil, err
 		}
 	}
-	// The followers' index is written BEFORE the box (mutateEpicStamping's
-	// beforeSave): a refused index save then leaves the box's day where it
-	// was, so the same command re-run moves them. A box save failing after
+	// The followers' index is written BEFORE the epic (mutateEpicStamping's
+	// beforeSave): a refused index save then leaves the epic's day where it
+	// was, so the same command re-run moves them. An epic save failing after
 	// the followers landed is the one window left; the reverse moves are
 	// applied best-effort so a re-run does not shift them twice.
 	followersSaved := false
-	// A rename's heading sync is the last write before the box: after the
+	// A rename's heading sync is the last write before the epic: after the
 	// followers, so a refused follower save leaves the body's heading where
-	// the title still is. The box save failing after it is the
+	// the title still is. The epic save failing after it is the
 	// one window left, and the old body is put back best-effort — under
 	// renameHeading's rule a heading left ahead of its title would read as
 	// hand-written to every later rename.
 	var boxID, titleWas, titleNow, bodyWas string
 	headingSynced := false
-	// --splice: the box that takes over the old successor, and that successor.
+	// --splice: the epic that takes over the old successor, and that successor.
 	var (
 		spliceInto *core.Epic
 		spliceTo   string
@@ -540,7 +540,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		if len(refs.addDeps) > 0 {
 			// The additions come last and are judged against the chain as
 			// this write leaves it: the successor it declares, and the
-			// hand-over a --splice is about to write onto that box.
+			// hand-over a --splice is about to write onto that epic.
 			if me := findEpic(epics, e.ID); me != nil {
 				me.Successor = e.Successor
 			}
@@ -585,8 +585,8 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		bodyWas, headingSynced = body, true
 		return nil
 	}, func() error {
-		// Last before the box, so a failure here undoes the two writes above
-		// (the error path below) and leaves no box changed.
+		// Last before the epic, so a failure here undoes the two writes above
+		// (the error path below) and leaves no epic changed.
 		if spliceInto == nil {
 			return nil
 		}
@@ -626,15 +626,15 @@ func inOrder(steps ...func() error) func() error {
 	}
 }
 
-// spliceTarget judges a --splice on box id: successor is the box going into
-// the chain, handOver the successor id held until now. It returns the box to
+// spliceTarget judges a --splice on epic id: successor is the epic going into
+// the chain, handOver the successor id held until now. It returns the epic to
 // write (nil when there is nothing to hand over: id declared nothing, or
 // already declared successor, or successor already leads to handOver).
 //
 // A successor that already declares something else is refused — replacing a
-// declaration is what a plain --successor on that box says. The hand-over
+// declaration is what a plain --successor on that epic says. The hand-over
 // itself is judged like any declaration (checkSuccessor), so a closed handOver,
-// a loop, a wait and a standing box are refused with the same words.
+// a loop, a wait and a standing epic are refused with the same words.
 func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic, error) {
 	if handOver == "" || handOver == successor {
 		return nil, nil
@@ -648,10 +648,10 @@ func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic
 		return nil, nil
 	}
 	if n.Successor != "" {
-		return nil, core.Validationf(id, "--splice would hand %s (this box's successor until now) to %s, and %s already declares %s — set its plan yourself first (`furrow epic set %s --successor %s`), or drop --splice to leave %s out of the chain", handOver, successor, successor, n.Successor, successor, handOver, handOver)
+		return nil, core.Validationf(id, "--splice would hand %s (this epic's successor until now) to %s, and %s already declares %s — set its plan yourself first (`furrow epic set %s --successor %s`), or drop --splice to leave %s out of the chain", handOver, successor, successor, n.Successor, successor, handOver, handOver)
 	}
 	if n.Standing {
-		return nil, core.Validationf(id, "--splice would declare %s after %s, and %s is standing — a standing box never closes, so nothing opens after it; drop --splice", handOver, successor, successor)
+		return nil, core.Validationf(id, "--splice would declare %s after %s, and %s is standing — a standing epic never closes, so nothing opens after it; drop --splice", handOver, successor, successor)
 	}
 	if err := checkSuccessor(n, handOver, epics); err != nil {
 		var fe *core.Error
@@ -664,7 +664,7 @@ func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic
 	return &cp, nil
 }
 
-// renameHeading carries a box's rename into its body: the leading H1 becomes
+// renameHeading carries an epic's rename into its body: the leading H1 becomes
 // `# <to>` only while it still reads `# <from>`, the line `epic add` seeds.
 // Everything else is left as it stands — a heading that says something other
 // than the title, a body with no leading H1, an empty one. Such a heading is
@@ -673,7 +673,7 @@ func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic
 // behind, and the two cannot be told apart, so neither is touched.
 //
 // This is deliberately NOT retitleHeading, which rewrites a task's leading H1
-// whatever it says. A task's heading is its title's second home; a box's body
+// whatever it says. A task's heading is its title's second home; an epic's body
 // is a document somebody wrote, and overwriting its heading on every rename
 // would cost the hand-written ones. The match is exact (no trimming), on
 // LF-delimited markdown like retitleHeading.
@@ -712,7 +712,7 @@ type epicFieldRefs struct {
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, standing,
 // pinned, successor, the dep removals, meta, labels and repos, judged on the
-// box alone (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it writes the
+// epic alone (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it writes the
 // followers' index too.
 func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if o.Title != nil {
@@ -735,7 +735,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 		e.Pinned = *o.Pinned
 	}
 	// The dep removals land before the successor is judged, on the set as
-	// this write has left the box so far: `--rm-dep X --successor X` is one
+	// this write has left the epic so far: `--rm-dep X --successor X` is one
 	// coherent write. The additions are the caller's, after the splice
 	// (addEpicDeps), which makes `--successor X --add-dep X` one refusal.
 	if len(refs.rmDeps) > 0 {
@@ -765,7 +765,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	// only when one of them was passed: a shard a merge left in this state
 	// is lint's (epic-successor-standing), not every later edit's.
 	if (o.Standing != nil || o.Successor != nil) && e.Standing && e.Successor != "" {
-		return core.Validationf(e.ID, "epic %s is standing — a standing box never closes, so nothing can be declared to open after it; clear the declaration (`--clear-successor`) or the flag (`--standing=false`)", e.ID)
+		return core.Validationf(e.ID, "epic %s is standing — a standing epic never closes, so nothing can be declared to open after it; clear the declaration (`--clear-successor`) or the flag (`--standing=false`)", e.ID)
 	}
 	if len(o.SetMeta) > 0 && e.Meta == nil {
 		e.Meta = map[string]string{}
@@ -782,8 +782,8 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	// A removal resolves like an addition (the task side's --rm-repo resolves
 	// both; this one took --rm-repo raw, so `--rm-repo widget` shed nothing
 	// and `--rm-repo nope` said nothing, exit 0 — t-8sgn), against the
-	// board's universe PLUS the box's own repos: the repo being shed may be
-	// one no task carries — a cross-repo box's extra, or the wrong scope
+	// board's universe PLUS the epic's own repos: the repo being shed may be
+	// one no task carries — a cross-repo epic's extra, or the wrong scope
 	// fallback CLAUDE.md sends here to shed — and the board universe alone
 	// would call its short name unknown.
 	rmRepos, err := resolveRepoArgs(o.RmRepos, e.ID, sortedUnion(refs.universe, e.Repos))
@@ -822,9 +822,9 @@ func (a *App) resolveEpicDepArgs(e *core.Epic, o EpicSetOpts, epics []core.Epic)
 }
 
 // addEpicDeps makes e wait on each of deps (resolved ids), judged against the
-// loaded set: a dep must not be the box itself, must not close a cycle, and
-// must not be the box declared to open after this one. A CLOSED dep is legal —
-// it is simply a satisfied one (filing "this box waited on that finished work"
+// loaded set: a dep must not be the epic itself, must not close a cycle, and
+// must not be the epic declared to open after this one. A CLOSED dep is legal —
+// it is simply a satisfied one (filing "this epic waited on that finished work"
 // is a legitimate record). One already held is a no-op.
 func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
 	for _, dep := range deps {
@@ -835,14 +835,14 @@ func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
 			return core.Validationf(e.ID, "adding dep %q would create a cycle (%s already waits on %s)", dep, dep, e.ID)
 		}
 		// The successor side of the same contradiction checkSuccessor refuses:
-		// a box cannot wait on the box declared to open after it.
+		// an epic cannot wait on the epic declared to open after it.
 		if core.EpicSuccessorReaches(epics, e.ID, dep) {
-			return core.Validationf(e.ID, "epic %s is declared to open after %s (`furrow epic show %s`) — a box cannot wait on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, e.ID, e.ID, e.ID)
+			return core.Validationf(e.ID, "epic %s is declared to open after %s (`furrow epic show %s`) — an epic cannot wait on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, e.ID, e.ID, e.ID)
 		}
 		// And through any chain of waits, which is what lint's
 		// epic-successor-dep reads: the dep itself waits on the successor.
 		if s := e.Successor; s != "" && core.EpicDependsOn(epics, dep, s) {
-			return core.Validationf(e.ID, "epic %s waits on %s, the box declared to open after %s (`furrow epic show %s`) — a box cannot wait, through any chain, on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, s, e.ID, e.ID, e.ID)
+			return core.Validationf(e.ID, "epic %s waits on %s, the epic declared to open after %s (`furrow epic show %s`) — an epic cannot wait, through any chain, on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, s, e.ID, e.ID, e.ID)
 		}
 		if !slices.Contains(e.Deps, dep) {
 			e.Deps = append(e.Deps, dep)
@@ -852,7 +852,7 @@ func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
 }
 
 // applyEpicAnchor is the anchor half of EpicSet's mutate: sets or clears the
-// box's day on e and returns the plan the followers' index write will apply
+// epic's day on e and returns the plan the followers' index write will apply
 // (nil when the write touches neither flag). idx is loaded only then.
 func (a *App) applyEpicAnchor(idx *core.Index, e *core.Epic, o EpicSetOpts) (*AnchorPlan, error) {
 	switch {
@@ -876,28 +876,28 @@ func (a *App) applyEpicAnchor(idx *core.Index, e *core.Epic, o EpicSetOpts) (*An
 // checkSuccessor is the write-time judgment on declaring `successor` after e,
 // against the loaded epic set: the cases a merge could still land (lint's
 // epic-successor-* rules) and the ones only this moment can refuse — a loop
-// through the chain, and a declaration that contradicts the box's own wait.
+// through the chain, and a declaration that contradicts the epic's own wait.
 func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 	if successor == e.ID {
-		return core.Validationf(e.ID, "a box cannot be its own successor")
+		return core.Validationf(e.ID, "an epic cannot be its own successor")
 	}
 	target := core.EpicsByID(epics)[successor]
 	if target == nil {
 		return core.NotFound(successor)
 	}
 	if !target.IsOpen() {
-		return core.Validationf(e.ID, "epic %s is closed — a closed box cannot be opened after this one; reopen it first (`furrow epic reopen %s`) or name another", successor, successor)
+		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic reopen %s`) or name another", successor, successor)
 	}
 	if core.EpicSuccessorReaches(epics, successor, e.ID) {
 		return core.Validationf(e.ID, "declaring %s as the successor would close a loop: its own chain already leads back to %s", successor, e.ID)
 	}
 	if core.EpicDependsOn(epics, e.ID, successor) {
-		return core.Validationf(e.ID, "epic %s waits on %s (`furrow epic show %s`) — a box cannot open after one that opens after it; drop the dep that leads there (`%s`) or name another successor", e.ID, successor, e.ID, core.EpicRmDepsRemedy(epics, e.ID, successor))
+		return core.Validationf(e.ID, "epic %s waits on %s (`furrow epic show %s`) — an epic cannot open after one that opens after it; drop the dep that leads there (`%s`) or name another successor", e.ID, successor, e.ID, core.EpicRmDepsRemedy(epics, e.ID, successor))
 	}
 	return nil
 }
 
-// EpicActivate opens a box for work. This is where the per-repo single-active
+// EpicActivate opens an epic for work. This is where the per-repo single-active
 // invariant is enforced.
 //
 // The constraint is per REPO, not per board: reads are repo-scoped by default, so
@@ -908,23 +908,23 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 //
 // A repo-LESS epic cannot be activated at all: with no repo to consume, it would
 // slip past the per-repo count, and you could hold arbitrarily many "current"
-// boxes at once.
+// epics at once.
 //
 // furrow does NOT police WHO calls this — a CLI has no caller identity, and a
 // prohibition would get in the way the one time the switch is legitimate. It
-// RECORDS instead: the box's Activated takes the instant (and its body a line
+// RECORDS instead: the epic's Activated takes the instant (and its body a line
 // with the reason), and `furrow sync` surfaces the session's switches. The risk worth catching is not "the agent
 // switched on purpose" but "the agent read an instruction AS a switch", and a
 // record makes that visible in the same session rather than weeks later.
 //
-// openDeps names the target's deps still open (openEpicDeps) — the "this box
+// openDeps names the target's deps still open (openEpicDeps) — the "this epic
 // was meant to open after those" edges being crossed. Deliberately a WARNING
 // payload, never a gate: the dep is information (see Epic.Deps), the ordering
 // is advice, and the day it must be crossed the tool must not stand in the
 // way. The CLI prints it to stderr and puts it in the --json envelope; lint's
 // epic-dep-open keeps the state visible afterwards.
 func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDeps []string, err error) {
-	// One read of the boxes: the ref resolves, the slot check judges, and the
+	// One read of the epics: the ref resolves, the slot check judges, and the
 	// write lands on the same snapshot (three loads used to put the judgment
 	// and the write on different ones).
 	epics, err := a.Store.LoadEpics()
@@ -943,7 +943,7 @@ func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDe
 		return nil, nil, nil, err
 	}
 	if target.Active {
-		// Idempotent: re-activating the open box is a no-op, not an error.
+		// Idempotent: re-activating the open epic is a no-op, not an error.
 		b := *target
 		return &b, target, openDeps, nil
 	}
@@ -965,7 +965,7 @@ func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []
 		return nil, core.Validationf(id, "epic %s is closed — run `furrow epic reopen %s` first", id, id)
 	}
 	if len(target.Repos) == 0 {
-		return nil, core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less box would bypass the one-active-per-repo rule", id, id)
+		return nil, core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less epic would bypass the one-active-per-repo rule", id, id)
 	}
 	openDeps = openEpicDeps(target, epics)
 	if target.Active {
@@ -978,7 +978,7 @@ func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []
 // PreviousActiveSuggest and sync's publishedSwitches read — in the one shard
 // write. The body line is written INSIDE it, before the shard lands —
 // EpicNote's shape: a failed append then refuses the activation whole, where
-// written after it the box was open with its --note lost (t-5n2x).
+// written after it the epic was open with its --note lost (t-5n2x).
 func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 	return func(e *core.Epic) error {
 		if err := a.recordSwitch(e.ID, reason, at); err != nil {
@@ -990,7 +990,7 @@ func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 	}
 }
 
-// checkRepoSlots refuses an activation that would give a repo two active boxes,
+// checkRepoSlots refuses an activation that would give a repo two active epics,
 // naming the repo AND the incumbent so the fix is one command away.
 func (a *App) checkRepoSlots(target *core.Epic, epics []core.Epic) error {
 	held := heldSlots(target, epics)
@@ -1014,7 +1014,7 @@ func (a *App) checkRepoSlots(target *core.Epic, epics []core.Epic) error {
 }
 
 // heldSlots maps each of target's repos (as target spells it) to the OTHER
-// open, active box holding that repo's slot — empty when target could be
+// open, active epic holding that repo's slot — empty when target could be
 // activated now. Keyed by the folded name: repos compare case-insensitively
 // everywhere else (anyRepoMatch), and `O/R` beside `o/r` used to hold two
 // slots. The one slot judgment, read by the activate refusal and by the
@@ -1040,16 +1040,16 @@ func heldSlots(target *core.Epic, epics []core.Epic) map[string]string {
 }
 
 // recordSwitch appends the activation to the epic's body: a line for the
-// human reading the box, in the git history a reviewer already reads, with
+// human reading the epic, in the git history a reviewer already reads, with
 // the --note when one was given. It lands with or without one, so the body
-// lists every time the box was opened. No code reads it back — the record
+// lists every time the epic was opened. No code reads it back — the record
 // furrow computes from is the shard's `activated` (activateFn), which is why
 // a body can be rewritten freely and a line typed by hand decides nothing.
 func (a *App) recordSwitch(id, reason string, at time.Time) error {
 	return a.appendBody(id, stampedLine(at, "activated", reason))
 }
 
-// recordReason appends "<stamp> <event> — <reason>" to a box's body when
+// recordReason appends "<stamp> <event> — <reason>" to an epic's body when
 // reason is not blank: the `closed` line of a close and the `deactivated`
 // line of a deactivation. Unlike recordSwitch's line these exist only to say
 // why, so no reason means no line. No code reads them back either.
@@ -1081,12 +1081,12 @@ func stampedLine(at time.Time, event, reason string) string {
 }
 
 // EpicNote appends text as a new paragraph to an EPIC's body AND stamps the
-// box's Updated — AddNote's box twin, and deliberately the SAME operation
+// epic's Updated — AddNote's epic twin, and deliberately the SAME operation
 // rather than a second one wearing an epic's name: epic bodies live in the
 // task bodies/ directory (see core.BodyPath), appendBody is shared, and the
 // only thing that differs is which shard's `updated` moves. That is why
 // `furrow note` routes to it (RefTargetsEpic) instead of growing an `epic
-// note` verb — a box's progress record is not a different kind of writing.
+// note` verb — an epic's progress record is not a different kind of writing.
 //
 // The write ORDER matches AddNote's for the same reason: the body lands inside
 // the mutate closure, i.e. before mutateEpic stamps Updated and saves the
@@ -1094,7 +1094,7 @@ func stampedLine(at time.Time, event, reason string) string {
 // re-appends and fixes Updated.
 //
 // ref resolves like every other epic reference (exact id, unique id prefix,
-// unique title substring) — so an unknown box is exit 2 with candidates, not
+// unique title substring) — so an unknown epic is exit 2 with candidates, not
 // the task path's exit 1. An empty/whitespace-only note is exit 2, checked
 // BEFORE resolution exactly as AddNote checks it before the index load.
 func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
@@ -1105,7 +1105,7 @@ func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpicProse(ref, func(e *core.Epic) error { return a.appendBody(e.ID, text) })
 }
 
-// EpicPrependNote is PrependNote's box twin, exactly as EpicNote is AddNote's:
+// EpicPrependNote is PrependNote's epic twin, exactly as EpicNote is AddNote's:
 // the same placement rule on the same bodies/ file, and only the shard whose
 // `updated` moves differs. `furrow note --prepend` routes here by membership.
 func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) {
@@ -1116,17 +1116,17 @@ func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) 
 	return a.mutateEpicProse(ref, func(e *core.Epic) error { return a.prependBody(e.ID, text) })
 }
 
-// EpicSetBody replaces an EPIC's entire body AND stamps the box's Updated —
-// SetBody's box twin, routed to by `furrow edit --body` exactly as EpicNote is
+// EpicSetBody replaces an EPIC's entire body AND stamps the epic's Updated —
+// SetBody's epic twin, routed to by `furrow edit --body` exactly as EpicNote is
 // by `furrow note` (membership decides, never the id's prefix), and the same
 // operation rather than a second one wearing an epic's name: the bodies/
 // directory is shared and only the shard whose `updated` moves differs. The
 // empty-replacement check runs BEFORE resolution, matching EpicNote's order.
 //
 // replaced is SetBody's: a body already equal to the normalized text is left
-// alone and the box keeps its clock. That is why this goes through mutateEpic
+// alone and the epic keeps its clock. That is why this goes through mutateEpic
 // with the stamp set in fn rather than mutateEpicProse, whose stamp is
-// unconditional. expectUpdated is SetBody's too: the box's own `updated` is
+// unconditional. expectUpdated is SetBody's too: the epic's own `updated` is
 // what it is compared with (staleRead).
 func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
 	text, err := normalizeBody(ref, text)
@@ -1160,11 +1160,11 @@ func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epi
 // no-op when the colliding value is the default, one equal to it), and ids are
 // prefix + random base32 — so under `prefix = "t-"` with `epic_prefix = "t-e"`,
 // roughly one TASK id in 32 is shaped like an epic id. A shape test hands those
-// to the box path, and `furrow note` on an ordinary task fails.
+// to the epic path, and `furrow note` on an ordinary task fails.
 //
 // So: a ref that names a real task is a task, always; else a ref the epic store
 // RESOLVES (exact id → unique id prefix → unique title substring, the contract
-// every other epic reference follows) is that box; else the shape decides — and
+// every other epic reference follows) is that epic; else the shape decides — and
 // only to pick whose ERROR the caller gets (an unknown `e-` id deserves the
 // epic resolver's exit 2 + candidates, an unknown task id the task path's exit
 // 1), never where a write lands. It therefore returns an error only when the
@@ -1189,12 +1189,12 @@ func (a *App) RefTargetsEpic(ref string) (bool, error) {
 	return a.isEpicIDShape(ref), nil
 }
 
-// EpicRefMiss is the box resolution's own verdict on a ref `show` could not
-// find as a task — so a task read that was handed a box ref fails exactly as
+// EpicRefMiss is the epic resolution's own verdict on a ref `show` could not
+// find as a task — so a task read that was handed an epic ref fails exactly as
 // `epic show` would: an ambiguous title is epic-ambiguous with the candidates
 // (it used to fold into "1 of 1 ids not found", exit 1, candidates lost), an
-// epic-shaped id that names no box is epic-not-found (exit 2, as every other
-// reader of the kind). nil for a ref that is a task, resolves to a box (which
+// epic-shaped id that names no epic is epic-not-found (exit 2, as every other
+// reader of the kind). nil for a ref that is a task, resolves to an epic (which
 // the batch read handles itself), or reads as neither.
 func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
 	idx, err := a.load()
@@ -1212,7 +1212,7 @@ func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
 	ce := core.AsError(rerr)
 	switch {
 	case rerr == nil:
-		return nil, nil // a box ShowBatch reads itself — never a miss here
+		return nil, nil // an epic ShowBatch reads itself — never a miss here
 	case ce != nil && ce.Kind == core.KindEpicAmbiguous:
 		return ce, nil
 	case ce != nil && a.isEpicIDShape(ref):
@@ -1238,10 +1238,10 @@ func (a *App) isEpicIDShape(ref string) bool {
 	return true
 }
 
-// EpicDeactivate closes the box for work without closing the box. reason is
-// recorded as recordReason's `deactivated` line. A box that was not active is
+// EpicDeactivate closes the epic for work without closing the epic. reason is
+// recorded as recordReason's `deactivated` line. An epic that was not active is
 // left as it was, with no line: no switch, so no record, as EpicActivate
-// writes none for a box already active. The blank check comes before the
+// writes none for an epic already active. The blank check comes before the
 // clock read, so a deactivation without a reason reads the clock once, for
 // the shard's stamp, as it did before it took a reason.
 func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error) {
@@ -1259,15 +1259,15 @@ func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error)
 	})
 }
 
-// EpicDone closes a box, and clears Active in the SAME write — a closed epic that
+// EpicDone closes an epic, and clears Active in the SAME write — a closed epic that
 // kept its flag would hold its repos' slots forever and nothing could be opened
 // after it.
 //
-// It deliberately does NOT pick the next box. Choosing what to work on is the
+// It deliberately does NOT pick the next epic. Choosing what to work on is the
 // one judgement here that is genuinely the human's; furrow does the bookkeeping,
 // PROPOSES (SuccessorSuggest for the declared plan, PreviousActiveSuggest for
 // the computed return), and then `furrow lint`'s epic-no-active nags until a
-// person decides. A person who has already decided names the box:
+// person decides. A person who has already decided names the epic:
 // EpicDoneActivate.
 //
 // reason is recorded with the close's instant (recordReason's `closed` line),
@@ -1296,8 +1296,8 @@ func closeFn(at time.Time) func(*core.Epic) {
 	}
 }
 
-// DoneActivate is EpicDoneActivate's result: each box as it stood before its
-// write and after it, and the deps the opened box still waits on — the
+// DoneActivate is EpicDoneActivate's result: each epic as it stood before its
+// write and after it, and the deps the opened epic still waits on — the
 // warning EpicActivate returns, computed after the close.
 type DoneActivate struct {
 	ClosedBefore, Closed *core.Epic
@@ -1306,22 +1306,22 @@ type DoneActivate struct {
 }
 
 // EpicDoneActivate is `epic done <ref> --activate <next>`: the close and the
-// switch one human decision made together, as one command — any open box,
+// switch one human decision made together, as one command — any open epic,
 // the declared successor or not.
 //
 // Every refusal either half can meet is judged BEFORE the first byte lands,
-// on one snapshot: the close's (already closed), naming the closing box as
+// on one snapshot: the close's (already closed), naming the closing epic as
 // its own next, the activation's (activationCheck) on the board as it will
-// stand after the close — so a box sharing the closed one's repo can take the
-// slot it frees, and a dep on the closed box no longer counts as open. A
+// stand after the close — so an epic sharing the closed one's repo can take the
+// slot it frees, and a dep on the closed epic no longer counts as open. A
 // refused switch
-// therefore leaves both boxes as they were, never one closed with nothing
-// opened. The close lands first, so no instant holds two active boxes for one
-// repo; an already-active next box is activate's idempotent no-op — no write,
+// therefore leaves both epics as they were, never one closed with nothing
+// opened. The close lands first, so no instant holds two active epics for one
+// repo; an already-active next epic is activate's idempotent no-op — no write,
 // no record.
 //
 // reason is stamped with the close's instant: EpicDone's `closed` line on the
-// closed box, and recordSwitch's line on the opened one unless it was already
+// closed epic, and recordSwitch's line on the opened one unless it was already
 // active (no switch, so no record).
 func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) {
 	epics, err := a.Store.LoadEpics()
@@ -1333,7 +1333,7 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 		return nil, err
 	}
 	if strings.TrimSpace(next) == "" {
-		return nil, core.Validationf(closeID, "--activate needs the box to open next")
+		return nil, core.Validationf(closeID, "--activate needs the epic to open next")
 	}
 	openID, err := a.resolveEpicIn(next, epics)
 	if err != nil {
@@ -1347,11 +1347,11 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 		return nil, core.NotFound(openID)
 	}
 	if openID == closeID {
-		return nil, core.Validationf(closeID, "--activate names %s, the box being closed — name the box to open next", closeID)
+		return nil, core.Validationf(closeID, "--activate names %s, the epic being closed — name the epic to open next", closeID)
 	}
 	if !closing.IsOpen() {
-		// The hint names `epic activate` only when the next box passes that
-		// command's own checks on this board, which the closed box no longer
+		// The hint names `epic activate` only when the next epic passes that
+		// command's own checks on this board, which the closed epic no longer
 		// changes.
 		msg := fmt.Sprintf("epic %s is already closed", closeID)
 		if _, err := a.activationCheck(target, epics); err == nil {
@@ -1404,12 +1404,12 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	return res, nil
 }
 
-// EpicReopen clears a closed box's Closed stamp — the inverse of EpicDone, for
-// the box closed by mistake (recovery used to be a hand-edit of the shard,
+// EpicReopen clears a closed epic's Closed stamp — the inverse of EpicDone, for
+// the epic closed by mistake (recovery used to be a hand-edit of the shard,
 // which the store contract forbids, or a git revert on the board repo). It
-// never re-activates: the box comes back OPEN and INACTIVE, and choosing it
+// never re-activates: the epic comes back OPEN and INACTIVE, and choosing it
 // again stays the human's own `epic activate` — reopening is a deliberate act,
-// activating is another. An already-open box is exit 2, mirroring done's
+// activating is another. An already-open epic is exit 2, mirroring done's
 // already-closed refusal.
 func (a *App) EpicReopen(ref string) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpic(ref, func(e *core.Epic) error {
@@ -1427,27 +1427,27 @@ type EpicScope struct {
 	// Engaged reports whether the active-epic scope applies at all. It is false
 	// when the read carries an explicit -e or --all-epics (both bypass the
 	// scope), and — deliberately — on a board with no epics at all: a board that
-	// never declared a box is not participating, and scoping it would make every
-	// `furrow next` empty until an epic exists. Declaring the first box is what
+	// never declared an epic is not participating, and scoping it would make every
+	// `furrow next` empty until an epic exists. Declaring the first epic is what
 	// switches the discipline on (the same rule epic-no-active follows in
 	// lint).
 	Engaged bool
 	// Active is the set of open+active epic ids for the read's repo scope
 	// (o.Repo, else o.ScopeRepo, else board-wide). Empty while Engaged means
-	// "a participating board with no box open": Next matches nothing EXCEPT the
+	// "a participating board with no epic open": Next matches nothing EXCEPT the
 	// pinned pass-through below.
 	Active map[string]bool
-	// Pinned is the set of open+PINNED epic ids (v7) — the boxes whose
+	// Pinned is the set of open+PINNED epic ids (v7) — the epics whose
 	// actionable tasks pass through the active scope, at the top of the result.
 	// Deliberately NOT repo-filtered, unlike Active: pinning holds no per-repo
 	// slot, and the read's own repo filter already scopes the TASKS it can
-	// surface — filtering the boxes too would only hide a cross-repo channel.
+	// surface — filtering the epics too would only hide a cross-repo channel.
 	Pinned map[string]bool
 }
 
 // admits reports whether Next may hand out a task filed under epic ("" =
-// unfiled): anything when the scope is not engaged; else a pinned box's task,
-// an active box's, or an unfiled one — the last only while some box is active,
+// unfiled): anything when the scope is not engaged; else a pinned epic's task,
+// an active epic's, or an unfiled one — the last only while some epic is active,
 // since a participating board with nothing active is deliberately empty apart
 // from the pinned band. Brief's due band asks the same question of each row,
 // so a row it marks outside next is exactly one next leaves out.
@@ -1463,8 +1463,8 @@ func (s EpicScope) admits(epic string) bool {
 
 // NextScope computes the active-epic scope Next will apply to o. One epic is
 // active per repo, so a repo-scoped read sees at most one id; a board-wide read
-// (`-r ”`) sees every repo's active box — their union, not an error, since a
-// cross-repo listing has no single focus to pick. Pinned boxes ride alongside
+// (`-r ”`) sees every repo's active epic — their union, not an error, since a
+// cross-repo listing has no single focus to pick. Pinned epics ride alongside
 // regardless of repo (see EpicScope.Pinned).
 func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
 	if o.Epic != "" || o.AllEpics {
@@ -1477,7 +1477,7 @@ func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
 	return a.nextScopeIn(epics, o), nil
 }
 
-// nextScopeIn is NextScope over boxes the caller already holds.
+// nextScopeIn is NextScope over epics the caller already holds.
 func (a *App) nextScopeIn(epics []core.Epic, o QueryOpts) EpicScope {
 	if o.Epic != "" || o.AllEpics || len(epics) == 0 {
 		return EpicScope{}
@@ -1567,13 +1567,13 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 }
 
 // mutateEpic is the single write funnel: load, apply, stamp `updated` when the
-// edit changed the box's shard, save.
+// edit changed the epic's shard, save.
 func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpicStamping(ref, false, fn, nil)
 }
 
-// mutateEpicProse is mutateEpic for the paths that ALWAYS write a box's PROSE
-// (a note). The body is the box's content but lives outside the shard, so the
+// mutateEpicProse is mutateEpic for the paths that ALWAYS write an epic's PROSE
+// (a note). The body is the epic's content but lives outside the shard, so the
 // shard comparison structurally cannot see it and the stamp must be
 // unconditional — the task side draws exactly the same line (see
 // App.stampIfChanged).
@@ -1582,9 +1582,9 @@ func (a *App) mutateEpicProse(ref string, fn func(*core.Epic) error) (*core.Epic
 }
 
 // mutateEpicStamping is the one epic write skeleton. beforeSave, when given,
-// runs after fn and the guards and BEFORE the box is written: the place for a
-// write the box's edit entails on another store (the followers an anchor move
-// re-dates) — its refusal must leave the box untouched, or a re-run computes
+// runs after fn and the guards and BEFORE the epic is written: the place for a
+// write the epic's edit entails on another store (the followers an anchor move
+// re-dates) — its refusal must leave the epic untouched, or a re-run computes
 // a delta of zero against a day that already landed and the followers never
 // catch up (t-r6vt).
 func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
@@ -1602,11 +1602,11 @@ func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epi
 	return a.mutateEpicLoaded(e, alwaysStamp, fn, beforeSave)
 }
 
-// mutateEpicLoaded is mutateEpicStamping on a box the caller already holds —
-// the write half, for a verb that resolved and judged the box on its own
-// snapshot (EpicActivate's slot check) and must write that same box.
+// mutateEpicLoaded is mutateEpicStamping on an epic the caller already holds —
+// the write half, for a verb that resolved and judged the epic on its own
+// snapshot (EpicActivate's slot check) and must write that same epic.
 func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
-	// A value copy shares the box's maps and slices with the edit fn is about
+	// A value copy shares the epic's maps and slices with the edit fn is about
 	// to make, so `before` would already show the new meta (t-r6vt): clone
 	// every reference field.
 	before := *e
@@ -1621,7 +1621,7 @@ func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epi
 	if err := fn(e); err != nil {
 		return nil, nil, err
 	}
-	// Same rule as tasks (App.stampIfChanged): a box whose edit changed nothing
+	// Same rule as tasks (App.stampIfChanged): an epic whose edit changed nothing
 	// keeps its clock, so `epic set` re-run with the values it already has is a
 	// true no-op instead of a fresh shard and a fresh commit.
 	if alwaysStamp {
@@ -1642,7 +1642,7 @@ func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epi
 
 // uniqueEpicID draws a fresh id and retries on the (astronomically rare) clash
 // with one already in the store — the epic twin of uniqueIDExcluding, minus its
-// archive/ probe: no command moves a box between the stores (archive/epics/
+// archive/ probe: no command moves an epic between the stores (archive/epics/
 // holds only what the v6 upgrade filed there), so no move can lose one.
 func (a *App) uniqueEpicID(epics []core.Epic) (string, error) {
 	taken := make(map[string]bool, len(epics))
@@ -1674,7 +1674,7 @@ func (a *App) resolveEpicRepos(repos []string) ([]string, error) {
 	return resolveRepoArgs(repos, "", universe)
 }
 
-// epicRepoUniverse is what a box's repo args resolve against: every task's
+// epicRepoUniverse is what an epic's repo args resolve against: every task's
 // repos and assignee repo plus the board's (repoUniverse), read in one load.
 func (a *App) epicRepoUniverse() ([]string, error) {
 	idx, err := a.load()

@@ -25,6 +25,6 @@ func TestFindEpicAgreesWithEpicsByIDOnDuplicate(t *testing.T) {
 		t.Fatalf("findEpic picked %q, want the later shard", bySlice.Title)
 	}
 	if findEpic(epics, "e-none") != nil {
-		t.Fatal("findEpic must be nil for an id no box carries")
+		t.Fatal("findEpic must be nil for an id no epic carries")
 	}
 }

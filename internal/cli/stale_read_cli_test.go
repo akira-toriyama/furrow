@@ -90,7 +90,7 @@ func TestEditExpectUpdatedComparesInstants(t *testing.T) {
 func TestEditExpectUpdatedRefusesAStaleReadAndWritesNothing(t *testing.T) {
 	for name, add := range map[string]func(*testing.T) string{
 		"task": func(t *testing.T) string { return addTask(t, "raced") },
-		"epic": func(t *testing.T) string { return addEpic(t, "raced box") },
+		"epic": func(t *testing.T) string { return addEpic(t, "raced epic") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			initStore(t)

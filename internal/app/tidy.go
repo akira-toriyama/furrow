@@ -177,7 +177,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 // tidyStore is one store of the board as the unknown-key sweep reads it: its
 // records, loaded once for both the report and the apply, and the rows found
 // in them. The stores differ only in where they sit and how they are written —
-// the hot store's index and box writes go through saveIndex/saveEpic (the
+// the hot store's index and epic writes go through saveIndex/saveEpic (the
 // write-lint snapshots every mutation rides), archive/'s straight to the
 // store, as archiveMove writes it.
 type tidyStore struct {
@@ -214,7 +214,7 @@ func (a *App) tidyStores(idx *core.Index) ([]*tidyStore, error) {
 	return []*tidyStore{hot, archived}, nil
 }
 
-// loadTidyStore reads one store's boxes and meta.json beside its index, and
+// loadTidyStore reads one store's epics and meta.json beside its index, and
 // lists every record carrying parked keys: tasks in the index's order, then
 // epics, meta. dir is the store's place under the board
 // directory, prefixed to each row's File; metaID is the id meta.json's row
@@ -250,7 +250,7 @@ func loadTidyStore(s Store, idx *core.Index, dir, metaID string, saveIndex func(
 
 // pruneUnknownKeys drops every parked key in the store and writes back only
 // what changed: the index when reindex says so (Save then rewrites only the
-// shards whose bytes changed), each box that carried a key, and meta.json (PruneMetaExtras writes nothing for a clean one). A store with
+// shards whose bytes changed), each epic that carried a key, and meta.json (PruneMetaExtras writes nothing for a clean one). A store with
 // nothing to prune writes nothing — not even a no-op Save, which would meet
 // its write gate, stamp a not-yet-existing archive/ into being, and respell
 // its misnamed shards.

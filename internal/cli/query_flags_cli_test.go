@@ -10,7 +10,7 @@ import (
 // A repeated -q ANDs the queries (the grammar's own "repeat = AND"); a second
 // -q used to replace the first in silence, which on a write selector widened
 // the target set. A repeated -r or -e is refused, naming the -q spelling of an
-// OR — one repo and one box is what a read scopes to.
+// OR — one repo and one epic is what a read scopes to.
 func TestRepeatedQueryFlagsAndOrRefuse(t *testing.T) {
 	initStore(t)
 	both := addTask(t, "both", "-l", "bug", "--lane", "backlog", "-r", "o/a")

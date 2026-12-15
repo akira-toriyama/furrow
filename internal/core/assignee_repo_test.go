@@ -10,7 +10,7 @@ import (
 // while no repo is named (so no shard on any board grows a line), and read
 // back into the field, never parked as an unknown key.
 func TestAssigneeRepoIsAnOptionalLastKey(t *testing.T) {
-	plain := &Task{ID: "t-a", Title: "x", Lane: "ready", Repos: []string{"o/home"}, Follows: "e-box"}
+	plain := &Task{ID: "t-a", Title: "x", Lane: "ready", Repos: []string{"o/home"}, Follows: "e-epic"}
 	got, err := MarshalTask(plain)
 	if err != nil {
 		t.Fatal(err)
@@ -24,7 +24,7 @@ func TestAssigneeRepoIsAnOptionalLastKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(string(got), "  \"follows\": \"e-box\",\n  \"assignee_repo\": \"o/worker\"\n}\n") {
+	if !strings.HasSuffix(string(got), "  \"follows\": \"e-epic\",\n  \"assignee_repo\": \"o/worker\"\n}\n") {
 		t.Fatalf("assignee_repo must be the last key, after follows:\n%s", got)
 	}
 	back, err := UnmarshalTask(got)

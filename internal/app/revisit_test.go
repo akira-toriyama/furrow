@@ -28,7 +28,7 @@ func codesByID(items []RevisitItem) map[string][]string {
 // Three of the epic signals, and the two states that must stay QUIET.
 //
 // epic-all-done and epic-stuck are mutually exclusive by construction (all-done
-// short-circuits). epic-stale is orthogonal and rides along: an ACTIVE box can be
+// short-circuits). epic-stale is orthogonal and rides along: an ACTIVE epic can be
 // both blocked and forgotten, and that is worth saying twice.
 func TestRevisitEpicSignals(t *testing.T) {
 	a, clk := revisitApp()
@@ -39,14 +39,14 @@ func TestRevisitEpicSignals(t *testing.T) {
 		}
 		return task.ID
 	}
-	allDone := mustEpic(t, a, "box all done", EpicAddOpts{})
+	allDone := mustEpic(t, a, "epic all done", EpicAddOpts{})
 	mk("done member", AddOpts{Epic: allDone, Lane: "done"})
-	stuck := mustEpic(t, a, "box stuck", EpicAddOpts{Repos: []string{"o/s"}})
+	stuck := mustEpic(t, a, "epic stuck", EpicAddOpts{Repos: []string{"o/s"}})
 	mk("backlog member", AddOpts{Epic: stuck, Lane: "backlog"}) // open, but backlog is not a next lane
 	mustActivate(t, a, stuck)
-	parked := mustEpic(t, a, "box parked", EpicAddOpts{Repos: []string{"o/p"}})
+	parked := mustEpic(t, a, "epic parked", EpicAddOpts{Repos: []string{"o/p"}})
 	mk("backlog member", AddOpts{Epic: parked, Lane: "backlog"})
-	empty := mustEpic(t, a, "box empty", EpicAddOpts{})
+	empty := mustEpic(t, a, "epic empty", EpicAddOpts{})
 
 	sum, err := a.RevisitSummary(QueryOpts{}, 0)
 	if err != nil {
@@ -61,29 +61,29 @@ func TestRevisitEpicSignals(t *testing.T) {
 		return false
 	}
 	if !has(sum.EpicAllDone, allDone) || has(sum.EpicStuck, allDone) {
-		t.Errorf("all-done box: want epic-all-done only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
+		t.Errorf("all-done epic: want epic-all-done only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
 	}
 	if !has(sum.EpicStuck, stuck) || has(sum.EpicAllDone, stuck) {
-		t.Errorf("stuck box: want epic-stuck only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
+		t.Errorf("stuck epic: want epic-stuck only; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
 	}
 	if has(sum.EpicAllDone, parked) || has(sum.EpicStuck, parked) {
-		t.Errorf("a box next does not read must get NEITHER signal — it is waiting its turn; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
+		t.Errorf("an epic next does not read must get NEITHER signal — it is waiting its turn; done=%v stuck=%v", sum.EpicAllDone, sum.EpicStuck)
 	}
 	if has(sum.EpicAllDone, empty) || has(sum.EpicStuck, empty) {
-		t.Error("an empty box (zero members) must get NEITHER signal — declaring it first is legitimate")
+		t.Error("an empty epic (zero members) must get NEITHER signal — declaring it first is legitimate")
 	}
 
-	// epic-stale fires only for the ACTIVE box: a parked epic is SUPPOSED to sit
+	// epic-stale fires only for the ACTIVE epic: a parked epic is SUPPOSED to sit
 	// untouched, so flagging it would make the signal meaningless.
-	active := mustEpic(t, a, "the active box", EpicAddOpts{Repos: []string{"o/r"}})
+	active := mustEpic(t, a, "the active epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mk("live member", AddOpts{Epic: active, Lane: "ready"})
 	mustActivate(t, a, active)
-	// A STANDING box is read the same way: it is exempt from the finish-shaped
+	// A STANDING epic is read the same way: it is exempt from the finish-shaped
 	// signals, not from this one, which is the one freshness signal it has.
-	standingActive := mustEpic(t, a, "a standing box, active", EpicAddOpts{Repos: []string{"o/sa"}})
+	standingActive := mustEpic(t, a, "a standing epic, active", EpicAddOpts{Repos: []string{"o/sa"}})
 	setFlag(t, a, standingActive, ptr(true), nil)
 	mustActivate(t, a, standingActive)
-	standingParked := mustEpic(t, a, "a standing box, not active", EpicAddOpts{Repos: []string{"o/sp"}})
+	standingParked := mustEpic(t, a, "a standing epic, not active", EpicAddOpts{Repos: []string{"o/sp"}})
 	setFlag(t, a, standingParked, ptr(true), nil)
 	clk.t = clk.t.AddDate(0, 0, 60)
 
@@ -92,19 +92,19 @@ func TestRevisitEpicSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !has(sum.EpicStale, active) {
-		t.Errorf("an active box untouched for 60d must be epic-stale; got %v", sum.EpicStale)
+		t.Errorf("an active epic untouched for 60d must be epic-stale; got %v", sum.EpicStale)
 	}
 	if has(sum.EpicStale, parked) {
-		t.Errorf("a NON-active box must never be epic-stale (parked is not forgotten); got %v", sum.EpicStale)
+		t.Errorf("a NON-active epic must never be epic-stale (parked is not forgotten); got %v", sum.EpicStale)
 	}
 	if !has(sum.EpicStale, standingActive) || has(sum.EpicStale, standingParked) {
-		t.Errorf("a standing box is epic-stale when active and untouched, and only then; got %v", sum.EpicStale)
+		t.Errorf("a standing epic is epic-stale when active and untouched, and only then; got %v", sum.EpicStale)
 	}
 }
 
-// epic-all-done means every member is in the done lane, and epic-stuck means a
-// box `next` reads hands out nothing. Members parked outside the done lane are
-// neither: they make a box next reads stuck, and leave any other box quiet.
+// epic-all-done means every member is in the done lane, and epic-stuck means an
+// epic `next` reads hands out nothing. Members parked outside the done lane are
+// neither: they make an epic next reads stuck, and leave any other epic quiet.
 func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	a := newApp()
 	box := func(title, repo string, lanes ...string) string {
@@ -148,7 +148,7 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	}
 	for _, id := range []string{parkedLeftover, closed, activeLive} {
 		if got[id] != "" {
-			t.Errorf("%s must raise no box signal, got %q", id, got[id])
+			t.Errorf("%s must raise no epic signal, got %q", id, got[id])
 		}
 	}
 
@@ -164,12 +164,12 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	}
 	for _, it := range all {
 		if it.Epic.ID == closed && it.Stuck {
-			t.Error("a closed box is not read by next, so it must not be stuck")
+			t.Error("a closed epic is not read by next, so it must not be stuck")
 		}
 	}
 }
 
-// The summary's stale count skips the members of a box waiting its turn; the
+// The summary's stale count skips the members of an epic waiting its turn; the
 // revisit read lists them all the same.
 func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	a, clk := revisitApp()
@@ -198,7 +198,7 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	got := slices.Clone(sum.Stale)
 	sort.Strings(got)
 	if !slices.Equal(got, want) {
-		t.Errorf("summary stale = %v, want %v (everything but the parked box's %s)", got, want, parkedTask)
+		t.Errorf("summary stale = %v, want %v (everything but the parked epic's %s)", got, want, parkedTask)
 	}
 
 	items, err := a.Revisit(QueryOpts{}, 30)
@@ -206,7 +206,7 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if codes := codesByID(items)[parkedTask]; !slices.Contains(codes, "stale") {
-		t.Errorf("revisit must still list the parked box's member as stale, got %v", codes)
+		t.Errorf("revisit must still list the parked epic's member as stale, got %v", codes)
 	}
 	// The two counts reconcile: what the summary left out is counted, so the
 	// nudge can say `N stale (M more in epics waiting their turn)`.
@@ -549,10 +549,10 @@ func TestRevisitParkedDueCountsOnlyWhereDuesAreTracked(t *testing.T) {
 	}
 }
 
-// The summary leaves a box-waiting-its-turn's OPEN members out of the stale
+// The summary leaves an epic-waiting-its-turn's OPEN members out of the stale
 // count (they are unstarted work). A member parked in a lane revisit reads
-// waits on something outside the box, so it is counted whatever the box is
-// doing — the last waiting member of a box nobody reopens is the task this
+// waits on something outside the epic, so it is counted whatever the epic is
+// doing — the last waiting member of an epic nobody reopens is the task this
 // read exists for.
 func TestRevisitSummaryCountsParkedLaneMembersOfAnyBox(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())

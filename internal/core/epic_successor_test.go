@@ -19,7 +19,7 @@ func closedSuccessorTestEpic(id, successor string) Epic {
 
 // The chain walk behind the write path's loop refusal: following successor
 // pointers from `from` reaches `to` or ends — at an unknown id, an empty
-// pointer, or a box already visited (a cycle a merge landed must not hang).
+// pointer, or an epic already visited (a cycle a merge landed must not hang).
 func TestEpicSuccessorReaches(t *testing.T) {
 	chain := []Epic{successorTestEpic("e-a", "e-b"), successorTestEpic("e-b", "e-c"), successorTestEpic("e-c", "")}
 	if !EpicSuccessorReaches(chain, "e-a", "e-c") {
@@ -41,7 +41,7 @@ func TestEpicSuccessorReaches(t *testing.T) {
 	}
 }
 
-// lint's view of a declaration: an OPEN declarer naming a missing box is an
+// lint's view of a declaration: an OPEN declarer naming a missing epic is an
 // error, naming a closed one a warning; a closed declarer is history and
 // says nothing either way.
 func TestEpicSuccessorProblems(t *testing.T) {
@@ -80,7 +80,7 @@ func TestEpicSuccessorProblems(t *testing.T) {
 		if !hasProblem(ps, "epic-successor-dep", "e-a") {
 			t.Errorf("want epic-successor-dep for e-a (it waits on e-b through e-mid), got %v", ps)
 		}
-		// The remedy names the edge the box holds: e-b is not among e-a's
+		// The remedy names the edge the epic holds: e-b is not among e-a's
 		// deps, so `--rm-dep e-b` would change nothing.
 		for _, p := range ps {
 			if p.Code == "epic-successor-dep" && !strings.Contains(p.Msg, "furrow epic set e-a --rm-dep e-mid`") {

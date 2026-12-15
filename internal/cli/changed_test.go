@@ -13,7 +13,7 @@ import (
 // TestChangedFieldsTracksEpic pins the `set --json` envelope's `changed` array:
 // it must include "epic" when membership actually changes. Otherwise a headless
 // agent that branches on `changed` (per the integration contract) reads a
-// `set -e <box>` as a no-op and thinks the filing never took, even though the
+// `set -e <epic>` as a no-op and thinks the filing never took, even though the
 // shard was written.
 func TestChangedFieldsTracksEpic(t *testing.T) {
 	before := &core.Task{ID: "t-1"}

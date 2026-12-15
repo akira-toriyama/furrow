@@ -23,9 +23,9 @@ type epicView struct {
 	Stuck    bool         `json:"stuck"`
 	// OpenDeps are the deps still open (the unsatisfied "open after" edges) —
 	// derived, so it sits beside the stored deps set rather than replacing it.
-	// omitempty: a box with no waits keeps the pre-v7 row shape.
+	// omitempty: an epic with no waits keeps the pre-v7 row shape.
 	OpenDeps []string `json:"open_deps,omitempty"`
-	// Waiting is the box's "parked until" state — every non-terminal member
+	// Waiting is the epic's "parked until" state — every non-terminal member
 	// done, a parked member's due still ahead — as `{until, task}`; omitted
 	// otherwise. The human rows print it as `⏳ waiting until <due> (<task>)`.
 	Waiting *app.EpicWait `json:"waiting,omitempty"`
@@ -80,7 +80,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 }
 
 // epicRevisitView is one `revisit --epics` row in --json: the epic record plus
-// the signals it triggered — the box twin of revisitView (task + `signals`),
+// the signals it triggered — the epic twin of revisitView (task + `signals`),
 // and like it the lean shape: no progress/stuck beside the stored keys, the
 // reasons' details already say what the row is here for.
 type epicRevisitView struct {
@@ -88,11 +88,11 @@ type epicRevisitView struct {
 	Signals []core.RevisitReason `json:"signals"`
 }
 
-// emitRevisitEpics renders `revisit --epics`: --json an array of boxes (empty
+// emitRevisitEpics renders `revisit --epics`: --json an array of epics (empty
 // -> [], never null; never mixed with task rows — the two are different
-// entities), --ndjson one box per line, the human form one `epic ls`-style row
-// per box ending `← code: detail` so the row alone says why. Empty is the
-// healthy "no box needs a look" state (exit 0), as for the task read.
+// entities), --ndjson one epic per line, the human form one `epic ls`-style row
+// per epic ending `← code: detail` so the row alone says why. Empty is the
+// healthy "no epic needs a look" state (exit 0), as for the task read.
 func emitRevisitEpics(items []app.EpicRevisitItem) error {
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
@@ -118,7 +118,7 @@ func emitRevisitEpics(items []app.EpicRevisitItem) error {
 	return nil
 }
 
-// epicDetailView is `epic show --json`: the box plus its members, in the same
+// epicDetailView is `epic show --json`: the epic plus its members, in the same
 // row shape `ls --json` uses so a consumer parses one task type, not two.
 type epicDetailView struct {
 	core.Epic
@@ -130,11 +130,11 @@ type epicDetailView struct {
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
 	// reader never falls back to the ids and a second read.
 	ResolvedDeps []epicRefView `json:"deps_resolved"`
-	// Blocks is the reverse edge: the ids of the boxes that name this one in
-	// their deps — `show`'s key for a task, with a box's ids. Always present
+	// Blocks is the reverse edge: the ids of the epics that name this one in
+	// their deps — `show`'s key for a task, with an epic's ids. Always present
 	// ([] when nothing waits).
 	Blocks []string `json:"blocks"`
-	// ResolvedSuccessor is the `successor:` line's fact — the box the
+	// ResolvedSuccessor is the `successor:` line's fact — the epic the
 	// declaration resolves to, the object `epic done` and `brief` carry under
 	// the same key — beside the raw id the embedded Epic carries as
 	// `successor`; null when none is declared.
@@ -144,7 +144,7 @@ type epicDetailView struct {
 }
 
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
-// plus `stage`, the member's dep stage in this box (app.EpicDetail.Stages).
+// plus `stage`, the member's dep stage in this epic (app.EpicDetail.Stages).
 // The key is always present. It is null for a done or parked member — the
 // text lists those under their lane, not under a stage — and for every member
 // when the staged ones form a dep cycle. The array keeps the canonical order
@@ -156,7 +156,7 @@ type epicMemberView struct {
 
 // epicMetaView is epicDetailView minus the prose — `show <epic-id> --no-body`.
 // A separate struct rather than `omitempty` on Body, so `epic show` keeps
-// emitting the key for a box whose body is genuinely empty: the flag decides
+// emitting the key for an epic whose body is genuinely empty: the flag decides
 // whether the key exists, never the content.
 type epicMetaView struct {
 	core.Epic
@@ -190,7 +190,7 @@ func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
 
 // toEpicDetailView is the epic detail's JSON value, split out so `furrow show
 // <epic-id>` emits the SAME object `epic show` does — one shape per entity, no
-// second box view to keep in step.
+// second epic view to keep in step.
 // meta is the detail view without its body — what --no-body emits, for `epic
 // show` and `show <epic>` alike: every resolved fact the full view carries,
 // minus the prose. One projection, so the two commands cannot drop different
@@ -237,7 +237,7 @@ func memberStage(d *app.EpicDetail, t *core.Task) (int, bool) {
 	return s, ok
 }
 
-// stageCycleNote says, on stderr and under --json too, why a box's rows carry
+// stageCycleNote says, on stderr and under --json too, why an epic's rows carry
 // no stage: without it a null `stage` on every row reads as "all parked".
 func stageCycleNote(d *app.EpicDetail) {
 	if d.StageCycle {
@@ -297,7 +297,7 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 		fmt.Fprintf(out, "deps:     %s\n", strings.Join(parts, ", "))
 	}
 	if len(d.Blocks) > 0 {
-		// The reverse edge in the deps line's own shape: the boxes waiting on
+		// The reverse edge in the deps line's own shape: the epics waiting on
 		// this one. Absent when nothing waits, as `deps:` is.
 		parts := make([]string, 0, len(d.Blocks))
 		for _, r := range d.Blocks {
@@ -327,19 +327,19 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	}
 }
 
-// printEpicMembers lists a box's members by dep stage: `stage 0` holds what
+// printEpicMembers lists an epic's members by dep stage: `stage 0` holds what
 // can start now, `stage N` what can start once the stages before it are done.
 // Then the parked members under their lane, in lane order, and the done ones
 // last. Inside a group the order is the canonical one the rows arrived in.
 //
 // A staged member names on its row each unfinished dep the stages above do
-// not show: a task OUTSIDE the box, a member parked in a lane, or an id the
+// not show: a task OUTSIDE the epic, a member parked in a lane, or an id the
 // board does not hold. Each counts as one stage, however deep its own chain,
 // and without the id the row would sit in a later stage for a reason the
 // listing does not give. A parked row carries no such tag: it is not waiting
 // to start.
 //
-// A box whose staged members form a dep cycle has no stages; they are listed
+// An epic whose staged members form a dep cycle has no stages; they are listed
 // flat, as before, and stageCycleNote says why.
 func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	lane := make(map[string]string, len(d.Tasks))
@@ -358,7 +358,7 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 				case d.MissingDeps[dep]:
 					unseen = append(unseen, dep+" (missing)")
 				default:
-					unseen = append(unseen, dep+" (outside this box)")
+					unseen = append(unseen, dep+" (outside this epic)")
 				}
 			}
 		}
@@ -495,8 +495,8 @@ func changedEpicFields(before, after *core.Epic) []string {
 	return ch
 }
 
-// anchorTag marks a box row with its day — the one date a session orienting
-// on the box needs before anything else, so it rides the `epic ls` and `brief`
+// anchorTag marks an epic row with its day — the one date a session orienting
+// on the epic needs before anything else, so it rides the `epic ls` and `brief`
 // rows rather than waiting for `epic show`.
 func anchorTag(e *core.Epic) string {
 	if e.Anchor == "" {
@@ -505,7 +505,7 @@ func anchorTag(e *core.Epic) string {
 	return "anchor " + e.Anchor
 }
 
-// successorTag marks a box row with the plan it carries — what `epic done`
+// successorTag marks an epic row with the plan it carries — what `epic done`
 // will propose — beside the day, so a session reads the queue off `epic ls`.
 func successorTag(e *core.Epic) string {
 	if e.Successor == "" {
@@ -555,7 +555,7 @@ func emitAnchorPreview(a *app.App, p *app.AnchorPlan, pending []string) {
 // `--clear-anchor`: what the day did to the followers, after the `<id>
 // <title>` line. A first set and a same-day set say so in one line; a move
 // lists every row it wrote (the preview's rows, now past tense); a clear
-// discloses the followers left pointing at a box with no day. JSON carries
+// discloses the followers left pointing at an epic with no day. JSON carries
 // the same plan under the envelope's `anchor` key, so this prints nothing
 // there.
 func printAnchorReport(a *app.App, p *app.AnchorPlan) {

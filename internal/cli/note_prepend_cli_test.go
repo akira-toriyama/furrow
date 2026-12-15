@@ -56,10 +56,10 @@ func TestCLINotePrependWritesFirstAndReportsEffect(t *testing.T) {
 	}
 }
 
-// Membership routes --prepend to the box exactly as it routes a plain note.
+// Membership routes --prepend to the epic exactly as it routes a plain note.
 func TestCLINotePrependOnEpic(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "box", "-r", "o/r")
+	box := addEpic(t, "epic", "-r", "o/r")
 	mustRun(t, "note", box, "older")
 	out, code := run(t, "--json", "note", box, "--prepend", "newest")
 	if code != 0 {
@@ -68,7 +68,7 @@ func TestCLINotePrependOnEpic(t *testing.T) {
 	if !strings.Contains(out, `"prepended": "newest"`) && !strings.Contains(out, `"prepended":"newest"`) {
 		t.Errorf("epic envelope must carry prepended:\n%s", out)
 	}
-	if body := readBody(t, box); body != "# box\n\nnewest\n\nolder\n" {
+	if body := readBody(t, box); body != "# epic\n\nnewest\n\nolder\n" {
 		t.Errorf("epic body = %q", body)
 	}
 }

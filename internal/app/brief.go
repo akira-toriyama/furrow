@@ -17,19 +17,19 @@ import (
 type BriefData struct {
 	// Active is the open+active epic(s) for the scope — the focus Next scopes to,
 	// with the member roll-up. EpicsDeclared distinguishes the two empty cases a
-	// reader must tell apart: false = the board never declared a box (the scope
+	// reader must tell apart: false = the board never declared an epic (the scope
 	// discipline is off, Next is board-wide), true+empty = participating board
 	// with nothing active, so Next is DELIBERATELY empty until someone runs
 	// `furrow epic activate`.
 	Active        []EpicItem
 	EpicsDeclared bool
-	// Successor is the plan a closed box left for the scope when nothing is
+	// Successor is the plan a closed epic left for the scope when nothing is
 	// active (plannedSuccessorIn): the declared successor that can simply be
-	// activated. nil when a box is active (the plan was taken, or the human
+	// activated. nil when an epic is active (the plan was taken, or the human
 	// chose otherwise) or when no declaration resolves to an open, inactive
-	// box with a free slot. The one line that lets a fresh session read "B
+	// epic with a free slot. The one line that lets a fresh session read "B
 	// opens after A" off the board after A closed, since `epic done`'s
-	// proposal is printed once and the closed box leaves the default
+	// proposal is printed once and the closed epic leaves the default
 	// `epic ls`. SuccessorPlanned is when its declarer closed.
 	Successor        *ResolvedSuccessor
 	SuccessorPlanned time.Time
@@ -37,13 +37,13 @@ type BriefData struct {
 	// always-visible channels whose tasks lead Next regardless of the active
 	// scope (v7). Board-wide like NextScope's pinned band (pinning is not
 	// repo-slotted; the tasks repo-filter themselves), and deduped against
-	// Active so a box both active and pinned appears once, as the focus.
-	// Only channels with an OPEN member appear: an empty standing box is its
+	// Active so an epic both active and pinned appears once, as the focus.
+	// Only channels with an OPEN member appear: an empty standing epic is its
 	// healthy state (a mandate inbox sits empty most sessions), so a fleet of
 	// them would put a band of inert header lines on every brief. The rest
 	// collapse to PinnedQuiet — hidden, never silently.
 	Pinned []EpicItem
-	// PinnedQuiet counts the open pinned boxes Pinned omitted because every
+	// PinnedQuiet counts the open pinned epics Pinned omitted because every
 	// member is closed (or none exist) — the next_total pattern: a filter must
 	// keep the size of what it hid readable.
 	PinnedQuiet int
@@ -71,10 +71,10 @@ type BriefData struct {
 	NextHidden []HiddenLane
 	// Delegated is every task delegated to the read's repo (worked here,
 	// belonging to another repo) in an open lane — any lane that is not
-	// terminal, BlockedTotal's set — in canonical order whatever its box: the
+	// terminal, BlockedTotal's set — in canonical order whatever its epic: the
 	// hand-offs a session cannot lose under next's cap, a full focus or a lane
-	// next does not read. A parked one is revisit's to raise, like any other. Each row names the box it is filed under, since
-	// that box is another repo's and appears nowhere else in this read. nil
+	// next does not read. A parked one is revisit's to raise, like any other. Each row names the epic it is filed under, since
+	// that epic is another repo's and appears nowhere else in this read. nil
 	// for a read of the whole board (no repo to be delegated to).
 	Delegated []DelegatedItem
 	Blocked   []ListItem
@@ -99,7 +99,7 @@ type BriefData struct {
 }
 
 // DelegatedItem is one row of brief's delegated band: the list row plus the
-// title of the box the task is filed under ("" when unfiled).
+// title of the epic the task is filed under ("" when unfiled).
 type DelegatedItem struct {
 	ListItem
 	EpicTitle string
@@ -110,7 +110,7 @@ type DelegatedItem struct {
 // reports the uncapped count. staleDays feeds the revisit summary (0 disables
 // the stale signal, Revisit's contract).
 //
-// One snapshot: the index and the boxes are read ONCE and handed to each
+// One snapshot: the index and the epics are read ONCE and handed to each
 // band's inner read (nextIn, dueIn, epicListIn, …), so every band describes
 // the same board. Composed from the public reads it used to load ten times,
 // and between two of those loads a task could vanish — counted in NextTotal,
@@ -240,7 +240,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	if len(active) == 0 {
 		successor, planned = plannedSuccessorIn(all, repoScope)
 	}
-	// The pinned channels, board-wide (no repo filter): a pinned box outside
+	// The pinned channels, board-wide (no repo filter): a pinned epic outside
 	// this repo can still lead Next when its tasks match the scope.
 	var pinned []EpicItem
 	quiet := 0
@@ -335,11 +335,11 @@ func hiddenByLane(dropped []core.Task, lanes []string) []HiddenLane {
 
 // outsideNext says which of next's scopes keeps t out of a next read with o and
 // scope, or "" when neither does (its lane or an open dep may still). The repo
-// scope is named first — activating a box would not bring that task in — as
+// scope is named first — activating an epic would not bring that task in — as
 // `assignee-repo <owner/repo>` for a task another repo's checkout works (its
 // assignee repo decides, whatever its repos say), `repo <owner/repo,…>`, or
-// `draft` for a task with no repo; then the epic scope, as `box <id>`, or
-// `unfiled` when no box is active. It asks next's own predicates
+// `draft` for a task with no repo; then the epic scope, as `epic <id>`, or
+// `unfiled` when no epic is active. It asks next's own predicates
 // (QueryOpts.match under ByAssignee with the lane filter dropped,
 // AssignedHere, EpicScope.admits), so the answer cannot drift from what next
 // lists.
@@ -362,7 +362,7 @@ func outsideNext(o QueryOpts, scope EpicScope, t *core.Task) string {
 		if t.Epic == "" {
 			return "unfiled"
 		}
-		return "box " + t.Epic
+		return "epic " + t.Epic
 	}
 	return ""
 }

@@ -68,7 +68,7 @@ func TestLoadEpicAbsentIsNotAnError(t *testing.T) {
 }
 
 // A board with no epics/ dir yields nil, not an error: a board that has never
-// declared a box is legitimate, and LoadEpics runs on every read.
+// declared an epic is legitimate, and LoadEpics runs on every read.
 func TestLoadEpicsOnBoardWithoutEpicsDir(t *testing.T) {
 	s, _ := epicStore(t)
 	epics, err := s.LoadEpics()
@@ -125,7 +125,7 @@ func TestSaveEpicIsZeroChurn(t *testing.T) {
 	if err := s.Save(&core.Index{Tasks: []core.Task{}}); err != nil {
 		t.Fatal(err)
 	}
-	e := epicNamed("e-k3m9", "box")
+	e := epicNamed("e-k3m9", "epic")
 	if err := s.SaveEpic(e); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSaveEpicIsZeroChurn(t *testing.T) {
 	if err := os.Chtimes(path, past, past); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveEpic(epicNamed("e-k3m9", "box")); err != nil {
+	if err := s.SaveEpic(epicNamed("e-k3m9", "epic")); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(path)
@@ -160,7 +160,7 @@ func TestSaveEpicRefusedOnOutdatedBoard(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "meta.json"), []byte("{\n  \"schema_version\": 1\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := s.SaveEpic(epicNamed("e-k3m9", "box"))
+	err := s.SaveEpic(epicNamed("e-k3m9", "epic"))
 	if err == nil {
 		t.Fatal("SaveEpic on an outdated board must be refused")
 	}

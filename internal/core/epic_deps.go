@@ -42,8 +42,8 @@ func EpicDependsOn(epics []Epic, from, to string) bool {
 
 // EpicDepsReaching names the DIRECT deps of epic id through which it waits on
 // `to` — `to` itself when the edge is direct, else each dep that transitively
-// waits on it. They are the edges a remedy has to name: dropping `to` from a
-// box that only reaches it through another changes nothing.
+// waits on it. They are the edges a remedy has to name: dropping `to` from an
+// epic that only reaches it through another changes nothing.
 func EpicDepsReaching(epics []Epic, id, to string) []string {
 	e := EpicsByID(epics)[id]
 	if e == nil {
@@ -74,21 +74,21 @@ func EpicRmDepsRemedy(epics []Epic, id, to string) string {
 //   - epic-dep-missing (error) a dep naming no epic — the epic twin of
 //     dep-missing. An epic id is never reused, so a dangling edge is a typo or
 //     a half-merged hand edit, not history.
-//   - epic-dep-cycle   (error) boxes waiting on each other. Prevented at
+//   - epic-dep-cycle   (error) epics waiting on each other. Prevented at
 //     mutation time (`epic set --add-dep` refuses the closing edge), so like dep-cycle
 //     this is the git-merge backstop; a cycle makes epic-dep-done unreachable
-//     for every box in it — silent starvation, hence an error.
-//   - epic-dep-open    (warn)  an ACTIVE epic still waiting on an open box.
+//     for every epic in it — silent starvation, hence an error.
+//   - epic-dep-open    (warn)  an ACTIVE epic still waiting on an open epic.
 //     Deliberately a warning, never a gate: `epic activate` already said this
 //     out loud and proceeded (the ordering is advice, and furrow never chooses
-//     — or refuses — which box a human opens), so lint's job is only to keep
+//     — or refuses — which epic a human opens), so lint's job is only to keep
 //     the out-of-order state visible after the fact.
 func epicDepProblems(epics []Epic) []Problem {
 	var out []Problem
 
 	byID := EpicsByID(epics)
 
-	// A dep on a box that does not exist is reported (a task's dangling dep
+	// A dep on an epic that does not exist is reported (a task's dangling dep
 	// has its own rule); the graph itself is limited to known ids.
 	for i := range epics {
 		e := &epics[i]

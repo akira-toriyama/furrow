@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// `epic done --note` without --activate closes the box and leaves the
+// `epic done --note` without --activate closes the epic and leaves the
 // closed line in its body, and `epic deactivate --note` leaves the
 // deactivated line; the time is the UTC minute of the write, on a clock
 // that answers in another zone.

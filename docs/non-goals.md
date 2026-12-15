@@ -39,7 +39,7 @@ until v11, under Claude Code). — *Two writers undoing each other is what
 [the board lock](architecture.md#the-board-lock) prevents, for every writer.*
 
 ### No review record
-furrow keeps no record that someone looked at a task, a box or a repo
+furrow keeps no record that someone looked at a task, an epic or a repo
 (`furrow review` did until v11). — *Its stamps all dated from its first month
 and only a filter read them; what went quiet is **stale**, read from
 `updated`.*
@@ -101,11 +101,11 @@ NEVER piles up (there is only ever one open occurrence). The next-due rule is
 `furrow done --help` and README's `done` [command note](../README.md#command-notes).
 
 ### No stored offset, no cascade
-A box can carry a calendar day (`epic --anchor`, layout v11) and a task's
+An epic can carry a calendar day (`epic --anchor`, layout v11) and a task's
 due can **follow** it (`set --follows <epic>`); the reschedule is README's `epic`
 [command note](../README.md#command-notes). That is the whole of the schedule model. A due stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
-propagates along a dependency edge; a box's day is never rolled up from its
+propagates along a dependency edge; an epic's day is never rolled up from its
 members' dates.
 
 *The reschedule that asked for this (a one-day event, ~90 tasks, the day
@@ -126,7 +126,7 @@ other side, not one furrow should paper over by moving the fixed date. Roll-up i
 Jira Plans' answer and it does not persist there either.*
 
 What would reopen this is a measured case, not a preference: a board whose
-followers hang from several days at once (a task at D-14 of one box and D+3 of
+followers hang from several days at once (a task at D-14 of one epic and D+3 of
 another), or a reschedule where the delta genuinely differs per task. The shape
 then is a per-task offset beside the pointer — never a due computed on read.
 
@@ -142,9 +142,9 @@ command and found by `search` or `-q`.
 whatever waits on it, ages it into `archive`, and lands in `stats`'s throughput
 window — and a cancellation wants all three. The one bit a cancelled close would
 add (achieved, or not) has no reader here: furrow keeps no velocity, burn-down
-or cycle-time figure for it to feed; `N/M` is how much of a box is settled
-rather than how much was achieved, and the box's own "all N members done" signal
-fires once every member is in the done lane, whatever each close meant; the box itself is
+or cycle-time figure for it to feed; `N/M` is how much of an epic is settled
+rather than how much was achieved, and the epic's own "all N members done" signal
+fires once every member is in the done lane, whatever each close meant; the epic itself is
 two-valued, since `epic done` stores no close-reason field either. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
 — is one no tracker we compared documents an answer to: Jira, Linear, GitHub
@@ -164,8 +164,8 @@ carries, read by `revisit`'s `dep-done` and by `N/M` — never a lane.
 
 ### No free-form meta on a task
 An epic takes `--meta key=value` that furrow never interprets; a task does not,
-and the asymmetry is deliberate. A box's meta labels the box for whoever reads
-it: nothing ranks or filters boxes by it, and `epic search` reads it only as
+and the asymmetry is deliberate. An epic's meta labels the epic for whoever reads
+it: nothing ranks or filters epics by it, and `epic search` reads it only as
 text. A task shard is the other kind of record: each field on it
 is something `next`, `ls`, a `-q` qualifier or `lint` reads — which is why a new
 one is a schema bump — and a key/value bag furrow never reads would be a second

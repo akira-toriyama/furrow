@@ -26,7 +26,7 @@ type AutoCommitResult struct {
 }
 
 // FlagOperand is a set flag whose value is an operand of its command, as a
-// positional arg is (`epic done --activate <next>` names the box it opens).
+// positional arg is (`epic done --activate <next>` names the epic it opens).
 // It travels apart from the positional args: folded into them as
 // `--<flag>=<value>`, free text of that shape after `--` (`note <id> --
 // --see=<id>`) would read as an operand.
@@ -212,9 +212,9 @@ func (a *App) dropMarkedBodies(spec string, commitPaths, committedBodies []strin
 	return paths, bodies
 }
 
-// targetedID reports whether arg names a task or a box this process's writes
+// targetedID reports whether arg names a task or an epic this process's writes
 // touched — shaped like one of the board's ids AND present in the index or
-// box set as it stood before or after the write (so a removed id still
+// epic set as it stood before or after the write (so a removed id still
 // counts). A title word shaped like an id ("t-shirt" under the default
 // prefix and width) is not one.
 func (a *App) targetedID(arg string) bool {
@@ -243,11 +243,11 @@ func (a *App) targetedID(arg string) bool {
 // trail. It is DISTINCT from DefaultSyncMessage ("sync via furrow") so a manual
 // sync and an autocommit are tellable apart in history. Only ids are echoed
 // (never a note's or title's free text) — judged by isID, the board's own id
-// patterns for tasks AND boxes, since a `t-` prefix test read the title word
+// patterns for tasks AND epics, since a `t-` prefix test read the title word
 // "t-shirt" as an id and no epic id at all — capped so a bulk `done t-a t-b …`
 // never bloats the subject line. A flag operand follows the positional ids as
-// `--<flag> <id>`, never bare: bare, the box `epic done --activate` opens
-// would read as a second box closed. One whose value is no id (a box named by
+// `--<flag> <id>`, never bare: bare, the epic `epic done --activate` opens
+// would read as a second epic closed. One whose value is no id (an epic named by
 // its title) is echoed as the flag alone, so the subject never reads as the
 // command without it.
 func autoCommitMessage(cmd string, isID func(string) bool, args []string, operands []FlagOperand) string {

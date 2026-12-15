@@ -22,7 +22,7 @@ import (
 // entities' prose lives in the one bodies/ directory (core.BodyPath), so the
 // path this returns is the same kind of file either way. An unresolvable ref
 // fails as the entity its prefix suggests: NotFound (exit 1) for a task-shaped
-// one, the box resolver's exit 2 + candidates for an `e-` one.
+// one, the epic resolver's exit 2 + candidates for an `e-` one.
 func (a *App) EditPath(ref string) (string, error) {
 	id := ref
 	epic, err := a.RefTargetsEpic(ref)

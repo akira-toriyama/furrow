@@ -364,7 +364,7 @@ re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;
 runs, since `Store.Save` writes only changed shards and a path that moved a
 NEIGHBOR (a placement's respace) must persist it. `updated` is the clock `is:stale`,
 `revisit`, `lint`'s reconcile-gap and `-q updated:` read, so an idempotent retry
-must not reset it. Boxes obey the same rule (`mutateEpic`); PROSE is the
+must not reset it. Epics obey the same rule (`mutateEpic`); PROSE is the
 exception — `note`, `done --note`, a body replacement stamp whenever they
 write the body, which lives outside the shard where the comparison cannot see
 it; a replacement equal to the stored body writes nothing.
@@ -380,10 +380,10 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
   with the active/pinned epic scope (`App.NextScope`) and by who works a task
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
-- **Epic roll-ups are derived, never stored**, and computed for every box in
+- **Epic roll-ups are derived, never stored**, and computed for every epic in
   ONE pass over the full index (`epicMemberStats`) so a read filter cannot
-  under-count a box; `epic` is the GROUPING and `deps` the GATE (a DAG across
-  boxes), so they never nest.
+  under-count an epic; `epic` is the GROUPING and `deps` the GATE (a DAG across
+  epics), so they never nest.
 - **Assets move by one rule** (`asset_hold.go`, shared by archive / unarchive /
   rm): a store loses a file only when nothing remaining there holds it — no
   remaining body shows it, no remaining entity owns it — and a move never

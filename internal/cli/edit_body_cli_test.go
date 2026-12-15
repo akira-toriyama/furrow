@@ -87,17 +87,17 @@ func TestEditBodyEmptyIsExit2(t *testing.T) {
 }
 
 // TestEditBodyRoutesToEpic: membership routes `edit --body` exactly as it does
-// `note` — an epic ref replaces the BOX's body and the epic envelope comes back.
+// `note` — an epic ref replaces the EPIC's body and the epic envelope comes back.
 func TestEditBodyRoutesToEpic(t *testing.T) {
 	initStore(t)
-	eid := addEpic(t, "a box")
+	eid := addEpic(t, "an epic")
 
-	out, code := runIn(t, "# box plan\n", "--json", "edit", eid, "--body", "-")
+	out, code := runIn(t, "# epic plan\n", "--json", "edit", eid, "--body", "-")
 	if code != 0 {
 		t.Fatalf("edit epic --body exit = %d:\n%s", code, out)
 	}
-	if got := readBody(t, eid); got != "# box plan\n" {
-		t.Errorf("epic body = %q, want %q", got, "# box plan\n")
+	if got := readBody(t, eid); got != "# epic plan\n" {
+		t.Errorf("epic body = %q, want %q", got, "# epic plan\n")
 	}
 	env := parseEnvelope(t, out)
 	after, _ := env["after"].(map[string]any)
@@ -141,7 +141,7 @@ func TestEditBodyUnchangedIsANoOp(t *testing.T) {
 	initStore(t)
 	tid := addTask(t, "same task")
 	ageTaskDays(t, tid, 3)
-	eid := addEpic(t, "same box")
+	eid := addEpic(t, "same epic")
 	for _, id := range []string{tid, eid} {
 		seeded := readBody(t, id)
 		out, code := runIn(t, seeded+"\n\n", "--json", "edit", id, "--body", "-")

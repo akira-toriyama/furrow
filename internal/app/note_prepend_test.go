@@ -79,10 +79,10 @@ func TestPrependNoteWritesFirstAndBumpsUpdated(t *testing.T) {
 	}
 }
 
-// The box twin shares the placement rule and stamps the epic's Updated.
+// The epic twin shares the placement rule and stamps the epic's Updated.
 func TestEpicPrependNoteWritesFirst(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("box", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestEpicPrependNoteWritesFirst(t *testing.T) {
 		t.Errorf("epic Updated = %s, want %s", after.Updated, clk.Now())
 	}
 	body, _ := a.Store.LoadBody(e.ID)
-	if want := "# box\n\nnewest\n\nolder\n"; body != want {
+	if want := "# epic\n\nnewest\n\nolder\n"; body != want {
 		t.Errorf("epic body = %q, want %q", body, want)
 	}
 }

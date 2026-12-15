@@ -15,7 +15,7 @@ import (
 )
 
 // printTaskTable renders tasks as an aligned text table (human output). It is
-// deliberately plain (no box drawing) so it greps and copies cleanly.
+// deliberately plain (no epic drawing) so it greps and copies cleanly.
 func printTaskTable(a *app.App, tasks []core.Task) {
 	printRows(a, tasks, nil, nil)
 }

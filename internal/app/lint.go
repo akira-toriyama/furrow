@@ -154,7 +154,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 	return ps, nil
 }
 
-// lintIndex is every rule Lint derives from the task shards, the boxes and the
+// lintIndex is every rule Lint derives from the task shards, the epics and the
 // loaded config alone — no body, record or file read, and no config clamp
 // (those describe the config, not the board). It is split out so NewLintErrors
 // can run exactly these rules over the board before and after a write: a new
@@ -173,7 +173,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// two half-edges on separate shards can slip one in silently (the tasks then
 	// wait on each other forever and never surface in `next`). lint is the backstop.
 	ps = append(ps, core.CycleProblems(idx)...)
-	// The epic rules need a SECOND store read (the boxes), which is why they are
+	// The epic rules need a SECOND store read (the epics), which is why they are
 	// their own entry point rather than another Validate parameter — Validate's
 	// contract is "everything derivable from the Index alone".
 	ps = append(ps, core.EpicProblems(idx, epics, a.Cfg.Terminal, a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)...)
@@ -221,7 +221,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// Due dates (due-overdue and due-today, both warns). Board-wide on purpose:
 	// no epic scope and no `next` lane filter, because the work that carries a
 	// date is usually parked outside the focus — the case this exists for sat in
-	// `waiting`, under a box nobody had activated, where `next` could never have
+	// `waiting`, under an epic nobody had activated, where `next` could never have
 	// surfaced it. `brief` leads with the same set (App.Due), and both go through
 	// core.DueStateOf, so the session-start read and the checker cannot disagree
 	// about the day boundary or the skipped lanes.

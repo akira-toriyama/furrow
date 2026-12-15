@@ -95,7 +95,7 @@ func TestSaveIsDeeplyIsolated(t *testing.T) {
 // map + the closed pointer).
 func TestEpicLoadsAreDeeplyIsolated(t *testing.T) {
 	s := New("t-", "e-", 5)
-	e := &core.Epic{ID: "e-00001", Title: "box", Labels: []string{"l"},
+	e := &core.Epic{ID: "e-00001", Title: "epic", Labels: []string{"l"},
 		Repos: []string{"me/x"}, Deps: []string{}, Meta: map[string]string{"k": "v"}}
 	if err := s.SaveEpic(e); err != nil {
 		t.Fatal(err)

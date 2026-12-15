@@ -101,7 +101,7 @@ func TestSetIsTheOneFieldEditor(t *testing.T) {
 // the refusal names the flag that does mean it, and nothing is written.
 func TestAnEmptyValueNeverClears(t *testing.T) {
 	initStore(t)
-	box := addBox(t, "box", "--goal", "ship it")
+	box := addBox(t, "epic", "--goal", "ship it")
 	id := addTask(t, "filed", "-r", "o/r", "-e", box)
 
 	for _, c := range []struct {
@@ -272,10 +272,10 @@ func TestARefusedSetLeavesTheHeading(t *testing.T) {
 	undated := addBox(t, "no day yet")
 	id := addTask(t, "keeps its name", "-r", "o/r", "--due", "2027-01-01")
 
-	// The box's missing day is the last refusal a set raises, after the row.
+	// The epic's missing day is the last refusal a set raises, after the row.
 	fe, _ := runErr(t, "set", id, "--title", "renamed", "--follows", undated)
 	if fe == nil || fe.Code != core.CodeValidation {
-		t.Fatalf("--follows a box with no day want exit 2, got %+v", fe)
+		t.Fatalf("--follows an epic with no day want exit 2, got %+v", fe)
 	}
 	if got := bodyOf(t, id); got != "# keeps its name\n" {
 		t.Errorf("the refused set rewrote the heading: %q", got)

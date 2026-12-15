@@ -23,8 +23,8 @@ func epicSearchRows(t *testing.T, s string) []map[string]any {
 // value, plus matched_field and snippet — the shape the help promises.
 func TestEpicSearchJSONIsTheEpicLsRowPlusTwoKeys(t *testing.T) {
 	initStore(t)
-	id := addEpic(t, "box a", "--goal", "land the otter", "--meta", "origin=e-zz", "-l", "river")
-	addEpic(t, "box b")
+	id := addEpic(t, "epic a", "--goal", "land the otter", "--meta", "origin=e-zz", "-l", "river")
+	addEpic(t, "epic b")
 
 	out := mustRun(t, "--json", "epic", "search", "otter")
 	hits := epicSearchRows(t, out)
@@ -58,7 +58,7 @@ func TestEpicSearchJSONIsTheEpicLsRowPlusTwoKeys(t *testing.T) {
 
 func TestEpicSearchZeroMatchIsExit0EmptyArray(t *testing.T) {
 	initStore(t)
-	addEpic(t, "box a")
+	addEpic(t, "epic a")
 	if out := strings.TrimSpace(mustRun(t, "--json", "epic", "search", "nothing like it")); out != "[]" {
 		t.Errorf("zero matches must be [], got %q", out)
 	}
@@ -71,8 +71,8 @@ func TestEpicSearchZeroMatchIsExit0EmptyArray(t *testing.T) {
 // the title before the snippet.
 func TestEpicSearchHumanTable(t *testing.T) {
 	initStore(t)
-	title := addEpic(t, "otter box")
-	body := addEpic(t, "box b", "--body", "# box b\n\nthe otter returns\n")
+	title := addEpic(t, "otter epic")
+	body := addEpic(t, "epic b", "--body", "# epic b\n\nthe otter returns\n")
 
 	out := mustRun(t, "epic", "search", "otter")
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
@@ -83,10 +83,10 @@ func TestEpicSearchHumanTable(t *testing.T) {
 	for _, l := range lines[1:] {
 		rows[strings.Fields(l)[0]] = l
 	}
-	if r := rows[title]; !strings.Contains(r, "title") || !strings.HasSuffix(r, "otter box") || strings.Contains(r, "·") {
+	if r := rows[title]; !strings.Contains(r, "title") || !strings.HasSuffix(r, "otter epic") || strings.Contains(r, "·") {
 		t.Errorf("a title hit shows the title alone, got %q", r)
 	}
-	if r := rows[body]; !strings.Contains(r, "body") || !strings.Contains(r, "box b  ·  # box b the otter returns") {
+	if r := rows[body]; !strings.Contains(r, "body") || !strings.Contains(r, "epic b  ·  # epic b the otter returns") {
 		t.Errorf("a body hit shows the title, then the snippet, got %q", r)
 	}
 }
@@ -181,7 +181,7 @@ func TestEpicSearchEpicFlagRepeats(t *testing.T) {
 	if got := ids(mustRun(t, "--json", "epic", "search", "otter", "-e", one, "-e", "otter two")); !slices.Equal(got, want) {
 		t.Errorf("-e twice = %v, want %v", got, want)
 	}
-	fe, _ := runErr(t, "--json", "epic", "search", "otter", "-e", "no such box")
+	fe, _ := runErr(t, "--json", "epic", "search", "otter", "-e", "no such epic")
 	if fe == nil || fe.Kind != core.KindEpicNotFound || len(fe.Candidates) == 0 {
 		t.Errorf("an unknown -e must be epic-not-found with candidates, got %+v", fe)
 	}
@@ -189,7 +189,7 @@ func TestEpicSearchEpicFlagRepeats(t *testing.T) {
 
 func TestEpicSearchRefusalsExit2(t *testing.T) {
 	initStore(t)
-	addEpic(t, "box a")
+	addEpic(t, "epic a")
 	for _, args := range [][]string{
 		{"epic", "search"},
 		{"epic", "search", "  "},
@@ -234,14 +234,14 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 // its own entry, and the shared text view.
 func TestEpicSearchAllMatches(t *testing.T) {
 	initStore(t)
-	id := addEpic(t, "otter box", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter box\nan otter, no section yet\n## Log\nan otter came\n")
+	id := addEpic(t, "otter epic", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter epic\nan otter, no section yet\n## Log\nan otter came\n")
 
 	plain := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter"))
 	rows := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter", "--all-matches"))
 	if len(rows) != 1 || len(plain) != 1 {
 		t.Fatalf("want one hit each, got %d and %d", len(rows), len(plain))
 	}
-	want := `[{"field":"title","headings":[],"snippet":"otter box"},{"field":"goal","headings":[],"snippet":"land the otter"},{"field":"meta","headings":[],"snippet":"origin=otter-triage"},{"field":"body","headings":[],"snippet":"an otter, no section yet"},{"field":"body","headings":["## Log"],"snippet":"an otter came"}]`
+	want := `[{"field":"title","headings":[],"snippet":"otter epic"},{"field":"goal","headings":[],"snippet":"land the otter"},{"field":"meta","headings":[],"snippet":"origin=otter-triage"},{"field":"body","headings":[],"snippet":"an otter, no section yet"},{"field":"body","headings":["## Log"],"snippet":"an otter came"}]`
 	if got, _ := json.Marshal(rows[0]["matches"]); string(got) != want {
 		t.Errorf("matches = %s\nwant      %s", got, want)
 	}
@@ -250,9 +250,9 @@ func TestEpicSearchAllMatches(t *testing.T) {
 		t.Errorf("a hit minus matches must equal the plain hit:\n got: %v\nwant: %v", rows[0], plain[0])
 	}
 
-	wantText := id + "  otter box\n" +
+	wantText := id + "  otter epic\n" +
 		"  title\n" +
-		"    otter box\n" +
+		"    otter epic\n" +
 		"  goal\n" +
 		"    land the otter\n" +
 		"  meta\n" +

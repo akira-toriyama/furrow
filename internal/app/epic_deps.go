@@ -17,8 +17,8 @@ type EpicRef struct {
 	State string
 }
 
-// findEpic is the one exact-id lookup over a loaded epic set — nil when no box
-// carries id. Every caller that holds the set as a slice and needs ONE box goes
+// findEpic is the one exact-id lookup over a loaded epic set — nil when no epic
+// carries id. Every caller that holds the set as a slice and needs ONE epic goes
 // through here (a map build is for callers that look up many). On a duplicate
 // id (lint's epic-duplicate-id; two shards, one id) the LATER shard wins, the
 // same copy core.EpicsByID hands out, so `epic show` and `epic activate` never
@@ -47,9 +47,9 @@ func epicRefOf(id string, e *core.Epic) EpicRef {
 	return EpicRef{ID: e.ID, Title: e.Title, State: state}
 }
 
-// AnchorRef is EpicRef plus the box's day — what `show` needs to render a
-// follower's due as D-N: the box it follows, and the day it counts from ("" when
-// the box has no anchor, which lint's anchor-unset owns calling a defect).
+// AnchorRef is EpicRef plus the epic's day — what `show` needs to render a
+// follower's due as D-N: the epic it follows, and the day it counts from ("" when
+// the epic has no anchor, which lint's anchor-unset owns calling a defect).
 type AnchorRef struct {
 	EpicRef
 	Date string
@@ -57,7 +57,7 @@ type AnchorRef struct {
 
 // anchorRefFor resolves a task's Follows pointer against the loaded epic set —
 // epicRefFor's twin for the second pointer a task can carry. Nil when the id
-// names no box, so the renderer falls back to the bare id.
+// names no epic, so the renderer falls back to the bare id.
 func anchorRefFor(epics []core.Epic, id string) *AnchorRef {
 	e := findEpic(epics, id)
 	if e == nil {
@@ -68,7 +68,7 @@ func anchorRefFor(epics []core.Epic, id string) *AnchorRef {
 
 // epicRefFor resolves a MEMBERSHIP id (a task's Epic) against the loaded epic
 // set (findEpic, then epicRefOf) for the one caller that holds epics as a
-// slice and needs exactly one lookup. A membership naming no box yields
+// slice and needs exactly one lookup. A membership naming no epic yields
 // nil rather than a blank-titled ref: `show` falls back to printing the bare id,
 // and lint's epic-missing owns calling that a defect.
 func epicRefFor(epics []core.Epic, id string) *EpicRef {
