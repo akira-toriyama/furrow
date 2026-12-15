@@ -153,7 +153,7 @@ func TestASelectionMatchesClosedTasksToo(t *testing.T) {
 	addTask(t, "open one", "-l", "pick")
 	shipped := addTask(t, "shipped one", "-l", "pick")
 	mustRun(t, "done", shipped)
-	preview := mustRun(t, "set", "-l", "pick", "--value", "3")
+	preview := mustRun(t, "set", "-q", "label:pick", "--value", "3")
 	if !strings.Contains(preview, "would set 2 task(s)") || !strings.Contains(preview, "shipped one") {
 		t.Errorf("the selection must match the closed task as well:\n%s", preview)
 	}

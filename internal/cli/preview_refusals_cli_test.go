@@ -81,14 +81,14 @@ func refusalFixtures() []previewFixture {
 			r := addTask(t, "c6 a", "-l", "c6", "--due", "2126-12-10", "--repeat", "weekly")
 			addTask(t, "c6 b", "-l", "c6")
 			editShard(t, filepath.Join("tasks", r+".json"), func(m map[string]any) { delete(m, "due") })
-			return append(cmd, "-l", "c6"), []string{r}
+			return append(cmd, "-q", "label:c6"), []string{r}
 		}
 	}
 	older := func(cmd ...string) func(t *testing.T) ([]string, []string) {
 		return func(t *testing.T) ([]string, []string) {
 			addTask(t, "c8 a", "-l", "c8")
 			editShard(t, "meta.json", func(m map[string]any) { m["schema_version"] = m["schema_version"].(float64) - 1 })
-			return append([]string{cmd[0], "-l", "c8"}, cmd[1:]...), nil
+			return append([]string{cmd[0], "-q", "label:c8"}, cmd[1:]...), nil
 		}
 	}
 	return []previewFixture{
@@ -96,21 +96,21 @@ func refusalFixtures() []previewFixture {
 			a := addTask(t, "c1 a", "-l", "c1", "--due", "2126-12-10")
 			addTask(t, "c1 b", "-l", "c1", "--due", "2126-12-10")
 			mustRun(t, "done", a)
-			return []string{"set", "-l", "c1", "--repeat", "weekly"}, []string{a}
+			return []string{"set", "-q", "label:c1", "--repeat", "weekly"}, []string{a}
 		}},
 		{name: "C2 set a rule that cannot bind", want: "row", build: func(t *testing.T) ([]string, []string) {
 			a := addTask(t, "c2 a", "-l", "c2", "--due", "2126-12-10")
-			return []string{"set", "-l", "c2", "--repeat", "weekly until 2126-12-01"}, []string{a}
+			return []string{"set", "-q", "label:c2", "--repeat", "weekly until 2126-12-01"}, []string{a}
 		}},
 		{name: "C4 set --add-repo that does not resolve", want: "error", kind: core.KindRepoUnknown, candidates: true, build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "c4 a", "-l", "c4", "-r", "o/glyph")
 			addTask(t, "c4 b", "-l", "c4")
-			return []string{"set", "-l", "c4", "--add-repo", "nosuchrepo"}, nil
+			return []string{"set", "-q", "label:c4", "--add-repo", "nosuchrepo"}, nil
 		}},
 		{name: "C4 set --rm-repo that does not resolve", want: "error", kind: core.KindRepoUnknown, candidates: true, build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "c4 a", "-l", "c4", "-r", "o/glyph")
 			addTask(t, "c4 b", "-l", "c4")
-			return []string{"set", "-l", "c4", "--rm-repo", "nosuchrepo"}, nil
+			return []string{"set", "-q", "label:c4", "--rm-repo", "nosuchrepo"}, nil
 		}},
 		{name: "C6 done of a repeating row with no due", want: "row", build: c6("done")},
 		{name: "C6 move done of a repeating row with no due", want: "row", build: func(t *testing.T) ([]string, []string) {
@@ -120,7 +120,7 @@ func refusalFixtures() []previewFixture {
 		{name: "C6 set --lane done of a repeating row with no due", want: "row", build: c6("set", "--lane", "done")},
 		{name: "C7 done --note empty", want: "error", kind: core.KindValidation, build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "c7 a", "-l", "c7")
-			return []string{"done", "-l", "c7", "--note", ""}, nil
+			return []string{"done", "-q", "label:c7", "--note", ""}, nil
 		}},
 		{name: "C8 set on an older board", want: "error", kind: core.KindSchemaUpgradeRequired, build: older("set", "--value", "4")},
 		{name: "C8 done on an older board", want: "error", kind: core.KindSchemaUpgradeRequired, build: older("done")},
@@ -183,20 +183,20 @@ func passFixtures() []previewFixture {
 		return func(t *testing.T) ([]string, []string) {
 			addTask(t, "ok a", "-l", "ok", "--due", "2126-12-10")
 			addTask(t, "ok b", "-l", "ok")
-			return append([]string{cmd[0], "-l", "ok"}, cmd[1:]...), nil
+			return append([]string{cmd[0], "-q", "label:ok"}, cmd[1:]...), nil
 		}
 	}
 	series := func(cmd ...string) func(t *testing.T) ([]string, []string) {
 		return func(t *testing.T) ([]string, []string) {
 			addTask(t, "chore", "-l", "rep", "--due", "2126-12-10", "--repeat", "weekly")
-			return append([]string{cmd[0], "-l", "rep"}, cmd[1:]...), nil
+			return append([]string{cmd[0], "-q", "label:rep"}, cmd[1:]...), nil
 		}
 	}
 	return []previewFixture{
 		{name: "set --value", want: "pass", build: plain("set", "--value", "2")},
 		{name: "set --due-shift", want: "pass", build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "ok a", "-l", "ok", "--due", "2126-12-10")
-			return []string{"set", "-l", "ok", "--due-shift", "+7d"}, nil
+			return []string{"set", "-q", "label:ok", "--due-shift", "+7d"}, nil
 		}},
 		{name: "done", want: "pass", build: plain("done")},
 		{name: "done --note", want: "pass", build: plain("done", "--note", "wrapped")},
@@ -251,8 +251,8 @@ func TestSetSelectionOptionRefusalIgnoresSize(t *testing.T) {
 	addTask(t, "three", "-l", "three")
 	for _, bad := range [][]string{{"--lane", "nope"}, {"-e", "nosuchbox"}, {"--repeat", "every blue moon"}} {
 		for _, yes := range [][]string{nil, {"--yes"}} {
-			one, _ := runErr(t, append(append([]string{"set", "-l", "one"}, bad...), yes...)...)
-			three, _ := runErr(t, append(append([]string{"set", "-l", "three"}, bad...), yes...)...)
+			one, _ := runErr(t, append(append([]string{"set", "-q", "label:one"}, bad...), yes...)...)
+			three, _ := runErr(t, append(append([]string{"set", "-q", "label:three"}, bad...), yes...)...)
 			if one == nil || three == nil || one.Code != core.CodeValidation || one.Kind != three.Kind || one.Msg != three.Msg || one.Subject != three.Subject {
 				t.Errorf("%v %v: one row %+v, three rows %+v", bad, yes, one, three)
 			}

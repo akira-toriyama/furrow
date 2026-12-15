@@ -15,9 +15,8 @@ import (
 // three spellings of -r's, four of -n's — and the wordings had already
 // drifted apart in ways `--help` showed (--lane joined later: three byte-identical
 // copies outside the registrar, t-m31c). A command asks for exactly the flags
-// it carries; the canonical usage lines live here and nowhere else — the
-// write selector included, whose -l/-r mean "select" rather than "filter" and
-// so override the wording, never the registration.
+// it carries; the canonical usage lines live here and nowhere else. The write
+// selector (done/move/set) takes none of them: it selects with -q alone.
 
 // filterFlags bundles the shared flag values for one command. Zero-valued
 // defaults apply except where a command pre-sets one before addFilterFlags
@@ -135,7 +134,7 @@ func addFilterFlags(cmd *cobra.Command, f *filterFlags, flags ...filterFlag) {
 			// -r narrows to one repo and --all-repos lifts the scope: the two
 			// answers to "which repos", so one registration carries both.
 			cmd.Flags().StringArrayVarP(&f.repo, "repo", "r", nil, use(usageRepo))
-			cmd.Flags().Bool(allReposFlag, false, usageAllRepos)
+			addAllReposFlag(cmd, usageAllRepos)
 			guardSingle(cmd, "repo", "r", &f.repo, "repo")
 			guardRepoFlags(cmd)
 		case "epic":
@@ -190,6 +189,13 @@ func guardSingle(cmd *cobra.Command, name, short string, vals *[]string, qualifi
 // allReposFlag is the flag that lifts the board's repo scope. It belongs to
 // the --all* family, the flags that widen a read (--all-epics, --all-bodies).
 const allReposFlag = "all-repos"
+
+// addAllReposFlag registers --all-repos: beside -r on a read, and alone on a
+// write selector, which has no -r (t-d5pq) and words what the flag widens.
+// (archive's sweep registers its own, with its own -r.)
+func addAllReposFlag(cmd *cobra.Command, usage string) {
+	cmd.Flags().Bool(allReposFlag, false, usage)
+}
 
 // allRepos reports whether cmd was run with --all-repos.
 func allRepos(cmd *cobra.Command) bool {

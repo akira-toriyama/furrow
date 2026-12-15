@@ -9,13 +9,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// allReposCommands is every command that reads or selects under the board's
-// repo scope, and so takes -r and --all-repos, each with the arguments it
-// needs to run.
+// allReposCommands is every command that reads under the board's repo scope,
+// and so takes -r and --all-repos, each with the arguments it needs to run.
+// The three writes that SELECT under the scope take --all-repos beside -q and
+// have no -r (selectingWrites, select_by_query_cli_test.go).
 var allReposCommands = [][]string{
 	{"ls"}, {"next"}, {"brief"}, {"revisit"}, {"stats"}, {"search", "otter"},
 	{"epic", "ls"}, {"epic", "search", "otter"}, {"archive"},
-	{"done"}, {"move", "ready"}, {"set", "--value", "3"},
 }
 
 // The flag that lifts the repo scope is --all-repos, on every command that
@@ -39,11 +39,16 @@ func TestAllReposIsTheOneSpellingOfTheWholeBoard(t *testing.T) {
 			t.Errorf("%s -r me/demo --all-repos: want exit 2, got %+v", name, fe)
 		}
 	}
+	for _, c := range selectingWrites {
+		if _, _, code := runSplit(t, append(slices.Clone(c), "-q", "otter", "--all-repos")...); code != 0 {
+			t.Errorf("%s -q otter --all-repos: exit %d, want 0", strings.Join(c, " "), code)
+		}
+	}
 
 	// The list above is the tree's: a command carries --all-repos exactly when
 	// it is on it.
 	want := map[string]bool{}
-	for _, c := range allReposCommands {
+	for _, c := range slices.Concat(allReposCommands, selectingWrites) {
 		path := "furrow " + c[0]
 		if c[0] == "epic" {
 			path += " " + c[1]

@@ -95,11 +95,13 @@ On a board whose scope has exactly **one active epic**, a bare `add` files the t
 
 Every filtering read — `ls`, `next`, `revisit`, `stats`, `search` — takes `-q "<query>"`, a GitHub-Projects-style query folded into one string (a repeated `-q` ANDs its queries; `-r` and `-e` take one value each, an OR over several being `-q 'repo:a,b'` / `-q 'epic:a,b'`) and compiled by ONE shared evaluator, so it means the same thing everywhere (`brief` is deliberately excluded — a fixed session-orient read). It is a **flat AND-list**: whitespace between terms is AND, a comma inside one value is OR, a leading `-` is NOT, and it ANDs with the other filters (`--lane`, `-l`, `-r`, `--sort`, …) so a query never widens a scoped board. No cross-field OR, no grouping, no in-query sort — GitHub's own ceiling; `--json | jq` owns the long tail.
 
-The same filters drive the WRITE side: `set`, `done` and `move` take `-q`
-(plus `-l`/`-r`) as a **selector** instead of an id list — one all-or-nothing
-write that **previews until `--yes`**, under the board scope exactly as in `ls`, so
-`furrow ls --all <flags>` lists precisely what `furrow done <flags>` matches (a
-selection has no open-only default). The
+The same query drives the WRITE side: `set`, `done` and `move` take `-q` as a
+**selector** instead of an id list — one all-or-nothing write that **previews
+until `--yes`**, under the board scope exactly as in `ls` (`--all-repos` lifts
+it), so `furrow ls --all -q '<query>'` lists precisely what `furrow done -q
+'<query>'` matches (a selection has no open-only default). `-q` is the one flag
+that selects there: `-l` and `-r` are read filters, written `-q 'label:…'` and
+`--all-repos -q 'repo:…'` on a write. The
 preview's shape, its refusals and an empty match: `furrow done --help` and `furrow set --help`.
 
 ```sh
@@ -248,9 +250,9 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it with --body | `--body`, `--body-file`, `--expect-updated` |
 | `note <id> <text>` | Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time | `--expect-updated`, `--prepend` |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
-| `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--expect-updated`, `-l/--label`, `--note`, `-q/--query`, `-r/--repo`, `--yes` |
-| `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--expect-updated`, `-l/--label`, `-q/--query`, `-r/--repo`, `--yes` |
-| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--expect-updated`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `-q/--query`, `--repeat`, `-r/--repo`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--title`, `--value`, `--yes` |
+| `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--expect-updated`, `--note`, `-q/--query`, `--yes` |
+| `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--expect-updated`, `-q/--query`, `--yes` |
+| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--expect-updated`, `--follows`, `--lane`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--title`, `--value`, `--yes` |
 | `check <id> [item-index]` | Toggle, add, remove, or reword a checklist item | `--add`, `--expect-updated`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic activate`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--meta`, `-r/--repo` |
 | `epic ls` | List epics (open only by default), active first | `--all`, `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo` |

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,43 +11,76 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Write-side selection. set/done/move can target tasks by the SAME filters the
-// reads use — the -q typed query, the -l tag filter, the -r repo scope —
-// instead of enumerating ids, so a bulk triage no longer needs
+// Write-side selection. set/done/move name their targets one of two ways: an
+// id list, or a -q typed query — the read side's own grammar — instead of
 // `ls -q … --json | jq -r '.[].id' | xargs furrow …` (which ARG_MAX can split
 // into partial applies, breaking the batch mutators' all-or-nothing contract).
 // The predicate is the read side's own (scopedQuery + app.List): no new
-// grammar, and `furrow ls --all <same flags>` previews exactly what a write
+// grammar, and `furrow ls --all -q <same query>` previews exactly what a write
 // would touch, board scope included (--all-repos lifts it, as everywhere). The
 // --all is because a selection has no open-only default: that is `ls`'s own.
 //
+// -q is the ONE selecting flag (t-d5pq). The reads' -l and -r list what
+// `-q label:` and `-q repo:` do (one difference: a `*` in a -q label value is
+// a wildcard), and on a write they read as the field they name: `add -l bug` attaches the label, so `set -l bug` selecting by it was
+// the same letter meaning the opposite. A write's field flags now all write.
+//
 // The contract, shared by all three commands:
 //   - a selection and an id list are DIFFERENT ways of naming the targets, so
-//     they refuse to combine (ids enumerate; filters describe);
+//     they refuse to combine (ids enumerate; a query describes);
 //   - a selection previews unless --yes (archive/tidy's destructive-op guard:
-//     the whole point of a filter is that you did not count the matches);
+//     the whole point of a query is that you did not count the matches);
 //     --yes without a selection is refused, never silently ignored;
+//   - --all-repos widens a selection and nothing else: beside ids, or alone,
+//     it is refused (an id names its task wherever it lives);
 //   - matching NOTHING is exit 0 (the read side's "an empty listing is a valid
 //     result"), disclosed with one stderr note;
 //   - --expect-updated is refused beside a selection (one stamp = one read of
-//     ONE task, and a selection is however many the filters matched).
+//     ONE task, and a selection is however many the query matched).
 type writeSelector struct {
-	filterFlags
 	query []string
 	yes   bool
 }
 
 // addSelectorFlags registers the selection flags on a write command. The -q
-// registrar is the read side's (addQueryFlag) and -l/-r go through the shared
-// filter registrar, so the help text and grammar pointer can never fork from
-// ls/next's — the usage lines are overridden because here the flags SELECT
-// the targets of a write rather than filter a listing.
+// and --all-repos registrars are the read side's, so the help text and the
+// grammar pointer can never fork from ls/next's.
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 	addQueryFlag(cmd, &s.query)
-	addFilterFlags(cmd, &s.filterFlags,
-		wantUsage("label", "select by label instead of ids (OR; comma-separated or repeated -l); ANDs with -q/-r and the board scope"),
-		wantUsage("repo", "select within this repo instead of the board scope (owner/repo or a unique short name)"))
+	// Worded for a write: here the flag widens a selection, and alone it
+	// names no target (guard).
+	addAllReposFlag(cmd, "widen a -q selection from the board's repo scope to the whole board (needs -q)")
 	addYesFlag(cmd, &s.yes)
+	hintSelectorFlags(cmd)
+}
+
+// hintSelectorFlags answers the reads' -l and -r typed on a write. They are
+// unknown flags here, and the usage error alone leaves two guesses: the
+// caller meant to SELECT by the field (the reads' meaning) or to WRITE it
+// (`add`'s). The refusal names both spellings the command has.
+func hintSelectorFlags(cmd *cobra.Command) {
+	writes := cmd.Name() == "set"
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		msg := err.Error()
+		// cobra's two wordings; the long one is matched whole, so a --labels
+		// or a --reporter is not taken for the flag the reads carry.
+		named := func(short, long string) bool {
+			return strings.HasPrefix(msg, "unknown shorthand flag: '"+short+"' in ") || msg == "unknown flag: --"+long
+		}
+		switch {
+		case named("l", "label"):
+			if writes {
+				return core.Validationf("", "%s — `set` has no -l: add a label with --add-label <label> (remove: --rm-label), or select tasks by label with -q 'label:<label>'", msg)
+			}
+			return core.Validationf("", "%s — `%s` has no -l: select tasks by label with -q 'label:<label>'", msg, c.Name())
+		case named("r", "repo"):
+			if writes {
+				return core.Validationf("", "%s — `set` has no -r: attach a repo with --add-repo <repo> (detach: --rm-repo), or select another repo's tasks with --all-repos -q 'repo:<repo>'", msg)
+			}
+			return core.Validationf("", "%s — `%s` has no -r: select another repo's tasks with --all-repos -q 'repo:<repo>'", msg, c.Name())
+		}
+		return err
+	})
 }
 
 // addYesFlag is the ONE registrar of --yes, and its one wording: every
@@ -56,51 +90,62 @@ func addYesFlag(cmd *cobra.Command, p *bool) {
 	cmd.Flags().BoolVar(p, "yes", false, "apply the previewed write (without --yes the command only previews and writes nothing)")
 }
 
-// active reports whether the caller selected by filter — any of -q/-l/-r or
-// --all-repos was passed (an explicitly-empty value still counts: `-q ""`
-// deliberately matches the whole scope, as --all-repos alone matches the whole
-// board, and the preview guard is what makes that survivable).
+// active reports whether the caller selected with -q (an explicitly-empty
+// value still counts: `-q ""` deliberately matches the whole scope, and the
+// preview guard is what makes that survivable).
 func (s *writeSelector) active(cmd *cobra.Command) bool {
-	return cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || repoFlagGiven(cmd)
+	return cmd.Flags().Changed("query")
 }
 
 // args is the positional rule the id-list selector commands share: a
-// selection (or a --yes, whose clash with ids guard words itself) takes any
-// argv, an id list needs at least one id. `move` binds its own, since its first
-// positional is the lane.
+// selection (or a --yes or --all-repos, whose clash with ids guard words
+// itself) takes any argv, an id list needs at least one id. `move` binds its
+// own, since its first positional is the lane.
 func (s *writeSelector) args(cmd *cobra.Command, args []string) error {
-	if s.active(cmd) || cmd.Flags().Changed("yes") {
+	if s.named(cmd) {
 		return cobra.ArbitraryArgs(cmd, args) // the id/selector clash gets its own message in guard
 	}
 	return cobra.MinimumNArgs(1)(cmd, args)
 }
 
+// named reports whether any selection flag was passed — the selection itself
+// (-q) or one of the two that only mean something beside it.
+func (s *writeSelector) named(cmd *cobra.Command) bool {
+	return s.active(cmd) || cmd.Flags().Changed("yes") || allRepos(cmd)
+}
+
 // guard enforces the parts of the contract every command shares, before any
 // resolution: no ids beside a selection, no --expect-updated beside one, and
-// no --yes without one.
+// no --yes or --all-repos without one.
 func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 	if !s.active(cmd) {
+		if allRepos(cmd) {
+			if len(ids) > 0 {
+				return core.Validationf("", "--all-repos widens a -q selection; an id names its task wherever it lives — drop --all-repos")
+			}
+			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (-q '' is every task)")
+		}
 		if s.yes {
-			return core.Validationf("", "--yes confirms a -q/-l/-r selection; explicit ids apply directly, with no preview to confirm — drop --yes")
+			return core.Validationf("", "--yes confirms a -q selection; explicit ids apply directly, with no preview to confirm — drop --yes")
 		}
 		return nil
 	}
 	if len(ids) > 0 {
-		return core.Validationf("", "ids and -q/-l/-r name the targets two different ways — enumerate ids OR select by filter, not both")
+		return core.Validationf("", "ids and -q name the targets two different ways — enumerate ids OR select with -q, not both")
 	}
 	if cmd.Flags().Changed(expectUpdatedFlag) {
-		return core.Validationf("", "--expect-updated describes one read of one task; it cannot ride a -q/-l/-r selection")
+		return core.Validationf("", "--expect-updated describes one read of one task; it cannot ride a -q selection")
 	}
 	return nil
 }
 
-// resolve runs the selection through the read path: the board scope and -r/-l
-// resolve exactly as in ls (scopedQuery), -q compiles through the same typed
-// grammar, and the read-side honesty hooks fire too — a -l that matched
-// nothing but names a repo exits 2 with candidates, and a scope that hides
-// drafts says so on stderr. Returns the matched tasks in canonical order.
+// resolve runs the selection through the read path: the board scope resolves
+// exactly as in ls (scopedQuery), -q compiles through the same typed grammar,
+// and the read-side honesty hooks fire too — a scope that hides drafts, or
+// tasks of other repos the query matches, says so on stderr. Returns the
+// matched tasks in canonical order.
 func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, error) {
-	o, err := scopedQuery(cmd, a, joinOrFilter(s.label), s.repoValue(), "")
+	o, err := scopedQuery(cmd, a, "", "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -109,11 +154,36 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
-	if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
-		return nil, err
-	}
 	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
+	hintOutsideScope(o, a.List)
 	return tasks, nil
+}
+
+// hintOutsideScope counts on stderr the tasks of OTHER repos a scoped
+// selection's query matches and the scope left out — `ls`'s own note
+// (hintLsHidden), for the same reason: `done -q repo:<another>` under the
+// board scope selects nothing, and -q is the one spelling a write has of
+// "that repo's tasks" (t-d5pq), so a zero the scope made must not read as
+// "no such task". Drafts keep their own note. A failed count prints nothing.
+func hintOutsideScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)) {
+	if o.ScopeRepo == "" {
+		return
+	}
+	w := o
+	w.ScopeRepo, w.Limit = "", 0
+	whole, err := list(w)
+	if err != nil {
+		return
+	}
+	outside := 0
+	for i := range whole {
+		if r := whole[i].Repos; len(r) > 0 && !slices.Contains(r, o.ScopeRepo) {
+			outside++
+		}
+	}
+	if outside > 0 {
+		fmt.Fprintf(errOut, "note: %d task(s) outside %s not selected — --all-repos lifts the board scope\n", outside, o.ScopeRepo)
+	}
 }
 
 // taskIDs projects the matched tasks to the id list the batch mutators take.

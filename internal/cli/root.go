@@ -359,7 +359,7 @@ func newRootCmd() *cobra.Command {
 			"calendar day YYYY-MM-DD.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
 			"epic rm, tidy, upgrade, a day move on `epic set --anchor` (it re-dates\n" +
-			"every follower), and a -q/-l/-r selection on done/move/set. rm\n" +
+			"every follower), and a -q selection on done/move/set. rm\n" +
 			"refuses a target something still references (kind referenced,\n" +
 			"details.references) unless --force; archive has no force.\n\n" +
 			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
@@ -381,8 +381,9 @@ func newRootCmd() *cobra.Command {
 			"`furrow ls --help` says which filters name closed tasks without it.\n" +
 			"`ls`, `search`, `epic ls` and `epic search` count the\n" +
 			"rows that the board's repo scope, or the -r that replaces it, left out (\"N\n" +
-			"task(s) outside <repo> hidden\"); --all-repos lifts that scope on every\n" +
-			"command that takes -r. `search` also counts the hits it left\n" +
+			"task(s) outside <repo> hidden\"), and so does a -q selection on\n" +
+			"done/move/set; --all-repos lifts that scope on every command that reads\n" +
+			"under it. `search` also counts the hits it left\n" +
 			"in the archive (the hot board under --archived) and, unless --lane, -e or -q\n" +
 			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
 			"unless -e names the epics to read. An explicit filter that matched nothing\n" +

@@ -442,9 +442,9 @@ command notes (the README table is generated from this tree), never a copy here:
 - **Read filters resolve through one path.** Every filtering read (`ls`, `next`,
   `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`--lane` all but
   `next`/`revisit`, `-n` all but `stats`), and the
-  batch mutators (`set`/`done`/`move`) take `-q`/`-l`/`-r` as a write-side
-  selector resolved through that very path, so `ls --all <flags>` previews exactly
-  what the write would touch. `-r` is the scope control (`--all-repos` lifts the
+  batch mutators (`set`/`done`/`move`) take `-q` (with `--all-repos`) as a
+  write-side selector resolved through that very path, so `ls --all -q …`
+  previews exactly what the write would touch. `-r` is the scope control (`--all-repos` lifts the
   scope), `-l` a pure tag filter;
   a comma is OR within a flag and repeats union (`StringArray`, never
   double-split). An unknown `--lane` value fails fast (exit 2 + `candidates`, a

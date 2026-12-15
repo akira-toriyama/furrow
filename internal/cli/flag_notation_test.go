@@ -71,15 +71,9 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"set --rm-ref":        "stringArray",
 
 		// filter flags: stringArray + downstream comma-OR split (joinOrFilter).
-		// done/move/set carry -l as a write-side SELECTOR, but it is the same
-		// filter (writeSelector.resolve routes through joinOrFilter+scopedQuery),
-		// so it classifies with the reads.
 		"brief --label":       "stringArray",
-		"done --label":        "stringArray",
 		"epic ls --label":     "stringArray",
 		"epic search --label": "stringArray",
-		"move --label":        "stringArray",
-		"set --label":         "stringArray",
 		"lint --code":         "stringArray",
 		"lint --exclude-code": "stringArray",
 		"ls --label":          "stringArray",
@@ -100,14 +94,12 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		// spelling is -q 'repo:a,b'.
 		"brief --repo":       "stringArray",
 		"done --query":       "stringArray",
-		"done --repo":        "stringArray",
 		"epic ls --repo":     "stringArray",
 		"epic search --repo": "stringArray",
 		"ls --epic":          "stringArray",
 		"ls --query":         "stringArray",
 		"ls --repo":          "stringArray",
 		"move --query":       "stringArray",
-		"move --repo":        "stringArray",
 		"next --epic":        "stringArray",
 		"next --query":       "stringArray",
 		"next --repo":        "stringArray",
@@ -118,7 +110,6 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"search --query":     "stringArray",
 		"search --repo":      "stringArray",
 		"set --query":        "stringArray",
-		"set --repo":         "stringArray",
 		"stats --epic":       "stringArray",
 		"stats --query":      "stringArray",
 		"stats --repo":       "stringArray",

@@ -119,8 +119,10 @@ func newSetCmd() *cobra.Command {
 			"(a single id is a one-element array). The position flags\n" +
 			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or\n" +
 			"more ids, and so is --title.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
-			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls. The\n" +
+			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +
+			"typed query, under the board scope exactly as in ls (--all-repos lifts\n" +
+			"it). -q is the one flag that selects: every field flag here WRITES, so a\n" +
+			"label is selected with `-q label:<label>` and added with --add-label. The\n" +
 			"selection previews until --yes by running the write where nothing lands\n" +
 			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
 			"preview contract; a flag the apply would refuse on its own, like a box or\n" +
@@ -343,7 +345,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 		return err
 	}
 	o := f.opts(cmd)
-	// subject names the task in a flag-validation error; a -q/-l/-r
+	// subject names the task in a flag-validation error; a -q
 	// selection has no single task to blame, so it stays "".
 	subject := ""
 	if len(args) > 0 {
@@ -379,17 +381,17 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	return setApply(cmd, a, args, o)
 }
 
-// setSelect turns `set`'s -q/-l/-r selection into the ids to write: the
+// setSelect turns `set`'s -q selection into the ids to write: the
 // flag-only refusals first (so the preview never shows a write --yes would
 // refuse), then the preview unless --yes. answered is true when the call has
 // already said everything there is to say — a preview printed, or an empty
 // selection disclosed — and nothing is to be written.
 func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts) (ids []string, answered bool, err error) {
 	if cmd.Flags().Changed("priority") || cmd.Flags().Changed("before") || cmd.Flags().Changed("after") {
-		return nil, false, core.Validationf("", "the position flags place ONE task; they cannot ride a -q/-l/-r selection")
+		return nil, false, core.Validationf("", "the position flags place ONE task; they cannot ride a -q selection")
 	}
 	if cmd.Flags().Changed("title") {
-		return nil, false, core.Validationf("", "--title names ONE task; it cannot ride a -q/-l/-r selection")
+		return nil, false, core.Validationf("", "--title names ONE task; it cannot ride a -q selection")
 	}
 	// Vet what CAN be vetted before resolving, so the preview never
 	// shows a write the apply would refuse: an edit must exist (the

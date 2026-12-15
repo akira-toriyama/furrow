@@ -12,9 +12,8 @@ import (
 // allowed overrides, each of which exists because the MEANING differs there
 // (see the wantUsage call sites). A new divergence fails here with the
 // command and flag named, so the drift t-jbph removed cannot regrow silently.
-// The write-side commands that merely share a flag NAME (done/move/set's
-// selector -l/-r, add's attach -l/-r) are deliberately not judged: different
-// feature, different wording on purpose.
+// `add`, which merely shares the flag NAMES (its -l and -r attach), is
+// deliberately not judged: different feature, different wording on purpose.
 func TestFilterFlagUsagesAreUniform(t *testing.T) {
 	canonical := map[string]string{
 		"label":    usageLabel,

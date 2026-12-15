@@ -32,9 +32,6 @@ func TestRepeatedQueryFlagsAndOrRefuse(t *testing.T) {
 			t.Errorf("ls %s x %s y must be refused naming the -q OR spelling, got %+v", flag, flag, fe)
 		}
 	}
-	if fe, _ := runErr(t, "done", "-r", "o/a", "-r", "o/b", "-q", "label:bug"); fe == nil || fe.Code != core.CodeValidation {
-		t.Errorf("a write selector with -r twice must be refused, got %+v", fe)
-	}
 	if ids := qIDs2(t, "ls", "-r", "o/b"); len(ids) != 1 {
 		t.Errorf("a single -r still scopes: %v", ids)
 	}

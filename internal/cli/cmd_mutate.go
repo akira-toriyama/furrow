@@ -283,18 +283,25 @@ func newDoneCmd() *cobra.Command {
 			"same way and stamps the same `closed` — furrow has no cancelled close and\n" +
 			"no close-reason field (docs/non-goals.md). Say which in --note; park it in\n" +
 			"the icebox instead only when it may still come back.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
-			"filters: -q (the ls/next typed query, same grammar), -l, and -r, which AND\n" +
-			"together under the board scope exactly as in ls, and --all-repos, which\n" +
-			"lifts that scope. A selection has no open-only default, so `furrow ls --all\n" +
-			"<flags>` lists precisely what `furrow done <flags>` matches. A selection and\n" +
-			"an id list refuse to combine (exit 2). A selection only PREVIEWS the\n" +
-			"matched tasks until --yes (the archive/tidy destructive-op guard; the\n" +
-			"next paragraph), the close itself is the same single all-or-nothing\n" +
-			"write as the id form — no jq, no xargs, no ARG_MAX split — and a\n" +
-			"selection matching nothing is exit 0 with a stderr note, like every empty\n" +
-			"read. --expect-updated cannot ride a selection (one stamp describes one\n" +
-			"read of one task).\n\n" +
+			"Instead of enumerating ids, SELECT the targets with -q, the ls/next typed\n" +
+			"query (same grammar: `-q 'label:bug lane:inbox'`). It reads under the\n" +
+			"board scope exactly as in ls, and --all-repos lifts that scope (another\n" +
+			"repo's tasks: `--all-repos -q 'repo:<repo>'`). -q is the one selecting\n" +
+			"flag on done, move and set — there is no -l or -r here. A selection has no\n" +
+			"open-only default, so `furrow ls --all -q '<query>'` lists precisely what\n" +
+			"`furrow done -q '<query>'` matches. A selection and an id list refuse to\n" +
+			"combine (exit 2), and so does --all-repos with no -q. A selection only\n" +
+			"PREVIEWS the matched tasks until --yes (the archive/tidy destructive-op\n" +
+			"guard; the next paragraph), the close itself is the same single\n" +
+			"all-or-nothing write as the id form — no jq, no xargs, no ARG_MAX split —\n" +
+			"and a selection matching nothing is exit 0, like every empty read (the\n" +
+			"preview says `would close 0 task(s)`, --yes a stderr note). When the\n" +
+			"board scope left out tasks of other repos the query matches, a stderr\n" +
+			"note counts them (`N task(s) outside <repo> not selected`): a zero the\n" +
+			"scope made is not \"no such task\". A label holding a space is quoted\n" +
+			"(`-q 'label:\"needs review\"'`), and a `*` in a label value is a wildcard.\n" +
+			"--expect-updated cannot ride a selection (one stamp describes one read of\n" +
+			"one task).\n\n" +
 			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
 			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
 			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
@@ -441,21 +448,22 @@ func newMoveCmd() *cobra.Command {
 			"its own, so the destination may already hold that value: the mover then\n" +
 			"lands at the destination's tail instead of on the tie, disclosed in a stderr\n" +
 			"note (`furrow set <id> --before <ref>` positions it). Set --lane does the same.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
-			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
-			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
-			"--yes by running the write where nothing lands (`furrow done --help`'s\n" +
-			"preview contract: `refused` rows and `refusals`, and, when <lane> is the\n" +
-			"done lane, the row tag and `series` of each close), applies as the same\n" +
-			"single all-or-nothing write, matches-nothing is exit 0 with a stderr\n" +
-			"note, and it refuses to combine with ids or --expect-updated (exit 2) —\n" +
-			"the full contract is spelled out in `furrow done --help`.",
+			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +
+			"typed query, under the board scope exactly as in ls (then `move -q\n" +
+			"'<query>' <lane>` takes just the lane; --all-repos lifts the scope). The\n" +
+			"selection previews until --yes by running the write where nothing lands\n" +
+			"(`furrow done --help`'s preview contract: `refused` rows and `refusals`,\n" +
+			"and, when <lane> is the done lane, the row tag and `series` of each\n" +
+			"close), applies as the same single all-or-nothing write, matches-nothing\n" +
+			"is exit 0 with a stderr note, and it refuses to combine with ids or\n" +
+			"--expect-updated (exit 2) — the full contract is spelled out in `furrow\n" +
+			"done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
 			"  furrow move -q 'lane:inbox no:value' icebox        # preview\n" +
 			"  furrow move -q 'lane:inbox no:value' icebox --yes  # one write",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if sel.active(cmd) || cmd.Flags().Changed("yes") {
+			if sel.named(cmd) {
 				return cobra.MinimumNArgs(1)(cmd, args) // <lane> only; extra ids get guard's message
 			}
 			return cobra.MinimumNArgs(2)(cmd, args)

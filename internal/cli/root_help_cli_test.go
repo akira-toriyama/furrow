@@ -20,7 +20,7 @@ func TestRootHelpIsTheAgentContract(t *testing.T) {
 		"rm\nrefuses a target something still references (kind referenced",
 		"release the furrow that ships the schema, bump every",
 		"the one list: archive, rm,\nepic rm, tidy, upgrade, a day move on `epic set --anchor`",
-		"-q/-l/-r selection on done/move/set",
+		"-q selection on done/move/set",
 		"vocab error-kinds",
 		"The prose writes — `note`, `edit --body`",
 		"`furrow board --json` reports",
