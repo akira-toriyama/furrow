@@ -32,6 +32,7 @@ func newAddCmd() *cobra.Command {
 		repeatSpec string
 		followsRef string
 		unfiled    bool
+		assignee   string
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
@@ -42,10 +43,10 @@ func newAddCmd() *cobra.Command {
 			"single write (blank lines skipped); the shared flags apply to every task.\n\n" +
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each\n" +
 			"— and create them all in a single write with per-task fields: title (required),\n" +
-			"lane, priority, value, effort, labels, repos, draft, epic, unfiled (true =\n" +
-			"no epic, on purpose), deps, refs, body, checklist, due, repeat, follows (the\n" +
-			"epic whose day the due follows) and key. An unknown field is exit 2 with the\n" +
-			"vocabulary in candidates. The shared flags are the\n" +
+			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
+			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, due,\n" +
+			"repeat, follows (the epic whose day the due follows) and key. An unknown field\n" +
+			"is exit 2 with the vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
 			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is\n" +
 			"a string (an unticked item) or the shard's own item object\n" +
@@ -65,11 +66,14 @@ func newAddCmd() *cobra.Command {
 			"board repo is not added to the repos -r names. A task filed for another\n" +
 			"repo this way is delegated to the board repo — `assignee_repo` is set to\n" +
 			"it, a stderr note says so — so a `next` scoped to this checkout's repo\n" +
-			"still lists what was filed here, whichever repo it belongs to; `furrow\n" +
-			"set <id> --clear-assignee-repo` hands it to the checkouts of its own\n" +
-			"repos (a wish for another repo to act on wants exactly that). Name\n" +
+			"still lists what was filed here, whichever repo it belongs to. Name\n" +
 			"the board repo among the -r values and the task belongs to it too, with\n" +
-			"no assignee repo.\n\n" +
+			"no assignee repo. --assignee-repo <repo> names the repo that works the\n" +
+			"task yourself (resolved as -r is; it need not be one of the task's\n" +
+			"repos) and replaces that derivation: `-r <repo> --assignee-repo <repo>`\n" +
+			"files a wish for another repo to act on, in that repo's `next` and not\n" +
+			"in this one's. `furrow set <id> --clear-assignee-repo` removes an\n" +
+			"assignee repo afterwards.\n\n" +
 			"--body is the markdown ITSELF (`-` reads stdin); --body-file <path> reads\n" +
 			"it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
 			"existing file is exit 2 with the spellings that work in candidates —\n" +
@@ -103,6 +107,7 @@ func newAddCmd() *cobra.Command {
 		Example: "  furrow add \"Wire up the config loader\"\n" +
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
+			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib   # owner/lib works it\n" +
 			"  furrow add \"Check the nightly run landed\" --lane waiting --due 2026-08-04T10:30\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
 			"  git grep -l TODO | furrow add --stdin -l chore   # one task per line\n" +
@@ -136,6 +141,7 @@ func newAddCmd() *cobra.Command {
 			if err := emptyFlagRemedyErr(cmd, "",
 				flagRemedy{"epic", "pass the epic to file the task under, or use --unfiled to create it in none"},
 				flagRemedy{"repo", "pass a repo (owner/repo or a unique short name), or use --draft to create the task with none"},
+				flagRemedy{"assignee-repo", "pass the repo that works the task, or drop the flag"},
 				flagRemedy{"lane", "pass a lane, or drop the flag for the default lane"},
 				flagRemedy{"label", "pass a label, or drop the flag"},
 				flagRemedy{"dep", "pass the id of a task this one waits on, or drop the flag"},
@@ -165,7 +171,7 @@ func newAddCmd() *cobra.Command {
 				return err
 			}
 			opts := app.AddOpts{
-				Lane: lane, Labels: labels, Repos: repos, Draft: draft,
+				Lane: lane, Labels: labels, Repos: repos, Draft: draft, AssigneeRepo: assignee,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
 				Epic: epicRef, Due: due, Repeat: repeatSpec, Follows: followsRef,
 				// --unfiled means "no epic, on purpose" — it suppresses the
@@ -205,7 +211,7 @@ func newAddCmd() *cobra.Command {
 			warnClamp("effort", opts.Effort, t.Effort)
 			warnShadowedDraft(a, opts.Draft, len(t.Repos) == 0)
 			noteInheritedEpic(cmd, []core.Task{*t})
-			noteDelegatedHere([]core.Task{*t})
+			noteDelegatedHere(opts, []core.Task{*t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
 			printOK("added", addedTaskView{Task: *t, RepeatWarnings: warns[0]})
 			return nil
@@ -218,6 +224,7 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo, or a unique short name; repeatable; comma-separated; default: the board repo, which -r replaces)")
 	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft (no repo attached; suppresses the board repo); conflicts with -r")
+	cmd.Flags().StringVar(&assignee, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
 	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic)")
 	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic (suppresses the active-epic inheritance); conflicts with -e")
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
@@ -275,7 +282,7 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	drafted := len(created) > 0 && len(created[0].Repos) == 0
 	warnShadowedDraft(a, opts.Draft, drafted)
 	noteInheritedEpic(cmd, created)
-	noteDelegatedHere(created)
+	noteDelegatedHere(opts, created)
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
@@ -337,9 +344,15 @@ func noteInheritedEpic(cmd *cobra.Command, created []core.Task) {
 // the assignee repo of what it created: -r named where the task belongs, that
 // left this repo out, and the task is handed to this checkout so that it stays
 // in its next (app's placeAdd). Never silent — it is a field nobody typed —
-// and the line carries the way out. One note per command, whatever the arity:
-// an add runs in one checkout, so every delegated task names the same repo.
-func noteDelegatedHere(created []core.Task) {
+// and the line carries both ways out. shared is the opts every created task
+// was made with: an add that named its own assignee repo derived nothing, so
+// it has nothing to disclose (--batch passes only the lines that named none).
+// One note per command, whatever the arity: an add runs in one checkout, so
+// every delegated task names the same repo.
+func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
+	if shared.AssigneeRepo != "" {
+		return
+	}
 	n, repo := 0, ""
 	for _, t := range created {
 		if t.AssigneeRepo != "" {
@@ -350,7 +363,7 @@ func noteDelegatedHere(created []core.Task) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
+	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `--assignee-repo <repo>` on add names another, `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
 }
 
 // warnShadowedDraft raises doctor's scope-shadowed finding at the moment it

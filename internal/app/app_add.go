@@ -94,6 +94,13 @@ type AddOpts struct {
 	// suppresses exactly the board-scope repo (see placeAdd) — the
 	// escape hatch for "note this on the board, attach it later".
 	Draft bool
+	// AssigneeRepo is the raw `--assignee-repo` reference: the one repo that
+	// works the task, resolved as a repo argument is (a full owner/repo, or a
+	// short name naming one repo — the board's, or one of this task's own).
+	// "" names none, and placeAdd then decides (the scope repo, when the
+	// task's repos leave it out). A named one replaces that derivation: it is
+	// how a task filed here for another repo is handed straight to it.
+	AssigneeRepo string
 	// Due is the raw `--due` spelling (a date, a date+time, or a signed offset),
 	// bound to an instant by parseDueAt at creation. A REFERENCE like Epic, not a
 	// stored value: resolution lives here so every front-end reads "+1d" the same
@@ -219,7 +226,8 @@ func (a *App) inheritableEpic() string {
 //     When the named repos leave the scope repo out, the task is DELEGATED to
 //     it — assignee repo = the scope repo — which is what keeps it in this
 //     checkout's next; the CLI discloses that, and `set --clear-assignee-repo`
-//     hands it to the checkouts of the repos it belongs to.
+//     hands it to the checkouts of the repos it belongs to. An add that names
+//     its own assignee repo (AddOpts.AssigneeRepo) replaces this one.
 //   - --draft, or no scope repo: nothing is derived.
 func (a *App) placeAdd(repos []string, draft bool) (placed []string, assigneeRepo string) {
 	switch {

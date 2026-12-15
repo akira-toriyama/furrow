@@ -236,7 +236,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | Command | What it does | Flags |
 |---|---|---|
 | `init [dir]` | Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory) | — |
-| `add <title>...` | Add a task (or many with --stdin / --batch) | `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--stdin`, `--unfiled`, `--value` |
+| `add <title>...` | Add a task (or many with --stdin / --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--stdin`, `--unfiled`, `--value` |
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in the active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
@@ -426,7 +426,8 @@ a `[[board]]` answers it (including with "none"); `FURROW_DIR` and a local
 [`default_repo`](#configuration). With a scope in effect, `add` files a
 task under the scope repo (`--draft` suppresses exactly that; an explicit `-r`
 names the repos instead, and the scope repo then works the task as its
-assignee repo unless it is among them), `epic add` falls back to it, and
+assignee repo unless it is among them or `--assignee-repo` names another),
+`epic add` falls back to it, and
 the filtering reads (`ls`/`next`/`revisit`/`search`/`stats`/`brief`, `epic ls`/`epic search`)
 filter to it — never silently *hiding*: a hidden draft or epic gets one stderr
 hint, and `ls` counts the tasks of other repos. `auto_filter = false` shows the
