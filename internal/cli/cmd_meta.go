@@ -16,7 +16,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the furrow version (with build commit/date when stamped)",
 		Example: "  furrow version\n" +
-			"  furrow version --json   # {version, commit, date, modified} for scripts/agents",
+			"  furrow version --json   # {version, commit, date, modified} as JSON",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			info := version.Resolve()

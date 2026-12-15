@@ -303,7 +303,9 @@ func newRootCmd() *cobra.Command {
 		Short: "Plain-text task tracker in git (per-task JSON shards + markdown bodies)",
 		Long: "furrow — a clonable, git-native plain-text task tracker: an alternative to\n" +
 			"GitHub Projects/Issues that lives in a git repo. Two independent axes:\n" +
-			"MODE (shared | standalone — does the board have a remote?) and LAYOUT\n" +
+			"MODE (shared | standalone — what the board's config declares: shared\n" +
+			"unless it says `mode = \"standalone\"`, the word for a board with no\n" +
+			"remote) and LAYOUT\n" +
 			"(central | repo-local — does the store sit outside the repos it backs, or\n" +
 			"inside the one it serves?). `furrow board` reports both.\n\n" +
 			"Structured metadata lives in one .furrow/tasks/<id>.json shard per task;\n" +

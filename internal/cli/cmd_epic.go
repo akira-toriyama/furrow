@@ -24,9 +24,9 @@ func newEpicCmd() *cobra.Command {
 			"cheapest task on the whole board every time.\n\n" +
 			"furrow never opens an epic on its own: `epic done` clears the active flag\n" +
 			"and activates nothing unless --activate names an epic, and\n" +
-			"`furrow lint` warns (epic-no-active) until a human opens one. It does\n" +
+			"`furrow lint` warns (epic-no-active) until one is activated. It does\n" +
 			"PROPOSE — `epic done` names the successor the epic DECLARED\n" +
-			"(`epic set --successor`, the human's plan written ahead), and for what no\n" +
+			"(`epic set --successor`, the plan written ahead), and for what no\n" +
 			"declaration covers, done/deactivate name the previous active epic in the\n" +
 			"same repo (computed from each epic's `activated`, the instant it was last\n" +
 			"activated; `unknown` when no epic there has one) — but activating it\n" +
@@ -765,7 +765,7 @@ func newEpicDoneCmd() *cobra.Command {
 		Use:   "done <epic>",
 		Short: "Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the epic you name)",
 		Long: "Close the epic and free its repos' slots. furrow does NOT pick the next\n" +
-			"epic — that choice is the human's — so without --activate the repo is\n" +
+			"epic — whoever runs the command chooses — so without --activate the repo is\n" +
 			"left with no active epic and `furrow lint` warns epic-no-active until\n" +
 			"someone activates one. It PROPOSES, in this order:\n\n" +
 			"The DECLARED successor first (`epic set --successor`, the plan written\n" +

@@ -2,8 +2,8 @@
 
 > What furrow deliberately does **not** do, and why. A non-goal is a choice, not
 > an oversight: every line below is something we considered and rejected on
-> purpose. Recording them keeps the scope honest and saves the next person (or
-> agent) from "re-discovering" a road we already chose not to take.
+> purpose. Recording them saves the next reader from re-discovering a road we
+> chose not to take.
 >
 > See also [`architecture.md`](architecture.md) and [`glossary.md`](glossary.md).
 
@@ -29,7 +29,7 @@ that can go stale against the board it drives, and (as with MCP) it would add
 no capability the CLI does not already expose.*
 
 The actual integration layer is deliberate and CLI-shaped: a `CLAUDE.md`
-contract plus `--json` on the read commands. Its rules (shards are furrow's to
+contract plus the `--json` flag. Its rules (shards are furrow's to
 write, bodies are yours) are README's
 [Claude Code / agent integration](../README.md#claude-code--agent-integration).
 
@@ -61,13 +61,15 @@ calling no Issues/Projects API and mirroring no external state.
 
 ---
 
+## What the tracker does not do
+
 ### No sync daemon / server
 Multi-machine use is `furrow sync` — a **thin git wrapper** (scoped
 auto-commit, fetch + rebase, push; steps and failure modes:
 `furrow sync --help` and README's
 [Multi-machine: `furrow sync`](../README.md#multi-machine-furrow-sync)) that the
 user or agent runs explicitly. There is no background process, no file
-watcher, no hosted relay, and none is planned: git is already the
+watcher, no hosted relay, and there will be none: git is already the
 synchronization layer, and per-task shards already make concurrent writes
 merge cleanly. — *A daemon would add an always-on failure mode to a tool whose
 whole premise is "plain files in your repo".* To run furrow **on a schedule**, the
@@ -101,7 +103,7 @@ NEVER piles up (there is only ever one open occurrence). The next-due rule is
 `furrow done --help` and README's `done` [command note](../README.md#command-notes).
 
 ### No stored offset, no cascade
-An epic can carry a calendar day (`epic --anchor`, layout v11) and a task's
+An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
 due can **follow** it (`set --follows <epic>`); the reschedule is README's `epic`
 [command note](../README.md#command-notes). That is the whole of the schedule model. A due stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
@@ -117,8 +119,8 @@ answer it too, at the cost of making every reader of `due` compute — an old
 binary, `lint`, `brief`, a shard read by `jq` would each show a different date
 until they all learned the arithmetic — for a derivation `show` can print from
 the two stamps it already has. Cascade through deps is the MS Project / Smartsheet
-/ Asana "auto-shift" family, and every tool that has it also has a mode to turn it
-off, because a dependency says what waits on what, not that the waiter's date is
+/ Asana "auto-shift" family, and each of the three had a mode to turn it off
+when this was written, because a dependency says what waits on what, not that the waiter's date is
 derived from the blocker's: on this board the fixed dates sit downstream of the
 derived ones as often as upstream, and `due-inversion` is the warn that says a
 derived date crossed a fixed one — the state the operator then resolves with the
@@ -147,9 +149,9 @@ rather than how much was achieved, and the epic's own "all N members done" signa
 fires once every member is in the done lane, whatever each close meant; the epic itself is
 two-valued, since `epic done` stores no close-reason field either. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
-— is one no tracker we compared documents an answer to: Jira, Linear, GitHub
-Issues and Azure Boards all carry the bit, and none of their docs say what it
-does to a blocked dependent; Asana's task is a single `completed` boolean, as
+— is one we found no documented answer to: Jira, Linear, GitHub Issues and
+Azure Boards all carry the bit, and none of their docs said what it does to a
+blocked dependent when this was written (GitHub's re-read 2026-12); Asana's task is a single `completed` boolean, as
 this one is. Carrying it would cost a shard field, and with it a flag day for
 every pinned binary — or a `closed` stamp on a second lane, which an older
 binary (its config reader drops the key it does not know) would neither archive
@@ -175,7 +177,14 @@ values as they are as prose, because nothing interprets either. An owner, an
 amount or a time actual goes in the body. What would reopen this is a reader,
 not a writer — a query, sort or lint rule that needs a value no field carries —
 and that value then gets a field of its own, with the bump. A per-person
-**assignee** is that kind of field, and planned (see the honesty note below).
+**assignee** is that kind of field; it does not exist today (see *Built and not
+built* below).
+
+### No nested epics, no subtasks
+
+Epics do not nest and a task has no child task: the breakdown inside a task is
+its checklist, and anything bigger is its own task in the same epic. `-q` stops
+at a like ceiling ([README](../README.md#typed-query---q)).
 
 ### No semantic search
 `search` and `epic search` match the term they are given, as a case-insensitive
@@ -289,17 +298,15 @@ plain JSON.
 
 ---
 
-## Built vs. planned — honesty note
+## Built and not built
 
-- **Built and real today** — what the binary says: `furrow --help` (exit
-  codes, the error envelope, the destructive ops that preview unless `--yes`)
-  and README's generated [command reference](../README.md#command-reference).
-- **Not built here** — any UI (see *Backend & UI* above) and a one-shot
-  `furrow import --from-gh-project` seed (a one-time import, not an ongoing sync).
-- **Planned, not a non-goal** — an `@mention` (a *person*-directed notation,
-  distinct from the task→task `[[id]]` **link** that already ships) and a task
-  **assignee**: unbuilt but on the roadmap, a *not-yet* rather than a deliberate
-  non-goal like the rows above.
+- **Built and real today** — what the binary says: `furrow --help` and
+  README's generated [command reference](../README.md#command-reference).
+- **Not built here** — any UI (see *Backend & UI* above).
+- **Not there today, and not a non-goal** — a *person*-directed `@mention` (the
+  task→task `[[id]]` **link** is a different thing, and ships) and a per-person
+  task **assignee**: neither is refused on principle, and both get decided when
+  a second writer shows up.
 
 ---
 

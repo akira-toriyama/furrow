@@ -633,7 +633,7 @@ func newRevisitCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "revisit",
-		Short: "List tasks (or, with --epics, epics) needing re-evaluation (agent re-weighing signal)",
+		Short: "List tasks (or, with --epics, epics) due a second look, each with the signal that says why",
 		Long: "List the tasks worth a fresh judgment, the read-only counterpart to\n" +
 			"`next`. An open task surfaces when it is a draft (no repo), an estimate is unset\n" +
 			"(value/effort), it has gone stale (no update within [revisit].stale_days),\n" +

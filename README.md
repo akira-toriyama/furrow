@@ -8,13 +8,46 @@
 
 **Local and instant, not a round-trip.** Much of this GitHub *can* do — but through the API: online-only, rate-limited, a network round-trip per call. furrow does it against plain files on disk: milliseconds, offline, no quota. Backlinks are the concrete example — `show --backlinks` answers "which tasks mention this one?" (the `[[id]]` links in their bodies) by scanning local files, where the GitHub equivalent is an online "mentioned in" panel behind an API call.
 
-**Multi-person, honestly.** furrow is single-operator-first today, and that is the polished path. Several people *can* work one board — it is a git repo, so they clone, push, and `furrow sync` (per-task shards make concurrent edits a clean union). An `@mention` and a task **assignee** are planned, not built yet ([honesty note](docs/non-goals.md#built-vs-planned--honesty-note)).
+**Multi-person, honestly.** furrow is single-operator-first today, and that is the polished path. Several people *can* work one board — it is a git repo, so they clone, push, and `furrow sync` (per-task shards make concurrent edits a clean union). A person-directed `@mention` and a per-person task **assignee** do not exist today; they get decided when a second writer shows up ([built and not built](docs/non-goals.md#built-and-not-built)).
 
 Written in Go (module `github.com/akira-toriyama/furrow/v10`, Go 1.26+). No database, no daemon, no cloud.
 
 > **Status:** **CLI-only** and shipping; the front-end ridge (a TUI) is a
 > separate repo — see [Status](#status), and the
 > [Releases page](https://github.com/akira-toriyama/furrow/releases) for downloads.
+
+---
+
+## How furrow is used
+
+### How it is meant to be used
+
+One CLI serves a person and a coding agent: the same commands, the same output, no entry only one of them has. A session on a board goes:
+
+```sh
+furrow sync && furrow brief     # pull, then read what has come due and what is next
+furrow show <id>                # one task, with its body
+furrow claim <id>               # only when several sessions write one board
+furrow move <id> in-progress
+# ... the work; `furrow note <id> -` appends a result to the body from stdin
+furrow done <id>                # or the PR's `SetLane-task:` footer closes it on merge
+furrow sync                     # push what was written
+```
+
+- **Lanes.** A new task lands in `inbox`. `backlog` is for later, `ready` can start, `in-progress` is being worked, `waiting` is parked on something outside the work, `done` is finished, `icebox` may come back. `next` hands out the `ready` and `in-progress` tasks whose deps are all done; a `ready` task with an open dep is the lint error `ready-blocked`.
+- **Branch on the envelope.** A failure is one JSON object on stderr. Read its `kind` and `retryable`, never the message or the exit code: `retryable` true (`board-busy`, a rejected push) means the same command again can succeed.
+- **`--json` puts data on stdout and nothing else.** Notes go to stderr.
+- **Bodies are yours, every other file is furrow's.** `bodies/<id>.md` is free to edit by hand; `note` and `edit --body` write it too and advance the task's `updated`, which a hand edit does not.
+- **Zero rows does not mean none.** Reads narrow to the board's repo scope and `ls` to the open tasks; `ls` counts on stderr what it left out, and `--all-repos` and `--all` lift the two.
+- **In doubt, `furrow --help`.** It is the contract; `furrow <command> --help` is each command's.
+
+### What it supports
+
+The [Command reference](#command-reference): a table generated from the binary, and the notes under it.
+
+### What it does not do
+
+[docs/non-goals.md](docs/non-goals.md), each entry with its reason.
 
 ---
 
@@ -42,17 +75,19 @@ A from-source build reports its version as `dev`; `furrow version --json` adds t
 Setting furrow up is two *independent* choices; ask them in this order and the
 four shapes name themselves.
 
-- **Mode — does the board have a remote?** A **shared board** is the default:
-  it has a git remote and more than one writer (your other checkouts, a
-  co-located session, every repo's pinned CI caller), kept converged by
-  [`furrow sync`](#multi-machine-furrow-sync). A **standalone** board
-  (`mode = "standalone"`) lives on one machine with no remote: no sync, no CI —
-  see [Standalone](#standalone-a-local-board-with-no-remote).
+- **Mode — what does the board's config declare?** A **shared board** is the
+  default, declared by omission: a board with a git remote and more than one
+  writer (your other checkouts, a co-located session, every repo's pinned CI
+  caller), kept converged by [`furrow sync`](#multi-machine-furrow-sync). A
+  **standalone** board says `mode = "standalone"`: one machine, no remote, no
+  sync, no CI. furrow does not look for a remote — a board without one still
+  reads `mode: shared` until its config says otherwise — see
+  [Standalone](#standalone-a-local-board-with-no-remote).
 - **Layout — where does the store sit?** A **central board** lives *outside*
   the repos it backs and is reached by configuration, so one tracker repo backs
   them all: each task carries its repos (the `repos` field) and each checkout is
   auto-scoped to its own — see [Central board](#central-board). A
-  **repo-local board** sits *inside* the repo it serves (`furrow init` and go,
+  **repo-local board** sits *inside* the repo it serves (`furrow init`, name its repo, and go,
   as in the Quickstart below); only the board scoping differs.
 
 The shapes stack mode first — *shared central* (one tracker for a fleet),
@@ -64,8 +99,10 @@ The shapes stack mode first — *shared central* (one tracker for a fleet),
 ## Quickstart
 
 ```sh
-# create a .furrow store in the current repo
+# create a .furrow store in the current repo, and name the repo its tasks belong to
+# (without it every `add` files a draft: a task with no repo)
 furrow init
+furrow config set default_repo me/app
 
 # add a task; its id is random (like t-k3m9p), so capture it
 id=$(furrow add "Wire up the config loader" --label core --label config --json | jq -r .id)
@@ -117,7 +154,7 @@ furrow ls -q 'roi:>2 "typed query"'                         # ROI>2 with a text 
 - **qualifiers** (`field:value`, comma = OR, repeat = AND): `lane`, `epic` and `follows` (an epic ref, resolved as `-e` does), `label` (a `*` is a wildcard — `label:area/*`), `repo` and `assignee-repo` (resolved as `-r` does), `claim` (the name holding the task now, compared as written), `id` (prefix), `title`, `body`, and the graph fields `depends-on`/`blocks`/`descendant-of`/`ancestor-of` (task ids the read can place — see **graph**). A bad query is **exit 2**, never a silent empty result: an unknown qualifier or `is:` flag is kind `query-unknown-field`/`query-unknown-flag` with `candidates`, an operator on a non-ordered field is `query-type` with `allowed_operators`, a ref that resolves to nothing is the sibling flag's own fault (`epic-not-found`/`epic-ambiguous` with `candidates`, `repo-unknown`/`repo-ambiguous`, a task-id miss `validation` with the misses in `details.missing`), and every fault carries the offending `term` and its byte `offset` in `details`.
 - **ordinal** (`value`, `effort`, `priority`, `roi`): comparison `>`, `>=`, `<`, `<=` and range `2..4` / `*..3` / `3..*`. An unset estimate (and an undefined `roi`) never satisfies a comparison.
 - **dates** (`created`, `updated`, `closed`, `due`): absolute `YYYY-MM-DD` or RFC3339, plus signed **relative offsets** from now (`updated:>=-2w`; units `m/h/d/w`, `m` = minutes; an offset needs a comparison or range). Ranges are inclusive with `*` open ends; a `null` stamp satisfies no comparison (existence is `has:`/`no:`'s job). A bare day on the machine stamps is a **UTC** day, on **`due`** the **board's calendar day** (`[due].timezone`) — the one date a human types, so `-q due:2026-08-04` finds what `--due 2026-08-04` wrote.
-- **graph** (refs, never silent): `epic:X` selects an epic's members, X resolving exactly as `-e` does — an exact id, else a unique id prefix, else a unique case-folded title substring — so a miss or an ambiguity is exit 2 with `candidates` rather than 0 rows, and a quoted value (`epic:'会場'`) is exact only — the id, else a pointer, else the whole title, and a pointer that is also a whole title is the same ambiguity — as `title:'…'` is; `follows:X` selects the tasks whose due FOLLOWS epic X's day, X resolved the same way. `depends-on:X` and `blocks:X` are the two directions of the dep edge (the tasks waiting on X, and the tasks X waits on); `descendant-of:X` and `ancestor-of:X` are their **transitive** twins over the deps DAG (start ids excluded from their own closure, cycles terminate). A task ref is an exact id the snapshot being read holds as a task or carries as a dep; anything else is exit 2 with the misses in `details.missing`. Epics do not nest — epic membership is `epic:`. The archive boundary is `furrow ls --help`'s, under `--archived`; dangling pointers, ambiguity and the miss hints are the binders' doc comments in `internal/app/query.go` (`resolveEpicRef`, `resolveTaskRefs`, `edgeRefs`).
+- **graph** (refs, never silent): `epic:X` selects an epic's members, X resolving exactly as `-e` does — an exact id, else a unique id prefix, else a unique case-folded title substring — so a miss or an ambiguity is exit 2 with `candidates` rather than 0 rows, and a quoted value (`epic:'会場'`) is exact only — the id, else a pointer, else the whole title, and a pointer that is also a whole title is the same ambiguity — as `title:'…'` is; `follows:X` selects the tasks whose due FOLLOWS epic X's day, X resolved the same way. `depends-on:X` and `blocks:X` are the two directions of the dep edge (the tasks waiting on X, and the tasks X waits on); `descendant-of:X` and `ancestor-of:X` are their **transitive** twins over the deps DAG (start ids excluded from their own closure, cycles terminate). A task ref is an exact id the snapshot being read holds as a task or carries as a dep; anything else is exit 2 with the misses in `details.missing`. Epics do not nest — epic membership is `epic:`. The archive boundary is `furrow ls --help`'s, under `--archived`.
 - **presence**: `has:FIELD` / `no:FIELD` over `label`, `repo` (`no:repo` = a draft), `assignee-repo` (a named worker), `claim` (`has:claim` = someone holds it now), `epic` (`no:epic` = unfiled), `value`, `effort`, `deps`, `refs`, `checklist`, `closed`, `due`, `repeat` (`has:repeat` = the live occurrence of a series — the rule sits on exactly one task at a time), `follows` (`has:follows` = a due that follows an epic's day; `has:due no:follows` = the dates the other side or the calendar fixed), `body` (non-whitespace content — note `add` seeds every body with a heading).
 - **computed flags** (furrow's own, no GitHub equivalent): `is:actionable` (a next lane with every dep done — across the board a SUPERSET of what `furrow next` hands you, since next also scopes to the active epic and to the repo that works a task), `is:blocked`, `is:stale` (no update within `[revisit].stale_days` — revisit's own threshold, a pure age test that implies neither open nor revisit's `stale` signal), `is:unfiled` (no epic), `is:unlaned` (a lane outside `[lanes].order`, left by a dropped or renamed lane — `lint`'s `unknown-lane` as a filter, through the same test; `lane:` refuses such a lane, so this is how to name them), `is:overdue` (a promised instant that has passed — `lint`'s `due-overdue` as a filter, minus every lane exemption, the done lane included: `-q` returns what you asked for, and which lanes stay QUIET is a lint/brief policy, not a fact about the date), `is:delegated` (an assignee repo that is none of the task's `repos`), `is:open`/`is:closed`/`is:draft`.
 - **free text**: a bare word or `"quoted phrase"` is a case-insensitive substring over the task's text — **title, each checklist item, each ref, body** — `furrow search`'s walk, so `ls -q foo` finds what `search foo` finds (free text never takes a pattern; that is `search --regex`). On `title:` a quoted value means whole-field equality; `body:` stays a substring match.
@@ -204,7 +241,7 @@ A field added *without* a bump fires no gate, so furrow **parks every top-level 
 
 Every term is defined in [docs/glossary.md](docs/glossary.md) and every field typed by the JSON Schemas under [`docs/schema/`](docs/schema/) (`furrow schema [task|meta|epic]`). Two surprises: `repos` is a first-class set (`owner/repo`, empty = a **draft**; a repo is *not* a label), and `due` is an **instant** — `--due 2026-08-04` binds the end of that day in `[due].timezone`, so the 4th is not overdue at 00:01.
 
-`value` and `effort` (1..5, unset by default) let an agent pick the next task from recorded data. **ROI = value / effort is derived, never stored**, and `next` ignores it — `furrow ls -q 'roi:>=2'` selects on it, and ranking by it is the caller's choice:
+`value` and `effort` (1..5, unset by default) let the next task be picked from recorded data. **ROI = value / effort is derived, never stored**, and `next` ignores it — `furrow ls -q 'roi:>=2'` selects on it, and ranking by it is the caller's choice:
 
 ```sh
 # highest value-per-effort first, among tasks that carry both estimates
@@ -241,7 +278,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in the active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
 | `brief` | One-shot session-orient read: due band, active/pinned epics, next picks with bodies, blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
-| `revisit` | List tasks (or, with --epics, epics) needing re-evaluation (agent re-weighing signal) | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
+| `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Summarize the board: counts by lane, repo, and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
 | `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
@@ -288,28 +325,28 @@ Global flags: `--json` and `--ndjson` are honored **wherever furrow emits JSON**
 
 ### Command notes
 
-The generated table is the machine-guaranteed surface; these are the behavior contracts that don't fit a one-liner. (Commands whose whole story fits their table row — `init`, `schema`, `version`, `vocab` — have no entry, and `attach`, `sync`, `upgrade`, and `config` have their own sections: [attachments](#attaching-files), [multi-machine sync](#multi-machine-furrow-sync), [the layout gate](#the-layout-version-gates-writes-and-only-furrow-upgrade-raises-it), [the central board](#central-board).)
+The generated table is the machine-guaranteed surface; these are the behavior contracts that don't fit a one-liner. (Commands whose whole story fits their table row — `init`, `schema`, `version`, `vocab` — have no entry, and `attach`, `sync`, `upgrade`, and `config` have their own sections: [attachments](#attaching-files), [multi-machine sync](#multi-machine-furrow-sync), [the layout gate](#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it), [the central board](#central-board).)
 
 - **`add`** — `--stdin` (one title per line) and `--batch` (NDJSON with per-task fields and batch-local keys, so an epic's dependency graph is one file) create every task in one write, and **`--repeat`** makes a task recur from its required `--due`: a short spelling — `daily`, `every <n> days`, `weekly`, `weekly on <days>`, `every <n> weeks on <days>`, `monthly`, `monthly on <day-of-month>`, `monthly on last`, `monthly on <nth> <weekday>`, `monthly on last <weekday>`, `every <n> months on <day-of-month>`, `yearly`, `every <n> years` — or a raw RRULE line, and only a close advances the series. A rule that skips months or sits off its own dates says so at bind time, on stderr and in `repeat_warnings` on `add`'s and `set`'s `--json`. The contract is `furrow add --help`.
-- **`ls`** — the open tasks, in canonical `lane -> priority -> id` order unless `--sort`; `--all` adds the closed ones, a read that names them lists them without it (`--lane done`, `-q is:closed`, …), and a stderr note counts the closed rows the default hid; every flat row carries a state glyph (★ actionable, ✓ done, ~ parked, · open but not available), and `--tree` groups the same rows by epic without ever showing fewer tasks (`--tree -e <epic>`: that epic's group). Derived states and date windows are `-q` terms (`is:actionable`, `is:draft`, `updated:>=…`): `furrow ls --help`.
-- **`show`** — one id (a task or an epic), `--json` **an object**: `furrow show <id> --json | jq -r .body` is the markdown (the key is absent under `--no-body`, and on every `ls` row). An epic id answers exactly as `epic show` does. To read several tasks at once, `furrow ls --all-repos -q 'id:a,b,c' --json` returns their rows. It reads a task's dependency edges **both ways**: `deps` (what it waits on) and `blocks` (what waits on it). The human output names what they and `epic` point at, and each `blocks` row says what this task's close does to it (`← unblocks on this close`); `--json` keeps the ids plus `actionable`/`blocked_by`, so `show --no-body --json` is an `ls` row, key for key, plus `blocks` (the dependents as rows: `ls --all -q depends-on:<id>`); a closed occurrence of a series names the one its close handed the rule on to (`handed_on_to`): `furrow show --help`.
-- **`next`** — actionable = lane in `[next].lanes` **and** every dep done; on a board with epics it is scoped to the pinned epics, then the active epic, then the tasks assigned to the repo, then the unfiled pile (with nothing active, only the pinned and assigned bands remain), and what the scope leaves out is counted on stderr. Its repo scope asks who **works** a task: one with an assignee repo is in that repo's `next` alone. `furrow next --help`.
+- **`ls`** — the open tasks, in canonical `lane -> priority -> id` order unless `--sort`; `--all` adds the closed ones, a read that names them lists them without it (`--lane done`, `-q is:closed`, …), and a stderr note counts the closed rows the default hid; every flat row carries a state glyph (★ actionable, ✓ done, ~ parked, · open but not available), and `--tree` groups the same rows by epic without ever showing fewer tasks (`--tree -e <epic>`: that epic's group). `furrow ls --help`.
+- **`show`** — one id (a task or an epic), `--json` **an object**: `furrow show <id> --json | jq -r .body` is the markdown (the key is absent under `--no-body`, and on every `ls` row). An epic id answers exactly as `epic show` does. To read several tasks at once, `furrow ls --all-repos -q 'id:a,b,c' --json` returns their rows. It reads a task's dependency edges **both ways**: `deps` (what it waits on) and `blocks` (what waits on it, each row saying what this task's close does to it), so `show --no-body --json` is an `ls` row, key for key, plus `blocks`: `furrow show --help`.
+- **`next`** — actionable = lane in `[next].lanes` **and** every dep done; on a board with epics it is scoped to the pinned epics, then the active epic, then the tasks assigned to the repo, then the unfiled pile, and what the scope leaves out is counted on stderr. Its repo scope asks who **works** a task: one with an assignee repo is in that repo's `next` alone. `furrow next --help`.
 - **`brief`** — the session-orient read, `furrow sync && furrow brief`: **what has come due leads (`due_now`) and no automatic scope narrows it**, then the epic header, `next`'s top picks (with bodies in `--json`), `delegated` (the tasks another repo handed to this one, in any open lane), `blocked`, the `revisit` summary, drafts, and `sync`'s lint ride-along. Read-only and git-free: `furrow brief --help`.
-- **`revisit`** — read-only; every row ends `← code: detail` and `--json` carries the same as a `signals` array of `{code, detail}`, so an agent knows what to fix (the task and epic codes: `App.Revisit` in `internal/app/revisit.go`); `--epics` lists the epics with a signal instead — the ones `sync`/`brief` count on their `epics:` line — as an array of epics carrying the same `signals` array, never mixed into the task rows. The contract is `furrow revisit --help`.
-- **`search`** — a case-insensitive substring, or with `--regex` an RE2 pattern, over each task's title, checklist items, refs, then body, under `ls`'s scope and `-q`; each hit names its `matched_field` and a `snippet`: `furrow search --help`. **`epic search`** reads each epic's title, goal, meta (one `key=value` line per entry), then body, under `epic ls`'s repo scope. It reads closed epics too: `furrow epic search --help`. With `--all-matches`, both searches list each hit's matches. A match in the body is listed under the Markdown heading path of its line. A match whose text starts and ends on the body's leading `# <title>` heading is left out when the title holds the term, because the title's own match shows the same text. `search` counts on stderr the hits it left outside its repo scope, in the archive (the hot board under `--archived`) and in the epics; each count covers the whole board. An empty `search` with no note therefore means that, under the read's other filters, no task on the board, hot or archived, holds the term in a searched field, and that no epic does either unless `--lane`, `-e` or `-q` left the epics out. `epic search` counts the hot board's tasks that hold the term, unless `-e` names the epics to read. Neither search reads an asset (a file `furrow attach` copied into `bodies/assets/`), even a text file, and no note counts one.
-- **`stats`** — the board's shape (`total`, `by_lane`, `by_repo`, `by_label`, and `drafts`, which ignores the repo scope — a draft has no repo — and follows the other filters; `--all-repos` for the whole board), and with `--since`/`--until` a `window` of the ids created and closed inside the bounds, archive included — the machine side of a session's `created ≤ closed − 1` budget check; `furrow stats --help`.
+- **`revisit`** — read-only; every row ends `← code: detail` and `--json` carries the same as a `signals` array of `{code, detail}`, so an agent knows what to fix (the codes: `furrow vocab revisit-codes`, explained in `furrow revisit --help`); `--epics` lists the epics with a signal instead — the ones `sync`/`brief` count on their `epics:` line — as an array of epics carrying the same `signals` array, never mixed into the task rows. The contract is `furrow revisit --help`.
+- **`search`** — a case-insensitive substring, or with `--regex` an RE2 pattern, over each task's title, checklist items, refs, then body, under `ls`'s scope and `-q`; each hit names its `matched_field` and a `snippet`, and `--all-matches` lists every match, a body match under its Markdown heading path. **`epic search`** reads each epic's title, goal, meta, then body, closed epics too. `search` counts on stderr the hits it left outside its repo scope, in the archive and in the epics, so an empty `search` with no note means no task holds the term in a searched field. The exact reading of each count, and what neither search reads: `furrow search --help`, `furrow epic search --help`.
+- **`stats`** — the board's shape (`total`, `by_lane`, `by_repo`, `by_label`, and `drafts`, which ignores the repo scope — a draft has no repo — and follows the other filters; `--all-repos` for the whole board), and with `--since`/`--until` a `window` of the ids created and closed inside the bounds, archive included — what a caller needs to compare tasks opened against tasks closed over a period; `furrow stats --help`.
 - **`board`** — the introspection snapshot (store, discovery source, mode/layout, scope, lanes, schema state) that **never fails on a version mismatch — it reports one**; `furrow board --help`.
 - **`boards`** — every user-level `[[board]]`, **without resolving against cwd** (exit 0, possibly empty — the diagnosis for a machine whose scopes were never configured); `furrow boards --help`.
 - **`doctor`** — the machine-wide board-setup **health check**, read-only and network-free, with a stable `code` per finding; exit 1 (`doctor-unhealthy`) means problems, so `furrow doctor --json | jq -e '.healthy'` is a pre-flight; `furrow doctor --help`.
-- **`edit`** — opens a task's or an epic's `bodies/<id>.md` in the editor (no TTY: prints the path); `--body`/`--body-file` **replace the whole body and advance `updated`** in one write (a body equal to the stored one writes nothing and reads `unchanged`), and `note` is how to *append*. A replacement holds only what its author read: **`--expect-updated <updated>`** names that read's stamp, and a task or epic written since is refused (exit 2, kind `stale-read`) with nothing written; `furrow edit --help`.
+- **`edit`** — opens a task's or an epic's `bodies/<id>.md` in the editor (no TTY: prints the path); `--body`/`--body-file` **replace the whole body and advance `updated`** in one write, and `note` is how to *append*. **`--expect-updated <updated>`** names the stamp of the read the replacement was written from, and a task or epic written since is refused (exit 2, kind `stale-read`) with nothing written; `furrow edit --help`.
 - **`note`** — appends (or `--prepend`s) a paragraph **and** advances `updated` in one write, on a task or an epic — **membership routes the id, never its prefix**. The text comes three ways: the value, `-` for stdin, or `--file <path>`; `furrow note --help`.
-- **`done`** — **this is what advances a recurring task**: the next occurrence is written in the same all-or-nothing write, so exactly one live task carries a series (`set --repeat` refuses a rule above or below the open task that already holds it in the same chain of occurrences, and lint's `repeat-fork` reports the second carriers no write sees — `furrow set --help` names them); `--note` folds the closing word into every closed body; `furrow done --help`.
+- **`done`** — **this is what advances a recurring task**: the next occurrence is written in the same all-or-nothing write, so exactly one live task carries a series (lint's `repeat-fork` reports a second carrier; `furrow set --help`); `--note` folds the closing word into every closed body; `furrow done --help`.
 - **Writes take turns** — two furrow writes to one board on one machine run one after the other (a per-board lock the operating system releases with the process: no lock file, nothing to clear after a crash), so neither undoes the other; reads never wait. A turn not reached in 30s is exit 3, kind `board-busy`, `retryable` — nothing was written, re-run. Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-board-lock).
 - **`claim`** / **`release`** — who is working a task, on a board several sessions write: a 24-hour claim under the name in `FURROW_AS`, exclusive only against another name's claim (`claim-held`); every other write goes through and names the holder, and the reads show who holds it. Contract: `furrow claim --help`.
-- **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `--note` appends why to each body in the same write, as on `done` (and `set --lane … --note`); `furrow move --help`.
-- **`set`** — the one command that edits a task's fields (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows), several in **one** all-or-nothing write over one id, several, or a `-q` selection that previews until `--yes`. One grammar: `--<field> <value>` and `--clear-<field>` for a single value, `--add-<field>` and `--rm-<field>` for a list, and an empty value is exit 2, never a clear. `--title` renames the task and its body's heading together; `--priority`, or `--before`/`--after <id>` beside a lane-mate, places it, and an exhausted gap respaces the lane in the same write, reported in `renumbered` without advancing the neighbours' `updated`; an out-of-range `--value`/`--effort` clamps to 1..5 **and is signaled** (`clamped`), so an explicit score is never silently rounded; a repo is a full `owner/repo` or a short name resolving to exactly one known repo (else exit 2 with `candidates`), and a task with no repos is a draft; `--add-dep`/`--rm-dep <id>` make the task wait on another or stop (the dep must exist, and an edge that closes a cycle is refused); `--due` is the snooze (on a repeating task it moves one occurrence, and an absolute date the series does not land on, or one past other occurrences, says so — a deadline that outlasts occurrences belongs on another task's due), `--due-shift` the reschedule of the dues tasks already carry, `--follows <epic>` makes a due follow an epic's day, `--assignee-repo <repo>` names the one repo that works the task; `furrow set --help`.
+- **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `--note` appends why to each body in the same write, as on `done`; `furrow move --help`.
+- **`set`** — the one command that edits a task's fields (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows), several in **one** all-or-nothing write over one id, several, or a `-q` selection that previews until `--yes`. One grammar: `--<field> <value>` and `--clear-<field>` for a single value, `--add-<field>` and `--rm-<field>` for a list, and an empty value is exit 2, never a clear. A write reports what it adjusted: a respaced lane (`renumbered`), a `--value`/`--effort` clamped to 1..5 (`clamped`), and a short repo name that resolves to no single repo is exit 2 with `candidates`. `--due` is the snooze, `--due-shift` the reschedule of the dues tasks already carry, `--follows <epic>` makes a due follow an epic's day. Each field's rules: `furrow set --help`.
 - **`check`** — zero-based indexes, the number `show` prints beside each row; marking done is an idempotent set, not a toggle (`--off` unchecks), beside `--add`/`--rm`/`--reword`; `furrow check --help`.
-- **`epic`** — the epic's subcommands, each with its own `--help` as its contract (`furrow epic --help` lists them). At most one active epic per repo, and `epic done` activates an epic only when `--activate <epic>` names it. `epic done` **proposes** the **successor** declared by the epic it closes (`epic set --successor <epic>`, the plan written ahead — one per epic, a chain is a queue, walked past a closed epic, refused on a standing one; `--splice` puts an epic into an existing chain in the same write) and, for a freed slot no declaration covers, the previous active epic; `furrow brief` names a closed epic's proposed successor while nothing is active. `epic show` lists the members by dep **stage** (what can start now first) and prints the **waiting** state, and moving an epic's day with `epic set --anchor` is the **reschedule** — every open follower's due shifts with it, previewed until `--yes` (no stored offset, no cascade: [docs/non-goals.md](docs/non-goals.md)). A task joins an epic with `add -e` / `set -e` (`-e ''` unfiles); `epic add` only creates one.
+- **`epic`** — the epic's subcommands, each with its own `--help` as its contract (`furrow epic --help` lists them). At most one active epic per repo, and `epic done` activates an epic only when `--activate <epic>` names it. `epic done` **proposes** the **successor** declared by the epic it closes (`epic set --successor <epic>`, the plan written ahead — one per epic, and a chain is a queue) and, for a freed slot no declaration covers, the previous active epic; `furrow brief` names a closed epic's proposed successor while nothing is active. `epic show` lists the members by dep **stage** (what can start now first) and prints the **waiting** state, and moving an epic's day with `epic set --anchor` is the **reschedule** — every open follower's due shifts with it, previewed until `--yes` (no stored offset, no cascade: [docs/non-goals.md](docs/non-goals.md)). A task joins an epic with `add -e` / `set -e` (`-e ''` unfiles); `epic add` only creates one.
 - **`apply`** — parses `SetLane-task: <body-link> [<lane>]` directives from PR/commit text, the CI hook behind [auto lane updates](#ci-auto-update-a-tracker-from-prs); validation is non-blocking (the valid directives apply, and a run with a failed one exits 1, `apply-failed`), a line shaped like a directive that is not one fails too, and `--dry-run` is the local footer check before `gh pr create`. Contract: `furrow apply --help`.
 - **`archive`** — retires done tasks into `archive/` (named ids, or an aged sweep under the board scope) and previews unless `--yes`; a done task a hot task still depends on is held, never archived. `unarchive` is the way back. Contract: `furrow archive --help`.
 - **`unarchive`** — restores archived tasks all-or-nothing, exactly as archived (finishing a move an interruption left on both sides keeps the board's copy); reopening stays `move`'s job. Contract: `furrow unarchive --help`.
@@ -321,9 +358,16 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 
 ## Claude Code / agent integration
 
-furrow needs no MCP server and no plugin — the plain CLI **is** the agent interface: `--json`/`--ndjson` on every read, machine-actionable error envelopes, and a clonable plain-text store the agent can read (and, for bodies, write) directly. A daemon or a second protocol would add operational surface without adding a capability (see [docs/non-goals.md](docs/non-goals.md)). The integration is a `CLAUDE.md` contract plus the `--json` flag, and furrow never prompts.
+furrow needs no MCP server and no plugin — the plain CLI **is** the agent interface: `--json`/`--ndjson` on every read and write, machine-actionable error envelopes, and a clonable plain-text store the agent can read (and, for bodies, write) directly. Why no second protocol: [docs/non-goals.md](docs/non-goals.md). The integration is a `CLAUDE.md` contract plus the `--json` flag, and furrow never prompts.
 
-**The contract is `furrow --help`**, printed by the binary rather than kept here: `bodies/*.md` are yours to edit, every shard and `meta.json` is furrow's (never hand-edit them), the exit codes, the stderr error envelope (branch on its `kind` — a closed vocabulary `furrow vocab error-kinds` prints — on `retryable`, and on `candidates` when an input almost resolved; never on the message), the JSON shapes, the one list of destructive operations that preview unless `--yes`, and the schema-gate kinds. Each command's `--help` carries the rest — `furrow board --json` as the write pre-flight (`writable` / `schema_state`), `edit --body` and `note` for body writes that keep `updated` honest, `show <id> --no-body` for the lean metadata read.
+**The contract is `furrow --help`**, printed by the binary rather than kept here; [How it is meant to be used](#how-it-is-meant-to-be-used) is its short form. It also holds the exit codes, the closed vocabulary of error kinds (`furrow vocab error-kinds`; `candidates` when an input almost resolved), the JSON shapes, the one list of destructive operations that preview unless `--yes`, and the schema-gate kinds. Each command's `--help` carries the rest — `furrow board --json` as the write pre-flight (`writable` / `schema_state`), `show <id> --no-body` for the lean metadata read.
+
+A repo that uses furrow needs two lines in its `CLAUDE.md`, and no restatement of the help:
+
+```markdown
+- Tasks live on a furrow board: <this repo's `.furrow/`, or the central board's repo>.
+- How furrow works is `furrow --help` and `furrow <command> --help`.
+```
 
 **Read a board at working scale before writing one: [furrow-usage-example](https://github.com/akira-toriyama/furrow-usage-example).** A hundred tasks in five epics with 181 dependency edges, plus the logs of fresh sessions acting on it read-only (its `docs/drills.md`) — where a real board trips an agent, and what removed each trip.
 
@@ -359,7 +403,7 @@ jobs:
       PROJECTS_WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
 ```
 
-The workflow's header comment and `inputs` carry the rest: the tracker it writes (default `akira-toriyama/projects`), the release binary it downloads to match its own tag, the one `PROJECTS_WRITE_PAT` secret (the job skips cleanly until it exists), and the `furrow board --json` pre-flight that fails a stale pin with one error instead of "task not found" for every id. That pin is why a board upgrade keeps [the flag-day order](#the-layout-version-gates-writes-and-only-furrow-upgrade-raises-it): release furrow → bump every caller's pin → *then* `furrow upgrade`.
+The workflow's header comment and `inputs` carry the rest: the tracker it writes (default `akira-toriyama/projects`), the release binary it downloads to match its own tag, the one `PROJECTS_WRITE_PAT` secret (the job skips cleanly until it exists), and the `furrow board --json` pre-flight that fails a stale pin with one error instead of "task not found" for every id. That pin is why a board upgrade keeps [the flag-day order](#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it): release furrow → bump every caller's pin → *then* `furrow upgrade`.
 
 ---
 
@@ -386,8 +430,8 @@ specific wins); everywhere else furrow behaves exactly as without it. A
 half-written entry is dropped rather than guessed, and `furrow lint` and
 `furrow config path` report what was clamped (`config.LoadGlobal`'s doc
 comment). `repo = "auto"` derives `owner/repo` by file reads alone and never
-writes a bare directory name into `repos`; when it cannot, `add` creates drafts
-([`internal/app/gitorigin.go`](internal/app/gitorigin.go)). `FURROW_BOARD=<path>`
+writes a bare directory name into `repos`; when it cannot, `add` creates drafts.
+`FURROW_BOARD=<path>`
 is the one-off env form ([Discovery precedence](#discovery-precedence)); a job
 with no meaningful cwd wants `FURROW_DIR` ([docs/scheduling.md](docs/scheduling.md)).
 
@@ -428,7 +472,7 @@ task under the scope repo (`--draft` suppresses exactly that; an explicit `-r`
 names the repos instead, and the scope repo then works the task as its
 assignee repo unless it is among them or `--assignee-repo` names another),
 `epic add` falls back to it, and
-the filtering reads (`ls`/`next`/`revisit`/`search`/`stats`/`brief`, `epic ls`/`epic search`)
+the reads that list tasks or epics (`ls`/`next`/`revisit`/`search`/`stats`/`brief`, `epic ls`/`epic search`)
 filter to it — never silently *hiding*: a hidden draft or epic gets one stderr
 hint, and `ls` counts the tasks of other repos. `auto_filter = false` shows the
 whole board while `add` still attaches; `--all-repos` is the per-command escape.
@@ -557,7 +601,9 @@ Enable them once per machine — git does not turn on hooks at clone time, by
 design:
 
 ```sh
-git config core.hooksPath scripts/hooks   # after placing the hooks there
+# copy post-merge, post-rewrite and pre-push from furrow's scripts/board-hooks/
+# into a directory of the board repo (here scripts/hooks), then:
+git config core.hooksPath scripts/hooks
 ```
 
 `core.hooksPath` **replaces** `.git/hooks`, so compose any same-name hook you
@@ -619,22 +665,20 @@ diff the two). The sections: `[lanes]`, `[next]`, `[priority]`, `[ids]`,
 
 ## Determinism
 
-Every shard and `meta.json` is written by its kind's one marshaller, with a fixed byte recipe, so furrow's bytes equal a hand-edit, an untouched store is **zero git churn**, `git diff` shows only the field you changed, and an ordinary write never rewrites `meta.json` ([the layout version gate](#the-layout-version-gates-writes-and-only-furrow-upgrade-raises-it)). The recipe and its guards: [docs/architecture.md](docs/architecture.md#the-single-marshaller-invariant).
+Every shard and `meta.json` is written by its kind's one marshaller, with a fixed byte recipe, so furrow's bytes equal a hand-edit, an untouched store is **zero git churn**, `git diff` shows only the field you changed, and an ordinary write never rewrites `meta.json` ([the layout version gate](#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it)). The recipe and its guards: [docs/architecture.md](docs/architecture.md#the-single-marshaller-invariant).
 
 ---
 
 ## Status
 
 - **Working:** furrow is **CLI-only** and everything in this README ships, at
-  board layout v13 (what each layout added: `core.SchemaVersion` in
-  `internal/core/task.go`). `sh scripts/check.sh` is the full local
+  board layout v13. `sh scripts/check.sh` is the full local
   verification.
 - **Released:** with GoReleaser, to the Homebrew tap and the nix flake — see
   [Install](#install).
-- **Separate front-end:** ridge (a TUI) drives furrow through
+- **Separate front-end:** [ridge](https://github.com/akira-toriyama/ridge) (a TUI) drives furrow through
   its CLI/JSON contract
-  ([non-goals](docs/non-goals.md#any-ui-is-a-separate-front-end-not-part-of-this-repo),
-  which also scopes a future read-only web viewer).
+  ([non-goals](docs/non-goals.md#any-ui-is-a-separate-front-end-not-part-of-this-repo)).
 
 Design notes: [`docs/architecture.md`](docs/architecture.md),
 [`docs/glossary.md`](docs/glossary.md),

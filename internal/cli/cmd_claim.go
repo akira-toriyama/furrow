@@ -41,7 +41,8 @@ func newClaimCmd() *cobra.Command {
 			"`-q has:claim` / `-q claim:<name>` select by it (`no:claim`: the tasks\n" +
 			"nobody holds; a name is compared as written, quoted like any -q value).\n" +
 			"`next` picks and orders as before — a claimed task stays in the list,\n" +
-			"tagged.\n\n" +
+			"tagged. A `… <lane>: <ids>` line of `brief` lists ids alone: `furrow show\n" +
+			"<id>` and `furrow ls -q has:claim` name who holds them.\n\n" +
 			"A claim does not move the task: its lane is still `furrow move`'s to set.\n" +
 			"It is not a lock on the board either — writes to one board already take\n" +
 			"turns (board-busy in `furrow --help`). On two machines the claim travels\n" +
