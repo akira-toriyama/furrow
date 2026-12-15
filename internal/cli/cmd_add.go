@@ -387,7 +387,8 @@ func newEditCmd() *cobra.Command {
 		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it with --body",
 		Long: "Open bodies/<id>.md in $EDITOR. In a non-interactive context (no TTY) it\n" +
 			"prints the absolute body path instead of launching an editor, so an agent\n" +
-			"can edit the file directly.\n\n" +
+			"can edit the file directly. Either way that is a hand edit: `updated` does\n" +
+			"not advance.\n\n" +
 			"--body \"<markdown>\" skips the editor entirely: it REPLACES the whole body\n" +
 			"AND stamps the entity's `updated`, in one command — the non-interactive\n" +
 			"edit. Pass `-` to read the new body from stdin (the shared `-`=stdin\n" +

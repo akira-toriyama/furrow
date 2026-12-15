@@ -2,7 +2,7 @@ package core
 
 import "time"
 
-// Epic is one epic of work: the object in a single .furrow/epics/<id>.json shard.
+// Epic is one body of work: the object in a single .furrow/epics/<id>.json shard.
 // It is NOT a task and deliberately does not reuse Task — an epic is not a work
 // item, and the fields a work item needs (lane, priority, value/effort) are
 // exactly the ones an epic must not have, because furrow would then have to

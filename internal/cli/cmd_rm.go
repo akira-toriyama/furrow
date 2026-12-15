@@ -11,7 +11,7 @@ import (
 const rmLongTail = "It is NOT `archive`: archive RETIRES done work into .furrow/archive/ and is a\n" +
 	"round trip (`unarchive`); rm WITHDRAWS a record that should not have been\n" +
 	"filed — shard, body, and attached assets are deleted, and nothing brings them\n" +
-	"back but the board repo's git history. An asset another body still shows (a\n" +
+	"back but the board repo's git history. An asset another body still shows (an\n" +
 	"occurrence's, an epic's) is KEPT, and the report says so — deleting it would\n" +
 	"blank that body's picture for good. Everyday parking is still the icebox\n" +
 	"lane; rm is the exception for a filing made before the decision was.\n\n" +

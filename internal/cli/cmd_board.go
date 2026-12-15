@@ -77,7 +77,7 @@ func newBoardsCmd() *cobra.Command {
 			"boards does this machine know about?\" and the one-call bootstrap for a GUI\n" +
 			"front-end. The JSON is {config, boards: []}: `config` names the file read\n" +
 			"(whether or not it exists), and each entry carries the resolved store path\n" +
-			"and scopes, the DECLARED repo/label (\"auto\" cannot resolve without a\n" +
+			"and scopes, the DECLARED repo (\"auto\" cannot resolve without a\n" +
 			"checkout), `exists` (a store is there) beside `on_disk` (a directory is\n" +
 			"there at all — unreadable and missing differ), and the same vocabulary + schema keys as\n" +
 			"`furrow board` (one parser reads both). A missing board keeps an EMPTY\n" +

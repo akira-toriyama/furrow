@@ -263,7 +263,8 @@ func newDoneCmd() *cobra.Command {
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
 			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
 			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
-			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
+			"stamps `closed`; leaving it (a reopen) clears it, and `furrow move <id>\n" +
+			"<lane>` is the command that reopens a closed task.\n\n" +
 			"A close settles the TASK, not its checklist: unticked items neither block\n" +
 			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
 			"is the body's completion condition), so read `furrow show <id>` — its\n" +
@@ -316,7 +317,7 @@ func newDoneCmd() *cobra.Command {
 			"it, so exactly one live task carries a series and re-closing (or reopen\n" +
 			"then close) mints nothing; `furrow show <closed-id>` names the occurrence\n" +
 			"it was handed on to. The occurrence is born in the default lane with\n" +
-			"the body and checklist copied (epics unchecked, the body as it stood before\n" +
+			"the body and checklist copied (items unticked, the body as it stood before\n" +
 			"this close's --note) under a `previous: [[id]]` line, inheriting everything\n" +
 			"but what the close settled (closed), what the rule computes\n" +
 			"(due), this run's deps and its position — the epic included, whatever\n" +
@@ -551,7 +552,7 @@ func newNoteCmd() *cobra.Command {
 			"long record, without replacing the whole body through `edit --body`. The\n" +
 			"rest of the body is kept byte-for-byte; `--json` then carries `prepended`\n" +
 			"instead of `appended`.\n\n" +
-			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so a\n" +
+			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so an\n" +
 			"epic's progress record is the same operation on the same file, and only the\n" +
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
 			"prefix: a ref naming a real task is always the task, else a ref the epic\n" +

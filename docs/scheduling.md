@@ -24,7 +24,7 @@ otherwise, so make the store explicit. Two clean options:
   pointer, or enclosing board scope) discovery then finds normally.
 
 Not `FURROW_BOARD`: its one scope sits two levels above its store
-([glossary.md](glossary.md) → *scope*), so from `/` no board resolves and every
+(same README section), so from `/` no board resolves and every
 furrow call below exits 2 (kind `validation`) — Recipe 1's log shows it, but a
 digest that discards stderr turns it into a blank notification.
 
@@ -35,7 +35,7 @@ not include Homebrew/nix profiles). Find it with `command -v furrow`.
 
 Fold done tasks closed more than 30 days ago into `.furrow/archive/` every day at
 03:00, so the hot board stays light. `--yes` is required (without it `archive`
-only previews), and `--repo=` keeps the sweep board-wide even where the board's
+only previews), and `--all-repos` keeps the sweep board-wide even where the board's
 `default_repo` would narrow it.
 
 `~/Library/LaunchAgents/dev.furrow.archive.plist`:
@@ -54,7 +54,7 @@ only previews), and `--repo=` keeps the sweep board-wide even where the board's
     <string>archive</string>
     <string>--older-than</string>
     <string>30</string>
-    <string>--repo=</string>
+    <string>--all-repos</string>
     <string>--yes</string>
   </array>
   <key>EnvironmentVariables</key>
@@ -147,7 +147,7 @@ shows only what nobody looked at.
 A task can carry a **due** stamp (`furrow add --due` / `furrow set --due`), but
 nothing fires at the promised instant. `furrow brief` LEADS with it and
 `furrow lint` finds it (`due-overdue` and `due-today`, both warnings — the
-codes: [glossary.md](glossary.md) → *due*). **Both are board-wide**: `lint` has
+codes: `furrow vocab lint-codes`). **Both are board-wide**: `lint` has
 no repo filter, and brief's band drops every AUTOMATIC narrowing (`furrow brief
 --help`), so a digest built on either sees the whole promise whichever repo you
 are sitting in; only an explicit `-r`/`-l` narrows the band. Scheduling turns

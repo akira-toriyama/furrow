@@ -235,8 +235,8 @@ passthrough's (above).
 `App.Upgrade` ([`internal/app/upgrade.go`](../internal/app/upgrade.go)) is the
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
-stores, every task and epic shard re-serialized, the review record v13
-dropped counted and removed, idempotent, no downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
+stores, every task and epic shard re-serialized, the review record that v13
+dropped is counted and removed, idempotent, no downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 **`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
 `TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
@@ -446,7 +446,8 @@ by `furrow release`.
   one: between two names the earlier deadline stays (the claim taken first),
   one name keeps its later deadline, and a claim outlives a release that never
   saw it. The side that lost hears it from a sync (`claims_lost`): its own
-  when that one merged, else its next pull.
+  when that one merged, else its next pull — which reports a lost claim, not
+  a lost release (`furrow sync --help`).
 
 It is a statement, not a lock or an assignment: furrow hands out no work with
 it, and `next` orders tasks as before.
@@ -479,8 +480,9 @@ command notes (the README table is generated from this tree), never a copy here:
   write-side selector resolved through that very path, so `ls --all -q …`
   previews exactly what the write would touch. `-r` is the scope control (`--all-repos` lifts the
   scope), `-l` a pure tag filter;
-  a comma is OR within a flag and repeats union (`StringArray`, never
-  double-split). An unknown `--lane` value fails fast (exit 2 + `candidates`, a
+  within `--lane` or `-l` a comma is OR and repeats union (`StringArray`,
+  never double-split), while `-r` and `-e` take one value each (an OR over
+  several is `-q 'repo:a,b'` / `-q 'epic:a,b'`). An unknown `--lane` value fails fast (exit 2 + `candidates`, a
   closed vocabulary); an unknown `-l` tag matches nothing (open) — unless it
   uniquely names a repo, the did-you-mean guard. `TestRepeatableFlagNotationFrozen`
   freezes which repeatable flags split on comma (identifiers) and which take
@@ -525,7 +527,7 @@ in `config.toml`, not `meta.json`.
 ### User-level config: central boards
 
 The user-level `${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml` declares
-central boards as `[[board]]` entries (`path`, `scopes`, `repo`, `label`,
+central boards as `[[board]]` entries (`path`, `scopes`, `repo`,
 `auto_filter`, `autocommit`; `config.LoadGlobal` returns them as one
 `config.Global`, clamped per entry);
 its shape and setup are README's ([Central

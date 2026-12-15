@@ -305,9 +305,8 @@ func newRootCmd() *cobra.Command {
 			"GitHub Projects/Issues that lives in a git repo. Two independent axes:\n" +
 			"MODE (shared | standalone — what the board's config declares: shared\n" +
 			"unless it says `mode = \"standalone\"`, the word for a board with no\n" +
-			"remote) and LAYOUT\n" +
-			"(central | repo-local — does the store sit outside the repos it backs, or\n" +
-			"inside the one it serves?). `furrow board` reports both.\n\n" +
+			"remote) and LAYOUT (central | repo-local — does the store sit outside the\n" +
+			"repos it backs, or inside the one it serves?). `furrow board` reports both.\n\n" +
 			"Structured metadata lives in one .furrow/tasks/<id>.json shard per task;\n" +
 			"long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS — edit\n" +
 			"them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
@@ -325,7 +324,7 @@ func newRootCmd() *cobra.Command {
 			"--priority, --value, --add-label, --add-repo, --add-ref, --add-dep, …;\n" +
 			"`furrow set --help`), and `show <id>` reads a task's dependency edges both\n" +
 			"ways (`deps` and `blocks`). The prose writes — `note`, `edit --body`\n" +
-			"/ `--body-file`, a transition's `--note` (done, move, set --lane, and a\n" +
+			"/ `--body-file`, a transition's `--note` (done, move, set --lane, and an\n" +
 			"epic's activate / deactivate / done), `attach`, `apply`'s annotation —\n" +
 			"append to or replace the body AND advance `updated` whenever they write (a\n" +
 			"replacement equal to the stored body, or an annotation already present,\n" +
@@ -504,7 +503,7 @@ func newRootCmd() *cobra.Command {
 	}
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.PersistentFlags().BoolVar(&flagJSON, "json", false, "output JSON to stdout (reads, mutations, and reports)")
-	root.PersistentFlags().BoolVar(&flagNDJSON, "ndjson", false, "compact JSON, one value per line — honored wherever --json is")
+	root.PersistentFlags().BoolVar(&flagNDJSON, "ndjson", false, "compact JSON, one value per line — honored wherever --json is, and it wins when both are given")
 
 	root.AddCommand(
 		newInitCmd(),

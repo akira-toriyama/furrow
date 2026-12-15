@@ -37,7 +37,7 @@ checksum:
 # attestation's predicateType FROM the document ("SPDX-2.3" ->
 # https://spdx.dev/Document/v2.3), so letting syft's default float would silently
 # change the predicate type users must pass to `gh attestation verify` — the
-# command the READMEs document. Pinning keeps doc and artifact in lockstep. A
+# command the README documents. Pinning keeps doc and artifact in lockstep. A
 # syft failure here aborts GoReleaser BEFORE anything is published (safe).
 sboms:
   - artifacts: archive

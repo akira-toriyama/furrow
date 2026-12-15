@@ -164,10 +164,12 @@ func newSyncCmd() *cobra.Command {
 			"stays (the claim taken first, every claim running 24 hours); one name on\n" +
 			"both sides — its later `until`; a claim against a release — the claim\n" +
 			"stays. A claim write of THIS checkout that did not survive is listed in\n" +
-			"claims_lost and printed as one \"claim lost:\" or \"release lost:\" line —\n" +
-			"by the sync that merged, or, when the other machine merged, by this\n" +
-			"checkout's next sync: the task is another name's, so work another one or\n" +
-			"`furrow release` it. Any other conflict (a field both sides set differently, a\n" +
+			"claims_lost and printed as one \"claim lost:\" or \"release lost:\" line by\n" +
+			"the sync that merged: the task is another name's, so work another one or\n" +
+			"`furrow release` it. When the other machine merged, this checkout's next\n" +
+			"sync reports a lost CLAIM the same way; a lost release it does not report\n" +
+			"— the claim stays, and the next read shows `claimed by <name>`. Any other\n" +
+			"conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
 			"shard) aborts the rebase automatically (the board is\n" +
 			"never left with conflict markers; your local sync commit survives) and the\n" +

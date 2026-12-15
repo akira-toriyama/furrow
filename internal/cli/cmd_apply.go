@@ -23,6 +23,9 @@ func newApplyCmd() *cobra.Command {
 		Long: "Parse `SetLane-task: <body-link> [<lane>]` directives from a blob of text\n" +
 			"(a PR body or commit message, via --text-file or stdin) and apply them to the\n" +
 			"store. CI/VCS-agnostic: any GitHub specifics stay in the calling workflow.\n\n" +
+			"<body-link> names the task: its bare id (`t-k3m9p`), or a path or URL that\n" +
+			"contains `/bodies/<id>.md` (`.furrow/bodies/t-k3m9p.md`, or that file's URL\n" +
+			"on the forge).\n\n" +
 			"A directive's lane is the MERGE TARGET: where the task should be once the PR\n" +
 			"lands. Omit it to only annotate the body.\n\n" +
 			"  --on merge  moves the task to the target, except that a task in a terminal\n" +
@@ -71,7 +74,8 @@ func newApplyCmd() *cobra.Command {
 			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
 			"the dry run: whether a bounded rule repeats or completes can change\n" +
 			"before the apply.",
-		Args: cobra.NoArgs,
+		Example: "  furrow apply --on merge --dry-run --text-file pr.md   # what the footer in pr.md would do; writes nothing",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			mode := app.ApplyMode(on)
 			if mode != app.OnOpen && mode != app.OnMerge {

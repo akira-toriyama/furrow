@@ -33,8 +33,9 @@ func newSetCmd() *cobra.Command {
 			"the 1..5 value/effort estimates (an out-of-range score is clamped into\n" +
 			"1..5 and SIGNALED, so an explicit score is never silently rounded: a\n" +
 			"stderr note plus `clamped: [{field, requested, stored}]` in the --json\n" +
-			"envelope; the two derive ROI = value/effort, which `furrow ls --sort value`\n" +
-			"orders by and `-q 'roi:>=2'` selects on), add/remove labels, attach/detach repos\n" +
+			"envelope; the two derive ROI = value/effort, which `furrow show <id>` prints\n" +
+			"and `-q 'roi:>=2'` selects on, while `ls --sort value` orders by value\n" +
+			"alone), add/remove labels, attach/detach repos\n" +
 			"(--add-repo/--rm-repo — strict resolution: a full owner/repo, or a short name that must\n" +
 			"match exactly one known repo, else exit 2 with candidates; removing the last repo leaves a first-class\n" +
 			"DRAFT), add/remove refs (--add-ref/--rm-ref: a file:line or URL, stored\n" +
@@ -134,7 +135,7 @@ func newSetCmd() *cobra.Command {
 			"selection previews until --yes by running the write where nothing lands\n" +
 			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
 			"preview contract; a flag the apply would refuse on its own, like an epic or\n" +
-			"rule that does not resolve, is exit 2 before any preview — except an\n" +
+			"rule that does not resolve, is exit 2 before any preview — except a\n" +
 			"--follows epic with no day yet, which the apply judges after every row, so\n" +
 			"a row the preview marks refused shows first), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +

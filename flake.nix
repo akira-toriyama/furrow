@@ -60,7 +60,7 @@
 
         devShells.default = pkgs.mkShell {
           # go (not a pinned go_1_xx): nixpkgs removed EOL go versions; go.mod's
-          # 1.25.0 floor is satisfied by any current toolchain (GOTOOLCHAIN=local).
+          # 1.26.0 floor is satisfied by any current toolchain (GOTOOLCHAIN=local).
           packages = [ pkgs.go pkgs.golangci-lint pkgs.goreleaser pkgs.git-cliff ];
         };
       });

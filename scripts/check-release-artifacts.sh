@@ -86,11 +86,11 @@ for platform in $expected; do
 
   # The SPDX version is load-bearing, not cosmetic: actions/attest derives the
   # attestation's predicateType FROM the document ("SPDX-2.3" ->
-  # https://spdx.dev/Document/v2.3), and that predicate type is what the READMEs
-  # tell users to pass to `gh attestation verify`. If syft's output version
+  # https://spdx.dev/Document/v2.3), and that predicate type is what the README
+  # tells users to pass to `gh attestation verify`. If syft's output version
   # floats, the docs go quietly wrong.
   if [ -f "$dist/$sbom" ] && ! grep -q '"spdxVersion"[: ]*"SPDX-2.3"' "$dist/$sbom"; then
-    note "$sbom is not SPDX-2.3 — attest would publish a different predicateType than the READMEs document"
+    note "$sbom is not SPDX-2.3 — attest would publish a different predicateType than the README documents"
   fi
 
   # release.yml attests one SBOM per platform, one step each (actions/attest

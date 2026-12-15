@@ -33,8 +33,8 @@ func newLsCmd() *cobra.Command {
 			"same flag). Without it, a closed task is listed only when the read names\n" +
 			"it: --archived, the done lane in --lane or in -q lane:, a -q term on the\n" +
 			"closed state (is:closed, is:open, closed:, has:closed, no:closed), or -q\n" +
-			"id:. When the default hides rows, stderr counts them (`note: N closed\n" +
-			"task(s) hidden`).\n\n" +
+			"id: (matched as an id prefix). When the default hides rows, stderr counts\n" +
+			"them (`note: N closed task(s) hidden`).\n\n" +
 			"The board's repo scope applies: in a checkout the board scopes to a repo, a\n" +
 			"bare `ls` lists that repo's tasks, -r reads another repo instead, and\n" +
 			"--all-repos reads the whole board. Stderr counts what the scope or -r hid:\n" +
@@ -52,8 +52,9 @@ func newLsCmd() *cobra.Command {
 			"term, ANDed with the flags: is:actionable (only ★), is:blocked (only rows\n" +
 			"with an unsatisfied dependency — `--lane ready -q is:blocked` is the ready\n" +
 			"rows that are actually stuck), is:draft (tasks with no repo; the repo\n" +
-			"scope hides them, so add --all-repos), `updated:>=2026-07-08` (touched\n" +
-			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
+			"scope hides them, so add --all-repos), is:overdue (a due that has passed,\n" +
+			"in any lane: under --all a closed task matches too), `updated:>=2026-07-08`\n" +
+			"(touched on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
 			"--json/--ndjson add actionable and blocked_by to each row. A dated row\n" +
 			"carries `due <when>` (or `overdue …`) in its title cell, and a repeating\n" +
 			"row a bare `repeats` beside it — every human view that renders a task as a\n" +
@@ -199,7 +200,7 @@ func addQueryFlag(cmd *cobra.Command, p *[]string) {
 			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
 			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
 			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
-			"(the other quote char may sit inside; there is no escape); ANDs with the other filters; repeated -q ANDs the queries")
+			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries")
 }
 
 // parseDateBound parses a --since/--until value: a bare YYYY-MM-DD (interpreted
@@ -739,7 +740,7 @@ func newRevisitCmd() *cobra.Command {
 	}
 	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epic"))
 	addStaleDaysFlag(cmd, &staleDays)
-	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of tasks (the epic_* codes sync and brief count)")
+	cmd.Flags().BoolVar(&epics, "epics", false, "list the epics with a signal instead of tasks (the epic-* codes sync and brief count)")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
 }
