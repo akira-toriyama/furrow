@@ -62,12 +62,12 @@ func TestPreviousActiveSuggestReadsNoBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{ea.ID, eb.ID} {
-		if _, _, _, err := a.EpicSetBody(id, "# rewritten\n\nnothing furrow wrote is left here\n"); err != nil {
+		if _, _, _, err := a.EpicSetBody(id, "# rewritten\n\nnothing furrow wrote is left here\n", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// c was never activated; its body claims a newer activation than a's.
-	if _, _, _, err := a.EpicSetBody(ec.ID, "# box c\n\n2030-01-01 00:00 activated — typed by hand\n"); err != nil {
+	if _, _, _, err := a.EpicSetBody(ec.ID, "# box c\n\n2030-01-01 00:00 activated — typed by hand\n", nil); err != nil {
 		t.Fatal(err)
 	}
 

@@ -103,7 +103,6 @@ func TestSelectorGuards(t *testing.T) {
 	for name, args := range map[string][]string{
 		"ids beside a selection":    {"done", id, "-q", "lane:inbox"},
 		"--yes without a selection": {"done", id, "--yes"},
-		"--expect-updated riding":   {"done", "-q", "lane:inbox", "--expect-updated", "2026-01-01T00:00:00Z"},
 		"position flag riding":      {"set", "-q", "lane:inbox", "--lane", "backlog", "--priority", "10"},
 		"set with no edit":          {"set", "-q", "lane:inbox"},
 	} {

@@ -369,6 +369,12 @@ func newRootCmd() *cobra.Command {
 			"read or written — re-run it. Reads never wait. The lock is the operating\n" +
 			"system's and goes with its process, so a killed writer leaves nothing to\n" +
 			"clear; stdin is read before the turn is taken.\n\n" +
+			"stale-read (exit 2): the lock spans one command, not a read and the write\n" +
+			"that follows it. One write can lose what another writer made in between,\n" +
+			"the replacement of a whole body (`edit --body` / `--body-file`): pass the\n" +
+			"read's `updated` as --expect-updated, and a task or epic written since is\n" +
+			"refused with nothing written — read it again and redo the edit. No other\n" +
+			"write undoes what another writer made, and none takes the flag.\n\n" +
 			"worktree-copy (exit 2): when a [[board]] or FURROW_BOARD names the .furrow of\n" +
 			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
 			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +

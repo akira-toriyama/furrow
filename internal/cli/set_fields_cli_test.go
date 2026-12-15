@@ -388,17 +388,3 @@ func TestBatchLineEmptyScalarNeverClears(t *testing.T) {
 		t.Errorf("a refused batch wrote tasks:\n%s", out)
 	}
 }
-
-// The stale-read guard given nothing is not "no guard": a script whose
-// variable came up empty must hear it.
-func TestAnEmptyExpectUpdatedIsRefused(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "guarded", "-r", "o/r")
-	fe, _ := runErr(t, "set", id, "--value", "3", "--expect-updated", "")
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--expect-updated") {
-		t.Fatalf("--expect-updated '' want exit 2, got %+v", fe)
-	}
-	if got := shown(t, id).Value; got != nil {
-		t.Errorf("the refused set wrote the value: %v", *got)
-	}
-}

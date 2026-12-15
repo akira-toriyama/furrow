@@ -51,6 +51,7 @@ const (
 	KindSchemaTooNew          = "schema-too-new"          // the BOARD is ahead of this binary — update furrow (exit 3)
 	KindSchemaTooOld          = "schema-too-old"          // the board is below the layout `furrow upgrade` starts from — raise it with an older furrow first (exit 2)
 	KindSchemaUpgradeRequired = "schema-upgrade-required" // the board is behind this binary — run `furrow upgrade` (exit 2)
+	KindStaleRead             = "stale-read"              // `edit --expect-updated`: the task's or epic's `updated` is not the stamp the caller read; nothing was written — read it again and redo the edit; details carries {expected, actual} (exit 2)
 	KindSyncBusy              = "sync-busy"               // a concurrent writer's rebase is still in flight — retryable
 	KindSyncConflict          = "sync-conflict"           // the pull rebase hit real conflicts; details.paths names them
 	KindSyncDetachedHead      = "sync-detached-head"      // HEAD is not on a branch: a sync commit would be orphaned; check one out
@@ -95,6 +96,7 @@ var errorKinds = map[string]bool{
 	KindSchemaTooNew:          true,
 	KindSchemaTooOld:          true,
 	KindSchemaUpgradeRequired: true,
+	KindStaleRead:             true,
 	KindSyncBusy:              true,
 	KindSyncConflict:          true,
 	KindSyncDetachedHead:      true,

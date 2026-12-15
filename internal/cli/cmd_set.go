@@ -134,8 +134,8 @@ func newSetCmd() *cobra.Command {
 			"--follows box with no day yet, which the apply judges after every row, so\n" +
 			"a row the preview marks refused shows first), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
-			"refuses to combine with ids, --expect-updated, the position flags (a\n" +
-			"position places ONE task) or --title — the full contract is spelled out in\n" +
+			"refuses to combine with ids, the position flags (a position places ONE\n" +
+			"task) or --title — the full contract is spelled out in\n" +
 			"`furrow done --help`. The human preview prints each dated row the write\n" +
 			"would re-date with the due it would get (→); with --due-shift a row with\n" +
 			"no due is one --yes refuses. With --lane naming the done lane the preview\n" +
@@ -222,7 +222,6 @@ func newSetCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("due", "clear-due", "due-shift")
 	cmd.MarkFlagsMutuallyExclusive("priority", "before", "after")
 	addSelectorFlags(cmd, &f.sel)
-	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
@@ -390,7 +389,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 		}
 		args = ids
 	}
-	return setApply(cmd, a, args, o)
+	return setApply(a, args, o)
 }
 
 // setSelect turns `set`'s -q selection into the ids to write: the
@@ -453,7 +452,7 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 // one-element ARRAY (the always-array rule — `set <id>...` has array
 // cardinality by signature). Only the respace receipt is arity-specific,
 // because App.Set alone reports one (a several-id set carries no position).
-func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error {
+func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	// The clamped disclosure is per ENVELOPE, whatever the arity: the
 	// batch arm used to route through the annotation-free
 	// emitMutationMany, so `set <id> <id> --value 9` wrote 5 twice with
@@ -517,7 +516,7 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 		}
 		return mergeExtra(extra, rs.annotate(after))
 	}
-	if err := emitMutationManyTagged(cmd, a, "set", ids, befores, mutate, annotate, dueEcho); err != nil {
+	if err := emitMutationManyTagged(a, "set", ids, befores, mutate, annotate, dueEcho); err != nil {
 		return err
 	}
 	// `set --lane done` closes like `done` does, so it owes the same receipt:

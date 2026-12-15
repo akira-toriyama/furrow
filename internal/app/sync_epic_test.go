@@ -32,7 +32,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	}
 	// A line typed into a body in the shape furrow writes is prose: the
 	// switches are read from shards.
-	if _, _, _, err := a.EpicSetBody(quiet, "# never opened\n\n2026-10-28 08:00 activated — typed by hand\n"); err != nil {
+	if _, _, _, err := a.EpicSetBody(quiet, "# never opened\n\n2026-10-28 08:00 activated — typed by hand\n", nil); err != nil {
 		t.Fatal(err)
 	}
 

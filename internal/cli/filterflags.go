@@ -10,7 +10,7 @@ import (
 )
 
 // The shared filtering-read flags have ONE registrar, like -q (addQueryFlag)
-// and --expect-updated before them (t-jbph): -l/-r/-e/-n/--archived/--since/
+// before them (t-jbph): -l/-r/-e/-n/--archived/--since/
 // --until were hand-registered per command — six copies of -l's usage line,
 // three spellings of -r's, four of -n's — and the wordings had already
 // drifted apart in ways `--help` showed (--lane joined later: three byte-identical

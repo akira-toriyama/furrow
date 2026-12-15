@@ -1127,14 +1127,18 @@ func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) 
 // replaced is SetBody's: a body already equal to the normalized text is left
 // alone and the box keeps its clock. That is why this goes through mutateEpic
 // with the stamp set in fn rather than mutateEpicProse, whose stamp is
-// unconditional.
-func (a *App) EpicSetBody(ref, text string) (*core.Epic, *core.Epic, bool, error) {
+// unconditional. expectUpdated is SetBody's too: the box's own `updated` is
+// what it is compared with (staleRead).
+func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
 	text, err := normalizeBody(ref, text)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	replaced := false
 	before, after, err := a.mutateEpic(ref, func(e *core.Epic) error {
+		if err := staleRead(e.ID, e.Updated, expectUpdated); err != nil {
+			return err
+		}
 		wrote, err := a.replaceBody(e.ID, text)
 		if err != nil || !wrote {
 			return err

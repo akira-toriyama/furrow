@@ -358,13 +358,27 @@ func newEditCmd() *cobra.Command {
 			"staleness signals (revisit, lint's reconcile-gap) honest — prefer\n" +
 			"`furrow note <id>` when you mean to APPEND a progress paragraph rather\n" +
 			"than rewrite.\n\n" +
+			"A replacement carries only what its author read, so whatever anyone wrote\n" +
+			"into the body after that read is gone once it lands. --expect-updated\n" +
+			"<updated> stops that: pass the `updated` that `furrow show <id> --json`\n" +
+			"gave with the body you rewrote, and a task or epic written since then is\n" +
+			"refused — exit 2, kind `stale-read`, `details` {expected, actual}, and\n" +
+			"nothing is written, neither the body nor `updated`. The way on is to read\n" +
+			"it again (`furrow show <id>`), redo the edit on that body, and pass its\n" +
+			"`updated`. Instants are compared, so any zone's spelling of the stamp\n" +
+			"matches. The flag sees what moves `updated` and nothing else: a write\n" +
+			"in the same second as the stamp (it has one-second resolution), a hand\n" +
+			"edit of the body file, and the [[id]] links `rm --force` rewrites in a\n" +
+			"body are not seen. Without the flag the replacement lands whatever\n" +
+			"happened in between. Only this write takes the flag: no other write\n" +
+			"undoes what another writer made.\n\n" +
 			"<id> may name a TASK or an EPIC — both entities' prose lives in the one\n" +
 			"bodies/ directory, so this is the same file either way; store membership\n" +
 			"routes it, never the id's prefix.",
 		Example: "  furrow edit t-k3m9p\n" +
 			"  furrow edit t-k3m9p --body-file plan.md    # replace the body from a file\n" +
 			"  ridge-editor-save | furrow edit t-k3m9p --body -   # replace from stdin\n" +
-			"  furrow edit t-k3m9p --body-file plan.md           # replace from a file",
+			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
@@ -383,7 +397,7 @@ func newEditCmd() *cobra.Command {
 			disarmAutoCommit()
 			// The guard describes a write; the editor path never writes the
 			// shard, so a set flag there would be silently meaningless.
-			if f := cmd.Flags().Lookup(expectUpdatedFlag); f != nil && f.Value.String() != "" {
+			if cmd.Flags().Changed(expectUpdatedFlag) {
 				return core.Validationf(args[0], "--expect-updated only applies to the --body / --body-file replacement write")
 			}
 			path, err := a.EditPath(args[0])
@@ -426,10 +440,16 @@ func newEditCmd() *cobra.Command {
 // `replaced_bytes` — the byte count written, not the text echoed back: unlike
 // a note, a body is unbounded and the caller just supplied it. A replacement
 // equal to the stored body writes nothing, so the key is OMITTED (as
-// `clamped`/`renumbered`/`stale_read` are when their event did not happen),
-// never 0, and the human verb reads "unchanged".
+// `clamped`/`renumbered` are when their event did not happen), never 0, and
+// the human verb reads "unchanged". --expect-updated is parsed before the lock
+// and judged inside the write (app.SetBody), so a stale read is refused with
+// nothing written.
 func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, body *bodyFlags) error {
 	text, err := body.text(cmd, true)
+	if err != nil {
+		return err
+	}
+	expect, err := expectUpdatedArg(cmd, ref)
 	if err != nil {
 		return err
 	}
@@ -456,25 +476,17 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 		return err
 	}
 	if epic {
-		expected, guard, gerr := expectUpdatedArg(cmd, ref)
-		if gerr != nil {
-			return gerr
-		}
-		before, after, replaced, serr := a.EpicSetBody(ref, text)
+		before, after, replaced, serr := a.EpicSetBody(ref, text, expect)
 		if serr != nil {
 			return serr
 		}
-		extra := effect(replaced)
-		if guard && before != nil {
-			extra = mergeExtra(extra, staleReadExtra(before.ID, &before.Updated, expected))
-		}
-		printEpicMutation(a, verb(replaced), before, after, extra)
+		printEpicMutation(a, verb(replaced), before, after, effect(replaced))
 		return nil
 	}
 	replaced := false
-	return emitMutationVerb(cmd, a, func() string { return verb(replaced) }, ref,
+	return emitMutationVerb(a, func() string { return verb(replaced) }, ref,
 		func() (*core.Task, error) {
-			t, r, err := a.SetBody(ref, text)
+			t, r, err := a.SetBody(ref, text, expect)
 			replaced = r
 			return t, err
 		},

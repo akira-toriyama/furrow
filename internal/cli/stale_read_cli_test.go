@@ -2,50 +2,72 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/app"
+	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/spf13/cobra"
 )
 
-// shownUpdated reads a task's current `updated` stamp the way a caller of the
-// stale-read guard would: off a read's --json view.
+// shownUpdated reads an entity's current `updated` stamp the way a caller of
+// the stale-read guard would: off `show --json`, which takes a task or an epic.
 func shownUpdated(t *testing.T, id string) string {
 	t.Helper()
-	out, code := run(t, "--json", "show", id)
-	if code != 0 {
-		t.Fatalf("show exit = %d:\n%s", code, out)
-	}
 	var item struct {
 		Updated time.Time `json:"updated"`
 	}
-	if err := json.Unmarshal([]byte(out), &item); err != nil {
-		t.Fatalf("parse show --json (%v):\n%s", err, out)
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "show", id, "--no-body")), &item); err != nil {
+		t.Fatalf("parse show --json: %v", err)
 	}
 	return item.Updated.UTC().Format(time.RFC3339)
 }
 
-// A write guarded with the stamp the caller actually read is clean: no
-// stale_read key, no stderr note — the key must not appear on the common path.
-func TestCLIExpectUpdatedCleanWrite(t *testing.T) {
+// diskBody reads bodies/<id>.md as it is on disk.
+func diskBody(t *testing.T, id string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(os.Getenv(app.EnvDir), "bodies", id+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// laterWrites moves the clock on for every write after this call: `updated`
+// has one-second resolution, so a write in the second of the one before it
+// would leave the stamp where it was.
+func laterWrites(t *testing.T, d time.Duration) {
+	t.Helper()
+	testClock = shiftedClock{d}
+	t.Cleanup(func() { testClock = nil })
+}
+
+// A replacement written from the entity's current state lands: the stamp the
+// read emitted is the stamp the write finds.
+func TestEditExpectUpdatedPassesACurrentRead(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "guarded")
 	ts := shownUpdated(t, id)
 
-	stdout, stderr, code := runSplit(t, "--json", "note", id, "progress", "--expect-updated", ts)
+	stdout, stderr, code := runSplit(t, "--json", "edit", id, "--body", "v2", "--expect-updated", ts)
 	if code != 0 {
-		t.Fatalf("note exit = %d:\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("edit with the current stamp exit = %d:\n%s\n%s", code, stdout, stderr)
 	}
-	if strings.Contains(stdout, "stale_read") {
-		t.Errorf("clean write must not carry stale_read:\n%s", stdout)
+	if got := diskBody(t, id); got != "v2\n" {
+		t.Errorf("body = %q, want the replacement", got)
 	}
-	if strings.Contains(stderr, "changed since your read") {
-		t.Errorf("clean write must not warn:\n%s", stderr)
+	if strings.Contains(stdout, "stale") || stderr != "" {
+		t.Errorf("a current read must say nothing about staleness:\n%s\n%s", stdout, stderr)
 	}
 }
 
 // A +09:00 spelling of the same instant is the same read: instants are
 // compared, not strings.
-func TestCLIExpectUpdatedComparesInstants(t *testing.T) {
+func TestEditExpectUpdatedComparesInstants(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "zoned")
 	ts, err := time.Parse(time.RFC3339, shownUpdated(t, id))
@@ -54,106 +76,260 @@ func TestCLIExpectUpdatedComparesInstants(t *testing.T) {
 	}
 	local := ts.In(time.FixedZone("JST", 9*3600)).Format(time.RFC3339)
 
-	stdout, stderr, code := runSplit(t, "--json", "set", id, "--title", "still the same read", "--expect-updated", local)
-	if code != 0 {
-		t.Fatalf("set --title exit = %d:\n%s\n%s", code, stdout, stderr)
-	}
-	if strings.Contains(stdout, "stale_read") || strings.Contains(stderr, "changed since") {
-		t.Errorf("same instant in another zone must be clean:\n%s\n%s", stdout, stderr)
+	if out, code := run(t, "edit", id, "--body", "v2", "--expect-updated", local); code != 0 {
+		t.Fatalf("the same instant in another zone want exit 0, got %d:\n%s", code, out)
 	}
 }
 
-// A stamp older than the task's current `updated` means someone wrote in
-// between: the mutation still goes through, and the envelope + stderr say so.
-func TestCLIExpectUpdatedStaleWarnsAndWrites(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "raced")
+// The case the flag exists for, on both entities. One writer reads, another
+// appends a note, and the first replaces the whole body with text built from
+// its read. With the read's stamp the replacement is refused (exit 2, kind
+// stale-read, both stamps in details) and nothing is written: the note is
+// still in the body, and `updated` is the note's. Without the stamp the same
+// replacement lands and the note is gone — the loss the flag prevents.
+func TestEditExpectUpdatedRefusesAStaleReadAndWritesNothing(t *testing.T) {
+	for name, add := range map[string]func(*testing.T) string{
+		"task": func(t *testing.T) string { return addTask(t, "raced") },
+		"epic": func(t *testing.T) string { return addEpic(t, "raced box") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			initStore(t)
+			id := add(t)
+			read := shownUpdated(t, id)
 
-	stdout, stderr, code := runSplit(t, "--json", "note", id, "second session's edit", "--expect-updated", "2020-01-01T00:00:00Z")
-	if code != 0 {
-		t.Fatalf("guarded note must still write (warning, not refusal), exit = %d:\n%s\n%s", code, stdout, stderr)
-	}
-	var env struct {
-		Appended  string `json:"appended"`
-		StaleRead struct {
-			Expected string `json:"expected"`
-			Actual   string `json:"actual"`
-		} `json:"stale_read"`
-	}
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, stdout)
-	}
-	if env.Appended != "second session's edit" {
-		t.Errorf("the write must have gone through, appended = %q", env.Appended)
-	}
-	if env.StaleRead.Expected != "2020-01-01T00:00:00Z" || env.StaleRead.Actual == "" {
-		t.Errorf("stale_read = %+v, want expected echoed and actual filled", env.StaleRead)
-	}
-	if !strings.Contains(stderr, id+" changed since your read") {
-		t.Errorf("missing stderr note:\n%s", stderr)
+			laterWrites(t, time.Hour)
+			mustRun(t, "note", id, "the other writer's note")
+			noted, bodyAfterNote := shownUpdated(t, id), diskBody(t, id)
+			if noted == read {
+				t.Fatalf("the note did not advance updated (%s): the test would prove nothing", noted)
+			}
+
+			laterWrites(t, 2*time.Hour)
+			fe, stdout, stderr := execCLI(t, "", "--json", "edit", id, "--body", "rewritten from the old read", "--expect-updated", read)
+			if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindStaleRead {
+				t.Fatalf("a stale read want exit 2 + stale-read, got %+v:\n%s", fe, stdout)
+			}
+			if fe.Retryable {
+				t.Error("stale-read must not be retryable: the same command is refused again")
+			}
+			if fe.Subject != id {
+				t.Errorf("subject = %q, want %q", fe.Subject, id)
+			}
+			if want := map[string]any{"expected": read, "actual": noted}; !mapsEqual(fe.Details, want) {
+				t.Errorf("details = %v, want %v", fe.Details, want)
+			}
+			if !strings.Contains(fe.Msg, "furrow show "+id) || !strings.Contains(fe.Msg, "nothing was written") {
+				t.Errorf("the message must say nothing was written and name the re-read:\n%s", fe.Msg)
+			}
+			if stdout != "" {
+				t.Errorf("a refusal prints nothing on stdout:\n%s", stdout)
+			}
+			if strings.Contains(stderr, "note:") {
+				t.Errorf("a refusal carries no write note:\n%s", stderr)
+			}
+			if got := diskBody(t, id); got != bodyAfterNote {
+				t.Errorf("the refused replacement touched the body:\n%q\nwant\n%q", got, bodyAfterNote)
+			}
+			if got := shownUpdated(t, id); got != noted {
+				t.Errorf("the refused replacement moved updated: %s, want %s", got, noted)
+			}
+
+			// The way on the message names: read again, pass that stamp.
+			if out, code := run(t, "edit", id, "--body", "rewritten from the new read", "--expect-updated", noted); code != 0 {
+				t.Fatalf("the re-read stamp want exit 0, got %d:\n%s", code, out)
+			}
+			if got := diskBody(t, id); got != "rewritten from the new read\n" {
+				t.Errorf("body = %q, want the second replacement", got)
+			}
+		})
 	}
 }
 
-// The guard rides set's one-element-array path too: the single envelope
-// carries stale_read.
-func TestCLIExpectUpdatedOnSetSingleID(t *testing.T) {
+// The stamp rides every spelling of the replacement: the value, stdin and a
+// file are one write.
+func TestEditExpectUpdatedGuardsEverySpellingOfTheBody(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "set target")
-
-	stdout, _, code := runSplit(t, "--json", "set", id, "--lane", "ready", "--expect-updated", "2020-01-01T00:00:00Z")
-	if code != 0 {
-		t.Fatalf("set exit = %d:\n%s", code, stdout)
+	id := addTask(t, "three ways in")
+	file := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(file, []byte("from a file\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	var envs []struct {
-		StaleRead *struct{} `json:"stale_read"`
+	before := diskBody(t, id)
+	for name, c := range map[string]struct {
+		stdin string
+		args  []string
+	}{
+		"--body":      {"", []string{"--body", "the value"}},
+		"--body -":    {"from stdin\n", []string{"--body", "-"}},
+		"--body-file": {"", []string{"--body-file", file}},
+	} {
+		fe, _ := runErrIn(t, c.stdin, append([]string{"edit", id, "--expect-updated", "2000-01-01T00:00:00Z"}, c.args...)...)
+		if fe == nil || fe.Kind != core.KindStaleRead {
+			t.Errorf("%s with a stale stamp want stale-read, got %+v", name, fe)
+		}
 	}
-	if err := json.Unmarshal([]byte(stdout), &envs); err != nil || len(envs) != 1 {
-		t.Fatalf("set --json must stay a one-element array (%v):\n%s", err, stdout)
-	}
-	if envs[0].StaleRead == nil {
-		t.Errorf("the one envelope must carry stale_read:\n%s", stdout)
+	if got := diskBody(t, id); got != before {
+		t.Errorf("a refused replacement wrote the body:\n%s", got)
 	}
 }
 
-// One timestamp describes one read of one task: a several-id batch refuses the
-// flag (the position-flag precedent), and a malformed stamp is exit 2 — an
-// explicit argument is never quietly dropped.
-func TestCLIExpectUpdatedRejections(t *testing.T) {
+// Any instant but the stored one is refused, and the refusal says what the
+// two stamps are. A stamp AHEAD of the stored one (another entity's, a board
+// rolled back) is not "written after your read", so the message does not say
+// so; a stamp with a fraction no read emitted is echoed with it, never
+// rounded into the stored stamp it was refused for differing from.
+func TestEditExpectUpdatedRefusalNamesBothStamps(t *testing.T) {
 	initStore(t)
-	a := addTask(t, "one")
-	b := addTask(t, "two")
-
-	if _, _, code := runSplit(t, "done", a, b, "--expect-updated", "2020-01-01T00:00:00Z"); code != 2 {
-		t.Errorf("several ids + --expect-updated want exit 2, got %d", code)
+	id := addTask(t, "stamps")
+	stored := shownUpdated(t, id)
+	at, err := time.Parse(time.RFC3339, stored)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, _, code := runSplit(t, "move", a, "ready", "--expect-updated", "yesterday-ish"); code != 2 {
-		t.Errorf("malformed stamp want exit 2, got %d", code)
+	for name, stamp := range map[string]string{
+		"ahead":      "2099-01-01T00:00:00Z",
+		"fractional": at.Add(500 * time.Millisecond).Format(time.RFC3339Nano),
+	} {
+		fe, _ := runErr(t, "edit", id, "--body", "v2", "--expect-updated", stamp)
+		if fe == nil || fe.Kind != core.KindStaleRead {
+			t.Fatalf("%s: want stale-read, got %+v", name, fe)
+		}
+		if want := map[string]any{"expected": stamp, "actual": stored}; !mapsEqual(fe.Details, want) {
+			t.Errorf("%s: details = %v, want %v", name, fe.Details, want)
+		}
+		if !strings.Contains(fe.Msg, "is at updated "+stored+", not the "+stamp+" you read") {
+			t.Errorf("%s: the message must name both stamps as given:\n%s", name, fe.Msg)
+		}
 	}
 }
 
-// note's epic branch honours the guard too: both entities carry `updated`, so
-// a box's progress record races between sessions exactly like a task's.
-func TestCLIExpectUpdatedOnEpicNote(t *testing.T) {
+// A refusal is not a write: on a board that commits each write, it makes no
+// commit and leaves nothing behind for the next command to sweep up.
+func TestAutoCommit_EditStaleReadCommitsNothing(t *testing.T) {
+	gitAt, commitCount := autoCommitBoard(t)
+	id := addTask(t, "refused")
+	before := commitCount()
+	if fe, _ := runErr(t, "edit", id, "--body", "v2", "--expect-updated", "2000-01-01T00:00:00Z"); fe == nil || fe.Kind != core.KindStaleRead {
+		t.Fatalf("want stale-read, got %+v", fe)
+	}
+	if got := commitCount(); got != before {
+		t.Errorf("a refused replacement must not commit; commit count %d -> %d", before, got)
+	}
+	if s := strings.TrimSpace(gitAt("status", "--porcelain")); s != "" {
+		t.Errorf("a refused replacement left the board dirty:\n%s", s)
+	}
+}
+
+// `furrow edit --help` is the flag's contract: the kind, that nothing is
+// written, the way on, and what the stamp cannot see.
+func TestEditHelpStatesTheStaleReadContract(t *testing.T) {
+	help := mustRun(t, "edit", "--help")
+	for _, want := range []string{
+		"kind `stale-read`", "`details` {expected, actual}",
+		"nothing is written, neither the body nor `updated`",
+		"read\nit again (`furrow show <id>`)",
+		"one-second resolution", "hand\nedit of the body file", "`rm --force` rewrites",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("furrow edit --help lacks %q", want)
+		}
+	}
+}
+
+// Without the flag a replacement lands whatever was written in between — the
+// behaviour the flag is the opt-out from, pinned so the guard never becomes
+// the default by accident.
+func TestEditBodyWithoutTheStampOverwrites(t *testing.T) {
 	initStore(t)
-	out, code := run(t, "--json", "epic", "add", "the box")
-	if code != 0 {
-		t.Fatalf("epic add exit = %d:\n%s", code, out)
+	id := addTask(t, "unguarded")
+	laterWrites(t, time.Hour)
+	mustRun(t, "note", id, "the other writer's note")
+
+	mustRun(t, "edit", id, "--body", "rewritten from the old read")
+	if got := diskBody(t, id); strings.Contains(got, "the other writer's note") {
+		t.Errorf("an unguarded replacement kept the note:\n%s", got)
 	}
-	var e struct {
-		ID string `json:"id"`
+}
+
+// A stale read is refused even when the replacement equals the stored body:
+// the stamp says what the caller read, and that is judged before the body is
+// compared — one rule, whatever the text.
+func TestEditExpectUpdatedJudgesTheStampBeforeTheBody(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "same text")
+	mustRun(t, "edit", id, "--body", "v1")
+	if fe, _ := runErr(t, "edit", id, "--body", "v1", "--expect-updated", "2000-01-01T00:00:00Z"); fe == nil || fe.Kind != core.KindStaleRead {
+		t.Errorf("a stale stamp with the stored text want stale-read, got %+v", fe)
 	}
-	if err := json.Unmarshal([]byte(out), &e); err != nil || e.ID == "" {
-		t.Fatalf("parse epic add --json (%v):\n%s", err, out)
+}
+
+// The stamp is an argument, never quietly dropped: malformed is exit 2, and so
+// is empty — a script whose variable came up empty asked for the guard.
+func TestEditExpectUpdatedRejectsABadStamp(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "guarded")
+	for _, stamp := range []string{"yesterday-ish", "", "2026-12-15"} {
+		fe, _ := runErr(t, "edit", id, "--body", "v2", "--expect-updated", stamp)
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--expect-updated") {
+			t.Errorf("--expect-updated %q want exit 2 naming the flag, got %+v", stamp, fe)
+		}
+	}
+	if got := diskBody(t, id); strings.Contains(got, "v2") {
+		t.Errorf("a refused replacement wrote the body:\n%s", got)
+	}
+}
+
+// Only `edit` carries the flag. A replacement is the one write that can lose
+// what another writer made; every other write changes what it names and
+// leaves the rest, so the flag on it would guard nothing. Walking the tree
+// keeps a new command from growing it back.
+func TestOnlyEditTakesExpectUpdated(t *testing.T) {
+	var holders []string
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		if c.Flags().Lookup(expectUpdatedFlag) != nil {
+			holders = append(holders, c.CommandPath())
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(newRootCmd())
+	if !slices.Equal(holders, []string{"furrow edit"}) {
+		t.Errorf("--expect-updated is on %v, want only `furrow edit`", holders)
 	}
 
-	stdout, stderr, code := runSplit(t, "--json", "note", e.ID, "box progress", "--expect-updated", "2020-01-01T00:00:00Z")
-	if code != 0 {
-		t.Fatalf("epic note exit = %d:\n%s\n%s", code, stdout, stderr)
+	// And a command without it refuses the flag as unknown, writing nothing.
+	initStore(t)
+	id := addTask(t, "target")
+	before := shown(t, id)
+	for name, args := range map[string][]string{
+		"note":  {"note", id, "text"},
+		"done":  {"done", id},
+		"move":  {"move", id, "ready"},
+		"set":   {"set", id, "--value", "3"},
+		"check": {"check", id, "--add", "item"},
+	} {
+		fe, _ := runErr(t, append(args, "--expect-updated", "2026-01-01T00:00:00Z")...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "unknown flag: --expect-updated") {
+			t.Errorf("%s --expect-updated want exit 2 unknown flag, got %+v", name, fe)
+		}
 	}
-	if !strings.Contains(stdout, "stale_read") {
-		t.Errorf("epic envelope must carry stale_read:\n%s", stdout)
+	if after := shown(t, id); !after.Updated.Equal(before.Updated) || after.Lane != before.Lane {
+		t.Errorf("a refused command wrote the task: %+v", after)
 	}
-	if !strings.Contains(stderr, e.ID+" changed since your read") {
-		t.Errorf("missing stderr note for the box:\n%s", stderr)
+}
+
+// mapsEqual compares an error's details with the string map a test expects.
+func mapsEqual(got any, want map[string]any) bool {
+	m, ok := got.(map[string]any)
+	if !ok || len(m) != len(want) {
+		return false
 	}
+	for k, v := range want {
+		if m[k] != v {
+			return false
+		}
+	}
+	return true
 }

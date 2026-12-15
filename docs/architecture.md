@@ -416,8 +416,10 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
 - **A wait that runs out** (30s) is the retryable `board-busy`, with nothing
   read or written.
 
-It spans one process, not a session's read and its later write — that gap is
-what `--expect-updated` reports — and not two machines, which meet in `sync`.
+It spans one process, not a session's read and its later write — across that
+gap only the replacement of a whole body loses another writer's change, and
+`edit --expect-updated` refuses it (`stale-read`) — and not two machines,
+which meet in `sync`.
 
 ### CLI commands
 

@@ -11,63 +11,41 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The stale-read guard (--expect-updated): the board lock makes two writes
-// take turns, but nothing spans a session's READ and its later write, so when
-// two sessions work one board, the later write lands on a task that has moved
-// since its author last looked, and that author keeps reasoning about the old
-// one. The guard is
-// the caller declaring "my picture of this task is its updated=<ts>": pass the
-// stamp your last read emitted, and when someone else wrote in between, the
-// mutation still goes through but says so — a stderr note plus a `stale_read`
-// {expected, actual} envelope key. A WARNING by design, not an optimistic-lock
-// refusal: the co-writer being caught is usually right too (they acted on newer
-// knowledge), so the fix is to re-read and reconcile, not to lose the second
-// edit as well. One timestamp describes one read of ONE entity, so the batch
-// mutators refuse it alongside several ids (the position-flag precedent).
+// The stale-read guard (--expect-updated) is `edit`'s alone. The board lock
+// makes two writes take turns, but nothing spans a session's READ and its later
+// write, and one write can lose what another made in between: the replacement
+// of a whole body (`edit --body` / `--body-file`), whose text was built from
+// the read. Every other write is an increment — a note appends, set edits the
+// fields it names, a lane move moves — and leaves the other writer's change in
+// place however old the read behind it is, so no other command takes the flag.
+// The caller declares "I replaced the body I read at updated=<ts>": pass the
+// stamp that read emitted, and when the entity was written since, the
+// replacement is refused (kind stale-read, exit 2) and nothing is written —
+// app.SetBody / app.EpicSetBody compare the stamp inside the write.
 const expectUpdatedFlag = "expect-updated"
 
-// addExpectUpdatedFlag registers --expect-updated on a mutating command. The
-// funnels look the flag up by name, so a command without the registration
-// simply has no guard (never a silent ignore of a set flag: cobra rejects an
-// unregistered flag at parse time).
+// addExpectUpdatedFlag registers --expect-updated (on `edit`, the one command
+// whose write replaces what another writer made).
 func addExpectUpdatedFlag(cmd *cobra.Command) {
 	cmd.Flags().String(expectUpdatedFlag, "",
-		"the updated stamp from your last read (RFC3339); warns via stale_read when the entity changed since")
+		"the updated stamp from the read this body was written from (RFC3339); when the task or epic was written since, the replacement is refused (stale-read, exit 2) and nothing is written")
 }
 
-// expectUpdatedArg reads --expect-updated off cmd: ok=false when the command
-// never registered it or the caller didn't pass it. A malformed timestamp is
-// exit 2 — an explicit argument is never quietly dropped.
-func expectUpdatedArg(cmd *cobra.Command, subject string) (time.Time, bool, error) {
-	if cmd == nil {
-		return time.Time{}, false, nil
+// expectUpdatedArg reads --expect-updated off cmd: nil when the caller didn't
+// pass it. A malformed timestamp is exit 2 — an explicit argument is never
+// quietly dropped, and an empty one is malformed, not "no guard": a script
+// whose variable came up empty asked for the guard.
+func expectUpdatedArg(cmd *cobra.Command, subject string) (*time.Time, error) {
+	if !cmd.Flags().Changed(expectUpdatedFlag) {
+		return nil, nil
 	}
-	f := cmd.Flags().Lookup(expectUpdatedFlag)
-	if f == nil || !f.Changed {
-		return time.Time{}, false, nil
-	}
-	ts, err := time.Parse(time.RFC3339, f.Value.String())
+	raw, _ := cmd.Flags().GetString(expectUpdatedFlag)
+	ts, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return time.Time{}, false, core.Validationf(subject,
-			"--expect-updated %q is not an RFC3339 timestamp (pass `updated` exactly as a read emitted it, e.g. 2026-08-09T12:00:00Z)", f.Value.String())
+		return nil, core.Validationf(subject,
+			"--expect-updated %q is not an RFC3339 timestamp (pass `updated` exactly as a read emitted it, e.g. 2026-08-09T12:00:00Z)", raw)
 	}
-	return ts, true, nil
-}
-
-// staleReadExtra compares the pre-mutation `updated` against the caller's
-// declared read. Instants are compared (time.Equal), so a +09:00 spelling of
-// the same moment matches the stored UTC. On a mismatch it warns on stderr and
-// returns the `stale_read` envelope entry; nil when current (the key must not
-// appear on a clean write). A nil pre-fetch yields nil too: the mutate closure
-// owns not-found errors, and a guard that cannot see the before has nothing
-// truthful to say.
-func staleReadExtra(id string, actual *time.Time, expected time.Time) map[string]any {
-	if actual == nil || actual.Equal(expected) {
-		return nil
-	}
-	a, e := actual.UTC().Format(time.RFC3339), expected.UTC().Format(time.RFC3339)
-	fmt.Fprintf(errOut, "note: %s changed since your read (updated %s, you read %s) — the write went through; re-read before editing further\n", id, a, e)
-	return map[string]any{"stale_read": map[string]any{"expected": e, "actual": a}}
+	return &ts, nil
 }
 
 // printNotes drains the app's queued stderr notes (the write-time notes), one
@@ -98,30 +76,26 @@ func mergeExtra(extra, add map[string]any) map[string]any {
 // emitMutation runs a single-task edit on id and reports it. In machine mode
 // (--json or --ndjson) it snapshots the task before the change and prints
 // {before, after, changed}, so an agent sees the effect inline without a
-// follow-up `show`. The pre-fetch is skipped (and harmless) in human mode
-// unless the stale-read guard needs it; the mutate closure is the
-// authoritative source of any not-found / validation error.
-func emitMutation(cmd *cobra.Command, a *app.App, verb, id string, mutate func() (*core.Task, error)) error {
-	return emitMutationWith(cmd, a, verb, id, mutate, nil)
+// follow-up `show`. The pre-fetch is skipped (and harmless) in human mode;
+// the mutate closure is the authoritative source of any not-found /
+// validation error.
+func emitMutation(a *app.App, verb, id string, mutate func() (*core.Task, error)) error {
+	return emitMutationWith(a, verb, id, mutate, nil)
 }
 
 // emitMutationWith is emitMutation plus an optional `annotate`: given the
 // resulting task it returns extra top-level fields to merge into the --json
 // {before,after,changed} envelope (and may write a human note to stderr).
-func emitMutationWith(cmd *cobra.Command, a *app.App, verb, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	return emitMutationVerb(cmd, a, func() string { return verb }, id, mutate, annotate)
+func emitMutationWith(a *app.App, verb, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
+	return emitMutationVerb(a, func() string { return verb }, id, mutate, annotate)
 }
 
 // emitMutationVerb is emitMutationWith with the human line's verb read AFTER
 // mutate, for a write that can turn out to be a no-op it must name (`edit
 // --body` of the stored body says "unchanged").
-func emitMutationVerb(cmd *cobra.Command, a *app.App, verb func() string, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	expected, guard, gerr := expectUpdatedArg(cmd, id)
-	if gerr != nil {
-		return gerr
-	}
+func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (*core.Task, error), annotate func(after *core.Task) map[string]any) error {
 	var before *core.Task
-	if guard || jsonMode() {
+	if jsonMode() {
 		if b, _, err := a.Get(id); err == nil {
 			before = b
 		}
@@ -133,9 +107,6 @@ func emitMutationVerb(cmd *cobra.Command, a *app.App, verb func() string, id str
 	var extra map[string]any
 	if annotate != nil {
 		extra = annotate(after)
-	}
-	if guard && before != nil {
-		extra = mergeExtra(extra, staleReadExtra(before.ID, &before.Updated, expected))
 	}
 	printNotes(a)
 	printMutation(verb(), before, after, extra)
@@ -153,8 +124,8 @@ func emitMutationVerb(cmd *cobra.Command, a *app.App, verb func() string, id str
 // annotate: given a resulting task it returns extra top-level fields merged
 // into THAT task's envelope — the batch twin of emitMutationWith's annotate (done --note
 // surfaces `appended` on each, a single-id set its `clamped`/`renumbered`).
-func emitMutationManyWith(cmd *cobra.Command, a *app.App, verb string, ids []string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
-	return emitMutationManyTagged(cmd, a, verb, ids, nil, mutate, annotate, nil)
+func emitMutationManyWith(a *app.App, verb string, ids []string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
+	return emitMutationManyTagged(a, verb, ids, nil, mutate, annotate, nil)
 }
 
 // readBefores is the selection as it stood before a write, keyed by task id.
@@ -181,32 +152,17 @@ func readBefores(a *app.App, ids []string) map[string]*core.Task {
 // because nothing echoed them. nil tags nothing; JSON is untouched, its
 // envelopes already carry before/after. befores is a pre-write read the caller
 // already made (readBefores) for its own use; nil reads one here when the
-// envelope or the stale-read guard needs it.
-func emitMutationManyTagged(cmd *cobra.Command, a *app.App, verb string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
-	expected, guard, gerr := expectUpdatedArg(cmd, strings.Join(ids, ","))
-	if gerr != nil {
-		return gerr
-	}
-	if guard && len(ids) > 1 {
-		// Same rule as set's position flags: one --expect-updated describes one
-		// read of one task, so it cannot ride a several-id batch.
-		return core.Validationf("", "--expect-updated describes one read of one task; it cannot apply to %d ids", len(ids))
-	}
+// envelope needs it.
+func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[string]*core.Task, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any, tag func(*core.Task) string) error {
 	if befores == nil {
 		befores = map[string]*core.Task{}
-		if guard || jsonMode() {
+		if jsonMode() {
 			befores = readBefores(a, ids)
 		}
 	}
 	after, err := mutate()
 	if err != nil {
 		return err
-	}
-	var stale map[string]any
-	if guard {
-		if b := befores[ids[0]]; b != nil {
-			stale = staleReadExtra(b.ID, &b.Updated, expected)
-		}
 	}
 	printNotes(a)
 	// annotate runs for every task in EVERY mode: its stderr side — the clamp
@@ -222,11 +178,7 @@ func emitMutationManyTagged(cmd *cobra.Command, a *app.App, verb string, ids []s
 	if jsonMode() {
 		envs := make([]any, 0, len(after))
 		for i, t := range after {
-			extra := extras[i]
-			if t.ID == ids[0] {
-				extra = mergeExtra(extra, stale)
-			}
-			envs = append(envs, mutationEnvelope(befores[t.ID], t, extra))
+			envs = append(envs, mutationEnvelope(befores[t.ID], t, extras[i]))
 		}
 		if flagNDJSON {
 			for _, e := range envs {
@@ -335,9 +287,7 @@ func newDoneCmd() *cobra.Command {
 			"board scope left out tasks of other repos the query matches, a stderr\n" +
 			"note counts them (`N task(s) outside <repo> not selected`): a zero the\n" +
 			"scope made is not \"no such task\". A label holding a space is quoted\n" +
-			"(`-q 'label:\"needs review\"'`), and a `*` in a label value is a wildcard.\n" +
-			"--expect-updated cannot ride a selection (one stamp describes one read of\n" +
-			"one task).\n\n" +
+			"(`-q 'label:\"needs review\"'`), and a `*` in a label value is a wildcard.\n\n" +
 			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
 			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
 			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
@@ -444,7 +394,7 @@ func newDoneCmd() *cobra.Command {
 				}
 				args = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(cmd, a, "done", args, func() ([]*core.Task, error) {
+			if err := emitMutationManyWith(a, "done", args, func() ([]*core.Task, error) {
 				res, err := a.Do(app.DoneWrite(notePtr), args)
 				rs.collect(res.Tasks, res.Reports)
 				after = res.Tasks
@@ -458,7 +408,6 @@ func newDoneCmd() *cobra.Command {
 	}
 	addNoteFlag(cmd, &note, "append this closing note to each task's body")
 	addSelectorFlags(cmd, &sel)
-	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
@@ -496,9 +445,8 @@ func newMoveCmd() *cobra.Command {
 			"(`furrow done --help`'s preview contract: `refused` rows and `refusals`,\n" +
 			"and, when <lane> is the done lane, the row tag and `series` of each\n" +
 			"close), applies as the same single all-or-nothing write, matches-nothing\n" +
-			"is exit 0 with a stderr note, and it refuses to combine with ids or\n" +
-			"--expect-updated (exit 2) — the full contract is spelled out in `furrow\n" +
-			"done --help`.",
+			"is exit 0 with a stderr note, and it refuses to combine with ids (exit\n" +
+			"2) — the full contract is spelled out in `furrow done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
 			"  furrow move t-k3m9p waiting --note \"waits for the vendor's reply (2026-12-20)\"\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
@@ -558,7 +506,7 @@ func newMoveCmd() *cobra.Command {
 				}
 				ids = taskIDs(tasks)
 			}
-			if err := emitMutationManyWith(cmd, a, "moved", ids, func() ([]*core.Task, error) {
+			if err := emitMutationManyWith(a, "moved", ids, func() ([]*core.Task, error) {
 				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
 				rs.collect(res.Tasks, res.Reports)
 				after = res.Tasks
@@ -572,7 +520,6 @@ func newMoveCmd() *cobra.Command {
 	}
 	addNoteFlag(cmd, &note, "append this note — why the task moves — to each task's body")
 	addSelectorFlags(cmd, &sel)
-	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
@@ -659,13 +606,6 @@ func newNoteCmd() *cobra.Command {
 				return rerr
 			}
 			if epic {
-				// The stale-read guard covers the box side of note's dual contract
-				// too: an epic's progress record races between sessions exactly
-				// like a task's, and both entities carry `updated`.
-				expected, guard, gerr := expectUpdatedArg(cmd, args[0])
-				if gerr != nil {
-					return gerr
-				}
 				write := a.EpicNote
 				if prepend {
 					write = a.EpicPrependNote
@@ -674,9 +614,6 @@ func newNoteCmd() *cobra.Command {
 				if nerr != nil {
 					return nerr
 				}
-				if guard && before != nil {
-					effect = mergeExtra(effect, staleReadExtra(before.ID, &before.Updated, expected))
-				}
 				printEpicMutation(a, "noted", before, after, effect)
 				return nil
 			}
@@ -684,14 +621,13 @@ func newNoteCmd() *cobra.Command {
 			if prepend {
 				write = a.PrependNote
 			}
-			return emitMutationWith(cmd, a, "noted", args[0],
+			return emitMutationWith(a, "noted", args[0],
 				func() (*core.Task, error) { return write(args[0], text) },
 				func(after *core.Task) map[string]any { return effect })
 		},
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
-	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
@@ -797,7 +733,7 @@ func newCheckCmd() *cobra.Command {
 					return a.Check(args[0], i, !off)
 				}
 			}
-			return emitMutation(cmd, a, verb, args[0], mutate)
+			return emitMutation(a, verb, args[0], mutate)
 		},
 	}
 	cmd.Flags().StringArrayVar(&adds, "add", nil, "append a checklist item with this text (repeatable)")
@@ -805,7 +741,6 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&rm, "rm", false, "delete the checklist item at the index")
 	cmd.Flags().StringVar(&reword, "reword", "", "replace the text of the item at the index")
 	cmd.MarkFlagsMutuallyExclusive("add", "rm", "reword", "off")
-	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 

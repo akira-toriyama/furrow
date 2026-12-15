@@ -6,7 +6,9 @@
 package app
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -160,7 +162,12 @@ func normalizeNote(id, text string) (string, error) {
 // An empty/whitespace-only body is a validation error (exit 2) — a caller
 // piping an unset variable or a closed stream means a bug, and a body is
 // never cleared by accident. NotFound (exit 1) when id names no task.
-func (a *App) SetBody(id, text string) (*core.Task, bool, error) {
+//
+// expectUpdated, when non-nil, is the `updated` stamp of the read the
+// replacement was written from (`edit --expect-updated`): a task stamped
+// otherwise is refused with stale-read before the body is compared or written
+// (see staleRead).
+func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
 	text, err := normalizeBody(id, text)
 	if err != nil {
 		return nil, false, err
@@ -171,6 +178,9 @@ func (a *App) SetBody(id, text string) (*core.Task, bool, error) {
 	}
 	replaced := false
 	t, err := a.mutateInErr(idx, id, func(t *core.Task) error { // AddNote's order and stamp
+		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
+			return err
+		}
 		wrote, err := a.replaceBody(id, text)
 		if err != nil || !wrote {
 			return err
@@ -180,6 +190,44 @@ func (a *App) SetBody(id, text string) (*core.Task, bool, error) {
 		return nil
 	})
 	return t, replaced, err
+}
+
+// staleRead is the one refusal behind `edit --expect-updated`: the caller
+// replaces a WHOLE body with text it built from a read, so whatever anyone
+// wrote into that body after the read is not in the replacement and would be
+// gone. expect is the `updated` stamp that read carried; a task or epic whose
+// stamp is another instant has been written since, and the replacement is
+// refused with nothing written — the body and the shard stay as the other
+// writer left them. nil expect is no guard.
+//
+// Only a replacement can lose another writer's change this way, which is why
+// only it takes the stamp: an append (note), a field edit (set) or a lane move
+// made from an old read leaves the other write in place.
+//
+// Instants are compared (time.Equal), so a +09:00 spelling of the stored UTC
+// stamp is the same read, and ANY other instant is refused — one ahead of the
+// stored stamp too (another entity's, or a board that was rolled back), which
+// is why the message says what the stamp is and not that someone wrote. The
+// guard sees what moves the stamp and nothing else: `updated` has one-second
+// resolution, so a write in the second of the stamp the caller read is not
+// seen, and neither is a body changed with no stamp — a hand edit of
+// bodies/<id>.md, or the [[id]] links `rm --force` rewrites in it.
+//
+// expected is printed with its fraction when it has one (RFC3339Nano drops a
+// zero fraction), so a stamp no read emitted is not echoed as the stored one.
+func staleRead(id string, actual time.Time, expect *time.Time) error {
+	if expect == nil || actual.Equal(*expect) {
+		return nil
+	}
+	act, exp := actual.UTC().Format(time.RFC3339), expect.UTC().Format(time.RFC3339Nano)
+	return &core.Error{
+		Code:    core.CodeValidation,
+		Kind:    core.KindStaleRead,
+		Subject: id,
+		Msg: fmt.Sprintf("%s is at updated %s, not the %s you read: nothing was written. "+
+			"Read it again with `furrow show %s`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
+		Details: map[string]any{"expected": exp, "actual": act},
+	}
 }
 
 // replaceBody writes text as id's body unless the stored body already is text,

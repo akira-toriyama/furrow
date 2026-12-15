@@ -65,7 +65,7 @@ func newUnarchiveCmd() *cobra.Command {
 				return err
 			}
 			var kept []app.KeptAsset
-			err = emitMutationManyWith(cmd, a, "unarchived", args,
+			err = emitMutationManyWith(a, "unarchived", args,
 				func() ([]*core.Task, error) {
 					rep, err := a.Unarchive(args)
 					if err != nil {

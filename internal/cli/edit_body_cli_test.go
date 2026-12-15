@@ -124,24 +124,11 @@ func TestEditBodyUnknownIds(t *testing.T) {
 func TestEditExpectUpdatedNeedsBody(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "guarded")
-	out, code := run(t, "edit", id, "--expect-updated", "2026-08-10T00:00:00Z")
-	if code != int(core.CodeValidation) {
-		t.Errorf("edit --expect-updated without --body want exit 2, got %d:\n%s", code, out)
-	}
-}
-
-// TestEditBodyStaleReadGuard: --expect-updated rides the replacement write and
-// warns via stale_read when the entity moved since the caller's read.
-func TestEditBodyStaleReadGuard(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "raced")
-	out, code := run(t, "--json", "edit", id, "--body", "v2", "--expect-updated", "2000-01-01T00:00:00Z")
-	if code != 0 {
-		t.Fatalf("guarded edit --body exit = %d:\n%s", code, out)
-	}
-	env := parseEnvelope(t, out)
-	if _, ok := env["stale_read"]; !ok {
-		t.Errorf("a mismatched --expect-updated must surface stale_read:\n%s", out)
+	for _, stamp := range []string{"2026-08-10T00:00:00Z", ""} {
+		out, code := run(t, "edit", id, "--expect-updated", stamp)
+		if code != int(core.CodeValidation) {
+			t.Errorf("edit --expect-updated %q without --body want exit 2, got %d:\n%s", stamp, code, out)
+		}
 	}
 }
 

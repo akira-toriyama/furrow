@@ -22,6 +22,8 @@ func TestRootHelpIsTheAgentContract(t *testing.T) {
 		"the one list: archive, rm,\nepic rm, tidy, upgrade, a day move on `epic set --anchor`",
 		"-q selection on done/move/set",
 		"vocab error-kinds",
+		"stale-read (exit 2): the lock spans one command, not a read and the write",
+		"refused with nothing written — read it again and redo the edit. No other\nwrite undoes what another writer made",
 		"The prose writes — `note`, `edit --body`",
 		"`furrow board --json` reports",
 		"branch on the kind; the exit codes differ too",

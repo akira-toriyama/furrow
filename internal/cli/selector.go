@@ -34,9 +34,7 @@ import (
 //   - --all-repos widens a selection and nothing else: beside ids, or alone,
 //     it is refused (an id names its task wherever it lives);
 //   - matching NOTHING is exit 0 (the read side's "an empty listing is a valid
-//     result"), disclosed with one stderr note;
-//   - --expect-updated is refused beside a selection (one stamp = one read of
-//     ONE task, and a selection is however many the query matched).
+//     result"), disclosed with one stderr note.
 type writeSelector struct {
 	query []string
 	yes   bool
@@ -115,8 +113,8 @@ func (s *writeSelector) named(cmd *cobra.Command) bool {
 }
 
 // guard enforces the parts of the contract every command shares, before any
-// resolution: no ids beside a selection, no --expect-updated beside one, and
-// no --yes or --all-repos without one.
+// resolution: no ids beside a selection, and no --yes or --all-repos without
+// one.
 func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 	if !s.active(cmd) {
 		if allRepos(cmd) {
@@ -132,9 +130,6 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 	}
 	if len(ids) > 0 {
 		return core.Validationf("", "ids and -q name the targets two different ways — enumerate ids OR select with -q, not both")
-	}
-	if cmd.Flags().Changed(expectUpdatedFlag) {
-		return core.Validationf("", "--expect-updated describes one read of one task; it cannot ride a -q selection")
 	}
 	return nil
 }
