@@ -226,7 +226,9 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		// A short name may name one of the task's own repos even when this add
 		// is that repo's first mention on the board (`-r o/new --assignee-repo
 		// new`), so they join the universe it is resolved in.
-		named, err := resolveRepoIn(s.AssigneeRepo, "", slices.Concat(b.universe, s.Repos))
+		universe := slices.Concat(b.universe, s.Repos)
+		slices.Sort(universe)
+		named, err := resolveRepoIn(s.AssigneeRepo, "", slices.Compact(universe))
 		if err != nil {
 			return specf(err)
 		}

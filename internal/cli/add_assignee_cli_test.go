@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
 // The one-step way to file a wish for another repo: `add -r <repo>
@@ -55,6 +57,13 @@ func TestCLIAddAssigneeRepoFilesAWishForAnotherRepo(t *testing.T) {
 		t.Errorf("next in me/here = %v: the wish is o/lib's to work", ids)
 	}
 
+	// Typing the checkout's own repo is still typing it: the same value the
+	// derivation would give, and no note.
+	got, stderr = add("", "mine, said so", "-r", "o/lib", "--assignee-repo", "me/here")
+	if got[0].AssigneeRepo != "me/here" || strings.Contains(stderr, anyNote) {
+		t.Errorf("add -r o/lib --assignee-repo me/here = assignee %q; want me/here and no note:\n%s", got[0].AssigneeRepo, stderr)
+	}
+
 	// The flag absent: the checkout works what it filed, and says so with both
 	// ways out.
 	got, stderr = add("", "mine to carry out", "--lane", "ready", "-r", "o/lib")
@@ -79,10 +88,11 @@ func TestCLIAddAssigneeRepoFilesAWishForAnotherRepo(t *testing.T) {
 	// --batch: the line's field replaces the flag's value, a line with neither
 	// has the checkout derived, and the note counts those lines alone.
 	batch := `{"title":"by the line","repos":["o/lib"],"assignee_repo":"o/lib"}` + "\n" +
-		`{"title":"derived","repos":["o/lib"]}` + "\n"
+		`{"title":"derived","repos":["o/lib"]}` + "\n" +
+		`{"title":"typed as the checkout","repos":["o/lib"],"assignee_repo":"me/here"}` + "\n"
 	got, stderr = add(batch, "--batch", "-")
-	if len(got) != 2 || got[0].AssigneeRepo != "o/lib" || got[1].AssigneeRepo != "me/here" {
-		t.Errorf("add --batch = %+v, want o/lib by the line and me/here derived", got)
+	if len(got) != 3 || got[0].AssigneeRepo != "o/lib" || got[1].AssigneeRepo != "me/here" || got[2].AssigneeRepo != "me/here" {
+		t.Errorf("add --batch = %+v, want o/lib by the line, me/here derived, me/here typed", got)
 	}
 	if !strings.Contains(stderr, "note: 1 task(s) "+note) {
 		t.Errorf("--batch: the note counts the one derived line:\n%s", stderr)
@@ -113,8 +123,8 @@ func TestCLIAddAssigneeRepoRefusesAnEmptyOrUnknownValue(t *testing.T) {
 		t.Errorf("a batch line with an empty assignee_repo = %v, want exit 2 naming the field", fe)
 	}
 	fe, _ = runErr(t, "add", "x", "--assignee-repo", "nowhere")
-	if exitOf(fe) != 2 {
-		t.Errorf("add --assignee-repo nowhere = %v, want exit 2 (a short name that names no repo)", fe)
+	if exitOf(fe) != 2 || fe.Kind != core.KindRepoUnknown {
+		t.Errorf("add --assignee-repo nowhere = %v, want exit 2 with kind %s, as set gives", fe, core.KindRepoUnknown)
 	}
 	if out := mustRun(t, "ls", "--all-repos"); !strings.Contains(out, "(no tasks)") {
 		t.Errorf("a refused add wrote a task:\n%s", out)

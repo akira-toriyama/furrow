@@ -45,8 +45,8 @@ func newAddCmd() *cobra.Command {
 			"— and create them all in a single write with per-task fields: title (required),\n" +
 			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
 			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, due,\n" +
-			"repeat, follows (the epic whose day the due follows) and key. An unknown field is exit 2 with the\n" +
-			"vocabulary in candidates. The shared flags are the\n" +
+			"repeat, follows (the epic whose day the due follows) and key. An unknown field\n" +
+			"is exit 2 with the vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
 			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is\n" +
 			"a string (an unticked item) or the shard's own item object\n" +
@@ -74,7 +74,6 @@ func newAddCmd() *cobra.Command {
 			"files a wish for another repo to act on, in that repo's `next` and not\n" +
 			"in this one's. `furrow set <id> --clear-assignee-repo` removes an\n" +
 			"assignee repo afterwards.\n\n" +
-
 			"--body is the markdown ITSELF (`-` reads stdin); --body-file <path> reads\n" +
 			"it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
 			"existing file is exit 2 with the spellings that work in candidates —\n" +
@@ -108,7 +107,7 @@ func newAddCmd() *cobra.Command {
 		Example: "  furrow add \"Wire up the config loader\"\n" +
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
-			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib   # filed here, for owner/lib to work\n" +
+			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib   # owner/lib works it\n" +
 			"  furrow add \"Check the nightly run landed\" --lane waiting --due 2026-08-04T10:30\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
 			"  git grep -l TODO | furrow add --stdin -l chore   # one task per line\n" +

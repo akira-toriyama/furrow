@@ -59,15 +59,29 @@ func TestAddNamesTheAssigneeRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("a short name that names no repo is refused and nothing is written", func(t *testing.T) {
+	t.Run("a name that names no repo, or two, is refused as set refuses it", func(t *testing.T) {
 		a := newHere()
-		_, err := a.Add("z", AddOpts{AssigneeRepo: "nowhere"})
+		mustAdd(t, a, "known", AddOpts{Repos: []string{"o/lib"}})
+		// The task's own repos join the candidates once each, in order — the
+		// list `set --assignee-repo nowhere` gives on the same board.
+		_, err := a.Add("z", AddOpts{Repos: []string{"o/lib"}, AssigneeRepo: "nowhere"})
 		var fe *core.Error
-		if !errors.As(err, &fe) || fe.Code != core.CodeValidation {
-			t.Fatalf("add --assignee-repo nowhere = %v, want a validation refusal", err)
+		if !errors.As(err, &fe) || fe.Kind != core.KindRepoUnknown {
+			t.Fatalf("add --assignee-repo nowhere = %v, want kind %s", err, core.KindRepoUnknown)
 		}
-		if all, _ := a.List(QueryOpts{}); len(all) != 0 {
-			t.Errorf("a refused add wrote %v", idsOf(all))
+		if want := []string{"me/here", "o/lib"}; !slices.Equal(fe.Candidates, want) {
+			t.Errorf("candidates = %v, want %v (sorted, each repo once)", fe.Candidates, want)
+		}
+		// A short name the board and the task's own -r both answer to.
+		_, err = a.Add("z", AddOpts{Repos: []string{"p/lib"}, AssigneeRepo: "lib"})
+		if !errors.As(err, &fe) || fe.Kind != core.KindRepoAmbiguous {
+			t.Fatalf("add -r p/lib --assignee-repo lib = %v, want kind %s", err, core.KindRepoAmbiguous)
+		}
+		if want := []string{"o/lib", "p/lib"}; !slices.Equal(fe.Candidates, want) {
+			t.Errorf("candidates = %v, want %v", fe.Candidates, want)
+		}
+		if all, _ := a.List(QueryOpts{}); len(all) != 1 {
+			t.Errorf("a refused add wrote a task: %v", idsOf(all))
 		}
 	})
 
