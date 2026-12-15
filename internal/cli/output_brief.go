@@ -180,7 +180,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// row a session actually closes.
 	for _, it := range b.Next {
 		row := fmt.Sprintf("  ★ %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
-		fmt.Fprintln(out, withTags(row, repeatTag(&it.Task)))
+		fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), claimTag(&it.Task)))
 	}
 	// What the cap dropped, one row per lane under the picks: the ids stay
 	// off the header (a board with sixty actionable tasks would push it past
@@ -201,7 +201,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	for _, it := range b.Blocked {
 		// The tag sits before the ← edge, as it does on a tree node: the arrow
 		// terminates the row.
-		row := withTags(fmt.Sprintf("  · %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title), repeatTag(&it.Task))
+		row := withTags(fmt.Sprintf("  · %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title), repeatTag(&it.Task), claimTag(&it.Task))
 		fmt.Fprintf(out, "%s  ← %s\n", row, strings.Join(it.BlockedBy, ", "))
 	}
 	// The same split as sync's nudge (revisitLine): the task counts on the
@@ -290,11 +290,11 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 		fmt.Fprintf(out, "due (%d%s):\n", b.Due.Total(), scopeNote)
 		for _, it := range b.Due.Overdue {
 			row := fmt.Sprintf("  ! %s  %-*s %s  (overdue %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
-			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
+			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), claimTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 		for _, it := range b.Due.Today {
 			row := fmt.Sprintf("  · %s  %-*s %s  (today %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
-			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
+			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), claimTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 	}
 }
@@ -325,7 +325,7 @@ func printBriefDelegated(b *app.BriefData, wLane int) {
 			box = strings.TrimSpace("box " + it.Task.Epic + " " + it.EpicTitle)
 		}
 		row := fmt.Sprintf("  %s %s  %-*s %s", glyph, it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
-		fmt.Fprintln(out, withTags(row, belongs, box, repeatTag(&it.Task)))
+		fmt.Fprintln(out, withTags(row, belongs, box, repeatTag(&it.Task), claimTag(&it.Task)))
 	}
 }
 

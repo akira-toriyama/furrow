@@ -20,7 +20,7 @@ import (
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
-	"lane", "epic", "follows", "label", "repo", "assignee-repo", "id", "title", "body",
+	"lane", "epic", "follows", "label", "repo", "assignee-repo", "claim", "id", "title", "body",
 	"value", "effort", "priority", "roi",
 	"created", "updated", "closed", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
@@ -28,7 +28,7 @@ var qualifierVocab = []string{
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "assignee-repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
+	"label", "repo", "assignee-repo", "claim", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
@@ -776,6 +776,10 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// A named worker, delegated or not (is:delegated is the
 				// narrower one: an assignee outside the task's own repos).
 				return t.AssigneeRepo != ""
+			case "claim":
+				// Held NOW: the index was settled when it was loaded, so a
+				// claim that ran out, or one on a closed task, is not here.
+				return t.Claim != nil
 			case "body":
 				// Non-whitespace body content. Note `add` seeds every body with
 				// a heading, so no:body means a body someone deliberately
@@ -882,6 +886,12 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 			resolved = append(resolved, r)
 		}
 		return neg(func(t *core.Task) bool { return anyRepoMatch(t.Repos, resolved) }), nil
+
+	case "claim":
+		// The tasks a name holds now. The name is compared as written — furrow
+		// reads nothing into it, so there is no folding and no short form.
+		vals := valTexts(term.Values)
+		return neg(func(t *core.Task) bool { return t.Claim != nil && slices.Contains(vals, t.Claim.By) }), nil
 
 	case "assignee-repo":
 		// The repo that works the task, resolved exactly as repo: is (and so

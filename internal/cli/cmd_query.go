@@ -57,7 +57,9 @@ func newLsCmd() *cobra.Command {
 			"--json/--ndjson add actionable and blocked_by to each row. A dated row\n" +
 			"carries `due <when>` (or `overdue …`) in its title cell, and a repeating\n" +
 			"row a bare `repeats` beside it — every human view that renders a task as a\n" +
-			"task carries that tag, since closing such a row writes another task.\n\n" +
+			"task carries that tag, since closing such a row writes another task. A row\n" +
+			"somebody holds carries `claimed by <name>` the same way (`furrow claim\n" +
+			"--help`).\n\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s\n" +
 			"order: the active epic first, then pinned open epics, then open epics by\n" +
 			"id, then closed ones, then the unfiled group — or that one epic's group\n" +
