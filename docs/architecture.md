@@ -518,7 +518,9 @@ the resolution, split to honour the purity rule:
   precedence](../README.md#discovery-precedence).
 
 **Scope vs store.** A `[[board]]` injects a scope repo like a pointer does;
-`auto_filter` decides whether reads filter by it (writes attach regardless).
+`auto_filter` decides whether reads filter by it (`add` reads it regardless:
+the repo a task belongs to, or with an explicit `-r` elsewhere its assignee
+repo).
 The board's own **`default_repo`** is the FALLBACK, applied only when discovery
 ran an arm that declares no scope at all (`FURROW_DIR`, a local `.furrow`) —
 the gate is the ARM, not an empty repo; `app.applyBoardScope`'s doc comment

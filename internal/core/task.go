@@ -64,9 +64,11 @@ import (
 //     prints the prose.
 //   - a task gains `assignee_repo` (omitempty): the one repo that works it,
 //     apart from the `repos` it belongs to. `set --assignee-repo` writes it,
-//     and `-q assignee-repo:` / `has:assignee-repo` / `is:delegated` read it.
-//     A binary that preserved the key would refuse those three query words,
-//     so a board could record who works a task and never be asked.
+//     and `-q assignee-repo:` / `has:assignee-repo` / `is:delegated` read it,
+//     as does the repo scope of `next`: a task with one is handed out in that
+//     repo's scope alone. A binary that preserved the key would refuse those
+//     three query words and hand the task out wherever it belongs, so a board
+//     could record who works a task and never be asked.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -415,9 +417,11 @@ type Task struct {
 	// then DELEGATED, see Delegated). 0..1 on purpose: it names THE worker, and
 	// a set of them would hand one task to several checkouts at once. Naming
 	// one of Repos is legal — it narrows a task that belongs to several repos
-	// to the one that works it — and is not a delegation. What reads it is the
-	// query (`assignee-repo:`, `has:assignee-repo`, `is:delegated`); no read's
-	// repo scope does.
+	// to the one that works it — and is not a delegation. What reads it: the
+	// query (`assignee-repo:`, `has:assignee-repo`, `is:delegated`), and the
+	// repo scope of `next` and of brief's next-shaped bands, which asks who
+	// works a task — one with an assignee repo is handed out in that repo's
+	// scope alone. Every other read's repo scope keeps asking Repos.
 	AssigneeRepo string `json:"assignee_repo,omitempty"`
 
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the

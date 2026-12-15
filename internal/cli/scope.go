@@ -111,10 +111,11 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		if where == "" {
 			where = "this board"
 		}
-		// A pinned channel can populate the result even with nothing active, so
-		// the wording must not call a non-empty listing "empty".
+		// A pinned channel or a task assigned to the repo can populate the
+		// result even with nothing active, so the wording must not call a
+		// non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: no active epic for %s — these are the PINNED epic(s)' tasks only (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s — these are only the PINNED epic(s)' tasks and the tasks assigned to the repo (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
 		} else {
 			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%d actionable in other epic(s) hidden) — pick one with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
 		}

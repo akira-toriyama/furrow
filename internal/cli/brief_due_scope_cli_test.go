@@ -112,8 +112,8 @@ func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	theirs := addTask(t, "theirs, in b's ACTIVE box", "--lane", "ready", "-r", "o/b", "-e", boxB, "--due", late)
 	draft := addTask(t, "a dated draft", "--lane", "ready", "--draft", "-e", boxA, "--due", today)
 	crossed := addTask(t, "this repo, b's box", "--lane", "ready", "-r", "o/a", "-e", boxB, "--due", today)
-	// Scoped only now: with a default_repo set first, add would union o/a into
-	// every task's repos.
+	// Scoped only now: with a default_repo set first, add would make o/a the
+	// assignee repo of every task filed for another repo.
 	mustRun(t, "config", "set", "default_repo", "o/a")
 
 	row := dueRow(t)

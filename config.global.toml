@@ -26,7 +26,8 @@ scopes = ["/path/to/the/tree/it/backs"]
 # Repo the board scopes to: "auto" = derive owner/repo from the enclosing
 # checkout (the git origin URL, worktree-aware; falls back to a ghq-style
 # .../github.com/<owner>/<repo> path; otherwise new tasks are drafts), "" = no
-# scope, or a literal "owner/repo". `furrow add` attaches it (`--draft` opts out).
+# scope, or a literal "owner/repo". `furrow add` attaches it unless `--draft` or
+# `-r` says otherwise (`furrow add --help`).
 repo = "auto"
 # Auto-filter reads by the board repo; false shows the whole
 # board while `add` still attaches the repo.

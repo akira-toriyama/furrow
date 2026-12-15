@@ -229,7 +229,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 }
 
 // A bare Add on a board with exactly ONE active epic files the task under it —
-// the epic mirror of withBoardRepo's union (t-mzek: plain captures used to land
+// the epic mirror of placeAdd's scope repo (t-mzek: plain captures used to land
 // unfiled, each one a fresh epic-required lint error the pre-push gate then
 // rejects). Zero or two actives, an explicit -e, and an explicit "unfiled"
 // (NoEpic, the CLI's `--unfiled`) all inherit nothing.

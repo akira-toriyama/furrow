@@ -119,6 +119,8 @@ func idsOf[T any](xs []T) []string {
 			out[i] = v.ID
 		case ListItem:
 			out[i] = v.Task.ID
+		case DelegatedItem:
+			out[i] = v.Task.ID
 		case ShowItem:
 			out[i] = v.Task.ID
 		case TreeGroup:
