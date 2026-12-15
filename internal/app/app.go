@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -108,6 +109,13 @@ type App struct {
 	// even before its first task exists.
 	BoardRepos []string
 
+	// As is the name this process writes under: the value of EnvAs, "" when
+	// unset. `claim` and `release` require it (claimName), a write to a task
+	// another name holds is told so by comparing against it
+	// (noteForeignClaims), and `sync` signs its commit with it. furrow reads
+	// nothing into it.
+	As string
+
 	// Source records how the store was discovered — one of the Source* constants.
 	// `furrow board` surfaces it so an agent sees why this store/scope is active,
 	// and it is what the LAYOUT axis is derived from (see layoutOf): SourceLocal
@@ -153,6 +161,11 @@ type App struct {
 	// boardLock is the board lock while this process holds it (LockBoard);
 	// nil otherwise.
 	boardLock *dirlock.Lock
+
+	// claimNoted is the set of task ids this process already told its caller
+	// are held by someone else (noteForeignClaims): one line per task, however
+	// many times the index is saved.
+	claimNoted map[string]bool
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with
@@ -212,6 +225,7 @@ func Open(startDir string) (*App, error) {
 	a.AutoCommit = res.AutoCommit
 	a.ScopeWarnings = res.ScopeWarn
 	a.Source = res.Source
+	a.As = os.Getenv(EnvAs)
 	if res.DefaultRepo != "" {
 		a.BoardRepos = []string{res.DefaultRepo}
 	}
@@ -233,7 +247,8 @@ func NewWithStore(st Store, cfg *config.Config, clk core.Clock) *App {
 }
 
 // load reads the index and canonicalizes it, so every read path sees tasks in
-// the same lane->priority->id order regardless of any hand-edit. The FIRST
+// the same lane->priority->id order regardless of any hand-edit, and settles
+// its claims, so a task's Claim is the one that holds now. The FIRST
 // load in this App's life is also kept as a copy (preWrite): it is the board
 // as it stood before any write this process makes, which NewLintErrors
 // compares against — taken here, every write reads the board once, where
@@ -244,6 +259,7 @@ func (a *App) load() (*core.Index, error) {
 		return nil, err
 	}
 	core.Canonicalize(idx, a.Cfg.Lanes)
+	a.settleClaims(idx)
 	if a.preWrite == nil {
 		a.preWrite = core.CloneIndex(idx)
 	}

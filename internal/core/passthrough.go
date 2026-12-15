@@ -294,6 +294,20 @@ func rawString(raw json.RawMessage) (s string, ok bool) {
 	return s, true
 }
 
+// rawClaim decodes one raw value as a task's `claim`. held is false for an
+// absent key or a null — nobody holds the task on that side — and ok is false
+// for a value that is neither that nor a claim with a holder and a deadline.
+// The one claim decoder for shard values, used by the merge (merge.go).
+func rawClaim(raw json.RawMessage) (c Claim, held, ok bool) {
+	if raw == nil || strings.TrimSpace(string(raw)) == "null" {
+		return Claim{}, false, true
+	}
+	if err := json.Unmarshal(raw, &c); err != nil || c.By == "" || c.Until.IsZero() {
+		return Claim{}, false, false
+	}
+	return c, true, true
+}
+
 // extraKeys names the unknown keys a record arrived with, sorted; nil when there
 // are none. There is deliberately no way INTO an extras map other than
 // unmarshalling a shard — furrow must never be able to invent an unknown key —

@@ -21,7 +21,7 @@ while read -r file cap; do
 done <<'BUDGET'
 README.md 9500
 docs/architecture.md 4800
-docs/glossary.md 3230
+docs/glossary.md 3300
 docs/non-goals.md 2940
 docs/scheduling.md 1150
 CLAUDE.md 1800

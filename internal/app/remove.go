@@ -419,6 +419,9 @@ func (a *App) unlinkBodies(links []LinkRef, re *regexp.Regexp, targetSet map[str
 			return err
 		}
 	}
+	// These bodies change after the index was saved: a held task among them
+	// has not been told yet.
+	a.noteForeignClaims(nil)
 	return nil
 }
 

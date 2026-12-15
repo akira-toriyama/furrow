@@ -84,13 +84,19 @@ func classifyIncomingEdit(before, after *core.Task) (kind, from, to string) {
 // git or parse failure drops the entry (or the whole list) rather than failing
 // the sync. Task shards only: an epic's inbound activation already surfaces as
 // brief's epic header, and the body prose has no machine-classifiable diff.
-func (a *App) incomingChanges(ctx context.Context, r *gitrepo.Repo, spec, base string) []IncomingChange {
+//
+// The second result is the claims the pull REPLACED: a task this checkout
+// held under one name before the pull and that carries another name's claim
+// after it. That is how the loser of a claim merge hears when the merge ran
+// on the other machine (the winner synced second): its own sync has nothing
+// to merge, only a shard to take.
+func (a *App) incomingChanges(ctx context.Context, r *gitrepo.Repo, spec, base string) ([]IncomingChange, []ClaimMerge) {
 	if base == "" {
-		return nil
+		return nil, nil
 	}
 	head := r.Head(ctx)
 	if head == "" || head == base {
-		return nil
+		return nil, nil
 	}
 	prefix := specJoin(spec, "tasks/")
 	archivedPath := func(name string) string { return specJoin(spec, "archive/tasks/"+name) }
@@ -106,6 +112,8 @@ func (a *App) incomingChanges(ctx context.Context, r *gitrepo.Repo, spec, base s
 		return t
 	}
 	var out []IncomingChange
+	var replaced []ClaimMerge
+	now := a.Clock.Now()
 	for _, fc := range r.ChangedFiles(ctx, base, head, prefix) {
 		name, ok := strings.CutPrefix(fc.Path, prefix)
 		if !ok || !strings.HasSuffix(name, ".json") || strings.Contains(name, "/") {
@@ -138,10 +146,13 @@ func (a *App) incomingChanges(ctx context.Context, r *gitrepo.Repo, spec, base s
 			}
 			ch.Title = after.Title
 			ch.Kind, ch.From, ch.To = classifyIncomingEdit(before, after)
+			if was, is := before.Claim, after.Claim; was.Holds(now, !a.Cfg.IsTerminal(before.Lane)) && is != nil && is.By != was.By {
+				replaced = append(replaced, ClaimMerge{ID: ch.ID, Claim: *is, Lost: was})
+			}
 		default:
 			continue
 		}
 		out = append(out, ch)
 	}
-	return out
+	return out, replaced
 }

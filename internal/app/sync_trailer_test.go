@@ -10,7 +10,7 @@ import (
 )
 
 func TestSyncTrailerShape(t *testing.T) {
-	tr := syncTrailer(context.Background(), "/tmp/some board")
+	tr := syncTrailer(context.Background(), "", "/tmp/some board")
 	if !strings.HasPrefix(tr, "Furrow-sync: ") {
 		t.Fatalf("trailer = %q, want the Furrow-sync: prefix", tr)
 	}
@@ -32,7 +32,7 @@ func TestSyncTrailerShape(t *testing.T) {
 	}
 
 	// A dirless call (defensive) drops the field instead of writing dir=.
-	if tr := syncTrailer(context.Background(), ""); strings.Contains(tr, "dir=") {
+	if tr := syncTrailer(context.Background(), "", ""); strings.Contains(tr, "dir=") {
 		t.Errorf("empty dir must be omitted, got %q", tr)
 	}
 }

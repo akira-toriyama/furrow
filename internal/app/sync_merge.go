@@ -60,33 +60,54 @@ type shardConflict struct {
 // to be a conflict (a hook refused the very first pick), it is what the caller
 // gets back, unchanged — the honest report is git's own.
 //
-// Returns the paths it merged (sorted, deduplicated across stops) and, when it
+// Returns the paths it merged (sorted, deduplicated across stops), the claims
+// this checkout wrote that the merge did not keep (in the order of those
+// paths; only when the rebase finished) and, when it
 // gave up, the paths it could not merge; err is a git failure that stopped the
 // rebase for a reason other than a conflict (a hook refusing the commit), or
 // the cancellation of ctx — either way the caller's cue to abort. On a nil err
 // with no unresolved paths the rebase has finished and the working tree is the
 // rebased board.
-func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, stop error) (merged []string, unresolved []shardConflict, err error) {
+func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, stop error) (merged []string, unresolved []shardConflict, claims []ClaimMerge, err error) {
 	seen := map[string]bool{}
+	// What the merge made of each claim this checkout wrote and did not keep
+	// (core.MergedClaim), by path. Local commits replay one at a time, so a
+	// path can come round again: the entry that names a lost claim is the one
+	// to report, over a later pick whose release met the same holder.
+	lost := map[string]*core.ClaimOutcome{}
+	defer func() {
+		if err != nil || len(unresolved) > 0 {
+			return
+		}
+		for _, p := range merged {
+			if oc := lost[p]; oc != nil {
+				claims = append(claims, ClaimMerge{
+					ID:    strings.TrimSuffix(filepath.Base(p), ".json"),
+					Claim: oc.Kept,
+					Lost:  oc.Lost,
+				})
+			}
+		}
+	}()
 	// Every git probe here fails open under a cancelled ctx (RebaseInProgress
 	// reads false, so the loop would end as if the rebase had finished), which
 	// would make a half-rebased board look done; name the cancellation
 	// instead, before each probe, so the caller aborts.
 	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+		return nil, nil, nil, ctx.Err()
 	}
 	for first := true; r.RebaseInProgress(ctx); first = false {
 		if ctx.Err() != nil {
-			return merged, nil, ctx.Err()
+			return merged, nil, nil, ctx.Err()
 		}
 		paths := r.ConflictedPaths(ctx)
 		if len(paths) == 0 {
 			if first {
-				return merged, nil, stop
+				return merged, nil, nil, stop
 			}
 			// Stopped on a later pick, but not on a conflict (a `break`/`edit`
 			// instruction, an interrupted continue): not ours to finish.
-			return merged, nil, core.Internalf("", "the rebase stopped without conflicted paths")
+			return merged, nil, nil, core.Internalf("", "the rebase stopped without conflicted paths")
 		}
 		type resolution struct {
 			path string
@@ -124,13 +145,18 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				continue
 			}
 			resolved = append(resolved, resolution{p, data})
+			if kind == core.ShardTask {
+				if oc := core.MergedClaim(base, theirs, data); oc != nil && (lost[p] == nil || oc.Lost != nil) {
+					lost[p] = oc
+				}
+			}
 		}
 		if len(unresolved) > 0 {
-			return merged, unresolved, nil
+			return merged, unresolved, nil, nil
 		}
 		for _, res := range resolved {
 			if err := fsstore.WriteFileAtomic(filepath.Join(r.Toplevel(), filepath.FromSlash(res.path)), res.data); err != nil {
-				return merged, nil, err
+				return merged, nil, nil, err
 			}
 			if !seen[res.path] {
 				seen[res.path] = true
@@ -138,7 +164,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			}
 		}
 		if err := r.Stage(ctx, paths...); err != nil {
-			return merged, nil, err
+			return merged, nil, nil, err
 		}
 		var step error
 		if r.IndexHasChanges(ctx) {
@@ -150,12 +176,12 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			// The next replayed commit conflicting is the loop's normal case;
 			// a stop with nothing conflicted is a failure to go on.
 			if !r.RebaseInProgress(ctx) || len(r.ConflictedPaths(ctx)) == 0 {
-				return merged, nil, step
+				return merged, nil, nil, step
 			}
 		}
 	}
 	sort.Strings(merged)
-	return merged, nil, nil
+	return merged, nil, nil, nil
 }
 
 // conflictPaths lists the unresolved conflicts' paths, sorted — the

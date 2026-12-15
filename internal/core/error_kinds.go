@@ -33,6 +33,8 @@ const (
 	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
 	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was read or written — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
+	KindClaimHeld             = "claim-held"              // `claim` on a task another name's claim holds; details.claim is that claim {by, until} (exit 2)
+	KindClaimUnnamed          = "claim-unnamed"           // `claim` or `release` ran with no usable name in FURROW_AS; details.env names the variable (exit 2)
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
 	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several boxes; candidates carries them
@@ -78,6 +80,8 @@ var errorKinds = map[string]bool{
 	KindApplyFailed:           true,
 	KindBoardBusy:             true,
 	KindBodyConflictMarker:    true,
+	KindClaimHeld:             true,
+	KindClaimUnnamed:          true,
 	KindDoctorUnhealthy:       true,
 	KindEpicActiveClash:       true,
 	KindEpicAmbiguous:         true,

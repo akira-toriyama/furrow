@@ -36,6 +36,7 @@ func sampleTask() *Task {
 		RepeatAnchor: tp(time.Date(2026, 7, 1, 14, 59, 59, 123_000_000, time.UTC)), // sub-second: must truncate
 		Follows:      "e-k3m9p",
 		AssigneeRepo: "akira-toriyama/projects",
+		Claim:        &Claim{By: "thread-7", Until: time.Date(2026, 6, 22, 1, 2, 3, 456_000_000, time.UTC)}, // sub-second: must truncate
 	}
 }
 
