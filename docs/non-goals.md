@@ -151,7 +151,7 @@ two-valued, since `epic done` stores no close-reason field either. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
 — is one we found no documented answer to: Jira, Linear, GitHub Issues and
 Azure Boards all carry the bit, and none of their docs said what it does to a
-blocked dependent when this was written (GitHub's re-read 2026-12); Asana's task is a single `completed` boolean, as
+blocked dependent when this was written (GitHub's docs were re-read in 2026-12); Asana's task is a single `completed` boolean, as
 this one is. Carrying it would cost a shard field, and with it a flag day for
 every pinned binary — or a `closed` stamp on a second lane, which an older
 binary (its config reader drops the key it does not know) would neither archive
@@ -183,8 +183,8 @@ built* below).
 ### No nested epics, no subtasks
 
 Epics do not nest and a task has no child task: the breakdown inside a task is
-its checklist, and anything bigger is its own task in the same epic. `-q` stops
-at a like ceiling ([README](../README.md#typed-query---q)).
+its checklist, and anything bigger is its own task in the same epic. `-q` has
+a ceiling of its own ([README](../README.md#typed-query---q)).
 
 ### No semantic search
 `search` and `epic search` match the term they are given, as a case-insensitive
