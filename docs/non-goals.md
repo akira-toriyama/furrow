@@ -54,7 +54,7 @@ API."
 
 The boundary, stated once: the two GitHub touchpoints that **do** exist are
 deliberately not API integrations. `furrow sync` is a **thin git wrapper**
-(git is the transport — see *No sync daemon* below), and the task-status
+(git is the transport — see *No sync daemon* below), and the task-lane
 GitHub Actions workflow is **PR-event → tracker-board reflection**: it runs
 `furrow apply` over the PR's own text to update the board *in the tracker repo it checks out*,
 calling no Issues/Projects API and mirroring no external state.
@@ -239,13 +239,13 @@ board older than the binary is **refused** (`schema-upgrade-required`; so is a
 read) rather than silently upgraded; only the explicit `furrow upgrade`
 moves the number. —
 *A board is shared by default: one clone, many machines, and — through each repo's
-pinned `sync-task-status.yml@vX.Y.Z` — many binaries that are deliberately NOT the
+pinned `sync-task-lane.yml@vX.Y.Z` — many binaries that are deliberately NOT the
 newest. Raising the layout is therefore a **flag day** for every one of them, and
 a flag day cannot be a side effect. It was one, once: on 2026-07-13 a routine
 `furrow sync` from an unreleased source build migrated the shared central board
 3 → 4 because `Save` stamped `meta.json` with the binary's version on every
 write, and every pinned release in the fleet lost the board within the hour
-(v0.6.1, every repo's pinned task-status CI, reported "task not found" for
+(v0.6.1, every repo's pinned footer CI, reported "task not found" for
 every id; v0.7.0 exited 3).
 "Helpfully" auto-migrating is exactly the convenience that broke it.* The
 ordering the tool cannot enforce (it cannot see other repos' pins) is stated by

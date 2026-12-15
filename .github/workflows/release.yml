@@ -105,7 +105,7 @@ jobs:
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
 
       # Build provenance: a free, keyless GitHub attestation binding each release
-      # artifact's digest to THIS workflow run (audit F10). sync-task-status.yml
+      # artifact's digest to THIS workflow run (audit F10). sync-task-lane.yml
       # verifies it with `gh attestation verify` after the sha256 check, so the
       # integrity chain no longer rests solely on the same release's checksums.txt.
       - name: Attest release artifacts

@@ -455,7 +455,7 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 
 // unionAttrProblems warns when a GIT-BACKED board lacks the union merge rule
 // for bodies (a board initialized before the scaffold existed): without it,
-// two EOF-adjacent body appends — the task-status marker × a local note, the
+// two EOF-adjacent body appends — the task-lane marker × a local note, the
 // commonest write collision on a shared board — textually conflict on every
 // pull --rebase, and sync hands a human a conflict that has no meaning. Only
 // the hot bodies/ rule is checked (the archive line matters less: archived
@@ -476,7 +476,7 @@ func unionAttrProblems(store string) []core.Problem {
 		}
 	}
 	return []core.Problem{{Severity: core.SevWarn, Code: "no-body-union-merge", ID: store,
-		Msg: "the board lacks `bodies/*.md merge=union` in .furrow/.gitattributes — concurrent body appends (a task-status marker × a local note) will conflict on every sync; add the line and commit it (`furrow init` scaffolds it on new boards)"}}
+		Msg: "the board lacks `bodies/*.md merge=union` in .furrow/.gitattributes — concurrent body appends (a task-lane marker × a local note) will conflict on every sync; add the line and commit it (`furrow init` scaffolds it on new boards)"}}
 }
 
 // scanShadows reports where discovery would NOT reach this board from inside

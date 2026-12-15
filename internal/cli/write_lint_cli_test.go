@@ -105,13 +105,13 @@ func TestWriteLintNoteSurvivesAFailedCommand(t *testing.T) {
 	first := addTask(t, "first", "--dep", blocker)
 	second := addTask(t, "second", "--dep", blocker)
 
-	_, se, code := runSplitIn(t, "SetStatus-task: "+first+" ready\nSetStatus-task: "+second+" ready\n", "apply", "--on", "merge")
+	_, se, code := runSplitIn(t, "SetLane-task: "+first+" ready\nSetLane-task: "+second+" ready\n", "apply", "--on", "merge")
 	if code != 0 || !strings.Contains(se, "raised lint error ready-blocked on "+first) || !strings.Contains(se, "raised lint error ready-blocked on "+second) {
 		t.Errorf("two writes in one command: both errors named (exit %d):\n%s", code, se)
 	}
 
 	third := addTask(t, "third", "--dep", blocker)
-	_, se, code = runSplitIn(t, "SetStatus-task: "+third+" ready\nSetStatus-task: t-nope0 ready\n", "apply", "--on", "merge")
+	_, se, code = runSplitIn(t, "SetLane-task: "+third+" ready\nSetLane-task: t-nope0 ready\n", "apply", "--on", "merge")
 	if code == 0 || !strings.Contains(se, "raised lint error ready-blocked on "+third) {
 		t.Errorf("a failed command whose first write landed must still name its error (exit %d):\n%s", code, se)
 	}

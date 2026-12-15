@@ -124,7 +124,7 @@ func retryTransient(once func() error, sleep func(time.Duration) error, pol retr
 // terminal and want a human. Folded into the generic "sync" id, as it was, a
 // caller could only tell "run me again" from "stop and fix me" by matching this
 // message — the one thing furrow's error contract tells callers never to do. So
-// sync-task-status.yml's publish step had no honest retry policy available: it
+// sync-task-lane.yml's publish step had no honest retry policy available: it
 // could retry terminal failures, or abandon a race it should ride out.
 //
 // A helper with injected push/pull (like retryTransient above) so the exhausted

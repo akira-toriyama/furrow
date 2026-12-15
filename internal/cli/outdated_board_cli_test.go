@@ -92,7 +92,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"move":      {{"", []string{"move", task, "ready"}}},
 		"set":       {{"", []string{"set", task, "--lane", "ready"}}},
 		"check":     {{"", []string{"check", task, "1"}}},
-		"apply":     {{"SetStatus-task: https://github.com/o/r/blob/main/.furrow/bodies/" + task + ".md done\n", []string{"apply", "--on", "merge", "--source", "o/r#1"}}},
+		"apply":     {{"SetLane-task: https://github.com/o/r/blob/main/.furrow/bodies/" + task + ".md done\n", []string{"apply", "--on", "merge", "--source", "o/r#1"}}},
 		"archive":   {{"", []string{"archive"}}},
 		"unarchive": {{"", []string{"unarchive", task}}},
 		"rm":        {{"", []string{"rm", task}}},

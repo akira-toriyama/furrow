@@ -8,7 +8,7 @@
 # check-readme-parity.sh).
 #
 # Three checks, pure text extraction (no git-tag or network dependency):
-#   1. sync-task-status.yml carries NO concrete `furrow-version` default. It
+#   1. sync-task-lane.yml carries NO concrete `furrow-version` default. It
 #      derives the binary version from the tag the caller pinned (job.workflow_ref);
 #      the hand-bumped default it replaced shipped v4.0.0 inside the v5.0.0 and
 #      v5.1.0 tags, and nothing compared it to the tag.
@@ -32,9 +32,9 @@ default_line="$(awk '
   /^      furrow-version:/ { f = 1; next }
   f && (/^      [^ ]/ || /^    [^ ]/) { exit }
   f && /^        default:/ { print; exit }
-' .github/workflows/sync-task-status.yml)"
+' .github/workflows/sync-task-lane.yml)"
 if [ "$default_line" != '        default: ""' ]; then
-  echo "✖ sync-task-status.yml's furrow-version default is not the empty string:" >&2
+  echo "✖ sync-task-lane.yml's furrow-version default is not the empty string:" >&2
   echo "  found: ${default_line:-<no default line in the furrow-version input>}" >&2
   echo >&2
   echo "The reusable derives its binary version from the tag the caller pinned" >&2
@@ -42,7 +42,7 @@ if [ "$default_line" != '        default: ""' ]; then
   echo "nothing bumps: keep it \"\" — the input is only an override for a non-tag pin." >&2
   exit 1
 fi
-echo "ok — sync-task-status.yml derives its version from the pinned tag (no literal default)"
+echo "ok — sync-task-lane.yml derives its version from the pinned tag (no literal default)"
 
 # flake.nix: the sole `version = "X";` assignment (`inherit version;` and the meta
 # homepage do not match this `= "…"` form). Capture the FULL quoted string so a
@@ -60,7 +60,7 @@ if [ -n "$tag" ]; then
     echo "  flake.nix version: $flake_ver" >&2
     echo >&2
     echo "release-prep was skipped: on main, bump flake.nix's version to ${tag#v} and" >&2
-    echo "README's sync-task-status.yml@ pin to $tag, then move the tag to that commit" >&2
+    echo "README's sync-task-lane.yml@ pin to $tag, then move the tag to that commit" >&2
     echo "and push it again. Nothing has been published." >&2
     exit 1
   fi

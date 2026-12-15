@@ -181,7 +181,7 @@ The layout version lives only in `meta.json`, never inside a shard, so a bump to
 
 That number is the **board's**, not the binary's — an **input** to every read and write, never an output. The gate has two sides, and the kind says which to fix:
 
-- **The board is newer than your furrow** → `schema-too-new`, exit 3. Update the binary (in CI: bump the `sync-task-status.yml@vX.Y.Z` pin).
+- **The board is newer than your furrow** → `schema-too-new`, exit 3. Update the binary (in CI: bump the `sync-task-lane.yml@vX.Y.Z` pin).
 - **The board is older than your furrow** → `schema-upgrade-required`, exit 2, on reads and writes alike: a furrow carries no reader for a layout it does not write, so a session learns at `furrow brief`. `furrow sync` still pulls and pushes (another machine's upgrade arrives that way), and `board`, `doctor` and `upgrade` answer.
 
 No ordinary command migrates a board. `furrow upgrade` is the one raiser, and a **flag day**: afterwards no older furrow can use the board — pinned CI included. furrow cannot see those pins, so you keep the order:
@@ -189,7 +189,7 @@ No ordinary command migrates a board. `furrow upgrade` is the one raiser, and a 
 ```sh
 furrow board                # schema:   vN (board) / vM (binary) — OUTDATED: nothing reads or writes it until `furrow upgrade`
 # 1. release a furrow that ships the new layout
-# 2. bump every caller's sync-task-status.yml@vX.Y.Z pin to it
+# 2. bump every caller's sync-task-lane.yml@vX.Y.Z pin to it
 furrow upgrade              # 3. preview: which stores change, and how many shards
 furrow upgrade --yes && furrow sync
 ```
@@ -264,7 +264,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the box you name) | `--activate`, `--note` |
 | `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
 | `epic rm <epic>` | Delete an epic outright — withdraw a box, never close one (preview unless --yes) | `--force`, `--yes` |
-| `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetStatus-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
+| `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
 | `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message` |
 | `archive [<id>...]` | Retire done tasks to .furrow/archive/ — by id, or the aged sweep (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
 | `unarchive <id>...` | Restore archived tasks to the hot board (archive's inverse) | — |
@@ -307,7 +307,7 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`set`** — the one command that edits a task's fields (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows), several in **one** all-or-nothing write over one id, several, or a `-q` selection that previews until `--yes`. One grammar: `--<field> <value>` and `--clear-<field>` for a single value, `--add-<field>` and `--rm-<field>` for a list, and an empty value is exit 2, never a clear. `--title` renames the task and its body's heading together; `--priority`, or `--before`/`--after <id>` beside a lane-mate, places it, and an exhausted gap respaces the lane in the same write, reported in `renumbered` without advancing the neighbours' `updated`; an out-of-range `--value`/`--effort` clamps to 1..5 **and is signaled** (`clamped`), so an explicit score is never silently rounded; a repo is a full `owner/repo` or a short name resolving to exactly one known repo (else exit 2 with `candidates`), and a task with no repos is a draft; `--add-dep`/`--rm-dep <id>` make the task wait on another or stop (the dep must exist, and an edge that closes a cycle is refused); `--due` is the snooze (on a repeating task it moves one occurrence, and an absolute date the series does not land on, or one past other occurrences, says so — a deadline that outlasts occurrences belongs on another task's due), `--due-shift` the reschedule of the dues tasks already carry, `--follows <epic>` makes a due follow a box's day, `--assignee-repo <repo>` names the one repo that works the task; `furrow set --help`.
 - **`check`** — zero-based indexes, the number `show` prints beside each row; marking done is an idempotent set, not a toggle (`--off` unchecks), beside `--add`/`--rm`/`--reword`; `furrow check --help`.
 - **`epic`** — the box's subcommands, each with its own `--help` as its contract (`furrow epic --help` lists them). At most one active box per repo, and `epic done` activates a box only when `--activate <epic>` names it. `epic done` **proposes** the **successor** declared by the box it closes (`epic set --successor <epic>`, the plan written ahead — one per box, a chain is a queue, walked past a closed box, refused on a standing one; `--splice` puts a box into an existing chain in the same write) and, for a freed slot no declaration covers, the previous active box; `furrow brief` names a closed box's proposed successor while nothing is active. `epic show` lists the members by dep **stage** (what can start now first) and prints the **waiting** state, and moving a box's day with `epic set --anchor` is the **reschedule** — every open follower's due shifts with it, previewed until `--yes` (no stored offset, no cascade: [docs/non-goals.md](docs/non-goals.md)). A task joins a box with `add -e` / `set -e` (`-e ''` unfiles); `epic add` only creates one.
-- **`apply`** — parses `SetStatus-task: <body-link> [<lane>]` directives from PR/commit text, the CI hook behind [auto status updates](#ci-auto-update-a-tracker-from-prs); validation is non-blocking (the valid directives apply, and a run with a failed one exits 1, `apply-failed`), and `--dry-run` is the local footer check before `gh pr create`. Contract: `furrow apply --help`.
+- **`apply`** — parses `SetLane-task: <body-link> [<lane>]` directives from PR/commit text, the CI hook behind [auto lane updates](#ci-auto-update-a-tracker-from-prs); validation is non-blocking (the valid directives apply, and a run with a failed one exits 1, `apply-failed`), a line shaped like a directive that is not one fails too, and `--dry-run` is the local footer check before `gh pr create`. Contract: `furrow apply --help`.
 - **`archive`** — retires done tasks into `archive/` (named ids, or an aged sweep under the board scope) and previews unless `--yes`; a done task a hot task still depends on is held, never archived. `unarchive` is the way back. Contract: `furrow archive --help`.
 - **`unarchive`** — restores archived tasks all-or-nothing, exactly as archived (finishing a move an interruption left on both sides keeps the board's copy); reopening stays `move`'s job. Contract: `furrow unarchive --help`.
 - **`rm`** — deletes tasks outright (git history is the only way back): the withdrawal of a filing, not a retirement. Previews unless `--yes`; a target something still points at is refused (kind `referenced`) unless `--force` severs the references; **`epic rm`** is the box twin. Contract: `furrow rm --help`.
@@ -326,23 +326,23 @@ furrow needs no MCP server and no plugin — the plain CLI **is** the agent inte
 
 ### CI: auto-update a tracker from PRs
 
-`furrow apply` turns a PR into a status update — the `Closes #N` idea, for a
+`furrow apply` turns a PR into a lane move — the `Closes #N` idea, for a
 furrow tracker. Add a footer to the PR body pointing at a task's body file:
 
 ```
-SetStatus-task: https://github.com/<owner>/<tracker>/blob/main/.furrow/bodies/<id>.md done
+SetLane-task: https://github.com/<owner>/<tracker>/blob/main/.furrow/bodies/<id>.md done
 ```
 
-The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). Several PRs may name one task and merge seconds apart: each is applied to the board as it then stands, so a terminal target among them is the task's lane whichever merges first. The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --text-file <pr-body>` validates every directive and writes nothing.
+The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). Several PRs may name one task and merge seconds apart: each is applied to the board as it then stands, so a terminal target among them is the task's lane whichever merges first. `SetLane-task` is the only keyword: a line that starts with another `Set…-task…:` word is not read, and fails the apply as an unknown id does. The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --text-file <pr-body>` validates every directive and writes nothing.
 
 The GitHub wiring **ships with furrow** as a reusable workflow,
-[`.github/workflows/sync-task-status.yml`](.github/workflows/sync-task-status.yml).
+[`.github/workflows/sync-task-lane.yml`](.github/workflows/sync-task-lane.yml).
 A code repo needs only a ~10-line caller, pinned to a **concrete furrow release
 tag** (never a moving ref):
 
 ```yaml
-# .github/workflows/task-status.yml
-name: task-status
+# .github/workflows/task-lane.yml
+name: task-lane
 on:
   pull_request:
     types: [opened, edited, reopened, ready_for_review, closed]
@@ -351,7 +351,7 @@ permissions:
   pull-requests: write
 jobs:
   sync:
-    uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@v10.3.0
+    uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@v10.3.0
     secrets:
       PROJECTS_WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
 ```
@@ -492,7 +492,7 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   `git am` that outlasts the backoff, or that begins while sync pulls, is
   `sync-busy` (exit 3) and is left as it stopped, a push race lost again is
   `sync-push-rejected`, an interrupted run is `sync-interrupted` — all
-  retryable, and `sync-task-status.yml` retries exactly those; a lock still
+  retryable, and `sync-task-lane.yml` retries exactly those; a lock still
   held past the budget is the terminal `sync-lock-stale`, naming the lock.
   furrow's own writes in the checkout take turns with the sync (it holds the
   board lock until its pull has rebased); a turn not reached in 30s is the
@@ -501,7 +501,7 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
   both sides set differently, a `closed` change on a repeating task,
   `meta.json`, or a shard one side deleted. The board is never left with
   markers and your local sync commit survives; `details.paths` and
-  `details.fields` name what needs a decision (`sync-task-status.yml` makes
+  `details.fields` name what needs a decision (`sync-task-lane.yml` makes
   it itself: it drops its commit and applies the PR's directives again on
   upstream's board, up to three rounds). No command sets `closed`, so
   for a task both sides closed the message prints the way out, runnable as it
@@ -592,7 +592,7 @@ A board outside the code repo (e.g. `~/furrow-boards/app/.furrow`) works the sam
 ### What a standalone board can't use
 
 - **`furrow sync`** refuses on a branch with no upstream (exit 2, kind `sync-no-upstream` — see [Sync failure modes](#sync-failure-modes)); backup here is `autocommit`, not sync.
-- **PR→status automation** (`furrow apply`, the `SetStatus-task:` footer, the reusable workflow): the footer points CI at a body-file **URL** a never-pushed board does not have, so status moves are manual.
+- **PR→lane automation** (`furrow apply`, the `SetLane-task:` footer, the reusable workflow): the footer points CI at a body-file **URL** a never-pushed board does not have, so lane moves are manual.
 
 ---
 

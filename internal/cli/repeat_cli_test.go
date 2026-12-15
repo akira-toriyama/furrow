@@ -439,7 +439,7 @@ func TestApplyDryRunSaysItWouldCreateTheNextOccurrence(t *testing.T) {
 	out, code := run(t, "add", "x", "--due", "2026-10-01", "--repeat", "monthly")
 	id := addedID(t, out, code)
 
-	out, code = runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
+	out, code = runIn(t, "SetLane-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
 	if code != 0 {
 		t.Fatalf("apply exit %d: %s", code, out)
 	}
@@ -470,7 +470,7 @@ func TestApplyDryRunPromisesNothingForARuleTheCloseRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, _ = runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
+	out, _ = runIn(t, "SetLane-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
 	if !strings.Contains(out, id) {
 		t.Fatalf("the dry run previewed nothing for %s:\n%s", id, out)
 	}
@@ -807,7 +807,7 @@ func TestApplyDryRunSaysWhenTheCloseWouldEndTheSeries(t *testing.T) {
 	}
 	last := repeatCreated(t, out)
 
-	out, code = runIn(t, "SetStatus-task: "+last+" done\n", "apply", "--on", "merge", "--dry-run")
+	out, code = runIn(t, "SetLane-task: "+last+" done\n", "apply", "--on", "merge", "--dry-run")
 	if code != 0 {
 		t.Fatalf("apply exit %d: %s", code, out)
 	}
@@ -819,7 +819,7 @@ func TestApplyDryRunSaysWhenTheCloseWouldEndTheSeries(t *testing.T) {
 	}
 
 	// --json says the same thing, in the shape a machine branches on.
-	out, code = runIn(t, "SetStatus-task: "+last+" done\n", "apply", "--on", "merge", "--dry-run", "--json")
+	out, code = runIn(t, "SetLane-task: "+last+" done\n", "apply", "--on", "merge", "--dry-run", "--json")
 	if code != 0 {
 		t.Fatalf("apply --json exit %d: %s", code, out)
 	}
@@ -837,7 +837,7 @@ func TestApplyDryRunSaysWhenTheCloseWouldEndTheSeries(t *testing.T) {
 	}
 
 	// And the real apply agrees with its own preview.
-	out, code = runIn(t, "SetStatus-task: "+last+" done\n", "apply", "--on", "merge")
+	out, code = runIn(t, "SetLane-task: "+last+" done\n", "apply", "--on", "merge")
 	if code != 0 {
 		t.Fatalf("apply exit %d: %s", code, out)
 	}

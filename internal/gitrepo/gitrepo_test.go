@@ -458,7 +458,7 @@ func TestPushCarriesHookStderrInDetails(t *testing.T) {
 // server refusing a compare-and-swap push because another client landed on the
 // same old tip — is worded `[remote rejected] … (incorrect old value provided)`,
 // with neither "[rejected]" nor "non-fast-forward" in it. It used to be a
-// terminal git-failed that sync-task-status.yml never retried (t-3t68).
+// terminal git-failed that sync-task-lane.yml never retried (t-3t68).
 func TestIsNonFastForwardWordings(t *testing.T) {
 	for _, tc := range []struct {
 		stderr string

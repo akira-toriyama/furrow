@@ -85,7 +85,7 @@ jobs:
             sh -n "$h"
           done
 
-      - name: release-pin guard (no version literal in sync-task-status.yml + vendorHash freshness)
+      - name: release-pin guard (no version literal in sync-task-lane.yml + vendorHash freshness)
         run: sh scripts/check-version-lockstep.sh
 
       # Release config/behavior invariants a plain grep of the configs can't make
@@ -108,7 +108,7 @@ jobs:
 
       # Every guard that interrogates the built binary — the four schema drift
       # diffs, both config-template diffs, README parity, the generated command
-      # table, the docs command-list/vocabulary guards, the sync-task-status
+      # table, the docs command-list/vocabulary guards, the sync-task-lane
       # Apply and publish steps, and the full CLI smoke —
       # lives in ONE shared script that scripts/check.sh runs verbatim. The two
       # lists were hand-copied twins before, and the copies had drifted: this

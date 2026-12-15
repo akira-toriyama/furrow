@@ -841,7 +841,7 @@ func canonicalPath(p string) string {
 }
 
 // gitAttributesTemplate is the .furrow/.gitattributes furrow init scaffolds.
-// Bodies are append-mostly prose: the task-status bot appends marker lines
+// Bodies are append-mostly prose: the task-lane bot appends marker lines
 // while a session appends notes, and two EOF-adjacent appends conflict on
 // every pull --rebase (t-44h4). git's built-in union merge driver keeps both
 // sides instead — a body never has a meaningful textual conflict to hand a
@@ -850,7 +850,7 @@ func canonicalPath(p string) string {
 // the SAME field differently is left as a conflict.
 const gitAttributesTemplate = `# machine-written by furrow init — see 'multi-machine sync' in the README.
 # Bodies are append-mostly prose; let git fold concurrent appends together
-# (the task-status marker × local note race) instead of conflicting.
+# (the task-lane marker × local note race) instead of conflicting.
 bodies/*.md merge=union
 archive/bodies/*.md merge=union
 `

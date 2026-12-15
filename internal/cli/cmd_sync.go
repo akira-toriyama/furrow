@@ -153,7 +153,7 @@ func newSyncCmd() *cobra.Command {
 			"  3. git push (one pull→push retry on non-fast-forward)\n\n" +
 			"A rebase stop on machine-written shards (tasks/ and epics/ *.json, hot or\n" +
 			"archived) that both sides wrote in DIFFERENT fields is merged field by field —\n" +
-			"the status bot's close and your checklist tick both land, `updated` and an\n" +
+			"the task-lane bot's close and your checklist tick both land, `updated` and an\n" +
 			"epic's `activated` take the later stamp, `closed` the first close, and a shard both\n" +
 			"sides created merges the same way (a field one side left null is unset there)\n" +
 			"— and the rebase continues; the shards are listed in merged_shards and one\n" +
