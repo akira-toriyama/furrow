@@ -125,107 +125,90 @@ func newSyncCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "sync",
 		Short: "Commit the board, pull --rebase, push (thin git wrapper)",
-		Long: "sync runs the shared-board ritual as one command, against the git\n" +
-			"repository enclosing the board:\n\n" +
+		Long: "sync runs the shared-board ritual as one command, against the git repository\n" +
+			"enclosing the board:\n" +
+			"\n" +
+			"  furrow sync                        # commit the board, pull --rebase, push\n" +
+			"  furrow sync --include-body <id>    # also commit that hand-edited body\n" +
+			"\n" +
 			"  1. auto-commit, scoped to the .furrow/ directory (other dirty files in the\n" +
-			"     repo are never swept in). Within .furrow/, machine-written files (the\n" +
-			"     tasks/ and epics/ *.json shards, meta.json, config.toml, the\n" +
-			"     board's .gitattributes / .gitignore, attach's bodies/assets/, and the\n" +
-			"     same under archive/, archived bodies included) are always committed;\n" +
-			"     a hand-edited bodies/<id>.md (a task's or an epic's)\n" +
-			"     is committed only when it is new or named with --include-body — a merely\n" +
-			"     modified body is left for its author (listed in pending_bodies) so a\n" +
-			"     co-located checkout never commits another operator's WIP — except a\n" +
-			"     body furrow ITSELF wrote (note / edit --body / a --note / apply):\n" +
-			"     the writing command journals the id per-checkout and a plain sync\n" +
-			"     publishes it as if named with --include-body. --all-bodies\n" +
-			"     restores the old sweep for a checkout you know is yours alone. A file\n" +
-			"     furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is\n" +
-			"     never committed and is disclosed in foreign_files + a stderr note.\n" +
-			"     The commit carries a \"Furrow-sync: host=… pid=… via=… as=… dir=…\"\n" +
-			"     trailer (via = the parent-process chain; as = " + app.EnvAs + ", present when\n" +
-			"     it names a writer), so a shared board's history says which execution\n" +
-			"     wrote it.\n" +
+			"     repo are never swept in)\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
-			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it). Between\n" +
-			"     the two, a read-only check: when this checkout and upstream each minted\n" +
-			"     a DIFFERENT occurrence from the same repeating task, sync stops here\n" +
-			"     (see below) — the rebase would publish both as open carriers of one\n" +
-			"     series, and with two closes in the same second nothing in it conflicts\n" +
-			"  3. git push (one pull→push retry on non-fast-forward)\n\n" +
-			"A rebase stop on machine-written shards (tasks/ and epics/ *.json, hot or\n" +
-			"archived) that both sides wrote in DIFFERENT fields is merged field by field —\n" +
-			"the task-lane bot's close and your checklist tick both land, `updated` and an\n" +
-			"epic's `activated` take the later stamp, `closed` the first close, and a shard both\n" +
-			"sides created merges the same way (a field one side left null is unset there)\n" +
-			"— and the rebase continues; the shards are listed in merged_shards and one\n" +
-			"\"merged:\" line. A task's `claim` both sides wrote merges too, by a rule\n" +
-			"that depends on the two claims alone: two names — the earlier `until`\n" +
-			"stays (the claim taken first, every claim running 24 hours); one name on\n" +
-			"both sides — its later `until`; a claim against a release — the claim\n" +
-			"stays. A claim write of THIS checkout that did not survive is listed in\n" +
-			"claims_lost and printed as one \"claim lost:\" or \"release lost:\" line by\n" +
-			"the sync that merged: the task is another name's, so work another one or\n" +
-			"`furrow release` it. When the other machine merged, this checkout's next\n" +
-			"sync reports a lost CLAIM the same way; a lost release it does not report\n" +
-			"— the claim stays, and the next read shows `claimed by <name>`. Any other\n" +
-			"conflict (a field both sides set differently, a\n" +
-			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
-			"shard) aborts the rebase automatically (the board is\n" +
-			"never left with conflict markers; your local sync commit survives) and the\n" +
-			"error envelope carries kind \"sync-conflict\" plus the paths that need a\n" +
-			"decision and, per shard refused over a field, those fields (details.fields):\n" +
-			"to take the other side's value, set it on this checkout with a furrow command\n" +
-			"(the message prints both values beside each field, upstream's and yours;\n" +
-			"`git show @{u}:<path>` in the board shows the whole shard) and re-run — the\n" +
-			"merge then keeps your other fields; to keep yours, take theirs that way, then\n" +
-			"set yours again and sync once more. The one exception is a REPEATING task\n" +
-			"BOTH sides closed (a task that does not repeat merges, as above): no\n" +
-			"command sets `closed`, so it is settled on upstream's side, and\n" +
-			"the message prints the steps with the real path and ids, runnable as they\n" +
-			"stand:\n" +
-			"`git -C <board> checkout @{u} -- <path>` — the WHOLE shard, so the message\n" +
-			"names the fields you changed on the task that go back to upstream's values;\n" +
-			"printed only when the two closes differ (two in one second agree) —\n" +
-			"then `furrow rm <ids> --yes` for every occurrence your own close minted (the\n" +
-			"whole chain; `furrow unarchive <ids>` first for any you archived), then\n" +
-			"`furrow sync`, then the work redone on the task that carries the series\n" +
-			"upstream. When each side minted its own occurrence, this is the stop of step\n" +
-			"2's check: the same kind \"sync-conflict\" (exit 3), BEFORE the rebase — no\n" +
-			"rebase in progress, nothing stashed, details.paths the forked task's shard,\n" +
-			"details.fields every field the two sides dispute on it (set those first, as\n" +
-			"above, unless the message takes the shard whole) — and a sync run with the\n" +
-			"steps half done stops there again instead of publishing both. The steps\n" +
-			"settle the FORK: a field disputed on another task is found only by the\n" +
-			"rebase, and stops the next sync with its own message. The check reads the\n" +
-			"`previous:` line furrow writes atop each minted body, since the two sides'\n" +
-			"merge base: it cannot see a chain cut by `rm --force`, an occurrence with no\n" +
-			"such line, or what a third clone pushes later (lint is the net behind it).\n" +
-			"With no merge base it does not run and the pull goes on as before; an\n" +
-			"occurrence shard upstream that does not decode still stops, the message\n" +
-			"naming that shard and no id. details.occurrences lists, per such task,\n" +
-			"what each side minted\n" +
-			"since the two diverged ({\"local\": [...], \"upstream\": [...]}; omitted when\n" +
-			"the histories cannot be read, and the message then names no id). sync never\n" +
-			"removes an occurrence itself: it may hold edits and notes no shard shows. A\n" +
-			"`closed` refused with a stamp on one side only (a close against a reopen, or\n" +
-			"against a newly bound rule) is not this case. A co-writer's\n" +
-			"fetch racing a ref/index lock during the pull is waited out with a bounded\n" +
-			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
-			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
-			"\"sync-lock-stale\"; a pre-flight\n" +
-			"foreign rebase or git am that stays stuck instead exits with the retryable kind\n" +
-			"\"sync-busy\", as does one that begins while sync pulls: sync settles or\n" +
-			"aborts only a rebase it started, and leaves another as it stopped). A\n" +
-			"co-writer that keeps winning the push race is the retryable\n" +
-			"\"sync-push-rejected\" (the board is untouched; re-running is the whole fix),\n" +
-			"and a Ctrl-C / SIGTERM mid-run is the retryable \"sync-interrupted\" (exit\n" +
-			"130 / 143; the pre-flight of the re-run waits out or reports what it left).\n" +
-			"A furrow write in this checkout and a sync take turns: sync holds the board\n" +
-			"lock from its pre-flight until its pull has rebased (not while it pushes), so\n" +
-			"a write never lands under the rebase, and a sync that cannot get its turn in\n" +
-			"30s is the retryable \"board-busy\" with nothing committed.\n\n" +
+			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
+			"  3. git push (one pull→push retry on non-fast-forward)\n" +
+			"\n" +
+			"The paragraphs go in the order a session meets them: what the commit takes,\n" +
+			"what sync prints, the failures a re-run settles, the refusals before anything\n" +
+			"is committed, your own dirty files — then what a pull that meets another\n" +
+			"writer's work does: the merge, a claim, a sync-conflict and the way out of it,\n" +
+			"and a repeating task closed on both sides.\n" +
+			"\n" +
+			"What the commit takes: within .furrow/, machine-written files (the tasks/ and\n" +
+			"epics/ *.json shards, meta.json, config.toml, the board's .gitattributes /\n" +
+			".gitignore, attach's bodies/assets/, and the same under archive/, archived\n" +
+			"bodies included) are always committed; a hand-edited bodies/<id>.md (a task's\n" +
+			"or an epic's) is committed only when it is new or named with --include-body —\n" +
+			"a merely modified body is left for its author (listed in pending_bodies) so a\n" +
+			"co-located checkout never commits another operator's WIP — except a body\n" +
+			"furrow ITSELF wrote (note / edit --body / a --note / apply): the writing\n" +
+			"command journals the id per-checkout and a plain sync publishes it as if named\n" +
+			"with --include-body. --all-bodies restores the old sweep for a checkout you\n" +
+			"know is yours alone. A file furrow does not own (an editor swap, a backup ~, a\n" +
+			"stray .tmp-*) is never committed and is disclosed in foreign_files + a stderr\n" +
+			"note. The commit carries a \"Furrow-sync: host=… pid=… via=… as=… dir=…\"\n" +
+			"trailer (via = the parent-process chain; as = FURROW_AS, present when it names\n" +
+			"a writer), so a shared board's history says which execution wrote it.\n" +
+			"\n" +
+			"What sync prints: the progress object {committed, pulled, pushed, conflict,\n" +
+			"complete, committed_bodies, pending_bodies, pending_stash, foreign_files,\n" +
+			"switches, incoming, merged_shards, claims_lost} goes to stdout even on\n" +
+			"failure; `complete` is true only for a sync that succeeded with no body or\n" +
+			"stash left pending (the stdout summary line names those counts), so neither a\n" +
+			"pushed-but-incomplete sync nor a failed one reads as fully published.\n" +
+			"`foreign_files` names the non-furrow files left uncommitted and `switches` the\n" +
+			"epics this sync publishes an activation of ({epic, title, at}, at = the epic's\n" +
+			"`activated` in RFC3339; the human line shows it in local time with the\n" +
+			"offset). `claims_lost` lists the claim writes of this checkout that did not\n" +
+			"survive the pull ({id, claim, lost}: `claim` {by, until} is the one the task\n" +
+			"keeps, `lost` the claim this checkout had written — absent when what it wrote\n" +
+			"was a release). `incoming` classifies the task changes the pull brought IN —\n" +
+			"the other machines' and CI's writes, from the pre-pull vs post-pull shard\n" +
+			"diff: created / closed / reopened / moved / refiled / archived / unarchived /\n" +
+			"removed / updated, with the old and new lane or epic on the moves — and prints\n" +
+			"as one \"incoming:\" line, so the CI that closed your in-progress task surfaces\n" +
+			"in the sync that pulled it, not on a later re-read.\n" +
+			"\n" +
+			"What rides along: after a successful sync it also reports a revisit summary\n" +
+			"(repo-scoped counts of the tasks gone stale, the members of an epic waiting\n" +
+			"its turn left out and counted beside it, `N more in epics waiting their turn`\n" +
+			"— `furrow revisit` lists them all; of epics with a signal, on an `epics:` line\n" +
+			"— `furrow revisit --epics` lists them) so freshly-pulled staleness surfaces in\n" +
+			"the loop; the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs\n" +
+			"share that contract: a lint ERROR count by code (a \"lint\" key / one terse\n" +
+			"line; detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
+			"epic activations this sync publishes — each epic whose `activated` the pushed\n" +
+			"commits moved (a \"switches\" key / one \"epic: activated …\" line each; none in\n" +
+			"the sync that publishes a `furrow upgrade`, whose conversion fills the field)\n" +
+			"— so a focus switch surfaces in the same session that made it.\n" +
+			"\n" +
+			"Failures a re-run settles: a co-writer that keeps winning the push race is the\n" +
+			"retryable \"sync-push-rejected\" (the board is untouched; re-running is the\n" +
+			"whole fix), and a Ctrl-C / SIGTERM mid-run is the retryable \"sync-interrupted\"\n" +
+			"(exit 130 / 143; the pre-flight of the re-run waits out or reports what it\n" +
+			"left). A furrow write in this checkout and a sync take turns: sync holds the\n" +
+			"board lock from its pre-flight until its pull has rebased (not while it\n" +
+			"pushes), so a write never lands under the rebase, and a sync that cannot get\n" +
+			"its turn in 30s is the retryable \"board-busy\" with nothing committed. A\n" +
+			"co-writer's fetch racing a ref/index lock during the pull is waited out with a\n" +
+			"bounded backoff; a live race clears in under a second, so a lock that persists\n" +
+			"is a likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
+			"\"sync-lock-stale\"; a pre-flight foreign rebase or git am that stays stuck\n" +
+			"instead exits with the retryable kind \"sync-busy\", as does one that begins\n" +
+			"while sync pulls: sync settles or aborts only a rebase it started, and leaves\n" +
+			"another as it stopped).\n" +
+			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
+			"\n" +
 			"  git-missing (exit 3)          git is not on PATH\n" +
 			"  no-git-repo (exit 2)          the board is not inside a git repository\n" +
 			"  sync-op-in-progress (exit 2)  a merge/cherry-pick/revert/bisect of yours is\n" +
@@ -241,49 +224,85 @@ func newSyncCmd() *cobra.Command {
 			"                                (the message names each command)\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
-			"                                board;\n" +
-			"                                candidates lists the modified bodies\n\n" +
+			"                                board; candidates lists the modified bodies\n" +
+			"\n" +
 			"Your OWN dirty files are autostashed for the rebase. If git cannot put them\n" +
-			"back (its re-apply conflicts with what was pulled), it keeps them in the stash,\n" +
-			"warns only on stderr, and exits 0 — so sync probes the stash itself and fails\n" +
-			"with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
+			"back (its re-apply conflicts with what was pulled), it keeps them in the\n" +
+			"stash, warns only on stderr, and exits 0 — so sync probes the stash itself and\n" +
+			"fails with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
 			"pending_stash until they are popped. The unmerged index that failure leaves\n" +
-			"behind is explained by a pre-flight (kind \"sync-unmerged\", exit 2), not relayed\n" +
-			"as git's opaque \"<path>: unmerged\". Relatedly, a body still carrying conflict\n" +
-			"markers is never auto-committed (kind \"body-conflict-marker\", exit 2): a commit\n" +
-			"cannot be un-published, and `furrow lint` flags any that got in already.\n\n" +
-			"The progress object {committed, pulled, pushed, conflict, complete,\n" +
-			"committed_bodies, pending_bodies, pending_stash, foreign_files, switches,\n" +
-			"incoming, merged_shards, claims_lost} goes to stdout even on failure; `complete` is true\n" +
-			"only for a sync that succeeded with no body or stash left pending (the\n" +
-			"stdout summary line names those counts), so neither a pushed-but-incomplete\n" +
-			"sync nor a failed one reads as fully published. `foreign_files` names the\n" +
-			"non-furrow files left uncommitted and `switches` the epics this sync\n" +
-			"publishes an activation of ({epic, title, at}, at = the epic's\n" +
-			"`activated` in RFC3339; the human line shows it in local time with the\n" +
-			"offset). `claims_lost` lists the claim writes of this checkout that did\n" +
-			"not survive the pull ({id, claim, lost}: `claim` {by, until} is the one\n" +
-			"the task keeps, `lost` the claim this checkout had written — absent when\n" +
-			"what it wrote was a release). `incoming` classifies the task changes the\n" +
-			"pull brought IN — the other machines' and CI's writes, from the pre-pull vs\n" +
-			"post-pull shard diff: created / closed / reopened / moved / refiled /\n" +
-			"archived / unarchived / removed / updated, with the old and new lane or epic on the moves\n" +
-			"— and prints as one \"incoming:\" line, so the CI that closed your in-progress\n" +
-			"task surfaces in the sync that pulled it, not on a later re-read. After a successful sync it also reports a\n" +
-			"revisit summary (repo-scoped counts of the tasks gone stale, the members\n" +
-			"of an epic waiting its turn left out and counted beside it, `N more in\n" +
-			"epics waiting their turn` — `furrow revisit` lists them all; of\n" +
-			"epics with a signal, on an `epics:` line — `furrow revisit --epics` lists them)\n" +
-			"so freshly-pulled staleness surfaces in the loop;\n" +
-			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
-			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +
-			"detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
-			"epic activations this sync publishes — each epic whose `activated` the\n" +
-			"pushed commits moved (a \"switches\" key / one \"epic: activated …\"\n" +
-			"line each; none in the sync that publishes a `furrow upgrade`, whose\n" +
-			"conversion fills the field) — so a focus switch surfaces in the same\n" +
-			"session that made it. It is a thin git wrapper — not a\n" +
-			"daemon or a sync server (see docs/non-goals.md).",
+			"behind is explained by a pre-flight (kind \"sync-unmerged\", exit 2), not\n" +
+			"relayed as git's opaque \"<path>: unmerged\". Relatedly, a body still carrying\n" +
+			"conflict markers is never auto-committed (kind \"body-conflict-marker\", exit\n" +
+			"2): a commit cannot be un-published, and `furrow lint` flags any that got in\n" +
+			"already.\n" +
+			"\n" +
+			"The merge: a rebase stop on machine-written shards (tasks/ and epics/ *.json,\n" +
+			"hot or archived) that both sides wrote in DIFFERENT fields is merged field by\n" +
+			"field — the task-lane bot's close and your checklist tick both land, `updated`\n" +
+			"and an epic's `activated` take the later stamp, `closed` the first close, and\n" +
+			"a shard both sides created merges the same way (a field one side left null is\n" +
+			"unset there) — and the rebase continues; the shards are listed in\n" +
+			"merged_shards and one \"merged:\" line.\n" +
+			"\n" +
+			"A claim: a task's `claim` both sides wrote merges too, by a rule that depends\n" +
+			"on the two claims alone: two names — the earlier `until` stays (the claim\n" +
+			"taken first, every claim running 24 hours); one name on both sides — its later\n" +
+			"`until`; a claim against a release — the claim stays. A claim write of THIS\n" +
+			"checkout that did not survive is listed in claims_lost and printed as one\n" +
+			"\"claim lost:\" or \"release lost:\" line by the sync that merged: the task is\n" +
+			"another name's, so work another one or `furrow release` it. When the other\n" +
+			"machine merged, this checkout's next sync reports a lost CLAIM the same way; a\n" +
+			"lost release it does not report — the claim stays, and the next read shows\n" +
+			"`claimed by <name>`.\n" +
+			"\n" +
+			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
+			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
+			"shard) aborts the rebase automatically (the board is never left with conflict\n" +
+			"markers; your local sync commit survives) and the error envelope carries kind\n" +
+			"\"sync-conflict\" plus the paths that need a decision and, per shard refused\n" +
+			"over a field, those fields (details.fields): to take the other side's value,\n" +
+			"set it on this checkout with a furrow command (the message prints both values\n" +
+			"beside each field, upstream's and yours; `git show @{u}:<path>` in the board\n" +
+			"shows the whole shard) and re-run — the merge then keeps your other fields; to\n" +
+			"keep yours, take theirs that way, then set yours again and sync once more.\n" +
+			"\n" +
+			"A repeating task BOTH sides closed is the one exception (a task that does not\n" +
+			"repeat merges, as above): no command sets `closed`, so it is settled on\n" +
+			"upstream's side, and the message prints the steps with the real path and ids,\n" +
+			"runnable as they stand: `git -C <board> checkout @{u} -- <path>` — the WHOLE\n" +
+			"shard, so the message names the fields you changed on the task that go back to\n" +
+			"upstream's values; printed only when the two closes differ (two in one second\n" +
+			"agree) — then `furrow rm <ids> --yes` for every occurrence your own close\n" +
+			"minted (the whole chain; `furrow unarchive <ids>` first for any you archived),\n" +
+			"then `furrow sync`, then the work redone on the task that carries the series\n" +
+			"upstream. A `closed` refused with a stamp on one side only (a close against a\n" +
+			"reopen, or against a newly bound rule) is not this case.\n" +
+			"\n" +
+			"Two occurrences of one series: between the fetch and the rebase of step 2 sync\n" +
+			"runs a read-only check: when this checkout and upstream each minted a\n" +
+			"DIFFERENT occurrence from the same repeating task, sync stops there — the\n" +
+			"rebase would publish both as open carriers of one series, and with two closes\n" +
+			"in the same second nothing in it conflicts. It is the same kind\n" +
+			"\"sync-conflict\" (exit 3), BEFORE the rebase — no rebase in progress, nothing\n" +
+			"stashed, details.paths the forked task's shard, details.fields every field the\n" +
+			"two sides dispute on it (set those first, as above, unless the message takes\n" +
+			"the shard whole) — and a sync run with the steps half done stops there again\n" +
+			"instead of publishing both. The steps settle the FORK: a field disputed on\n" +
+			"another task is found only by the rebase, and stops the next sync with its own\n" +
+			"message. The check reads the `previous:` line furrow writes atop each minted\n" +
+			"body, since the two sides' merge base: it cannot see a chain cut by\n" +
+			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +
+			"later (lint is the net behind it). With no merge base it does not run and the\n" +
+			"pull goes on as before; an occurrence shard upstream that does not decode\n" +
+			"still stops, the message naming that shard and no id. details.occurrences\n" +
+			"lists, per such task, what each side minted since the two diverged ({\"local\":\n" +
+			"[...], \"upstream\": [...]}; omitted when the histories cannot be read, and the\n" +
+			"message then names no id). sync never removes an occurrence itself: it may\n" +
+			"hold edits and notes no shard shows.\n" +
+			"\n" +
+			"It is a thin git wrapper — not a daemon or a sync server (see\n" +
+			"docs/non-goals.md).",
 		Example: "  furrow sync                   # commit shards + new bodies, pull --rebase, push\n" +
 			"  furrow sync -m \"triage inbox\"\n" +
 			"  furrow sync --include-body t-k3m9p   # also commit that task's edited body\n" +

@@ -26,7 +26,7 @@ func TestSetHelpNamesTheZoneABareDueIsReadIn(t *testing.T) {
 	if row.Due != "2026-03-02T07:00:00Z" {
 		t.Errorf("due = %q, want 16:00 JST stored as 07:00Z", row.Due)
 	}
-	if help, _ := run(t, "set", "--help"); !strings.Contains(help, "read in the board's [due].timezone") {
+	if help := flatHelp(t, "set"); !strings.Contains(help, "read in the board's [due].timezone") {
 		t.Errorf("set --help does not say which zone a bare --due is read in")
 	}
 }
@@ -47,7 +47,7 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	if !strings.Contains(row.Repeat, "INTERVAL=2") || !endOfLocalDay(t, row.RepeatAnchor, 2026, 3, 2) {
 		t.Errorf("repeat %q anchor %q, want the new rule bound to the existing due", row.Repeat, row.RepeatAnchor)
 	}
-	if help, _ := run(t, "set", "--help"); !strings.Contains(help, "--repeat alone re-anchors the rule to the due the task already carries") {
+	if help := flatHelp(t, "set"); !strings.Contains(help, "--repeat alone re-anchors the rule to the due the task already carries") {
 		t.Errorf("set --help does not say what --repeat alone does")
 	}
 }
@@ -81,7 +81,7 @@ func TestLsHelpSaysWhatTheDefaultLists(t *testing.T) {
 	if got := lanesOf("--all"); got != "done,icebox" {
 		t.Errorf("ls --all = %q, want the done row and the icebox row", got)
 	}
-	if help, _ := run(t, "ls", "--help"); !strings.Contains(help, "the parked lanes included") || !strings.Contains(help, "--all adds the closed tasks") {
+	if help := flatHelp(t, "ls"); !strings.Contains(help, "the parked lanes included") || !strings.Contains(help, "--all adds the closed tasks") {
 		t.Errorf("ls --help does not say what the default lists")
 	}
 }

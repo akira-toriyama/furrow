@@ -40,72 +40,88 @@ func newAddCmd() *cobra.Command {
 		Use:   "add <title>...",
 		Short: "Add a task (or many with --stdin / --batch)",
 		Long: "Add a task. The id is assigned automatically (frozen, never reused) and a\n" +
-			"bodies/<id>.md file is created, seeded with the title as a heading.\n\n" +
+			"bodies/<id>.md file is created, seeded with the title as a heading. It takes\n" +
+			"one title, a list of titles, or a file of task objects:\n" +
+			"\n" +
+			"  furrow add \"<title>\" --lane ready -e <epic>\n" +
+			"  furrow add --stdin -l chore              # one title per line, one write\n" +
+			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
+			"\n" +
+			"The paragraphs go in the order one add meets them — where the task belongs,\n" +
+			"its epic, its body, its estimates, its due and repeat — then the two bulk\n" +
+			"forms, --stdin and --batch.\n" +
+			"\n" +
+			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
+			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
+			"board repo it is a draft. -r names where it belongs INSTEAD: the board repo is\n" +
+			"not added to the repos -r names. A task filed for another repo this way is\n" +
+			"delegated to the board repo — `assignee_repo` is set to it, a stderr note says\n" +
+			"so — so a `next` scoped to this checkout's repo still lists what was filed\n" +
+			"here, whichever repo it belongs to. Name the board repo among the -r values\n" +
+			"and the task belongs to it too, with no assignee repo. --assignee-repo <repo>\n" +
+			"names the repo that works the task yourself (resolved as -r is; it need not be\n" +
+			"one of the task's repos) and replaces that derivation:\n" +
+			"`-r <repo> --assignee-repo <repo>` files a wish for another repo to act on, in\n" +
+			"that repo's `next` and not in this one's.\n" +
+			"`furrow set <id> --clear-assignee-repo` removes an assignee repo afterwards.\n" +
+			"\n" +
+			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the epics in\n" +
+			"candidates when the board has any). --unfiled creates the task in no epic,\n" +
+			"also where a bare add would inherit the scope's one active epic; an empty -e\n" +
+			"'' is exit 2, never that. Leaving a task unfiled is legal; a board that sets\n" +
+			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
+			"\n" +
+			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
+			"reads it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
+			"existing file is exit 2 with the spellings that work in candidates — never a\n" +
+			"task whose body is the path.\n" +
+			"\n" +
+			"Estimates: an out-of-range --value/--effort clamps to 1..5 with a stderr note.\n" +
+			"\n" +
+			"Due: --due promises the task for an instant: `2026-08-04` (that WHOLE day — it\n" +
+			"binds 23:59:59 in the board's calendar, so the day never starts out overdue),\n" +
+			"`2026-08-04T10:30`, an RFC3339 instant, or a signed offset such as `+1d`.\n" +
+			"\n" +
+			"Repeat: --repeat makes the task RECUR: a short spelling (daily, every <n>\n" +
+			"days, weekly, weekly on <days>, every <n> weeks on <days>, monthly, monthly on\n" +
+			"<day-of-month>, monthly on last, monthly on <nth> <weekday>, monthly on last\n" +
+			"<weekday>, every <n> months on <day-of-month>, yearly, every <n> years),\n" +
+			"optionally ending in `until <date>` or `for <n> times` (never both), or a raw\n" +
+			"RFC 5545 RRULE line — minus a DTSTART, which is exit 2 in either spelling: the\n" +
+			"series starts at --due, which --repeat therefore requires, and that first date\n" +
+			"becomes the immovable series anchor. The anchor need not land on the rule: an\n" +
+			"off-lattice one is a live occurrence OUTSIDE the series (`--due <a Friday>\n" +
+			"--repeat 'weekly on mon for 3 times'` is four tasks), and a stderr note names\n" +
+			"the rule's own first date. A day past 28 SKIPS the months that lack it\n" +
+			"(`monthly on last` always lands), as does a 5th weekday (`monthly on last fri`\n" +
+			"always lands), and February 29 skips the years that lack one; each says so at\n" +
+			"bind time, and --json carries the same messages in `repeat_warnings` beside\n" +
+			"the created task (absent when there are none). Only a close advances a series\n" +
+			"— see `furrow done --help`.\n" +
+			"\n" +
 			"With --stdin, read one title per line from stdin and create them all in a\n" +
-			"single write (blank lines skipped); the shared flags apply to every task.\n\n" +
-			"With --batch <file|->, read NDJSON — one JSON object per line, one task each\n" +
-			"— and create them all in a single write with per-task fields: title (required),\n" +
+			"single write (blank lines skipped); the shared flags apply to every task.\n" +
+			"\n" +
+			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
+			"and create them all in a single write with per-task fields: title (required),\n" +
 			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
 			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, due,\n" +
 			"repeat, follows (the epic whose day the due follows) and key. An unknown field\n" +
 			"is exit 2 with the vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
-			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is\n" +
-			"a string (an unticked item) or the shard's own item object\n" +
-			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
-			"back with them; a key the object does not have is exit 2, like an unknown\n" +
-			"field. `key` names the line INSIDE the batch only: a dep may cite another\n" +
-			"line's key instead of an id, and a [[key]] in a title, body, or checklist\n" +
-			"item becomes [[id]] once ids are minted — so an epic with a dependency\n" +
-			"graph is written in one file, in any order, with no id known in advance.\n" +
-			"Keys never reach the board; --json echoes each task's key beside it, which\n" +
-			"is how a caller learns the ids. A duplicate key, a key that is an existing\n" +
-			"id, a dep naming neither an id nor a key, or a dep cycle inside the batch\n" +
-			"is exit 2 and writes nothing.\n\n" +
-			"Where a task belongs: with no -r it belongs to the board repo (the repo of\n" +
-			"the checkout the add runs in; `furrow board` prints it as the scope), and\n" +
-			"with no board repo it is a draft. -r names where it belongs INSTEAD: the\n" +
-			"board repo is not added to the repos -r names. A task filed for another\n" +
-			"repo this way is delegated to the board repo — `assignee_repo` is set to\n" +
-			"it, a stderr note says so — so a `next` scoped to this checkout's repo\n" +
-			"still lists what was filed here, whichever repo it belongs to. Name\n" +
-			"the board repo among the -r values and the task belongs to it too, with\n" +
-			"no assignee repo. --assignee-repo <repo> names the repo that works the\n" +
-			"task yourself (resolved as -r is; it need not be one of the task's\n" +
-			"repos) and replaces that derivation: `-r <repo> --assignee-repo <repo>`\n" +
-			"files a wish for another repo to act on, in that repo's `next` and not\n" +
-			"in this one's. `furrow set <id> --clear-assignee-repo` removes an\n" +
-			"assignee repo afterwards.\n\n" +
-			"--body is the markdown ITSELF (`-` reads stdin); --body-file <path> reads\n" +
-			"it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
-			"existing file is exit 2 with the spellings that work in candidates —\n" +
-			"never a task whose body is the path.\n\n" +
-			"An out-of-range --value/--effort clamps to 1..5 with a stderr note. An\n" +
-			"-e/--epic miss is exit 2 (epic-not-found, with the epics in candidates\n" +
-			"when the board has any). --unfiled creates the task in no epic, also\n" +
-			"where a bare add would inherit the scope's one active epic; an empty\n" +
-			"-e '' is exit 2, never that. Leaving a task unfiled is legal; a board that\n" +
-			"sets [lint].epic_required gets lint's epic-required error for an open one.\n\n" +
-			"--due promises the task for an instant: `2026-08-04` (that WHOLE day — it\n" +
-			"binds 23:59:59 in the board's calendar, so the day never starts out\n" +
-			"overdue), `2026-08-04T10:30`, an RFC3339 instant, or a signed offset such\n" +
-			"as `+1d`. --repeat makes the task RECUR: a short spelling (daily, every <n>\n" +
-			"days, weekly, weekly on <days>, every <n> weeks on <days>, monthly, monthly\n" +
-			"on <day-of-month>, monthly on last, monthly on <nth> <weekday>, monthly on\n" +
-			"last <weekday>, every <n> months on <day-of-month>, yearly, every <n>\n" +
-			"years), optionally ending in `until <date>` or `for <n> times` (never\n" +
-			"both), or a raw RFC 5545 RRULE line — minus a DTSTART, which is exit 2 in\n" +
-			"either spelling: the series starts at --due, which --repeat therefore\n" +
-			"requires, and that first date becomes the immovable series anchor. The\n" +
-			"anchor need not land on the rule: an off-lattice one is a live occurrence\n" +
-			"OUTSIDE the series (`--due <a Friday> --repeat 'weekly on mon for 3 times'`\n" +
-			"is four tasks), and a stderr note names the rule's own first date. A day\n" +
-			"past 28 SKIPS the months that lack it (`monthly on last` always lands), as\n" +
-			"does a 5th weekday (`monthly on last fri` always lands), and February 29\n" +
-			"skips the years that lack one; each says so at bind time, and --json\n" +
-			"carries the same messages in `repeat_warnings` beside the created task\n" +
-			"(absent when there are none). Only a close advances a series — see\n" +
-			"`furrow done --help`.",
+			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is a\n" +
+			"string (an unticked item) or the shard's own item object {\"text\": \"...\",\n" +
+			"\"done\": true}, so a board exported with its ticks reads back with them; a key\n" +
+			"the object does not have is exit 2, like an unknown field.\n" +
+			"\n" +
+			"Keys in a batch: `key` names the line INSIDE the batch only: a dep may cite\n" +
+			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +
+			"checklist item becomes [[id]] once ids are minted — so an epic with a\n" +
+			"dependency graph is written in one file, in any order, with no id known in\n" +
+			"advance. Keys never reach the board; --json echoes each task's key beside it,\n" +
+			"which is how a caller learns the ids. A duplicate key, a key that is an\n" +
+			"existing id, a dep naming neither an id nor a key, or a dep cycle inside the\n" +
+			"batch is exit 2 and writes nothing.",
 		Example: "  furrow add \"Wire up the config loader\"\n" +
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +

@@ -34,12 +34,14 @@ func TestAddHelpEnumeratesEveryBatchField(t *testing.T) {
 	if add == nil {
 		t.Fatal("no top-level `add` command in the tree")
 	}
-	i := strings.Index(add.Long, opens)
-	j := strings.Index(add.Long, closes)
+	// Whitespace is folded first, so re-wrapping the help cannot split a marker.
+	long := strings.Join(strings.Fields(add.Long), " ")
+	i := strings.Index(long, opens)
+	j := strings.Index(long, closes)
 	if i < 0 || j <= i {
 		t.Fatalf("cannot locate the batch field enumeration in `add --help` between %q and %q — the markers moved, so this test is no longer reading the list it guards", opens, closes)
 	}
-	list := add.Long[i+len(opens) : j]
+	list := long[i+len(opens) : j]
 	for _, f := range batchFields {
 		if !regexp.MustCompile(`\b` + regexp.QuoteMeta(f) + `\b`).MatchString(list) {
 			t.Errorf("batch field %q is not named in the per-task field list in `add --help` (cmd_add.go)", f)

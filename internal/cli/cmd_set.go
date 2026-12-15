@@ -16,144 +16,173 @@ func newSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
 		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows)",
-		Long: "Edit a task's fields — `set` is the one command that does, and several\n" +
-			"edits ride a single write. The flags follow one grammar: a single-valued\n" +
-			"field is --<field> <value> and --clear-<field>, a list is --add-<field>\n" +
-			"and --rm-<field> (repeatable; adding a member already present or removing\n" +
-			"one already absent is a no-op), and an empty value is exit 2, never a\n" +
-			"clear. Rename the task (--title: the shard's title and the body's leading\n" +
+		Long: "Edit a task's fields — `set` is the one command that does, and several edits\n" +
+			"ride a single write. At least one change is required. It takes one id, several\n" +
+			"ids, or a -q selection:\n" +
+			"\n" +
+			"  furrow set <id> --lane ready --value 4 --add-label bug\n" +
+			"  furrow set <id> <id> --lane backlog      # the same edits to each, one write\n" +
+			"  furrow set -q '<query>' --add-label seen # a selection: previews until --yes\n" +
+			"\n" +
+			"The flags follow one grammar: a single-valued field is --<field> <value> and\n" +
+			"--clear-<field>, a list is --add-<field> and --rm-<field> (repeatable; adding\n" +
+			"a member already present or removing one already absent is a no-op), and an\n" +
+			"empty value is exit 2, never a clear.\n" +
+			"\n" +
+			"The fields come first, one paragraph each — read the one you are setting.\n" +
+			"After them: several ids, a -q selection and its preview.\n" +
+			"\n" +
+			"Lane (--lane): move the task to a lane. --note \"<text>\" beside it appends why\n" +
+			"to the body in the same write — `furrow move --note`'s contract, exit 2\n" +
+			"without --lane or when empty. An unknown lane is exit 2 with the configured\n" +
+			"lanes in candidates (like move/add).\n" +
+			"\n" +
+			"Title (--title): rename the task. The shard's title and the body's leading\n" +
 			"`# ` heading move together, so they never drift; a body with no leading\n" +
-			"heading is left untouched, and a title names ONE task), move a lane (--lane;\n" +
-			"--note \"<text>\" beside it appends why to the body in the same write —\n" +
-			"`furrow move --note`'s contract, exit 2 without --lane or when empty),\n" +
-			"position the task (--priority sets the sparse integer as given, lower =\n" +
-			"higher up, and a value another task in the lane already holds is disclosed\n" +
-			"in a stderr note; --before/--after slot it beside a task in the destination\n" +
-			"lane — so a cross-lane drop is lane + position in ONE write), set or clear\n" +
-			"the 1..5 value/effort estimates (an out-of-range score is clamped into\n" +
-			"1..5 and SIGNALED, so an explicit score is never silently rounded: a\n" +
-			"stderr note plus `clamped: [{field, requested, stored}]` in the --json\n" +
-			"envelope; the two derive ROI = value/effort, which `furrow show <id>` prints\n" +
-			"and `-q 'roi:>=2'` selects on, while `ls --sort value` orders by value\n" +
-			"alone), add/remove labels, attach/detach repos\n" +
-			"(--add-repo/--rm-repo — strict resolution: a full owner/repo, or a short name that must\n" +
-			"match exactly one known repo, else exit 2 with candidates; removing the last repo leaves a first-class\n" +
-			"DRAFT), add/remove refs (--add-ref/--rm-ref: a file:line or URL, stored\n" +
-			"verbatim and never checked for existence; refs keep the order they were\n" +
-			"given, so an add appends), add/remove dependencies (--add-dep/--rm-dep\n" +
-			"<id>: the task waits on each id added — it must name a task on the\n" +
-			"board, never the task itself, and never close a cycle, judged against\n" +
-			"the graph as the write grows it; the write is all-or-nothing. `furrow\n" +
-			"show <id>` reads the edges both ways, `deps` and `blocks`, and `furrow ls\n" +
-			"--all -q depends-on:<id>` lists the dependents as rows), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
-			"the same way; `repos` says where the change lands, this says which\n" +
-			"checkout carries it out. It may be a repo the task does not belong to —\n" +
-			"the task is then delegated, `-q is:delegated` — or one of its own, which\n" +
-			"narrows a task of several repos to the one that works it. One repo at\n" +
+			"heading is left untouched, and a title names ONE task.\n" +
+			"\n" +
+			"Position (--priority, --before, --after): --priority sets the sparse integer\n" +
+			"as given, lower = higher up, and a value another task in the lane already\n" +
+			"holds is disclosed in a stderr note; --before/--after slot the task beside a\n" +
+			"task in the destination lane — so a cross-lane drop is lane + position in ONE\n" +
+			"write. A relative target outside the destination lane is exit 2. A relative\n" +
+			"placement that has to respace the lane does so in the same write\n" +
+			"(all-or-nothing) and reports the neighbors' {id, from_priority, to_priority}\n" +
+			"moves in `renumbered`, with a stderr note naming the count; the respaced\n" +
+			"neighbors' `updated` stays put, since a respace is positional bookkeeping, not\n" +
+			"progress.\n" +
+			"\n" +
+			"Estimates (--value, --effort, --clear-value, --clear-effort): set or clear the\n" +
+			"1..5 value/effort estimates. An out-of-range score is clamped into 1..5 and\n" +
+			"SIGNALED, so an explicit score is never silently rounded: a stderr note plus\n" +
+			"`clamped: [{field, requested, stored}]` in the --json envelope. The two derive\n" +
+			"ROI = value/effort, which `furrow show <id>` prints and `-q 'roi:>=2'` selects\n" +
+			"on, while `ls --sort value` orders by value alone.\n" +
+			"\n" +
+			"Labels (--add-label, --rm-label): add/remove labels.\n" +
+			"\n" +
+			"Dependencies (--add-dep, --rm-dep <id>): the task waits on each id added — it\n" +
+			"must name a task on the board, never the task itself, and never close a cycle,\n" +
+			"judged against the graph as the write grows it; the write is all-or-nothing.\n" +
+			"`furrow show <id>` reads the edges both ways, `deps` and `blocks`, and\n" +
+			"`furrow ls --all -q depends-on:<id>` lists the dependents as rows.\n" +
+			"\n" +
+			"Epic (-e, --clear-epic): file the task under an epic; --clear-epic unfiles it.\n" +
+			"An unresolvable -e epic exits 2 with the known epics.\n" +
+			"\n" +
+			"Repos (--add-repo, --rm-repo): attach/detach repos. Strict resolution: a full\n" +
+			"owner/repo, or a short name that must match exactly one known repo, else exit\n" +
+			"2 with candidates; removing the last repo leaves a first-class DRAFT.\n" +
+			"\n" +
+			"Assignee repo (--assignee-repo, --clear-assignee-repo): name the one repo that\n" +
+			"WORKS the task, resolved the same way; `repos` says where the change lands,\n" +
+			"this says which checkout carries it out. It may be a repo the task does not\n" +
+			"belong to — the task is then delegated, `-q is:delegated` — or one of its own,\n" +
+			"which narrows a task of several repos to the one that works it. One repo at\n" +
 			"most; --clear-assignee-repo removes it, and `-q assignee-repo:<repo>` /\n" +
-			"`has:assignee-repo` select by it), and file the task under\n" +
-			"an epic (-e; --clear-epic unfiles it), and set or clear the due date (--due/--clear-due, where\n" +
-			"--due +1d is the snooze, measured from now, and a bare date or datetime is\n" +
-			"read in the board's [due].timezone — an RFC3339 instant carries its own\n" +
-			"zone, and `ls --json` prints stored dues as UTC instants; on a repeating\n" +
-			"task it moves THIS occurrence only — the series anchor never moves — and\n" +
-			"--clear-due there is exit 2; --due-shift +7d instead moves the due each\n" +
-			"task ALREADY carries by that offset — the reschedule, when the date the\n" +
-			"promises were derived from moved: every selected due keeps its distance\n" +
-			"to its neighbours, where one shared --due would flatten them onto a\n" +
-			"single instant. Units m/h/d/w: days and weeks are calendar days in the\n" +
-			"board's zone, so the wall clock survives a DST boundary (a clock the\n" +
-			"target day skips lands the gap's width later, never earlier; a bare\n" +
-			"date keeps its day); minutes\n" +
-			"and hours are exact. A task with no due is refused, every undated id\n" +
-			"named in details.undated and nothing written, and it never rides with\n" +
-			"--due/--clear-due; on a repeating task it, too, moves this occurrence\n" +
-			"only), and bind or drop a recurrence rule (--repeat <rule>: the\n" +
-			"spellings of `furrow add --help` — `weekly on mon,thu`, `monthly on last\n" +
-			"fri`, a raw RRULE line — with the same endings, `until <date>` or `for <n>\n" +
-			"times`;\n" +
-			"anchored to the due of the same write — so `--due <date> --repeat <rule>`\n" +
-			"in ONE write is how a series is re-anchored, --due alone never is, and\n" +
-			"--repeat alone re-anchors the rule to the due the task already carries;\n" +
-			"a rule is refused, exit 2, where the task's series would then run on two\n" +
-			"tasks — a close hands the rule to the occurrence it mints, so a series is\n" +
-			"a chain of `previous:` links with the rule on ONE open task of it: an open\n" +
-			"task already holding the rule above or below this one in its chain refuses\n" +
-			"the bind, and so do two tasks of one chain in one write. That refusal\n" +
-			"comes after the task's own (no due, a pointer, a rule its due cannot\n" +
-			"start), names the holder, and prints `furrow set <it> --repeat <rule>`\n" +
-			"when the rule can be bound from the holder's due. What the write does not\n" +
-			"see, lint's `repeat-fork` reports — on a lint run, never as a note on the\n" +
-			"write: two occurrences of one predecessor, and a chain that passes through\n" +
-			"the archive. Neither sees a chain `rm --force` cut (it de-links it), and\n" +
-			"both believe a hand-written `previous:` line;\n" +
-			"--clear-repeat), and mark the due as FOLLOWING an epic's day (--follows <epic>:\n" +
-			"the epic must already carry one, `furrow epic set --anchor YYYY-MM-DD`; when\n" +
-			"that day moves, this due moves with it by the same calendar-day delta —\n" +
-			"the reschedule, one command instead of a --due-shift per guess. The\n" +
-			"pointer needs a due (a task with none is refused, every undated id in\n" +
-			"details.undated, nothing written — promise one in the same write with\n" +
-			"--due) and never sits beside a repeat rule (a series follows its own\n" +
-			"repeat_anchor; details.repeating); --clear-due drops it with the due;\n" +
-			"--clear-follows drops it alone, the due stays. `show` prints the due as\n" +
-			"D-N against the epic's day; `-q follows:<epic>` / `has:follows` select the\n" +
+			"`has:assignee-repo` select by it.\n" +
+			"\n" +
+			"Refs (--add-ref, --rm-ref): a file:line or URL, stored verbatim and never\n" +
+			"checked for existence; refs keep the order they were given, so an add appends.\n" +
+			"\n" +
+			"Due (--due, --clear-due): set or clear the due date. --due +1d is the snooze,\n" +
+			"measured from now, and a bare date or datetime is read in the board's\n" +
+			"[due].timezone — an RFC3339 instant carries its own zone, and `ls --json`\n" +
+			"prints stored dues as UTC instants. On a repeating task --due moves THIS\n" +
+			"occurrence only — the series anchor never moves — and --clear-due there is\n" +
+			"exit 2. An empty --due '' is exit 2, never a silent clear (--clear-due is the\n" +
+			"clear). A `set` that wrote a due echoes it on the human line, in the board's\n" +
+			"calendar.\n" +
+			"\n" +
+			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
+			"offset — the reschedule, when the date the promises were derived from moved:\n" +
+			"every selected due keeps its distance to its neighbours, where one shared\n" +
+			"--due would flatten them onto a single instant. Units m/h/d/w: days and weeks\n" +
+			"are calendar days in the board's zone, so the wall clock survives a DST\n" +
+			"boundary (a clock the target day skips lands the gap's width later, never\n" +
+			"earlier; a bare date keeps its day); minutes and hours are exact. A task with\n" +
+			"no due is refused, every undated id named in details.undated and nothing\n" +
+			"written, and it never rides with --due/--clear-due; on a repeating task it,\n" +
+			"too, moves this occurrence only.\n" +
+			"\n" +
+			"Repeat (--repeat <rule>, --clear-repeat): bind or drop a recurrence rule. The\n" +
+			"spellings are `furrow add --help`'s — `weekly on mon,thu`,\n" +
+			"`monthly on last fri`, a raw RRULE line — with the same endings,\n" +
+			"`until <date>` or `for <n> times`. The rule is anchored to the due of the same\n" +
+			"write — so `--due <date> --repeat <rule>` in ONE write is how a series is\n" +
+			"re-anchored, --due alone never is, and --repeat alone re-anchors the rule to\n" +
+			"the due the task already carries. A rule is refused, exit 2, where the task's\n" +
+			"series would then run on two tasks — a close hands the rule to the occurrence\n" +
+			"it mints, so a series is a chain of `previous:` links with the rule on ONE\n" +
+			"open task of it: an open task already holding the rule above or below this one\n" +
+			"in its chain refuses the bind, and so do two tasks of one chain in one write.\n" +
+			"That refusal comes after the task's own (no due, a pointer, a rule its due\n" +
+			"cannot start), names the holder, and prints `furrow set <it> --repeat <rule>`\n" +
+			"when the rule can be bound from the holder's due. What the write does not see,\n" +
+			"lint's `repeat-fork` reports — on a lint run, never as a note on the write:\n" +
+			"two occurrences of one predecessor, and a chain that passes through the\n" +
+			"archive. Neither sees a chain `rm --force` cut (it de-links it), and both\n" +
+			"believe a hand-written `previous:` line.\n" +
+			"\n" +
+			"Repeat, what the write says: a --repeat bind whose rule skips the months (or\n" +
+			"years) lacking its day, or whose anchor is not a date the rule lands on, says\n" +
+			"so: a stderr note, and the same messages in the envelope's `repeat_warnings`\n" +
+			"(absent when there are none) — on the CLOSED task's when the write also closes\n" +
+			"it, since the rule passes to the occurrence its `repeat` names. An absolute\n" +
+			"--due that leaves a repeating task's due where its series never lands (another\n" +
+			"clock, a day the rule does not name), or carries it past other occurrences,\n" +
+			"says so the same way: only this occurrence moved, the occurrences between its\n" +
+			"old date and the new one are never created — so a deadline that has to outlast\n" +
+			"occurrences belongs on another task's due — and what a close now hands back.\n" +
+			"An offset (+1d, --due-shift) stays silent — a delta can only mean this\n" +
+			"occurrence — and so does a date the series lands on with none between.\n" +
+			"\n" +
+			"Follows (--follows <epic>, --clear-follows): mark the due as FOLLOWING an\n" +
+			"epic's day. The epic must already carry one,\n" +
+			"`furrow epic set --anchor YYYY-MM-DD`; when that day moves, this due moves\n" +
+			"with it by the same calendar-day delta — the reschedule, one command instead\n" +
+			"of a --due-shift per guess. The pointer needs a due (a task with none is\n" +
+			"refused, every undated id in details.undated, nothing written — promise one in\n" +
+			"the same write with --due) and never sits beside a repeat rule (a series\n" +
+			"follows its own repeat_anchor; details.repeating); --clear-due drops it with\n" +
+			"the due; --clear-follows drops it alone, the due stays. `show` prints the due\n" +
+			"as D-N against the epic's day; `-q follows:<epic>` / `has:follows` select the\n" +
 			"followers, `has:due no:follows` the dates the other side or the calendar\n" +
-			"fixed). At least one change is required; an unknown lane is\n" +
-			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
-			"unresolvable -e epic exits 2 with the known epics,\n" +
-			"and a relative target outside the destination lane is exit 2. A\n" +
-			"relative placement that has to respace the lane does so in the same write\n" +
-			"(all-or-nothing) and reports the neighbors' {id, from_priority,\n" +
-			"to_priority} moves in `renumbered`, with a stderr note naming the count;\n" +
-			"the respaced neighbors' `updated` stays put, since a respace is positional\n" +
-			"bookkeeping, not progress. A --repeat\n" +
-			"bind whose rule skips the months (or years) lacking its day, or whose anchor\n" +
-			"is not a date the rule lands on, says so: a stderr note, and the same\n" +
-			"messages in the envelope's `repeat_warnings` (absent when there are none) —\n" +
-			"on the CLOSED task's when the write also closes it, since the rule passes\n" +
-			"to the occurrence its `repeat` names. An absolute --due that leaves a\n" +
-			"repeating task's due where its series never lands (another clock, a day\n" +
-			"the rule does not name), or carries it past other occurrences, says so\n" +
-			"the same way: only this occurrence moved, the occurrences between its old\n" +
-			"date and the new one are never created — so a deadline that has to outlast\n" +
-			"occurrences belongs on another task's due — and what a close now hands\n" +
-			"back. An offset (+1d, --due-shift) stays silent — a delta can only mean\n" +
-			"this occurrence — and so does a date the series lands on with none\n" +
-			"between. An empty --due '' is exit 2, never a silent clear (--clear-due is\n" +
-			"the clear).\n\n" +
-			"Several ids apply the SAME edits to all of them in ONE all-or-nothing\n" +
-			"write (bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
-			"details.missing, and --json is ALWAYS an array of envelopes, one per id\n" +
-			"(a single id is a one-element array; the preview of a -q selection is\n" +
-			"one {dry_run, tasks} object instead). The position flags\n" +
-			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or\n" +
-			"more ids, and so is --title.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +
-			"typed query, under the board scope exactly as in ls (--all-repos lifts\n" +
-			"it). -q is the one flag that selects: every field flag here WRITES, so a\n" +
-			"label is selected with `-q label:<label>` and added with --add-label. The\n" +
-			"selection previews until --yes by running the write where nothing lands\n" +
-			"(`refused`, `refusals`, `moves` and `series` are `furrow done --help`'s\n" +
-			"preview contract; a flag the apply would refuse on its own, like an epic or\n" +
-			"rule that does not resolve, is exit 2 before any preview — except a\n" +
-			"--follows epic with no day yet, which the apply judges after every row, so\n" +
-			"a row the preview marks refused shows first), applies as the same single\n" +
-			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
-			"refuses to combine with ids, the position flags (a position places ONE\n" +
-			"task) or --title — the full contract is spelled out in\n" +
-			"`furrow done --help`. The human preview prints each dated row the write\n" +
-			"would re-date with the due it would get (→); with --due-shift a row with\n" +
-			"no due is one --yes refuses. With --lane naming the done lane the preview\n" +
-			"also says what each close would do to its series (the row tag and JSON\n" +
-			"`series` of `furrow done --help`), answered from the task as THIS write\n" +
-			"would leave it: --clear-repeat ends the series and mints nothing (no tag,\n" +
-			"no entry), --repeat hands the new rule on — from a row that carried\n" +
-			"none, too — and a --due or --due-shift moves the due the next occurrence\n" +
-			"is counted from. An explicit id list gets that preview through\n" +
-			"`-q 'id:<a>,<b>'` — under the board scope, so add --all-repos to see every id\n" +
-			"the id form would write; there is no dry-run flag on the id form. A\n" +
-			"`set` that wrote a due echoes it on the human line, in the board's\n" +
-			"calendar.",
+			"fixed.\n" +
+			"\n" +
+			"Several ids apply the SAME edits to all of them in ONE all-or-nothing write\n" +
+			"(bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
+			"details.missing, and --json is ALWAYS an array of envelopes, one per id (a\n" +
+			"single id is a one-element array; the preview of a -q selection is one\n" +
+			"{dry_run, tasks} object instead). The position flags\n" +
+			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or more\n" +
+			"ids, and so is --title.\n" +
+			"\n" +
+			"A selection: instead of enumerating ids, SELECT the targets with -q, the read\n" +
+			"side's typed query, under the board scope exactly as in ls (--all-repos lifts\n" +
+			"it). -q is the one flag that selects: every field flag here WRITES, so a label\n" +
+			"is selected with `-q label:<label>` and added with --add-label. The selection\n" +
+			"previews until --yes by running the write where nothing lands, applies as the\n" +
+			"same single all-or-nothing write, matches-nothing is exit 0 with a stderr\n" +
+			"note, and it refuses to combine with ids, the position flags (a position\n" +
+			"places ONE task) or --title — the full contract is spelled out in\n" +
+			"`furrow done --help`.\n" +
+			"\n" +
+			"The preview of a selection: `refused`, `refusals`, `moves` and `series` are\n" +
+			"`furrow done --help`'s preview contract; a flag the apply would refuse on its\n" +
+			"own, like an epic or rule that does not resolve, is exit 2 before any preview\n" +
+			"— except a --follows epic with no day yet, which the apply judges after every\n" +
+			"row, so a row the preview marks refused shows first. The human preview prints\n" +
+			"each dated row the write would re-date with the due it would get (→); with\n" +
+			"--due-shift a row with no due is one --yes refuses. With --lane naming the\n" +
+			"done lane the preview also says what each close would do to its series (the\n" +
+			"row tag and JSON `series` of `furrow done --help`), answered from the task as\n" +
+			"THIS write would leave it: --clear-repeat ends the series and mints nothing\n" +
+			"(no tag, no entry), --repeat hands the new rule on — from a row that carried\n" +
+			"none, too — and a --due or --due-shift moves the due the next occurrence is\n" +
+			"counted from. An explicit id list gets that preview through `-q 'id:<a>,<b>'`\n" +
+			"— under the board scope, so add --all-repos to see every id the id form would\n" +
+			"write; there is no dry-run flag on the id form.",
 		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
 			"  furrow set t-k3m9p --title \"a clearer, shorter title\"\n" +
 			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +

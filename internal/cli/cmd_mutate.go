@@ -257,97 +257,107 @@ func newDoneCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "done [<id>...]",
 		Short: "Move tasks into the done lane (stamps closed)",
-		Long: "Close one or more tasks in a single index write, all-or-nothing: a batch\n" +
-			"with an unknown id closes NOTHING and exits 1 with every miss in\n" +
-			"details.missing. --json is ALWAYS an array of\n" +
-			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
-			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
-			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
-			"stamps `closed`; leaving it (a reopen) clears it, and `furrow move <id>\n" +
-			"<lane>` is the command that reopens a closed task.\n\n" +
-			"A close settles the TASK, not its checklist: unticked items neither block\n" +
-			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
-			"is the body's completion condition), so read `furrow show <id>` — its\n" +
-			"`checklist: N/M` line is the tally — before deciding a task is done.\n\n" +
-			"That condition can be MET or GONE: a task whose premise died closes the\n" +
-			"same way and stamps the same `closed` — furrow has no cancelled close and\n" +
-			"no close-reason field (docs/non-goals.md). Say which in --note; park it in\n" +
-			"the icebox instead only when it may still come back.\n\n" +
-			"Instead of enumerating ids, SELECT the targets with -q, the ls/next typed\n" +
-			"query (same grammar: `-q 'label:bug lane:inbox'`). It reads under the\n" +
-			"board scope exactly as in ls, and --all-repos lifts that scope (another\n" +
-			"repo's tasks: `--all-repos -q 'repo:<repo>'`). -q is the one selecting\n" +
-			"flag on done, move and set — there is no -l or -r here. A selection has no\n" +
-			"open-only default, so `furrow ls --all -q '<query>'` lists precisely what\n" +
-			"`furrow done -q '<query>'` matches. A selection and an id list refuse to\n" +
+		Long: "Close one or more tasks: move them into the done lane, which stamps `closed`.\n" +
+			"It takes ids or a -q selection:\n" +
+			"\n" +
+			"  furrow done <id>\n" +
+			"  furrow done <id> <id> --note \"<why>\"   # one write, the note on each\n" +
+			"  furrow done -q '<query>'               # a selection: previews until --yes\n" +
+			"\n" +
+			"The close is a single index write, all-or-nothing: a batch with an unknown id\n" +
+			"closes NOTHING and exits 1 with every miss in details.missing. Entering the\n" +
+			"done lane stamps `closed`; leaving it (a reopen) clears it, and\n" +
+			"`furrow move <id> <lane>` is the command that reopens a closed task.\n" +
+			"\n" +
+			"The note: --note \"<text>\" records the closing word in the same command: the\n" +
+			"text is appended to EVERY closed task's body as a new paragraph (the note\n" +
+			"command's contract — updated advances, nothing is deduped) and the envelope\n" +
+			"gains the same `appended` key. Pass `-` to read the note from stdin; an empty\n" +
+			"note is exit 2, never a silent plain close.\n" +
+			"\n" +
+			"What a close asserts: a close settles the TASK, not its checklist: unticked\n" +
+			"items neither block nor warn (the checklist is the task's own breakdown, and\n" +
+			"what a close asserts is the body's completion condition), so read\n" +
+			"`furrow show <id>` — its `checklist: N/M` line is the tally — before deciding\n" +
+			"a task is done. That condition can be MET or GONE: a task whose premise died\n" +
+			"closes the same way and stamps the same `closed` — furrow has no cancelled\n" +
+			"close and no close-reason field (docs/non-goals.md). Say which in --note; park\n" +
+			"it in the icebox instead only when it may still come back.\n" +
+			"\n" +
+			"JSON: --json is ALWAYS an array of {before,after,changed} envelopes, one per\n" +
+			"id (a single id is a one-element array; the preview of a -q selection is one\n" +
+			"{dry_run, tasks} object instead); --ndjson streams one envelope per line.\n" +
+			"\n" +
+			"A selection: instead of enumerating ids, SELECT the targets with -q, the\n" +
+			"ls/next typed query (same grammar: `-q 'label:bug lane:inbox'`). It reads\n" +
+			"under the board scope exactly as in ls, and --all-repos lifts that scope\n" +
+			"(another repo's tasks: `--all-repos -q 'repo:<repo>'`). -q is the one\n" +
+			"selecting flag on done, move and set — there is no -l or -r here. A selection\n" +
+			"has no open-only default, so `furrow ls --all -q '<query>'` lists precisely\n" +
+			"what `furrow done -q '<query>'` matches. A selection and an id list refuse to\n" +
 			"combine (exit 2), and so does --all-repos with no -q. A selection only\n" +
-			"PREVIEWS the matched tasks until --yes (the archive/tidy destructive-op\n" +
-			"guard; the next paragraph), the close itself is the same single\n" +
-			"all-or-nothing write as the id form — no jq, no xargs, no ARG_MAX split —\n" +
-			"and a selection matching nothing is exit 0, like every empty read (the\n" +
-			"preview says `would close 0 task(s)`, --yes a stderr note). When the\n" +
-			"board scope left out tasks of other repos the query matches, a stderr\n" +
-			"note counts them (`N task(s) outside <repo> not selected`): a zero the\n" +
-			"scope made is not \"no such task\". A label holding a space is quoted\n" +
-			"(`-q 'label:\"needs review\"'`), and a `*` in a label value is a wildcard.\n\n" +
-			"The preview of a selection — here, and on `set` and `move` — runs the\n" +
-			"write itself where nothing lands, so it refuses what --yes would. Every\n" +
-			"row --yes would refuse is tagged `refused`, one `refused <ids>: <the\n" +
-			"write's own message>` line follows per refusal, and the count line reads\n" +
-			"`would <verb> 0 of N task(s): K refused, and the write is\n" +
-			"all-or-nothing`. JSON is {dry_run: true, tasks}, plus on a refusal\n" +
-			"`refused` [ids] and `refusals` [{ids, kind, message}] and then no `moves`\n" +
-			"and no `series`; otherwise `moves` [{id, from, to}] holds every dated row\n" +
-			"whose due the write would move, and `series` is the last paragraph's. A\n" +
-			"refusal that names no row — a bad option, an empty --note, a board that\n" +
-			"needs `furrow upgrade` — ends the preview with the write's own error\n" +
-			"envelope and exit code when the write raises it first; raised once the\n" +
-			"refused rows are set aside, it is one more line, `refused (the whole\n" +
-			"write): <message>`, at exit 0. The verdict is as of the preview —\n" +
-			"whether a bounded rule repeats or completes can change before --yes —\n" +
-			"and an I/O failure while the real write lands (exit 3) is not\n" +
-			"previewed.\n\n" +
-			"--note \"<text>\" records the closing word in the same command: the text is\n" +
-			"appended to EVERY closed task's body as a new paragraph (the note command's\n" +
-			"contract — updated advances, nothing is deduped) and the envelope gains the\n" +
-			"same `appended` key. Pass `-` to read the note from stdin; an empty note is\n" +
-			"exit 2, never a silent plain close.\n\n" +
-			"Closing a REPEATING task is what advances its series: the next occurrence\n" +
-			"is written in the same all-or-nothing write and the rule handed on to\n" +
-			"it, so exactly one live task carries a series and re-closing (or reopen\n" +
-			"then close) mints nothing; `furrow show <closed-id>` names the occurrence\n" +
-			"it was handed on to. The occurrence is born in the default lane with\n" +
-			"the body and checklist copied (items unticked, the body as it stood before\n" +
-			"this close's --note) under a `previous: [[id]]` line, inheriting everything\n" +
-			"but what the close settled (closed), what the rule computes\n" +
-			"(due), this run's deps and its position — the epic included, whatever\n" +
-			"state that epic is in. Its due is the first occurrence after what the close\n" +
-			"SETTLES: for a bare-date series the whole board-calendar day of the later\n" +
-			"of now and the due, for a timed one the later of the two as instants — so\n" +
-			"an on-time or early close advances one step, a snoozed one never hands the\n" +
-			"same day back, and a late one jumps the lapsed cycles and says so:\n" +
-			"`<closed-id>  repeat: next due <when> (<new-id>) — N occurrence(s)\n" +
-			"skipped`, or `repeat: series complete` when the rule is spent. A bare-date\n" +
-			"close on a later day than its due's settles that day too, so an occurrence\n" +
-			"on it is neither created nor counted, and the line then ends\n" +
-			"`— settled through <day>`. A close just past midnight settles the NEW day.\n" +
-			"--json carries `repeat_report` {occurrence, due, lapsed, completed,\n" +
-			"settled} on the envelope — `occurrence` the id it created, `lapsed` the\n" +
-			"count it skipped: `settled` is set ONLY when a bare-date series settled a day\n" +
-			"later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
-			"null otherwise. The calendar is the board's [due].timezone — undeclared,\n" +
-			"the zone of the machine that closes, which `furrow lint` errors on,\n" +
-			"whatever the board's mode (repeat-no-timezone).\n\n" +
-			"A selection's preview says which of the two a close would be, before\n" +
-			"anything is written: the row is tagged `would also create the next\n" +
-			"occurrence` or `would complete the series` (the answer apply --dry-run\n" +
-			"gives as will_repeat / will_complete), and the JSON preview carries\n" +
-			"`series` — one {id, will_repeat: true} or {id, will_complete: true} per\n" +
-			"such row, in selection order, the key absent when no row has one. Only a\n" +
-			"real close counts: a row already in the done lane says nothing. With any\n" +
-			"refusal no row carries either tag and `series` is absent — a write that\n" +
-			"will not happen makes nothing. The `move` and `set` previews answer the\n" +
-			"same way when their lane is the done lane.",
+			"PREVIEWS the matched tasks until --yes (the archive/tidy destructive-op guard;\n" +
+			"the next paragraph), the close itself is the same single all-or-nothing write\n" +
+			"as the id form — no jq, no xargs, no ARG_MAX split — and a selection matching\n" +
+			"nothing is exit 0, like every empty read (the preview says\n" +
+			"`would close 0 task(s)`, --yes a stderr note). When the board scope left out\n" +
+			"tasks of other repos the query matches, a stderr note counts them\n" +
+			"(`N task(s) outside <repo> not selected`): a zero the scope made is not \"no\n" +
+			"such task\". A label holding a space is quoted (`-q 'label:\"needs review\"'`),\n" +
+			"and a `*` in a label value is a wildcard.\n" +
+			"\n" +
+			"The preview of a selection — here, and on `set` and `move` — runs the write\n" +
+			"itself where nothing lands, so it refuses what --yes would. Every row --yes\n" +
+			"would refuse is tagged `refused`, one `refused <ids>: <the write's own\n" +
+			"message>` line follows per refusal, and the count line reads `would <verb> 0\n" +
+			"of N task(s): K refused, and the write is all-or-nothing`. JSON is {dry_run:\n" +
+			"true, tasks}, plus on a refusal `refused` [ids] and `refusals` [{ids, kind,\n" +
+			"message}] and then no `moves` and no `series`; otherwise `moves` [{id, from,\n" +
+			"to}] holds every dated row whose due the write would move, and `series` is the\n" +
+			"last paragraph's. A refusal that names no row — a bad option, an empty --note,\n" +
+			"a board that needs `furrow upgrade` — ends the preview with the write's own\n" +
+			"error envelope and exit code when the write raises it first; raised once the\n" +
+			"refused rows are set aside, it is one more line,\n" +
+			"`refused (the whole write): <message>`, at exit 0. The verdict is as of the\n" +
+			"preview — whether a bounded rule repeats or completes can change before --yes\n" +
+			"— and an I/O failure while the real write lands (exit 3) is not previewed.\n" +
+			"\n" +
+			"A repeating task: closing a REPEATING task is what advances its series: the\n" +
+			"next occurrence is written in the same all-or-nothing write and the rule\n" +
+			"handed on to it, so exactly one live task carries a series and re-closing (or\n" +
+			"reopen then close) mints nothing; `furrow show <closed-id>` names the\n" +
+			"occurrence it was handed on to. The occurrence is born in the default lane\n" +
+			"with the body and checklist copied (items unticked, the body as it stood\n" +
+			"before this close's --note) under a `previous: [[id]]` line, inheriting\n" +
+			"everything but what the close settled (closed), what the rule computes (due),\n" +
+			"this run's deps and its position — the epic included, whatever state that epic\n" +
+			"is in. Its due is the first occurrence after what the close SETTLES: for a\n" +
+			"bare-date series the whole board-calendar day of the later of now and the due,\n" +
+			"for a timed one the later of the two as instants — so an on-time or early\n" +
+			"close advances one step, a snoozed one never hands the same day back, and a\n" +
+			"late one jumps the lapsed cycles and says so: `<closed-id> repeat: next due\n" +
+			"<when> (<new-id>) — N occurrence(s) skipped`, or `repeat: series complete`\n" +
+			"when the rule is spent. A bare-date close on a later day than its due's\n" +
+			"settles that day too, so an occurrence on it is neither created nor counted,\n" +
+			"and the line then ends `— settled through <day>`. A close just past midnight\n" +
+			"settles the NEW day. --json carries `repeat_report` {occurrence, due, lapsed,\n" +
+			"completed, settled} on the envelope — `occurrence` the id it created, `lapsed`\n" +
+			"the count it skipped: `settled` is set ONLY when a bare-date series settled a\n" +
+			"day later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
+			"null otherwise. The calendar is the board's [due].timezone — undeclared, the\n" +
+			"zone of the machine that closes, which `furrow lint` errors on, whatever the\n" +
+			"board's mode (repeat-no-timezone).\n" +
+			"\n" +
+			"A repeating task in a selection: the preview says which of the two a close\n" +
+			"would be, before anything is written: the row is tagged\n" +
+			"`would also create the next occurrence` or `would complete the series` (the\n" +
+			"answer apply --dry-run gives as will_repeat / will_complete), and the JSON\n" +
+			"preview carries `series` — one {id, will_repeat: true} or {id, will_complete:\n" +
+			"true} per such row, in selection order, the key absent when no row has one.\n" +
+			"Only a real close counts: a row already in the done lane says nothing. With\n" +
+			"any refusal no row carries either tag and `series` is absent — a write that\n" +
+			"will not happen makes nothing. The `move` and `set` previews answer the same\n" +
+			"way when their lane is the done lane.",
 		Example: "  furrow done t-k3m9p\n" +
 			"  furrow done t-k3m9p --note \"→ continued in t-x7q2m\"\n" +
 			"  furrow done t-k3m9p t-x7q2m t-9d4nk   # triage sweep, one write\n" +
