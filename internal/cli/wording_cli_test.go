@@ -18,10 +18,6 @@ func TestCLIHelpNamesRealFlags(t *testing.T) {
 	if strings.Contains(out, "Rerepo") {
 		t.Errorf("set --help leaks an internal method name:\n%s", out)
 	}
-	out, _ = run(t, "value", "--help")
-	if !strings.Contains(out, "value <id> [<1-5>]") {
-		t.Errorf("value's Use must say the score is optional (--clear):\n%s", out)
-	}
 }
 
 // --yes with neither ids nor a selection is the guard's refusal (it names what

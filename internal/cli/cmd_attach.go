@@ -20,7 +20,7 @@ func newAttachCmd() *cobra.Command {
 			"the whole attach lands in git from the terminal alone — no web session, no\n" +
 			"external upload. Images (png/jpg/gif/webp/svg/bmp/avif) embed inline (![...]);\n" +
 			"every other file is a plain link ([...]). A file that should stay where it is\n" +
-			"(outside the board) is a ref, not an asset: `furrow ref <id> --add <path>`.\n" +
+			"(outside the board) is a ref, not an asset: `furrow set <id> --add-ref <path>`.\n" +
 			"LFS-independent: if .gitattributes tracks the extension, git-lfs handles the blob\n" +
 			"transparently.",
 		Example: "  furrow attach t-k3m9p ./screenshot.png\n" +

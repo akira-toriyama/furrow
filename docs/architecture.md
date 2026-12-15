@@ -362,7 +362,7 @@ on one and indexed on another, a panic when a co-writer shortened the list.
 re-marshals the shard after the edit and compares bytes (`App.stampIfChanged`;
 `shardChanged` for the batch paths): equal bytes, no stamp — the `Save` still
 runs, since `Store.Save` writes only changed shards and a path that moved a
-NEIGHBOR (reorder's respace) must persist it. `updated` is the clock `is:stale`,
+NEIGHBOR (a placement's respace) must persist it. `updated` is the clock `is:stale`,
 `revisit`, `lint`'s reconcile-gap and `-q updated:` read, so an idempotent retry
 must not reset it. Boxes obey the same rule (`mutateEpic`); PROSE is the
 exception — `note`, `done --note`, a body replacement stamp whenever they
@@ -426,8 +426,8 @@ contract — flags, `--json` shape, exit codes — is its `--help` and README's
 command notes (the README table is generated from this tree), never a copy here:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
-`board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `reorder`,
-`retitle`, `set`, `value`, `effort`, `check`, `dep`, `epic`, `label`, `repo`, `ref`,
+`board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `set`,
+`check`, `dep`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
 (the hidden `commands` is the README table generator's own).
 

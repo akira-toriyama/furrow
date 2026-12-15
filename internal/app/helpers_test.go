@@ -187,3 +187,10 @@ func byID(ps []core.Problem) map[string]core.Problem {
 	}
 	return out
 }
+
+// edit is Set for a test that wants the saved task alone, not the respace or
+// the series report a set can also return.
+func edit(a *App, id string, o SetOpts) (*core.Task, error) {
+	t, _, _, err := a.Set(id, o)
+	return t, err
+}

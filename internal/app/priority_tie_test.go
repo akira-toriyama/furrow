@@ -98,13 +98,13 @@ func TestExplicitPriorityTieIsDisclosed(t *testing.T) {
 		t.Fatalf("add -p tie note = %q", notes)
 	}
 	q := p + 50
-	if _, err := a.Reorder(added.ID, q); err != nil {
+	if _, err := edit(a, added.ID, SetOpts{Priority: ptr(q)}); err != nil {
 		t.Fatal(err)
 	}
 	if notes := a.TakeNotes(); len(notes) != 0 {
 		t.Fatalf("reorder onto a free priority noted %q", notes)
 	}
-	if _, err := a.Reorder(added.ID, p); err != nil {
+	if _, err := edit(a, added.ID, SetOpts{Priority: ptr(p)}); err != nil {
 		t.Fatal(err)
 	}
 	if notes := a.TakeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "shared with "+anchor.ID) {

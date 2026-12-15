@@ -354,34 +354,44 @@ func TestCLINDJSONEverywhere(t *testing.T) {
 }
 
 // TestCLIClampSignal pins t-abj3 (d): an out-of-range value/effort is clamped to
-// 1..5 AND signaled — a `clamped` key in the --json envelope; an in-range value
-// carries no such key.
+// 1..5 AND signaled — a stderr note and a `clamped` key in each --json
+// envelope, whatever the arity; an in-range value carries no such key. `set`
+// is the one command that writes an estimate after `add` (t-gcj5), so the
+// signal lives or dies here.
 func TestCLIClampSignal(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "x")
+	other := addTask(t, "y")
 
-	out, code := run(t, "--json", "value", id, "9")
+	res := setOne(t, id, "--value", "9", "--effort", "0")
+	if res.After.Value == nil || *res.After.Value != 5 || res.After.Effort == nil || *res.After.Effort != 1 {
+		t.Errorf("value 9 / effort 0 should clamp to 5 / 1, got %v / %v", res.After.Value, res.After.Effort)
+	}
+	want := []clampedView{{Field: "value", Requested: 9, Stored: 5}, {Field: "effort", Requested: 0, Stored: 1}}
+	if !slices.Equal(res.Clamped, want) {
+		t.Errorf("clamped = %+v, want %+v", res.Clamped, want)
+	}
+
+	// Several ids: every envelope carries it, and the stderr note prints once.
+	stdout, stderr, code := runSplit(t, "--json", "set", id, other, "--value", "7")
 	if code != 0 {
-		t.Fatalf("value exit %d:\n%s", code, out)
+		t.Fatalf("set exit %d:\n%s\n%s", code, stdout, stderr)
 	}
-	var res struct {
-		After struct {
-			Value int `json:"value"`
-		} `json:"after"`
-		Clamped []clampedView `json:"clamped"`
+	var envs []setEnvelope
+	if err := json.Unmarshal([]byte(stdout), &envs); err != nil || len(envs) != 2 {
+		t.Fatalf("want two envelopes: %v\n%s", err, stdout)
 	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("parse value --json: %v\n%s", err, out)
+	for _, e := range envs {
+		if !slices.Equal(e.Clamped, []clampedView{{Field: "value", Requested: 7, Stored: 5}}) {
+			t.Errorf("%s: clamped = %+v, want value 7 -> 5", e.After.ID, e.Clamped)
+		}
 	}
-	if res.After.Value != 5 {
-		t.Errorf("value 9 should clamp to 5, got %d", res.After.Value)
-	}
-	if !slices.Equal(res.Clamped, []clampedView{{Field: "value", Requested: 9, Stored: 5}}) {
-		t.Errorf("clamped signal missing/wrong: %+v", res.Clamped)
+	if n := strings.Count(stderr, "value 7 clamped to 5"); n != 1 {
+		t.Errorf("the clamp note should print once, got %d:\n%s", n, stderr)
 	}
 
 	// an in-range value emits no clamped key.
-	out, _ = run(t, "--json", "value", id, "3")
+	out, _ := run(t, "--json", "set", id, "--value", "3")
 	if strings.Contains(out, "clamped") {
 		t.Errorf("in-range value must not emit a clamped key:\n%s", out)
 	}

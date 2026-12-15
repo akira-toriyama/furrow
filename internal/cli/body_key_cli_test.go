@@ -78,7 +78,6 @@ func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 		{"--json", "show", id, "--no-body", "--backlinks"},
 		{"--json", "show", box, "--no-body"},
 		{"--json", "epic", "show", box, "--no-body"},
-		{"--json", "retitle", id, "a task, renamed"},
 	} {
 		if v := object(args...); hasKeyAnywhere(v, "body") {
 			t.Errorf("%v carries a `body` key:\n%v", args, v)
@@ -88,6 +87,7 @@ func TestBodyIsTheProseAndNothingElse(t *testing.T) {
 		{"--json", "ls", "-r", "o/r"},
 		{"--json", "next", "-r", "o/r"},
 		{"--json", "epic", "ls", "-r", "o/r"},
+		{"--json", "set", id, "--title", "a task, renamed"},
 	} {
 		for _, row := range rows(args...) {
 			if hasKeyAnywhere(row, "body") {

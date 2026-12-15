@@ -101,7 +101,7 @@ func (a *App) AddNote(id, text string) (*core.Task, error) {
 }
 
 // PrependNote is AddNote with the paragraph placed FIRST: right after the
-// body's H1 heading (the `# <title>` line add seeds and retitle maintains; a
+// body's H1 heading (the `# <title>` line add seeds and `set --title` maintains; a
 // occurrence's `previous: [[id]]` back-link stays above it), or at the very top
 // of a body that has no heading. Everything else is AddNote's contract — the
 // body lands before the shard stamps Updated, the note is never deduped, an

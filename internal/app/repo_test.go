@@ -95,43 +95,43 @@ func TestAddResolvesReposAndDraftConflicts(t *testing.T) {
 	}
 }
 
-func TestRerepo(t *testing.T) {
+func TestSetRepos(t *testing.T) {
 	a := newApp()
 	seed, _ := a.Add("seed", AddOpts{Repos: []string{"akira-toriyama/furrow"}})
 	tk, _ := a.Add("edit me", AddOpts{})
 
 	// --add with a full owner/repo (even brand new).
-	after, err := a.Rerepo(tk.ID, []string{"akira-toriyama/chord"}, nil)
+	after, err := edit(a, tk.ID, SetOpts{AddRepos: []string{"akira-toriyama/chord"}})
 	if err != nil || !reflect.DeepEqual(after.Repos, []string{"akira-toriyama/chord"}) {
-		t.Fatalf("Rerepo add full = %v, %v", after, err)
+		t.Fatalf("add-repo full = %v, %v", after, err)
 	}
 	// --add with a unique short name resolves.
-	after, err = a.Rerepo(tk.ID, []string{"furrow"}, nil)
+	after, err = edit(a, tk.ID, SetOpts{AddRepos: []string{"furrow"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(after.Repos, []string{"akira-toriyama/chord", "akira-toriyama/furrow"}) {
 		t.Errorf("after add short: %v", after.Repos)
 	}
-	again, err := a.Rerepo(tk.ID, []string{"furrow"}, nil)
+	again, err := edit(a, tk.ID, SetOpts{AddRepos: []string{"furrow"}})
 	if err != nil || len(again.Repos) != 2 {
 		t.Errorf("re-add should be a no-op, got %v, %v", again.Repos, err)
 	}
 	// --rm accepts the same forms (short name here).
-	after, err = a.Rerepo(tk.ID, nil, []string{"chord"})
+	after, err = edit(a, tk.ID, SetOpts{RmRepos: []string{"chord"}})
 	if err != nil || !reflect.DeepEqual(after.Repos, []string{"akira-toriyama/furrow"}) {
 		t.Errorf("rm short = %v, %v", after.Repos, err)
 	}
 	// strict: a bare unresolvable name is a validation error, not a new repo.
-	_, err = a.Rerepo(tk.ID, []string{"not-a-repo"}, nil)
+	_, err = edit(a, tk.ID, SetOpts{AddRepos: []string{"not-a-repo"}})
 	fe := asValidation(t, err)
 	if !strings.Contains(fe.Msg, "owner/repo") {
 		t.Errorf("strict-add error should point at the owner/repo form: %q", fe.Msg)
 	}
 	// neither flag is bad usage.
-	_, err = a.Rerepo(tk.ID, nil, nil)
+	_, err = edit(a, tk.ID, SetOpts{})
 	asValidation(t, err)
-	if _, err := a.Rerepo("t-zzzzz", []string{"a/b"}, nil); core.ExitCode(err) != int(core.CodeNotFound) {
+	if _, err := edit(a, "t-zzzzz", SetOpts{AddRepos: []string{"a/b"}}); core.ExitCode(err) != int(core.CodeNotFound) {
 		t.Errorf("unknown id should be not-found, got %v", err)
 	}
 	_ = seed

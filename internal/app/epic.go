@@ -88,8 +88,12 @@ type EpicAddOpts struct {
 // field alone; SetMeta/RmMeta are applied in that order so `--meta k=v --rm-meta k`
 // is a delete, not an ordering puzzle.
 type EpicSetOpts struct {
-	Title     *string
+	Title *string
+	// Goal sets the closing condition; a blank one is refused, since
+	// ClearGoal is the one spelling that removes it. The two together are
+	// refused.
 	Goal      *string
+	ClearGoal bool
 	SetMeta   map[string]string
 	RmMeta    []string
 	AddLabels []string
@@ -132,6 +136,7 @@ func (o EpicSetOpts) requested() []optFlag {
 	return []optFlag{
 		{"--title", o.Title != nil},
 		{"--goal", o.Goal != nil},
+		{"--clear-goal", o.ClearGoal},
 		{"--meta", len(o.SetMeta) > 0},
 		{"--rm-meta", len(o.RmMeta) > 0},
 		{"--add-label", len(o.AddLabels) > 0},
@@ -410,6 +415,14 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	if o.empty() {
 		return nil, nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
 	}
+	if o.Goal != nil {
+		switch {
+		case o.ClearGoal:
+			return nil, nil, nil, nil, core.Validationf(ref, "--goal and --clear-goal say two different things about the box's closing condition; pass one")
+		case strings.TrimSpace(*o.Goal) == "":
+			return nil, nil, nil, nil, core.Validationf(ref, "--goal needs the closing condition, in one line; use --clear-goal to remove it")
+		}
+	}
 	if o.Anchor != nil && o.ClearAnchor {
 		return nil, nil, nil, nil, core.Validationf(ref, "--anchor and --clear-anchor say two different things about the box's day; pass one")
 	}
@@ -659,7 +672,10 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 		}
 		e.Title = t
 	}
-	if o.Goal != nil {
+	switch {
+	case o.ClearGoal:
+		e.Goal = ""
+	case o.Goal != nil:
 		e.Goal = strings.TrimSpace(*o.Goal)
 	}
 	if o.Standing != nil {
@@ -696,7 +712,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	for _, k := range o.RmMeta {
 		delete(e.Meta, k)
 	}
-	// A removal resolves like an addition (the task side's Rerepo resolves
+	// A removal resolves like an addition (the task side's --rm-repo resolves
 	// both; this one took --rm-repo raw, so `--rm-repo widget` shed nothing
 	// and `--rm-repo nope` said nothing, exit 0 — t-8sgn), against the
 	// board's universe PLUS the box's own repos: the repo being shed may be

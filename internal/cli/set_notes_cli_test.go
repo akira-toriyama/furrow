@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// t-hs4a: `set` owes the human reader the same disclosures `value`/`reorder`
-// give — a clamped estimate and a respaced lane are said on stderr in every
+// t-hs4a: `set` owes the human reader the disclosures its --json envelope
+// carries — a clamped estimate and a respaced lane are said on stderr in every
 // mode, never only under --json. Both notes were computed inside the batch
 // emitter's JSON branch, so the human run rounded 9 to 5 in silence and
 // respaced a lane without a word; runCLI captured only stdout, so no test
@@ -43,8 +43,8 @@ func TestCLISetRespaceNoteInHumanMode(t *testing.T) {
 	a := addTask(t, "a")
 	b := addTask(t, "b")
 	c := addTask(t, "c")
-	// Exhaust the gap between a and b, as the reorder test does.
-	for _, seed := range [][]string{{"reorder", a, "10"}, {"reorder", b, "11"}} {
+	// Exhaust the gap between a and b.
+	for _, seed := range [][]string{{"set", a, "--priority", "10"}, {"set", b, "--priority", "11"}} {
 		if _, code := run(t, seed...); code != 0 {
 			t.Fatalf("seed %v failed", seed)
 		}

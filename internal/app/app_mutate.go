@@ -76,17 +76,17 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
 		from := t.Priority
 		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
-		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow reorder %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
+		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
 }
 
 // noteSharedPriority queues the disclosure for an EXPLICIT priority that landed
-// on a tie (add -p, set -p, reorder <priority>): the value is never rounded —
+// on a tie (add -p, set -p): the value is never rounded —
 // an explicit arg is honoured as given — but the undefined order it created
 // must not be silent until the next `lint`.
 func (a *App) noteSharedPriority(idx *core.Index, t *core.Task) {
 	if peers := idx.PriorityPeers(t.Lane, t.Priority, t.ID); len(peers) > 0 {
-		a.noteWrite(idx, "priority %d in lane %q is now shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them", t.Priority, t.Lane, strings.Join(peers, ", "), t.ID)
+		a.noteWrite(idx, "priority %d in lane %q is now shared with %s, so their order is undefined — `furrow set %s --before <ref>` (or --after) places them", t.Priority, t.Lane, strings.Join(peers, ", "), t.ID)
 	}
 }
 
@@ -99,106 +99,6 @@ func (a *App) CheckLane(lane string) error {
 		return a.unknownLaneErr("", lane)
 	}
 	return nil
-}
-
-// Reorder sets a task's absolute priority.
-func (a *App) Reorder(id string, priority int) (*core.Task, error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	return a.mutateIn(idx, id, func(t *core.Task) {
-		t.Priority = priority
-		a.noteSharedPriority(idx, t)
-	})
-}
-
-// ReorderRelative places id immediately before (or after) ref in ref's lane,
-// without the caller computing a priority. Both tasks must share a lane. When
-// the sparse gap next to ref is exhausted, the whole lane is respaced in the
-// SAME write (plan first, then apply, single Save — all-or-nothing like the dep
-// commands), and the neighbors' moves are returned so the CLI can report them.
-// Only id's Updated advances: a respace is positional bookkeeping on the
-// neighbors, not progress, so it must not disturb staleness signals.
-func (a *App) ReorderRelative(id, ref string, before bool) (*core.Task, []core.PriorityChange, error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, nil, err
-	}
-	target, changes, err := idx.PlanRelativePriority(id, ref, before, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
-	if err != nil {
-		return nil, nil, err
-	}
-	// The neighbours a respace moves are edited directly, outside the stamp:
-	// positional bookkeeping, not progress, so their `updated` stays put.
-	saved, err := a.mutateIn(idx, id, func(t *core.Task) {
-		t.Priority = target
-		for _, c := range changes {
-			ct, _ := idx.Find(c.ID)
-			ct.Priority = c.To
-		}
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return saved, changes, nil
-}
-
-// SetValue records a task's value estimate, or clears it when v is nil (back to
-// "unset", so triage stays frictionless). An out-of-range score is clamped into
-// 1..5 on write by the marshaller. The pointer is copied so a later clamp can't
-// reach back into the caller's variable.
-func (a *App) SetValue(id string, v *int) (*core.Task, error) {
-	return a.mutate(id, func(t *core.Task) { t.Value = cloneIntp(v) })
-}
-
-// SetEffort records a task's effort estimate, or clears it when v is nil. Same
-// clamp/copy semantics as SetValue.
-func (a *App) SetEffort(id string, v *int) (*core.Task, error) {
-	return a.mutate(id, func(t *core.Task) { t.Effort = cloneIntp(v) })
-}
-
-// Retitle renames a task and keeps the two homes of a title in step: the shard's
-// title field (the source of truth) and the body's leading `# ` heading. Before
-// this, a title lived in both places with no command to change it, so a rename
-// meant hand-editing the shard AND the body — and once shards became
-// furrow-owned, hand-editing them was off-limits entirely. Retitle syncs the
-// body heading, then writes the shard — the prose paths' order (AddNote), so a
-// failed body write leaves the title where the heading still is. A body whose
-// first line is not an H1 is left untouched (there is no second home to drift);
-// an empty body is seeded a heading, mirroring add.
-//
-// A heading rewrite is PROSE and stamps `updated` unconditionally, like every
-// other body write: the shard's own bytes cannot see it, so a retitle to the
-// title the shard already holds — the case after a hand-edited heading drifted
-// — used to move the body and leave the clock alone, invisible to is:stale,
-// revisit and reconcile-gap (t-wdm8).
-func (a *App) Retitle(id, title string) (*core.Task, error) {
-	title = core.NormalizeTitle(title)
-	if title == "" {
-		return nil, core.Validationf(id, "title must not be empty")
-	}
-	if why := core.TitleTooLong(title); why != "" {
-		return nil, core.Validationf(id, "%s", why)
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	return a.mutateInErr(idx, id, func(t *core.Task) error {
-		body, err := a.Store.LoadBody(id)
-		if err != nil {
-			return err
-		}
-		if next, changed := retitleHeading(body, title); changed {
-			if err := a.saveBody(id, next); err != nil {
-				return err
-			}
-			t.Updated = a.Clock.Now() // prose moved: stamp unconditionally
-		}
-		t.Title = title
-		return nil
-	})
 }
 
 // retitleHeading rewrites body's leading ATX H1 heading to `# <title>`, returning
@@ -234,66 +134,10 @@ func retitleHeading(body, title string) (string, bool) {
 	return body, false
 }
 
-// Relabel adds and/or removes labels on a task. Adding a label already present,
-// and removing one already absent, are both no-ops (idempotent) so re-runs don't
-// churn the diff. A call with neither --add nor --rm is a bad-usage error
-// rather than a silent no-op. The marshaller keeps the stored label set sorted
-// and de-duplicated, so the in-memory order here doesn't matter.
-func (a *App) Relabel(id string, add, remove []string) (*core.Task, error) {
-	if len(add) == 0 && len(remove) == 0 {
-		return nil, core.Validationf(id, "provide at least one --add or --rm label")
-	}
-	if err := requireNonBlank(id, "--add", add); err != nil {
-		return nil, err
-	}
-	if err := requireNonBlank(id, "--rm", remove); err != nil {
-		return nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	t, i := idx.Find(id)
-	if i < 0 {
-		return nil, a.notFoundTask(id)
-	}
-	next := labelDelta(t.Labels, add, remove)
-	return a.mutateIn(idx, id, func(t *core.Task) { t.Labels = next })
-}
-
-// Reref adds and/or removes refs (file:line or URL pointers) on a task, the
-// after-the-fact edit for what `add --ref` sets at creation. Adding a ref
-// already present, and removing one already absent, are both no-ops
-// (idempotent) so re-runs don't churn the diff; a call with neither --add nor
-// --rm is a bad-usage error rather than a silent no-op. Unlike labels, refs
-// are a user-ordered SEQUENCE (the marshaller deliberately does not sort
-// them), so survivors keep their order and adds append at the end.
-func (a *App) Reref(id string, add, remove []string) (*core.Task, error) {
-	if len(add) == 0 && len(remove) == 0 {
-		return nil, core.Validationf(id, "provide at least one --add or --rm ref")
-	}
-	if err := requireNonBlank(id, "--add", add); err != nil {
-		return nil, err
-	}
-	if err := requireNonBlank(id, "--rm", remove); err != nil {
-		return nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	t, i := idx.Find(id)
-	if i < 0 {
-		return nil, a.notFoundTask(id)
-	}
-	next := labelDelta(t.Refs, add, remove)
-	return a.mutateIn(idx, id, func(t *core.Task) { t.Refs = next })
-}
-
 // labelDelta returns cur with every entry in remove dropped and every entry in
 // add unioned on (idempotent — an add already present, or a remove already
 // absent, is a no-op). Survivors keep their order, then the adds; the marshaller
-// sorts+dedupes on write, so in-memory order is immaterial. Shared by Relabel
+// sorts+dedupes on write, so in-memory order is immaterial. Shared by Set
 // and Set.
 func labelDelta(cur, add, remove []string) []string {
 	rm := make(map[string]bool, len(remove))
@@ -401,8 +245,8 @@ func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(
 // whose bytes changed, so a no-op mutation churned git for exactly one reason —
 // the unconditional Updated stamp made the bytes differ. Skip the stamp and the
 // Save becomes a genuine no-op by itself, which is why every caller keeps
-// calling it unconditionally: a path that also moved a NEIGHBOR (reorder's
-// respace) must still persist that even when the target itself did not move.
+// calling it unconditionally: a path that also moved a NEIGHBOR (a relative
+// placement's respace) must still persist that even when the target itself did not move.
 //
 // This is what the idempotence the list-editing write paths already promise in
 // prose ("re-runs don't churn the diff") actually costs.

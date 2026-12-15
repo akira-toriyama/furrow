@@ -138,7 +138,7 @@ func TestWorktreeCopy_RefusedWriteLeavesNoResultNote(t *testing.T) {
 	}
 	_, err = a.Move(mover.ID, "backlog")
 	wantCopyRefusal(t, "move onto a held priority", err, board)
-	_, err = a.Reorder(mover.ID, q)
+	_, err = edit(a, mover.ID, SetOpts{Priority: ptr(q)})
 	wantCopyRefusal(t, "reorder onto a held priority", err, board)
 	if notes := a.TakeNotes(); len(notes) != 0 {
 		t.Errorf("a refused write must leave stderr to its error, got notes %q", notes)

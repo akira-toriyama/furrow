@@ -30,12 +30,15 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 			_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Labels: []string{""}}}}, "--stdin")
 			return err
 		}},
-		{"label --add", func(a *App, id string) error { _, err := a.Relabel(id, []string{"bug", ""}, nil); return err }},
-		{"label --rm", func(a *App, id string) error { _, err := a.Relabel(id, nil, []string{""}); return err }},
-		{"ref --add", func(a *App, id string) error { _, err := a.Reref(id, []string{""}, nil); return err }},
-		{"ref --rm", func(a *App, id string) error { _, err := a.Reref(id, nil, []string{"  "}); return err }},
-		{"repo --add", func(a *App, id string) error { _, err := a.Rerepo(id, []string{""}, nil); return err }},
-		{"repo --rm", func(a *App, id string) error { _, err := a.Rerepo(id, nil, []string{""}); return err }},
+		{"--add-label", func(a *App, id string) error {
+			_, err := edit(a, id, SetOpts{AddLabels: []string{"bug", ""}})
+			return err
+		}},
+		{"--rm-label", func(a *App, id string) error { _, err := edit(a, id, SetOpts{RmLabels: []string{""}}); return err }},
+		{"--add-ref", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddRefs: []string{""}}); return err }},
+		{"--rm-ref", func(a *App, id string) error { _, err := edit(a, id, SetOpts{RmRefs: []string{"  "}}); return err }},
+		{"--add-repo", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddRepos: []string{""}}); return err }},
+		{"--rm-repo", func(a *App, id string) error { _, err := edit(a, id, SetOpts{RmRepos: []string{""}}); return err }},
 		{"dep --add", func(a *App, id string) error { _, err := a.AddDeps(id, []string{""}); return err }},
 		{"dep --rm", func(a *App, id string) error { _, err := a.RemoveDeps(id, []string{""}); return err }},
 		{"set --add-label", func(a *App, id string) error {

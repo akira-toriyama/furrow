@@ -54,9 +54,9 @@ func TestCLIExpectUpdatedComparesInstants(t *testing.T) {
 	}
 	local := ts.In(time.FixedZone("JST", 9*3600)).Format(time.RFC3339)
 
-	stdout, stderr, code := runSplit(t, "--json", "retitle", id, "still", "the", "same", "read", "--expect-updated", local)
+	stdout, stderr, code := runSplit(t, "--json", "set", id, "--title", "still the same read", "--expect-updated", local)
 	if code != 0 {
-		t.Fatalf("retitle exit = %d:\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("set --title exit = %d:\n%s\n%s", code, stdout, stderr)
 	}
 	if strings.Contains(stdout, "stale_read") || strings.Contains(stderr, "changed since") {
 		t.Errorf("same instant in another zone must be clean:\n%s\n%s", stdout, stderr)

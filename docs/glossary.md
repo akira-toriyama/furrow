@@ -35,10 +35,10 @@
 | **body** | The long-form prose for one task **or epic**: `.furrow/bodies/<id>.md`, plain markdown, hand- and agent-editable. The prose writes advance `updated`; a hand edit does not (`furrow --help`). |
 | **lane** | A workflow column; the `lane` field holds one. The set and its order is `[lanes].order` (defaults: the repo-root `config.toml`; live: `furrow board`). |
 | **waiting** (lane) | The GTD *Waiting-For* lane: blocked on someone or something external (a `dep` is the internal kind). Terminal and parked — it does not stamp `closed`. |
-| **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), computed by `reorder`/`set --before|--after`; only an exhausted gap respaces the lane (`furrow reorder --help`). |
+| **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), set by `set --priority` or computed by `set --before|--after`; only an exhausted gap respaces the lane (`furrow set --help`). |
 | **id** | A task's permanent handle (`t-k3m9p`): a prefix plus a random suffix minted with no shared counter, **frozen** — never reused or renumbered ([`architecture.md`](architecture.md#frozen-collision-free-random-ids)). |
 | **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (README, "Fields, estimates and revisit"). |
-| **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow value --help`). |
+| **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow set --help`). |
 | **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (README, "Fields, estimates and revisit"). |
 | **repo** (the `repos` field) | An `owner/repo` identifier a task relates to, 0..N per task as a set — what a **repo scope** filters on. |
 | **assignee repo** (the `assignee_repo` field) | The one repo that works a task, 0..1 — `repos` says where the change lands, this which checkout carries it out (`set --assignee-repo`). |

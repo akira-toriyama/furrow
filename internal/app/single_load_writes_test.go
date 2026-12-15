@@ -20,13 +20,12 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 			_, _, _, err := a.Set(id, SetOpts{Lane: &s})
 			return err
 		}},
-		{"set many -e", func(a *App, id string) error {
-			e := ""
-			_, _, err := a.SetMany([]string{id}, SetOpts{Epic: &e})
+		{"set many --clear-epic", func(a *App, id string) error {
+			_, _, err := a.SetMany([]string{id}, SetOpts{ClearEpic: true})
 			return err
 		}},
 		{"done", func(a *App, id string) error { _, err := a.Done(id); return err }},
-		{"label", func(a *App, id string) error { _, err := a.Relabel(id, []string{"x"}, nil); return err }},
+		{"label", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddLabels: []string{"x"}}); return err }},
 		{"note", func(a *App, id string) error { _, err := a.AddNote(id, "hi"); return err }},
 		{"check --add", func(a *App, id string) error { _, err := a.AddChecks(id, []string{"one"}); return err }},
 	}

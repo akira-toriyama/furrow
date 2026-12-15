@@ -256,7 +256,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 		t.Errorf("bare add must inherit the single active epic %s, got %q", box, t1.Epic)
 	}
 
-	// Explicit unfiled (-e '') wins over inheritance.
+	// Explicit unfiled (--unfiled) wins over inheritance.
 	t2, err := a.Add("deliberately unfiled", AddOpts{NoEpic: true})
 	if err != nil {
 		t.Fatal(err)

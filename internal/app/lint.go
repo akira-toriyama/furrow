@@ -247,16 +247,16 @@ func (a *App) lintTaskShard(t *core.Task) []core.Problem {
 	}
 	// A title with an interior control character (newline/tab/…) injects
 	// structure into the body's "# " heading and splits table rows. Add and
-	// retitle now normalize it, but a bulk import or a hand-edited shard can
-	// still slip one in — flag it (a `furrow retitle` normalizes it away).
+	// `set --title` now normalize it, but a bulk import or a hand-edited shard can
+	// still slip one in — flag it (a `furrow set --title` normalizes it away).
 	if core.TitleHasControl(t.Title) {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "control-char", ID: t.ID, Msg: "title contains a control character (newline/tab/etc.); `furrow retitle` will normalize it"})
+		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "control-char", ID: t.ID, Msg: "title contains a control character (newline/tab/etc.); `furrow set <id> --title` will normalize it"})
 	}
 	// A blank entry in a set-valued field. Every mutating flag now refuses one
 	// (requireNonBlank), so a new one cannot be created — but an older binary
 	// wrote them freely (`set --add-label ""`, and any CSV trailing comma), and
 	// a blank sorts FIRST, so it leads every rendered label list. This is the
-	// backstop for what is already on disk; `furrow label <id> --rm ""`
+	// backstop for what is already on disk; `furrow set <id> --rm-label ""`
 	// cannot clear it (that is now exit 2), so the message names the fix.
 	for _, f := range []struct {
 		field string
@@ -333,7 +333,7 @@ func (a *App) lintRepoLabels(idx *core.Index) []core.Problem {
 		for _, l := range t.Labels {
 			if len(core.RepoMatches(l, universe)) > 0 {
 				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "repo-as-label", ID: t.ID,
-					Msg: fmt.Sprintf("label %q names a repo — repos are first-class, not tags (`furrow repo %s --add %s` then `furrow label %s --rm %s`)", l, t.ID, l, t.ID, l)})
+					Msg: fmt.Sprintf("label %q names a repo — repos are first-class, not tags (`furrow set %s --add-repo %s --rm-label %s`)", l, t.ID, l, l)})
 			}
 		}
 	}
@@ -836,11 +836,11 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 	// priority-duplicate: two open tasks in one lane with one priority have no
 	// order — `ls` sorts lane, priority, then id, so the tie reads as neither
 	// creation nor intent — and nothing but a hand edit produces it (add
-	// appends past the lane's max, reorder respaces). One finding per tie,
-	// on the lowest id, naming the rest; the remedy is reorder (t-awr6).
+	// appends past the lane's max, a relative placement respaces). One finding per tie,
+	// on the lowest id, naming the rest; the remedy is `set --before` (t-awr6).
 	for _, tie := range priorityTies(idx) {
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "priority-duplicate", ID: tie.ids[0],
-			Msg: fmt.Sprintf("priority %d in lane %q is shared with %s, so their order is undefined — `furrow reorder %s --before <ref>` (or --after) places them",
+			Msg: fmt.Sprintf("priority %d in lane %q is shared with %s, so their order is undefined — `furrow set %s --before <ref>` (or --after) places them",
 				tie.prio, tie.lane, strings.Join(tie.ids[1:], ", "), tie.ids[0])})
 	}
 
@@ -881,7 +881,7 @@ func (a *App) lintHygieneProblems(idx *core.Index) []core.Problem {
 			t := &idx.Tasks[i]
 			if t.Lane == a.Cfg.DoneLane && len(t.Repos) == 0 {
 				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "done-draft", ID: t.ID,
-					Msg: fmt.Sprintf("task is done but attached to no repo — hidden from every repo-scoped read; `furrow repo %s --add <owner/repo>`, or archive it if the gap is deliberate", t.ID)})
+					Msg: fmt.Sprintf("task is done but attached to no repo — hidden from every repo-scoped read; `furrow set %s --add-repo <owner/repo>`, or archive it if the gap is deliberate", t.ID)})
 			}
 		}
 	}

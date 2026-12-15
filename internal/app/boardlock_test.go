@@ -113,7 +113,7 @@ func TestBoardLockSerializesWritersOfOneTask(t *testing.T) {
 			if i%2 == 0 {
 				_, err = w.AddNote(x.ID, fmt.Sprintf("NOTE-%02d", i))
 			} else {
-				_, err = w.Relabel(x.ID, []string{fmt.Sprintf("l%02d", i)}, nil)
+				_, err = edit(w, x.ID, SetOpts{AddLabels: []string{fmt.Sprintf("l%02d", i)}})
 			}
 			if err != nil {
 				errs <- err

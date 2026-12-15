@@ -53,7 +53,7 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)
 	outside := addTask(t, "in another box", "--lane", "ready", "-r", "o/r", "-e", other, "--due", late)
 	pinned := addTask(t, "in the pinned box", "--lane", "ready", "-r", "o/r", "-e", channel, "--due", late)
-	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "-e", "", "--due", late)
+	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "--unfiled", "--due", late)
 
 	row := dueRow(t)
 	out := mustRun(t, "brief")

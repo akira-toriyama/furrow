@@ -67,44 +67,44 @@ func TestNoOpMutationsLeaveUpdatedAlone(t *testing.T) {
 			_, _, _, err := a.Set(id, SetOpts{Lane: &ready, Value: ptr(3), Effort: ptr(2)})
 			return err
 		}},
-		{name: "label --add one it already carries", edit: func(a *App, id, _ string) error {
-			_, err := a.Relabel(id, []string{"keep"}, nil)
+		{name: "--add-label one it already carries", edit: func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{AddLabels: []string{"keep"}})
 			return err
 		}},
-		{name: "label --rm one it does not carry", edit: func(a *App, id, _ string) error {
-			_, err := a.Relabel(id, nil, []string{"absent"})
+		{name: "--rm-label one it does not carry", edit: func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{RmLabels: []string{"absent"}})
 			return err
 		}},
-		{name: "retitle to the same title", edit: func(a *App, id, _ string) error {
-			_, err := a.Retitle(id, "seed")
+		{name: "--title to the same title", edit: func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{Title: ptr("seed")})
 			return err
 		}},
 		{name: "value re-set to the score it has", edit: func(a *App, id, _ string) error {
-			_, err := a.SetValue(id, ptr(3))
+			_, err := edit(a, id, SetOpts{Value: ptr(3)})
 			return err
 		}},
 		{name: "effort re-set to the score it has", edit: func(a *App, id, _ string) error {
-			_, err := a.SetEffort(id, ptr(2))
+			_, err := edit(a, id, SetOpts{Effort: ptr(2)})
 			return err
 		}},
-		{name: "repo --add one it already has", edit: func(a *App, id, _ string) error {
-			_, err := a.Rerepo(id, []string{"me/x"}, nil)
+		{name: "--add-repo one it already has", edit: func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{AddRepos: []string{"me/x"}})
 			return err
 		}},
-		{name: "ref --add one it already has", edit: func(a *App, id, _ string) error {
-			_, err := a.Reref(id, []string{"a.go:1"}, nil)
+		{name: "--add-ref one it already has", edit: func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{AddRefs: []string{"a.go:1"}})
 			return err
 		}},
 		{name: "dep re-added", edit: func(a *App, id, dep string) error {
 			_, err := a.AddDep(id, dep)
 			return err
 		}},
-		{name: "reorder to the priority it has", edit: func(a *App, id, _ string) error {
+		{name: "--priority to the priority it has", edit: func(a *App, id, _ string) error {
 			tk, _, err := a.Get(id)
 			if err != nil {
 				return err
 			}
-			_, err = a.Reorder(id, tk.Priority)
+			_, err = edit(a, id, SetOpts{Priority: ptr(tk.Priority)})
 			return err
 		}},
 		{
@@ -146,10 +146,13 @@ func TestRealMutationsStampUpdated(t *testing.T) {
 		name string
 		edit func(a *App, id, dep string) error
 	}{
-		{"value changed", func(a *App, id, _ string) error { _, err := a.SetValue(id, ptr(4)); return err }},
-		{"value cleared", func(a *App, id, _ string) error { _, err := a.SetValue(id, nil); return err }},
+		{"value changed", func(a *App, id, _ string) error { _, err := edit(a, id, SetOpts{Value: ptr(4)}); return err }},
+		{"value cleared", func(a *App, id, _ string) error { _, err := edit(a, id, SetOpts{ClearValue: true}); return err }},
 		{"moved to another lane", func(a *App, id, _ string) error { _, err := a.Move(id, "backlog"); return err }},
-		{"label added", func(a *App, id, _ string) error { _, err := a.Relabel(id, []string{"new"}, nil); return err }},
+		{"label added", func(a *App, id, _ string) error {
+			_, err := edit(a, id, SetOpts{AddLabels: []string{"new"}})
+			return err
+		}},
 		{"dep removed", func(a *App, id, dep string) error { _, err := a.RemoveDep(id, dep); return err }},
 		// Prose: the shard is byte-identical afterwards, so these prove the
 		// comparison is not the whole rule.

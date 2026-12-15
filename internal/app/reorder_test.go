@@ -14,7 +14,7 @@ func TestReorderRelativeMidpoint(t *testing.T) {
 	tc, _ := a.Add("c", AddOpts{}) // 120
 
 	clk.t = clk.t.Add(time.Hour)
-	got, changes, err := a.ReorderRelative(tc.ID, tb.ID, true)
+	got, changes, _, err := a.Set(tc.ID, SetOpts{Before: tb.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,16 +41,16 @@ func TestReorderRelativeRespaceIsOneWrite(t *testing.T) {
 	tb, _ := a.Add("b", AddOpts{})
 	tc, _ := a.Add("c", AddOpts{})
 	// Exhaust the gap between a and b.
-	if _, err := a.Reorder(ta.ID, 10); err != nil {
+	if _, err := edit(a, ta.ID, SetOpts{Priority: ptr(10)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Reorder(tb.ID, 11); err != nil {
+	if _, err := edit(a, tb.ID, SetOpts{Priority: ptr(11)}); err != nil {
 		t.Fatal(err)
 	}
 	baseline, _, _ := a.Get(ta.ID)
 
 	clk.t = clk.t.Add(time.Hour)
-	got, changes, err := a.ReorderRelative(tc.ID, tb.ID, true)
+	got, changes, _, err := a.Set(tc.ID, SetOpts{Before: tb.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestReorderRelativeValidationLeavesBoardUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err := a.ReorderRelative(ta.ID, tb.ID, true)
+	_, _, _, err := a.Set(ta.ID, SetOpts{Before: tb.ID})
 	fe := core.AsError(err)
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Fatalf("cross-lane reorder: err = %v, want validation", err)
@@ -95,7 +95,7 @@ func TestReorderRelativeValidationLeavesBoardUntouched(t *testing.T) {
 		t.Errorf("failed reorder must not move priority: %d -> %d", ta.Priority, na.Priority)
 	}
 
-	_, _, err = a.ReorderRelative(ta.ID, "t-none", true)
+	_, _, _, err = a.Set(ta.ID, SetOpts{Before: "t-none"})
 	fe = core.AsError(err)
 	if fe == nil || fe.Code != core.CodeNotFound {
 		t.Fatalf("missing ref: err = %v, want not-found", err)

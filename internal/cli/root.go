@@ -56,9 +56,8 @@ var autoCommitApp *app.App
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
 	"add": true, "note": true, "attach": true, "edit": true, "done": true,
-	"move": true, "reorder": true, "retitle": true, "set": true, "value": true,
-	"effort": true, "check": true, "dep": true, "epic": true, "label": true,
-	"repo": true, "ref": true, "apply": true, "archive": true,
+	"move": true, "set": true, "check": true, "dep": true, "epic": true,
+	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
 }
 
@@ -68,7 +67,7 @@ var mutatingCommands = map[string]bool{
 // the later one silently undoing the earlier (app.LockBoard).
 //
 // It is keyed by the top-level name, like the autocommit hook, so a writer's
-// read-only arm (a selection preview, `dep --list`, a bare `value <id>`)
+// read-only arm (a selection preview, `dep --list`)
 // takes the lock too — for the milliseconds the read lasts, which costs
 // nothing and keeps the rule one line. The exceptions are the pure reads
 // under `epic`, the one subtree that mixes whole read commands with writers.
@@ -124,8 +123,8 @@ func disarmAutoCommit() { autoCommitApp = nil }
 // a positional arg is: `epic done --activate` names the box the command opens.
 // The autocommit subject echoes a marked flag (app's autoCommitMessage says
 // how) and no other. The subject names operands, not the files a commit
-// holds: a command can write shards it does not name (reorder respacing a
-// lane), and a named box can need no write (a next box already active).
+// holds: a command can write shards it does not name (a placement respacing
+// a lane), and a named box can need no write (a next box already active).
 const operandAnnotation = "furrow-operand"
 
 // autoCommitOperands is the set flags marked operandAnnotation, for the
@@ -320,8 +319,9 @@ func newRootCmd() *cobra.Command {
 			"actionable picks with bodies, blocked, revisit) in one read.\n\n" +
 			"Where the verbs live: a task joins a box with `set <id> -e <epic>` (`epic add`\n" +
 			"only CREATES a box); a dep is `dep <id> <dep-id>` (`dep add` / `dep rm` are\n" +
-			"accepted spellings of the add and the --rm); labels, repos and refs are\n" +
-			"`label|repo|ref <id> --add/--rm`. The prose writes — `note`, `edit --body`\n" +
+			"accepted spellings of the add and the --rm); every other field edit is\n" +
+			"a flag of `set <id>` (--title, --priority, --value, --add-label,\n" +
+			"--add-repo, --add-ref, …; `furrow set --help`). The prose writes — `note`, `edit --body`\n" +
 			"/ `--body-file`, `done --note`, `attach`, `apply`'s annotation — append to or\n" +
 			"replace the body AND advance `updated` whenever they write (a replacement\n" +
 			"equal to the stored body, or an annotation already present, writes\n" +
@@ -498,17 +498,10 @@ func newRootCmd() *cobra.Command {
 		newAttachCmd(),
 		newDoneCmd(),
 		newMoveCmd(),
-		newReorderCmd(),
-		newRetitleCmd(),
 		newSetCmd(),
-		newValueCmd(),
-		newEffortCmd(),
 		newCheckCmd(),
 		newDepCmd(),
 		newEpicCmd(),
-		newLabelCmd(),
-		newRepoCmd(),
-		newRefCmd(),
 		newApplyCmd(),
 		newSyncCmd(),
 		newArchiveCmd(),

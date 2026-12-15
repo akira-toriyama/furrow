@@ -255,7 +255,7 @@ func (a *App) load() (*core.Index, error) {
 // rather than per-command, because the per-command version is what drifted:
 // `check --add ""` was already exit 2 (t-fr3e) while `set --add-label ""` wrote
 // `"labels": [""]` into the shard at exit 0, and a CSV empty field
-// (`label --add "bug,"`, `add -l "a,"`) put a blank entry in EVERY list flag
+// (`set --add-label "bug,"`, `add -l "a,"`) put a blank entry in EVERY list flag
 // that splits on commas. A blank sorts first, so it also led every rendered
 // label list. Nothing dropped a value silently and nothing caught it later —
 // which is why this refuses at the door instead of filtering.

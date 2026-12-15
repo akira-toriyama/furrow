@@ -201,7 +201,7 @@ func TestSyncMergesAcrossSeveralLocalCommits(t *testing.T) {
 	gittest.RunGit(t, git, cloneB, "add", "-A")
 	gittest.RunGit(t, git, cloneB, "commit", "-q", "-m", "tick")
 	three := 3
-	if _, err := boardAt(t, cloneB, t2.Add(time.Second)).SetValue(id, &three); err != nil {
+	if _, err := edit(boardAt(t, cloneB, t2.Add(time.Second)), id, SetOpts{Value: &three}); err != nil {
 		t.Fatal(err)
 	}
 	gittest.RunGit(t, git, cloneB, "add", "-A")
@@ -236,13 +236,13 @@ func TestSyncSkipsLocalCommitTheUpstreamAlreadyCarries(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
 	three := 3
-	if _, err := boardAt(t, cloneA, t2).SetValue(id, &three); err != nil {
+	if _, err := edit(boardAt(t, cloneA, t2), id, SetOpts{Value: &three}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := boardAt(t, cloneB, t1).SetValue(id, &three); err != nil {
+	if _, err := edit(boardAt(t, cloneB, t1), id, SetOpts{Value: &three}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -334,7 +334,7 @@ func TestSyncConflictNamesTheDisagreeingFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	two := 2
-	if _, err := b.SetValue(other.ID, &two); err != nil {
+	if _, err := edit(b, other.ID, SetOpts{Value: &two}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -481,7 +481,7 @@ func TestSyncFirstStopWithoutConflictReportsTheGitFailure(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
 	three := 3
-	if _, err := boardAt(t, cloneA, t1).SetValue(id, &three); err != nil {
+	if _, err := edit(boardAt(t, cloneA, t1), id, SetOpts{Value: &three}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{}); err != nil {

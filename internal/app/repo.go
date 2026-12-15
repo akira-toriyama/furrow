@@ -9,7 +9,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// Repo resolution. A repo argument (-r/--repo, repo --add/--rm) is either a
+// Repo resolution. A repo argument (-r/--repo, set --add-repo/--rm-repo) is either a
 // full owner/repo or a short name; short names resolve against the board's
 // repo universe — the union of every task's repos and assignee repo and the
 // board-derived repos (App.BoardRepos). Resolution is strict: an ambiguous or
@@ -115,45 +115,6 @@ func (a *App) ResolveRepos(args []string) ([]string, error) {
 		return nil, err
 	}
 	return resolveRepoArgs(args, "", repoUniverse(idx, a.BoardRepos))
-}
-
-// Rerepo attaches and/or detaches repos on a task — the repos-field mirror of
-// Relabel. Both --add and --rm values go through strict resolution (full
-// owner/repo, or a short name naming exactly one known repo); attaching a repo
-// already present, or detaching one already absent, is a no-op so re-runs
-// don't churn the diff. A call with neither is a bad-usage error. The
-// marshaller keeps the stored set sorted and deduped.
-func (a *App) Rerepo(id string, add, remove []string) (*core.Task, error) {
-	if len(add) == 0 && len(remove) == 0 {
-		return nil, core.Validationf(id, "provide at least one --add or --rm repo")
-	}
-	if err := requireNonBlank(id, "--add", add); err != nil {
-		return nil, err
-	}
-	if err := requireNonBlank(id, "--rm", remove); err != nil {
-		return nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	t, i := idx.Find(id)
-	if i < 0 {
-		return nil, a.notFoundTask(id)
-	}
-	universe := repoUniverse(idx, a.BoardRepos)
-	addR, err := resolveRepoArgs(add, id, universe)
-	if err != nil {
-		return nil, err
-	}
-	rmR, err := resolveRepoArgs(remove, id, universe)
-	if err != nil {
-		return nil, err
-	}
-	// Same set algebra labels and refs use, so the three cannot drift apart. It
-	// was written out by hand here, a second implementation of one rule.
-	next := labelDelta(t.Repos, addR, rmR)
-	return a.mutateIn(idx, id, func(t *core.Task) { t.Repos = next })
 }
 
 // DidYouMeanRepo is the -l did-you-mean guard: when an explicit label filter

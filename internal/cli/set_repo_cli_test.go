@@ -8,8 +8,8 @@ import (
 )
 
 // set --add-repo/--rm-repo: the repos-field mirror of the label pair (t-41hg —
-// labels and epic could bulk-edit through set while repos alone needed N
-// `repo <id>` calls). Bulk attach in one write, Rerepo's strict resolution,
+// labels and epic could bulk-edit through set while repos alone needed one
+// call per task). Bulk attach in one write, strict resolution,
 // and removing the last repo leaves a first-class draft.
 func TestSetAddRmRepos(t *testing.T) {
 	initStore(t)

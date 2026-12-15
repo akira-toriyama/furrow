@@ -65,8 +65,8 @@ type AddOpts struct {
 	// union — and otherwise leaves the task unfiled (legal at add time, an error
 	// in `furrow lint` while the task is open once the board has boxes).
 	Epic string
-	// NoEpic suppresses the active-epic inheritance (the CLI's explicit
-	// `-e ''`): the task is created unfiled even when the scope has exactly one
+	// NoEpic suppresses the active-epic inheritance (the CLI's `--unfiled`):
+	// the task is created unfiled even when the scope has exactly one
 	// active box.
 	NoEpic bool
 	Deps   []string
@@ -102,7 +102,7 @@ type AddOpts struct {
 
 // requireNonBlankValues applies the blank rule to every list-valued creation
 // flag, so `add -l "a,"` cannot be the door a blank label comes in through
-// after `label --add` closed it. Deps and Repos are covered too: both are
+// after `set --add-label` closed it. Deps and Repos are covered too: both are
 // resolved against existing ids/repos, and a blank there produced a confusing
 // "does not exist" instead of naming the real fault.
 func (o AddOpts) requireNonBlankValues(id string) error {

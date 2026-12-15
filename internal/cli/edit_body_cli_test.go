@@ -147,8 +147,8 @@ func TestEditBodyStaleReadGuard(t *testing.T) {
 
 // TestEditBodyUnchangedIsANoOp covers t-3zyn: writing back the stored body (an
 // unchanged $EDITOR buffer, here with the extra trailing newline an editor
-// adds) writes nothing. The envelope reports it the way a no-op `label` /
-// `repo --add` does — changed [] and `updated` unmoved — and omits
+// adds) writes nothing. The envelope reports it the way a no-op `set
+// --add-label` does — changed [] and `updated` unmoved — and omits
 // replaced_bytes, which counts bytes actually written; the human line names it.
 func TestEditBodyUnchangedIsANoOp(t *testing.T) {
 	initStore(t)

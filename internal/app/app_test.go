@@ -193,12 +193,12 @@ func TestAddAndRetitleFlattenTitle(t *testing.T) {
 	}
 
 	// retitle re-splices the title into the H1 heading, so it must flatten too.
-	rt, err := a.Retitle(tk.ID, "New\ntitle")
+	rt, err := edit(a, tk.ID, SetOpts{Title: ptr("New\ntitle")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rt.Title != "New title" {
-		t.Errorf("Retitle must flatten the title, got %q", rt.Title)
+		t.Errorf("set --title must flatten the title, got %q", rt.Title)
 	}
 	if body, _ := a.Store.LoadBody(tk.ID); body != "# New title\n" {
 		t.Errorf("retitle must keep a single H1 heading, got %q", body)
@@ -349,7 +349,7 @@ func TestAddWithEstimate(t *testing.T) {
 func TestEstimateClampedOnRead(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("x", AddOpts{})
-	if _, err := a.SetValue(tk.ID, ptr(9)); err != nil { // out of range
+	if _, err := edit(a, tk.ID, SetOpts{Value: ptr(9)}); err != nil { // out of range
 		t.Fatal(err)
 	}
 	got, _, err := a.Get(tk.ID)
@@ -374,10 +374,10 @@ func TestTitleLengthIsRefusedAtTheWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Retitle(tk.ID, long); core.ExitCode(err) != int(core.CodeValidation) {
+	if _, err := edit(a, tk.ID, SetOpts{Title: ptr(long)}); core.ExitCode(err) != int(core.CodeValidation) {
 		t.Errorf("retitle to an over-long title = %v, want exit 2", err)
 	}
-	if _, err := a.Retitle(tk.ID, strings.Repeat("字", core.MaxTitleLen)); err != nil {
+	if _, err := edit(a, tk.ID, SetOpts{Title: ptr(strings.Repeat("字", core.MaxTitleLen))}); err != nil {
 		t.Errorf("a title at the cap fits: %v", err)
 	}
 }

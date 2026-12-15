@@ -19,7 +19,7 @@ import (
 // defined by machineSyncPath — are always committed: they are deterministic and
 // complete by construction, and so is the DELETION of a shard of a kind this
 // layout no longer has (retiredShardPath). A hand-edited bodies/<id>.md is committed only when
-// it is brand-new (an add/retitle seed, still untracked) or explicitly opted in
+// it is brand-new (an add or `set --title` seed, still untracked) or explicitly opted in
 // (opts.Bodies or opts.AllBodies); an otherwise-modified body is left
 // uncommitted and returned in pendingBodies, so a shared checkout never sweeps a
 // co-located operator's in-progress prose under the wrong author. Everything

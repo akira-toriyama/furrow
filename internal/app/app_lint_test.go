@@ -152,10 +152,10 @@ func TestLintFlagsShardFilenameMismatch(t *testing.T) {
 }
 
 // A stray estimate cannot be WRITTEN: canonicalizeTask clamps it on the way to a
-// shard, so SetValue(id, 9) stores 5 — what the CLI surfaces as `clamped`. The
+// shard, so a Set of value 9 stores 5 — what the CLI surfaces as `clamped`. The
 // only way a 9 exists on a board is a HAND-EDITED shard, which is precisely what
 // this warn is for (Lint deliberately reads the raw, pre-clamp index) and why the
-// test edits the file. Seeding it through SetValue alone used to "work" only
+// test edits the file. Seeding it through Set alone used to "work" only
 // because memstore skipped the canonicalization fsstore performs — the assertion
 // held against a shape no real board can hold.
 func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
@@ -168,7 +168,7 @@ func TestLintWarnsOutOfRangeEstimate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := a.SetValue(tk.ID, ptr(9))
+	stored, err := edit(a, tk.ID, SetOpts{Value: ptr(9)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -289,7 +289,7 @@ func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 		t.Fatalf("this test needs an epic that is open and not active, got %+v", box)
 	}
 	addTask(t, "member of the waiting box", "--lane", "ready", "-r", "o/r", "-e", box.ID)
-	addTask(t, "on its own", "--lane", "ready", "-r", "o/r", "-e", "")
+	addTask(t, "on its own", "--lane", "ready", "-r", "o/r", "--unfiled")
 
 	testClock = shiftedClock{400 * 24 * time.Hour}
 	t.Cleanup(func() { testClock = nil })

@@ -145,11 +145,11 @@ func TestTidyAndUpgradeReportPendingNotChanged(t *testing.T) {
 		}
 	}
 	// A write's `changed` is still the field list.
-	var env struct {
+	var envs []struct {
 		Changed []string `json:"changed"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "retitle", holder, "renamed")), &env); err != nil || !slices.Equal(env.Changed, []string{"title"}) {
-		t.Errorf("retitle's changed = %v (%v), want [title]", env.Changed, err)
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "set", holder, "--title", "renamed")), &envs); err != nil || len(envs) != 1 || !slices.Equal(envs[0].Changed, []string{"title"}) {
+		t.Errorf("set --title's changed = %+v (%v), want one envelope with [title]", envs, err)
 	}
 }
 

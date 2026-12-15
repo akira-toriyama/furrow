@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -239,41 +240,21 @@ func TestCLILabelAddRemove(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "task", "--lane", "ready", "-l", "chord", "-l", "shared")
 
-	out, code := run(t, "--json", "label", id, "--add", "sill", "--rm", "chord")
-	if code != 0 {
-		t.Fatalf("label --json exit = %d:\n%s", code, out)
-	}
-	var res struct {
-		Before  *core.Task `json:"before"`
-		After   *core.Task `json:"after"`
-		Changed []string   `json:"changed"`
-	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("label --json should be an object: %v\n%s", err, out)
-	}
-	if res.Before == nil || res.After == nil {
-		t.Fatalf("label --json must carry before+after:\n%s", out)
-	}
+	res := setOne(t, id, "--add-label", "sill", "--rm-label", "chord")
 	if got := strings.Join(res.After.Labels, ","); got != "shared,sill" {
 		t.Errorf("after labels = %q, want %q", got, "shared,sill")
 	}
-	has := false
-	for _, c := range res.Changed {
-		if c == "labels" {
-			has = true
-		}
-	}
-	if !has {
+	if !slices.Contains(res.Changed, "labels") {
 		t.Errorf("changed should include \"labels\": %v", res.Changed)
 	}
 
-	// no --add/--rm is a bad-usage error (exit 2).
-	if _, code := run(t, "label", id); code != int(core.CodeValidation) {
-		t.Errorf("label with no flags should exit 2, got %d", code)
+	// no edit flag is a bad-usage error (exit 2).
+	if _, code := run(t, "set", id); code != int(core.CodeValidation) {
+		t.Errorf("set with no flags should exit 2, got %d", code)
 	}
 	// unknown id is not-found (exit 1).
-	if _, code := run(t, "label", "t-9999", "--add", "x"); code != int(core.CodeNotFound) {
-		t.Errorf("label on unknown id should exit 1, got %d", code)
+	if _, code := run(t, "set", "t-9999", "--add-label", "x"); code != int(core.CodeNotFound) {
+		t.Errorf("set on unknown id should exit 1, got %d", code)
 	}
 }
 
@@ -309,54 +290,35 @@ func TestCLIValueEffort(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "estimate me", "--lane", "ready")
 
-	parseAfter := func(out string) (*core.Task, []string) {
-		t.Helper()
-		var res struct {
-			After   *core.Task `json:"after"`
-			Changed []string   `json:"changed"`
-		}
-		if err := json.Unmarshal([]byte(out), &res); err != nil {
-			t.Fatalf("parse mutation json: %v\n%s", err, out)
-		}
-		return res.After, res.Changed
+	res := setOne(t, id, "--value", "4")
+	if res.After.Value == nil || *res.After.Value != 4 {
+		t.Errorf("value should be 4, got %v", res.After.Value)
+	}
+	if !slices.Contains(res.Changed, "value") {
+		t.Errorf("changed should list value, got %v", res.Changed)
 	}
 
-	out, code := run(t, "--json", "value", id, "4")
-	if code != 0 {
-		t.Fatalf("value exit = %d:\n%s", code, out)
-	}
-	after, changed := parseAfter(out)
-	if after.Value == nil || *after.Value != 4 {
-		t.Errorf("value should be 4, got %v", after.Value)
-	}
-	if !strings.Contains(strings.Join(changed, ","), "value") {
-		t.Errorf("changed should list value, got %v", changed)
-	}
-
-	out, _ = run(t, "--json", "effort", id, "2")
-	after, _ = parseAfter(out)
-	if after.Effort == nil || *after.Effort != 2 {
-		t.Errorf("effort should be 2, got %v", after.Effort)
+	res = setOne(t, id, "--effort", "2")
+	if res.After.Effort == nil || *res.After.Effort != 2 {
+		t.Errorf("effort should be 2, got %v", res.After.Effort)
 	}
 
 	// show --json carries both (so ROI = value/effort is derivable downstream).
-	out, _ = run(t, "show", id, "--json")
+	out, _ := run(t, "show", id, "--json")
 	if !strings.Contains(out, `"value": 4`) || !strings.Contains(out, `"effort": 2`) {
 		t.Errorf("show --json missing value/effort:\n%s", out)
 	}
 
 	// clamp-don't-reject: 9 lands as 5.
-	out, _ = run(t, "--json", "value", id, "9")
-	after, _ = parseAfter(out)
-	if after.Value == nil || *after.Value != 5 {
-		t.Errorf("out-of-range value should clamp to 5, got %v", after.Value)
+	res = setOne(t, id, "--value", "9")
+	if res.After.Value == nil || *res.After.Value != 5 {
+		t.Errorf("out-of-range value should clamp to 5, got %v", res.After.Value)
 	}
 
-	// --clear returns the task to unset.
-	out, _ = run(t, "--json", "value", id, "--clear")
-	after, _ = parseAfter(out)
-	if after.Value != nil {
-		t.Errorf("--clear should unset value, got %v", after.Value)
+	// --clear-value returns the task to unset.
+	res = setOne(t, id, "--clear-value")
+	if res.After.Value != nil {
+		t.Errorf("--clear-value should unset value, got %v", res.After.Value)
 	}
 }
 
@@ -371,26 +333,29 @@ func TestCLIAddWithEstimate(t *testing.T) {
 	}
 }
 
-func TestCLIValueRequiresArgOrClear(t *testing.T) {
+// bite-exempt: characterisation — pflag already refused both spellings.
+func TestCLIValueRequiresAScore(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "x", "--lane", "ready")
-	// neither n nor --clear is a usage error.
-	if _, code := run(t, "value", id); code != int(core.CodeValidation) {
-		t.Errorf("value with no score and no --clear should exit 2, got %d", code)
+	// --value with no score is a usage error, and so is a score beside the clear.
+	if _, code := run(t, "set", id, "--value"); code != int(core.CodeValidation) {
+		t.Errorf("--value with no score should exit 2, got %d", code)
+	}
+	if _, code := run(t, "set", id, "--value", "3", "--clear-value"); code != int(core.CodeValidation) {
+		t.Errorf("--value beside --clear-value should exit 2, got %d", code)
 	}
 }
 
-func TestCLIRetitle(t *testing.T) {
+func TestCLISetTitle(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "old title", "--lane", "ready") // body seeded "# old title\n"
 
-	// A multi-word title need not be quoted — the trailing args are joined.
-	out, code := run(t, "retitle", id, "a", "brand", "new", "title")
+	out, code := run(t, "set", id, "--title", "a brand new title")
 	if code != 0 {
-		t.Fatalf("retitle exit = %d:\n%s", code, out)
+		t.Fatalf("set --title exit = %d:\n%s", code, out)
 	}
-	if !strings.Contains(out, "retitled "+id) || !strings.Contains(out, "a brand new title") {
-		t.Errorf("unexpected retitle output:\n%s", out)
+	if !strings.Contains(out, "set "+id) || !strings.Contains(out, "a brand new title") {
+		t.Errorf("unexpected set --title output:\n%s", out)
 	}
 
 	// The shard title moved...
@@ -407,9 +372,10 @@ func TestCLIRetitle(t *testing.T) {
 		t.Errorf("body heading not synced on disk, got %q", string(body))
 	}
 
-	// A bare id (no title) is a usage error.
-	if _, code := run(t, "retitle", id); code != int(core.CodeValidation) {
-		t.Errorf("retitle with no title should exit 2, got %d", code)
+	// An empty title is a usage error that names the flag.
+	fe, _ := runErr(t, "set", id, "--title", "")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--title") {
+		t.Errorf("set --title '' want exit 2 naming the flag, got %+v", fe)
 	}
 }
 

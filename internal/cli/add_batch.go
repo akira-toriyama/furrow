@@ -19,8 +19,9 @@ import (
 
 // batchLine is one NDJSON object of `add --batch`. Pointers and nil slices
 // tell "absent" from "present and empty": an absent scalar falls back to the
-// shared flag, an explicit `"epic": ""` means unfiled on purpose (add's
-// `-e ""`), and a list field unions with the flag's values.
+// shared flag, `"unfiled": true` means no epic on purpose (add's `--unfiled`;
+// an empty `"epic": ""` is refused, as `-e ”` is), and a list field unions
+// with the flag's values.
 type batchLine struct {
 	Key       string       `json:"key"`
 	Title     string       `json:"title"`
@@ -32,6 +33,7 @@ type batchLine struct {
 	Repos     []string     `json:"repos"`
 	Draft     *bool        `json:"draft"`
 	Epic      *string      `json:"epic"`
+	Unfiled   *bool        `json:"unfiled"`
 	Deps      []string     `json:"deps"`
 	Refs      []string     `json:"refs"`
 	Body      *string      `json:"body"`
@@ -87,7 +89,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "epic", "unfiled", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -181,6 +183,14 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		if strings.TrimSpace(l.Title) == "" {
 			return nil, core.Validationf("", "--batch line %d: title is required", lineNo)
 		}
+		// The line's box follows the flags' grammar: an empty epic is never
+		// the spelling of "none", and a line names a box or no box, not both.
+		switch {
+		case l.Epic != nil && strings.TrimSpace(*l.Epic) == "":
+			return nil, core.Validationf("", "--batch line %d: \"epic\" is empty; name the epic, or write \"unfiled\": true to create the task in none", lineNo)
+		case l.Epic != nil && l.Unfiled != nil && *l.Unfiled:
+			return nil, core.Validationf("", "--batch line %d: \"epic\" and \"unfiled\": true say two different things about the task's box; write one", lineNo)
+		}
 		specs = append(specs, app.BatchSpec{Key: l.Key, AddSpec: app.AddSpec{Title: l.Title, AddOpts: l.merge(shared), Line: lineNo}})
 	}
 	if err := sc.Err(); err != nil {
@@ -193,8 +203,10 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 }
 
 // merge lays the line's fields over the shared flags: a present scalar
-// replaces, a list unions (flag values first), and `"epic": ""` is add's
-// explicit unfiled.
+// replaces, a list unions (flag values first). The box is one choice with two
+// spellings, so either on the line replaces whichever the flags gave: a
+// line's `epic` files it there under a shared --unfiled, and a line's
+// `"unfiled": true` leaves it in none under a shared -e.
 func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	o := shared
 	if l.Lane != nil {
@@ -216,8 +228,13 @@ func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 		o.Draft = *l.Draft
 	}
 	if l.Epic != nil {
-		o.Epic = *l.Epic
-		o.NoEpic = *l.Epic == ""
+		o.Epic, o.NoEpic = *l.Epic, false
+	}
+	if l.Unfiled != nil {
+		o.NoEpic = *l.Unfiled
+		if *l.Unfiled {
+			o.Epic = ""
+		}
 	}
 	if l.Body != nil {
 		o.Body = *l.Body

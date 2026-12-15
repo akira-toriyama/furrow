@@ -8,7 +8,7 @@ import (
 
 // t-mzek, whole stack: on a board whose scope has exactly ONE active epic, a
 // bare `furrow add` files the capture under it (disclosed on stderr, stdout
-// stays the created task), `-e ""` stays unfiled on purpose, and --stdin
+// stays the created task), `--unfiled` stays unfiled on purpose, and --stdin
 // follows the same rule with ONE note for the batch.
 // runSplitStdin is runSplit with a stdin feed — needed because --stdin reads
 // titles from the command's input stream.
@@ -47,16 +47,16 @@ func TestCLIAddInheritsActiveEpic(t *testing.T) {
 		t.Errorf("the inheritance must be disclosed on stderr, got: %q", stderr)
 	}
 
-	stdout, stderr, code = runSplit(t, "--json", "add", "scratch note", "-e", "")
+	stdout, stderr, code = runSplit(t, "--json", "add", "scratch note", "--unfiled")
 	if code != 0 {
-		t.Fatalf("add -e '' exit %d:\n%s", code, stdout)
+		t.Fatalf("add --unfiled exit %d:\n%s", code, stdout)
 	}
 	task.Epic = "" // epic is omitempty, and Unmarshal leaves absent keys untouched
 	if err := json.Unmarshal([]byte(stdout), &task); err != nil {
 		t.Fatal(err)
 	}
 	if task.Epic != "" {
-		t.Errorf("-e '' must stay unfiled, got %q", task.Epic)
+		t.Errorf("--unfiled must stay unfiled, got %q", task.Epic)
 	}
 	if strings.Contains(stderr, "filed under") {
 		t.Errorf("nothing inherited, nothing to disclose: %q", stderr)

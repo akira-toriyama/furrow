@@ -6,28 +6,43 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newSetCmd combines the routine triage edits into one write, so triaging a task
-// no longer means running move + reorder + value + effort + label + epic as
-// separate commands.
+// newSetCmd is the one field editor: every edit to a task's shard fields is a
+// flag here (the title, the lane and position, the estimates, the label, repo
+// and ref lists, the box, the due and its rule), and several ride one write.
 func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, assignee repo, epic, due, repeat, follows)",
-		Long: "Combine the routine triage edits into a single write: move a lane (--lane),\n" +
-			"position the task (--priority, or --before/--after a task in the destination\n" +
+		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, assignee repo, epic, due, repeat, follows)",
+		Long: "Edit a task's fields — `set` is the one command that does, and several\n" +
+			"edits ride a single write. The flags follow one grammar: a single-valued\n" +
+			"field is --<field> <value> and --clear-<field>, a list is --add-<field>\n" +
+			"and --rm-<field> (repeatable; adding a member already present or removing\n" +
+			"one already absent is a no-op), and an empty value is exit 2, never a\n" +
+			"clear. Rename the task (--title: the shard's title and the body's leading\n" +
+			"`# ` heading move together, so they never drift; a body with no leading\n" +
+			"heading is left untouched, and a title names ONE task), move a lane (--lane),\n" +
+			"position the task (--priority sets the sparse integer as given, lower =\n" +
+			"higher up, and a value another task in the lane already holds is disclosed\n" +
+			"in a stderr note; --before/--after slot it beside a task in the destination\n" +
 			"lane — so a cross-lane drop is lane + position in ONE write), set or clear\n" +
-			"the 1..5 value/effort estimates, add/remove labels, attach/detach repos\n" +
-			"(--add-repo/--rm-repo — the same strict resolution `furrow repo --add` uses, so a short name must\n" +
-			"match exactly one known repo; removing the last repo leaves a first-class\n" +
-			"DRAFT), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
+			"the 1..5 value/effort estimates (an out-of-range score is clamped into\n" +
+			"1..5 and SIGNALED, so an explicit score is never silently rounded: a\n" +
+			"stderr note plus `clamped: [{field, requested, stored}]` in the --json\n" +
+			"envelope; the two derive ROI = value/effort, which `furrow ls --sort value`\n" +
+			"orders by and `-q 'roi:>=2'` selects on), add/remove labels, attach/detach repos\n" +
+			"(--add-repo/--rm-repo — strict resolution: a full owner/repo, or a short name that must\n" +
+			"match exactly one known repo, else exit 2 with candidates; removing the last repo leaves a first-class\n" +
+			"DRAFT), add/remove refs (--add-ref/--rm-ref: a file:line or URL, stored\n" +
+			"verbatim and never checked for existence; refs keep the order they were\n" +
+			"given, so an add appends), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
 			"the same way; `repos` says where the change lands, this says which\n" +
 			"checkout carries it out. It may be a repo the task does not belong to —\n" +
 			"the task is then delegated, `-q is:delegated` — or one of its own, which\n" +
 			"narrows a task of several repos to the one that works it. One repo at\n" +
 			"most; --clear-assignee-repo removes it, and `-q assignee-repo:<repo>` /\n" +
 			"`has:assignee-repo` select by it), and file the task under\n" +
-			"an epic (-e), and set or clear the due date (--due/--clear-due, where\n" +
+			"an epic (-e; --clear-epic unfiles it), and set or clear the due date (--due/--clear-due, where\n" +
 			"--due +1d is the snooze, measured from now, and a bare date or datetime is\n" +
 			"read in the board's [due].timezone — an RFC3339 instant carries its own\n" +
 			"zone, and `ls --json` prints stored dues as UTC instants; on a repeating\n" +
@@ -70,13 +85,15 @@ func newSetCmd() *cobra.Command {
 			"--clear-follows drops it alone, the due stays. `show` prints the due as\n" +
 			"D-N against the box's day; `-q follows:<epic>` / `has:follows` select the\n" +
 			"followers, `has:due no:follows` the dates the other side or the calendar\n" +
-			"fixed) — instead of running move + reorder + value +\n" +
-			"effort + label as separate commands. At least one change is required; an unknown lane is\n" +
+			"fixed). At least one change is required; an unknown lane is\n" +
 			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
 			"unresolvable -e epic exits 2 with the known boxes,\n" +
 			"and a relative target outside the destination lane is exit 2. A\n" +
 			"relative placement that has to respace the lane does so in the same write\n" +
-			"and reports the neighbors in `renumbered`, exactly like reorder. A --repeat\n" +
+			"(all-or-nothing) and reports the neighbors' {id, from_priority,\n" +
+			"to_priority} moves in `renumbered`, with a stderr note naming the count;\n" +
+			"the respaced neighbors' `updated` stays put, since a respace is positional\n" +
+			"bookkeeping, not progress. A --repeat\n" +
 			"bind whose rule skips the months (or years) lacking its day, or whose anchor\n" +
 			"is not a date the rule lands on, says so: a stderr note, and the same\n" +
 			"messages in the envelope's `repeat_warnings` (absent when there are none) —\n" +
@@ -96,7 +113,7 @@ func newSetCmd() *cobra.Command {
 			"details.missing, and --json is ALWAYS an array of envelopes, one per id\n" +
 			"(a single id is a one-element array). The position flags\n" +
 			"(--priority/--before/--after) apply to ONE task and are exit 2 for two or\n" +
-			"more ids.\n\n" +
+			"more ids, and so is --title.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls. The\n" +
 			"selection previews until --yes by running the write where nothing lands\n" +
@@ -106,8 +123,8 @@ func newSetCmd() *cobra.Command {
 			"--follows box with no day yet, which the apply judges after every row, so\n" +
 			"a row the preview marks refused shows first), applies as the same single\n" +
 			"all-or-nothing write, matches-nothing is exit 0 with a stderr note, and it\n" +
-			"refuses to combine with ids, --expect-updated, or the position flags (a\n" +
-			"position places ONE task) — the full contract is spelled out in\n" +
+			"refuses to combine with ids, --expect-updated, the position flags (a\n" +
+			"position places ONE task) or --title — the full contract is spelled out in\n" +
 			"`furrow done --help`. The human preview prints each dated row the write\n" +
 			"would re-date with the due it would get (→); with --due-shift a row with\n" +
 			"no due is one --yes refuses. With --lane naming the done lane the preview\n" +
@@ -122,8 +139,12 @@ func newSetCmd() *cobra.Command {
 			"`set` that wrote a due echoes it on the human line, in the board's\n" +
 			"calendar.",
 		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
+			"  furrow set t-k3m9p --title \"a clearer, shorter title\"\n" +
 			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
+			"  furrow set t-k3m9p --priority 90\n" +
+			"  furrow set t-k3m9p --add-ref internal/cli/root.go:42 --rm-ref docs/old.md:10\n" +
 			"  furrow set t-k3m9p -e e-v0zdq\n" +
+			"  furrow set t-k3m9p --clear-epic          # unfile it\n" +
 			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
 			"  furrow set t-a1b2c t-b2c3d t-c3d4e --add-repo owner/app   # bulk attach, one write\n" +
 			"  furrow set t-k3m9p --assignee-repo owner/tools            # owner/tools works it; its repos stay where the change lands\n" +
@@ -140,8 +161,10 @@ func newSetCmd() *cobra.Command {
 		Args: f.sel.args,
 		RunE: func(cmd *cobra.Command, args []string) error { return runSet(cmd, args, &f) },
 	}
+	cmd.Flags().StringVar(&f.title, "title", "", "rename the task (the shard's title and the body's leading heading; one task per write)")
 	cmd.Flags().StringVar(&f.lane, "lane", "", "move to this lane")
-	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring; \"\" unfiles)")
+	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring)")
+	cmd.Flags().BoolVar(&f.clearEpic, "clear-epic", false, "unfile the task (it then belongs to no epic)")
 	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly (a value already held in the lane is disclosed in a note)")
 	cmd.Flags().StringVar(&f.before, "before", "", "place immediately before this task (in the destination lane)")
 	cmd.Flags().StringVar(&f.after, "after", "", "place immediately after this task (in the destination lane)")
@@ -162,8 +185,7 @@ func newSetCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("follows", "clear-follows")
 	cmd.MarkFlagsMutuallyExclusive("follows", "clear-due")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
-	// StringSlice, not StringArray: these edit the SAME field `label --add` does
-	// (cmd_mutate.go's newLabelCmd), and comma is how every label surface splits —
+	// StringSlice, not StringArray: comma is how every label surface splits —
 	// `-l a,b` is OR on reads. As StringArray, `set --add-label "a,b"` stored the
 	// single label "a,b", which NO read filter can match (`-l "a,b"` means a OR b),
 	// so the write produced data unreachable by the tool that wrote it.
@@ -171,9 +193,14 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&f.rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.rmRepos, "rm-repo", nil, "detach a repo (same forms; removing the last one leaves a draft; repeatable; comma-separated)")
+	// StringArray, not StringSlice: a ref is free text (a URL keeps its query
+	// commas, a path may carry a quote), so each value is stored verbatim.
+	cmd.Flags().StringArrayVar(&f.addRefs, "add-ref", nil, "add a ref (file:line or URL; verbatim, never checked for existence; repeatable)")
+	cmd.Flags().StringArrayVar(&f.rmRefs, "rm-ref", nil, "remove a ref (exact match; verbatim; repeatable)")
 	cmd.Flags().StringVar(&f.assigneeRepo, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
 	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo (the task then names no repo that works it)")
 	cmd.MarkFlagsMutuallyExclusive("assignee-repo", "clear-assignee-repo")
+	cmd.MarkFlagsMutuallyExclusive("epic", "clear-epic")
 	cmd.MarkFlagsMutuallyExclusive("value", "clear-value")
 	cmd.MarkFlagsMutuallyExclusive("effort", "clear-effort")
 	cmd.MarkFlagsMutuallyExclusive("due", "clear-due", "due-shift")
@@ -187,6 +214,7 @@ func newSetCmd() *cobra.Command {
 // phases (opts, the selection, the apply) are functions with a name and a
 // length of their own instead of one closure over twenty locals.
 type setFlags struct {
+	title        string
 	lane         string
 	value        int
 	effort       int
@@ -196,7 +224,10 @@ type setFlags struct {
 	rmLabels     []string
 	addRepos     []string
 	rmRepos      []string
+	addRefs      []string
+	rmRefs       []string
 	epicRef      string
+	clearEpic    bool
 	priority     int
 	before       string
 	after        string
@@ -223,6 +254,9 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		RmLabels:     f.rmLabels,
 		AddRepos:     f.addRepos,
 		RmRepos:      f.rmRepos,
+		AddRefs:      f.addRefs,
+		RmRefs:       f.rmRefs,
+		ClearEpic:    f.clearEpic,
 		ClearValue:   f.clearValue,
 		ClearEffort:  f.clearEffort,
 		ClearDue:     f.clearDue,
@@ -237,6 +271,9 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		// is the task's due — so it is emitted after the write, off the stored
 		// fields, rather than guessed at here.
 		o.Repeat = &f.repeatSpec
+	}
+	if changed("title") {
+		o.Title = &f.title
 	}
 	if changed("lane") {
 		o.Lane = &f.lane
@@ -275,8 +312,9 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 // selection is resolved so the preview never shows a write the apply would
 // refuse for carrying nothing.
 func setHasEdit(o app.SetOpts) bool {
-	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.Due != nil ||
+	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.ClearEpic || o.Due != nil ||
 		o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
+		len(o.AddRefs) > 0 || len(o.RmRefs) > 0 ||
 		o.AssigneeRepo != nil || o.ClearAssigneeRepo ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
@@ -302,6 +340,8 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	// spells the clear. Checked before the generic guard so the message can
 	// name the flag that DOES mean "remove it".
 	if err := emptyFlagRemedyErr(cmd, subject,
+		flagRemedy{"title", "pass the new title"},
+		flagRemedy{"epic", "pass the epic to file the task under, or use --clear-epic to unfile it"},
 		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
 		flagRemedy{"due-shift", "pass a signed offset like +7d"},
 		flagRemedy{"follows", "pass the epic whose day the due follows, or use --clear-follows to remove it"},
@@ -309,7 +349,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	); err != nil {
 		return err
 	}
-	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "lane"); err != nil {
+	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "add-ref", "rm-ref", "lane"); err != nil {
 		return err
 	}
 	if err := f.sel.guard(cmd, args); err != nil {
@@ -333,6 +373,9 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts) (ids []string, answered bool, err error) {
 	if cmd.Flags().Changed("priority") || cmd.Flags().Changed("before") || cmd.Flags().Changed("after") {
 		return nil, false, core.Validationf("", "the position flags place ONE task; they cannot ride a -q/-l/-r selection")
+	}
+	if cmd.Flags().Changed("title") {
+		return nil, false, core.Validationf("", "--title names ONE task; it cannot ride a -q/-l/-r selection")
 	}
 	// Vet what CAN be vetted before resolving, so the preview never
 	// shows a write the apply would refuse: an edit must exist (the

@@ -31,6 +31,7 @@ func newAddCmd() *cobra.Command {
 		due        string
 		repeatSpec string
 		followsRef string
+		unfiled    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
@@ -41,9 +42,9 @@ func newAddCmd() *cobra.Command {
 			"single write (blank lines skipped); the shared flags apply to every task.\n\n" +
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each\n" +
 			"— and create them all in a single write with per-task fields: title (required),\n" +
-			"lane, priority, value, effort, labels, repos, draft, epic (\"\" = unfiled on\n" +
-			"purpose), deps, refs, body, checklist, due, repeat, follows (the epic whose\n" +
-			"day the due follows) and key. An unknown field is exit 2 with the\n" +
+			"lane, priority, value, effort, labels, repos, draft, epic, unfiled (true =\n" +
+			"no epic, on purpose), deps, refs, body, checklist, due, repeat, follows (the\n" +
+			"epic whose day the due follows) and key. An unknown field is exit 2 with the\n" +
 			"vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
 			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is\n" +
@@ -64,7 +65,9 @@ func newAddCmd() *cobra.Command {
 			"never a task whose body is the path.\n\n" +
 			"An out-of-range --value/--effort clamps to 1..5 with a stderr note. An\n" +
 			"-e/--epic miss is exit 2 (epic-not-found, with the boxes in candidates\n" +
-			"when the board has any). Leaving a task unfiled is legal; a board that\n" +
+			"when the board has any). --unfiled creates the task in no epic, also\n" +
+			"where a bare add would inherit the scope's one active epic; an empty\n" +
+			"-e '' is exit 2, never that. Leaving a task unfiled is legal; a board that\n" +
 			"sets [lint].epic_required gets lint's epic-required error for an open one.\n\n" +
 			"--due promises the task for an instant: `2026-08-04` (that WHOLE day — it\n" +
 			"binds 23:59:59 in the board's calendar, so the day never starts out\n" +
@@ -120,6 +123,11 @@ func newAddCmd() *cobra.Command {
 			// and silently creating a DATELESS task would drop the promise where
 			// nothing — not brief, not lint — could ever report it again.
 			if err := emptyFlagRemedyErr(cmd, "",
+				flagRemedy{"epic", "pass the epic to file the task under, or use --unfiled to create it in none"},
+				flagRemedy{"repo", "pass a repo (owner/repo or a unique short name), or use --draft to create the task with none"},
+				flagRemedy{"lane", "pass a lane, or drop the flag for the default lane"},
+				flagRemedy{"label", "pass a label, or drop the flag"},
+				flagRemedy{"dep", "pass the id of a task this one waits on, or drop the flag"},
 				flagRemedy{"due", "pass a date, or drop the flag to create the task without one"},
 				flagRemedy{"repeat", "pass a rule, or drop the flag to create the task without one"},
 				flagRemedy{"follows", "pass the epic whose day the due follows, or drop the flag"},
@@ -149,9 +157,9 @@ func newAddCmd() *cobra.Command {
 				Lane: lane, Labels: labels, Repos: repos, Draft: draft,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
 				Epic: epicRef, Due: due, Repeat: repeatSpec, Follows: followsRef,
-				// An explicit `-e ''` means "unfiled, on purpose" — suppress the
+				// --unfiled means "no epic, on purpose" — it suppresses the
 				// active-epic inheritance a bare add gets.
-				NoEpic: cmd.Flags().Changed("epic") && epicRef == "",
+				NoEpic: unfiled,
 			}
 			if cmd.Flags().Changed("priority") {
 				p := priority
@@ -198,7 +206,9 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo to attach (owner/repo, or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft (no repo attached; suppresses the board repo); conflicts with -r")
-	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic, '' stays unfiled)")
+	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic)")
+	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic (suppresses the active-epic inheritance); conflicts with -e")
+	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
 	cmd.Flags().StringVar(&due, "due", "", "promise this for a date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
 	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due; a raw RRULE line also works, minus a DTSTART — --due is the series start)")
 	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the box must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
@@ -291,8 +301,8 @@ func noteRepeatBinds(a *app.App, created []core.Task) [][]string {
 
 // noteInheritedEpic discloses on stderr that a bare add (no -e) filed the
 // created task(s) under the scope's single active epic — the inheritance must
-// never be silent, and the escape (`-e ""` now, `set <id> -e ""` after) rides
-// in the same line. One note per command, whatever the arity.
+// never be silent, and the escape (`--unfiled` now, `set <id> --clear-epic`
+// after) rides in the same line. One note per command, whatever the arity.
 func noteInheritedEpic(cmd *cobra.Command, created []core.Task) {
 	if cmd.Flags().Changed("epic") {
 		return // explicit -e: nothing was inherited
@@ -307,7 +317,7 @@ func noteInheritedEpic(cmd *cobra.Command, created []core.Task) {
 	if n == 0 {
 		return
 	}
-	fmt.Fprintf(errOut, "note: filed under active epic %s (inherited; -e '' creates unfiled, `furrow set <id> -e ''` unfiles)\n", epic)
+	fmt.Fprintf(errOut, "note: filed under active epic %s (inherited; --unfiled creates unfiled, `furrow set <id> --clear-epic` unfiles)\n", epic)
 }
 
 // warnShadowedDraft raises doctor's scope-shadowed finding at the moment it

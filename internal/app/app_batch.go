@@ -136,6 +136,11 @@ func (a *App) DoneMany(ids []string, note *string) ([]*core.Task, []*RepeatRepor
 // drop — lane plus position — is one write: `--lane <lane> --before <ref>`); the
 // three are mutually exclusive. Deps keep their own command.
 type SetOpts struct {
+	// Title renames the task and keeps the title's two homes in step: the
+	// shard's title field (the source of truth) and the body's leading `# `
+	// heading (retitleHeading). A title names ONE task, so it never rides a
+	// write over several ids.
+	Title       *string
 	Lane        *string  // move to this lane (validated like Move)
 	Priority    *int     // set the sparse priority directly
 	Before      string   // place immediately before this task (in the destination lane)
@@ -147,17 +152,25 @@ type SetOpts struct {
 	AddLabels   []string // labels to union on
 	RmLabels    []string // labels to drop
 	// AddRepos/RmRepos attach and detach repos — the repos-field mirror of the
-	// label pair, with Rerepo's strict resolution (full owner/repo, or a short
+	// label pair, with strict resolution (full owner/repo, or a short
 	// name naming exactly one known repo). Removing the last repo leaves a
-	// DRAFT (repos == [] is first-class), exactly as `repo <id> --rm` does.
+	// DRAFT (repos == [] is first-class).
 	AddRepos []string
 	RmRepos  []string
+	// AddRefs/RmRefs append and drop refs (file:line or URL pointers), the
+	// after-the-fact edit for what `add --ref` sets at creation. Unlike labels,
+	// refs are a user-ordered SEQUENCE the marshaller does not sort: survivors
+	// keep their order and adds append at the end. Each value is verbatim.
+	AddRefs []string
+	RmRefs  []string
 	// Epic re-files the task into a box: an epic REFERENCE, resolved by Set
 	// through ResolveEpic exactly as Add resolves its own — storing a raw ref
-	// would file the task under a box that does not exist. A non-nil pointer to ""
-	// unfiles it (the deliberate escape, still a lint error while the task is
-	// open); nil leaves membership untouched.
-	Epic *string
+	// would file the task under a box that does not exist. nil leaves
+	// membership untouched, and a blank reference is refused: ClearEpic is the
+	// one spelling that unfiles (the deliberate escape, still a lint error
+	// where the board requires a box). The two together are refused.
+	Epic      *string
+	ClearEpic bool
 	// Due is the raw `--due` spelling (see parseDueAt) — a non-nil pointer sets or
 	// re-dates the promise, which is also the snooze (`--due +1d`). nil leaves it
 	// untouched; ClearDue removes it and wins, exactly like ClearValue over Value.
@@ -230,6 +243,7 @@ func flagNames(fs []optFlag) string {
 // requested is SetOpts' optFlag table, one entry per field, in flag order.
 func (o SetOpts) requested() []optFlag {
 	return []optFlag{
+		{"--title", o.Title != nil},
 		{"--lane", o.Lane != nil},
 		{"--priority", o.Priority != nil},
 		{"--before", o.Before != ""},
@@ -242,7 +256,10 @@ func (o SetOpts) requested() []optFlag {
 		{"--rm-label", len(o.RmLabels) > 0},
 		{"--add-repo", len(o.AddRepos) > 0},
 		{"--rm-repo", len(o.RmRepos) > 0},
+		{"--add-ref", len(o.AddRefs) > 0},
+		{"--rm-ref", len(o.RmRefs) > 0},
 		{"-e", o.Epic != nil},
+		{"--clear-epic", o.ClearEpic},
 		{"--due", o.Due != nil},
 		{"--clear-due", o.ClearDue},
 		{"--due-shift", o.DueShift != nil},
@@ -289,6 +306,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	)
 	now := a.Clock.Now()
 	forks := a.forkGuardFor(idx, o, []string{id})
+	prose := map[string]string{}
 	// applySet does the whole edit against the task mutateInPostAt hands it (the
 	// stamp is the skeleton's); the occurrence
 	// a `--lane done` mints goes in through the post hook — inserting moves the
@@ -297,13 +315,13 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	// not-found and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
-		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil, forks)
+		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil, forks, prose)
 		return err
 	}, func(idx *core.Index) error {
 		if anchor != "" && !dated {
 			return undatedBoxErr(anchor)
 		}
-		return a.flushOccurrences(idx, []*pendingOccurrence{occurrence})
+		return a.flushSetProse(idx, []*pendingOccurrence{occurrence}, prose)
 	})
 	if err != nil {
 		return nil, nil, nil, err
@@ -315,10 +333,25 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 // index — so Set and SetMany reject a bad request identically, before either
 // touches the store.
 func (a *App) validateSetOpts(id string, o SetOpts) error {
+	if o.Title != nil {
+		title := core.NormalizeTitle(*o.Title)
+		if title == "" {
+			return core.Validationf(id, "title must not be empty")
+		}
+		if why := core.TitleTooLong(title); why != "" {
+			return core.Validationf(id, "%s", why)
+		}
+	}
 	if o.Lane != nil && !a.Cfg.IsLane(*o.Lane) {
 		return a.unknownLaneErr(id, *o.Lane)
 	}
-	if o.Epic != nil && *o.Epic != "" {
+	if o.Epic != nil {
+		switch {
+		case o.ClearEpic:
+			return core.Validationf(id, "-e and --clear-epic say two different things about the task's box; pass one")
+		case strings.TrimSpace(*o.Epic) == "":
+			return core.Validationf(id, "-e needs an epic (id, unique id prefix, or unique title substring); use --clear-epic to unfile the task")
+		}
 		if _, err := a.ResolveEpic(*o.Epic); err != nil {
 			return err
 		}
@@ -373,6 +406,12 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 		return err
 	}
 	if err := requireNonBlank(id, "--rm-repo", o.RmRepos); err != nil {
+		return err
+	}
+	if err := requireNonBlank(id, "--add-ref", o.AddRefs); err != nil {
+		return err
+	}
+	if err := requireNonBlank(id, "--rm-ref", o.RmRefs); err != nil {
 		return err
 	}
 	if (o.Priority != nil && (o.Before != "" || o.After != "")) || (o.Before != "" && o.After != "") {
@@ -454,6 +493,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	if len(ids) > 1 && (o.Priority != nil || o.Before != "" || o.After != "") {
 		return nil, nil, core.Validationf("", "--priority/--before/--after position ONE task; set them in a separate single-id call")
 	}
+	if len(ids) > 1 && o.Title != nil {
+		return nil, nil, core.Validationf("", "--title names ONE task; set it in a separate single-id call")
+	}
 	// One instant for the whole batch (see resolveDue): a bulk snooze promises
 	// every id for the same moment.
 	due, err := a.resolveDue(o)
@@ -530,8 +572,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	reports := map[string]*RepeatReport{}
 	reservedIDs := map[string]bool{}
 	forks := a.forkGuardFor(idx, o, order) // before the first row closes anything
+	prose := map[string]string{}
 	for _, id := range order {
-		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs, forks)
+		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs, forks, prose)
 		if serr != nil {
 			return nil, nil, serr
 		}
@@ -546,7 +589,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	// Held to the end: inserting moves core.Index's backing array, and the loop
 	// above is holding task pointers into it.
-	if err := a.flushOccurrences(idx, occurrences); err != nil {
+	if err := a.flushSetProse(idx, occurrences, prose); err != nil {
 		return nil, nil, err
 	}
 	if err := a.saveIndex(idx); err != nil {
@@ -566,12 +609,30 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // write's one instant (the lane's closed stamp, the `created` of the
 // occurrence a close mints and the caller's updated stamp carry it alike).
 // forks is the caller's forkGuardFor over every row of the write, built before
-// any row is applied.
-func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
+// any row is applied. prose collects the one body this edit rewrites — the
+// heading a `--title` moves — keyed by id; the caller writes it with the
+// generated occurrences' bodies (flushSetProse), after every refusal, so a
+// refused set leaves the heading where the title still is.
+func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard, prose map[string]string) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
 	t, _ := idx.Find(id)
 	before, err := core.MarshalTask(t)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	retitled := false
+	if o.Title != nil {
+		// The heading is planned here and written by the caller: the shard is
+		// the source of truth, and a body with no leading heading is left
+		// untouched (retitleHeading).
+		title := core.NormalizeTitle(*o.Title)
+		body, err := a.Store.LoadBody(id)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if next, changed := retitleHeading(body, title); changed {
+			prose[id], retitled = next, true
+		}
+		t.Title = title
 	}
 	// Pre-flight the relative placement against the DESTINATION lane before any
 	// mutation, so a bad target aborts with nothing half-applied (the plan
@@ -585,7 +646,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		nextLabels = labelDelta(t.Labels, o.AddLabels, o.RmLabels)
 	}
 	// The repos pair rides the same set algebra as labels (labelDelta), behind
-	// Rerepo's strict resolution — a bare name resolves against the board's
+	// strict resolution — a bare name resolves against the board's
 	// repo universe or fails, never a silent new repo. Removing every repo
 	// leaves a first-class DRAFT.
 	nextRepos := t.Repos
@@ -600,6 +661,9 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 			return nil, nil, nil, err
 		}
 		nextRepos = labelDelta(t.Repos, addR, rmR)
+	}
+	if len(o.AddRefs) > 0 || len(o.RmRefs) > 0 {
+		t.Refs = labelDelta(t.Refs, o.AddRefs, o.RmRefs)
 	}
 	// The assignee resolves as a repo does and against the same universe, read
 	// before this write's own --add-repo lands: a repo's first mention on the
@@ -670,6 +734,11 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		if r != nil {
 			consumeRepeat(t)
 		}
+		if next, ok := prose[id]; ok && succ != nil {
+			// planRepeat copied the body as the store holds it; the occurrence
+			// carries the title this write gives, so it carries its heading too.
+			succ.body = occurrenceBody(next, t.ID)
+		}
 		report, occurrence = r, succ
 	}
 	if o.Repeat != nil {
@@ -690,7 +759,30 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	if err := a.stampIfChanged(t, before); err != nil {
 		return renumbered, nil, nil, err
 	}
+	if retitled {
+		// A heading rewrite is PROSE and stamps unconditionally, like every
+		// other body write: the shard's own bytes cannot see it, so a title the
+		// shard already holds — the case after a hand-edited heading drifted —
+		// would move the body and leave the clock alone, invisible to is:stale,
+		// revisit and reconcile-gap (t-wdm8).
+		t.Updated = now
+	}
 	return renumbered, occurrence, report, nil
+}
+
+// flushSetProse lands every body a set writes — the generated occurrences'
+// and the heading a `--title` rewrote — in ONE store write, then inserts the
+// occurrences (flushOccurrences' order: the prose is the half that can fail).
+func (a *App) flushSetProse(idx *core.Index, pending []*pendingOccurrence, prose map[string]string) error {
+	bodies := occurrenceBodies(pending)
+	for id, body := range prose {
+		bodies[id] = body
+	}
+	if err := a.saveBodies(bodies); err != nil {
+		return err
+	}
+	a.insertOccurrences(idx, pending)
+	return nil
 }
 
 // relativeRef is the one `--before`/`--after` a set names: the ref and which
@@ -863,12 +955,12 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
 // does not touch the box, a pointer to "" for `-e ”` (unfile), else the
 // resolved id. validateSetOpts already refused a ref that does not resolve.
 func (a *App) resolveEpicOpt(o SetOpts) (*string, error) {
-	if o.Epic == nil {
-		return nil, nil
-	}
-	if *o.Epic == "" {
+	if o.ClearEpic {
 		empty := ""
 		return &empty, nil
+	}
+	if o.Epic == nil {
+		return nil, nil
 	}
 	id, err := a.ResolveEpic(*o.Epic)
 	if err != nil {

@@ -292,13 +292,13 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 	c.on(c.b)
 	mustRun(t, "sync")
 	c.on(c.a)
-	mustRun(t, "retitle", other, "other upstream")
-	mustRun(t, "retitle", id, "plants upstream")
+	mustRun(t, "set", other, "--title", "other upstream")
+	mustRun(t, "set", id, "--title", "plants upstream")
 	mustRun(t, "done", id)
 	mustRun(t, "sync")
 	c.on(c.b)
-	mustRun(t, "retitle", other, "other mine")
-	mustRun(t, "retitle", id, "plants mine")
+	mustRun(t, "set", other, "--title", "other mine")
+	mustRun(t, "set", id, "--title", "plants mine")
 	mustRun(t, "done", id)
 
 	fe := c.conflict(id)
@@ -315,7 +315,7 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 	}
 
 	c.on(c.b)
-	mustRun(t, "retitle", other, "other upstream")
+	mustRun(t, "set", other, "--title", "other upstream")
 	c.follow(fe.Msg, c.checkout(id), "furrow sync")
 	c.wantSettled(nil)
 	tasks := c.tasks(c.b)
@@ -384,7 +384,7 @@ func TestSyncClosedConflictNamesTheFieldsTheCheckoutTakesBack(t *testing.T) {
 			theirs := mintedBy(t, "done", id)[0]
 			mustRun(t, "sync")
 			c.on(c.b)
-			mustRun(t, "retitle", id, "water the ferns")
+			mustRun(t, "set", id, "--title", "water the ferns")
 			mustRun(t, "set", id, "--value", "5")
 			mine := mintedBy(t, "done", id)[0]
 

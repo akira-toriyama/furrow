@@ -56,11 +56,11 @@ func TestSetRelativeRespaceCLI(t *testing.T) {
 	b := addTask(t, "b", "--lane", "ready")
 	c := addTask(t, "c", "--lane", "ready")
 	x := addTask(t, "x")
-	if _, code := run(t, "reorder", b, "10"); code != 0 {
-		t.Fatal("seed reorder failed")
+	if _, code := run(t, "set", b, "--priority", "10"); code != 0 {
+		t.Fatal("seed set --priority failed")
 	}
-	if _, code := run(t, "reorder", c, "11"); code != 0 {
-		t.Fatal("seed reorder failed")
+	if _, code := run(t, "set", c, "--priority", "11"); code != 0 {
+		t.Fatal("seed set --priority failed")
 	}
 
 	got, code := run(t, "--json", "set", x, "--lane", "ready", "--before", c)
@@ -110,27 +110,27 @@ func TestSetPriorityCLIValidation(t *testing.T) {
 	}
 }
 
-// `set --add-label` and `label --add` edit the SAME field, so they must split a
+// `set --add-label` and `add -l` write the SAME field, so they must split a
 // value the same way. As a StringArray flag, `set --add-label "a,b"` stored the
 // single label "a,b" — which no read filter can ever match, since `-l "a,b"`
 // means "a OR b". The write produced data unreachable by the tool that wrote it.
-func TestSetLabelFlagsSplitOnCommaLikeLabelAdd(t *testing.T) {
+//
+// bite-exempt: characterisation — both flags already split; the test's other
+// writer was `label --add`, which is gone.
+func TestSetLabelFlagsSplitOnCommaLikeAdd(t *testing.T) {
 	initStore(t)
 	viaSet := addTask(t, "via set")
-	viaLabel := addTask(t, "via label")
+	viaAdd := addTask(t, "via add", "-l", "a,b")
 
 	if _, code := run(t, "set", viaSet, "--add-label", "a,b"); code != 0 {
 		t.Fatalf("set --add-label exit = %d", code)
-	}
-	if _, code := run(t, "label", viaLabel, "--add", "a,b"); code != 0 {
-		t.Fatalf("label --add exit = %d", code)
 	}
 
 	out, code := run(t, "--json", "ls", "-l", "a")
 	if code != 0 {
 		t.Fatalf("ls -l a exit = %d:\n%s", code, out)
 	}
-	for _, id := range []string{viaSet, viaLabel} {
+	for _, id := range []string{viaSet, viaAdd} {
 		if !strings.Contains(out, id) {
 			t.Errorf("-l a must find %s — a comma value must become two labels:\n%s", id, out)
 		}

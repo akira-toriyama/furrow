@@ -447,7 +447,7 @@ func refuseIDClash(moving []core.Task, dest *core.Index, where, verb string) err
 // every line of archive/'s (holdsProse). A blank one yields archive/'s: a
 // shard can come back without its body, and edit's empty placeholder is no
 // newer copy. ok=false when the board's body lacks one of archive/'s lines —
-// a note, an attach link or retitle's seeded heading written onto a
+// a note, an attach link or `set --title`'s seeded heading written onto a
 // body-less copy — since keeping either body would drop lines only a hand
 // merge can place.
 func pickFinishedBody(board, archived string) (useBoard, ok bool) {
@@ -462,7 +462,7 @@ func pickFinishedBody(board, archived string) (useBoard, ok bool) {
 // often, wherever it sits — a note or an attach link adds lines, and a
 // reorder only moves them. The one line exempt is archived's title heading,
 // retitleHeading's (the first real line when it is an H1, blank lines and an
-// occurrence's back-link allowed above it): retitle rewrites it, and the
+// occurrence's back-link allowed above it): `set --title` rewrites it, and the
 // shard carries the title. An occurrence's `previous: [[id]]` back-link
 // counts, being its only tie to its series.
 func holdsProse(board, archived string) bool {

@@ -51,10 +51,6 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic set --add-repo":  "stringSlice",
 		"epic set --rm-label":  "stringSlice",
 		"epic set --rm-repo":   "stringSlice",
-		"label --add":          "stringSlice",
-		"label --rm":           "stringSlice",
-		"repo --add":           "stringSlice",
-		"repo --rm":            "stringSlice",
 		"set --add-label":      "stringSlice",
 		"set --add-repo":       "stringSlice",
 		"set --rm-label":       "stringSlice",
@@ -69,8 +65,8 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic add --meta":     "stringArray",
 		"epic set --meta":     "stringArray",
 		"epic set --rm-meta":  "stringArray",
-		"ref --add":           "stringArray",
-		"ref --rm":            "stringArray",
+		"set --add-ref":       "stringArray",
+		"set --rm-ref":        "stringArray",
 
 		// filter flags: stringArray + downstream comma-OR split (joinOrFilter).
 		// done/move/set carry -l as a write-side SELECTOR, but it is the same

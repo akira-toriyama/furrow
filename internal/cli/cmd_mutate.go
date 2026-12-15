@@ -440,7 +440,7 @@ func newMoveCmd() *cobra.Command {
 			"its place), but priority only orders WITHIN a lane and each lane respaces on\n" +
 			"its own, so the destination may already hold that value: the mover then\n" +
 			"lands at the destination's tail instead of on the tie, disclosed in a stderr\n" +
-			"note (`furrow reorder` positions it). Set --lane does the same.\n\n" +
+			"note (`furrow set <id> --before <ref>` positions it). Set --lane does the same.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with the read side's own\n" +
 			"filters — -q/-l/-r, ANDed under the board scope exactly as in ls (then\n" +
 			"`move <flags> <lane>` takes just the lane). The selection previews until\n" +
@@ -600,150 +600,15 @@ func newNoteCmd() *cobra.Command {
 	return cmd
 }
 
-func newReorderCmd() *cobra.Command {
-	var before, after string
-	cmd := &cobra.Command{
-		Use:   "reorder <id> [<priority>]",
-		Short: "Set a task's priority — absolute, or relative with --before/--after",
-		Long: "Order a task within its lane. With an absolute <priority>, set the sparse\n" +
-			"integer directly (lower = higher up) — honoured as given, and a value another\n" +
-			"task in the lane already holds is disclosed in a stderr note, since the\n" +
-			"lane's order is then undefined (`lint` reports it as priority-duplicate).\n" +
-			"With --before/--after <id>, compute it:\n" +
-			"the task is slotted immediately before/after that task in its lane (both must\n" +
-			"share a lane — relative order across lanes is meaningless, so a cross-lane\n" +
-			"target is exit 2). When the sparse gap next to the target is exhausted, the\n" +
-			"whole lane is respaced in the same single write (all-or-nothing); --json then\n" +
-			"adds a `renumbered` array with the neighbors' {id, from_priority,\n" +
-			"to_priority} moves, and a note\n" +
-			"names the count on stderr. The respaced neighbors' `updated` stays put: a\n" +
-			"respace is positional bookkeeping, not progress.",
-		Example: "  furrow reorder t-k3m9p 90\n" +
-			"  furrow reorder t-k3m9p --before t-x1y2z\n" +
-			"  furrow reorder t-k3m9p --after t-x1y2z",
-		Args: cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			id := args[0]
-			ref, isBefore := before, true
-			if ref == "" {
-				ref, isBefore = after, false
-			}
-			switch {
-			case len(args) == 2 && ref != "":
-				return core.Validationf(id, "give an absolute <priority> or --before/--after, not both")
-			case len(args) == 1 && ref == "":
-				return core.Validationf(id, "provide a <priority>, or --before/--after <id>")
-			case ref != "":
-				var changes []core.PriorityChange
-				return emitMutationWith(cmd, a, "reordered", id,
-					func() (*core.Task, error) {
-						t, ch, err := a.ReorderRelative(id, ref, isBefore)
-						changes = ch
-						return t, err
-					},
-					func(t *core.Task) map[string]any { return respaceExtra(changes, t.Lane) })
-			default:
-				prio, err := atoiArg("priority", args[1])
-				if err != nil {
-					return err
-				}
-				return emitMutation(cmd, a, "reordered", id, func() (*core.Task, error) { return a.Reorder(id, prio) })
-			}
-		},
-	}
-	cmd.Flags().StringVar(&before, "before", "", "place immediately before this task (same lane)")
-	cmd.Flags().StringVar(&after, "after", "", "place immediately after this task (same lane)")
-	cmd.MarkFlagsMutuallyExclusive("before", "after")
-	addExpectUpdatedFlag(cmd)
-	return cmd
-}
-
 // respaceExtra reports a relative move's lane respace: a stderr note plus the
 // envelope's `renumbered` key. Nil when nothing else moved — the key must not
-// appear on a plain midpoint insert. Shared by reorder and set so the two
-// relative paths can never diverge on the report.
+// appear on a plain midpoint insert.
 func respaceExtra(changes []core.PriorityChange, lane string) map[string]any {
 	if len(changes) == 0 {
 		return nil
 	}
 	fmt.Fprintf(errOut, "note: gap exhausted — respaced %d other task(s) in lane %q\n", len(changes), lane)
 	return map[string]any{"renumbered": changes}
-}
-
-// newEstimateCmd builds the shared `value`/`effort` setter: `furrow <name> <id>
-// <1-5>` records a coarse estimate (clamped into 1..5), `--clear` unsets it.
-// value and effort together drive ROI = value/effort for picking the next task.
-func newEstimateCmd(name string, set func(*app.App, string, *int) (*core.Task, error), get func(*core.Task) *int) *cobra.Command {
-	var clear bool
-	cmd := &cobra.Command{
-		Use:   name + " <id> [<1-5>]",
-		Short: "Set a task's " + name + " estimate (coarse 1..5), or clear it with --clear",
-		Long: "Record a coarse 1..5 " + name + " estimate on a task; out-of-range scores are\n" +
-			"clamped into 1..5. With --clear, remove the estimate (back to unset, so intake\n" +
-			"stays frictionless). value and effort together derive ROI = value/effort, the\n" +
-			"signal for picking the next task — order by it with `furrow ls --sort value`\n" +
-			"(unset estimates stay last) or select on it with `furrow ls -q 'roi:>=2'`.\n\n" +
-			"A clamp is SIGNALED, so an explicit score is never silently rounded: a\n" +
-			"stderr note plus `clamped: [{field: \"" + name + "\", requested, stored}]` in the\n" +
-			"--json envelope. Via `add --" + name + "` the clamp is the stderr note alone (add\n" +
-			"--json prints the created task, not an envelope).",
-		Args: cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			id := args[0]
-			var v *int
-			switch {
-			case clear:
-				if len(args) != 1 {
-					return core.Validationf(id, "--clear takes no score argument")
-				}
-			default:
-				if len(args) != 2 {
-					return core.Validationf(id, "provide a 1-5 score, or --clear to unset")
-				}
-				n, err := atoiArg(name, args[1])
-				if err != nil {
-					return err
-				}
-				v = &n
-			}
-			return emitMutationWith(cmd, a, name, id,
-				func() (*core.Task, error) { return set(a, id, v) },
-				func(after *core.Task) map[string]any {
-					// An out-of-range score is silently clamped to 1..5 on write;
-					// signal it (stderr note + a `clamped` envelope key) so an agent
-					// that recorded 9 knows it was stored as 5.
-					stored := get(after)
-					warnClamp(name, v, stored)
-					if e := clampEntry(name, v, stored); e != nil {
-						return map[string]any{"clamped": []clampedView{*e}}
-					}
-					return nil
-				})
-		},
-	}
-	cmd.Flags().BoolVar(&clear, "clear", false, "remove the estimate (back to unset)")
-	addExpectUpdatedFlag(cmd)
-	return cmd
-}
-
-func newValueCmd() *cobra.Command {
-	return newEstimateCmd("value",
-		func(a *app.App, id string, v *int) (*core.Task, error) { return a.SetValue(id, v) },
-		func(t *core.Task) *int { return t.Value })
-}
-
-func newEffortCmd() *cobra.Command {
-	return newEstimateCmd("effort",
-		func(a *app.App, id string, v *int) (*core.Task, error) { return a.SetEffort(id, v) },
-		func(t *core.Task) *int { return t.Effort })
 }
 
 func newCheckCmd() *cobra.Command {
@@ -960,128 +825,6 @@ func emptyFlagRemedyErr(cmd *cobra.Command, id string, remedies ...flagRemedy) e
 		}
 	}
 	return nil
-}
-
-func newLabelCmd() *cobra.Command {
-	var add, remove []string
-	cmd := &cobra.Command{
-		Use:   "label <id>",
-		Short: "Add and/or remove labels on a task",
-		Long: "Add labels with --add and remove them with --rm (both repeatable and\n" +
-			"combinable in one call). Adding a label already present, or removing one\n" +
-			"already absent, is a no-op. Provide at least one --add or --rm.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			if err := emptyFlagErr(cmd, args[0], "add", "rm"); err != nil {
-				return err
-			}
-			return emitMutation(cmd, a, "labeled", args[0], func() (*core.Task, error) {
-				return a.Relabel(args[0], add, remove)
-			})
-		},
-	}
-	cmd.Flags().StringSliceVar(&add, "add", nil, "label to add (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&remove, "rm", nil, "label to remove (repeatable; comma-separated)")
-	addExpectUpdatedFlag(cmd)
-	return cmd
-}
-
-func newRefCmd() *cobra.Command {
-	var add, rm []string
-	cmd := &cobra.Command{
-		Use:   "ref <id>",
-		Short: "Add and/or remove refs (file:line or URL) on a task",
-		Long: "Edit a task's refs after creation — the counterpart to `add --ref`. Add\n" +
-			"refs with --add and remove them with --rm (both repeatable and combinable\n" +
-			"in one call). Adding a ref already present, or removing one already absent,\n" +
-			"is a no-op. Refs keep the order you gave them (they are a sequence, not a\n" +
-			"sorted set like labels): --add appends at the end.",
-		Example: "  furrow ref t-k3m9p --add internal/cli/root.go:42\n" +
-			"  furrow ref t-k3m9p --add https://example.com/spec --rm docs/old.md:10",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			if err := emptyFlagErr(cmd, args[0], "add", "rm"); err != nil {
-				return err
-			}
-			return emitMutation(cmd, a, "ref", args[0], func() (*core.Task, error) {
-				return a.Reref(args[0], add, rm)
-			})
-		},
-	}
-	// StringArray, not StringSlice: a ref is free text (a URL keeps its query
-	// commas, a path may carry a quote), so each value is stored verbatim.
-	cmd.Flags().StringArrayVar(&add, "add", nil, "ref to add (file:line or URL; verbatim, never checked for existence; repeatable)")
-	cmd.Flags().StringArrayVar(&rm, "rm", nil, "ref to remove (exact match; verbatim; repeatable)")
-	addExpectUpdatedFlag(cmd)
-	return cmd
-}
-
-func newRetitleCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "retitle <id> <title...>",
-		Short: "Rename a task (updates the shard title and the body heading)",
-		Long: "Set a task's one-line title. The title lives in two places — the task\n" +
-			"shard's title field and the body's leading `# ` heading — and retitle\n" +
-			"updates both so they never drift (the shard is the source of truth; a body\n" +
-			"with no leading heading is left untouched). The remaining args are joined\n" +
-			"with spaces, so the title need not be quoted:\n\n" +
-			"  furrow retitle t-k3m9p a clearer, shorter title",
-		Args: cobra.MinimumNArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			id, title := args[0], strings.Join(args[1:], " ")
-			return emitMutation(cmd, a, "retitled", id, func() (*core.Task, error) { return a.Retitle(id, title) })
-		},
-	}
-	addExpectUpdatedFlag(cmd)
-	return cmd
-}
-
-func newRepoCmd() *cobra.Command {
-	var add, rm []string
-	cmd := &cobra.Command{
-		Use:   "repo <id>",
-		Short: "Attach and/or detach repos (owner/repo) on a task",
-		Long: "Attach repos with --add and detach them with --rm (both repeatable and\n" +
-			"combinable in one call). Each value must be a full owner/repo, or a short\n" +
-			"name matching exactly one repo already known to the board (case-insensitive,\n" +
-			"at a '/' boundary); anything else is a validation error — never a silent new\n" +
-			"repo. Attaching a repo already present, or detaching one already absent, is\n" +
-			"a no-op. A task with no repos is a draft (`ls -q is:draft --all-repos`\n" +
-			"lists them). The validation error is exit 2 with the matching or known\n" +
-			"repos in candidates.",
-		Example: "  furrow repo t-k3m9p --add akira-toriyama/furrow\n" +
-			"  furrow repo t-k3m9p --rm furrow                # detach by short name\n" +
-			"  furrow repo t-k3m9p --add cifail --rm furrow   # move across repos",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			if err := emptyFlagErr(cmd, args[0], "add", "rm"); err != nil {
-				return err
-			}
-			return emitMutation(cmd, a, "repo", args[0], func() (*core.Task, error) {
-				return a.Rerepo(args[0], add, rm)
-			})
-		},
-	}
-	cmd.Flags().StringSliceVar(&add, "add", nil, "repo to attach (owner/repo, or a unique short name; repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&rm, "rm", nil, "repo to detach (same forms; repeatable; comma-separated)")
-	addExpectUpdatedFlag(cmd)
-	return cmd
 }
 
 // seriesReports carries the per-task repeat facts a write produced — the

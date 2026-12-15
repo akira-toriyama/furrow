@@ -51,10 +51,10 @@ func TestSetRelativeRespaceReturnsRenumbered(t *testing.T) {
 	b, _ := a.Add("b", AddOpts{Lane: "ready"})
 	c, _ := a.Add("c", AddOpts{Lane: "ready"})
 	x, _ := a.Add("x", AddOpts{})
-	if _, err := a.Reorder(b.ID, 10); err != nil {
+	if _, err := edit(a, b.ID, SetOpts{Priority: ptr(10)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Reorder(c.ID, 11); err != nil {
+	if _, err := edit(a, c.ID, SetOpts{Priority: ptr(11)}); err != nil {
 		t.Fatal(err)
 	}
 	baseline, _, _ := a.Get(b.ID)

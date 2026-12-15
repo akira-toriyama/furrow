@@ -176,23 +176,14 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	}
 }
 
-func TestCLIRepoCommandMutatesAndReportsChanged(t *testing.T) {
+// bite-exempt: characterisation — `set --add-repo/--rm-repo` already resolved
+// and reported this way beside `repo`; with `repo` gone this is the pin left.
+func TestCLISetReposMutatesAndReportsChanged(t *testing.T) {
 	initStore(t)
-	seed := addTask(t, "seed", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	addTask(t, "seed", "--lane", "ready", "-r", "akira-toriyama/furrow")
 	id := addTask(t, "edit me", "--lane", "ready")
 
-	out, code := run(t, "--json", "repo", id, "--add", "furrow")
-	if code != 0 {
-		t.Fatalf("repo --add exit = %d:\n%s", code, out)
-	}
-	var res struct {
-		Before  *core.Task `json:"before"`
-		After   *core.Task `json:"after"`
-		Changed []string   `json:"changed"`
-	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("repo --json should be a mutation object: %v\n%s", err, out)
-	}
+	res := setOne(t, id, "--add-repo", "furrow")
 	if !reflect.DeepEqual(res.After.Repos, []string{"akira-toriyama/furrow"}) {
 		t.Errorf("after repos = %v (short name should resolve)", res.After.Repos)
 	}
@@ -200,23 +191,16 @@ func TestCLIRepoCommandMutatesAndReportsChanged(t *testing.T) {
 		t.Errorf("changed should include repos, got %v", res.Changed)
 	}
 
-	// --rm detaches (short form accepted).
-	out, _ = run(t, "--json", "repo", id, "--rm", "furrow")
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatal(err)
-	}
+	// --rm-repo detaches (short form accepted).
+	res = setOne(t, id, "--rm-repo", "furrow")
 	if len(res.After.Repos) != 0 || !slices.Contains(res.Changed, "repos") {
 		t.Errorf("rm should empty repos + report the change: %+v %v", res.After.Repos, res.Changed)
 	}
 
-	// strict --add: a bare unknown name is exit 2, never a silent new repo.
-	if _, code := run(t, "repo", id, "--add", "not-a-repo"); code != int(core.CodeValidation) {
-		t.Errorf("strict --add should exit 2 on a bare unknown name, got %d", code)
+	// strict --add-repo: a bare unknown name is exit 2, never a silent new repo.
+	if _, code := run(t, "set", id, "--add-repo", "not-a-repo"); code != int(core.CodeValidation) {
+		t.Errorf("strict --add-repo should exit 2 on a bare unknown name, got %d", code)
 	}
-	if _, code := run(t, "repo", id); code != int(core.CodeValidation) {
-		t.Errorf("repo with no flags should exit 2, got %d", code)
-	}
-	_ = seed
 }
 
 func TestCLIAddStdinWithRepo(t *testing.T) {

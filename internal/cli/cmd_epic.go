@@ -87,7 +87,10 @@ func newEpicAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := emptyFlagRemedyErr(cmd, "", flagRemedy{"anchor", "pass a calendar day (2026-11-21), or drop the flag to create the box without one"}); err != nil {
+			if err := emptyFlagRemedyErr(cmd, "",
+				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or drop the flag to create the box without one"},
+				flagRemedy{"goal", "pass the closing condition, or drop the flag to create the box without one"},
+			); err != nil {
 				return err
 			}
 			bodyText, err := body.text(cmd, true)
@@ -410,6 +413,7 @@ func newEpicSetCmd() *cobra.Command {
 	var (
 		title     string
 		goal      string
+		clearGoal bool
 		meta      []string
 		rmMeta    []string
 		addLabels []string
@@ -428,7 +432,9 @@ func newEpicSetCmd() *cobra.Command {
 			"heading is left alone — hand-written, or a title an older rename left\n" +
 			"behind; furrow cannot tell them apart, so fix a stale one in the body\n" +
 			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
-			"`retitle` differs: it rewrites the heading whatever it says.\n\n" +
+			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
+			"--goal sets the closing condition and --clear-goal removes it; an empty\n" +
+			"--goal '' is exit 2, never a clear.\n\n" +
 			"--anchor YYYY-MM-DD sets or MOVES the box's calendar day — the one date\n" +
 			"its derived dates count back from (an event, a release, a deadline).\n" +
 			"Tasks whose due follows it carry `follows: <this epic>` (`furrow set\n" +
@@ -519,6 +525,7 @@ func newEpicSetCmd() *cobra.Command {
 				return err
 			}
 			if err := emptyFlagRemedyErr(cmd, args[0],
+				flagRemedy{"goal", "pass the closing condition, or use --clear-goal to remove it"},
 				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or use --clear-anchor to remove it"},
 				flagRemedy{"successor", "pass the box to open after this one, or use --clear-successor to drop the plan"},
 			); err != nil {
@@ -531,7 +538,7 @@ func newEpicSetCmd() *cobra.Command {
 				SetMeta: m, RmMeta: rmMeta,
 				AddLabels: addLabels, RmLabels: rmLabels,
 				AddRepos: addRepos, RmRepos: rmRepos,
-				ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
+				ClearGoal: clearGoal, ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
 				Splice: splice,
 			}
 			if cmd.Flags().Changed("anchor") {
@@ -565,7 +572,7 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "clear-goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
@@ -598,7 +605,8 @@ func newEpicSetCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&title, "title", "", "rename the epic (the body's leading heading follows while it still reads the old title)")
-	cmd.Flags().StringVar(&goal, "goal", "", "set the closing condition (\"\" clears it)")
+	cmd.Flags().StringVar(&goal, "goal", "", "set the closing condition, in one line")
+	cmd.Flags().BoolVar(&clearGoal, "clear-goal", false, "remove the closing condition")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil, "set a free-form key=value (repeatable)")
 	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
@@ -616,6 +624,7 @@ func newEpicSetCmd() *cobra.Command {
 	// Only an --anchor move previews here, so the shared usage line ("the
 	// previewed write") left --yes reading as a confirmation for any edit.
 	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move (only for an --anchor move: no other edit previews, and --yes without --anchor is refused)"
+	cmd.MarkFlagsMutuallyExclusive("goal", "clear-goal")
 	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")
 	return cmd

@@ -20,7 +20,7 @@ func TestWriteNamesTheLintErrorItCreates(t *testing.T) {
 		t.Errorf("set --lane ready over an open dep: exit %d, want the ready-blocked note naming %s:\n%s", code, blocker, se)
 	}
 	// Touching a task that was already in error is not a new finding.
-	if _, se, _ = runSplit(t, "value", waiter, "3"); strings.Contains(se, "lint error") {
+	if _, se, _ = runSplit(t, "set", waiter, "--value", "3"); strings.Contains(se, "lint error") {
 		t.Errorf("a write on an already-blocked task must stay quiet:\n%s", se)
 	}
 

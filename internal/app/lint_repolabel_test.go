@@ -47,7 +47,7 @@ func TestLintRepoAsLabel(t *testing.T) {
 	if len(got) != 3 {
 		t.Errorf("want exactly 3 flagged tasks, got %v", got)
 	}
-	if !strings.Contains(got[short.ID], "furrow repo "+short.ID+" --add demo") {
+	if !strings.Contains(got[short.ID], "furrow set "+short.ID+" --add-repo demo --rm-label demo") {
 		t.Errorf("message should name the fix, got %q", got[short.ID])
 	}
 }

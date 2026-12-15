@@ -73,16 +73,16 @@ func TestSingleTaskEditsLoadTheBoardOnce(t *testing.T) {
 		name string
 		edit func(a *App, id string) error
 	}{
-		{"label --add", func(a *App, id string) error { _, err := a.Relabel(id, []string{"bug"}, nil); return err }},
-		{"ref --add", func(a *App, id string) error { _, err := a.Reref(id, []string{"b.go:2"}, nil); return err }},
-		{"repo --add", func(a *App, id string) error { _, err := a.Rerepo(id, []string{"me/y"}, nil); return err }},
+		{"--add-label", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddLabels: []string{"bug"}}); return err }},
+		{"--add-ref", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddRefs: []string{"b.go:2"}}); return err }},
+		{"--add-repo", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddRepos: []string{"me/y"}}); return err }},
 		{"check toggle", func(a *App, id string) error { _, err := a.Check(id, 1, true); return err }},
 		{"check --reword", func(a *App, id string) error { _, err := a.RewordCheck(id, 1, "second"); return err }},
 		{"check --rm", func(a *App, id string) error { _, err := a.RemoveCheck(id, 1); return err }},
 		// Controls: these were already one load, and must stay that way.
 		{"move", func(a *App, id string) error { _, err := a.Move(id, "ready"); return err }},
-		{"value", func(a *App, id string) error { _, err := a.SetValue(id, ptr(3)); return err }},
-		{"retitle", func(a *App, id string) error { _, err := a.Retitle(id, "renamed"); return err }},
+		{"value", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Value: ptr(3)}); return err }},
+		{"--title", func(a *App, id string) error { _, err := edit(a, id, SetOpts{Title: ptr("renamed")}); return err }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -176,8 +176,9 @@ func recovering(fn func() error) (err error) {
 
 // Repos take the same add/rm algebra as labels and refs, down to how it settles
 // a value named in BOTH --add and --rm: remove first, then append the adds not
-// already present, so the add wins and lands exactly once. Rerepo wrote that out
-// by hand — a second implementation of one rule — so pin that the three agree.
+// already present, so the add wins and lands exactly once. The repo edit once wrote
+// that out by hand — a second implementation of one rule — so pin that the
+// three agree.
 //
 // bite-exempt: pins current behaviour, not a fix — the hand-written composition
 // this replaces was already semantically identical (verified before folding it),
@@ -185,13 +186,13 @@ func recovering(fn func() error) (err error) {
 func TestRepoDeltaMatchesLabelAndRefDelta(t *testing.T) {
 	a, _ := spyApp(t)
 	id := seedForEdit(t, a)
-	if _, err := a.Rerepo(id, []string{"me/y", "me/x"}, []string{"me/x"}); err != nil {
+	if _, err := edit(a, id, SetOpts{AddRepos: []string{"me/y", "me/x"}, RmRepos: []string{"me/x"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Relabel(id, []string{"b", "keep"}, []string{"keep"}); err != nil {
+	if _, err := edit(a, id, SetOpts{AddLabels: []string{"b", "keep"}, RmLabels: []string{"keep"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Reref(id, []string{"b.go:2", "a.go:1"}, []string{"a.go:1"}); err != nil {
+	if _, err := edit(a, id, SetOpts{AddRefs: []string{"b.go:2", "a.go:1"}, RmRefs: []string{"a.go:1"}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := a.Get(id)

@@ -171,11 +171,11 @@ func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
 	c := newCloseBoards(t)
 	id := c.seed("weekly")
 	c.on(c.a)
-	mustRun(t, "retitle", id, "plants upstream")
+	mustRun(t, "set", id, "--title", "plants upstream")
 	theirs := mintedBy(t, "done", id)[0]
 	mustRun(t, "sync")
 	c.sameInstant(c.b)
-	mustRun(t, "retitle", id, "plants mine")
+	mustRun(t, "set", id, "--title", "plants mine")
 	mine := mintedBy(t, "done", id)[0]
 
 	fe := c.stop()
@@ -194,7 +194,7 @@ func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
 	}
 
 	c.on(c.b)
-	mustRun(t, "retitle", id, "plants upstream")
+	mustRun(t, "set", id, "--title", "plants upstream")
 	c.follow(fe.Msg, "furrow rm "+mine+" --yes", "furrow sync")
 	c.wantSettled([]string{theirs}, mine)
 	if got := c.tasks(c.b)[id].Title; got != "plants upstream" {
@@ -243,11 +243,11 @@ func TestSyncForkStopLeavesOtherDisputesToTheRebase(t *testing.T) {
 	other := addTask(t, "other")
 	id := c.seed("weekly")
 	c.on(c.a)
-	mustRun(t, "retitle", other, "other upstream")
+	mustRun(t, "set", other, "--title", "other upstream")
 	theirs := mintedBy(t, "done", id)[0]
 	mustRun(t, "sync")
 	c.on(c.b)
-	mustRun(t, "retitle", other, "other mine")
+	mustRun(t, "set", other, "--title", "other mine")
 	mine := mintedBy(t, "done", id)[0]
 
 	fe := c.conflict(id)
@@ -269,7 +269,7 @@ func TestSyncForkStopLeavesOtherDisputesToTheRebase(t *testing.T) {
 		t.Fatalf("with the fork gone the sync must stop on the title alone: fields %v\n%s", fields, fe.Msg)
 	}
 	c.on(c.b)
-	mustRun(t, "retitle", other, "other upstream")
+	mustRun(t, "set", other, "--title", "other upstream")
 	mustRun(t, "sync")
 	c.wantSettled([]string{theirs}, mine)
 }

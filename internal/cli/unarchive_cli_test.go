@@ -98,8 +98,8 @@ func TestUnarchiveFinishingAnInterruptedMoveChangesNothing(t *testing.T) {
 	}
 
 	const retitled = "retitled after the interruption"
-	if out, code := run(t, "retitle", id, retitled); code != 0 {
-		t.Fatalf("retitle: exit %d\n%s", code, out)
+	if out, code := run(t, "set", id, "--title", retitled); code != 0 {
+		t.Fatalf("set --title: exit %d\n%s", code, out)
 	}
 
 	out, code := run(t, "unarchive", id, "--json")
@@ -138,7 +138,7 @@ func TestMutatorMissHintsArchived(t *testing.T) {
 		"move (batch funnel)":   {"move", id, "inbox"},
 		"set (batch funnel)":    {"set", id, "--lane", "inbox"},
 		"note (single funnel)":  {"note", id, "progress line"},
-		"value (single funnel)": {"value", id, "3"},
+		"check (single funnel)": {"check", id, "--add", "one"},
 		"dep --list (read)":     {"dep", id, "--list"},
 	} {
 		fe, _ := runErr(t, args...)
