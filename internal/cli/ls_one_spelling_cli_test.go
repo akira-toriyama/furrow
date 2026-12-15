@@ -85,10 +85,10 @@ func TestLsTreeWithEpicDrawsThatGroupAlone(t *testing.T) {
 	member := addTask(t, "member", "--lane", "ready", "-e", one)
 	addTask(t, "unfiled", "--lane", "ready")
 
+	// A group is the epic's own row plus `tasks` (t-te4v): the id is the
+	// group's, not a nested object's.
 	var groups []struct {
-		Epic *struct {
-			ID string `json:"id"`
-		} `json:"epic"`
+		ID    *string `json:"id"`
 		Tasks []struct {
 			ID string `json:"id"`
 		} `json:"tasks"`
@@ -96,7 +96,7 @@ func TestLsTreeWithEpicDrawsThatGroupAlone(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "ls", "--tree", "-e", one)), &groups); err != nil {
 		t.Fatal(err)
 	}
-	if len(groups) != 1 || groups[0].Epic == nil || groups[0].Epic.ID != one ||
+	if len(groups) != 1 || groups[0].ID == nil || *groups[0].ID != one ||
 		len(groups[0].Tasks) != 1 || groups[0].Tasks[0].ID != member {
 		t.Errorf("ls --tree -e %s = %+v; want that epic's group alone, holding %s", one, groups, member)
 	}
@@ -104,7 +104,7 @@ func TestLsTreeWithEpicDrawsThatGroupAlone(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "ls", "--tree", "-e", "box one")), &groups); err != nil {
 		t.Fatal(err)
 	}
-	if len(groups) != 1 || groups[0].Epic == nil || groups[0].Epic.ID != one {
+	if len(groups) != 1 || groups[0].ID == nil || *groups[0].ID != one {
 		t.Errorf("ls --tree -e 'box one' = %+v; want %s's group alone", groups, one)
 	}
 }

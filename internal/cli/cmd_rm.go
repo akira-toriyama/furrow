@@ -91,7 +91,8 @@ func newEpicRmCmd() *cobra.Command {
 			"members (each task's `epic` field), the followers of its day (each task's\n" +
 			"`follows` field), the boxes whose deps name it, and the live [[e-…]] links in\n" +
 			"any body but its own.\n\n" + rmLongTail + "\n\n" +
-			"--json prints one report: {dry_run, force, epic, references, assets}. On a\n" +
+			"--json prints one report: {dry_run, force, epics, references, assets} —\n" +
+			"`epics` holds the one box, as `rm` lists its `tasks`. On a\n" +
 			"board that sets [lint].epic_required, an unfiled member is what `lint`'s\n" +
 			"epic-required then names — refile it with `set -e`.",
 		Example: "  furrow epic rm e-k3m9p                 # preview (exit 2 while members or deps reference it)\n" +
@@ -109,7 +110,7 @@ func newEpicRmCmd() *cobra.Command {
 			}
 			printNotes(a)
 			if jsonMode() {
-				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epic": rep.Epic, "references": rep.References, "assets": rep.Assets})
+				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epics": []*core.Epic{rep.Epic}, "references": rep.References, "assets": rep.Assets})
 				return nil
 			}
 			fmt.Fprintf(out, "%s epic\n  %s  %s\n", rmVerb(rep.DryRun), rep.Epic.ID, rep.Epic.Title)

@@ -121,8 +121,8 @@ func (idx *Index) PriorityPeers(lane string, priority int, except string) []stri
 // the machine-readable receipt for "inserting here had to renumber the lane".
 type PriorityChange struct {
 	ID   string `json:"id"`
-	From int    `json:"from"`
-	To   int    `json:"to"`
+	From int    `json:"from_priority"`
+	To   int    `json:"to_priority"`
 }
 
 // PlanRelativePriority computes the priority that places task id immediately

@@ -1,0 +1,161 @@
+package cli
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The shapes behind root help's "a key is one thing wherever it appears",
+// read off the commands themselves. TestJSONKeysHaveOneBaseType holds the
+// types; this holds what each renamed key carries.
+
+// keysOf decodes one JSON object and returns its top-level values.
+func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("not one JSON object: %v\n%s", err, raw)
+	}
+	return m
+}
+
+// brief lists epics under `active_epics` / `pinned_epics`, where `active` and
+// `pinned` are an epic's own bools, and what has come due under `due_now`,
+// where `due` is a task's date.
+func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
+	initStore(t)
+	box := addEpic(t, "focus", "-r", "me/r1")
+	mustRun(t, "epic", "activate", box)
+	channel := addEpic(t, "channel", "-r", "me/r1")
+	mustRun(t, "epic", "set", channel, "--standing", "--pinned")
+	addTask(t, "in the channel", "--lane", "ready", "-r", "me/r1", "-e", channel)
+	addTask(t, "overdue", "--lane", "ready", "-r", "me/r1", "-e", box, "--due", "2020-01-01")
+
+	brief := keysOf(t, mustRun(t, "--json", "brief"))
+	for _, gone := range []string{"active", "pinned", "due", "next_up"} {
+		if _, there := brief[gone]; there {
+			t.Errorf("brief --json still carries %q", gone)
+		}
+	}
+	var epics []struct {
+		ID     string `json:"id"`
+		Active *bool  `json:"active"`
+		Pinned *bool  `json:"pinned"`
+	}
+	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Active == nil || !*epics[0].Active {
+		t.Errorf("active_epics = %s (%v), want [%s] with its own active: true", brief["active_epics"], err, box)
+	}
+	epics = nil
+	if err := json.Unmarshal(brief["pinned_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != channel || epics[0].Pinned == nil || !*epics[0].Pinned {
+		t.Errorf("pinned_epics = %s (%v), want [%s] with its own pinned: true", brief["pinned_epics"], err, channel)
+	}
+	var due struct {
+		Overdue []struct {
+			Due string `json:"due"`
+		} `json:"overdue"`
+	}
+	if err := json.Unmarshal(brief["due_now"], &due); err != nil || len(due.Overdue) != 1 || due.Overdue[0].Due == "" {
+		t.Errorf("due_now = %s (%v), want the overdue row with its own due", brief["due_now"], err)
+	}
+}
+
+// What a declaration resolves to is ONE object under one key,
+// `successor_resolved`: `epic show` ahead of the close, `epic done` at it,
+// `brief` after it. `successor` stays the declared id.
+func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
+	initStore(t)
+	from := addEpic(t, "from", "-r", "me/r1")
+	to := addEpic(t, "to", "-r", "me/r1")
+	mustRun(t, "epic", "set", from, "--successor", to)
+	mustRun(t, "epic", "activate", from)
+
+	show := keysOf(t, mustRun(t, "--json", "epic", "show", from))
+	if got := string(show["successor"]); got != `"`+to+`"` {
+		t.Errorf("epic show: successor = %s, want the declared id", got)
+	}
+	ahead := string(show["successor_resolved"])
+	var s struct {
+		ID, Title, State, Declared string
+		DeclaredBy                 string   `json:"declared_by"`
+		Reason                     *string  `json:"reason"`
+		Skipped                    []string `json:"skipped"`
+		OpenDeps                   []string `json:"open_deps"`
+	}
+	if err := json.Unmarshal(show["successor_resolved"], &s); err != nil {
+		t.Fatalf("epic show: successor_resolved: %v\n%s", err, ahead)
+	}
+	if s.ID != to || s.Title != "to" || s.State != "open" || s.Declared != to || s.DeclaredBy != from || s.Reason != nil || s.Skipped == nil || s.OpenDeps == nil {
+		t.Errorf("epic show: successor_resolved = %s, want %s open and free to activate, declared by %s, with [] for skipped and open_deps", ahead, to, from)
+	}
+
+	done := keysOf(t, mustRun(t, "--json", "epic", "done", from))
+	if _, old := done["successor"]; old {
+		t.Errorf("epic done still carries a top-level `successor`")
+	}
+	brief := keysOf(t, mustRun(t, "--json", "brief"))
+	for name, got := range map[string]json.RawMessage{"epic done": done["successor_resolved"], "brief": brief["successor_resolved"]} {
+		var a, b any
+		if json.Unmarshal(got, &a) != nil || json.Unmarshal([]byte(ahead), &b) != nil || !jsonEqual(a, b) {
+			t.Errorf("%s: successor_resolved = %s, want epic show's %s", name, got, ahead)
+		}
+	}
+	if human := mustRun(t, "brief"); !strings.Contains(human, to+` "to" was declared to follow `+from) {
+		t.Errorf("brief's line names the plan and its declarer:\n%s", human)
+	}
+
+	// Taken: the plan leaves brief the moment a box is active again.
+	mustRun(t, "epic", "activate", to)
+	if _, there := keysOf(t, mustRun(t, "--json", "brief"))["successor_resolved"]; there {
+		t.Errorf("a box is active, so brief carries no successor_resolved")
+	}
+}
+
+func jsonEqual(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
+// A report says `pending` for "a --yes run has work to do", never `changed`:
+// that key is the list of fields a write changed.
+func TestTidyAndUpgradeReportPendingNotChanged(t *testing.T) {
+	initStore(t)
+	dep := addTask(t, "dep")
+	holder := addTask(t, "holder", "--dep", dep)
+	mustRun(t, "done", dep)
+
+	for _, c := range []struct {
+		args    []string
+		pending bool
+		applied bool
+	}{
+		{[]string{"tidy"}, true, false},
+		{[]string{"tidy", "--done-deps", "--yes"}, false, true},
+		{[]string{"tidy"}, false, false},
+		{[]string{"upgrade"}, false, false},
+	} {
+		rep := keysOf(t, mustRun(t, append([]string{"--json"}, c.args...)...))
+		if _, old := rep["changed"]; old {
+			t.Errorf("%v still carries `changed`", c.args)
+		}
+		if string(rep["pending"]) != boolJSON(c.pending) || string(rep["applied"]) != boolJSON(c.applied) {
+			t.Errorf("%v: pending=%s applied=%s, want %v %v", c.args, rep["pending"], rep["applied"], c.pending, c.applied)
+		}
+	}
+	// A write's `changed` is still the field list.
+	var env struct {
+		Changed []string `json:"changed"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "retitle", holder, "renamed")), &env); err != nil || !slices.Equal(env.Changed, []string{"title"}) {
+		t.Errorf("retitle's changed = %v (%v), want [title]", env.Changed, err)
+	}
+}
+
+func boolJSON(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}

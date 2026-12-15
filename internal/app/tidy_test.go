@@ -59,7 +59,7 @@ func TestTidyPreviewAndApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Applied || !rep.Changed {
+	if rep.Applied || !rep.Pending {
 		t.Fatalf("preview = %+v, want changed and not applied", rep)
 	}
 	if len(rep.DoneDeps) != 1 || rep.DoneDeps[0].ID != holder.ID || rep.DoneDeps[0].Deps[0] != dep.ID {
@@ -100,7 +100,7 @@ func TestTidyPreviewAndApply(t *testing.T) {
 	if len(final.ExtraKeys()) != 0 {
 		t.Errorf("extras survived: %v", final.ExtraKeys())
 	}
-	if rep, err = a.Tidy(TidyOpts{DoneDeps: true, UnknownKeys: true, Apply: true}); err != nil || rep.Changed || rep.Applied {
+	if rep, err = a.Tidy(TidyOpts{DoneDeps: true, UnknownKeys: true, Apply: true}); err != nil || rep.Pending || rep.Applied {
 		t.Fatalf("clean board re-run = %+v, %v — want changed:false applied:false", rep, err)
 	}
 }
@@ -146,7 +146,7 @@ func TestTidyDoneDepsSkipsClosedTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Changed {
+	if rep.Pending {
 		t.Fatalf("a closed task's satisfied edge was offered for pruning: %+v", rep)
 	}
 }
@@ -257,7 +257,7 @@ func TestTidyUnknownKeysReachesArchiveStore(t *testing.T) {
 	if len(m.ExtraKeys()) != 0 || m.SchemaVersion != core.SchemaVersion {
 		t.Errorf("archive/meta.json = version %d extras %v, want version %d and no extras", m.SchemaVersion, m.ExtraKeys(), core.SchemaVersion)
 	}
-	if rep, err = a.Tidy(TidyOpts{UnknownKeys: true}); err != nil || rep.Changed {
+	if rep, err = a.Tidy(TidyOpts{UnknownKeys: true}); err != nil || rep.Pending {
 		t.Fatalf("re-run = %+v, %v — want a clean board", rep, err)
 	}
 }
@@ -349,7 +349,7 @@ func TestTidyNeverWritesACleanArchive(t *testing.T) {
 		if len(rec.ExtraKeys()) != 0 {
 			t.Errorf("epic extras survived the apply: %v", rec.ExtraKeys())
 		}
-		if rep, err = a.Tidy(TidyOpts{UnknownKeys: true}); err != nil || rep.Changed {
+		if rep, err = a.Tidy(TidyOpts{UnknownKeys: true}); err != nil || rep.Pending {
 			t.Fatalf("re-run = %+v, %v — want a clean board", rep, err)
 		}
 	})
@@ -423,7 +423,7 @@ func TestTidyBothClassesLandTheDepPrune(t *testing.T) {
 	if len(got.Deps) != 0 {
 		t.Errorf("applied:true, but the satisfied edge is still on disk: deps %v", got.Deps)
 	}
-	if rep, err = a.Tidy(TidyOpts{DoneDeps: true, UnknownKeys: true}); err != nil || rep.Changed {
+	if rep, err = a.Tidy(TidyOpts{DoneDeps: true, UnknownKeys: true}); err != nil || rep.Pending {
 		t.Fatalf("re-run = %+v, %v — want a clean board", rep, err)
 	}
 }

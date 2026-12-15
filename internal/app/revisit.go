@@ -288,12 +288,13 @@ func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 }
 
 // RevisitSummary is the "silent staleness" signals the session loop must not
-// miss, within a scope: task ids whose dependency is already done (reconcile-on-
-// close) and task ids past the stale threshold, with the boxes' signals beside
-// them. Ids are in canonical order.
+// miss, within a scope: task ids past the stale threshold, with the boxes'
+// signals beside them. Ids are in canonical order. A task's dep-done is not
+// here: it holds until the task closes, so it is an answer `furrow revisit`
+// gives when asked, not a nudge (the human line dropped it first, and the
+// JSON carries what the line does).
 type RevisitSummary struct {
-	DepDone []string `json:"dep-done,omitempty"` // task ids with >=1 dependency in the done lane
-	Stale   []string `json:"stale,omitempty"`    // task ids not updated within staleDays, a parked box's open members left out
+	Stale []string `json:"stale,omitempty"` // task ids not updated within staleDays, a parked box's open members left out
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
 	// and so are their id spaces. omitempty so a board with no boxes keeps a
 	// minimal JSON shape.
@@ -311,7 +312,7 @@ type RevisitSummary struct {
 
 // Empty reports whether nothing is worth surfacing (a clean board).
 func (s RevisitSummary) Empty() bool {
-	return len(s.DepDone) == 0 && len(s.Stale) == 0 &&
+	return len(s.Stale) == 0 &&
 		len(s.EpicAllDone) == 0 && len(s.EpicStuck) == 0 && len(s.EpicStale) == 0 &&
 		len(s.EpicDepDone) == 0
 }
@@ -362,17 +363,11 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 		// the task this read would lose.
 		box := byID[t.Epic]
 		boxWaitsItsTurn := !parked && box != nil && parkedBox(box)
-		var depDone, stale bool
+		stale := false
 		for _, r := range env.reasons(t, parked) {
-			switch r.Code {
-			case core.RevisitDepDone:
-				depDone = true
-			case core.RevisitStale:
+			if r.Code == core.RevisitStale {
 				stale = true
 			}
-		}
-		if depDone {
-			sum.DepDone = append(sum.DepDone, t.ID)
 		}
 		switch {
 		case stale && boxWaitsItsTurn:

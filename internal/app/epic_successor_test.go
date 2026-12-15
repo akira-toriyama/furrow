@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -234,7 +235,7 @@ func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 
 // brief names the plan a closed box left when nothing is active, and drops it
 // the moment a box is active again.
-func TestBriefNextUpNamesTheDeclaredSuccessor(t *testing.T) {
+func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 	a := newApp()
 	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
 	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
@@ -245,28 +246,31 @@ func TestBriefNextUpNamesTheDeclaredSuccessor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.NextUp == nil || b.NextUp.ID != eb || b.NextUp.After != ea {
-		t.Fatalf("next_up = %+v, want %s after %s", b.NextUp, eb, ea)
+	if s := b.Successor; s == nil || s.ID != eb || s.DeclaredBy != ea || s.Declared != eb || s.State != "open" || s.Reason != "" {
+		t.Fatalf("successor = %+v, want %s declared by %s, open and free to activate", s, eb, ea)
+	}
+	if b.SuccessorPlanned.IsZero() {
+		t.Error("the plan must say when its declarer closed")
 	}
 	mustActivate(t, a, eb)
-	if b, _ := a.Brief(QueryOpts{}, 5, 0); b.NextUp != nil {
-		t.Errorf("a box is active: next_up must be nil, got %+v", b.NextUp)
+	if b, _ := a.Brief(QueryOpts{}, 5, 0); b.Successor != nil {
+		t.Errorf("a box is active: the plan must be nil, got %+v", b.Successor)
 	}
 
 	// A proposal only serves the repos the successor spans: a cross-repo
-	// declarer's other repo gets no next_up from it.
+	// declarer's other repo gets no plan from it.
 	ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r", "o/other"}})
 	ed := mustEpic(t, a, "d", EpicAddOpts{Repos: []string{"o/other"}})
 	mustSetSuccessor(t, a, ec, ed)
 	mustEpicDone(t, a, ec)
-	if b, _ := a.Brief(QueryOpts{Repo: "o/other"}, 5, 0); b.NextUp == nil || b.NextUp.ID != ed {
-		t.Errorf("next_up in o/other = %+v, want %s", b.NextUp, ed)
+	if b, _ := a.Brief(QueryOpts{Repo: "o/other"}, 5, 0); b.Successor == nil || b.Successor.ID != ed {
+		t.Errorf("successor in o/other = %+v, want %s", b.Successor, ed)
 	}
 	if _, _, err := a.EpicDeactivate(eb, ""); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := a.Brief(QueryOpts{Repo: "o/r"}, 5, 0); b.NextUp != nil && b.NextUp.ID == ed {
-		t.Errorf("next_up in o/r must not name a box that does not serve o/r: %+v", b.NextUp)
+	if b, _ := a.Brief(QueryOpts{Repo: "o/r"}, 5, 0); b.Successor != nil && b.Successor.ID == ed {
+		t.Errorf("successor in o/r must not name a box that does not serve o/r: %+v", b.Successor)
 	}
 }
 
@@ -290,5 +294,51 @@ func TestRemoveEpicCountsSuccessorDeclarations(t *testing.T) {
 	}
 	if e, _, _ := a.Store.LoadEpic(ea); e.Successor != "" {
 		t.Errorf("--force must drop the declaration, got %q", e.Successor)
+	}
+}
+
+// `epic show` answers the declaration ahead of the close with the object
+// `epic done` will carry: the declarer, still open and active, is counted as
+// closed, so it is not the holder of its successor's slot nor a dep the
+// successor still waits on.
+func TestEpicShowResolvesTheSuccessorAsOfTheClose(t *testing.T) {
+	a := newApp()
+	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
+	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
+	if _, _, err := a.EpicAddDeps(eb, []string{ea}); err != nil {
+		t.Fatal(err)
+	}
+	mustSetSuccessor(t, a, ea, eb)
+	mustActivate(t, a, ea)
+
+	d, err := a.EpicShow(ea)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ahead := d.Successor
+	if ahead == nil || ahead.ID != eb || ahead.Declared != eb || ahead.DeclaredBy != ea || ahead.State != "open" {
+		t.Fatalf("epic show's successor = %+v, want %s declared by %s", ahead, eb, ea)
+	}
+	if ahead.Reason != "" || len(ahead.Held) != 0 || len(ahead.OpenDeps) != 0 {
+		t.Errorf("the open declarer must not hold its successor back: %+v", ahead)
+	}
+
+	mustEpicDone(t, a, ea)
+	if after := a.SuccessorSuggest(ea); !reflect.DeepEqual(after, ahead) {
+		t.Errorf("epic done proposes %+v, but epic show had said %+v", after, ahead)
+	}
+
+	// A box that is somebody else's holder still is: only the declarer is
+	// counted as closed.
+	ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r"}})
+	ed := mustEpic(t, a, "d", EpicAddOpts{Repos: []string{"o/r"}})
+	mustSetSuccessor(t, a, ec, ed)
+	mustActivate(t, a, eb)
+	d, err = a.EpicShow(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := d.Successor; s == nil || s.Reason != SuccessorSlotHeld || s.Held["o/r"] != eb {
+		t.Errorf("successor of the inactive %s = %+v, want slot-held by the active %s", ec, s, eb)
 	}
 }

@@ -106,7 +106,7 @@ sb="$(mktemp -d)"
   # A fresh init must land WRITABLE under the strict write gate (it is the one
   # place Save may stamp meta.json), and upgrade must be a clean no-op on it.
   "$BIN" board --json | grep -q '"writable": true'
-  "$BIN" upgrade --json | grep -q '"changed": false'
+  "$BIN" upgrade --json | grep -q '"pending": false'
   "$BIN" config init >/dev/null
   "$BIN" config path | grep -q "furrow/config.toml"
 )

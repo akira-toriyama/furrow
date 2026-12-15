@@ -30,7 +30,7 @@ import (
 // so "direct members" and "the whole subtree" are the same set. (v5's
 // --progress-recursive existed only because containers could contain containers.)
 type Progress struct {
-	Done  int `json:"done"`
+	Done  int `json:"finished"`
 	Total int `json:"total"`
 }
 
@@ -52,7 +52,12 @@ type TreeGroup struct {
 	// and hands out none. It is the state `next` cannot show you (it would just
 	// return empty), which is exactly why the group carries it.
 	Stuck bool
-	Tasks []TreeNode
+	// OpenDeps and Waiting are the rest of the box's `epic ls` row (EpicItem),
+	// so the group's JSON is that row plus its tasks rather than a second
+	// shape for the same box. Empty and nil for the unfiled group.
+	OpenDeps []string
+	Waiting  *EpicWait
+	Tasks    []TreeNode
 }
 
 // TreeNode is one task inside a group, with the derived facts about whether it
@@ -133,6 +138,8 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 			Active:   e.Active,
 			Progress: &p,
 			Stuck:    st.stuck(e),
+			OpenDeps: openEpicDeps(e, epics),
+			Waiting:  st.waiting(),
 			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs),
 		})
 	}

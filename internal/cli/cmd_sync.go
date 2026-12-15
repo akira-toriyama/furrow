@@ -56,9 +56,9 @@ func revisitLine(sum app.RevisitSummary, scope string) string {
 		return ""
 	}
 	var lines []string
-	// dep-done is counted in the summary (and its JSON) but not on this line: it
-	// stays on a task until the task closes, however often the task was
-	// re-judged, so its count never fell to zero and the line never went quiet.
+	// dep-done is not in the summary: it stays on a task until the task closes,
+	// however often the task was re-judged, so its count never fell to zero and
+	// the line never went quiet (app.RevisitSummary).
 	if len(sum.Stale) > 0 {
 		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s%s) — furrow revisit", len(sum.Stale), scope, staleWaitingNote("; ", sum)))
 	}
@@ -252,9 +252,8 @@ func newSyncCmd() *cobra.Command {
 			"revisit summary (repo-scoped counts of the tasks gone stale, the members\n" +
 			"of a box waiting its turn left out and counted beside it, `N more in\n" +
 			"epics waiting their turn` — `furrow revisit` lists them all; of\n" +
-			"boxes with a signal, on an `epics:` line — `furrow revisit --epics` lists them;\n" +
-			"the JSON also carries `dep-done`, tasks with a done dependency, which the\n" +
-			"human line leaves out) so freshly-pulled staleness surfaces in the loop;\n" +
+			"boxes with a signal, on an `epics:` line — `furrow revisit --epics` lists them)\n" +
+			"so freshly-pulled staleness surfaces in the loop;\n" +
 			"the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs share\n" +
 			"that contract: a lint ERROR count by code (a \"lint\" key / one terse line;\n" +
 			"detail via `furrow lint` — lint never changes sync's exit code), and the\n" +

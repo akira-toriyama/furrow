@@ -75,11 +75,11 @@ func TestDoneJSONCarriesTheRepeatKey(t *testing.T) {
 			Repeat string `json:"repeat"`
 		} `json:"after"`
 		Repeat *struct {
-			Created   *string `json:"created"`
+			Created   *string `json:"occurrence"`
 			Due       *string `json:"due"`
-			Skipped   int     `json:"skipped"`
+			Skipped   int     `json:"lapsed"`
 			Completed bool    `json:"completed"`
-		} `json:"repeat"`
+		} `json:"repeat_report"`
 	}
 	if err := json.Unmarshal([]byte(out), &envs); err != nil {
 		t.Fatalf("done --json: %v\n%s", err, out)
@@ -161,7 +161,7 @@ func TestACloseSaysWhichDayItSettled(t *testing.T) {
 
 			out = mustRun(t, "done", machine, "--json")
 			var envs []struct {
-				Repeat map[string]json.RawMessage `json:"repeat"`
+				Repeat map[string]json.RawMessage `json:"repeat_report"`
 			}
 			if err := json.Unmarshal([]byte(out), &envs); err != nil || len(envs) != 1 {
 				t.Fatalf("done --json: %v\n%s", err, out)
@@ -851,8 +851,8 @@ func repeatCreated(t *testing.T, out string) string {
 	t.Helper()
 	var envs []struct {
 		Repeat struct {
-			Created string `json:"created"`
-		} `json:"repeat"`
+			Created string `json:"occurrence"`
+		} `json:"repeat_report"`
 	}
 	if err := json.Unmarshal([]byte(out), &envs); err != nil {
 		t.Fatalf("done --json: %v\n%s", err, out)
@@ -983,8 +983,8 @@ func TestABindAndCloseCarriesTheWarningsOnTheClosedEnvelope(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"after"`
 		Repeat struct {
-			Created string `json:"created"`
-		} `json:"repeat"`
+			Created string `json:"occurrence"`
+		} `json:"repeat_report"`
 		RepeatWarnings []string `json:"repeat_warnings"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &envs); err != nil {

@@ -199,7 +199,7 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.Changed {
+	if !rep.Applied || len(rep.UnknownKeys) == 0 {
 		t.Errorf("tidy --unknown-keys = %+v, want it to drop the retired keys", rep)
 	}
 	if got, _ := os.ReadFile(shard); strings.Contains(string(got), `"parent"`) || strings.Contains(string(got), `"type"`) {

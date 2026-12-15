@@ -52,9 +52,10 @@ type EpicDetail struct {
 	// `epic show` can print what this box waits on without a second read; the
 	// raw id set rides in Epic.Deps.
 	Deps []EpicRef
-	// Successor is the declared successor resolved the same way (nil when the
-	// box declares none); the raw id rides in Epic.Successor.
-	Successor *EpicRef
+	// Successor is what the box's declaration resolves to (nil when it
+	// declares none) — the answer `epic done` will give, see
+	// ResolvedSuccessor; the raw id rides in Epic.Successor.
+	Successor *ResolvedSuccessor
 	Tasks     []ListItem
 	// Stages is each staged member's dep stage (core.DepStages): the round in
 	// which it can start, counted from the deps among the staged members —
@@ -325,11 +326,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	for _, d := range e.Deps {
 		deps = append(deps, epicRefOf(d, byID[d]))
 	}
-	var successor *EpicRef
-	if e.Successor != "" {
-		r := epicRefOf(e.Successor, byID[e.Successor])
-		successor = &r
-	}
+	successor := successorSuggestIn(epics, id)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err

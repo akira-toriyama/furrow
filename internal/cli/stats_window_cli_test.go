@@ -26,8 +26,6 @@ func TestCLIStatsWindow(t *testing.T) {
 	var v struct {
 		Window *struct {
 			Since      string   `json:"since"`
-			Created    int      `json:"created"`
-			Closed     int      `json:"closed"`
 			CreatedIDs []string `json:"created_ids"`
 			ClosedIDs  []string `json:"closed_ids"`
 		} `json:"window"`
@@ -38,11 +36,24 @@ func TestCLIStatsWindow(t *testing.T) {
 	if v.Window == nil {
 		t.Fatal("a --since stats must carry the window section")
 	}
-	if v.Window.Created != 2 || len(v.Window.CreatedIDs) != 2 {
-		t.Errorf("created = %d %v, want both tasks", v.Window.Created, v.Window.CreatedIDs)
+	if len(v.Window.CreatedIDs) != 2 {
+		t.Errorf("created_ids = %v, want both tasks", v.Window.CreatedIDs)
 	}
-	if v.Window.Closed != 1 || len(v.Window.ClosedIDs) != 1 || v.Window.ClosedIDs[0] != done {
-		t.Errorf("closed = %d %v, want [%s]", v.Window.Closed, v.Window.ClosedIDs, done)
+	if len(v.Window.ClosedIDs) != 1 || v.Window.ClosedIDs[0] != done {
+		t.Errorf("closed_ids = %v, want [%s]", v.Window.ClosedIDs, done)
+	}
+	// The count is the array's length: `created` and `closed` are a record's
+	// timestamps, and the window does not reuse them for a number.
+	var keys struct {
+		Window map[string]json.RawMessage `json:"window"`
+	}
+	if err := json.Unmarshal([]byte(out), &keys); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"created", "closed"} {
+		if _, there := keys.Window[k]; there {
+			t.Errorf("window carries %q beside its id list:\n%s", k, out)
+		}
 	}
 	_ = id
 

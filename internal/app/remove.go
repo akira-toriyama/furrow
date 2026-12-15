@@ -152,7 +152,7 @@ type RemoveTasksReport struct {
 type RemoveEpicReport struct {
 	DryRun     bool          `json:"dry_run"`
 	Force      bool          `json:"force"`
-	Epic       *core.Epic    `json:"epic"`
+	Epic       *core.Epic    `json:"-"` // the JSON lists it under `epics`, as `rm` lists `tasks`
 	References References    `json:"references"`
 	Assets     AssetTransfer `json:"assets"`
 }

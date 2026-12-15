@@ -200,7 +200,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, stdout)
 	}
-	for _, k := range []string{"before", "after", "changed", "previous", "successor", "open_members", "opened"} {
+	for _, k := range []string{"before", "after", "changed", "previous", "successor_resolved", "open_members", "opened"} {
 		if _, ok := env[k]; !ok {
 			t.Errorf("key %q missing:\n%s", k, stdout)
 		}
@@ -216,8 +216,8 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 		Reason string            `json:"reason"`
 		Held   map[string]string `json:"held"`
 	}
-	if err := json.Unmarshal(env["successor"], &succ); err != nil || succ.ID != planned || succ.Reason != "slot-held" || succ.Held["me/r1"] != to {
-		t.Errorf("successor = %s, want %s with me/r1 held by the opened %s", env["successor"], planned, to)
+	if err := json.Unmarshal(env["successor_resolved"], &succ); err != nil || succ.ID != planned || succ.Reason != "slot-held" || succ.Held["me/r1"] != to {
+		t.Errorf("successor_resolved = %s, want %s with me/r1 held by the opened %s", env["successor_resolved"], planned, to)
 	}
 	var members []struct {
 		ID string `json:"id"`

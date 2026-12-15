@@ -27,13 +27,14 @@ func newUpgradeCmd() *cobra.Command {
 			"epic shard through the current marshaller (a shard an older layout wrote\n" +
 			"gains the keys that have since become required, and an epic gains\n" +
 			"`activated` from the newest `… activated` line in its body, which is\n" +
-			"where a v12 furrow kept that record; --json counts the epic shards it\n" +
-			"rewrites per store as epics_rewritten).\n\n" +
+			"where a v12 furrow kept that record; --json counts the shards it rewrites\n" +
+			"per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
+			"from_schema and to_schema).\n\n" +
 			"One record does not come along: the review record, which this layout\n" +
 			"does not have. Every `reviewed` key goes and the repos/ shards are\n" +
 			"removed; the preview and the result count what held a stamp, per store\n" +
-			"(--json `dropped`: {reviewed, repos}), so read the preview first if you\n" +
-			"want the stamps kept somewhere — git keeps the board as it was.\n\n" +
+			"(--json `dropped`: {reviewed, repo_shards}), so read the preview first if\n" +
+			"you want the stamps kept somewhere — git keeps the board as it was.\n\n" +
 			"This is the ONLY thing\n" +
 			"that moves a board's version, and the only command that reads an older one:\n" +
 			"every other read and write refuses it (schema-upgrade-required, exit 2), so a\n" +
@@ -46,7 +47,10 @@ func newUpgradeCmd() *cobra.Command {
 			"It is a FLAG DAY. Afterwards, no older furrow can use this board — including\n" +
 			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
 			"is yours to keep: release furrow, bump every caller's pin, THEN upgrade.\n\n" +
-			"A board already on the current layout is a clean no-op (changed:false, exit 0).",
+			"--json is one report, {from_schema, to_schema, pending, applied, stores}:\n" +
+			"`pending` says a store is behind and this run did not convert it (re-run\n" +
+			"with --yes), `applied` that this run converted the stores it lists. A board\n" +
+			"already on the current layout is a clean no-op (both false, no stores, exit 0).",
 		Example: "  furrow upgrade          # preview: what would change\n" +
 			"  furrow upgrade --yes    # apply, then `furrow sync` to publish it",
 		Args: cobra.NoArgs,
@@ -77,7 +81,7 @@ func newUpgradeCmd() *cobra.Command {
 // pinned CI to coordinate and nothing to publish, so that guidance only
 // misdirects. Behavior is identical; only the wording differs.
 func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
-	if !rep.Changed {
+	if len(rep.Stores) == 0 {
 		fmt.Fprintf(out, "board is already schema v%d — nothing to do\n", rep.To)
 		return
 	}

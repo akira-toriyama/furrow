@@ -24,7 +24,7 @@ type revisitRow struct {
 	Revisit []struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
-	} `json:"revisit"`
+	} `json:"signals"`
 }
 
 func TestCLIRevisitJSONReasons(t *testing.T) {

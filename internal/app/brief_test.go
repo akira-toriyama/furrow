@@ -60,8 +60,10 @@ func TestBriefComposesTheSessionOrientRead(t *testing.T) {
 		t.Errorf("blocked_by = %v, want [%s]", b.Blocked[0].BlockedBy, ids["ready-a"])
 	}
 
-	if strings.Join(b.Revisit.DepDone, ",") != ids["revisit-me"] {
-		t.Errorf("revisit.dep-done = %v, want [%s]", b.Revisit.DepDone, ids["revisit-me"])
+	// A done dep is no nudge (it holds until the task closes): the summary
+	// leaves it to `furrow revisit`.
+	if !b.Revisit.Empty() {
+		t.Errorf("revisit = %+v, want empty: %s only has a done dep", b.Revisit, ids["revisit-me"])
 	}
 
 	if b.Drafts != 1 {
