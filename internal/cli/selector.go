@@ -269,7 +269,7 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 		}
 		fmt.Fprintf(out, "  %s\n", withTags(
 			fmt.Sprintf("%s  [%s] %s", t.ID, t.Lane, t.Title),
-			dueTag(a, &t), extra, repeatTag(&t)))
+			dueTag(a, &t), extra, repeatTag(&t), claimTag(&t)))
 	}
 	switch {
 	case len(refusals) > 0:

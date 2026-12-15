@@ -34,6 +34,14 @@ func newClaimCmd() *cobra.Command {
 			"passed, the next `claim` by any name goes through. A closed task takes no\n" +
 			"claim (exit 2); one that reopens before its claim's `until` is held again,\n" +
 			"and the write that reopened it is told so on stderr.\n\n" +
+			"Reads show a claim while it holds: `show` prints `claim: <name>, <time>\n" +
+			"left (until <instant>)`; a row that prints the task — in `ls`, `next`,\n" +
+			"`revisit`, `brief`, `epic show` and the preview of a `-q` write — carries\n" +
+			"`claimed by <name>`; --json carries the task's `claim` {by, until}; and\n" +
+			"`-q has:claim` / `-q claim:<name>` select by it (`no:claim`: the tasks\n" +
+			"nobody holds; a name is compared as written, quoted like any -q value).\n" +
+			"`next` picks and orders as before — a claimed task stays in the list,\n" +
+			"tagged.\n\n" +
 			"A claim does not move the task: its lane is still `furrow move`'s to set.\n" +
 			"It is not a lock on the board either — writes to one board already take\n" +
 			"turns (board-busy in `furrow --help`). On two machines the claim travels\n" +

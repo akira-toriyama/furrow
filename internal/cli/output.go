@@ -257,6 +257,31 @@ func repeatTag(t *core.Task) string {
 	return "repeats"
 }
 
+// claimTag marks a row someone is working: "claimed by <name>", the words the
+// write-side note uses, so one grep finds both. It rides as wide as repeatTag
+// — every human view that renders a task as a task — because the row is where
+// a task is picked from, and the one bit a picker needs is that this one is
+// taken. Only a claim that holds is here to print (the app settles every index
+// it loads); how long it still holds is `show`'s to say.
+func claimTag(t *core.Task) string {
+	if t.Claim == nil {
+		return ""
+	}
+	return "claimed by " + t.Claim.By
+}
+
+// claimLeft is how long a claim still holds, for `show`: whole hours once
+// there is at least one, minutes under that.
+func claimLeft(left time.Duration) string {
+	switch {
+	case left >= time.Hour:
+		return fmt.Sprintf("%dh left", int(left/time.Hour))
+	case left >= time.Minute:
+		return fmt.Sprintf("%dm left", int(left/time.Minute))
+	}
+	return "under a minute left"
+}
+
 // withTags appends the non-empty row tags, two spaces apart — the one spacing
 // rule every human row renderer shares, so the tags cannot drift into different
 // gaps on different views.

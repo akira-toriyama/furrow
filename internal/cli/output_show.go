@@ -274,6 +274,12 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	if t.AssigneeRepo != "" {
 		fmt.Fprintf(out, "assignee-repo: %s\n", t.AssigneeRepo)
 	}
+	if c := t.Claim; c != nil {
+		// The deadline is in the board's calendar, as `claim` printed it when it
+		// was taken: several sessions on several machines read this line, and
+		// they should read the same one.
+		fmt.Fprintf(out, "claim:    %s, %s (until %s)\n", c.By, claimLeft(c.Until.Sub(a.Clock.Now())), calendarTime(a, c.Until))
+	}
 	if len(t.Deps) > 0 {
 		// The tally is the checklist's (t-c7kw): a derived N/M a reader would
 		// otherwise compute by eye, and here it IS the question — all deps done
