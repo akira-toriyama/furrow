@@ -35,9 +35,11 @@ user-level config.
 - **`furrow --help` is the contract** (`newRootCmd`'s `Long` in
   `internal/cli/root.go`): owned shards vs. free bodies, the error envelope
   (branch on `kind` and `retryable`, never on the message or exit code),
-  JSON cardinality, `board-busy`, destructive previews, the schema gates
-  and the `upgrade` flag day. Each command's own contract is
-  `furrow <cmd> --help`. This file holds only the rules for CHANGING furrow.
+  JSON cardinality, `board-busy`, destructive previews and the schema-gate
+  kinds. A rule only one scene needs is in that command's help, which the
+  root help names (the flag day's order: `furrow upgrade --help`); each
+  command's own contract is `furrow <cmd> --help`. This file holds only the
+  rules for CHANGING furrow.
 - furrow is **non-interactive by default**; the front-end (ridge, a TUI) is
   a separate repo driving its CLI/JSON contract.
 

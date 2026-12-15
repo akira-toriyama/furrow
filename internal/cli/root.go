@@ -305,35 +305,55 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "furrow",
 		Short: "Plain-text task tracker in git (per-task JSON shards + markdown bodies)",
-		Long: "furrow — a clonable, git-native plain-text task tracker: an alternative to\n" +
-			"GitHub Projects/Issues that lives in a git repo. Two independent axes:\n" +
-			"MODE (shared | standalone — what the board's config declares: shared\n" +
-			"unless it says `mode = \"standalone\"`, the word for a board with no\n" +
-			"remote) and LAYOUT (central | repo-local — does the store sit outside the\n" +
-			"repos it backs, or inside the one it serves?). `furrow board` reports both.\n\n" +
-			"Structured metadata lives in one .furrow/tasks/<id>.json shard per task;\n" +
-			"long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS — edit\n" +
-			"them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
+		Long: "furrow — a plain-text task tracker that lives in a git repo: an alternative\n" +
+			"to GitHub Projects/Issues. A person and a coding agent drive the same CLI.\n" +
+			"This help is the contract; `furrow <command> --help` is each command's.\n" +
+			"\n" +
+			"Files: structured metadata lives in one .furrow/tasks/<id>.json shard per\n" +
+			"task; long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS\n" +
+			"— edit them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
 			"epics/*.json, meta.json — is furrow-OWNED: NEVER hand-edit those. One\n" +
-			"deterministic marshaller writes them, so a manual edit fights the next write\n" +
-			"and churns git; mutate through commands instead. Drive it from the CLI —\n" +
-			"furrow is CLI-only; the front-end (ridge, a TUI) is a separate\n" +
-			"repo that speaks this CLI's JSON. This help is the contract: what\n" +
-			"CLAUDE.md and README say about driving furrow points here.\n\n" +
-			"Session start on a shared (multi-machine) board: `furrow sync && furrow\n" +
-			"brief` — converge the board, then orient (due band, active epic, top\n" +
-			"actionable picks with bodies, blocked, revisit) in one read.\n\n" +
-			"Where the verbs live: a task joins an epic with `set <id> -e <epic>` (`epic add`\n" +
-			"only CREATES an epic); every field edit is a flag of `set <id>` (--title,\n" +
-			"--priority, --value, --add-label, --add-repo, --add-ref, --add-dep, …;\n" +
-			"`furrow set --help`), and `show <id>` reads a task's dependency edges both\n" +
-			"ways (`deps` and `blocks`). The prose writes — `note`, `edit --body`\n" +
-			"/ `--body-file`, a transition's `--note` (done, move, set --lane, and an\n" +
-			"epic's activate / deactivate / done), `attach`, `apply`'s annotation —\n" +
-			"append to or replace the body AND advance `updated` whenever they write (a\n" +
-			"replacement equal to the stored body, or an annotation already present,\n" +
-			"writes nothing); a hand edit of bodies/<id>.md never advances it, which is\n" +
-			"what lint's reconcile-gap reads.\n\n" +
+			"deterministic marshaller writes them, so a manual edit fights the next\n" +
+			"write; change them through commands. furrow is CLI-only; the front-end\n" +
+			"(ridge, a TUI) is a separate repo that speaks this CLI's JSON. `furrow\n" +
+			"board` prints the board this directory resolves to, its lanes, and whether\n" +
+			"it is writable.\n" +
+			"\n" +
+			"A session on a shared board (one with a git remote):\n" +
+			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
+			"                                 # next picks, blocked, revisit\n" +
+			"  furrow show <id>               # one task, with its body\n" +
+			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
+			"  furrow move <id> in-progress\n" +
+			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin)\n" +
+			"  furrow done <id>\n" +
+			"  furrow sync                    # publish what was written\n" +
+			"`furrow sync` before reading a shared board and after writing to it. A\n" +
+			"standalone board (`mode = \"standalone\"`, no remote) has nothing to sync.\n" +
+			"\n" +
+			"Where the verbs live: every field edit is a flag of `set <id>` (--title,\n" +
+			"--lane, --priority, --value, --effort, --add-label, --add-repo, --add-ref,\n" +
+			"--add-dep, …; `furrow set --help`). A task joins an epic with `set <id> -e\n" +
+			"<epic>` (`epic add` only CREATES an epic), and `show <id>` reads a task's\n" +
+			"dependency edges both ways (`deps` and `blocks`). The prose writes — `note`,\n" +
+			"`edit --body` / `--body-file`, a transition's `--note`, `attach`, `apply`'s\n" +
+			"annotation — change the body AND advance `updated` whenever they write; a\n" +
+			"hand edit of bodies/<id>.md never advances it, which is what lint's\n" +
+			"reconcile-gap reads.\n" +
+			"\n" +
+			"Reads: a listing read answers for the board's repo scope — in a checkout\n" +
+			"the board scopes to a repo, that repo's tasks — and `ls` and `epic ls` list\n" +
+			"what is open. A read never narrows or truncates silently: when a scope, a\n" +
+			"default filter or a -n cap hides rows, one stderr note counts them (\"N\n" +
+			"closed task(s) hidden\", \"N task(s) outside <repo> hidden\", \"N draft(s)\n" +
+			"hidden\", \"showing N of M\"), and so does a -q selection on done/move/set.\n" +
+			"--all adds the closed rows, -r reads another repo and --all-repos the whole\n" +
+			"board, drafts included; each read's --help names its own notes. `revisit`\n" +
+			"and `stats` read under the same scope and print no such count. An explicit\n" +
+			"filter that matched nothing while almost resolving — an unknown lane, an\n" +
+			"unknown repo short name, a label uniquely naming a repo — is exit 2 with\n" +
+			"candidates, never a confident empty result.\n" +
+			"\n" +
 			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
 			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
 			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +
@@ -341,109 +361,71 @@ func newRootCmd() *cobra.Command {
 			"board's state or where the command runs, then run it again — as typed it\n" +
 			"will not pass (an epic, repo or lane that names nothing is here, with\n" +
 			"candidates) · 3+ internal or environment: git, IO, a board newer than this\n" +
-			"furrow (a `sync` that a SIGINT/SIGTERM interrupted exits 130/143 —\n" +
-			"128+signal by Unix convention). On a non-zero exit an\n" +
-			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}} object is\n" +
-			"written to stderr; stdout stays pure data (JSON with --json), so piping stdout to\n" +
-			"jq is always clean. Branch on `kind` (a closed kebab-case vocabulary — `furrow\n" +
-			"vocab error-kinds` prints it) and on `retryable` (true = re-running the same\n" +
-			"command is the documented recovery), never on the message prose.\n\n" +
+			"furrow (a `sync` that a SIGINT/SIGTERM interrupted exits 130/143).\n" +
+			"\n" +
+			"Errors: a non-zero exit writes one\n" +
+			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}}\n" +
+			"object to stderr; stdout stays pure data (JSON with --json), so piping\n" +
+			"stdout to jq is always clean. Branch on `kind` (a closed kebab-case\n" +
+			"vocabulary — `furrow vocab error-kinds` prints it) and on `retryable` (true\n" +
+			"= re-running the same command is the documented recovery), never on the\n" +
+			"message prose.\n" +
+			"\n" +
 			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
 			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
 			"set, unarchive) emits an ARRAY at every arity (the preview of a -q\n" +
 			"selection is one {dry_run, tasks} object instead), a one-id mutation emits\n" +
 			"{before, after, changed}, a command that creates (add, epic add) emits\n" +
-			"what it created, and the report-shaped commands (rm, archive,\n" +
-			"tidy, upgrade, apply) emit ONE object whatever they took. To read several\n" +
-			"tasks at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show\n" +
-			"takes one id; a second is exit 2). A mutation\n" +
-			"that changes nothing leaves `updated` alone — an idempotent retry writes no\n" +
-			"shard — and the prose writes above advance it exactly when they write.\n\n" +
-			"A key is one thing wherever it appears: the same JSON type in every\n" +
-			"command's output (`epic` is an id and `active` a bool on every row, so the\n" +
-			"epics brief lists are `active_epics`). Keys are snake_case; the values of\n" +
-			"a closed vocabulary (kinds, codes) are kebab-case, and so is an object\n" +
-			"keyed by them (sync's `revisit`). An instant is RFC 3339 in UTC, a\n" +
-			"calendar day YYYY-MM-DD.\n\n" +
+			"what it created, and the report-shaped commands (rm, archive, tidy,\n" +
+			"upgrade, apply) emit ONE object whatever they took. To read several tasks\n" +
+			"at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show takes one\n" +
+			"id; a second is exit 2). A mutation that changes nothing leaves `updated`\n" +
+			"alone — an idempotent retry writes no shard. A key has the same JSON type\n" +
+			"in every command's output (`epic` is an id and `active` a bool on every\n" +
+			"row). Keys are snake_case; the values of a closed vocabulary (kinds, codes)\n" +
+			"are kebab-case, and so is an object keyed by them. An instant is RFC 3339\n" +
+			"in UTC, a calendar day YYYY-MM-DD.\n" +
+			"\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
 			"epic rm, tidy, upgrade, a day move on `epic set --anchor` that re-dates a\n" +
-			"follower (with no follower it writes at once), and a\n" +
-			"-q selection on done/move/set. rm\n" +
-			"refuses a target something still references (kind referenced,\n" +
-			"details.references) unless --force; archive has no force.\n\n" +
-			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
-			"machine. A writing command waits for the one before it (milliseconds; a\n" +
-			"sync holds its turn while it fetches) and gives up after 30s with nothing\n" +
-			"read or written — re-run it. Reads never wait. The lock is the operating\n" +
-			"system's and goes with its process, so a killed writer leaves nothing to\n" +
-			"clear; stdin is read before the turn is taken.\n\n" +
-			"stale-read (exit 2): the lock spans one command, not a read and the write\n" +
-			"that follows it. One write can lose what another writer made in between,\n" +
-			"the replacement of a whole body (`edit --body` / `--body-file`): pass the\n" +
-			"read's `updated` as --expect-updated, and a task or epic written since is\n" +
-			"refused with nothing written — read it again and redo the edit. No other\n" +
-			"write undoes what another writer made, and none takes the flag.\n\n" +
-			"claim: where several sessions write one board, `furrow claim <id>` records\n" +
-			"that the writer named in " + app.EnvAs + " is working the task, for 24 hours, and\n" +
-			"`furrow release <id>` ends it. Only a second name's `claim` is refused\n" +
-			"(claim-held, exit 2, details.claim {by, until}). Every other write to a\n" +
-			"claimed task goes through and says who holds it: one stderr note, beside\n" +
-			"the holder under `before.claim` of a {before, after, changed} result. A\n" +
-			"task's `claim` in any --json read is who holds it NOW — the key is absent\n" +
-			"once `until` has passed or the task is closed, so no reader compares\n" +
-			"clocks. Without " + app.EnvAs + " the\n" +
-			"two commands are claim-unnamed (exit 2); no other command needs the name\n" +
-			"(`furrow sync` signs its commit with it when set).\n\n" +
-			"worktree-copy (exit 2): when a [[board]] or FURROW_BOARD names the .furrow of\n" +
-			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
-			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +
-			"or `config set` is refused, with the board's path in candidates. Re-run\n" +
-			"with FURROW_DIR=<that path> to reach the board. `furrow board --json`\n" +
-			"says so without a refusal: copy_of holds that path and writable is false.\n\n" +
-			"A read never narrows or truncates silently: when a scope or default filter\n" +
-			"hides rows, or a -n cap bites, one stderr note says so (\"N draft(s) hidden\",\n" +
-			"\"showing N of M\"). `ls` and `epic ls` list what is open and count the\n" +
-			"closed rows they hid (\"N closed task(s) hidden\"); --all adds them, and\n" +
-			"`furrow ls --help` says which filters name closed tasks without it.\n" +
-			"`ls`, `search`, `epic ls` and `epic search` count the\n" +
-			"rows that the board's repo scope, or the -r that replaces it, left out (\"N\n" +
-			"task(s) outside <repo> hidden\"), and so does a -q selection on\n" +
-			"done/move/set; --all-repos lifts that scope on every command that reads\n" +
-			"under it. `revisit` and `stats` read under the same scope and print no\n" +
-			"such count — their answer is about the scope they were asked for.\n" +
-			"`search` also counts the hits it left\n" +
-			"in the archive (the hot board under --archived) and, unless --lane, -e or -q\n" +
-			"ask about tasks, in the epics; `epic search` counts the hot board's tasks\n" +
-			"unless -e names the epics to read. An explicit filter that matched nothing\n" +
-			"while almost resolving — an unknown lane, an unknown repo short name, a label\n" +
-			"uniquely naming a repo — is exit 2 with candidates, never a confident empty\n" +
-			"result.\n\n" +
-			"The board's layout version gates reads and writes, and it is an INPUT — an\n" +
-			"ordinary write never raises it (only `furrow upgrade` does). A furrow reads\n" +
-			"and writes only a board on its own layout. Two kinds say which side is\n" +
-			"stale — branch on the kind; the exit codes differ too (2 and 3), but the\n" +
-			"kind is the contract — and a third names a board too old to upgrade:\n" +
-			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. Nothing\n" +
-			"                                   reads or writes it until `furrow upgrade`\n" +
-			"                                   runs.\n" +
-			"  schema-too-new          (exit 3) the BINARY is behind the board — update\n" +
-			"                                   furrow (in CI: bump the pin). Note this is a\n" +
-			"                                   deliberate refusal that nonetheless exits 3:\n" +
-			"                                   the fix is the binary, not the input.\n" +
-			"  schema-too-old          (exit 2) the board is below the layout `furrow\n" +
-			"                                   upgrade` starts from. The message names\n" +
-			"                                   the older furrow to run it with first.\n" +
-			"All carry details {board_schema, binary_schema}. `furrow board --json` reports\n" +
-			"the state (schema_state / writable) WITHOUT failing — read it as a pre-flight\n" +
-			"rather than provoking an error — and so does `furrow doctor`. On a board\n" +
-			"behind the binary `furrow sync` still pulls and pushes (that is how the\n" +
-			"upgrade another machine ran arrives), and `furrow upgrade` converts it.\n" +
-			"`furrow upgrade` is a flag day with no downgrade (git revert on the board\n" +
-			"repo), in this order: release the furrow that ships the schema, bump every\n" +
-			"pinned sync-task-lane.yml@vX.Y.Z caller, and only THEN `furrow upgrade\n" +
-			"--yes`. `furrow config set` is the one write that works on an older-layout\n" +
-			"board — it edits config.toml surgically and never writes the store — so a\n" +
-			"flag day can be prepared from any binary.",
+			"follower (with no follower it writes at once), and a -q selection on\n" +
+			"done/move/set. rm refuses a target something still references (kind\n" +
+			"referenced, details.references) unless --force; archive has no force.\n" +
+			"\n" +
+			"Several writers on one board:\n" +
+			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
+			"                 name in FURROW_AS (one word, yours to choose); `furrow\n" +
+			"                 release <id>` ends it. Only a second name's `claim` is\n" +
+			"                 refused (claim-held, exit 2). Every other write to a\n" +
+			"                 claimed task goes through and says on stderr who holds\n" +
+			"                 it. `furrow claim --help`.\n" +
+			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
+			"                 machine. One that waited 30s gave up with nothing read or\n" +
+			"                 written — re-run it. Reads never wait.\n" +
+			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
+			"                 you read: the replacement of a whole body (`edit --body` /\n" +
+			"                 `--body-file`). Pass that read's `updated` as\n" +
+			"                 --expect-updated and a task or epic written since is\n" +
+			"                 refused with nothing written. `furrow edit --help`.\n" +
+			"  worktree-copy  (exit 2) the .furrow in a linked git worktree of a repo\n" +
+			"                 that holds a configured board is a copy of it. Reads\n" +
+			"                 answer from the copy and warn on stderr; writes and sync\n" +
+			"                 are refused, and the error names the FURROW_DIR=<path>\n" +
+			"                 that reaches the board.\n" +
+			"\n" +
+			"Layout version: a furrow reads and writes only a board on its own layout,\n" +
+			"and an ordinary write never raises a board's version. Only `furrow upgrade`\n" +
+			"does, and that is a flag day — afterwards no older furrow, pinned CI\n" +
+			"included, can use the board: read `furrow upgrade --help` before running\n" +
+			"it. Three kinds say which side is stale; branch on the kind, not the exit\n" +
+			"code:\n" +
+			"  schema-upgrade-required (exit 2)  the BOARD is behind this binary\n" +
+			"  schema-too-new          (exit 3)  the BINARY is behind the board: update\n" +
+			"                                    furrow (in CI: bump the pin)\n" +
+			"  schema-too-old          (exit 2)  the board is below the layout `furrow\n" +
+			"                                    upgrade` starts from\n" +
+			"`furrow board --json` reports the state (schema_state / writable) without\n" +
+			"failing: read it as a pre-flight.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		// An unknown TOP-LEVEL command gets the same structured error every

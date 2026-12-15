@@ -532,7 +532,7 @@ func newBriefCmd() *cobra.Command {
 	f.limit = 3 // the registrar takes the field's current value as the default
 	cmd := &cobra.Command{
 		Use:   "brief",
-		Short: "One-shot session-orient read: due band, active/pinned epics, next picks with bodies, blocked, revisit, drafts",
+		Short: "One-shot session-orient read: due band, active/pinned epics, next picks (bodies with --json), blocked, revisit, drafts",
 		Long: "Answer \"where am I?\" in ONE process at session start — the next → show\n" +
 			"read folded into a single process (brief never touches git: run\n" +
 			"`furrow sync` first on a shared board). Each section keeps the\n" +

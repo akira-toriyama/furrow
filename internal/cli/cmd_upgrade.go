@@ -39,18 +39,35 @@ func newUpgradeCmd() *cobra.Command {
 			"removed; the preview and the result count what held a stamp, per store\n" +
 			"(--json `dropped`: {reviewed, repo_shards}), so read the preview first if\n" +
 			"you want the stamps kept somewhere — git keeps the board as it was.\n\n" +
-			"This is the ONLY thing\n" +
-			"that moves a board's version, and the only command that reads an older one:\n" +
-			"every other read and write refuses it (schema-upgrade-required, exit 2), so a\n" +
-			"flag day can never again happen as the side effect of a sync.\n\n" +
+			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
+			"raises it, so a flag day can never again happen as the side effect of a\n" +
+			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
+			"kinds say which side is stale — branch on the kind:\n" +
+			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. Nothing\n" +
+			"                                   reads or writes it until `furrow upgrade`\n" +
+			"                                   runs.\n" +
+			"  schema-too-new          (exit 3) the BINARY is behind the board — update\n" +
+			"                                   furrow (in CI: bump the pin). Note this is a\n" +
+			"                                   deliberate refusal that nonetheless exits 3:\n" +
+			"                                   the fix is the binary, not the input.\n" +
+			"Both carry details {board_schema, binary_schema}. Four commands still answer\n" +
+			"on a board behind the binary: `furrow board --json` reports the state\n" +
+			"(schema_state / writable) without failing, `furrow doctor` lists it as the\n" +
+			"problem schema-outdated, `furrow sync` still pulls and pushes (that is how\n" +
+			"the upgrade another machine ran arrives), and `furrow config set` is the\n" +
+			"one write that works on an older-layout board — it edits config.toml\n" +
+			"surgically and never writes the store — so a flag day can be prepared from\n" +
+			"any binary.\n\n" +
 			fmt.Sprintf("It starts from schema v%d, the layout every furrow %s release writes. An\n"+
 				"older board is refused whole (schema-too-old, exit 2, details\n"+
 				"{board_schema, binary_schema, upgrade_floor}): upgrade it with a furrow %s\n"+
 				"release first, then with this one.\n\n",
 				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease) +
-			"It is a FLAG DAY. Afterwards, no older furrow can use this board — including\n" +
+			"It is a FLAG DAY with no downgrade (the way back is a git revert on the\n" +
+			"board repo). Afterwards, no older furrow can use this board — including\n" +
 			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
-			"is yours to keep: release furrow, bump every caller's pin, THEN upgrade.\n" +
+			"is yours to keep: release the furrow that ships the schema, bump every\n" +
+			"pinned sync-task-lane.yml@vX.Y.Z caller, and only THEN `furrow upgrade --yes`.\n" +
 			"Once the upgrade is published, a clone that still holds unpushed board\n" +
 			"work runs `furrow upgrade --yes` itself before its next `furrow sync`.\n\n" +
 			"A board that already declares the layout is still checked for shards left\n" +
