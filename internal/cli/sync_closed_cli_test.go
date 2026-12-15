@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -128,6 +129,38 @@ func (c *closeBoards) showUpstream(id string) string {
 	c.t.Helper()
 	top := strings.TrimSpace(gittest.RunGit(c.t, c.git, c.b, "rev-parse", "--show-toplevel"))
 	return "`git -C " + app.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
+}
+
+// bothSides renders id's disputed fields as the stop prints them: each with
+// the value upstream's shard carries and the value b's carries, read off the
+// two shards.
+func (c *closeBoards) bothSides(id string, fields []string) string {
+	c.t.Helper()
+	read := func(data string) map[string]json.RawMessage {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(data), &m); err != nil {
+			c.t.Fatalf("shard of %s: %v", id, err)
+		}
+		return m
+	}
+	show := func(m map[string]json.RawMessage, f string) string {
+		v, ok := m[f]
+		if !ok {
+			return "unset"
+		}
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, v); err != nil {
+			c.t.Fatal(err)
+		}
+		return buf.String()
+	}
+	upstream := read(gittest.RunGit(c.t, c.git, c.b, "show", "@{u}:"+closedShard(id)))
+	local := read(gittest.RunGit(c.t, c.git, c.b, "show", "HEAD:"+closedShard(id)))
+	parts := make([]string, len(fields))
+	for i, f := range fields {
+		parts[i] = f + " (upstream " + show(upstream, f) + ", yours " + show(local, f) + ")"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // tasks reads a clone's hot tasks straight off disk, by id.
@@ -450,7 +483,7 @@ func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
 		details, _ := fe.Details.(map[string]any)
 		fields, _ := details["fields"].(map[string][]string)
 		msg := "pull --rebase hit conflicts that no field-wise merge resolves (" + closedShard(id) + ": " +
-			strings.Join(fields[closedShard(id)], ", ") + "); the rebase was aborted and the board restored " +
+			c.bothSides(id, fields[closedShard(id)]) + "); the rebase was aborted and the board restored " +
 			"(your local sync commit is intact). Decide those fields: to take the other side's value, set it with " +
 			"a furrow command on this checkout (" + c.showUpstream(id) +
 			" prints it) and re-run furrow sync — the merge then keeps your other fields; to keep yours, take " +

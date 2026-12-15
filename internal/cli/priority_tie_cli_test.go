@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -29,6 +30,48 @@ func TestMoveNotesRelocatedPriority(t *testing.T) {
 	}
 	if strings.Contains(stdout, "note:") {
 		t.Fatalf("stdout must stay pure JSON: %q", stdout)
+	}
+}
+
+// A close lands on a tie as often as not (every finished task ends in one
+// lane), and nobody orders the done lane: the task still moves to the tail,
+// and no note asks the session to position it. Four sessions closing 36 tasks
+// printed the note 32 times.
+func TestCloseOnAPriorityTiePrintsNoNote(t *testing.T) {
+	initStore(t)
+	first := addTask(t, "A", "--lane", "ready", "-p", "100")
+	if _, stderr, code := runSplit(t, "done", first); code != 0 || strings.Contains(stderr, "note:") {
+		t.Fatalf("done %s: exit %d, stderr %q", first, code, stderr)
+	}
+	for _, cmd := range [][]string{{"done"}, {"move", "", "done"}, {"set", "", "--lane", "done"}} {
+		id := addTask(t, "B", "--lane", "ready", "-p", "100")
+		args := []string{"--json", cmd[0], id}
+		if len(cmd) > 1 {
+			args = append(args, cmd[2:]...)
+		}
+		stdout, stderr, code := runSplit(t, args...)
+		if code != 0 {
+			t.Fatalf("%v exit %d: %s", args, code, stderr)
+		}
+		if strings.Contains(stderr, "already taken") {
+			t.Errorf("%v on a priority tie in the done lane prints a note:\n%s", args, stderr)
+		}
+		var res struct {
+			After struct {
+				Lane     string `json:"lane"`
+				Priority int    `json:"priority"`
+			} `json:"after"`
+		}
+		raw := stdout
+		if strings.HasPrefix(strings.TrimSpace(raw), "[") { // `set` answers with an array at every arity
+			raw = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(raw), "["), "]")
+		}
+		if err := json.Unmarshal([]byte(raw), &res); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, stdout)
+		}
+		if res.After.Lane != "done" || res.After.Priority == 100 {
+			t.Errorf("%v: after = %+v, want the done lane's tail, off the tied 100", args, res.After)
+		}
 	}
 }
 

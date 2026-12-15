@@ -767,7 +767,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	msg := "pull --rebase hit conflicts; the rebase was aborted and the board restored " +
 		"(your local sync commit is intact). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
 	if fields != nil {
-		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictFields(fields) +
+		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictValues(fields, conflictValues(unresolved)) +
 			"); the rebase was aborted and the board restored (your local sync commit is intact). "
 		// A task both sides closed is settled whole, by closeRemedy (no command
 		// sets `closed`); every other shard gets the field-wise sentence — and
@@ -897,6 +897,32 @@ func showUpstream(top string, fields map[string][]string) string {
 		paths[i] = fmt.Sprintf("`git -C %s show @{u}:%s`", ShellQuote(top), ShellQuote(p))
 	}
 	return strings.Join(paths, ", ")
+}
+
+// describeConflictValues is describeConflictFields with the two values beside
+// each field — ".furrow/tasks/t-x.json: lane (upstream "done", yours
+// "backlog")" — for the stop that asks the reader to decide between them: the
+// value upstream holds can move between two syncs, and a message that names
+// the field alone reads the same both times. A shard with no values read is
+// rendered as describeConflictFields renders it.
+func describeConflictValues(fields map[string][]string, values map[string]map[string][2]string) string {
+	paths := make([]string, 0, len(fields))
+	for p := range fields {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	parts := make([]string, len(paths))
+	for i, p := range paths {
+		fs := make([]string, len(fields[p]))
+		for j, f := range fields[p] {
+			fs[j] = f
+			if v, ok := values[p][f]; ok {
+				fs[j] = f + " (upstream " + v[0] + ", yours " + v[1] + ")"
+			}
+		}
+		parts[i] = p + ": " + strings.Join(fs, ", ")
+	}
+	return strings.Join(parts, "; ")
 }
 
 // describeConflictFields renders the refused shards for the error line:

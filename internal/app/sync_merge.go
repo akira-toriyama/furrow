@@ -44,10 +44,13 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 
 // shardConflict is one conflicted path the resolver could not merge: a
 // non-shard, a shard a side deleted, or a shard with Fields both sides changed
-// differently (the keys, sorted; empty for the first two).
+// differently (the keys, sorted; empty for the first two). Upstream and Local
+// hold what each side carries in those fields (core.ShardFieldValues; Local is
+// the local branch's tip, the value this checkout shows), nil when unread.
 type shardConflict struct {
-	Path   string
-	Fields []string
+	Path            string
+	Fields          []string
+	Upstream, Local map[string]string
 }
 
 // resolveShardConflicts drives a rebase that RebaseUpstream left stopped on
@@ -126,6 +129,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				continue
 			}
 			data, fields, merr := core.MergeShard(kind, base, ours, theirs)
+			local := theirs
 			if merr == nil && len(fields) > 0 {
 				// theirs is ONE replayed local commit, not the local branch:
 				// when the branch's tip (ORIG_HEAD, the pre-rebase head) already
@@ -135,13 +139,17 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				// (t-kge6: without this, the aligning commit was never reached
 				// and the sync wedged for good).
 				if tip := r.FileAt(ctx, "ORIG_HEAD", p); len(tip) > 0 {
+					local = tip
 					if settledTheirs, settled, serr := core.SettleFromTip(ours, theirs, tip, fields); serr == nil && settled {
 						data, fields, merr = core.MergeShard(kind, base, ours, settledTheirs)
 					}
 				}
 			}
 			if merr != nil || len(fields) > 0 {
-				unresolved = append(unresolved, shardConflict{Path: p, Fields: fields})
+				c := shardConflict{Path: p, Fields: fields}
+				c.Upstream, _ = core.ShardFieldValues(ours, fields)
+				c.Local, _ = core.ShardFieldValues(local, fields)
+				unresolved = append(unresolved, c)
 				continue
 			}
 			resolved = append(resolved, resolution{p, data})
@@ -210,4 +218,40 @@ func conflictFields(cs []shardConflict) map[string][]string {
 		out[c.Path] = c.Fields
 	}
 	return out
+}
+
+// conflictValues is conflictFields' companion for the error line: per shard
+// and field, the value upstream carries and the value this checkout carries.
+// A shard whose sides were not read is absent.
+func conflictValues(cs []shardConflict) map[string]map[string][2]string {
+	var out map[string]map[string][2]string
+	for _, c := range cs {
+		if len(c.Fields) == 0 || c.Upstream == nil || c.Local == nil {
+			continue
+		}
+		if out == nil {
+			out = map[string]map[string][2]string{}
+		}
+		vs := make(map[string][2]string, len(c.Fields))
+		for _, f := range c.Fields {
+			vs[f] = [2]string{fieldValue(c.Upstream, f), fieldValue(c.Local, f)}
+		}
+		out[c.Path] = vs
+	}
+	return out
+}
+
+// fieldValue is one side's value for the error line: the compact JSON, cut to
+// a length a line can carry (a checklist is long), or "unset" for a key the
+// side does not carry.
+func fieldValue(side map[string]string, field string) string {
+	v, ok := side[field]
+	if !ok {
+		return "unset"
+	}
+	const limit = 60
+	if r := []rune(v); len(r) > limit {
+		return string(r[:limit-1]) + "…"
+	}
+	return v
 }

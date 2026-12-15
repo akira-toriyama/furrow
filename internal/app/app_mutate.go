@@ -59,13 +59,19 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 // out 280 while a ready task held 280, and `set --lane backlog` later put both at
 // 280). A task landing on a tie is placed at the destination's tail instead,
 // and the relocation is queued as a write note (noteWrite) — never a silent
-// undefined order.
+// undefined order. Closing is the one move that says nothing: every close
+// lands in the done lane, most on a number an earlier close left there, nobody
+// positions a finished task, and a note on nearly every `done` reads as
+// something to act on.
 func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Time) {
 	was := t.Lane
 	a.enterLane(t, lane, now)
 	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
 		from := t.Priority
 		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		if lane == a.Cfg.DoneLane {
+			return
+		}
 		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
 }

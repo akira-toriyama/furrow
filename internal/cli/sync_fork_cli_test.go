@@ -325,3 +325,42 @@ func TestSyncForkCheckLetsOneOccurrenceThrough(t *testing.T) {
 		c.wantSettled([]string{same})
 	})
 }
+
+// The stop on a field two sides set differently prints both values. A planner
+// session moved a task to backlog while a worker session moved it to
+// in-progress; the message named `lane` alone, the planner took upstream's
+// value as told, and the worker had closed the task meanwhile — the second
+// stop read word for word like the first, as if the step had failed. With the
+// values in the line, the second stop shows upstream moved.
+func TestSyncConflictPrintsBothSidesValues(t *testing.T) {
+	c := newCloseBoards(t)
+	c.on(c.a)
+	id := addTask(t, "write the changelog", "--lane", "ready")
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "sync")
+
+	c.on(c.a)
+	mustRun(t, "move", id, "in-progress")
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "set", id, "--lane", "backlog")
+	fe := c.stop()
+	if want := closedShard(id) + `: lane (upstream "in-progress", yours "backlog")`; !strings.Contains(fe.Msg, want) {
+		t.Fatalf("the stop does not print the two lanes (%s):\n%s", want, fe.Msg)
+	}
+
+	// Upstream moves on before this checkout has taken its value.
+	c.on(c.a)
+	mustRun(t, "done", id)
+	mustRun(t, "sync")
+	c.on(c.b)
+	mustRun(t, "set", id, "--lane", "in-progress")
+	fe = c.stop()
+	if want := `lane (upstream "done", yours "in-progress")`; !strings.Contains(fe.Msg, want) {
+		t.Fatalf("the second stop does not show that upstream moved (%s):\n%s", want, fe.Msg)
+	}
+	c.on(c.b)
+	mustRun(t, "set", id, "--lane", "done")
+	mustRun(t, "sync")
+}

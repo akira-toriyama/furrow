@@ -338,6 +338,25 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 	return out, true, nil
 }
 
+// ShardFieldValues prints the value a shard carries for each of fields, as
+// compact JSON ("in-progress" with its quotes, 3, ["a","b"]), for the message
+// that names a field two sides set differently: the reader decides between two
+// values, and should not have to print a shard to learn them. A key the shard
+// does not carry is absent from the result.
+func ShardFieldValues(data []byte, fields []string) (map[string]string, error) {
+	o, err := rawObject(data)
+	if err != nil {
+		return nil, Validationf("", "shard is not a JSON object: %v", err)
+	}
+	out := make(map[string]string, len(fields))
+	for _, k := range fields {
+		if v, ok := o[k]; ok {
+			out[k] = string(compactValue(v))
+		}
+	}
+	return out, nil
+}
+
 // ChangedShardFields lists the top-level keys whose value differs between two
 // versions of one shard — set, changed or removed — sorted. It is MergeShard's
 // own test for "this side changed the key" (compactValue), exposed for the
