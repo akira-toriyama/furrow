@@ -480,7 +480,7 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
 
 - **A pre-flight refuses before anything is committed** — `git-missing`,
   `no-git-repo`, `sync-op-in-progress` (the message names the exact way out),
-  `sync-detached-head`, `sync-no-upstream` (`git push -u` once),
+  `sync-detached-head`, `sync-no-upstream` (`git push -u` once, after a first commit on a branch that has none),
   `sync-unmerged`, `body-conflict-marker`, and `validation` for an `--include-body` naming
   no task or epic.
 - **A stranded autostash fails the sync.** When git's re-apply of your other

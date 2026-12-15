@@ -72,6 +72,113 @@ func TestSyncRefusesABranchWithoutUpstreamBeforeCommitting(t *testing.T) {
 	}
 }
 
+// The README's first minute — `git init`, `furrow init`, `furrow add`, `furrow
+// sync` — ends on a branch with no commits. git answers "no such branch"
+// there, which sync relayed as git-failed exit 3: git's own line, and no next
+// step. It is a branch with no upstream like any other, with one more step
+// before `git push -u`, since git will not push a branch that has no commit
+// (t-g0s9).
+func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+
+	for _, c := range []struct {
+		name  string
+		setup func(dir string)
+	}{
+		{"git init, no remote", func(dir string) {
+			gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
+		}},
+		{"a clone of an empty remote", func(dir string) {
+			gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
+		}},
+	} {
+		dir := filepath.Join(t.TempDir(), "board")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c.setup(dir)
+		for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+			gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
+		}
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+		a := openBoard(t, dir)
+		if _, err := a.Add("x", AddOpts{}); err != nil {
+			t.Fatal(err)
+		}
+		p, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Code != core.CodeValidation || fe.Retryable {
+			t.Errorf("%s: want sync-no-upstream exit 2, got %+v (progress %+v)", c.name, err, p)
+			continue
+		}
+		if p.Committed || p.Pulled || p.Pushed || p.Complete {
+			t.Errorf("%s: progress = %+v; want nothing committed", c.name, p)
+		}
+		top := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--show-toplevel"))
+		want := "branch main in " + top + " has no commits yet — nothing to pull from or push to, so nothing was committed. " +
+			"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, " +
+			"make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
+			"then re-run furrow sync"
+		if fe.Msg != want {
+			t.Errorf("%s: message =\n%s\nwant\n%s", c.name, fe.Msg, want)
+		}
+		if g := a.Board().Git; g.State != GitNoUpstream {
+			t.Errorf("%s: board git state = %q, want %q", c.name, g.State, GitNoUpstream)
+		}
+	}
+}
+
+// The commands the message names are the way out: after them the same sync
+// commits the board and pushes it. And a branch that has a commit and has
+// never been pushed — the same clone one step later — gets the message a
+// branch with no upstream always got, word for word.
+func TestSyncAfterTheFirstCommitAndPushOfAnEmptyClone(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	dir := filepath.Join(t.TempDir(), "board")
+	gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
+	}
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	a := openBoard(t, dir)
+	if _, err := a.Add("x", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	top := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--show-toplevel"))
+
+	gittest.RunGit(t, git, top, "commit", "-q", "--allow-empty", "-m", "first commit")
+	_, err := a.Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	want := "branch main in " + top + " tracks no upstream — nothing to pull from or push to, so nothing was committed. " +
+		"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, " +
+		"track a remote branch (`git -C " + top + " push -u origin main`), then re-run furrow sync"
+	if fe == nil || fe.Kind != core.KindSyncNoUpstream || fe.Msg != want {
+		t.Fatalf("a commit that was never pushed: want sync-no-upstream with\n%s\ngot %+v", want, err)
+	}
+	if g := a.Board().Git; g.State != GitNoUpstream || g.Commit == "" {
+		t.Errorf("board git = %+v, want %q with the commit", g, GitNoUpstream)
+	}
+
+	gittest.RunGit(t, git, top, "push", "-q", "-u", "origin", "main")
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if err != nil || !p.Committed || !p.Pushed || !p.Complete {
+		t.Fatalf("after the first commit and push the sync must commit and push the board: %v (progress %+v)", err, p)
+	}
+	if out := gittest.RunGit(t, git, origin, "ls-tree", "-r", "--name-only", "main"); !strings.Contains(out, DirName+"/tasks/") {
+		t.Errorf("the board did not reach the remote:\n%s", out)
+	}
+}
+
 // A store that IS the git toplevel — a board repo cloned as a repo's .furrow —
 // has a pathspec of "." and git prints its paths bare, so the "<spec>/" prefix
 // rule called every shard foreign and sync committed nothing.

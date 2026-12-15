@@ -323,6 +323,49 @@ func TestAheadBehind(t *testing.T) {
 		}
 	})
 
+	// A repository that has not been pushed yet has no upstream to compare
+	// against, in git's two other wordings for it: "no such branch" (no commits,
+	// no upstream configured) and "ambiguous argument '@{u}'" (a clone of an
+	// empty remote: the upstream is configured and names no ref). Both were
+	// git-failed, which doctor and board printed as "unavailable" (t-g0s9).
+	notPushed := func(t *testing.T, dir string) {
+		t.Helper()
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tracked, err := r.HasUpstream(ctx); err != nil || tracked {
+			t.Errorf("HasUpstream = %t, %v; want false, nil", tracked, err)
+		}
+		if ahead, behind, hasUpstream, err := r.AheadBehind(ctx); err != nil || hasUpstream || ahead != 0 || behind != 0 {
+			t.Errorf("AheadBehind = %d/%d/%t, %v; want 0/0/false, nil", ahead, behind, hasUpstream, err)
+		}
+	}
+	t.Run("a repo with no commits has no upstream", func(t *testing.T) {
+		dir := t.TempDir()
+		gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
+		notPushed(t, dir)
+	})
+	t.Run("a clone of an empty remote has no upstream until its first push", func(t *testing.T) {
+		origin := t.TempDir()
+		gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+		dir := filepath.Join(t.TempDir(), "c")
+		gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
+		gittest.RunGit(t, git, dir, "config", "user.name", "t")
+		gittest.RunGit(t, git, dir, "config", "user.email", "t@e")
+		notPushed(t, dir) // no commit yet
+		gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "first")
+		notPushed(t, dir) // a commit, never pushed
+		gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tracked, err := r.HasUpstream(ctx); err != nil || !tracked {
+			t.Errorf("after the first push HasUpstream = %t, %v; want true, nil", tracked, err)
+		}
+	})
+
 	t.Run("counts local commits as ahead and fetched ones as behind", func(t *testing.T) {
 		origin := t.TempDir()
 		gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
@@ -619,4 +662,79 @@ func TestMergeBase(t *testing.T) {
 	if got := r.MergeBase(ctx, "left", "island"); got != "" {
 		t.Errorf("MergeBase of unrelated histories = %q, want empty", got)
 	}
+}
+
+// isNoUpstream answers for git's own "there is no upstream" wordings only. A
+// revision git cannot resolve decides nothing by its wording — not even
+// `@{u}`, which upstreamNotPushedYet checks against the remote's refs — and
+// every other failure stays an error.
+func TestIsNoUpstreamReadsOnlyTheUpstreamAnswers(t *testing.T) {
+	for stderr, want := range map[string]bool{
+		"fatal: no upstream configured for branch 'main'":                                     true,
+		"fatal: HEAD does not point to a branch":                                              true,
+		"fatal: no such branch: 'main'":                                                       true,
+		"fatal: ambiguous argument '@{u}': unknown revision or path not in the working tree.": false,
+		"fatal: ambiguous argument 'HEAD': unknown revision or path not in the working tree.": false,
+		"fatal: not a git repository (or any of the parent directories): .git":                false,
+		"fatal: bad object HEAD":                                                              false,
+		"":                                                                                    false,
+	} {
+		if got := isNoUpstream(stderr); got != want {
+			t.Errorf("isNoUpstream(%q) = %t, want %t", stderr, got, want)
+		}
+	}
+}
+
+// "ambiguous argument '@{u}'" is also what git says when the upstream is
+// damaged or gone, and "no upstream" must never paper over either: sync would
+// answer `git push -u`, which fails against a remote that has moved on, or
+// recreates a branch someone removed. Only a remote that lists no ref at all
+// is "not pushed yet".
+func TestAnUpstreamThatIsDamagedOrGoneStaysAnError(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	pushed := func(t *testing.T) (origin, dir string) {
+		t.Helper()
+		origin = t.TempDir()
+		gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+		seed := initRepo(t, git)
+		gittest.RunGit(t, git, seed, "remote", "add", "origin", origin)
+		gittest.RunGit(t, git, seed, "push", "-q", "-u", "origin", "main")
+		dir = filepath.Join(t.TempDir(), "c")
+		gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
+		return origin, dir
+	}
+	stillAnError := func(t *testing.T, dir string) {
+		t.Helper()
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tracked, err := r.HasUpstream(ctx); err == nil || core.ExitCode(err) != int(core.CodeInternal) {
+			t.Errorf("HasUpstream = %t, %v; want git-failed", tracked, err)
+		}
+		if _, _, hasUpstream, err := r.AheadBehind(ctx); err == nil || hasUpstream {
+			t.Errorf("AheadBehind = hasUpstream %t, %v; want an error", hasUpstream, err)
+		}
+	}
+
+	t.Run("a tracking ref that is damaged", func(t *testing.T) {
+		_, dir := pushed(t)
+		// A zero-length loose ref: what a power loss leaves. The clone's ref may
+		// be packed, so write the loose file that shadows it.
+		ref := filepath.Join(dir, ".git", "refs", "remotes", "origin", "main")
+		if err := os.MkdirAll(filepath.Dir(ref), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ref, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		stillAnError(t, dir)
+	})
+	t.Run("an upstream branch renamed on the remote and pruned here", func(t *testing.T) {
+		origin, dir := pushed(t)
+		gittest.RunGit(t, git, origin, "branch", "-m", "main", "trunk")
+		gittest.RunGit(t, git, dir, "fetch", "-q", "--prune")
+		stillAnError(t, dir)
+	})
 }

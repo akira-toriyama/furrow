@@ -368,6 +368,25 @@ func (s *syncRun) preflight() error {
 		return err
 	}
 	if !tracked {
+		// A branch with no commits has no upstream either, and `git push -u`
+		// alone is not its way out: git refuses to push a branch that has no
+		// commit. `git init`, `furrow init`, `furrow add`, `furrow sync` is the
+		// README's own first minute, and it used to end in git's "no such
+		// branch" as git-failed exit 3 (t-g0s9).
+		_, hasCommit, err := r.LastCommit(ctx)
+		if err != nil {
+			return err
+		}
+		if !hasCommit {
+			return &core.Error{
+				Code: core.CodeValidation,
+				Kind: core.KindSyncNoUpstream,
+				Msg: fmt.Sprintf("branch %s in %s has no commits yet — nothing to pull from or push to, so nothing was committed. "+
+					"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, "+
+					"make the first commit and track a remote branch (`git -C %s commit --allow-empty -m 'first commit'`, then `git -C %s push -u origin %s`), "+
+					"then re-run furrow sync", branch, r.Toplevel(), r.Toplevel(), r.Toplevel(), branch),
+			}
+		}
 		return &core.Error{
 			Code: core.CodeValidation,
 			Kind: core.KindSyncNoUpstream,

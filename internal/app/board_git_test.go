@@ -66,10 +66,8 @@ func TestBoardGitNotARepo(t *testing.T) {
 	}
 }
 
-// A git repo with NO commits: there is no HEAD to compare, and git's complaint
-// about that is not the "no upstream configured" wording AheadBehind
-// classifies — so without the explicit gate this reported `unavailable`, i.e.
-// "the probe broke", for a board that is merely new.
+// A git repo with NO commits: there is no HEAD to compare, and a board that is
+// merely new must not report `unavailable`, i.e. "the probe broke".
 func TestBoardGitFreshRepoIsNoUpstreamNotUnavailable(t *testing.T) {
 	t.Parallel()
 	git := gittest.GitOrSkip(t)

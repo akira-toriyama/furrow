@@ -221,7 +221,9 @@ func newSyncCmd() *cobra.Command {
 			"                                orphaned by the next checkout — check one out\n" +
 			"  sync-no-upstream (exit 2)     the branch tracks no upstream: nothing to pull\n" +
 			"                                from or push to (a standalone board is backed\n" +
-			"                                up by autocommit, not sync) — `git push -u`\n" +
+			"                                up by autocommit, not sync) — `git push -u`,\n" +
+			"                                after a first commit when the branch has none\n" +
+			"                                (the message names each command)\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
 			"                                board;\n" +
