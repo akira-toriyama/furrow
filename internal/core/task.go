@@ -12,6 +12,7 @@ package core
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -61,6 +62,11 @@ import (
 //     now give the prose as `body` (it was `body_text`), and `upgrade` drops
 //     the key. A binary that preserved it would print a path where this one
 //     prints the prose.
+//   - a task gains `assignee_repo` (omitempty): the one repo that works it,
+//     apart from the `repos` it belongs to. `set --assignee-repo` writes it,
+//     and `-q assignee-repo:` / `has:assignee-repo` / `is:delegated` read it.
+//     A binary that preserved the key would refuse those three query words,
+//     so a board could record who works a task and never be asked.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -402,6 +408,18 @@ type Task struct {
 	// shard-shape rule.
 	Follows string `json:"follows,omitempty"`
 
+	// AssigneeRepo is the repo that WORKS the task (schema v13): one owner/repo,
+	// or "" when none is named — the default. Repos says where the change
+	// lands; this says which checkout carries it out, and the two differ when
+	// one repo's session fixes something that belongs to another (the task is
+	// then DELEGATED, see Delegated). 0..1 on purpose: it names THE worker, and
+	// a set of them would hand one task to several checkouts at once. Naming
+	// one of Repos is legal — it narrows a task that belongs to several repos
+	// to the one that works it — and is not a delegation. What reads it is the
+	// query (`assignee-repo:`, `has:assignee-repo`, `is:delegated`); no read's
+	// repo scope does.
+	AssigneeRepo string `json:"assignee_repo,omitempty"`
+
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the
 	// contract once). *** Task must NEVER grow a MarshalJSON method *** — the
 	// cli's --json views embed Task, and a promoted MarshalJSON would drop
@@ -433,6 +451,21 @@ const (
 	EstimateMin = 1
 	EstimateMax = 5
 )
+
+// Delegated reports whether the task is worked by a repo it does not belong
+// to: AssigneeRepo is set and names none of Repos. It is `-q is:delegated`'s
+// test, and repo names compare as they do everywhere else (case-folded).
+func (t *Task) Delegated() bool {
+	if t.AssigneeRepo == "" {
+		return false
+	}
+	for _, r := range t.Repos {
+		if strings.EqualFold(r, t.AssigneeRepo) {
+			return false
+		}
+	}
+	return true
+}
 
 // ROI is the derived return-on-investment, Value/Effort — the signal an agent
 // uses to pick the next task. It is computed, never stored, so editing value or

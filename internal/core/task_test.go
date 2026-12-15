@@ -11,10 +11,9 @@ import (
 // a set value/effort, labels that are unsorted AND duplicated (must
 // sort+dedupe), populated deps/refs/checklist, an open task (closed == null),
 // a set due stamp (the non-null pointer path, while closed exercises the null
-// one), which pins where `due` lands in the key
-// order. It is last in this golden only because the keys after it are unset:
-// `anchor` is the last known key (board layout v11), so a field added later
-// goes after IT, not after `due`.
+// one), and the optional keys from `due` to the end of the struct, which pins
+// where each lands: `assignee_repo` is the last known key (board layout v13),
+// so a field added later goes after it.
 func sampleTask() *Task {
 	mk := func(y int, mo time.Month, d int) time.Time {
 		return time.Date(y, mo, d, 1, 2, 3, 0, time.UTC)
@@ -36,6 +35,7 @@ func sampleTask() *Task {
 		Repeat:       "FREQ=WEEKLY;BYDAY=MO",
 		RepeatAnchor: tp(time.Date(2026, 7, 1, 14, 59, 59, 123_000_000, time.UTC)), // sub-second: must truncate
 		Follows:      "e-k3m9p",
+		AssigneeRepo: "akira-toriyama/projects",
 	}
 }
 

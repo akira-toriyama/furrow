@@ -16,7 +16,7 @@ func IsRepoShaped(s string) bool { return repoShapeRe.MatchString(s) }
 // "org/my-furrow"). Matching is case-insensitive; the returned entries keep
 // the universe's canonical casing, sorted and deduped so ambiguity is
 // deterministic. An empty q matches nothing. Pure — the caller supplies the
-// universe (all tasks' repos plus the board-derived repos).
+// universe (all tasks' repos and assignee repos plus the board-derived repos).
 func RepoMatches(q string, universe []string) []string {
 	if q == "" {
 		return nil

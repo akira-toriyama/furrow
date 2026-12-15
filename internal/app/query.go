@@ -20,7 +20,7 @@ import (
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
-	"lane", "epic", "follows", "label", "repo", "id", "title", "body",
+	"lane", "epic", "follows", "label", "repo", "assignee-repo", "id", "title", "body",
 	"value", "effort", "priority", "roi",
 	"created", "updated", "closed", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
@@ -28,11 +28,11 @@ var qualifierVocab = []string{
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
+	"label", "repo", "assignee-repo", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
-var stateVocab = []string{"actionable", "blocked", "stale", "open", "closed", "draft", "unfiled", "unlaned", "overdue"}
+var stateVocab = []string{"actionable", "blocked", "stale", "open", "closed", "draft", "unfiled", "unlaned", "overdue", "delegated"}
 
 // isDateField reports whether f is one of the date qualifiers — the three system
 // timestamps plus `due`, the one date a human sets rather than furrow stamping.
@@ -727,6 +727,11 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// the caller asked for (`is:overdue --lane icebox` is a legitimate audit),
 				// and the lint rule is where the "which lanes nag" policy lives.
 				return core.DueStateOf(t, c.now, a.loc()) == core.DueOverdue
+			case "delegated":
+				// Worked by a repo it does not belong to (Task.Delegated). An
+				// assignee that is one of the task's own repos is a narrowing,
+				// not a delegation: has:assignee-repo is the wider question.
+				return t.Delegated()
 			}
 			return false
 		}), nil
@@ -767,6 +772,10 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// side; `has:due no:follows` is the other side, the dates the
 				// other side or the calendar fixed.
 				return t.Follows != ""
+			case "assignee-repo":
+				// A named worker, delegated or not (is:delegated is the
+				// narrower one: an assignee outside the task's own repos).
+				return t.AssigneeRepo != ""
 			case "body":
 				// Non-whitespace body content. Note `add` seeds every body with
 				// a heading, so no:body means a body someone deliberately
@@ -873,6 +882,23 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 			resolved = append(resolved, r)
 		}
 		return neg(func(t *core.Task) bool { return anyRepoMatch(t.Repos, resolved) }), nil
+
+	case "assignee-repo":
+		// The repo that works the task, resolved exactly as repo: is (and so
+		// as -r and --assignee-repo are): a short name must name one known
+		// repo, and the universe holds every assignee a task carries.
+		universe := repoUniverse(c.idx, a.BoardRepos)
+		resolved := make([]string, 0, len(term.Values))
+		for _, v := range term.Values {
+			r, err := resolveRepoIn(v.Text, "", universe)
+			if err != nil {
+				return nil, stampTerm(err, term, nil)
+			}
+			resolved = append(resolved, r)
+		}
+		return neg(func(t *core.Task) bool {
+			return t.AssigneeRepo != "" && anyRepoMatch([]string{t.AssigneeRepo}, resolved)
+		}), nil
 
 	case "id":
 		vals := valTexts(term.Values)

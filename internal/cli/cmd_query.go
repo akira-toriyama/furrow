@@ -191,7 +191,7 @@ func newLsCmd() *cobra.Command {
 func addQueryFlag(cmd *cobra.Command, p *[]string) {
 	cmd.Flags().StringArrayVarP(p, "query", "q", nil,
 		"typed query (GH-Projects style): field:value, comma=OR, -=NOT, has:/no:, "+
-			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue, "+
+			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
 			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
 			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
 			"(the other quote char may sit inside; there is no escape); ANDs with the other filters; repeated -q ANDs the queries")

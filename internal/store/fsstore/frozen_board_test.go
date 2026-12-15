@@ -209,6 +209,10 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if series, j := idx.Find("t-frzn4"); j < 0 || series.Repeat != "FREQ=WEEKLY;BYDAY=MO" || series.RepeatAnchor == nil || series.Follows != "e-frzn2" || len(series.ExtraKeys()) != 0 {
 		t.Errorf("t-frzn4's repeat, repeat_anchor and anchor must read as fields: %+v", series)
 	}
+	// The field v13 adds, on the one shard no v12 board has a form of.
+	if delegated, j := idx.Find("t-frzn5"); j < 0 || delegated.AssigneeRepo != "akira-toriyama/furrow" || !delegated.Delegated() || len(delegated.ExtraKeys()) != 0 {
+		t.Errorf("t-frzn5's assignee_repo must read as the field: %+v", delegated)
+	}
 	meta, err := s.LoadMeta()
 	if err != nil {
 		t.Fatal(err)

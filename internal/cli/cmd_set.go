@@ -13,14 +13,20 @@ func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, epic, due, repeat, follows)",
+		Short: "Apply several triage edits at once (lane, priority, value, effort, labels, repos, assignee repo, epic, due, repeat, follows)",
 		Long: "Combine the routine triage edits into a single write: move a lane (--lane),\n" +
 			"position the task (--priority, or --before/--after a task in the destination\n" +
 			"lane — so a cross-lane drop is lane + position in ONE write), set or clear\n" +
 			"the 1..5 value/effort estimates, add/remove labels, attach/detach repos\n" +
 			"(--add-repo/--rm-repo — the same strict resolution `furrow repo --add` uses, so a short name must\n" +
 			"match exactly one known repo; removing the last repo leaves a first-class\n" +
-			"DRAFT), and file the task under\n" +
+			"DRAFT), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
+			"the same way; `repos` says where the change lands, this says which\n" +
+			"checkout carries it out. It may be a repo the task does not belong to —\n" +
+			"the task is then delegated, `-q is:delegated` — or one of its own, which\n" +
+			"narrows a task of several repos to the one that works it. One repo at\n" +
+			"most; --clear-assignee-repo removes it, and `-q assignee-repo:<repo>` /\n" +
+			"`has:assignee-repo` select by it), and file the task under\n" +
 			"an epic (-e), and set or clear the due date (--due/--clear-due, where\n" +
 			"--due +1d is the snooze, measured from now, and a bare date or datetime is\n" +
 			"read in the board's [due].timezone — an RFC3339 instant carries its own\n" +
@@ -121,6 +127,7 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p -e e-v0zdq\n" +
 			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
 			"  furrow set t-a1b2c t-b2c3d t-c3d4e --add-repo owner/app   # bulk attach, one write\n" +
+			"  furrow set t-k3m9p --assignee-repo owner/tools            # owner/tools works it; its repos stay where the change lands\n" +
 			"  furrow set t-k3m9p --due 2026-08-04     # promise it for that whole day\n" +
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
@@ -165,6 +172,9 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&f.rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&f.rmRepos, "rm-repo", nil, "detach a repo (same forms; removing the last one leaves a draft; repeatable; comma-separated)")
+	cmd.Flags().StringVar(&f.assigneeRepo, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
+	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo (the task then names no repo that works it)")
+	cmd.MarkFlagsMutuallyExclusive("assignee-repo", "clear-assignee-repo")
 	cmd.MarkFlagsMutuallyExclusive("value", "clear-value")
 	cmd.MarkFlagsMutuallyExclusive("effort", "clear-effort")
 	cmd.MarkFlagsMutuallyExclusive("due", "clear-due", "due-shift")
@@ -199,6 +209,9 @@ type setFlags struct {
 	followsRef   string
 	clearFollows bool
 	sel          writeSelector
+
+	assigneeRepo      string
+	clearAssigneeRepo bool
 }
 
 // opts is the edit the flags describe. A pointer field is set only when its
@@ -216,6 +229,8 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		ClearDue:     f.clearDue,
 		ClearRepeat:  f.clearRepeat,
 		ClearFollows: f.clearFollows,
+
+		ClearAssigneeRepo: f.clearAssigneeRepo,
 	}
 	changed := cmd.Flags().Changed
 	if changed("repeat") {
@@ -251,6 +266,9 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 	if changed("follows") {
 		o.Follows = &f.followsRef
 	}
+	if changed("assignee-repo") {
+		o.AssigneeRepo = &f.assigneeRepo
+	}
 	return o
 }
 
@@ -260,6 +278,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 func setHasEdit(o app.SetOpts) bool {
 	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.Due != nil ||
 		o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
+		o.AssigneeRepo != nil || o.ClearAssigneeRepo ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
 		len(o.AddRepos) > 0 || len(o.RmRepos) > 0
@@ -287,6 +306,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
 		flagRemedy{"due-shift", "pass a signed offset like +7d"},
 		flagRemedy{"follows", "pass the epic whose day the due follows, or use --clear-follows to remove it"},
+		flagRemedy{"assignee-repo", "pass the repo that works the task, or use --clear-assignee-repo to remove it"},
 	); err != nil {
 		return err
 	}

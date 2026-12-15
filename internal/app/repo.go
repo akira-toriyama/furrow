@@ -11,16 +11,21 @@ import (
 
 // Repo resolution. A repo argument (-r/--repo, repo --add/--rm) is either a
 // full owner/repo or a short name; short names resolve against the board's
-// repo universe — the union of every task's repos and the board-derived repos
-// (App.BoardRepos). Resolution is strict: an ambiguous or unresolvable short
-// name is a validation error carrying the candidates, never a silent guess.
+// repo universe — the union of every task's repos and assignee repo and the
+// board-derived repos (App.BoardRepos). Resolution is strict: an ambiguous or
+// unresolvable short name is a validation error carrying the candidates, never
+// a silent guess.
 
 // repoUniverse is the short-name resolution universe for an index: every repo
-// any task carries, unioned with the board-derived repos, sorted+deduped.
+// any task carries — in its repos or as its assignee repo, which may be a repo
+// no task belongs to — unioned with the board-derived repos, sorted+deduped.
 func repoUniverse(idx *core.Index, boardRepos []string) []string {
 	set := map[string]bool{}
 	for i := range idx.Tasks {
 		for _, r := range idx.Tasks[i].Repos {
+			set[r] = true
+		}
+		if r := idx.Tasks[i].AssigneeRepo; r != "" {
 			set[r] = true
 		}
 	}

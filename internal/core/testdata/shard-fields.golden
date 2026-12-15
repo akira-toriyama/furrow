@@ -22,6 +22,7 @@ Task
   repeat string (omitempty)
   repeat_anchor *time.Time (omitempty)
   follows string (omitempty)
+  assignee_repo string (omitempty)
 
 Meta
   schema_version int

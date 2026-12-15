@@ -36,5 +36,6 @@
   "due": "2026-07-01T14:59:59Z",
   "repeat": "FREQ=WEEKLY;BYDAY=MO",
   "repeat_anchor": "2026-07-01T14:59:59Z",
-  "follows": "e-k3m9p"
+  "follows": "e-k3m9p",
+  "assignee_repo": "akira-toriyama/projects"
 }

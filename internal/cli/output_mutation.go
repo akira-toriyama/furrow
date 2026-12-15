@@ -1,7 +1,7 @@
 // The {before, after, changed} envelope every task mutation prints, and the
 // field comparison that computes `changed`. A new persisted Task field must
 // be added to changedFields, or `changed` silently omits it — the shard-fields
-// golden does not see this file.
+// golden does not see this file, so TestChangedNamesEveryPersistedField does.
 
 package cli
 
@@ -152,6 +152,9 @@ func changedFields(before, after *core.Task) []string {
 	}
 	if before.Follows != after.Follows {
 		ch = append(ch, "follows")
+	}
+	if before.AssigneeRepo != after.AssigneeRepo {
+		ch = append(ch, "assignee_repo")
 	}
 	return ch
 }

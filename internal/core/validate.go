@@ -149,6 +149,11 @@ func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Proble
 				out = append(out, Problem{SevWarn, "repo-shape", t.ID, fmt.Sprintf("repo %q is not owner/repo-shaped", r)})
 			}
 		}
+		// The assignee is one more owner/repo, held to the same shape for the
+		// same reason: a malformed one names no checkout.
+		if t.AssigneeRepo != "" && !repoShapeRe.MatchString(t.AssigneeRepo) {
+			out = append(out, Problem{SevWarn, "repo-shape", t.ID, fmt.Sprintf("assignee_repo %q is not owner/repo-shaped", t.AssigneeRepo)})
+		}
 	}
 
 	// Deterministic order: errors before warns, then by id, then by message —

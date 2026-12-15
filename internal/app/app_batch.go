@@ -187,6 +187,14 @@ type SetOpts struct {
 	// follow.
 	Follows      *string
 	ClearFollows bool
+	// AssigneeRepo is the raw `--assignee-repo` value: the one repo that works
+	// the task, resolved as --add-repo resolves (a full owner/repo, or a short
+	// name naming exactly one known repo). It may name a repo the task does
+	// not belong to — that is a delegation — or one of its own. nil leaves
+	// the field untouched; ClearAssigneeRepo removes it, and the two together
+	// are refused.
+	AssigneeRepo      *string
+	ClearAssigneeRepo bool
 }
 
 // optFlag pairs a flag as the operator spells it with whether the options
@@ -242,6 +250,8 @@ func (o SetOpts) requested() []optFlag {
 		{"--clear-repeat", o.ClearRepeat},
 		{"--follows", o.Follows != nil},
 		{"--clear-follows", o.ClearFollows},
+		{"--assignee-repo", o.AssigneeRepo != nil},
+		{"--clear-assignee-repo", o.ClearAssigneeRepo},
 	}
 }
 
@@ -342,6 +352,14 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 			return core.Validationf(id, "--follows needs an epic (the box whose day this due follows); use --clear-follows to remove one")
 		}
 	}
+	if o.AssigneeRepo != nil {
+		switch {
+		case o.ClearAssigneeRepo:
+			return core.Validationf(id, "--assignee-repo and --clear-assignee-repo say two different things about who works the task; pass one")
+		case strings.TrimSpace(*o.AssigneeRepo) == "":
+			return core.Validationf(id, "--assignee-repo needs a repo (owner/repo or a unique short name); use --clear-assignee-repo to remove one")
+		}
+	}
 	if o.empty() {
 		return core.Validationf(id, "set needs at least one change (%s)", flagNames(o.requested()))
 	}
@@ -365,9 +383,9 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 
 // VetSet judges what a SetOpts says apart from any row — the lane, the epic
 // and anchor refs, the due and shift spellings, the repeat rule, the flag
-// combinations, and the --add-repo/--rm-repo pair, which resolves against the
-// board's repo universe (so it loads the index), not against a row — so a
-// selection's preview refuses up front, whatever the selection's size, what
+// combinations, and the --add-repo/--rm-repo pair and --assignee-repo, which
+// resolve against the board's repo universe (so it loads the index), not
+// against a row — so a selection's preview refuses up front, whatever the selection's size, what
 // --yes would refuse for the flags alone (SetWrite's vet). The row-bound
 // refusals (an undated row under --due-shift, a repeating row under --follows,
 // a follower or a row whose series another task holds under --repeat) are the
@@ -379,7 +397,7 @@ func (a *App) VetSet(o SetOpts) error {
 	if err := a.validateSetOpts("", o); err != nil {
 		return err
 	}
-	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 {
+	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 || o.AssigneeRepo != nil {
 		idx, err := a.load()
 		if err != nil {
 			return err
@@ -387,6 +405,11 @@ func (a *App) VetSet(o SetOpts) error {
 		universe := repoUniverse(idx, a.BoardRepos)
 		for _, args := range [][]string{o.AddRepos, o.RmRepos} {
 			if _, err := resolveRepoArgs(args, "", universe); err != nil {
+				return err
+			}
+		}
+		if o.AssigneeRepo != nil {
+			if _, err := resolveRepoIn(*o.AssigneeRepo, "", universe); err != nil {
 				return err
 			}
 		}
@@ -581,6 +604,15 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		}
 		nextRepos = labelDelta(t.Repos, addR, rmR)
 	}
+	// The assignee resolves as a repo does and against the same universe, read
+	// before this write's own --add-repo lands: a repo's first mention on the
+	// board is its full owner/repo, in either flag.
+	nextAssignee := ""
+	if o.AssigneeRepo != nil {
+		if nextAssignee, err = resolveRepoIn(*o.AssigneeRepo, id, repoUniverse(idx, a.BoardRepos)); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	laneBefore := t.Lane
 	if o.Lane != nil {
 		// The lane lands HERE, before the position block: `--before/--after`
@@ -614,6 +646,12 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	}
 	t.Labels = nextLabels
 	t.Repos = nextRepos
+	switch {
+	case o.ClearAssigneeRepo:
+		t.AssigneeRepo = ""
+	case nextAssignee != "":
+		t.AssigneeRepo = nextAssignee
+	}
 	// The close runs LAST, so the occurrence is copied from the task as THIS
 	// write leaves it: `set --lane done --clear-repeat` ends the series instead of
 	// handing it on, `set --lane done --repeat <rule>` carries the NEW rule forward

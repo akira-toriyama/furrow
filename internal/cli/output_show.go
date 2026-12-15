@@ -261,6 +261,9 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	if len(t.Repos) > 0 {
 		fmt.Fprintf(out, "repos:    %s\n", strings.Join(t.Repos, ", "))
 	}
+	if t.AssigneeRepo != "" {
+		fmt.Fprintf(out, "assignee-repo: %s\n", t.AssigneeRepo)
+	}
 	if len(t.Deps) > 0 {
 		// The tally is the checklist's (t-c7kw): a derived N/M a reader would
 		// otherwise compute by eye, and here it IS the question — all deps done

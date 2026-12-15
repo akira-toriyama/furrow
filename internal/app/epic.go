@@ -1537,7 +1537,7 @@ func (a *App) resolveEpicRepos(repos []string) ([]string, error) {
 }
 
 // epicRepoUniverse is what a box's repo args resolve against: every task's
-// repos plus the board's (repoUniverse), read in one load.
+// repos and assignee repo plus the board's (repoUniverse), read in one load.
 func (a *App) epicRepoUniverse() ([]string, error) {
 	idx, err := a.load()
 	if err != nil {
