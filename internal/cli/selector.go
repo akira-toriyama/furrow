@@ -103,7 +103,17 @@ func (s *writeSelector) args(cmd *cobra.Command, args []string) error {
 	if s.named(cmd) {
 		return cobra.ArbitraryArgs(cmd, args) // the id/selector clash gets its own message in guard
 	}
-	return cobra.MinimumNArgs(1)(cmd, args)
+	if len(args) == 0 {
+		return s.noTask(cmd)
+	}
+	return nil
+}
+
+// noTask refuses a call that names no task. cobra's count ("requires at least
+// 1 arg(s)") would sit beside a usage line whose ids are optional — they are,
+// beside -q — so the sentence names the two ways to say which tasks.
+func (s *writeSelector) noTask(cmd *cobra.Command) error {
+	return core.Validationf("", "`%s` names no task: pass ids, or select with -q '<query>' (a preview until --yes) — usage: `%s`", cmd.Name(), cmd.UseLine())
 }
 
 // named reports whether any selection flag was passed — the selection itself
