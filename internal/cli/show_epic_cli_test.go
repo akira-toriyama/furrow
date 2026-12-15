@@ -55,9 +55,9 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		Progress struct {
 			Total int `json:"total"`
 		} `json:"progress"`
-		Tasks    []map[string]any `json:"tasks"`
-		BodyText string           `json:"body_text"`
-		Status   string           `json:"lane"` // a box has no lane
+		Tasks  []map[string]any `json:"tasks"`
+		Body   string           `json:"body"`
+		Status string           `json:"lane"` // a box has no lane
 	}
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
@@ -76,8 +76,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := raw["body_text"]; ok {
-		t.Errorf("--no-body must omit body_text on a box entry:\n%s", out)
+	if _, ok := raw["body"]; ok {
+		t.Errorf("--no-body must omit body on a box entry:\n%s", out)
 	}
 	if _, ok := raw["progress"]; !ok {
 		t.Errorf("--no-body dropped more than the body:\n%s", out)
@@ -88,8 +88,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &raw); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := raw["body_text"]; !ok {
-		t.Errorf("epic show must keep body_text:\n%s", out)
+	if _, ok := raw["body"]; !ok {
+		t.Errorf("epic show must keep body:\n%s", out)
 	}
 }
 

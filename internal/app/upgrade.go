@@ -17,10 +17,11 @@ type UpgradeStore struct {
 	To    int    `json:"to"`    // the layout it will declare after
 	Tasks int    `json:"tasks"` // task shards after the conversion (what Save re-serializes)
 	// EpicsRewritten counts the epics/ shards the upgrade writes — the ones a
-	// conversion step changed (a box whose `activated` is carried over from
-	// its body) and the ones whose bytes were not the current marshaller's
-	// (Store.StaleEpicShards): the same number in preview and apply. Always
-	// present; 0 when every such shard was already in today's shape.
+	// conversion step changed (on a v12 board that is every box: each one
+	// loses its `body` path) and the ones whose bytes were not the current
+	// marshaller's (Store.StaleEpicShards): the same number in preview and
+	// apply. Always present; 0 when every such shard was already in today's
+	// shape.
 	EpicsRewritten int `json:"epics_rewritten"`
 	// Dropped is what the conversion leaves behind — the record v13 has no
 	// place for. The same numbers in preview and apply, and always present,
@@ -294,7 +295,7 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // moving both.
 //
 // Steps so far: each task's own (core.Task.ConvertV13 — `status` -> `lane`,
-// `anchor` -> `follows`, `reviewed` dropped), and each box's own in
+// `anchor` -> `follows`, `reviewed` and `body` dropped), and each box's own in
 // convertEpicsV13. It returns how many tasks carried a review stamp, the one
 // thing the steps lose.
 func convertV13(idx *core.Index) (reviewed int) {
@@ -309,7 +310,7 @@ func convertV13(idx *core.Index) (reviewed int) {
 // convertEpicsV13 is convertV13 for the boxes: it loads the store's epics
 // through view (Store.ForUpgrade — the one load that reads a v12 board), runs
 // each box's own step (core.Epic.ConvertV13 — `activated` from the body's
-// last activation line, `reviewed` dropped) and returns the boxes a step
+// last activation line, `reviewed` and `body` dropped) and returns the boxes a step
 // changed, for the apply to save, with how many of them carried a review
 // stamp. Nothing is written here, and no body is.
 //

@@ -55,6 +55,12 @@ import (
 //     repos/ and reports how many held a stamp. A binary that preserved the
 //     keys would go on writing `"reviewed": null` into every task shard and
 //     answering `-q reviewed:` from a clock nothing sets any more.
+//   - a shard's `body` is gone, from tasks and epics: it held the path
+//     bodies/<id>.md, which the id already decides, under the word every
+//     `--body` flag uses for the prose itself. `show`, `epic show` and `brief`
+//     now give the prose as `body` (it was `body_text`), and `upgrade` drops
+//     the key. A binary that preserved it would print a path where this one
+//     prints the prose.
 //
 // v12 = the per-epic `successor` (omitempty): the box declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -280,8 +286,8 @@ func CheckUpgradable(v int) error {
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in
-// .furrow/bodies/<id>.md and is addressed by Body (a relative path, never the
-// content). This split is the whole point of the hybrid store.
+// .furrow/bodies/<id>.md — a path the id alone decides (BodyPath), so the
+// shard stores none. This split is the whole point of the hybrid store.
 //
 // Field order == JSON key order (see Index). `closed` is a pointer so it
 // serializes to null while a task is open.
@@ -311,7 +317,6 @@ type Task struct {
 	Created   time.Time       `json:"created"`
 	Updated   time.Time       `json:"updated"`
 	Closed    *time.Time      `json:"closed"` // nil (-> null) while open; stamped by the DONE lane alone (parked lanes are terminal and leave it nil)
-	Body      string          `json:"body"`   // relative path, e.g. "bodies/t-0042.md"
 
 	// Epic is the box this task belongs to (an Epic id, e.g. "e-k3m9"), 0..1.
 	// Membership, not a relationship: a task is worked as part of ONE box, which
@@ -411,8 +416,8 @@ type ChecklistItem struct {
 	Done bool   `json:"done"`
 }
 
-// BodyPath returns the canonical relative body path for an id. Both the store
-// and the marshaller use this so the Body field is never hand-assembled.
+// BodyPath returns the relative body path for an id — the one place the path
+// is spelled. No shard stores it: the id decides it.
 func BodyPath(id string) string { return "bodies/" + id + ".md" }
 
 // TaskPath returns the canonical relative metadata-shard path for an id — the

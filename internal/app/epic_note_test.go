@@ -245,7 +245,7 @@ func plantTask(t *testing.T, a *App, id string) {
 	now := a.Clock.Now()
 	idx.Tasks = append(idx.Tasks, core.Task{
 		ID: id, Title: "planted " + id, Lane: a.Cfg.DefaultLane,
-		Created: now, Updated: now, Body: core.BodyPath(id),
+		Created: now, Updated: now,
 	})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func plantEpic(t *testing.T, a *App, id string) {
 	t.Helper()
 	now := a.Clock.Now()
 	e := core.Epic{ID: id, Title: "planted " + id, Repos: []string{"o/r"},
-		Created: now, Updated: now, Body: core.BodyPath(id)}
+		Created: now, Updated: now}
 	if err := a.Store.SaveEpic(&e); err != nil {
 		t.Fatal(err)
 	}

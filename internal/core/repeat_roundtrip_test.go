@@ -24,7 +24,6 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
   "created": "2026-03-01T00:00:00Z",
   "updated": "2026-03-01T00:00:00Z",
   "closed": null,
-  "body": "bodies/t-k3m9p.md",
   "due": "2026-03-01T14:59:59Z",
   "repeat": "FREQ=MONTHLY;BYMONTHDAY=-1",
   "repeat_anchor": "2026-03-01T14:59:59Z",
@@ -64,7 +63,6 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
 func TestANonRepeatingShardCarriesNeitherKey(t *testing.T) {
 	out, err := MarshalTask(&Task{
 		ID: "t-k3m9p", Title: "x", Lane: "inbox", Priority: 100,
-		Body: BodyPath("t-k3m9p"),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -226,7 +226,7 @@ func TestSaveRewritesOnlyWhatThisIndexMoved(t *testing.T) {
 func parityTask(id, title string) core.Task {
 	now := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
 	return core.Task{ID: id, Title: title, Lane: "inbox", Priority: 100,
-		Created: now, Updated: now, Body: core.BodyPath(id)}
+		Created: now, Updated: now}
 }
 
 // Four more places the double promised less (or more) than fsstore (t-hw7m):

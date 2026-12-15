@@ -63,7 +63,7 @@ func TestCLIArchiveSweepHoldsLiveDeps(t *testing.T) {
 	idx, _ := ia.Store.Load()
 	seed := func(id, lane string, closed *time.Time, deps ...string) {
 		idx.Add(core.Task{ID: id, Title: id, Lane: lane, Priority: 10 * (len(idx.Tasks) + 1),
-			Created: old, Updated: old, Closed: closed, Deps: deps, Body: core.BodyPath(id)})
+			Created: old, Updated: old, Closed: closed, Deps: deps})
 		ia.Store.SaveBody(id, "# "+id+"\n")
 	}
 	seed("t-root", "done", &old)

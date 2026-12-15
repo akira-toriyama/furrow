@@ -28,7 +28,6 @@ func epicNamed(id, title string) *core.Epic {
 		Meta:    map[string]string{"place": "Hokkaido"},
 		Created: now,
 		Updated: now,
-		Body:    "bodies/" + id + ".md",
 	}
 }
 

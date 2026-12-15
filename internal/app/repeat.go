@@ -108,7 +108,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 		Deps:      nil,
 		Refs:      append([]string(nil), t.Refs...),
 		Checklist: resetChecklist(t.Checklist),
-		Created:   now, Updated: now, Body: core.BodyPath(id),
+		Created:   now, Updated: now,
 		Epic: t.Epic, Due: &due,
 		Repeat: rule, RepeatAnchor: &anchorUTC,
 	}

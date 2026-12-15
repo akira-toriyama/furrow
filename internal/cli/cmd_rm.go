@@ -197,6 +197,6 @@ func printReferences(r app.References, dry bool) {
 		fmt.Fprintf(out, "  successor %s -> %s (declaration dropped)\n", d.From, d.To)
 	}
 	for _, l := range r.Links {
-		fmt.Fprintf(out, "  link     %s [[%s]]\n", core.BodyPath(l.Body), l.To)
+		fmt.Fprintf(out, "  link     %s [[%s]]\n", core.BodyPath(l.From), l.To)
 	}
 }

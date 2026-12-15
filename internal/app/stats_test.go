@@ -126,7 +126,7 @@ func seedTimedTask(t *testing.T, a *App, id string, created, updated time.Time, 
 	}
 	idx.Add(core.Task{ID: id, Title: id, Lane: lane, Priority: 100,
 		Created: created, Updated: updated, Closed: closed,
-		Repos: repos, Body: core.BodyPath(id)})
+		Repos: repos})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}

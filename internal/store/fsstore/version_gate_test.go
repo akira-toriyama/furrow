@@ -23,7 +23,7 @@ func TestVersionGateRefusesNewerBoard(t *testing.T) {
 
 	// A normal Save stamps the current version — loads fine.
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestReadGateRefusesAnOlderBoard(t *testing.T) {
 			root := t.TempDir()
 			s := New(root, gateLanes, "t-", "e-", 5)
 			if err := s.Save(&core.Index{Tasks: []core.Task{
-				{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+				{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 			}}); err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +177,8 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 	}
 
 	err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
-		{ID: "t-0002", Title: "new", Lane: "ready", Priority: 110, Body: core.BodyPath("t-0002")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
+		{ID: "t-0002", Title: "new", Lane: "ready", Priority: 110},
 	}})
 	if err == nil {
 		t.Fatal("Save onto an outdated board must refuse — it used to silently migrate it")
@@ -207,7 +207,7 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 		t.Fatalf("Load of shards with no meta = %v, want schema-too-old", err)
 	}
 	err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}})
 	var fe *core.Error
 	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
@@ -348,7 +348,7 @@ func TestSetBoardVersionUnblocksWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Save(&core.Index{Tasks: []core.Task{
-		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100, Body: core.BodyPath("t-0001")},
+		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}}); err != nil {
 		t.Fatalf("after the deliberate raise, writes must work: %v", err)
 	}

@@ -261,7 +261,7 @@ var (
 //
 // NOTE ON WHY THIS IS NOT A MarshalJSON METHOD: a MarshalJSON on Task would be
 // PROMOTED to every struct that embeds it — and internal/cli's --json views embed
-// core.Task to add body_text / snippet / reason / mentioned_by beside it. Go would
+// core.Task to add body / snippet / reason / mentioned_by beside it. Go would
 // then use the promoted method for the OUTER struct and silently drop every
 // sibling field. So the splice happens here, on the store's write path, where the
 // data actually lives. A consequence, deliberately accepted: the CLI's --json view

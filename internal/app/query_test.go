@@ -588,7 +588,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	}
 	// The suffix holds an 'o', which the id alphabet lacks, so it never
 	// collides with a generated id.
-	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Lane: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Follows: "e-ghost1", Body: core.BodyPath("t-carro")})
+	idx.Add(core.Task{ID: "t-carro", Title: "carrier", Lane: "ready", Priority: 100, Deps: []string{"t-ghost1"}, Epic: "e-ghost1", Follows: "e-ghost1"})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +627,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if idx, err = a.load(); err != nil {
 		t.Fatal(err)
 	}
-	idx.Add(core.Task{ID: "t-ghosto", Title: "points at a title fragment", Lane: "ready", Priority: 120, Epic: "ghost1", Body: core.BodyPath("t-ghosto")})
+	idx.Add(core.Task{ID: "t-ghosto", Title: "points at a title fragment", Lane: "ready", Priority: 120, Epic: "ghost1"})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +646,7 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if idx, err = a.load(); err != nil {
 		t.Fatal(err)
 	}
-	idx.Add(core.Task{ID: "t-corro", Title: "corrupt pointer", Lane: "ready", Priority: 110, Epic: "会場", Body: core.BodyPath("t-corro")})
+	idx.Add(core.Task{ID: "t-corro", Title: "corrupt pointer", Lane: "ready", Priority: 110, Epic: "会場"})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}

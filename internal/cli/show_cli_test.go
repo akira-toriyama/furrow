@@ -60,7 +60,7 @@ func TestShowJSONIsOneObject(t *testing.T) {
 	if item["id"] != a || item["title"] != "task a" {
 		t.Errorf("want the object carrying %s, got:\n%s", a, out)
 	}
-	if _, ok := item["body_text"]; !ok {
+	if _, ok := item["body"]; !ok {
 		t.Errorf("show carries the body unless --no-body:\n%s", out)
 	}
 }
@@ -80,8 +80,8 @@ func TestShowNDJSONIsOneLine(t *testing.T) {
 		if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &item) != nil || item["id"] != a {
 			t.Errorf("%v should emit exactly one JSON object line:\n%s", args, out)
 		}
-		if _, hasBody := item["body_text"]; hasBody != (len(args) == 3) {
-			t.Errorf("%v: body_text present = %v:\n%s", args, hasBody, out)
+		if _, hasBody := item["body"]; hasBody != (len(args) == 3) {
+			t.Errorf("%v: body present = %v:\n%s", args, hasBody, out)
 		}
 	}
 }
@@ -126,7 +126,7 @@ func TestShowRefusesASecondID(t *testing.T) {
 	}
 }
 
-func TestShowNoBodyOmitsBodyTextKey(t *testing.T) {
+func TestShowNoBodyOmitsBodyKey(t *testing.T) {
 	initStore(t)
 	a := addTask(t, "task a", "--body", "SECRETBODY")
 
@@ -134,8 +134,8 @@ func TestShowNoBodyOmitsBodyTextKey(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("show --no-body exit=%d:\n%s", code, out)
 	}
-	if strings.Contains(out, "body_text") || strings.Contains(out, "SECRETBODY") {
-		t.Errorf("--no-body must drop the body_text key entirely:\n%s", out)
+	if strings.Contains(out, `"body"`) || strings.Contains(out, "SECRETBODY") {
+		t.Errorf("--no-body must drop the body key entirely:\n%s", out)
 	}
 }
 
@@ -210,8 +210,8 @@ func TestShowBacklinksJSON(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("show --no-body --backlinks exit=%d:\n%s", code, out)
 	}
-	if strings.Contains(out, "body_text") {
-		t.Errorf("--no-body must drop body_text even with --backlinks:\n%s", out)
+	if strings.Contains(out, `"body"`) {
+		t.Errorf("--no-body must drop body even with --backlinks:\n%s", out)
 	}
 	if !strings.Contains(out, "mentioned_by") {
 		t.Errorf("--backlinks must keep mentioned_by with --no-body:\n%s", out)

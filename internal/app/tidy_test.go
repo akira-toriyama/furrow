@@ -178,7 +178,7 @@ func archivedBoard(t *testing.T, a *App) (taskID, epicID string) {
 		t.Fatal(err)
 	}
 	now := a.Clock.Now()
-	e := core.Epic{ID: "e-9zz9z", Title: "v5 box", Created: now, Updated: now, Closed: &now, Body: core.BodyPath("e-9zz9z")}
+	e := core.Epic{ID: "e-9zz9z", Title: "v5 box", Created: now, Updated: now, Closed: &now}
 	if err := arc.SaveEpic(&e); err != nil {
 		t.Fatal(err)
 	}

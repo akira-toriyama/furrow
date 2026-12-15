@@ -27,7 +27,7 @@ const TaskV2 = `{
   "type": "object",
   "additionalProperties": true,
   "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the task) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys. NOTE $defs/checklistItem below keeps additionalProperties:false, because passthrough is TOP-LEVEL ONLY — an unknown key inside a checklist item really is still dropped, and this schema must not promise what the marshaller does not do.",
-  "required": ["id", "title", "lane", "priority", "labels", "repos", "deps", "refs", "checklist", "created", "updated", "closed", "body"],
+  "required": ["id", "title", "lane", "priority", "labels", "repos", "deps", "refs", "checklist", "created", "updated", "closed"],
   "properties": {
     "id": { "type": "string", "description": "frozen id; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
@@ -43,7 +43,6 @@ const TaskV2 = `{
     "created": { "type": "string", "format": "date-time" },
     "updated": { "type": "string", "format": "date-time" },
     "closed": { "type": ["string", "null"], "format": "date-time" },
-    "body": { "type": "string", "description": "relative path, e.g. bodies/t-0042.md" },
     "epic": { "type": "string", "description": "the epic (box) this task belongs to, 0..1 — an epics/<id>.json id. Absent = unfiled, which is legal; a board that sets [lint].epic_required has furrow lint error epic-required on an open unfiled task. furrow next scopes to the ACTIVE epic, which is why this is a schema field and not a label." },
     "repeat": { "type": "string", "description": "the recurrence rule this task runs on: ONE RFC 5545 RRULE line, with no DTSTART line (repeat_anchor carries the series start); absent = not repeating. Closing a repeating task generates its next occurrence and MOVES this field (and repeat_anchor) to it, so the rule is held by exactly one task at a time — re-closing therefore cannot mint a second occurrence." },
     "repeat_anchor": { "type": "string", "format": "date-time", "description": "the series start the rule is expanded from: the FIRST occurrence's due. Immutable for the life of the series and inherited unchanged by each occurrence, which is what lets COUNT terminate and keeps a snooze (set --due) from re-latticing later occurrences. Present iff repeat is." },
@@ -102,7 +101,7 @@ const EpicV2 = `{
   "type": "object",
   "additionalProperties": true,
   "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the epic) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys.",
-  "required": ["id", "title", "goal", "active", "labels", "repos", "meta", "created", "updated", "closed", "body", "deps", "standing", "pinned"],
+  "required": ["id", "title", "goal", "active", "labels", "repos", "meta", "created", "updated", "closed", "deps", "standing", "pinned"],
   "properties": {
     "id": { "type": "string", "description": "frozen id, e- prefixed; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
@@ -114,7 +113,6 @@ const EpicV2 = `{
     "created": { "type": "string", "format": "date-time" },
     "updated": { "type": "string", "format": "date-time" },
     "closed": { "type": ["string", "null"], "format": "date-time", "description": "null while open; an epic has no lane — open/closed is its whole state model" },
-    "body": { "type": "string", "description": "relative path, e.g. bodies/e-k3m9.md — the SAME directory task bodies live in (ids are prefix-disjoint)" },
     "deps": { "type": "array", "items": { "type": "string" }, "description": "epic ids this box waits on (open after those close), sorted+deduped, acyclic. Information, not enforcement: epic activate warns about a still-open dep and proceeds, a dep on a closed epic is satisfied, and revisit raises epic-dep-done when every dep is closed. furrow lint backstops the graph (epic-dep-cycle, epic-dep-missing, epic-dep-open)." },
     "standing": { "type": "boolean", "description": "declares a PERMANENT box (an inbox-like channel, a parking lot): exempt from the lifecycle revisit nags epic-all-done, epic-dep-done, and epic-stuck (epic-stale still reads it when it is active). furrow never interprets which boxes deserve it — that binding is the operator's convention." },
     "pinned": { "type": "boolean", "description": "the box's actionable tasks surface in next/brief REGARDLESS of the active-epic scope, at the top — an always-visible channel. Orthogonal to active and standing (a mandate box is standing+pinned; a parking lot standing only); needs no repo slot, the read's own repo filter scopes the tasks." },

@@ -14,7 +14,7 @@ import (
 func TestLintFlagsDoneWithoutClosed(t *testing.T) {
 	a := newApp()
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-zomb2", Title: "zombie", Lane: "done", Priority: 100, Body: core.BodyPath("t-zomb2")})
+	idx.Add(core.Task{ID: "t-zomb2", Title: "zombie", Lane: "done", Priority: 100})
 	a.Store.Save(idx)
 	a.Store.SaveBody("t-zomb2", "# z\n")
 
@@ -78,7 +78,7 @@ func TestLintFlagsMissingBody(t *testing.T) {
 	tk, _ := a.Add("has body", AddOpts{})
 	// inject a task with no body file directly into the store.
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready", Body: core.BodyPath("t-0099")})
+	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready"})
 	a.Store.Save(idx)
 
 	ps, err := a.Lint()
@@ -120,8 +120,7 @@ func TestLintFlagsShardFilenameMismatch(t *testing.T) {
   "checklist": [],
   "created": "2026-06-25T00:00:00Z",
   "updated": "2026-06-25T00:00:00Z",
-  "closed": null,
-  "body": "bodies/t-realid0.md"
+  "closed": null
 }
 `
 	if err := os.WriteFile(filepath.Join(fdir, "tasks", "t-wrongnm.json"), []byte(shard), 0o644); err != nil {

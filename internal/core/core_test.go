@@ -32,7 +32,6 @@ func sampleIndex() *Index {
 				ID: "t-0003", Title: "done item <b>&amp;</b> 完了", Lane: "done",
 				Priority: 100, Labels: nil, Deps: nil, Refs: nil, Checklist: nil,
 				Created: mk(2026, 6, 1), Updated: mk(2026, 6, 20), Closed: &closed,
-				Body: BodyPath("t-0003"),
 			},
 			{
 				ID: "t-0001", Title: "畝を一本進める", Lane: "in-progress",
@@ -43,12 +42,10 @@ func sampleIndex() *Index {
 				Refs:      []string{"docs/x.md#L10", "https://example.com"},
 				Checklist: []ChecklistItem{{Text: "design", Done: true}, {Text: "ship", Done: false}},
 				Created:   mk(2026, 6, 2), Updated: mk(2026, 6, 21), Closed: nil,
-				Body: BodyPath("t-0001"),
 			},
 			{
 				ID: "t-0002", Title: "ready task", Lane: "in-progress",
 				Priority: 100, Created: mk(2026, 6, 3), Updated: mk(2026, 6, 3),
-				Body: BodyPath("t-0002"),
 			},
 		},
 	}
@@ -100,7 +97,6 @@ func TestMarshalTaskEmptySets(t *testing.T) {
 		ID: "t-0002", Title: "bare task", Lane: "in-progress", Priority: 100,
 		Created: time.Date(2026, 6, 3, 1, 2, 3, 0, time.UTC),
 		Updated: time.Date(2026, 6, 3, 1, 2, 3, 0, time.UTC),
-		Body:    BodyPath("t-0002"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -122,10 +118,10 @@ func TestValidate(t *testing.T) {
 	pat := regexp.MustCompile(`^t-[0-9]+$`)
 	idx := &Index{
 		Tasks: []Task{
-			{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"), Deps: []string{"t-0099"},
+			{ID: "t-0001", Lane: "ready", Deps: []string{"t-0099"},
 				Repos: []string{"furrow", "akira-toriyama/furrow", "https://github.com/a/b"}}, // bare name + URL are not owner/repo
-			{ID: "t-0001", Lane: "nope", Body: "wrong/path.md"}, // dup id, bad lane, bad body
-			{ID: "BAD", Lane: "ready", Body: BodyPath("BAD")},   // id pattern fail
+			{ID: "t-0001", Lane: "nope"}, // dup id, bad lane
+			{ID: "BAD", Lane: "ready"},   // id pattern fail
 		},
 	}
 	ps := Validate(idx, testLanes, pat)
@@ -133,7 +129,6 @@ func TestValidate(t *testing.T) {
 	want := map[string]bool{
 		"duplicate id: t-0001":                                   false,
 		`lane "nope" is not a configured lane`:                   false,
-		`body path "wrong/path.md" should be "bodies/t-0001.md"`: false,
 		`dep "t-0099" does not exist`:                            false,
 		`repo "furrow" is not owner/repo-shaped`:                 false,
 		`repo "https://github.com/a/b" is not owner/repo-shaped`: false,
@@ -161,7 +156,7 @@ func TestValidate(t *testing.T) {
 
 func TestCanonicalizeDedupesSets(t *testing.T) {
 	idx := &Index{Tasks: []Task{
-		{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"),
+		{ID: "t-0001", Lane: "ready",
 			Labels: []string{"x", "x", "a", "x"}, Deps: []string{"t-2", "t-2"},
 			Repos: []string{"o/b", "o/a", "o/b"}},
 	}}
@@ -205,10 +200,10 @@ func TestROI(t *testing.T) {
 func TestCanonicalizeClampsEstimates(t *testing.T) {
 	p := func(n int) *int { return &n }
 	idx := &Index{Tasks: []Task{
-		{ID: "t-0001", Lane: "ready", Body: BodyPath("t-0001"), Value: p(9), Effort: p(0)},
-		{ID: "t-0002", Lane: "ready", Body: BodyPath("t-0002"), Value: p(-3), Effort: p(7)},
-		{ID: "t-0003", Lane: "ready", Body: BodyPath("t-0003"), Value: p(3), Effort: p(2)}, // in range
-		{ID: "t-0004", Lane: "ready", Body: BodyPath("t-0004")},                            // unset
+		{ID: "t-0001", Lane: "ready", Value: p(9), Effort: p(0)},
+		{ID: "t-0002", Lane: "ready", Value: p(-3), Effort: p(7)},
+		{ID: "t-0003", Lane: "ready", Value: p(3), Effort: p(2)}, // in range
+		{ID: "t-0004", Lane: "ready"},                            // unset
 	}}
 	Canonicalize(idx, testLanes)
 	want := []struct {

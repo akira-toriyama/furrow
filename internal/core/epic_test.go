@@ -26,7 +26,6 @@ func sampleEpic() *Epic {
 		Created:   created,
 		Updated:   created,
 		Closed:    nil,
-		Body:      "bodies/e-k3m9.md",
 		Deps:      []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
 		Pinned:    true,
 		Anchor:    "2026-08-10", // the v11 anchor day
@@ -127,7 +126,6 @@ func TestMarshalEpicDetails(t *testing.T) {
 		`"created": "2026-07-28T01:02:03Z"`, // sub-second truncated
 		`"closed": null`,
 		`"active": true`,
-		`"body": "bodies/e-k3m9.md"`,
 	} {
 		if !bytes.Contains(b, []byte(want)) {
 			t.Errorf("marshalled epic missing %s:\n%s", want, b)
@@ -175,7 +173,6 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
   "created": "2026-07-28T00:00:00Z",
   "updated": "2026-07-28T00:00:00Z",
   "closed": null,
-  "body": "bodies/e-k3m9.md",
   "budget": 1200,
   "owner_hint": "tommy"
 }
@@ -197,7 +194,7 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
 	}
 	// Sorted, and after every known key — a random order would rewrite every shard
 	// on every save and destroy fsstore's zero-churn byte comparison.
-	bi, oi, known := bytes.Index(out, []byte(`"budget"`)), bytes.Index(out, []byte(`"owner_hint"`)), bytes.Index(out, []byte(`"body"`))
+	bi, oi, known := bytes.Index(out, []byte(`"budget"`)), bytes.Index(out, []byte(`"owner_hint"`)), bytes.Index(out, []byte(`"closed"`))
 	if known > bi || bi > oi {
 		t.Errorf("unknown keys must follow the known ones, sorted:\n%s", out)
 	}

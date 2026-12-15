@@ -18,7 +18,7 @@ func mergeFixture(t *testing.T) (base, bot, session []byte, t0 time.Time) {
 	task := func(mut func(*Task)) []byte {
 		tk := &Task{ID: "t-kbjr", Title: "shared", Lane: "in-progress", Priority: 10,
 			Checklist: []ChecklistItem{{Text: "step", Done: false}},
-			Created:   t0, Updated: t0, Body: "bodies/t-kbjr.md"}
+			Created:   t0, Updated: t0}
 		mut(tk)
 		data, err := MarshalTask(tk)
 		if err != nil {
@@ -412,8 +412,7 @@ func TestMergeShardNeverMergesACloseOfARepeatingTask(t *testing.T) {
 	t0 := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
 	task := func(mut func(*Task)) []byte {
 		due := t0.Add(24 * time.Hour)
-		tk := &Task{ID: "t-rep", Title: "weekly", Lane: "inbox", Priority: 10, Created: t0, Updated: t0,
-			Body: "bodies/t-rep.md", Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due}
+		tk := &Task{ID: "t-rep", Title: "weekly", Lane: "inbox", Priority: 10, Created: t0, Updated: t0, Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due}
 		mut(tk)
 		data, err := MarshalTask(tk)
 		if err != nil {

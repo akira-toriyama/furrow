@@ -9,7 +9,7 @@ import (
 func depTestEpic(id string, deps ...string) Epic {
 	now := time.Date(2026, 7, 30, 1, 2, 3, 0, time.UTC)
 	return Epic{ID: id, Title: "box " + id, Repos: []string{"o/r"},
-		Created: now, Updated: now, Body: "bodies/" + id + ".md", Deps: deps}
+		Created: now, Updated: now, Deps: deps}
 }
 
 func closedDepTestEpic(id string, deps ...string) Epic {

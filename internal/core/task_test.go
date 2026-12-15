@@ -30,8 +30,7 @@ func sampleTask() *Task {
 		Refs:      []string{"docs/x.md#L10", "https://example.com"},
 		Checklist: []ChecklistItem{{Text: "design", Done: true}, {Text: "ship", Done: false}},
 		Created:   mk(2026, 6, 2), Updated: mk(2026, 6, 21), Closed: nil,
-		Body: BodyPath("t-0001"),
-		Due:  tp(time.Date(2026, 7, 1, 14, 59, 59, 0, time.UTC)),
+		Due: tp(time.Date(2026, 7, 1, 14, 59, 59, 0, time.UTC)),
 		// The v10/v11 fields: the golden must freeze their keys too, or a
 		// renamed tag would silently rewrite every series on the board.
 		Repeat:       "FREQ=WEEKLY;BYDAY=MO",
@@ -157,7 +156,7 @@ func TestMarshalTaskFillsNilSlices(t *testing.T) {
 	epoch := time.Unix(0, 0).UTC()
 	bare := &Task{
 		ID: "t-bare", Title: "bare", Lane: "ready", Priority: 10,
-		Created: epoch, Updated: epoch, Body: BodyPath("t-bare"),
+		Created: epoch, Updated: epoch,
 		// Labels, Deps, Refs, Checklist deliberately left nil.
 	}
 	got, err := MarshalTask(bare)
@@ -185,7 +184,7 @@ func TestMarshalTaskNormalizesTimestamps(t *testing.T) {
 	ts := time.Date(2026, 6, 2, 10, 2, 3, 500_000_000, jst)
 	tk := &Task{
 		ID: "t-ts", Title: "ts", Lane: "ready", Priority: 10,
-		Created: ts, Updated: ts, Body: BodyPath("t-ts"),
+		Created: ts, Updated: ts,
 	}
 	got, err := MarshalTask(tk)
 	if err != nil {

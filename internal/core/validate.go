@@ -135,10 +135,6 @@ func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Proble
 			out = append(out, Problem{SevWarn, "unknown-lane", t.ID, fmt.Sprintf("lane %q is not a configured lane", t.Lane)})
 		}
 
-		if want := BodyPath(t.ID); t.Body != want {
-			out = append(out, Problem{SevError, "body-path", t.ID, fmt.Sprintf("body path %q should be %q", t.Body, want)})
-		}
-
 		for _, dep := range t.Deps {
 			if !ids[dep] {
 				out = append(out, Problem{SevError, "dep-missing", t.ID, fmt.Sprintf("dep %q does not exist", dep)})

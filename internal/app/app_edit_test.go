@@ -143,7 +143,7 @@ func TestLabelsRequiredEnforced(t *testing.T) {
 	// lint flags a label-less task (injected directly, with a body so the only
 	// problem is the missing label).
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready", Body: core.BodyPath("t-0099")})
+	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready"})
 	a.Store.Save(idx)
 	a.Store.SaveBody("t-0099", "# ghost\n")
 	ps, _ := a.Lint()

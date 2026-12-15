@@ -83,8 +83,8 @@ func TestCLIEpicShowNoBody(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		t.Fatal(err)
 	}
-	if _, has := v["body_text"]; has {
-		t.Errorf("--no-body must omit body_text: %s", out)
+	if _, has := v["body"]; has {
+		t.Errorf("--no-body must omit body: %s", out)
 	}
 	if v["id"] != e.ID {
 		t.Errorf("the box's metadata must remain: %s", out)

@@ -309,8 +309,8 @@ not idempotent (t-5n2x); the why is the `SaveBodies` port doc in
 
 ### Lazy body load
 
-The `Index` holds only metadata; `Task.Body` is a *relative path*, never the
-prose, which `LoadBody` reads on demand. Metadata diffs per field, prose per
+The `Index` holds only metadata. The prose is at `bodies/<id>.md` — a path the
+id decides, so no shard stores it — and `LoadBody` reads it on demand. Metadata diffs per field, prose per
 task, and long markdown never collapses into an escaped JSON string.
 
 ### Frozen, collision-free random ids

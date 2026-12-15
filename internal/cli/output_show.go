@@ -50,7 +50,7 @@ func factsOf(it app.ShowItem) showFacts {
 	return showFacts{Actionable: it.Actionable, BlockedBy: it.BlockedBy}
 }
 
-// taskView is task + body_text, and nothing else. `brief --json` embeds it for
+// taskView is task + `body` (the prose), and nothing else. `brief --json` embeds it for
 // its next[] rows (output_brief.go), so it is SHARED and must stay exactly that
 // shape: the facts `show` adds live in showTaskView, not here. Widening this
 // type silently added actionable/blocked_by to brief's rows — built without the
@@ -58,25 +58,25 @@ func factsOf(it app.ShowItem) showFacts {
 // construction. A shape two commands emit is changed on purpose or not at all.
 type taskView struct {
 	core.Task
-	BodyText string `json:"body_text"`
+	Body string `json:"body"`
 }
 
 // showTaskView is `show`'s default shape: taskView's fields plus the derived
-// facts. core.Task is EMBEDDED, so it must never grow a MarshalJSON — body_text
+// facts. core.Task is EMBEDDED, so it must never grow a MarshalJSON — `body`
 // and the showFacts siblings would silently vanish (the listItemView discipline).
 //
 // handed_on_to is the occurrence this task's close handed its series on to
-// (app.ShowItem.HandedOnTo), and it rides exactly where body_text rides — this
+// (app.ShowItem.HandedOnTo), and it rides exactly where `body` rides — this
 // shape and backlinkView:
 //   - ALWAYS present there, null when there is no successor. Omitting it would
 //     leave a reader unable to tell "nothing took over" from a binary that
 //     predates the key (RepeatReport's reasoning, and `closed`'s own null).
-//   - ABSENT from both --no-body shapes, as body_text is. metaView has to stay
+//   - ABSENT from both --no-body shapes, as `body` is. metaView has to stay
 //     key-for-key an `ls` row, which cannot carry it, and the app derives the
 //     pointer only on a read that loads bodies. metaBacklinkView goes without
 //     it for that second reason alone: its mentioned_by comes from a separate
 //     scan of every body, so "--no-body reads no body" is NOT the rule — the
-//     key is absent exactly where body_text is.
+//     key is absent exactly where `body` is.
 //   - Never on taskView: brief's picks are open tasks.
 //
 // Its value is mentionRef, not a bare id like deps and epic: those repeat an id
@@ -89,7 +89,7 @@ type taskView struct {
 // appends, and every key before it keeps its place.
 type showTaskView struct {
 	core.Task
-	BodyText string `json:"body_text"`
+	Body string `json:"body"`
 	showFacts
 	HandedOnTo *mentionRef `json:"handed_on_to"`
 }
@@ -104,7 +104,7 @@ func handedOnRef(r *app.TaskRef) *mentionRef {
 }
 
 // metaBacklinkView is `show --no-body --backlinks`: metadata plus mentioned_by,
-// with no body_text key at all (absent, not an empty placeholder).
+// with no `body` key at all (absent, not an empty placeholder).
 type metaBacklinkView struct {
 	core.Task
 	MentionedBy []mentionRef `json:"mentioned_by"`
@@ -132,9 +132,9 @@ func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any
 	case noBody:
 		return metaView{Task: it.Task, showFacts: factsOf(it)}
 	case backlinks:
-		return backlinkView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return backlinkView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
 	default:
-		return showTaskView{Task: it.Task, showFacts: factsOf(it), BodyText: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return showTaskView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
 	}
 }
 
@@ -351,7 +351,7 @@ type mentionRef struct {
 // "nobody mentions this" result is [] rather than a missing key.
 type backlinkView struct {
 	core.Task
-	BodyText    string       `json:"body_text"`
+	Body        string       `json:"body"`
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts
 	HandedOnTo *mentionRef `json:"handed_on_to"`

@@ -28,7 +28,7 @@ type Epic struct {
 	// ([ids].epic_prefix, default "e-") so task and epic ids stay disjoint, which
 	// is what makes the shared bodies/ dir below unambiguous. The prefix is a
 	// HINT, never a route: it is configurable and may even EXTEND the task prefix,
-	// so the id-keyed commands decide by store membership (see Body) and the shape
+	// so the id-keyed commands decide by store membership (see BodyPath) and the shape
 	// only picks whose error an unresolvable ref gets.
 	ID string `json:"id"`
 	// Title is the one-line name of the box.
@@ -74,14 +74,13 @@ type Epic struct {
 	Updated time.Time  `json:"updated"`
 	Closed  *time.Time `json:"closed"` // nil (-> null) while open
 
-	// Body is the relative path to the long-form prose, e.g. "bodies/e-k3m9.md".
-	// It shares the TASK body directory on purpose: ids are prefix-disjoint, so
-	// the id-keyed commands (`furrow note`/`edit`/`show`, which route by store
-	// MEMBERSHIP — never by the prefix — and address THIS shard), `furrow sync
-	// -b <id>`, the bodies/*.md union-merge .gitattributes rule, and the
-	// orphan-body lint all work on a box unchanged. A separate epics/bodies/
-	// dir would have duplicated every one of them.
-	Body string `json:"body"`
+	// The long-form prose lives at BodyPath(ID), e.g. "bodies/e-k3m9.md" — no
+	// field holds the path. It shares the TASK body directory on purpose: ids
+	// are prefix-disjoint, so the id-keyed commands (`furrow note`/`edit`/`show`,
+	// which route by store MEMBERSHIP — never by the prefix — and address THIS
+	// shard), `furrow sync -b <id>`, the bodies/*.md union-merge .gitattributes
+	// rule, and the orphan-body lint all work on a box unchanged. A separate
+	// epics/bodies/ dir would have duplicated every one of them.
 
 	// Deps are the epic ids this box waits on: "open this one after those close"
 	// (schema v7). Same set semantics as a task's Deps — sorted+deduped, [] not

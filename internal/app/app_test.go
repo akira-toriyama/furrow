@@ -24,9 +24,6 @@ func TestAddAssignsRandomIDAndSparsePriority(t *testing.T) {
 	if t2.ID == t1.ID || t2.Priority != 110 { // distinct id, same lane -> +step
 		t.Errorf("second task should get a distinct id + priority 110: %+v", t2)
 	}
-	if t2.Body != "bodies/"+t2.ID+".md" {
-		t.Errorf("body path should match the id: %q", t2.Body)
-	}
 	if body, _ := a.Store.LoadBody(t2.ID); body != "# second\n" {
 		t.Errorf("body should seed a heading, got %q", body)
 	}

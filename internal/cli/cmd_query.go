@@ -240,7 +240,7 @@ func newShowCmd() *cobra.Command {
 			"answers with one thing. A second id is bad usage (exit 2); to read several\n" +
 			"tasks at once, `furrow ls --all-repos -q 'id:a,b,c' --json` returns their\n" +
 			"rows (no body), and `furrow brief` the next picks with their bodies.\n" +
-			"--no-body omits the body (the body_text key in JSON) — the lean\n" +
+			"--no-body omits the body (the `body` key in JSON) — the lean\n" +
 			"metadata-only read.\n" +
 			"An id that names no task is exit 1 (kind not-found), with nothing on\n" +
 			"stdout; when the archive holds it the message says so and\n" +
@@ -271,12 +271,12 @@ func newShowCmd() *cobra.Command {
 			"(below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +
-			"handed_on_to {id, title, lane} — always present beside body_text, null\n" +
+			"handed_on_to {id, title, lane} — always present beside `body`, null\n" +
 			"when nothing took over. Nothing stores it: the close creates the next\n" +
 			"occurrence at the instant it stamps `closed` and opens its body with\n" +
 			"`previous: [[id]]`, and show reads that back from the tasks created at\n" +
 			"that instant, one body each. --no-body omits the line and the key along\n" +
-			"with body_text, in every form of it; and there is no pointer once\n" +
+			"with `body`, in every form of it; and there is no pointer once\n" +
 			"the closed task is reopened (or closed again: a re-close creates\n" +
 			"nothing), the successor is removed or loses its first line, or for a\n" +
 			"close an older furrow wrote across a second boundary — --backlinks still\n" +
@@ -341,7 +341,7 @@ func newShowCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&backlinks, "backlinks", false, "also list tasks whose body mentions this one via [[id]]")
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (body_text in JSON): the lean metadata-only read")
+	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key in JSON): the lean metadata-only read")
 	addFilterFlags(cmd, &f, want("archived"))
 	cmd.MarkFlagsMutuallyExclusive("archived", "backlinks")
 	return cmd
@@ -515,7 +515,7 @@ func newBriefCmd() *cobra.Command {
 			"actionable tasks lead next regardless of the active scope (shown even\n" +
 			"with nothing active; pinned_quiet counts the ones with no open work);\n" +
 			"`next` = the top -n actionable tasks\n" +
-			"(next's predicate) WITH their bodies (show's body_text — the follow-up read\n" +
+			"(next's predicate) WITH their bodies (show's `body` — the follow-up read\n" +
 			"folded in), plus next_total, the uncapped count, so the cap never hides the\n" +
 			"queue size, and next_hidden, what the cap dropped per lane WITH the ids\n" +
 			"(omitted when nothing was; the human band prints them as one … row per\n" +

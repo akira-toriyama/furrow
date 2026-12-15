@@ -135,7 +135,7 @@ type epicDetailView struct {
 	// as `successor`; null when none is declared.
 	ResolvedSuccessor *epicRefView     `json:"successor_resolved"`
 	Tasks             []epicMemberView `json:"tasks"`
-	BodyText          string           `json:"body_text"`
+	Body              string           `json:"body"`
 }
 
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
@@ -150,7 +150,7 @@ type epicMemberView struct {
 }
 
 // epicMetaView is epicDetailView minus the prose — `show <epic-id> --no-body`.
-// A separate struct rather than `omitempty` on BodyText, so `epic show` keeps
+// A separate struct rather than `omitempty` on Body, so `epic show` keeps
 // emitting the key for a box whose body is genuinely empty: the flag decides
 // whether the key exists, never the content.
 type epicMetaView struct {
@@ -195,7 +195,7 @@ func (v epicDetailView) meta() epicMetaView {
 }
 
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
-	v := epicDetailView{Epic: d.Epic, Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, BodyText: d.Body}
+	v := epicDetailView{Epic: d.Epic, Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
 	v.ResolvedDeps = make([]epicRefView, 0, len(d.Deps))
 	for _, r := range d.Deps {
 		state := r.State

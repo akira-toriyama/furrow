@@ -17,7 +17,6 @@ Task
   created time.Time
   updated time.Time
   closed *time.Time
-  body string
   epic string (omitempty)
   due *time.Time (omitempty)
   repeat string (omitempty)
@@ -38,7 +37,6 @@ Epic
   created time.Time
   updated time.Time
   closed *time.Time
-  body string
   deps []string
   standing bool
   pinned bool

@@ -70,7 +70,7 @@ func TestRemoveTasksRefusesWhileReferenced(t *testing.T) {
 	if len(refs.Deps) != 1 || refs.Deps[0] != (DepEdge{From: y.ID, To: x.ID}) {
 		t.Errorf("deps = %+v", refs.Deps)
 	}
-	if len(refs.Links) != 1 || refs.Links[0] != (LinkRef{Body: z.ID, To: x.ID}) {
+	if len(refs.Links) != 1 || refs.Links[0] != (LinkRef{From: z.ID, To: x.ID}) {
 		t.Errorf("links = %+v", refs.Links)
 	}
 	if refs.Members == nil || refs.EpicDeps == nil {
@@ -176,7 +176,7 @@ func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 	if len(refs.EpicDeps) != 1 || refs.EpicDeps[0] != (DepEdge{From: later.ID, To: box.ID}) {
 		t.Errorf("epic deps = %+v", refs.EpicDeps)
 	}
-	if len(refs.Links) != 1 || refs.Links[0] != (LinkRef{Body: z.ID, To: box.ID}) {
+	if len(refs.Links) != 1 || refs.Links[0] != (LinkRef{From: z.ID, To: box.ID}) {
 		t.Errorf("links = %+v", refs.Links)
 	}
 	if _, ok, _ := a.Store.LoadEpic(box.ID); !ok {

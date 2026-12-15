@@ -205,7 +205,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	e := core.Epic{
 		ID: id, Title: title, Goal: strings.TrimSpace(o.Goal),
 		Labels: o.Labels, Repos: repos, Meta: o.Meta, Anchor: anchor,
-		Created: now, Updated: now, Body: core.BodyPath(id),
+		Created: now, Updated: now,
 	}
 
 	body := o.Body
@@ -949,7 +949,7 @@ func stampedLine(at time.Time, event, reason string) string {
 // EpicNote appends text as a new paragraph to an EPIC's body AND stamps the
 // box's Updated — AddNote's box twin, and deliberately the SAME operation
 // rather than a second one wearing an epic's name: epic bodies live in the
-// task bodies/ directory (see core.Epic.Body), appendBody is shared, and the
+// task bodies/ directory (see core.BodyPath), appendBody is shared, and the
 // only thing that differs is which shard's `updated` moves. That is why
 // `furrow note` routes to it (RefTargetsEpic) instead of growing an `epic
 // note` verb — a box's progress record is not a different kind of writing.

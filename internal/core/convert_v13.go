@@ -22,6 +22,7 @@ import (
 //   - `anchor` -> `follows`: the same move, into Follows. Only the task's key
 //     is renamed; an epic's `anchor` is the day itself and keeps its name.
 //   - `reviewed` goes, null or stamped: v13 has no review record.
+//   - `body` goes: it held the path the id decides (BodyPath).
 func (t *Task) ConvertV13() (reviewDropped bool) {
 	if lane, ok := t.extras.takeString("status"); ok && t.Lane == "" {
 		t.Lane = lane
@@ -30,6 +31,7 @@ func (t *Task) ConvertV13() (reviewDropped bool) {
 		t.Follows = box
 	}
 	reviewDropped, _ = t.extras.drop("reviewed")
+	t.extras.drop("body")
 	return reviewDropped
 }
 
@@ -46,6 +48,7 @@ var v12ActivationLine = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) act
 // v12 kept one record in. On a box already in the v13 shape it is a no-op.
 //
 //   - `reviewed` goes: v13 has no review record.
+//   - `body` goes: it held the path the id decides (BodyPath).
 //   - `activated`: v12 had no such key. The record was the newest
 //     v12ActivationLine in the body, so that stamp becomes Activated — the
 //     box `epic done` named as previous on the v12 board is the one it names
@@ -55,6 +58,9 @@ var v12ActivationLine = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) act
 //     keeps it. The body is left as it is.
 func (e *Epic) ConvertV13(body string) (changed, reviewDropped bool) {
 	reviewDropped, changed = e.extras.drop("reviewed")
+	if _, found := e.extras.drop("body"); found {
+		changed = true
+	}
 	if e.Activated != nil {
 		return changed, reviewDropped
 	}

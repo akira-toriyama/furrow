@@ -18,7 +18,7 @@ import (
 func TestDoneBackfillsClosedOnZombie(t *testing.T) {
 	a := newApp()
 	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-zomb1", Title: "zombie", Lane: "done", Priority: 100, Body: core.BodyPath("t-zomb1")})
+	idx.Add(core.Task{ID: "t-zomb1", Title: "zombie", Lane: "done", Priority: 100})
 	a.Store.Save(idx)
 	a.Store.SaveBody("t-zomb1", "# z\n")
 
@@ -286,7 +286,7 @@ func TestArchiveCommitsBeforeDeletingBodies(t *testing.T) {
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	idx, _ := ia.Store.Load()
 	idx.Add(core.Task{ID: "t-0001", Title: "old done", Lane: "done", Priority: 100,
-		Created: old, Updated: old, Closed: &old, Body: core.BodyPath("t-0001")})
+		Created: old, Updated: old, Closed: &old})
 	ia.Store.Save(idx)
 	ia.Store.SaveBody("t-0001", "# old done\n")
 
@@ -380,9 +380,9 @@ func TestArchiveRepoScope(t *testing.T) {
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	idx, _ := ia.Store.Load()
 	idx.Add(core.Task{ID: "t-aaa1", Title: "a done", Lane: "done", Priority: 100,
-		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/a"}, Body: core.BodyPath("t-aaa1")})
+		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/a"}})
 	idx.Add(core.Task{ID: "t-bbb1", Title: "b done", Lane: "done", Priority: 110,
-		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/b"}, Body: core.BodyPath("t-bbb1")})
+		Created: old, Updated: old, Closed: &old, Repos: []string{"owner/b"}})
 	ia.Store.Save(idx)
 	ia.Store.SaveBody("t-aaa1", "# a\n")
 	ia.Store.SaveBody("t-bbb1", "# b\n")

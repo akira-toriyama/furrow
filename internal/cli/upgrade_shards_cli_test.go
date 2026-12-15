@@ -39,18 +39,21 @@ const preV7EpicShard = `{
 // shard kind v13 does not have.
 const v12RepoShard = "{\n  \"repo\": \"o/old\",\n  \"last_reviewed\": \"2026-06-20T01:02:03Z\",\n  \"last_agent_reviewed\": null\n}\n"
 
-// plantReviewed gives a task or epic shard the `reviewed` key a v12 furrow kept in
-// it, where that furrow wrote it (before `body`).
+// plantReviewed gives a task or epic shard the two keys a v12 furrow kept in
+// it and v13 does not have: `reviewed`, with the given value, and `body`, the
+// path bodies/<id>.md.
 func plantReviewed(t *testing.T, path, value string) {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := strings.Replace(string(b), "  \"body\":", "  \"reviewed\": "+value+",\n  \"body\":", 1)
-	if s == string(b) {
-		t.Fatalf("%s has no body key to plant before:\n%s", path, b)
+	id := strings.TrimSuffix(filepath.Base(path), ".json")
+	s, ok := strings.CutSuffix(string(b), "\n}\n")
+	if !ok {
+		t.Fatalf("%s does not end as a shard does:\n%s", path, b)
 	}
+	s += ",\n  \"reviewed\": " + value + ",\n  \"body\": \"bodies/" + id + ".md\"\n}\n"
 	if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -222,8 +225,8 @@ func TestUpgradeRewritesOldEpicShardsAndDropsTheReviewRecord(t *testing.T) {
 		filepath.Join(root, "tasks", stamped+".json"), filepath.Join(root, "tasks", never+".json"),
 		filepath.Join(root, "archive", "tasks", done+".json"), stampedEpic,
 	} {
-		if b, _ := os.ReadFile(path); strings.Contains(string(b), `"reviewed":`) {
-			t.Errorf("%s still carries `reviewed` after the upgrade:\n%s", path, b)
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), `"reviewed":`) || strings.Contains(string(b), `"body":`) {
+			t.Errorf("%s still carries `reviewed` or `body` after the upgrade:\n%s", path, b)
 		}
 	}
 	// Nothing is left for lint to call an unknown key, in either store.

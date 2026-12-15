@@ -25,7 +25,8 @@ func newUpgradeCmd() *cobra.Command {
 		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
 			"is one — to the layout this binary writes, re-serializing every task and\n" +
 			"epic shard through the current marshaller (a shard an older layout wrote\n" +
-			"gains the keys that have since become required, and an epic gains\n" +
+			"gains the keys that have since become required and loses `body`, the\n" +
+			"path bodies/<id>.md that the id alone decides; an epic gains\n" +
 			"`activated` from the newest `… activated` line in its body, which is\n" +
 			"where a v12 furrow kept that record; --json counts the epic shards it\n" +
 			"rewrites per store as epics_rewritten).\n\n" +

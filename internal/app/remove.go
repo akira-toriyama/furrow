@@ -48,9 +48,11 @@ type DepEdge struct {
 	To   string `json:"to"`
 }
 
-// LinkRef is one live [[To]] link inside bodies/<Body>.md.
+// LinkRef is one live [[To]] link inside bodies/<From>.md. From is an id, as
+// DepEdge's is: `body` is the word for the prose itself (--body, show's
+// `body`), so the id of the body that holds a link does not take it.
 type LinkRef struct {
-	Body string `json:"body"`
+	From string `json:"from"`
 	To   string `json:"to"`
 }
 
@@ -96,9 +98,9 @@ func (r References) summary() string {
 		bodies := make([]string, 0, n)
 		seen := map[string]bool{}
 		for _, l := range r.Links {
-			if !seen[l.Body] {
-				seen[l.Body] = true
-				bodies = append(bodies, core.BodyPath(l.Body))
+			if !seen[l.From] {
+				seen[l.From] = true
+				bodies = append(bodies, core.BodyPath(l.From))
 			}
 		}
 		parts = append(parts, fmt.Sprintf("%d [[link]](s) in %s", n, strings.Join(bodies, ", ")))
@@ -389,7 +391,7 @@ func (a *App) linksInto(targetSet map[string]bool, re *regexp.Regexp) ([]LinkRef
 		}
 		sort.Strings(hits)
 		for _, ref := range hits {
-			out = append(out, LinkRef{Body: bid, To: ref})
+			out = append(out, LinkRef{From: bid, To: ref})
 		}
 	}
 	return out, nil
@@ -401,11 +403,11 @@ func (a *App) linksInto(targetSet map[string]bool, re *regexp.Regexp) ([]LinkRef
 func (a *App) unlinkBodies(links []LinkRef, re *regexp.Regexp, targetSet map[string]bool) error {
 	done := map[string]bool{}
 	for _, l := range links {
-		if done[l.Body] {
+		if done[l.From] {
 			continue
 		}
-		done[l.Body] = true
-		body, err := a.Store.LoadBody(l.Body)
+		done[l.From] = true
+		body, err := a.Store.LoadBody(l.From)
 		if err != nil {
 			return err
 		}
@@ -413,7 +415,7 @@ func (a *App) unlinkBodies(links []LinkRef, re *regexp.Regexp, targetSet map[str
 		if n == 0 {
 			continue
 		}
-		if err := a.saveBody(l.Body, text); err != nil {
+		if err := a.saveBody(l.From, text); err != nil {
 			return err
 		}
 	}

@@ -12,9 +12,6 @@ import (
 // a test can build states the mutators forbid (like a dependency cycle).
 func seedTask(t *testing.T, a *App, task core.Task, body string) {
 	t.Helper()
-	if task.Body == "" {
-		task.Body = core.BodyPath(task.ID)
-	}
 	if task.Created.IsZero() {
 		task.Created = a.Clock.Now()
 	}
@@ -125,9 +122,9 @@ func TestLintArchivedIDNotDangling(t *testing.T) {
 
 	idx, _ := a.Store.Load()
 	idx.Add(core.Task{ID: "t-arch1", Title: "old done", Lane: "done", Priority: 100,
-		Created: old, Updated: old, Closed: &old, Body: core.BodyPath("t-arch1")})
+		Created: old, Updated: old, Closed: &old})
 	idx.Add(core.Task{ID: "t-live1", Title: "live", Lane: "ready", Priority: 100,
-		Created: old, Updated: old, Body: core.BodyPath("t-live1")})
+		Created: old, Updated: old})
 	if err := a.Store.Save(idx); err != nil {
 		t.Fatal(err)
 	}

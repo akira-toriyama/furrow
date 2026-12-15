@@ -6,7 +6,7 @@
   "type": "object",
   "additionalProperties": true,
   "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the epic) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys.",
-  "required": ["id", "title", "goal", "active", "labels", "repos", "meta", "created", "updated", "closed", "body", "deps", "standing", "pinned"],
+  "required": ["id", "title", "goal", "active", "labels", "repos", "meta", "created", "updated", "closed", "deps", "standing", "pinned"],
   "properties": {
     "id": { "type": "string", "description": "frozen id, e- prefixed; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
@@ -18,7 +18,6 @@
     "created": { "type": "string", "format": "date-time" },
     "updated": { "type": "string", "format": "date-time" },
     "closed": { "type": ["string", "null"], "format": "date-time", "description": "null while open; an epic has no lane — open/closed is its whole state model" },
-    "body": { "type": "string", "description": "relative path, e.g. bodies/e-k3m9.md — the SAME directory task bodies live in (ids are prefix-disjoint)" },
     "deps": { "type": "array", "items": { "type": "string" }, "description": "epic ids this box waits on (open after those close), sorted+deduped, acyclic. Information, not enforcement: epic activate warns about a still-open dep and proceeds, a dep on a closed epic is satisfied, and revisit raises epic-dep-done when every dep is closed. furrow lint backstops the graph (epic-dep-cycle, epic-dep-missing, epic-dep-open)." },
     "standing": { "type": "boolean", "description": "declares a PERMANENT box (an inbox-like channel, a parking lot): exempt from the lifecycle revisit nags epic-all-done, epic-dep-done, and epic-stuck (epic-stale still reads it when it is active). furrow never interprets which boxes deserve it — that binding is the operator's convention." },
     "pinned": { "type": "boolean", "description": "the box's actionable tasks surface in next/brief REGARDLESS of the active-epic scope, at the top — an always-visible channel. Orthogonal to active and standing (a mandate box is standing+pinned; a parking lot standing only); needs no repo slot, the read's own repo filter scopes the tasks." },

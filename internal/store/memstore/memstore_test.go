@@ -140,14 +140,14 @@ func TestListAssets(t *testing.T) {
 // untouched.
 func TestSaveRefusesDuplicateIDs(t *testing.T) {
 	s := New("t-", "e-", 5)
-	seed := &core.Index{Tasks: []core.Task{{ID: "t-aaaaa", Title: "keep", Lane: "inbox", Body: core.BodyPath("t-aaaaa")}}}
+	seed := &core.Index{Tasks: []core.Task{{ID: "t-aaaaa", Title: "keep", Lane: "inbox"}}}
 	if err := s.Save(seed); err != nil {
 		t.Fatal(err)
 	}
 
 	dup := &core.Index{Tasks: []core.Task{
-		{ID: "t-bbbbb", Title: "one", Lane: "inbox", Body: core.BodyPath("t-bbbbb")},
-		{ID: "t-bbbbb", Title: "two", Lane: "inbox", Body: core.BodyPath("t-bbbbb")},
+		{ID: "t-bbbbb", Title: "one", Lane: "inbox"},
+		{ID: "t-bbbbb", Title: "two", Lane: "inbox"},
 	}}
 	err := s.Save(dup)
 	var fe *core.Error

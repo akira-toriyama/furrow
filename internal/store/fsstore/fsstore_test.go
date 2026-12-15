@@ -26,7 +26,7 @@ func newStore(t *testing.T) *Store {
 func mkTask(id, title, lane string, prio int) core.Task {
 	now := time.Date(2026, 6, 25, 0, 0, 0, 0, time.UTC)
 	return core.Task{ID: id, Title: title, Lane: lane, Priority: prio,
-		Created: now, Updated: now, Body: core.BodyPath(id)}
+		Created: now, Updated: now}
 }
 
 // A fresh store (no meta.json, no tasks/) loads an empty, well-formed index so

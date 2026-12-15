@@ -33,7 +33,7 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 
 // briefView is the JSON shape for `furrow brief` — the one-shot session-orient
 // read. Each section keeps the shape of the command it summarizes: next
-// entries are show's taskView (task + body_text), blocked entries carry ls's
+// entries are show's taskView (task + `body`), blocked entries carry ls's
 // blocked_by, revisit is sync's RevisitSummary. next_total is the uncapped
 // actionable count and blocked_total the all-open-lanes blocked count, so
 // neither the -n cap nor the next-lane band silently hides its own size.
@@ -240,7 +240,7 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 		v.Revisit.Stale = []string{}
 	}
 	for _, it := range b.Next {
-		v.Next = append(v.Next, taskView{Task: it.Task, BodyText: it.Body})
+		v.Next = append(v.Next, taskView{Task: it.Task, Body: it.Body})
 	}
 	for _, h := range b.NextHidden {
 		v.NextHidden = append(v.NextHidden, hiddenLaneView{Lane: h.Lane, Count: len(h.IDs), IDs: h.IDs})

@@ -170,6 +170,10 @@ func TestEpicConvertV13CarriesTheNewestBodyRecord(t *testing.T) {
 // and from a box, null or stamped, and the step reports the shards that held
 // a stamp — what `furrow upgrade` counts as dropped. A task's null (every
 // v12 task shard carries one) is not a stamp.
+//
+// The `body` step rides the same shards: every v12 shard carries the path
+// bodies/<id>.md, v13 stores none, and the checks below that nothing stays
+// parked are what hold it — a kept `body` would be an unknown key.
 func TestConvertV13DropsTheReviewStamp(t *testing.T) {
 	task := func(reviewed string) []byte {
 		return []byte(`{"id":"t-0001","title":"x","status":"ready","priority":100,"labels":[],"repos":[],"deps":[],"refs":[],"checklist":[],"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,` + reviewed + `"body":"bodies/t-0001.md"}`)
@@ -207,15 +211,20 @@ func TestConvertV13DropsTheReviewStamp(t *testing.T) {
 	box := func(reviewed string) []byte {
 		return []byte(`{"id":"e-0001","title":"box","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"body":"bodies/e-0001.md","deps":[],"standing":true,"pinned":false` + reviewed + `}`)
 	}
+	// Every v12 box carries `body`, the path v13 no longer stores, so every
+	// one is changed; a box already in the v13 shape is left alone.
+	v13 := []byte(`{"id":"e-0001","title":"box","goal":"","active":false,"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,"deps":[],"standing":true,"pinned":false,"activated":"2026-06-02T10:00:00Z"}`)
 	for _, c := range []struct {
-		name, reviewed   string
+		name             string
+		shard            []byte
 		changed, dropped bool
 	}{
-		{"a v12 box never reviewed has no key", ``, false, false},
-		{"a v12 box with a stamp", `,"reviewed":"2026-10-20T01:02:03Z"`, true, true},
+		{"a v12 box never reviewed loses its body path alone", box(``), true, false},
+		{"a v12 box with a stamp", box(`,"reviewed":"2026-10-20T01:02:03Z"`), true, true},
+		{"a box already in the v13 shape", v13, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e, err := UnmarshalEpic(box(c.reviewed))
+			e, err := UnmarshalEpic(c.shard)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,8 +236,8 @@ func TestConvertV13DropsTheReviewStamp(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Contains(string(out), "reviewed") || len(e.ExtraKeys()) != 0 {
-				t.Errorf("the converted box still carries the key (parked: %v):\n%s", e.ExtraKeys(), out)
+			if strings.Contains(string(out), "reviewed") || strings.Contains(string(out), `"body"`) || len(e.ExtraKeys()) != 0 {
+				t.Errorf("the converted box still carries a v12 key (parked: %v):\n%s", e.ExtraKeys(), out)
 			}
 		})
 	}

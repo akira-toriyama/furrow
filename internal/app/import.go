@@ -391,7 +391,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Value: cloneIntp(s.Value), Effort: cloneIntp(s.Effort),
 		Labels: s.Labels, Repos: s.Repos, Deps: s.Deps, Refs: s.Refs,
 		Checklist: seedChecklist(s.Checklist),
-		Created:   b.now, Updated: b.now, Body: core.BodyPath(id),
+		Created:   b.now, Updated: b.now,
 		Epic: s.Epic, Due: b.dues[i], Follows: s.Follows,
 	}
 	if s.Priority != nil {

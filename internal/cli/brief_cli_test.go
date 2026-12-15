@@ -21,8 +21,8 @@ func TestCLIBriefJSONShape(t *testing.T) {
 	var b struct {
 		Repo string `json:"repo"`
 		Next []struct {
-			ID       string `json:"id"`
-			BodyText string `json:"body_text"`
+			ID   string `json:"id"`
+			Body string `json:"body"`
 		} `json:"next"`
 		NextTotal int `json:"next_total"`
 		Blocked   []struct {
@@ -38,8 +38,8 @@ func TestCLIBriefJSONShape(t *testing.T) {
 	if len(b.Next) != 1 || b.Next[0].ID != ra {
 		t.Fatalf("next = %+v, want just ready-a (the -n cap)", b.Next)
 	}
-	if !strings.Contains(b.Next[0].BodyText, "# ready a") {
-		t.Errorf("next picks must carry body_text, got %q", b.Next[0].BodyText)
+	if !strings.Contains(b.Next[0].Body, "# ready a") {
+		t.Errorf("next picks must carry body, got %q", b.Next[0].Body)
 	}
 	if b.NextTotal != 2 {
 		t.Errorf("next_total = %d, want 2 (cap must not hide the queue size)", b.NextTotal)
@@ -212,13 +212,13 @@ func TestCLIEpicShowCarriesTheBody(t *testing.T) {
 		t.Fatalf("epic show exit = %d:\n%s", code, out)
 	}
 	var v struct {
-		BodyText string `json:"body_text"`
+		Body string `json:"body"`
 	}
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
 		t.Fatalf("parse epic show --json: %v\n%s", err, out)
 	}
-	if !strings.Contains(v.BodyText, "the plan lives here") {
-		t.Errorf("body_text must carry the body, got %q", v.BodyText)
+	if !strings.Contains(v.Body, "the plan lives here") {
+		t.Errorf("body must carry the body, got %q", v.Body)
 	}
 
 	out, _ = run(t, "epic", "show", "focus")

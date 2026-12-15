@@ -249,7 +249,7 @@ func newEpicShowCmd() *cobra.Command {
 		Use:   "show <epic>",
 		Short: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body",
 		Long: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body.\n\n" +
-			"--no-body omits the body (body_text under --json) — the lean metadata read,\n" +
+			"--no-body omits the body (`body` under --json) — the lean metadata read,\n" +
 			"the same switch `furrow show <epic-id> --no-body` honors.\n\n" +
 			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +
 			"unfinished dep (what can start now), `stage N` the ones whose latest\n" +
@@ -285,7 +285,7 @@ func newEpicShowCmd() *cobra.Command {
 			return emitEpicDetail(a, d, noBody)
 		},
 	}
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (body_text under --json)")
+	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key under --json)")
 	return cmd
 }
 

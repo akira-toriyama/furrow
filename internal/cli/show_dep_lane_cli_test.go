@@ -310,8 +310,8 @@ func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 			t.Errorf("brief's next row must not carry %q — that is show's shape, not brief's:\n%s", key, out)
 		}
 	}
-	if _, ok := v.Next[0]["body_text"]; !ok {
-		t.Errorf("brief's next row must still carry body_text:\n%s", out)
+	if _, ok := v.Next[0]["body"]; !ok {
+		t.Errorf("brief's next row must still carry body:\n%s", out)
 	}
 }
 
@@ -419,7 +419,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 // The claim the docs and the cobra Long both make: `show --no-body --json` is
 // key-for-key an `ls --json` row. Pinned on the KEY LIST, not just the values,
 // because that is what lets a caller use the lean read in place of a listing
-// row. The new keys APPEND in every other shape, so `body_text` keeps the
+// row. The new keys APPEND in every other shape, so `body` keeps the
 // position it had.
 func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 	initStore(t)
@@ -467,11 +467,11 @@ func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 		t.Errorf("show --no-body --json is not key-for-key an ls row:\n show %v\n ls   %v", got, want)
 	}
 
-	// With a body, the derived keys append: body_text keeps its place.
+	// With a body, the derived keys append: body keeps its place.
 	full, _ := run(t, "--json", "show", subject)
-	bodyAt := strings.Index(full, `"body_text"`)
+	bodyAt := strings.Index(full, `"body"`)
 	factAt := strings.Index(full, `"actionable"`)
 	if bodyAt < 0 || factAt < 0 || bodyAt > factAt {
-		t.Errorf("the derived keys must come after body_text, not displace it:\n%s", full)
+		t.Errorf("the derived keys must come after body, not displace it:\n%s", full)
 	}
 }

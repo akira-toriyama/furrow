@@ -77,7 +77,7 @@ func wantHandedOn(t *testing.T, want string, args ...string) {
 // A closed occurrence carries no rule, so `show` on it said nothing about the
 // series it belonged to nor where that series went (t-ss27). Every close path
 // leaves the pointer, in the human block and in the two JSON shapes that
-// carry body_text; the two --no-body shapes omit the key with body_text.
+// carry body; the two --no-body shapes omit the key with body.
 func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -120,7 +120,7 @@ func TestShowNamesTheOccurrenceTheSeriesWasHandedOnTo(t *testing.T) {
 
 			for _, lean := range [][]string{{pred, "--no-body"}, {pred, "--no-body", "--backlinks"}} {
 				if _, present := handedOn(t, lean...); present {
-					t.Errorf("show %v --json carries handed_on_to; --no-body omits it with body_text", lean)
+					t.Errorf("show %v --json carries handed_on_to; --no-body omits it with body", lean)
 				}
 			}
 			if human := mustRun(t, "show", pred, "--no-body"); strings.Contains(human, "handed on to") {
