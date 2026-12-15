@@ -137,8 +137,8 @@ func retitleHeading(body, title string) (string, bool) {
 // labelDelta returns cur with every entry in remove dropped and every entry in
 // add unioned on (idempotent — an add already present, or a remove already
 // absent, is a no-op). Survivors keep their order, then the adds; the marshaller
-// sorts+dedupes on write, so in-memory order is immaterial. Shared by Set
-// and Set.
+// sorts+dedupes on write, so in-memory order is immaterial. Every list flag
+// of `set` and `epic set` goes through it.
 func labelDelta(cur, add, remove []string) []string {
 	rm := make(map[string]bool, len(remove))
 	for _, l := range remove {

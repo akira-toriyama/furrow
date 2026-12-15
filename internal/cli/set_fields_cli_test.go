@@ -303,3 +303,102 @@ func TestSetTitleOnACloseHandsTheHeadingOn(t *testing.T) {
 		t.Errorf("the closed task's heading = %q", got)
 	}
 }
+
+// `set` is the only field editor, so it must edit a task that already sits in
+// a state lint flags (a hand-edit, an older binary): the series invariants
+// judge a write that moves the lane, the due, the rule or the pointer, and no
+// other. The commands `set` replaced edited such a task; lint's own remedies
+// are `set` lines.
+func TestSetEditsATaskLintAlreadyFlags(t *testing.T) {
+	initStore(t)
+	closed := addTask(t, "closed with a rule", "-r", "o/r", "--due", "2027-01-01", "--repeat", "daily")
+	editShard(t, filepath.Join("tasks", closed+".json"), func(m map[string]any) {
+		m["lane"], m["closed"] = "done", "2026-12-01T00:00:00Z"
+	})
+	undated := addTask(t, "a rule with no due", "-r", "o/r", "--due", "2027-01-01", "--repeat", "daily")
+	editShard(t, filepath.Join("tasks", undated+".json"), func(m map[string]any) {
+		delete(m, "due")
+	})
+
+	for _, id := range []string{closed, undated} {
+		env := setOne(t, id, "--title", "renamed "+id, "--value", "3", "--add-label", "x", "--add-ref", "a.go:1", "--add-repo", "o/other")
+		if env.After.Title != "renamed "+id || env.After.Value == nil || *env.After.Value != 3 {
+			t.Errorf("%s: the edit did not land: %+v", id, env.After)
+		}
+		if env.After.Repeat == "" || env.After.Repeat != env.Before.Repeat {
+			t.Errorf("%s: an edit that names no series field moved the rule: %q", id, env.After.Repeat)
+		}
+	}
+
+	// A write that does name one is still judged on the state it leaves.
+	if fe, _ := runErr(t, "set", closed, "--repeat", "weekly"); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "closed") {
+		t.Errorf("binding a rule onto the closed task want exit 2, got %+v", fe)
+	}
+	if fe, _ := runErr(t, "set", undated, "--follows", addBox(t, "dated", "--anchor", "2027-03-01")); fe == nil || fe.Code != core.CodeValidation {
+		t.Errorf("a pointer onto the undated task want exit 2, got %+v", fe)
+	}
+	// And its remedy, one write, still lands.
+	if env := setOne(t, undated, "--clear-repeat", "--clear-due"); env.After.Repeat != "" {
+		t.Errorf("--clear-repeat --clear-due left the rule: %+v", env.After)
+	}
+}
+
+// The save refuses a board that carries one id twice; the heading must not
+// have been written ahead of that refusal.
+func TestSetTitleOnADuplicateIDBoardLeavesTheHeading(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "keeps its name", "-r", "o/r")
+	other := addTask(t, "copied by hand", "-r", "o/r")
+	dir := os.Getenv(app.EnvDir)
+	orig, err := os.ReadFile(filepath.Join(dir, "tasks", other+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tasks", "t-zzzzz.json"), orig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fe, _ := runErr(t, "set", id, "--title", "renamed")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "duplicate task id") {
+		t.Fatalf("set on a duplicate-id board want exit 2, got %+v", fe)
+	}
+	if got := bodyOf(t, id); got != "# keeps its name\n" {
+		t.Errorf("the refused set rewrote the heading: %q", got)
+	}
+}
+
+// A batch line's scalar replaces the shared flag's, so an empty one would be
+// a clear by another spelling.
+func TestBatchLineEmptyScalarNeverClears(t *testing.T) {
+	initStore(t)
+	box := addBox(t, "dated", "--anchor", "2027-03-01")
+	for key, shared := range map[string][]string{
+		"lane":    {"--lane", "ready"},
+		"due":     {"--due", "2027-01-01"},
+		"repeat":  {"--due", "2027-01-01", "--repeat", "daily"},
+		"follows": {"--due", "2027-01-01", "--follows", box},
+	} {
+		line := `{"title":"a","` + key + `":""}` + "\n"
+		fe, _ := runErrIn(t, line, append([]string{"add", "--batch", "-", "-r", "o/r"}, shared...)...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, `"`+key+`" is empty`) {
+			t.Errorf("%s: want exit 2 naming the key, got %+v", key, fe)
+		}
+	}
+	if out := mustRun(t, "ls", "--all-repos", "--json"); strings.TrimSpace(out) != "[]" {
+		t.Errorf("a refused batch wrote tasks:\n%s", out)
+	}
+}
+
+// The stale-read guard given nothing is not "no guard": a script whose
+// variable came up empty must hear it.
+func TestAnEmptyExpectUpdatedIsRefused(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "guarded", "-r", "o/r")
+	fe, _ := runErr(t, "set", id, "--value", "3", "--expect-updated", "")
+	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--expect-updated") {
+		t.Fatalf("--expect-updated '' want exit 2, got %+v", fe)
+	}
+	if got := shown(t, id).Value; got != nil {
+		t.Errorf("the refused set wrote the value: %v", *got)
+	}
+}

@@ -191,6 +191,17 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		case l.Epic != nil && l.Unfiled != nil && *l.Unfiled:
 			return nil, core.Validationf("", "--batch line %d: \"epic\" and \"unfiled\": true say two different things about the task's box; write one", lineNo)
 		}
+		// A scalar the line names replaces the shared flag's, so an empty one
+		// would be a clear by another spelling: the flags refuse it, and so
+		// does the line.
+		for _, f := range []struct {
+			name  string
+			value *string
+		}{{"lane", l.Lane}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
+			if f.value != nil && strings.TrimSpace(*f.value) == "" {
+				return nil, core.Validationf("", "--batch line %d: %q is empty; give it a value or leave the key out", lineNo, f.name)
+			}
+		}
 		specs = append(specs, app.BatchSpec{Key: l.Key, AddSpec: app.AddSpec{Title: l.Title, AddOpts: l.merge(shared), Line: lineNo}})
 	}
 	if err := sc.Err(); err != nil {

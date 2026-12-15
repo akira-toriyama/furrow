@@ -276,6 +276,17 @@ func (o SetOpts) requested() []optFlag {
 // than silently touching only the `updated` stamp.
 func (o SetOpts) empty() bool { return !anyRequested(o.requested()) }
 
+// movesSeries reports whether the write names a field the series invariants
+// read: the lane, the due, the rule or the pointer. Only such a write is
+// judged on its end state (applySetSeries, closedRuleErr). A task a hand-edit
+// or an older binary left in a state lint flags — closed with a rule, a rule
+// with no due — must still take the edits that have nothing to do with it:
+// `set` is the only field editor, and lint's own remedies are `set` lines.
+func (o SetOpts) movesSeries() bool {
+	return o.Lane != nil || o.Due != nil || o.ClearDue || o.DueShift != nil ||
+		o.Repeat != nil || o.ClearRepeat || o.Follows != nil || o.ClearFollows
+}
+
 // Set applies the edits to one task and returns the series report a
 // `set --lane done` produces when the task carries a recurrence rule (nil for
 // every other edit).
@@ -753,8 +764,10 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 			return renumbered, nil, nil, err
 		}
 	}
-	if err := a.closedRuleErr(t); err != nil {
-		return renumbered, nil, nil, err
+	if o.movesSeries() {
+		if err := a.closedRuleErr(t); err != nil {
+			return renumbered, nil, nil, err
+		}
 	}
 	if err := a.stampIfChanged(t, before); err != nil {
 		return renumbered, nil, nil, err
@@ -777,6 +790,14 @@ func (a *App) flushSetProse(idx *core.Index, pending []*pendingOccurrence, prose
 	bodies := occurrenceBodies(pending)
 	for id, body := range prose {
 		bodies[id] = body
+	}
+	if len(bodies) > 0 {
+		// The save that follows refuses a board carrying a duplicate id
+		// (core.CheckUniqueIDs). Ask first: a body written ahead of a refused
+		// shard is a heading its title does not match.
+		if err := core.CheckUniqueIDs(idx); err != nil {
+			return err
+		}
 	}
 	if err := a.saveBodies(bodies); err != nil {
 		return err
@@ -909,6 +930,11 @@ func (a *App) applySetDue(t *core.Task, o SetOpts, due *time.Time) error {
 // pointer land, then the END state is judged, so every ordering of the flags
 // in one write is refused or accepted the same way.
 func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
+	if !o.movesSeries() {
+		// Nothing here moves, so there is no end state of this write's to
+		// judge (movesSeries).
+		return nil
+	}
 	id := t.ID
 	switch {
 	case o.ClearRepeat:
@@ -952,7 +978,7 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
 }
 
 // resolveEpicOpt resolves a `-e` once for a whole write: nil when the write
-// does not touch the box, a pointer to "" for `-e ”` (unfile), else the
+// does not touch the box, a pointer to "" for `--clear-epic` (unfile), else the
 // resolved id. validateSetOpts already refused a ref that does not resolve.
 func (a *App) resolveEpicOpt(o SetOpts) (*string, error) {
 	if o.ClearEpic {

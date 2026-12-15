@@ -43,7 +43,7 @@ func expectUpdatedArg(cmd *cobra.Command, subject string) (time.Time, bool, erro
 		return time.Time{}, false, nil
 	}
 	f := cmd.Flags().Lookup(expectUpdatedFlag)
-	if f == nil || f.Value.String() == "" {
+	if f == nil || !f.Changed {
 		return time.Time{}, false, nil
 	}
 	ts, err := time.Parse(time.RFC3339, f.Value.String())

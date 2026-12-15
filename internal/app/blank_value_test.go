@@ -116,3 +116,49 @@ func TestLintFlagsBlankListEntry(t *testing.T) {
 		}
 	}
 }
+
+// The scalar twin (t-gcj5): an empty value is never the spelling of a clear,
+// and a value beside its own clear names two things at once. The CLI refuses
+// both before the app is asked; this is the rule where it lives, for the
+// front-ends and tests that build the options themselves.
+func TestAnEmptyScalarIsNeverAClear(t *testing.T) {
+	a := newApp()
+	box, err := a.EpicAdd("box", EpicAddOpts{Goal: "ship it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.Add("filed", AddOpts{Epic: box.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, o := range map[string]SetOpts{
+		"-e ''":             {Epic: ptr("")},
+		"-e ' '":            {Epic: ptr(" ")},
+		"-e + --clear-epic": {Epic: ptr(box.ID), ClearEpic: true},
+		"--title ''":        {Title: ptr(" ")},
+	} {
+		if _, err := edit(a, task.ID, o); core.ExitCode(err) != 2 {
+			t.Errorf("set %s: want exit 2, got %v", name, err)
+		}
+	}
+	if got, _, _ := a.Get(task.ID); got.Epic != box.ID || got.Title != "filed" {
+		t.Errorf("a refused set moved the task: %+v", got)
+	}
+
+	for name, o := range map[string]EpicSetOpts{
+		"--goal ''":             {Goal: ptr("")},
+		"--goal + --clear-goal": {Goal: ptr("other"), ClearGoal: true},
+	} {
+		if _, _, _, err := a.EpicSet(box.ID, o); core.ExitCode(err) != 2 {
+			t.Errorf("epic set %s: want exit 2, got %v", name, err)
+		}
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findEpic(epics, box.ID).Goal; got != "ship it" {
+		t.Errorf("a refused epic set moved the goal: %q", got)
+	}
+}

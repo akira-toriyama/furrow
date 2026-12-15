@@ -236,7 +236,7 @@ func TestCLIDepAddRemove(t *testing.T) {
 	}
 }
 
-func TestCLILabelAddRemove(t *testing.T) {
+func TestCLISetLabelAddRemove(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "task", "--lane", "ready", "-l", "chord", "-l", "shared")
 

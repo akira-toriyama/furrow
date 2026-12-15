@@ -232,7 +232,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 // the epic mirror of withBoardRepo's union (t-mzek: plain captures used to land
 // unfiled, each one a fresh epic-required lint error the pre-push gate then
 // rejects). Zero or two actives, an explicit -e, and an explicit "unfiled"
-// (NoEpic, the CLI's `-e ”`) all inherit nothing.
+// (NoEpic, the CLI's `--unfiled`) all inherit nothing.
 func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "focus box", EpicAddOpts{Repos: []string{"o/r"}})

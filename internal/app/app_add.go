@@ -171,7 +171,7 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 // inheritableEpic returns the id of the ONE active epic visible in the board
 // scope, or "" — the box a plain `add` files new work under (the epic mirror of
 // withBoardRepo's repo union: a capture during a declared focus defaults to
-// that focus, disclosed by the CLI and reversed with `set -e ”`). Exactly-one
+// that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
 // is the rule: zero actives means no focus to inherit, and two or more (a
 // multi-repo board) would make furrow GUESS which focus the capture belongs to,
 // which it never does. Pinned-but-inactive channels do not count — pinned is a

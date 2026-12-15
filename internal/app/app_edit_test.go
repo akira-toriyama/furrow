@@ -315,7 +315,7 @@ func TestSetTitle(t *testing.T) {
 // `updated`, like every other body write (t-wdm8: it used to leave the clock
 // alone because the shard's bytes never moved). The same call with the heading
 // already in step is the no-op it always was.
-func TestRetitleStampsUpdatedWhenOnlyTheHeadingMoves(t *testing.T) {
+func TestSetTitleStampsUpdatedWhenOnlyTheHeadingMoves(t *testing.T) {
 	a := newApp()
 	clk := a.Clock.(*fixedClock)
 	tk, _ := a.Add("same", AddOpts{})

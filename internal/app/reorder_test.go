@@ -7,7 +7,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-func TestReorderRelativeMidpoint(t *testing.T) {
+func TestSetRelativeMidpoint(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)))
 	ta, _ := a.Add("a", AddOpts{}) // 100
 	tb, _ := a.Add("b", AddOpts{}) // 110
@@ -35,7 +35,7 @@ func TestReorderRelativeMidpoint(t *testing.T) {
 	}
 }
 
-func TestReorderRelativeRespaceIsOneWrite(t *testing.T) {
+func TestSetRelativeRespaceIsOneWrite(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)))
 	ta, _ := a.Add("a", AddOpts{})
 	tb, _ := a.Add("b", AddOpts{})
@@ -77,7 +77,7 @@ func TestReorderRelativeRespaceIsOneWrite(t *testing.T) {
 	}
 }
 
-func TestReorderRelativeValidationLeavesBoardUntouched(t *testing.T) {
+func TestSetRelativeValidationLeavesBoardUntouched(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)))
 	ta, _ := a.Add("a", AddOpts{})
 	tb, _ := a.Add("b", AddOpts{})

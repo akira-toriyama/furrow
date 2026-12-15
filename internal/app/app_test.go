@@ -174,12 +174,12 @@ func TestAddRejectsUnknownLaneAndEmptyTitle(t *testing.T) {
 	}
 }
 
-// TestAddAndRetitleFlattenTitle pins that a title's interior newline/control
+// TestAddAndSetTitleFlattenTitle pins that a title's interior newline/control
 // characters are flattened before they reach the body's "# " heading —
 // otherwise a title like "Fix bug\n## Injected" fabricates a second heading in
 // the body markdown. Regression for the title-injection audit (glyph #61
 // Flatten class).
-func TestAddAndRetitleFlattenTitle(t *testing.T) {
+func TestAddAndSetTitleFlattenTitle(t *testing.T) {
 	a := newApp()
 	tk, err := a.Add("Fix bug\n## Injected", AddOpts{})
 	if err != nil {
