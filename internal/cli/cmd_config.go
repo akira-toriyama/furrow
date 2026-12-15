@@ -123,6 +123,7 @@ func newConfigSetCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&user, "user", false, "target the user-level config (a [[board]] entry; --board picks it) instead of the board's config.toml")
 	cmd.Flags().StringVar(&board, "board", "", "which [[board]] entry to edit (path or scope; exact, else unique substring) — requires --user")
+	hintDashText(cmd, 1, "a value starting with '-' needs a `--` separator: furrow config set -- <key> <value>")
 	return cmd
 }
 

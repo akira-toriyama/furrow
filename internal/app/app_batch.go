@@ -724,7 +724,11 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		// The lane lands HERE, before the position block: `--before/--after`
 		// resolve against the DESTINATION lane, which is what a cross-column
 		// drop means. Only the series advance waits until the end.
-		a.applyLane(idx, t, *o.Lane, now)
+		if relRef, _ := relativeRef(o); o.Priority != nil || relRef != "" {
+			a.enterLane(t, *o.Lane, now)
+		} else {
+			a.applyLane(idx, t, *o.Lane, now)
+		}
 	}
 	renumbered, err := a.applySetPosition(idx, t, o)
 	if err != nil {

@@ -749,6 +749,16 @@ func (r *Repo) HasUpstream(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// Remotes lists the repository's remote names as `git remote` prints them;
+// none for a repository that was never given one.
+func (r *Repo) Remotes(ctx context.Context) ([]string, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "remote")
+	if err != nil {
+		return nil, gitFailed("git remote: %s", firstLine(stderr))
+	}
+	return strings.Fields(out), nil
+}
+
 // AbortRebase restores the pre-rebase state (`git rebase --abort`). The local
 // sync commit survives; the working tree is never left with conflict markers —
 // a half-rebased board would make every later furrow command die in

@@ -265,7 +265,7 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
-		return nil, err
+		return nil, a.epicSubjectMiss(ref, err)
 	}
 	e, ok, err := a.Store.LoadEpic(id)
 	if err != nil {

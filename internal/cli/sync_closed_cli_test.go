@@ -122,6 +122,14 @@ func (c *closeBoards) checkout(ids ...string) string {
 	return cmd
 }
 
+// showUpstream is the command the field-wise sentence prints for id's shard:
+// the real toplevel and path, where it printed `<board>` and `<path>`.
+func (c *closeBoards) showUpstream(id string) string {
+	c.t.Helper()
+	top := strings.TrimSpace(gittest.RunGit(c.t, c.git, c.b, "rev-parse", "--show-toplevel"))
+	return "`git -C " + app.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
+}
+
 // tasks reads a clone's hot tasks straight off disk, by id.
 func (c *closeBoards) tasks(dir string) map[string]*core.Task {
 	c.t.Helper()
@@ -316,7 +324,7 @@ func TestSyncClosedConflictBesideOtherDisputedFields(t *testing.T) {
 
 	c.on(c.b)
 	mustRun(t, "set", other, "--title", "other upstream")
-	c.follow(fe.Msg, c.checkout(id), "furrow sync")
+	c.follow(fe.Msg, strings.Trim(c.showUpstream(other), "`"), c.checkout(id), "furrow sync")
 	c.wantSettled(nil)
 	tasks := c.tasks(c.b)
 	if got := tasks[other].Title; got != "other upstream" {
@@ -436,16 +444,18 @@ func TestSyncClosedConflictRestoresAnArchivedOccurrenceBeforeRemovingIt(t *testi
 // away the rule, or the reopen), so they keep the message they had, byte for
 // byte, and carry no details.occurrences.
 func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
-	want := func(t *testing.T, fe *core.Error, id string) {
+	want := func(t *testing.T, c *closeBoards, id string) {
 		t.Helper()
+		fe := c.conflict(id)
 		details, _ := fe.Details.(map[string]any)
 		fields, _ := details["fields"].(map[string][]string)
 		msg := "pull --rebase hit conflicts that no field-wise merge resolves (" + closedShard(id) + ": " +
 			strings.Join(fields[closedShard(id)], ", ") + "); the rebase was aborted and the board restored " +
 			"(your local sync commit is intact). Decide those fields: to take the other side's value, set it with " +
-			"a furrow command on this checkout (`git -C <board> show @{u}:<path>` shows it) and re-run furrow sync " +
-			"— the merge then keeps your other fields; to keep yours, the other side has to take it. Shards that " +
-			"differ in other fields merge on their own"
+			"a furrow command on this checkout (" + c.showUpstream(id) +
+			" prints it) and re-run furrow sync — the merge then keeps your other fields; to keep yours, take " +
+			"theirs that way, then set yours again and sync once more. Shards that differ in other fields merge " +
+			"on their own"
 		if fe.Msg != msg {
 			t.Errorf("message changed:\n got %s\nwant %s", fe.Msg, msg)
 		}
@@ -466,7 +476,7 @@ func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
 		mustRun(t, "sync")
 		c.on(c.b)
 		mustRun(t, "set", id, "--repeat", "daily")
-		want(t, c.conflict(id), id)
+		want(t, c, id)
 	})
 
 	t.Run("upstream closed it again, this checkout reopened it", func(t *testing.T) {
@@ -484,6 +494,6 @@ func TestSyncClosedConflictOutsideADoubleCloseKeepsItsMessage(t *testing.T) {
 		mustRun(t, "sync")
 		c.on(c.b)
 		mustRun(t, "move", id, "inbox")
-		want(t, c.conflict(id), id)
+		want(t, c, id)
 	})
 }

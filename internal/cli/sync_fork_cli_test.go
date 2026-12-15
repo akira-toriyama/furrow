@@ -185,8 +185,8 @@ func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
 		t.Errorf("details.fields = %v, want the title the two sides dispute on %s", details["fields"], id)
 	}
 	if want := "Decide " + closedShard(id) + ": title first: to take the other side's value, set it with a furrow " +
-		"command on this checkout (`git -C <board> show @{u}:<path>` shows it); to keep yours, the other side has " +
-		"to take it. Settle " + id + " on upstream's side. In this order: (1) "; !strings.Contains(fe.Msg, want) {
+		"command on this checkout (" + c.showUpstream(id) + " prints it); to keep yours, take theirs now and set " +
+		"yours again after the sync. Settle " + id + " on upstream's side. In this order: (1) "; !strings.Contains(fe.Msg, want) {
 		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
 	}
 	if strings.Contains(fe.Msg, "checkout @{u}") {
@@ -195,7 +195,7 @@ func TestSyncForkStopNamesEveryFieldTheForkedTaskDisputes(t *testing.T) {
 
 	c.on(c.b)
 	mustRun(t, "set", id, "--title", "plants upstream")
-	c.follow(fe.Msg, "furrow rm "+mine+" --yes", "furrow sync")
+	c.follow(fe.Msg, strings.Trim(c.showUpstream(id), "`"), "furrow rm "+mine+" --yes", "furrow sync")
 	c.wantSettled([]string{theirs}, mine)
 	if got := c.tasks(c.b)[id].Title; got != "plants upstream" {
 		t.Errorf("the title = %q, want the value both sides now agree on", got)

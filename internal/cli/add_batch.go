@@ -119,6 +119,27 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 	if err != nil {
 		return err
 	}
+	// A line's own estimate is noted under its line; the flags' — the same
+	// pointer on every line that names none — once, as the flag form's is.
+	flagNoted := map[string]bool{}
+	for i := range created {
+		for _, c := range []struct {
+			field               string
+			asked, flag, stored *int
+		}{
+			{"value", specs[i].Value, shared.Value, created[i].Value},
+			{"effort", specs[i].Effort, shared.Effort, created[i].Effort},
+		} {
+			where := fmt.Sprintf("--batch line %d: ", specs[i].Line)
+			if c.asked == c.flag {
+				if flagNoted[c.field] {
+					continue
+				}
+				flagNoted[c.field], where = true, ""
+			}
+			warnClampAt(where, c.field, c.asked, c.stored)
+		}
+	}
 	drafted := len(created) > 0 && len(created[0].Repos) == 0
 	warnShadowedDraft(a, shared.Draft, drafted)
 	// Only the lines that named no epic of their own inherited the active one;

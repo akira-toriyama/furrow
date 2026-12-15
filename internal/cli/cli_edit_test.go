@@ -86,6 +86,126 @@ func TestCLIAddDashTitleHint(t *testing.T) {
 	}
 }
 
+// The `--` hint is advice about a TEXT that starts with '-', so it is printed
+// only when the token pflag refused is that text: it sits in the text's slot
+// and either holds whitespace or ends the command line. A mistyped flag gets
+// the bare unknown-flag error every other command gives — `add "Write tests"
+// --lable x` carried the hint, and `add -- "Write tests" --lable x` files a
+// task titled "Write tests --lable x". `note`, `epic add`, the two searches
+// and `config set` take a text the same way and answer the same way.
+func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "target")
+	const sep = "needs a `--` separator"
+	for _, c := range []struct {
+		args []string
+		hint string // "" = the bare unknown-flag error
+	}{
+		// A flag typo, with the title before it, after it, or both.
+		{[]string{"add", "Write tests", "--lable", "x"}, ""},
+		{[]string{"add", "Write tests", "-s", "ready"}, ""},
+		{[]string{"add", "-x", "title"}, ""},
+		{[]string{"add", "--lable", "x", "title"}, ""},
+		// --stdin and --batch bring the titles: no flag error is one beside them.
+		{[]string{"add", "--stdin", "--jsno"}, ""},
+		{[]string{"add", "--batch", "-", "--jsno"}, ""},
+		// The title itself.
+		{[]string{"add", "-x is broken"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "- bullet", "--lane", "ready"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "--bogus-title"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "-webkit"}, "furrow add -- \"<title>\""},
+
+		{[]string{"note", id, "x", "--prepnd"}, ""},
+		{[]string{"note", id, "--prepnd", "x"}, ""},
+		{[]string{"note", id, "- did X"}, "furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -"},
+		{[]string{"note", id, "- one\n- two"}, "furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -"},
+		{[]string{"note", id, "-- separator"}, "furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -"},
+		{[]string{"note", id, "-fixed"}, "furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -"},
+
+		{[]string{"epic", "add", "E", "--gaol", "x"}, ""},
+		{[]string{"epic", "add", "- dash epic"}, "furrow epic add -- \"<title>\""},
+		{[]string{"search", "--regx", "foo"}, ""},
+		{[]string{"search", "-foo bar"}, "furrow search -- \"<term>\""},
+		{[]string{"epic", "search", "- x"}, "furrow epic search -- \"<term>\""},
+		{[]string{"config", "set", "priority.step", "5", "--usr"}, ""},
+		{[]string{"config", "set", "priority.step", "-5"}, "furrow config set -- <key> <value>"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "unknown ") {
+			t.Errorf("%q = %+v; want the unknown-flag refusal, validation exit 2", c.args, fe)
+			continue
+		}
+		switch hinted := strings.Contains(fe.Msg, sep); {
+		case c.hint == "" && hinted:
+			t.Errorf("%q is a mistyped flag, and the message sends its caller to `--`: %s", c.args, fe.Msg)
+		case c.hint != "" && !strings.HasSuffix(fe.Msg, c.hint):
+			t.Errorf("%q: the text starts with '-', and the message does not end with %q: %s", c.args, c.hint, fe.Msg)
+		}
+	}
+	// The two spellings the note's message names both write the bullet.
+	mustRun(t, "note", id, "--", "- did X")
+	if _, _, code := runSplitIn(t, "- did Y\n", "note", id, "-"); code != 0 {
+		t.Fatalf("note <id> - (stdin) exit %d", code)
+	}
+	if body := mustRun(t, "show", id); !strings.Contains(body, "- did X") || !strings.Contains(body, "- did Y") {
+		t.Errorf("the body lacks the two notes:\n%s", body)
+	}
+}
+
+// bite-exempt: pins the half of the rule above that did not change. A flag's
+// VALUE may start with '-': pflag takes the next argument whole, so none of
+// these needs a `--`.
+func TestCLIFlagValuesMayStartWithADash(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "target", "--body", "- first", "--check", "- seeded")
+	epic := addEpic(t, "an epic", "--goal", "- goal", "--body", "- body")
+	for _, args := range [][]string{
+		{"edit", id, "--body", "- replaced"},
+		{"check", id, "--add", "- appended"},
+		{"check", id, "0", "--reword", "- reworded"},
+		{"set", id, "--title", "- retitled"},
+		{"move", id, "ready", "--note", "- why"},
+		{"done", id, "--note", "- closed"},
+		{"epic", "set", epic, "--title", "- epic", "--goal", "- new goal"},
+	} {
+		if _, stderr, code := runSplit(t, args...); code != 0 {
+			t.Errorf("%q exit %d: %s", args, code, stderr)
+		}
+	}
+}
+
+// `check <id> <n> --off` unchecks, and its line said `checked`: the one mode
+// whose human line named the opposite of what it did. Each mode names itself.
+func TestCLICheckLineNamesWhatItDid(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "steps", "--check", "one")
+	for _, c := range []struct {
+		args []string
+		verb string
+	}{
+		{[]string{"check", id, "0"}, "checked"},
+		{[]string{"check", id, "0", "--off"}, "unchecked"},
+		{[]string{"check", id, "--add", "two"}, "checklist+"},
+		{[]string{"check", id, "1", "--reword", "TWO"}, "checklist~"},
+		{[]string{"check", id, "1", "--rm"}, "checklist-"},
+	} {
+		if out := mustRun(t, c.args...); !strings.HasPrefix(out, c.verb+" "+id) {
+			t.Errorf("%q printed %q, want it to open %q", c.args, out, c.verb+" "+id)
+		}
+	}
+	var env struct {
+		After struct {
+			Checklist []struct {
+				Done bool `json:"done"`
+			} `json:"checklist"`
+		} `json:"after"`
+	}
+	mustRun(t, "check", id, "0")
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "check", id, "0", "--off")), &env); err != nil || len(env.After.Checklist) != 1 || env.After.Checklist[0].Done {
+		t.Errorf("--json after --off = %+v (%v), want the item not done", env, err)
+	}
+}
+
 // TestCLIChecklistModes pins t-abj3 (c-extra): `add --check` seeds items, and
 // `check --reword`/`--rm` edit them by index.
 func TestCLIChecklistModes(t *testing.T) {

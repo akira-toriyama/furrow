@@ -144,7 +144,7 @@ func (s *Store) load() (*core.Index, error) {
 		}
 		t, err := core.UnmarshalTask(b)
 		if err != nil {
-			return nil, err
+			return nil, shardErr("tasks", e.Name(), err)
 		}
 		tasks = append(tasks, *t)
 		// Remember the shard as read, under its FILENAME: Save deletes and
@@ -473,7 +473,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 	}
 	e, err := core.UnmarshalEpic(b)
 	if err != nil {
-		return nil, false, err
+		return nil, false, shardErr("epics", id+".json", err)
 	}
 	return e, true, nil
 }
@@ -503,7 +503,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 		}
 		ep, err := core.UnmarshalEpic(b)
 		if err != nil {
-			return nil, err
+			return nil, shardErr("epics", e.Name(), err)
 		}
 		epics = append(epics, *ep)
 	}
@@ -641,14 +641,8 @@ func staleShards(dir, kind string, canon func(stem string, b []byte) (name strin
 		}
 		name, data, err := canon(strings.TrimSuffix(e.Name(), ".json"), b)
 		if err != nil {
-			// Name the file, store-relative as lint does (core.EpicPath): the
-			// caller refuses a flag day on this, and which store it is only
-			// the caller knows.
-			where := kind + "/" + e.Name()
-			if ce := core.AsError(err); ce != nil {
-				return nil, ce.WithPrefixf("%s: ", where)
-			}
-			return nil, core.Internalf(kind, "%s: %v", where, err)
+			// The caller refuses a flag day on this.
+			return nil, shardErr(kind, e.Name(), err)
 		}
 		if name != "" && !bytes.Equal(b, data) {
 			stale = append(stale, name)
@@ -656,6 +650,25 @@ func staleShards(dir, kind string, canon func(stem string, b []byte) (name strin
 	}
 	sort.Strings(stale)
 	return stale, nil
+}
+
+// shardErr says WHICH shard a failure is about: core's decoders see bytes, not
+// files, and their error alone names none — on a board of hundreds, a shard
+// git left conflict markers in could only be found by bisecting. The message
+// leads with the file, store-relative as lint spells it (core.TaskPath,
+// core.EpicPath); which store that is only the caller knows, so the archive's
+// reader completes it. The subject is the file's stem, the id the shard is
+// filed under.
+func shardErr(dir, file string, err error) error {
+	where := dir + "/" + file
+	ce := core.AsError(err)
+	if ce == nil {
+		return core.Internalf(strings.TrimSuffix(file, ".json"), "%s: %v", where, err)
+	}
+	ce = ce.WithPrefixf("%s: ", where)
+	ce.Subject = strings.TrimSuffix(file, ".json")
+	ce.Msg += " — repair that file, or restore it from git"
+	return ce
 }
 
 // NextEpicID returns a fresh random epic id: the configured epic prefix plus a

@@ -95,6 +95,9 @@ var lockFreeReads = map[string]bool{"epic ls": true, "epic show": true, "epic se
 var (
 	runningCmd  *cobra.Command
 	runningArgs []string
+	// commandLine is the argument list the root parses. cobra hands a
+	// flag-error hook the error and the command, never the arguments.
+	commandLine []string
 	boardUnlock func()
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
@@ -163,6 +166,7 @@ func Execute() int {
 	defer stop()
 
 	root := newRootCmd()
+	commandLine = os.Args[1:]
 	err := root.ExecuteContext(ctx)
 	// After everything that reads or writes the board: the post-run hook on
 	// success, classifyFailure's notes on failure.

@@ -120,6 +120,7 @@ func newEpicAddCmd() *cobra.Command {
 	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo this epic spans (owner/repo, or a unique short name; repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dues are derived from")
+	hintDashText(cmd, 0, "a title starting with '-' needs a `--` separator: furrow epic add -- \"<title>\"")
 	return cmd
 }
 
@@ -404,6 +405,7 @@ func newEpicSearchCmd() *cobra.Command {
 	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"), want("epics"))
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
+	hintDashText(cmd, 0, "a term starting with '-' needs a `--` separator: furrow epic search -- \"<term>\"")
 	return cmd
 }
 

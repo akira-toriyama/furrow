@@ -648,7 +648,7 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 	}
 	arcEpics, err := arc.LoadEpics()
 	if err != nil {
-		return nil, err
+		return nil, inArchive(err)
 	}
 	plan, err := planAssets(arc, leaving, remainingIDs(arcIdx, arcEpics, leaving))
 	if err != nil {

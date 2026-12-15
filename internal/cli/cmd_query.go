@@ -952,6 +952,7 @@ func newSearchCmd() *cobra.Command {
 	addQueryFlag(cmd, &queryStr)
 	cmd.Flags().BoolVar(&regex, "regex", false, usageRegex)
 	cmd.Flags().BoolVar(&allMatches, "all-matches", false, usageAllMatches)
+	hintDashText(cmd, 0, "a term starting with '-' needs a `--` separator: furrow search -- \"<term>\"")
 	return cmd
 }
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 func newAddCmd() *cobra.Command {
@@ -238,12 +240,11 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "seed an unchecked checklist item (repeatable; text verbatim)")
 	cmd.Flags().BoolVar(&stdin, "stdin", false, "read one task title per line from stdin; create all in one write")
 	cmd.Flags().StringVar(&batch, "batch", "", "read NDJSON (one task object per line; '-' = stdin) with per-task fields and batch-local keys for deps and [[links]]; create all in one write")
-	// A title that begins with '-' (e.g. `add --ndjson-ish title`) is parsed as a
-	// flag → "unknown flag". Steer the caller to the `--` separator instead of a
-	// bare cobra usage error, so an agent recovers without guessing.
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if msg := err.Error(); strings.HasPrefix(msg, "unknown flag") || strings.HasPrefix(msg, "unknown shorthand flag") {
-			return core.Validationf("", "%s — a title starting with '-' needs a `--` separator: furrow add -- \"<title>\"", msg)
+		// --stdin and --batch bring the titles themselves, so beside them an
+		// unknown flag is never one.
+		if !stdin && batch == "" && isDashText(c, err, 0) {
+			return dashTextErr(err, "a title starting with '-' needs a `--` separator: furrow add -- \"<title>\"")
 		}
 		return err
 	})
@@ -279,6 +280,9 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	if err != nil {
 		return err
 	}
+	// Every line carries the flags' estimate, so one task answers for all.
+	warnClamp("value", opts.Value, created[0].Value)
+	warnClamp("effort", opts.Effort, created[0].Effort)
 	drafted := len(created) > 0 && len(created[0].Repos) == 0
 	warnShadowedDraft(a, opts.Draft, drafted)
 	noteInheritedEpic(cmd, created)
@@ -546,4 +550,46 @@ func firstNonEmpty(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// isDashText reports whether a flag-parse error is the one a positional TEXT
+// starting with '-' produces — pflag reads `furrow add "- x"`'s title as a
+// flag group — and not a mistyped flag. `at` is how many positionals precede
+// the text (0 for `add <title>`, 1 for `note <id> <text>`).
+//
+// The offending token must sit in the text's slot, and it must be unable to
+// be a flag beside a text: it holds whitespace, which no flag name does, or
+// it is the last argument, so the command line has no other text. A typo
+// with the text after it (`add --lable x "title"`) is therefore not one, and
+// a caller told to add `--` would file the typo as the text.
+func isDashText(c *cobra.Command, err error, at int) bool {
+	var unknown *pflag.NotExistError
+	if !errors.As(err, &unknown) || len(c.Flags().Args()) != at || len(commandLine) == 0 {
+		return false
+	}
+	last := commandLine[len(commandLine)-1]
+	if group := unknown.GetSpecifiedShortnames(); group != "" {
+		// A shorthand group is reported from its first unknown letter on.
+		return strings.ContainsAny(group, " \t\n") ||
+			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group))
+	}
+	name := unknown.GetSpecifiedName()
+	return strings.ContainsAny(name, " \t\n") || last == "--"+name
+}
+
+// dashTextErr is the refusal isDashText's case gets: pflag's own sentence,
+// then the spelling that passes the text.
+func dashTextErr(err error, advice string) error {
+	return core.Validationf("", "%s — %s", err.Error(), advice)
+}
+
+// hintDashText gives a command whose positional `at` is free text the
+// isDashText refusal; every other flag error stays the bare usage error.
+func hintDashText(cmd *cobra.Command, at int, advice string) {
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if isDashText(c, err, at) {
+			return dashTextErr(err, advice)
+		}
+		return err
+	})
 }

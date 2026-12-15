@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/akira-toriyama/furrow/v10/internal/store/fsstore"
@@ -72,7 +74,10 @@ func (a *App) archiveLoad() (*fsstore.Store, *core.Index, error) {
 // message says "board is schema vN" for either store, and an archive that fell
 // behind a current board read as the whole board being refused (t-rns9).
 // `furrow upgrade` raises both, so the remedy the message names is right as
-// it stands. Any other error is returned as it is.
+// it stands. A shard that does not parse — the load's one validation error —
+// arrives under its store-relative path (`tasks/<id>.json: …`), which names a
+// file of the hot store until `archive/` leads it. Any other error is
+// returned as it is.
 func inArchive(err error) error {
 	ce := core.AsError(err)
 	if ce == nil {
@@ -81,6 +86,8 @@ func inArchive(err error) error {
 	switch ce.Kind {
 	case core.KindSchemaUpgradeRequired, core.KindSchemaTooOld, core.KindSchemaTooNew:
 		return ce.WithPrefixf("archive store: ")
+	case core.KindValidation:
+		return ce.WithPrefixf("archive/")
 	}
 	return err
 }
@@ -160,7 +167,8 @@ func (a *App) ShowArchived(id string, withBody bool) (ShowItem, error) {
 		return ShowItem{}, err
 	}
 	if len(items) == 0 {
-		if epic, rerr := a.RefTargetsEpic(id); rerr == nil && epic {
+		// Not RefTargetsEpic: a ref several epics match is not "an epic".
+		if epic, miss, rerr := a.routeRef(id); rerr == nil && (epic || miss != nil && a.isEpicIDShape(id)) {
 			return ShowItem{}, core.Validationf(id, "%s is an epic — --archived reads the task archive, and epics are never archived (drop the flag to read it)", id)
 		}
 		// The mirror of the plain read's archive hint: a live task is a
@@ -221,9 +229,15 @@ func (a *App) fillHandedOnTo(items []ShowItem, archive *seriesPool) {
 // is actually ARCHIVED: a retired task is a different situation from a typo,
 // and until t-yszb every mutator returned the bare miss while only `show` knew
 // to mention the archive. Best-effort probe (ArchivedContains' contract): no
-// archive, no enrichment — never a different error.
+// archive, no enrichment — never a different error. An id that is an EPIC's
+// is a third situation (otherKind), and the miss names the commands that take
+// it.
 func (a *App) notFoundTask(id string) *core.Error {
 	e := core.NotFound(id)
+	if len(a.otherKind([]string{id}, true)) > 0 {
+		e.Msg += " (it is an epic — use `furrow epic set|done|…`)"
+		return e
+	}
 	if arch := a.ArchivedContains([]string{id}); len(arch) > 0 {
 		e.Msg += fmt.Sprintf(" (it is archived — restore it with `furrow unarchive %s`, or read it with `furrow show %s --archived`)", id, id)
 		e.Details = map[string]any{"archived": arch}
@@ -243,7 +257,50 @@ func (a *App) batchMissingErr(missing []string, total int, verb string) *core.Er
 		details["archived"] = arch
 		msg += fmt.Sprintf(" (%d archived — restore with `furrow unarchive`, or read with `furrow show --archived`)", len(arch))
 	}
+	if epics := a.otherKind(missing, true); len(epics) > 0 {
+		is := "is an epic"
+		if len(epics) > 1 {
+			is = "are epics"
+		}
+		msg += fmt.Sprintf(" (%s %s — use `furrow epic set|done|…`)", strings.Join(epics, ", "), is)
+	}
 	return &core.Error{Code: core.CodeNotFound, Kind: core.KindNotFound, Msg: msg, Details: details}
+}
+
+// otherKind returns the ids that exist as the OTHER entity than the one a
+// lookup wanted: an epic's id handed to a task command (wantTask), a task's
+// handed to an epic command. Such an id is real, so "not found" alone reads
+// as a typo. The shard filenames answer, never a read of the id as a path,
+// and best effort as ArchivedContains is: a listing that fails names nothing.
+func (a *App) otherKind(ids []string, wantTask bool) []string {
+	list := a.Store.ListTaskIDs
+	if wantTask {
+		list = a.Store.ListEpicIDs
+	}
+	have, err := list()
+	if err != nil {
+		return nil
+	}
+	var other []string
+	for _, id := range ids {
+		if slices.Contains(have, id) {
+			other = append(other, id)
+		}
+	}
+	return other
+}
+
+// epicSubjectMiss completes the epic resolver's miss on an epic COMMAND's own
+// operand that is a task's id, notFoundTask's twin. Only there: a `-e <ref>`
+// names the epic of a task write, where the task commands are no remedy.
+func (a *App) epicSubjectMiss(ref string, err error) error {
+	ce := core.AsError(err)
+	if ce == nil || ce.Kind != core.KindEpicNotFound || len(a.otherKind([]string{ref}, false)) == 0 {
+		return err
+	}
+	c := *ce
+	c.Msg += " (it is a task — use `furrow set|done|…`)"
+	return &c
 }
 
 // archiveIndex loads the archive store's index, best-effort: a non-file-backed

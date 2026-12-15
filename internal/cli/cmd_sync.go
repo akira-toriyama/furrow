@@ -175,10 +175,10 @@ func newSyncCmd() *cobra.Command {
 			"decision and, per shard refused over a field, those fields (details.fields):\n" +
 			"to take the other side's value, set it on this checkout with a furrow command\n" +
 			"(`git show @{u}:<path>` in the board shows it) and re-run — the merge then\n" +
-			"keeps your other fields; to keep yours, the other side has to take it. The\n" +
-			"one exception is a task BOTH sides closed: no command sets `closed`, so it is\n" +
-			"settled on upstream's side, and the message prints the steps with the real\n" +
-			"path and ids, runnable as they stand:\n" +
+			"keeps your other fields; to keep yours, take theirs that way, then set yours\n" +
+			"again and sync once more. The one exception is a task BOTH sides closed: no\n" +
+			"command sets `closed`, so it is settled on upstream's side, and the message\n" +
+			"prints the steps with the real path and ids, runnable as they stand:\n" +
 			"`git -C <board> checkout @{u} -- <path>` — the WHOLE shard, so the message\n" +
 			"names the fields you changed on the task that go back to upstream's values;\n" +
 			"printed only when the two closes differ (two in one second agree) —\n" +

@@ -62,6 +62,20 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 // undefined order.
 func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Time) {
 	was := t.Lane
+	a.enterLane(t, lane, now)
+	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
+		from := t.Priority
+		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
+	}
+}
+
+// enterLane is applyLane without the priority: the lane and the closed stamp
+// alone, for a write that positions the task itself (`set --lane` beside -p,
+// --before or --after), where a tail placement would be overwritten and its
+// note would describe a position the task never took.
+func (a *App) enterLane(t *core.Task, lane string, now time.Time) {
+	was := t.Lane
 	t.Lane = lane
 	switch {
 	case lane == a.Cfg.DoneLane && t.Closed == nil:
@@ -72,11 +86,6 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 		t.Closed = &closed
 	case lane != a.Cfg.DoneLane && was == a.Cfg.DoneLane:
 		t.Closed = nil
-	}
-	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
-		from := t.Priority
-		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
-		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
 }
 

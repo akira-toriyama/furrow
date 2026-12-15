@@ -67,6 +67,13 @@ func envelope(before, after any, changed []string, extra map[string]any) map[str
 // explicit CLI arg deserves a signal — clamp-don't-reject is a config-file
 // policy, not for a typed command argument (t-abj3). stdout stays pure.
 func warnClamp(field string, requested, stored *int) {
+	warnClampAt("", field, requested, stored)
+}
+
+// warnClampAt is warnClamp for an estimate that came from a bulk input: where
+// leads the note with the coordinate the caller finds it by ("--batch line 3:
+// "), as that input's own errors do.
+func warnClampAt(where, field string, requested, stored *int) {
 	if requested == nil || (*requested >= core.EstimateMin && *requested <= core.EstimateMax) {
 		return
 	}
@@ -74,7 +81,7 @@ func warnClamp(field string, requested, stored *int) {
 	if stored != nil {
 		s = *stored
 	}
-	fmt.Fprintf(errOut, "note: %s %d clamped to %d (valid range %d..%d)\n", field, *requested, s, core.EstimateMin, core.EstimateMax)
+	fmt.Fprintf(errOut, "note: %s%s %d clamped to %d (valid range %d..%d)\n", where, field, *requested, s, core.EstimateMin, core.EstimateMax)
 }
 
 // clampedView is one entry of a mutation's `clamped` array: the field whose

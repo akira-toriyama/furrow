@@ -35,6 +35,7 @@ func execCLI(t *testing.T, stdin string, args ...string) (fe *core.Error, stdout
 
 	root := newRootCmd()
 	root.SetArgs(args)
+	commandLine = args // as Execute records os.Args
 	root.SetOut(&outBuf)
 	root.SetErr(&errBuf)
 	root.SetIn(strings.NewReader(stdin))

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +111,117 @@ func TestEpicAddRedirectResolvesEitherOrder(t *testing.T) {
 		}
 		if len(args) == 2 && len(fe.Candidates) != 0 {
 			t.Errorf("epic add %v must not propose a call for an id that does not exist: %v", args, fe.Candidates)
+		}
+	}
+}
+
+// `note` and `edit` take either entity, and answered a ref several epics match
+// as a task miss — not-found exit 1, "task not found", no candidates — where
+// `show` answers epic-ambiguous exit 2 with them. The three read a ref one
+// way (app.routeRef).
+func TestNoteAndEditAnswerAnAmbiguousEpicRefAsShowDoes(t *testing.T) {
+	boxOne, boxTwo, _ := epicRefBoard(t)
+	for _, ref := range []string{"epic", "e-"} { // a shared title word, a shared id prefix
+		for _, args := range [][]string{
+			{"show", ref},
+			{"note", ref, "x"},
+			{"edit", ref, "--body", "x"},
+			{"edit", ref},
+		} {
+			fe, _ := runErr(t, args...)
+			if fe == nil || fe.Kind != core.KindEpicAmbiguous || fe.Code != core.CodeValidation || !slices.Equal(fe.Candidates, []string{boxOne, boxTwo}) && !slices.Equal(fe.Candidates, []string{boxTwo, boxOne}) {
+				t.Errorf("%q = %+v; want epic-ambiguous exit 2 with both epics as candidates", args, fe)
+			}
+		}
+	}
+	// An empty note is still refused before any lookup, whatever the ref.
+	if fe, _ := runErr(t, "note", "epic", " "); fe == nil || fe.Kind != core.KindValidation {
+		t.Errorf("note <ambiguous> <blank> = %+v; want the empty-note refusal", fe)
+	}
+	// And the sides the prefix suggests are where they were.
+	if fe, _ := runErr(t, "note", "e-nope0", "x"); fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation {
+		t.Errorf("note e-nope0 = %+v; want epic-not-found exit 2", fe)
+	}
+	if fe, _ := runErr(t, "note", "t-nope0", "x"); fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound {
+		t.Errorf("note t-nope0 = %+v; want not-found exit 1", fe)
+	}
+}
+
+// An id that was not found but IS the other entity's is not a typo: a task
+// command handed an epic's id says so and names the epic commands, an epic
+// command handed a task's id the task commands. Kind and exit stay the
+// miss's own, and an id that exists nowhere gets no such clause.
+func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
+	boxOne, boxTwo, task := epicRefBoard(t)
+	t.Setenv("FURROW_AS", "tester")
+	const epicHint, taskHint = " — use `furrow epic set|done|…`)", " (it is a task — use `furrow set|done|…`)"
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"set", boxOne, "--add-label", "q"},
+		{"check", boxOne, "0"},
+		{"attach", boxOne, file},
+		{"claim", boxOne},
+		{"release", boxOne},
+		{"archive", boxOne, "--yes"},
+	} {
+		fe, _ := runErr(t, args...)
+		if want := "task not found: " + boxOne + " (it is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
+			t.Errorf("%q = %+v; want not-found exit 1 saying %q", args, fe, want)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		verb string
+	}{
+		{[]string{"done", boxOne}, "moved"},
+		{[]string{"move", boxOne, "ready"}, "moved"},
+		{[]string{"rm", boxOne, "--yes"}, "removed"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if want := "1 of 1 ids not found — nothing was " + c.verb + " (" + boxOne + " is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
+			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, want)
+		}
+	}
+	both := []string{boxOne, boxTwo}
+	slices.Sort(both)
+	fe, _ := runErr(t, "done", both[0], "t-nope0", both[1])
+	if want := "3 of 3 ids not found — nothing was moved (" + both[0] + ", " + both[1] + " are epics" + epicHint; fe == nil || fe.Msg != want {
+		t.Errorf("done <epic> <miss> <epic> = %+v; want %q", fe, want)
+	}
+
+	for _, args := range [][]string{
+		{"epic", "show", task},
+		{"epic", "set", task, "--title", "x"},
+		{"epic", "activate", task},
+		{"epic", "deactivate", task},
+		{"epic", "done", task},
+		{"epic", "done", task, "--activate", boxOne},
+		{"epic", "reopen", task},
+		{"epic", "rm", task},
+	} {
+		fe, _ := runErr(t, args...)
+		if want := "unknown epic \"" + task + "\"" + taskHint; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want || len(fe.Candidates) != 2 {
+			t.Errorf("%q = %+v; want epic-not-found exit 2 with its candidates, saying %q", args, fe, want)
+		}
+	}
+
+	// A plain miss on either side, and a `-e` that names a task (the task
+	// commands are no remedy for filing under an epic), keep their message.
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"set", "t-nope0", "--add-label", "q"}, "task not found: t-nope0"},
+		{[]string{"set", "e-nope0", "--add-label", "q"}, "task not found: e-nope0"},
+		{[]string{"epic", "show", "t-nope0"}, "unknown epic \"t-nope0\""},
+		{[]string{"add", "x", "-e", task}, "unknown epic \"" + task + "\""},
+	} {
+		if fe, _ := runErr(t, c.args...); fe == nil || fe.Msg != c.want {
+			t.Errorf("%q = %+v; want the plain miss %q", c.args, fe, c.want)
 		}
 	}
 }

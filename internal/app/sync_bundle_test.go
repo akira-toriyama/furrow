@@ -70,6 +70,20 @@ func TestSyncRefusesABranchWithoutUpstreamBeforeCommitting(t *testing.T) {
 	if !strings.Contains(fe.Msg, "push -u") {
 		t.Errorf("the message must name the remedy: %s", fe.Msg)
 	}
+	// This repository has no remote, so the push alone is not the remedy.
+	top := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--show-toplevel"))
+	if want := "give this repository a remote, which it does not have (`git -C " + top + " remote add origin <url>`), then track a remote branch (`git -C " + top + " push -u origin main`)"; !strings.Contains(fe.Msg, want) {
+		t.Errorf("message lacks %q:\n%s", want, fe.Msg)
+	}
+
+	// With a remote under another name the push names that one: `origin`
+	// would be git's "does not appear to be a git repository".
+	gittest.RunGit(t, git, dir, "remote", "add", "hub", t.TempDir())
+	_, err = a.Sync(context.Background(), SyncOpts{})
+	fe = core.AsError(err)
+	if want := "To share this board, track a remote branch (`git -C " + top + " push -u hub main`)"; fe == nil || !strings.Contains(fe.Msg, want) {
+		t.Errorf("message lacks %q:\n%v", want, err)
+	}
 }
 
 // The README's first minute — `git init`, `furrow init`, `furrow add`, `furrow
@@ -85,13 +99,14 @@ func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
 	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
 
 	for _, c := range []struct {
-		name  string
-		setup func(dir string)
+		name     string
+		noRemote bool
+		setup    func(dir string)
 	}{
-		{"git init, no remote", func(dir string) {
+		{"git init, no remote", true, func(dir string) {
 			gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
 		}},
-		{"a clone of an empty remote", func(dir string) {
+		{"a clone of an empty remote", false, func(dir string) {
 			gittest.RunGit(t, git, filepath.Dir(dir), "clone", "-q", origin, dir)
 		}},
 	} {
@@ -120,9 +135,15 @@ func TestSyncOnARepoWithNoCommitsNamesTheFirstCommit(t *testing.T) {
 			t.Errorf("%s: progress = %+v; want nothing committed", c.name, p)
 		}
 		top := strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "--show-toplevel"))
+		// `push -u origin` fails on a repository with no remote: the advice
+		// starts with the command that adds one.
+		addRemote := ""
+		if c.noRemote {
+			addRemote = "give this repository a remote, which it does not have (`git -C " + top + " remote add origin <url>`), then "
+		}
 		want := "branch main in " + top + " has no commits yet — nothing to pull from or push to, so nothing was committed. " +
 			"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, " +
-			"make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
+			addRemote + "make the first commit and track a remote branch (`git -C " + top + " commit --allow-empty -m 'first commit'`, then `git -C " + top + " push -u origin main`), " +
 			"then re-run furrow sync"
 		if fe.Msg != want {
 			t.Errorf("%s: message =\n%s\nwant\n%s", c.name, fe.Msg, want)

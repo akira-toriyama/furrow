@@ -323,7 +323,7 @@ func (a *App) EpicShow(ref string) (*EpicDetail, error) {
 	}
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, err
+		return nil, a.epicSubjectMiss(ref, err)
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -933,7 +933,7 @@ func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDe
 	}
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, a.epicSubjectMiss(ref, err)
 	}
 	target := findEpic(epics, id)
 	if target == nil {
@@ -1164,29 +1164,17 @@ func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epi
 //
 // So: a ref that names a real task is a task, always; else a ref the epic store
 // RESOLVES (exact id → unique id prefix → unique title substring, the contract
-// every other epic reference follows) is that epic; else the shape decides — and
-// only to pick whose ERROR the caller gets (an unknown `e-` id deserves the
-// epic resolver's exit 2 + candidates, an unknown task id the task path's exit
-// 1), never where a write lands. It therefore returns an error only when the
-// store cannot be read: an unresolvable ref is a routing answer, not a failure,
-// which is what keeps the write paths' own validation order intact (an empty
-// note is still exit 2 before any lookup).
+// every other epic reference follows) is that epic; else the epic resolver's
+// verdict decides (routeRef) — and only to pick whose ERROR the caller gets (a
+// ref several epics match, or an unknown `e-` id, deserves the epic resolver's
+// exit 2 + candidates, an unknown task id the task path's exit 1), never where
+// a write lands. It therefore returns an error only when the store cannot be
+// read: an unresolvable ref is a routing answer, not a failure, which is what
+// keeps the write paths' own validation order intact (an empty note is still
+// exit 2 before any lookup).
 func (a *App) RefTargetsEpic(ref string) (bool, error) {
-	idx, err := a.load()
-	if err != nil {
-		return false, err
-	}
-	if idx.Has(ref) {
-		return false, nil
-	}
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return false, err
-	}
-	if _, err := a.resolveEpicIn(ref, epics); err == nil {
-		return true, nil
-	}
-	return a.isEpicIDShape(ref), nil
+	epic, miss, err := a.routeRef(ref)
+	return epic || miss != nil, err
 }
 
 // EpicRefMiss is the epic resolution's own verdict on a ref `show` could not
@@ -1197,28 +1185,36 @@ func (a *App) RefTargetsEpic(ref string) (bool, error) {
 // reader of the kind). nil for a ref that is a task, resolves to an epic (which
 // the batch read handles itself), or reads as neither.
 func (a *App) EpicRefMiss(ref string) (*core.Error, error) {
+	_, miss, err := a.routeRef(ref)
+	return miss, err
+}
+
+// routeRef is the one reading of a ref that may name either entity, shared by
+// the read (`show`) and the writes (`note`, `edit`) so they cannot answer the
+// same ref with different kinds. epic is true for a ref that names no task
+// and resolves to one epic. miss is the epic resolver's error for a ref that
+// reads as an epic and names none: several epics match it, or it is shaped
+// like an epic id. A task, and a ref that reads as neither, have both zero.
+func (a *App) routeRef(ref string) (epic bool, miss *core.Error, err error) {
 	idx, err := a.load()
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	if idx.Has(ref) {
-		return nil, nil
+		return false, nil, nil
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	_, rerr := a.resolveEpicIn(ref, epics)
-	ce := core.AsError(rerr)
-	switch {
-	case rerr == nil:
-		return nil, nil // an epic ShowBatch reads itself — never a miss here
-	case ce != nil && ce.Kind == core.KindEpicAmbiguous:
-		return ce, nil
-	case ce != nil && a.isEpicIDShape(ref):
-		return ce, nil
+	if rerr == nil {
+		return true, nil, nil
 	}
-	return nil, nil
+	if ce := core.AsError(rerr); ce != nil && (ce.Kind == core.KindEpicAmbiguous || a.isEpicIDShape(ref)) {
+		return false, ce, nil
+	}
+	return false, nil, nil
 }
 
 // isEpicIDShape reports whether ref LOOKS like an epic id ([ids].epic_prefix +
@@ -1330,7 +1326,7 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	}
 	closeID, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, err
+		return nil, a.epicSubjectMiss(ref, err)
 	}
 	if strings.TrimSpace(next) == "" {
 		return nil, core.Validationf(closeID, "--activate needs the epic to open next")
@@ -1590,7 +1586,7 @@ func (a *App) mutateEpicProse(ref string, fn func(*core.Epic) error) (*core.Epic
 func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, a.epicSubjectMiss(ref, err)
 	}
 	e, ok, err := a.Store.LoadEpic(id)
 	if err != nil {

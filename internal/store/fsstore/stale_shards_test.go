@@ -86,3 +86,30 @@ func TestStaleEpicShards(t *testing.T) {
 		t.Errorf("a parse failure stays a validation error: %+v", ce)
 	}
 }
+
+// Load and the epic loads name the shard that does not parse, as
+// StaleEpicShards does: core's decoder sees bytes, and its error alone says
+// "task shard is not valid JSON" for whichever of the board's files it was.
+func TestLoadNamesTheShardThatDoesNotParse(t *testing.T) {
+	root := t.TempDir()
+	s := New(root, lanes, "t-", "e-", 4)
+	if err := s.Save(&core.Index{Tasks: []core.Task{mkTask("t-good", "fine", "ready", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	writeShard(t, filepath.Join(root, "tasks", "t-torn.json"), "<<<<<<< HEAD\n{}\n")
+	writeShard(t, filepath.Join(root, "epics", "e-torn.json"), "{")
+
+	check := func(name string, err error, where, subject string) {
+		t.Helper()
+		ce := core.AsError(err)
+		if ce == nil || ce.Kind != core.KindValidation || ce.Subject != subject || !strings.HasPrefix(ce.Msg, where+": ") {
+			t.Errorf("%s: want a validation error about %s leading with %q, got %+v", name, subject, where+": ", err)
+		}
+	}
+	_, err := s.Load()
+	check("Load", err, "tasks/t-torn.json", "t-torn")
+	_, err = s.LoadEpics()
+	check("LoadEpics", err, "epics/e-torn.json", "e-torn")
+	_, _, err = s.LoadEpic("e-torn")
+	check("LoadEpic", err, "epics/e-torn.json", "e-torn")
+}

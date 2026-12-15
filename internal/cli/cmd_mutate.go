@@ -641,6 +641,7 @@ func newNoteCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
+	hintDashText(cmd, 1, "a text starting with '-' needs a `--` separator, or stdin: furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -")
 	return cmd
 }
 
@@ -738,6 +739,9 @@ func newCheckCmd() *cobra.Command {
 					return a.RewordCheck(args[0], i, reword)
 				}
 			default:
+				if off {
+					verb = "unchecked"
+				}
 				mutate = func() (*core.Task, error) {
 					i, err := index()
 					if err != nil {

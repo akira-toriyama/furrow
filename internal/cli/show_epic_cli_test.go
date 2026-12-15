@@ -120,6 +120,60 @@ func TestCLIShowSurfacesCorruptEpicShard(t *testing.T) {
 	}
 }
 
+// A shard git left conflict markers in stops every command, and the refusal
+// named no file: `task shard is not valid JSON: …` under the subject "task",
+// on a board of hundreds. It leads with the shard's path as lint spells it
+// (store-relative, `archive/` in front for the archive's) and carries the id
+// the shard is filed under as its subject — for a task, an archived task and
+// an epic alike.
+func TestCLICorruptShardNamesItsFile(t *testing.T) {
+	const markers = "<<<<<<< HEAD\n{\"id\": \"x\"}\n=======\n{\"id\": \"x\"}\n>>>>>>> theirs\n"
+	corrupt := func(t *testing.T, rel string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(os.Getenv("FURROW_DIR"), filepath.FromSlash(rel)), []byte(markers), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(t *testing.T, rel, id, what string, args ...string) {
+		t.Helper()
+		fe, _ := runErr(t, args...)
+		lead := rel + ": " + what + " shard is not valid JSON: "
+		if fe == nil || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || fe.Subject != id ||
+			!strings.HasPrefix(fe.Msg, lead) || !strings.HasSuffix(fe.Msg, " — repair that file, or restore it from git") {
+			t.Errorf("%q = %+v; want validation exit 2 about %s, the message opening %q and ending in the remedy", args, fe, id, lead)
+		}
+	}
+
+	t.Run("task", func(t *testing.T) {
+		initStore(t)
+		sick, other := addTask(t, "sick"), addTask(t, "other")
+		rel := "tasks/" + sick + ".json"
+		corrupt(t, rel)
+		for _, args := range [][]string{{"ls"}, {"show", other}, {"set", other, "--add-label", "z"}, {"lint"}} {
+			want(t, rel, sick, "task", args...)
+		}
+	})
+	t.Run("archived task", func(t *testing.T) {
+		initStore(t)
+		sick := addTask(t, "sick")
+		mustRun(t, "done", sick)
+		mustRun(t, "archive", sick, "--yes")
+		corrupt(t, "archive/tasks/"+sick+".json")
+		for _, args := range [][]string{{"ls", "--archived"}, {"unarchive", sick}} {
+			want(t, "archive/tasks/"+sick+".json", sick, "task", args...)
+		}
+	})
+	t.Run("epic", func(t *testing.T) {
+		initStore(t)
+		sick := addEpic(t, "sick epic")
+		rel := "epics/" + sick + ".json"
+		corrupt(t, rel)
+		for _, args := range [][]string{{"epic", "ls"}, {"epic", "show", sick}} {
+			want(t, rel, sick, "epic", args...)
+		}
+	})
+}
+
 // --backlinks is a TASK relation ([[id]] links carry the task prefix), so an
 // epic has none — and asking for it reads the epic as it is, without the key.
 func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
