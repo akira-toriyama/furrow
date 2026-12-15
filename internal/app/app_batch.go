@@ -152,6 +152,11 @@ type SetOpts struct {
 	ClearEffort bool     // unset the effort estimate (wins over Effort)
 	AddLabels   []string // labels to union on
 	RmLabels    []string // labels to drop
+	// Note is the word a lane move carries (`set --lane <lane> --note`): the
+	// text appended to the body as a new paragraph in the same write, MoveMany's
+	// note. It rides only with Lane — a note alone is `furrow note` — and a
+	// non-nil pointer to an empty text is refused, never a silent plain move.
+	Note *string
 	// AddRepos/RmRepos attach and detach repos — the repos-field mirror of the
 	// label pair, with strict resolution (full owner/repo, or a short
 	// name naming exactly one known repo). Removing the last repo leaves a
@@ -254,6 +259,7 @@ func (o SetOpts) requested() []optFlag {
 	return []optFlag{
 		{"--title", o.Title != nil},
 		{"--lane", o.Lane != nil},
+		{"--note", o.Note != nil},
 		{"--priority", o.Priority != nil},
 		{"--before", o.Before != ""},
 		{"--after", o.After != ""},
@@ -366,6 +372,14 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	}
 	if o.Lane != nil && !a.Cfg.IsLane(*o.Lane) {
 		return a.unknownLaneErr(id, *o.Lane)
+	}
+	if o.Note != nil {
+		if o.Lane == nil {
+			return core.Validationf(id, "--note says why a task changes lane, so it rides with --lane; a note on its own is `furrow note <id> <text>`")
+		}
+		if _, err := normalizeNote(id, *o.Note); err != nil {
+			return err
+		}
 	}
 	if o.Epic != nil {
 		switch {
@@ -791,6 +805,24 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	}
 	if err := a.stampIfChanged(t, before); err != nil {
 		return renumbered, nil, nil, err
+	}
+	if o.Note != nil {
+		// The lane move's word, composed here and written by the caller with
+		// the rest of the prose. After the occurrence above copied the body:
+		// a closing note belongs to the occurrence that earned it (moveMany's
+		// order). A note is prose, so it always stamps.
+		note, err := normalizeNote(id, *o.Note)
+		if err != nil {
+			return renumbered, nil, nil, err
+		}
+		body, ok := prose[id]
+		if !ok {
+			if body, err = a.Store.LoadBody(id); err != nil {
+				return renumbered, nil, nil, err
+			}
+		}
+		prose[id] = appendParagraph(body, note)
+		t.Updated = now
 	}
 	if retitled {
 		// A heading rewrite is PROSE and stamps unconditionally, like every

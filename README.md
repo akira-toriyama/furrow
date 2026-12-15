@@ -248,24 +248,24 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `boards` | List the configured boards (user-level config), independent of cwd | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it with --body | `--body`, `--body-file`, `--expect-updated` |
-| `note <id> <text>` | Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time | `--expect-updated`, `--prepend` |
+| `note <id> [<text>]` | Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time | `--expect-updated`, `--file`, `--prepend` |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--expect-updated`, `--note`, `-q/--query`, `--yes` |
-| `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--expect-updated`, `-q/--query`, `--yes` |
-| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--expect-updated`, `--follows`, `--lane`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--title`, `--value`, `--yes` |
+| `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--expect-updated`, `--note`, `-q/--query`, `--yes` |
+| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--expect-updated`, `--follows`, `--lane`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--title`, `--value`, `--yes` |
 | `check <id> [item-index]` | Toggle, add, remove, or reword a checklist item | `--add`, `--expect-updated`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic activate`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--meta`, `-r/--repo` |
 | `epic ls` | List epics (open only by default), active first | `--all`, `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo` |
 | `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
 | `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing/pinned declarations | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--pinned`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
-| `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--reason` |
-| `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | `--reason` |
-| `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the box you name) | `--activate`, `--reason` |
+| `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--note` |
+| `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | `--note` |
+| `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the box you name) | `--activate`, `--note` |
 | `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
 | `epic rm <epic>` | Delete an epic outright — withdraw a box, never close one (preview unless --yes) | `--force`, `--yes` |
-| `apply --on <open\|merge> [--ref <src>] [--body-file <path>] [--dry-run]` | Apply SetStatus-task directives parsed from PR/commit text | `--body-file`, `--dry-run`, `--on`, `--open-lane`, `--ref` |
-| `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `-b/--body`, `-m/--message` |
+| `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetStatus-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
+| `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message` |
 | `archive [<id>...]` | Retire done tasks to .furrow/archive/ — by id, or the aged sweep (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
 | `unarchive <id>...` | Restore archived tasks to the hot board (archive's inverse) | — |
 | `rm <id>...` | Delete tasks outright — withdraw a filing, never retire done work (preview unless --yes) | `--force`, `--yes` |
@@ -300,11 +300,11 @@ The generated table is the machine-guaranteed surface; these are the behavior co
 - **`boards`** — every user-level `[[board]]`, **without resolving against cwd** (exit 0, possibly empty — the diagnosis for a machine whose scopes were never configured); `furrow boards --help`.
 - **`doctor`** — the machine-wide board-setup **health check**, read-only and network-free, with a stable `code` per finding; exit 1 (`doctor-unhealthy`) means problems, so `furrow doctor --json | jq -e '.healthy'` is a pre-flight; `furrow doctor --help`.
 - **`edit`** — opens a task's or an epic's `bodies/<id>.md` in the editor (no TTY: prints the path); `--body`/`--body-file` **replace the whole body and advance `updated`** in one write (a body equal to the stored one writes nothing and reads `unchanged`), and `note` is how to *append*; `furrow edit --help`.
-- **`note`** — appends (or `--prepend`s) a paragraph **and** advances `updated` in one write, on a task or an epic — **membership routes the id, never its prefix**; `furrow note --help`.
+- **`note`** — appends (or `--prepend`s) a paragraph **and** advances `updated` in one write, on a task or an epic — **membership routes the id, never its prefix**. The text comes three ways: the value, `-` for stdin, or `--file <path>`; `furrow note --help`.
 - **`done`** — **this is what advances a recurring task**: the next occurrence is written in the same all-or-nothing write, so exactly one live task carries a series (`set --repeat` refuses a rule above or below the open task that already holds it in the same chain of occurrences, and lint's `repeat-fork` reports the second carriers no write sees — `furrow set --help` names them); `--note` folds the closing word into every closed body; `furrow done --help`.
 - **`--expect-updated <rfc3339>`** (every writer whose `--help` lists it, one entity at a time) — the **stale-read guard**: when someone else wrote since your read, the mutation still goes through but says so (`stale_read {expected, actual}` plus a stderr note) — a warning, not an optimistic-lock refusal; `expectUpdatedFlag` in `internal/cli/cmd_mutate.go`.
 - **Writes take turns** — two furrow writes to one board on one machine run one after the other (a per-board lock the operating system releases with the process: no lock file, nothing to clear after a crash), so neither undoes the other; reads never wait. A turn not reached in 30s is exit 3, kind `board-busy`, `retryable` — nothing was written, re-run. Contract: root `furrow --help` and [docs/architecture.md](docs/architecture.md#the-board-lock).
-- **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `furrow move --help`.
+- **`move`** — stamps `closed` entering the done lane and clears it leaving; a task keeps its priority across lanes, landing at the destination's tail (with a stderr note) when that lane already holds the value; `--note` appends why to each body in the same write, as on `done` (and `set --lane … --note`); `furrow move --help`.
 - **`set`** — the one command that edits a task's fields (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows), several in **one** all-or-nothing write over one id, several, or a `-q` selection that previews until `--yes`. One grammar: `--<field> <value>` and `--clear-<field>` for a single value, `--add-<field>` and `--rm-<field>` for a list, and an empty value is exit 2, never a clear. `--title` renames the task and its body's heading together; `--priority`, or `--before`/`--after <id>` beside a lane-mate, places it, and an exhausted gap respaces the lane in the same write, reported in `renumbered` without advancing the neighbours' `updated`; an out-of-range `--value`/`--effort` clamps to 1..5 **and is signaled** (`clamped`), so an explicit score is never silently rounded; a repo is a full `owner/repo` or a short name resolving to exactly one known repo (else exit 2 with `candidates`), and a task with no repos is a draft; `--add-dep`/`--rm-dep <id>` make the task wait on another or stop (the dep must exist, and an edge that closes a cycle is refused); `--due` is the snooze (on a repeating task it moves one occurrence, and an absolute date the series does not land on, or one past other occurrences, says so — a deadline that outlasts occurrences belongs on another task's due), `--due-shift` the reschedule of the dues tasks already carry, `--follows <epic>` makes a due follow a box's day, `--assignee-repo <repo>` names the one repo that works the task; `furrow set --help`.
 - **`check`** — zero-based indexes, the number `show` prints beside each row; marking done is an idempotent set, not a toggle (`--off` unchecks), beside `--add`/`--rm`/`--reword`; `furrow check --help`.
 - **`epic`** — the box's subcommands, each with its own `--help` as its contract (`furrow epic --help` lists them). At most one active box per repo, and `epic done` activates a box only when `--activate <epic>` names it. `epic done` **proposes** the **successor** declared by the box it closes (`epic set --successor <epic>`, the plan written ahead — one per box, a chain is a queue, walked past a closed box, refused on a standing one; `--splice` puts a box into an existing chain in the same write) and, for a freed slot no declaration covers, the previous active box; `furrow brief` names a closed box's proposed successor while nothing is active. `epic show` lists the members by dep **stage** (what can start now first) and prints the **waiting** state, and moving a box's day with `epic set --anchor` is the **reschedule** — every open follower's due shifts with it, previewed until `--yes` (no stored offset, no cascade: [docs/non-goals.md](docs/non-goals.md)). A task joins a box with `add -e` / `set -e` (`-e ''` unfiles); `epic add` only creates one.
@@ -334,7 +334,7 @@ furrow tracker. Add a footer to the PR body pointing at a task's body file:
 SetStatus-task: https://github.com/<owner>/<tracker>/blob/main/.furrow/bodies/<id>.md done
 ```
 
-The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). Several PRs may name one task and merge seconds apart: each is applied to the board as it then stands, so a terminal target among them is the task's lane whichever merges first. The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --body-file <pr-body>` validates every directive and writes nothing.
+The footer's lane is the task's **merge target**: the **merge** applies it unless that would reopen a terminal task, and a PR **open** nudges the task to in-progress only when that target says the PR is the task's work — a `backlog` footer on a spin-off PR leaves the task where it is (`furrow apply --help` has the rules). Several PRs may name one task and merge seconds apart: each is applied to the board as it then stands, so a terminal target among them is the task's lane whichever merges first. The CI apply is non-blocking, so check a footer locally first: `furrow apply --on merge --dry-run --text-file <pr-body>` validates every directive and writes nothing.
 
 The GitHub wiring **ships with furrow** as a reusable workflow,
 [`.github/workflows/sync-task-status.yml`](.github/workflows/sync-task-status.yml).
@@ -455,7 +455,7 @@ rely on:
 
 - **It never publishes someone else's prose.** Machine-written files and
   brand-new bodies always commit; a merely-modified `bodies/<id>.md` commits
-  only when furrow itself wrote it or you name it (`-b`, or `--all-bodies` on a
+  only when furrow itself wrote it or you name it (`--include-body`, or `--all-bodies` on a
   checkout that is yours alone) — otherwise it is left for its author and
   reported in `pending_bodies`, so a **co-located checkout** never commits
   another operator's draft under the wrong author. A file furrow does not own
@@ -482,7 +482,7 @@ Every failure is an error envelope: branch on its `kind`, and re-run only when
 - **A pre-flight refuses before anything is committed** — `git-missing`,
   `no-git-repo`, `sync-op-in-progress` (the message names the exact way out),
   `sync-detached-head`, `sync-no-upstream` (`git push -u` once),
-  `sync-unmerged`, `body-conflict-marker`, and `validation` for a `-b` naming
+  `sync-unmerged`, `body-conflict-marker`, and `validation` for an `--include-body` naming
   no task or epic.
 - **A stranded autostash fails the sync.** When git's re-apply of your other
   dirty files conflicts, it keeps them in the stash and still exits 0; sync

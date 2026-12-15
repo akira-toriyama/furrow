@@ -34,7 +34,7 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "activate", from)
 
-	got := mustRun(t, "epic", "done", from, "--activate", to, "--reason", "user: from is finished")
+	got := mustRun(t, "epic", "done", from, "--activate", to, "--note", "user: from is finished")
 	if !strings.HasPrefix(got, from+"  from\n") {
 		t.Errorf("the first line is done's own:\n%s", got)
 	}
@@ -281,7 +281,7 @@ func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
 	before := mustRun(t, "--json", "epic", "show", box)
 
 	for _, args := range [][]string{
-		{"epic", "done", box, "--activate", "", "--reason", "why"},
+		{"epic", "done", box, "--activate", "", "--note", "why"},
 		{"epic", "done", box, "--activate", ""},
 	} {
 		fe, _ := runErr(t, args...)
@@ -311,7 +311,7 @@ func TestEpicDoneActivateAutoCommitNamesBothBoxes(t *testing.T) {
 	mustRun(t, "epic", "activate", from)
 
 	before := commitCount()
-	mustRun(t, "epic", "done", from, "--activate", to, "--reason", "why")
+	mustRun(t, "epic", "done", from, "--activate", to, "--note", "why")
 	if got := commitCount(); got != before+1 {
 		t.Errorf("want one autocommit for the switch, commit count %d -> %d", before, got)
 	}

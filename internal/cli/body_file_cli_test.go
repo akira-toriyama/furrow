@@ -364,7 +364,7 @@ func TestAddChecksItsArgumentsBeforeReadingStdin(t *testing.T) {
 func TestApplyBodyFileDashReadsStdin(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "to be closed")
-	out, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run", "--body-file", "-")
+	out, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run", "--text-file", "-")
 	if code != 0 {
 		t.Fatalf("apply --body-file - exit = %d:\n%s", code, out)
 	}

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// `epic done --reason` without --activate closes the box and leaves the
-// closed line in its body, and `epic deactivate --reason` leaves the
+// `epic done --note` without --activate closes the box and leaves the
+// closed line in its body, and `epic deactivate --note` leaves the
 // deactivated line; the time is the UTC minute of the write, on a clock
 // that answers in another zone.
 func TestEpicDoneAndDeactivateTakeAReasonAlone(t *testing.T) {
@@ -23,7 +23,7 @@ func TestEpicDoneAndDeactivateTakeAReasonAlone(t *testing.T) {
 			Closed *string `json:"closed"`
 		} `json:"after"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "done", finished, "--reason", "user: finished is done")), &res); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "done", finished, "--note", "user: finished is done")), &res); err != nil {
 		t.Fatal(err)
 	}
 	if res.After.Closed == nil {
@@ -35,7 +35,7 @@ func TestEpicDoneAndDeactivateTakeAReasonAlone(t *testing.T) {
 
 	parked := addEpic(t, "parked", "-r", "me/r1")
 	mustRun(t, "epic", "activate", parked)
-	mustRun(t, "epic", "deactivate", parked, "--reason", "user: parked waits for the release")
+	mustRun(t, "epic", "deactivate", parked, "--note", "user: parked waits for the release")
 	if body := readBody(t, parked); !strings.HasSuffix(body, "\n2026-12-01 09:00 deactivated — user: parked waits for the release\n") {
 		t.Errorf("the body must end with the deactivated line:\n%s", body)
 	}

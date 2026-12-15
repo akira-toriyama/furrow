@@ -13,7 +13,7 @@ import (
 
 // The pending-bodies remedy prints under --json too (t-mygx): the machine
 // facts (pending_bodies, complete:false) are in the JSON, but the stderr line
-// naming the fix (`furrow sync -b <id>`) used to live only in the human
+// naming the fix (`furrow sync --include-body <id>`) used to live only in the human
 // branch — the one sync note pair that broke the "--json stdout + stderr
 // notes" pairing every other command keeps. stdout must stay pure JSON.
 func TestSyncJSONStillPrintsPendingBodiesRemedy(t *testing.T) {
@@ -68,5 +68,28 @@ func TestSyncJSONStillPrintsPendingBodiesRemedy(t *testing.T) {
 	}
 	if strings.Contains(sout, "left uncommitted") {
 		t.Errorf("the remedy leaked into stdout: %s", sout)
+	}
+
+	// The remedy the note names is the flag sync has (t-dv7h): --body on a
+	// write is the markdown itself, so sync's "these bodies too" is
+	// --include-body, and the old spellings are unknown flags.
+	if !strings.Contains(se, "`furrow sync --include-body <id>`") {
+		t.Errorf("the note must name --include-body, got %q", se)
+	}
+	for _, old := range []string{"--body", "-b"} {
+		if fe, _ := runErr(t, "sync", old, id); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown") {
+			t.Errorf("sync %s: want exit 2 for an unknown flag, got %+v", old, fe)
+		}
+	}
+	sout = mustRun(t, "sync", "--json", "--include-body", id)
+	var done struct {
+		CommittedBodies []string `json:"committed_bodies"`
+		PendingBodies   []string `json:"pending_bodies"`
+	}
+	if err := json.Unmarshal([]byte(sout), &done); err != nil {
+		t.Fatalf("stdout is not pure JSON: %v\n%s", err, sout)
+	}
+	if len(done.CommittedBodies) != 1 || done.CommittedBodies[0] != id || len(done.PendingBodies) != 0 {
+		t.Errorf("sync --include-body %s: %+v, want that body committed and none pending", id, done)
 	}
 }

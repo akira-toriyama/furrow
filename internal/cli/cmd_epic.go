@@ -640,7 +640,7 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo, or a unique short name; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "detach a repo (same forms; repeatable; comma-separated)")
 	// StringArray: an epic reference may be a title substring, and a title may
 	// carry a comma.
@@ -664,7 +664,7 @@ func newEpicSetCmd() *cobra.Command {
 }
 
 func newEpicActivateCmd() *cobra.Command {
-	var reason string
+	var note string
 	cmd := &cobra.Command{
 		Use:   "activate <epic>",
 		Short: "Make this the active epic for its repos (at most one each)",
@@ -683,21 +683,26 @@ func newEpicActivateCmd() *cobra.Command {
 			"deactivate` read the field to suggest the box to return to. An epic\n" +
 			"that is already active is left as it is: no write, and `activated`\n" +
 			"keeps its instant.\n\n" +
-			"The epic's body also gets a `YYYY-MM-DD HH:MM activated[ — reason]`\n" +
-			"line, the time in UTC: a note for whoever reads the box, which no\n" +
-			"command reads back. Pass --reason to say who asked and why; each run of\n" +
-			"line breaks in it becomes one space, so the note stays one line.\n\n" +
+			"The epic's body also gets a `YYYY-MM-DD HH:MM activated[ — note]`\n" +
+			"line, the time in UTC: a record for whoever reads the box, which no\n" +
+			"command reads back. Pass --note to say who asked and why (`-` reads\n" +
+			"stdin; an empty note is exit 2); each run of line breaks in it becomes\n" +
+			"one space, so the record stays one line.\n\n" +
 			"An epic still waiting on open deps (`furrow epic show`) activates with a\n" +
 			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
 			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
 			"what keep the crossing visible.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			note, err := noteFlagText(cmd, note)
+			if err != nil {
+				return err
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			before, after, openDeps, err := a.EpicActivate(args[0], reason)
+			before, after, openDeps, err := a.EpicActivate(args[0], note)
 			if err != nil {
 				return err
 			}
@@ -709,12 +714,12 @@ func newEpicActivateCmd() *cobra.Command {
 			return emitEpicMutationResult(a, before, after, extra)
 		},
 	}
-	cmd.Flags().StringVar(&reason, "reason", "", "who asked for this switch and why (recorded in the epic's body)")
+	addNoteFlag(cmd, &note, "who asked for this switch and why: a line in the epic's body")
 	return cmd
 }
 
 func newEpicDeactivateCmd() *cobra.Command {
-	var reason string
+	var note string
 	cmd := &cobra.Command{
 		Use:   "deactivate <epic>",
 		Short: "Clear the active flag without closing the epic (suggests where to return)",
@@ -723,35 +728,39 @@ func newEpicDeactivateCmd() *cobra.Command {
 			"contract: computed from each box's `activated`, never auto-activated,\n" +
 			"`unknown` when no box there has one). A declared successor is not\n" +
 			"consulted: the box has not closed, so its \"after\" has not come.\n\n" +
-			"--reason says who asked and why: the box's body gets a\n" +
-			"`YYYY-MM-DD HH:MM deactivated — <reason>` line, the time in UTC. A box\n" +
+			"--note says who asked and why: the box's body gets a\n" +
+			"`YYYY-MM-DD HH:MM deactivated — <note>` line, the time in UTC. A box\n" +
 			"that was not active is left as it was, with no line — no switch, so no\n" +
 			"record, as `epic activate` writes none for a box already active. No\n" +
 			"command reads the line back. The box keeps its `activated` field: that\n" +
 			"is when it was last opened, and what makes it a box to return to\n" +
-			"later. As on `epic activate`, each run of line breaks in the reason\n" +
-			"becomes one space.",
+			"later. As on `epic activate`, each run of line breaks in the note\n" +
+			"becomes one space, `-` reads stdin and an empty note is exit 2.",
 		Example: "  furrow epic deactivate e-k3m9p\n" +
-			"  furrow epic deactivate e-k3m9p --reason \"user: k3m9p waits for the release\"",
+			"  furrow epic deactivate e-k3m9p --note \"user: k3m9p waits for the release\"",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			note, err := noteFlagText(cmd, note)
+			if err != nil {
+				return err
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
-			before, after, err := a.EpicDeactivate(args[0], reason)
+			before, after, err := a.EpicDeactivate(args[0], note)
 			if err != nil {
 				return err
 			}
 			return emitWithPreviousSuggest(a, before, after, nil)
 		},
 	}
-	cmd.Flags().StringVar(&reason, "reason", "", "who asked for this and why (a line in the box's body; none when the box was not active)")
+	addNoteFlag(cmd, &note, "who asked for this and why: a line in the box's body (none when the box was not active)")
 	return cmd
 }
 
 func newEpicDoneCmd() *cobra.Command {
-	var next, reason string
+	var next, note string
 	cmd := &cobra.Command{
 		Use:   "done <epic>",
 		Short: "Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the box you name)",
@@ -822,23 +831,28 @@ func newEpicDoneCmd() *cobra.Command {
 			"not span: for the repos it spans, the next box was named, and a plan gets\n" +
 			"no successor line, whatever its state, when the box that line would name\n" +
 			"spans none of the rest.\n\n" +
-			"--reason says who asked and why, stamped with the close's instant: the\n" +
-			"closed box's body gets a `YYYY-MM-DD HH:MM closed — <reason>` line, the\n" +
+			"--note says who asked and why, stamped with the close's instant: the\n" +
+			"closed box's body gets a `YYYY-MM-DD HH:MM closed — <note>` line, the\n" +
 			"time in UTC, and beside --activate the opened box gets the line `epic\n" +
-			"activate` writes, with the reason — none when it was already active, as\n" +
+			"activate` writes, with the note — none when it was already active, as\n" +
 			"`epic activate` writes none then. A refused close writes neither. As on `epic\n" +
-			"activate`, each run of line breaks in the reason becomes one space.",
+			"activate`, each run of line breaks in the note becomes one space, `-`\n" +
+			"reads stdin and an empty note is exit 2.",
 		Example: "  furrow epic done e-k3m9p\n" +
-			"  furrow epic done e-k3m9p --reason \"user: k3m9p is finished\"\n" +
-			"  furrow epic done e-k3m9p --activate e-a1b2c --reason \"user: k3m9p is finished; a1b2c next\"",
+			"  furrow epic done e-k3m9p --note \"user: k3m9p is finished\"\n" +
+			"  furrow epic done e-k3m9p --activate e-a1b2c --note \"user: k3m9p is finished; a1b2c next\"",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			note, err := noteFlagText(cmd, note)
+			if err != nil {
+				return err
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
 			if cmd.Flags().Changed("activate") {
-				res, err := a.EpicDoneActivate(args[0], next, reason)
+				res, err := a.EpicDoneActivate(args[0], next, note)
 				if err != nil {
 					return err
 				}
@@ -849,7 +863,7 @@ func newEpicDoneCmd() *cobra.Command {
 				openDepsNote(res.Opened.ID, res.OpenDeps)
 				return emitEpicDoneActivateResult(a, res, members)
 			}
-			before, after, err := a.EpicDone(args[0], reason)
+			before, after, err := a.EpicDone(args[0], note)
 			if err != nil {
 				return err
 			}
@@ -865,7 +879,7 @@ func newEpicDoneCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&next, "activate", "", "the box to open right after the close (an epic reference): the close and the switch in one command")
 	_ = cmd.Flags().SetAnnotation("activate", operandAnnotation, []string{"true"})
-	cmd.Flags().StringVar(&reason, "reason", "", "who asked for this close and why (a line in the closed box's body; with --activate, in the opened box's too unless it was already active)")
+	addNoteFlag(cmd, &note, "who asked for this close and why: a line in the closed box's body (with --activate, in the opened box's too unless it was already active)")
 	return cmd
 }
 

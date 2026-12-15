@@ -295,8 +295,8 @@ jobs:
           set -uo pipefail
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
           code=0
-          furrow apply --on "$MODE" --ref "$REF" --open-lane "$OPEN_LANE" \
-            --body-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/apply.json" || code=$?
+          furrow apply --on "$MODE" --source "$REF" --open-lane "$OPEN_LANE" \
+            --text-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/apply.json" || code=$?
           echo '--- furrow apply report ---'
           cat "$RUNNER_TEMP/apply.json"
           # The report, not the exit code, says which failure this is: a
@@ -422,8 +422,8 @@ jobs:
             # holds to be the same call. As in that step, only a report-less
             # failure stops here; a report goes on to be published.
             code=0
-            furrow apply --on "$MODE" --ref "$REF" --open-lane "$OPEN_LANE" \
-              --body-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/reapply.json" 2>"$err" || code=$?
+            furrow apply --on "$MODE" --source "$REF" --open-lane "$OPEN_LANE" \
+              --text-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/reapply.json" 2>"$err" || code=$?
             cat "$RUNNER_TEMP/reapply.json"
             if [ "$code" -ne 0 ] && ! jq -e '.outcomes | type == "array"' "$RUNNER_TEMP/reapply.json" >/dev/null 2>&1; then
               sync_kind="$(envelope | jq -r '.error.kind // "unknown"' 2>/dev/null || echo unknown)"

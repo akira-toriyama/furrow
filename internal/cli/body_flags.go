@@ -87,7 +87,7 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 // like an unreadable one: the caller named a body, and seeding the default
 // heading instead would hide that it never arrived.
 func readBodyFile(path string) (string, error) {
-	s, err := readFileArg(path)
+	s, err := readFileArg("--body-file", path)
 	if err != nil {
 		return "", err
 	}
@@ -97,16 +97,18 @@ func readBodyFile(path string) (string, error) {
 	return s, nil
 }
 
-// readFileArg reads the file a --body-file path names, whatever it holds. A
-// path that does not resolve is the operator's input: exit 2, not an internal
-// failure (t-xypx). Whether an empty file is an answer is the caller's rule.
-func readFileArg(path string) (string, error) {
+// readFileArg reads the file a file flag (--body-file, apply's --text-file,
+// note's --file) names, whatever it holds; flag is the spelling the refusal
+// names. A path that does not resolve is the operator's input: exit 2, not an
+// internal failure (t-xypx). Whether an empty file is an answer is the
+// caller's rule.
+func readFileArg(flag, path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
-		return "", core.Validationf("", "--body-file was given an empty value; pass a path, or drop the flag")
+		return "", core.Validationf("", "%s was given an empty value; pass a path, or drop the flag", flag)
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the path is the caller's own --body-file argument, read once and never written
+	data, err := os.ReadFile(path) // #nosec G304 -- the path is the caller's own file-flag argument, read once and never written
 	if err != nil {
-		return "", core.Validationf("", "--body-file: %v", err)
+		return "", core.Validationf("", "%s: %v", flag, err)
 	}
 	return string(data), nil
 }

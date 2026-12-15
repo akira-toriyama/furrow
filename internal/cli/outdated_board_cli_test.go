@@ -92,7 +92,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"move":      {{"", []string{"move", task, "ready"}}},
 		"set":       {{"", []string{"set", task, "--lane", "ready"}}},
 		"check":     {{"", []string{"check", task, "1"}}},
-		"apply":     {{"SetStatus-task: https://github.com/o/r/blob/main/.furrow/bodies/" + task + ".md done\n", []string{"apply", "--on", "merge", "--ref", "o/r#1"}}},
+		"apply":     {{"SetStatus-task: https://github.com/o/r/blob/main/.furrow/bodies/" + task + ".md done\n", []string{"apply", "--on", "merge", "--source", "o/r#1"}}},
 		"archive":   {{"", []string{"archive"}}},
 		"unarchive": {{"", []string{"unarchive", task}}},
 		"rm":        {{"", []string{"rm", task}}},
@@ -465,7 +465,7 @@ func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
 	mustRun(t, "epic", "activate", ea)
 	mustRun(t, "epic", "deactivate", ea)
 	clockAt(t, 9)
-	mustRun(t, "epic", "activate", eb, "--reason", "user: b next")
+	mustRun(t, "epic", "activate", eb, "--note", "user: b next")
 	v13 := boardBytes(t, dir)
 
 	// Back to what a v12 furrow wrote: the record is the body line alone.

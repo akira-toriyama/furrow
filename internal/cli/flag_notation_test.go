@@ -57,7 +57,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"set --rm-dep":         "stringSlice",
 		"set --rm-label":       "stringSlice",
 		"set --rm-repo":        "stringSlice",
-		"sync --body":          "stringSlice",
+		"sync --include-body":  "stringSlice",
 
 		// free text / path-like: verbatim (stringArray)
 		"add --check":         "stringArray",

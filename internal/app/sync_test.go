@@ -596,7 +596,7 @@ func TestSyncOwnStopQuotingTheRefusalIsAConflict(t *testing.T) {
 
 // The class-split: a co-located operator's merely-modified body is NOT swept
 // into another session's sync (it is left dirty and surfaced in PendingBodies),
-// while machine-written shards and brand-new bodies still flow, and -b names the
+// while machine-written shards and brand-new bodies still flow, and --include-body names the
 // explicit opt-in. This is the fix for the shared-board WIP-sweep accident.
 func TestSyncScopesBodiesToPreventForeignSweep(t *testing.T) {
 	t.Parallel()
@@ -654,7 +654,7 @@ func TestSyncScopesBodiesToPreventForeignSweep(t *testing.T) {
 		t.Errorf("SyncSummary must name the pending count on the success line, got %q", p.SyncSummary())
 	}
 
-	// Explicit opt-in (-b) commits the named body and clears the pending nudge.
+	// Explicit opt-in (--include-body) commits the named body and clears the pending nudge.
 	p2, err := a.Sync(context.Background(), SyncOpts{Bodies: []string{t1.ID}})
 	if err != nil {
 		t.Fatalf("opt-in sync: %v", err)
@@ -963,7 +963,7 @@ func TestSyncPublishesJournaledBodiesButNotHandEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Process 2: a PLAIN sync — no -b, no --all-bodies.
+	// Process 2: a PLAIN sync — no --include-body, no --all-bodies.
 	b := openBoard(t, cloneA)
 	p, err := b.Sync(context.Background(), SyncOpts{})
 	if err != nil {
@@ -1001,7 +1001,7 @@ func TestSyncPublishesJournaledBodiesButNotHandEdits(t *testing.T) {
 	}
 }
 
-// A journaled body later published by other means (here: an explicit -b sync)
+// A journaled body later published by other means (here: an explicit --include-body sync)
 // must fall out of the journal instead of being re-committed forever; a clean
 // tree clears the journal outright.
 func TestSyncJournalDrainsOnCleanTree(t *testing.T) {

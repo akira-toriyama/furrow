@@ -979,7 +979,7 @@ func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []
 // PreviousActiveSuggest and sync's publishedSwitches read — in the one shard
 // write. The body line is written INSIDE it, before the shard lands —
 // EpicNote's shape: a failed append then refuses the activation whole, where
-// written after it the box was open with its --reason lost (t-5n2x).
+// written after it the box was open with its --note lost (t-5n2x).
 func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 	return func(e *core.Epic) error {
 		if err := a.recordSwitch(e.ID, reason, at); err != nil {
@@ -1042,7 +1042,7 @@ func heldSlots(target *core.Epic, epics []core.Epic) map[string]string {
 
 // recordSwitch appends the activation to the epic's body: a line for the
 // human reading the box, in the git history a reviewer already reads, with
-// the --reason when one was given. It lands with or without one, so the body
+// the --note when one was given. It lands with or without one, so the body
 // lists every time the box was opened. No code reads it back — the record
 // furrow computes from is the shard's `activated` (activateFn), which is why
 // a body can be rewritten freely and a line typed by hand decides nothing.

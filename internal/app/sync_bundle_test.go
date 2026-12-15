@@ -129,7 +129,7 @@ func TestPartitionSyncAndShardKindOfAcceptAToplevelStore(t *testing.T) {
 	}
 }
 
-// A -b id that names no task was silently ignored: the sync pushed, the body
+// A --include-body id that names no task was silently ignored: the sync pushed, the body
 // the operator meant stayed pending. It is refused before anything is
 // committed, naming the modified bodies as candidates.
 func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
@@ -152,6 +152,9 @@ func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
 	if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation {
 		t.Fatalf("want a validation refusal, got %+v (progress %+v)", err, p)
 	}
+	if !strings.HasPrefix(fe.Msg, "--include-body names no task or epic") {
+		t.Errorf("the refusal must name the flag as it is spelled, got %q", fe.Msg)
+	}
 	if !slices.Equal(fe.Candidates, []string{x.ID}) || fe.Subject != "t-nope" {
 		t.Errorf("candidates = %v subject = %q; want the one pending body %s named for t-nope", fe.Candidates, fe.Subject, x.ID)
 	}
@@ -164,7 +167,7 @@ func TestSyncRefusesABodyIDThatNamesNoTask(t *testing.T) {
 }
 
 // An epic keeps its prose in bodies/ beside the tasks' and is hand-edited the
-// same way, so -b names it the same way: refusing its id left --all-bodies,
+// same way, so --include-body names it the same way: refusing its id left --all-bodies,
 // which sweeps a co-located operator's WIP, as the only way to publish it
 // (t-8k4t). The epic is closed, as the retired repo's box whose record first
 // hit this was. The task body nobody named stays pending.
@@ -195,7 +198,7 @@ func TestSyncBodyNamesAnEpic(t *testing.T) {
 
 	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: []string{e.ID}})
 	if err != nil {
-		t.Fatalf("-b %s = %v (progress %+v); want the epic body published", e.ID, err, p)
+		t.Fatalf("--include-body %s = %v (progress %+v); want the epic body published", e.ID, err, p)
 	}
 	if !slices.Equal(p.CommittedBodies, []string{e.ID}) || !slices.Equal(p.PendingBodies, []string{x.ID}) || !p.Pushed {
 		t.Errorf("progress = %+v; want %s committed and pushed, %s left pending", p, e.ID, x.ID)
@@ -211,7 +214,7 @@ func TestSyncBodyNamesAnEpic(t *testing.T) {
 // The guard takes a task or epic id exactly, whatever the state of its body
 // file, missing included. An id it accepts must not end the check before a
 // later typo, and a title, an id prefix or another case is refused:
-// partitionSync matches -b against bodies/<id>.md by name, so a resolved ref
+// partitionSync matches --include-body against bodies/<id>.md by name, so a resolved ref
 // would commit nothing and leave the meant body pending, the silent ignore the
 // guard exists to stop. A body no record owns is refused too, new or modified,
 // though a modified one is among the candidates: those are the modified
@@ -253,7 +256,7 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: ids})
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindValidation || fe.Subject != "box" || !strings.Contains(fe.Msg, strings.Join(refused, ", ")+" — ") {
-		t.Fatalf("-b %v = %+v; want a validation refusal naming exactly %v", ids, err, refused)
+		t.Fatalf("--include-body %v = %+v; want a validation refusal naming exactly %v", ids, err, refused)
 	}
 	if !slices.Equal(fe.Candidates, []string{"notes", x.ID}) {
 		t.Errorf("candidates = %v; want the modified bodies, notes and %s", fe.Candidates, x.ID)
@@ -317,7 +320,7 @@ func TestSyncBodyRetryAfterALostPushNamesTheSameBodies(t *testing.T) {
 }
 
 // A failed epic read is reported as itself. Swallowed, it turned a correct
-// epic id into the -b refusal ("names no task or epic"), with that same id
+// epic id into the --include-body refusal ("names no task or epic"), with that same id
 // among the candidates.
 func TestSyncBodyReportsAnUnreadableEpicShard(t *testing.T) {
 	t.Parallel()
@@ -342,8 +345,8 @@ func TestSyncBodyReportsAnUnreadableEpicShard(t *testing.T) {
 	}
 
 	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{Bodies: []string{e.ID}})
-	if fe := core.AsError(err); fe == nil || fe.Subject == e.ID || len(fe.Candidates) > 0 || strings.Contains(fe.Msg, "-b names") {
-		t.Fatalf("-b %s over an unreadable epic shard = %+v; want the read error", e.ID, err)
+	if fe := core.AsError(err); fe == nil || fe.Subject == e.ID || len(fe.Candidates) > 0 || strings.Contains(fe.Msg, "--include-body names") {
+		t.Fatalf("--include-body %s over an unreadable epic shard = %+v; want the read error", e.ID, err)
 	}
 	if p.Committed {
 		t.Errorf("progress = %+v; want nothing committed", p)

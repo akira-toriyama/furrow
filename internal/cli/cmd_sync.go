@@ -98,12 +98,12 @@ func epicCountsLine(sum app.RevisitSummary) string {
 }
 
 // pendingBodiesNote is the stderr nudge when a sync deliberately left modified
-// bodies uncommitted. It leads with the SAFE option (-b <id>, commits only what
+// bodies uncommitted. It leads with the SAFE option (--include-body <id>, commits only what
 // you name) and attaches --all-bodies' "yours-alone" precondition inline (t-nk62)
 // — furrow must not offer --all-bodies as an equal one-word shortcut an agent
 // reaches for on a shared checkout, sweeping a co-operator's WIP under it.
 func pendingBodiesNote(ids []string) string {
-	return fmt.Sprintf("note: %d body edit(s) left uncommitted — commit yours with `furrow sync -b <id>` (%s); --all-bodies commits ALL dirty bodies and is safe only on a checkout that is yours alone",
+	return fmt.Sprintf("note: %d body edit(s) left uncommitted — commit yours with `furrow sync --include-body <id>` (%s); --all-bodies commits ALL dirty bodies and is safe only on a checkout that is yours alone",
 		len(ids), strings.Join(ids, ", "))
 }
 
@@ -132,12 +132,12 @@ func newSyncCmd() *cobra.Command {
 			"     board's .gitattributes / .gitignore, attach's bodies/assets/, and the\n" +
 			"     same under archive/, archived bodies included) are always committed;\n" +
 			"     a hand-edited bodies/<id>.md (a task's or an epic's)\n" +
-			"     is committed only when it is new or named with -b/--body — a merely\n" +
+			"     is committed only when it is new or named with --include-body — a merely\n" +
 			"     modified body is left for its author (listed in pending_bodies) so a\n" +
 			"     co-located checkout never commits another operator's WIP — except a\n" +
-			"     body furrow ITSELF wrote (note / edit --body / done --note / apply):\n" +
+			"     body furrow ITSELF wrote (note / edit --body / a --note / apply):\n" +
 			"     the writing command journals the id per-checkout and a plain sync\n" +
-			"     publishes it as if named with -b. --all-bodies\n" +
+			"     publishes it as if named with --include-body. --all-bodies\n" +
 			"     restores the old sweep for a checkout you know is yours alone. A file\n" +
 			"     furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is\n" +
 			"     never committed and is disclosed in foreign_files + a stderr note.\n" +
@@ -223,7 +223,8 @@ func newSyncCmd() *cobra.Command {
 			"                                from or push to (a standalone board is backed\n" +
 			"                                up by autocommit, not sync) — `git push -u`\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
-			"  validation (exit 2)           -b names no task or epic on the board;\n" +
+			"  validation (exit 2)           --include-body names no task or epic on the\n" +
+			"                                board;\n" +
 			"                                candidates lists the modified bodies\n\n" +
 			"Your OWN dirty files are autostashed for the rebase. If git cannot put them\n" +
 			"back (its re-apply conflicts with what was pulled), it keeps them in the stash,\n" +
@@ -265,8 +266,8 @@ func newSyncCmd() *cobra.Command {
 			"daemon or a sync server (see docs/non-goals.md).",
 		Example: "  furrow sync                   # commit shards + new bodies, pull --rebase, push\n" +
 			"  furrow sync -m \"triage inbox\"\n" +
-			"  furrow sync -b t-k3m9p        # also commit that task's edited body\n" +
-			"  furrow sync -b e-x7q2p        # an epic's edited body, the same way\n" +
+			"  furrow sync --include-body t-k3m9p   # also commit that task's edited body\n" +
+			"  furrow sync --include-body e-x7q2p   # an epic's edited body, the same way\n" +
 			"  furrow sync --all-bodies      # commit every dirty body (solo checkout)",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -359,7 +360,8 @@ func newSyncCmd() *cobra.Command {
 		},
 	}
 	c.Flags().StringVarP(&message, "message", "m", "", "auto-commit message (default \""+app.DefaultSyncMessage+"\"; a Furrow-sync attribution trailer is always appended)")
-	c.Flags().StringSliceVarP(&bodies, "body", "b", nil, "also commit the hand-edited bodies/<id>.md of these task or epic ids (repeatable)")
+	// Not --body: on add / edit / epic add that flag IS the markdown (t-dv7h).
+	c.Flags().StringSliceVar(&bodies, "include-body", nil, "also commit the hand-edited bodies/<id>.md of these task or epic ids (repeatable; comma-separated)")
 	c.Flags().BoolVar(&allBodies, "all-bodies", false, "commit every dirty body (the pre-scoping sweep; only on a checkout that is yours alone)")
 	return c
 }

@@ -8,7 +8,7 @@ import (
 
 // A close that advances a series CREATES a task, so a shared board must carry
 // both halves of it: the shard and the prose. The body rule is the subtle one —
-// CLAUDE.md says a merely-MODIFIED body is published only when named with -b,
+// CLAUDE.md says a merely-MODIFIED body is published only when named with --include-body,
 // so a generated body has to be new (untracked), which always commits. If it
 // ever became a modification instead, a plain sync would publish a task whose
 // prose exists on exactly one machine.

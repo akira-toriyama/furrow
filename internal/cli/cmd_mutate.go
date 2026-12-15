@@ -263,6 +263,42 @@ func readTextArg(cmd *cobra.Command, s string) (string, error) {
 	return string(data), nil
 }
 
+// addNoteFlag registers --note: the word a transition carries into the body
+// it moves (a close, a lane move, a box's switch). ONE name for it — `epic
+// activate` called it --reason (t-dv7h) — and one input rule, noteFlagText's.
+// usage says what the note records on this command.
+func addNoteFlag(cmd *cobra.Command, p *string, usage string) {
+	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin)")
+}
+
+// readNoteFlag is the note a command was given, nil when --note was not
+// passed: `-` reads stdin (readTextArg), and an empty note is exit 2 — the
+// caller asked for a note, and a plain transition would drop it in silence.
+// Refused here, before any row is read, so the answer does not depend on
+// what a selection matched (an empty note over an empty selection was exit 0).
+func readNoteFlag(cmd *cobra.Command, raw string) (*string, error) {
+	if !cmd.Flags().Changed("note") {
+		return nil, nil
+	}
+	text, err := readTextArg(cmd, raw)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, core.Validationf("", "note text is empty")
+	}
+	return &text, nil
+}
+
+// noteFlagText is readNoteFlag for a caller that takes "" as "no note".
+func noteFlagText(cmd *cobra.Command, raw string) (string, error) {
+	p, err := readNoteFlag(cmd, raw)
+	if err != nil || p == nil {
+		return "", err
+	}
+	return *p, nil
+}
+
 func newDoneCmd() *cobra.Command {
 	var note string
 	var sel writeSelector
@@ -379,15 +415,14 @@ func newDoneCmd() *cobra.Command {
 			annotate := rs.annotate
 			// Read before the preview, so the note the write would carry — an
 			// empty one included, which it refuses — is the one the preview runs.
-			if cmd.Flags().Changed("note") {
-				text, terr := readTextArg(cmd, note)
-				if terr != nil {
-					return terr
-				}
-				notePtr = &text
+			notePtr, err = readNoteFlag(cmd, note)
+			if err != nil {
+				return err
+			}
+			if notePtr != nil {
 				// `changed` tracks metadata only, so surface the note's effect the
 				// way the note command does.
-				trimmed := strings.TrimRight(text, "\n")
+				trimmed := strings.TrimRight(*notePtr, "\n")
 				annotate = func(t *core.Task) map[string]any {
 					return mergeExtra(map[string]any{"appended": trimmed}, rs.annotate(t))
 				}
@@ -421,13 +456,14 @@ func newDoneCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&note, "note", "", "append this closing note to each task's body ('-' reads stdin)")
+	addNoteFlag(cmd, &note, "append this closing note to each task's body")
 	addSelectorFlags(cmd, &sel)
 	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
 func newMoveCmd() *cobra.Command {
+	var note string
 	var sel writeSelector
 	cmd := &cobra.Command{
 		Use:   "move [<id>...] <lane>",
@@ -448,6 +484,11 @@ func newMoveCmd() *cobra.Command {
 			"its own, so the destination may already hold that value: the mover then\n" +
 			"lands at the destination's tail instead of on the tie, disclosed in a stderr\n" +
 			"note (`furrow set <id> --before <ref>` positions it). Set --lane does the same.\n\n" +
+			"--note \"<text>\" says why, in the same write: the text is appended to\n" +
+			"EVERY moved task's body as a new paragraph and the envelope gains\n" +
+			"`appended` — `furrow done --note`'s contract, for any lane (a park in\n" +
+			"waiting or icebox keeps its reason beside the move). `-` reads the note\n" +
+			"from stdin; an empty note is exit 2, never a silent plain move.\n\n" +
 			"Instead of enumerating ids, SELECT the targets with -q, the read side's\n" +
 			"typed query, under the board scope exactly as in ls (then `move -q\n" +
 			"'<query>' <lane>` takes just the lane; --all-repos lifts the scope). The\n" +
@@ -459,6 +500,7 @@ func newMoveCmd() *cobra.Command {
 			"--expect-updated (exit 2) — the full contract is spelled out in `furrow\n" +
 			"done --help`.",
 		Example: "  furrow move t-k3m9p in-progress\n" +
+			"  furrow move t-k3m9p waiting --note \"waits for the vendor's reply (2026-12-20)\"\n" +
 			"  furrow move t-k3m9p t-x7q2m backlog     # triage sweep, one write\n" +
 			"  furrow move -q 'lane:inbox no:value' icebox        # preview\n" +
 			"  furrow move -q 'lane:inbox no:value' icebox --yes  # one write",
@@ -469,12 +511,31 @@ func newMoveCmd() *cobra.Command {
 			return cobra.MinimumNArgs(2)(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
+			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			ids, lane := args[:len(args)-1], args[len(args)-1]
 			if err := sel.guard(cmd, ids); err != nil {
+				return err
+			}
+			rs, after := newSeriesReports(), []*core.Task(nil)
+			var notePtr *string
+			annotate := rs.annotate
+			// `done --note`'s reading, for any lane: read before the preview, so
+			// the note the write would carry — an empty one included, which it
+			// refuses — is the one the preview runs.
+			notePtr, err = readNoteFlag(cmd, note)
+			if err != nil {
+				return err
+			}
+			if notePtr != nil {
+				trimmed := strings.TrimRight(*notePtr, "\n")
+				annotate = func(t *core.Task) map[string]any {
+					return mergeExtra(map[string]any{"appended": trimmed}, rs.annotate(t))
+				}
+			}
+			if err := lock(); err != nil { // after stdin, before the first store read
 				return err
 			}
 			if sel.active(cmd) {
@@ -489,7 +550,7 @@ func newMoveCmd() *cobra.Command {
 					return err
 				}
 				if !sel.yes {
-					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, nil))
+					return emitSelectionPreview(a, "move to "+lane, tasks, app.MoveWrite(lane, notePtr))
 				}
 				if len(tasks) == 0 {
 					emitEmptySelection()
@@ -497,19 +558,19 @@ func newMoveCmd() *cobra.Command {
 				}
 				ids = taskIDs(tasks)
 			}
-			rs, after := newSeriesReports(), []*core.Task(nil)
 			if err := emitMutationManyWith(cmd, a, "moved", ids, func() ([]*core.Task, error) {
-				res, err := a.Do(app.MoveWrite(lane, nil), ids)
+				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
 				rs.collect(res.Tasks, res.Reports)
 				after = res.Tasks
 				return res.Tasks, err
-			}, rs.annotate); err != nil {
+			}, annotate); err != nil {
 				return err
 			}
 			rs.print(a, after)
 			return nil
 		},
 	}
+	addNoteFlag(cmd, &note, "append this note — why the task moves — to each task's body")
 	addSelectorFlags(cmd, &sel)
 	addExpectUpdatedFlag(cmd)
 	return cmd
@@ -517,16 +578,19 @@ func newMoveCmd() *cobra.Command {
 
 func newNoteCmd() *cobra.Command {
 	var prepend bool
+	var file string
 	cmd := &cobra.Command{
-		Use:   "note <id> <text>",
+		Use:   "note <id> [<text>]",
 		Short: "Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time",
 		Long: "Append <text> as a new paragraph to bodies/<id>.md AND stamp the entity's\n" +
 			"`updated` time, in one command — the in-band way to record progress, stop-points,\n" +
 			"and next steps across sessions. Unlike hand-editing the file (what `furrow\n" +
 			"edit` hands an agent), it keeps `updated` honest, so `furrow lint`'s\n" +
 			"reconcile-gap check does not misfire on a task whose progress lives only in\n" +
-			"its body. Pass `-` as <text> to read the note from stdin (for multi-line or\n" +
-			"long notes).\n\n" +
+			"its body. The note comes one of three ways: <text> itself, `-` as <text>\n" +
+			"to read stdin, or --file <path> to read a file (then <text> is left out;\n" +
+			"the two together are exit 2, and `--file -` is stdin too, as on every file\n" +
+			"flag). An empty note is exit 2 whichever way it came.\n\n" +
 			"--prepend places the paragraph FIRST instead: right after the body's `# title`\n" +
 			"line when it has one (an occurrence's `previous: [[id]]` back-link stays above\n" +
 			"it), else at the very top — for the \"latest decision at the top\" habit on a\n" +
@@ -544,14 +608,36 @@ func newNoteCmd() *cobra.Command {
 		Example: "  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
 			"  furrow note e-k3m9p \"方針: v7 の pinned に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +
+			"  furrow note t-k3m9p --file notes.md\n" +
 			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"",
-		Args: cobra.ExactArgs(2),
+		Args: func(cmd *cobra.Command, args []string) error {
+			if !cmd.Flags().Changed("file") {
+				if len(args) == 1 {
+					return core.Validationf("", "note needs the text: `furrow note <id> <text>`, `-` for stdin, or --file <path>")
+				}
+				return cobra.ExactArgs(2)(cmd, args)
+			}
+			if len(args) > 1 {
+				return core.Validationf("", "--file and <text> both name the note; pass one")
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
-			text, terr := readTextArg(cmd, args[1])
+			var text string
+			var terr error
+			switch {
+			case cmd.Flags().Changed("file") && file == "-":
+				// `-` is stdin on every file flag (--body-file, --text-file).
+				text, terr = readTextArg(cmd, "-")
+			case cmd.Flags().Changed("file"):
+				text, terr = readFileArg("--file", file)
+			default:
+				text, terr = readTextArg(cmd, args[1])
+			}
 			if terr != nil {
 				return terr
 			}
@@ -604,6 +690,7 @@ func newNoteCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
+	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
 	addExpectUpdatedFlag(cmd)
 	return cmd
 }

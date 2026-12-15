@@ -78,7 +78,7 @@ type Epic struct {
 	// field holds the path. It shares the TASK body directory on purpose: ids
 	// are prefix-disjoint, so the id-keyed commands (`furrow note`/`edit`/`show`,
 	// which route by store MEMBERSHIP — never by the prefix — and address THIS
-	// shard), `furrow sync -b <id>`, the bodies/*.md union-merge .gitattributes
+	// shard), `furrow sync --include-body <id>`, the bodies/*.md union-merge .gitattributes
 	// rule, and the orphan-body lint all work on a box unchanged. A separate
 	// epics/bodies/ dir would have duplicated every one of them.
 

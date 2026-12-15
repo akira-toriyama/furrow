@@ -208,7 +208,7 @@ func TestSyncRefusesToCommitBodyWithConflictMarkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Commit the clean body first, so the marked-up version is a MODIFIED body
-	// (the -b path) rather than a new one.
+	// (the --include-body path) rather than a new one.
 	if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
 		t.Fatal(err)
 	}

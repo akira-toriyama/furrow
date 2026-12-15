@@ -10,17 +10,17 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// A --body-file that does not resolve is the operator's input: exit 2
+// A --text-file that does not resolve is the operator's input: exit 2
 // validation, as add and edit answer — not exit 3 internal (t-xypx).
 func TestApplyMissingBodyFileIsValidation(t *testing.T) {
 	initStore(t)
-	fe, _, _ := execCLI(t, "", "apply", "--on", "merge", "--body-file", "/nonexistent/pr-body.md")
+	fe, _, _ := execCLI(t, "", "apply", "--on", "merge", "--text-file", "/nonexistent/pr-body.md")
 	if fe == nil || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation {
 		t.Fatalf("want validation exit 2, got %+v", fe)
 	}
 }
 
-// A blank --body-file path is told so, not handed the OS error for opening
+// A blank --text-file path is told so, not handed the OS error for opening
 // it: apply reads its file apart from add and edit, and the check lives in the
 // half the two readers share.
 //
@@ -29,7 +29,7 @@ func TestApplyMissingBodyFileIsValidation(t *testing.T) {
 // split the reader.
 func TestApplyBlankBodyFilePathSaysSo(t *testing.T) {
 	initStore(t)
-	fe, _, _ := execCLI(t, "", "apply", "--on", "merge", "--body-file", "   ")
+	fe, _, _ := execCLI(t, "", "apply", "--on", "merge", "--text-file", "   ")
 	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "empty value") {
 		t.Fatalf("want validation exit 2 naming the empty value, got %+v", fe)
 	}
@@ -53,7 +53,7 @@ func TestApplyEmptyBodyFileIsAnEmptyReport(t *testing.T) {
 			stdin string
 			arg   string
 		}{{"file", "SetStatus-task: t-nosuchtask done\n", path}, {"stdin", text, "-"}} {
-			fe, stdout, _ := execCLI(t, in.stdin, "--json", "apply", "--on", "open", "--ref", "x#1", "--body-file", in.arg)
+			fe, stdout, _ := execCLI(t, in.stdin, "--json", "apply", "--on", "open", "--source", "x#1", "--text-file", in.arg)
 			if fe != nil {
 				t.Fatalf("%s via %s: want exit 0, got %+v", name, in.via, fe)
 			}

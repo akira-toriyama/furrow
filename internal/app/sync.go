@@ -54,9 +54,9 @@ type SyncProgress struct {
 	// lists are. Computed from the final state (see Sync's defer).
 	Complete bool `json:"complete"`
 	// CommittedBodies lists the ids whose bodies/<id>.md this sync committed
-	// (new/seeded bodies, or ones named via -b/--all-bodies). PendingBodies lists
+	// (new/seeded bodies, or ones named via --include-body/--all-bodies). PendingBodies lists
 	// modified bodies deliberately LEFT uncommitted on a shared board — rerun with
-	// -b <id> (or --all-bodies) to push them. Both are omitted when empty.
+	// --include-body <id> (or --all-bodies) to push them. Both are omitted when empty.
 	CommittedBodies []string `json:"committed_bodies,omitempty"`
 	PendingBodies   []string `json:"pending_bodies,omitempty"`
 	// PendingStash lists the autostash entries sitting in `git stash` INSTEAD of in
@@ -380,7 +380,7 @@ func (s *syncRun) preflight() error {
 }
 
 // autocommit is the local half of a sync: partition the dirty paths under the
-// board (partitionSync), refuse a -b id that names no task or epic or a body
+// board (partitionSync), refuse a --include-body id that names no task or epic or a body
 // carrying conflict markers, commit what rides, and rewrite the
 // touched-bodies journal to what is still pending. Sets Committed,
 // CommittedBodies, PendingBodies and ForeignFiles; a refusal here has changed
@@ -391,7 +391,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	if err != nil {
 		return err
 	}
-	// A -b id that names no task or epic is refused before anything is
+	// A --include-body id that names no task or epic is refused before anything is
 	// committed (it was silently ignored: the operator read "pushed" and the
 	// body they meant stayed pending). The candidates are the modified bodies,
 	// the ones the operator could have meant.
@@ -403,7 +403,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// The touched-bodies journal is the cross-process half of bodiesTouched:
 	// ids whose bodies furrow ITSELF wrote (note / edit --body / done --note /
 	// apply) in an earlier process of this checkout. They ride as if named with
-	// -b — furrow's own writes are machine-mediated prose, not a co-located
+	// --include-body — furrow's own writes are machine-mediated prose, not a co-located
 	// operator's WIP — and the journal is rewritten below to only what is
 	// still dirty and uncommitted, so a stale id never lingers.
 	journal := readBodyJournal(ctx, r)
@@ -745,15 +745,15 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	}
 }
 
-// guardBodyIDs refuses a -b id that names neither a task on the hot board nor
+// guardBodyIDs refuses a --include-body id that names neither a task on the hot board nor
 // an epic. Both keep their prose in bodies/<id>.md, and refusing an epic's id
 // left --all-bodies, which sweeps a co-located operator's WIP, as the only way
 // to publish a hand-edited epic body (t-8k4t). An id is matched exactly, never
-// resolved by prefix, title or case: partitionSync matches -b against
+// resolved by prefix, title or case: partitionSync matches --include-body against
 // bodies/<id>.md by name, so a resolved ref would commit nothing and leave the
 // meant body pending, the silent ignore this guard exists to stop. A record is
 // accepted whatever its body's git state, so the retry of a sync that
-// committed the body and then lost its push runs with the same -b. A body no
+// committed the body and then lost its push runs with the same --include-body. A body no
 // record owns (lint's orphan-body) is refused even when it is dirty: it is to
 // be filed or removed, not published as it stands. Validation (exit 2): the
 // flag is wrong, not the board. Candidates are the ids whose tracked bodies
@@ -789,7 +789,7 @@ func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, ids []string) 
 		Code:       core.CodeValidation,
 		Kind:       core.KindValidation,
 		Subject:    unknown[0],
-		Msg:        fmt.Sprintf("-b names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", ")),
+		Msg:        fmt.Sprintf("--include-body names no task or epic on this board: %s — nothing was committed", strings.Join(unknown, ", ")),
 		Candidates: pending,
 	}
 }

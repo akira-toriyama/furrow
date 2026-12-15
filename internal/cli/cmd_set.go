@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"strings"
+
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 	"github.com/spf13/cobra"
@@ -21,7 +23,9 @@ func newSetCmd() *cobra.Command {
 			"one already absent is a no-op), and an empty value is exit 2, never a\n" +
 			"clear. Rename the task (--title: the shard's title and the body's leading\n" +
 			"`# ` heading move together, so they never drift; a body with no leading\n" +
-			"heading is left untouched, and a title names ONE task), move a lane (--lane),\n" +
+			"heading is left untouched, and a title names ONE task), move a lane (--lane;\n" +
+			"--note \"<text>\" beside it appends why to the body in the same write —\n" +
+			"`furrow move --note`'s contract, exit 2 without --lane or when empty),\n" +
 			"position the task (--priority sets the sparse integer as given, lower =\n" +
 			"higher up, and a value another task in the lane already holds is disclosed\n" +
 			"in a stderr note; --before/--after slot it beside a task in the destination\n" +
@@ -172,6 +176,7 @@ func newSetCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&f.title, "title", "", "rename the task (the shard's title and the body's leading heading; one task per write)")
 	cmd.Flags().StringVar(&f.lane, "lane", "", "move to this lane")
+	addNoteFlag(cmd, &f.note, "with --lane: append this note — why the task moves — to each task's body")
 	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring)")
 	cmd.Flags().BoolVar(&f.clearEpic, "clear-epic", false, "unfile the task (it then belongs to no epic)")
 	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly (a value already held in the lane is disclosed in a note)")
@@ -227,6 +232,7 @@ func newSetCmd() *cobra.Command {
 type setFlags struct {
 	title        string
 	lane         string
+	note         string
 	value        int
 	effort       int
 	clearValue   bool
@@ -340,11 +346,17 @@ func setHasEdit(o app.SetOpts) bool {
 // runSet is `set`'s RunE: vet the flags, turn a selection into ids (or stop
 // at its preview), then apply the one edit to every id in a single write.
 func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
+	// Before the board opens: a note on stdin is read while no lock is held.
+	notePtr, err := readNoteFlag(cmd, f.note)
+	if err != nil {
+		return err
+	}
 	a, err := openApp()
 	if err != nil {
 		return err
 	}
 	o := f.opts(cmd)
+	o.Note = notePtr
 	// subject names the task in a flag-validation error; a -q
 	// selection has no single task to blame, so it stays "".
 	subject := ""
@@ -396,6 +408,9 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 	// Vet what CAN be vetted before resolving, so the preview never
 	// shows a write the apply would refuse: an edit must exist (the
 	// app's own at-least-one-change rule), and a --lane lane must be real.
+	if o.Note != nil && o.Lane == nil {
+		return nil, false, a.VetSet(o) // the app's own "rides with --lane"
+	}
 	if !setHasEdit(o) {
 		return nil, false, core.Validationf("", "a selection needs at least one edit flag (--lane, --value, --add-label, -e, --due, …) to apply")
 	}
@@ -495,6 +510,11 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 	}
 	annotate := func(after *core.Task) map[string]any {
 		extra := mergeExtra(clampExtra(after), respaceExtra(renumbered, after.Lane))
+		if o.Note != nil {
+			// `changed` tracks the shard, so the note's effect is surfaced the
+			// way `done --note` surfaces it.
+			extra = mergeExtra(map[string]any{"appended": strings.TrimRight(*o.Note, "\n")}, extra)
+		}
 		return mergeExtra(extra, rs.annotate(after))
 	}
 	if err := emitMutationManyTagged(cmd, a, "set", ids, befores, mutate, annotate, dueEcho); err != nil {

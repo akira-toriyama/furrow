@@ -424,7 +424,7 @@ func TestCLIApplyDryRunWritesNothing(t *testing.T) {
 	}
 
 	before := snapshot()
-	out, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--ref", "x#1", "--dry-run")
+	out, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--source", "x#1", "--dry-run")
 	if code != 0 {
 		t.Fatalf("dry-run exit %d:\n%s", code, out)
 	}
@@ -472,14 +472,14 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 		{nil, spin + "  kept in backlog, annotated\n"},
 		{[]string{"--dry-run"}, spin + "  would be kept in backlog\n"},
 	} {
-		so, se, code := runSplitIn(t, open, append([]string{"apply", "--on", "open", "--ref", "x#1"}, step.args...)...)
+		so, se, code := runSplitIn(t, open, append([]string{"apply", "--on", "open", "--source", "x#1"}, step.args...)...)
 		if code != 0 || so != step.line || !strings.Contains(se, why) {
 			t.Errorf("apply --on open %v: exit %d, stdout %q (want %q), stderr:\n%s", step.args, code, so, step.line, se)
 		}
 	}
 
 	merge := "SetStatus-task: " + closed + " in-progress\n"
-	so, _, code := runSplitIn(t, merge, "--json", "apply", "--on", "merge", "--ref", "x#2")
+	so, _, code := runSplitIn(t, merge, "--json", "apply", "--on", "merge", "--source", "x#2")
 	var res struct {
 		Outcomes []struct {
 			Action string `json:"action"`
@@ -493,7 +493,7 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 	if code != 0 || len(res.Outcomes) != 1 || res.Outcomes[0].Action != "annotated" || res.Outcomes[0].To != "done" || res.Outcomes[0].Kept != app.KeptTaskTerminal {
 		t.Errorf("a merge over a done task must report it kept (exit %d):\n%s", code, so)
 	}
-	so, se, code := runSplitIn(t, merge, "apply", "--on", "merge", "--ref", "x#2")
+	so, se, code := runSplitIn(t, merge, "apply", "--on", "merge", "--source", "x#2")
 	if code != 0 || so != closed+"  kept in done\n" || !strings.Contains(se, "note: "+closed+" stays in done: a merge does not reopen a task in a terminal lane") {
 		t.Errorf("human re-run: exit %d, stdout %q, stderr:\n%s", code, so, se)
 	}

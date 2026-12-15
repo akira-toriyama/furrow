@@ -232,6 +232,12 @@ func (a *App) appendedBody(id, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return appendParagraph(body, text), nil
+}
+
+// appendParagraph is body with text as a new last paragraph: one blank line
+// between them, one newline at the end.
+func appendParagraph(body, text string) string {
 	var b strings.Builder
 	b.WriteString(body)
 	if body != "" {
@@ -244,7 +250,7 @@ func (a *App) appendedBody(id, text string) (string, error) {
 	}
 	b.WriteString(text)
 	b.WriteString("\n")
-	return b.String(), nil
+	return b.String()
 }
 
 // prependBody writes text as the body's first paragraph (see prependedBody).

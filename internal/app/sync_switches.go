@@ -18,7 +18,7 @@ import (
 // sync time so the summary is readable without a second command), and At, the
 // box's `activated` (core.Epic.Activated) — RFC3339 in --json, like every
 // other instant. Why the box was opened is prose in its body (`epic activate
-// --reason`), and `epic show` prints it; sync reads shards only.
+// --note`), and `epic show` prints it; sync reads shards only.
 type EpicSwitch struct {
 	Epic  string    `json:"epic"`
 	Title string    `json:"title"`

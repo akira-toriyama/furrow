@@ -30,7 +30,7 @@ func TestFailedCommandThatWroteIsAutoCommitted(t *testing.T) {
 	id := addTask(t, "a task", "-r", "o/r")
 
 	before := commitCount()
-	fe, out := runErrIn(t, footers(id), "apply", "--on", "merge", "--ref", "o/r#1")
+	fe, out := runErrIn(t, footers(id), "apply", "--on", "merge", "--source", "o/r#1")
 	if fe == nil {
 		t.Fatalf("fixture: an apply with an unknown id beside a good one should exit non-zero:\n%s", out)
 	}
@@ -213,7 +213,7 @@ func TestFailedCommandThatWroteIsJournaledForSync(t *testing.T) {
 		t.Fatalf("first sync exit %d", code)
 	}
 
-	if fe, out := runErrIn(t, footers(id), "apply", "--on", "merge", "--ref", "o/r#1"); fe == nil {
+	if fe, out := runErrIn(t, footers(id), "apply", "--on", "merge", "--source", "o/r#1"); fe == nil {
 		t.Fatalf("fixture: the apply should exit non-zero:\n%s", out)
 	}
 	sout, code := run(t, "sync")

@@ -322,11 +322,12 @@ func newRootCmd() *cobra.Command {
 			"--priority, --value, --add-label, --add-repo, --add-ref, --add-dep, …;\n" +
 			"`furrow set --help`), and `show <id>` reads a task's dependency edges both\n" +
 			"ways (`deps` and `blocks`). The prose writes — `note`, `edit --body`\n" +
-			"/ `--body-file`, `done --note`, `attach`, `apply`'s annotation — append to or\n" +
-			"replace the body AND advance `updated` whenever they write (a replacement\n" +
-			"equal to the stored body, or an annotation already present, writes\n" +
-			"nothing); a hand edit of bodies/<id>.md never advances it, which is what\n" +
-			"lint's reconcile-gap reads.\n\n" +
+			"/ `--body-file`, a transition's `--note` (done, move, set --lane, and a\n" +
+			"box's activate / deactivate / done), `attach`, `apply`'s annotation —\n" +
+			"append to or replace the body AND advance `updated` whenever they write (a\n" +
+			"replacement equal to the stored body, or an annotation already present,\n" +
+			"writes nothing); a hand edit of bodies/<id>.md never advances it, which is\n" +
+			"what lint's reconcile-gap reads.\n\n" +
 			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
 			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
 			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +

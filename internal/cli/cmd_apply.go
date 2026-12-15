@@ -11,17 +11,17 @@ import (
 
 func newApplyCmd() *cobra.Command {
 	var (
-		bodyFile string
-		ref      string
+		textFile string
+		source   string
 		on       string
 		openLane string
 		dryRun   bool
 	)
 	cmd := &cobra.Command{
-		Use:   "apply --on <open|merge> [--ref <src>] [--body-file <path>] [--dry-run]",
+		Use:   "apply --on <open|merge> [--source <src>] [--text-file <path>] [--dry-run]",
 		Short: "Apply SetStatus-task directives parsed from PR/commit text",
 		Long: "Parse `SetStatus-task: <body-link> [<lane>]` directives from a blob of text\n" +
-			"(a PR body or commit message, via --body-file or stdin) and apply them to the\n" +
+			"(a PR body or commit message, via --text-file or stdin) and apply them to the\n" +
 			"store. CI/VCS-agnostic: any GitHub specifics stay in the calling workflow.\n\n" +
 			"A directive's lane is the MERGE TARGET: where the task should be once the PR\n" +
 			"lands. Omit it to only annotate the body.\n\n" +
@@ -36,7 +36,7 @@ func newApplyCmd() *cobra.Command {
 			"              PR that is not the task's work, and the task stays. A terminal\n" +
 			"              task is never nudged, and the target itself never applies at\n" +
 			"              open, so `done` closes a task only at merge.\n\n" +
-			"A task that stays is annotated like any other (given --ref), and its outcome\n" +
+			"A task that stays is annotated like any other (given --source), and its outcome\n" +
 			"names why in `kept_reason` (task-terminal | target-before-open-lane |\n" +
 			"target-parked),\n" +
 			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
@@ -68,7 +68,7 @@ func newApplyCmd() *cobra.Command {
 			if mode != app.OnOpen && mode != app.OnMerge {
 				return core.Validationf("", "--on must be open|merge, got %q", on)
 			}
-			text, err := readBodyText(cmd, bodyFile)
+			text, err := readBodyText(cmd, textFile)
 			if err != nil {
 				return err
 			}
@@ -78,9 +78,9 @@ func newApplyCmd() *cobra.Command {
 			}
 			var res app.ApplyResult
 			if dryRun {
-				res, err = a.PreviewDirectives(text, ref, mode, openLane)
+				res, err = a.PreviewDirectives(text, source, mode, openLane)
 			} else {
-				res, err = a.ApplyDirectives(text, ref, mode, openLane)
+				res, err = a.ApplyDirectives(text, source, mode, openLane)
 			}
 			if err != nil {
 				return err
@@ -101,8 +101,11 @@ func newApplyCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&bodyFile, "body-file", "", "file holding the PR/commit text (default, or '-': read stdin)")
-	cmd.Flags().StringVar(&ref, "ref", "", "source reference recorded in the task body, e.g. furrow#42")
+	// Not --body-file and --ref: those name a task's body file and a task's
+	// ref on add / edit (t-dv7h). Here the file is the text read for
+	// directives, and the label says where that text came from.
+	cmd.Flags().StringVar(&textFile, "text-file", "", "file holding the PR/commit text (default, or '-': read stdin)")
+	cmd.Flags().StringVar(&source, "source", "", "where the text came from, recorded in the task body, e.g. furrow#42")
 	cmd.Flags().StringVar(&on, "on", "", "event being applied: open|merge (required)")
 	cmd.Flags().StringVar(&openLane, "open-lane", app.DefaultOpenLane, "lane a task is nudged to on --on open")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "validate and report what each directive would do; write nothing")
@@ -110,8 +113,8 @@ func newApplyCmd() *cobra.Command {
 	return cmd
 }
 
-// readBodyText returns the directive text from --body-file, or stdin when the
-// flag is empty or "-" (the `-`=stdin convention every --body-file shares).
+// readBodyText returns the directive text from --text-file, or stdin when the
+// flag is empty or "-" (the `-`=stdin convention every file flag shares).
 func readBodyText(cmd *cobra.Command, path string) (string, error) {
 	if path != "" && path != "-" {
 		// Not readBodyFile: that one refuses a file with no text, because add
@@ -120,7 +123,7 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 		// From v10.0.0 the shared reader brought that refusal here, where
 		// sync-task-status.yml turns it into a red job for a PR that has no
 		// description (t-264j).
-		return readFileArg(path)
+		return readFileArg("--text-file", path)
 	}
 	b, err := io.ReadAll(cmd.InOrStdin())
 	if err != nil {
