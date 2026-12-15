@@ -370,7 +370,7 @@ func showManyHint(ids []string) string {
 }
 
 // showOneID is `show`'s arity check. cobra.ExactArgs would say "accepts 1
-// arg(s), received 3" and stop there; a caller who passed several ids wanted a
+// arg(s), received 3" and the usage line; a caller who passed several ids wanted a
 // batch read, so the refusal names the read that takes several, with the
 // caller's own ids in it.
 func showOneID(cmd *cobra.Command, args []string) error {

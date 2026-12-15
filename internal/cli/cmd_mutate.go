@@ -456,7 +456,12 @@ func newMoveCmd() *cobra.Command {
 			if sel.named(cmd) {
 				return cobra.MinimumNArgs(1)(cmd, args) // <lane> only; extra ids get guard's message
 			}
-			return cobra.MinimumNArgs(2)(cmd, args)
+			if len(args) < 2 {
+				// Not cobra's count: "at least 2" beside a usage line whose
+				// ids are optional reads as a contradiction.
+				return core.Validationf("", "`move` takes the tasks and then the lane: ids before <lane>, or a -q '<query>' selection (a preview until --yes) — usage: `%s`", cmd.UseLine())
+			}
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
@@ -561,6 +566,12 @@ func newNoteCmd() *cobra.Command {
 			if !cmd.Flags().Changed("file") {
 				if len(args) == 1 {
 					return core.Validationf("", "note needs the text: `furrow note <id> <text>`, `-` for stdin, or --file <path>")
+				}
+				if len(args) > 2 {
+					// An unquoted sentence arrives as its words, and so does a
+					// second id; the count says neither, so the refusal names
+					// what the two slots are.
+					return core.Validationf("", "note takes one id and the text as one argument, received %d arguments — quote a text that has spaces: `furrow note <id> \"<text>\"` (or `-` for stdin, or --file <path>)", len(args))
 				}
 				return cobra.ExactArgs(2)(cmd, args)
 			}

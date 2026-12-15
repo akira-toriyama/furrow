@@ -537,7 +537,35 @@ func newRootCmd() *cobra.Command {
 		newCommandsCmd(),
 		newVocabCmd(),
 	)
+	usageOnArity(root)
 	return root
+}
+
+// usageOnArity makes a wrong number of arguments say what the command takes.
+// cobra's validators answer with a count ("requires at least 2 arg(s), only
+// received 1") and nothing about WHAT goes there, so the fix cost a --help
+// read; this appends the command's own usage line, the one --help prints, to
+// every such refusal. It wraps the validator rather than matching cobra's
+// wording, and it is installed once, over the whole tree, so a command added
+// later gets it without asking.
+//
+// A validator that already returns a *core.Error wrote its own sentence (`show`
+// names the read that takes several ids, `epic add` the command that was
+// meant) and is left alone. The exit code and the kind do not change: the
+// plain error still becomes a validation failure in classifyFailure.
+func usageOnArity(cmd *cobra.Command) {
+	if validate := cmd.Args; validate != nil {
+		cmd.Args = func(c *cobra.Command, args []string) error {
+			err := validate(c, args)
+			if err == nil || core.AsError(err) != nil {
+				return err
+			}
+			return fmt.Errorf("%w — usage: `%s`", err, c.UseLine())
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		usageOnArity(sub)
+	}
 }
 
 // topLevel resolves the command the root registered for cmd (cmd itself, or
