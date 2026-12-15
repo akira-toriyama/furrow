@@ -88,7 +88,7 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 			return i
 		}
 		if next, band, blocked := at("next ("), at("delegated (2):"), at("blocked ("); next >= band || band >= blocked {
-			t.Errorf("the delegated band sits between next and blocked:\n%s", out)
+			t.Fatalf("the delegated band sits between next and blocked:\n%s", out)
 		}
 		tag := "  (o/home)  box " + homeBox + " home plan"
 		var rows []string
@@ -128,6 +128,16 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 		if got, want := nextIDs(t), []string{stays}; !slices.Equal(got, want) {
 			t.Errorf("next in o/home = %v, want %v (%s is o/worker's to pick up)", got, want, handed)
 		}
+		// The shorter next says what it left to the other checkout.
+		const left = "note: 1 actionable task(s) of o/home left to another repo's next"
+		if _, stderr, _ := runSplit(t, "next"); !strings.Contains(stderr, left) {
+			t.Errorf("next in o/home must count the task the assignee rule left out:\n%s", stderr)
+		}
+		mustRun(t, "config", "set", "default_repo", "o/worker")
+		if _, stderr, _ := runSplit(t, "next"); strings.Contains(stderr, "left to another repo's next") {
+			t.Errorf("next in o/worker leaves nothing to another repo:\n%s", stderr)
+		}
+		mustRun(t, "config", "set", "default_repo", "o/home")
 
 		out := mustRun(t, "brief")
 		if strings.Contains(out, "delegated (") {
@@ -283,10 +293,13 @@ func TestCLINextDoesNotCallAnAssignedDraftHidden(t *testing.T) {
 		t.Errorf("the draft is in the read, not hidden:\n%s", stderr)
 	}
 
+	// The same under an explicit -r as under the board scope.
 	other := addTask(t, "another draft", "--lane", "ready", "--draft")
-	_, stderr, _ = runSplit(t, "next")
-	if !strings.Contains(stderr, "note: 1 draft(s) hidden") {
-		t.Errorf("a draft nobody works here (%s) is still counted, alone:\n%s", other, stderr)
+	for _, args := range [][]string{{"next"}, {"next", "-r", "me/here"}} {
+		_, stderr, _ = runSplit(t, args...)
+		if !strings.Contains(stderr, "note: 1 draft(s) hidden") {
+			t.Errorf("%v: a draft nobody works here (%s) is still counted, alone:\n%s", args, other, stderr)
+		}
 	}
 }
 
@@ -296,8 +309,8 @@ func TestHelpStatesWhoWorksATask(t *testing.T) {
 		cmd  string
 		want []string
 	}{
-		{"next", []string{"asks which checkout WORKS a task", "is in that repo's next and in no other", "the tasks ASSIGNED to the repo"}},
-		{"brief", []string{"`delegated` = every open task delegated to this read's repo", "next: assignee-repo <owner/repo>"}},
+		{"next", []string{"asks which checkout WORKS a task", "is in that repo's next and in no other", "the tasks ASSIGNED to the repo", "left to another repo's next"}},
+		{"brief", []string{"`delegated` = every task delegated to this read's repo", "in any OPEN lane", "next: assignee-repo <owner/repo>"}},
 		{"add", []string{"-r names where it belongs INSTEAD", "`assignee_repo` is set to", "--clear-assignee-repo"}},
 	} {
 		help := strings.Join(strings.Fields(mustRun(t, c.cmd, "--help")), " ")

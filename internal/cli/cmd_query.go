@@ -44,7 +44,8 @@ func newLsCmd() *cobra.Command {
 			"listing with none of them is all the board holds under those filters.\n\n" +
 			"Every row carries a one-character state glyph: ★ actionable (a next lane,\n" +
 			"every dep done — ready to pick up; `furrow next` additionally scopes to the\n" +
-			"active epic, so ★ is a superset of what next hands you), ✓ done, ~ parked\n" +
+			"active epic and to the repo that works a task, so across the board ★ is a\n" +
+			"superset of what next hands you), ✓ done, ~ parked\n" +
 			"(a terminal lane that is not done), · open but not available. -e <epic>\n" +
 			"keeps only that epic's members (strict: the unfiled pile needs `-q\n" +
 			"no:epic`, not an epic name). A derived state or a date window is a -q\n" +
@@ -421,9 +422,11 @@ func newNextCmd() *cobra.Command {
 			"the task passes the active-epic scope — the hand-off names the checkout,\n" +
 			"whatever box the task is filed under — and is listed after the active\n" +
 			"box's tasks, so a hand-off never outranks the plan. `ls -r` and every\n" +
-			"other read keep asking where a task belongs. `furrow brief` lists every\n" +
-			"open task DELEGATED to the repo (assigned to it, belonging to another);\n" +
-			"`-q is:delegated` selects delegated tasks in any read.\n\n" +
+			"other read keep asking where a task belongs, and when this rule leaves a\n" +
+			"task of the read's repo out, one stderr line counts them (`note: N\n" +
+			"actionable task(s) of <repo> left to another repo's next …`). `furrow\n" +
+			"brief` lists the tasks DELEGATED to the repo (assigned to it, belonging to\n" +
+			"another); `-q is:delegated` selects delegated tasks in any read.\n\n" +
 			"--lanes <csv> overrides which lanes count as \"now\" for THIS call only,\n" +
 			"leaving [next].lanes in config untouched (non-destructive): `next --lanes\n" +
 			"backlog,ready` surfaces a no-dependency backlog task you could start now\n" +
@@ -471,10 +474,9 @@ func newNextCmd() *cobra.Command {
 			}
 			// A draft handed to this read's repo (an assignee repo and no
 			// repos) is in the read, not hidden by its scope.
-			here := o.Repo + o.ScopeRepo // at most one is set (repoScope)
 			hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
 				drafts, err := a.Next(d)
-				return slices.DeleteFunc(drafts, func(t core.Task) bool { return strings.EqualFold(t.AssigneeRepo, here) }), err
+				return slices.DeleteFunc(drafts, func(t core.Task) bool { return o.AssignedHere(&t) }), err
 			}, lsDraftsRemedy)
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
@@ -483,6 +485,7 @@ func newNextCmd() *cobra.Command {
 				return len(all), err
 			})
 			hintEpicScope(a, o, tasks)
+			hintWorkedElsewhere(a, o)
 			hintDue(a, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
 			// ls/revisit). --json/--ndjson attach a reason per task.
@@ -557,15 +560,17 @@ func newBriefCmd() *cobra.Command {
 			"starting a second task beside the one it left open, and the ids are what\n" +
 			"tell a hidden row from the one the due band flagged without re-reading\n" +
 			"(`furrow next` lists them all);\n" +
-			"`delegated` = every open task delegated to this read's repo (its\n" +
-			"assignee repo is this repo and it belongs to another; `furrow next\n" +
-			"--help`), whatever its lane or box, each an ls row plus epic_title — next\n" +
-			"hands out the actionable ones after the focus, and this list is what\n" +
-			"neither -n nor a lane hides ([] when none; the human band is printed\n" +
-			"only when there is one, ★ on a row next can hand out, each row ending\n" +
-			"`(<repos>)  box <epic id> <title>`);\n" +
+			"`delegated` = every task delegated to this read's repo (its assignee\n" +
+			"repo is this repo and it belongs to another; `furrow next --help`) in any\n" +
+			"OPEN lane, whatever its box, each an ls row plus epic_title — next hands\n" +
+			"out the actionable ones after the focus, and this list is what neither\n" +
+			"-n nor a lane next does not read hides ([] when none; the human band is\n" +
+			"printed only when there is one, ★ on a row next can hand out, each row\n" +
+			"ending with where the task belongs and its box: `(<repos>)  box <epic id>\n" +
+			"<title>`, or `unfiled`);\n" +
 			"`blocked` = next-lane tasks with an unsatisfied dep and their\n" +
-			"blocked_by (started or queued work that plain `next` deliberately hides),\n" +
+			"blocked_by (started or queued work that plain `next` deliberately hides;\n" +
+			"its repo scope is next's, so a task another repo works is not here),\n" +
 			"beside blocked_total, the same count over every OPEN lane, so the band's\n" +
 			"own lane filter never reads as \"nothing on this board is stuck\";\n" +
 			"`revisit` = the summary sync reports ({stale, epic-stuck, …} id arrays,\n" +

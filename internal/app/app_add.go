@@ -209,8 +209,8 @@ func (a *App) inheritableEpic() string {
 
 // placeAdd decides where a new task belongs and who works it, from the repos
 // an add named (-r, resolved) and the board-scope repo (a pointer's / central
-// board's DefaultRepo — the checkout the add runs in). One invariant holds on
-// every arm: a task filed here is in this checkout's next.
+// board's DefaultRepo — the checkout the add runs in). What the first two arms
+// keep: a task filed here is in a next scoped to this checkout's repo.
 //
 //   - No -r: the task belongs HERE (repos = [scope repo]), as ever.
 //   - An explicit -r is the whole answer to "where does this land": the scope

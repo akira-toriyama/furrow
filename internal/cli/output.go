@@ -160,7 +160,8 @@ func isTTY() bool {
 //	·  open, but not available: blocked by a dep, or not in a next lane
 //
 // NOTE the ★ no longer means "exactly what `furrow next` would hand you": next
-// ALSO scopes to the active epic, so ★ is a strict superset. Making the glyph
+// ALSO scopes to the active epic and to the repo that works a task, so across
+// the board ★ is a superset. Making the glyph
 // epic-aware was the alternative and it is worse — a mark whose meaning shifts
 // with whichever box happens to be open cannot be read at a glance, and `ls` is
 // the board-wide view by design.

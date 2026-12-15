@@ -73,9 +73,10 @@ type briefView struct {
 	// are what let it match a hidden row against the due band without a
 	// second read (four drills in one run re-ran `next` for that, t-fsvt).
 	NextHidden []hiddenLaneView `json:"next_hidden,omitempty"`
-	// delegated is every open task delegated to this read's repo — worked
-	// here, belonging to another repo — whatever its lane or box ([], never
-	// null; empty too on a read of the whole board). next hands out the
+	// delegated is every task delegated to this read's repo — worked here,
+	// belonging to another repo — in any open lane (blocked_total's set),
+	// whatever its box ([], never null; empty too on a read of the whole
+	// board). next hands out the
 	// actionable ones after the focus; this is the whole list, which neither
 	// -n nor a lane hides.
 	Delegated []briefDelegatedView `json:"delegated"`
@@ -298,8 +299,8 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 	}
 }
 
-// printBriefDelegated is the delegated band: every open task another repo
-// handed to this checkout. Printed only when there is one — most checkouts
+// printBriefDelegated is the delegated band: the tasks another repo handed
+// to this checkout, in any open lane. Printed only when there is one — most checkouts
 // are handed nothing, and a band that is empty every session trains the eye
 // past it (the due band's rule). ★ marks a row next can hand out now, as in
 // the next band; each row ends with where the task belongs, as a table row

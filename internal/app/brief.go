@@ -69,10 +69,11 @@ type BriefData struct {
 	// flagged is one of them — a lane-and-count note sent four drills in one
 	// run back to `next` to find out (t-fsvt, furrow-usage-example 2026-09-25).
 	NextHidden []HiddenLane
-	// Delegated is every open task delegated to the read's repo (worked here,
-	// belonging to another repo), in canonical order whatever its lane or box:
-	// the hand-offs a session cannot lose under next's cap, a full focus or a
-	// lane next does not read. Each row names the box it is filed under, since
+	// Delegated is every task delegated to the read's repo (worked here,
+	// belonging to another repo) in an open lane — any lane that is not
+	// terminal, BlockedTotal's set — in canonical order whatever its box: the
+	// hand-offs a session cannot lose under next's cap, a full focus or a lane
+	// next does not read. A parked one is revisit's to raise, like any other. Each row names the box it is filed under, since
 	// that box is another repo's and appears nowhere else in this read. nil
 	// for a read of the whole board (no repo to be delegated to).
 	Delegated []DelegatedItem
@@ -126,6 +127,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 
 	no := o
+	no.ByAssignee = true
 	no.Limit = 0
 	scope := a.nextScopeIn(all, no)
 	nextTasks, err := a.nextIn(idx, scope, no)
@@ -173,8 +175,8 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		return nil, err
 	}
 
-	// The delegated band: every open task handed to this repo, under the
-	// read's other filters. Not capped and not scoped to the focus — it is
+	// The delegated band: every task in an open lane that was handed to this
+	// repo, under the read's other filters. Not capped and not scoped to the focus — it is
 	// where a hand-off stays visible while next is full of the plan.
 	var delegated []DelegatedItem
 	if o.here() != "" {
@@ -339,7 +341,7 @@ func hiddenByLane(dropped []core.Task, lanes []string) []HiddenLane {
 // `draft` for a task with no repo; then the epic scope, as `box <id>`, or
 // `unfiled` when no box is active. It asks next's own predicates
 // (QueryOpts.match under ByAssignee with the lane filter dropped,
-// assignedHere, EpicScope.admits), so the answer cannot drift from what next
+// AssignedHere, EpicScope.admits), so the answer cannot drift from what next
 // lists.
 func outsideNext(o QueryOpts, scope EpicScope, t *core.Task) string {
 	o.Lane = ""
@@ -353,7 +355,7 @@ func outsideNext(o QueryOpts, scope EpicScope, t *core.Task) string {
 		}
 		return "repo " + strings.Join(t.Repos, ",")
 	}
-	if o.assignedHere(t) {
+	if o.AssignedHere(t) {
 		return ""
 	}
 	if !scope.admits(t.Epic) {

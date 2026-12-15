@@ -280,10 +280,10 @@ func TestCLIBriefDueIgnoresTheBoardRepoScope(t *testing.T) {
 
 	mine := addTask(t, "promised here", "--lane", "waiting", "-r", "me/demo", "--due", dayOffset(t, -1))
 	theirs := addTask(t, "promised elsewhere", "--lane", "waiting", "-r", "me/other", "--due", dayOffset(t, -2))
-	// `add` unions the board scope into repos, so strip it: this task must
-	// belong to me/other ALONE, which is the case under test.
-	if out, code := run(t, "set", theirs, "--rm-repo", "me/demo"); code != 0 {
-		t.Fatalf("set --rm-repo exit %d:\n%s", code, out)
+	// `add -r` elsewhere makes this checkout the assignee repo, so clear it:
+	// this task must be me/other's ALONE, which is the case under test.
+	if out, code := run(t, "set", theirs, "--clear-assignee-repo"); code != 0 {
+		t.Fatalf("set --clear-assignee-repo exit %d:\n%s", code, out)
 	}
 
 	out, code := run(t, "--json", "brief")

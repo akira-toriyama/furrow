@@ -377,8 +377,9 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
 - **Actionable has one definition** (`App.actionable`: in a `[next].lanes` lane,
   every dep done — deliberately NOT epic-aware), shared by `-q
   is:actionable` and `ls`'s ★; `next` inlines it and narrows it further
-  with the active/pinned epic scope (`App.NextScope`), so ★ is a strict superset
-  of what a plain `next` hands out. Lane semantics live in config, never in core.
+  with the active/pinned epic scope (`App.NextScope`) and by who works a task
+  (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
+  hands out. Lane semantics live in config, never in core.
 - **Epic roll-ups are derived, never stored**, and computed for every box in
   ONE pass over the full index (`epicMemberStats`) so a read filter cannot
   under-count a box; `epic` is the GROUPING and `deps` the GATE (a DAG across

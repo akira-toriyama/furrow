@@ -160,14 +160,60 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("a read of the whole board keeps every task once, under the epic scope", func(t *testing.T) {
 		b := newAssigneeBoard(t)
+		// A handed task in a box nobody opened: its assignee's read passes it
+		// through the epic scope; a read of the whole board is nobody's
+		// checkout, so the scope holds.
+		idle := mustEpic(t, b.a, "not started", EpicAddOpts{Repos: []string{"o/home"}})
+		waitingForGo := mustAdd(t, b.a, "handed, box not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
+		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Contains(got, waitingForGo) {
+			t.Fatalf("next in o/worker = %v, want %s in it", got, waitingForGo)
+		}
 		want := []string{b.unfiled, b.handed, b.narrowed, b.workerFocus, b.homeFocus}
 		got := b.next(t, QueryOpts{})
 		slices.Sort(got)
 		slices.Sort(want)
 		if !slices.Equal(got, want) {
-			t.Fatalf("next over the whole board = %v, want %v", got, want)
+			t.Fatalf("next over the whole board = %v, want %v (%s is outside every active box)", got, want, waitingForGo)
 		}
 	})
+}
+
+// What the assignee rule takes out of a repo's next is counted, so the read
+// can say so: the actionable tasks that belong to the read's repo, pass its
+// epic scope, and are another repo's to work.
+func TestNextWorkedElsewhereCountsWhatTheAssigneeRuleLeftOut(t *testing.T) {
+	b := newAssigneeBoard(t)
+	count := func(o QueryOpts) int {
+		t.Helper()
+		n, err := b.a.NextWorkedElsewhere(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// handed and narrowed; the backlog one is not actionable.
+	if got := count(QueryOpts{ScopeRepo: "o/home"}); got != 2 {
+		t.Errorf("worked elsewhere, read in o/home = %d, want 2", got)
+	}
+	if got := count(QueryOpts{Repo: "o/home", Limit: 1}); got != 2 {
+		t.Errorf("worked elsewhere, next -r o/home -n1 = %d, want 2 (the cap does not skew the count)", got)
+	}
+	if got := count(QueryOpts{ScopeRepo: "o/worker"}); got != 0 {
+		t.Errorf("worked elsewhere, read in o/worker = %d, want 0 (they are its own to work)", got)
+	}
+	if got := count(QueryOpts{}); got != 0 {
+		t.Errorf("worked elsewhere over the whole board = %d, want 0 (the rule narrows no such read)", got)
+	}
+	// With the box closed to next, the epic scope is what keeps them out.
+	if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(QueryOpts{ScopeRepo: "o/home"}); got != 0 {
+		t.Errorf("worked elsewhere with the box inactive = %d, want 0", got)
+	}
 }
 
 // Every read but next and brief's next-shaped bands keeps asking where a task
@@ -190,11 +236,16 @@ func TestListKeepsReadingReposUnderAnAssignee(t *testing.T) {
 	}
 }
 
-// brief's delegated band is every open task this checkout works for another
-// repo, whatever its lane or box and whatever next's cap — each with the title
-// of the box it is filed under.
+// brief's delegated band is every task this checkout works for another repo
+// in an open lane, whatever its box and whatever next's cap — each with the
+// title of the box it is filed under. A parked one (a terminal lane) is out,
+// as it is out of blocked_total.
 func TestBriefListsTheDelegatedTasks(t *testing.T) {
 	b := newAssigneeBoard(t)
+	parked := mustAdd(t, b.a, "handed, parked", AddOpts{Lane: "waiting", Repos: []string{"o/home"}, Epic: b.homeBox}).ID
+	if _, _, _, err := b.a.Set(parked, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
+		t.Fatal(err)
+	}
 
 	worker, err := b.a.Brief(QueryOpts{ScopeRepo: "o/worker"}, 1, 0)
 	if err != nil {

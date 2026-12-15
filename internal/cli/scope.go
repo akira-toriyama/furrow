@@ -141,6 +141,25 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	}
 }
 
+// hintWorkedElsewhere is next's note for its other scope rule: a task that
+// belongs to the read's repo and names another repo as its assignee is left
+// to that repo's next. Counted like the focus note — what this read would
+// have listed without the rule — so the owner's checkout is never shown a
+// shorter next without being told (a read never narrows silently), and the
+// focus being quiet because its actionable members were handed on has a
+// stated reason. The remedy is the read that lists them where they belong.
+func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
+	n, err := a.NextWorkedElsewhere(o)
+	if err != nil || n == 0 {
+		return
+	}
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — furrow ls -q 'is:actionable has:assignee-repo'\n", n, repo)
+}
+
 // hiddenByFocus counts the actionable tasks the active-epic scope keeps out of
 // a `next` read: the same query with the scope lifted (--all-epics) minus the
 // scoped population, both uncapped so -n cannot skew the difference. Every

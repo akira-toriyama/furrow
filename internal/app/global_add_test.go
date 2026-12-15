@@ -9,8 +9,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/testutil"
 )
 
-// `add` inside a scoped board unions the derived repo into the task's repos —
-// the repos mirror of the old label union.
+// `add` inside a scoped board files the task under the derived repo.
 func TestGlobal_AddUnionsDerivedRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))
@@ -105,7 +104,7 @@ func TestGlobal_AddShortNameResolvesAgainstDerivedRepo(t *testing.T) {
 	}
 }
 
-// AddMany (add --stdin) unions the board repo per spec, and Draft suppresses it.
+// AddMany (add --stdin) files each spec under the board repo, and Draft suppresses it.
 func TestGlobal_AddManyUnionsBoardRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))

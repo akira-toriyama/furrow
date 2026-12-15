@@ -64,9 +64,10 @@ func newAddCmd() *cobra.Command {
 			"with no board repo it is a draft. -r names where it belongs INSTEAD: the\n" +
 			"board repo is not added to the repos -r names. A task filed for another\n" +
 			"repo this way is delegated to the board repo — `assignee_repo` is set to\n" +
-			"it, a stderr note says so — so what is filed here is in this checkout's\n" +
-			"`next` whichever repo it belongs to; `furrow set <id>\n" +
-			"--clear-assignee-repo` hands it to the checkouts of its own repos. Name\n" +
+			"it, a stderr note says so — so a `next` scoped to this checkout's repo\n" +
+			"still lists what was filed here, whichever repo it belongs to; `furrow\n" +
+			"set <id> --clear-assignee-repo` hands it to the checkouts of its own\n" +
+			"repos (a wish for another repo to act on wants exactly that). Name\n" +
 			"the board repo among the -r values and the task belongs to it too, with\n" +
 			"no assignee repo.\n\n" +
 			"--body is the markdown ITSELF (`-` reads stdin); --body-file <path> reads\n" +

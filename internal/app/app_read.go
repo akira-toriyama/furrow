@@ -452,7 +452,7 @@ type QueryOpts struct {
 // the iteration's job). In Drafts mode only repo-less tasks pass and the board
 // scope is bypassed; Lane and Label still apply. Note a repo-scoped read
 // (ScopeRepo or Repo set) hides drafts — the CLI's hidden-drafts hint exists
-// for exactly that.
+// for exactly that — bar, under ByAssignee, a draft the read's repo works.
 func (o QueryOpts) match(t *core.Task) bool {
 	if o.OpenOnly && t.Closed != nil {
 		return false
@@ -509,22 +509,22 @@ func (o QueryOpts) here() string {
 	return o.ScopeRepo
 }
 
-// assignedHere reports whether the repo this read is scoped to is t's
+// AssignedHere reports whether the repo this read is scoped to is t's
 // assignee repo — the task was handed to this checkout by name. Such a task
 // is in this checkout's next whatever box it is filed under: the hand-off is
 // the instruction, and the box may be another repo's, which is never this
 // repo's focus. Without this a task handed to a repo whose focus is elsewhere
 // would be in nobody's next — its own repos lose it (inRepo).
-func (o QueryOpts) assignedHere(t *core.Task) bool {
+func (o QueryOpts) AssignedHere(t *core.Task) bool {
 	here := o.here()
 	return here != "" && strings.EqualFold(t.AssigneeRepo, here)
 }
 
-// delegatedHere narrows assignedHere to the tasks that belong to another repo
+// delegatedHere narrows AssignedHere to the tasks that belong to another repo
 // (core.Task.Delegated) — brief's delegated band, the work this checkout's
 // own `ls` does not list.
 func (o QueryOpts) delegatedHere(t *core.Task) bool {
-	return o.assignedHere(t) && t.Delegated()
+	return o.AssignedHere(t) && t.Delegated()
 }
 
 // matchRevisit is match with the draft carve-out `revisit` needs: an open
@@ -748,7 +748,7 @@ func validateSortField(field string) error {
 // PINNED box's tasks pass through that scope entirely and lead the result (v7):
 // a pinned channel (a mandate box) must be seen without stealing `active` from
 // the box being worked. Then the active epics' tasks (they ARE the focus), then
-// the tasks ASSIGNED to the read's repo (QueryOpts.assignedHere — they pass
+// the tasks ASSIGNED to the read's repo (QueryOpts.AssignedHere — they pass
 // the scope like a pinned box's, since the hand-off names this checkout
 // whatever box they are filed under, and they come after the focus so a
 // hand-off never outranks the plan), then the unfiled rescue — canonical order
@@ -769,12 +769,46 @@ func (a *App) Next(o QueryOpts) ([]core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	o.ByAssignee = true
 	return a.nextIn(idx, scope, o)
 }
 
+// NextWorkedElsewhere counts the tasks a Next read with o leaves out for one
+// reason alone: they belong to the read's repo, and another repo works them.
+// It is Next's own walk with the repo filters asking where a task belongs —
+// every other filter, the lanes, the deps and the epic scope ride along — so
+// the count is exactly what the assignee rule took out of this read. 0 for a
+// read of the whole board, which that rule does not narrow.
+func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
+	if o.here() == "" {
+		return 0, nil
+	}
+	scope, err := a.NextScope(o)
+	if err != nil {
+		return 0, err
+	}
+	idx, err := a.load()
+	if err != nil {
+		return 0, err
+	}
+	o.ByAssignee, o.Limit = false, 0
+	byRepos, err := a.nextIn(idx, scope, o)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range byRepos {
+		if t := &byRepos[i]; t.AssigneeRepo != "" && !o.AssignedHere(t) {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // nextIn is Next over a snapshot the caller already holds (brief's one load).
+// The caller sets o.ByAssignee: Next and brief do, NextWorkedElsewhere reads
+// the same walk without it.
 func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task, error) {
-	o.ByAssignee = true
 	doneIDs := a.doneSet(idx)
 	// inNextLane is normally the configured [next].lanes membership; --lanes
 	// (o.Lanes) overrides it for this call ONLY — a non-destructive, in-memory
@@ -814,7 +848,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 		if !o.match(t) {
 			continue
 		}
-		handed := o.assignedHere(t)
+		handed := o.AssignedHere(t)
 		if !handed && !scope.admits(t.Epic) {
 			continue
 		}
