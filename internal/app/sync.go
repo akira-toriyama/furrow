@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -94,6 +95,24 @@ type SyncProgress struct {
 	// write nobody typed — the reader should know the pulled shard is neither
 	// side's verbatim. Omitted when empty.
 	MergedShards []string `json:"merged_shards,omitempty"`
+	// ClaimsLost lists the claim writes of this checkout that did not
+	// survive the pull: another name's claim on the same task met them and
+	// stands (core's mergeClaim says which of two claims does) — in this
+	// sync's own merge, or in the merge another machine ran and this pull
+	// brought in (incomingChanges). A claim cannot conflict — its loser could
+	// never write the winner's value to settle it — so this is where the
+	// loser hears: it does not hold the task it thinks it holds. Omitted when
+	// empty.
+	ClaimsLost []ClaimMerge `json:"claims_lost,omitempty"`
+}
+
+// ClaimMerge is one entry of SyncProgress.ClaimsLost: the task, the claim
+// it carries after the pull, and the claim this checkout had written instead
+// (absent when what it wrote was a release).
+type ClaimMerge struct {
+	ID    string      `json:"id"`
+	Claim core.Claim  `json:"claim"`
+	Lost  *core.Claim `json:"lost,omitempty"`
 }
 
 // opRemedy names the exact way out of an in-progress git operation. The generic
@@ -240,7 +259,15 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	baseHead := r.Head(ctx)
 	defer func() {
 		if p.Pulled {
-			p.Incoming = a.incomingChanges(ctx, r, s.spec, baseHead)
+			var replaced []ClaimMerge
+			p.Incoming, replaced = a.incomingChanges(ctx, r, s.spec, baseHead)
+			// A claim this sync's own merge overruled is in the list already
+			// (resolveRebaseStop), with what the merge knows about it.
+			for _, c := range replaced {
+				if !slices.ContainsFunc(p.ClaimsLost, func(have ClaimMerge) bool { return have.ID == c.ID }) {
+					p.ClaimsLost = append(p.ClaimsLost, c)
+				}
+			}
 		}
 	}()
 
@@ -455,7 +482,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 		// The attribution trailer rides EVERY sync commit, -m included:
 		// self-identification is only worth anything when the writer that
 		// nobody remembers launching also stamps it (see syncTrailer).
-		message += "\n\n" + syncTrailer(ctx, r.Toplevel())
+		message += "\n\n" + syncTrailer(ctx, a.As, r.Toplevel())
 		commit := func() error { return r.Commit(ctx, message, commitPaths...) }
 		switch err := retryTransient(commit, s.sleep, defaultConcurrentWait, r.Toplevel()); {
 		case errors.Is(err, gitrepo.ErrNothingToCommit):
@@ -661,12 +688,14 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// takes no write from this binary at all.
 	var merged []string
 	var unresolved []shardConflict
+	var claims []ClaimMerge
 	var merr error
 	if a.Writable() == nil {
-		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
+		merged, unresolved, claims, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
 	}
 	if merr == nil && len(unresolved) == 0 && ctx.Err() == nil && !r.RebaseInProgress(ctx) {
 		p.MergedShards = appendUnique(p.MergedShards, merged...)
+		p.ClaimsLost = append(p.ClaimsLost, claims...)
 		p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 		p.Pulled = true
 		return nil

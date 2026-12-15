@@ -32,10 +32,19 @@ import (
 // non-nil — a nil task is a programmer error.
 func MarshalTask(t *Task) ([]byte, error) {
 	canonicalizeTask(t)
+	// A claim that was set aside (SettleClaim) is still the shard's `claim`:
+	// it goes back out as it came in, from a copy, so t keeps saying that
+	// nobody holds the task.
+	v := t
+	if t.Claim == nil && t.lapsed != nil {
+		stored := *t
+		stored.Claim = t.lapsed
+		v = &stored
+	}
 	// …WithExtras: any key this binary does not know came off disk in t.extras and
 	// goes back out, sorted, after the known ones. Dropping it would destroy a
 	// field a newer furrow wrote — see passthrough.go.
-	data, err := encodeCanonicalWithExtras(t, t.extras)
+	data, err := encodeCanonicalWithExtras(v, t.extras)
 	if err != nil {
 		return nil, Internalf(t.ID, "marshal task: %v", err)
 	}
@@ -210,6 +219,8 @@ func canonicalizeTask(t *Task) {
 	t.Closed = normTimePtr(t.Closed)
 	t.Due = normTimePtr(t.Due)
 	t.RepeatAnchor = normTimePtr(t.RepeatAnchor)
+	t.Claim = normClaim(t.Claim)
+	t.lapsed = normClaim(t.lapsed)
 
 	// value/effort are clamp-don't-reject: an out-of-range estimate (from a
 	// hand-edit) is rounded into 1..5 so furrow never writes a stray. lint

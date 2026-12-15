@@ -58,6 +58,9 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	const task, other, epic = "t-frzn1", "t-frzn2", "e-frzn1"
+	// claim and release ask for a name before they open the board; with one
+	// set, the board's layout is what refuses them.
+	t.Setenv(app.EnvAs, "thread-7")
 
 	answers := map[string]string{
 		"board":    "reports the state; the last command that works when board and binary disagree",
@@ -85,6 +88,8 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"search":    {{"", []string{"search", "frozen"}}},
 		"stats":     {{"", []string{"stats"}}},
 		"lint":      {{"", []string{"lint"}}},
+		"claim":     {{"", []string{"claim", task}}},
+		"release":   {{"", []string{"release", task}}},
 		"edit":      {{"", []string{"edit", task, "--body-file", file}}},
 		"note":      {{"", []string{"note", task, "hello"}}},
 		"attach":    {{"", []string{"attach", task, file}}},

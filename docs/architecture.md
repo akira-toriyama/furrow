@@ -422,6 +422,35 @@ gap only the replacement of a whole body loses another writer's change, and
 `edit --expect-updated` refuses it (`stale-read`) — and not two machines,
 which meet in `sync`.
 
+### The claim
+
+The lock orders writes; it does not say who is working a task. The **claim**
+does: `claim {by, until}` on the task shard (`internal/core/claim.go`), taken
+by `furrow claim` under the name in `FURROW_AS` for `core.ClaimTTL` and ended
+by `furrow release`.
+
+- **Exclusive against a second claim only.** Every other write goes through
+  and is told the holder (`noteForeignClaims` in `internal/app/claim.go`):
+  most closes on a shared board are a CI job's, and a claim that refused them
+  would stop the footer that closes the task.
+- **Whether it holds is read, never written.** A claim holds until its
+  `until`, on a task in a non-terminal lane. `App.load` settles every index
+  (`Task.SettleClaim`): a claim that does not hold is set aside — out of every
+  view's sight, and still written back as the shard's `claim` — so
+  `Claim != nil` means "held now" everywhere, and only `claim` and `release`
+  change the field. A close that cleared it would conflict, in a sync, with the holder
+  claiming again on another machine.
+- **One value in a merge.** Holder and deadline sit under one shard key, and
+  `mergeClaim` (`internal/core/merge.go`) settles two sides without a
+  conflict, because neither machine can write the other's claim to resolve
+  one: between two names the earlier deadline stays (the claim taken first),
+  one name keeps its later deadline, and a claim outlives a release that never
+  saw it. The side that lost hears it from a sync (`claims_lost`): its own
+  when that one merged, else its next pull.
+
+It is a statement, not a lock or an assignment: furrow hands out no work with
+it, and `next` orders tasks as before.
+
 ### CLI commands
 
 Registered in [`internal/cli/root.go`](../internal/cli/root.go); each command's
@@ -429,7 +458,8 @@ contract — flags, `--json` shape, exit codes — is its `--help` and README's
 command notes (the README table is generated from this tree), never a copy here:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
-`board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `set`,
+`board`, `boards`, `doctor`, `claim`, `release`, `edit`, `note`, `attach`, `done`,
+`move`, `set`,
 `check`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
 (the hidden `commands` is the README table generator's own).

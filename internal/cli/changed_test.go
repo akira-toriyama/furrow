@@ -66,6 +66,8 @@ func TestChangedNamesEveryPersistedField(t *testing.T) {
 			v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
 		case *time.Time:
 			v.Set(reflect.ValueOf(&when))
+		case *core.Claim:
+			v.Set(reflect.ValueOf(&core.Claim{By: "x", Until: when}))
 		default:
 			t.Errorf("core.Task.%s has type %s, which this test cannot set — teach it, and changedFields, the new type", f.Name, f.Type)
 			continue

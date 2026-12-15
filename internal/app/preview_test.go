@@ -484,8 +484,8 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 // classified field is set on the source, or its check would pass on a zero.
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock"}
-	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "sleep"}
-	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock"}
+	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "As", "sleep"}
+	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "claimNoted"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc = "/board/.furrow", []string{"clamped"}, jst
@@ -498,6 +498,7 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 	a.bodyBefore = map[string]bodyState{"t-0001": {}}
 	a.preEpics, a.postEpics, a.epicsWritten = []core.Epic{{ID: "e-0001"}}, []core.Epic{{ID: "e-0001"}}, true
 	a.boardLock = &dirlock.Lock{}
+	a.As, a.claimNoted = "thread-7", map[string]bool{"t-0001": true}
 	fork := a.previewFork()
 	if _, ok := fork.Store.(*previewStore); !ok {
 		t.Fatalf("fork store is %T", fork.Store)

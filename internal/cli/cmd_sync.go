@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -141,9 +142,10 @@ func newSyncCmd() *cobra.Command {
 			"     restores the old sweep for a checkout you know is yours alone. A file\n" +
 			"     furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is\n" +
 			"     never committed and is disclosed in foreign_files + a stderr note.\n" +
-			"     The commit carries a \"Furrow-sync: host=… pid=… via=… dir=…\" trailer\n" +
-			"     (via = the parent-process chain), so a shared board's history says\n" +
-			"     which execution wrote it.\n" +
+			"     The commit carries a \"Furrow-sync: host=… pid=… via=… as=… dir=…\"\n" +
+			"     trailer (via = the parent-process chain; as = " + app.EnvAs + ", present when\n" +
+			"     it names a writer), so a shared board's history says which execution\n" +
+			"     wrote it.\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
 			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it). Between\n" +
 			"     the two, a read-only check: when this checkout and upstream each minted\n" +
@@ -157,7 +159,15 @@ func newSyncCmd() *cobra.Command {
 			"epic's `activated` take the later stamp, `closed` the first close, and a shard both\n" +
 			"sides created merges the same way (a field one side left null is unset there)\n" +
 			"— and the rebase continues; the shards are listed in merged_shards and one\n" +
-			"\"merged:\" line. Any other conflict (a field both sides set differently, a\n" +
+			"\"merged:\" line. A task's `claim` both sides wrote merges too, by a rule\n" +
+			"that depends on the two claims alone: two names — the earlier `until`\n" +
+			"stays (the claim taken first, every claim running 24 hours); one name on\n" +
+			"both sides — its later `until`; a claim against a release — the claim\n" +
+			"stays. A claim write of THIS checkout that did not survive is listed in\n" +
+			"claims_lost and printed as one \"claim lost:\" or \"release lost:\" line —\n" +
+			"by the sync that merged, or, when the other machine merged, by this\n" +
+			"checkout's next sync: the task is another name's, so work another one or\n" +
+			"`furrow release` it. Any other conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
 			"shard) aborts the rebase automatically (the board is\n" +
 			"never left with conflict markers; your local sync commit survives) and the\n" +
@@ -239,14 +249,17 @@ func newSyncCmd() *cobra.Command {
 			"cannot be un-published, and `furrow lint` flags any that got in already.\n\n" +
 			"The progress object {committed, pulled, pushed, conflict, complete,\n" +
 			"committed_bodies, pending_bodies, pending_stash, foreign_files, switches,\n" +
-			"incoming, merged_shards} goes to stdout even on failure; `complete` is true\n" +
+			"incoming, merged_shards, claims_lost} goes to stdout even on failure; `complete` is true\n" +
 			"only for a sync that succeeded with no body or stash left pending (the\n" +
 			"stdout summary line names those counts), so neither a pushed-but-incomplete\n" +
 			"sync nor a failed one reads as fully published. `foreign_files` names the\n" +
 			"non-furrow files left uncommitted and `switches` the epics this sync\n" +
 			"publishes an activation of ({epic, title, at}, at = the epic's\n" +
 			"`activated` in RFC3339; the human line shows it in local time with the\n" +
-			"offset). `incoming` classifies the task changes the\n" +
+			"offset). `claims_lost` lists the claim writes of this checkout that did\n" +
+			"not survive the pull ({id, claim, lost}: `claim` {by, until} is the one\n" +
+			"the task keeps, `lost` the claim this checkout had written — absent when\n" +
+			"what it wrote was a release). `incoming` classifies the task changes the\n" +
 			"pull brought IN — the other machines' and CI's writes, from the pre-pull vs\n" +
 			"post-pull shard diff: created / closed / reopened / moved / refiled /\n" +
 			"archived / unarchived / removed / updated, with the old and new lane or epic on the moves\n" +
@@ -307,6 +320,9 @@ func newSyncCmd() *cobra.Command {
 				// it is said before what the pull brought in.
 				if line := mergedLine(prog.MergedShards); line != "" {
 					fmt.Fprintln(out, line)
+				}
+				for _, c := range prog.ClaimsLost {
+					fmt.Fprintln(out, claimLostLine(c, a.Clock.Now()))
 				}
 				// What the pull brought in, before the board-state ride-alongs:
 				// revisit/lint describe where the board IS, incoming says what
@@ -429,6 +445,22 @@ func incomingLine(changes []app.IncomingChange) string {
 		return ""
 	}
 	return "incoming: " + strings.Join(parts, ", ")
+}
+
+// claimLostLine renders one claim write of this checkout that did not
+// survive the pull: whose claim the task keeps instead, and what was dropped
+// for it. It says "keeps", not "is claimed by": the merge reads no clock, so
+// the claim it kept can be one that has run out by now — then the line says
+// so, and that the task is free to claim.
+func claimLostLine(c app.ClaimMerge, now time.Time) string {
+	kept := fmt.Sprintf("%s keeps %s's claim (until %s)", c.ID, c.Claim.By, c.Claim.Until.UTC().Format(time.RFC3339))
+	if !now.Before(c.Claim.Until) {
+		kept += fmt.Sprintf(", which has run out: `furrow claim %s` takes the task", c.ID)
+	}
+	if c.Lost == nil {
+		return "release lost: " + kept + " — the release from this checkout met it in the merge and was dropped"
+	}
+	return "claim lost: " + kept + fmt.Sprintf(" — %s's claim was dropped for it", c.Lost.By)
 }
 
 // mergedLine renders the shards the pull merged field-wise as one line:

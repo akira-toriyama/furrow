@@ -55,7 +55,8 @@ var autoCommitApp *app.App
 // change — it rides in on the next mutating command's commit — a graceful
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
-	"add": true, "note": true, "attach": true, "edit": true, "done": true,
+	"add": true, "claim": true, "release": true,
+	"note": true, "attach": true, "edit": true, "done": true,
 	"move": true, "set": true, "check": true, "epic": true,
 	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
@@ -375,6 +376,17 @@ func newRootCmd() *cobra.Command {
 			"read's `updated` as --expect-updated, and a task or epic written since is\n" +
 			"refused with nothing written — read it again and redo the edit. No other\n" +
 			"write undoes what another writer made, and none takes the flag.\n\n" +
+			"claim: where several sessions write one board, `furrow claim <id>` records\n" +
+			"that the writer named in " + app.EnvAs + " is working the task, for 24 hours, and\n" +
+			"`furrow release <id>` ends it. Only a second name's `claim` is refused\n" +
+			"(claim-held, exit 2, details.claim {by, until}). Every other write to a\n" +
+			"claimed task goes through and says who holds it: one stderr note, beside\n" +
+			"the holder under `before.claim` of a {before, after, changed} result. A\n" +
+			"task's `claim` in any --json read is who holds it NOW — the key is absent\n" +
+			"once `until` has passed or the task is closed, so no reader compares\n" +
+			"clocks. Without " + app.EnvAs + " the\n" +
+			"two commands are claim-unnamed (exit 2); no other command needs the name\n" +
+			"(`furrow sync` signs its commit with it when set).\n\n" +
 			"worktree-copy (exit 2): when a [[board]] or FURROW_BOARD names the .furrow of\n" +
 			"a git repo, the .furrow in a linked worktree of that repo is a copy of it.\n" +
 			"Reads answer from the copy and print a warning on stderr. A write, sync\n" +
@@ -501,6 +513,8 @@ func newRootCmd() *cobra.Command {
 		newBoardCmd(),
 		newBoardsCmd(),
 		newDoctorCmd(),
+		newClaimCmd(),
+		newReleaseCmd(),
 		newEditCmd(),
 		newNoteCmd(),
 		newAttachCmd(),

@@ -9,10 +9,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
 // syncTrailer is the attribution line a sync auto-commit appends below its
-// subject: `Furrow-sync: host=<h> pid=<n> via=<comm<comm<…> dir=<board>`. It
+// subject: `Furrow-sync: host=<h> pid=<n> via=<comm<comm<…> as=<name>
+// dir=<board>`. It
 // exists because a shared board's sync commits are otherwise indistinguishable
 // — author and committer are the same configured identity on every machine, so
 // when three identical "sync via furrow" commits appeared that nobody
@@ -22,10 +25,14 @@ import (
 // question; pid separates concurrent executions on one host; via — the
 // parent-process chain, child-most first — is what tells an agent-launched
 // sync from a human terminal's, the distinction that incident actually needed.
-// dir comes last because a path may contain spaces and every field before it
+// as is the name the syncing process ran under (EnvAs), present only when one
+// is set: several sessions share one checkout, one pid namespace and one
+// launcher, and the name is the only field that tells them apart. It names
+// who SYNCED — one sync commits every writer's pending shards, so it is not
+// the author of each change. dir comes last because a path may contain spaces and every field before it
 // stays machine-splittable. Each field is best-effort: one that cannot be read
 // is omitted rather than failing or slowing the sync.
-func syncTrailer(ctx context.Context, dir string) string {
+func syncTrailer(ctx context.Context, as, dir string) string {
 	// Attribution is telemetry: the ps(1) hops behind via= get one second in
 	// total and are dropped past it, so a stalled ps can never stall a sync
 	// (t-cdx9 — they ran with no ctx and no deadline).
@@ -38,6 +45,9 @@ func syncTrailer(ctx context.Context, dir string) string {
 	parts = append(parts, "pid="+strconv.Itoa(os.Getpid()))
 	if chain := parentChain(ctx, 4); len(chain) > 0 {
 		parts = append(parts, "via="+strings.Join(chain, "<"))
+	}
+	if core.ValidClaimName(as) {
+		parts = append(parts, "as="+as)
 	}
 	if dir != "" {
 		parts = append(parts, "dir="+dir)

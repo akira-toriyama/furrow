@@ -165,6 +165,9 @@ func changedFields(before, after *core.Task) []string {
 	if before.AssigneeRepo != after.AssigneeRepo {
 		ch = append(ch, "assignee_repo")
 	}
+	if !claimEq(before.Claim, after.Claim) {
+		ch = append(ch, "claim")
+	}
 	return ch
 }
 
@@ -208,6 +211,14 @@ func timeEq(a, b *time.Time) bool {
 		return a == b
 	}
 	return a.Equal(*b)
+}
+
+// claimEq compares two optional claims: both nil is equal; one nil is not.
+func claimEq(a, b *core.Claim) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.By == b.By && a.Until.Equal(b.Until)
 }
 
 // atoiArg parses a CLI integer argument into a validation error on failure.
