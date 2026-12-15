@@ -22,12 +22,7 @@ type GlobalBoard struct {
 	// enclosing checkout's git origin URL, worktree-aware, with a ghq-style path
 	// fallback) | "" (none) | a literal owner/repo. The app layer derives it —
 	// config only carries the mode.
-	Repo string
-	// Label is a LITERAL tag `add` unions into a task's labels ("" = none) —
-	// like a GitHub Issues label auto-applied per board. It never filters
-	// reads; scoping moved to Repo. "auto" is a reserved word (the retired
-	// label="auto" mode), warned about and ignored below.
-	Label      string
+	Repo       string
 	AutoFilter bool // auto-filter reads by the board repo; defaults to true when omitted
 	// AutoCommit, when true, makes every mutating furrow command git-commit the
 	// board's .furrow/ afterwards (best-effort, no push) — the standalone-board
@@ -53,7 +48,6 @@ type rawBoard struct {
 	Path   string   `toml:"path"`
 	Scopes []string `toml:"scopes"`
 	Repo   string   `toml:"repo"`
-	Label  string   `toml:"label"`
 	// AutoFilter is a pointer so an omitted key is distinguishable from an
 	// explicit false: nil clamps to the true default, set honors the value.
 	AutoFilter *bool `toml:"auto_filter"`
@@ -221,12 +215,6 @@ func coerceBoard(m map[string]any, path string, n int) (*rawBoard, []string) {
 				return bad(key)
 			}
 			b.Repo = s
-		case "label":
-			s, ok := v.(string)
-			if !ok {
-				return bad(key)
-			}
-			b.Label = s
 		case "auto_filter":
 			f, ok := v.(bool)
 			if !ok {
@@ -248,8 +236,7 @@ func coerceBoard(m map[string]any, path string, n int) (*rawBoard, []string) {
 
 // clampGlobalBoards applies the per-entry clamp rules shared by the strict and
 // salvage decode paths: no path or no scopes drops the entry with a warning,
-// the retired label="auto" tombstone warns and clears, and an omitted
-// auto_filter defaults to true.
+// and an omitted auto_filter defaults to true.
 func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string) {
 	var boards []GlobalBoard
 	var warn []string
@@ -263,17 +250,8 @@ func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string
 			warn = append(warn, fmt.Sprintf("%s: [[board]] %q has no scopes; ignoring it", path, b.Path))
 			continue
 		}
-		label := b.Label
-		if label == "auto" {
-			// Tombstone, not a compat shim: the retired label="auto" mode is
-			// ignored (never treated as a literal tag), loudly — so the window
-			// between this release and the user's config switch cannot silently
-			// change what a scoped board means.
-			warn = append(warn, fmt.Sprintf("%s: [[board]] %q: label=\"auto\" moved to repo=\"auto\"; update your config (label ignored)", path, b.Path))
-			label = ""
-		}
 		autoFilter := b.AutoFilter == nil || *b.AutoFilter
-		boards = append(boards, GlobalBoard{Path: b.Path, Scopes: scopes, Repo: b.Repo, Label: label, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
+		boards = append(boards, GlobalBoard{Path: b.Path, Scopes: scopes, Repo: b.Repo, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
 	}
 	return boards, warn
 }

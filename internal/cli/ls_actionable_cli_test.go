@@ -130,7 +130,7 @@ func TestCLINextLanesOverride(t *testing.T) {
 		ID     string `json:"id"`
 		Reason struct {
 			InNextLane string `json:"in_next_lane"`
-		} `json:"reason"`
+		} `json:"why"`
 	}
 	if err := json.Unmarshal([]byte(out), &rows); err != nil {
 		t.Fatalf("parse next --json: %v\n%s", err, out)
@@ -140,7 +140,7 @@ func TestCLINextLanesOverride(t *testing.T) {
 		seen[r.ID] = r.Reason.InNextLane
 	}
 	if seen[back] != "backlog" || seen[ready] != "ready" {
-		t.Errorf("--lanes should surface both with reason.in_next_lane naming the lane: %v", seen)
+		t.Errorf("--lanes should surface both with why.in_next_lane naming the lane: %v", seen)
 	}
 
 	fe, _ := runErr(t, "next", "--lanes", "nope")

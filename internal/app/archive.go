@@ -219,7 +219,7 @@ func (r References) archivedDeps() []string {
 type ArchiveReport struct {
 	Tasks  []core.Task   `json:"tasks"`
 	Assets AssetTransfer `json:"assets"`
-	Held   []HeldTask    `json:"held"`
+	Held   []HeldTask    `json:"held_tasks"`
 }
 
 // HeldTask is one done task the age sweep selected but left in the hot store.

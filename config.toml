@@ -61,12 +61,6 @@ width = 5 # t-k3m9p
 # a prefix that does differ if not).
 epic_prefix = "e-"
 
-[labels]
-# When true, every task must carry at least one label — `furrow add` rejects a
-# label-less task and `furrow lint` flags one. Handy when labels mean something
-# mandatory (e.g. a central tracker where the label is the owning repo).
-# required = false
-
 [archive]
 # Default window for `furrow archive --older-than` (days; done tasks only).
 older_than_days = 30
@@ -146,10 +140,3 @@ stale_days = 30
 # it advances `updated`, so stale stays off until the next window and the body
 # keeps the record. `furrow lint`'s reconcile-gap reads the same lanes.
 # watch_lanes = ["waiting"]
-
-[alias]
-# Board-level command aliases, git-style: `furrow <name> …` expands to the
-# command string with the rest of argv appended. A builtin always wins (a
-# shadowing alias is inert; `furrow lint` warns `alias-shadow`). Lives in this
-# committed file so the whole board shares one vocabulary.
-# triage = "set --lane backlog"

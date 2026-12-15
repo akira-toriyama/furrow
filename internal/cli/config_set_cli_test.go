@@ -100,7 +100,7 @@ func TestConfigSetRefusals(t *testing.T) {
 	if fe, _ := runErr(t, "config", "set", "priority.step", "0"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a clamp-bound value must be refused, got %+v", fe)
 	}
-	if fe, _ := runErr(t, "config", "set", "labels.required", "yes"); fe == nil || fe.Code != core.CodeValidation {
+	if fe, _ := runErr(t, "config", "set", "lint.epic_required", "yes"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a non-bool for a bool key must be exit 2, got %+v", fe)
 	}
 	if readBoardConfig(t) != before {
@@ -108,15 +108,9 @@ func TestConfigSetRefusals(t *testing.T) {
 	}
 }
 
-// TestConfigSetAliasAndList: a dynamic alias.<name> key and a comma-split list.
-func TestConfigSetAliasAndList(t *testing.T) {
+// TestConfigSetList: a comma-split list, and the user-entry vocabulary on a miss.
+func TestConfigSetList(t *testing.T) {
 	initStore(t)
-	if out, code := run(t, "config", "set", "alias.triage", "ls --lane inbox"); code != 0 {
-		t.Fatalf("alias set exit = %d:\n%s", code, out)
-	}
-	if !strings.Contains(readBoardConfig(t), "triage = \"ls --lane inbox\"") {
-		t.Errorf("alias must land in [alias]:\n%s", readBoardConfig(t))
-	}
 	if out, code := run(t, "config", "set", "next.lanes", "backlog,ready"); code != 0 {
 		t.Fatalf("list set exit = %d:\n%s", code, out)
 	}
@@ -162,26 +156,6 @@ func TestConfigSetUserEntry(t *testing.T) {
 	}
 }
 
-// An alias named after a builtin never runs (the builtin wins) and lint warns
-// alias-shadow about it; the strict writer refuses it instead of writing a
-// dead entry.
-func TestConfigSetRefusesAnAliasThatShadowsABuiltin(t *testing.T) {
-	initStore(t)
-	before := readBoardConfig(t)
-	for _, name := range []string{"ls", "help"} {
-		fe, _ := runErr(t, "config", "set", "alias."+name, "ls --lane inbox")
-		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, name) {
-			t.Errorf("alias.%s must be refused as a shadow, got %+v", name, fe)
-		}
-	}
-	if readBoardConfig(t) != before {
-		t.Error("a refused alias wrote the file")
-	}
-	if out, code := run(t, "config", "set", "alias.triage", "ls --lane inbox"); code != 0 {
-		t.Fatalf("a non-shadowing alias still sets: %d\n%s", code, out)
-	}
-}
-
 // An empty list member is refused: "ready,,in-progress" used to drop the
 // empty and report "unchanged" when the rest already matched.
 func TestConfigSetRefusesAnEmptyListMember(t *testing.T) {
@@ -191,24 +165,13 @@ func TestConfigSetRefusesAnEmptyListMember(t *testing.T) {
 	}
 }
 
-// A key TOML cannot spell bare, a padded header and a control character in a
-// value are all written as TOML the reader parses — exit 0, never "report
-// this".
-func TestConfigSetWritesNonBareKeysPaddedHeadersAndControlCharacters(t *testing.T) {
+// A padded header is edited in place, as TOML the reader parses — exit 0,
+// never "report this". (A key TOML cannot spell bare is the editor's own
+// test, TestSetQuotesANonBareKeyAndFindsItAgain: no settable key has a
+// free-form name a caller could make non-bare.)
+func TestConfigSetEditsUnderAPaddedHeader(t *testing.T) {
 	initStore(t)
-	for _, name := range []string{"日本", "has space"} {
-		if out, code := run(t, "config", "set", "alias."+name, "ls"); code != 0 {
-			t.Fatalf("alias.%s exit = %d:\n%s", name, code, out)
-		}
-		if out, code := run(t, "config", "set", "alias."+name, "next"); code != 0 || !strings.Contains(out, "set") {
-			t.Fatalf("re-set of alias.%s exit = %d:\n%s", name, code, out)
-		}
-	}
-	cfg := readBoardConfig(t)
-	if strings.Count(cfg, "日本") != 1 || !strings.Contains(cfg, `"日本" = "next"`) || !strings.Contains(cfg, `"has space" = "next"`) {
-		t.Errorf("non-bare aliases must be quoted once each:\n%s", cfg)
-	}
-	padded := strings.Replace(cfg, "[lanes]", "[ lanes ]", 1)
+	padded := strings.Replace(readBoardConfig(t), "[lanes]", "[ lanes ]", 1)
 	if err := os.WriteFile(filepath.Join(os.Getenv(app.EnvDir), "config.toml"), []byte(padded), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -217,9 +180,6 @@ func TestConfigSetWritesNonBareKeysPaddedHeadersAndControlCharacters(t *testing.
 	}
 	if cfg := readBoardConfig(t); strings.Count(cfg, "lanes ]") != 1 || strings.Contains(cfg, "\n[lanes]") {
 		t.Errorf("the padded header must be edited in place, not duplicated:\n%s", cfg)
-	}
-	if out, code := run(t, "config", "set", "alias.ctl", "ls\x01"); code != 0 {
-		t.Fatalf("a control character in a value exit = %d:\n%s", code, out)
 	}
 	if o, code := run(t, "--json", "ls"); code != 0 {
 		t.Errorf("the board must still read after those writes: %d\n%s", code, o)

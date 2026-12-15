@@ -19,8 +19,8 @@ lanes = [
   "in-progress",
 ]
 
-[alias]
-triage = "ls --lane inbox"
+[lint.severity]
+due-overdue = "error"
 `
 
 func mustSet(t *testing.T, doc, section, key, rendered string) SetResult {
@@ -73,19 +73,19 @@ func TestSetKeepsTrailingComment(t *testing.T) {
 	}
 }
 
-// A key TOML cannot spell bare (an alias named 日本, or one with a space) is
+// A key TOML cannot spell bare (日本, or one with a space) is
 // written quoted and found again on the next set — never duplicated, never a
 // document that fails to parse.
 func TestSetQuotesANonBareKeyAndFindsItAgain(t *testing.T) {
-	res := mustSet(t, editFixture, "alias", "日本", `"ls"`)
+	res := mustSet(t, editFixture, "lint.severity", "日本", `"ls"`)
 	if !strings.Contains(res.Doc, "\n\"日本\" = \"ls\"\n") {
 		t.Errorf("a non-bare key must be written quoted:\n%s", res.Doc)
 	}
-	res = mustSet(t, res.Doc, "alias", "日本", `"next"`)
+	res = mustSet(t, res.Doc, "lint.severity", "日本", `"next"`)
 	if !res.Existed || strings.Count(res.Doc, "日本") != 1 || !strings.Contains(res.Doc, "\"日本\" = \"next\"") {
 		t.Errorf("the quoted key must be found and replaced in place:\n%s", res.Doc)
 	}
-	res = mustSet(t, "[alias]\n'has space' = \"ls\"\n", "alias", "has space", `"next"`)
+	res = mustSet(t, "[lint.severity]\n'has space' = \"ls\"\n", "lint.severity", "has space", `"next"`)
 	if !res.Existed || !strings.Contains(res.Doc, "'has space' = \"next\"") {
 		t.Errorf("an operator's literal-quoted key must match:\n%s", res.Doc)
 	}
@@ -143,7 +143,7 @@ func TestParseCLIValueRefusesAnEmptyListMember(t *testing.T) {
 // baseline); a key that is not there leaves the document alone.
 func TestUnsetRemovesTheWholeSpan(t *testing.T) {
 	got := UnsetInSection(editFixture, "next", "lanes")
-	if strings.Contains(got, "in-progress") || !strings.Contains(got, "[next]\n\n[alias]") {
+	if strings.Contains(got, "in-progress") || !strings.Contains(got, "[next]\n\n[lint.severity]") {
 		t.Errorf("the multi-line span must go:\n%s", got)
 	}
 	if UnsetInSection(editFixture, "next", "nope") != editFixture || UnsetInSection(editFixture, "nope", "x") != editFixture {
@@ -216,8 +216,8 @@ func TestSetNoop(t *testing.T) {
 // TestSetHashInsideStringIsNotAComment: the '#' in a value string must not
 // truncate the span.
 func TestSetHashInsideStringIsNotAComment(t *testing.T) {
-	doc := "[alias]\nnote = \"grep '#' body\"\n"
-	res, err := SetInSection(doc, "alias", "note", `"x"`)
+	doc := "[lint.severity]\nnote = \"grep '#' body\"\n"
+	res, err := SetInSection(doc, "lint.severity", "note", `"x"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,8 @@ func TestTemplateSurvivesARealEdit(t *testing.T) {
 }
 
 // TestKeyRegistryAndValues: the reflection registry knows the shipped keys with
-// their kinds, resolves alias.<name> dynamically, and parses/renders values.
+// their kinds, resolves lint.severity.<code> dynamically, and parses/renders
+// values.
 func TestKeyRegistryAndValues(t *testing.T) {
 	keys := BoardKeys()
 	find := func(dotted string) (Key, string) {
@@ -307,16 +308,16 @@ func TestKeyRegistryAndValues(t *testing.T) {
 	}
 	// `mode` retired the only top-level bool, so keep a bool subject in the
 	// registry check: kindOf's bool arm is still live for section keys.
-	if k, _ := find("labels.required"); k.Kind != KindBool || k.Section != "labels" {
-		t.Errorf("labels.required must be a bool in [labels], got %+v", k)
+	if k, _ := find("lint.epic_required"); k.Kind != KindBool || k.Section != "lint" {
+		t.Errorf("lint.epic_required must be a bool in [lint], got %+v", k)
 	}
-	if k, name := find("alias.triage"); !k.Dynamic || name != "triage" {
-		t.Errorf("alias.<name> must resolve dynamically, got %+v/%q", k, name)
+	if k, name := find("lint.severity.due-overdue"); !k.Dynamic || name != "due-overdue" {
+		t.Errorf("lint.severity.<code> must resolve dynamically, got %+v/%q", k, name)
 	}
 	if _, _, ok := ResolveKey(keys, "lanes.nope"); ok {
 		t.Error("an unknown key must miss")
 	}
-	if _, _, ok := ResolveKey(keys, "alias."); ok {
+	if _, _, ok := ResolveKey(keys, "lint.severity."); ok {
 		t.Error("a dynamic section still needs a name")
 	}
 

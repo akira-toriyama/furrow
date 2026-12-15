@@ -20,8 +20,8 @@ func mintedBy(t *testing.T, args ...string) []string {
 	out := mustRun(t, append([]string{"--json"}, args...)...)
 	var envs []struct {
 		Repeat *struct {
-			Created *string `json:"created"`
-		} `json:"repeat"`
+			Created *string `json:"occurrence"`
+		} `json:"repeat_report"`
 	}
 	if err := json.Unmarshal([]byte(out), &envs); err != nil {
 		t.Fatalf("%v --json: %v\n%s", args, err, out)

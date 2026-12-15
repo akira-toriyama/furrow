@@ -39,29 +39,30 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 // neither the -n cap nor the next-lane band silently hides its own size.
 type briefView struct {
 	Repo string `json:"repo"`
-	// active is the open+active epic(s) next scopes to ([], never null);
-	// epics_declared tells the two empty cases apart (false = the board has no
-	// boxes and the scope discipline is off; true = empty means nothing active,
-	// so next is deliberately empty).
-	Active        []epicView `json:"active"`
+	// active_epics is the open+active epic(s) next scopes to ([], never
+	// null); epics_declared tells the two empty cases apart (false = the board
+	// has no boxes and the scope discipline is off; true = empty means nothing
+	// active, so next is deliberately empty). Not `active`: that key is an
+	// epic's own bool.
+	Active        []epicView `json:"active_epics"`
 	EpicsDeclared bool       `json:"epics_declared"`
-	// NextUp is the plan a closed box left when nothing is active — the
-	// declared successor that can simply be activated now; omitted when a box
-	// is active or no declaration resolves (app.BriefData.NextUp).
-	NextUp *app.NextUp `json:"next_up,omitempty"`
-	// pinned is the open pinned box(es) not already in active — the always-
-	// visible channels whose tasks lead next (omitted when none, so the
-	// pre-v7 shape is unchanged on a board that uses no pins). Only channels
-	// with an open member are listed; pinned_quiet counts the ones hidden
-	// because everything inside is closed (the next_total pattern — a filter
-	// never hides its size silently).
-	Pinned      []epicView `json:"pinned,omitempty"`
+	// successor_resolved is the plan a closed box left when nothing is active
+	// — the declared successor that can simply be activated now, the object
+	// `epic show` and `epic done` carry under the same key; omitted when a box
+	// is active or no declaration resolves (app.BriefData.Successor).
+	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved,omitempty"`
+	// pinned_epics is the open pinned box(es) not already in active_epics —
+	// the always-visible channels whose tasks lead next (omitted when none).
+	// Only channels with an open member are listed; pinned_quiet counts the
+	// ones hidden because everything inside is closed (the next_total pattern
+	// — a filter never hides its size silently).
+	Pinned      []epicView `json:"pinned_epics,omitempty"`
 	PinnedQuiet int        `json:"pinned_quiet,omitempty"`
-	// due is what has come due — {overdue, today}, each an ls row (task +
+	// due_now is what has come due — {overdue, today}, each an ls row (task +
 	// actionable/blocked_by). It leads the object because it leads the printed
-	// dashboard, and struct order IS key order; omitted entirely when nothing is
-	// due, so the pre-v8 shape is unchanged on a board that dates nothing.
-	Due       *briefDueView `json:"due,omitempty"`
+	// dashboard, and struct order IS key order; omitted entirely when nothing
+	// is due. Not `due`: that key is a task's own date.
+	Due       *briefDueView `json:"due_now,omitempty"`
 	Next      []taskView    `json:"next"`
 	NextTotal int           `json:"next_total"`
 	// next_hidden is what -n dropped, per lane in [lanes].order with the ids,
@@ -189,8 +190,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// The same split as sync's nudge (revisitLine): the task counts on the
 	// `revisit:` line, the epic counts on their own
 	// `epics:` line — what `furrow revisit --epics` lists. brief's lines carry
-	// no command pointer; sync's do. dep-done is left off the line for
-	// revisitLine's reason.
+	// no command pointer; sync's do.
 	fmt.Fprintf(out, "revisit: %d stale", len(b.Revisit.Stale))
 	if note := staleWaitingNote("", b.Revisit); note != "" {
 		fmt.Fprintf(out, " (%s)", note)
@@ -210,18 +210,18 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 // nothing.
 func briefJSON(b *app.BriefData, scope string) briefView {
 	v := briefView{
-		Repo:          scope,
-		Active:        make([]epicView, 0, len(b.Active)),
-		EpicsDeclared: b.EpicsDeclared,
-		NextUp:        b.NextUp,
-		Next:          make([]taskView, 0, len(b.Next)),
-		NextTotal:     b.NextTotal,
-		BlockedTotal:  b.BlockedTotal,
-		Due:           toBriefDueView(b.Due, b.OutsideNext),
-		Blocked:       make([]briefBlockedView, 0, len(b.Blocked)),
-		Revisit:       b.Revisit,
-		Drafts:        b.Drafts,
-		Lint:          lintPtr(b.Lint),
+		Repo:              scope,
+		Active:            make([]epicView, 0, len(b.Active)),
+		EpicsDeclared:     b.EpicsDeclared,
+		ResolvedSuccessor: b.Successor,
+		Next:              make([]taskView, 0, len(b.Next)),
+		NextTotal:         b.NextTotal,
+		BlockedTotal:      b.BlockedTotal,
+		Due:               toBriefDueView(b.Due, b.OutsideNext),
+		Blocked:           make([]briefBlockedView, 0, len(b.Blocked)),
+		Revisit:           b.Revisit,
+		Drafts:            b.Drafts,
+		Lint:              lintPtr(b.Lint),
 	}
 	for _, it := range b.Active {
 		v.Active = append(v.Active, toEpicView(it))
@@ -231,11 +231,8 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 	}
 	v.PinnedQuiet = b.PinnedQuiet
 	// sync hides an empty summary behind omitempty; brief always shows it,
-	// so the two non-omitempty id arrays must come out [] never null (an
-	// agent indexes them unconditionally — the house nil-slice rule).
-	if v.Revisit.DepDone == nil {
-		v.Revisit.DepDone = []string{}
-	}
+	// so its `stale` array must come out [] never null (an agent indexes it
+	// unconditionally — the house nil-slice rule).
 	if v.Revisit.Stale == nil {
 		v.Revisit.Stale = []string{}
 	}
@@ -289,9 +286,9 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 	if b.EpicsDeclared {
 		switch {
 		case len(b.Active) > 0:
-		case b.NextUp != nil:
+		case b.Successor != nil:
 			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, closed %s: `furrow epic activate %s`)\n",
-				b.NextUp.ID, b.NextUp.Title, b.NextUp.After, calendarTime(a, b.NextUp.AfterClosed), b.NextUp.ID)
+				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, calendarTime(a, b.SuccessorPlanned), b.Successor.ID)
 		default:
 			fmt.Fprintln(out, "epic: (none active — next is empty until `furrow epic activate <id>`; pick with `furrow epic ls`)")
 		}

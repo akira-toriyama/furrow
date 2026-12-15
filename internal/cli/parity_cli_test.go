@@ -66,7 +66,7 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 				ID          string `json:"id"`
 				OutsideNext string `json:"outside_next"`
 			} `json:"overdue"`
-		} `json:"due"`
+		} `json:"due_now"`
 	}
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("brief --json: %v\n%s", err, out)

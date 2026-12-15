@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -18,7 +17,7 @@ func newConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Inspect and write furrow's config files (board rules and central boards)",
 		Long: "Manage furrow's two config files: the resolved board's .furrow/config.toml\n" +
-			"(lanes, next, aliases — the rules every command reads) and\n" +
+			"(lanes, next, lint — the rules every command reads) and\n" +
 			"~/.config/furrow/config.toml (the per-machine file: the [[board]] entries\n" +
 			"that say which central board backs the repos under your tree).\n" +
 			"`config set` writes one key of either\n" +
@@ -55,7 +54,7 @@ func newConfigSetCmd() *cobra.Command {
 			"~/.config/furrow/config.toml instead: a key of one [[board]] entry\n" +
 			"(--board <ref> picks the entry by path or scope — exact, else unique\n" +
 			"substring, candidates on a miss; omit it when one entry exists).\n\n" +
-			"<key> is dotted (lanes.default, next.lanes, alias.<name>; bare for a\n" +
+			"<key> is dotted (lanes.default, next.lanes, lint.severity.<code>; bare for a\n" +
 			"top-level key like mode). A list value is comma-split\n" +
 			"(next.lanes ready,in-progress). The writer is STRICT where the reader is\n" +
 			"lenient: an unknown key is exit 2 with the vocabulary in candidates, and a\n" +
@@ -87,7 +86,6 @@ func newConfigSetCmd() *cobra.Command {
 			"series are read per machine again.",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
-			"  furrow config set alias.triage \"ls --lane inbox\"\n" +
 			"  furrow config set --user --board projects autocommit true",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -99,13 +97,6 @@ func newConfigSetCmd() *cobra.Command {
 			if user {
 				edit, err = app.ConfigSetUser(board, args[0], args[1])
 			} else {
-				// An alias named after a builtin is inert (expansion checks
-				// builtins first) and lint warns alias-shadow about it: the
-				// strict writer refuses what the reader would ignore. The
-				// command set is this layer's, so the check lives here.
-				if name, ok := strings.CutPrefix(args[0], "alias."); ok && isBuiltinCommand(cmd.Root(), name) {
-					return core.Validationf("config", "alias %q would shadow the builtin command of that name and never run (the builtin wins) — refused, nothing written; pick another name", name)
-				}
 				var a *app.App
 				if a, err = openApp(); err != nil {
 					return err

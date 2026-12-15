@@ -7,9 +7,11 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// The declared successor's read side (schema v12): what `epic done` proposes
-// from the closed box's declaration, and what `brief` names when no box is
-// active. The declaration itself is written by EpicSet (checkSuccessor).
+// The declared successor's read side: what `epic show` says will open after
+// the box, what `epic done` proposes from the closed box's declaration, and
+// what `brief` names when no box is active — one resolution and one JSON
+// object (`successor_resolved`) for all three. The declaration itself is
+// written by EpicSet (checkSuccessor).
 
 // The reasons a declared successor is proposed with a caveat, or not at all.
 // "" (Reason omitted) is the plain proposal: open it. The CLI prints the
@@ -22,28 +24,30 @@ const (
 	SuccessorMissing  = "missing"   // the declared id names no box
 )
 
-// SuccessorSuggest is `epic done`'s answer from the closed box's declaration:
-// the box to open next (ID), resolved from what was declared (Declared) by
-// walking past closed boxes along their own chains (Skipped), with the one
-// Reason it cannot simply be activated, the deps it would still cross
-// (OpenDeps, computed after the close so the box just closed is not among
-// them) and, when slot-held, the holders (Held: repo -> epic). Like
-// PreviousActive it is display data computed after the write, never a gate.
-type SuccessorSuggest struct {
-	Declared string            `json:"declared"`
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	State    string            `json:"state"` // open | closed | missing
-	Reason   string            `json:"reason,omitempty"`
-	Skipped  []string          `json:"skipped"`
-	OpenDeps []string          `json:"open_deps"`
-	Held     map[string]string `json:"held,omitempty"`
+// ResolvedSuccessor is the answer a box's declaration gives: the box to open
+// next (ID), resolved from what DeclaredBy declared (Declared) by walking past
+// closed boxes along their own chains (Skipped), with the one Reason it cannot
+// simply be activated, the deps it would still cross (OpenDeps) and, when
+// slot-held, the holders (Held: repo -> epic). Reason, OpenDeps and Held are
+// judged as of the declarer's close — a declarer still open is counted as
+// closed, so it is never its own successor's holder or open dep. It is display
+// data, never a gate.
+type ResolvedSuccessor struct {
+	ID         string            `json:"id"`
+	Title      string            `json:"title"`
+	State      string            `json:"state"` // open | closed | missing
+	Declared   string            `json:"declared"`
+	DeclaredBy string            `json:"declared_by"`
+	Reason     string            `json:"reason,omitempty"`
+	Skipped    []string          `json:"skipped"`
+	OpenDeps   []string          `json:"open_deps"`
+	Held       map[string]string `json:"held,omitempty"`
 }
 
-// SuccessorSuggest resolves the declared successor of closedID. nil when the
-// box declares none; best-effort, never an error (an unreadable epic set is a
-// silent nil, as PreviousActiveSuggest treats it).
-func (a *App) SuccessorSuggest(closedID string) *SuccessorSuggest {
+// SuccessorSuggest resolves the declared successor of the box id. nil when
+// the box declares none; best-effort, never an error (an unreadable epic set
+// is a silent nil, as PreviousActiveSuggest treats it).
+func (a *App) SuccessorSuggest(closedID string) *ResolvedSuccessor {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil
@@ -57,13 +61,25 @@ func (a *App) SuccessorSuggest(closedID string) *SuccessorSuggest {
 // a merge landed). A dead end past the declared box reports the DECLARED box
 // as closed — the plan as written is what the human must re-judge, and lint's
 // epic-successor-closed already names it while the declarer is open.
-func successorSuggestIn(epics []core.Epic, closedID string) *SuccessorSuggest {
+func successorSuggestIn(epics []core.Epic, closedID string) *ResolvedSuccessor {
 	byID := core.EpicsByID(epics)
 	from := byID[closedID]
 	if from == nil || from.Successor == "" {
 		return nil
 	}
-	s := &SuccessorSuggest{Declared: from.Successor, Skipped: []string{}, OpenDeps: []string{}}
+	if from.IsOpen() {
+		// The answer is the one the close will give: judge it on a copy of the
+		// set where the declarer is already closed.
+		closed := append([]core.Epic(nil), epics...)
+		for i := range closed {
+			if closed[i].ID == closedID {
+				at := closed[i].Created
+				closed[i].Closed, closed[i].Active = &at, false
+			}
+		}
+		epics, byID = closed, core.EpicsByID(closed)
+	}
+	s := &ResolvedSuccessor{Declared: from.Successor, DeclaredBy: closedID, Skipped: []string{}, OpenDeps: []string{}}
 	seen := map[string]bool{closedID: true}
 	for id := from.Successor; ; {
 		if seen[id] {
@@ -88,7 +104,7 @@ func successorSuggestIn(epics []core.Epic, closedID string) *SuccessorSuggest {
 	}
 }
 
-func (s *SuccessorSuggest) closedDeadEnd(byID map[string]*core.Epic) *SuccessorSuggest {
+func (s *ResolvedSuccessor) closedDeadEnd(byID map[string]*core.Epic) *ResolvedSuccessor {
 	s.ID, s.Title, s.State, s.Reason = s.Declared, byID[s.Declared].Title, "closed", SuccessorClosed
 	return s
 }
@@ -97,7 +113,7 @@ func (s *SuccessorSuggest) closedDeadEnd(byID map[string]*core.Epic) *SuccessorS
 // caveat the activation would meet: the same per-repo slot rule
 // `epic activate` enforces (heldSlots), judged on the epic set AFTER the
 // close, so the box just closed holds nothing.
-func (s *SuccessorSuggest) proposeOpen(e *core.Epic, epics []core.Epic) {
+func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic) {
 	s.ID, s.Title, s.State = e.ID, e.Title, "open"
 	if deps := openEpicDeps(e, epics); len(deps) > 0 {
 		s.OpenDeps = deps
@@ -116,7 +132,7 @@ func (s *SuccessorSuggest) proposeOpen(e *core.Epic, epics []core.Epic) {
 // be made, the focus: the plain proposal and the already-active case. The
 // other reasons leave the freed slot uncovered, so the computed previous
 // speaks for it.
-func (s *SuccessorSuggest) Proposed() bool {
+func (s *ResolvedSuccessor) Proposed() bool {
 	return s != nil && (s.Reason == "" || s.Reason == SuccessorActive)
 }
 
@@ -124,7 +140,7 @@ func (s *SuccessorSuggest) Proposed() bool {
 // successor does not span — the freed slots the declaration says nothing
 // about, which the computed previous answers for. Every repo when nothing is
 // proposed.
-func (s *SuccessorSuggest) uncoveredRepos(repos []string, epics []core.Epic) []string {
+func (s *ResolvedSuccessor) uncoveredRepos(repos []string, epics []core.Epic) []string {
 	if !s.Proposed() {
 		return repos
 	}
@@ -155,7 +171,7 @@ func reposOutside(repos, covers []string) []string {
 // UncoveredRepos is uncoveredRepos over the store's epic set (nil on a read
 // failure, i.e. nothing to answer for — a suggestion must not fail the
 // mutation it rides on).
-func (a *App) UncoveredRepos(s *SuccessorSuggest, repos []string) []string {
+func (a *App) UncoveredRepos(s *ResolvedSuccessor, repos []string) []string {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil
@@ -166,7 +182,7 @@ func (a *App) UncoveredRepos(s *SuccessorSuggest, repos []string) []string {
 // SuccessorSpans reports whether the box s names spans one of repos: whether
 // the plan speaks for any of those freed slots at all. A nil suggestion and a
 // missing box span none.
-func (a *App) SuccessorSpans(s *SuccessorSuggest, repos []string) bool {
+func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
 	if s == nil {
 		return false
 	}
@@ -178,22 +194,15 @@ func (a *App) SuccessorSpans(s *SuccessorSuggest, repos []string) bool {
 	return e != nil && anyRepoMatch(e.Repos, repos)
 }
 
-// NextUp is brief's "nothing active, but a plan says what opens next": the
-// box a closed one declared to follow it, when that box can simply be
-// activated now. After is the closed declarer, AfterClosed when it closed.
-type NextUp struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	After       string    `json:"after"`
-	AfterClosed time.Time `json:"after_closed"`
-}
-
-// nextUpIn picks, among the closed boxes in the repo scope ("" = board-wide)
-// whose declaration resolves to a plain proposal serving that scope, the most recently closed
-// one's successor — the latest decision wins, a same-instant tie to the
-// smaller declarer id. nil when no plan is open to take.
-func nextUpIn(epics []core.Epic, repo string) *NextUp {
-	var best *NextUp
+// plannedSuccessorIn is brief's "nothing active, but a plan says what opens
+// next": among the closed boxes in the repo scope ("" = board-wide) whose
+// declaration resolves to a plain proposal serving that scope, the most
+// recently closed one's successor — the latest decision wins, a same-instant
+// tie to the smaller declarer id. It returns the proposal and when its
+// declarer (DeclaredBy) closed; nil when no plan is open to take.
+func plannedSuccessorIn(epics []core.Epic, repo string) (*ResolvedSuccessor, time.Time) {
+	var best *ResolvedSuccessor
+	var bestAt time.Time
 	for i := range epics {
 		e := &epics[i]
 		if e.IsOpen() || e.Successor == "" || (repo != "" && !anyRepoMatch(e.Repos, []string{repo})) {
@@ -210,9 +219,9 @@ func nextUpIn(epics []core.Epic, repo string) *NextUp {
 			continue
 		}
 		at := *e.Closed
-		if best == nil || at.After(best.AfterClosed) || (at.Equal(best.AfterClosed) && strings.Compare(e.ID, best.After) < 0) {
-			best = &NextUp{ID: s.ID, Title: s.Title, After: e.ID, AfterClosed: at}
+		if best == nil || at.After(bestAt) || (at.Equal(bestAt) && strings.Compare(e.ID, best.DeclaredBy) < 0) {
+			best, bestAt = s, at
 		}
 	}
-	return best
+	return best, bestAt
 }

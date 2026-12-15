@@ -9,20 +9,21 @@ import (
 )
 
 type successorJSON struct {
-	Declared string            `json:"declared"`
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	State    string            `json:"state"`
-	Reason   string            `json:"reason"`
-	Skipped  []string          `json:"skipped"`
-	OpenDeps []string          `json:"open_deps"`
-	Held     map[string]string `json:"held"`
+	ID         string            `json:"id"`
+	Title      string            `json:"title"`
+	State      string            `json:"state"`
+	Declared   string            `json:"declared"`
+	DeclaredBy string            `json:"declared_by"`
+	Reason     string            `json:"reason"`
+	Skipped    []string          `json:"skipped"`
+	OpenDeps   []string          `json:"open_deps"`
+	Held       map[string]string `json:"held"`
 }
 
 type doneEnvelope struct {
 	Changed   []string             `json:"changed"`
 	Previous  *struct{ ID string } `json:"previous"`
-	Successor *successorJSON       `json:"successor"`
+	Successor *successorJSON       `json:"successor_resolved"`
 }
 
 func parseDone(t *testing.T, out string) doneEnvelope {
@@ -83,7 +84,7 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 	mustRun(t, "epic", "set", ec, "--successor", eb)
 	mustRun(t, "epic", "activate", ec)
 	env := parseDone(t, mustRun(t, "--json", "epic", "done", ec))
-	if env.Successor == nil || env.Successor.ID != eb || env.Successor.Declared != eb || env.Successor.Reason != "" || env.Successor.State != "open" {
+	if env.Successor == nil || env.Successor.ID != eb || env.Successor.Declared != eb || env.Successor.DeclaredBy != ec || env.Successor.Reason != "" || env.Successor.State != "open" {
 		t.Errorf("successor = %+v, want the plain proposal of %s", env.Successor, eb)
 	}
 	if env.Successor != nil && (env.Successor.Skipped == nil || env.Successor.OpenDeps == nil) {

@@ -61,7 +61,7 @@ type anchorEnvelope struct {
 		} `json:"moves"`
 		Kept      []string `json:"kept"`
 		Followers []string `json:"followers"`
-	} `json:"anchor"`
+	} `json:"anchor_move"`
 	DryRun bool `json:"dry_run"`
 }
 

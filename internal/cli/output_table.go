@@ -100,7 +100,7 @@ type actionReason struct {
 // actionableView is a `next` task plus its reason (JSON/NDJSON output only).
 type actionableView struct {
 	core.Task
-	Reason actionReason `json:"reason"`
+	Why actionReason `json:"why"`
 }
 
 func reasonFor(t core.Task) actionReason {
@@ -122,7 +122,7 @@ func reasonFor(t core.Task) actionReason {
 func emitActionable(a *app.App, tasks []core.Task) error {
 	views := make([]actionableView, 0, len(tasks))
 	for _, t := range tasks {
-		views = append(views, actionableView{Task: t, Reason: reasonFor(t)})
+		views = append(views, actionableView{Task: t, Why: reasonFor(t)})
 	}
 	emitList(views, func() {
 		if len(tasks) == 0 {
@@ -138,7 +138,7 @@ func emitActionable(a *app.App, tasks []core.Task) error {
 // output only) — the agent's worklist of metadata to fix.
 type revisitView struct {
 	core.Task
-	Revisit []core.RevisitReason `json:"revisit"`
+	Signals []core.RevisitReason `json:"signals"`
 }
 
 // signalTrailer is the human row's rendering of a task's revisit signals:
@@ -168,7 +168,7 @@ func signalTrailer(rs []core.RevisitReason) string {
 func emitRevisit(a *app.App, items []app.RevisitItem) error {
 	views := make([]revisitView, 0, len(items))
 	for _, it := range items {
-		views = append(views, revisitView{Task: it.Task, Revisit: it.Reasons})
+		views = append(views, revisitView{Task: it.Task, Signals: it.Reasons})
 	}
 	emitList(views, func() {
 		tasks := make([]core.Task, 0, len(items))

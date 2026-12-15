@@ -12,10 +12,10 @@ import (
 // old layout, where the next `furrow archive` would meet its own write gate and
 // fail on a store nobody remembers exists.
 type UpgradeStore struct {
-	Path  string `json:"path"`  // absolute store path
-	From  int    `json:"from"`  // the layout it declares now (0 = unstamped)
-	To    int    `json:"to"`    // the layout it will declare after
-	Tasks int    `json:"tasks"` // task shards after the conversion (what Save re-serializes)
+	Path  string `json:"path"`            // absolute store path
+	From  int    `json:"from_schema"`     // the layout it declares now (0 = unstamped)
+	To    int    `json:"to_schema"`       // the layout it will declare after
+	Tasks int    `json:"tasks_rewritten"` // task shards after the conversion (what Save re-serializes)
 	// EpicsRewritten counts the epics/ shards the upgrade writes — the ones a
 	// conversion step changed (on a v12 board that is every box: each one
 	// loses its `body` path) and the ones whose bytes were not the current
@@ -36,18 +36,21 @@ type UpgradeDropped struct {
 	// (a null one is not counted: it said "never").
 	Reviewed int `json:"reviewed"`
 	// Repos is the repos/*.json files removed — the per-repo review records.
-	Repos int `json:"repos"`
+	// `repo_shards`, not `repos`: that key is a task's or an epic's list of
+	// repositories.
+	Repos int `json:"repo_shards"`
 }
 
-// UpgradeReport is what `furrow upgrade` emits. Changed says whether anything is
-// out of date at all; Applied distinguishes the default preview from a real run,
-// so a machine can tell "nothing to do" (changed:false) from "I would do this"
-// (changed:true, applied:false) without parsing prose.
+// UpgradeReport is what `furrow upgrade` emits. Pending says a store is out of
+// date and this run left it so (the default preview); Applied says --yes
+// converted it, so a machine can tell "nothing to do" (both false) from "I
+// would do this" (pending:true) and "done" (applied:true) without parsing
+// prose.
 type UpgradeReport struct {
-	From    int            `json:"from"`    // the oldest store's current layout
-	To      int            `json:"to"`      // core.SchemaVersion
-	Changed bool           `json:"changed"` // any store is behind
-	Applied bool           `json:"applied"` // --yes was passed and the write happened
+	From    int            `json:"from_schema"` // the oldest store's current layout
+	To      int            `json:"to_schema"`   // core.SchemaVersion
+	Pending bool           `json:"pending"`     // a store is behind and this run did not convert it
+	Applied bool           `json:"applied"`     // --yes was passed and the write happened
 	Stores  []UpgradeStore `json:"stores"`
 }
 
@@ -109,7 +112,7 @@ func (p pendingUpgrade) epicsRewritten() int {
 // then write them. A write that fails part-way puts that store's version
 // back (upgradeStopped), so the next run converts what this one did not reach.
 //
-// A board that is already current is a clean no-op (Changed:false, zero bytes
+// A board that is already current is a clean no-op (Pending:false, zero bytes
 // written, exit 0), so this is safe to run at any time.
 func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	if a.Dir == "" {
@@ -119,7 +122,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	rep := &UpgradeReport{To: core.SchemaVersion, Stores: []UpgradeStore{}}
 	// `from` is the OLDEST store's version, not the hot one's. Taking it from the
 	// hot store alone made a board whose only outdated store was the archive report
-	// {"from":4,"to":4,"changed":true} — two keys contradicting each other, and a
+	// from 4, to 4 and "something to do" — keys contradicting each other, and a
 	// machine branching on from != to reads "nothing to do".
 	rep.From = core.SchemaVersion
 
@@ -199,8 +202,8 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	}
 
 	// Write each store.
+	rep.Pending = len(pend) > 0 && !apply
 	for _, p := range pend {
-		rep.Changed = true
 		st := UpgradeStore{
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          len(p.idx.Tasks),

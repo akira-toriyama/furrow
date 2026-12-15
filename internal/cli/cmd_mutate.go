@@ -336,8 +336,9 @@ func newDoneCmd() *cobra.Command {
 			"close on a later day than its due's settles that day too, so an occurrence\n" +
 			"on it is neither created nor counted, and the line then ends\n" +
 			"`— settled through <day>`. A close just past midnight settles the NEW day.\n" +
-			"--json carries `repeat` {created, due, skipped, completed, settled} on the\n" +
-			"envelope: `settled` is set ONLY when a bare-date series settled a day\n" +
+			"--json carries `repeat_report` {occurrence, due, lapsed, completed,\n" +
+			"settled} on the envelope — `occurrence` the id it created, `lapsed` the\n" +
+			"count it skipped: `settled` is set ONLY when a bare-date series settled a day\n" +
 			"later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
 			"null otherwise. The calendar is the board's [due].timezone — undeclared,\n" +
 			"the zone of the machine that closes, which `furrow lint` errors on,\n" +
@@ -613,7 +614,8 @@ func newReorderCmd() *cobra.Command {
 			"share a lane — relative order across lanes is meaningless, so a cross-lane\n" +
 			"target is exit 2). When the sparse gap next to the target is exhausted, the\n" +
 			"whole lane is respaced in the same single write (all-or-nothing); --json then\n" +
-			"adds a `renumbered` array with the neighbors' {id, from, to} moves, and a note\n" +
+			"adds a `renumbered` array with the neighbors' {id, from_priority,\n" +
+			"to_priority} moves, and a note\n" +
 			"names the count on stderr. The respaced neighbors' `updated` stays put: a\n" +
 			"respace is positional bookkeeping, not progress.",
 		Example: "  furrow reorder t-k3m9p 90\n" +
@@ -686,8 +688,8 @@ func newEstimateCmd(name string, set func(*app.App, string, *int) (*core.Task, e
 			"signal for picking the next task — order by it with `furrow ls --sort value`\n" +
 			"(unset estimates stay last) or select on it with `furrow ls -q 'roi:>=2'`.\n\n" +
 			"A clamp is SIGNALED, so an explicit score is never silently rounded: a\n" +
-			"stderr note plus `clamped." + name + ".{requested, stored}` in the --json\n" +
-			"envelope. Via `add --" + name + "` the clamp is the stderr note alone (add\n" +
+			"stderr note plus `clamped: [{field: \"" + name + "\", requested, stored}]` in the\n" +
+			"--json envelope. Via `add --" + name + "` the clamp is the stderr note alone (add\n" +
 			"--json prints the created task, not an envelope).",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -720,8 +722,8 @@ func newEstimateCmd(name string, set func(*app.App, string, *int) (*core.Task, e
 					// that recorded 9 knows it was stored as 5.
 					stored := get(after)
 					warnClamp(name, v, stored)
-					if e := clampEntry(v, stored); e != nil {
-						return map[string]any{"clamped": map[string]any{name: e}}
+					if e := clampEntry(name, v, stored); e != nil {
+						return map[string]any{"clamped": []clampedView{*e}}
 					}
 					return nil
 				})
@@ -1111,7 +1113,7 @@ func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befo
 		// to the occurrence, so the returned task carries none — follow it, or the
 		// note is silent exactly when a rule was just bound. The occurrence has no
 		// envelope of its own in this write's output, so its notes ride the
-		// closed task's, beside the `repeat` receipt that names it. Only a bind
+		// closed task's, beside the `repeat_report` that names it. Only a bind
 		// is followed: a close that merely re-dated (`--lane done --due <date>`)
 		// moved the occurrence it settled, and the one it minted was dated by
 		// the rule — there is nothing about that one for this write to say.
@@ -1158,7 +1160,7 @@ func (s *seriesReports) collect(tasks []*core.Task, reps []*app.RepeatReport) {
 func (s *seriesReports) annotate(t *core.Task) map[string]any {
 	var m map[string]any
 	if r := s.byID[t.ID]; r != nil {
-		m = mergeExtra(m, map[string]any{"repeat": r})
+		m = mergeExtra(m, map[string]any{"repeat_report": r})
 	}
 	if ws := s.warns[t.ID]; len(ws) > 0 {
 		m = mergeExtra(m, map[string]any{"repeat_warnings": ws})

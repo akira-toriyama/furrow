@@ -27,10 +27,14 @@ import (
 // it), so an occurrence on it is neither created nor counted in Skipped —
 // without the field a late close consumed it in silence (t-z2qt). The human
 // receipt ends `— settled through <day>` on the same condition.
+//
+// Created and Skipped are `occurrence` and `lapsed` in JSON: `created` is a
+// record's timestamp and `skipped` the boxes a successor walk passed, and a
+// key is one thing wherever it appears.
 type RepeatReport struct {
-	Created   *string    `json:"created"` // the occurrence's id; null when the series ended
-	Due       *time.Time `json:"due"`     // the occurrence's promised instant; null when the series ended
-	Skipped   int        `json:"skipped"` // occurrences that lapsed between the one this close settled and the close
+	Created   *string    `json:"occurrence"` // the next occurrence's id; null when the series ended
+	Due       *time.Time `json:"due"`        // the occurrence's promised instant; null when the series ended
+	Skipped   int        `json:"lapsed"`     // occurrences that lapsed between the one this close settled and the close
 	Completed bool       `json:"completed"`
 	Settled   *time.Time `json:"settled"` // the later day a bare-date close settled, at its 23:59:59; null otherwise
 }
@@ -254,7 +258,7 @@ func (a *App) repeatWindow(t *core.Task, now time.Time) (after, lo, hi time.Time
 		// gives: on a day whose local midnight the zone skips, time.Date lands on
 		// 23:00 the day BEFORE, and the lapse window then stops an hour early —
 		// dropping the occurrence that fell at 23:59:59 the previous evening and
-		// under-reporting `skipped` by one.
+		// under-reporting `lapsed` by one.
 		hi = dayStart(settledDay.Year(), settledDay.Month(), settledDay.Day(), loc)
 		// after and lo are the same recur.Wall of their own days, so they differ
 		// exactly when the close settled a later day than the due's.
@@ -643,7 +647,7 @@ func (a *App) SetRepeatWarnings(t *core.Task, o SetOpts, was *time.Time) []strin
 // The occurrences passed over are counted from the old due — the slot it
 // stood for — not from where a close now would start: the sentence says what
 // lies between the two dates, and an overdue task moved ahead also loses the
-// lapse a late close would have reported as `skipped`. A deadline is answered
+// lapse a late close would have reported as `lapsed`. A deadline is answered
 // by where it belongs, since no write to this task can keep one across
 // occurrences.
 //

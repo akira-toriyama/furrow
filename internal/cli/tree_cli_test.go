@@ -8,15 +8,14 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// groupJSON mirrors `ls --tree --json`: one group per epic, its tasks inside.
+// groupJSON mirrors `ls --tree --json`: one group per epic — the box's
+// `epic ls` row, its tasks beside it — and `"id": null` for the unfiled group.
 type groupJSON struct {
-	Epic *struct {
-		ID    string `json:"id"`
-		Title string `json:"title"`
-	} `json:"epic"`
-	Active   bool `json:"active"`
+	ID       *string `json:"id"`
+	Title    string  `json:"title"`
+	Active   bool    `json:"active"`
 	Progress *struct {
-		Done  int `json:"done"`
+		Done  int `json:"finished"`
 		Total int `json:"total"`
 	} `json:"progress"`
 	Stuck bool `json:"stuck"`
@@ -120,8 +119,28 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &groups); err != nil {
 		t.Fatalf("parse: %v\n%s", err, out)
 	}
-	if len(groups) != 1 || groups[0].Epic == nil || groups[0].Epic.ID != epic {
+	if len(groups) != 1 || groups[0].ID == nil || *groups[0].ID != epic || groups[0].Title == "" {
 		t.Fatalf("an epic reference draws just that group: %+v", groups)
+	}
+	// The group IS the box's `epic ls` row with `tasks` beside it: one epic
+	// shape, and `epic` stays a task's id.
+	var group, row []map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(out), &group); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "ls")), &row); err != nil || len(row) != 1 {
+		t.Fatalf("epic ls: %v %v", err, row)
+	}
+	if _, nested := group[0]["epic"]; nested {
+		t.Errorf("the group must not nest its box under `epic`:\n%s", out)
+	}
+	for k, v := range row[0] {
+		if string(group[0][k]) != string(v) {
+			t.Errorf("group key %q = %s, want epic ls's %s", k, group[0][k], v)
+		}
+	}
+	if len(group[0]) != len(row[0])+1 {
+		t.Errorf("the group is the epic ls row plus `tasks`, got %d keys beside its %d", len(group[0]), len(row[0]))
 	}
 	if len(groups[0].Tasks) != 2 {
 		t.Fatalf("both members must be in the group: %+v", groups[0].Tasks)
@@ -157,11 +176,21 @@ func TestCLITreeJSONGroupsAndCarriesTheDerivedFacts(t *testing.T) {
 	if len(lines) != 2 { // the box's group, and the unfiled one
 		t.Fatalf("want one line per group, got %d:\n%s", len(lines), out)
 	}
+	unfiled := 0
 	for _, l := range lines {
-		var g groupJSON
+		var g map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(l), &g); err != nil {
 			t.Errorf("each line must be one compact group: %v", err)
 		}
+		if string(g["id"]) == "null" {
+			unfiled++
+			if len(g) != 2 || g["tasks"] == nil {
+				t.Errorf("the unfiled group is {id: null, tasks}, got %s", l)
+			}
+		}
+	}
+	if unfiled != 1 {
+		t.Errorf("want one unfiled group with `\"id\": null`, got %d:\n%s", unfiled, out)
 	}
 }
 

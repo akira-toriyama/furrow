@@ -64,11 +64,12 @@ func newLsCmd() *cobra.Command {
 			"never shows fewer tasks than the same flags without it. With --tree, -n\n" +
 			"caps the number of GROUPS (never the tasks: truncating mid-group would\n" +
 			"amputate members from a box it did show). Each group carries the epic's\n" +
-			"member progress ({done,total}, counted over the FULL board so a filter\n" +
+			"member progress ({finished,total}, counted over the FULL board so a filter\n" +
 			"can't under-count the box) and a stuck flag (the box is one `next` reads,\n" +
 			"holds unfinished members and hands out none — `furrow revisit --help`\n" +
-			"has the rule). --json nests tasks under their group and adds\n" +
-			"`actionable` + `blocked_by` to each node; --ndjson streams one whole\n" +
+			"has the rule). In --json a group is the box's `epic ls` row with its\n" +
+			"`tasks` beside it — each an `ls` row, with `actionable` + `blocked_by` —\n" +
+			"and the unfiled group is {id: null, tasks}; --ndjson streams one whole\n" +
 			"group per line.\n\n" +
 			"--archived lists the archive store INSTEAD of the hot board, and either\n" +
 			"store is ONE snapshot to -q's graph refs. A task ref must be a task the\n" +
@@ -405,7 +406,7 @@ func newNextCmd() *cobra.Command {
 			"without first promoting it. The deps-done half is unchanged, so --lanes\n" +
 			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
 			"\"ready\" means; an unknown lane is exit\n" +
-			"2 with the configured lanes in candidates (like --lane). --json's reason.in_next_lane\n" +
+			"2 with the configured lanes in candidates (like --lane). --json's why.in_next_lane\n" +
 			"names the lane each task matched, so a --lanes-included one is distinguishable.\n\n" +
 			"-q ANDs a typed query onto the actionable set — the same language as `ls -q`\n" +
 			"(qualifiers, dates, has:/no:, is:, graph edges, free text over a task's text) —\n" +
@@ -499,7 +500,7 @@ func newBriefCmd() *cobra.Command {
 		Long: "Answer \"where am I?\" in ONE process at session start — the next → show\n" +
 			"read folded into a single process (brief never touches git: run\n" +
 			"`furrow sync` first on a shared board). Each section keeps the\n" +
-			"contract of the command it summarizes: `due` LEADS the read —\n" +
+			"contract of the command it summarizes: `due_now` LEADS the read —\n" +
 			"{overdue, today}, longest-overdue first, board-wide as to epics and\n" +
 			"lane-filter-free (dated work is usually parked outside the focus; a date\n" +
 			"is the one thing on the board that EXPIRES), omitted when nothing has\n" +
@@ -508,10 +509,10 @@ func newBriefCmd() *cobra.Command {
 			"hand out under this read's scope says which scope keeps it out: `outside\n" +
 			"next: repo <owner/repo>` or `draft` (the band ignores the board's repo\n" +
 			"scope; next does not), else `box <id>` or `unfiled` (nothing active);\n" +
-			"`active` = the open+active epic(s)\n" +
+			"`active_epics` = the open+active epic(s)\n" +
 			"next scopes to, with their member roll-up (epics_declared tells a\n" +
 			"non-participating board apart from \"nothing active, so next is\n" +
-			"deliberately empty\"); `pinned` = the open pinned channel(s) whose\n" +
+			"deliberately empty\"); `pinned_epics` = the open pinned channel(s) whose\n" +
 			"actionable tasks lead next regardless of the active scope (shown even\n" +
 			"with nothing active; pinned_quiet counts the ones with no open work);\n" +
 			"`next` = the top -n actionable tasks\n" +
@@ -529,8 +530,8 @@ func newBriefCmd() *cobra.Command {
 			"blocked_by (started or queued work that plain `next` deliberately hides),\n" +
 			"beside blocked_total, the same count over every OPEN lane, so the band's\n" +
 			"own lane filter never reads as \"nothing on this board is stuck\";\n" +
-			"`revisit` = the summary sync reports ({dep-done, stale, …} id arrays; the\n" +
-			"human line counts stale only);\n" +
+			"`revisit` = the summary sync reports ({stale, epic-stuck, …} id arrays,\n" +
+			"what the human line counts);\n" +
 			"`drafts` = the repo-less count, board-wide by definition (a draft has no\n" +
 			"repo, so no scope can own it); `lint` = sync's error-count ride-along\n" +
 			"(omitted when clean). Scope with -r/-l like every read; human mode\n" +
@@ -594,7 +595,7 @@ func newRevisitCmd() *cobra.Command {
 			"or a dependency is already done. Every row ends `← code: detail` (several\n" +
 			"signals joined by `; `) — `dep-done: dep t-xxxx is done` names the ONE dep\n" +
 			"that closed, not all of them; the task may still be blocked. --json/--ndjson\n" +
-			"attach the same reasons per task as a `revisit` array so an agent can fix\n" +
+			"attach the same reasons per task as a `signals` array so an agent can fix\n" +
 			"them with the setters (repo/value/effort/dep); this command never mutates.\n" +
 			"Drafts surface regardless of the board scope. An empty result is healthy\n" +
 			"and exits 0. Use --repo to restrict to a repo and --stale-days to override\n" +
@@ -614,7 +615,7 @@ func newRevisitCmd() *cobra.Command {
 			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
 			"that `sync` and `brief` count — one row per box ending the same\n" +
 			"`← code: detail`, and in --json/--ndjson the epic record plus the same\n" +
-			"`revisit` array (an array of epics, never mixed with task rows: the two\n" +
+			"`signals` array (an array of epics, never mixed with task rows: the two\n" +
 			"are different entities). It honors -r, -n and --stale-days (epic-stale)\n" +
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
@@ -723,7 +724,7 @@ func newStatsCmd() *cobra.Command {
 			"the ids created there and the ids closed there (counts are the lengths).\n" +
 			"Flow membership is decided by `created`/`closed` alone — a task closed in\n" +
 			"the window and touched after it still counts — and the scan unions the\n" +
-			"archive store, so an archive sweep cannot deflate `closed`. That section\n" +
+			"archive store, so an archive sweep cannot deflate `closed_ids`. That section\n" +
 			"answers \"what did this window create and close\" with ids, so a count\n" +
 			"claimed in prose is checked against `stats --all-repos --since <t0>`.",
 		Example: "  furrow stats               # this repo's board at a glance\n" +

@@ -132,7 +132,7 @@ func TestBriefCollapsesQuietPinned(t *testing.T) {
 		t.Fatal(out)
 	}
 	var v struct {
-		Pinned      []any `json:"pinned"`
+		Pinned      []any `json:"pinned_epics"`
 		PinnedQuiet int   `json:"pinned_quiet"`
 	}
 	if err := json.Unmarshal([]byte(out), &v); err != nil {

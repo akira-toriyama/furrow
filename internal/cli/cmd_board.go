@@ -139,9 +139,6 @@ func printBoardsHuman(l *app.BoardsList) {
 	for _, b := range l.Boards {
 		fmt.Fprintf(out, "\n%s\n", b.Store)
 		fmt.Fprintln(out, boardStateLine(b))
-		if b.Label != "" {
-			fmt.Fprintf(out, "  add tag: %s\n", b.Label)
-		}
 		fmt.Fprintf(out, "  scopes: %s\n", strings.Join(b.Scopes, ", "))
 	}
 }
@@ -166,9 +163,6 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "mode:     %s\n", b.Mode)
 	fmt.Fprintf(out, "layout:   %s (from source)\n", b.Layout)
 	fmt.Fprintf(out, "scope:    %s (auto_filter=%t)\n", scope, b.AutoFilter)
-	if b.DefaultLabel != "" {
-		fmt.Fprintf(out, "add tag:  %s\n", b.DefaultLabel)
-	}
 	if b.AutoCommit {
 		fmt.Fprintf(out, "autocommit: on (commits .furrow/ after each mutating command)\n")
 	}
@@ -186,8 +180,8 @@ func printBoardHuman(b app.BoardInfo) {
 	if tz == "" {
 		tz = "(process zone)"
 	}
-	fmt.Fprintf(out, "stale_days: %d, archive_older_than_days: %d, labels_required: %t, timezone: %s\n",
-		b.StaleDays, b.ArchiveOlderThanDays, b.LabelsRequired, tz)
+	fmt.Fprintf(out, "stale_days: %d, archive_older_than_days: %d, timezone: %s\n",
+		b.StaleDays, b.ArchiveOlderThanDays, tz)
 }
 
 // boardGitLine renders the board's git state for humans (doctor's gitLine is the

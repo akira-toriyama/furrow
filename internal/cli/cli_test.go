@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -367,10 +368,7 @@ func TestCLIClampSignal(t *testing.T) {
 		After struct {
 			Value int `json:"value"`
 		} `json:"after"`
-		Clamped map[string]struct {
-			Requested int `json:"requested"`
-			Stored    int `json:"stored"`
-		} `json:"clamped"`
+		Clamped []clampedView `json:"clamped"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("parse value --json: %v\n%s", err, out)
@@ -378,7 +376,7 @@ func TestCLIClampSignal(t *testing.T) {
 	if res.After.Value != 5 {
 		t.Errorf("value 9 should clamp to 5, got %d", res.After.Value)
 	}
-	if res.Clamped["value"].Requested != 9 || res.Clamped["value"].Stored != 5 {
+	if !slices.Equal(res.Clamped, []clampedView{{Field: "value", Requested: 9, Stored: 5}}) {
 		t.Errorf("clamped signal missing/wrong: %+v", res.Clamped)
 	}
 
@@ -386,63 +384,6 @@ func TestCLIClampSignal(t *testing.T) {
 	out, _ = run(t, "--json", "value", id, "3")
 	if strings.Contains(out, "clamped") {
 		t.Errorf("in-range value must not emit a clamped key:\n%s", out)
-	}
-}
-
-// TestCLIAliasExpansion pins t-awsb: a board [alias] expands git-style before
-// dispatch, a builtin is never shadowed, and lint warns about a shadowing alias.
-func TestCLIAliasExpansion(t *testing.T) {
-	initStore(t)
-	// The board config is user-owned — hand-append alias entries. The scaffolded
-	// template already ENDS with the (commented) [alias] section, so bare keys
-	// appended at EOF bind to that table; repeating the header would be the
-	// duplicate-table TOML error.
-	cfgPath := filepath.Join(os.Getenv(app.EnvDir), "config.toml")
-	f, err := os.OpenFile(cfgPath, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("\ntriage = \"ls --lane inbox,backlog\"\nls = \"ls --lane ready\"\n")
-	f.Close()
-
-	root := newRootCmd()
-	joined := func(args []string) string { return strings.Join(expandAlias(root, args), " ") }
-
-	// a real command is never shadowed by an alias.
-	if got := joined([]string{"ls", "--lane", "ready"}); got != "ls --lane ready" {
-		t.Errorf("builtin ls must not be aliased, got %q", got)
-	}
-	// an alias expands and appends the remaining args (git-style).
-	if got := joined([]string{"triage", "-r", "furrow"}); got != "ls --lane inbox,backlog -r furrow" {
-		t.Errorf("triage should expand+append, got %q", got)
-	}
-	// an unknown non-alias and a leading flag both pass through untouched.
-	if got := joined([]string{"bogus"}); got != "bogus" {
-		t.Errorf("unknown non-alias must pass through, got %q", got)
-	}
-	if got := joined([]string{"--json", "triage"}); got != "--json triage" {
-		t.Errorf("a leading flag must pass through, got %q", got)
-	}
-	// lint warns about the shadowing `ls` alias (inert, but surfaced).
-	out, _ := run(t, "lint")
-	if !strings.Contains(out, "alias-shadow") || !strings.Contains(out, `"ls"`) {
-		t.Errorf("lint should warn about the shadowing alias:\n%s", out)
-	}
-	// ... and --json stays JSON on that board (t-8j5v: the shadow check used to
-	// build a second root mid-run, which reset --json to false and printed prose).
-	out, _ = run(t, "lint", "--json")
-	var ps []map[string]any
-	if err := json.Unmarshal([]byte(out), &ps); err != nil {
-		t.Fatalf("lint --json on a board with [alias] is not JSON: %v\n%s", err, out)
-	}
-	found := false
-	for _, p := range ps {
-		if p["code"] == "alias-shadow" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("lint --json should carry the alias-shadow problem:\n%s", out)
 	}
 }
 
@@ -539,10 +480,7 @@ func TestCLIClampSignalBatch(t *testing.T) {
 			Value  int `json:"value"`
 			Effort int `json:"effort"`
 		} `json:"after"`
-		Clamped map[string]struct {
-			Requested int `json:"requested"`
-			Stored    int `json:"stored"`
-		} `json:"clamped"`
+		Clamped []clampedView `json:"clamped"`
 	}
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("parse set --json: %v\n%s", err, out)
@@ -554,11 +492,8 @@ func TestCLIClampSignalBatch(t *testing.T) {
 		if env.After.Value != 5 || env.After.Effort != 1 {
 			t.Errorf("envelope %d: value/effort should clamp to 5/1, got %d/%d", i, env.After.Value, env.After.Effort)
 		}
-		if env.Clamped["value"].Requested != 9 || env.Clamped["value"].Stored != 5 {
-			t.Errorf("envelope %d: value clamp signal missing/wrong: %+v", i, env.Clamped)
-		}
-		if env.Clamped["effort"].Requested != 0 || env.Clamped["effort"].Stored != 1 {
-			t.Errorf("envelope %d: effort clamp signal missing/wrong: %+v", i, env.Clamped)
+		if want := []clampedView{{Field: "value", Requested: 9, Stored: 5}, {Field: "effort", Requested: 0, Stored: 1}}; !slices.Equal(env.Clamped, want) {
+			t.Errorf("envelope %d: clamped = %+v, want %+v", i, env.Clamped, want)
 		}
 	}
 

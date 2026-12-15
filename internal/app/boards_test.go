@@ -14,7 +14,7 @@ func TestBoardsListsConfiguredBoards(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nowhere", ".furrow")
 	testutil.UserConfig(t,
 		testutil.BoardEntry(real, "auto", boardParent)+
-			"\n"+testutil.BoardEntry(missing, "owner/repo", "/somewhere")+"label = \"tag\"\n"+
+			"\n"+testutil.BoardEntry(missing, "owner/repo", "/somewhere")+
 			"\n[[board]]\npath = \"/dropped/no/scopes\"\n")
 	cfgPath, err := globalConfigPath()
 	if err != nil {
@@ -50,8 +50,8 @@ func TestBoardsListsConfiguredBoards(t *testing.T) {
 	if dead.Exists {
 		t.Errorf("missing board must report exists=false")
 	}
-	if dead.Label != "tag" || dead.Repo != "owner/repo" {
-		t.Errorf("declared repo/label must survive on a missing board: %+v", dead)
+	if dead.Repo != "owner/repo" {
+		t.Errorf("the declared repo must survive on a missing board: %+v", dead)
 	}
 	if dead.Lanes == nil || len(dead.Lanes) != 0 {
 		t.Errorf("a board that was never opened reports an EMPTY (not nil, not default) vocabulary: %#v", dead.Lanes)

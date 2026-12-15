@@ -84,7 +84,7 @@ func TestFilterProblemsSeverityErrorDrivesEmptyExit(t *testing.T) {
 }
 
 func TestIsLintCodeAndList(t *testing.T) {
-	for _, c := range []string{"dep-cycle", "reconcile-gap", "alias-shadow", "unknown-shard-key"} {
+	for _, c := range []string{"dep-cycle", "reconcile-gap", "config-clamp", "unknown-shard-key"} {
 		if !IsLintCode(c) {
 			t.Errorf("expected %q to be a known lint code", c)
 		}

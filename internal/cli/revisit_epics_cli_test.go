@@ -13,11 +13,11 @@ type revisitBoxRow struct {
 	Revisit []struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
-	} `json:"revisit"`
+	} `json:"signals"`
 }
 
 // `revisit --epics` is the read the sync/brief nudge names for the box counts:
-// the epics with a signal, as an array of boxes carrying the same `revisit`
+// the epics with a signal, as an array of boxes carrying the same `signals`
 // array a task row does — and the plain task read stays an array of tasks
 // (ridge decodes it as one), so a box never shows up there.
 func TestCLIRevisitBoxesListsFlaggedEpics(t *testing.T) {

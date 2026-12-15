@@ -74,8 +74,7 @@ func newSetCmd() *cobra.Command {
 			"effort + label as separate commands. At least one change is required; an unknown lane is\n" +
 			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
 			"unresolvable -e epic exits 2 with the known boxes,\n" +
-			"a relative target outside the destination lane is exit 2, and under\n" +
-			"[labels].required a set that would strip the last label is refused. A\n" +
+			"and a relative target outside the destination lane is exit 2. A\n" +
 			"relative placement that has to respace the lane does so in the same write\n" +
 			"and reports the neighbors in `renumbered`, exactly like reorder. A --repeat\n" +
 			"bind whose rule skips the months (or years) lacking its day, or whose anchor\n" +
@@ -394,12 +393,12 @@ func setApply(cmd *cobra.Command, a *app.App, ids []string, o app.SetOpts) error
 			warnClamp("effort", o.Effort, after.Effort)
 			warnedClamp = true
 		}
-		clamped := map[string]any{}
-		if e := clampEntry(o.Value, after.Value); e != nil {
-			clamped["value"] = e
+		var clamped []clampedView
+		if e := clampEntry("value", o.Value, after.Value); e != nil {
+			clamped = append(clamped, *e)
 		}
-		if e := clampEntry(o.Effort, after.Effort); e != nil {
-			clamped["effort"] = e
+		if e := clampEntry("effort", o.Effort, after.Effort); e != nil {
+			clamped = append(clamped, *e)
 		}
 		if len(clamped) == 0 {
 			return nil

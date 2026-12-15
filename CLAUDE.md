@@ -27,7 +27,7 @@ furrow's own tasks live on the **shared central board** (the private
 `.furrow/`**, so `furrow` commands run here resolve to that board via the
 user-level config.
 
-- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|edit|note|attach|done|move|set|reorder|retitle|value|effort|check|dep|epic|label|repo|ref|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|migrate|schema|version|vocab`.
+- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|edit|note|attach|done|move|set|reorder|retitle|value|effort|check|dep|epic|label|repo|ref|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
   **`furrow brief [--json]`** is the session-start read (`next -r` →
   `show <id>` in ONE process; it never touches git): orient a shared board
   with `furrow sync && furrow brief`, and run `furrow sync` before reading
@@ -136,8 +136,8 @@ out-of-range values fall back to defaults with a warning that
 `furrow config set`** — surgical, and STRICT where reads are lenient
 (`furrow config set --help`); every other command only reads, bar `init` and
 `config init` writing a fresh template. The shipped sections
-are `[lanes]`, `[next]`, `[priority]`, `[ids]`, `[labels]`,
-`[archive]`, `[lint]`, `[due]`, `[revisit]`, `[alias]`,
+are `[lanes]`, `[next]`, `[priority]`, `[ids]`,
+`[archive]`, `[lint]`, `[due]`, `[revisit]`,
 and the top-level `mode` and `default_repo` — the repo-root `config.toml` (which `furrow init` writes
 and check.sh diffs byte-for-byte) is the canonical annotated copy; read it rather
 than trusting a prose list here. The USER-LEVEL config holds the per-machine

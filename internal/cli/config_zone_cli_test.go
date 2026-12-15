@@ -195,9 +195,9 @@ func nextDues(t *testing.T, id string, n int) []string {
 		out := mustRun(t, "done", id, "--json")
 		var envs []struct {
 			Repeat struct {
-				Created string `json:"created"`
+				Created string `json:"occurrence"`
 				Due     string `json:"due"`
-			} `json:"repeat"`
+			} `json:"repeat_report"`
 		}
 		if err := json.Unmarshal([]byte(out), &envs); err != nil || len(envs) != 1 || envs[0].Repeat.Created == "" {
 			t.Fatalf("done --json minted nothing: %v\n%s", err, out)

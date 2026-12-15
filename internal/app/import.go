@@ -7,80 +7,9 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
-// ImportPlan is what an import's ONE shared epic resolves to, computed against
-// the board before anything is written. It exists so a dry-run preview states
-// the same outcome `--yes` produces: the ref is resolved (an unresolvable `-e`
-// fails at preview, not after N bodies have hit disk), and the active-box
-// inheritance AddMany would apply is run here instead, so the caller can feed
-// the RESOLVED id back into every AddSpec and the two paths cannot diverge.
-type ImportPlan struct {
-	// Epic is the epic id every imported task is filed under; "" = unfiled.
-	Epic string
-	// Inherited reports that Epic came from the scope's single active box
-	// rather than an explicit ref — the disclosure `add` owes a bare capture.
-	Inherited bool
-	// Required reports that lint's epic-required would fire here: the board
-	// switched it on ([lint].epic_required) and has at least one box. On any
-	// other board an unfiled task is not a defect.
-	Required bool
-}
-
-// PlanImport resolves the shared epic for an import. noEpic is the explicit
-// "unfiled, on purpose" (`-e ”`), which suppresses the inheritance a bare
-// import gets — `add`'s NoEpic contract, applied to the whole batch.
-func (a *App) PlanImport(epicRef string, noEpic bool) (ImportPlan, error) {
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return ImportPlan{}, err
-	}
-	p := ImportPlan{Required: a.Cfg.LintEpicRequired && len(epics) > 0}
-	switch {
-	case epicRef != "":
-		id, rerr := a.ResolveEpic(epicRef)
-		if rerr != nil {
-			return ImportPlan{}, rerr
-		}
-		p.Epic = id
-	case !noEpic:
-		p.Epic = a.inheritableEpic()
-		p.Inherited = p.Epic != ""
-	}
-	return p, nil
-}
-
-// UnfiledImportWarning is lint's epic-required, said BEFORE the write instead of
-// after it: an import that lands open tasks under no box on a board that
-// requires one exits 0 and turns `furrow lint` red, and nothing in migrate's own
-// warnings used to mention it. lanes are the lanes the parsed tasks carry
-// ("" = the default lane). Terminal lanes are excluded for the same reason
-// epic-required exempts them — a Done archive predating the box is not a defect
-// — so the count is what lint will actually report, not the import size.
-// Returns "" when there is nothing to say.
-func (a *App) UnfiledImportWarning(p ImportPlan, lanes []string) string {
-	if !p.Required || p.Epic != "" {
-		return ""
-	}
-	open := 0
-	for _, s := range lanes {
-		if s == "" {
-			s = a.Cfg.DefaultLane
-		}
-		if !a.Cfg.IsTerminal(s) {
-			open++
-		}
-	}
-	if open == 0 {
-		return ""
-	}
-	return fmt.Sprintf(
-		"%d of %d imported task(s) land in an open lane with no epic — furrow lint will report epic-required for each; re-run with -e <epic>, or file them after the fact with `furrow set <id>... -e <epic>`",
-		open, len(lanes))
-}
-
-// AddSpec is one task to bulk-create via AddMany (e.g. from migrate). Like Add,
-// a nil Priority means "append in lane". Body follows Add's policy exactly —
-// taken verbatim when set, a "# <title>" heading seeded when empty — which is
-// what lets migrate supply a full markdown body.
+// AddSpec is one task to bulk-create via AddMany. Like Add, a nil Priority
+// means "append in lane". Body follows Add's policy exactly — taken verbatim
+// when set, a "# <title>" heading seeded when empty.
 type AddSpec struct {
 	Title string
 	AddOpts
@@ -90,17 +19,17 @@ type AddSpec struct {
 	ID string
 	// Line is the spec's 1-based physical line in its source input, blank
 	// lines counted (for --batch, the coordinate its own parse errors print),
-	// or 0 when the caller tracks no line (migrate); specAt then falls back to
-	// the position.
+	// or 0 when the caller tracks no line; specAt then falls back to the
+	// position.
 	Line int
 }
 
-// AddMany creates several tasks and saves the index ONCE, so a migrate import is
-// a single atomic write rather than N. Bodies are written first (an interrupted
+// AddMany creates several tasks and saves the index ONCE, so a bulk add is a
+// single atomic write rather than N. Bodies are written first (an interrupted
 // import leaves at worst orphan body files, which `furrow lint` reports). All
 // lanes are validated up front so a bad spec fails before anything is written.
-// source names the input a failing spec's error points into ("--stdin",
-// "migrate"); see specAt.
+// source names the input a failing spec's error points into ("--stdin");
+// see specAt.
 func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 	return a.addMany(specs, source)
 }
@@ -110,7 +39,7 @@ func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y: --type
 // dropped; --check dropped; an unfolded title) is structurally impossible: a
 // rule added here exists on both paths by construction. source names the bulk
-// input in the error prefix ("--batch", "--stdin", "migrate") — a failing spec
+// input in the error prefix ("--batch", "--stdin") — a failing spec
 // must be nameable in a batch; single Add passes "" and its errors keep the
 // classic single-task wording.
 func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
@@ -245,11 +174,8 @@ func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y:
 // --type dropped) is structurally impossible because Add IS a one-spec call.
 func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) error {
-	// Union the board's literal label tag into the spec up front, so the
-	// LabelsRequired check below and the created task both see it.
-	s.Labels = a.withDefaultLabel(s.Labels)
 	// Fold the title exactly as single Add does. A bulk title is ordinary user
-	// input (`furrow add --stdin`, a migrate import), not a hand-edited shard,
+	// input (`furrow add --stdin`, `--batch`), not a hand-edited shard,
 	// so it must not be the one door that lets a control character through: the
 	// title is spliced into the body's "# " heading and printed by ls, which is
 	// the body-injection/escape-sequence vector NormalizeTitle closes. Written
@@ -279,9 +205,6 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	}
 	if !a.Cfg.IsLane(lane) {
 		return specf(a.unknownLaneErr("", lane))
-	}
-	if a.Cfg.LabelsRequired && len(s.Labels) == 0 {
-		return specf(core.Validationf("", "a label is required ([labels].required); add -l <label>"))
 	}
 	if s.Draft && len(s.Repos) > 0 {
 		return specf(core.Validationf("", "--draft cannot be combined with an explicit repo (-r): a draft is attached to no repo"))

@@ -6,8 +6,7 @@ import (
 )
 
 // ApplySeverity is a transform, not a filter: levels move, nothing is dropped,
-// the input is not aliased, and re-applying is a no-op — the property the CLI
-// leans on when it levels its late-born alias-shadow findings separately.
+// the input is not aliased, and re-applying is a no-op.
 func TestApplySeverity(t *testing.T) {
 	in := []Problem{
 		{Severity: SevError, Code: "due-overdue", ID: "t-1"},

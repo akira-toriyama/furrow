@@ -443,11 +443,11 @@ func newEpicSetCmd() *cobra.Command {
 			"refuses the whole move, every such id in details.undated /\n" +
 			"details.repeating (lint names them first: anchor-undated,\n" +
 			"anchor-on-repeat). A move PREVIEWS until --yes, one row per follower\n" +
-			"with its due before and after ({dry_run: true, anchor: {epic, from, to,\n" +
-			"days, moves, kept}} in JSON); with --yes, or when no due moves, the write\n" +
-			"lands and the envelope carries the same object under `anchor`. The same\n" +
-			"day again is a no-op. --clear-anchor drops the day; followers keep their\n" +
-			"pointer, are named in the envelope's anchor.followers and warned by lint\n" +
+			"with its due before and after ({dry_run: true, anchor_move: {epic, from,\n" +
+			"to, days, moves, kept}} in JSON); with --yes, or when no due moves, the\n" +
+			"write lands and the envelope carries the same object under `anchor_move`.\n" +
+			"The same day again is a no-op. --clear-anchor drops the day; followers keep\n" +
+			"their pointer, are named in the envelope's anchor_move.followers and warned by lint\n" +
 			"(anchor-unset) until they are re-pointed or cleared (`furrow set -q\n" +
 			"'follows:<epic>' --all-repos --clear-follows --yes`). The derivation itself is\n" +
 			"never stored: a due stays one absolute instant, and `show` prints a\n" +
@@ -461,7 +461,9 @@ func newEpicSetCmd() *cobra.Command {
 			"epic reference. Nothing is opened by it: `epic done` PROPOSES the\n" +
 			"declared box, walking past one that already closed along its own chain,\n" +
 			"and says why when it cannot simply be activated (already active, its\n" +
-			"slot held, no repo); `furrow brief` names it while nothing is active.\n" +
+			"slot held, no repo); `furrow brief` names it while nothing is active,\n" +
+			"and `epic show` gives the same answer ahead of the close — all three\n" +
+			"as one object, `successor_resolved` (`furrow epic done --help`).\n" +
 			"Refused (exit 2): the box itself, a closed target (`epic reopen` it or\n" +
 			"name another), a loop through the chain, a target this box already waits\n" +
 			"on (and `epic dep` refuses the reverse: waiting on the declared successor),\n" +
@@ -578,7 +580,7 @@ func newEpicSetCmd() *cobra.Command {
 			}
 			var extra map[string]any
 			if plan != nil {
-				extra = map[string]any{"anchor": plan}
+				extra = map[string]any{"anchor_move": plan}
 			}
 			if spliced != nil {
 				extra = mergeExtra(extra, map[string]any{"spliced": epicMutationEnvelope(spliced.Before, spliced.After, nil)})
@@ -717,15 +719,19 @@ func newEpicDoneCmd() *cobra.Command {
 			"someone activates one. It PROPOSES, in this order:\n\n" +
 			"The DECLARED successor first (`epic set --successor`, the plan written\n" +
 			"ahead): the output names it (`successor: <id> … — furrow epic activate\n" +
-			"<id>`; a `successor` key in --json, null when the box declared none, else\n" +
-			"{declared, id, title, state, reason, skipped, open_deps, held}). A declared\n" +
+			"<id>`; `successor_resolved` in --json, null when the box declared none,\n" +
+			"else {id, title, state, declared, declared_by, reason, skipped, open_deps,\n" +
+			"held} — the object `epic show` and `brief` carry under the same key, where\n" +
+			"`successor` stays the declared id). A declared\n" +
 			"box that already closed is walked past along its own chain (`skipped`) to\n" +
 			"the first open one; `reason` is absent when the box can simply be\n" +
 			"activated and otherwise says why not: `active` (no switch to make),\n" +
 			"`slot-held` (another box holds a repo it needs, named in `held`), `no-repo`\n" +
 			"(attach one first), `closed` (the whole chain is closed) or `missing` (the\n" +
 			"id names no box). `open_deps` lists the deps it would still cross,\n" +
-			"computed after this close. Branch on the fields, never on the line.\n\n" +
+			"computed after this close — and `epic show` on a box still open answers\n" +
+			"as of its close, so the box is never its own successor's holder or open\n" +
+			"dep. Branch on the fields, never on the line.\n\n" +
 			"The PREVIOUS active box speaks for what the declaration does not cover:\n" +
 			"with no declaration at all, exactly as before; with one, only for a freed\n" +
 			"repo slot the proposed box does not span, and never when the box being\n" +
@@ -837,7 +843,7 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 	succ := a.SuccessorSuggest(res.Closed.ID)
 	prevAll, _ := a.PreviousActiveSuggest(res.Closed.ID)
 	if err := emitEpicMutationResult(a, res.ClosedBefore, res.Closed, map[string]any{
-		"previous": prevAll, "successor": succ, "open_members": members,
+		"previous": prevAll, "successor_resolved": succ, "open_members": members,
 		"opened": epicMutationEnvelope(res.OpenedBefore, res.Opened, opened),
 	}); err != nil {
 		return err
@@ -889,7 +895,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 	succ := a.SuccessorSuggest(after.ID)
 	prev, held := a.PreviousActiveSuggest(after.ID)
 	if err := emitEpicMutationResult(a, before, after, map[string]any{
-		"previous": prev, "successor": succ, "open_members": members,
+		"previous": prev, "successor_resolved": succ, "open_members": members,
 	}); err != nil {
 		return err
 	}
@@ -915,7 +921,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 
 // printSuccessorLines renders the proposal, one line per fact a human acts on:
 // the box and the command, or the reason it cannot simply be activated.
-func printSuccessorLines(s *app.SuccessorSuggest) {
+func printSuccessorLines(s *app.ResolvedSuccessor) {
 	switch s.Reason {
 	case "":
 		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic activate %s`\n", s.ID, s.Title, s.ID)

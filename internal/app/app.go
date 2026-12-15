@@ -71,11 +71,6 @@ type App struct {
 	// silently assert UTC days.
 	Loc *time.Location
 
-	// DefaultLabel is a central board's LITERAL `label` tag ("" = none): `add`
-	// unions it into the task's labels, like a GitHub Issues label auto-applied
-	// per board. It never filters reads — scoping is DefaultRepo's job.
-	DefaultLabel string
-
 	// DefaultRepo is the board-scope repo from a pointer, a central board, or —
 	// when neither supplied one — the board's own config.toml `default_repo`
 	// ("" = none): `add` unions it into the task's repos (suppressed by
@@ -212,7 +207,6 @@ func Open(startDir string) (*App, error) {
 		// refusal off the port, which no other store needs.
 		a.Store.(*fsstore.Store).RefuseWrites(worktreeCopyErr("write", a.Dir, a.CopyOf))
 	}
-	a.DefaultLabel = res.DefaultLabel
 	a.DefaultRepo = res.DefaultRepo
 	a.AutoFilter = res.AutoFilter
 	a.AutoCommit = res.AutoCommit
@@ -222,23 +216,6 @@ func Open(startDir string) (*App, error) {
 		a.BoardRepos = []string{res.DefaultRepo}
 	}
 	return a, nil
-}
-
-// DiscoverAliases returns the board config's [alias] table for the store
-// enclosing startDir, or nil (never an error) when there is no store or no
-// aliases — alias expansion must never break furrow where a real command would
-// have worked. It reads only the config file (no store/task load), so it is
-// cheap enough to run on every invocation before command dispatch.
-func DiscoverAliases(startDir string) map[string]string {
-	res, err := discover(startDir)
-	if err != nil {
-		return nil
-	}
-	cfg, _, err := config.Load(filepath.Join(res.Dir, "config.toml"))
-	if err != nil {
-		return nil
-	}
-	return cfg.Alias
 }
 
 func openAt(dir string) (*App, error) {

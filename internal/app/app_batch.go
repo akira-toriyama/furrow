@@ -583,9 +583,6 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	nextLabels := t.Labels
 	if len(o.AddLabels) > 0 || len(o.RmLabels) > 0 {
 		nextLabels = labelDelta(t.Labels, o.AddLabels, o.RmLabels)
-		if a.Cfg.LabelsRequired && len(nextLabels) == 0 {
-			return nil, nil, nil, core.Validationf(id, "a label is required ([labels].required); this set would remove the last one")
-		}
 	}
 	// The repos pair rides the same set algebra as labels (labelDelta), behind
 	// Rerepo's strict resolution — a bare name resolves against the board's

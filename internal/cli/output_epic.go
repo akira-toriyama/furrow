@@ -80,12 +80,12 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 }
 
 // epicRevisitView is one `revisit --epics` row in --json: the epic record plus
-// the signals it triggered — the box twin of revisitView (task + `revisit`),
+// the signals it triggered — the box twin of revisitView (task + `signals`),
 // and like it the lean shape: no progress/stuck beside the stored keys, the
 // reasons' details already say what the row is here for.
 type epicRevisitView struct {
 	core.Epic
-	Revisit []core.RevisitReason `json:"revisit"`
+	Signals []core.RevisitReason `json:"signals"`
 }
 
 // emitRevisitEpics renders `revisit --epics`: --json an array of boxes (empty
@@ -96,7 +96,7 @@ type epicRevisitView struct {
 func emitRevisitEpics(items []app.EpicRevisitItem) error {
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
-		views = append(views, epicRevisitView{Epic: it.Epic, Revisit: it.Reasons})
+		views = append(views, epicRevisitView{Epic: it.Epic, Signals: it.Reasons})
 	}
 	emitList(views, func() {
 		if len(views) == 0 {
@@ -112,7 +112,7 @@ func emitRevisitEpics(items []app.EpicRevisitItem) error {
 			if v.Standing {
 				line += "  [standing]"
 			}
-			fmt.Fprintf(out, "%s  ← %s\n", line, signalTrailer(v.Revisit))
+			fmt.Fprintf(out, "%s  ← %s\n", line, signalTrailer(v.Signals))
 		}
 	})
 	return nil
@@ -130,12 +130,13 @@ type epicDetailView struct {
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
 	// reader never falls back to the ids and a second read.
 	ResolvedDeps []epicRefView `json:"deps_resolved"`
-	// ResolvedSuccessor is the `successor:` line's fact — the declared box
-	// with its title and state — beside the raw id the embedded Epic carries
-	// as `successor`; null when none is declared.
-	ResolvedSuccessor *epicRefView     `json:"successor_resolved"`
-	Tasks             []epicMemberView `json:"tasks"`
-	Body              string           `json:"body"`
+	// ResolvedSuccessor is the `successor:` line's fact — the box the
+	// declaration resolves to, the object `epic done` and `brief` carry under
+	// the same key — beside the raw id the embedded Epic carries as
+	// `successor`; null when none is declared.
+	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
+	Tasks             []epicMemberView       `json:"tasks"`
+	Body              string                 `json:"body"`
 }
 
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
@@ -155,12 +156,12 @@ type epicMemberView struct {
 // whether the key exists, never the content.
 type epicMetaView struct {
 	core.Epic
-	Progress          app.Progress     `json:"progress"`
-	Stuck             bool             `json:"stuck"`
-	Waiting           *app.EpicWait    `json:"waiting,omitempty"`
-	ResolvedDeps      []epicRefView    `json:"deps_resolved"`
-	ResolvedSuccessor *epicRefView     `json:"successor_resolved"`
-	Tasks             []epicMemberView `json:"tasks"`
+	Progress          app.Progress           `json:"progress"`
+	Stuck             bool                   `json:"stuck"`
+	Waiting           *app.EpicWait          `json:"waiting,omitempty"`
+	ResolvedDeps      []epicRefView          `json:"deps_resolved"`
+	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
+	Tasks             []epicMemberView       `json:"tasks"`
 }
 
 func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
@@ -205,7 +206,7 @@ func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 		v.ResolvedDeps = append(v.ResolvedDeps, epicRefView{ID: r.ID, Title: r.Title, State: state})
 	}
 	if d.Successor != nil {
-		v.ResolvedSuccessor = &epicRefView{ID: d.Successor.ID, Title: d.Successor.Title, State: epicRefState(d.Successor)}
+		v.ResolvedSuccessor = d.Successor
 	}
 	v.Tasks = make([]epicMemberView, 0, len(d.Tasks))
 	for _, it := range d.Tasks {
@@ -233,15 +234,6 @@ func stageCycleNote(d *app.EpicDetail) {
 	if d.StageCycle {
 		stderrNote("this epic's members form a dep cycle, so they are listed without stages; `furrow lint --code dep-cycle` names the cycle")
 	}
-}
-
-// epicRefState names a resolved edge's state for a reader: a dangling id
-// (lint's epic-dep-missing / epic-successor-missing) reads "missing", not "".
-func epicRefState(r *app.EpicRef) string {
-	if r.State == "" {
-		return "missing"
-	}
-	return r.State
 }
 
 // printEpicDetail is the human half, likewise shared with `show`.
@@ -295,8 +287,12 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 		}
 		fmt.Fprintf(out, "deps:     %s\n", strings.Join(parts, ", "))
 	}
-	if d.Successor != nil {
-		fmt.Fprintf(out, "successor: %s (%s)\n", d.Successor.ID, epicRefState(d.Successor))
+	if s := d.Successor; s != nil {
+		state := s.State
+		if len(s.Skipped) > 0 && s.State == "open" {
+			state += ", past closed " + strings.Join(s.Skipped, ", ")
+		}
+		fmt.Fprintf(out, "successor: %s (%s)\n", s.ID, state)
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Epic.Meta)) {
 		fmt.Fprintf(out, "meta:     %s = %s\n", k, d.Epic.Meta[k])
@@ -523,14 +519,14 @@ func anchorDelta(p *app.AnchorPlan) string {
 }
 
 // emitAnchorPreview renders an `epic set --anchor` move without performing it
-// — the selection-preview contract: JSON is {dry_run: true, anchor: <plan>}
+// — the selection-preview contract: JSON is {dry_run: true, anchor_move: <plan>}
 // (an OBJECT, told from the applied envelope by dry_run), human mode lists
 // every follower's old → new due, the done ones kept, and names the re-run.
 func emitAnchorPreview(a *app.App, p *app.AnchorPlan, pending []string) {
 	if jsonMode() {
-		o := map[string]any{"dry_run": true, "anchor": p}
+		o := map[string]any{"dry_run": true, "anchor_move": p}
 		if len(pending) > 0 {
-			o["pending"] = pending
+			o["pending_flags"] = pending
 		}
 		emitObject(o)
 		return

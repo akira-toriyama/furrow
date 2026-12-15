@@ -79,7 +79,7 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 	if !rep.Applied || rep.From != core.UpgradeFloor || rep.To != core.SchemaVersion {
 		t.Fatalf("report = %+v, want an applied v%d -> v%d", rep, core.UpgradeFloor, core.SchemaVersion)
 	}
-	if again, err := a.Upgrade(true); err != nil || again.Changed {
+	if again, err := a.Upgrade(true); err != nil || again.Pending || again.Applied || len(again.Stores) != 0 {
 		t.Errorf("a second upgrade = %+v (%v), want a clean no-op", again, err)
 	}
 	got := boardFiles(t, store)

@@ -86,7 +86,8 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 		t.Errorf("human brief must NOT dump bodies (that is --json's payload):\n%s", out)
 	}
 
-	// A done dep reaches the JSON summary and stays off the human line.
+	// A done dep is no nudge: it is on neither the human line nor the JSON
+	// summary, which carries what the line does.
 	dep := addTask(t, "the dep", "--lane", "ready", "-r", "o/r")
 	mustRun(t, "done", dep)
 	user := addTask(t, "needs the dep", "--lane", "ready", "-r", "o/r", "--dep", dep)
@@ -94,8 +95,14 @@ func TestCLIBriefHumanAndEmpty(t *testing.T) {
 	if !strings.Contains(out, "revisit: 0 stale\n") || strings.Contains(out, "dep-done") {
 		t.Errorf("human brief's revisit line must count stale only:\n%s", out)
 	}
-	if jout := mustRun(t, "--json", "brief"); !strings.Contains(jout, `"dep-done"`) || !strings.Contains(jout, user) {
-		t.Errorf("brief --json must keep revisit.dep-done:\n%s", jout)
+	var jb struct {
+		Revisit map[string]any `json:"revisit"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "brief")), &jb); err != nil || len(jb.Revisit) != 0 {
+		t.Errorf("brief --json revisit = %v (%v), want no key for a done dep", jb.Revisit, err)
+	}
+	if rout := mustRun(t, "--json", "revisit"); !strings.Contains(rout, user) || !strings.Contains(rout, `"dep-done"`) {
+		t.Errorf("revisit must still list %s under dep-done:\n%s", user, rout)
 	}
 }
 
@@ -163,7 +170,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 			Progress struct {
 				Total int `json:"total"`
 			} `json:"progress"`
-		} `json:"active"`
+		} `json:"active_epics"`
 		EpicsDeclared bool `json:"epics_declared"`
 		Lint          *struct {
 			Errors int            `json:"errors"`
@@ -294,7 +301,7 @@ func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 	var rows []struct {
 		Revisit []struct {
 			Code string `json:"code"`
-		} `json:"revisit"`
+		} `json:"signals"`
 	}
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "revisit")), &rows); err != nil {
 		t.Fatal(err)

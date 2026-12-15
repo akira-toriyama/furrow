@@ -37,25 +37,28 @@ func newApplyCmd() *cobra.Command {
 			"              task is never nudged, and the target itself never applies at\n" +
 			"              open, so `done` closes a task only at merge.\n\n" +
 			"A task that stays is annotated like any other (given --ref), and its outcome\n" +
-			"names why in `kept` (task-terminal | target-before-open-lane | target-parked),\n" +
+			"names why in `kept_reason` (task-terminal | target-before-open-lane |\n" +
+			"target-parked),\n" +
 			"with a `note:` line on stderr outside --json. A kept directive is an expected\n" +
 			"state, not a failure: exit 0.\n\n" +
 			"Validation is non-blocking: an unknown id or lane is reported per-directive\n" +
 			"while the valid directives still apply. A run with a failed directive exits\n" +
 			"1 with kind apply-failed, whatever the reasons were; each outcome keeps its\n" +
-			"own `error` and `code`. --json prints the full per-directive report to\n" +
-			"stdout. Any other non-zero exit is an apply that did not get to report.\n\n" +
+			"own reason, spelled as a failed command spells it: `kind` to branch on,\n" +
+			"`message`, and `exit`, the code that error is on its own. --json prints the\n" +
+			"full per-directive report to stdout. Any other non-zero exit is an apply\n" +
+			"that did not get to report.\n\n" +
 			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
 			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
 			"`would annotate`, `no change`, `error`) — the local gate before\n" +
 			"`gh pr create`, where the CI apply is non-blocking and a bad footer would\n" +
 			"otherwise surface only after the merge left the lane untouched. A refusal\n" +
 			"of a directive's move (a refused close, a board that needs\n" +
-			"`furrow upgrade`) is `action: \"error\"` with `error` and `code`, and the\n" +
+			"`furrow upgrade`) is `action: \"error\"` with `kind`, `message` and `exit`, and the\n" +
 			"exit code is the real apply's; a refusal of the annotation aborts the run\n" +
 			"with that error, in the dry run as in the apply. The JSON report is the\n" +
 			"same shape plus `dry_run: true`, except that a close reports\n" +
-			"`will_repeat` / `will_complete` in place of `repeat` (the occurrence id a\n" +
+			"`will_repeat` / `will_complete` in place of `repeat_report` (the occurrence id a\n" +
 			"dry run draws is not the one the apply will draw). The verdict is as of\n" +
 			"the dry run: whether a bounded rule repeats or completes can change\n" +
 			"before the apply.",

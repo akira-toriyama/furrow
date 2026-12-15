@@ -138,8 +138,8 @@ func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if rep["changed"] != true || rep["applied"] != true {
-		t.Errorf("report = %v, want changed:true applied:true", rep)
+	if rep["pending"] != false || rep["applied"] != true || rep["from_schema"] != float64(12) || rep["to_schema"] != float64(core.SchemaVersion) {
+		t.Errorf("report = %v, want applied:true, nothing pending, from_schema 12 to the current layout", rep)
 	}
 	if _, code := run(t, "add", "now allowed"); code != 0 {
 		t.Errorf("after the upgrade, writes must work: exit %d", code)
@@ -153,8 +153,8 @@ func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if rep["changed"] != false {
-		t.Errorf("a current board = %v, want changed:false", rep)
+	if rep["pending"] != false || rep["applied"] != false {
+		t.Errorf("a current board = %v, want pending:false applied:false", rep)
 	}
 }
 

@@ -44,9 +44,6 @@ type raw struct {
 	Next struct {
 		Lanes []string `toml:"lanes"`
 	} `toml:"next"`
-	Labels struct {
-		Required *bool `toml:"required"`
-	} `toml:"labels"`
 	Revisit struct {
 		StaleDays  *int     `toml:"stale_days"`
 		WatchLanes []string `toml:"watch_lanes"`
@@ -75,9 +72,6 @@ type raw struct {
 		IgnoreLanes []string `toml:"ignore_lanes"`
 		Timezone    string   `toml:"timezone"`
 	} `toml:"due"`
-	// Alias is the board-level [alias] table: name -> a command string that
-	// `furrow <name> …` expands to, git-style. A map decodes any [alias] key.
-	Alias map[string]string `toml:"alias"`
 	// Mode is the board's MODE axis (ModeShared | ModeStandalone): does this
 	// board have a remote and co-writers? A string enum, not a bool, so BOTH
 	// poles have a name — the nameless half of the old `standalone` switch is
@@ -176,10 +170,8 @@ func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
 		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
 			// The offending line is a TABLE HEADER — a `[lanes]` defined twice.
 			// Blanking it would not drop the table: its keys would fall into
-			// whatever table stands above, so `[lanes].default = "nope"` under
-			// a stray second `[lanes]` became the alias `default`, runnable,
-			// while the warning blamed "alias.names" (t-ge22). A document that
-			// says a table twice is malformed, and stays fatal.
+			// whatever table stands above and be read as that table's (t-ge22).
+			// A document that says a table twice is malformed, and stays fatal.
 			return nil, fmt.Errorf("%s:%d: %w — a table defined twice cannot be salvaged; merge the two %s sections", path, row, err, strings.TrimSpace(string(blanked)))
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line
@@ -413,10 +405,6 @@ func fromRaw(r raw) (*Config, []string, error) {
 		}
 	}
 
-	if r.Labels.Required != nil {
-		c.LabelsRequired = *r.Labels.Required
-	}
-
 	// stale_days: a "days" knob like archive.older_than_days — 0 is valid (it
 	// disables the stale signal); only a negative value clamps to the default.
 	if r.Revisit.StaleDays != nil {
@@ -508,27 +496,6 @@ func fromRaw(r raw) (*Config, []string, error) {
 			c.LintSeverity = map[string]string{}
 		}
 		c.LintSeverity[sc] = sl
-	}
-
-	// [alias]: keep only entries with a non-blank name AND a non-blank command
-	// (clamp-don't-reject — a half-written alias never breaks furrow, just drops
-	// with a warning `furrow lint` surfaces). Builtin-shadow refusal is the CLI's
-	// job (it owns the command set): a shadowing alias is inert because expansion
-	// checks builtins first, and lint warns about it there.
-	for _, name := range slices.Sorted(maps.Keys(r.Alias)) {
-		cmd := r.Alias[name]
-		if strings.TrimSpace(name) == "" {
-			warn = append(warn, "alias with an empty name; ignored")
-			continue
-		}
-		if strings.TrimSpace(cmd) == "" {
-			warn = append(warn, fmt.Sprintf("alias %q has an empty command; ignored", name))
-			continue
-		}
-		if c.Alias == nil {
-			c.Alias = map[string]string{}
-		}
-		c.Alias[name] = cmd
 	}
 
 	// mode: absent -> defaultMode (shared). An unrecognized value is clamped to
