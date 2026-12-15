@@ -131,7 +131,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"unarchive", aged}},
 		{"", []string{"tidy", "--yes"}},
 		{"", []string{"upgrade", "--yes"}},
-		{"SetStatus-task: " + id + " done\n", []string{"apply", "--on", "merge"}},
+		{"SetLane-task: " + id + " done\n", []string{"apply", "--on", "merge"}},
 		{"", []string{"config", "set", "ids.width", "6"}},
 	}
 	for _, w := range writers {
@@ -195,7 +195,7 @@ func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 		{"a body\n", []string{"add", "with body", "--body", "-"}},
 		{"a box body\n", []string{"epic", "add", "box", "--body", "-"}},
 		{"replaced\n", []string{"edit", id, "--body", "-"}},
-		{"SetStatus-task: " + id + " done\n", []string{"apply", "--on", "open"}},
+		{"SetLane-task: " + id + " done\n", []string{"apply", "--on", "open"}},
 		{"closing word\n", []string{"done", id, "--note", "-"}},
 	}
 	for _, c := range cases {

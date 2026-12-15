@@ -17,15 +17,20 @@ func bodyLink(id string) string {
 
 func TestParseDirectives(t *testing.T) {
 	text := "Implements the thing.\n\n" +
-		"SetStatus-task: " + bodyLink("t-0011") + " done\n" +
-		"- SetStatus-task: t-0042 in-progress\n" +
-		"> SetStatus-task: " + bodyLink("t-00007") + "\n" +
-		"SetStatus-task:\n" + // no payload -> skipped
+		"SetLane-task: " + bodyLink("t-0011") + " done\n" +
+		"- SetLane-task: t-0042 in-progress\n" +
+		"> SetLane-task: " + bodyLink("t-00007") + "\r\n" + // a PR body arrives with CRLF
+		"setlane-TASK: t-0050 ready\n" +
 		"this is not a directive\n"
 
 	ds := parseDirectives(text)
-	if len(ds) != 3 {
-		t.Fatalf("expected 3 directives, got %d: %+v", len(ds), ds)
+	if len(ds) != 4 {
+		t.Fatalf("expected 4 directives, got %d: %+v", len(ds), ds)
+	}
+	for i, d := range ds {
+		if d.Unreadable {
+			t.Errorf("d%d = %+v, want a readable directive", i, d)
+		}
 	}
 	if ds[0].ID != "t-0011" || ds[0].Lane != "done" {
 		t.Errorf("d0 = %+v, want id t-0011 lane done", ds[0])
@@ -36,13 +41,100 @@ func TestParseDirectives(t *testing.T) {
 	if ds[2].ID != "t-00007" || ds[2].Lane != "" {
 		t.Errorf("d2 = %+v, want id t-00007 no lane (annotate-only)", ds[2])
 	}
+	if ds[3].ID != "t-0050" || ds[3].Lane != "ready" {
+		t.Errorf("d3 = %+v, want id t-0050 lane ready (the keyword's letter case is free)", ds[3])
+	}
+}
+
+// A line that reads as a directive to its author and is not one used to match
+// nothing: the apply said "no directives found", exited 0, and the PR merged
+// with its task left where it was. The keyword's rename (SetStatus-task, a
+// task's lane being `status` until schema v13) would have made every footer
+// written from habit that line (t-e2f8).
+func TestParseDirectivesMarksAShapedLineItCannotRead(t *testing.T) {
+	for _, line := range []string{
+		"SetStatus-task: " + bodyLink("t-0011") + " done", // the keyword before v11
+		"setstatus-task: t-0011 done",
+		"- SetStatus-task: t-0011 done",
+		"> SetLanes-task: t-0011 done",
+		"Set-Lane-task: t-0011 done",
+		"SetLane-tasks: t-0011 done",
+		"SetLane-task : t-0011 done", // a blank before the colon
+		"SetLane-task:",              // names no task
+		"SetLane-task:   \r",
+	} {
+		ds := parseDirectives("intro\n" + line + "\noutro\n")
+		if len(ds) != 1 || !ds[0].Unreadable || ds[0].ID != "" || ds[0].Raw != strings.TrimSpace(line) {
+			t.Errorf("%q: want one unreadable directive carrying the line, got %+v", line, ds)
+		}
+	}
+
+	// Prose is not looked at: a line is a candidate only when its FIRST word
+	// starts with `Set`, contains `-task` and is followed by a colon.
+	for _, line := range []string{
+		"Use SetStatus-task: t-0011 done in the footer",
+		"`SetStatus-task: t-0011 done`",
+		"SetStatus-task t-0011 done",
+		"Settings: task t-0011 done",
+		"Set the lane with SetLane-task: t-0011 done",
+		"Reset-task: t-0011 done",
+		"Status-task: t-0011 done",
+	} {
+		if ds := parseDirectives(line + "\n"); len(ds) != 0 {
+			t.Errorf("%q is prose and must match nothing, got %+v", line, ds)
+		}
+	}
+}
+
+// The unreadable line is one failed outcome among the others, in the order
+// written: the valid directives beside it still apply.
+func TestApplyReportsAShapedLineItCannotReadAndAppliesTheRest(t *testing.T) {
+	a := newSeededApp()
+	tk, _ := a.Add("ship", AddOpts{Lane: "ready"})
+	old, _ := a.Add("written from habit", AddOpts{Lane: "ready"})
+
+	text := "SetStatus-task: " + bodyLink(old.ID) + " done\n" +
+		"SetLane-task: " + bodyLink(tk.ID) + " done\n"
+	for _, run := range []struct {
+		name string
+		do   func(string, string, ApplyMode, string) (ApplyResult, error)
+	}{{"dry run", a.PreviewDirectives}, {"apply", a.ApplyDirectives}} {
+		res, err := run.do(text, "furrow#42", OnMerge, "")
+		if err != nil {
+			t.Fatalf("%s: %v", run.name, err)
+		}
+		if len(res.Outcomes) != 2 {
+			t.Fatalf("%s: want 2 outcomes, got %+v", run.name, res.Outcomes)
+		}
+		bad, good := res.Outcomes[0], res.Outcomes[1]
+		if bad.Action != "error" || bad.ID != "" || bad.Kind != core.KindValidation || bad.Code != int(core.CodeValidation) {
+			t.Errorf("%s: the old keyword want an error outcome with no id, kind validation, exit 2, got %+v", run.name, bad)
+		}
+		for _, want := range []string{"SetStatus-task: " + bodyLink(old.ID) + " done", "`SetLane-task: <body URL or id> [<lane>]`"} {
+			if !strings.Contains(bad.Error, want) {
+				t.Errorf("%s: the message must quote the line and name the directive, missing %q in %q", run.name, want, bad.Error)
+			}
+		}
+		if good.Action != "moved" || good.ID != tk.ID || good.To != "done" {
+			t.Errorf("%s: the valid directive still applies, got %+v", run.name, good)
+		}
+		if res.WorstCode() == int(core.CodeOK) {
+			t.Errorf("%s: an unreadable line must fail the run", run.name)
+		}
+	}
+	if got, _, _ := a.Get(tk.ID); got.Lane != "done" {
+		t.Errorf("the valid directive's task should be done, got %s", got.Lane)
+	}
+	if got, body, _ := a.Get(old.ID); got.Lane != "ready" || strings.Contains(body, "furrow#42") {
+		t.Errorf("the old keyword must not be read: lane %s, body %q", got.Lane, body)
+	}
 }
 
 func TestApplyOnMergeMovesToLaneAndAnnotates(t *testing.T) {
 	a := newSeededApp()
 	tk, _ := a.Add("ship", AddOpts{Lane: "ready"})
 
-	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#42", OnMerge, "")
+	res, err := a.ApplyDirectives("SetLane-task: "+bodyLink(tk.ID)+" done", "furrow#42", OnMerge, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +154,7 @@ func TestApplyOnMergeNoLaneAnnotatesOnly(t *testing.T) {
 	a := newSeededApp()
 	tk, _ := a.Add("refd", AddOpts{Lane: "ready"})
 
-	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID), "furrow#7", OnMerge, "")
+	res, err := a.ApplyDirectives("SetLane-task: "+bodyLink(tk.ID), "furrow#7", OnMerge, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +171,7 @@ func TestApplyOnOpenNudgesToInProgressNotDone(t *testing.T) {
 	a := newSeededApp()
 	tk, _ := a.Add("wip", AddOpts{Lane: "ready"})
 
-	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#9", OnOpen, "")
+	res, err := a.ApplyDirectives("SetLane-task: "+bodyLink(tk.ID)+" done", "furrow#9", OnOpen, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +195,7 @@ func TestApplyOnOpenSkipsTerminalTask(t *testing.T) {
 	tk, _ := a.Add("already done", AddOpts{Lane: "ready"})
 	a.Done(tk.ID)
 
-	res, err := a.ApplyDirectives("SetStatus-task: "+bodyLink(tk.ID)+" done", "furrow#11", OnOpen, "")
+	res, err := a.ApplyDirectives("SetLane-task: "+bodyLink(tk.ID)+" done", "furrow#11", OnOpen, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +213,9 @@ func TestApplyUnknownIDAndLaneAreNonFatal(t *testing.T) {
 	a := newSeededApp()
 	good, _ := a.Add("good", AddOpts{Lane: "ready"})
 
-	text := "SetStatus-task: " + bodyLink("t-99999") + " done\n" + // unknown id -> NotFound (1)
-		"SetStatus-task: " + bodyLink(good.ID) + " ghostlane\n" + // unknown lane -> Validation (2)
-		"SetStatus-task: " + bodyLink(good.ID) + " done\n" // valid -> applied
+	text := "SetLane-task: " + bodyLink("t-99999") + " done\n" + // unknown id -> NotFound (1)
+		"SetLane-task: " + bodyLink(good.ID) + " ghostlane\n" + // unknown lane -> Validation (2)
+		"SetLane-task: " + bodyLink(good.ID) + " done\n" // valid -> applied
 
 	res, err := a.ApplyDirectives(text, "furrow#1", OnMerge, "")
 	if err != nil {
@@ -158,7 +250,7 @@ func TestApplyUnknownIDAndLaneAreNonFatal(t *testing.T) {
 func TestApplyIsIdempotent(t *testing.T) {
 	a := newSeededApp()
 	tk, _ := a.Add("idem", AddOpts{Lane: "ready"})
-	directive := "SetStatus-task: " + bodyLink(tk.ID) + " done"
+	directive := "SetLane-task: " + bodyLink(tk.ID) + " done"
 
 	if _, err := a.ApplyDirectives(directive, "furrow#5", OnMerge, ""); err != nil {
 		t.Fatal(err)
@@ -204,10 +296,10 @@ func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 	a := newSeededApp()
 	good, _ := a.Add("ship", AddOpts{Lane: "ready"})
 	same, _ := a.Add("already there", AddOpts{Lane: "done"})
-	text := "SetStatus-task: " + bodyLink(good.ID) + " done\n" +
-		"SetStatus-task: " + bodyLink(same.ID) + " done\n" + // already in lane: no change
-		"SetStatus-task: " + bodyLink("t-99999") + " done\n" + // unknown id
-		"SetStatus-task: " + bodyLink(good.ID) + " ghostlane\n" // unknown lane
+	text := "SetLane-task: " + bodyLink(good.ID) + " done\n" +
+		"SetLane-task: " + bodyLink(same.ID) + " done\n" + // already in lane: no change
+		"SetLane-task: " + bodyLink("t-99999") + " done\n" + // unknown id
+		"SetLane-task: " + bodyLink(good.ID) + " ghostlane\n" // unknown lane
 
 	before, beforeBody, _ := a.Get(good.ID)
 	preview, err := a.PreviewDirectives(text, "furrow#42", OnMerge, "")
@@ -243,7 +335,7 @@ func TestPreviewDirectivesMatchesTheApplyWithoutWriting(t *testing.T) {
 func TestPreviewDirectivesIsIdempotentLikeApply(t *testing.T) {
 	a := newSeededApp()
 	tk, _ := a.Add("ship", AddOpts{Lane: "ready"})
-	text := "SetStatus-task: " + bodyLink(tk.ID) + " done"
+	text := "SetLane-task: " + bodyLink(tk.ID) + " done"
 	if _, err := a.ApplyDirectives(text, "furrow#42", OnMerge, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +392,7 @@ func TestApplyLaneIsTheMergeTarget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			text := "SetStatus-task: " + bodyLink(tk.ID) + " " + c.lane
+			text := "SetLane-task: " + bodyLink(tk.ID) + " " + c.lane
 
 			before, beforeBody, _ := a.Get(tk.ID)
 			preview, err := a.PreviewDirectives(text, "x#1", c.mode, "")
@@ -349,7 +441,7 @@ func TestApplyLaneIsTheMergeTarget(t *testing.T) {
 }
 
 func footer(id, lane string) string {
-	return "SetStatus-task: " + bodyLink(id) + " " + lane + "\n"
+	return "SetLane-task: " + bodyLink(id) + " " + lane + "\n"
 }
 
 // applyTwins builds two boards from one seed under one clock: the dry run

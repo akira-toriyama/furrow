@@ -11,7 +11,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/testutil"
 )
 
-// The t-44h4 repro: the task-status bot appends a marker line to a body while
+// The t-44h4 repro: the task-lane bot appends a marker line to a body while
 // a local session appends a note to the SAME body — two EOF-adjacent appends,
 // textually conflicting on every pull --rebase. The union merge attribute
 // (`bodies/*.md merge=union`, scaffolded by furrow init) must let sync fold

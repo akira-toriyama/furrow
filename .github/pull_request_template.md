@@ -3,7 +3,7 @@
 ## What & why
 
 <!-- The change in one or two sentences, and the reason. If it moves a task,
-     add a `SetStatus-task: <body URL or id> [<lane>]` line. -->
+     add a `SetLane-task: <body URL or id> [<lane>]` line. -->
 
 ## Verification
 

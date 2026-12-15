@@ -424,7 +424,7 @@ func TestCLIApplyDryRunWritesNothing(t *testing.T) {
 	}
 
 	before := snapshot()
-	out, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--source", "x#1", "--dry-run")
+	out, code := runIn(t, "SetLane-task: "+id+" done\n", "apply", "--on", "merge", "--source", "x#1", "--dry-run")
 	if code != 0 {
 		t.Fatalf("dry-run exit %d:\n%s", code, out)
 	}
@@ -435,7 +435,7 @@ func TestCLIApplyDryRunWritesNothing(t *testing.T) {
 		t.Errorf("dry-run changed the store directory")
 	}
 
-	out, code = runIn(t, "SetStatus-task: "+id+" ghostlane\n", "--json", "apply", "--on", "merge", "--dry-run")
+	out, code = runIn(t, "SetLane-task: "+id+" ghostlane\n", "--json", "apply", "--on", "merge", "--dry-run")
 	if code != 1 {
 		t.Errorf("a bad lane under --dry-run should exit 1 like a real apply, got %d:\n%s", code, out)
 	}
@@ -447,7 +447,7 @@ func TestCLIApplyDryRunWritesNothing(t *testing.T) {
 	}
 
 	// The real apply afterwards is unaffected by the previews.
-	if _, code := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge"); code != 0 {
+	if _, code := runIn(t, "SetLane-task: "+id+" done\n", "apply", "--on", "merge"); code != 0 {
 		t.Errorf("real apply after previews exit %d", code)
 	}
 }
@@ -462,7 +462,7 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 	closed := addTask(t, "closed early", "--lane", "in-progress")
 	mustRun(t, "done", closed)
 
-	open := "SetStatus-task: " + spin + " backlog\n"
+	open := "SetLane-task: " + spin + " backlog\n"
 	why := "note: " + spin + " stays in backlog: the footer's backlog comes before --open-lane in-progress"
 	for _, step := range []struct {
 		args []string
@@ -478,7 +478,7 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 		}
 	}
 
-	merge := "SetStatus-task: " + closed + " in-progress\n"
+	merge := "SetLane-task: " + closed + " in-progress\n"
 	so, _, code := runSplitIn(t, merge, "--json", "apply", "--on", "merge", "--source", "x#2")
 	var res struct {
 		Outcomes []struct {

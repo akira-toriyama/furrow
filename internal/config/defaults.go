@@ -289,7 +289,7 @@ const (
 
 // defaultMode is what a board declares by omission. Shared is the default
 // because it is the setup every fleet-facing guarantee assumes (sync, the
-// flag day, the SetStatus-task footer).
+// flag day, the SetLane-task footer).
 const defaultMode = ModeShared
 
 // Modes returns the mode vocabulary in declaration order — the machine source

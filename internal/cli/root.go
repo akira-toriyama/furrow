@@ -419,7 +419,7 @@ func newRootCmd() *cobra.Command {
 			"upgrade another machine ran arrives), and `furrow upgrade` converts it.\n" +
 			"`furrow upgrade` is a flag day with no downgrade (git revert on the board\n" +
 			"repo), in this order: release the furrow that ships the schema, bump every\n" +
-			"pinned sync-task-status.yml@vX.Y.Z caller, and only THEN `furrow upgrade\n" +
+			"pinned sync-task-lane.yml@vX.Y.Z caller, and only THEN `furrow upgrade\n" +
 			"--yes`. `furrow config set` is the one write that works on an older-layout\n" +
 			"board — it edits config.toml surgically and never writes the store — so a\n" +
 			"flag day can be prepared from any binary.",

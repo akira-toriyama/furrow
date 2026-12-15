@@ -108,9 +108,9 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		}
 		fmt.Fprintf(out, "\nFLAG DAY — after --yes, only furrow releases that know schema v%d can use this\n", rep.To)
 		fmt.Fprint(out, "board. Anything pinned to an older release loses it (that is how the fleet's\n")
-		fmt.Fprint(out, "task-status CI broke on 2026-07-13). Do this first:\n")
+		fmt.Fprint(out, "pinned CI broke on 2026-07-13). Do this first:\n")
 		fmt.Fprint(out, "  1. release a furrow that ships this schema\n")
-		fmt.Fprint(out, "  2. bump every caller's sync-task-status.yml@vX.Y.Z pin to it\n")
+		fmt.Fprint(out, "  2. bump every caller's sync-task-lane.yml@vX.Y.Z pin to it\n")
 		fmt.Fprint(out, "  3. re-run with --yes, then `furrow sync`\n")
 		fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 		return

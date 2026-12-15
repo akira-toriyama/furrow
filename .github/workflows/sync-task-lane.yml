@@ -1,6 +1,6 @@
-name: sync-task-status
+name: sync-task-lane
 
-# Reusable workflow — apply `SetStatus-task:` directives from a PR to a furrow
+# Reusable workflow — apply `SetLane-task:` directives from a PR to a furrow
 # task tracker. This is furrow's OFFICIAL GitHub Actions integration: the brain
 # ships with furrow itself, so the workflow and the binary it runs come from the
 # same repo and the same release. Each code repo only needs a ~10-line caller
@@ -8,12 +8,12 @@ name: sync-task-status
 # owns the vX.Y.Z tag space, and an unpinned caller would let a future flag-day
 # mix old and new binaries in CI):
 #
-#   # .github/workflows/task-status.yml in a code repo
-#   name: task-status
+#   # .github/workflows/task-lane.yml in a code repo
+#   name: task-lane
 #   on:
 #     pull_request:
 #       # `edited` re-runs the sync when the PR BODY changes, so fixing a bad
-#       # SetStatus footer re-evaluates naturally. Without it the only recovery
+#       # SetLane footer re-evaluates naturally. Without it the only recovery
 #       # was close→reopen: `gh run rerun` replays the ORIGINAL event payload,
 #       # i.e. the old body (t-rb4c).
 #       types: [opened, edited, reopened, ready_for_review, closed]
@@ -22,7 +22,7 @@ name: sync-task-status
 #     pull-requests: write
 #   jobs:
 #     sync:
-#       uses: akira-toriyama/furrow/.github/workflows/sync-task-status.yml@vX.Y.Z  # pin the latest release tag
+#       uses: akira-toriyama/furrow/.github/workflows/sync-task-lane.yml@vX.Y.Z  # pin the latest release tag
 #       secrets:
 #         PROJECTS_WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
 #
@@ -43,7 +43,7 @@ name: sync-task-status
 #   1. release a furrow that ships the new schema
 #   2. bump every caller's pin to it
 #   3. only then `furrow upgrade --yes` the board
-# Reversing 2 and 3 takes every repo's task-status sync down at once. furrow
+# Reversing 2 and 3 takes every repo's task-lane sync down at once. furrow
 # itself now refuses to raise a board as a side effect of an ordinary write, and
 # the pre-flight below turns a mismatch into one legible error instead of N
 # "task not found"s.
@@ -61,7 +61,10 @@ name: sync-task-status
 # invalid directive comments on the PR and annotates the run with a warning,
 # but the job stays GREEN — a red job read as "CI failure" contradicted the
 # non-blocking contract (t-rb4c). Valid directives are always applied; fixing
-# the footer in the PR body re-triggers the sync via `edited`.
+# the footer in the PR body re-triggers the sync via `edited`. A line that
+# starts with a `Set…-task…:` word other than `SetLane-task:` is an invalid
+# directive too (`furrow apply --help`), so it is commented on instead of
+# passing for "no footer".
 #
 # Several PRs may name one task, in one repo or in many, and merge seconds
 # apart. Each job applies its footer to the board as it then stands: a job
@@ -146,7 +149,7 @@ jobs:
           [ "$mode" = skip ] && proceed=false
           if [ -z "${WRITE_PAT:-}" ]; then
             proceed=false
-            echo "::notice::No PROJECTS_WRITE_PAT — task-status sync is dormant until configured."
+            echo "::notice::No PROJECTS_WRITE_PAT — task-lane sync is dormant until configured."
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
@@ -194,7 +197,7 @@ jobs:
           ref="${WORKFLOW_REF##*@}"
           case "$ref" in
             refs/tags/v[0-9]*.[0-9]*.[0-9]*) echo "version=${ref#refs/tags/}" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::sync-task-status is pinned to $ref, which is not a release tag (refs/tags/vX.Y.Z); pin a release tag, or pass furrow-version to pick a release binary."; exit 1 ;;
+            *) echo "::error::sync-task-lane is pinned to $ref, which is not a release tag (refs/tags/vX.Y.Z); pin a release tag, or pass furrow-version to pick a release binary."; exit 1 ;;
           esac
 
       - name: Install furrow (pinned release binary, checksum + provenance verified)
@@ -230,7 +233,7 @@ jobs:
           # tag, so verify only ever runs against an attested build.
           # Bounded retry (mirrors the artifact/checksum curls' `--retry 3`): the
           # attestations API / Sigstore transparency log can blip, and this step is
-          # fail-closed — don't drop a genuinely-attested release's status sync on a
+          # fail-closed — don't drop a genuinely-attested release's lane sync on a
           # transient hiccup. Still hard-fails after the last attempt.
           for i in 1 2 3; do
             if gh attestation verify "/tmp/$file" \
@@ -271,12 +274,12 @@ jobs:
           if [ "$writable" != "true" ]; then
             b="$(printf '%s' "$board" | jq -r '.schema_version')"
             m="$(printf '%s' "$board" | jq -r '.binary_schema_version')"
-            echo "::error title=furrow schema mismatch::board is schema v$b, this pinned furrow writes v$m — bump this repo's sync-task-status.yml@vX.Y.Z pin (or its furrow-version override, if it passes one) to a release that speaks v$b"
+            echo "::error title=furrow schema mismatch::board is schema v$b, this pinned furrow writes v$m — bump this repo's sync-task-lane.yml@vX.Y.Z pin (or its furrow-version override, if it passes one) to a release that speaks v$b"
             exit 1
           fi
           echo "board schema v$(printf '%s' "$board" | jq -r '.schema_version') — writable"
 
-      - name: Apply SetStatus-task directives
+      - name: Apply SetLane-task directives
         if: steps.gate.outputs.proceed == 'true'
         id: apply
         working-directory: tracker
@@ -319,7 +322,7 @@ jobs:
             echo 'FURROW_EOF'
           } >> "$GITHUB_OUTPUT"
 
-      - name: Commit and push status changes
+      - name: Commit and push lane changes
         id: publish
         if: steps.gate.outputs.proceed == 'true'
         working-directory: tracker
@@ -329,8 +332,8 @@ jobs:
           OPEN_LANE: ${{ inputs.open-lane }}
         run: |
           set -euo pipefail
-          git config user.name  "furrow-status[bot]"
-          git config user.email "furrow-status@users.noreply.github.com"
+          git config user.name  "furrow-lane[bot]"
+          git config user.email "furrow-lane@users.noreply.github.com"
 
           # Publish with `furrow sync`, not a hand-rolled push loop.
           #
@@ -394,11 +397,12 @@ jobs:
             # auto-commits do: a board repo can only close its glyph
             # v1-acceptance window once nothing still writes sigil-less history
             # into it, and this workflow writes to the board on every PR across
-            # the fleet. `=` because a status change moves no version. The
+            # the fleet. `=` because a lane change moves no version. The
             # retired Conventional `chore(status):` token is gone with it —
             # measured 2026-09-24: the old subject exits 3 against a
-            # `glyph init --gemoji` config with no window, this one exits 0.
-            git commit -q -m ":robot:(status)= ${REF} ${MODE}"
+            # `glyph init --gemoji` config with no window, this one exits 0
+            # (measured again 2026-12-15, when the scope became `lane`).
+            git commit -q -m ":robot:(lane)= ${REF} ${MODE}"
 
             for i in 1 2 3; do
               furrow sync --json >"$RUNNER_TEMP/sync.json" 2>"$err" &&
@@ -489,7 +493,7 @@ jobs:
             const paths = (process.env.PATHS || '').trim();
             const mode = process.env.MODE || '?';
             const body = [
-              '❌ **furrow: this PR\'s task status was applied but could not be published.**',
+              '❌ **furrow: this PR\'s task lane was applied but could not be published.**',
               '',
               `The \`${mode}\` lane change was computed and written to the tracker checkout, then`,
               `publishing it failed (\`${id}\`) — so **the board still shows the old lane**. Nothing about this`,
@@ -525,8 +529,8 @@ jobs:
           script: |
             const report = (process.env.REPORT || '{}').trim();
             const body = [
-              '⚠️ **furrow: one or more `SetStatus-task:` directives were invalid.**',
-              'The merge is **not** blocked; the affected task status was left unchanged.',
+              '⚠️ **furrow: one or more `SetLane-task:` directives were invalid.**',
+              'The merge is **not** blocked; the affected task was left in its lane.',
               '',
               '```json',
               report,
@@ -552,4 +556,4 @@ jobs:
           # the value is our own step output, but the pattern stays banned. t-yaxa
           CODE: ${{ steps.publish.outputs.code || steps.apply.outputs.code }}
         run: |
-          echo "::warning title=furrow SetStatus-task::furrow apply reported invalid directive(s) (exit ${CODE}). Valid directives were applied; invalid ones left their task unchanged — see the PR comment. Fixing the PR body re-triggers this sync."
+          echo "::warning title=furrow SetLane-task::furrow apply reported invalid directive(s) (exit ${CODE}). Valid directives were applied; invalid ones left their task unchanged — see the PR comment. Fixing the PR body re-triggers this sync."

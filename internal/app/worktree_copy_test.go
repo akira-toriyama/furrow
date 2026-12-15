@@ -162,7 +162,7 @@ func TestWorktreeCopy_PreviewRaisesTheRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := "SetStatus-task: https://example.invalid/blob/main/.furrow/bodies/" + id + ".md done\n"
+	body := "SetLane-task: https://example.invalid/blob/main/.furrow/bodies/" + id + ".md done\n"
 	rep, err := a.PreviewDirectives(body, "", OnMerge, "")
 	if err != nil {
 		t.Fatal(err)

@@ -325,7 +325,7 @@ func TestNoPreviewAnnouncesAnOccurrenceTheCloseRefuses(t *testing.T) {
 	id := addTask(t, "weekly", "--due", "2026-10-01", "--repeat", "weekly")
 	mustRun(t, "config", "set", "lanes.default", "done")
 
-	out, _ := runIn(t, "SetStatus-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
+	out, _ := runIn(t, "SetLane-task: "+id+" done\n", "apply", "--on", "merge", "--dry-run")
 	if !strings.Contains(out, id) {
 		t.Fatalf("the dry run previewed nothing for %s:\n%s", id, out)
 	}

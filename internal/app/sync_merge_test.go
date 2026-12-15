@@ -15,7 +15,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/gittest"
 )
 
-// The t-v1fg repro, end to end against real git: the task-status bot closes a
+// The t-v1fg repro, end to end against real git: the task-lane bot closes a
 // task (lane / closed / updated) and, a second later, a session ticks the
 // same task's checklist (checklist / updated). Every write advances `updated`,
 // so the two shards conflict textually on that one line and the session's

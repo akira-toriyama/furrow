@@ -37,7 +37,7 @@ func TestApplyBlankBodyFilePathSaysSo(t *testing.T) {
 
 // A PR description with no text names no directive: apply answers a file
 // holding one with the empty report it gives the same text on stdin, not the
-// refusal add and edit give an empty body. sync-task-status.yml hands apply
+// refusal add and edit give an empty body. sync-task-lane.yml hands apply
 // the PR body as a file, where that refusal is a red job for a PR opened
 // without a description (t-264j). The file leg puts a directive on stdin, so
 // an apply that read stdin instead of the file reports an outcome.
@@ -52,7 +52,7 @@ func TestApplyEmptyBodyFileIsAnEmptyReport(t *testing.T) {
 			via   string
 			stdin string
 			arg   string
-		}{{"file", "SetStatus-task: t-nosuchtask done\n", path}, {"stdin", text, "-"}} {
+		}{{"file", "SetLane-task: t-nosuchtask done\n", path}, {"stdin", text, "-"}} {
 			fe, stdout, _ := execCLI(t, in.stdin, "--json", "apply", "--on", "open", "--source", "x#1", "--text-file", in.arg)
 			if fe != nil {
 				t.Fatalf("%s via %s: want exit 0, got %+v", name, in.via, fe)

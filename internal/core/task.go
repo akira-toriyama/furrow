@@ -26,7 +26,7 @@ import (
 // Bumping this const is therefore a FLAG DAY, not a code change: this binary
 // then refuses every board still on the old layout until `furrow upgrade`
 // raises it, and a raised board refuses every older release in turn (the
-// fleet's pinned task-status CI). Order matters — release furrow, bump
+// fleet's pinned task-lane CI). Order matters — release furrow, bump
 // every caller's pin, THEN `furrow upgrade --yes` the board. Bump only on a
 // read-breaking layout change, and update docs/schema/ + goldens in the same
 // change. The history below is the only copy (the published meta schema's

@@ -22,7 +22,7 @@ import (
 // no task.
 func footers(id string) string {
 	link := "https://example.com/board/blob/main/.furrow/bodies/"
-	return "SetStatus-task: " + link + id + ".md done\nSetStatus-task: " + link + "t-zzzzz.md done\n"
+	return "SetLane-task: " + link + id + ".md done\nSetLane-task: " + link + "t-zzzzz.md done\n"
 }
 
 func TestFailedCommandThatWroteIsAutoCommitted(t *testing.T) {
