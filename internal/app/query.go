@@ -407,9 +407,9 @@ func refIDs(refs []taskRef) []string {
 // snapshot, an id this snapshot's tasks carry as a dep (depTargets: an edge
 // is a fact of the snapshot even when its far end retired), or, in a union
 // read, a task or dep of the other snapshot (wider). Anything else is exit 2
-// validation with the misses in details.missing — the contract `furrow dep`
-// holds its <dep> arguments to (a dependency that "does not exist" is exit 2,
-// nothing written) and the one `show`/`dep --list` hold an archived id to
+// validation with the misses in details.missing — the contract `set
+// --add-dep` holds its arguments to (a dependency that "does not exist" is
+// exit 2, nothing written) and the one `show` holds an archived id to
 // under a live read — and the message says where else the id lives, with
 // the read that sees it: the other store holds it (details.archived or
 // details.live) or only the other store's tasks carry it

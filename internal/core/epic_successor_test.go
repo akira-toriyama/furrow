@@ -1,6 +1,9 @@
 package core
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func successorTestEpic(id, successor string) Epic {
 	e := depTestEpic(id)
@@ -76,6 +79,13 @@ func TestEpicSuccessorProblems(t *testing.T) {
 		ps := EpicProblems(idx, []Epic{a, depTestEpic("e-mid", "e-b"), depTestEpic("e-b")}, terminal, nil, false)
 		if !hasProblem(ps, "epic-successor-dep", "e-a") {
 			t.Errorf("want epic-successor-dep for e-a (it waits on e-b through e-mid), got %v", ps)
+		}
+		// The remedy names the edge the box holds: e-b is not among e-a's
+		// deps, so `--rm-dep e-b` would change nothing.
+		for _, p := range ps {
+			if p.Code == "epic-successor-dep" && !strings.Contains(p.Msg, "furrow epic set e-a --rm-dep e-mid`") {
+				t.Errorf("the remedy must name the direct edge e-mid, got %q", p.Msg)
+			}
 		}
 	})
 	t.Run("a standing declarer warns", func(t *testing.T) {

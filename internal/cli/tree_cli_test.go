@@ -48,7 +48,7 @@ func buildTreeBoard(t *testing.T) (epic, gate, waiter, loose string) {
 	gate = addTask(t, "the gate", "-e", epic, "--lane", "ready")
 	waiter = addTask(t, "waits on the gate", "-e", epic, "--lane", "ready")
 	loose = addTask(t, "unrelated")
-	if _, code := run(t, "dep", waiter, gate); code != 0 {
+	if _, code := run(t, "set", waiter, "--add-dep", gate); code != 0 {
 		t.Fatal("dep")
 	}
 	return epic, gate, waiter, loose

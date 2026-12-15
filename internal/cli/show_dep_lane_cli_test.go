@@ -15,9 +15,9 @@ import (
 // t-3acv: `show` printed `deps: t-xvh65` and `epic: e-k3m9` — ids alone, with
 // no lane and no title — so the one read that gives a WHOLE task was the only
 // place a dep's state could not be seen, and six drill runs plus an independent
-// refutation agent each retyped `dep --list` to get it. The dep rows are now
-// byte-identical to that command's, which is the point: two reads naming the
-// same edge must render it the same way.
+// refutation agent each retyped a second read to get it. The reverse edge
+// prints in the same row shape, which is the point: one edge is drawn one way
+// from either end.
 func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "demo box", "-r", "o/r")
@@ -25,7 +25,7 @@ func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	settled := addTask(t, "settled B", "-r", "o/r")
 	subject := addTask(t, "downstream C", "-r", "o/r", "-e", box)
 
-	if out, code := run(t, "dep", subject, upstream, settled); code != 0 {
+	if out, code := run(t, "set", subject, "--add-dep", upstream, "--add-dep", settled); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "set", settled, "--lane", "done"); code != 0 {
@@ -50,19 +50,14 @@ func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 		}
 	}
 
-	// The rows must be the ones `dep --list` already prints, character for
-	// character — a second spelling of the same edge is the drift this fixes.
-	depList, code := run(t, "dep", subject, "--list")
+	// The reverse edge prints in the same row shape, from the other end: the
+	// subject under the dep's `blocks:`.
+	other, code := run(t, "show", upstream)
 	if code != 0 {
-		t.Fatalf("dep --list exit %d:\n%s", code, depList)
+		t.Fatalf("show exit %d:\n%s", code, other)
 	}
-	for _, row := range []string{
-		"  " + upstream + "  [icebox]  upstream A\n",
-		"  " + settled + "  [done]  settled B\n",
-	} {
-		if !strings.Contains(depList, row) {
-			t.Errorf("dep --list must print the same row %q:\n%s", row, depList)
-		}
+	if want := "blocks:   1\n  " + subject + "  [inbox]  downstream C  ← unblocks on this close\n"; !strings.Contains(other, want) {
+		t.Errorf("show <dep> must print the task waiting on it as %q:\n%s", want, other)
 	}
 }
 
@@ -115,7 +110,7 @@ func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 	initStore(t)
 	upstream := addTask(t, "upstream", "-r", "o/r", "--lane", "icebox")
 	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "dep", subject, upstream); code != 0 {
+	if out, code := run(t, "set", subject, "--add-dep", upstream); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 
@@ -172,9 +167,9 @@ func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 	}
 }
 
-// A dep the hot store cannot resolve keeps `dep --list`'s `[?]`: the edge is
+// A dep the hot store cannot resolve prints as `[?]`: the edge is
 // reported rather than dropped, and lint's dep-missing is what calls it a
-// defect. `dep` refuses to CREATE one, `archive` refuses to strand one and
+// defect. `--add-dep` refuses to CREATE one, `archive` refuses to strand one and
 // `unarchive` refuses to restore a dependent without it (t-kw28), so the
 // reachable way in is a hand-edited shard once the target retired alone.
 func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
@@ -194,11 +189,7 @@ func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
 		t.Fatalf("show exit %d:\n%s", code, human)
 	}
 	if !strings.Contains(human, "  "+real+"  [?]  \n") {
-		t.Errorf("a dep naming nothing in the hot store keeps dep --list's [?]:\n%s", human)
-	}
-	depList, _ := run(t, "dep", subject, "--list")
-	if !strings.Contains(depList, "  "+real+"  [?]  \n") {
-		t.Errorf("dep --list must render the same dangling row:\n%s", depList)
+		t.Errorf("a dep naming nothing in the hot store prints as [?]:\n%s", human)
 	}
 }
 
@@ -209,13 +200,13 @@ func TestCLIShowReportsADanglingDepRatherThanDroppingIt(t *testing.T) {
 // `show --archived` said [], and the human block printed `deps: 1/1 done`
 // where the archive alone says 0/1. Two reads disagreeing about one task is the
 // defect this change exists to close, so `[?]` is the accepted cost — the
-// honest answer for a snapshot read, and the one `dep --list` gives too (it
+// honest answer for a snapshot read (it
 // will not resolve an archived id at all).
 func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 	initStore(t)
 	hotDep := addTask(t, "still hot", "-r", "o/r")
 	retired := addTask(t, "retired", "-r", "o/r")
-	if out, code := run(t, "dep", retired, hotDep); code != 0 {
+	if out, code := run(t, "set", retired, "--add-dep", hotDep); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
@@ -271,7 +262,7 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 		t.Errorf("the tally counts from the archive snapshot, like blocked_by:\n%s", human)
 	}
 	if !strings.Contains(human, "  "+hotDep+"  [?]  \n") {
-		t.Errorf("a dep outside the snapshot reads [?], as it does in dep --list:\n%s", human)
+		t.Errorf("a dep outside the snapshot reads [?]:\n%s", human)
 	}
 	// A live id is still NOT findable through --archived.
 	if _, code := run(t, "show", hotDep, "--archived"); code == 0 {
@@ -397,7 +388,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 	settled := addTask(t, "settled", "-r", "o/r")
 	pending := addTask(t, "pending", "-r", "o/r")
 	subject := addTask(t, "subject", "-r", "o/r")
-	if out, code := run(t, "dep", subject, settled, pending); code != 0 {
+	if out, code := run(t, "set", subject, "--add-dep", settled, "--add-dep", pending); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 	if out, code := run(t, "set", settled, "--lane", "shipped"); code != 0 {
@@ -417,15 +408,15 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 }
 
 // The claim the docs and the cobra Long both make: `show --no-body --json` is
-// key-for-key an `ls --json` row. Pinned on the KEY LIST, not just the values,
-// because that is what lets a caller use the lean read in place of a listing
-// row. The new keys APPEND in every other shape, so `body` keeps the
+// an `ls --json` row, key for key, plus `blocks` — the one fact only `show`
+// computes. Pinned on the KEY LIST, not just the values, because that is what
+// lets a caller use the lean read in place of a listing row. The new keys APPEND in every other shape, so `body` keeps the
 // position it had.
-func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
+func TestCLIShowNoBodyJSONIsAnLsRowPlusBlocks(t *testing.T) {
 	initStore(t)
 	dep := addTask(t, "dep", "-r", "o/r")
 	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "dep", subject, dep); code != 0 {
+	if out, code := run(t, "set", subject, "--add-dep", dep); code != 0 {
 		t.Fatalf("dep exit %d:\n%s", code, out)
 	}
 
@@ -463,8 +454,10 @@ func TestCLIShowNoBodyJSONIsKeyForKeyAnLsRow(t *testing.T) {
 
 	lsOut, _ := run(t, "--json", "ls")
 	showOut, _ := run(t, "--json", "show", subject, "--no-body")
-	if got, want := showKeys(showOut), lsKeys(lsOut); !slices.Equal(got, want) {
-		t.Errorf("show --no-body --json is not key-for-key an ls row:\n show %v\n ls   %v", got, want)
+	want := append(lsKeys(lsOut), "blocks")
+	sort.Strings(want)
+	if got := showKeys(showOut); !slices.Equal(got, want) {
+		t.Errorf("show --no-body --json is not an ls row plus blocks:\n show %v\n want %v", got, want)
 	}
 
 	// With a body, the derived keys append: body keeps its place.

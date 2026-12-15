@@ -37,16 +37,6 @@ func TestBodyFileStdinRefusesEmptyInput(t *testing.T) {
 	}
 }
 
-// `dep <id> --list --expect-updated x` was silently accepted; --list reads.
-func TestDepListRefusesExpectUpdated(t *testing.T) {
-	initStore(t)
-	id := addTask(t, "x")
-	fe, _ := runErr(t, "dep", id, "--list", "--expect-updated", "2026-01-01T00:00:00Z")
-	if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--list") {
-		t.Errorf("dep --list --expect-updated = %+v; want exit 2", fe)
-	}
-}
-
 // Every human stderr line this package prints starts with note:, warning: or
 // error: (or is a JSON object): the convention a reader classifies stderr by.
 // Pinned at the source — a print on errOut must go through stderrNote /

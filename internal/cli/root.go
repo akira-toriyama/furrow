@@ -56,7 +56,7 @@ var autoCommitApp *app.App
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
 	"add": true, "note": true, "attach": true, "edit": true, "done": true,
-	"move": true, "set": true, "check": true, "dep": true, "epic": true,
+	"move": true, "set": true, "check": true, "epic": true,
 	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
 }
@@ -67,7 +67,7 @@ var mutatingCommands = map[string]bool{
 // the later one silently undoing the earlier (app.LockBoard).
 //
 // It is keyed by the top-level name, like the autocommit hook, so a writer's
-// read-only arm (a selection preview, `dep --list`)
+// read-only arm (a selection preview)
 // takes the lock too — for the milliseconds the read lasts, which costs
 // nothing and keeps the rule one line. The exceptions are the pure reads
 // under `epic`, the one subtree that mixes whole read commands with writers.
@@ -318,10 +318,10 @@ func newRootCmd() *cobra.Command {
 			"brief` — converge the board, then orient (due band, active epic, top\n" +
 			"actionable picks with bodies, blocked, revisit) in one read.\n\n" +
 			"Where the verbs live: a task joins a box with `set <id> -e <epic>` (`epic add`\n" +
-			"only CREATES a box); a dep is `dep <id> <dep-id>` (`dep add` / `dep rm` are\n" +
-			"accepted spellings of the add and the --rm); every other field edit is\n" +
-			"a flag of `set <id>` (--title, --priority, --value, --add-label,\n" +
-			"--add-repo, --add-ref, …; `furrow set --help`). The prose writes — `note`, `edit --body`\n" +
+			"only CREATES a box); every field edit is a flag of `set <id>` (--title,\n" +
+			"--priority, --value, --add-label, --add-repo, --add-ref, --add-dep, …;\n" +
+			"`furrow set --help`), and `show <id>` reads a task's dependency edges both\n" +
+			"ways (`deps` and `blocks`). The prose writes — `note`, `edit --body`\n" +
 			"/ `--body-file`, `done --note`, `attach`, `apply`'s annotation — append to or\n" +
 			"replace the body AND advance `updated` whenever they write (a replacement\n" +
 			"equal to the stored body, or an annotation already present, writes\n" +
@@ -500,7 +500,6 @@ func newRootCmd() *cobra.Command {
 		newMoveCmd(),
 		newSetCmd(),
 		newCheckCmd(),
-		newDepCmd(),
 		newEpicCmd(),
 		newApplyCmd(),
 		newSyncCmd(),

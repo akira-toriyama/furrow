@@ -110,7 +110,7 @@ func (a *App) listIndex(o QueryOpts) (*core.Index, error) {
 // block printed `deps: 1/1 done` where the archive alone says 0/1. Two reads
 // disagreeing about one task is the defect this whole change exists to close,
 // so the union is refused and `[?]` is accepted: it is the honest answer for a
-// snapshot read, and it matches `dep --list`, which will not resolve an
+// snapshot read, and it matches the live `show`, which will not resolve an
 // archived id either (exit 1, not found).
 func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []string, error) {
 	arc, idx, err := a.archiveLoad()

@@ -51,8 +51,10 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic set --add-repo":  "stringSlice",
 		"epic set --rm-label":  "stringSlice",
 		"epic set --rm-repo":   "stringSlice",
+		"set --add-dep":        "stringSlice",
 		"set --add-label":      "stringSlice",
 		"set --add-repo":       "stringSlice",
+		"set --rm-dep":         "stringSlice",
 		"set --rm-label":       "stringSlice",
 		"set --rm-repo":        "stringSlice",
 		"sync --body":          "stringSlice",
@@ -122,8 +124,11 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"stats --repo":       "stringArray",
 
 		// epic search's -e repeats for real: each occurrence names one epic
-		// to read, verbatim — a title substring may carry a comma.
+		// to read, verbatim — a title substring may carry a comma. An epic's
+		// dep is the same kind of reference.
 		"epic search --epic": "stringArray",
+		"epic set --add-dep": "stringArray",
+		"epic set --rm-dep":  "stringArray",
 	}
 
 	got := map[string]string{}

@@ -139,7 +139,6 @@ func TestMutatorMissHintsArchived(t *testing.T) {
 		"set (batch funnel)":    {"set", id, "--lane", "inbox"},
 		"note (single funnel)":  {"note", id, "progress line"},
 		"check (single funnel)": {"check", id, "--add", "one"},
-		"dep --list (read)":     {"dep", id, "--list"},
 	} {
 		fe, _ := runErr(t, args...)
 		if fe == nil || fe.Code != core.CodeNotFound {

@@ -116,7 +116,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"move", id, "backlog"}},
 		{"", []string{"set", id, "--value", "3"}},
 		{"", []string{"check", id, "--add", "item"}},
-		{"", []string{"dep", id, other}},
+		{"", []string{"set", id, "--add-dep", other}},
 		{"", []string{"attach", id, file}},
 		{"", []string{"edit", id}},
 		{"", []string{"edit", id, "--body", "replaced"}},

@@ -40,7 +40,7 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 // `ls`, `next`, `--tree`, `brief` and `epic show` member row. A TASK read
 // through `show` was the one entity left handing back bare ids — six drill runs
 // and an independent refutation agent each stopped there and retyped
-// `dep --list` (t-3acv). The raw id set still rides in Task.Deps, exactly as it
+// a second read (t-3acv). The raw id set still rides in Task.Deps, exactly as it
 // rides in Epic.Deps beside EpicDetail.Deps.
 //
 // Every field here is derived from the index the task was found in, so it costs
@@ -55,6 +55,10 @@ type ShowItem struct {
 	// broken edge is reported rather than dropped (lint's dep-missing owns
 	// calling it a defect).
 	Deps []TaskRef
+	// Blocks is the reverse edge: the tasks that name this one in THEIR deps,
+	// resolved the same way and in the index's canonical order. Each row's
+	// own BlockedBy says what this task's close does to it. Always non-nil.
+	Blocks []TaskRef
 	// EpicRef resolves Task.Epic to id+title. Nil when the task is unfiled OR
 	// when the caller had no epic store to resolve against — a renderer must
 	// fall back to the bare Task.Epic id, never print a blank title.
@@ -146,7 +150,7 @@ func (a *App) showItem(idx *core.Index, t *core.Task, body string, doneIDs map[s
 		deps = append(deps, resolveTaskRef(idx, depID, doneIDs))
 	}
 	actionable, blockedBy := a.factsFor(idx, t, doneIDs)
-	return ShowItem{Task: *t, Body: body, Deps: deps, Actionable: actionable, BlockedBy: blockedBy}
+	return ShowItem{Task: *t, Body: body, Deps: deps, Blocks: blocksOf(idx, t.ID, doneIDs), Actionable: actionable, BlockedBy: blockedBy}
 }
 
 // ShowEntry is one result of ShowBatch: exactly one of Task / Epic is set. A

@@ -50,29 +50,22 @@ func TestCLISetVerb(t *testing.T) {
 	}
 }
 
-// TestCLIDepVariadic pins that `dep <id> <d1> <d2>` adds both in one call.
+// TestCLIDepVariadic pins that `set <id> --add-dep <d1> --add-dep <d2>` adds
+// both in one call.
 func TestCLIDepVariadic(t *testing.T) {
 	initStore(t)
 	base := addTask(t, "base", "--lane", "ready")
 	d1 := addTask(t, "d1", "--lane", "ready")
 	d2 := addTask(t, "d2", "--lane", "ready")
 
-	out, code := run(t, "--json", "dep", base, d1, d2)
-	if code != 0 {
-		t.Fatalf("dep variadic exit %d:\n%s", code, out)
+	env := setOne(t, base, "--add-dep", d1, "--add-dep", d2)
+	if !slices.Contains(env.After.Deps, d1) || !slices.Contains(env.After.Deps, d2) || len(env.After.Deps) != 2 {
+		t.Errorf("--add-dep twice should add both deps: %v", env.After.Deps)
 	}
-	if !strings.Contains(out, d1) || !strings.Contains(out, d2) {
-		t.Errorf("dep should add both deps:\n%s", out)
-	}
-	out, _ = run(t, "--json", "dep", base, d1, d2, "--rm")
-	var res struct {
-		After struct {
-			Deps []string `json:"deps"`
-		} `json:"after"`
-	}
-	json.Unmarshal([]byte(out), &res)
-	if len(res.After.Deps) != 0 {
-		t.Errorf("dep --rm should drop both: %v", res.After.Deps)
+	// The comma spelling is the same list (`add --dep a,b`'s).
+	env = setOne(t, base, "--rm-dep", d1+","+d2)
+	if len(env.After.Deps) != 0 {
+		t.Errorf("--rm-dep should drop both: %v", env.After.Deps)
 	}
 }
 
@@ -206,33 +199,34 @@ func TestCLIDepAddRemove(t *testing.T) {
 	dependent := addTask(t, "dependent", "--lane", "ready")
 
 	// add a dep, then confirm `next` blocks the dependent until base is done.
-	if _, code := run(t, "dep", dependent, base); code != 0 {
+	if _, code := run(t, "set", dependent, "--add-dep", base); code != 0 {
 		t.Fatalf("dep add exit = %d", code)
 	}
 	out, _ := run(t, "next", "--ndjson")
 	if strings.Contains(out, "dependent") {
-		t.Errorf("dependent should be blocked after `dep` wired the edge:\n%s", out)
+		t.Errorf("dependent should be blocked after --add-dep wired the edge:\n%s", out)
 	}
 
 	// self-dep and cycle are validation errors (exit 2).
-	if _, code := run(t, "dep", base, base); code != int(core.CodeValidation) {
+	if _, code := run(t, "set", base, "--add-dep", base); code != int(core.CodeValidation) {
 		t.Errorf("self-dep should exit 2, got %d", code)
 	}
-	if _, code := run(t, "dep", base, dependent); code != int(core.CodeValidation) {
+	if _, code := run(t, "set", base, "--add-dep", dependent); code != int(core.CodeValidation) {
 		t.Errorf("cycle-creating dep should exit 2, got %d", code)
 	}
 
 	// remove it; the dependent becomes actionable again.
-	if _, code := run(t, "dep", dependent, base, "--rm"); code != 0 {
-		t.Fatalf("dep --rm exit = %d", code)
+	if _, code := run(t, "set", dependent, "--rm-dep", base); code != 0 {
+		t.Fatalf("--rm-dep exit = %d", code)
 	}
 	out, _ = run(t, "next", "--ndjson")
 	if !strings.Contains(out, "dependent") {
 		t.Errorf("dependent should be actionable after the dep was removed:\n%s", out)
 	}
-	// removing a non-existent dep is a validation error.
-	if _, code := run(t, "dep", dependent, base, "--rm"); code != int(core.CodeValidation) {
-		t.Errorf("removing a non-dependency should exit 2, got %d", code)
+	// Removing a dep the task does not hold is a no-op, as it is for every
+	// list `set` edits: exit 0, nothing in `changed`.
+	if env := setOne(t, dependent, "--rm-dep", base); len(env.Changed) != 0 {
+		t.Errorf("removing a dep not held should change nothing, got %v", env.Changed)
 	}
 }
 

@@ -175,7 +175,7 @@ func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
 			Kind:    core.KindReferenced,
 			Subject: refs.Deps[0].To,
 			Msg: fmt.Sprintf("still depended on — %s; archiving would strand the edge (lint dep-missing, the dependent out of next), so nothing was archived: "+
-				"archive the dependents in the same call once they are done, or drop the edge (`furrow dep <dependent> <id> --rm`)", refs.summary()),
+				"archive the dependents in the same call once they are done, or drop the edge (`furrow set <dependent> --rm-dep <id>`)", refs.summary()),
 			Details: map[string]any{"references": refs},
 		}
 	}

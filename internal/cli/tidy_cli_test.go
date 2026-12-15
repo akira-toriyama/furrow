@@ -27,7 +27,7 @@ func TestCLITidy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &holder); err != nil {
 		t.Fatal(err)
 	}
-	run(t, "dep", holder.ID, dep.ID)
+	run(t, "set", holder.ID, "--add-dep", dep.ID)
 	run(t, "done", dep.ID)
 
 	out, code := run(t, "--json", "tidy")

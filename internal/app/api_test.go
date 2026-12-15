@@ -35,8 +35,27 @@ func (a *App) DoneManyNote(ids []string, note string) ([]*core.Task, error) {
 	return ts, err
 }
 
+// The dep edits are flags of Set and EpicSet; these name the one edit a test
+// is about.
+func (a *App) AddDeps(id string, deps []string) (*core.Task, error) {
+	return edit(a, id, SetOpts{AddDeps: deps})
+}
+
+func (a *App) RemoveDeps(id string, deps []string) (*core.Task, error) {
+	return edit(a, id, SetOpts{RmDeps: deps})
+}
 func (a *App) AddDep(id, dep string) (*core.Task, error)    { return a.AddDeps(id, []string{dep}) }
 func (a *App) RemoveDep(id, dep string) (*core.Task, error) { return a.RemoveDeps(id, []string{dep}) }
+
+func (a *App) EpicAddDeps(ref string, deps []string) (*core.Epic, *core.Epic, error) {
+	before, after, _, err := a.EpicSet(ref, EpicSetOpts{AddDeps: deps})
+	return before, after, err
+}
+
+func (a *App) EpicRemoveDeps(ref string, deps []string) (*core.Epic, *core.Epic, error) {
+	before, after, _, err := a.EpicSet(ref, EpicSetOpts{RmDeps: deps})
+	return before, after, err
+}
 func (a *App) AddCheck(id, text string) (*core.Task, error) { return a.AddChecks(id, []string{text}) }
 
 // Backlinks is BacklinksBatch for one id; an id the batch does not know is

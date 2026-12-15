@@ -38,7 +38,7 @@ func TestCLILsDerivedFactsJSON(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
 	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "dep", blocked, gate); code != 0 {
+	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
 
@@ -62,7 +62,7 @@ func TestCLILsActionableBlockedFilters(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
 	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "dep", blocked, gate); code != 0 {
+	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
 
@@ -93,7 +93,7 @@ func TestCLILsGlyphColumn(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready")
 	blocked := addTask(t, "waits on gate", "--lane", "ready")
-	if _, code := run(t, "dep", blocked, gate); code != 0 {
+	if _, code := run(t, "set", blocked, "--add-dep", gate); code != 0 {
 		t.Fatalf("dep exit = %d", code)
 	}
 

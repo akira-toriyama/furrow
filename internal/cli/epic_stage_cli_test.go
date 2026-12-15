@@ -245,7 +245,7 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	// A member that only WAITS on the cycle has no stage either.
 	c := addTask(t, "c", "-e", epic, "--lane", "backlog", "--dep", b)
 	free := addTask(t, "free", "-e", epic, "--lane", "ready")
-	// `dep` refuses to close a cycle; a hand edit or a merge still can.
+	// `--add-dep` refuses to close a cycle; a hand edit or a merge still can.
 	addDanglingDep(t, a, b)
 
 	ids, stage := stagesOf(t, epic)

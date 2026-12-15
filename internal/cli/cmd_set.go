@@ -13,7 +13,7 @@ func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, assignee repo, epic, due, repeat, follows)",
+		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows)",
 		Long: "Edit a task's fields — `set` is the one command that does, and several\n" +
 			"edits ride a single write. The flags follow one grammar: a single-valued\n" +
 			"field is --<field> <value> and --clear-<field>, a list is --add-<field>\n" +
@@ -35,7 +35,12 @@ func newSetCmd() *cobra.Command {
 			"match exactly one known repo, else exit 2 with candidates; removing the last repo leaves a first-class\n" +
 			"DRAFT), add/remove refs (--add-ref/--rm-ref: a file:line or URL, stored\n" +
 			"verbatim and never checked for existence; refs keep the order they were\n" +
-			"given, so an add appends), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
+			"given, so an add appends), add/remove dependencies (--add-dep/--rm-dep\n" +
+			"<id>: the task waits on each id added — it must name a task on the\n" +
+			"board, never the task itself, and never close a cycle, judged against\n" +
+			"the graph as the write grows it; the write is all-or-nothing. `furrow\n" +
+			"show <id>` reads the edges both ways, `deps` and `blocks`, and `furrow ls\n" +
+			"--all -q depends-on:<id>` lists the dependents as rows), name the one repo that WORKS the task (--assignee-repo, resolved\n" +
 			"the same way; `repos` says where the change lands, this says which\n" +
 			"checkout carries it out. It may be a repo the task does not belong to —\n" +
 			"the task is then delegated, `-q is:delegated` — or one of its own, which\n" +
@@ -143,6 +148,8 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
 			"  furrow set t-k3m9p --priority 90\n" +
 			"  furrow set t-k3m9p --add-ref internal/cli/root.go:42 --rm-ref docs/old.md:10\n" +
+			"  furrow set t-k3m9p --add-dep t-a1b2c --add-dep t-d4e5f   # wait on both, one write\n" +
+			"  furrow set t-k3m9p --rm-dep t-a1b2c\n" +
 			"  furrow set t-k3m9p -e e-v0zdq\n" +
 			"  furrow set t-k3m9p --clear-epic          # unfile it\n" +
 			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
@@ -197,6 +204,8 @@ func newSetCmd() *cobra.Command {
 	// commas, a path may carry a quote), so each value is stored verbatim.
 	cmd.Flags().StringArrayVar(&f.addRefs, "add-ref", nil, "add a ref (file:line or URL; verbatim, never checked for existence; repeatable)")
 	cmd.Flags().StringArrayVar(&f.rmRefs, "rm-ref", nil, "remove a ref (exact match; verbatim; repeatable)")
+	cmd.Flags().StringSliceVar(&f.addDeps, "add-dep", nil, "add a dependency: the id of a task this one waits on (repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&f.rmDeps, "rm-dep", nil, "remove a dependency (repeatable; comma-separated)")
 	cmd.Flags().StringVar(&f.assigneeRepo, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
 	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo (the task then names no repo that works it)")
 	cmd.MarkFlagsMutuallyExclusive("assignee-repo", "clear-assignee-repo")
@@ -226,6 +235,8 @@ type setFlags struct {
 	rmRepos      []string
 	addRefs      []string
 	rmRefs       []string
+	addDeps      []string
+	rmDeps       []string
 	epicRef      string
 	clearEpic    bool
 	priority     int
@@ -256,6 +267,8 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		RmRepos:      f.rmRepos,
 		AddRefs:      f.addRefs,
 		RmRefs:       f.rmRefs,
+		AddDeps:      f.addDeps,
+		RmDeps:       f.rmDeps,
 		ClearEpic:    f.clearEpic,
 		ClearValue:   f.clearValue,
 		ClearEffort:  f.clearEffort,
@@ -315,6 +328,7 @@ func setHasEdit(o app.SetOpts) bool {
 	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.ClearEpic || o.Due != nil ||
 		o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
 		len(o.AddRefs) > 0 || len(o.RmRefs) > 0 ||
+		len(o.AddDeps) > 0 || len(o.RmDeps) > 0 ||
 		o.AssigneeRepo != nil || o.ClearAssigneeRepo ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
@@ -349,7 +363,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	); err != nil {
 		return err
 	}
-	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "add-ref", "rm-ref", "lane"); err != nil {
+	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "add-ref", "rm-ref", "add-dep", "rm-dep", "lane"); err != nil {
 		return err
 	}
 	if err := f.sel.guard(cmd, args); err != nil {

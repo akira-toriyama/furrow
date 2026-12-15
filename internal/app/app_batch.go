@@ -7,6 +7,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,6 +164,14 @@ type SetOpts struct {
 	// keep their order and adds append at the end. Each value is verbatim.
 	AddRefs []string
 	RmRefs  []string
+	// AddDeps/RmDeps add and drop dependency edges: the task waits on each
+	// id added. An added dep must name a task on the board, must not be the
+	// task itself and must not close a cycle (judged against the graph as
+	// the write grows it, so an earlier row's new edge counts); one already
+	// held, and a removed one not held, are no-ops — the rule of every list
+	// here. Removals land first, so a dep in both lists ends held.
+	AddDeps []string
+	RmDeps  []string
 	// Epic re-files the task into a box: an epic REFERENCE, resolved by Set
 	// through ResolveEpic exactly as Add resolves its own — storing a raw ref
 	// would file the task under a box that does not exist. nil leaves
@@ -258,6 +267,8 @@ func (o SetOpts) requested() []optFlag {
 		{"--rm-repo", len(o.RmRepos) > 0},
 		{"--add-ref", len(o.AddRefs) > 0},
 		{"--rm-ref", len(o.RmRefs) > 0},
+		{"--add-dep", len(o.AddDeps) > 0},
+		{"--rm-dep", len(o.RmDeps) > 0},
 		{"-e", o.Epic != nil},
 		{"--clear-epic", o.ClearEpic},
 		{"--due", o.Due != nil},
@@ -423,6 +434,12 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 		return err
 	}
 	if err := requireNonBlank(id, "--rm-ref", o.RmRefs); err != nil {
+		return err
+	}
+	if err := requireNonBlank(id, "--add-dep", o.AddDeps); err != nil {
+		return err
+	}
+	if err := requireNonBlank(id, "--rm-dep", o.RmDeps); err != nil {
 		return err
 	}
 	if (o.Priority != nil && (o.Before != "" || o.After != "")) || (o.Before != "" && o.After != "") {
@@ -676,6 +693,9 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	if len(o.AddRefs) > 0 || len(o.RmRefs) > 0 {
 		t.Refs = labelDelta(t.Refs, o.AddRefs, o.RmRefs)
 	}
+	if err := applySetDeps(idx, t, o); err != nil {
+		return nil, nil, nil, err
+	}
 	// The assignee resolves as a repo does and against the same universe, read
 	// before this write's own --add-repo lands: a repo's first mention on the
 	// board is its full owner/repo, in either flag.
@@ -781,6 +801,37 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 		t.Updated = now
 	}
 	return renumbered, occurrence, report, nil
+}
+
+// applySetDeps is the dependency half of applySet. The edges land on the task
+// in idx itself, so the cycle check of a later dep — and of a later row of the
+// same batch — reads the graph as this write has grown it. A refusal leaves
+// nothing behind: the index is saved only after every row passed.
+func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
+	if len(o.RmDeps) > 0 {
+		kept := make([]string, 0, len(t.Deps))
+		for _, d := range t.Deps {
+			if !slices.Contains(o.RmDeps, d) {
+				kept = append(kept, d)
+			}
+		}
+		t.Deps = kept
+	}
+	for _, dep := range o.AddDeps {
+		if dep == t.ID {
+			return core.Validationf(t.ID, "a task cannot depend on itself")
+		}
+		if !idx.Has(dep) {
+			return core.Validationf(t.ID, "dependency %q does not exist", dep)
+		}
+		if idx.DependsOn(dep, t.ID) {
+			return core.Validationf(t.ID, "adding dep %q would create a cycle (%s already depends on %s)", dep, dep, t.ID)
+		}
+		if !slices.Contains(t.Deps, dep) {
+			t.Deps = append(t.Deps, dep)
+		}
+	}
+	return nil
 }
 
 // flushSetProse lands every body a set writes — the generated occurrences'

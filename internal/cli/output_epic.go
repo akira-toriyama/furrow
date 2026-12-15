@@ -130,6 +130,10 @@ type epicDetailView struct {
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
 	// reader never falls back to the ids and a second read.
 	ResolvedDeps []epicRefView `json:"deps_resolved"`
+	// Blocks is the reverse edge: the ids of the boxes that name this one in
+	// their deps — `show`'s key for a task, with a box's ids. Always present
+	// ([] when nothing waits).
+	Blocks []string `json:"blocks"`
 	// ResolvedSuccessor is the `successor:` line's fact — the box the
 	// declaration resolves to, the object `epic done` and `brief` carry under
 	// the same key — beside the raw id the embedded Epic carries as
@@ -160,6 +164,7 @@ type epicMetaView struct {
 	Stuck             bool                   `json:"stuck"`
 	Waiting           *app.EpicWait          `json:"waiting,omitempty"`
 	ResolvedDeps      []epicRefView          `json:"deps_resolved"`
+	Blocks            []string               `json:"blocks"`
 	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
 	Tasks             []epicMemberView       `json:"tasks"`
 }
@@ -192,7 +197,7 @@ func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
 // keys (they did: `show` lost deps_resolved, both lost successor_resolved).
 func (v epicDetailView) meta() epicMetaView {
 	return epicMetaView{Epic: v.Epic, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
-		ResolvedDeps: v.ResolvedDeps, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
+		ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
 }
 
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
@@ -204,6 +209,10 @@ func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 			state = "missing"
 		}
 		v.ResolvedDeps = append(v.ResolvedDeps, epicRefView{ID: r.ID, Title: r.Title, State: state})
+	}
+	v.Blocks = make([]string, 0, len(d.Blocks))
+	for _, r := range d.Blocks {
+		v.Blocks = append(v.Blocks, r.ID)
 	}
 	if d.Successor != nil {
 		v.ResolvedSuccessor = d.Successor
@@ -286,6 +295,15 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 			parts = append(parts, fmt.Sprintf("%s (%s)", r.ID, state))
 		}
 		fmt.Fprintf(out, "deps:     %s\n", strings.Join(parts, ", "))
+	}
+	if len(d.Blocks) > 0 {
+		// The reverse edge in the deps line's own shape: the boxes waiting on
+		// this one. Absent when nothing waits, as `deps:` is.
+		parts := make([]string, 0, len(d.Blocks))
+		for _, r := range d.Blocks {
+			parts = append(parts, fmt.Sprintf("%s (%s)", r.ID, r.State))
+		}
+		fmt.Fprintf(out, "blocks:   %s\n", strings.Join(parts, ", "))
 	}
 	if s := d.Successor; s != nil {
 		state := s.State
@@ -390,20 +408,11 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	}
 }
 
-// emitEpicMutation is emitMutation's epic twin: the same {before,after,changed}
-// envelope, so a front-end reads one shape whichever entity it edited.
-func emitEpicMutation(a *app.App, mutate func() (*core.Epic, *core.Epic, error)) error {
-	before, after, err := mutate()
-	if err != nil {
-		return err
-	}
-	return emitEpicMutationResult(a, before, after, nil)
-}
-
-// emitEpicMutationResult renders the epic {before,after,changed} envelope, with
-// any extra top-level keys merged in — activate's `open_deps` (its
-// crossed-ordering warning made machine-readable), note's `appended`. Same
-// escape hatch, and same reason, as the task side's mutationEnvelope: an
+// emitEpicMutationResult renders the epic {before,after,changed} envelope —
+// emitMutation's epic twin, so a front-end reads one shape whichever entity it
+// edited — with any extra top-level keys merged in: activate's `open_deps`
+// (its crossed-ordering warning made machine-readable), note's `appended`.
+// Same escape hatch, and same reason, as the task side's mutationEnvelope: an
 // envelope key for the fact a stderr note narrates.
 func emitEpicMutationResult(a *app.App, before, after *core.Epic, extra map[string]any) error {
 	printNotes(a)

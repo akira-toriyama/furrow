@@ -134,7 +134,7 @@ func TestHelpWordingDrifts(t *testing.T) {
 	}{
 		{[]string{"stats", "--help"}, nil, []string{"closed −", "budget"}},
 		{[]string{"ls", "--help"}, []string{"descendant-of:/ancestor-of:"}, nil},
-		{[]string{"epic", "--help"}, []string{"deactivate", "reopen", "dep", "rm"}, nil},
+		{[]string{"epic", "--help"}, []string{"deactivate", "reopen", "rm"}, nil},
 		{[]string{"move", "--help"}, []string{"leaving it (a reopen) clears it"}, nil},
 		{[]string{"next", "--help"}, []string{"REPLACES which lanes qualify"}, []string{"widens"}},
 		{[]string{"doctor", "--help"}, []string{"schema-outdated -> `furrow upgrade`"}, nil},

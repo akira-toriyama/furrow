@@ -17,7 +17,7 @@ import (
 func newEpicCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "epic",
-		Short: "Manage epics (boxes of work): add, ls, show, search, set, activate, deactivate, done, reopen, dep, rm",
+		Short: "Manage epics (boxes of work): add, ls, show, search, set, activate, deactivate, done, reopen, rm",
 		Long: "An epic is a box of work: a first-class entity with a goal, free-form\n" +
 			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
 			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
@@ -42,7 +42,7 @@ func newEpicCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSearchCmd(), newEpicSetCmd(),
-		newEpicActivateCmd(), newEpicDeactivateCmd(), newEpicDoneCmd(), newEpicReopenCmd(), newEpicDepCmd(), newEpicRmCmd())
+		newEpicActivateCmd(), newEpicDeactivateCmd(), newEpicDoneCmd(), newEpicReopenCmd(), newEpicRmCmd())
 	return cmd
 }
 
@@ -271,6 +271,12 @@ func newEpicShowCmd() *cobra.Command {
 			"staged members form a cycle there are no stages: the rows are listed flat,\n" +
 			"`stage` is null on every row, and a note on stderr (under --json too) says\n" +
 			"so; `furrow lint --code dep-cycle` names the cycle.\n\n" +
+			"The box's own dep edges are read both ways: `deps:` lists the epics this\n" +
+			"box waits on and `blocks:` the epics that wait on it, each with its state\n" +
+			"(`open`, `closed`, or `missing` for a dep the board does not hold); a line\n" +
+			"is absent when it would be empty. Under --json `deps` and `blocks` are\n" +
+			"always arrays of epic ids, and `deps_resolved` carries each dep as\n" +
+			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
 			"A box with no non-terminal member left and a parked member whose due is\n" +
 			"still ahead is WAITING: it prints `⏳ waiting until <due> (<task>)` for the\n" +
 			"earliest such due (`waiting: {until, task}` in --json), and it is not\n" +
@@ -420,12 +426,14 @@ func newEpicSetCmd() *cobra.Command {
 		rmLabels  []string
 		addRepos  []string
 		rmRepos   []string
+		addDeps   []string
+		rmDeps    []string
 		standing  bool
 		pinned    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, repos, anchor day, successor, or its standing/pinned declarations",
+		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing/pinned declarations",
 		Long: "Edit a box's metadata.\n\n" +
 			"--title renames the box, and the body's leading `# ` heading follows\n" +
 			"while it still reads the old title (the line `epic add` seeds). Any other\n" +
@@ -435,6 +443,24 @@ func newEpicSetCmd() *cobra.Command {
 			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
 			"--goal sets the closing condition and --clear-goal removes it; an empty\n" +
 			"--goal '' is exit 2, never a clear.\n\n" +
+			"--add-dep <epic> makes the box wait on another: \"open this box after that\n" +
+			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
+			"all-or-nothing, and each argument resolves like any epic reference (id,\n" +
+			"unique prefix, or unique title substring — a dangling edge is still\n" +
+			"removable by its literal id). An added dep must not be the box itself,\n" +
+			"close a cycle, or be the box declared to open after this one; one already\n" +
+			"held, and a removed one not held, are no-ops. The edge is INFORMATION, not\n" +
+			"enforcement — deliberately weaker than a task dep: `epic activate` warns\n" +
+			"about a still-open dep and proceeds, a dep on a closed epic is simply\n" +
+			"satisfied, and `furrow brief`/`sync` raise epic-dep-done when every box\n" +
+			"this one waited on is closed — its turn to open. Parallel branches need\n" +
+			"no feature: two epics sharing a dep are two branches. Task deps are never\n" +
+			"checked against it: a task edge may run either way across boxes (a box's\n" +
+			"dep says when the box opens, not what its members may wait on), and\n" +
+			"`furrow lint` has no finding for the crossing. `furrow epic show` reads\n" +
+			"the edges both ways (`deps` and `blocks`); lint backstops the graph:\n" +
+			"epic-dep-cycle and epic-dep-missing (errors), epic-dep-open (warn: an\n" +
+			"active box still waiting on an open dep).\n\n" +
 			"--anchor YYYY-MM-DD sets or MOVES the box's calendar day — the one date\n" +
 			"its derived dates count back from (an event, a release, a deadline).\n" +
 			"Tasks whose due follows it carry `follows: <this epic>` (`furrow set\n" +
@@ -459,7 +485,7 @@ func newEpicSetCmd() *cobra.Command {
 			"never stored: a due stays one absolute instant, and `show` prints a\n" +
 			"follower's D-N against the box's day.\n\n" +
 			"--successor <epic> declares the box to open AFTER this one closes — the\n" +
-			"plan written ahead, where `epic dep` is the wait: a dep sits on the box\n" +
+			"plan written ahead, where --add-dep is the wait: a dep sits on the box\n" +
 			"that waits (B opens after A closes is B's edge, and B may hold many), a\n" +
 			"successor sits on the box that closes (after A, open B is A's\n" +
 			"declaration, one per box), and a chain A→B→C is a queue. It is stored as\n" +
@@ -472,12 +498,12 @@ func newEpicSetCmd() *cobra.Command {
 			"as one object, `successor_resolved` (`furrow epic done --help`).\n" +
 			"Refused (exit 2): the box itself, a closed target (`epic reopen` it or\n" +
 			"name another), a loop through the chain, a target this box already waits\n" +
-			"on (and `epic dep` refuses the reverse: waiting on the declared successor),\n" +
+			"on (and --add-dep refuses the reverse: waiting on the declared successor),\n" +
 			"and a declaration on a standing box — or --standing on a box that holds\n" +
 			"one — since a box that never closes has no \"after\". Allowed on purpose:\n" +
 			"an active target (resolved at the\n" +
 			"close), several boxes declaring the same successor (the first to close\n" +
-			"proposes it; a real join is `epic dep B A1 A2`), and a standing target\n" +
+			"proposes it; a real join is B's --add-dep A1 --add-dep A2), and a standing target\n" +
 			"(a mandate box can be what opens next). --clear-successor drops the plan.\n" +
 			"--splice with --successor puts the named box INTO the chain: when this\n" +
 			"box already declares a successor S, the same write declares S on the\n" +
@@ -508,6 +534,8 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new due\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
 			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +
+			"  furrow epic set e-k3m9p --add-dep e-a1b2c --add-dep e-d4e5f   # open after both close, one write\n" +
+			"  furrow epic set e-k3m9p --rm-dep e-a1b2c\n" +
 			"  furrow epic set e-k3m9p --successor e-a1b2c             # after this box closes, propose that one\n" +
 			"  furrow epic set e-k3m9p --successor e-x7y8z --splice    # put a box between this one and its successor, one write\n" +
 			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
@@ -538,6 +566,7 @@ func newEpicSetCmd() *cobra.Command {
 				SetMeta: m, RmMeta: rmMeta,
 				AddLabels: addLabels, RmLabels: rmLabels,
 				AddRepos: addRepos, RmRepos: rmRepos,
+				AddDeps: addDeps, RmDeps: rmDeps,
 				ClearGoal: clearGoal, ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
 				Splice: splice,
 			}
@@ -572,7 +601,7 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "clear-goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "clear-goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "add-dep", "rm-dep", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
@@ -613,6 +642,10 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo, or a unique short name; repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "detach a repo (same forms; repeatable; comma-separated)")
+	// StringArray: an epic reference may be a title substring, and a title may
+	// carry a comma.
+	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
+	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
 	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent box (exempt from epic-all-done/epic-dep-done; --standing=false clears)")
 	cmd.Flags().BoolVar(&pinned, "pinned", false, "surface this box's actionable tasks in next/brief regardless of the active scope (--pinned=false clears)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the box's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
@@ -654,7 +687,7 @@ func newEpicActivateCmd() *cobra.Command {
 			"line, the time in UTC: a note for whoever reads the box, which no\n" +
 			"command reads back. Pass --reason to say who asked and why; each run of\n" +
 			"line breaks in it becomes one space, so the note stays one line.\n\n" +
-			"An epic still waiting on open deps (`furrow epic dep`) activates with a\n" +
+			"An epic still waiting on open deps (`furrow epic show`) activates with a\n" +
 			"WARNING, never a refusal — the ordering is advice, and the stderr note\n" +
 			"plus the envelope's open_deps (and lint's epic-dep-open afterwards) are\n" +
 			"what keep the crossing visible.",
@@ -889,7 +922,7 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 // deps it crossed, which warn and never refuse.
 func openDepsNote(id string, deps []string) {
 	if len(deps) > 0 {
-		fmt.Fprintf(errOut, "note: %s still waits on open epic(s) %s — activating anyway; `furrow epic dep %s --list` shows the edges\n",
+		fmt.Fprintf(errOut, "note: %s still waits on open epic(s) %s — activating anyway; `furrow epic show %s` shows the edges\n",
 			id, strings.Join(deps, ", "), id)
 	}
 }
@@ -1070,65 +1103,6 @@ func newEpicReopenCmd() *cobra.Command {
 			return emitEpicMutationResult(a, before, after, nil)
 		},
 	}
-}
-
-// newEpicDepCmd is `furrow dep`'s epic twin (v7): the same variadic add/rm and
-// the same read-only --list, over the epic dep graph.
-func newEpicDepCmd() *cobra.Command {
-	var rm, list bool
-	cmd := &cobra.Command{
-		Use:   "dep <epic> [<dep-epic>...]",
-		Short: "Add/remove an epic's deps (open after those close), or list them both ways with --list",
-		Long: "Make <epic> wait on each <dep-epic>: \"open this box after those close\".\n" +
-			"Several deps in one call apply in a single write; --rm removes them instead\n" +
-			"(`epic dep add` / `epic dep rm` are the same two writes, verb first).\n" +
-			"Adding is acyclic and idempotent, the batch is all-or-nothing, and every\n" +
-			"argument resolves like any epic reference (id, unique prefix, or unique\n" +
-			"title substring — a dangling edge is still removable by its literal id).\n\n" +
-			"The edge is INFORMATION, not enforcement — deliberately weaker than a task\n" +
-			"dep: `epic activate` warns about a still-open dep and proceeds, a dep on a\n" +
-			"closed epic is simply satisfied, and `furrow brief`/`sync` raise epic-dep-done\n" +
-			"when every box this one waited on is closed — its turn to open. Parallel\n" +
-			"branches need no feature: two epics sharing a dep are two branches. Task\n" +
-			"deps are never checked against it: a task edge may run either way across\n" +
-			"boxes (a box's dep says when the box opens, not what its members may wait\n" +
-			"on), and `furrow lint` has no finding for the crossing.\n\n" +
-			"With --list, don't mutate — read the neighborhood in BOTH directions: what\n" +
-			"it waits on (depends_on) and what waits on it (blocks), each resolved to\n" +
-			"id+title+state.\n\n" +
-			"`furrow lint` backstops the graph: epic-dep-cycle and epic-dep-missing\n" +
-			"(errors), epic-dep-open (warn: an active box still waiting on an open dep).",
-		Example: "  furrow epic dep e-k3m9p e-a1b2c\n" +
-			"  furrow epic dep e-k3m9p e-a1b2c e-d4e5f   # wait on both in one write\n" +
-			"  furrow epic dep e-k3m9p e-a1b2c --rm\n" +
-			"  furrow epic dep add e-k3m9p e-a1b2c      # the same two writes, verb first\n" +
-			"  furrow epic dep rm e-k3m9p e-a1b2c\n" +
-			"  furrow epic dep e-k3m9p --list --json   # what it waits on and what it blocks",
-		Args: depVerbArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			a, err := openApp()
-			if err != nil {
-				return err
-			}
-			if list {
-				res, err := a.EpicDepList(args[0])
-				if err != nil {
-					return err
-				}
-				return emitEpicDepList(res)
-			}
-			spelled, args := depVerb(args)
-			ref, deps := args[0], args[1:]
-			if rm || spelled == "rm" {
-				return emitEpicMutation(a, func() (*core.Epic, *core.Epic, error) { return a.EpicRemoveDeps(ref, deps) })
-			}
-			return emitEpicMutation(a, func() (*core.Epic, *core.Epic, error) { return a.EpicAddDeps(ref, deps) })
-		},
-	}
-	cmd.Flags().BoolVar(&rm, "rm", false, "remove the deps instead of adding them")
-	cmd.Flags().BoolVar(&list, "list", false, "read-only: list what <epic> waits on and what waits on it (both directions)")
-	cmd.MarkFlagsMutuallyExclusive("list", "rm")
-	return cmd
 }
 
 // parseMetaPairs turns repeated --meta k=v flags into a map. A pair with no "="

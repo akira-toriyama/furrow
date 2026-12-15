@@ -170,8 +170,8 @@ func DueInversionProblems(idx *Index, loc *time.Location, skipLanes map[string]b
 		// The remedy names the dep (the ids are known); `<dep>` was a literal
 		// the reader had to fill from the sentence before it.
 		out = append(out, Problem{SevWarn, "due-inversion", t.ID, fmt.Sprintf(
-			"due %s, but it waits on %s, promised later — a task cannot close before the dep it waits on: re-date one side (`furrow set %s --due <date>`) or drop the edge (`furrow dep %s %s --rm`)",
-			formatDue(t, loc), strings.Join(later, ", "), t.ID, t.ID, strings.Join(laterIDs, " "))})
+			"due %s, but it waits on %s, promised later — a task cannot close before the dep it waits on: re-date one side (`furrow set %s --due <date>`) or drop the edge (`furrow set %s --rm-dep %s`)",
+			formatDue(t, loc), strings.Join(later, ", "), t.ID, t.ID, strings.Join(laterIDs, ","))})
 	}
 	sortProblems(out)
 	return out

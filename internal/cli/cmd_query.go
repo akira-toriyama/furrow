@@ -254,9 +254,15 @@ func newShowCmd() *cobra.Command {
 			"The deps line leads with an N/M tally counting the deps in the board's\n" +
 			"done lane, which it names (so a board that renamed the lane reads\n" +
 			"\"1/2 shipped\") — all of them there is what lets the task move — and then\n" +
-			"one row per dep in `furrow dep --list`'s own shape:\n" +
+			"one row per dep:\n" +
 			"id  [lane]  title, or [?] for an id this store cannot resolve (lint's\n" +
-			"dep-missing). The epic line carries the box's title, annotated (closed)\n" +
+			"dep-missing). A `blocks:` block follows when other tasks wait on this\n" +
+			"one — the reverse edge, headed by their count and in the same row shape —\n" +
+			"and each row ends with what THIS task's close does to it: `← unblocks on\n" +
+			"this close` when this is its last open dep, `← N other open deps` when\n" +
+			"not; a parked or closed dependent carries no note (nothing moves it), and\n" +
+			"once this task is done the same rows read `← unblocked` / `← N open\n" +
+			"deps`. The epic line carries the box's title, annotated (closed)\n" +
 			"when it is one. Under --archived both answer from the ARCHIVE SNAPSHOT\n" +
 			"alone, so they agree with `furrow ls --archived`: a dep still in the live\n" +
 			"store is outside that snapshot and reads [?]. The box title resolves on\n" +
@@ -265,10 +271,14 @@ func newShowCmd() *cobra.Command {
 			"for legibility, while JSON keeps the ids plus the one CONCLUSION a\n" +
 			"caller cannot compute from a single read. So --json adds actionable and\n" +
 			"blocked_by — the two derived keys `furrow ls --json` has always carried,\n" +
-			"computed by the same helper, which makes --no-body --json key-for-key an\n" +
-			"ls row — and NOT a resolved dep array: `furrow dep --list --json` is that\n" +
-			"shape, and the deps' titles and lanes are one `ls --all-repos -q\n" +
-			"'id:<dep>,<dep>' --json` away. --no-body trims the PROSE and, with it, handed_on_to\n" +
+			"computed by the same helper — and `blocks`, the ids of the tasks that\n" +
+			"name this one in their deps ([] when none), which makes --no-body --json\n" +
+			"an ls row, key for key, plus `blocks`. It is NOT a resolved array either\n" +
+			"way: the deps' titles and lanes are one `ls --all-repos -q\n" +
+			"'id:<dep>,<dep>' --json` away, and the dependents are the rows of `ls\n" +
+			"--all --all-repos -q depends-on:<id> --json` (--all: a closed dependent is\n" +
+			"in `blocks` too), each with its own blocked_by.\n" +
+			"--no-body trims the PROSE and, with it, handed_on_to\n" +
 			"(below), never the facts the index holds.\n" +
 			"A CLOSED occurrence of a repeating series names the one its close handed\n" +
 			"the rule on to: `repeat:   handed on to <id>  [lane]  title`, and --json's\n" +

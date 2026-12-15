@@ -39,8 +39,8 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 		{"--rm-ref", func(a *App, id string) error { _, err := edit(a, id, SetOpts{RmRefs: []string{"  "}}); return err }},
 		{"--add-repo", func(a *App, id string) error { _, err := edit(a, id, SetOpts{AddRepos: []string{""}}); return err }},
 		{"--rm-repo", func(a *App, id string) error { _, err := edit(a, id, SetOpts{RmRepos: []string{""}}); return err }},
-		{"dep --add", func(a *App, id string) error { _, err := a.AddDeps(id, []string{""}); return err }},
-		{"dep --rm", func(a *App, id string) error { _, err := a.RemoveDeps(id, []string{""}); return err }},
+		{"--add-dep", func(a *App, id string) error { _, err := a.AddDeps(id, []string{""}); return err }},
+		{"--rm-dep", func(a *App, id string) error { _, err := a.RemoveDeps(id, []string{""}); return err }},
 		{"set --add-label", func(a *App, id string) error {
 			_, _, _, err := a.Set(id, SetOpts{AddLabels: []string{""}})
 			return err

@@ -26,10 +26,14 @@ import (
 // now prints each dep's lane; leaving JSON behind would recreate the divergence
 // t-pqme is remembered for.
 //
-// Deliberately NOT a resolved dep array: `deps` already names the edges and
-// `dep --list --json` is the resolved-both-directions shape. A second spelling
-// of the same edge set in a second command is a drift surface; blocked_by is the
-// CONCLUSION, which is what a caller of `show` lacked.
+// Deliberately NOT a resolved dep array: `deps` already names the edges, and
+// blocked_by is the CONCLUSION, which is what a caller of `show` lacked.
+//
+// blocks is the reverse edge — the ids of the tasks that name this one in
+// their deps — and `show` is the one read that carries it (t-h47w: `dep
+// --list` was a second command for the other half of one neighbourhood). Ids,
+// as `deps` is: `ls -q depends-on:<id>` lists the same tasks as rows, each
+// with its own blocked_by. Always present ([] when nothing waits).
 //
 // All four view shapes carry the pair, --no-body included: that flag trims the
 // PROSE and handed_on_to with it (showTaskView says why), never the facts the
@@ -40,14 +44,19 @@ import (
 // it had and the new keys append — the shard rule's reasoning (a new field goes
 // at the end) applied to a view. metaView is the exception on purpose: with no
 // view extras to follow, Task-then-facts is listItemView's own order, which is
-// what "key-for-key an ls row" means.
+// what "an ls row, then blocks" means.
 type showFacts struct {
 	Actionable bool     `json:"actionable"`
 	BlockedBy  []string `json:"blocked_by"`
+	Blocks     []string `json:"blocks"`
 }
 
 func factsOf(it app.ShowItem) showFacts {
-	return showFacts{Actionable: it.Actionable, BlockedBy: it.BlockedBy}
+	blocks := make([]string, 0, len(it.Blocks))
+	for _, b := range it.Blocks {
+		blocks = append(blocks, b.ID)
+	}
+	return showFacts{Actionable: it.Actionable, BlockedBy: it.BlockedBy, Blocks: blocks}
 }
 
 // taskView is task + `body` (the prose), and nothing else. `brief --json` embeds it for
@@ -72,7 +81,7 @@ type taskView struct {
 //     leave a reader unable to tell "nothing took over" from a binary that
 //     predates the key (RepeatReport's reasoning, and `closed`'s own null).
 //   - ABSENT from both --no-body shapes, as `body` is. metaView has to stay
-//     key-for-key an `ls` row, which cannot carry it, and the app derives the
+//     an `ls` row plus `blocks`, which cannot carry it, and the app derives the
 //     pointer only on a read that loads bodies. metaBacklinkView goes without
 //     it for that second reason alone: its mentioned_by comes from a separate
 //     scan of every body, so "--no-body reads no body" is NOT the rule — the
@@ -112,9 +121,10 @@ type metaBacklinkView struct {
 }
 
 // metaView is `show --no-body`: the bare task plus the derived facts. It is
-// deliberately NOT a bare core.Task any more — the facts are what `ls --json`
-// puts on the same task, and the lean metadata read is exactly the one an agent
-// uses to decide what to pick up.
+// deliberately NOT a bare core.Task any more — actionable and blocked_by are
+// what `ls --json` puts on the same task, and the lean metadata read is exactly
+// the one an agent uses to decide what to pick up. `blocks` follows them: every
+// key of an `ls` row, in its order, then the one fact only `show` computes.
 type metaView struct {
 	core.Task
 	showFacts
@@ -122,9 +132,9 @@ type metaView struct {
 
 // showView picks the JSON shape for one `show` result. Body and backlinks are
 // each opt-in/out; an omitted facet means its key is absent, and with both off
-// the shape is the task plus its derived facts — key-for-key a `ls` element
-// (listItemView), which is what makes `show --no-body --json` a drop-in for the
-// row an agent would otherwise have re-fetched through `ls`.
+// the shape is the task plus its derived facts — every key of a `ls` element
+// (listItemView), then `blocks` — which is what makes `show --no-body --json` a
+// drop-in for the row an agent would otherwise have re-fetched through `ls`.
 func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any {
 	switch {
 	case noBody && backlinks:
@@ -272,10 +282,9 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 		// cannot disagree with `ls`, `next`, `--tree` or `brief` about what is
 		// in the way.
 		//
-		// The rows go through printTaskRefs — `dep --list`'s OWN renderer, not a
-		// copy of it. Two functions drawing one edge shape is how the two reads
-		// would drift apart again, which is the defect this closes; a dangling
-		// id therefore keeps that renderer's `[?]` too.
+		// The rows go through printTaskRefs and taskRefRow, the blocks block's
+		// own row shape: two functions drawing one edge is how the two
+		// directions would drift apart; a dangling id keeps its `[?]`.
 		// The word is the board's DONE LANE, not the literal "done": a board
 		// that renamed it (`[lanes] done = "shipped"`) printed `1/2 done` above
 		// a `[shipped]` row — measured. stateGlyph reads Cfg.DoneLane for the
@@ -283,6 +292,13 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 		// twice is how the tally and its own rows come to disagree.
 		fmt.Fprintf(out, "deps:     %d/%d %s\n", len(t.Deps)-len(it.BlockedBy), len(t.Deps), a.Cfg.DoneLane)
 		printTaskRefs(it.Deps)
+	}
+	if len(it.Blocks) > 0 {
+		// The reverse edge, in the deps block's own row shape: the tasks
+		// waiting on this one, each ending with what THIS task's close does
+		// to it. Absent when nothing waits, as `deps:` is.
+		fmt.Fprintf(out, "blocks:   %d\n", len(it.Blocks))
+		printBlocks(t.ID, t.Lane == a.Cfg.DoneLane, it.Blocks, a.Cfg.Terminal, a.Cfg.DoneLane)
 	}
 	if len(t.Refs) > 0 {
 		fmt.Fprintf(out, "refs:     %s\n", strings.Join(t.Refs, ", "))

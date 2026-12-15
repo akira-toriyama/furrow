@@ -92,7 +92,6 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"move":      {{"", []string{"move", task, "ready"}}},
 		"set":       {{"", []string{"set", task, "--lane", "ready"}}},
 		"check":     {{"", []string{"check", task, "1"}}},
-		"dep":       {{"", []string{"dep", task, "--list"}}, {"", []string{"dep", task, other}}},
 		"apply":     {{"SetStatus-task: https://github.com/o/r/blob/main/.furrow/bodies/" + task + ".md done\n", []string{"apply", "--on", "merge", "--ref", "o/r#1"}}},
 		"archive":   {{"", []string{"archive"}}},
 		"unarchive": {{"", []string{"unarchive", task}}},
@@ -100,7 +99,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"tidy":      {{"", []string{"tidy"}}, {"", []string{"tidy", "--unknown-keys"}}},
 		"epic": {
 			{"", []string{"epic", "ls"}}, {"", []string{"epic", "show", epic}}, {"", []string{"epic", "search", "frozen"}},
-			{"", []string{"epic", "dep", epic, "--list"}}, {"", []string{"epic", "add", "box"}},
+			{"", []string{"epic", "add", "box"}},
 			{"", []string{"epic", "set", epic, "--title", "x"}}, {"", []string{"epic", "activate", epic}},
 			{"", []string{"epic", "deactivate", epic}}, {"", []string{"epic", "done", epic}},
 			{"", []string{"epic", "reopen", epic}}, {"", []string{"epic", "rm", epic}},

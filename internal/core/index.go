@@ -253,9 +253,7 @@ func (idx *Index) Actionable(t *Task, terminal map[string]bool, doneIDs map[stri
 
 // Dependents returns the tasks that depend on id — those naming id in their
 // Deps — in index (canonical) order. It is the reverse of the Deps edge: id
-// "blocks" each returned task. This is the shared reverse-deps helper the CLI's
-// `dep --list` and future TUI dep views read (so the relation is computed in one
-// place). An unknown id simply has no dependents (never panics).
+// "blocks" each returned task. It is what `show`'s blocks reads. An unknown id simply has no dependents (never panics).
 func (idx *Index) Dependents(id string) []Task {
 	var out []Task
 	for i := range idx.Tasks {

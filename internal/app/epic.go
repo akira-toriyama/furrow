@@ -52,6 +52,9 @@ type EpicDetail struct {
 	// `epic show` can print what this box waits on without a second read; the
 	// raw id set rides in Epic.Deps.
 	Deps []EpicRef
+	// Blocks is the reverse edge: the boxes that name this one in THEIR deps,
+	// resolved the same way, by id. Always non-nil.
+	Blocks []EpicRef
 	// Successor is what the box's declaration resolves to (nil when it
 	// declares none) — the answer `epic done` will give, see
 	// ResolvedSuccessor; the raw id rides in Epic.Successor.
@@ -100,6 +103,14 @@ type EpicSetOpts struct {
 	RmLabels  []string
 	AddRepos  []string
 	RmRepos   []string
+	// AddDeps/RmDeps add and drop the boxes this one waits on. Each resolves
+	// like any epic reference; a removal that exactly names a stored edge is
+	// taken verbatim first, so a dangling edge (lint's epic-dep-missing) can
+	// still be dropped. An added dep must not be the box itself, close a
+	// cycle, or be the box declared to open after this one; one already held,
+	// and a removed one not held, are no-ops.
+	AddDeps []string
+	RmDeps  []string
 	// Standing / Pinned flip the v7 declarations (see core.Epic); a nil pointer
 	// leaves the flag alone, so `--standing=false` is an explicit clear, never a
 	// default.
@@ -116,7 +127,7 @@ type EpicSetOpts struct {
 	// Successor declares the box to open after this one closes (core.Epic
 	// .Successor): any epic reference, stored as the id. The write refuses a
 	// self-reference, a closed target, a cycle through the chain, a target
-	// this box already waits on (`epic dep`), and a standing declarer — the
+	// this box already waits on (--add-dep), and a standing declarer — the
 	// judgments only the write path can make before a merge lands them.
 	// ClearSuccessor drops the plan and is exclusive with Successor.
 	Successor      *string
@@ -143,6 +154,8 @@ func (o EpicSetOpts) requested() []optFlag {
 		{"--rm-label", len(o.RmLabels) > 0},
 		{"--add-repo", len(o.AddRepos) > 0},
 		{"--rm-repo", len(o.RmRepos) > 0},
+		{"--add-dep", len(o.AddDeps) > 0},
+		{"--rm-dep", len(o.RmDeps) > 0},
 		{"--standing", o.Standing != nil},
 		{"--pinned", o.Pinned != nil},
 		{"--anchor", o.Anchor != nil},
@@ -331,6 +344,13 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	for _, d := range e.Deps {
 		deps = append(deps, epicRefOf(d, byID[d]))
 	}
+	blocks := []EpicRef{}
+	for i := range epics {
+		if epics[i].ID != id && slices.Contains(epics[i].Deps, id) {
+			blocks = append(blocks, epicRefOf(epics[i].ID, byID[epics[i].ID]))
+		}
+	}
+	sort.Slice(blocks, func(i, j int) bool { return blocks[i].ID < blocks[j].ID })
 	successor := successorSuggestIn(epics, id)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
@@ -367,6 +387,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		Open:        st.Open,
 		Waiting:     st.waiting(),
 		Deps:        deps,
+		Blocks:      blocks,
 		Successor:   successor,
 		Tasks:       a.listItemsIn(idx, tasks, doneIDs),
 		Stages:      stages,
@@ -435,7 +456,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	for _, l := range []struct {
 		flag string
 		vals []string
-	}{{"--add-label", o.AddLabels}, {"--rm-label", o.RmLabels}, {"--add-repo", o.AddRepos}, {"--rm-repo", o.RmRepos}} {
+	}{{"--add-label", o.AddLabels}, {"--rm-label", o.RmLabels}, {"--add-repo", o.AddRepos}, {"--rm-repo", o.RmRepos}, {"--add-dep", o.AddDeps}, {"--rm-dep", o.RmDeps}} {
 		if err := requireNonBlank(ref, l.flag, l.vals); err != nil {
 			return nil, nil, nil, nil, err
 		}
@@ -460,14 +481,18 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return nil, nil, nil, nil, err
 		}
 	}
-	// A successor is judged against the whole epic set (resolution, the chain
-	// walk, the dep graph), which the single-shard mutate below never loads.
+	// A successor and a dep are judged against the whole epic set (resolution,
+	// the chain walk, the dep graph), which the single-shard mutate below
+	// never loads.
 	var epics []core.Epic
 	successor := ""
-	if o.Successor != nil {
+	depEdit := len(o.AddDeps) > 0 || len(o.RmDeps) > 0
+	if o.Successor != nil || depEdit {
 		if epics, err = a.Store.LoadEpics(); err != nil {
 			return nil, nil, nil, nil, err
 		}
+	}
+	if o.Successor != nil {
 		if successor, err = a.resolveEpicIn(*o.Successor, epics); err != nil {
 			return nil, nil, nil, nil, err
 		}
@@ -495,7 +520,15 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
-		if err := applyEpicFields(e, o, epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos}); err != nil {
+		refs := epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos}
+		if depEdit {
+			add, rm, err := a.resolveEpicDepArgs(e, o, epics)
+			if err != nil {
+				return err
+			}
+			refs.addDeps, refs.rmDeps = add, rm
+		}
+		if err := applyEpicFields(e, o, refs); err != nil {
 			return err
 		}
 		if o.Splice {
@@ -504,6 +537,22 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 				return err
 			}
 			spliceInto, spliceTo = n, handOver
+		}
+		if len(refs.addDeps) > 0 {
+			// The additions come last and are judged against the chain as
+			// this write leaves it: the successor it declares, and the
+			// hand-over a --splice is about to write onto that box.
+			if me := findEpic(epics, e.ID); me != nil {
+				me.Successor = e.Successor
+			}
+			if spliceInto != nil {
+				if n := findEpic(epics, spliceInto.ID); n != nil {
+					n.Successor = spliceTo
+				}
+			}
+			if err := addEpicDeps(e, refs.addDeps, epics); err != nil {
+				return err
+			}
 		}
 		titleNow = e.Title
 		p, err := a.applyEpicAnchor(idx, e, o)
@@ -655,14 +704,16 @@ func renameHeading(body, from, to string) (string, bool) {
 // loads — for applyEpicFields to apply.
 type epicFieldRefs struct {
 	successor string      // the resolved --successor ("" when not passed)
-	epics     []core.Epic // the loaded set, only when --successor was passed
+	epics     []core.Epic // the loaded set, only when --successor or a dep flag was passed
 	universe  []string    // the repo universe, only when a repo flag was passed
 	addRepos  []string    // the resolved --add-repo
+	addDeps   []string    // the resolved --add-dep
+	rmDeps    []string    // the resolved --rm-dep
 }
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, standing,
-// pinned, successor, meta, labels and repos, judged on the box alone (plus the
-// refs the caller resolved). The anchor is applyEpicAnchor's — it writes the
+// pinned, successor, the dep removals, meta, labels and repos, judged on the
+// box alone (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it writes the
 // followers' index too.
 func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if o.Title != nil {
@@ -683,6 +734,23 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	}
 	if o.Pinned != nil {
 		e.Pinned = *o.Pinned
+	}
+	// The dep removals land before the successor is judged, on the set as
+	// this write has left the box so far: `--rm-dep X --successor X` is one
+	// coherent write. The additions are the caller's, after the splice
+	// (addEpicDeps), which makes `--successor X --add-dep X` one refusal.
+	if len(refs.rmDeps) > 0 {
+		me := findEpic(refs.epics, e.ID)
+		kept := make([]string, 0, len(e.Deps))
+		for _, d := range e.Deps {
+			if !slices.Contains(refs.rmDeps, d) {
+				kept = append(kept, d)
+			}
+		}
+		e.Deps = kept
+		if me != nil {
+			me.Deps = slices.Clone(kept)
+		}
 	}
 	if o.ClearSuccessor {
 		e.Successor = ""
@@ -730,6 +798,60 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	return nil
 }
 
+// resolveEpicDepArgs resolves a write's --add-dep/--rm-dep against the loaded
+// set. A removal that exactly matches a stored edge is taken VERBATIM before
+// ref resolution runs: dropping a dangling edge (epic-dep-missing's fix) must
+// not require the dep to still exist.
+func (a *App) resolveEpicDepArgs(e *core.Epic, o EpicSetOpts, epics []core.Epic) (add, rm []string, err error) {
+	for _, r := range o.RmDeps {
+		dep := r
+		if !slices.Contains(e.Deps, dep) {
+			if dep, err = a.resolveEpicIn(r, epics); err != nil {
+				return nil, nil, err
+			}
+		}
+		rm = append(rm, dep)
+	}
+	for _, r := range o.AddDeps {
+		dep, err := a.resolveEpicIn(r, epics)
+		if err != nil {
+			return nil, nil, err
+		}
+		add = append(add, dep)
+	}
+	return add, rm, nil
+}
+
+// addEpicDeps makes e wait on each of deps (resolved ids), judged against the
+// loaded set: a dep must not be the box itself, must not close a cycle, and
+// must not be the box declared to open after this one. A CLOSED dep is legal —
+// it is simply a satisfied one (filing "this box waited on that finished work"
+// is a legitimate record). One already held is a no-op.
+func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
+	for _, dep := range deps {
+		if dep == e.ID {
+			return core.Validationf(e.ID, "an epic cannot depend on itself")
+		}
+		if core.EpicDependsOn(epics, dep, e.ID) {
+			return core.Validationf(e.ID, "adding dep %q would create a cycle (%s already waits on %s)", dep, dep, e.ID)
+		}
+		// The successor side of the same contradiction checkSuccessor refuses:
+		// a box cannot wait on the box declared to open after it.
+		if core.EpicSuccessorReaches(epics, e.ID, dep) {
+			return core.Validationf(e.ID, "epic %s is declared to open after %s (`furrow epic show %s`) — a box cannot wait on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, e.ID, e.ID, e.ID)
+		}
+		// And through any chain of waits, which is what lint's
+		// epic-successor-dep reads: the dep itself waits on the successor.
+		if s := e.Successor; s != "" && core.EpicDependsOn(epics, dep, s) {
+			return core.Validationf(e.ID, "epic %s waits on %s, the box declared to open after %s (`furrow epic show %s`) — a box cannot wait, through any chain, on its own successor; clear the declaration (`furrow epic set %s --clear-successor`) or name another dep", dep, s, e.ID, e.ID, e.ID)
+		}
+		if !slices.Contains(e.Deps, dep) {
+			e.Deps = append(e.Deps, dep)
+		}
+	}
+	return nil
+}
+
 // applyEpicAnchor is the anchor half of EpicSet's mutate: sets or clears the
 // box's day on e and returns the plan the followers' index write will apply
 // (nil when the write touches neither flag). idx is loaded only then.
@@ -771,7 +893,7 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 		return core.Validationf(e.ID, "declaring %s as the successor would close a loop: its own chain already leads back to %s", successor, e.ID)
 	}
 	if core.EpicDependsOn(epics, e.ID, successor) {
-		return core.Validationf(e.ID, "epic %s waits on %s (`furrow epic dep %s --list`) — a box cannot open after one that opens after it; drop the dep or name another successor", e.ID, successor, e.ID)
+		return core.Validationf(e.ID, "epic %s waits on %s (`furrow epic show %s`) — a box cannot open after one that opens after it; drop the dep that leads there (`%s`) or name another successor", e.ID, successor, e.ID, core.EpicRmDepsRemedy(epics, e.ID, successor))
 	}
 	return nil
 }

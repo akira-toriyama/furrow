@@ -25,7 +25,7 @@ func TestWriteNamesTheLintErrorItCreates(t *testing.T) {
 	}
 
 	edge := addTask(t, "edge", "--lane", "ready")
-	if _, se, _ = runSplit(t, "dep", edge, blocker); !strings.Contains(se, "raised lint error ready-blocked on "+edge) {
+	if _, se, _ = runSplit(t, "set", edge, "--add-dep", blocker); !strings.Contains(se, "raised lint error ready-blocked on "+edge) {
 		t.Errorf("a dep edge onto a ready task must name the error it creates:\n%s", se)
 	}
 

@@ -54,7 +54,7 @@ func ReadyBlockedProblems(idx *Index, nextLanes, terminal, doneIDs map[string]bo
 		case len(parked) > 0:
 			all := append(append([]string(nil), open...), parked...)
 			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(
-				"task is in actionable lane %q but dep(s) %s are not done — and a PARKED dep never completes on its own: unpark it, drop the edge (`furrow dep %s <dep> --rm`), or park this task too",
+				"task is in actionable lane %q but dep(s) %s are not done — and a PARKED dep never completes on its own: unpark it, drop the edge (`furrow set %s --rm-dep <dep>`), or park this task too",
 				t.Lane, strings.Join(all, ", "), t.ID)})
 		case len(open) > 0:
 			out = append(out, Problem{SevError, "ready-blocked", t.ID, fmt.Sprintf(

@@ -207,7 +207,7 @@ func TestDueInversionProblems(t *testing.T) {
 	if p.ID != "t-inv01" || p.Code != "due-inversion" || p.Severity != SevWarn {
 		t.Errorf("problem = %+v, want a due-inversion warn on t-inv01", p)
 	}
-	for _, want := range []string{"due 2026-03-10 12:00 +09:00", "t-late1 (due 2026-03-15 12:00 +09:00)", "t-late2 (due 2026-03-20 12:00 +09:00)", "`furrow set t-inv01 --due <date>`", "`furrow dep t-inv01 t-late1 t-late2 --rm`"} {
+	for _, want := range []string{"due 2026-03-10 12:00 +09:00", "t-late1 (due 2026-03-15 12:00 +09:00)", "t-late2 (due 2026-03-20 12:00 +09:00)", "`furrow set t-inv01 --due <date>`", "`furrow set t-inv01 --rm-dep t-late1,t-late2`"} {
 		if !strings.Contains(p.Msg, want) {
 			t.Errorf("message %q lacks %q", p.Msg, want)
 		}
@@ -236,7 +236,7 @@ func TestDueInversionRemedyNamesTheDep(t *testing.T) {
 	for _, p := range ps {
 		if p.Code == "due-inversion" && p.ID == "t-top" {
 			found = true
-			if !strings.Contains(p.Msg, "furrow dep t-top t-dep --rm") || strings.Contains(p.Msg, "<dep>") {
+			if !strings.Contains(p.Msg, "furrow set t-top --rm-dep t-dep") || strings.Contains(p.Msg, "<dep>") {
 				t.Errorf("remedy = %s", p.Msg)
 			}
 		}

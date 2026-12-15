@@ -69,9 +69,13 @@ func TestEpicRemoveDeps(t *testing.T) {
 	if _, _, err := a.EpicAddDeps(second, []string{first}); err != nil {
 		t.Fatal(err)
 	}
-	// Removing a non-dep is an error naming it, never a silent no-op.
-	if _, _, err := a.EpicRemoveDeps(first, []string{second}); err == nil {
-		t.Error("removing an absent dep must fail")
+	// Removing a box this one does not wait on is a no-op, the rule of every
+	// list (t-h47w); a reference that names no box is still refused.
+	if _, after, err := a.EpicRemoveDeps(first, []string{second}); err != nil || len(after.Deps) != 0 {
+		t.Errorf("removing a dep not held should be a no-op, got %v", err)
+	}
+	if _, _, err := a.EpicRemoveDeps(first, []string{"e-nope"}); core.ExitCode(err) != 2 {
+		t.Errorf("a removal that names no box must be exit 2, got %v", err)
 	}
 	if _, after, err := a.EpicRemoveDeps(second, []string{first}); err != nil {
 		t.Fatalf("remove: %v", err)
@@ -108,7 +112,7 @@ func TestEpicRemoveDepsAcceptsDanglingLiteral(t *testing.T) {
 	}
 }
 
-func TestEpicDepList(t *testing.T) {
+func TestEpicShowResolvesDepsBothDirections(t *testing.T) {
 	a := newApp()
 	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
 	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/r"}})
@@ -120,14 +124,17 @@ func TestEpicDepList(t *testing.T) {
 	}
 	mustEpicDone(t, a, moving)
 
-	res, err := a.EpicDepList(furniture)
+	res, err := a.EpicShow(furniture)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.DependsOn) != 1 || res.DependsOn[0].ID != moving || res.DependsOn[0].State != "closed" {
-		t.Errorf("depends_on must resolve the closed dep: %+v", res.DependsOn)
+	if len(res.Deps) != 1 || res.Deps[0].ID != moving || res.Deps[0].State != "closed" {
+		t.Errorf("deps must resolve the closed dep: %+v", res.Deps)
 	}
-	rev, err := a.EpicDepList(moving)
+	if res.Blocks == nil || len(res.Blocks) != 0 {
+		t.Errorf("a box nothing waits on has blocks [], got %+v", res.Blocks)
+	}
+	rev, err := a.EpicShow(moving)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +143,9 @@ func TestEpicDepList(t *testing.T) {
 	}
 	if rev.Blocks[0].ID > rev.Blocks[1].ID {
 		t.Errorf("blocks must be sorted: %+v", rev.Blocks)
+	}
+	if rev.Blocks[0].State != "open" || rev.Blocks[0].Title == "" {
+		t.Errorf("a blocks edge resolves to id+title+state: %+v", rev.Blocks[0])
 	}
 }
 

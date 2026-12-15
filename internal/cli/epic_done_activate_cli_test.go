@@ -188,7 +188,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	planned := addEpic(t, "planned", "-r", "me/r1")
 	other := addEpic(t, "other", "-r", "me/r9")
 	mustRun(t, "epic", "set", from, "--successor", planned)
-	mustRun(t, "epic", "dep", to, other)
+	mustRun(t, "epic", "set", to, "--add-dep", other)
 	member := addTask(t, "member", "-e", from)
 	mustRun(t, "epic", "activate", from)
 

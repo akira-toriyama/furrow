@@ -7,7 +7,7 @@ import (
 
 // The epic dep graph (v7): pure helpers over an epic set's Deps edges. They
 // mirror the task graph's split of duties — a cheap transitive walk for the
-// WRITE path (EpicDependsOn, what EpicAddDeps refuses a cycle with) and the
+// WRITE path (EpicDependsOn, what `epic set --add-dep` refuses a cycle with) and the
 // SCC-based lint backstop for what git merges let through (epicDepProblems).
 
 // EpicDependsOn reports whether epic `from` transitively waits on epic `to`
@@ -40,6 +40,34 @@ func EpicDependsOn(epics []Epic, from, to string) bool {
 	return walk(from)
 }
 
+// EpicDepsReaching names the DIRECT deps of epic id through which it waits on
+// `to` — `to` itself when the edge is direct, else each dep that transitively
+// waits on it. They are the edges a remedy has to name: dropping `to` from a
+// box that only reaches it through another changes nothing.
+func EpicDepsReaching(epics []Epic, id, to string) []string {
+	e := EpicsByID(epics)[id]
+	if e == nil {
+		return nil
+	}
+	var out []string
+	for _, d := range e.Deps {
+		if d == to || EpicDependsOn(epics, d, to) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// EpicRmDepsRemedy is the command that drops those edges, as a remedy prints
+// it: `furrow epic set <id> --rm-dep <a> --rm-dep <b>`.
+func EpicRmDepsRemedy(epics []Epic, id, to string) string {
+	cmd := "furrow epic set " + id
+	for _, d := range EpicDepsReaching(epics, id, to) {
+		cmd += " --rm-dep " + d
+	}
+	return cmd
+}
+
 // epicDepProblems runs the consistency rules over the epic dep graph alone.
 // Called from EpicProblems so every lint caller gets them for free.
 //
@@ -47,7 +75,7 @@ func EpicDependsOn(epics []Epic, from, to string) bool {
 //     dep-missing. An epic id is never reused, so a dangling edge is a typo or
 //     a half-merged hand edit, not history.
 //   - epic-dep-cycle   (error) boxes waiting on each other. Prevented at
-//     mutation time (EpicAddDeps refuses the closing edge), so like dep-cycle
+//     mutation time (`epic set --add-dep` refuses the closing edge), so like dep-cycle
 //     this is the git-merge backstop; a cycle makes epic-dep-done unreachable
 //     for every box in it — silent starvation, hence an error.
 //   - epic-dep-open    (warn)  an ACTIVE epic still waiting on an open box.
@@ -87,7 +115,7 @@ func epicDepProblems(epics []Epic) []Problem {
 		}
 		if len(open) > 0 {
 			out = append(out, Problem{SevWarn, "epic-dep-open", e.ID, fmt.Sprintf(
-				"active but still waiting on open epic(s) %s — close or detach them (`furrow epic dep %s <dep-id> --rm`), or carry on knowingly",
+				"active but still waiting on open epic(s) %s — close or detach them (`furrow epic set %s --rm-dep <dep-id>`), or carry on knowingly",
 				strings.Join(open, ", "), e.ID)})
 		}
 	}

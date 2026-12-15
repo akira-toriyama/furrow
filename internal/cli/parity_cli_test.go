@@ -20,7 +20,7 @@ func TestEpicShowJSONCarriesResolvedDeps(t *testing.T) {
 	initStore(t)
 	gate := addEpic(t, "gate", "-r", "o/r")
 	box := addEpic(t, "box", "-r", "o/r")
-	mustRun(t, "epic", "dep", box, gate)
+	mustRun(t, "epic", "set", box, "--add-dep", gate)
 	for _, args := range [][]string{{"--json", "epic", "show", box}, {"--json", "epic", "show", box, "--no-body"}, {"--json", "show", box}, {"--json", "show", box, "--no-body"}} {
 		out := mustRun(t, args...)
 		var v struct {

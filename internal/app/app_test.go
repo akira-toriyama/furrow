@@ -321,9 +321,11 @@ func TestAddDepAndRemoveDep(t *testing.T) {
 	if len(rt.Deps) != 0 {
 		t.Errorf("dep should be removed, got %v", rt.Deps)
 	}
-	// Removing a non-existent dep is a validation error (not a silent no-op).
-	if _, err := a.RemoveDep(tb.ID, ta.ID); core.ExitCode(err) != int(core.CodeValidation) {
-		t.Errorf("removing a non-dependency should be a validation error, got %v", err)
+	// Removing a dep the task does not hold is a no-op, the rule of every
+	// list `set` edits (t-h47w: `dep --rm` refused it while `label --rm` did
+	// not). TestRemovingADepNotHeldIsANoOp holds the stamp.
+	if again, err := a.RemoveDep(tb.ID, ta.ID); err != nil || len(again.Deps) != 0 {
+		t.Errorf("removing a dep not held should be a no-op, got %v", err)
 	}
 	if _, err := a.AddDep("t-9999", ta.ID); core.ExitCode(err) != int(core.CodeNotFound) {
 		t.Errorf("AddDep on unknown id should be NotFound, got %v", err)

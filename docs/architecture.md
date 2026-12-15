@@ -427,7 +427,7 @@ command notes (the README table is generated from this tree), never a copy here:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
 `board`, `boards`, `doctor`, `edit`, `note`, `attach`, `done`, `move`, `set`,
-`check`, `dep`, `epic`,
+`check`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
 (the hidden `commands` is the README table generator's own).
 

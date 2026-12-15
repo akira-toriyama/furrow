@@ -54,7 +54,7 @@ func newArchiveCmd() *cobra.Command {
 			"or go with it. Naming such a task by id is refused (exit 2, kind\n" +
 			"`referenced`, the edges in details.references.deps) and nothing moves:\n" +
 			"name the dependents in the same call once they are done, or drop the edge\n" +
-			"with `furrow dep <dependent> <id> --rm`. Either store refusing its write —\n" +
+			"with `furrow set <dependent> --rm-dep <id>`. Either store refusing its write —\n" +
 			"an older layout (kind schema-upgrade-required) or a duplicate id\n" +
 			"(validation) — refuses the whole call before anything moves, and so does\n" +
 			"an id archive/ already holds as a DIFFERENT task (validation: give one of\n" +

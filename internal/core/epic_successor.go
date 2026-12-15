@@ -42,7 +42,7 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 //     re-point or clear it while it can still be judged.
 //   - epic-successor-dep     (error) an OPEN box that waits (epic dep, through
 //     any chain) on the box it declares to open after it — the contradiction
-//     both write paths refuse (`epic set --successor`, `epic dep`), landed by
+//     both flags refuse (`epic set --successor`, `--add-dep`), landed by
 //     a merge of two consistent halves.
 //   - epic-successor-standing (warn) an OPEN standing box carrying a
 //     declaration: it never closes, so the plan never fires, and `epic set`
@@ -72,7 +72,7 @@ func epicSuccessorProblems(epics []Epic) []Problem {
 		}
 		if EpicDependsOn(epics, e.ID, e.Successor) {
 			out = append(out, Problem{SevError, "epic-successor-dep", e.ID, fmt.Sprintf(
-				"waits on %s and declares it as the successor — a box cannot open after one that opens after it; drop the dep (`furrow epic dep %s %s --rm`) or the declaration (`furrow epic set %s --clear-successor`)", e.Successor, e.ID, e.Successor, e.ID)})
+				"waits on %s and declares it as the successor — a box cannot open after one that opens after it; drop the dep that leads there (`%s`) or the declaration (`furrow epic set %s --clear-successor`)", e.Successor, EpicRmDepsRemedy(epics, e.ID, e.Successor), e.ID)})
 		}
 		if e.Standing {
 			out = append(out, Problem{SevWarn, "epic-successor-standing", e.ID, fmt.Sprintf(

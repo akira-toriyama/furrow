@@ -86,7 +86,7 @@ func TestAutoCommit_TidyApplyCommits(t *testing.T) {
 	gitAt, commitCount := autoCommitBoard(t)
 	dep := addTask(t, "prerequisite")
 	id := addTask(t, "dependent")
-	mustRun(t, "dep", id, dep)
+	mustRun(t, "set", id, "--add-dep", dep)
 	mustRun(t, "done", dep)
 	before := commitCount()
 	if out, code := run(t, "tidy", "--done-deps", "--yes"); code != 0 {
