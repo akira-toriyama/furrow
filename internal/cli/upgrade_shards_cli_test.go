@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -290,6 +291,154 @@ func TestUpgradeRefusesATornShardAndNamesIt(t *testing.T) {
 			if b, _ := os.ReadFile(meta); string(b) != string(behind) {
 				t.Errorf("%s: the refusal still raised %s:\n%s", tc.file, meta, b)
 			}
+		}
+	}
+}
+
+// A v12-shaped shard on a board that declares v13, through the commands a
+// session meets it with. `upgrade` used to print "already schema v13 —
+// nothing to do", `lint` exited 0 and sent the reader to `tidy
+// --unknown-keys`, and that deleted the task's lane. Now the preview lists
+// the store in the report's one shape (no key added: the store's from_schema
+// equals its to_schema), says this is no flag day, and --yes converts the
+// shard; until then lint fails with shard-outdated and tidy refuses the sweep,
+// each naming `furrow upgrade --yes`.
+func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
+	initStore(t)
+	root := os.Getenv(app.EnvDir)
+	addTask(t, "made after the upgrade")
+	late := addTask(t, "made on a clone before it pulled the upgrade", "--lane", "ready")
+	shard := filepath.Join(root, "tasks", late+".json")
+	b, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v12 := strings.Replace(string(b), `"lane": "ready"`, `"status": "ready"`, 1)
+	if v12 == string(b) {
+		t.Fatalf("the shard has no lane to respell:\n%s", b)
+	}
+	if err := os.WriteFile(shard, []byte(v12), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plantReviewed(t, shard, `"2026-07-16T03:04:05Z"`)
+	planted, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys := func(m map[string]any) string {
+		ks := make([]string, 0, len(m))
+		for k := range m {
+			ks = append(ks, k)
+		}
+		slices.Sort(ks)
+		return strings.Join(ks, ",")
+	}
+	report := func(label string, args ...string) map[string]any {
+		t.Helper()
+		var rep map[string]any
+		if err := json.Unmarshal([]byte(mustRun(t, args...)), &rep); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(rep); got != "applied,from_schema,pending,stores,to_schema" {
+			t.Errorf("%s: report keys = %s", label, got)
+		}
+		return rep
+	}
+	preview := report("preview", "--json", "upgrade")
+	stores, _ := preview["stores"].([]any)
+	if preview["pending"] != true || preview["applied"] != false || len(stores) != 1 {
+		t.Fatalf("preview = %v, want the one store pending", preview)
+	}
+	store, _ := stores[0].(map[string]any)
+	dropped, _ := store["dropped"].(map[string]any)
+	if keys(store) != "dropped,epics_rewritten,from_schema,path,tasks_rewritten,to_schema" || keys(dropped) != "repo_shards,reviewed" {
+		t.Errorf("store keys = %s, dropped keys = %s", keys(store), keys(dropped))
+	}
+	at := float64(core.SchemaVersion)
+	if store["from_schema"] != at || store["to_schema"] != at || store["tasks_rewritten"] != float64(1) || dropped["reviewed"] != float64(1) {
+		t.Errorf("store = %v, want v%d -> v%d, one task, one stamp", store, core.SchemaVersion, core.SchemaVersion)
+	}
+	if b, _ := os.ReadFile(shard); string(b) != string(planted) {
+		t.Errorf("the preview rewrote the shard:\n%s", b)
+	}
+
+	human := mustRun(t, "upgrade")
+	for _, want := range []string{"schema: v13 already, with shards left in the older shape (1 task shard(s) re-serialized)",
+		"a task's `status` becomes `lane`", "this is no flag day", "`furrow lint --code shard-outdated`", "re-run with --yes"} {
+		if !strings.Contains(human, want) {
+			t.Errorf("the preview lacks %q:\n%s", want, human)
+		}
+	}
+	if strings.Contains(human, "FLAG DAY") || strings.Contains(human, "nothing to do") {
+		t.Errorf("the board declares the layout already: no flag-day checklist, and not a no-op:\n%s", human)
+	}
+
+	fe, out := runErr(t, "lint")
+	if fe == nil || fe.Kind != core.KindLintErrors || !strings.Contains(out, "shard-outdated") || !strings.Contains(out, "`furrow upgrade --yes`") {
+		t.Errorf("lint = %+v, want lint-errors naming shard-outdated and `furrow upgrade --yes`:\n%s", fe, out)
+	}
+	if strings.Contains(out, "furrow tidy --unknown-keys") {
+		t.Errorf("lint still sends the v12 keys to the prune:\n%s", out)
+	}
+	for _, args := range [][]string{{"tidy"}, {"tidy", "--unknown-keys", "--yes"}} {
+		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || !strings.Contains(fe.Msg, "`furrow upgrade --yes`") {
+			t.Errorf("%v = %+v, want schema-upgrade-required naming `furrow upgrade --yes`", args, fe)
+		}
+	}
+	if b, _ := os.ReadFile(shard); string(b) != string(planted) {
+		t.Errorf("a refused tidy rewrote the shard:\n%s", b)
+	}
+
+	applied := report("apply", "--json", "upgrade", "--yes")
+	if applied["pending"] != false || applied["applied"] != true {
+		t.Errorf("apply = %v", applied)
+	}
+	if b, _ := os.ReadFile(shard); !strings.Contains(string(b), `"lane": "ready"`) || strings.Contains(string(b), `"status"`) || strings.Contains(string(b), `"reviewed"`) {
+		t.Errorf("the shard after --yes:\n%s", b)
+	}
+	if out := mustRun(t, "ls", "--lane", "ready"); !strings.Contains(out, late) {
+		t.Errorf("the task is not in its lane after the upgrade:\n%s", out)
+	}
+	if out, code := run(t, "lint", "--code", "shard-outdated"); code != 0 {
+		t.Errorf("lint after the upgrade: exit %d:\n%s", code, out)
+	}
+	if out := mustRun(t, "upgrade", "--yes"); !strings.Contains(out, "nothing to do") {
+		t.Errorf("a second --yes must be the no-op:\n%s", out)
+	}
+	again := report("no-op", "--json", "upgrade")
+	if s, _ := again["stores"].([]any); again["pending"] != false || again["applied"] != false || len(s) != 0 {
+		t.Errorf("no-op = %v", again)
+	}
+}
+
+// What the conversion does to a shard, and what a clone holding unpushed work
+// has to do after the flag day, were in neither the help nor the preview: the
+// two renames that rewrite every task went unnamed, and the help's advice
+// (sync, the upgrade arrives) was the order that published v12 shards.
+func TestUpgradeSaysWhatTheConversionChanges(t *testing.T) {
+	initStore(t)
+	root := os.Getenv(app.EnvDir)
+	addTask(t, "a task")
+	behind := []byte("{\n  \"schema_version\": " + strconv.Itoa(core.UpgradeFloor) + "\n}\n")
+	if err := os.WriteFile(filepath.Join(root, "meta.json"), behind, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	preview := mustRun(t, "upgrade")
+	for _, want := range []string{"a task's `status` becomes `lane` and its `anchor` becomes `follows`",
+		"`reviewed` and the shard's `body` path go; the repos/ shards are removed",
+		"FLAG DAY", "on every other clone that holds unpushed board work", "`furrow upgrade --yes` before its next `furrow sync`"} {
+		if !strings.Contains(preview, want) {
+			t.Errorf("the preview lacks %q:\n%s", want, preview)
+		}
+	}
+	help := mustRun(t, "upgrade", "--help")
+	for _, want := range []string{"a task's `status`\nbecomes `lane` and its `anchor` becomes `follows`",
+		"a clone that still holds unpushed board\nwork runs `furrow upgrade --yes` itself before its next `furrow sync`",
+		"still checked for shards left\nin the older shape", "an upgrade killed part-way\n(run `furrow upgrade --yes` again to finish it)",
+		"shard-outdated", "preview and --yes alike (worktree-copy, exit 2)"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("upgrade --help lacks %q:\n%s", want, help)
 		}
 	}
 }

@@ -298,3 +298,42 @@ func TestWorktreeCopy_GitFileWithoutCommondirIsNotACopy(t *testing.T) {
 		t.Errorf("worktreeCopyOf = %q, want none", b)
 	}
 }
+
+// `upgrade --yes` in a copy raised the version through a store that refuses
+// every write, so the run "stopped part-way" and the error told the user to
+// restore from git a board nothing had touched; the preview listed the stores
+// as if --yes would work. Both are the plain refusal now, before anything is
+// tried. A copy with nothing to convert is a no-op, as on any current board.
+func TestWorktreeCopy_UpgradeIsRefusedBeforeItStarts(t *testing.T) {
+	_, board, wt, _ := copyLayout(t)
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", filepath.Dir(filepath.Dir(board))))
+
+	a, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, apply := range []bool{false, true} {
+		rep, err := a.Upgrade(apply)
+		if err != nil || rep.Pending || rep.Applied || len(rep.Stores) != 0 {
+			t.Errorf("Upgrade(%v) in a current copy = %+v (%v), want a clean no-op", apply, rep, err)
+		}
+	}
+
+	meta := filepath.Join(a.Dir, "meta.json")
+	if err := os.WriteFile(meta, floorMeta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, apply := range []bool{false, true} {
+		rep, err := a.Upgrade(apply)
+		if rep != nil {
+			t.Errorf("Upgrade(%v) in a copy returned a report: %+v", apply, rep)
+		}
+		wantCopyRefusal(t, "upgrade", err, board)
+		if msg := err.Error(); !strings.HasPrefix(msg, "upgrade refused: ") || strings.Contains(msg, "part-way") || strings.Contains(msg, "restore") {
+			t.Errorf("Upgrade(%v): want the plain refusal, got %q", apply, msg)
+		}
+	}
+	if got, err := os.ReadFile(meta); err != nil || string(got) != string(floorMeta) {
+		t.Errorf("meta.json = %q (%v), want it as it was", got, err)
+	}
+}

@@ -12,10 +12,13 @@ import (
 // old layout, where the next `furrow archive` would meet its own write gate and
 // fail on a store nobody remembers exists.
 type UpgradeStore struct {
-	Path  string `json:"path"`            // absolute store path
-	From  int    `json:"from_schema"`     // the layout it declares now (0 = unstamped)
-	To    int    `json:"to_schema"`       // the layout it will declare after
-	Tasks int    `json:"tasks_rewritten"` // task shards after the conversion (what Save re-serializes)
+	Path string `json:"path"`        // absolute store path
+	From int    `json:"from_schema"` // the layout it declares now (0 = unstamped)
+	To   int    `json:"to_schema"`   // the layout it will declare after
+	// Tasks counts the task shards the conversion rewrites: every one in a
+	// store below this layout, and in a store that already declares it (From
+	// == To) the ones left in the older shape.
+	Tasks int `json:"tasks_rewritten"`
 	// EpicsRewritten counts the epics/ shards the upgrade writes — the ones a
 	// conversion step changed (on a v12 board that is every epic: each one
 	// loses its `body` path) and the ones whose bytes were not the current
@@ -45,11 +48,13 @@ type UpgradeDropped struct {
 // date and this run left it so (the default preview); Applied says --yes
 // converted it, so a machine can tell "nothing to do" (both false) from "I
 // would do this" (pending:true) and "done" (applied:true) without parsing
-// prose.
+// prose. A store is out of date when it declares an older layout, and also
+// when it declares this one and still holds shards in the older shape: that
+// store is listed with From == To, and Pending / Applied mean the same.
 type UpgradeReport struct {
 	From    int            `json:"from_schema"` // the oldest store's current layout
 	To      int            `json:"to_schema"`   // core.SchemaVersion
-	Pending bool           `json:"pending"`     // a store is behind and this run did not convert it
+	Pending bool           `json:"pending"`     // a store is out of date and this run did not convert it
 	Applied bool           `json:"applied"`     // --yes was passed and the write happened
 	Stores  []UpgradeStore `json:"stores"`
 }
@@ -59,6 +64,8 @@ type UpgradeReport struct {
 type pendingUpgrade struct {
 	sv  storeVersion
 	idx *core.Index
+	// tasks is how many task shards the conversion rewrites.
+	tasks int
 	// epics are the epics a convertEpicsV13 step changed, as they will be
 	// saved.
 	epics []core.Epic
@@ -112,8 +119,17 @@ func (p pendingUpgrade) epicsRewritten() int {
 // then write them. A write that fails part-way puts that store's version
 // back (upgradeStopped), so the next run converts what this one did not reach.
 //
-// A board that is already current is a clean no-op (Pending:false, zero bytes
-// written, exit 0), so this is safe to run at any time.
+// Outdated is asked of the SHARDS as well as of meta.json. A store that
+// already declares this layout can still hold shards in the older shape: the
+// version is raised before the shards are written, so a run killed outright
+// leaves them, and git brings them in afterwards (a clone's unpushed write
+// from before the flag day, a branch cut before it). Such a store is loaded
+// like an older one and only its older-shaped records are converted (leftover),
+// through the same steps — each is a no-op on a record already converted — so
+// the run after a kill ends where an uninterrupted one does.
+//
+// A board that is current in both senses is a clean no-op (Pending:false, zero
+// bytes written, exit 0), so this is safe to run at any time.
 func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	if a.Dir == "" {
 		return nil, core.Internalf("", "upgrade requires a file-backed store")
@@ -168,23 +184,36 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	// Load and convert every outdated store. Nothing is written.
 	var pend []pendingUpgrade
 	for _, t := range stores {
-		if t.Version == core.SchemaVersion {
-			continue
-		}
+		// leftover: the store declares this layout, so only a record still in
+		// the older shape is converted, and with none of them the store is
+		// current and is not listed.
+		leftover := t.Version == core.SchemaVersion
 		view := t.Store.ForUpgrade()
 		idx, err := view.Load()
 		if err != nil {
 			return nil, err
 		}
+		tasks := len(idx.Tasks)
+		if leftover {
+			tasks = 0
+			for i := range idx.Tasks {
+				if len(idx.Tasks[i].V12Keys()) > 0 {
+					tasks++
+				}
+			}
+		}
 		dropped := UpgradeDropped{Reviewed: convertV13(idx)}
 		// Save's own refusal, asked here: it would otherwise come after this
-		// store's version is raised, and a re-run skips a store that is.
-		if err := core.CheckUniqueIDs(idx); err != nil {
+		// store's version is raised. A store that takes no Save (writeUpgrade)
+		// is not asked: a duplicate id there is lint's to report.
+		if err := core.CheckUniqueIDs(idx); err != nil && (!leftover || tasks > 0) {
 			return nil, a.inStore(t, err)
 		}
-		staleEpics, err := t.Store.StaleEpicShards()
-		if err != nil {
-			return nil, a.inStore(t, err)
+		var staleEpics []string
+		if !leftover {
+			if staleEpics, err = t.Store.StaleEpicShards(); err != nil {
+				return nil, a.inStore(t, err)
+			}
 		}
 		retired, err := t.Store.RetiredShards()
 		if err != nil {
@@ -193,12 +222,25 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		dropped.Repos = len(retired)
 		// After the listing: it names a shard that does not parse by its
 		// path, which this load would not.
-		epics, reviewed, err := convertEpicsV13(view)
+		epics, reviewed, err := convertEpicsV13(view, leftover)
 		if err != nil {
 			return nil, a.inStore(t, err)
 		}
 		dropped.Reviewed += reviewed
-		pend = append(pend, pendingUpgrade{sv: t, idx: idx, epics: epics, staleEpics: staleEpics, dropped: dropped})
+		if leftover && tasks == 0 && len(epics) == 0 && len(retired) == 0 {
+			continue
+		}
+		pend = append(pend, pendingUpgrade{sv: t, idx: idx, tasks: tasks, epics: epics, staleEpics: staleEpics, dropped: dropped})
+	}
+
+	// A worktree copy takes no upgrade, and its preview says so too: listing
+	// the stores there promised a --yes the store then refused, after the
+	// run had started. With nothing to convert the copy is a no-op like any
+	// current board.
+	if len(pend) > 0 {
+		if err := a.refuseInCopy("upgrade"); err != nil {
+			return nil, err
+		}
 	}
 
 	// Write each store.
@@ -206,7 +248,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	for _, p := range pend {
 		st := UpgradeStore{
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
-			Tasks:          len(p.idx.Tasks),
+			Tasks:          p.tasks,
 			EpicsRewritten: p.epicsRewritten(), Dropped: p.dropped,
 		}
 		rep.Stores = append(rep.Stores, st)
@@ -232,8 +274,13 @@ func writeUpgrade(p pendingUpgrade) error {
 	if err := s.SetBoardVersion(core.SchemaVersion); err != nil {
 		return err
 	}
-	if err := s.Save(p.idx); err != nil {
-		return err
+	// A store that already declared this layout and has no task to convert
+	// takes no Save: it would respell shards the conversion has nothing to do
+	// with.
+	if p.sv.Version != core.SchemaVersion || p.tasks > 0 {
+		if err := s.Save(p.idx); err != nil {
+			return err
+		}
 	}
 	for i := range p.epics {
 		if err := s.SaveEpic(&p.epics[i]); err != nil {
@@ -257,13 +304,22 @@ func writeUpgrade(p pendingUpgrade) error {
 // until the upgrade is run again, and that run converts the rest: each step
 // is a no-op on a shard the failed run already wrote.
 //
-// A run killed outright leaves the version raised; `git checkout` on the
-// board is the way back from that, as the flag-day docs say.
+// A run killed outright cannot put anything back and leaves the version
+// raised; the next run finds the shards it did not reach by their shape
+// (Upgrade's leftover stores). A store that declared this layout before the
+// run has no version to put back either.
 func upgradeStopped(p pendingUpgrade, err error) error {
 	if p.sv.Version == 0 {
 		// A store the upgrade only stamps (no shard to convert): nothing to
 		// put back.
 		return err
+	}
+	if p.sv.Version == core.SchemaVersion {
+		prefix := fmt.Sprintf("upgrade stopped part-way in %s — run `furrow upgrade --yes` again to convert the rest: ", p.sv.Path)
+		if ce := core.AsError(err); ce != nil {
+			return ce.WithPrefixf("%s", prefix)
+		}
+		return core.Internalf("", "%s%v", prefix, err)
 	}
 	prefix := fmt.Sprintf("upgrade stopped part-way, and %s declares v%d again — run `furrow upgrade --yes` again to convert the rest: ", p.sv.Path, p.sv.Version)
 	if back := p.sv.Store.SetBoardVersion(p.sv.Version); back != nil {
@@ -321,12 +377,19 @@ func convertV13(idx *core.Index) (reviewed int) {
 // there and cannot be read refuses the upgrade before anything is written:
 // converting past it would drop that epic's record for good, and nothing
 // reads the body again afterwards.
-func convertEpicsV13(view core.Store) (changed []core.Epic, reviewed int, err error) {
+//
+// leftover is a store that already declares v13: there the step runs only on
+// an epic still carrying a v12 key. One without is a v13 epic, and a line in
+// its body that reads like an activation is prose, not a record to carry in.
+func convertEpicsV13(view core.Store, leftover bool) (changed []core.Epic, reviewed int, err error) {
 	epics, err := view.LoadEpics()
 	if err != nil {
 		return nil, 0, err
 	}
 	for i := range epics {
+		if leftover && len(epics[i].V12Keys()) == 0 {
+			continue
+		}
 		body, err := view.LoadBody(epics[i].ID)
 		if err != nil {
 			return nil, 0, err

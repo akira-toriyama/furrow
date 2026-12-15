@@ -35,7 +35,11 @@ func newTidyCmd() *cobra.Command {
 			"                  hand-editing a machine-written shard, which the store\n" +
 			"                  contract forbids. Accepting it accepts that a key a NEWER\n" +
 			"                  furrow wrote is dropped with the junk — the preview names\n" +
-			"                  every key first.\n\n" +
+			"                  every key first. A shard still in an older layout's shape\n" +
+			"                  (lint's shard-outdated) holds that layout's keys, not\n" +
+			"                  unknown ones: while the board has one, this class is\n" +
+			"                  refused, preview and --yes alike (schema-upgrade-required,\n" +
+			"                  exit 2) — run `furrow upgrade --yes` first.\n\n" +
 			"With no selector it previews BOTH classes; --yes requires naming what to\n" +
 			"apply. The apply never advances `updated` (a prune is bookkeeping, not\n" +
 			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +

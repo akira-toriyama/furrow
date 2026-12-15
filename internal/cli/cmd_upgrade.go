@@ -31,6 +31,9 @@ func newUpgradeCmd() *cobra.Command {
 			"where a v12 furrow kept that record; --json counts the shards it rewrites\n" +
 			"per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
 			"from_schema and to_schema).\n\n" +
+			"What the v12 -> v13 conversion changes in a shard: a task's `status`\n" +
+			"becomes `lane` and its `anchor` becomes `follows`; `reviewed` and the\n" +
+			"shard's `body` path go; the repos/ shards are removed.\n\n" +
 			"One record does not come along: the review record, which this layout\n" +
 			"does not have. Every `reviewed` key goes and the repos/ shards are\n" +
 			"removed; the preview and the result count what held a stamp, per store\n" +
@@ -47,11 +50,24 @@ func newUpgradeCmd() *cobra.Command {
 				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease) +
 			"It is a FLAG DAY. Afterwards, no older furrow can use this board — including\n" +
 			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
-			"is yours to keep: release furrow, bump every caller's pin, THEN upgrade.\n\n" +
+			"is yours to keep: release furrow, bump every caller's pin, THEN upgrade.\n" +
+			"Once the upgrade is published, a clone that still holds unpushed board\n" +
+			"work runs `furrow upgrade --yes` itself before its next `furrow sync`.\n\n" +
+			"A board that already declares the layout is still checked for shards left\n" +
+			"in the older shape, and those are converted the same way. They get there\n" +
+			"after the flag day: an unpushed write an older furrow made, a branch cut\n" +
+			"before the upgrade and merged after it, or an upgrade killed part-way\n" +
+			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
+			"one as the error shard-outdated until then.\n\n" +
 			"--json is one report, {from_schema, to_schema, pending, applied, stores}:\n" +
 			"`pending` says a store is behind and this run did not convert it (re-run\n" +
-			"with --yes), `applied` that this run converted the stores it lists. A board\n" +
-			"already on the current layout is a clean no-op (both false, no stores, exit 0).",
+			"with --yes), `applied` that this run converted the stores it lists. A store\n" +
+			"that declares the layout and holds leftover shards is listed with\n" +
+			"from_schema equal to to_schema. A board\n" +
+			"already on the current layout is a clean no-op (both false, no stores, exit 0).\n" +
+			"In a git worktree's copy of a configured board, a run with something to\n" +
+			"convert is refused, preview and --yes alike (worktree-copy, exit 2): upgrade\n" +
+			"the board itself.",
 		Example: "  furrow upgrade          # preview: what would change\n" +
 			"  furrow upgrade --yes    # apply, then `furrow sync` to publish it",
 		Args: cobra.NoArgs,
@@ -86,12 +102,20 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprintf(out, "board is already schema v%d — nothing to do\n", rep.To)
 		return
 	}
+	// flagDay: a store's declared version moves. A run that only finishes
+	// shards left in the older shape moves none, and locks nobody out.
+	flagDay := false
 	for _, s := range rep.Stores {
 		from := fmt.Sprintf("v%d", s.From)
 		if s.From == 0 {
 			from = "unstamped"
 		}
-		fmt.Fprintf(out, "%s\n  schema: %s -> v%d (%d task shard(s) re-serialized)\n", s.Path, from, s.To, s.Tasks)
+		if s.From == s.To {
+			fmt.Fprintf(out, "%s\n  schema: v%d already, with shards left in the older shape (%d task shard(s) re-serialized)\n", s.Path, s.To, s.Tasks)
+		} else {
+			flagDay = true
+			fmt.Fprintf(out, "%s\n  schema: %s -> v%d (%d task shard(s) re-serialized)\n", s.Path, from, s.To, s.Tasks)
+		}
 		if s.EpicsRewritten > 0 {
 			fmt.Fprintf(out, "  older shapes: %d epic shard(s) rewritten in today's shape\n", s.EpicsRewritten)
 		}
@@ -100,6 +124,16 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		}
 	}
 	if !rep.Applied {
+		fmt.Fprint(out, "\nin a shard: a task's `status` becomes `lane` and its `anchor` becomes `follows`;\n")
+		fmt.Fprint(out, "`reviewed` and the shard's `body` path go; the repos/ shards are removed.\n")
+		if !flagDay {
+			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
+			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")
+			fmt.Fprint(out, "a branch merged after the upgrade, or an upgrade killed part-way);\n")
+			fmt.Fprint(out, "`furrow lint --code shard-outdated` names each one.\n")
+			fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
+			return
+		}
 		if standalone {
 			fmt.Fprint(out, "\nstandalone board — no CI or other machines depend on it, so there is no\n")
 			fmt.Fprint(out, "flag day to coordinate. Back up the board dir if you like, then apply.\n")
@@ -112,6 +146,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "  1. release a furrow that ships this schema\n")
 		fmt.Fprint(out, "  2. bump every caller's sync-task-lane.yml@vX.Y.Z pin to it\n")
 		fmt.Fprint(out, "  3. re-run with --yes, then `furrow sync`\n")
+		fmt.Fprint(out, "  4. on every other clone that holds unpushed board work, run\n")
+		fmt.Fprint(out, "     `furrow upgrade --yes` before its next `furrow sync`\n")
 		fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 		return
 	}

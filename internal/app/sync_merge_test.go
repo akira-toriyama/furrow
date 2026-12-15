@@ -628,3 +628,113 @@ func TestSyncMakingATaskRepeatVersusClosingItIsAConflict(t *testing.T) {
 		t.Errorf("after the refused sync B's task = closed %v repeat %q; want its own close kept", got.Closed, got.Repeat)
 	}
 }
+
+// A clone still on the older layout, holding a commit that disputes a field
+// with the upgraded upstream, got the field-wise advice — "set it with a
+// furrow command on this checkout" — where this binary refuses every write.
+// With the upgrade upstream and not here, the conflict names what works:
+// `furrow upgrade --yes`, then `furrow sync`; kind and details are the
+// conflict's own, and the sync after the upgrade is an ordinary field
+// conflict with the ordinary advice. A conflict on a board whose upstream is
+// on the older layout too keeps the old words: `furrow upgrade` there would
+// be the flag day itself.
+func TestSyncConflictBehindAnArrivedUpgradeNamesTheUpgrade(t *testing.T) {
+	t.Parallel()
+	setLane := func(t *testing.T, dir, id, lane string) {
+		t.Helper()
+		p := filepath.Join(dir, DirName, "tasks", id+".json")
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const key = `"lane": "`
+		i := bytes.Index(data, []byte(key))
+		if i < 0 {
+			t.Fatalf("no lane in %s", data)
+		}
+		j := i + len(key) + bytes.IndexByte(data[i+len(key):], '"')
+		out := append(append(append([]byte{}, data[:i]...), []byte(key+lane)...), data[j:]...)
+		if err := os.WriteFile(p, out, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// floorClones is two clones of one board on the floor layout, as they
+	// stood before the flag day.
+	floorClones := func(t *testing.T) (git, cloneA, cloneB, id string) {
+		t.Helper()
+		git, cloneA, cloneB, id, _, _ = mergeClones(t)
+		if err := os.WriteFile(filepath.Join(cloneA, DirName, "meta.json"), floorMeta, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gittest.RunGit(t, git, cloneA, "commit", "-q", "-am", "the board before the flag day")
+		gittest.RunGit(t, git, cloneA, "push", "-q")
+		gittest.RunGit(t, git, cloneB, "pull", "-q")
+		return git, cloneA, cloneB, id
+	}
+	conflict := func(t *testing.T, dir, id string) *core.Error {
+		t.Helper()
+		_, err := openBoard(t, dir).Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindSyncConflict || fe.Code != core.CodeInternal {
+			t.Fatalf("sync = %v, want sync-conflict at exit 3", err)
+		}
+		d, _ := fe.Details.(map[string]any)
+		if paths, _ := d["paths"].([]string); len(paths) != 1 || paths[0] != ".furrow/tasks/"+id+".json" {
+			t.Errorf("details.paths = %v, want the disputed shard", d["paths"])
+		}
+		return fe
+	}
+
+	t.Run("the upgrade is upstream", func(t *testing.T) {
+		_, cloneA, cloneB, id := floorClones(t)
+		a := openBoard(t, cloneA)
+		if _, err := a.Upgrade(true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Move(id, "ready"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
+			t.Fatal(err)
+		}
+		setLane(t, cloneB, id, "backlog") // an older furrow's write: this one refuses the board
+
+		fe := conflict(t, cloneB, id)
+		for _, want := range []string{"`furrow upgrade --yes`", "then `furrow sync` again", "tasks/" + id + ".json: lane"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("the conflict must say %q, got %q", want, fe.Msg)
+			}
+		}
+		if strings.Contains(fe.Msg, "set it with a furrow command") {
+			t.Errorf("no furrow command writes this checkout yet, and the message sends the reader to one: %q", fe.Msg)
+		}
+
+		b := openBoard(t, cloneB)
+		if _, err := b.Upgrade(true); err != nil {
+			t.Fatal(err)
+		}
+		fe = conflict(t, cloneB, id)
+		if !strings.Contains(fe.Msg, "set it with a furrow command") || strings.Contains(fe.Msg, "furrow upgrade") {
+			t.Errorf("after the upgrade the conflict is an ordinary one, got %q", fe.Msg)
+		}
+		if _, err := b.Move(id, "ready"); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pushed {
+			t.Errorf("with upstream's lane taken the sync must land: %+v (%v)", p, err)
+		}
+	})
+
+	t.Run("upstream is on the older layout too", func(t *testing.T) {
+		git, cloneA, cloneB, id := floorClones(t)
+		setLane(t, cloneA, id, "ready")
+		gittest.RunGit(t, git, cloneA, "commit", "-q", "-am", "an older furrow's move")
+		gittest.RunGit(t, git, cloneA, "push", "-q")
+		setLane(t, cloneB, id, "backlog")
+
+		fe := conflict(t, cloneB, id)
+		if strings.Contains(fe.Msg, "furrow upgrade") {
+			t.Errorf("no upgrade has been published, and the conflict tells this clone to run one: %q", fe.Msg)
+		}
+	})
+}

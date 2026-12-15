@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"time"
@@ -33,6 +34,62 @@ func (t *Task) ConvertV13() (reviewDropped bool) {
 	reviewDropped, _ = t.extras.drop("reviewed")
 	t.extras.drop("body")
 	return reviewDropped
+}
+
+// V12Keys names the keys this task still carries in the v12 spelling: the
+// ones ConvertV13 would consume, sorted, and nil for a task in the v13 shape.
+// It is the test for a v12-shaped shard on a board that already declares v13
+// (an unpushed write that arrived after the upgrade, a branch merged later, an
+// upgrade killed part-way), asked by `furrow upgrade`, `furrow lint` and
+// `furrow tidy`. The answer is ConvertV13's own, run on a copy of the parked
+// keys, so the two cannot disagree: a key the conversion leaves parked (a
+// `status` that is not a string) is not named, and a task is never reported
+// as unconverted after the conversion ran.
+func (t *Task) V12Keys() []string {
+	if len(t.extras) == 0 {
+		return nil
+	}
+	probe := Task{extras: maps.Clone(t.extras)}
+	probe.ConvertV13()
+	return consumedKeys(t.extras, probe.extras)
+}
+
+// V12Keys is Task.V12Keys for an epic: the keys Epic.ConvertV13 would consume.
+// `activated` is not among them — it is a key the conversion adds, and only to
+// an epic it finds in the v12 shape.
+func (e *Epic) V12Keys() []string {
+	if len(e.extras) == 0 {
+		return nil
+	}
+	probe := Epic{extras: maps.Clone(e.extras)}
+	probe.ConvertV13("")
+	return consumedKeys(e.extras, probe.extras)
+}
+
+// consumedKeys names the keys of before that after no longer holds, sorted.
+func consumedKeys(before, after extras) []string {
+	var keys []string
+	for _, k := range extraKeys(before) {
+		if _, kept := after[k]; !kept {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+// UpgradeUnfinished is the refusal of a command that cannot run while the
+// board, though it declares this binary's layout, still holds a record in
+// the v12 shape (V12Keys): schema-upgrade-required, since the way out is the
+// same command, with the gate's own details — here both numbers are this
+// layout, which is what tells this refusal from an older board's. msg is the
+// caller's, and names `furrow upgrade --yes`.
+func UpgradeUnfinished(msg string) *Error {
+	return &Error{
+		Code:    CodeValidation,
+		Kind:    KindSchemaUpgradeRequired,
+		Msg:     msg,
+		Details: map[string]any{"board_schema": SchemaVersion, "binary_schema": SchemaVersion},
+	}
 }
 
 // v12ActivationLine is the body line a v12 `epic activate` wrote and a v12

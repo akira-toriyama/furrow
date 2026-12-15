@@ -240,7 +240,11 @@ dropped counted and removed, idempotent, no downgrade). It starts from `core.Upg
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 **`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
 `TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
-v12 board, upgraded, must be the frozen board. It is a **flag day** whose order furrow
+v12 board, upgraded, must be the frozen board. A run killed outright, or git
+afterwards, can leave v12-shaped shards on a board that declares v13, so
+`App.Upgrade` asks the shards too: a record `Task.V12Keys` / `Epic.V12Keys`
+names, or a `repos/` file, is converted by the same steps on the next run.
+Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
 [layout-gate section](../README.md#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it)
 states that order. `sync-task-lane.yml` pre-flights

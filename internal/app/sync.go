@@ -778,6 +778,20 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			msg += decideFirst(settable) + closeRemedy(r.Toplevel(), disputes, read)
 		}
 	}
+	// On a board the arriving upgrade left behind, every step above is one
+	// this binary refuses here (schema-upgrade-required), so the way out is
+	// the upgrade itself.
+	if s.upgradeArrived() {
+		msg = "pull --rebase hit conflicts"
+		if fields != nil {
+			msg += " (" + describeConflictFields(fields) + ")"
+		}
+		msg += "; the rebase was aborted and the board restored (your local sync commit is intact). " +
+			"Upstream's board has been upgraded to this furrow's layout and this checkout's has not, so no furrow " +
+			"command can write here yet: run `furrow upgrade --yes` on this checkout, then `furrow sync` again. " +
+			"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
+			"still set one field differently"
+	}
 	if s.stranded {
 		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (your local sync commit is "+
 			"intact), but git could NOT put your stashed working-tree changes back — they are in the stash, "+
@@ -791,6 +805,25 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		Msg:     msg,
 		Details: details,
 	}
+}
+
+// upgradeArrived reports the state a sync is in when another machine's
+// `furrow upgrade` is what its pull brought: this checkout's board is behind
+// this binary and upstream's declares the layout this binary writes (the one
+// layout Meta.Readable accepts). Both halves are asked — a board that is
+// behind while upstream is too has had no flag day, and `furrow upgrade`
+// there would start one.
+func (s *syncRun) upgradeArrived() bool {
+	ce := core.AsError(s.a.Writable())
+	if ce == nil || ce.Kind != core.KindSchemaUpgradeRequired {
+		return false
+	}
+	data := s.r.FileAt(s.ctx, "@{upstream}", specJoin(s.spec, "meta.json"))
+	if data == nil {
+		return false
+	}
+	meta, err := core.UnmarshalMeta(data)
+	return err == nil && meta.Readable() == nil
 }
 
 // guardBodyIDs refuses a --include-body id that names neither a task on the hot board nor

@@ -478,3 +478,66 @@ func TestTidySavesTheArchiveIndexOnlyForTaskKeys(t *testing.T) {
 		}
 	}
 }
+
+// A v12-shaped shard's keys are parked like unknown ones, and the sweep
+// listed and pruned them: `status` gone, the task's lane with it, for good
+// (lint's advice led there). On a board holding such a shard the unknown-key
+// class is refused, the preview as the apply, with the command that converts
+// the shard; nothing is written, the other class still runs, and after the
+// upgrade the sweep prunes what really is unknown.
+func TestTidyUnknownKeysRefusesABoardWithV12ShapedShards(t *testing.T) {
+	a := newFSApp(t)
+	archived, _ := archivedBoard(t, a)
+	late, err := a.Add("made on a clone before it pulled the upgrade", AddOpts{Lane: "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.Add("carries a key from somewhere else", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v12Task(t, a.Dir, "", late.ID)
+	v12Task(t, a.Dir, "archive/", archived)
+	plantExtra(t, a.Dir, core.TaskPath(other.ID), "parent", "t-gone")
+	before := storeFiles(t, a.Dir)
+
+	for _, o := range []TidyOpts{
+		{UnknownKeys: true},
+		{UnknownKeys: true, Apply: true},
+		{DoneDeps: true, UnknownKeys: true},
+		{DoneDeps: true, UnknownKeys: true, Apply: true},
+	} {
+		rep, err := a.Tidy(o)
+		fe := core.AsError(err)
+		if rep != nil || fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
+			t.Fatalf("Tidy(%+v) = %+v, %v; want schema-upgrade-required at exit 2", o, rep, err)
+		}
+		for _, want := range []string{"2 shard(s)", "tasks/" + late.ID + ".json", "1 more", "`furrow upgrade --yes`", "nothing was changed"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("Tidy(%+v): the refusal must say %q, got %q", o, want, fe.Msg)
+			}
+		}
+		if d, _ := fe.Details.(map[string]any); d["board_schema"] != core.SchemaVersion || d["binary_schema"] != core.SchemaVersion {
+			t.Errorf("Tidy(%+v): details = %v, want the kind's {board_schema, binary_schema}, both this layout", o, fe.Details)
+		}
+	}
+	wantSameStore(t, "a refused tidy", storeFiles(t, a.Dir), before)
+	if rep, err := a.Tidy(TidyOpts{DoneDeps: true, Apply: true}); err != nil || rep.Applied {
+		t.Errorf("--done-deps alone = %+v (%v), want it to run, with nothing to prune here", rep, err)
+	}
+
+	if _, err := a.Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.Tidy(TidyOpts{UnknownKeys: true, Apply: true})
+	if err != nil || !rep.Applied {
+		t.Fatalf("tidy after the upgrade = %+v (%v)", rep, err)
+	}
+	want := []TidyUnknownKeys{{ID: other.ID, File: "tasks/" + other.ID + ".json", Keys: []string{"parent"}}}
+	if !reflect.DeepEqual(rep.UnknownKeys, want) {
+		t.Errorf("pruned = %+v, want %+v", rep.UnknownKeys, want)
+	}
+	if got, _, err := a.Get(late.ID); err != nil || got.Lane != "ready" {
+		t.Errorf("the converted task must keep its lane across the prune: %+v (%v)", got, err)
+	}
+}

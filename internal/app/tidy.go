@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
@@ -110,6 +112,9 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		if stores, err = a.tidyStores(idx); err != nil {
 			return nil, err
 		}
+		if err := refuseOutdatedShards(stores); err != nil {
+			return nil, err
+		}
 		for _, s := range stores {
 			rep.UnknownKeys = append(rep.UnknownKeys, s.rows...)
 		}
@@ -174,6 +179,38 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 	return rep, nil
 }
 
+// refuseOutdatedShards stops the unknown-key sweep, preview and apply alike,
+// on a board that holds a shard in the previous layout's shape (lint's
+// shard-outdated). The sweep cannot tell that shard's keys from unknown ones
+// — they are parked the same way — and pruning them deletes the task's lane
+// and `follows` with nothing left to convert them from. Refusing the whole
+// class rather than skipping those records keeps the preview and the apply
+// one answer, with the command that clears it.
+func refuseOutdatedShards(stores []*tidyStore) error {
+	var files []string
+	for _, s := range stores {
+		for i := range s.idx.Tasks {
+			if len(s.idx.Tasks[i].V12Keys()) > 0 {
+				files = append(files, s.dir+core.TaskPath(s.idx.Tasks[i].ID))
+			}
+		}
+		for i := range s.epics {
+			if len(s.epics[i].V12Keys()) > 0 {
+				files = append(files, s.dir+core.EpicPath(s.epics[i].ID))
+			}
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	named := files[0]
+	if len(files) > 1 {
+		named = fmt.Sprintf("%s and %d more", files[0], len(files)-1)
+	}
+	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): their `status`, `anchor`, `reviewed` and `body` keys are that layout's own, not unknown keys, and pruning them would delete each task's lane for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
+		len(files), named))
+}
+
 // tidyStore is one store of the board as the unknown-key sweep reads it: its
 // records, loaded once for both the report and the apply, and the rows found
 // in them. The stores differ only in where they sit and how they are written —
@@ -181,7 +218,9 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 // write-lint snapshots every mutation rides), archive/'s straight to the
 // store, as archiveMove writes it.
 type tidyStore struct {
-	store     Store
+	store Store
+	// dir is the store's place under the board directory ("" or "archive/").
+	dir       string
 	saveIndex func(*core.Index) error
 	saveEpic  func(*core.Epic) error
 	idx       *core.Index
@@ -228,7 +267,7 @@ func loadTidyStore(s Store, idx *core.Index, dir, metaID string, saveIndex func(
 	if err != nil {
 		return nil, err
 	}
-	ts := &tidyStore{store: s, saveIndex: saveIndex, saveEpic: saveEpic, idx: idx, epics: epics}
+	ts := &tidyStore{store: s, dir: dir, saveIndex: saveIndex, saveEpic: saveEpic, idx: idx, epics: epics}
 	row := func(id, file string, keys []string) bool {
 		if len(keys) == 0 {
 			return false

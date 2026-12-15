@@ -267,3 +267,72 @@ func TestMarshalEpicActivated(t *testing.T) {
 		t.Errorf("round trip: activated = %v, parked = %v (%v)", back.Activated, back.ExtraKeys(), err)
 	}
 }
+
+// V12Keys is the test for a v12-shaped record on a board that declares v13,
+// and it must name exactly what ConvertV13 consumes: a key the conversion
+// leaves parked is not one (the shard would be reported forever, by a lint
+// error whose fix changes nothing), and a converted record has none.
+func TestV12KeysNamesWhatConvertV13Consumes(t *testing.T) {
+	task := func(keys string) []byte {
+		return []byte(`{"id":"t-0001","title":"x",` + keys + `"priority":100,"labels":[],"repos":[],"deps":[],"refs":[],"checklist":[],"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null}`)
+	}
+	for _, c := range []struct {
+		name, keys string
+		want       []string
+	}{
+		{"a v12 task", `"status":"ready","anchor":"e-0001","reviewed":null,"body":"bodies/t-0001.md",`, []string{"anchor", "body", "reviewed", "status"}},
+		{"a v13 task", `"lane":"ready","follows":"e-0001",`, nil},
+		{"a v13 write beside the parked status", `"lane":"","status":"ready",`, []string{"status"}},
+		{"a lane beside the parked status", `"lane":"backlog","status":"ready",`, []string{"status"}},
+		{"a status the conversion cannot read", `"lane":"","status":7,`, nil},
+		{"a key from somewhere else", `"lane":"ready","parent":"t-0002",`, nil},
+		{"a v12 key beside one from somewhere else", `"status":"ready","parent":"t-0002",`, []string{"status"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tk, err := UnmarshalTask(task(c.keys))
+			if err != nil {
+				t.Fatal(err)
+			}
+			parked, lane := strings.Join(tk.ExtraKeys(), ","), tk.Lane
+			if got := tk.V12Keys(); strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Errorf("V12Keys = %v, want %v", got, c.want)
+			}
+			if after := strings.Join(tk.ExtraKeys(), ","); after != parked || tk.Lane != lane {
+				t.Errorf("V12Keys must only read: parked keys %q -> %q, lane %q -> %q", parked, after, lane, tk.Lane)
+			}
+			tk.ConvertV13()
+			if got := tk.V12Keys(); got != nil {
+				t.Errorf("after ConvertV13 the task still names %v", got)
+			}
+		})
+	}
+
+	epic := func(keys string) []byte {
+		return []byte(`{"id":"e-0001","title":"x","goal":"","active":false,"labels":[],"repos":[],"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":null,` + keys + `"deps":[],"standing":false,"pinned":false}`)
+	}
+	for _, c := range []struct {
+		name, keys string
+		want       []string
+	}{
+		{"a v12 epic", `"body":"bodies/e-0001.md","reviewed":"2026-07-20T06:30:00Z",`, []string{"body", "reviewed"}},
+		{"a v13 epic that was never activated", ``, nil},
+		{"a v13 epic with an unknown key", `"colour":"red",`, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := UnmarshalEpic(epic(c.keys))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.V12Keys(); strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Errorf("V12Keys = %v, want %v", got, c.want)
+			}
+			if e.Activated != nil {
+				t.Errorf("V12Keys must only read, and it set activated to %s", e.Activated)
+			}
+			e.ConvertV13("2026-11-05 14:21 activated\n")
+			if got := e.V12Keys(); got != nil {
+				t.Errorf("after ConvertV13 the epic still names %v", got)
+			}
+		})
+	}
+}

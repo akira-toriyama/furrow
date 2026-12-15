@@ -181,10 +181,9 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// write paths refuse, so a finding is a hand-edit or a merge — and the two
 	// a move would refuse on (undated, repeating) are named here first.
 	ps = append(ps, core.AnchorProblems(idx, epics, a.Cfg.DoneLane)...)
-	for _, e := range epics {
-		if p, ok := unknownKeyProblem(e.ID, "epic shard "+core.EpicPath(e.ID), e.ExtraKeys()); ok {
-			ps = append(ps, p)
-		}
+	for i := range epics {
+		e := &epics[i]
+		ps = append(ps, parkedKeyProblems(e.ID, "epic shard "+core.EpicPath(e.ID), e.ExtraKeys(), e.V12Keys())...)
 	}
 
 	// One pass over the task shards: collect the done set and flag per-shard
@@ -241,10 +240,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 // blank set entry, the done-lane and repeat-rule invariants). No cross-task
 // rule belongs here — those read the index and sit in lintIndex.
 func (a *App) lintTaskShard(t *core.Task) []core.Problem {
-	var ps []core.Problem
-	if p, ok := unknownKeyProblem(t.ID, "task shard "+core.TaskPath(t.ID), t.ExtraKeys()); ok {
-		ps = append(ps, p)
-	}
+	ps := parkedKeyProblems(t.ID, "task shard "+core.TaskPath(t.ID), t.ExtraKeys(), t.V12Keys())
 	// A title with an interior control character (newline/tab/…) injects
 	// structure into the body's "# " heading and splits table rows. Add and
 	// `set --title` now normalize it, but a bulk import or a hand-edited shard can
@@ -388,7 +384,11 @@ func (a *App) lintRecordKeys() ([]core.Problem, error) {
 	if p, ok := unknownKeyProblem("meta", "meta.json", meta.ExtraKeys()); ok {
 		ps = append(ps, p)
 	}
-	return ps, nil
+	retired, err := retiredShardProblems(a.Store, "")
+	if err != nil {
+		return nil, err
+	}
+	return append(ps, retired...), nil
 }
 
 // lintStoreShape checks {tasks/, epics/} <-> bodies/ 1:1 + shard filename/id
@@ -963,10 +963,8 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 		return nil, err
 	}
 	var ps []core.Problem
-	parked := func(id, what string, keys []string) {
-		if p, ok := unknownKeyProblem(id, what, keys); ok {
-			ps = append(ps, p)
-		}
+	parked := func(id, what string, keys, v12 []string) {
+		ps = append(ps, parkedKeyProblems(id, what, keys, v12)...)
 	}
 	hot := make(map[string]*core.Task, len(idx.Tasks))
 	for i := range idx.Tasks {
@@ -982,7 +980,7 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 		if h := hot[t.ID]; h != nil && seen[t.ID] == 1 {
 			ps = append(ps, crossStoreDuplicate(h, t))
 		}
-		parked(t.ID, "task shard archive/"+core.TaskPath(t.ID), t.ExtraKeys())
+		parked(t.ID, "task shard archive/"+core.TaskPath(t.ID), t.ExtraKeys(), t.V12Keys())
 		if t.Lane == a.Cfg.DoneLane {
 			continue
 		}
@@ -1006,14 +1004,18 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 		return nil, err
 	}
 	for i := range epics {
-		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys())
+		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys(), epics[i].V12Keys())
 	}
 	meta, err := arc.LoadMeta()
 	if err != nil {
 		return nil, err
 	}
-	parked("archive", "archive/meta.json", meta.ExtraKeys())
-	return ps, nil
+	parked("archive", "archive/meta.json", meta.ExtraKeys(), nil)
+	retired, err := retiredShardProblems(arc, "archive/")
+	if err != nil {
+		return nil, err
+	}
+	return append(ps, retired...), nil
 }
 
 // crossStoreDuplicate is lint's duplicate-id for an id the hot store (h) and
@@ -1055,6 +1057,54 @@ func unknownKeyProblem(id, what string, keys []string) (core.Problem, bool) {
 	return core.Problem{Severity: core.SevWarn, Code: "unknown-shard-key", ID: id,
 		Msg: fmt.Sprintf("%s carries %d key(s) this furrow does not know (%s) — preserved on write, but IGNORED: update furrow, or drop them (`furrow tidy --unknown-keys`)",
 			what, len(keys), strings.Join(keys, ", "))}, true
+}
+
+// parkedKeyProblems is lint's answer to the keys a task or epic shard carries
+// that this layout does not have (keys, the record's ExtraKeys), told apart by
+// cause. v12 is the ones among them the previous layout wrote and `furrow
+// upgrade` converts (the record's V12Keys): shard-outdated, an ERROR, because
+// the board declares this layout and the shard is not in it — a `status` is
+// the task's lane, and read here the task has none and drops out of `next`.
+// The rest are unknown-shard-key. The two never share a key: the advice for
+// an unknown key is `furrow tidy --unknown-keys`, which would delete the
+// lane for good.
+func parkedKeyProblems(id, what string, keys, v12 []string) []core.Problem {
+	var ps []core.Problem
+	if len(v12) > 0 {
+		ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-outdated", ID: id,
+			Msg: fmt.Sprintf("%s is in an older layout's shape (%s) on a board that declares schema v%d: this furrow reads none of those keys (a task's `status` is its lane) — run `furrow upgrade --yes` to convert it",
+				what, strings.Join(v12, ", "), core.SchemaVersion)})
+	}
+	var unknown []string
+	for _, k := range keys {
+		if !slices.Contains(v12, k) {
+			unknown = append(unknown, k)
+		}
+	}
+	if p, ok := unknownKeyProblem(id, what, unknown); ok {
+		ps = append(ps, p)
+	}
+	return ps
+}
+
+// retiredShardProblems is shard-outdated for the files of a shard kind this
+// layout dropped (Store.RetiredShards), which `furrow upgrade` removes last:
+// one left on a board that declares this layout is an upgrade that did not
+// finish, or a merge that brought the file back. dir is the store's place
+// under the board directory; the finding's id is the file's stem.
+func retiredShardProblems(s Store, dir string) ([]core.Problem, error) {
+	paths, err := s.RetiredShards()
+	if err != nil {
+		return nil, err
+	}
+	ps := make([]core.Problem, 0, len(paths))
+	for _, p := range paths {
+		stem := strings.TrimSuffix(p[strings.LastIndex(p, "/")+1:], ".json")
+		ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-outdated", ID: stem,
+			Msg: fmt.Sprintf("%s%s is a shard kind schema v%d does not have, left behind by an upgrade that did not finish or brought back by a merge — run `furrow upgrade --yes` to remove it",
+				dir, p, core.SchemaVersion)})
+	}
+	return ps, nil
 }
 
 // joinInts renders line numbers for a message: "3, 7, 11". Shared by the

@@ -19,7 +19,9 @@ func newLintCmd() *cobra.Command {
 		Use:   "lint",
 		Short: "Check index<->body consistency, lanes, deps, links, assets, and config",
 		Long: "Validate the store: id shape, id uniqueness within each store and across\n" +
-			"the hot board and archive/, lanes, the index<->body\n" +
+			"the hot board and archive/, a shard still in an older layout's shape on a\n" +
+			"board that declares this one — shard-outdated (error: its lane is not read\n" +
+			"until `furrow upgrade --yes` converts it), lanes, the index<->body\n" +
 			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
 			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +

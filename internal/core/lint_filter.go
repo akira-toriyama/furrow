@@ -92,6 +92,7 @@ var lintCodes = map[string]bool{
 	"repo-as-label":           true,
 	"repo-shape":              true,
 	"shard-misnamed":          true,
+	"shard-outdated":          true,
 	"stale-inbox":             true,
 	"unknown-lane":            true,
 	"unknown-shard-key":       true,
