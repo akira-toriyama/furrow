@@ -130,7 +130,7 @@ func pointerRepoLayout(t *testing.T) (scoped, board *app.App) {
 // stays pure data, and NO scope banner appears on stdout or stderr.
 func TestLs_PointerScopesSilently(t *testing.T) {
 	a, _ := pointerRepoLayout(t)
-	// Seeded via the pointer: withBoardRepo attaches me/demo.
+	// Seeded via the pointer: placeAdd attaches me/demo.
 	if _, err := a.Add("hello from repo", app.AddOpts{}); err != nil {
 		t.Fatal(err)
 	}

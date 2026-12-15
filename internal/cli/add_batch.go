@@ -131,6 +131,7 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 		}
 	}
 	noteInheritedEpic(cmd, inherited)
+	noteDelegatedHere(created)
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {

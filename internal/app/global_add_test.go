@@ -9,8 +9,7 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/testutil"
 )
 
-// `add` inside a scoped board unions the derived repo into the task's repos —
-// the repos mirror of the old label union.
+// `add` inside a scoped board files the task under the derived repo.
 func TestGlobal_AddUnionsDerivedRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))
@@ -48,9 +47,10 @@ func TestGlobal_AddDraftSuppressesBoardRepo(t *testing.T) {
 	}
 }
 
-// An explicit -r adds to the board repo rather than replacing it (the old
-// explicit-label union semantics, mirrored).
-func TestGlobal_AddExplicitRepoUnionsWithBoardRepo(t *testing.T) {
+// An explicit -r is where the task belongs, all of it: the board repo is not
+// added. A task filed here for another repo is delegated here instead — the
+// board repo is its assignee repo — so it is still in this checkout's next.
+func TestGlobal_AddExplicitRepoDelegatesToBoardRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))
 	a, err := Open(repo)
@@ -61,8 +61,28 @@ func TestGlobal_AddExplicitRepoUnionsWithBoardRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if !slices.Contains(task.Repos, "other/repo") || !slices.Contains(task.Repos, "me/repoX") {
-		t.Errorf("repos = %v, want both other/repo and me/repoX", task.Repos)
+	if !slices.Equal(task.Repos, []string{"other/repo"}) || task.AssigneeRepo != "me/repoX" {
+		t.Errorf("repos = %v, assignee repo = %q; want [other/repo] worked by me/repoX", task.Repos, task.AssigneeRepo)
+	}
+	next, err := a.Next(QueryOpts{ScopeRepo: "me/repoX"})
+	if err != nil || len(next) != 0 {
+		t.Fatalf("an inbox task is not actionable yet: %v, %v", next, err)
+	}
+	if _, err := a.Move(task.ID, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	if next, err = a.Next(QueryOpts{ScopeRepo: "me/repoX"}); err != nil || len(next) != 1 || next[0].ID != task.ID {
+		t.Errorf("a task filed here must be in this checkout's next, got %v (%v)", next, err)
+	}
+
+	// Naming the board repo among the -r values is plain membership: it
+	// belongs here too, and nobody is delegated anything.
+	both, err := a.Add("y", AddOpts{Repos: []string{"other/repo", "me/repoX"}})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if !slices.Equal(both.Repos, []string{"me/repoX", "other/repo"}) || both.AssigneeRepo != "" {
+		t.Errorf("repos = %v, assignee repo = %q; want both repos and no assignee", both.Repos, both.AssigneeRepo)
 	}
 }
 
@@ -84,7 +104,7 @@ func TestGlobal_AddShortNameResolvesAgainstDerivedRepo(t *testing.T) {
 	}
 }
 
-// AddMany (add --stdin) unions the board repo per spec, and Draft suppresses it.
+// AddMany (add --stdin) files each spec under the board repo, and Draft suppresses it.
 func TestGlobal_AddManyUnionsBoardRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))

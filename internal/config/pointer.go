@@ -10,8 +10,9 @@ import (
 // counterpart to a repo-local .furrow.
 type Pointer struct {
 	Board string // path to the central .furrow (relative to the pointer file, ~, or absolute)
-	// DefaultRepo scopes the repo to one owner/repo: unioned into a task's
-	// repos on add and auto-filtered on reads. "auto" derives it from the
+	// DefaultRepo scopes the repo to one owner/repo: where `add` files a task
+	// (or, beside an explicit -r elsewhere, who works it) and auto-filtered on
+	// reads. "auto" derives it from the
 	// pointer's checkout (git origin URL); "" = redirect only.
 	DefaultRepo string
 }

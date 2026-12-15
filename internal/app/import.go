@@ -22,6 +22,10 @@ type AddSpec struct {
 	// or 0 when the caller tracks no line; specAt then falls back to the
 	// position.
 	Line int
+	// assigneeRepo is what placeAdd derived for the spec (the scope repo, when
+	// the spec's own repos leave it out). Set by validation; no front-end names
+	// an assignee repo on add.
+	assigneeRepo string
 }
 
 // AddMany creates several tasks and saves the index ONCE, so a bulk add is a
@@ -216,7 +220,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if err != nil {
 		return specf(err)
 	}
-	s.Repos = a.withBoardRepo(repos, s.Draft)
+	s.Repos, s.assigneeRepo = a.placeAdd(repos, s.Draft)
 	// A dep must pre-exist (validated against the pre-batch index) or name an
 	// id this batch pre-minted (AddBatch, which resolves keys to ids before
 	// calling here) — a dangling one would silently drop the task out of
@@ -316,6 +320,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Checklist: seedChecklist(s.Checklist),
 		Created:   b.now, Updated: b.now,
 		Epic: s.Epic, Due: b.dues[i], Follows: s.Follows,
+		AssigneeRepo: s.assigneeRepo,
 	}
 	if s.Priority != nil {
 		a.noteSharedPriority(b.idx, &t)

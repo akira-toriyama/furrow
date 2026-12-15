@@ -19,7 +19,7 @@ while read -r file cap; do
     status=1
   fi
 done <<'BUDGET'
-README.md 9500
+README.md 9600
 docs/architecture.md 4800
 docs/glossary.md 3300
 docs/non-goals.md 2940

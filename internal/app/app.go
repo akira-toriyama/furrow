@@ -74,8 +74,9 @@ type App struct {
 
 	// DefaultRepo is the board-scope repo from a pointer, a central board, or —
 	// when neither supplied one — the board's own config.toml `default_repo`
-	// ("" = none): `add` unions it into the task's repos (suppressed by
-	// --draft) and reads filter by it when AutoFilter is on. See applyBoardScope
+	// ("" = none): `add` files a task under it, or makes it the assignee repo
+	// of a task an explicit -r files elsewhere (placeAdd; --draft suppresses
+	// both), and reads filter by it when AutoFilter is on. See applyBoardScope
 	// for the precedence.
 	DefaultRepo string
 

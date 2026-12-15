@@ -111,10 +111,11 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		if where == "" {
 			where = "this board"
 		}
-		// A pinned channel can populate the result even with nothing active, so
-		// the wording must not call a non-empty listing "empty".
+		// A pinned channel or a task assigned to the repo can populate the
+		// result even with nothing active, so the wording must not call a
+		// non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: no active epic for %s — these are the PINNED epic(s)' tasks only (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s — these are only the PINNED epic(s)' tasks and the tasks assigned to the repo (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
 		} else {
 			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%d actionable in other epic(s) hidden) — pick one with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
 		}
@@ -138,6 +139,25 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		fmt.Fprintf(errOut, "note: focus %s %q %s open tasks but none are actionable; `furrow ls -e %s --blocked` shows what is in the way\n",
 			it.Epic.ID, it.Epic.Title, state, it.Epic.ID)
 	}
+}
+
+// hintWorkedElsewhere is next's note for its other scope rule: a task that
+// belongs to the read's repo and names another repo as its assignee is left
+// to that repo's next. Counted like the focus note — what this read would
+// have listed without the rule — so the owner's checkout is never shown a
+// shorter next without being told (a read never narrows silently), and the
+// focus being quiet because its actionable members were handed on has a
+// stated reason. The remedy is the read that lists them where they belong.
+func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
+	n, err := a.NextWorkedElsewhere(o)
+	if err != nil || n == 0 {
+		return
+	}
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — furrow ls -q 'is:actionable has:assignee-repo'\n", n, repo)
 }
 
 // hiddenByFocus counts the actionable tasks the active-epic scope keeps out of

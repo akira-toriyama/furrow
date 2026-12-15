@@ -205,7 +205,8 @@ func TestAdd_PointerUnionsDefaultRepo(t *testing.T) {
 	}
 }
 
-func TestAdd_PointerUnionsWithExplicitRepo(t *testing.T) {
+// The pointer layout's twin of TestGlobal_AddExplicitRepoDelegatesToBoardRepo.
+func TestAdd_PointerExplicitRepoDelegatesToTheCheckout(t *testing.T) {
 	repoDir, _ := pointerLayout(t, "me/chord")
 	a, err := Open(repoDir)
 	if err != nil {
@@ -215,8 +216,8 @@ func TestAdd_PointerUnionsWithExplicitRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if !slices.Contains(task.Repos, "me/chord") || !slices.Contains(task.Repos, "other/repo") {
-		t.Errorf("repos = %v, want both me/chord and other/repo", task.Repos)
+	if !slices.Equal(task.Repos, []string{"other/repo"}) || task.AssigneeRepo != "me/chord" {
+		t.Errorf("repos = %v, assignee repo = %q; want [other/repo] worked by me/chord", task.Repos, task.AssigneeRepo)
 	}
 }
 

@@ -59,6 +59,17 @@ func newAddCmd() *cobra.Command {
 			"is how a caller learns the ids. A duplicate key, a key that is an existing\n" +
 			"id, a dep naming neither an id nor a key, or a dep cycle inside the batch\n" +
 			"is exit 2 and writes nothing.\n\n" +
+			"Where a task belongs: with no -r it belongs to the board repo (the repo of\n" +
+			"the checkout the add runs in; `furrow board` prints it as the scope), and\n" +
+			"with no board repo it is a draft. -r names where it belongs INSTEAD: the\n" +
+			"board repo is not added to the repos -r names. A task filed for another\n" +
+			"repo this way is delegated to the board repo — `assignee_repo` is set to\n" +
+			"it, a stderr note says so — so a `next` scoped to this checkout's repo\n" +
+			"still lists what was filed here, whichever repo it belongs to; `furrow\n" +
+			"set <id> --clear-assignee-repo` hands it to the checkouts of its own\n" +
+			"repos (a wish for another repo to act on wants exactly that). Name\n" +
+			"the board repo among the -r values and the task belongs to it too, with\n" +
+			"no assignee repo.\n\n" +
 			"--body is the markdown ITSELF (`-` reads stdin); --body-file <path> reads\n" +
 			"it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
 			"existing file is exit 2 with the spellings that work in candidates —\n" +
@@ -194,6 +205,7 @@ func newAddCmd() *cobra.Command {
 			warnClamp("effort", opts.Effort, t.Effort)
 			warnShadowedDraft(a, opts.Draft, len(t.Repos) == 0)
 			noteInheritedEpic(cmd, []core.Task{*t})
+			noteDelegatedHere([]core.Task{*t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
 			printOK("added", addedTaskView{Task: *t, RepeatWarnings: warns[0]})
 			return nil
@@ -204,7 +216,7 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate (clamped; omit to leave unset)")
 	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate (clamped; omit to leave unset)")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo to attach (owner/repo, or a unique short name; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo, or a unique short name; repeatable; comma-separated; default: the board repo, which -r replaces)")
 	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft (no repo attached; suppresses the board repo); conflicts with -r")
 	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic)")
 	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic (suppresses the active-epic inheritance); conflicts with -e")
@@ -263,6 +275,7 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	drafted := len(created) > 0 && len(created[0].Repos) == 0
 	warnShadowedDraft(a, opts.Draft, drafted)
 	noteInheritedEpic(cmd, created)
+	noteDelegatedHere(created)
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
@@ -318,6 +331,26 @@ func noteInheritedEpic(cmd *cobra.Command, created []core.Task) {
 		return
 	}
 	fmt.Fprintf(errOut, "note: filed under active epic %s (inherited; --unfiled creates unfiled, `furrow set <id> --clear-epic` unfiles)\n", epic)
+}
+
+// noteDelegatedHere discloses on stderr that an add made this checkout's repo
+// the assignee repo of what it created: -r named where the task belongs, that
+// left this repo out, and the task is handed to this checkout so that it stays
+// in its next (app's placeAdd). Never silent — it is a field nobody typed —
+// and the line carries the way out. One note per command, whatever the arity:
+// an add runs in one checkout, so every delegated task names the same repo.
+func noteDelegatedHere(created []core.Task) {
+	n, repo := 0, ""
+	for _, t := range created {
+		if t.AssigneeRepo != "" {
+			n++
+			repo = t.AssigneeRepo
+		}
+	}
+	if n == 0 {
+		return
+	}
+	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
 }
 
 // warnShadowedDraft raises doctor's scope-shadowed finding at the moment it

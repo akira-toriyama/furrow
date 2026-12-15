@@ -41,10 +41,10 @@
 | **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (README, "Fields, estimates and revisit"). |
 | **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow set --help`). |
 | **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (README, "Fields, estimates and revisit"). |
-| **repo** (the `repos` field) | An `owner/repo` identifier a task relates to, 0..N per task as a set — what a **repo scope** filters on. |
-| **assignee repo** (the `assignee_repo` field) | The one repo that works a task, 0..1 — `repos` says where the change lands, this which checkout carries it out (`set --assignee-repo`). |
-| **delegated** | A task whose **assignee repo** is none of its `repos`: `ls -q is:delegated`. |
-| **repo scope** | The repo filter a read applies: `-r`, else the scope repo the board was reached with (the help texts' *board scope*) — a pointer's or `[[board]]`'s, else **default_repo**. `--all-repos` lifts it: the whole board. `add` unions it into `repos` (README, "Discovery precedence"). |
+| **repo** (the `repos` field) | An `owner/repo` identifier a task belongs to, 0..N per task as a set — what a **repo scope** filters on, bar `next`'s. |
+| **assignee repo** (the `assignee_repo` field) | The one repo that works a task, 0..1 (`set --assignee-repo`); `next`'s repo scope reads it first. |
+| **delegated** | A task whose **assignee repo** is none of its `repos`: `-q is:delegated`, `brief`'s `delegated`. |
+| **repo scope** | The repo filter a read applies: `-r`, else the scope repo the board was reached with (the help texts' *board scope*) — a pointer's or `[[board]]`'s, else **default_repo**. `--all-repos` lifts it: the whole board. `add` defaults `repos` to it (README, "Discovery precedence"). |
 | **draft** | A task whose `repos` set is empty — the GitHub-Issues-draft analogue: `add --draft` makes one, `ls -q is:draft --all-repos` lists them, and a read whose **repo scope** hides them says so on stderr. |
 | **checklist item** | A `text` + `done` entry in `checklist`, too small for its own task (`furrow check --help`). An unticked item never blocks `done`: a close asserts the body's completion condition, not the boxes. |
 | **ref** | An entry in `refs`: a pointer *out* of furrow (`file:line` or URL). Context only; never affects `next`. |

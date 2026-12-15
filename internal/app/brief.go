@@ -69,7 +69,15 @@ type BriefData struct {
 	// flagged is one of them — a lane-and-count note sent four drills in one
 	// run back to `next` to find out (t-fsvt, furrow-usage-example 2026-09-25).
 	NextHidden []HiddenLane
-	Blocked    []ListItem
+	// Delegated is every task delegated to the read's repo (worked here,
+	// belonging to another repo) in an open lane — any lane that is not
+	// terminal, BlockedTotal's set — in canonical order whatever its box: the
+	// hand-offs a session cannot lose under next's cap, a full focus or a lane
+	// next does not read. A parked one is revisit's to raise, like any other. Each row names the box it is filed under, since
+	// that box is another repo's and appears nowhere else in this read. nil
+	// for a read of the whole board (no repo to be delegated to).
+	Delegated []DelegatedItem
+	Blocked   []ListItem
 	// BlockedTotal is the same count across every OPEN lane in this scope. The
 	// band above is deliberately next-lane only — a dep blocking nothing in
 	// flight is not this session's problem — but a lane filter must not hide the
@@ -85,10 +93,16 @@ type BriefData struct {
 	// OutsideNext names, per due task id, why next cannot hand that task out
 	// under this read's scope (see outsideNext); a task next can reach has no
 	// entry. The due band is scoped by neither the epic focus nor the automatic
-	// repo scope, so a due row can be one next never lists, and the human band
-	// says which scope keeps it out. Not serialized: the JSON rows carry the
-	// task's repos and epic beside brief's `active` list.
+	// repo scope, so a due row can be one next never lists, and the band says
+	// which scope keeps it out.
 	OutsideNext map[string]string
+}
+
+// DelegatedItem is one row of brief's delegated band: the list row plus the
+// title of the box the task is filed under ("" when unfiled).
+type DelegatedItem struct {
+	ListItem
+	EpicTitle string
 }
 
 // Brief assembles BriefData under the query's scope (repo/label). nextLimit
@@ -113,6 +127,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 
 	no := o
+	no.ByAssignee = true
 	no.Limit = 0
 	scope := a.nextScopeIn(all, no)
 	nextTasks, err := a.nextIn(idx, scope, no)
@@ -134,8 +149,11 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		return nil, err
 	}
 
+	// The blocked band is next's other half (in a next lane, a dep open), so
+	// it reads the repo scope as next does: by who works the task.
 	doneIDs := a.doneSet(idx)
 	bo := o
+	bo.ByAssignee = true
 	bo.Limit = 0
 	bo.Lane = strings.Join(a.Cfg.NextLanes, ",")
 	bo.Blocked = true
@@ -148,12 +166,37 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	// The same read with the lane filter widened to every open lane, so the
 	// band can print what its own scope left out instead of a bare 0.
 	to := o
+	to.ByAssignee = true
 	to.Limit = 0
 	to.Lane = strings.Join(openLanes(a.Cfg.Lanes, a.Cfg.IsTerminal), ",")
 	to.Blocked = true
 	blockedAll, err := a.matchIn(idx, to)
 	if err != nil {
 		return nil, err
+	}
+
+	// The delegated band: every task in an open lane that was handed to this
+	// repo, under the read's other filters. Not capped and not scoped to the focus — it is
+	// where a hand-off stays visible while next is full of the plan.
+	var delegated []DelegatedItem
+	if o.here() != "" {
+		do := o
+		do.ByAssignee = true
+		do.Limit = 0
+		do.Lane = to.Lane
+		worked, err := a.matchIn(idx, do)
+		if err != nil {
+			return nil, err
+		}
+		titles := make(map[string]string, len(all))
+		for i := range all {
+			titles[all[i].ID] = all[i].Title
+		}
+		for _, it := range a.listItemsIn(idx, worked, doneIDs) {
+			if do.delegatedHere(&it.Task) {
+				delegated = append(delegated, DelegatedItem{ListItem: it, EpicTitle: titles[it.Task.Epic]})
+			}
+		}
 	}
 
 	ro := o
@@ -239,6 +282,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		Next:             picks,
 		NextTotal:        total,
 		NextHidden:       hidden,
+		Delegated:        delegated,
 		Blocked:          blocked,
 		BlockedTotal:     len(blockedAll),
 		Revisit:          sum,
@@ -292,17 +336,27 @@ func hiddenByLane(dropped []core.Task, lanes []string) []HiddenLane {
 // outsideNext says which of next's scopes keeps t out of a next read with o and
 // scope, or "" when neither does (its lane or an open dep may still). The repo
 // scope is named first — activating a box would not bring that task in — as
-// `repo <owner/repo,…>`, or `draft` for a task with no repo; then the epic
-// scope, as `box <id>`, or `unfiled` when no box is active. It asks next's own
-// predicates (QueryOpts.match with the lane filter dropped, EpicScope.admits),
-// so the answer cannot drift from what next lists.
+// `assignee-repo <owner/repo>` for a task another repo's checkout works (its
+// assignee repo decides, whatever its repos say), `repo <owner/repo,…>`, or
+// `draft` for a task with no repo; then the epic scope, as `box <id>`, or
+// `unfiled` when no box is active. It asks next's own predicates
+// (QueryOpts.match under ByAssignee with the lane filter dropped,
+// AssignedHere, EpicScope.admits), so the answer cannot drift from what next
+// lists.
 func outsideNext(o QueryOpts, scope EpicScope, t *core.Task) string {
 	o.Lane = ""
+	o.ByAssignee = true
 	if !o.match(t) {
+		if t.AssigneeRepo != "" {
+			return "assignee-repo " + t.AssigneeRepo
+		}
 		if len(t.Repos) == 0 {
 			return "draft"
 		}
 		return "repo " + strings.Join(t.Repos, ",")
+	}
+	if o.AssignedHere(t) {
+		return ""
 	}
 	if !scope.admits(t.Epic) {
 		if t.Epic == "" {

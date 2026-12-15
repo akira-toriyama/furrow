@@ -377,8 +377,9 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
 - **Actionable has one definition** (`App.actionable`: in a `[next].lanes` lane,
   every dep done — deliberately NOT epic-aware), shared by `-q
   is:actionable` and `ls`'s ★; `next` inlines it and narrows it further
-  with the active/pinned epic scope (`App.NextScope`), so ★ is a strict superset
-  of what a plain `next` hands out. Lane semantics live in config, never in core.
+  with the active/pinned epic scope (`App.NextScope`) and by who works a task
+  (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
+  hands out. Lane semantics live in config, never in core.
 - **Epic roll-ups are derived, never stored**, and computed for every box in
   ONE pass over the full index (`epicMemberStats`) so a read filter cannot
   under-count a box; `epic` is the GROUPING and `deps` the GATE (a DAG across
@@ -548,7 +549,9 @@ the resolution, split to honour the purity rule:
   precedence](../README.md#discovery-precedence).
 
 **Scope vs store.** A `[[board]]` injects a scope repo like a pointer does;
-`auto_filter` decides whether reads filter by it (writes attach regardless).
+`auto_filter` decides whether reads filter by it (`add` reads it regardless:
+the repo a task belongs to, or with an explicit `-r` elsewhere its assignee
+repo).
 The board's own **`default_repo`** is the FALLBACK, applied only when discovery
 ran an arm that declares no scope at all (`FURROW_DIR`, a local `.furrow`) —
 the gate is the ARM, not an empty repo; `app.applyBoardScope`'s doc comment

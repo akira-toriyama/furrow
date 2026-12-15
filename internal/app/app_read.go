@@ -439,13 +439,20 @@ type QueryOpts struct {
 	// Search; Brief deliberately does not (a fixed session-orient read).
 	Query string
 	Limit int
+	// ByAssignee makes the repo filters (ScopeRepo, Repo) ask which checkout
+	// WORKS a task instead of where it belongs: a task that names an assignee
+	// repo passes only that repo's filter, whatever its repos say, and a task
+	// that names none passes as ever (any of its repos). Next sets it, and
+	// brief for the bands that mirror next; no front-end does. Every other
+	// read keeps asking about repos — `ls -r` is "what belongs to this repo".
+	ByAssignee bool
 }
 
 // match reports whether t passes the query's filters (Limit excluded — that is
 // the iteration's job). In Drafts mode only repo-less tasks pass and the board
 // scope is bypassed; Lane and Label still apply. Note a repo-scoped read
 // (ScopeRepo or Repo set) hides drafts — the CLI's hidden-drafts hint exists
-// for exactly that.
+// for exactly that — bar, under ByAssignee, a draft the read's repo works.
 func (o QueryOpts) match(t *core.Task) bool {
 	if o.OpenOnly && t.Closed != nil {
 		return false
@@ -473,13 +480,51 @@ func (o QueryOpts) match(t *core.Task) bool {
 	if o.Drafts {
 		return len(t.Repos) == 0
 	}
-	if o.ScopeRepo != "" && !slices.Contains(t.Repos, o.ScopeRepo) {
+	if o.ScopeRepo != "" && !o.inRepo(t, o.ScopeRepo) {
 		return false
 	}
-	if o.Repo != "" && !slices.Contains(t.Repos, o.Repo) {
+	if o.Repo != "" && !o.inRepo(t, o.Repo) {
 		return false
 	}
 	return true
+}
+
+// inRepo is the repo filters' one test. Under ByAssignee the assignee repo
+// REPLACES repos for a task that names one — the task is handed to that
+// checkout and leaves the next of the repos it belongs to, so two checkouts
+// never pick up the same task.
+func (o QueryOpts) inRepo(t *core.Task, repo string) bool {
+	if o.ByAssignee && t.AssigneeRepo != "" {
+		return strings.EqualFold(t.AssigneeRepo, repo)
+	}
+	return slices.Contains(t.Repos, repo)
+}
+
+// here is the one repo the read is scoped to (an explicit -r, else the board
+// scope), or "" for a read of the whole board.
+func (o QueryOpts) here() string {
+	if o.Repo != "" {
+		return o.Repo
+	}
+	return o.ScopeRepo
+}
+
+// AssignedHere reports whether the repo this read is scoped to is t's
+// assignee repo — the task was handed to this checkout by name. Such a task
+// is in this checkout's next whatever box it is filed under: the hand-off is
+// the instruction, and the box may be another repo's, which is never this
+// repo's focus. Without this a task handed to a repo whose focus is elsewhere
+// would be in nobody's next — its own repos lose it (inRepo).
+func (o QueryOpts) AssignedHere(t *core.Task) bool {
+	here := o.here()
+	return here != "" && strings.EqualFold(t.AssigneeRepo, here)
+}
+
+// delegatedHere narrows AssignedHere to the tasks that belong to another repo
+// (core.Task.Delegated) — brief's delegated band, the work this checkout's
+// own `ls` does not list.
+func (o QueryOpts) delegatedHere(t *core.Task) bool {
+	return o.AssignedHere(t) && t.Delegated()
 }
 
 // matchRevisit is match with the draft carve-out `revisit` needs: an open
@@ -703,11 +748,18 @@ func validateSortField(field string) error {
 // PINNED box's tasks pass through that scope entirely and lead the result (v7):
 // a pinned channel (a mandate box) must be seen without stealing `active` from
 // the box being worked. Then the active epics' tasks (they ARE the focus), then
-// the unfiled rescue — canonical order within each band. An engaged scope with
-// nothing active matches nothing BUT the pinned band: "no box open" must not
-// silently degrade into "show me the unfiled pile", while an always-visible
-// channel stays visible by definition. An explicit -e (o.Epic) or --all-epics
-// bypasses the scope, pinned band included.
+// the tasks ASSIGNED to the read's repo (QueryOpts.AssignedHere — they pass
+// the scope like a pinned box's, since the hand-off names this checkout
+// whatever box they are filed under, and they come after the focus so a
+// hand-off never outranks the plan), then the unfiled rescue — canonical order
+// within each band. An engaged scope with nothing active matches nothing BUT
+// the pinned and assigned bands: "no box open" must not silently degrade into
+// "show me the unfiled pile", while an always-visible channel stays visible
+// by definition. An explicit -e (o.Epic)
+// or --all-epics bypasses the scope, the bands included.
+//
+// The repo scope asks which checkout WORKS a task (QueryOpts.ByAssignee): a
+// task with an assignee repo is in that repo's next alone.
 func (a *App) Next(o QueryOpts) ([]core.Task, error) {
 	scope, err := a.NextScope(o)
 	if err != nil {
@@ -717,10 +769,45 @@ func (a *App) Next(o QueryOpts) ([]core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	o.ByAssignee = true
 	return a.nextIn(idx, scope, o)
 }
 
+// NextWorkedElsewhere counts the tasks a Next read with o leaves out for one
+// reason alone: they belong to the read's repo, and another repo works them.
+// It is Next's own walk with the repo filters asking where a task belongs —
+// every other filter, the lanes, the deps and the epic scope ride along — so
+// the count is exactly what the assignee rule took out of this read. 0 for a
+// read of the whole board, which that rule does not narrow.
+func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
+	if o.here() == "" {
+		return 0, nil
+	}
+	scope, err := a.NextScope(o)
+	if err != nil {
+		return 0, err
+	}
+	idx, err := a.load()
+	if err != nil {
+		return 0, err
+	}
+	o.ByAssignee, o.Limit = false, 0
+	byRepos, err := a.nextIn(idx, scope, o)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range byRepos {
+		if t := &byRepos[i]; t.AssigneeRepo != "" && !o.AssignedHere(t) {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // nextIn is Next over a snapshot the caller already holds (brief's one load).
+// The caller sets o.ByAssignee: Next and brief do, NextWorkedElsewhere reads
+// the same walk without it.
 func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task, error) {
 	doneIDs := a.doneSet(idx)
 	// inNextLane is normally the configured [next].lanes membership; --lanes
@@ -749,18 +836,20 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 	if err != nil {
 		return nil, err
 	}
-	// With the scope engaged, pinned (pass-through), focus (active-epic members)
-	// and rescue (unfiled) collect separately so the bands stack in that order
-	// regardless of canonical interleaving; the limit therefore applies AFTER
-	// the partition, so `-n1` hands you the pinned channel first, then the
-	// focus, never whatever unfiled task sorts first.
-	var pinned, out, rescue []core.Task
+	// With the scope engaged, pinned (pass-through), focus (active-epic
+	// members), assigned (pass-through) and rescue (unfiled) collect
+	// separately so the bands stack in that order regardless of canonical
+	// interleaving; the limit therefore applies AFTER the partition, so `-n1`
+	// hands you the pinned channel first, then the focus, never whatever
+	// assigned or unfiled task sorts first.
+	var pinned, out, assigned, rescue []core.Task
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !o.match(t) {
 			continue
 		}
-		if !scope.admits(t.Epic) {
+		handed := o.AssignedHere(t)
+		if !handed && !scope.admits(t.Epic) {
 			continue
 		}
 		// "Ready" = in a next lane AND every dep done — the same rule
@@ -785,6 +874,11 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 			// the stronger claim on attention.
 			pinned = append(pinned, *t)
 			continue
+		case scope.Engaged && handed && !scope.Active[t.Epic]:
+			// Filed under this repo's own focus, an assigned task is the plan's
+			// and stays in the focus band.
+			assigned = append(assigned, *t)
+			continue
 		case scope.Engaged && t.Epic == "":
 			rescue = append(rescue, *t)
 			continue
@@ -794,7 +888,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 			break
 		}
 	}
-	out = append(pinned, append(out, rescue...)...)
+	out = slices.Concat(pinned, out, assigned, rescue)
 	if o.Limit > 0 && len(out) > o.Limit {
 		out = out[:o.Limit]
 	}

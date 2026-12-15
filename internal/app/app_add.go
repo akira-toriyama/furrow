@@ -1,10 +1,11 @@
-// Task creation: AddOpts and the one Add path, including the scope repo union,
+// Task creation: AddOpts and the one Add path, including the scope repo's part,
 // the inherited epic and the id draw.
 
 package app
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -61,8 +62,8 @@ type AddOpts struct {
 	// typo is exit 2 with candidates rather than a task filed under nothing.
 	// Resolution lives here, not in the CLI, so every front-end gets the same
 	// spelling rules. "" INHERITS the board scope's single active epic when there
-	// is exactly one (see inheritableEpic) — the epic mirror of the withBoardRepo
-	// union — and otherwise leaves the task unfiled (legal at add time, an error
+	// is exactly one (see inheritableEpic) — the epic mirror of placeAdd's
+	// scope repo — and otherwise leaves the task unfiled (legal at add time, an error
 	// in `furrow lint` while the task is open once the board has boxes).
 	Epic string
 	// NoEpic suppresses the active-epic inheritance (the CLI's `--unfiled`):
@@ -90,7 +91,7 @@ type AddOpts struct {
 	Checklist []core.ChecklistItem
 	// Draft marks the task as deliberately repo-less (repos == [], the
 	// issue-draft analogue). It conflicts with explicit Repos, and it
-	// suppresses exactly the board-scope repo union (see withBoardRepo) — the
+	// suppresses exactly the board-scope repo (see placeAdd) — the
 	// escape hatch for "note this on the board, attach it later".
 	Draft bool
 	// Due is the raw `--due` spelling (a date, a date+time, or a signed offset),
@@ -170,7 +171,7 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 
 // inheritableEpic returns the id of the ONE active epic visible in the board
 // scope, or "" — the box a plain `add` files new work under (the epic mirror of
-// withBoardRepo's repo union: a capture during a declared focus defaults to
+// placeAdd's scope repo: a capture during a declared focus defaults to
 // that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
 // is the rule: zero actives means no focus to inherit, and two or more (a
 // multi-repo board) would make furrow GUESS which focus the capture belongs to,
@@ -206,13 +207,28 @@ func (a *App) inheritableEpic() string {
 	return found
 }
 
-// withBoardRepo unions the board-scope repo (a pointer's / central board's
-// DefaultRepo) into a task's repos on add. Draft suppresses exactly this union
-// (the task stays a draft); an explicit -r adds to the board repo rather than
-// replacing it. Returns a copy.
-func (a *App) withBoardRepo(repos []string, draft bool) []string {
-	if draft || a.DefaultRepo == "" || slices.Contains(repos, a.DefaultRepo) {
-		return repos
+// placeAdd decides where a new task belongs and who works it, from the repos
+// an add named (-r, resolved) and the board-scope repo (a pointer's / central
+// board's DefaultRepo — the checkout the add runs in). What the first two arms
+// keep: a task filed here is in a next scoped to this checkout's repo.
+//
+//   - No -r: the task belongs HERE (repos = [scope repo]), as ever.
+//   - An explicit -r is the whole answer to "where does this land": the scope
+//     repo is not added to it. Until v11 it was, so a task filed from one
+//     checkout for another repo listed both and said nowhere which was which.
+//     When the named repos leave the scope repo out, the task is DELEGATED to
+//     it — assignee repo = the scope repo — which is what keeps it in this
+//     checkout's next; the CLI discloses that, and `set --clear-assignee-repo`
+//     hands it to the checkouts of the repos it belongs to.
+//   - --draft, or no scope repo: nothing is derived.
+func (a *App) placeAdd(repos []string, draft bool) (placed []string, assigneeRepo string) {
+	switch {
+	case draft || a.DefaultRepo == "":
+		return repos, ""
+	case len(repos) == 0:
+		return []string{a.DefaultRepo}, ""
+	case slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, a.DefaultRepo) }):
+		return repos, ""
 	}
-	return append(append([]string(nil), repos...), a.DefaultRepo)
+	return repos, a.DefaultRepo
 }

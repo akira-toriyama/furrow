@@ -67,8 +67,9 @@ type TreeNode struct {
 	// Actionable is `furrow next`'s task-level predicate: in a next lane, every
 	// dep done. It is deliberately NOT epic-scoped — the ★ means "ready to pick
 	// up", and a glyph whose meaning changed with which box happens to be active
-	// would be unreadable. `next` narrows ★ further with its own scope filters, so
-	// ★ is a strict superset of what it hands you.
+	// would be unreadable. `next` narrows ★ further with its own scope filters
+	// (the epic scope, and the repo that works a task), so across the board ★
+	// is a superset of what it hands you.
 	Actionable bool
 	// BlockedBy names the deps that are NOT yet done — what is actually stopping
 	// this task. A done dep is history and is left out: the question a reader has
@@ -341,8 +342,8 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 // `-q is:actionable`.
 //
 // It is deliberately NOT epic-aware, and that is a change from v5 worth stating:
-// `furrow next` now ALSO scopes to the active epic, so ★ is a strict superset of
-// what next hands you. Making the glyph epic-aware was the alternative and it is
+// `furrow next` now ALSO scopes to the active epic (and reads its repo scope by
+// who works a task), so across the board ★ is a superset of what next hands you. Making the glyph epic-aware was the alternative and it is
 // worse — a mark whose meaning shifts with which box happens to be open cannot be
 // read at a glance, and `ls` is the board-wide view by design.
 func (a *App) actionable(idx *core.Index, t *core.Task, doneIDs map[string]bool) bool {
