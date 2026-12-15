@@ -139,7 +139,6 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"tidy", "--yes"}},
 		{"", []string{"upgrade", "--yes"}},
 		{"SetStatus-task: " + id + " done\n", []string{"apply", "--on", "merge"}},
-		{"", []string{"migrate", file, "--yes"}},
 		{"", []string{"config", "set", "ids.width", "6"}},
 	}
 	for _, w := range writers {

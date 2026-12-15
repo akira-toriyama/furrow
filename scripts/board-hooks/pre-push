@@ -3,7 +3,7 @@
 #
 # `furrow lint` exit codes ARE the policy:
 #   1   -> lint ran and the board has ERRORS (kind lint-errors: missing body,
-#          duplicate/misnamed shard, dep cycle, missing required label, ...):
+#          duplicate/misnamed shard, dep cycle, ...):
 #          BLOCK the push.
 #   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
 #          by the post-merge / post-rewrite hooks, not here).

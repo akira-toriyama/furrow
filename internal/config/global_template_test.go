@@ -72,7 +72,4 @@ func TestRenderGlobalConfig_SubstitutesAndRoundTrips(t *testing.T) {
 	if b.Repo != "auto" {
 		t.Errorf("repo = %q, want \"auto\"", b.Repo)
 	}
-	if b.Label != "" {
-		t.Errorf("label = %q, want \"\" (a literal tag, opt-in)", b.Label)
-	}
 }

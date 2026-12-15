@@ -68,8 +68,8 @@ func TestLintSeverityAbsent(t *testing.T) {
 
 // The dynamic sub-table is a settable-key vocabulary member: ResolveKey peels
 // the operator-chosen code off `lint.severity.<code>` (the section is DOTTED,
-// so the alias-era first-dot split would have failed), and the vocabulary
-// renders it as `lint.severity.<name>`.
+// so a first-dot split would fail), and the vocabulary renders it as
+// `lint.severity.<name>`.
 func TestResolveKeyNestedDynamic(t *testing.T) {
 	keys := BoardKeys()
 	k, name, ok := ResolveKey(keys, "lint.severity.due-overdue")
@@ -78,10 +78,6 @@ func TestResolveKeyNestedDynamic(t *testing.T) {
 	}
 	if _, _, ok := ResolveKey(keys, "lint.severity."); ok {
 		t.Error("an empty dynamic name resolved; want a miss")
-	}
-	// The alias behavior this generalizes must survive unchanged.
-	if k, name, ok := ResolveKey(keys, "alias.triage"); !ok || !k.Dynamic || name != "triage" {
-		t.Errorf("ResolveKey(alias.triage) = %+v, %q, %v", k, name, ok)
 	}
 	var vocab []string
 	for _, k := range keys {

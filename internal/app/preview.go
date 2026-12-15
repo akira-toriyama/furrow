@@ -207,7 +207,6 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		Dir:           a.Dir,
 		Warnings:      slices.Clone(a.Warnings),
 		Loc:           a.Loc,
-		DefaultLabel:  a.DefaultLabel,
 		DefaultRepo:   a.DefaultRepo,
 		AutoFilter:    a.AutoFilter,
 		ScopeWarnings: slices.Clone(a.ScopeWarnings),

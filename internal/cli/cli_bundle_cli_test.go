@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -35,23 +34,6 @@ func TestBodyFileStdinRefusesEmptyInput(t *testing.T) {
 	}
 	if out, code := runIn(t, "# T\n\nbody\n", "add", "T", "--body-file", "-"); code != 0 {
 		t.Errorf("a real stdin body still adds: %d\n%s", code, out)
-	}
-}
-
-// migrate's human warnings go to stderr under the warning: prefix (they were
-// "warn: …" lines on stdout, between the data rows).
-func TestMigrateWarningsAreStderrWarnings(t *testing.T) {
-	initStore(t)
-	md := filepath.Join(t.TempDir(), "tasks.md")
-	if err := os.WriteFile(md, []byte("### loose task before any lane heading\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	so, se, code := runSplit(t, "migrate", md, "--yes")
-	if code != 0 {
-		t.Fatalf("migrate exit %d\n%s%s", code, so, se)
-	}
-	if strings.Contains(so, "warn") || !strings.Contains(se, "warning: task before any section heading") {
-		t.Errorf("warnings must be stderr warning: lines:\nstdout:\n%s\nstderr:\n%s", so, se)
 	}
 }
 

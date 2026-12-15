@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
@@ -128,42 +127,6 @@ func TestCheckTogglesChecklist(t *testing.T) {
 	}
 }
 
-func TestLabelsRequiredEnforced(t *testing.T) {
-	a, _ := newAppWith(withCfg(func(c *config.Config) { c.LabelsRequired = true }))
-
-	// add without a label -> validation error.
-	if _, err := a.Add("no label", AddOpts{Lane: "ready"}); core.ExitCode(err) != int(core.CodeValidation) {
-		t.Errorf("add without a label should be a validation error when required, got %v", err)
-	}
-	// add with a label -> ok.
-	if _, err := a.Add("with label", AddOpts{Lane: "ready", Labels: []string{"furrow"}}); err != nil {
-		t.Errorf("add with a label should succeed, got %v", err)
-	}
-
-	// lint flags a label-less task (injected directly, with a body so the only
-	// problem is the missing label).
-	idx, _ := a.Store.Load()
-	idx.Add(core.Task{ID: "t-0099", Title: "ghost", Lane: "ready"})
-	a.Store.Save(idx)
-	a.Store.SaveBody("t-0099", "# ghost\n")
-	ps, _ := a.Lint()
-	var found bool
-	for _, p := range ps {
-		if p.ID == "t-0099" && p.Severity == core.SevError && strings.Contains(p.Msg, "label") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("lint should flag t-0099 as label-less, got %+v", ps)
-	}
-
-	// default config (not required) accepts a label-less add.
-	a2 := newApp()
-	if _, err := a2.Add("fine", AddOpts{Lane: "ready"}); err != nil {
-		t.Errorf("label-less add should succeed when not required, got %v", err)
-	}
-}
-
 func TestCheckOutOfRangeIsValidationError(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("steps", AddOpts{})
@@ -267,28 +230,6 @@ func TestRerefAddsRemovesIdempotentlyKeepingOrder(t *testing.T) {
 	// Unknown id is NotFound.
 	if _, err := a.Reref("t-9999", []string{"x.md:1"}, nil); core.ExitCode(err) != int(core.CodeNotFound) {
 		t.Errorf("reref on unknown id should be NotFound, got %v", err)
-	}
-}
-
-func TestRelabelRespectsLabelsRequired(t *testing.T) {
-	a, _ := newAppWith(withCfg(func(c *config.Config) { c.LabelsRequired = true }))
-	tk, err := a.Add("x", AddOpts{Labels: []string{"only"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Removing the last label is rejected when labels are required.
-	if _, err := a.Relabel(tk.ID, nil, []string{"only"}); core.ExitCode(err) != int(core.CodeValidation) {
-		t.Errorf("removing the last required label should be a validation error, got %v", err)
-	}
-
-	// Swapping (add a new one while removing the old) is fine: the result is non-empty.
-	got, err := a.Relabel(tk.ID, []string{"new"}, []string{"only"})
-	if err != nil {
-		t.Fatalf("swap relabel: %v", err)
-	}
-	if join := strings.Join(got.Labels, ","); join != "new" {
-		t.Errorf("labels = %q, want %q", join, "new")
 	}
 }
 

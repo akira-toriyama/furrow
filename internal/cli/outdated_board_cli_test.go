@@ -105,7 +105,6 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"unarchive": {{"", []string{"unarchive", task}}},
 		"rm":        {{"", []string{"rm", task}}},
 		"tidy":      {{"", []string{"tidy"}}, {"", []string{"tidy", "--unknown-keys"}}},
-		"migrate":   {{"", []string{"migrate", file}}},
 		"epic": {
 			{"", []string{"epic", "ls"}}, {"", []string{"epic", "show", epic}}, {"", []string{"epic", "search", "frozen"}},
 			{"", []string{"epic", "dep", epic, "--list"}}, {"", []string{"epic", "add", "box"}},

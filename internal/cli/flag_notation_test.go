@@ -53,7 +53,6 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic set --rm-repo":   "stringSlice",
 		"label --add":          "stringSlice",
 		"label --rm":           "stringSlice",
-		"migrate --label":      "stringSlice",
 		"repo --add":           "stringSlice",
 		"repo --rm":            "stringSlice",
 		"set --add-label":      "stringSlice",

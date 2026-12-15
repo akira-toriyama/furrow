@@ -168,16 +168,6 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 	return "", core.Internalf("", "could not generate a unique id after 100 attempts")
 }
 
-// withDefaultLabel unions a central board's literal `label` tag (if any) into a
-// label set, so `add` on that board carries the tag without an explicit -l.
-// Returns a copy; a no-op when no board label is set or it is already present.
-func (a *App) withDefaultLabel(labels []string) []string {
-	if a.DefaultLabel == "" || slices.Contains(labels, a.DefaultLabel) {
-		return labels
-	}
-	return append(append([]string(nil), labels...), a.DefaultLabel)
-}
-
 // inheritableEpic returns the id of the ONE active epic visible in the board
 // scope, or "" — the box a plain `add` files new work under (the epic mirror of
 // withBoardRepo's repo union: a capture during a declared focus defaults to
@@ -217,10 +207,9 @@ func (a *App) inheritableEpic() string {
 }
 
 // withBoardRepo unions the board-scope repo (a pointer's / central board's
-// DefaultRepo) into a task's repos on add — the repos-field mirror of
-// withDefaultLabel. Draft suppresses exactly this union (the task stays a
-// draft); an explicit -r adds to the board repo rather than replacing it,
-// mirroring the old label-union semantics. Returns a copy.
+// DefaultRepo) into a task's repos on add. Draft suppresses exactly this union
+// (the task stays a draft); an explicit -r adds to the board repo rather than
+// replacing it. Returns a copy.
 func (a *App) withBoardRepo(repos []string, draft bool) []string {
 	if draft || a.DefaultRepo == "" || slices.Contains(repos, a.DefaultRepo) {
 		return repos

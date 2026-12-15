@@ -68,8 +68,7 @@ func newSetCmd() *cobra.Command {
 			"effort + label as separate commands. At least one change is required; an unknown lane is\n" +
 			"exit 2 with the configured lanes in candidates (like move/add) and an\n" +
 			"unresolvable -e epic exits 2 with the known boxes,\n" +
-			"a relative target outside the destination lane is exit 2, and under\n" +
-			"[labels].required a set that would strip the last label is refused. A\n" +
+			"and a relative target outside the destination lane is exit 2. A\n" +
 			"relative placement that has to respace the lane does so in the same write\n" +
 			"and reports the neighbors in `renumbered`, exactly like reorder. A --repeat\n" +
 			"bind whose rule skips the months (or years) lacking its day, or whose anchor\n" +

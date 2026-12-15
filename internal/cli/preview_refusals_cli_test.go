@@ -73,7 +73,7 @@ func editShard(t *testing.T, rel string, edit func(map[string]any)) {
 }
 
 // The shapes a preview used to promise and --yes then refused (t-ns53; the
-// refusal C5 covered is gone): C1–C3 and C6 refuse rows; C4 (a repo pair
+// refusals C3 and C5 covered are gone): C1, C2 and C6 refuse rows; C4 (a repo pair
 // resolves against the board, not a row), C7 and C8 refuse the whole write.
 func refusalFixtures() []previewFixture {
 	c6 := func(cmd ...string) func(t *testing.T) ([]string, []string) {
@@ -101,12 +101,6 @@ func refusalFixtures() []previewFixture {
 		{name: "C2 set a rule that cannot bind", want: "row", build: func(t *testing.T) ([]string, []string) {
 			a := addTask(t, "c2 a", "-l", "c2", "--due", "2126-12-10")
 			return []string{"set", "-l", "c2", "--repeat", "weekly until 2126-12-01"}, []string{a}
-		}},
-		{name: "C3 set --rm-label strips a required last label", want: "row", build: func(t *testing.T) ([]string, []string) {
-			mustRun(t, "config", "set", "labels.required", "true")
-			a := addTask(t, "c3 a", "-l", "c3")
-			addTask(t, "c3 b", "-l", "c3,keep")
-			return []string{"set", "-l", "c3", "--rm-label", "c3"}, []string{a}
 		}},
 		{name: "C4 set --add-repo that does not resolve", want: "error", kind: core.KindRepoUnknown, candidates: true, build: func(t *testing.T) ([]string, []string) {
 			addTask(t, "c4 a", "-l", "c4", "-r", "o/glyph")

@@ -38,7 +38,6 @@ import (
 // words whose meaning only that board knew. A board that wants such a rule
 // runs its own linter over `furrow ls --json`.
 var lintCodes = map[string]bool{
-	"alias-shadow":            true,
 	"anchor-invalid":          true,
 	"anchor-missing":          true,
 	"anchor-on-repeat":        true,
@@ -78,7 +77,6 @@ var lintCodes = map[string]bool{
 	"epic-successor-missing":  true,
 	"epic-successor-standing": true,
 	"id-pattern":              true,
-	"label-required":          true,
 	"missing-body":            true,
 	"orphan-asset":            true,
 	"orphan-body":             true,
@@ -165,9 +163,7 @@ func FilterProblems(ps []Problem, f ProblemFilter) []Problem {
 // FilterProblems: the override changes what a finding IS (its level, and with
 // it lint's exit code and the sync ride-along's error count), not whether it is
 // shown, and it must land BEFORE any severity-keyed sort or --severity filter
-// so those see the effective level. Idempotent, so a caller that appends
-// late-born problems (the CLI's alias-shadow) can re-apply over the whole
-// slice. Callers pass a VALIDATED map — unknown codes are harmless here (they
+// so those see the effective level. Idempotent. Callers pass a VALIDATED map — unknown codes are harmless here (they
 // match nothing), but level validation is the config loader's job and code
 // vocabulary warnings are app.Lint's.
 func ApplySeverity(ps []Problem, overrides map[string]string) []Problem {

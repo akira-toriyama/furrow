@@ -38,10 +38,9 @@ var autoCommitApp *app.App
 
 // mutatingCommands names the subcommands that write to the store — the set the
 // autocommit post-run hook fires for. Reads and diagnostics write nothing, so
-// they are absent; so are, deliberately, `migrate` (a rare, possibly
-// cross-board rewrite to commit deliberately), `init` (it creates the store
+// they are absent; so are, deliberately, `init` (it creates the store
 // this hook would commit INTO, and never opens an App, so an entry for it
-// could not fire), and `sync` itself (its own git ritual). `edit` is in: its
+// could not fire) and `sync` itself (its own git ritual). `edit` is in: its
 // --body/--body-file arm is a store write like note's (it was missing here, so
 // that arm's body landed neither committed nor journaled while `furrow note`
 // beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
@@ -65,9 +64,8 @@ var mutatingCommands = map[string]bool{
 
 // lockingCommand reports whether cmd takes the board lock when it opens the
 // board (openApp): every command that writes the store, which is the
-// autocommit set plus `migrate` (a writer that autocommit leaves to the
-// operator). The lock is what makes two writers take turns instead of the
-// later one silently undoing the earlier (app.LockBoard).
+// autocommit set. The lock is what makes two writers take turns instead of
+// the later one silently undoing the earlier (app.LockBoard).
 //
 // It is keyed by the top-level name, like the autocommit hook, so a writer's
 // read-only arm (a selection preview, `dep --list`, a bare `value <id>`)
@@ -82,7 +80,7 @@ func lockingCommand(cmd *cobra.Command) bool {
 		return false
 	}
 	top, path := topLevel(cmd)
-	return (mutatingCommands[top] || top == "migrate") && !lockFreeReads[path]
+	return mutatingCommands[top] && !lockFreeReads[path]
 }
 
 // lockFreeReads are the read commands that live under a writing top-level
@@ -165,10 +163,6 @@ func Execute() int {
 	defer stop()
 
 	root := newRootCmd()
-	// Board-config [alias] expansion (git-style): a leading token that names an
-	// alias (not a builtin) is rewritten before cobra dispatch. A real command
-	// always wins; any discovery error leaves args untouched.
-	root.SetArgs(expandAlias(root, os.Args[1:]))
 	err := root.ExecuteContext(ctx)
 	// After everything that reads or writes the board: the post-run hook on
 	// success, classifyFailure's notes on failure.
@@ -351,14 +345,14 @@ func newRootCmd() *cobra.Command {
 			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
 			"set, unarchive) emits an ARRAY at every arity, a one-id mutation emits\n" +
 			"{before, after, changed}, and the report-shaped commands (rm, archive,\n" +
-			"tidy, upgrade, apply, migrate) emit ONE object whatever they took. To read\n" +
-			"several tasks at once, `ls --all-repos -q 'id:a,b,c'` returns their rows\n" +
-			"(show takes one id; a second is exit 2). A mutation\n" +
+			"tidy, upgrade, apply) emit ONE object whatever they took. To read several\n" +
+			"tasks at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show\n" +
+			"takes one id; a second is exit 2). A mutation\n" +
 			"that changes nothing leaves `updated` alone — an idempotent retry writes no\n" +
 			"shard — and the prose writes above advance it exactly when they write.\n\n" +
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
-			"epic rm, tidy, upgrade, migrate, a day move on `epic set --anchor` (it\n" +
-			"re-dates every follower), and a -q/-l/-r selection on done/move/set. rm\n" +
+			"epic rm, tidy, upgrade, a day move on `epic set --anchor` (it re-dates\n" +
+			"every follower), and a -q/-l/-r selection on done/move/set. rm\n" +
 			"refuses a target something still references (kind referenced,\n" +
 			"details.references) unless --force; archive has no force.\n\n" +
 			"board-busy (exit 3, retryable): writes to one board take turns on this\n" +
@@ -514,7 +508,6 @@ func newRootCmd() *cobra.Command {
 		newUnarchiveCmd(),
 		newRmCmd(),
 		newTidyCmd(),
-		newMigrateCmd(),
 		newUpgradeCmd(),
 		newLintCmd(),
 		newConfigCmd(),
@@ -535,75 +528,6 @@ func topLevel(cmd *cobra.Command) (name, path string) {
 		top = top.Parent()
 	}
 	return top.Name(), strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-}
-
-// expandAlias rewrites args when the first arg names a board-config [alias],
-// git-style: the alias's whitespace-split tokens replace it and the remaining
-// args are appended (so `furrow triage -r sill` → `ls --lane inbox,backlog -r sill`).
-// It fires only when the first arg is not a flag and not a builtin command (a
-// real command always wins — a shadowing alias is inert), and the alias resolves
-// against the enclosing board's config. Any discovery/config error returns args
-// unchanged; expansion never breaks furrow where a real command would work.
-func expandAlias(root *cobra.Command, args []string) []string {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return args
-	}
-	if isBuiltinCommand(root, args[0]) {
-		return args
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return args
-	}
-	expansion, ok := app.DiscoverAliases(cwd)[args[0]]
-	if !ok || strings.TrimSpace(expansion) == "" {
-		return args
-	}
-	return append(strings.Fields(expansion), args[1:]...)
-}
-
-// isBuiltinCommand reports whether name is one of root's subcommands or an alias
-// of one (the built-in `help`/`completion` included).
-func isBuiltinCommand(root *cobra.Command, name string) bool {
-	for _, c := range root.Commands() {
-		if c.Name() == name {
-			return true
-		}
-		for _, a := range c.Aliases {
-			if a == name {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// aliasShadowProblems returns a lint warning for every [alias] whose name
-// shadows a builtin command — the alias is inert (expansion checks builtins
-// first), so this surfaces the dead config entry. Sorted by name for
-// determinism.
-//
-// root is the tree the running command belongs to (cmd.Root()), never a second
-// newRootCmd(): building one mid-run re-registers the persistent --json/--ndjson
-// flags on the package vars, and BoolVar writes its default at registration,
-// so the flags the operator passed were reset to false — `lint --json` printed
-// prose on any board whose config had one alias (t-8j5v).
-func aliasShadowProblems(root *cobra.Command, aliases map[string]string) []core.Problem {
-	if len(aliases) == 0 {
-		return nil
-	}
-	names := make([]string, 0, len(aliases))
-	for name := range aliases {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var ps []core.Problem
-	for _, name := range names {
-		if isBuiltinCommand(root, name) {
-			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "alias-shadow", ID: "alias", Msg: fmt.Sprintf("alias %q shadows the builtin command; the builtin wins (the alias is inert)", name)})
-		}
-	}
-	return ps
 }
 
 // unknownSubcommandErr is the validation error a parent command returns for an

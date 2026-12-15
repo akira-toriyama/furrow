@@ -13,7 +13,7 @@ import (
 )
 
 // writeConfig overwrites the store's config.toml (initStore already wrote the
-// init template) with body — for exercising [labels].required / [lint].ignore_codes.
+// init template) with body — for exercising [lint].ignore_codes.
 func writeConfig(t *testing.T, body string) {
 	t.Helper()
 	p := filepath.Join(os.Getenv(app.EnvDir), "config.toml")
@@ -67,22 +67,22 @@ func TestCLILintCodeAndExcludeFilter(t *testing.T) {
 }
 
 // TestCLILintSeverityDrivesExit is the load-bearing spec: the filter drives the
-// exit code. A real error (label-required) makes lint exit 1; excluding that code
+// exit code. A real error (ready-blocked) makes lint exit 1; excluding that code
 // — or asking only for warnings — leaves no error in the reported set, so exit 0.
 func TestCLILintSeverityDrivesExit(t *testing.T) {
 	initStore(t)
-	addTask(t, "no labels here")                  // add BEFORE requiring labels (add would reject it otherwise)
-	writeConfig(t, "[labels]\nrequired = true\n") // now the label-less task is a label-required ERROR
+	dep := addTask(t, "not done yet", "--lane", "ready")
+	addTask(t, "ready with an open dep", "--lane", "ready", "--dep", dep) // a ready-blocked ERROR
 
 	if _, code := lintProblems(t, "--severity", "error"); code != int(core.CodeUnhealthy) {
 		t.Fatalf("an error present -> exit 1, got %d", code)
 	}
-	ps, code := lintProblems(t, "--exclude-code", "label-required")
+	ps, code := lintProblems(t, "--exclude-code", "ready-blocked")
 	if code != int(core.CodeOK) {
 		t.Fatalf("excluding the only error must exit 0, got %d: %v", code, ps)
 	}
-	if hasCode(ps, "label-required") {
-		t.Errorf("label-required should be excluded: %v", ps)
+	if hasCode(ps, "ready-blocked") {
+		t.Errorf("ready-blocked should be excluded: %v", ps)
 	}
 	if _, code := lintProblems(t, "--severity", "warn"); code != int(core.CodeOK) {
 		t.Fatalf("--severity warn hides errors -> exit 0, got %d", code)
@@ -95,8 +95,8 @@ func TestCLILintSeverityDrivesExit(t *testing.T) {
 // "this code is absent" assertion run against such a board passed vacuously.
 func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
 	initStore(t)
-	addTask(t, "no labels here")
-	writeConfig(t, "[labels]\nrequired = true\n")
+	dep := addTask(t, "not done yet", "--lane", "ready")
+	addTask(t, "ready with an open dep", "--lane", "ready", "--dep", dep)
 
 	ps, code := lintProblems(t)
 	if code != int(core.CodeUnhealthy) {
@@ -104,12 +104,12 @@ func TestCLILintProblemsKeepsErrorFindings(t *testing.T) {
 	}
 	found := false
 	for _, p := range ps {
-		if p.Code == "label-required" && p.Severity == core.SevError {
+		if p.Code == "ready-blocked" && p.Severity == core.SevError {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("lintProblems dropped the error-severity label-required finding: %v", ps)
+		t.Errorf("lintProblems dropped the error-severity ready-blocked finding: %v", ps)
 	}
 }
 
