@@ -9,6 +9,18 @@ import (
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
 
+// checkIndexErr is the out-of-range refusal of the three index modes. It says
+// the base and the range: `check <id> 1` meant as "the first item" was told
+// `index 1 out of range (have 1 item(s))`, which reads as a count that should
+// have been enough (t-25cv). On a list of two or more the same slip is in
+// range and marks the wrong item — the row `check` prints back is what shows it.
+func checkIndexErr(id string, item, n int) error {
+	if n == 0 {
+		return core.Validationf(id, "checklist index %d out of range: the task has no checklist items (`furrow check %s --add <text>` adds one)", item, id)
+	}
+	return core.Validationf(id, "checklist index %d out of range: the index is zero-based (0..%d for %d item(s)) — `furrow show %s` prints it beside each item", item, n-1, n, id)
+}
+
 // Check sets a checklist item's done state by zero-based index. An out-of-range
 // index is a validation error (not a silent no-op), so the CLI exit code and
 // the {"error":...} envelope honor the contract.
@@ -22,7 +34,7 @@ func (a *App) Check(id string, item int, done bool) (*core.Task, error) {
 		return nil, a.notFoundTask(id)
 	}
 	if item < 0 || item >= len(t.Checklist) {
-		return nil, core.Validationf(id, "checklist index %d out of range (have %d item(s))", item, len(t.Checklist))
+		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
 	return a.mutateIn(idx, id, func(t *core.Task) { t.Checklist[item].Done = done })
 }
@@ -40,7 +52,7 @@ func (a *App) RemoveCheck(id string, item int) (*core.Task, error) {
 		return nil, a.notFoundTask(id)
 	}
 	if item < 0 || item >= len(t.Checklist) {
-		return nil, core.Validationf(id, "checklist index %d out of range (have %d item(s))", item, len(t.Checklist))
+		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
 	return a.mutateIn(idx, id, func(t *core.Task) {
 		t.Checklist = append(t.Checklist[:item], t.Checklist[item+1:]...)
@@ -64,7 +76,7 @@ func (a *App) RewordCheck(id string, item int, text string) (*core.Task, error) 
 		return nil, a.notFoundTask(id)
 	}
 	if item < 0 || item >= len(t.Checklist) {
-		return nil, core.Validationf(id, "checklist index %d out of range (have %d item(s))", item, len(t.Checklist))
+		return nil, checkIndexErr(id, item, len(t.Checklist))
 	}
 	return a.mutateIn(idx, id, func(t *core.Task) { t.Checklist[item].Text = text })
 }

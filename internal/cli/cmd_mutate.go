@@ -684,12 +684,15 @@ func newCheckCmd() *cobra.Command {
 		Short: "Check, uncheck, add, remove, or reword a checklist item",
 		Long: "Edit a task's checklist. With no mode flag, mark the item at the given\n" +
 			"zero-based index done — an idempotent set, not a toggle (--off unchecks).\n" +
-			"The index is the number `show` prints beside each row; an index is a\n" +
-			"position in the CURRENT list, so after --rm every item below it moves up by\n" +
-			"one — remove from the highest index down. --add appends one or more items\n" +
-			"(repeatable, text verbatim). --rm deletes the item at the index. --reword\n" +
-			"replaces the text of the item at the index (keeping its done state). The\n" +
-			"mode flags are mutually exclusive; an out-of-range index is exit 2.",
+			"The index is the number `show` prints beside each row, and check prints the\n" +
+			"item it touched back the same way, under its result line — read it: a\n" +
+			"one-based index on a longer list is in range and lands on the next item. An\n" +
+			"index is a position in the CURRENT list, so after --rm every item below it\n" +
+			"moves up by one — remove from the highest index down. --add appends one or\n" +
+			"more items (repeatable, text verbatim). --rm deletes the item at the index.\n" +
+			"--reword replaces the text of the item at the index (keeping its done\n" +
+			"state). The mode flags are mutually exclusive; an out-of-range index is\n" +
+			"exit 2.",
 		Example: "  furrow check t-k3m9p 0            # mark item 0 done\n" +
 			"  furrow check t-k3m9p 0 --off     # uncheck item 0\n" +
 			"  furrow check t-k3m9p --add \"write tests\" --add \"update docs\"\n" +
@@ -725,8 +728,16 @@ func newCheckCmd() *cobra.Command {
 				}
 				return atoiArg("item-index", args[1])
 			}
+			// rows picks, from the task as the write left it, the items to echo
+			// under the verb line (see printCheckRows).
 			verb := "checked"
-			var mutate func() (*core.Task, error)
+			var (
+				mutate func() (*core.Task, error)
+				rows   func(after *core.Task) []checkRow
+			)
+			at := func(i int) func(*core.Task) []checkRow {
+				return func(after *core.Task) []checkRow { return []checkRow{{i, after.Checklist[i], ""}} }
+			}
 			switch {
 			case len(adds) > 0:
 				// --add appends; an index beside it was dropped in silence
@@ -736,12 +747,26 @@ func newCheckCmd() *cobra.Command {
 				}
 				verb = "checklist+"
 				mutate = func() (*core.Task, error) { return a.AddChecks(args[0], adds) }
+				rows = func(after *core.Task) []checkRow {
+					var out []checkRow
+					for i := max(len(after.Checklist)-len(adds), 0); i < len(after.Checklist); i++ {
+						out = append(out, checkRow{i, after.Checklist[i], ""})
+					}
+					return out
+				}
 			case rm:
 				verb = "checklist-"
 				mutate = func() (*core.Task, error) {
 					i, err := index()
 					if err != nil {
 						return nil, err
+					}
+					// The row is gone from the task the write returns, so it
+					// is read first — a delete is the mode where "which item
+					// was that" matters most.
+					if before, _, err := a.Get(args[0]); err == nil && i >= 0 && i < len(before.Checklist) {
+						gone := checkRow{i, before.Checklist[i], "  (removed)"}
+						rows = func(*core.Task) []checkRow { return []checkRow{gone} }
 					}
 					return a.RemoveCheck(args[0], i)
 				}
@@ -752,6 +777,7 @@ func newCheckCmd() *cobra.Command {
 					if err != nil {
 						return nil, err
 					}
+					rows = at(i)
 					return a.RewordCheck(args[0], i, reword)
 				}
 			default:
@@ -763,10 +789,22 @@ func newCheckCmd() *cobra.Command {
 					if err != nil {
 						return nil, err
 					}
+					rows = at(i)
 					return a.Check(args[0], i, !off)
 				}
 			}
-			return emitMutation(a, verb, args[0], mutate)
+			var after *core.Task
+			if err := emitMutation(a, verb, args[0], func() (*core.Task, error) {
+				t, err := mutate()
+				after = t
+				return t, err
+			}); err != nil {
+				return err
+			}
+			if rows != nil {
+				printCheckRows(rows(after))
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringArrayVar(&adds, "add", nil, "append a checklist item with this text (repeatable)")
@@ -775,6 +813,33 @@ func newCheckCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reword, "reword", "", "replace the text of the item at the index")
 	cmd.MarkFlagsMutuallyExclusive("add", "rm", "reword", "off")
 	return cmd
+}
+
+// checkRow is one checklist item as `check` echoes it: its index, the item as
+// the write left it, and a tail for the one mode whose item no longer exists.
+type checkRow struct {
+	index int
+	item  core.ChecklistItem
+	tail  string
+}
+
+// printCheckRows echoes, under `check`'s verb line, the items the write
+// touched, each drawn as `show` draws it — index, box, text. The verb line
+// named the task and nothing else, so `check <id> 1` meant as "the first item"
+// marked the second and read as a success; nothing short of a `show` said
+// which item it was (t-25cv). Human mode only: the JSON envelope's before and
+// after carry the whole checklist.
+func printCheckRows(rows []checkRow) {
+	if jsonMode() {
+		return
+	}
+	for _, r := range rows {
+		box := "[ ]"
+		if r.item.Done {
+			box = "[x]"
+		}
+		fmt.Fprintf(out, "  %d  %s %s%s\n", r.index, box, r.item.Text, r.tail)
+	}
 }
 
 // emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a

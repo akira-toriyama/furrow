@@ -127,8 +127,11 @@ func TestValidate(t *testing.T) {
 	ps := Validate(idx, testLanes, pat)
 
 	want := map[string]bool{
-		"duplicate id: t-0001":                                   false,
-		`lane "nope" is not a configured lane`:                   false,
+		"duplicate id: t-0001": false,
+		// The finding names its way out (t-25cv): the configured lanes, the
+		// move by the task's own id, and the config key for a lane that should exist.
+		`lane "nope" is not a configured lane (inbox, backlog, ready, in-progress, done, icebox) — ` +
+			"`furrow move t-0001 <lane>` puts the task in one, or add \"nope\" to [lanes] in config.toml": false,
 		`dep "t-0099" does not exist`:                            false,
 		`repo "furrow" is not owner/repo-shaped`:                 false,
 		`repo "https://github.com/a/b" is not owner/repo-shaped`: false,

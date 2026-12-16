@@ -132,7 +132,9 @@ func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Proble
 		}
 
 		if Unlaned(t.Lane, laneOrder) {
-			out = append(out, Problem{SevWarn, "unknown-lane", t.ID, fmt.Sprintf("lane %q is not a configured lane", t.Lane)})
+			// The finding named no way out, unlike its neighbours (t-25cv): the
+			// lane left [lanes], or a hand-edit wrote one that was never there.
+			out = append(out, Problem{SevWarn, "unknown-lane", t.ID, fmt.Sprintf("lane %q is not a configured lane (%s) — `furrow move %s <lane>` puts the task in one, or add %q to [lanes] in config.toml", t.Lane, strings.Join(laneOrder, ", "), t.ID, t.Lane)})
 		}
 
 		for _, dep := range t.Deps {

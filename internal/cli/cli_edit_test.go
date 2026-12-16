@@ -313,6 +313,66 @@ func TestCLICheckOutOfRangeExit2(t *testing.T) {
 	}
 }
 
+// t-25cv: `check <id> 1` meant as "the first item". On a one-item list the
+// refusal said `index 1 out of range (have 1 item(s))` — a count that reads as
+// enough — and never the base. Every index mode names the base and the range;
+// an empty checklist names the write that starts one.
+func TestCLICheckOutOfRangeNamesTheBase(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "steps", "--check", "only")
+	for _, args := range [][]string{
+		{"check", id, "1"},
+		{"check", id, "1", "--off"},
+		{"check", id, "1", "--rm"},
+		{"check", id, "1", "--reword", "x"},
+	} {
+		fe, _ := runErr(t, args...)
+		if exitOf(fe) != int(core.CodeValidation) || !strings.Contains(fe.Msg, "checklist index 1 out of range: the index is zero-based (0..0 for 1 item(s))") || !strings.Contains(fe.Msg, "`furrow show "+id+"`") {
+			t.Errorf("%q: want exit 2 with the base and the range, got %v", args, fe)
+		}
+	}
+	mustRun(t, "check", id, "--add", "second", "--add", "third")
+	if fe, _ := runErr(t, "check", id, "3"); fe == nil || !strings.Contains(fe.Msg, "(0..2 for 3 item(s))") {
+		t.Errorf("the range follows the list: %v", fe)
+	}
+	bare := addTask(t, "no steps")
+	if fe, _ := runErr(t, "check", bare, "0"); exitOf(fe) != int(core.CodeValidation) || !strings.Contains(fe.Msg, "the task has no checklist items (`furrow check "+bare+" --add <text>` adds one)") {
+		t.Errorf("an empty checklist names the write that starts one: %v", fe)
+	}
+}
+
+// t-25cv: on a list of two or more the same slip is IN range: `check <id> 1`
+// marked the second item and printed `checked <id>  <title>`, a success that
+// named no item. Each mode echoes the item it touched under its line, drawn as
+// `show` draws it (index, box, text), so the wrong row is on the screen.
+func TestCLICheckEchoesTheItemItTouched(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "steps", "--check", "first", "--check", "second", "--check", "third")
+	line := "  steps\n"
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"check", id, "1"}, "checked " + id + line + "  1  [x] second\n"},
+		{[]string{"check", id, "1", "--off"}, "unchecked " + id + line + "  1  [ ] second\n"},
+		{[]string{"check", id, "2", "--reword", "third, reworded"}, "checklist~ " + id + line + "  2  [ ] third, reworded\n"},
+		{[]string{"check", id, "--add", "fourth", "--add", "fifth"}, "checklist+ " + id + line + "  3  [ ] fourth\n  4  [ ] fifth\n"},
+		{[]string{"check", id, "0", "--rm"}, "checklist- " + id + line + "  0  [ ] first  (removed)\n"},
+	} {
+		if got := mustRun(t, c.args...); got != c.want {
+			t.Errorf("%q printed\n%q\nwant\n%q", c.args, got, c.want)
+		}
+	}
+	// The row is `show`'s own: the same index beside the same text.
+	if got := mustRun(t, "show", id); !strings.Contains(got, "  0  [ ] second\n") {
+		t.Errorf("show draws the row the same way:\n%s", got)
+	}
+	// --json is the envelope alone: before and after carry the checklist.
+	if got := mustRun(t, "--json", "check", id, "0"); strings.Contains(got, "[x] second") || !json.Valid([]byte(got)) {
+		t.Errorf("--json must stay one JSON value:\n%s", got)
+	}
+}
+
 func TestCLIDepAddRemove(t *testing.T) {
 	initStore(t)
 	base := addTask(t, "base", "--lane", "ready")

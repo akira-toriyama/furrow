@@ -159,12 +159,17 @@ func newSyncCmd() *cobra.Command {
 			"trailer (via = the parent-process chain; as = FURROW_AS, present when it names\n" +
 			"a writer), so a shared board's history says which execution wrote it.\n" +
 			"\n" +
-			"What sync prints: the progress object {committed, pulled, pushed, conflict,\n" +
-			"complete, committed_bodies, pending_bodies, pending_stash, foreign_files,\n" +
-			"switches, incoming, merged_shards, claims_lost} goes to stdout even on\n" +
-			"failure; `complete` is true only for a sync that succeeded with no body or\n" +
-			"stash left pending (the stdout summary line names those counts), so neither a\n" +
-			"pushed-but-incomplete sync nor a failed one reads as fully published.\n" +
+			"What sync prints: under --json, the progress object {committed, pulled,\n" +
+			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
+			"foreign_files, switches, incoming, merged_shards, claims_lost} on stdout, on\n" +
+			"failure too; `complete` is true only for a sync that succeeded with no body\n" +
+			"or stash left pending, so neither a pushed-but-incomplete sync nor a failed\n" +
+			"one reads as fully published. Without --json, stdout is one summary line in\n" +
+			"its place, `sync: committed=… pulled=… pushed=… conflict=…`. It has no\n" +
+			"`complete`: `pending_bodies=N` and `pending_stash=N` end the line when the\n" +
+			"sync left any, so after exit 0 a line with neither is the complete one\n" +
+			"(`foreign_files=N` is appended the same way and does not make a sync\n" +
+			"incomplete).\n" +
 			"`foreign_files` names the non-furrow files left uncommitted and `switches` the\n" +
 			"epics this sync publishes an activation of ({epic, title, at}, at = the epic's\n" +
 			"`activated` in RFC3339; the human line shows it in local time with the\n" +
