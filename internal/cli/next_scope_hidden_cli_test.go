@@ -183,3 +183,19 @@ func TestCLINextLaneNoteFollowsTheEpicScope(t *testing.T) {
 		t.Errorf("the focus's member is counted, the other epic's is not:\n%s", stderr)
 	}
 }
+
+// The move the lane note names is typed as printed, so it names one lane:
+// `ready` wherever next reads it, whatever [next].lanes lists first, and the
+// first of next's lanes on a board that has no lane of that name.
+func TestCLINextLaneNoteNamesTheQueueLane(t *testing.T) {
+	initStore(t)
+	addTask(t, "in the inbox")
+	mustRun(t, "config", "set", "next.lanes", "in-progress,ready")
+	if _, stderr, _ := runSplit(t, "next"); !strings.Contains(stderr, "next reads only the lanes in-progress, ready: ") || !strings.Contains(stderr, "`furrow move <id> ready` makes one actionable") {
+		t.Errorf("ready is the queue whatever the order:\n%s", stderr)
+	}
+	mustRun(t, "config", "set", "next.lanes", "in-progress")
+	if _, stderr, _ := runSplit(t, "next"); !strings.Contains(stderr, "`furrow move <id> in-progress` makes one actionable; `furrow next --lanes inbox` lists them") {
+		t.Errorf("without ready among next's lanes, the first of them:\n%s", stderr)
+	}
+}

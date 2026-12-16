@@ -169,7 +169,21 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
 	}
 	stderrNote(fmt.Sprintf("next reads only the lanes %s: %d task(s) with every dep done wait outside them (%s) — `furrow move <id> %s` makes one actionable; `furrow next --lanes %s` lists them",
-		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), a.Cfg.NextLanes[0], strings.Join(names, ",")))
+		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), queueLane(a), strings.Join(names, ",")))
+}
+
+// queueLane is the lane the note above tells the reader to move a task into.
+// It names ONE lane so the command can be typed as printed: `ready` wherever
+// next reads it — the queue of a default board, whatever order [next].lanes
+// lists it in (the worked example's is "in-progress, ready", and "move it to
+// in-progress" is not the advice) — and a board that named its lanes
+// otherwise gets the first one next reads.
+func queueLane(a *app.App) string {
+	const queue = "ready"
+	if a.Cfg.IsNextLane(queue) {
+		return queue
+	}
+	return a.Cfg.NextLanes[0]
 }
 
 // hintWorkedElsewhere is next's note for its other scope rule: a task that
