@@ -104,6 +104,17 @@ var (
 	boardLockCmd *cobra.Command
 )
 
+// noteHiddenBoard is the one stderr line a writing command prints while a
+// repo-local board hides the central board configured for the cwd
+// (app.HiddenBoard): once per command, where the board lock is taken, so
+// every writer says it and no reader does. The write itself is untouched —
+// hiding a central board on purpose is a supported layout.
+func noteHiddenBoard(a *app.App, cwd string) {
+	if hidden := a.HiddenBoard(cwd); hidden != "" {
+		stderrNote(fmt.Sprintf("this command writes the repo-local board %s, which hides the central board %s configured for this directory (`furrow doctor`: scope-shadowed) — FURROW_DIR=%s reaches the central board from here", a.Dir, hidden, hidden))
+	}
+}
+
 // releaseBoardLock gives up the board lock the running command holds, if any.
 // The process's exit would do it too; this is for the callers that outlive
 // the write — `edit` before it hands the terminal to $EDITOR — and for the
@@ -656,6 +667,7 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 			return err
 		}
 		boardUnlock, boardLockCmd = unlock, cmd
+		noteHiddenBoard(a, cwd)
 		return nil
 	}
 	return a, lock, nil

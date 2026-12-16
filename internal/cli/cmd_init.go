@@ -22,7 +22,9 @@ func newInitCmd() *cobra.Command {
 			"init never silently creates a board somewhere the next command will\n" +
 			"not look. An existing target is filled only when it is empty or holds only\n" +
 			"dot-entries such as .gitkeep; a git work tree's root (its store belongs in\n" +
-			"its .furrow), a store, or anything else is exit 2.",
+			"its .furrow), a store, or anything else is exit 2.\n\n" +
+			"[dir] is the directory that will hold the store, never the store: `furrow\n" +
+			"init .furrow` is exit 2 with `furrow init` in candidates.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			argStore := ""
@@ -30,6 +32,9 @@ func newInitCmd() *cobra.Command {
 				abs, err := filepath.Abs(args[0])
 				if err != nil {
 					return core.Validationf("", "resolve %q: %v", args[0], err)
+				}
+				if filepath.Base(abs) == app.DirName {
+					return storeAsInitDirErr(args[0], abs)
 				}
 				argStore = filepath.Join(abs, app.DirName)
 			}
@@ -77,5 +82,25 @@ func newInitCmd() *cobra.Command {
 			fmt.Fprintf(out, "initialized furrow store at %s\n", a.Dir)
 			return nil
 		},
+	}
+}
+
+// storeAsInitDirErr refuses `furrow init <dir>` whose last element is
+// .furrow: [dir] holds the store, so the argument read as the store itself
+// made <dir>/.furrow/.furrow at exit 0, and the next command opened the outer
+// .furrow as a board with no config.toml (t-n2sj). The candidate is the
+// command that was meant, in the form that runs from the cwd.
+func storeAsInitDirErr(arg, abs string) error {
+	holder := filepath.Dir(abs)
+	meant := "furrow init " + holder
+	if cwd, err := os.Getwd(); err == nil && cwd == holder {
+		meant = "furrow init"
+	}
+	return &core.Error{
+		Code: core.CodeValidation,
+		Kind: core.KindValidation,
+		Msg: fmt.Sprintf("init takes the directory that will hold the store and creates its %s there, so %q would create %q — run `%s`",
+			app.DirName, arg, filepath.Join(abs, app.DirName), meant),
+		Candidates: []string{meant},
 	}
 }
