@@ -81,5 +81,9 @@ func (a *App) UnscopedDraftNote(n int) string {
 	if n > 1 {
 		what = fmt.Sprintf("%d tasks added as drafts", n)
 	}
-	return what + " (no repo attached): this board sets no default_repo — `furrow config set default_repo <owner/repo>` makes one the default for every add, or pass -r <owner/repo>"
+	// -r comes first and the config key carries its condition: a clone of a
+	// board that backs many repos opens as a repo-local board too (a cloud
+	// session's checkout of the central board), and there a default_repo
+	// would file every repo's tasks under one.
+	return what + " (no repo attached): this board sets no default_repo — pass -r <owner/repo>, or where every task on this board belongs to one repo, `furrow config set default_repo <owner/repo>` makes it the default for every add"
 }

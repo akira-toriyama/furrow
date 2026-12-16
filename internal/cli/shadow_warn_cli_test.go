@@ -83,7 +83,9 @@ func TestAdd_UnscopedBoardSaysItDrafted(t *testing.T) {
 	}
 	t.Chdir(dir)
 	const one = "note: added as a draft (no repo attached)"
-	remedies := []string{"furrow config set default_repo <owner/repo>", "-r <owner/repo>"}
+	// The config key carries its condition: a clone of a board that backs
+	// many repos opens as a repo-local board too.
+	remedies := []string{"pass -r <owner/repo>", "where every task on this board belongs to one repo, `furrow config set default_repo <owner/repo>`"}
 
 	so, se := mustSplit(t, "add", "bare")
 	if !strings.Contains(se, one) || strings.Contains(so, "draft") {
