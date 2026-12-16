@@ -273,16 +273,17 @@ func TestStoreCheckAgreesWithDiscovery(t *testing.T) {
 	}
 }
 
-// A directory with only dot-entries (a .git from cloning an empty board repo,
-// a .DS_Store) is what an empty one was before t-tsds: a store-to-be. init
-// fills an empty one, and refuses anything else as what it is — never calling
-// a repo root ".furrow" — with the store inside as the did-you-mean. A
-// markerless directory that can be searched but not listed is no store.
+// A directory with only dot-entries (a .gitkeep, a .DS_Store) is what an empty
+// one was before t-tsds: a store-to-be. init fills an empty one, and refuses
+// anything else as what it is — never calling a repo root ".furrow" — with
+// the store inside as the did-you-mean. A markerless directory that can be
+// searched but not listed is no store. (A dot-only directory holding a .git
+// is a work tree's root, refused by both entrances: board_place_test.go.)
 func TestStoreToBeAndInit(t *testing.T) {
 	testutil.UserConfig(t, "")
 	t.Setenv(EnvBoard, "")
 	dots := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dots, ".git"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dots, ".gitkeep"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dots, ".DS_Store"), nil, 0o644); err != nil {

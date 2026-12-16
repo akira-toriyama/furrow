@@ -414,8 +414,9 @@ is reached by configuration rather than by sitting in the checkout, so one
 tracker repo can back many repos, each checkout scoped to its own `owner/repo`.
 The count is a consequence, not the definition: the
 [work-machine recipe](#standalone-a-local-board-with-no-remote) below is a
-central board backing exactly one repo. Wire it up for whole trees of repos
-(user-level config), or per repo (a pointer file).
+central board backing exactly one repo. To make one, run `furrow init` in the
+tracker repo; the board's path is that repo's `.furrow`. Wire it up for whole
+trees of repos (user-level config), or per repo (a pointer file).
 
 ### User-level config (no per-repo file)
 
@@ -461,8 +462,13 @@ otherwise the user-level config file's `[[board]]` entries → else nothing
 resolves (exit 2). So `FURROW_BOARD` replaces only the config-file boards, never
 a nearer `FURROW_DIR` / local `.furrow` / pointer. A configured path must name
 the store itself or a store-to-be (empty, or only dot-entries other than
-`.furrow`, which the first write stamps); the repo holding the `.furrow` is
-exit 2 with that `.furrow` as the did-you-mean.
+`.furrow`, which the first write stamps). A git work tree's root is neither,
+as for `furrow init`: it is exit 2 with its `.furrow` as the did-you-mean.
+
+A repo-local `.furrow` inside a central board's scope still wins there, and
+every write names on stderr the board it hides (`scope-shadowed`). To move
+over, close its open tasks or re-file them on the central board
+(`FURROW_DIR=<its .furrow> furrow add …`), then delete the repo's `.furrow`.
 
 That order picks the **store**; the **scope** is a second question. A pointer or
 a `[[board]]` answers it (including with "none"); `FURROW_DIR` and a local

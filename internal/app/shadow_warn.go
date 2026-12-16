@@ -59,3 +59,35 @@ func (a *App) ShadowedDraftWarning(cwd string) string {
 	}
 	return ""
 }
+
+// HiddenBoard returns the configured central board that this App's
+// repo-local board hides from cwd ("" = none): discovery found a local
+// .furrow first (nearest wins), and with it gone, a `[[board]]` scope — or
+// FURROW_BOARD's — would have resolved cwd to that other store. A writing
+// command says so every time (t-n2sj): the layout is either a deliberate
+// opt-out or a leftover from before the central board was configured, the
+// write is exit 0 either way, and in the second case it lands on a board
+// nobody reads. `furrow doctor` reports the same layout as scope-shadowed.
+//
+// The board's own checkout is not this case — the store is the same one, and
+// only its repo scope is lost (ShadowedDraftWarning) — and neither is a
+// worktree copy, whose writes are refused outright. Best-effort like its
+// sibling: a user config that cannot be read hides nothing it can name.
+func (a *App) HiddenBoard(cwd string) string {
+	if a.Source != SourceLocal || a.CopyOf != "" {
+		return ""
+	}
+	boards, cfgDir, _, err := loadGlobalBoards()
+	if err != nil || len(boards) == 0 {
+		return ""
+	}
+	abs, err := filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	winner, store, _ := pickBoard(boards, cfgDir, canonicalPath(abs))
+	if winner == nil || canonicalPath(store) == canonicalPath(a.Dir) {
+		return ""
+	}
+	return store
+}
