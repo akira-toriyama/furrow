@@ -143,7 +143,7 @@ func TestCLIDraftsQuery(t *testing.T) {
 	// A draft has no repo, so -r hides it: an empty read, and the note names
 	// the read that lists it.
 	so, se, code := runSplit(t, "--json", "ls", "-q", "is:draft", "-r", "o/r")
-	if code != 0 || strings.TrimSpace(so) != "[]" || se != "note: 1 draft(s) hidden — "+lsDraftsRemedy+"\n" {
+	if code != 0 || strings.TrimSpace(so) != "[]" || se != "note: 1 draft(s) hidden — "+lsDraftsRemedy+draftRepoRemedy+"\n" {
 		t.Errorf("ls -q is:draft -r o/r: exit %d, stdout %q, stderr %q", code, so, se)
 	}
 }
@@ -158,7 +158,7 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("ls -r exit = %d", code)
 	}
-	if want := "note: 1 draft(s) hidden — furrow ls -q is:draft --all-repos\n"; se != want {
+	if want := "note: 1 draft(s) hidden — furrow ls -q is:draft --all-repos" + draftRepoRemedy + "\n"; se != want {
 		t.Errorf("stderr = %q, want %q", se, want)
 	}
 	if strings.Contains(sout, "hidden") {
@@ -166,7 +166,7 @@ func TestCLIHiddenDraftsHintOnStderr(t *testing.T) {
 	}
 
 	_, se, _ = runSplit(t, "--json", "next", "-r", "furrow")
-	if !strings.Contains(se, "1 draft(s) hidden — "+lsDraftsRemedy+"\n") {
+	if !strings.Contains(se, "1 draft(s) hidden — "+lsDraftsRemedy+draftRepoRemedy+"\n") {
 		t.Errorf("next -r should hint on stderr, got %q", se)
 	}
 

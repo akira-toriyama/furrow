@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,8 +51,8 @@ func TestAdd_ShadowedScopeWarnsOnDraft(t *testing.T) {
 	}
 }
 
-// Outside any configured scope, a plain local board drafting is NORMAL
-// repo-local behavior — no warning (the guard must not nag classic boards).
+// Outside any configured scope, a plain local board drafting is not the
+// scope-shadowed layout: it gets the unscoped-board note, never this warning.
 func TestAdd_PlainLocalBoardDoesNotWarn(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	t.Setenv(app.EnvDir, "")
@@ -65,5 +66,89 @@ func TestAdd_PlainLocalBoardDoesNotWarn(t *testing.T) {
 	_, se := mustSplit(t, "add", "classic repo-local task")
 	if strings.Contains(se, "drafted —") {
 		t.Errorf("classic local board must not warn, stderr:\n%s", se)
+	}
+}
+
+// t-368k (A5): on a board no scope declaration reaches — a repo-local board
+// with no default_repo — an add that drafts without --draft says so on
+// stderr, with the config write that ends it and the per-task flag. It used to
+// print `added <id>` alone; the first sign was `drafts: N` in `brief`.
+func TestAdd_UnscopedBoardSaysItDrafted(t *testing.T) {
+	t.Setenv(app.EnvBoard, "")
+	t.Setenv(app.EnvDir, "")
+	testutil.ConfigHome(t) // no [[board]] configured
+	dir := t.TempDir()
+	if _, err := app.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	const one = "note: added as a draft (no repo attached)"
+	remedies := []string{"furrow config set default_repo <owner/repo>", "-r <owner/repo>"}
+
+	so, se := mustSplit(t, "add", "bare")
+	if !strings.Contains(se, one) || strings.Contains(so, "draft") {
+		t.Errorf("a bare add must say on stderr alone that it drafted:\nstdout: %s\nstderr: %s", so, se)
+	}
+	for _, r := range remedies {
+		if !strings.Contains(se, r) {
+			t.Errorf("the note must name %q: %s", r, se)
+		}
+	}
+	if _, se := mustSplit(t, "--json", "add", "bare, json"); !strings.Contains(se, one) {
+		t.Errorf("--json keeps the note on stderr: %s", se)
+	}
+	if _, se, _ := runSplitIn(t, "a\nb\n", "add", "--stdin"); !strings.Contains(se, "note: 2 tasks added as drafts (no repo attached)") {
+		t.Errorf("--stdin counts its drafts once: %s", se)
+	}
+	batch := `{"title":"unasked"}` + "\n" + `{"title":"asked","draft":true}` + "\n" + `{"title":"scoped","repos":["me/x"]}` + "\n"
+	if _, se, code := runSplitIn(t, batch, "add", "--batch", "-"); code != 0 || !strings.Contains(se, one) || strings.Contains(se, "tasks added as drafts") {
+		t.Errorf("--batch counts only the lines that did not ask for a draft (exit %d): %s", code, se)
+	}
+
+	// Asked for, or not a draft: nothing to say.
+	for _, args := range [][]string{{"add", "--draft", "meant"}, {"add", "-r", "me/x", "scoped"}} {
+		if _, se := mustSplit(t, args...); strings.Contains(se, "draft") {
+			t.Errorf("%v must not carry the note: %s", args, se)
+		}
+	}
+
+	// Followed, the config remedy ends it — and the drafts made before it are
+	// the ones the hidden-drafts note then says how to bring back.
+	mustRun(t, "config", "set", "default_repo", "me/x")
+	if _, se := mustSplit(t, "add", "now scoped"); strings.Contains(se, "draft") {
+		t.Errorf("with a default_repo the add is scoped and silent: %s", se)
+	}
+	if _, se := mustSplit(t, "ls"); !strings.Contains(se, "draft(s) hidden — "+lsDraftsRemedy) || !strings.Contains(se, "furrow set <id> --add-repo <owner/repo>") {
+		t.Errorf("the hidden-drafts note must name the write that gives a draft a repo: %s", se)
+	}
+}
+
+// A scope that was declared speaks for itself: a failed "auto" warned at
+// open that new tasks are drafts (one line, not two), and `repo = ""` is the
+// operator's own --draft.
+func TestAdd_DeclaredScopeDraftsWithoutASecondLine(t *testing.T) {
+	t.Setenv(app.EnvBoard, "")
+	t.Setenv(app.EnvDir, "")
+	root := t.TempDir()
+	scope := filepath.Join(root, "org")
+	if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	board := filepath.Join(scope, "projects", app.DirName)
+	nogit := filepath.Join(scope, "nogit")
+	if err := os.MkdirAll(nogit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nogit)
+
+	testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
+	_, se := mustSplit(t, "add", "auto failed")
+	if strings.Count(se, "draft") != 1 || !strings.Contains(se, "new tasks are drafts") {
+		t.Errorf("a failed auto says it once, at open: %s", se)
+	}
+
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
+	if _, se := mustSplit(t, "add", "declared none"); strings.Contains(se, "draft") {
+		t.Errorf("repo = \"\" is a declared no-scope: %s", se)
 	}
 }

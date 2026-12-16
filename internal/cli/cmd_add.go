@@ -53,16 +53,17 @@ func newAddCmd() *cobra.Command {
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
-			"board repo it is a draft. -r names where it belongs INSTEAD: the board repo is\n" +
-			"not added to the repos -r names. A task filed for another repo this way is\n" +
-			"delegated to the board repo — `assignee_repo` is set to it, a stderr note says\n" +
-			"so — so a `next` scoped to this checkout's repo still lists what was filed\n" +
-			"here, whichever repo it belongs to. Name the board repo among the -r values\n" +
-			"and the task belongs to it too, with no assignee repo. --assignee-repo <repo>\n" +
-			"names the repo that works the task yourself (resolved as -r is; it need not be\n" +
-			"one of the task's repos) and replaces that derivation:\n" +
-			"`-r <repo> --assignee-repo <repo>` files a wish for another repo to act on, in\n" +
-			"that repo's `next` and not in this one's.\n" +
+			"board repo it is a draft, which stderr says when neither --draft nor a scope\n" +
+			"declared as `repo = \"\"` asked for one. -r names where it belongs INSTEAD: the\n" +
+			"board repo is not added to the repos -r names. A task filed for another repo\n" +
+			"this way is delegated to the board repo — `assignee_repo` is set to it, a\n" +
+			"stderr note says so — so a `next` scoped to this checkout's repo still lists\n" +
+			"what was filed here, whichever repo it belongs to. Name the board repo among\n" +
+			"the -r values and the task belongs to it too, with no assignee repo.\n" +
+			"--assignee-repo <repo> names the repo that works the task yourself (resolved\n" +
+			"as -r is; it need not be one of the task's repos) and replaces that\n" +
+			"derivation: `-r <repo> --assignee-repo <repo>` files a wish for another repo\n" +
+			"to act on, in that repo's `next` and not in this one's.\n" +
 			"`furrow set <id> --clear-assignee-repo` removes an assignee repo afterwards.\n" +
 			"\n" +
 			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the epics in\n" +
@@ -227,7 +228,7 @@ func newAddCmd() *cobra.Command {
 			// the created task.
 			warnClamp("value", opts.Value, t.Value)
 			warnClamp("effort", opts.Effort, t.Effort)
-			warnShadowedDraft(a, opts.Draft, len(t.Repos) == 0)
+			warnDrafted(a, opts.Draft, draftCount([]core.Task{*t}))
 			noteInheritedEpic(cmd, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
@@ -299,8 +300,7 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	// Every line carries the flags' estimate, so one task answers for all.
 	warnClamp("value", opts.Value, created[0].Value)
 	warnClamp("effort", opts.Effort, created[0].Effort)
-	drafted := len(created) > 0 && len(created[0].Repos) == 0
-	warnShadowedDraft(a, opts.Draft, drafted)
+	warnDrafted(a, opts.Draft, draftCount(created))
 	noteInheritedEpic(cmd, created)
 	noteDelegatedHere(opts, created)
 	warns := noteRepeatBinds(a, created)
@@ -386,18 +386,34 @@ func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
 	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `--assignee-repo <repo>` on add names another, `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
 }
 
-// warnShadowedDraft raises doctor's scope-shadowed finding at the moment it
-// bites: a task (or batch — the shared flags make them uniform) that landed
-// repo-less, NOT because --draft asked for it, from inside a configured
-// board's own tree. One stderr line, exit unchanged — local work is never
-// blocked, it just stops being silent.
-func warnShadowedDraft(a *app.App, draftFlag, drafted bool) {
-	if draftFlag || !drafted {
+// warnDrafted says on stderr that an add drafted — n tasks landed repo-less,
+// NOT because --draft asked for it. Inside a configured board's own tree that
+// is doctor's scope-shadowed finding, raised at the moment it bites; on a
+// board no scope declaration reaches it is the note naming default_repo
+// (app.UnscopedDraftNote). One line, exit unchanged — the write is never
+// blocked, it just stops being silent. A failed "auto" has spoken at open.
+func warnDrafted(a *app.App, draftFlag bool, n int) {
+	if draftFlag || n == 0 {
 		return
 	}
 	if w := a.ShadowedDraftWarning("."); w != "" {
 		stderrWarn(w)
+		return
 	}
+	if note := a.UnscopedDraftNote(n); note != "" {
+		stderrNote(note)
+	}
+}
+
+// draftCount counts the created tasks that carry no repo.
+func draftCount(created []core.Task) int {
+	n := 0
+	for i := range created {
+		if len(created[i].Repos) == 0 {
+			n++
+		}
+	}
+	return n
 }
 
 func newEditCmd() *cobra.Command {

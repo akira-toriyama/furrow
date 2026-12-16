@@ -1,6 +1,9 @@
 package app
 
-import "path/filepath"
+import (
+	"fmt"
+	"path/filepath"
+)
 
 // ShadowedDraftWarning explains a bare `add` that just DRAFTED because it ran
 // from inside a configured board's own tree: there, plain local discovery
@@ -58,4 +61,25 @@ func (a *App) ShadowedDraftWarning(cwd string) string {
 		}
 	}
 	return ""
+}
+
+// UnscopedDraftNote words the stderr line for an `add` that drafted n tasks
+// WITHOUT --draft on a board no scope declaration reaches: a repo-local board
+// (or FURROW_DIR) whose config.toml sets no usable default_repo. It returns ""
+// when a scope was declared — a failed "auto" has already said on this run
+// that new tasks are drafts, and `repo = ""` is the operator's own --draft.
+//
+// Before t-368k this path said nothing: the add printed `added <id>`, the
+// task carried no repos line, and the first sign was `drafts: N` in `brief` —
+// or, once a default_repo arrived, the draft leaving `ls` — while the same
+// draft made through a central board's failed "auto" was announced.
+func (a *App) UnscopedDraftNote(n int) string {
+	if a.ScopeDeclared || n == 0 {
+		return ""
+	}
+	what := "added as a draft"
+	if n > 1 {
+		what = fmt.Sprintf("%d tasks added as drafts", n)
+	}
+	return what + " (no repo attached): this board sets no default_repo — `furrow config set default_repo <owner/repo>` makes one the default for every add, or pass -r <owner/repo>"
 }

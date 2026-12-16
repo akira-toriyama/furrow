@@ -197,7 +197,7 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 	d := o
 	d.Repo, d.ScopeRepo, d.Drafts, d.Limit = "", "", true, 0
 	if hidden, err := count(d); err == nil && len(hidden) > 0 {
-		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", len(hidden), remedy)
+		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", len(hidden), remedy, draftRepoRemedy)
 	}
 }
 
@@ -205,6 +205,12 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 // hidden drafts name it. A draft has no repo, so the repo scope hides it from
 // `-q is:draft` alone; --all-repos lifts the scope.
 const lsDraftsRemedy = "furrow ls -q is:draft --all-repos"
+
+// draftRepoRemedy ends every hidden-drafts note with the write that makes a
+// draft a scoped task. The read alone left the reader holding an id and no
+// way to bring it back into `ls` (t-368k: a draft made before the board got
+// its default_repo vanishes from the listing the moment the key is set).
+const draftRepoRemedy = " (to give one a repo: furrow set <id> --add-repo <owner/repo>)"
 
 // hintLsHidden prints `ls`'s notes on the rows it hid, so that a listing is
 // not read as everything the board holds (t-kr1g; a session read a scoped
@@ -251,7 +257,7 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 		}
 	}
 	if drafts > 0 {
-		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s\n", drafts, lsDraftsRemedy)
+		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", drafts, lsDraftsRemedy, draftRepoRemedy)
 	}
 	if outside > 0 {
 		what := "task(s)"

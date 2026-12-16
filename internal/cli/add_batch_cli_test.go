@@ -230,7 +230,9 @@ func TestCLIAddBatchNotesAClampedEstimateByItsLine(t *testing.T) {
 		`{"title":"neither"}`,
 		`{"title":"in range","value":3,"effort":3}`,
 	}, "\n") + "\n"
-	stdout, stderr, code := runSplitIn(t, in, "--json", "add", "--batch", "-", "--value", "7")
+	// --draft: the store sets no default_repo, and an add that drafts unasked
+	// says so on stderr — a line this test is not about.
+	stdout, stderr, code := runSplitIn(t, in, "--json", "add", "--batch", "-", "--value", "7", "--draft")
 	if code != 0 {
 		t.Fatalf("add --batch exit %d:\n%s\n%s", code, stdout, stderr)
 	}
@@ -253,7 +255,7 @@ func TestCLIAddBatchNotesAClampedEstimateByItsLine(t *testing.T) {
 		}
 	}
 
-	stdout, stderr, code = runSplitIn(t, "one\ntwo\n", "add", "--stdin", "--effort", "8")
+	stdout, stderr, code = runSplitIn(t, "one\ntwo\n", "add", "--stdin", "--effort", "8", "--draft")
 	if code != 0 {
 		t.Fatalf("add --stdin exit %d:\n%s\n%s", code, stdout, stderr)
 	}

@@ -212,7 +212,7 @@ func TestAScopedSelectionCountsWhatTheScopeLeftOut(t *testing.T) {
 	}
 	// A draft belongs to no repo, and keeps its own note: the two counts add
 	// up to what --all-repos would select more.
-	want := "note: 1 draft(s) hidden — --all-repos lifts the board scope\n" +
+	want := "note: 1 draft(s) hidden — --all-repos lifts the board scope" + draftRepoRemedy + "\n" +
 		"note: " + strconv.Itoa(len(listedIDs(t, "-r", "me/other", "-q", "otter"))) + " task(s) outside me/demo not selected — --all-repos lifts the board scope\n"
 	if _, se := mustSplit(t, "done", "-q", "otter"); se != want {
 		t.Errorf("done -q otter: stderr =\n%swant\n%s", se, want)

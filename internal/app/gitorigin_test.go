@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v10/internal/testutil"
 )
 
 func TestParseGitURL(t *testing.T) {
@@ -128,14 +130,14 @@ func TestDeriveScopeRepo_AutoFromOrigin(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repo, warn := deriveScopeRepo("auto", sub)
+	repo, warn := deriveScopeRepo("auto", sub, "")
 	if repo != "me/proj" || len(warn) != 0 {
 		t.Errorf("deriveScopeRepo = (%q, %v), want (me/proj, no warnings)", repo, warn)
 	}
 }
 
 func TestDeriveScopeRepo_NoGitRepoWarns(t *testing.T) {
-	repo, warn := deriveScopeRepo("auto", t.TempDir())
+	repo, warn := deriveScopeRepo("auto", t.TempDir(), "")
 	if repo != "" || len(warn) != 1 {
 		t.Errorf("deriveScopeRepo = (%q, %v), want empty + one warning", repo, warn)
 	}
@@ -146,7 +148,7 @@ func TestDeriveScopeRepo_NoGitRepoWarns(t *testing.T) {
 // basename.
 func TestDeriveScopeRepo_NeverBareDirName(t *testing.T) {
 	dir := mkGitRepoWithOrigin(t, filepath.Join(t.TempDir(), "repoX"), "")
-	repo, warn := deriveScopeRepo("auto", dir)
+	repo, warn := deriveScopeRepo("auto", dir, "")
 	if repo != "" {
 		t.Fatalf("derived %q from a repo with no origin; a bare dir name must never be derived", repo)
 	}
@@ -158,7 +160,7 @@ func TestDeriveScopeRepo_NeverBareDirName(t *testing.T) {
 func TestDeriveScopeRepo_GhqPathFallback(t *testing.T) {
 	root := t.TempDir()
 	dir := mkGitRepoWithOrigin(t, filepath.Join(root, "src", "github.com", "me", "proj"), "")
-	repo, warn := deriveScopeRepo("auto", dir)
+	repo, warn := deriveScopeRepo("auto", dir, "")
 	if repo != "me/proj" || len(warn) != 0 {
 		t.Errorf("deriveScopeRepo = (%q, %v), want (me/proj, no warnings)", repo, warn)
 	}
@@ -167,21 +169,21 @@ func TestDeriveScopeRepo_GhqPathFallback(t *testing.T) {
 func TestDeriveScopeRepo_OriginBeatsGhqPath(t *testing.T) {
 	root := t.TempDir()
 	dir := mkGitRepoWithOrigin(t, filepath.Join(root, "github.com", "path", "name"), "git@github.com:origin/wins.git")
-	repo, _ := deriveScopeRepo("auto", dir)
+	repo, _ := deriveScopeRepo("auto", dir, "")
 	if repo != "origin/wins" {
 		t.Errorf("repo = %q, want origin/wins (URL beats the path fallback)", repo)
 	}
 }
 
 func TestDeriveScopeRepo_LiteralAndEmpty(t *testing.T) {
-	if repo, warn := deriveScopeRepo("me/proj", t.TempDir()); repo != "me/proj" || len(warn) != 0 {
+	if repo, warn := deriveScopeRepo("me/proj", t.TempDir(), ""); repo != "me/proj" || len(warn) != 0 {
 		t.Errorf("literal = (%q, %v), want (me/proj, none)", repo, warn)
 	}
-	if repo, warn := deriveScopeRepo("", t.TempDir()); repo != "" || len(warn) != 0 {
+	if repo, warn := deriveScopeRepo("", t.TempDir(), ""); repo != "" || len(warn) != 0 {
 		t.Errorf("empty = (%q, %v), want (\"\", none)", repo, warn)
 	}
 	// A non-owner/repo literal is clamped away with a warning, never stored.
-	repo, warn := deriveScopeRepo("justaname", t.TempDir())
+	repo, warn := deriveScopeRepo("justaname", t.TempDir(), "")
 	if repo != "" || len(warn) != 1 {
 		t.Errorf("bare literal = (%q, %v), want empty + one warning", repo, warn)
 	}
@@ -197,6 +199,13 @@ func TestGhqRepo(t *testing.T) {
 		{"/Volumes/workspace/github.com/akira-toriyama/furrow", "akira-toriyama/furrow", true},
 		{"/home/u/plain/dir", "", false},
 		{"/github.com", "", false}, // host with nothing under it
+		// t-368k: the host is two levels above the checkout and nowhere else. A
+		// dotted ancestor further up used to hand back the pair right after it —
+		// two directories that are not the checkout ("ws/me" here).
+		{"/ws3/x.y/ws/me/lo", "", false},
+		{"/tmp/tmp.Ab12Cd/c/me/lo", "", false}, // a `mktemp -d` name is dotted
+		{"/src/github.com/me/proj/sub", "", false},
+		{"/g/acme.corp/team/lo", "team/lo", true},
 	}
 	for _, c := range cases {
 		got, ok := ghqRepo(c.dir)
@@ -243,7 +252,7 @@ func TestDeriveScopeRepo_WorktreeFollowsCommondir(t *testing.T) {
 	if fi, err := os.Lstat(filepath.Join(wt, ".git")); err != nil || fi.IsDir() {
 		t.Fatalf(".git in the worktree should be a file, got %v, %v", fi, err)
 	}
-	repo, warn := deriveScopeRepo("auto", wt)
+	repo, warn := deriveScopeRepo("auto", wt, "")
 	if repo != "akira-toriyama/chord" {
 		t.Errorf("worktree derived %q, want akira-toriyama/chord (gitdir -> commondir -> shared config)", repo)
 	}
@@ -278,7 +287,7 @@ func TestGitConfigPath_GitFileRelativeGitdirAndCommondir(t *testing.T) {
 	if !ok || cfg != filepath.Join(shared, "config") {
 		t.Errorf("gitConfigPath = (%q, %v), want the shared config", cfg, ok)
 	}
-	if repo, _ := deriveScopeRepo("auto", wt); repo != "o/r" {
+	if repo, _ := deriveScopeRepo("auto", wt, ""); repo != "o/r" {
 		t.Errorf("derived %q, want o/r", repo)
 	}
 }
@@ -311,5 +320,79 @@ func TestGitConfigPath_MalformedGitFile(t *testing.T) {
 	}
 	if _, ok := gitConfigPath(dir); ok {
 		t.Error("a .git file without a gitdir: line must not resolve")
+	}
+}
+
+// t-368k (E7): a failed "auto" names every exit, not -r alone — per task, the
+// checkout's origin, and the arm's own declaration when it has a file to
+// edit. With no git repo there is no checkout to give an origin.
+func TestDeriveScopeRepo_FailedAutoNamesItsExits(t *testing.T) {
+	dir := mkGitRepoWithOrigin(t, filepath.Join(t.TempDir(), "plain"), "")
+	_, warn := deriveScopeRepo("auto", dir, "DECLARE-HERE")
+	if len(warn) != 1 {
+		t.Fatalf("warn = %v, want one", warn)
+	}
+	for _, want := range []string{"new tasks are drafts", "-r <owner/repo>", "origin remote", "DECLARE-HERE"} {
+		if !strings.Contains(warn[0], want) {
+			t.Errorf("warning must contain %q: %s", want, warn[0])
+		}
+	}
+	_, warn = deriveScopeRepo("auto", dir, "")
+	if len(warn) != 1 || strings.Contains(warn[0], ", or") || !strings.Contains(warn[0], "origin remote") {
+		t.Errorf("an arm with nothing to edit names -r and the origin only: %v", warn)
+	}
+	_, warn = deriveScopeRepo("auto", t.TempDir(), "DECLARE-HERE")
+	if len(warn) != 1 || strings.Contains(warn[0], "origin remote") || !strings.Contains(warn[0], "DECLARE-HERE") || !strings.Contains(warn[0], "-r <owner/repo>") {
+		t.Errorf("outside git the origin is no exit: %v", warn)
+	}
+}
+
+// The declaration each arm names is one that works as written: the [[board]]
+// arm spells `config set --user --board <path> repo`, with the condition a
+// literal repo carries (it scopes every checkout under the entry's scopes);
+// the pointer arm names its file; FURROW_BOARD has no file and names none.
+func TestFailedAutoNamesTheArmsDeclaration(t *testing.T) {
+	t.Setenv(EnvDir, "")
+	t.Setenv(EnvBoard, "")
+	root := t.TempDir()
+	scope := filepath.Join(root, "org")
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	repo := mkGitRepoWithOrigin(t, filepath.Join(scope, "fresh"), "")
+	one := func(a *App) string {
+		t.Helper()
+		if len(a.ScopeWarnings) != 1 {
+			t.Fatalf("ScopeWarnings = %v, want one", a.ScopeWarnings)
+		}
+		return a.ScopeWarnings[0]
+	}
+
+	testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
+	a, err := Open(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := one(a); !strings.Contains(w, "furrow config set --user --board "+board+" repo <owner/repo>") || !strings.Contains(w, "serves this repo alone") {
+		t.Errorf("the [[board]] arm names its config write and the condition: %s", w)
+	}
+
+	testutil.UserConfig(t, "")
+	t.Setenv(EnvBoard, board)
+	if a, err = Open(repo); err != nil {
+		t.Fatal(err)
+	}
+	if w := one(a); strings.Contains(w, "config set") || strings.Contains(w, "default_repo") {
+		t.Errorf("FURROW_BOARD has no declaration to edit: %s", w)
+	}
+	t.Setenv(EnvBoard, "")
+
+	ptr := filepath.Join(repo, PointerName)
+	if err := os.WriteFile(ptr, []byte("board = \""+board+"\"\ndefault_repo = \"auto\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = Open(repo); err != nil {
+		t.Fatal(err)
+	}
+	if w := one(a); !strings.Contains(w, "default_repo") || !strings.Contains(w, ptr) {
+		t.Errorf("the pointer arm names its file: %s", w)
 	}
 }

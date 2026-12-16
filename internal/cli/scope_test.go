@@ -202,7 +202,7 @@ func TestLs_ScopeHidesDraftsHint(t *testing.T) {
 	if strings.Contains(so, "a draft") {
 		t.Errorf("a draft must be hidden from the scoped read:\n%s", so)
 	}
-	if !strings.Contains(se, "draft(s) hidden — "+lsDraftsRemedy+"\n") {
+	if !strings.Contains(se, "draft(s) hidden — "+lsDraftsRemedy+draftRepoRemedy+"\n") {
 		t.Errorf("stderr should hint at the hidden draft, got:\n%s", se)
 	}
 	// The read the note names lists the draft, and hides nothing.

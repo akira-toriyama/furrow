@@ -99,7 +99,7 @@ func TestAllReposReadsTheWholeBoard(t *testing.T) {
 // board has no record".
 func TestLs_CountsRowsOutsideTheScope(t *testing.T) {
 	elsewhereBoard(t)
-	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + "\n"
+	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + draftRepoRemedy + "\n"
 	outside := func(n, repo string) string {
 		return "note: " + n + " outside " + repo + " hidden — furrow ls ... --all-repos\n"
 	}

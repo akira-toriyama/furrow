@@ -484,13 +484,14 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 // classified field is set on the source, or its check would pass on a zero.
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock"}
-	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "CopyOf", "As", "sleep"}
+	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "ScopeDeclared", "CopyOf", "As", "sleep"}
 	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "claimNoted"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc = "/board/.furrow", []string{"clamped"}, jst
 	a.DefaultRepo, a.AutoFilter, a.ScopeWarnings, a.BoardRepos = "o/r", true, []string{"scoped"}, []string{"o/r"}
 	a.Source, a.CopyOf, a.sleep, a.AutoCommit = SourceLocal, "/main/.furrow", func(time.Duration) {}, true
+	a.ScopeDeclared = true
 	mustAdd(t, a, "dirty the per-process state", AddOpts{Repos: []string{"o/glyph"}})
 	a.note("queued")
 	a.noteWrite(&core.Index{}, "waiting for its save")

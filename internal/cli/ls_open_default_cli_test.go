@@ -98,7 +98,7 @@ func TestLsNotesCountWhatEachFlagAdds(t *testing.T) {
 	elsewhereBoard(t)
 	mustRun(t, "done", "--all-repos", "-q", "otter demo", "--yes")
 	mustRun(t, "done", "--all-repos", "-q", "otter other one", "--yes")
-	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + "\n"
+	const drafts = "note: 1 draft(s) hidden — " + lsDraftsRemedy + draftRepoRemedy + "\n"
 	outside := func(n string) string {
 		return "note: " + n + " task(s) outside me/demo hidden — furrow ls ... --all-repos\n"
 	}

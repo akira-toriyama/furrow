@@ -244,7 +244,7 @@ func elsewhereBoard(t *testing.T) {
 }
 
 // elsewhereScoped is the stderr of a scoped `search otter` on elsewhereBoard.
-const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them\n" +
+const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them" + draftRepoRemedy + "\n" +
 	"note: 2 task(s) outside me/demo hidden — furrow search ... --all-repos\n" +
 	"note: 2 archived task(s) also match — furrow search ... --all-repos --archived\n" +
 	"note: 2 epic(s) also match — furrow epic search ... --all-repos\n"
@@ -256,7 +256,7 @@ const elsewhereScoped = "note: 1 draft(s) hidden — furrow search ... --all-rep
 func TestSearch_CountsHitsElsewhere(t *testing.T) {
 	elsewhereBoard(t)
 	const (
-		drafts   = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them\n"
+		drafts   = "note: 1 draft(s) hidden — furrow search ... --all-repos includes them" + draftRepoRemedy + "\n"
 		archived = "note: 2 archived task(s) also match — furrow search ... --all-repos --archived\n"
 		epics    = "note: 2 epic(s) also match — furrow epic search ... --all-repos\n"
 	)

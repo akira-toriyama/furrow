@@ -603,7 +603,7 @@ func resolvePointer(pointerDir, pointerPath string) (resolution, error) {
 	if err := notStoreErr(fmt.Sprintf("%s: board %q", pointerPath, board), board); err != nil {
 		return resolution{}, err
 	}
-	repo, rwarn := deriveScopeRepo(p.DefaultRepo, pointerDir)
+	repo, rwarn := deriveScopeRepo(p.DefaultRepo, pointerDir, fmt.Sprintf("set default_repo to owner/repo in %s", pointerPath))
 	return resolution{Dir: board, DefaultRepo: repo, AutoFilter: true, ScopeDeclared: true, ScopeWarn: append(pwarn, rwarn...), Source: SourcePointer}, nil
 }
 
@@ -671,14 +671,18 @@ func resolveGlobalBoard(startDir string) (resolution, bool, error) {
 		}
 		return resolution{}, false, err
 	}
-	repo, rwarn := deriveScopeRepo(winner.Repo, abs)
 	// FURROW_BOARD enters through loadGlobalBoards as a synthetic board, so a
 	// winning board is "env" when that override is set, else a real user-config
 	// [[board]] entry.
 	source := SourceUserConfig
+	// A literal repo on a [[board]] entry scopes EVERY checkout under its
+	// scopes, so the config exit carries its condition (measured: followed on
+	// an entry backing two repos, the second repo's adds took the first's name).
+	declare := fmt.Sprintf("where this [[board]] entry serves this repo alone, `furrow config set --user --board %s repo <owner/repo>`", winner.Path)
 	if os.Getenv(EnvBoard) != "" {
-		source = SourceEnv
+		source, declare = SourceEnv, ""
 	}
+	repo, rwarn := deriveScopeRepo(winner.Repo, abs, declare)
 	return resolution{Dir: winBoard, DefaultRepo: repo, AutoFilter: winner.AutoFilter, AutoCommit: winner.AutoCommit, ScopeDeclared: true, ScopeWarn: append(warn, rwarn...), Source: source}, true, nil
 }
 

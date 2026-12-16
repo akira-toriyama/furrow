@@ -140,8 +140,15 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 			warnClampAt(where, c.field, c.asked, c.stored)
 		}
 	}
-	drafted := len(created) > 0 && len(created[0].Repos) == 0
-	warnShadowedDraft(a, shared.Draft, drafted)
+	// A line that asked for a draft itself (`"draft": true`) got what it asked
+	// for, like the flag: only the others count.
+	unasked := 0
+	for i := range created {
+		if len(created[i].Repos) == 0 && !specs[i].Draft {
+			unasked++
+		}
+	}
+	warnDrafted(a, false, unasked)
 	// Only the lines that named no epic of their own inherited the active one;
 	// a line with an explicit epic is exactly the `-e` case and must not be
 	// disclosed as inherited (a batch of 100 filed lines used to print the

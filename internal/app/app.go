@@ -98,6 +98,11 @@ type App struct {
 	// auto repo from).
 	ScopeWarnings []string
 
+	// ScopeDeclared reports that discovery consulted an operator-authored
+	// scope declaration — a pointer's default_repo, a [[board]]'s repo,
+	// FURROW_BOARD's "auto" — whatever it resolved to (resolution.ScopeDeclared).
+	ScopeDeclared bool
+
 	// CopyOf is the configured board this store is a git worktree's copy of
 	// ("" = it is not one). Non-empty means every write, sync and config edit
 	// is refused (worktree_copy.go).
@@ -225,6 +230,7 @@ func Open(startDir string) (*App, error) {
 	a.AutoFilter = res.AutoFilter
 	a.AutoCommit = res.AutoCommit
 	a.ScopeWarnings = res.ScopeWarn
+	a.ScopeDeclared = res.ScopeDeclared
 	a.Source = res.Source
 	a.As = os.Getenv(EnvAs)
 	if res.DefaultRepo != "" {
