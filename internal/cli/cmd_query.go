@@ -58,9 +58,12 @@ func newLsCmd() *cobra.Command {
 			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
 			"\n" +
 			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
-			"by updated|created|value|effort (newest/highest first; --reverse flips it, and\n" +
-			"an unset value/effort stays last either way); with --sort, -n takes the top N\n" +
-			"of the sorted set.\n" +
+			"by updated|created|closed|value|effort (newest/highest first; --reverse flips\n" +
+			"it, and an unset value/effort stays last either way, as does a task with no\n" +
+			"`closed`: an open one, or one parked outside the done lane); with --sort, -n\n" +
+			"takes the top N of the sorted set. --sort only orders: `--sort closed` on its\n" +
+			"own still lists the open tasks, so name the closed ones with it (`--lane done`,\n" +
+			"or --all).\n" +
 			"\n" +
 			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
 			"lane, every dep done — ready to pick up; `furrow next` additionally scopes to\n" +
@@ -115,7 +118,7 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (see -q below)\n" +
 			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
 			"  furrow ls --all           # closed tasks too\n" +
-			"  furrow ls --lane done --sort updated -n5   # the five done tasks touched last (a close, or a later note)\n" +
+			"  furrow ls --lane done --sort closed -n5   # the five most recently closed\n" +
 			"  furrow ls -e travel       # only that epic's members\n" +
 			"  furrow ls --tree          # the board grouped by epic, ★ = ready now\n" +
 			"  furrow ls --tree -e e-k3m9p   # just that epic's group",
@@ -193,8 +196,8 @@ func newLsCmd() *cobra.Command {
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
-	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; unset value/effort stay last)")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|value|effort (default: canonical lane->priority->id)")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no closed stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd

@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v10/internal/core"
 )
@@ -92,5 +94,63 @@ func TestLsUpdatedWindowAcceptsDates(t *testing.T) {
 	}
 	if strings.TrimSpace(out) != "[]" {
 		t.Errorf("a window matching nothing should print [], got:\n%s", out)
+	}
+}
+
+// `ls --sort closed` orders by the close stamp. `--sort updated` was the only
+// way to ask for "the most recently closed", and a note on a closed task moves
+// it to the front of that order; four readers of four re-sorted `--json` by
+// `closed` with jq instead. The sort orders and nothing else: on its own it
+// still lists the open tasks, each with no `closed`.
+func TestLsSortByClosed(t *testing.T) {
+	initStore(t)
+	t.Cleanup(func() { testClock = nil })
+	first := addTask(t, "closed first")
+	second := addTask(t, "closed second")
+	third := addTask(t, "closed third")
+	open := addTask(t, "still open", "--lane", "ready")
+	iced := addTask(t, "parked", "--lane", "icebox")
+	for i, id := range []string{first, second, third} {
+		testClock = shiftedClock{time.Duration(i+1) * time.Hour}
+		mustRun(t, "done", id)
+	}
+	testClock = shiftedClock{9 * time.Hour}
+	mustRun(t, "note", first, "a word after the close")
+
+	same := func(label string, got []string, want ...string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s = %v, want %v", label, got, want)
+		}
+	}
+	same("--lane done --sort closed", lsIDs(t, "--lane", "done", "--sort", "closed"), third, second, first)
+	same("--lane done --sort closed -n2", lsIDs(t, "--lane", "done", "--sort", "closed", "-n", "2"), third, second)
+	same("--lane done --sort closed --reverse", lsIDs(t, "--lane", "done", "--sort", "closed", "--reverse"), first, second, third)
+	// What the new key is for: the note moved `updated`, not `closed`.
+	same("--lane done --sort updated", lsIDs(t, "--lane", "done", "--sort", "updated"), first, third, second)
+
+	// A task with no close stamp is last either way; among those, id order.
+	unclosed := []string{open, iced}
+	slices.Sort(unclosed)
+	same("--all --sort closed", lsIDs(t, "--all", "--sort", "closed"), append([]string{third, second, first}, unclosed...)...)
+	same("--all --sort closed --reverse", lsIDs(t, "--all", "--sort", "closed", "--reverse"), append([]string{first, second, third}, unclosed...)...)
+
+	// The sort names no closed task: the open-only default holds.
+	stdout, stderr := mustSplit(t, "--json", "ls", "--sort", "closed")
+	same("--sort closed alone", jsonIDs(t, stdout), unclosed...)
+	if !strings.Contains(stderr, "3 closed task(s) hidden") {
+		t.Errorf("--sort closed alone should say what the default hid, stderr:\n%s", stderr)
+	}
+
+	help := flatHelp(t, "ls")
+	for _, want := range []string{
+		"by updated|created|closed|value|effort",
+		"as does a task with no `closed`: an open one, or one parked outside the done lane",
+		"--sort only orders: `--sort closed` on its own still lists the open tasks",
+		"furrow ls --lane done --sort closed -n5 # the five most recently closed",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("furrow ls --help lacks %q", want)
+		}
 	}
 }
