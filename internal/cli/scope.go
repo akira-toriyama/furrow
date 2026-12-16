@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -88,12 +89,15 @@ type repoGuard interface{ DidYouMeanRepo(label string) error }
 //     nothing), so it says so — unblocking the epic is the day's move. A
 //     standing focus gets the note too, minus the word "stuck" its flag never
 //     carries.
-//   - the scope left actionable tasks out (members of other epics): one line
-//     with the count and the escape (--all-epics). The focus is next's
-//     definition, not a filter, but the root contract — a read never narrows
-//     silently — holds for it too: on a 100-task board the scope hid a
-//     value-5/effort-1 task and two independent sessions read `next`'s four
-//     rows as the whole actionable set (t-ga1k, 2026-09-15).
+//   - the scope left actionable tasks out: one line with the count and the
+//     escape (--all-epics). The focus is next's definition, not a filter, but
+//     the root contract — a read never narrows silently — holds for it too:
+//     on a 100-task board the scope hid a value-5/effort-1 task and two
+//     independent sessions read `next`'s four rows as the whole actionable set
+//     (t-ga1k, 2026-09-15).
+//
+// The count says what it counted (focusHidden): members of other epics, and —
+// with nothing active, where the unfiled pile is out too — unfiled tasks.
 //
 // It is quiet whenever the scope did not engage (-e, --all-epics, an epic-less
 // board), so the classic read stays byte-identical.
@@ -115,14 +119,14 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		// result even with nothing active, so the wording must not call a
 		// non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: no active epic for %s — these are only the PINNED epic(s)' tasks and the tasks assigned to the repo (%d actionable in other epic(s) hidden); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s — these are only the PINNED epic(s)' tasks and the tasks assigned to the repo (%s); pick a focus with `furrow epic ls` + `furrow epic activate <id>`\n", where, hidden)
 		} else {
-			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%d actionable in other epic(s) hidden) — pick one with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
+			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%s) — pick one with `furrow epic ls` + `furrow epic activate <id>` (--all-epics reads the whole board)\n", where, hidden)
 		}
 		return
 	}
-	if hidden > 0 {
-		fmt.Fprintf(errOut, "note: %d actionable task(s) in other epic(s) hidden by the active-epic scope — furrow next --all-epics\n", hidden)
+	if hidden.total() > 0 {
+		fmt.Fprintf(errOut, "note: %s by the active-epic scope — furrow next --all-epics\n", hidden.tasks())
 	}
 	items, err := a.EpicList(app.EpicQueryOpts{})
 	if err != nil {
@@ -139,6 +143,33 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		fmt.Fprintf(errOut, "note: focus %s %q %s open tasks but none are actionable; `furrow ls -e %s --blocked` shows what is in the way\n",
 			it.Epic.ID, it.Epic.Title, state, it.Epic.ID)
 	}
+}
+
+// hintOutsideNextLanes is next's note for an EMPTY result that the lanes
+// explain: tasks that would be listed if they sat in one of [next].lanes.
+// `(nothing actionable)` over an inbox of ready work read as "nothing to do",
+// and nothing said that inbox is not a lane next reads or which write moves a
+// task into one (t-gwqf). It speaks only when next printed no row — beside
+// rows the lanes are the listing's plain meaning — and names the read that
+// lists exactly the tasks it counted.
+func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
+	if len(tasks) > 0 {
+		return
+	}
+	lanes, err := a.NextOutsideLanes(o)
+	if err != nil || len(lanes) == 0 {
+		return
+	}
+	total := 0
+	names := make([]string, len(lanes))
+	counts := make([]string, len(lanes))
+	for i, l := range lanes {
+		total += l.N
+		names[i] = l.Lane
+		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
+	}
+	stderrNote(fmt.Sprintf("next reads only the lanes %s: %d task(s) with every dep done wait outside them (%s) — `furrow move <id> %s` makes one actionable; `furrow next --lanes %s` lists them",
+		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), a.Cfg.NextLanes[0], strings.Join(names, ",")))
 }
 
 // hintWorkedElsewhere is next's note for its other scope rule: a task that
@@ -160,26 +191,75 @@ func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
 	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — furrow ls -q 'is:actionable has:assignee-repo'\n", n, repo)
 }
 
+// focusHidden is what the active-epic scope keeps out of a `next` read, by
+// where the task is filed. The two were one number worded "in other epic(s)",
+// which a board whose only hidden task was unfiled read as a task filed
+// somewhere it was not (t-gwqf).
+type focusHidden struct{ other, unfiled int }
+
+func (h focusHidden) total() int { return h.other + h.unfiled }
+
+// tasks is the count as a clause of the scoped read's note: "N actionable
+// task(s) in other epic(s) hidden".
+func (h focusHidden) tasks() string {
+	switch {
+	case h.other > 0 && h.unfiled > 0:
+		return fmt.Sprintf("%d actionable task(s) hidden: %d in other epic(s), %d unfiled", h.total(), h.other, h.unfiled)
+	case h.unfiled > 0:
+		return fmt.Sprintf("%d actionable unfiled task(s) hidden", h.unfiled)
+	default:
+		return fmt.Sprintf("%d actionable task(s) in other epic(s) hidden", h.other)
+	}
+}
+
+// String is the count as the parenthesis of the no-active-epic notes.
+func (h focusHidden) String() string {
+	switch {
+	case h.total() == 0:
+		return "nothing actionable hidden"
+	case h.other > 0 && h.unfiled > 0:
+		return fmt.Sprintf("%d actionable hidden: %d in other epic(s), %d unfiled", h.total(), h.other, h.unfiled)
+	case h.unfiled > 0:
+		return fmt.Sprintf("%d actionable unfiled hidden", h.unfiled)
+	default:
+		return fmt.Sprintf("%d actionable in other epic(s) hidden", h.other)
+	}
+}
+
 // hiddenByFocus counts the actionable tasks the active-epic scope keeps out of
 // a `next` read: the same query with the scope lifted (--all-epics) minus the
 // scoped population, both uncapped so -n cannot skew the difference. Every
 // other filter (-r, -l, -q, --lanes) rides along, so the count is exactly what
 // `furrow next --all-epics` would add. A load error counts as nothing hidden —
 // the note is advisory and the read already succeeded.
-func hiddenByFocus(a *app.App, o app.QueryOpts) int {
+func hiddenByFocus(a *app.App, o app.QueryOpts) focusHidden {
 	scoped := o
 	scoped.Limit = 0
 	whole := scoped
 	whole.AllEpics = true
 	in, err := a.Next(scoped)
 	if err != nil {
-		return 0
+		return focusHidden{}
 	}
 	all, err := a.Next(whole)
-	if err != nil || len(all) <= len(in) {
-		return 0
+	if err != nil {
+		return focusHidden{}
 	}
-	return len(all) - len(in)
+	shown := make(map[string]bool, len(in))
+	for i := range in {
+		shown[in[i].ID] = true
+	}
+	var h focusHidden
+	for i := range all {
+		switch {
+		case shown[all[i].ID]:
+		case all[i].Epic == "":
+			h.unfiled++
+		default:
+			h.other++
+		}
+	}
+	return h
 }
 
 // hintHiddenDrafts prints the single stderr hint line when a repo-scoped read

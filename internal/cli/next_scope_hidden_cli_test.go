@@ -75,3 +75,111 @@ func TestCLINextNoActiveEpicCountsHiddenWork(t *testing.T) {
 		t.Errorf("the no-focus note must carry the hidden count:\n%s", stderr)
 	}
 }
+
+// t-gwqf (C1): the count named "other epic(s)" whatever it counted. With
+// nothing active the unfiled pile is out of next too, so a board whose only
+// actionable task is unfiled was told of a task "in other epic(s)" that is
+// filed nowhere. The note says where the hidden tasks are filed.
+func TestCLINextNoActiveEpicSaysWhereTheHiddenAreFiled(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "not open yet", "--repo", "o/r")
+	note := func() string {
+		t.Helper()
+		_, stderr, code := runSplit(t, "next")
+		if code != 0 {
+			t.Fatalf("next exit %d:\n%s", code, stderr)
+		}
+		return stderr
+	}
+
+	if got := note(); !strings.Contains(got, "deliberately empty (nothing actionable hidden)") {
+		t.Errorf("an empty board hides nothing:\n%s", got)
+	}
+	unfiled := addTask(t, "filed nowhere", "--lane", "ready")
+	if got := note(); !strings.Contains(got, "deliberately empty (1 actionable unfiled hidden)") || strings.Contains(got, "other epic") {
+		t.Errorf("an unfiled task is not in another epic:\n%s", got)
+	}
+	addTask(t, "a member", "-e", epic, "--lane", "ready")
+	if got := note(); !strings.Contains(got, "deliberately empty (2 actionable hidden: 1 in other epic(s), 1 unfiled)") {
+		t.Errorf("both kinds are counted apart:\n%s", got)
+	}
+	mustRun(t, "move", unfiled, "done")
+	if got := note(); !strings.Contains(got, "deliberately empty (1 actionable in other epic(s) hidden)") {
+		t.Errorf("a member alone keeps the wording it had:\n%s", got)
+	}
+}
+
+// t-gwqf (B15): `(nothing actionable)` over an inbox of startable work said
+// nothing about the lanes next reads. An empty next names the tasks that only
+// their lane keeps out — every dep done, in an open lane outside [next].lanes
+// — by lane, with the write that makes one actionable and the read that lists
+// them.
+func TestCLINextEmptySaysWhatWaitsOutsideItsLanes(t *testing.T) {
+	initStore(t)
+	const lead = "note: next reads only the lanes ready, in-progress: "
+	first := addTask(t, "still in the inbox")
+	addTask(t, "another")
+
+	stdout, stderr, code := runSplit(t, "next")
+	want := lead + "2 task(s) with every dep done wait outside them (inbox 2) — `furrow move <id> ready` makes one actionable; `furrow next --lanes inbox` lists them"
+	if code != 0 || !strings.Contains(stdout, "(nothing actionable)") || !strings.Contains(stderr, want) {
+		t.Fatalf("exit %d, want the lane note:\n%s\n%s", code, stdout, stderr)
+	}
+	// stdout stays pure data under --json; the note rides stderr all the same.
+	stdout, stderr, _ = runSplit(t, "--json", "next")
+	if strings.TrimSpace(stdout) != "[]" || !strings.Contains(stderr, want) {
+		t.Errorf("--json keeps stdout an empty array and the note on stderr:\n%s\n%s", stdout, stderr)
+	}
+
+	// A task waiting on a dep is not one a move makes actionable (the move
+	// would raise ready-blocked), and a terminal lane is parked on purpose.
+	blocked := addTask(t, "waits on the first", "--lane", "backlog")
+	mustRun(t, "set", blocked, "--add-dep", first)
+	addTask(t, "free in backlog", "--lane", "backlog")
+	addTask(t, "parked", "--lane", "waiting")
+	_, stderr, _ = runSplit(t, "next")
+	if !strings.Contains(stderr, lead+"3 task(s) with every dep done wait outside them (inbox 2, backlog 1) — ") || !strings.Contains(stderr, "`furrow next --lanes inbox,backlog` lists them") {
+		t.Errorf("lanes in board order, the blocked and the parked task left out:\n%s", stderr)
+	}
+	// The read the note names lists exactly what it counted.
+	if stdout, _, _ := runSplit(t, "next", "--lanes", "inbox,backlog"); strings.Count(stdout, "\n") != 4 || strings.Contains(stdout, blocked) {
+		t.Errorf("the named read lists the three counted tasks:\n%s", stdout)
+	}
+
+	// The read's own filters ride along: a label nothing outside carries is quiet.
+	mustRun(t, "set", first, "--add-label", "bug")
+	if _, stderr, _ := runSplit(t, "next", "-l", "bug"); !strings.Contains(stderr, "(inbox 1)") {
+		t.Errorf("-l narrows the count with the read:\n%s", stderr)
+	}
+	// A read that named its lanes chose what it leaves out.
+	if _, stderr, _ := runSplit(t, "next", "--lanes", "waiting"); strings.Contains(stderr, "next reads only the lanes") {
+		t.Errorf("--lanes is the caller's own choice, so no note:\n%s", stderr)
+	}
+	// Following the note ends it: beside a row, the lanes are the listing's meaning.
+	mustRun(t, "move", first, "ready")
+	stdout, stderr, _ = runSplit(t, "next")
+	if !strings.Contains(stdout, first) || strings.Contains(stderr, "next reads only the lanes") {
+		t.Errorf("a next with rows says nothing about lanes:\n%s\n%s", stdout, stderr)
+	}
+}
+
+// The lane note counts inside the active-epic scope, like the read: with no
+// epic active next is empty by definition and the scope's own note speaks;
+// once the epic opens, its members outside the lanes are what the note counts.
+func TestCLINextLaneNoteFollowsTheEpicScope(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "the plan", "--repo", "o/r")
+	other := addEpic(t, "another plan", "--repo", "o/r")
+	addTask(t, "member in backlog", "-e", epic, "--lane", "backlog")
+	addTask(t, "elsewhere in backlog", "-e", other, "--lane", "backlog")
+
+	_, stderr, _ := runSplit(t, "next")
+	if !strings.Contains(stderr, "deliberately empty (nothing actionable hidden)") || strings.Contains(stderr, "next reads only the lanes") {
+		t.Errorf("no active epic: the scope's note alone:\n%s", stderr)
+	}
+	mustRun(t, "epic", "activate", epic)
+	_, stderr, _ = runSplit(t, "next")
+	if !strings.Contains(stderr, "1 task(s) with every dep done wait outside them (backlog 1)") {
+		t.Errorf("the focus's member is counted, the other epic's is not:\n%s", stderr)
+	}
+}

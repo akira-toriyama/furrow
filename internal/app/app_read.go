@@ -805,6 +805,52 @@ func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
 	return n, nil
 }
 
+// LaneCount is one lane and the number of tasks a read counted in it.
+type LaneCount struct {
+	Lane string
+	N    int
+}
+
+// NextOutsideLanes counts, lane by lane, the tasks a Next read with o leaves
+// out for their lane alone: open, every dep done, inside the read's repo,
+// label, query and epic scope, and sitting in a lane that is neither one of
+// [next].lanes nor terminal (the default board's inbox and backlog). It is
+// Next's own walk over those lanes, so each task counted is one that
+// `furrow move <id> <a next lane>` puts in the read — a task waiting on a dep
+// is not counted, since moving it would only raise ready-blocked. Lanes come
+// in board order, empty ones left out. Nothing is counted for a read that
+// named its own lanes (--lanes): what it leaves out, the caller chose.
+func (a *App) NextOutsideLanes(o QueryOpts) ([]LaneCount, error) {
+	if len(o.Lanes) > 0 {
+		return nil, nil
+	}
+	var outside []string
+	for _, l := range a.Cfg.Lanes {
+		if !a.Cfg.IsNextLane(l) && !a.Cfg.IsTerminal(l) {
+			outside = append(outside, l)
+		}
+	}
+	if len(outside) == 0 {
+		return nil, nil
+	}
+	o.Lanes, o.Limit = outside, 0
+	tasks, err := a.Next(o)
+	if err != nil {
+		return nil, err
+	}
+	n := map[string]int{}
+	for i := range tasks {
+		n[tasks[i].Lane]++
+	}
+	var out []LaneCount
+	for _, l := range outside {
+		if n[l] > 0 {
+			out = append(out, LaneCount{Lane: l, N: n[l]})
+		}
+	}
+	return out, nil
+}
+
 // nextIn is Next over a snapshot the caller already holds (brief's one load).
 // The caller sets o.ByAssignee: Next and brief do, NextWorkedElsewhere reads
 // the same walk without it.

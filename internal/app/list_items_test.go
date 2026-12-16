@@ -151,3 +151,41 @@ func TestNextLanesOverride(t *testing.T) {
 		t.Errorf("unknown --lanes token should be a validation error, got %v", err)
 	}
 }
+
+// TestNextOutsideLanes pins the count behind next's lane note (t-gwqf): the
+// tasks a move into a next lane would add to the read — every dep done, in an
+// open lane next does not read — by lane in board order, and nothing for a
+// read that named its own lanes.
+func TestNextOutsideLanes(t *testing.T) {
+	a := newApp()
+	mk := func(title string, o AddOpts) string {
+		task, err := a.Add(title, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	gate := mk("gate", AddOpts{Lane: "ready"})
+	mk("backlog free", AddOpts{Lane: "backlog", Labels: []string{"bug"}})
+	mk("backlog blocked", AddOpts{Lane: "backlog", Deps: []string{gate}})
+	mk("inbox one", AddOpts{})
+	mk("inbox two", AddOpts{})
+	mk("parked", AddOpts{Lane: "waiting"})
+
+	got, err := a.NextOutsideLanes(QueryOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != (LaneCount{"inbox", 2}) || got[1] != (LaneCount{"backlog", 1}) {
+		t.Errorf("want inbox 2 then backlog 1 (the blocked and the parked task left out), got %v", got)
+	}
+	if got, _ := a.NextOutsideLanes(QueryOpts{Label: "bug"}); len(got) != 1 || got[0] != (LaneCount{"backlog", 1}) {
+		t.Errorf("the read's filters ride along: %v", got)
+	}
+	if got, _ := a.NextOutsideLanes(QueryOpts{Lanes: []string{"ready"}}); got != nil {
+		t.Errorf("a read that named its lanes is not counted: %v", got)
+	}
+	if !a.Cfg.IsNextLane("ready") || a.Cfg.IsNextLane("inbox") {
+		t.Error("the count must not mutate the configured next-lanes")
+	}
+}

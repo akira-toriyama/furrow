@@ -426,25 +426,28 @@ func newNextCmd() *cobra.Command {
 		Long: "List the tasks ready to pick up: lane in the configured next-lanes\n" +
 			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
 			"dependency already in the done lane, in canonical order.\n\n" +
-			"On a board that has declared at least one epic, the result is ALSO scoped\n" +
-			"to the ACTIVE epic for the repo, plus tasks filed under no epic — a\n" +
-			"PINNED epic's actionable tasks first (the always-visible channel, whatever\n" +
-			"the scope), then the active epic's, then the tasks ASSIGNED to the repo\n" +
-			"(below; whatever epic they are filed under), then the unfiled pile. With\n" +
-			"no active epic the result is deliberately EMPTY apart from the pinned and\n" +
-			"assigned bands (exit 0,\n" +
-			"a stderr hint): pick an epic with `furrow epic activate <id>`. The scope is\n" +
-			"next's definition, not a silent filter: when it leaves actionable tasks\n" +
-			"out (members of other epics), one stderr line counts them (`note: N\n" +
-			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as\n" +
-			"the escape, so a scoped read is never mistaken for the whole board. A due date\n" +
-			"that has arrived is noted on stderr (`note: N due (M OVERDUE)`), never\n" +
-			"folded into the rows. -e <epic> reads one epic explicitly (strict —\n" +
-			"no unfiled carve-out) and --all-epics ignores the scope entirely; a board\n" +
-			"with no epics at all is not participating and behaves classically. Use\n" +
-			"--repo to restrict to a repo (a unique short name works) and --label to\n" +
-			"AND a tag filter on top. An empty result is healthy (nothing to pick up\n" +
-			"right now) and exits 0 — the same contract as ls/revisit.\n\n" +
+			"On a board that has declared at least one epic, the result is ALSO scoped to\n" +
+			"the ACTIVE epic for the repo, plus tasks filed under no epic — a PINNED\n" +
+			"epic's actionable tasks first (the always-visible channel, whatever the\n" +
+			"scope), then the active epic's, then the tasks ASSIGNED to the repo (below;\n" +
+			"whatever epic they are filed under), then the unfiled pile. With no active\n" +
+			"epic the result is deliberately EMPTY apart from the pinned and assigned\n" +
+			"bands (exit 0, and a stderr note that counts the actionable tasks it left\n" +
+			"out, unfiled ones apart from other epics' members): pick an epic with\n" +
+			"`furrow epic activate <id>`. The scope is next's definition, not a silent\n" +
+			"filter: when it leaves actionable tasks out (members of other epics), one\n" +
+			"stderr line counts them (`note: N actionable task(s) in other epic(s) hidden\n" +
+			"…`) and names --all-epics as the escape, so a scoped read is never mistaken\n" +
+			"for the whole board. A due date that has arrived is noted on stderr\n" +
+			"(`note: N due (M OVERDUE)`), never folded into the rows. -e <epic> reads one\n" +
+			"epic explicitly (strict — no unfiled carve-out) and --all-epics ignores the\n" +
+			"scope entirely; a board with no epics at all is not participating and\n" +
+			"behaves classically. Use --repo to restrict to a repo (a unique short name\n" +
+			"works) and --label to AND a tag filter on top. An empty result is healthy\n" +
+			"(nothing to pick up right now) and exits 0 — the same contract as\n" +
+			"ls/revisit. When it is empty while tasks with every dep done wait in an open\n" +
+			"lane next does not read (inbox, backlog), one stderr line counts them by\n" +
+			"lane and names `furrow move <id> ready`.\n\n" +
 			"The repo scope of next asks which checkout WORKS a task, not where it\n" +
 			"belongs. A task with an assignee repo (`assignee_repo`; `furrow set\n" +
 			"--assignee-repo`) is in that repo's next and in no other, whatever its\n" +
@@ -516,6 +519,7 @@ func newNextCmd() *cobra.Command {
 				return len(all), err
 			})
 			hintEpicScope(a, o, tasks)
+			hintOutsideNextLanes(a, o, tasks)
 			hintWorkedElsewhere(a, o)
 			hintDue(a, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
