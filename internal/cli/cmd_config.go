@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
@@ -164,26 +165,40 @@ func newConfigInitCmd() *cobra.Command {
 		Long: "Create ~/.config/furrow/config.toml. Run inside a board it fills the board\n" +
 			"path (nearest .furrow) and scope (that board repo's parent) in for you;\n" +
 			"--path/--scope override, and elsewhere it writes a placeholder to edit. It\n" +
-			"never overwrites an existing config.",
+			"never overwrites an existing config.\n\n" +
+			"The output names the path and scopes it wrote (`store` and `scopes` in\n" +
+			"--json). They make that board the central board of every directory under\n" +
+			"the scopes that has no .furrow or pointer of its own — inside a repo-local\n" +
+			"board, its sibling checkouts — and a stderr note says so. A repo-local\n" +
+			"board needs no user config at all.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cwd, err := os.Getwd()
 			if err != nil {
 				return core.Internalf("", "getwd: %v", err)
 			}
-			p, derived, err := app.InitGlobalConfig(cwd, pathFlag, scopeFlags)
+			w, err := app.InitGlobalConfig(cwd, pathFlag, scopeFlags)
 			if err != nil {
 				return err
 			}
+			// Said in both modes: the file now answers for directories this
+			// command was not run in.
+			if len(w.Scopes) > 0 {
+				stderrNote(fmt.Sprintf("every directory under %s with no .furrow or pointer of its own now resolves to the board at %s", strings.Join(w.Scopes, ", "), w.Store))
+			}
 			if jsonMode() {
-				emitObject(map[string]any{"path": p, "derived": derived})
+				emitObject(w)
 				return nil
 			}
-			if derived {
-				fmt.Fprintf(out, "wrote %s (board filled in from context — review it)\n", p)
-			} else {
-				fmt.Fprintf(out, "wrote %s (placeholder — set the board path and scopes)\n", p)
+			if !w.Derived {
+				fmt.Fprintf(out, "wrote %s (placeholder — set the board path and scopes)\n", w.Path)
+				return nil
 			}
+			scopes := "(placeholder — set them)"
+			if len(w.Scopes) > 0 {
+				scopes = strings.Join(w.Scopes, ", ")
+			}
+			fmt.Fprintf(out, "wrote %s (board filled in from context — review it)\n  path:   %s\n  scopes: %s\n", w.Path, w.Store, scopes)
 			return nil
 		},
 	}

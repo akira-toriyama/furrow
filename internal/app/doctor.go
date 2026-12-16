@@ -273,15 +273,45 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	// FURROW_DIR board (now probed above) does NOT — it is a per-invocation
 	// redirect, and the config is still empty — and while FURROW_DIR is set
 	// FURROW_BOARD substitutes for nothing (it has no effect at all).
+	//
+	// It is a warn only where it can be the cause of something: a cwd that its
+	// own .furrow or a pointer resolves needs no [[board]], so there the same
+	// fact is INFO (t-nkeh). The README's Quickstart board used to be reported
+	// unhealthy, exit 1, with a fix that — followed inside that repo — turned
+	// its board into the central board of every sibling checkout.
 	if len(configured) == 0 && (r.EnvBoard == "" || r.EnvDir != "") {
 		detail := ""
 		if _, err := os.Stat(cfgPath); err != nil {
 			detail = " (the config file does not exist)"
 		}
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "no-boards", ID: "config",
-			Msg: fmt.Sprintf("no usable [[board]] is configured%s — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts", detail)})
+		p := core.Problem{Severity: core.SevWarn, Code: "no-boards", ID: "config",
+			Msg: fmt.Sprintf("no usable [[board]] is configured%s — checkouts without a local .furrow/pointer resolve to no board (bare exit 2); run `furrow config init`, then add a [[board]] with path (the central .furrow), repo = \"auto\", and scopes covering your checkouts", detail)}
+		if res, ok := cwdResolvedNearby(r); ok {
+			p.Severity = SevInfo
+			p.Msg = fmt.Sprintf("no [[board]] is configured%s, and this directory needs none: it resolves to %s (%s). Only a checkout with no .furrow or pointer of its own needs one — a central board, declared as a [[board]] entry in %s", detail, res.Store, res.Source, cfgPath)
+		}
+		ps = append(ps, p)
 	}
 	return ps
+}
+
+// cwdResolvedNearby returns the cwd's resolution when the walk answered it — a
+// local .furrow or a pointer, the two arms that need no user config. An env
+// override is not one: it answers for one invocation, not for the directory.
+// And not while a dir the caller asserted resolves to nothing: there the
+// missing [[board]] is the cause of the error beside it.
+func cwdResolvedNearby(r *DoctorReport) (DoctorResolution, bool) {
+	var cwd DoctorResolution
+	ok := false
+	for _, res := range r.Resolutions {
+		switch {
+		case res.Asserted && !res.Resolved:
+			return DoctorResolution{}, false
+		case !res.Asserted && res.Resolved && (res.Source == SourceLocal || res.Source == SourcePointer):
+			cwd, ok = res, true
+		}
+	}
+	return cwd, ok
 }
 
 // doctorOrderBoards fills r.Boards: the stores the invocation RESOLVES to

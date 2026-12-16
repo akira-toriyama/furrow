@@ -35,24 +35,37 @@ func GlobalConfigWarnings() []string {
 	return warn
 }
 
+// GlobalConfigInit is what `furrow config init` wrote: the file, and the one
+// [[board]] entry's path and scopes as they stand in it. Store is "" and
+// Scopes is empty where the file keeps the template's placeholder for the
+// user to fill. The JSON names match `furrow boards`.
+type GlobalConfigInit struct {
+	Path    string   `json:"path"`
+	Derived bool     `json:"derived"`
+	Store   string   `json:"store"`
+	Scopes  []string `json:"scopes"`
+}
+
 // InitGlobalConfig writes the user-level config template to GlobalConfigPath(),
 // refusing to overwrite an existing file. It fills the central board's path and
 // scopes from context when it can: flagPath/flagScopes win; otherwise the board
 // path is the nearest .furrow enclosing startDir and the scope is that board
 // repo's parent (…/<org>/<repo>/.furrow -> …/<org>). With nothing to derive and
-// no flags it writes the placeholder template (derived=false). Like `furrow init`
+// no flags it writes the placeholder template (Derived=false). Like `furrow init`
 // it writes directly — the read-only-config rule's "just write a template"
-// exception. Returns the written path and whether a board was derived or given.
-func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (string, bool, error) {
+// exception. It returns what it wrote, values included: run inside a
+// repo-local board it makes that board the central board of every sibling
+// checkout, and the caller has to be able to say so (t-nkeh).
+func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (*GlobalConfigInit, error) {
 	cfgPath, err := globalConfigPath()
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	// Lstat (not Stat) so a broken symlink at cfgPath still counts as "exists":
 	// Stat follows the link and reports ENOENT, and os.WriteFile would then create
 	// the link's target — silently writing through it instead of refusing.
 	if _, err := os.Lstat(cfgPath); err == nil {
-		return "", false, core.Validationf("", "%s already exists; edit it directly (see `furrow config path`) or remove it first", cfgPath)
+		return nil, core.Validationf("", "%s already exists; edit it directly (see `furrow config path`) or remove it first", cfgPath)
 	}
 
 	boardPath := flagPath
@@ -72,12 +85,12 @@ func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (string, b
 
 	content := config.RenderGlobalConfig(boardPath, scopes)
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		return "", false, core.Internalf("", "create config dir: %v", err)
+		return nil, core.Internalf("", "create config dir: %v", err)
 	}
 	if err := fsstore.WriteFileAtomic(cfgPath, []byte(content)); err != nil {
-		return "", false, err
+		return nil, err
 	}
-	return cfgPath, boardPath != "", nil
+	return &GlobalConfigInit{Path: cfgPath, Derived: boardPath != "", Store: boardPath, Scopes: append([]string{}, scopes...)}, nil
 }
 
 // nearestFurrow walks up from startDir and returns the path of the first

@@ -28,12 +28,13 @@ func TestInitGlobalConfig_PlaceholderWhenNoContext(t *testing.T) {
 	cfgHome := testutil.ConfigHome(t)
 	start := t.TempDir() // a bare dir with no .furrow above it
 
-	path, derived, err := InitGlobalConfig(start, "", nil)
+	w, err := InitGlobalConfig(start, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if derived {
-		t.Errorf("derived should be false with no context")
+	path := w.Path
+	if w.Derived || w.Store != "" || len(w.Scopes) != 0 {
+		t.Errorf("no context: nothing derived, and no value reported as written: %+v", w)
 	}
 	if want := filepath.Join(cfgHome, "furrow", "config.toml"); path != want {
 		t.Errorf("path = %q, want %q", path, want)
@@ -59,12 +60,17 @@ func TestInitGlobalConfig_DerivesFromNearestFurrow(t *testing.T) {
 
 	testutil.ConfigHome(t)
 
-	path, derived, err := InitGlobalConfig(repo, "", nil)
+	w, err := InitGlobalConfig(repo, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !derived {
+	path := w.Path
+	if !w.Derived {
 		t.Errorf("derived should be true when a .furrow encloses the start dir")
+	}
+	// t-nkeh: the values are returned, not only written — the caller prints them.
+	if w.Store != board || len(w.Scopes) != 1 || w.Scopes[0] != filepath.Dir(repo) {
+		t.Errorf("init must report the path and scope it wrote: %+v", w)
 	}
 	global, warn, err := config.LoadGlobal(path)
 	if err != nil {
@@ -92,10 +98,11 @@ func TestInitGlobalConfig_FlagsOverrideDerivation(t *testing.T) {
 	}
 	testutil.ConfigHome(t)
 
-	path, _, err := InitGlobalConfig(repo, "/explicit/.furrow", []string{"/explicit/scope"})
+	w, err := InitGlobalConfig(repo, "/explicit/.furrow", []string{"/explicit/scope"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	path := w.Path
 	global, _, err := config.LoadGlobal(path)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +117,7 @@ func TestInitGlobalConfig_FlagsOverrideDerivation(t *testing.T) {
 
 func TestInitGlobalConfig_RefusesWhenExists(t *testing.T) {
 	testutil.UserConfig(t, "# mine\n")
-	if _, _, err := InitGlobalConfig(t.TempDir(), "", nil); err == nil {
+	if _, err := InitGlobalConfig(t.TempDir(), "", nil); err == nil {
 		t.Fatal("InitGlobalConfig should refuse to overwrite an existing config")
 	}
 }
@@ -128,7 +135,7 @@ func TestInitGlobalConfig_RefusesWhenBrokenSymlinkExists(t *testing.T) {
 	if err := os.Symlink(filepath.Join(cfgHome, "no-such-target"), cfgPath); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := InitGlobalConfig(t.TempDir(), "", nil)
+	_, err := InitGlobalConfig(t.TempDir(), "", nil)
 	if err == nil {
 		t.Fatal("init should refuse a broken symlink at the config path, not write through it")
 	}
@@ -142,9 +149,13 @@ func TestInitGlobalConfig_RefusesWhenBrokenSymlinkExists(t *testing.T) {
 // rather than writing a garbage scope like "." into the config.
 func TestInitGlobalConfig_RelativePathKeepsPlaceholderScope(t *testing.T) {
 	testutil.ConfigHome(t)
-	path, _, err := InitGlobalConfig(t.TempDir(), "rel/.furrow", nil)
+	w, err := InitGlobalConfig(t.TempDir(), "rel/.furrow", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	path := w.Path
+	if w.Store != "rel/.furrow" || len(w.Scopes) != 0 || w.Scopes == nil {
+		t.Errorf("a relative path is reported as given, with the scope left a placeholder ([]): %+v", w)
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {

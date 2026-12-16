@@ -110,3 +110,114 @@ func TestDoctorCLIAssertedDir(t *testing.T) {
 		t.Fatalf("a typo'd dir is exit 2, got %d: %s", code, got)
 	}
 }
+
+// t-nkeh (A8): the README's Quickstart — a repo-local board on a machine
+// with no user config — is healthy: exit 0, `healthy` true, and no-boards an
+// info line. It was exit 1 (doctor-unhealthy), which the README's own
+// pre-flight (`furrow doctor --json | jq -e '.healthy'`) read as broken.
+func TestDoctorCLIRepoLocalBoardIsHealthy(t *testing.T) {
+	t.Setenv(app.EnvDir, "")
+	t.Setenv(app.EnvBoard, "")
+	testutil.ConfigHome(t)
+	dir := t.TempDir()
+	if _, err := app.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	got, code := run(t, "doctor")
+	if code != 0 || !strings.Contains(got, "info   no-boards") || !strings.Contains(got, "ok — notes only") {
+		t.Errorf("a repo-local board must pass doctor with no-boards as a note (exit %d):\n%s", code, got)
+	}
+	js, code := run(t, "--json", "doctor")
+	var r struct {
+		Healthy  bool `json:"healthy"`
+		Problems []struct {
+			Severity string `json:"severity"`
+			Code     string `json:"code"`
+		} `json:"problems"`
+	}
+	if err := json.Unmarshal([]byte(js), &r); err != nil {
+		t.Fatalf("doctor --json: %v\n%s", err, js)
+	}
+	if code != 0 || !r.Healthy || len(r.Problems) != 1 || r.Problems[0].Code != "no-boards" || r.Problems[0].Severity != "info" {
+		t.Errorf("--json must say healthy with the one info finding (exit %d): %s", code, js)
+	}
+}
+
+// t-nkeh (E6): `config init` says what it wrote. Run inside a repo-local
+// board it fills in that board's path and its repo's PARENT as the scope —
+// which makes the board the central board of every sibling checkout — and the
+// output used to be `wrote <file> (board filled in from context — review it)`
+// alone. stdout carries the two values, --json carries them as `store` and
+// `scopes` (the `furrow boards` names), and a stderr note says what they do.
+func TestConfigInitSaysWhatItWrote(t *testing.T) {
+	t.Setenv(app.EnvDir, "")
+	t.Setenv(app.EnvBoard, "")
+	home := testutil.ConfigHome(t)
+	cfg := filepath.Join(home, "furrow", "config.toml")
+	org := filepath.Join(t.TempDir(), "org")
+	repo := filepath.Join(org, "app")
+	if _, err := app.Init(repo); err != nil {
+		t.Fatal(err)
+	}
+	sib := filepath.Join(org, "sib")
+	if err := os.MkdirAll(sib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	// The paths as the command sees them (macOS's TempDir is a symlink).
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(cwd, app.DirName)
+	org = filepath.Dir(cwd)
+
+	so, se := mustSplit(t, "config", "init")
+	for _, want := range []string{"wrote " + cfg, "  path:   " + store + "\n", "  scopes: " + org + "\n"} {
+		if !strings.Contains(so, want) {
+			t.Errorf("stdout must contain %q:\n%s", want, so)
+		}
+	}
+	if !strings.Contains(se, "note: every directory under "+org) || !strings.Contains(se, "now resolves to the board at "+store) {
+		t.Errorf("stderr must say what the entry does to the directories around it:\n%s", se)
+	}
+	// And it does: the sibling now opens the app's board as its central board.
+	t.Chdir(sib)
+	if got := mustRun(t, "board"); !strings.Contains(got, "source:   user-config") || !strings.Contains(got, store) {
+		t.Errorf("the sibling resolves to the board config init named:\n%s", got)
+	}
+
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	js, se := mustSplit(t, "--json", "config", "init")
+	var w struct {
+		Path    string   `json:"path"`
+		Derived bool     `json:"derived"`
+		Store   string   `json:"store"`
+		Scopes  []string `json:"scopes"`
+	}
+	if err := json.Unmarshal([]byte(js), &w); err != nil {
+		t.Fatalf("config init --json: %v\n%s", err, js)
+	}
+	if w.Path != cfg || !w.Derived || w.Store != store || len(w.Scopes) != 1 || w.Scopes[0] != org {
+		t.Errorf("--json must carry the file and the values written: %s", js)
+	}
+	if !strings.Contains(se, "now resolves to the board at") {
+		t.Errorf("--json keeps the note on stderr:\n%s", se)
+	}
+
+	// Outside any board there is nothing to report: the placeholder, no note,
+	// and the two keys present and empty.
+	if err := os.Remove(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	js, se = mustSplit(t, "--json", "config", "init")
+	if !strings.Contains(js, `"store": ""`) || !strings.Contains(js, `"scopes": []`) || strings.Contains(se, "resolves") {
+		t.Errorf("a placeholder reports no value and no note:\n%s\n%s", js, se)
+	}
+}
