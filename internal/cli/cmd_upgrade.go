@@ -31,6 +31,12 @@ func newUpgradeCmd() *cobra.Command {
 			"where a v12 furrow kept that record; --json counts the shards it rewrites\n" +
 			"per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
 			"from_schema and to_schema).\n\n" +
+			"No other command opens the shards of a board behind this binary, so the\n" +
+			"preview is also the one count of what such a board holds: in a store below\n" +
+			"this layout every task shard is rewritten, and on a board a v12 furrow\n" +
+			"wrote every epic shard too, so tasks_rewritten and epics_rewritten are\n" +
+			"that store's tasks and epics. The board and its archive store are counted\n" +
+			"apart.\n\n" +
 			"What the v12 -> v13 conversion changes in a shard: a task's `status`\n" +
 			"becomes `lane` and its `anchor` becomes `follows`; `reviewed` and the\n" +
 			"shard's `body` path go; the repos/ shards are removed.\n\n" +

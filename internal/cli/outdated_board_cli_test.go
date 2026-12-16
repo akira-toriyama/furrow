@@ -534,3 +534,76 @@ func TestUpgradeCarriesTheActivationRecordOfAV12Board(t *testing.T) {
 		t.Errorf("previous = %+v, want %s at 2026-12-01T08:00:00Z (RFC3339): the record a v12 body line held", env.Previous, ea)
 	}
 }
+
+// The upgrade preview is the one count of a board behind this binary, and
+// `upgrade --help` says so: per store, tasks_rewritten is every task shard
+// and, on a board a v12 furrow wrote, epics_rewritten every epic shard. Eight
+// readers of eight derived the count from the preview; the help now states it.
+func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
+	dir := v12Board(t)
+	// An archive store on the same layout, holding one of the four tasks.
+	arc := filepath.Join(dir, "archive")
+	for _, sub := range []string{"tasks", "bodies"} {
+		if err := os.MkdirAll(filepath.Join(arc, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mv := range [][2]string{
+		{filepath.Join("tasks", "t-frzn4.json"), filepath.Join("archive", "tasks", "t-frzn4.json")},
+		{filepath.Join("bodies", "t-frzn4.md"), filepath.Join("archive", "bodies", "t-frzn4.md")},
+	} {
+		if err := os.Rename(filepath.Join(dir, mv[0]), filepath.Join(dir, mv[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(arc, "meta.json"), meta, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shards := func(parts ...string) int {
+		t.Helper()
+		got, err := filepath.Glob(filepath.Join(append(append([]string{dir}, parts...), "*.json")...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got)
+	}
+
+	if _, code := run(t, "ls", "--all"); code != 2 {
+		t.Fatalf("precondition: ls on the outdated board exit = %d, want the refusal (2)", code)
+	}
+	var rep struct {
+		Pending bool `json:"pending"`
+		Stores  []struct {
+			Path  string `json:"path"`
+			Tasks int    `json:"tasks_rewritten"`
+			Epics int    `json:"epics_rewritten"`
+		} `json:"stores"`
+	}
+	out := mustRun(t, "--json", "upgrade")
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || !rep.Pending || len(rep.Stores) != 2 {
+		t.Fatalf("upgrade preview: want the board and its archive store, pending (%v):\n%s", err, out)
+	}
+	hot, archived := rep.Stores[0], rep.Stores[1]
+	if hot.Path != dir || hot.Tasks != shards("tasks") || hot.Epics != shards("epics") || hot.Tasks != 3 || hot.Epics != 2 {
+		t.Errorf("board store = %+v, want its 3 task and 2 epic shards", hot)
+	}
+	if archived.Path != arc || archived.Tasks != shards("archive", "tasks") || archived.Tasks != 1 || archived.Epics != 0 {
+		t.Errorf("archive store = %+v, want its 1 task shard and no epic", archived)
+	}
+
+	help := flatHelp(t, "upgrade")
+	for _, want := range []string{
+		"the preview is also the one count of what such a board holds",
+		"in a store below this layout every task shard is rewritten",
+		"on a board a v12 furrow wrote every epic shard too",
+		"The board and its archive store are counted apart",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("furrow upgrade --help lacks %q", want)
+		}
+	}
+}

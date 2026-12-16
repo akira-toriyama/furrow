@@ -201,3 +201,43 @@ func readBody(t *testing.T, id string) string {
 	}
 	return string(b)
 }
+
+// A note lands as it was given, and `note --help` says so: several lines with
+// a heading, a list and a code fence stay one block, a blank line apart from
+// the rest of the body, and only the newlines at the end are trimmed. The
+// --note of a lane write shares the path. Measured so the help can say it:
+// four readers of twelve guessed that a note may carry a heading.
+func TestCLINoteKeepsAMultiLineNoteAsGiven(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "note target")
+	note := "## Result\n\n- first\n- second\n\n```sh\nfurrow sync\n```"
+
+	mustRun(t, "note", id, note+"\n\n\n")
+	file := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(file, []byte(note+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "note", id, "--file", file)
+	if _, code := runIn(t, note+"\n", "note", id, "-"); code != 0 {
+		t.Fatalf("note - exit = %d", code)
+	}
+	mustRun(t, "move", id, "backlog", "--note", note)
+	mustRun(t, "set", id, "--lane", "ready", "--note", note)
+	mustRun(t, "done", id, "--note", note)
+
+	if got, want := readBody(t, id), "# note target\n"+strings.Repeat("\n"+note+"\n", 6); got != want {
+		t.Errorf("body =\n%q\nwant\n%q", got, want)
+	}
+
+	help := flatHelp(t, "note")
+	for _, want := range []string{
+		"The text lands as it was given: one line or many, with its headings, lists and code fences",
+		"set off from the rest of the body by a blank line",
+		"Only the newlines at its end are trimmed",
+		"A --note on `done`, `move` or `set --lane` lands the same way",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("furrow note --help lacks %q", want)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/akira-toriyama/furrow/v10/internal/app"
 	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v10/internal/gittest"
 	"github.com/spf13/cobra"
 )
 
@@ -332,4 +333,88 @@ func mapsEqual(got any, want map[string]any) bool {
 		}
 	}
 	return true
+}
+
+// --expect-updated compares with this checkout's copy of the board, and
+// `edit --help` says so. A second clone rewrites the body and publishes it;
+// the first clone, which has not pulled, replaces the body from its older
+// read with the stamp of that read — the write lands. The sync where the two
+// meet keeps both sides' lines (bodies are merge=union), so neither writer's
+// text is lost and the rewritten section holds both versions. Three readers
+// of twelve put a sync around the edit without a help sentence to go on.
+func TestEditExpectUpdatedDoesNotSeeAWriteThisCloneHasNotPulled(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	t.Setenv(app.EnvBoard, "")
+	gitAt := func(dir string, args ...string) string { return gittest.RunGit(t, git, dir, args...) }
+	origin := t.TempDir()
+	gitAt(origin, "init", "-q", "--bare", "-b", "main")
+	clone := func(name string) string {
+		t.Helper()
+		root := filepath.Join(t.TempDir(), name)
+		gitAt(filepath.Dir(root), "clone", "-q", origin, root)
+		for _, kv := range [][2]string{{"user.name", name}, {"user.email", name + "@e"}} {
+			gitAt(root, "config", kv[0], kv[1])
+		}
+		return root
+	}
+	in := func(root string) {
+		t.Helper()
+		t.Setenv(app.EnvDir, filepath.Join(root, app.DirName))
+		t.Chdir(root)
+	}
+	body := func(plan string) string { return "# guarded\n\n## Plan\n\n- " + plan + "\n\n## Notes\n\nkept\n" }
+
+	other := clone("other")
+	if _, err := app.Init(other); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(other, "add", "-A")
+	gitAt(other, "commit", "-q", "-m", "board")
+	gitAt(other, "push", "-q", "-u", "origin", "main")
+	in(other)
+	id := addTask(t, "guarded")
+	mustRun(t, "edit", id, "--body", body("the first plan"))
+	mustRun(t, "sync")
+
+	mine := clone("mine")
+	in(mine)
+	mustRun(t, "sync")
+	read := shownUpdated(t, id)
+
+	laterWrites(t, time.Hour)
+	in(other)
+	mustRun(t, "edit", id, "--body", body("the other clone's plan"))
+	mustRun(t, "sync")
+
+	in(mine)
+	if out, code := run(t, "edit", id, "--body", body("my plan"), "--expect-updated", read); code != 0 {
+		t.Fatalf("the stamp of this clone's own read was refused (exit %d) though nothing was pulled:\n%s", code, out)
+	}
+	mustRun(t, "sync")
+	got := diskBody(t, id)
+	for _, want := range []string{"- the other clone's plan\n", "- my plan\n", "## Notes\n\nkept\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("after the sync the body lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "the first plan") || strings.Count(got, "## Plan") != 1 {
+		t.Errorf("the merged body should hold both rewrites of the one section and nothing older:\n%s", got)
+	}
+	// Once the other write is here, the same old stamp is refused.
+	if _, code := run(t, "edit", id, "--body", body("a third plan"), "--expect-updated", read); code != 2 {
+		t.Errorf("after the pull the old stamp exit = %d, want the stale-read refusal (2)", code)
+	}
+
+	help := flatHelp(t, "edit")
+	for _, want := range []string{
+		"The flag compares with this checkout's copy of the board",
+		"What another clone wrote and this one has not pulled is not seen",
+		"the `furrow sync` where the two writes meet merges the bodies line by line and keeps both sides' lines",
+		"a section both rewrote then holds both versions",
+		"run `furrow sync` before the read, and read the body again after the sync that follows the write",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("furrow edit --help lacks %q", want)
+		}
+	}
 }

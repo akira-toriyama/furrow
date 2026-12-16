@@ -439,6 +439,13 @@ func newEditCmd() *cobra.Command {
 			"body are not seen. Without the flag the replacement lands whatever\n" +
 			"happened in between. Only this write takes the flag: no other write\n" +
 			"undoes what another writer made.\n\n" +
+			"The flag compares with this checkout's copy of the board. What another\n" +
+			"clone wrote and this one has not pulled is not seen: the replacement\n" +
+			"lands here, and the `furrow sync` where the two writes meet merges the\n" +
+			"bodies line by line and keeps both sides' lines (the `merge=union` that\n" +
+			"`furrow init` sets for bodies). Nothing is lost, and a section both\n" +
+			"rewrote then holds both versions. So run `furrow sync` before the read,\n" +
+			"and read the body again after the sync that follows the write.\n\n" +
 			"<id> may name a TASK or an EPIC — both entities' prose lives in the one\n" +
 			"bodies/ directory, so this is the same file either way; store membership\n" +
 			"routes it, never the id's prefix.",

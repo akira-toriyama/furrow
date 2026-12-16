@@ -556,6 +556,11 @@ func newNoteCmd() *cobra.Command {
 			"to read stdin, or --file <path> to read a file (then <text> is left out;\n" +
 			"the two together are exit 2, and `--file -` is stdin too, as on every file\n" +
 			"flag). An empty note is exit 2 whichever way it came.\n\n" +
+			"The text lands as it was given: one line or many, with its headings, lists\n" +
+			"and code fences, as one block set off from the rest of the body by a blank\n" +
+			"line. Only the newlines at its end are trimmed, and furrow adds no date and\n" +
+			"no heading of its own. A --note on `done`, `move` or `set --lane` lands the\n" +
+			"same way.\n\n" +
 			"--prepend places the paragraph FIRST instead: right after the body's `# title`\n" +
 			"line when it has one (an occurrence's `previous: [[id]]` back-link stays above\n" +
 			"it), else at the very top — for the \"latest decision at the top\" habit on a\n" +
