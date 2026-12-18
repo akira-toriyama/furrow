@@ -39,7 +39,7 @@ until v11, under Claude Code). — *Two writers undoing each other is what
 [the board lock](architecture.md#the-board-lock) prevents, for every writer.*
 
 ### No review record
-furrow keeps no record that someone looked at a task, an epic or a repo
+furrow's shards keep no record that someone looked at a task, an epic or a repo
 (`furrow review` did until v11). — *Its stamps all dated from its first month
 and only a filter read them; what went quiet is **stale**, read from
 `updated`.*

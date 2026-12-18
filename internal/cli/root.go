@@ -56,7 +56,7 @@ var autoCommitApp *app.App
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
 	"add": true, "claim": true, "release": true,
-	"note": true, "attach": true, "edit": true, "done": true,
+	"note": true, "reconcile": true, "attach": true, "edit": true, "done": true,
 	"move": true, "set": true, "check": true, "epic": true,
 	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
@@ -348,9 +348,10 @@ func newRootCmd() *cobra.Command {
 			"<epic>` (`epic add` only CREATES an epic), and `show <id>` reads a task's\n" +
 			"dependency edges both ways (`deps` and `blocks`). The prose writes — `note`,\n" +
 			"`edit --body` / `--body-file`, a transition's `--note`, `attach`, `apply`'s\n" +
-			"annotation — change the body AND advance `updated` whenever they write; a\n" +
-			"hand edit of bodies/<id>.md never advances it, which is what lint's\n" +
-			"reconcile-gap reads.\n" +
+			"annotation, `reconcile` — change the body AND advance `updated` whenever\n" +
+			"they write; a hand edit of bodies/<id>.md never advances it, which is what\n" +
+			"lint's reconcile-gap reads (`furrow reconcile <id>` answers that warning\n" +
+			"when the re-read changed nothing).\n" +
 			"\n" +
 			"Reads: a listing read answers for the board's repo scope — in a checkout\n" +
 			"the board scopes to a repo, that repo's tasks — and `ls` and `epic ls` list\n" +
@@ -519,6 +520,7 @@ func newRootCmd() *cobra.Command {
 		newReleaseCmd(),
 		newEditCmd(),
 		newNoteCmd(),
+		newReconcileCmd(),
 		newAttachCmd(),
 		newDoneCmd(),
 		newMoveCmd(),

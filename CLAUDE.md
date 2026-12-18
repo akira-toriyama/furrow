@@ -27,7 +27,7 @@ furrow's own tasks live on the **shared central board** (the private
 `.furrow/`**, so `furrow` commands run here resolve to that board via the
 user-level config.
 
-- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
+- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
   **`furrow brief [--json]`** is the session-start read (`next -r` →
   `show <id>` in ONE process; it never touches git): orient a shared board
   with `furrow sync && furrow brief`, and run `furrow sync` before reading

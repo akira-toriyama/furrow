@@ -92,6 +92,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"release":   {{"", []string{"release", task}}},
 		"edit":      {{"", []string{"edit", task, "--body-file", file}}},
 		"note":      {{"", []string{"note", task, "hello"}}},
+		"reconcile": {{"", []string{"reconcile", task}}},
 		"attach":    {{"", []string{"attach", task, file}}},
 		"done":      {{"", []string{"done", task}}},
 		"move":      {{"", []string{"move", task, "ready"}}},

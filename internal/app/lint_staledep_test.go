@@ -29,10 +29,11 @@ func TestLintWarnsUnreconciledDoneDep(t *testing.T) {
 	if core.HasErrors(ps) {
 		t.Errorf("a reconcile gap must not be an error: %+v", ps)
 	}
-	// The finding names the dep and both ways out as commands on THIS task —
-	// a write that clears it, and the close — not a word a reader has to know.
+	// The finding names the dep and every way out as a command on THIS task —
+	// the write that says what changed, the one that records nothing did, and
+	// the close — not a word a reader has to know.
 	for _, p := range problemsWithCode(ps, "reconcile-gap") {
-		for _, want := range []string{"dep t-slice", "`furrow note t-epic", "`furrow done t-epic`"} {
+		for _, want := range []string{"dep t-slice", "`furrow note t-epic", "`furrow reconcile t-epic`", "`furrow done t-epic`"} {
 			if !strings.Contains(p.Msg, want) {
 				t.Errorf("reconcile-gap message %q does not name %q", p.Msg, want)
 			}

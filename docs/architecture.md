@@ -463,7 +463,7 @@ contract — flags, `--json` shape, exit codes — is its `--help` and README's
 command notes (the README table is generated from this tree), never a copy here:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
-`board`, `boards`, `doctor`, `claim`, `release`, `edit`, `note`, `attach`, `done`,
+`board`, `boards`, `doctor`, `claim`, `release`, `edit`, `note`, `reconcile`, `attach`, `done`,
 `move`, `set`,
 `check`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
