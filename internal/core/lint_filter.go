@@ -71,6 +71,7 @@ var lintCodes = map[string]bool{
 	"epic-missing":            true,
 	"epic-multi-active":       true,
 	"epic-no-active":          true,
+	"epic-other-repo":         true,
 	"epic-required":           true,
 	"epic-successor-closed":   true,
 	"epic-successor-dep":      true,

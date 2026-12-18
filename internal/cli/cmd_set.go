@@ -561,5 +561,10 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	// read, and a machine could not tell it from a task that never repeated.
 	rs.noteWarned(closed)
 	rs.print(a, closed)
+	// A write that moved a task between epics or changed the repos it names
+	// is the one that can leave the two with none in common.
+	if o.Epic != nil || len(o.AddRepos) > 0 || len(o.RmRepos) > 0 || o.AssigneeRepo != nil || o.ClearAssigneeRepo {
+		noteEpicOtherRepo(a, closed)
+	}
 	return nil
 }

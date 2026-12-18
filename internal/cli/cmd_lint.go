@@ -27,7 +27,12 @@ func newLintCmd() *cobra.Command {
 			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
 			"missing epic (epic-missing, error),\n" +
 			"or under a closed one (epic-closed, warn: the epic closed with work left\n" +
-			"under it), and cycles in the epic dep graph (epic-dep-cycle, error),\n" +
+			"under it), or under one that shares no repo with it (epic-other-repo, warn:\n" +
+			"the task's repos and assignee repo against the epic's repos — the task is in\n" +
+			"another repo's epic, or the epic names repos its work does not touch; an\n" +
+			"epic's several such tasks are ONE finding, on the epic, naming them all; `add`\n" +
+			"and `set` say the same in a note when they file a task that way), and\n" +
+			"cycles in the epic dep graph (epic-dep-cycle, error),\n" +
 			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +
 			"record (error; `furrow sync` refuses to commit one, this catches the ones\n" +
 			"already on the board), dangling [[id]] body links (warn), reconcile gaps — an open task whose done\n" +

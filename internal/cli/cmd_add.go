@@ -231,6 +231,7 @@ func newAddCmd() *cobra.Command {
 			warnDrafted(a, opts.Draft, draftCount([]core.Task{*t}))
 			noteInheritedEpic(cmd, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
+			noteEpicOtherRepo(a, []*core.Task{t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
 			printOK("added", addedTaskView{Task: *t, RepeatWarnings: warns[0]})
 			return nil
@@ -303,6 +304,7 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	warnDrafted(a, opts.Draft, draftCount(created))
 	noteInheritedEpic(cmd, created)
 	noteDelegatedHere(opts, created)
+	noteEpicOtherRepo(a, taskPtrs(created))
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
@@ -384,6 +386,25 @@ func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
 		return
 	}
 	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `--assignee-repo <repo>` on add names another, `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
+}
+
+// noteEpicOtherRepo says on stderr, of tasks a write just filed or re-homed,
+// what lint's epic-other-repo will say of them (app.EpicOtherRepoNotes): one
+// note per task, exit unchanged.
+func noteEpicOtherRepo(a *app.App, tasks []*core.Task) {
+	for _, n := range a.EpicOtherRepoNotes(tasks) {
+		stderrNote(n)
+	}
+}
+
+// taskPtrs is ts as pointers into it, for the helpers that take a write's
+// tasks that way.
+func taskPtrs(ts []core.Task) []*core.Task {
+	ps := make([]*core.Task, len(ts))
+	for i := range ts {
+		ps[i] = &ts[i]
+	}
+	return ps
 }
 
 // warnDrafted says on stderr that an add drafted — n tasks landed repo-less,
