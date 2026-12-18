@@ -304,7 +304,7 @@ The table is **generated from the binary**: the cobra tree's `Use`/`Short`/alias
 | `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
 | `epic rm <epic>` | Delete an epic outright — withdraw an epic, never close one (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
-| `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message` |
+| `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |
 | `archive [<id>...]` | Retire done tasks to .furrow/archive/ — by id, or the aged sweep (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
 | `unarchive <id>...` | Restore archived tasks to the hot board (archive's inverse) | — |
 | `rm <id>...` | Delete tasks outright — withdraw a filing, never retire done work (preview unless --yes) | `--force`, `--yes` |

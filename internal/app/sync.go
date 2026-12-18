@@ -30,11 +30,14 @@ const DefaultSyncMessage = ":card_file_box:(board)= sync via furrow"
 // commit — on a shared board a merely-modified
 // body is otherwise left for its own author (reported in PendingBodies) rather
 // than swept in under the wrong hands. AllBodies commits every dirty body (the
-// pre-scoping sweep), for a checkout you know is yours alone.
+// pre-scoping sweep), for a checkout you know is yours alone. PullOnly runs the
+// pull alone: no auto-commit and no push (see Sync), so the three fields above
+// have nothing to shape and the CLI refuses them beside it.
 type SyncOpts struct {
 	Message   string
 	Bodies    []string
 	AllBodies bool
+	PullOnly  bool
 }
 
 // SyncProgress is the machine-readable record of how far a sync got. It is
@@ -47,7 +50,7 @@ type SyncProgress struct {
 	Pushed    bool `json:"pushed"`    // push completed
 	Conflict  bool `json:"conflict"`  // pull hit conflicts (rebase aborted), or a series fork stopped it before the rebase
 	// Complete is true when the sync SUCCEEDED and left NOTHING behind: no
-	// PendingBodies and no PendingStash. A sync can report pushed=true at exit 0
+	// PendingBodies, no PendingStash and no Unpublished. A sync can report pushed=true at exit 0
 	// and still be incomplete (a modified body deliberately not committed), so
 	// `pushed` alone is not "the board is fully published" — `complete` is the
 	// single key an agent branches on, which is why a failed sync (a conflict, a
@@ -104,6 +107,25 @@ type SyncProgress struct {
 	// loser hears: it does not hold the task it thinks it holds. Omitted when
 	// empty.
 	ClaimsLost []ClaimMerge `json:"claims_lost,omitempty"`
+	// Unpublished is what a pull-only sync (SyncOpts.PullOnly) left in this
+	// checkout that the remote does not have. Such a sync commits and pushes
+	// nothing by request, so without this a checkout holding a day of writes
+	// would report the same clean success as one holding none — and Complete,
+	// the key an agent reads as "fully published", would say true. Nil when the
+	// checkout holds nothing of the kind (always, for a clone that only reads)
+	// and on every plain sync, whose own leftovers are PendingBodies and
+	// PendingStash. Omitted when nil.
+	Unpublished *Unpublished `json:"unpublished,omitempty"`
+}
+
+// Unpublished counts what a plain sync run now would still publish from this
+// checkout: Commits, the branch's commits its upstream lacks once the pull has
+// rebased them, and Files, the changed files under the board a plain sync
+// would commit or list in PendingBodies (a file furrow does not own is not
+// counted, as it is never published).
+type Unpublished struct {
+	Commits int `json:"commits"`
+	Files   int `json:"files"`
 }
 
 // ClaimMerge is one entry of SyncProgress.ClaimsLost: the task, the claim
@@ -170,6 +192,14 @@ func interruptError(err error, ctxErr error) error {
 // It is a thin git wrapper by design — no daemon, no sync server (see
 // docs/non-goals.md).
 //
+// opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
+// the rebase run as above (dirty files autostashed around it, local commits
+// replayed), and the sync ends there — nothing is committed and `git push` is
+// never run. A plain sync pushes even with nothing to send, and a remote that
+// takes no push from this clone (a read-only deploy key) refuses the
+// connection itself, so a clone that only reads could not sync at all. What
+// the checkout then still holds is counted in Unpublished.
+//
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
 // DIFFERENT fields are merged field by field and the rebase continues,
@@ -204,7 +234,9 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// summarizes: a failed sync published nothing, whatever it left pending. p
 	// and err are named returns, so the defer sees both (it runs AFTER the
 	// interrupt collapse below — defers are LIFO).
-	defer func() { p.Complete = err == nil && len(p.PendingBodies) == 0 && len(p.PendingStash) == 0 }()
+	defer func() {
+		p.Complete = err == nil && len(p.PendingBodies) == 0 && len(p.PendingStash) == 0 && p.Unpublished == nil
+	}()
 	// Collapse a cancellation artifact into one honest "sync-interrupted" (see
 	// interruptError). The progress object is left intact, so it still reports how
 	// far the sync got before the interrupt.
@@ -247,8 +279,10 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if s.spec, err = r.RelPath(a.Dir); err != nil {
 		return p, err
 	}
-	if err := s.autocommit(opts); err != nil {
-		return p, err
+	if !opts.PullOnly {
+		if err := s.autocommit(opts); err != nil {
+			return p, err
+		}
 	}
 
 	// baseHead anchors the incoming report: HEAD after the auto-commit, before
@@ -272,6 +306,12 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	}()
 
 	if err := s.pull(); err != nil {
+		return p, err
+	}
+	if opts.PullOnly {
+		// Counted under the lock the pull ran in, so a write in this checkout
+		// cannot land between the rebase and the count.
+		p.Unpublished, err = s.unpublished()
 		return p, err
 	}
 
@@ -531,6 +571,27 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 		writeBodyJournal(ctx, r, keep)
 	}
 	return nil
+}
+
+// unpublished counts what a pull-only sync leaves in this checkout that a
+// plain sync would publish (see Unpublished), nil when there is nothing. The
+// files are split by partitionSync, the rule the auto-commit itself uses, so
+// the count cannot drift from what a plain sync would then take or hold back.
+func (s *syncRun) unpublished() (*Unpublished, error) {
+	ahead, _, _, err := s.r.AheadBehind(s.ctx)
+	if err != nil {
+		return nil, err
+	}
+	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
+	if err != nil {
+		return nil, err
+	}
+	commitPaths, _, pendingBodies, _ := partitionSync(s.spec, changes, SyncOpts{})
+	files := len(commitPaths) + len(pendingBodies)
+	if ahead == 0 && files == 0 {
+		return nil, nil
+	}
+	return &Unpublished{Commits: ahead, Files: files}, nil
 }
 
 // pull rides out a concurrent writer's fetch/ref-lock race (transient in a
@@ -901,6 +962,14 @@ func (p *SyncProgress) SyncSummary() string {
 	}
 	if n := len(p.PendingStash); n > 0 {
 		s += fmt.Sprintf(" pending_stash=%d", n)
+	}
+	if u := p.Unpublished; u != nil {
+		if u.Commits > 0 {
+			s += fmt.Sprintf(" unpublished_commits=%d", u.Commits)
+		}
+		if u.Files > 0 {
+			s += fmt.Sprintf(" unpublished_files=%d", u.Files)
+		}
 	}
 	if n := len(p.ForeignFiles); n > 0 {
 		s += fmt.Sprintf(" foreign_files=%d", n)
