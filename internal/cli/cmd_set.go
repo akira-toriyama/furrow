@@ -92,7 +92,10 @@ func newSetCmd() *cobra.Command {
 			"occurrence only — the series anchor never moves — and --clear-due there is\n" +
 			"exit 2. An empty --due '' is exit 2, never a silent clear (--clear-due is the\n" +
 			"clear). A `set` that wrote a due echoes it on the human line, in the board's\n" +
-			"calendar.\n" +
+			"calendar. A due is a promise, so a task wanted only if time allows (a\n" +
+			"release's stretch work) gets none: leave it undated, placed after the promised\n" +
+			"tasks (--after <id>) — nothing then turns overdue, and what is still open when\n" +
+			"the day passes carries over as it is.\n" +
 			"\n" +
 			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
 			"offset — the reschedule, when the date the promises were derived from moved:\n" +
