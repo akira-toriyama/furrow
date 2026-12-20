@@ -257,8 +257,12 @@ func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	}
 	// Whatever this command's own body writes the flush did NOT commit
 	// (autocommit off, or a skipped/failed flush) is journaled so a later
-	// plain `furrow sync` — any process, this checkout — publishes them.
+	// plain `furrow sync` — any process, this checkout — publishes them. The
+	// flush and the journal each queue a note when the journal cannot be
+	// written. Both callers drained the notes before they came here, so
+	// those are all this prints.
 	a.JournalTouchedBodies(ctx)
+	printNotes(a)
 }
 
 // installSignalTrap wires SIGINT/SIGTERM to cancel the returned context and

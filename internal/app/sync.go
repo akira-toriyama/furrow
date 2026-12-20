@@ -504,14 +504,13 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// --include-body — furrow's own writes are machine-mediated prose, not a co-located
 	// operator's WIP — and the journal is rewritten below to only what is
 	// still dirty and uncommitted, so a stale id never lingers.
-	journal := readBodyJournal(ctx, r)
+	journal := readBodyJournal(a.Dir)
 	if len(journal) > 0 {
 		opts.Bodies = append(append([]string(nil), opts.Bodies...), journal...)
 	}
 	if len(changes) == 0 {
-		if len(journal) > 0 {
-			writeBodyJournal(ctx, r, nil) // clean tree: every journaled body is already published
-		}
+		// A clean tree: every journaled body is already published.
+		a.settleBodyJournal(journal, nil)
 		return nil
 	}
 	commitPaths, committedBodies, pendingBodies, foreign := partitionSync(s.spec, changes, opts)
@@ -554,22 +553,9 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 			delete(a.bodiesTouched, id)
 		}
 	}
-	if len(journal) > 0 {
-		// Keep only what is STILL pending (dirty and uncommitted): a
-		// journaled id that was just committed — or was already clean —
-		// leaves the journal.
-		pending := make(map[string]bool, len(pendingBodies))
-		for _, id := range pendingBodies {
-			pending[id] = true
-		}
-		var keep []string
-		for _, id := range journal {
-			if pending[id] {
-				keep = append(keep, id)
-			}
-		}
-		writeBodyJournal(ctx, r, keep)
-	}
+	// Keep only what is STILL pending (dirty and uncommitted): a journaled id
+	// that was just committed — or was already clean — leaves the journal.
+	a.settleBodyJournal(journal, pendingBodies)
 	return nil
 }
 

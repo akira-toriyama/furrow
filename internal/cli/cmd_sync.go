@@ -178,13 +178,16 @@ func newSyncCmd() *cobra.Command {
 			"a merely modified body is left for its author (listed in pending_bodies) so a\n" +
 			"co-located checkout never commits another operator's WIP — except a body\n" +
 			"furrow ITSELF wrote (note / edit --body / a --note / apply): the writing\n" +
-			"command journals the id per-checkout and a plain sync publishes it as if named\n" +
-			"with --include-body. --all-bodies restores the old sweep for a checkout you\n" +
-			"know is yours alone. A file furrow does not own (an editor swap, a backup ~, a\n" +
-			"stray .tmp-*) is never committed and is disclosed in foreign_files + a stderr\n" +
-			"note. The commit carries a \"Furrow-sync: host=… pid=… via=… as=… dir=…\"\n" +
-			"trailer (via = the parent-process chain; as = FURROW_AS, present when it names\n" +
-			"a writer), so a shared board's history says which execution wrote it.\n" +
+			"command records the id for this checkout and a plain sync publishes it as if\n" +
+			"named with --include-body. The record is .furrow/.local/touched-bodies, in a\n" +
+			"directory git ignores and no sync commits; a command that cannot write it says\n" +
+			"so on stderr and names the --include-body that publishes the body.\n" +
+			"--all-bodies restores the old sweep for a checkout you know is yours alone. A\n" +
+			"file furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is never\n" +
+			"committed and is disclosed in foreign_files + a stderr note. The commit carries\n" +
+			"a \"Furrow-sync: host=… pid=… via=… as=… dir=…\" trailer (via = the\n" +
+			"parent-process chain; as = FURROW_AS, present when it names a writer), so a\n" +
+			"shared board's history says which execution wrote it.\n" +
 			"\n" +
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
