@@ -22,7 +22,12 @@ func newAttachCmd() *cobra.Command {
 			"every other file is a plain link ([...]). A file that should stay where it is\n" +
 			"(outside the board) is a ref, not an asset: `furrow set <id> --add-ref <path>`.\n" +
 			"LFS-independent: if .gitattributes tracks the extension, git-lfs handles the blob\n" +
-			"transparently.",
+			"transparently — track it before the first commit.\n" +
+			"\n" +
+			"The file stays in the board's git history for good, so remove secrets from it\n" +
+			"first. `furrow lint` warns on an asset of 5 MiB or more (oversized-asset), one no\n" +
+			"body shows (orphan-asset) and a body's reference to a file that is not there\n" +
+			"(asset-missing).",
 		Example: "  furrow attach t-k3m9p ./screenshot.png\n" +
 			"  furrow attach t-k3m9p ./received/quote.pdf",
 		Args: cobra.ExactArgs(2),

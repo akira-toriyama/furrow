@@ -19,9 +19,9 @@ import (
 // README table generator): both exist because every hand-kept copy of a closed
 // vocabulary eventually loses members — the 2026-07 audit found five.
 //
-// Visible, unlike `commands`: README's error-kind and lint bullets and the
-// refusals' remedies send the reader to it, so it is CLI contract and sits in
-// the command table (it was hidden while the docs pointed at it).
+// Visible, unlike `commands`: README's "When a command fails" and the refusals'
+// remedies send the reader to it, so it is CLI contract and sits in the command
+// table (it was hidden while the docs pointed at it).
 func newVocabCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "vocab [name]",

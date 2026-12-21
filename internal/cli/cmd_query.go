@@ -90,6 +90,64 @@ func newLsCmd() *cobra.Command {
 			"it — each an `ls` row, with `actionable` + `blocked_by` — and the unfiled\n" +
 			"group is {id: null, tasks}; --ndjson streams one whole group per line.\n" +
 			"\n" +
+			"The query (-q) is one string of terms, and every command that takes it reads\n" +
+			"it the same way: ls, next, revisit, stats and search filter by it, and done,\n" +
+			"move and set select by it the tasks they write. A space between terms is AND,\n" +
+			"a comma inside one value is OR, a leading `-` is NOT, and a repeated -q ANDs\n" +
+			"its queries. There is no OR across fields, no grouping and no sort in it; pipe\n" +
+			"--json to jq for those. It ANDs with the other filters and with the repo\n" +
+			"scope, so it never widens a read. The terms:\n" +
+			"\n" +
+			"  lane: label: repo: assignee-repo: claim: id: title: body:\n" +
+			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
+			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
+			"      an unknown label matches nothing. id is a prefix. claim is the holder's\n" +
+			"      name as written. title and body are case-insensitive substrings.\n" +
+			"  epic: follows:\n" +
+			"      an epic's members, and the tasks whose due follows its day. The epic\n" +
+			"      resolves as -e does.\n" +
+			"  value: effort: priority: roi:\n" +
+			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
+			"      value / effort. An unset estimate satisfies no comparison.\n" +
+			"  created: updated: closed: due:\n" +
+			"      YYYY-MM-DD, an RFC3339 instant, or, inside a comparison or a range, an\n" +
+			"      offset from this moment (updated:>=-2w; m is minutes, then h, d, w). A\n" +
+			"      range includes both ends, and `*` leaves one open. A bare day is a UTC\n" +
+			"      day, except on due, where it is the board's calendar day\n" +
+			"      ([due].timezone), as --due reads it. A task without the stamp satisfies\n" +
+			"      no comparison: has: and no: ask whether it is there.\n" +
+			"  depends-on: blocks: descendant-of: ancestor-of:\n" +
+			"      the tasks that wait on <id>, the tasks <id> waits on, and those two\n" +
+			"      followed through every further dep, <id> itself left out.\n" +
+			"  has:<field> no:<field>\n" +
+			"      label, repo (no:repo is a draft), assignee-repo, claim (held now), epic,\n" +
+			"      value, effort, deps, refs, checklist, closed, body (more than white\n" +
+			"      space; `add` seeds a heading), due, repeat (the one open task of a\n" +
+			"      series), follows.\n" +
+			"  is:<state>\n" +
+			"      open, closed, draft (no repo), unfiled (no epic), actionable (★ above),\n" +
+			"      blocked (an open dep), delegated (the assignee repo is not one of the\n" +
+			"      task's repos), overdue (the due has passed, in every lane, the ones lint\n" +
+			"      and brief keep quiet included), stale (no update in\n" +
+			"      [revisit].stale_days, by age alone: revisit asks more),\n" +
+			"      unlaned (in a lane [lanes].order does not list, which lane: refuses).\n" +
+			"  a word, or \"a phrase\"\n" +
+			"      a case-insensitive substring of the title, a checklist item, a ref or\n" +
+			"      the body.\n" +
+			"\n" +
+			"Quotes, '…' or \"…\", keep spaces, commas, colons and `..` inside a value. A\n" +
+			"quoted title: value matches the whole title, and a quoted epic: or follows:\n" +
+			"value is an id, else what the task's field holds, else a whole epic title. One\n" +
+			"quote character may sit inside the other (title:\"it's\"); there is no escape,\n" +
+			"so a value holding both cannot be written.\n" +
+			"\n" +
+			"A query furrow cannot read is exit 2, never an empty list: query-parse,\n" +
+			"query-type (details.allowed_operators), query-unknown-field and\n" +
+			"query-unknown-flag (candidates), and for a value that names nothing the kind\n" +
+			"its flag raises (unknown-lane, repo-unknown, epic-not-found, epic-ambiguous;\n" +
+			"a task id is validation, with details.missing). details.term and\n" +
+			"details.offset say where.\n" +
+			"\n" +
 			"--archived lists the archive store INSTEAD of the hot board, and either store\n" +
 			"is ONE snapshot to -q's graph refs. A task ref must be a task the snapshot\n" +
 			"holds or a dep its tasks carry (blocks: and ancestor-of: read the named task's\n" +
@@ -111,11 +169,12 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls -l bug -r furrow\n" +
 			"  furrow ls --all-repos     # the whole board, not just this repo\n" +
 			"  furrow ls --sort value -n5     # top 5 by value\n" +
+			"  furrow ls -q 'has:value has:effort' --json | jq 'sort_by(-(.value / .effort))'   # by ROI: --sort has none\n" +
 			"  furrow ls -q is:actionable   # only ★ — board-wide, unlike `furrow next`'s focus\n" +
 			"  furrow ls --lane ready -q is:blocked   # ready rows that are actually stuck\n" +
 			"  furrow ls -q is:draft --all-repos   # only repo-less draft tasks\n" +
 			"  furrow ls -q 'updated:>=2026-07-08'   # touched on/after a date\n" +
-			"  furrow ls -q 'is:actionable value:>=4'   # typed query (see -q below)\n" +
+			"  furrow ls -q 'is:actionable value:>=4'   # typed query (above)\n" +
 			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
 			"  furrow ls --all           # closed tasks too\n" +
 			"  furrow ls --lane done --sort closed -n5   # the five most recently closed\n" +
@@ -213,7 +272,7 @@ func addQueryFlag(cmd *cobra.Command, p *[]string) {
 			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
 			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
 			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
-			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries")
+			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
 }
 
 // parseDateBound parses a --since/--until value: a bare YYYY-MM-DD (interpreted
