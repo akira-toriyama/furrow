@@ -79,9 +79,10 @@ type DoctorReport struct {
 	Healthy     bool               `json:"healthy"`
 }
 
-// DoctorBoard is one configured board as doctor sees it: the same probe
-// `furrow boards` runs (store/scopes/declared repo/exists + vocabulary +
-// schema triple) plus the git-freshness answer sync would care about.
+// DoctorBoard is one board as doctor sees it: the same probe `furrow boards`
+// runs (store/scopes/repo/exists + vocabulary + schema triple) plus the
+// git-freshness answer sync would care about. Repo is the [[board]] entry's
+// declared one; for a board no entry names, it is the board's own default_repo.
 type DoctorBoard struct {
 	BoardEntry
 	Git DoctorGit `json:"git"`
@@ -318,11 +319,11 @@ func cwdResolvedNearby(r *DoctorReport) (DoctorResolution, bool) {
 // come first — FURROW_DIR, then cwd's and each asserted dir's resolution —
 // and the remaining [[board]] entries follow. A resolved store a [[board]]
 // entry also names keeps that entry's probe (its scopes drive the shadow
-// scan); one no entry names is probed bare. Doctor used to enumerate the
-// user config's entries ONLY, so a FURROW_DIR board or a repo-local .furrow
-// was never diagnosed: the findings that came back were another board's,
-// unnamed, and "board is schema v9" read as the operator's own board being
-// read-only (t-b3dq).
+// scan); one no entry names has no scopes, and its repo is the board's own
+// default_repo. Doctor used to enumerate the user config's entries ONLY, so a
+// FURROW_DIR board or a repo-local .furrow was never diagnosed: the findings
+// that came back were another board's, unnamed, and "board is schema v9" read
+// as the operator's own board being read-only (t-b3dq).
 func doctorOrderBoards(ctx context.Context, r *DoctorReport, cfgPath string, configured []DoctorBoard) []core.Problem {
 	var ps []core.Problem
 	var resolved []string
@@ -360,7 +361,7 @@ func doctorOrderBoards(ctx context.Context, r *DoctorReport, cfgPath string, con
 		if placed {
 			continue
 		}
-		entry := probeBoardEntry(store, []string{}, config.GlobalBoard{}, isDir) // discovery opened it
+		entry := probeBoardEntry(store, []string{}, config.GlobalBoard{Repo: boardOwnScope(store)}, isDir) // discovery opened it
 		if copies[canonicalPath(store)] {
 			entry.Writable = false
 		}
@@ -551,7 +552,7 @@ func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 	local := filepath.Join(d, DirName)
 	if fi, err := os.Stat(local); err == nil && fi.IsDir() {
 		if canonicalPath(local) == canonStore {
-			if boardScopesItself(store) {
+			if boardOwnScope(store) != "" {
 				return core.Problem{}, false // the board's own default_repo reproduces the scope
 			}
 			return core.Problem{Severity: SevInfo, Code: "scope-shadowed", ID: d,
@@ -585,20 +586,21 @@ func worktreeCopyProblem(d, board string) core.Problem {
 		Msg: fmt.Sprintf("%s is a git worktree holding a copy of the board %s, which wins over the board there (nearest wins) — reads show the copy, writes and sync are refused (kind worktree-copy); set FURROW_DIR=%s there to reach the board", d, board, board)}
 }
 
-// boardScopesItself reports whether the board at store declares a usable
-// `default_repo` in its own config.toml. When it does, reaching that board by
-// local discovery keeps the repo scope, so the shadow finding has nothing to
-// warn about — the same reasoning that already silences a pointer redirecting TO
-// this board. It routes through applyBoardScope so the two can never disagree
-// about what "usable" means (a bad shape, or "auto", scopes nothing).
-func boardScopesItself(store string) bool {
+// boardOwnScope is the usable `default_repo` the board at store declares in its
+// own config.toml, "" when it declares none. When there is one, reaching that
+// board by local discovery keeps the repo scope, so the shadow finding has
+// nothing to warn about — the same reasoning that already silences a pointer
+// redirecting TO this board. It routes through applyBoardScope so the two can
+// never disagree about what "usable" means (a bad shape, or "auto", scopes
+// nothing).
+func boardOwnScope(store string) string {
 	cfg, _, err := config.Load(filepath.Join(store, "config.toml"))
 	if err != nil {
-		return false
+		return ""
 	}
 	var res resolution
 	applyBoardScope(&res, cfg)
-	return res.DefaultRepo != ""
+	return res.DefaultRepo
 }
 
 // doctorResolutions simulates discovery at cwd (informational — cwd may

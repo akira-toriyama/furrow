@@ -45,6 +45,10 @@ func newDoctorCmd() *cobra.Command {
 			"message (the `id` field is contextual: a store path, a scope path, a dir, an\n" +
 			"env var name, or `config`). Severity `info` is a fact worth seeing, not a\n" +
 			"problem to fix.\n\n" +
+			"A board's `repo` is the one its [[board]] entry declares (\"auto\" stays as\n" +
+			"written), or, for a board no entry names, the `default_repo` in the board's\n" +
+			"own config.toml. The scope in effect at a directory is its line under\n" +
+			"`resolution` (`scope_repo` in --json).\n\n" +
 			"Exit: 0 = healthy (info-only findings included) / 1 = problems found (any\n" +
 			"error or warn; kind `doctor-unhealthy`) — so it can sit in shell init or CI.\n" +
 			"--json emits one report object {config, env_furrow_dir, env_furrow_board,\n" +
