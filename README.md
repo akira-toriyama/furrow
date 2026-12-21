@@ -151,13 +151,13 @@ cd <repo>
 furrow ls                                       # the open tasks
 FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo> --body-file .furrow/bodies/<id>.md    # once per task to keep, with its old id
 furrow sync                                     # so that git holds the old board's last state
-git rm -r -q .furrow
+git rm -r -q .furrow && rm -rf .furrow          # both: git rm leaves the ignored .furrow/.local behind
 git commit -m "move the tasks to the central board" && git push
 furrow board                                    # source: user-config, layout: central
 furrow sync                                     # publishes the tasks you filed on the central board
 ```
 
-`.furrow/.local/` stays on disk, because git ignores it. furrow does not take it for a board, so you can leave it there. The closed tasks stay in this repo's git history.
+The closed tasks stay in this repo's git history.
 
 ### Before the first due date
 
