@@ -448,8 +448,8 @@ func newEpicSetCmd() *cobra.Command {
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
 			"all-or-nothing, and each argument resolves like any epic reference (id,\n" +
-			"unique prefix, or unique title substring — a dangling edge is still\n" +
-			"removable by its literal id). An added dep must not be the epic itself,\n" +
+			"unique prefix, or unique title substring, in any letter case; --rm-dep takes\n" +
+			"a dangling edge's literal id too). An added dep must not be the epic itself,\n" +
 			"close a cycle, or be the epic declared to open after this one; one already\n" +
 			"held, and a removed one not held, are no-ops. The edge is INFORMATION, not\n" +
 			"enforcement — deliberately weaker than a task dep: `epic activate` warns\n" +

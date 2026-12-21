@@ -1504,9 +1504,13 @@ func (a *App) nextScopeIn(epics []core.Epic, o QueryOpts) EpicScope {
 
 // ResolveEpic turns a user-supplied reference into an epic id, shaped exactly
 // like ResolveRepo so `-e` is as typo-safe as `-r`: an exact id, else a unique id
-// prefix, else a unique case-folded title substring. Anything ambiguous or absent
-// is exit 2 with the candidates: every epic an ambiguous ref matches, or the
-// few nearest to one that matches none (epicNotFound).
+// prefix, else a unique title substring, each case-folded. Anything ambiguous or
+// absent is exit 2 with the candidates: every epic an ambiguous ref matches, or
+// the few nearest to one that matches none (epicNotFound).
+//
+// The id steps fold case because the title step does: a title may quote another
+// epic's id, so an id typed in upper case that only the titles were read for
+// resolved to the epic quoting it, and `add -e` filed the task there.
 func (a *App) ResolveEpic(ref string) (string, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -1519,24 +1523,18 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 	if ref == "" {
 		return "", core.Validationf("", "epic reference must not be empty")
 	}
-	for i := range epics {
-		if epics[i].ID == ref {
-			return ref, nil
-		}
-	}
-
 	var byPrefix, byTitle []string
 	lower := strings.ToLower(ref)
 	for i := range epics {
 		e := &epics[i]
-		if strings.HasPrefix(e.ID, ref) {
+		if strings.HasPrefix(strings.ToLower(e.ID), lower) {
 			byPrefix = append(byPrefix, e.ID)
 		}
 		if strings.Contains(strings.ToLower(e.Title), lower) {
 			byTitle = append(byTitle, e.ID)
 		}
 	}
-	for _, hits := range [][]string{byPrefix, byTitle} {
+	for _, hits := range [][]string{epicsByWholeID(ref, epics), byPrefix, byTitle} {
 		switch len(hits) {
 		case 1:
 			return hits[0], nil
@@ -1553,6 +1551,22 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 		}
 	}
 	return "", epicNotFound(ref, epics)
+}
+
+// epicsByWholeID is the ids ref spells whole, the one comparison every epic ref
+// makes first: the id written exactly so, alone, else every id that differs from
+// it only in case.
+func epicsByWholeID(ref string, epics []core.Epic) []string {
+	var folded []string
+	for i := range epics {
+		switch id := epics[i].ID; {
+		case id == ref:
+			return []string{id}
+		case strings.EqualFold(id, ref):
+			folded = append(folded, id)
+		}
+	}
+	return folded
 }
 
 // mutateEpic is the single write funnel: load, apply, stamp `updated` when the

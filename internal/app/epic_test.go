@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,6 +183,70 @@ func TestResolveEpicSpellingsAndAmbiguity(t *testing.T) {
 	_, err = a.ResolveEpic("no-such-epic")
 	if !errors.As(err, &fe) || len(fe.Candidates) == 0 {
 		t.Errorf("an unknown reference must carry candidates, got %v", err)
+	}
+}
+
+// An id typed in upper case resolved to the epic whose TITLE quotes it: the id
+// steps compared case and the title step folded it, so `add -e` filed the task
+// under another epic at exit 0. Every id step folds now, ahead of the title,
+// and the quoted qualifier, which never calls the resolver, agrees with it.
+func TestEpicRefFoldsTheCaseOfAnID(t *testing.T) {
+	a := newApp()
+	saveEpics(t, a,
+		core.Epic{ID: "e-d75q", Title: "move the shared parts out"},
+		core.Epic{ID: "e-d7zz", Title: "release notes"},
+		core.Epic{ID: "e-yc0k", Title: "what e-d75q left behind"},
+	)
+	mustAdd(t, a, "member", AddOpts{Epic: "e-d75q"})
+	mustAdd(t, a, "bystander", AddOpts{Epic: "e-yc0k"})
+
+	for _, c := range []struct{ name, ref, want string }{
+		{"as written", "e-d75q", "e-d75q"},
+		{"upper case", "E-D75Q", "e-d75q"},
+		{"mixed case", "e-D75q", "e-d75q"},
+		{"a prefix in upper case", "E-D75", "e-d75q"},
+		{"a title that quotes an id", "WHAT E-D75Q", "e-yc0k"},
+	} {
+		if got, err := a.ResolveEpic(c.ref); err != nil || got != c.want {
+			t.Errorf("%s: ResolveEpic(%q) = %q, %v; want %s", c.name, c.ref, got, err, c.want)
+		}
+	}
+	_, err := a.ResolveEpic("E-D7")
+	if ce := core.AsError(err); ce == nil || ce.Kind != core.KindEpicAmbiguous || !slices.Equal(ce.Candidates, []string{"e-d75q", "e-d7zz"}) {
+		t.Errorf("ResolveEpic(E-D7) = %+v, want epic-ambiguous between the two ids", ce)
+	}
+
+	if task := mustAdd(t, a, "probe", AddOpts{Epic: "E-D75Q"}); task.Epic != "e-d75q" {
+		t.Errorf("add -e E-D75Q filed the task under %s, want e-d75q", task.Epic)
+	}
+	for _, q := range []string{"epic:E-D75Q", "epic:'E-D75Q'"} {
+		if got := qTitles(t, a, q); !slices.Equal(got, []string{"member", "probe"}) {
+			t.Errorf("-q %s = %v, want e-d75q's members", q, got)
+		}
+	}
+}
+
+// Two ids that differ only in case are each named by the ref written exactly
+// so, and a ref written like neither is ambiguous rather than a guess.
+func TestEpicIDsThatDifferOnlyInCaseStayApart(t *testing.T) {
+	a := newApp()
+	saveEpics(t, a, core.Epic{ID: "e-ab12", Title: "lower"}, core.Epic{ID: "E-AB12", Title: "upper"})
+	mustAdd(t, a, "in lower", AddOpts{Epic: "e-ab12"})
+	mustAdd(t, a, "in upper", AddOpts{Epic: "E-AB12"})
+	for id, member := range map[string]string{"e-ab12": "in lower", "E-AB12": "in upper"} {
+		if got, err := a.ResolveEpic(id); err != nil || got != id {
+			t.Errorf("ResolveEpic(%s) = %q, %v; want itself", id, got, err)
+		}
+		if got := qTitles(t, a, "epic:'"+id+"'"); !slices.Equal(got, []string{member}) {
+			t.Errorf("epic:'%s' = %v, want [%s]", id, got, member)
+		}
+	}
+	both := []string{"E-AB12", "e-ab12"}
+	_, err := a.ResolveEpic("E-ab12")
+	for _, ce := range []*core.Error{core.AsError(err), qErr(t, a, "epic:'E-ab12'")} {
+		if ce == nil || ce.Kind != core.KindEpicAmbiguous || !slices.Equal(ce.Candidates, both) {
+			t.Errorf("E-ab12 = %+v, want epic-ambiguous between %v", ce, both)
+		}
 	}
 }
 
