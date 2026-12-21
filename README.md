@@ -58,12 +58,12 @@ furrow does not look for a remote: a board without one is `mode: shared` until i
 cd <repo>
 furrow init                                      # writes .furrow/
 furrow config set default_repo <owner>/<repo>    # without it, every add is a draft: a task with no repo
-furrow add "First task" --lane ready
+furrow add "<title>" --lane ready                # your first task
 furrow next                                      # lists the task, ending in (<owner>/<repo>)
 furrow sync                                      # commits .furrow/, a new one included, and pushes the branch
 ```
 
-`furrow sync` needs a branch that tracks a remote branch. In a new repo it stops with the kind `sync-no-upstream`; commit, run `git push -u origin <branch>` once, and sync again.
+`furrow sync` needs a branch that tracks a remote branch. In a new repo it stops with the kind `sync-no-upstream`. If the repo has no commit yet, run `git commit --allow-empty -m "first commit"`. Then run `git push -u origin <branch>` once, and sync again.
 
 ### Central board
 
@@ -83,7 +83,7 @@ cd <tracker repo>
 furrow config init         # writes ~/.config/furrow/config.toml: this board, for every repo beside it
 cd <a code repo beside it>
 furrow board               # source: user-config, layout: central, scope: <owner>/<repo>
-furrow add "First task" --lane ready
+furrow add "<title>" --lane ready   # your first task
 furrow sync                # commits and pushes the tracker repo, not this one
 ```
 
@@ -157,6 +157,8 @@ furrow board                                    # source: user-config, layout: c
 furrow sync                                     # publishes the tasks you filed on the central board
 ```
 
+The `add` line files only the title, the repo and the body. The old task's lane, priority, labels, deps, due date and checklist are not copied: pass the ones you need as flags, such as `--lane ready -l <label> --due <date> --check "<item>"`.
+
 The closed tasks stay in this repo's git history.
 
 ### Before the first due date
@@ -184,7 +186,7 @@ The board works without this step. Two lines in the repo's `CLAUDE.md` tell ever
 
 The first of these that applies names the board:
 
-1. `FURROW_DIR=<path to a .furrow>`.
+1. `FURROW_DIR=<path to a .furrow>`. A relative path starts from the current directory.
 2. The nearest directory, from here upward, that holds a `.furrow` or a `.furrow-pointer.toml`. A `.furrow` beside a pointer wins. A `.furrow` where a removed board left only its `.local/` does not count.
 3. A central board whose scope holds this directory: the one in `FURROW_BOARD=<path to a .furrow>` when that is set, else the user-level config. `FURROW_BOARD` has one scope, the directory two levels above its `.furrow`.
 
@@ -262,6 +264,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 ```sh
 furrow sync && furrow brief          # pull, then read what is due, what is next and what is blocked
 furrow show <id>                     # one task, with its body
+furrow add "<title>" --body "<text>" # file a task with a body; `--body -` reads stdin
 id=$(furrow add "<title>" --json | jq -r .id)   # file a task and keep its id
 FURROW_AS=<name> furrow claim <id>   # only where several sessions work the board at the same time
 furrow move <id> in-progress
@@ -337,7 +340,7 @@ These need a decision that the message cannot make for you:
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
-| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values. To keep the remote's value, set it, then sync. To keep yours, do that first, then set yours again and sync once more. When both sides closed one repeating task, run the steps the message prints. |
+| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, run the steps the message prints. |
 | `claim-held` | Another session holds the task. | Take another task. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
