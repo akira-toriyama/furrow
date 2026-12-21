@@ -144,9 +144,9 @@ func newLsCmd() *cobra.Command {
 			"A query furrow cannot read is exit 2, never an empty list: query-parse,\n" +
 			"query-type (details.allowed_operators), query-unknown-field and\n" +
 			"query-unknown-flag (candidates), and for a value that names nothing the kind\n" +
-			"its flag raises (unknown-lane, repo-unknown, epic-not-found, epic-ambiguous;\n" +
-			"a task id is validation, with details.missing). details.term and\n" +
-			"details.offset say where.\n" +
+			"its flag raises (unknown-lane, repo-unknown, repo-ambiguous, epic-not-found,\n" +
+			"epic-ambiguous; a task id is validation, with details.missing). details.term\n" +
+			"and details.offset say where.\n" +
 			"\n" +
 			"--archived lists the archive store INSTEAD of the hot board, and either store\n" +
 			"is ONE snapshot to -q's graph refs. A task ref must be a task the snapshot\n" +

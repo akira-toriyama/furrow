@@ -149,11 +149,12 @@ While a repo has a `.furrow` of its own, commands there use that board and not t
 ```sh
 cd <repo>
 furrow ls                                       # the open tasks
-FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo>    # once per task to keep
+FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo> --body-file .furrow/bodies/<id>.md    # once per task to keep, with its old id
 furrow sync                                     # so that git holds the old board's last state
 git rm -r -q .furrow && rm -rf .furrow          # both: git rm leaves the ignored .furrow/.local behind
 git commit -m "move the tasks to the central board" && git push
 furrow board                                    # source: user-config, layout: central
+furrow sync                                     # publishes the tasks you filed on the central board
 ```
 
 A `.furrow` that holds nothing but `.local/` still hides the central board: `furrow board` prints `source: local` and `v0 (board)`, and `furrow ls` prints `(no tasks)`. The closed tasks stay in this repo's git history.
@@ -233,6 +234,7 @@ A footer in a pull request's body moves a task when the pull request opens and w
        with:
          tracker-owner: <owner>     # default: akira-toriyama
          tracker-repo: <tracker>    # default: projects
+         tracker-ref: <branch>      # default: main
        secrets:
          PROJECTS_WRITE_PAT: ${{ secrets.PROJECTS_WRITE_PAT }}
    ```
@@ -252,7 +254,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | What the job shows | What to do |
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
-| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync` |
+| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. When it is older, [raise the board](#raise-a-boards-layout-furrow-upgrade). Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync` |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
 ## Work on a board
@@ -282,7 +284,7 @@ A standalone board has nothing to sync: leave both `sync` lines out.
 | `done` | is closed. Only this lane sets `closed` |
 | `icebox` | is parked and may come back |
 
-These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` also keeps to the active one; with none active it lists only pinned epics' tasks and those assigned to this repo (`furrow next --help`).
+These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` keeps to the tasks of the active epic and of pinned epics, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
 
 ### Read without missing rows
 
@@ -335,7 +337,7 @@ These need a decision that the message cannot make for you:
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
-| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values: set the one to keep, then sync. |
+| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values. To keep the remote's value, set it, then sync. To keep yours, do that first, then set yours again and sync once more. When both sides closed one repeating task, run the steps the message prints. |
 | `claim-held` | Another session holds the task. | Take another task. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
