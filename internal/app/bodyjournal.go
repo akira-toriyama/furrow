@@ -53,7 +53,8 @@ import (
 // the worst case is a dropped id, i.e. a pending body.
 
 // localDir is the directory inside the store that belongs to this checkout
-// and is never committed. The journal is all that lives there.
+// and is never committed. The journal is all that lives there. git leaves it
+// behind when the board's own files go (boardRemoved).
 const localDir = ".local"
 
 // touchedBodiesJournal is the journal's name under localDir.

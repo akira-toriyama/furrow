@@ -94,11 +94,11 @@ func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (*GlobalCo
 }
 
 // nearestFurrow walks up from startDir and returns the path of the first
-// enclosing .furrow directory (the same upward walk discover() does), or
+// enclosing .furrow discover()'s walk would open (holdsBoard), or
 // ok=false when none encloses startDir. `furrow config init` uses it to derive
 // the central board path from context.
 func nearestFurrow(startDir string) (string, bool) {
-	dir, ok := walkUp(startDir, func(dir string) bool { return isDir(filepath.Join(dir, DirName)) })
+	dir, ok := walkUp(startDir, holdsBoard)
 	if !ok {
 		return "", false
 	}
