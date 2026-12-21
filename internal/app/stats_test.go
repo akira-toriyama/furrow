@@ -304,3 +304,41 @@ func TestStatsDraftsHonorStatusAndLabel(t *testing.T) {
 		t.Errorf("total = %d, want 0 (the scoped task is not in backlog)", s.Total)
 	}
 }
+
+// ByLabel has no row for a task with no label, so Unlabeled is the only place
+// Stats reports one. It counts the tasks Total counts: every filter that binds
+// ByLabel binds it, the repo scope included, which is where it differs from
+// Drafts.
+func TestStatsUnlabeledFollowsTheFiltersOfByLabel(t *testing.T) {
+	a := newApp()
+	a.Add("both labels", AddOpts{Repos: []string{"me/demo"}, Labels: []string{"cli", "bug"}})
+	a.Add("one label", AddOpts{Repos: []string{"me/demo"}, Labels: []string{"cli"}})
+	a.Add("no label", AddOpts{Repos: []string{"me/demo"}})
+	a.Add("no label, backlog", AddOpts{Repos: []string{"me/demo"}, Lane: "backlog"})
+	a.Add("no label, other repo", AddOpts{Repos: []string{"me/other"}})
+	a.Add("no label, draft", AddOpts{})
+
+	for _, tc := range []struct {
+		name                     string
+		o                        QueryOpts
+		total, unlabeled, drafts int
+	}{
+		{"whole board", QueryOpts{}, 6, 4, 1},
+		{"board repo scope", QueryOpts{ScopeRepo: "me/demo"}, 4, 2, 1},
+		{"-r", QueryOpts{Repo: "me/other"}, 1, 1, 1},
+		{"--lane", QueryOpts{ScopeRepo: "me/demo", Lane: "backlog"}, 1, 1, 0},
+		{"-l", QueryOpts{ScopeRepo: "me/demo", Label: "cli"}, 2, 0, 0},
+		{"-q", QueryOpts{ScopeRepo: "me/demo", Query: "no:label"}, 2, 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := a.Stats(tc.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Total != tc.total || s.Unlabeled != tc.unlabeled || s.Drafts != tc.drafts {
+				t.Errorf("total/unlabeled/drafts = %d/%d/%d, want %d/%d/%d",
+					s.Total, s.Unlabeled, s.Drafts, tc.total, tc.unlabeled, tc.drafts)
+			}
+		})
+	}
+}

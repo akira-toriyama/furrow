@@ -15,19 +15,23 @@ type StatCount struct {
 }
 
 // Stats is the board's shape within a query scope: the total task count, how
-// many are drafts (repo-less), and the distribution across lanes, repos, and
-// labels. Drafts spans the repo dimension (a draft has no repo, so no repo
-// scope can own one — brief's rule) while still honoring the non-repo filters
-// (--lane/-l/-e/-q and the date window); on a bare read it equals brief's Drafts. ByLane is in configured lane order (every lane, 0 included, so it is a
-// complete histogram); ByRepo and ByLabel are the used vocabulary with counts,
-// most-used first. It answers "what lanes/labels/repos exist and how big" before
-// an agent guesses a --lane/-l/-r value.
+// many are drafts (repo-less), how many carry no label, and the distribution
+// across lanes, repos, and labels. Drafts spans the repo dimension (a draft has
+// no repo, so no repo scope can own one — brief's rule) while still honoring the
+// non-repo filters (--lane/-l/-e/-q and the date window); on a bare read it
+// equals brief's Drafts. Unlabeled is counted over the tasks ByLabel is counted
+// over, so it honors every filter. ByLane is in configured lane order (every
+// lane, 0 included, so it is a complete histogram); ByRepo and ByLabel are the
+// used vocabulary with counts, most-used first. It answers "what
+// lanes/labels/repos exist and how big" before an agent guesses a --lane/-l/-r
+// value.
 type Stats struct {
-	Total   int
-	Drafts  int
-	ByLane  []StatCount
-	ByRepo  []StatCount
-	ByLabel []StatCount
+	Total     int
+	Drafts    int
+	Unlabeled int
+	ByLane    []StatCount
+	ByRepo    []StatCount
+	ByLabel   []StatCount
 	// Window is the activity FLOW within --since/--until (nil without a
 	// window): which scoped tasks were CREATED and which were CLOSED there,
 	// ids included so every count is verifiable one `furrow show` away.
@@ -76,7 +80,7 @@ func (a *App) Stats(o QueryOpts) (Stats, error) {
 	laneCounts := map[string]int{}
 	repoCounts := map[string]int{}
 	labelCounts := map[string]int{}
-	total, drafts := 0, 0
+	total, drafts, unlabeled := 0, 0, 0
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		// Drafts are counted through matchRevisit — o.match with ONLY the repo
@@ -111,16 +115,20 @@ func (a *App) Stats(o QueryOpts) (Stats, error) {
 		for _, r := range t.Repos {
 			repoCounts[r]++
 		}
+		if len(t.Labels) == 0 {
+			unlabeled++
+		}
 		for _, l := range t.Labels {
 			labelCounts[l]++
 		}
 	}
 	s := Stats{
-		Total:   total,
-		Drafts:  drafts,
-		ByLane:  laneHistogram(a.Cfg.Lanes, laneCounts),
-		ByRepo:  sortedCounts(repoCounts),
-		ByLabel: sortedCounts(labelCounts),
+		Total:     total,
+		Drafts:    drafts,
+		Unlabeled: unlabeled,
+		ByLane:    laneHistogram(a.Cfg.Lanes, laneCounts),
+		ByRepo:    sortedCounts(repoCounts),
+		ByLabel:   sortedCounts(labelCounts),
 	}
 	if o.Since != nil || o.Until != nil {
 		arcIdx, arcBody, err := a.archiveSnapshot()

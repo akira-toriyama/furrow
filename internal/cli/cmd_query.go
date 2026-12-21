@@ -798,13 +798,21 @@ func newStatsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "stats",
 		Short: "Summarize the board: counts by lane, repo, and label",
-		Long: "Aggregate the tasks in scope into distributions — total, drafts, and counts\n" +
-			"by lane (a complete histogram in configured lane order), by repo, and by\n" +
-			"label (the used vocabulary, most-used first). It honors the same --lane/-l/-r\n" +
-			"scope as `ls`, so a bare `stats` describes THIS repo's slice; `stats\n" +
-			"--all-repos` describes the whole board — the call that learns the label/repo\n" +
-			"vocabulary before guessing a -l/-r value. --json/--ndjson emit one object; an all-zero\n" +
-			"board is a clean result (exit 0).\n\n" +
+		Long: "Aggregate the tasks in scope into distributions — total, drafts, unlabeled,\n" +
+			"and counts by lane (a complete histogram in configured lane order), by repo,\n" +
+			"and by label (the used vocabulary, most-used first). It honors the same\n" +
+			"--lane/-l/-r scope as `ls`, so a bare `stats` describes THIS repo's slice;\n" +
+			"`stats --all-repos` describes the whole board — the call that learns the\n" +
+			"label/repo vocabulary before guessing a -l/-r value. --json/--ndjson emit one\n" +
+			"object; an all-zero board is a clean result (exit 0).\n\n" +
+			"The counts by label need not add up to the total, nor do the counts by repo:\n" +
+			"a task with two labels is in two rows, and a task with none is in no row.\n" +
+			"`unlabeled` counts the tasks with no label, under every filter the counts by\n" +
+			"label follow. `drafts` counts the tasks with no repo; a draft is in no repo\n" +
+			"scope, so `drafts` ignores the board's scope and -r and follows the other\n" +
+			"filters. Read the counts per label and per repo here, not from\n" +
+			"`ls --json | jq`: `.labels[]` and `.repos[]` yield nothing for an empty array,\n" +
+			"so a jq group_by leaves those tasks out and still exits 0.\n\n" +
 			"-q ANDs a typed query onto the scope — the same language as `ls -q` — so\n" +
 			"the distributions describe the QUERIED slice: `stats -q is:stale` is the\n" +
 			"shape of the stale board, `stats -q 'no:effort'` where the unestimated\n" +
