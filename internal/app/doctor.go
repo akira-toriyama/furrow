@@ -406,6 +406,9 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 		msg := fmt.Sprintf("board %q is not on disk — clone the board repo so its store lands here (a path ending in %s is the store inside the repo, so the clone goes one level up), or fix the [[board]] path in %s", db.Store, DirName, cfgPath)
 		if e := notStoreFinding(fmt.Sprintf("board %q", db.Store), db.Store); e != nil {
 			msg = fmt.Sprintf("%s — fix the [[board]] path in %s", e.Msg, cfgPath)
+			if len(e.Candidates) == 0 && boardRemoved(db.Store) {
+				msg += ", " + removedBoardExits(db.Store)
+			}
 		} else if remedy, _ := boardNeverCreated(db.Store); remedy != "" {
 			msg = fmt.Sprintf("board %q is not on disk — %s, or fix the [[board]] path in %s", db.Store, remedy, cfgPath)
 		}
@@ -549,7 +552,7 @@ func scanShadows(store string, scopes []string) []core.Problem {
 // the board reproduces the scope, so there is nothing to know).
 func shadowProblem(d, store, canonStore string) (core.Problem, bool) {
 	local := filepath.Join(d, DirName)
-	if fi, err := os.Stat(local); err == nil && fi.IsDir() {
+	if holdsBoard(d) {
 		if canonicalPath(local) == canonStore {
 			if boardScopesItself(store) {
 				return core.Problem{}, false // the board's own default_repo reproduces the scope

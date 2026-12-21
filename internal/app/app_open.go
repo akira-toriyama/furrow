@@ -186,8 +186,8 @@ func discover(startDir string) (resolution, error) {
 		}
 		return resolution{}, discoveryUnresolvedErr(startDir)
 	}
-	if cand := filepath.Join(dir, DirName); isDir(cand) {
-		return resolution{Dir: cand, Source: SourceLocal}, nil
+	if holdsBoard(dir) {
+		return resolution{Dir: filepath.Join(dir, DirName), Source: SourceLocal}, nil
 	}
 	return resolvePointer(dir, filepath.Join(dir, PointerName))
 }
@@ -215,7 +215,14 @@ func walkUp(start string, probe func(dir string) bool) (string, bool) {
 
 // holdsStoreOrPointer is the walk's probe: a local .furrow or a pointer.
 func holdsStoreOrPointer(dir string) bool {
-	return isDir(filepath.Join(dir, DirName)) || isFile(filepath.Join(dir, PointerName))
+	return holdsBoard(dir) || isFile(filepath.Join(dir, PointerName))
+}
+
+// holdsBoard reports a .furrow in dir that the walk opens: any directory of
+// that name, marker or not, but the remains of a removed board (boardRemoved).
+func holdsBoard(dir string) bool {
+	store := filepath.Join(dir, DirName)
+	return isDir(store) && !boardRemoved(store)
 }
 
 func isDir(p string) bool {
@@ -261,7 +268,8 @@ var storeMarkers = []struct {
 //     .furrow. `furrow init` refuses that root, so a configured path does too:
 //     one rule for both entrances (t-n2sj; the first write through a
 //     configured path used to stamp the repo root, with no config.toml and no
-//     .gitattributes, and a later `furrow init` there was refused).
+//     .gitattributes, and a later `furrow init` there was refused) — and
+//     unless a board was removed from it (boardRemoved).
 //
 // Only a marker's ABSENCE counts against p: one that cannot be read for any
 // other reason counts as present, so an unreadable store goes on to fail with
@@ -279,7 +287,27 @@ func isStoreDir(p string) bool {
 			return false
 		}
 	}
-	return hasStoreMarker(p) || (storeToBe(p) && !workTreeRoot(p))
+	return hasStoreMarker(p) || (storeToBe(p) && !workTreeRoot(p) && !boardRemoved(p))
+}
+
+// boardRemoved reports the remains of a board whose files are gone: a
+// directory holding furrow's own .local/ and otherwise dot-entries at most.
+// git ignores .local/, so `git rm -r .furrow`, and a pull of that commit in
+// another clone, leave it there (the CLI's TestRemovedBoardLeavesTheCentralOne).
+// Discovery does not take it for a store-to-be: furrow makes .local/ when it
+// writes a body, so there was a board here and it was taken away. Opened, the
+// remains read as an empty board at exit 0 and hid the central board that had
+// replaced the local one, and no read said so (t-29dn). `furrow init` still
+// fills them.
+func boardRemoved(p string) bool {
+	return isDir(filepath.Join(p, localDir)) && storeToBe(p)
+}
+
+// noBoardIn reports that dir has no .furrow, or only a removed board's
+// remains: the two states in which `furrow init <dir>` is what makes one.
+func noBoardIn(dir string) bool {
+	inner := filepath.Join(dir, DirName)
+	return !exists(inner) || boardRemoved(inner)
 }
 
 // workTreeRoot reports the root of a git work tree — a .git directory, or a
@@ -381,7 +409,7 @@ func notStoreFinding(subject, dir string) *core.Error {
 		e.Candidates = []string{inner}
 		return e
 	}
-	if inner := filepath.Join(dir, DirName); workTreeRoot(dir) && !exists(inner) {
+	if inner := filepath.Join(dir, DirName); workTreeRoot(dir) && noBoardIn(dir) {
 		// The order is the one that works on every arm: an env override naming
 		// the root contradicts `furrow init <root>` until it names the .furrow.
 		e.Msg = fmt.Sprintf("%s is the root of a git work tree, not a furrow store — its store belongs in %q: name that path instead, then create the store with `furrow init %s`", subject, inner, dir)
@@ -397,6 +425,8 @@ func notStoreFinding(subject, dir string) *core.Error {
 			}
 		}
 		switch {
+		case boardRemoved(dir):
+			found = fmt.Sprintf("it holds no store marker, only the %s/ that a removed board leaves behind", localDir)
 		case len(names) == 0:
 			found = "it holds only dot-entries and a .furrow that is not a store"
 		case len(names) > 3:
@@ -435,6 +465,16 @@ func boardNeverCreated(store string) (remedy, cmd string) {
 	return fmt.Sprintf("%q is a git work tree with no board in it yet: create one with `%s`", repo, cmd), cmd
 }
 
+// removedBoardExits words the two ways a configured path gets its removed
+// board back. doctor's board-missing says the same for the same state.
+func removedBoardExits(store string) string {
+	cmd := "furrow init " + filepath.Dir(store)
+	if filepath.Base(store) != DirName { // [dir] names a .furrow's parent only
+		cmd = fmt.Sprintf("%s=%s furrow init", EnvDir, store)
+	}
+	return fmt.Sprintf("restore the board's files there, or start a new board there with `%s`", cmd)
+}
+
 // notStoreErr is notStoreFinding with the discovery arms' remedy: a
 // did-you-mean is its own remedy; otherwise name what a store looks like.
 func notStoreErr(subject, dir string) error {
@@ -442,7 +482,11 @@ func notStoreErr(subject, dir string) error {
 	if e == nil {
 		return nil
 	}
-	if len(e.Candidates) == 0 {
+	switch {
+	case len(e.Candidates) > 0:
+	case boardRemoved(dir):
+		e.Msg += " — point it at a store, " + removedBoardExits(dir)
+	default:
 		e.Msg += " — point it at a store (a directory holding meta.json; one made by init also has config.toml), or at an empty directory (create it first) for a new one"
 	}
 	return e
@@ -508,10 +552,10 @@ func envBoardGiveUp(startDir string, cdExit bool) error {
 		if ce := (*core.Error)(nil); errors.As(envErr, &ce) {
 			cands = ce.Candidates
 		}
-		// "fix it" is a promise: only a missing path (make the store there) or a
-		// did-you-mean (point at it) can be fixed in place — an existing
-		// directory that is no store cannot become one.
-		fixable := !isDir(store) || len(cands) > 0
+		// "fix it" is a promise: only a missing path or a removed board's remains
+		// (make the store there) or a did-you-mean (point at it) can be fixed in
+		// place — any other directory that is no store cannot become one.
+		fixable := !isDir(store) || boardRemoved(store) || len(cands) > 0
 		if fixable && (scope == "" || inScope) {
 			exits = append(exits, "fix it")
 		}
@@ -959,7 +1003,8 @@ func Init(dir string) (*App, error) {
 // init` under either must create the store the very next command will discover,
 // never a stray board in the cwd (which is how this repo once got a committed
 // .furrow/ — see .gitignore). An existing directory is filled only when it is a
-// store-to-be (empty or dot-only — what discovery accepts there too); a store
+// store-to-be (empty or dot-only — what discovery accepts there too, a removed
+// board's remains apart: filling those is how a board comes back); a store
 // is refused as one, and anything else as what it is, never as ".furrow"
 // (t-tsds: init used to call a repo root ".furrow already exists").
 func InitAt(fdir string) (*App, error) {
@@ -967,7 +1012,7 @@ func InitAt(fdir string) (*App, error) {
 		return nil, core.Validationf("", "%q exists and is not a directory", fdir)
 	} else if err == nil {
 		switch {
-		case workTreeRoot(fdir) && !isStoreDir(fdir) && !exists(filepath.Join(fdir, DirName)):
+		case workTreeRoot(fdir) && !isStoreDir(fdir) && noBoardIn(fdir):
 			// A git work tree's root is where its repo lives, not its store,
 			// whatever else it holds (workTreeRoot). One an older binary already
 			// wrote through is a store and is refused as one, below.

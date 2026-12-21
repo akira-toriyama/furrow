@@ -550,9 +550,9 @@ the resolution, split to honour the purity rule:
   synthetic entry, `loadGlobalBoards`). Every configured path must pass
   `isStoreDir`, whose doc comment is the rule: furrow's own data makes a store
   whatever sits beside it, and a repo root holding a marked `.furrow` is
-  refused with it as the did-you-mean. The walk's own `.furrow` needs no
-  marker — its name is one. The user-facing order is README's [Discovery
-  precedence](../README.md#discovery-precedence).
+  refused, naming it. The walk's own `.furrow` needs no marker, but a removed
+  board's remains (`boardRemoved`) are passed by. The order is README's
+  [Discovery precedence](../README.md#discovery-precedence).
 
 **Scope vs store.** A `[[board]]` injects a scope repo like a pointer does;
 `auto_filter` decides whether reads filter by it (`add` reads it regardless:

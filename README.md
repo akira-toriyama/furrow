@@ -151,13 +151,13 @@ cd <repo>
 furrow ls                                       # the open tasks
 FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo> --body-file .furrow/bodies/<id>.md    # once per task to keep, with its old id
 furrow sync                                     # so that git holds the old board's last state
-git rm -r -q .furrow && rm -rf .furrow          # both: git rm leaves the ignored .furrow/.local behind
+git rm -r -q .furrow
 git commit -m "move the tasks to the central board" && git push
 furrow board                                    # source: user-config, layout: central
 furrow sync                                     # publishes the tasks you filed on the central board
 ```
 
-A `.furrow` that holds nothing but `.local/` still hides the central board: `furrow board` prints `source: local` and `v0 (board)`, and `furrow ls` prints `(no tasks)`. The closed tasks stay in this repo's git history.
+`.furrow/.local/` stays on disk, because git ignores it. furrow does not take it for a board, so you can leave it there. The closed tasks stay in this repo's git history.
 
 ### Before the first due date
 
@@ -185,7 +185,7 @@ The board works without this step. Two lines in the repo's `CLAUDE.md` tell ever
 The first of these that applies names the board:
 
 1. `FURROW_DIR=<path to a .furrow>`.
-2. The nearest directory, from here upward, that holds a `.furrow` or a `.furrow-pointer.toml`. A `.furrow` beside a pointer wins.
+2. The nearest directory, from here upward, that holds a `.furrow` or a `.furrow-pointer.toml`. A `.furrow` beside a pointer wins. A `.furrow` where a removed board left only its `.local/` does not count.
 3. A central board whose scope holds this directory: the one in `FURROW_BOARD=<path to a .furrow>` when that is set, else the user-level config. `FURROW_BOARD` has one scope, the directory two levels above its `.furrow`.
 
 When none applies, the command is exit 2.
