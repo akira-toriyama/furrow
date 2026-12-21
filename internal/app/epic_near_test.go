@@ -58,7 +58,7 @@ func TestEpicMissNamesTheNearestEpics(t *testing.T) {
 			if len(ce.Candidates) != 5 || !slices.Equal(ce.Candidates[:len(c.first)], c.first) {
 				t.Errorf("candidates = %v, want 5 starting with %v", ce.Candidates, c.first)
 			}
-			if !strings.Contains(ce.Msg, "5 nearest of 8 epics") || !strings.Contains(ce.Msg, "`furrow epic ls`") {
+			if !strings.Contains(ce.Msg, "5 nearest of 8 epics") || !strings.Contains(ce.Msg, "`furrow epic ls --all-repos`") {
 				t.Errorf("message %q must say the list is cut and where the rest is", ce.Msg)
 			}
 			if q := qErr(t, a, "epic:'"+c.ref+"'"); q.Kind != ce.Kind || q.Msg != ce.Msg || !slices.Equal(q.Candidates, ce.Candidates) {

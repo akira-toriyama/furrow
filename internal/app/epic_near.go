@@ -21,7 +21,7 @@ func epicNotFound(ref string, epics []core.Epic) *core.Error {
 	near := nearestEpics(ref, epics, epicCandidateLimit)
 	msg := fmt.Sprintf("unknown epic %q", ref)
 	if len(near) < len(epics) {
-		msg += fmt.Sprintf(" (candidates holds the %d nearest of %d epics; `furrow epic ls` lists the open ones)", len(near), len(epics))
+		msg += fmt.Sprintf(" (candidates holds the %d nearest of %d epics; `furrow epic ls --all-repos` lists the open ones)", len(near), len(epics))
 	}
 	return &core.Error{Code: core.CodeValidation, Kind: core.KindEpicNotFound, Msg: msg, Candidates: near}
 }
