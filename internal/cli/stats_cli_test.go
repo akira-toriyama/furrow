@@ -2,14 +2,16 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
 
 type statsJSON struct {
-	Total  int `json:"total"`
-	Drafts int `json:"drafts"`
-	ByLane []struct {
+	Total     int  `json:"total"`
+	Drafts    int  `json:"drafts"`
+	Unlabeled *int `json:"unlabeled"`
+	ByLane    []struct {
 		Lane  string `json:"lane"`
 		Count int    `json:"count"`
 	} `json:"by_lane"`
@@ -96,5 +98,34 @@ func TestStatsUnknownLaneExit2(t *testing.T) {
 	_, code := run(t, "stats", "--lane", "ghost")
 	if code != 2 {
 		t.Fatalf("an unknown --lane lane should exit 2, got %d", code)
+	}
+}
+
+// A task with no label is in no by_label row, so its count is printed beside
+// the total in both forms, at 0 too.
+func TestStatsPrintsTheUnlabeledCount(t *testing.T) {
+	initStore(t)
+	for _, step := range []struct {
+		add  []string
+		want int
+	}{
+		{nil, 0},
+		{[]string{"tagged", "-l", "cli,bug"}, 0},
+		{[]string{"bare"}, 1},
+		{[]string{"bare too", "--lane", "backlog"}, 2},
+	} {
+		if step.add != nil {
+			addTask(t, step.add...)
+		}
+		var s statsJSON
+		if err := json.Unmarshal([]byte(mustRun(t, "--json", "stats")), &s); err != nil {
+			t.Fatal(err)
+		}
+		if s.Unlabeled == nil || *s.Unlabeled != step.want {
+			t.Errorf("after adding %v: unlabeled = %v, want %d", step.add, s.Unlabeled, step.want)
+		}
+		if out, want := mustRun(t, "stats"), fmt.Sprintf("unlabeled: %d)\n", step.want); !strings.Contains(out, want) {
+			t.Errorf("after adding %v: the summary lacks %q:\n%s", step.add, want, out)
+		}
 	}
 }

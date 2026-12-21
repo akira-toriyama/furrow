@@ -33,12 +33,13 @@ type labelCountView struct {
 // distributions within the active scope, and — only when --since/--until set
 // one — the window's created/closed flow.
 type statsView struct {
-	Total   int              `json:"total"`
-	Drafts  int              `json:"drafts"`
-	ByLane  []laneCountView  `json:"by_lane"`
-	ByRepo  []repoCountView  `json:"by_repo"`
-	ByLabel []labelCountView `json:"by_label"`
-	Window  *statsWindowView `json:"window,omitempty"`
+	Total     int              `json:"total"`
+	Drafts    int              `json:"drafts"`
+	Unlabeled int              `json:"unlabeled"`
+	ByLane    []laneCountView  `json:"by_lane"`
+	ByRepo    []repoCountView  `json:"by_repo"`
+	ByLabel   []labelCountView `json:"by_label"`
+	Window    *statsWindowView `json:"window,omitempty"`
 }
 
 // statsWindowView is the flow section: the ids created and closed in the
@@ -53,7 +54,7 @@ type statsWindowView struct {
 }
 
 func toStatsView(s app.Stats) statsView {
-	v := statsView{Total: s.Total, Drafts: s.Drafts}
+	v := statsView{Total: s.Total, Drafts: s.Drafts, Unlabeled: s.Unlabeled}
 	if s.Window != nil {
 		v.Window = &statsWindowView{
 			Since:      s.Window.Since,
@@ -85,7 +86,7 @@ func emitStats(s app.Stats) error {
 		emitObject(toStatsView(s))
 		return nil
 	}
-	fmt.Fprintf(out, "total: %d  (drafts: %d)\n", s.Total, s.Drafts)
+	fmt.Fprintf(out, "total: %d  (drafts: %d, unlabeled: %d)\n", s.Total, s.Drafts, s.Unlabeled)
 	fmt.Fprintln(out, "lanes:")
 	printCounts(s.ByLane)
 	fmt.Fprintf(out, "repos (%d):\n", len(s.ByRepo))
