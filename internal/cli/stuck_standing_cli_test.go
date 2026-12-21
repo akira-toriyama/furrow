@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -134,12 +135,19 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 
 // The exemption is about the flag, not about explaining an empty read: a
 // standing epic that is the active focus hands `next` nothing just the same, so
-// the note that says why still prints — without calling the epic stuck.
+// the note that says why still prints — without calling the epic stuck. The
+// command it names runs, and lists every member with its reason: a lane is one
+// as much as a dep, and a member can be in a repo the default scope hides.
 func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
+	hint := regexp.MustCompile("none are actionable; `furrow ([^`]+)`")
 	for _, standing := range []bool{false, true} {
 		initStore(t)
+		mustRun(t, "config", "set", "default_repo", "o/r")
 		box := addEpic(t, "the focus", "-r", "o/r")
-		addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
+		parked := addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
+		dep := addTask(t, "outside the focus", "--lane", "backlog", "-r", "o/r")
+		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s")
+		mustRun(t, "set", waiting, "--add-dep", dep)
 		if standing {
 			mustRun(t, "epic", "set", box, "--standing")
 		}
@@ -155,6 +163,17 @@ func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
 		}
 		if !strings.Contains(stderr, want) {
 			t.Errorf("standing=%v: next must say why the focus is empty; want %q in:\n%s", standing, want, stderr)
+		}
+
+		named := hint.FindStringSubmatch(stderr)
+		if named == nil {
+			t.Fatalf("standing=%v: the note names no command:\n%s", standing, stderr)
+		}
+		out := mustRun(t, strings.Fields(named[1])...)
+		for _, row := range []string{parked + "  [backlog]", waiting + "  [ready]", "blocked by: " + dep} {
+			if !strings.Contains(out, row) {
+				t.Errorf("standing=%v: `furrow %s` does not show %q:\n%s", standing, named[1], row, out)
+			}
 		}
 	}
 }

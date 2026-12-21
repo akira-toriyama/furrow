@@ -140,7 +140,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		if !it.Stuck {
 			state = "has"
 		}
-		fmt.Fprintf(errOut, "note: focus %s %q %s open tasks but none are actionable; `furrow ls -e %s --blocked` shows what is in the way\n",
+		fmt.Fprintf(errOut, "note: focus %s %q %s open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
 			it.Epic.ID, it.Epic.Title, state, it.Epic.ID)
 	}
 }
