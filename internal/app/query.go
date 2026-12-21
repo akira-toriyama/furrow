@@ -207,17 +207,6 @@ func carriers(idx *core.Index, field, literal string) int {
 	return n
 }
 
-// epicNotFound is resolveEpicIn's miss, built here for the quoted form (which
-// never calls the resolver): the same kind, message and candidates.
-func epicNotFound(ref string, epics []core.Epic) *core.Error {
-	ids := make([]string, 0, len(epics))
-	for i := range epics {
-		ids = append(ids, epics[i].ID)
-	}
-	sort.Strings(ids)
-	return &core.Error{Code: core.CodeValidation, Kind: core.KindEpicNotFound, Msg: fmt.Sprintf("unknown epic %q", ref), Candidates: ids}
-}
-
 // resolveEpicRef binds one epic ref against the epics and the pointers the
 // snapshot carries. Unquoted, it is the SAME resolution -e uses (resolveEpicIn:
 // exact id, else unique id prefix, else unique case-folded title substring),

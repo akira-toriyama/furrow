@@ -66,11 +66,11 @@ func newAddCmd() *cobra.Command {
 			"to act on, in that repo's `next` and not in this one's.\n" +
 			"`furrow set <id> --clear-assignee-repo` removes an assignee repo afterwards.\n" +
 			"\n" +
-			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the epics in\n" +
-			"candidates when the board has any). --unfiled creates the task in no epic,\n" +
-			"also where a bare add would inherit the scope's one active epic; an empty -e\n" +
-			"'' is exit 2, never that. Leaving a task unfiled is legal; a board that sets\n" +
-			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
+			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the nearest few\n" +
+			"epics in candidates when the board has any). --unfiled creates the task in no\n" +
+			"epic, also where a bare add would inherit the scope's one active epic; an\n" +
+			"empty -e '' is exit 2, never that. Leaving a task unfiled is legal; a board\n" +
+			"that sets [lint].epic_required gets lint's epic-required error for an open one.\n" +
 			"\n" +
 			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
 			"reads it from a file, and an empty file is exit 2. A one-line --body naming an\n" +

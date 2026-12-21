@@ -1505,7 +1505,8 @@ func (a *App) nextScopeIn(epics []core.Epic, o QueryOpts) EpicScope {
 // ResolveEpic turns a user-supplied reference into an epic id, shaped exactly
 // like ResolveRepo so `-e` is as typo-safe as `-r`: an exact id, else a unique id
 // prefix, else a unique case-folded title substring. Anything ambiguous or absent
-// is exit 2 with the candidates.
+// is exit 2 with the candidates: every epic an ambiguous ref matches, or the
+// few nearest to one that matches none (epicNotFound).
 func (a *App) ResolveEpic(ref string) (string, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -1518,14 +1519,11 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 	if ref == "" {
 		return "", core.Validationf("", "epic reference must not be empty")
 	}
-	ids := make([]string, 0, len(epics))
 	for i := range epics {
-		ids = append(ids, epics[i].ID)
 		if epics[i].ID == ref {
 			return ref, nil
 		}
 	}
-	sort.Strings(ids)
 
 	var byPrefix, byTitle []string
 	lower := strings.ToLower(ref)
@@ -1554,12 +1552,7 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 			}
 		}
 	}
-	return "", &core.Error{
-		Code:       core.CodeValidation,
-		Kind:       core.KindEpicNotFound,
-		Msg:        fmt.Sprintf("unknown epic %q", ref),
-		Candidates: ids,
-	}
+	return "", epicNotFound(ref, epics)
 }
 
 // mutateEpic is the single write funnel: load, apply, stamp `updated` when the
