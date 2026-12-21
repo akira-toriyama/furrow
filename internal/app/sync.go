@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
 
 // DefaultSyncMessage is the auto-commit message `furrow sync` uses when

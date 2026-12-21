@@ -3,7 +3,7 @@ package app
 import (
 	"maps"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // previewStore is the Store a preview fork writes through: reads go to the

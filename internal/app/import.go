@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // AddSpec is one task to bulk-create via AddMany. Like Add, a nil Priority

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // plantExtra rewrites a shard on disk with an extra top-level key, so the next

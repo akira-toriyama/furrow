@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // qTitles runs List with just a -q query and returns the matched titles,

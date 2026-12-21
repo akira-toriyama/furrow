@@ -6,7 +6,7 @@ package app
 import (
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // checkIndexErr is the out-of-range refusal of the three index modes. It says

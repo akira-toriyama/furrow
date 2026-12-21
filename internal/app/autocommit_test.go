@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v10/internal/gittest"
-	"github.com/akira-toriyama/furrow/v10/internal/testutil"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
 // These are real-git tests for post-mutation autocommit (AutoCommitFlush). They

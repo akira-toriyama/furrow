@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v10/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // journalOf is where a checkout keeps its touched-bodies journal.

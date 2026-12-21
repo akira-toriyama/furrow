@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // sameInstant points the CLI at one clone WITHOUT moving the clock: what is

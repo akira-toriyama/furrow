@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/recur"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/recur"
 )
 
 // jst is the operator zone these tests read wall-clock dates in — FIXED, never

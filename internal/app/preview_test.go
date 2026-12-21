@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
 )
 
 // previewSeed builds one twin's board and returns the selection.

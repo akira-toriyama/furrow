@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 )
 
 // BoardsList is what `furrow boards` prints: the user-level config file and one

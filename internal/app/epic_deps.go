@@ -3,7 +3,7 @@ package app
 import (
 	"sort"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // EpicRef is one epic dep edge resolved for legibility: id plus title and

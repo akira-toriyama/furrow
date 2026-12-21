@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
 )
 
 // groupView is one epic's group in `ls --tree --json`: the epic's `epic ls`

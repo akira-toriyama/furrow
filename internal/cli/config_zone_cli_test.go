@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // zoneBoard is a fresh board on a machine whose zone is +09:00 and named TST,

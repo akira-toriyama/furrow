@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // clockAt stops every App's clock at hour h of 2026-12-01 UTC for the rest of

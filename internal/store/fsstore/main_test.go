@@ -3,7 +3,7 @@ package fsstore
 import (
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v10/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // TestMain isolates this package's real-git tests (conflict_test.go drives real

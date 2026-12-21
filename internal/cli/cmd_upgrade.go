@@ -3,9 +3,9 @@ package cli
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
-	"github.com/akira-toriyama/furrow/v10/internal/config"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/spf13/cobra"
 )
 

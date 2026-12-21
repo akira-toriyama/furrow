@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // A sync publishing an `epic activate` reports the switch in its progress.

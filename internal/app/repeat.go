@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/recur"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/recur"
 )
 
 // RepeatReport is what a close says about the series it advanced.

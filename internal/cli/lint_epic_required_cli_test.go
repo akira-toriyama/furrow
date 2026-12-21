@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // epic-required through the CLI: an open unfiled task on a board with an epic is

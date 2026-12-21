@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // An epic's progress record is the SAME operation as a task's: the paragraph

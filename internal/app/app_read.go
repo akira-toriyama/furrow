@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/query"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/query"
 )
 
 // Get returns a task and its body. NotFound when the id is unknown.

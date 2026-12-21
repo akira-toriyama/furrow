@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // EnvAs names the writer: the environment variable `claim` and `release`

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // TestSetCombinedEdit pins t-kx76 (e): `set` applies lane+value+effort+labels in

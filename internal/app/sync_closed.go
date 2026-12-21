@@ -30,8 +30,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
-	"github.com/akira-toriyama/furrow/v10/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
 
 // mintedSince maps a task id to the occurrences minted FROM it on rev's side

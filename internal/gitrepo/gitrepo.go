@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // ErrNonFastForward marks a push rejected because the remote moved ahead —

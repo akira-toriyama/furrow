@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // EpicRevisitItem pairs an epic with the signals it triggered. Epics are

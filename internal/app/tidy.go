@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // `furrow tidy` — the mechanized tidy pass (preview unless --yes), for the two

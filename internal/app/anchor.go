@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // The anchor move — the one write where an epic's field changes a task's. A

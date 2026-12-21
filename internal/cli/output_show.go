@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // showFacts are the derived facts every `show` JSON shape carries beside the

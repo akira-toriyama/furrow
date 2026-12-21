@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // UpgradeStore is one store's part of a flag day. A board is usually two stores

@@ -6,7 +6,7 @@ package cli
 import (
 	"fmt"
 
-	"github.com/akira-toriyama/furrow/v10/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/app"
 )
 
 // printBlocks is `show`'s reverse-edge block: the tasks waiting on the

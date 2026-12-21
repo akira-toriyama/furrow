@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // A selection preview runs the write itself on a fork whose store absorbs it

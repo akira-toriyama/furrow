@@ -14,7 +14,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/akira-toriyama/furrow/v10/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // Store reads and writes a .furrow directory laid out as per-task shards:

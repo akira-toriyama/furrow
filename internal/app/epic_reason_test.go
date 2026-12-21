@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/akira-toriyama/furrow/v10/internal/config"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 )
 
 // `epic done` alone records its reason as the closed line, stamped with the
