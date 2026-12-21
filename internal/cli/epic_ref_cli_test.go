@@ -223,6 +223,7 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 		for _, args := range [][]string{
 			{"epic", "show", ref},
 			{"epic", "set", ref, "--goal", "x"},
+			{"epic", "set", ref, "--anchor", "2027-02-05"},
 			{"epic", "activate", ref},
 			{"epic", "deactivate", ref},
 			{"epic", "done", ref},
