@@ -1,6 +1,6 @@
 # furrow
 
-furrow is a task tracker kept as plain text in a git repo and driven from the command line. A task is one JSON file of metadata and one Markdown file of prose. A person and a coding agent run the same commands and get the same output; neither has an entry of its own. It needs `git` and nothing else: no database, daemon, account, MCP server or plugin ([why](docs/non-goals.md#integration)).
+furrow is a task tracker kept as plain text in a git repo and driven from the command line. A task is one JSON file of metadata and one Markdown file of prose. A person and a coding agent run the same commands and get the same output; neither has an entry of its own. It never prompts. It needs `git` and nothing else: no database, daemon, account, MCP server or plugin ([why](docs/non-goals.md#integration)).
 
 ## Which part to read
 
@@ -60,7 +60,7 @@ furrow init                                      # writes .furrow/
 furrow config set default_repo <owner>/<repo>    # without it, every add is a draft: a task with no repo
 furrow add "First task" --lane ready
 furrow next                                      # lists the task, ending in (<owner>/<repo>)
-furrow sync                                      # commits .furrow/ and pushes the branch
+furrow sync                                      # commits .furrow/, a new one included, and pushes the branch
 ```
 
 `furrow sync` needs a branch that tracks a remote branch. In a new repo it stops with the kind `sync-no-upstream`; commit, run `git push -u origin <branch>` once, and sync again.
@@ -72,7 +72,8 @@ Make the board once, in a repo of its own that has a remote:
 ```sh
 cd <tracker repo>
 furrow init
-git add .furrow && git commit -m "add a furrow board" && git push -u origin <branch>
+git add .furrow && git commit -m "add a furrow board"
+git push -u origin <branch>     # by hand this once: `furrow sync` needs a branch that the remote already has
 ```
 
 Then connect each machine, in its clone of the tracker repo:
@@ -86,10 +87,11 @@ furrow add "First task" --lane ready
 furrow sync                # commits and pushes the tracker repo, not this one
 ```
 
+- A code repo that has a `.furrow` of its own stays on that board until you [move it over](#move-from-a-repo-local-board-to-a-central-one).
 - `config init` takes the directory above the tracker repo as the scope: every repo under it with no board of its own uses this board. `--scope <dir>`, repeatable, names other directories.
 - `config init` never overwrites a config file. When the machine already has one, add a second `[[board]]` entry to it by hand.
 - The scope repo comes from the code repo's `origin` URL. Without one, `furrow board` and `furrow add` warn that they cannot derive it, and new tasks are drafts. Name the repo with `-r <owner>/<repo>`, or in a [pointer file](#per-repo-pointer).
-- Inside the tracker repo, `furrow board` prints `source: local` and no scope. Pass `-r <owner>/<repo>` to `add` there, or the task is a draft.
+- Inside the tracker repo, `furrow board` prints `source: local`, `layout: repo-local` and `scope: (whole board)`. That is expected there. Pass `-r <owner>/<repo>` to `add` there, or the task is a draft.
 
 ### User-level config (no per-repo file)
 
@@ -142,21 +144,27 @@ Two things need a remote, so this board does not have them:
 
 ### Move from a repo-local board to a central one
 
-The repo's own `.furrow` wins over the central board for as long as it is there, and each write says on stderr which board it hides. No command moves a task between boards:
+While a repo has a `.furrow` of its own, commands there use that board and not the central one, and each command that writes a task says so on stderr. No command moves a task between boards, so finish the open tasks or file them again:
 
-1. Close the open tasks, or file each again: `FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo>`.
-2. Delete the repo's `.furrow` and commit that.
-3. Run `furrow board` there: `source: user-config`.
+```sh
+cd <repo>
+furrow ls                                       # the open tasks
+FURROW_DIR=<central board>/.furrow furrow add "<title>" -r <owner>/<repo>    # once per task to keep
+furrow sync                                     # so that git holds the old board's last state
+git rm -r -q .furrow && rm -rf .furrow          # both: git rm leaves the ignored .furrow/.local behind
+git commit -m "move the tasks to the central board" && git push
+furrow board                                    # source: user-config, layout: central
+```
 
-### Settle these before the first tasks
+A `.furrow` that holds nothing but `.local/` still hides the central board: `furrow board` prints `source: local` and `v0 (board)`, and `furrow ls` prints `(no tasks)`. The closed tasks stay in this repo's git history.
 
-- `default_repo`: the scope repo of a repo-local board. A central board takes it from the config of the machine instead.
-- `due.timezone`: which day a bare `--due 2026-08-04` means. Without it, that is the zone of whichever machine runs the command, and a repeating task is a lint error. Set it with `furrow config set due.timezone <IANA name>`.
-- `lanes`, `lint` and the rest have defaults that work. [Configuration](#configuration) says where they are explained.
+### Before the first due date
+
+Set the time zone that a day means: `furrow config set due.timezone <IANA name>`. Without it, `--due 2026-08-04` ends that day in the zone of whichever machine runs the command, and a repeating task is a lint error. A board without dates needs no zone, and every other setting has a default that works ([Configuration](#configuration)).
 
 ### Tell the repo's sessions
 
-A repo that uses furrow needs two lines in its `CLAUDE.md`, and no copy of the help:
+The board works without this step. Two lines in the repo's `CLAUDE.md` tell every later session where the tasks are; copy nothing from the help:
 
 ```markdown
 - Tasks live on a furrow board: <this repo's `.furrow/`, or the central board's repo>.
@@ -243,8 +251,8 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 
 | What the job shows | What to do |
 |---|---|
-| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelt. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
-| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow. When it is newer, raise the `@vX.Y.Z` in the caller to a release that writes the board's layout |
+| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
+| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync` |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
 ## Work on a board
@@ -252,7 +260,8 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 ```sh
 furrow sync && furrow brief          # pull, then read what is due, what is next and what is blocked
 furrow show <id>                     # one task, with its body
-FURROW_AS=<name> furrow claim <id>   # only where several sessions write one board
+id=$(furrow add "<title>" --json | jq -r .id)   # file a task and keep its id
+FURROW_AS=<name> furrow claim <id>   # only where several sessions work the board at the same time
 furrow move <id> in-progress
 furrow note <id> "<text>"            # append to the body; `-` reads stdin
 furrow done <id>                     # or the pull request's footer does it at the merge
@@ -306,7 +315,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 `furrow sync` commits the board, rebases on the remote and pushes. Run it before you read a shared board and after you write to it, from any directory that uses the board.
 
 - It acts on the git repo that holds the board. It commits only `.furrow/`, but it pushes the whole branch: your own unpushed commits there go with it.
-- **Exit 0 is not yet "published".** With `--json`, read `complete`. Without it, the summary line ends in `pending_bodies=N` or a similar count when something was left behind.
+- **Exit 0 is not yet "published".** With `--json`, read `complete`: true means that all of your board changes are on the remote. Without it, the summary line ends in a count such as `pending_bodies=N` when something was left behind, and a line with no count is complete. `pushed=true` says only that the push ran, even with nothing to send.
 - Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`.
 - A clone that only reads runs `furrow sync --pull-only`.
 
@@ -320,7 +329,7 @@ These need a decision that the message cannot make for you:
 
 | `kind` | Cause | Next step |
 |---|---|---|
-| `schema-too-new` | The furrow you run is older than the board. | Update furrow. In CI, raise the `@vX.Y.Z` pin in the [caller workflow](#ci-auto-update-a-tracker-from-prs) to a release that writes the board's layout. Leave the board alone. |
+| `schema-too-new` | The furrow you run is older than the board. | Update furrow. In CI, raise the `@vX.Y.Z` pin in the caller workflow; the table under [CI](#ci-auto-update-a-tracker-from-prs) says to which release. Leave the board alone. |
 | `schema-upgrade-required` | The board is older than the furrow you run. | [Raise the board](#raise-a-boards-layout-furrow-upgrade) only when every other machine and CI pin is ready. Until then, use a furrow release that writes the board's layout. |
 | `schema-too-old` | The board is older than the layout `furrow upgrade` starts from. | Upgrade it with the furrow release the message names, then with this one. |
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
@@ -356,8 +365,11 @@ On a standalone board only step 3 applies, without the `sync`. What the conversi
 ├── bodies/<id>.md   # the prose of a task or an epic. Edit it freely
 ├── bodies/assets/   # files added with `furrow attach`
 ├── archive/         # done tasks moved out by `furrow archive`, in the same shape
-└── .gitattributes   # merges two appends to one body instead of stopping the sync
+├── .gitattributes   # merges two appends to one body instead of stopping the sync
+└── .local/          # this checkout's own record. git ignores it
 ```
+
+`furrow init` makes the files a new board needs. The other directories appear with their first file.
 
 furrow alone writes `meta.json`, `tasks/` and `epics/`. Two people adding tasks touch different files, so git merges them, and an unchanged task never shows in a diff. The fields are typed by `furrow schema [task|meta|epic]`, the words are defined in [docs/glossary.md](docs/glossary.md), and the formats that were rejected are in [docs/non-goals.md](docs/non-goals.md#storage-format).
 
@@ -427,12 +439,12 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 
 ## Change furrow itself
 
-Read [CLAUDE.md](CLAUDE.md) first: it has the rules for a change here. Run `sh scripts/check.sh` before you finish. furrow is a Go module, `github.com/akira-toriyama/furrow/v11`.
+Read [CLAUDE.md](CLAUDE.md) first: it has the rules for a change here. Run `sh scripts/check.sh` before you finish; among other things, it fails when the command table on this page is out of date. furrow is a Go module, `github.com/akira-toriyama/furrow/v11`.
 
 | You changed | Also change |
 |---|---|
 | a flag, or a command's name or one-line summary | Run `sh scripts/gen-command-table.sh` and commit the table it writes into this file. Edit nothing between its markers by hand. That is the only part of this file a new flag needs |
-| what a command does | Its `--help`, in `internal/cli`. Change this file only when a reader needs the fact before there is a binary or a board |
+| what a command or a flag does | Its `--help`, in `internal/cli`. Change this file only when a reader needs the fact before there is a binary or a board |
 | a member of a closed vocabulary (a command, a config section, a `-q` term) | The regions that `scripts/check-docs-vocab.sh` names in its claims table |
 | a field of a task or an epic | The layout version, by the rules in CLAUDE.md under "Schema" |
 
