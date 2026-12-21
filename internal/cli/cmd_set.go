@@ -493,8 +493,8 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	// The clamped disclosure is per ENVELOPE, whatever the arity: the
 	// batch arm used to route through the annotation-free
 	// emitMutationMany, so `set <id> <id> --value 9` wrote 5 twice with
-	// no stderr note and no clamped key — breaking the README's "an
-	// explicit arg is never silently rounded". The note prints once
+	// no stderr note and no clamped key — an explicit arg rounded in
+	// silence. The note prints once
 	// (the clamp is the same for every id); the envelopes each carry it.
 	warnedClamp := false
 	clampExtra := func(after *core.Task) map[string]any {

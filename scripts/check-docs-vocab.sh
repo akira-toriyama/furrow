@@ -51,10 +51,11 @@
 # deliberately OUT of the guard's scope: the docs point at the canonical
 # config.toml instead of copying subkeys, and the init-template byte-diff in
 # check-live.sh guards that file.
-# Cobra help strings (Use/Short/Long) are also NOT guarded: they live in the
-# same .go files as the registries they describe, so review sees them move —
-# and the two rots found anyway (schema epic, brief's due/pinned) were fixed
-# by hand rather than by growing a help-scanning guard.
+# Most cobra help strings (Use/Short/Long) are NOT guarded: review sees them
+# move with the command, and the two rots found anyway (schema epic, brief's
+# due/pinned) were fixed by hand rather than by growing a help-scanning guard.
+# The exceptions are claims on a source file below: a help text that is the one
+# home of a vocabulary whose registry sits in another package.
 #
 # A vocabulary can still be legitimately unclaimed, but no longer for being
 # partial — that is what `subset` is for. What genuinely cannot be claimed is a
@@ -153,14 +154,14 @@ region_of() {
 #              EXIST. <shape> is required.
 #   both     — a complete enumeration whose members are also shape-distinctive.
 #
-# Why `subset` exists at all: the docs enumerate lint codes partially on purpose
-# (33 of them; README and CLAUDE.md list 8 and 7, then "…" and a pointer at
-# `--code`'s candidates). Requiring completeness there would report 25 false
-# omissions on every run, and a guard that cries wolf gets deleted — so before
-# this direction existed, `lint-codes` was simply unclaimed, and its OTHER way of
-# rotting was invisible: rename or delete a code and the prose goes on naming one
-# that no longer exists. `complete` cannot see that (it only looks for absences),
-# which is why leaving partial lists unclaimed was the last hole in this guard.
+# Why `subset` exists at all: a doc may name part of a vocabulary on purpose, as
+# README's table of the error kinds that need a decision does. Requiring
+# completeness there would report every other kind as a false omission on every
+# run, and a guard that cries wolf gets deleted — so before this direction
+# existed such a list was simply unclaimed, and its OTHER way of rotting was
+# invisible: rename or delete a member and the prose goes on naming one that no
+# longer exists. `complete` cannot see that (it only looks for absences), which
+# is why leaving partial lists unclaimed was the last hole in this guard.
 check_claim() {
   cc_dir="$1" cc_vocab="$2" cc_shape="$3" cc_file="$4" cc_start="$5" cc_end="$6"
 
@@ -263,10 +264,10 @@ check_claim() {
   # shape. Both halves of that are load-bearing, and both were settled by
   # measurement rather than taste:
   #
-  #   * Backticks only. Dropping them makes ordinary prose a candidate: the very
-  #     README bullet that lists lint codes also contains "kebab-case",
-  #     "allow-list" and "deny-list", which match a kebab shape perfectly and are
-  #     not codes. Identifiers are written in backticks here; prose is not.
+  #   * Backticks only. Dropping them makes ordinary prose a candidate: a README
+  #     bullet that listed lint codes also held "kebab-case", "allow-list" and
+  #     "deny-list", which match a kebab shape perfectly and are not codes.
+  #     Identifiers are written in backticks here; prose is not.
   #   * Tokenized INSIDE the span, not span-per-token: CLAUDE.md documents the
   #     revisit summary as one span, `{dep-done:[ids], stale:[ids], …}`, so
   #     treating a span as a single token found nothing there and the claim was
@@ -289,11 +290,10 @@ check_claim() {
     #     the revisit summary as `{dep-done:[ids], stale:[ids], …}` across three
     #     lines — is never matched at all, and the claim was refused as vacuous
     #     while the region in fact named every key.
-    #   * a run of 3 backticks is prose in this repo (README says markers inside
-    #     a ``` fence are not flagged), which leaves the line's backtick count
-    #     ODD, so every following span pairs prose-to-code: that is where
-    #     `allow-list`, `clamp-don` and `t-reject` came from as "members that do
-    #     not exist".
+    #   * a run of 3 backticks can be prose (a sentence that names the ``` fence
+    #     itself), which leaves the line's backtick count ODD, so every following
+    #     span pairs prose-to-code: that is where `allow-list`, `clamp-don` and
+    #     `t-reject` came from as "members that do not exist".
     cc_flat="$(printf '%s\n' "$cc_region" | tr '\n' ' ' | sed -E 's/`{2,}/ /g')"
 
     # After that normalization an odd count is a genuine unbalanced code span —
@@ -488,8 +488,8 @@ self_test
 # CLAUDE.md is claimed for what it still enumerates (commands, config keys,
 # modes, layouts): it is the canon an agent reads INSTEAD of the code, so a
 # vocabulary that drifts there misinforms every session. The command-contract
-# vocabularies (revisit codes, incoming kinds, lint codes) left it for README
-# and the source, where their claims stand. A claim
+# vocabularies (revisit codes, incoming kinds, the -q terms) are claimed in the
+# source, in the help text or the comment that enumerates them. A claim
 # may also name a SOURCE file — a doc comment that enumerates a vocabulary is the
 # same defect with a shorter blast radius, and it is where the audit's worst
 # instance lived: core.Problem's comment called itself "the closed vocabulary"
@@ -509,27 +509,25 @@ done <<'CLAIMS'
 complete|commands||CLAUDE.md|^- Canonical commands:|^  \*\*`furrow brief \[--json\]`
 complete|config-keys||CLAUDE.md|^`furrow lint` surfaces\. Read it through `internal/config`|^### Schema
 complete|config-keys||docs/architecture.md|^Sections and their defaults:|^`lane` is just a name
-complete|config-keys||README.md|^## Configuration|^`mode` \(`"shared"`, the default
 complete|modes||CLAUDE.md|^## What this is|^## Build / run
 complete|layouts||CLAUDE.md|^## What this is|^## Build / run
-complete|modes||README.md|^## Two questions, four shapes|^## Quickstart
-complete|layouts||README.md|^## Two questions, four shapes|^## Quickstart
+complete|modes||README.md|^### Choose the layout and the mode|^### Repo-local board
+complete|layouts||README.md|^### Choose the layout and the mode|^### Repo-local board
 complete|revisit-codes||internal/app/revisit.go|^// Revisit lists the tasks that may need a fresh judgment|^func \(a \*App\) Revisit\(
 complete|revisit-summary-keys||internal/app/revisit.go|^// RevisitSummary tallies the loop-visible signals|^func \(a \*App\) RevisitSummary\(
-complete|query-qualifiers||README.md|^- \*\*qualifiers\*\*|^- \*\*presence\*\*
-complete|query-presence||README.md|^- \*\*presence\*\*|^- \*\*computed flags\*\*
-complete|query-is||README.md|^- \*\*computed flags\*\*|^- \*\*free text\*\*
-complete|repeat-spellings||README.md|^- \*\*`add`\*\*|^- \*\*`ls`\*\*
+complete|query-qualifiers||internal/cli/cmd_query.go|^.*"  lane: label: repo: |^.*"  has:<field> no:<field>
+complete|query-presence||internal/cli/cmd_query.go|^.*"  has:<field> no:<field>|^.*"  is:<state>
+complete|query-is||internal/cli/cmd_query.go|^.*"  is:<state>|^.*"  a word, or
 complete|incoming-kinds||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
 complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
-subset|lint-codes|^[a-z]+(-[a-z]+)+$|README.md|^- \*\*`lint`\*\* — every finding carries|^---$
+subset|error-kinds|^[a-z]+(-[a-z]+)+$|README.md|^. `kind` . Cause|^`furrow vocab error-kinds`
 # doctor-codes is registered in `furrow vocab` but deliberately UNCLAIMED: every
-# doc region that names doctor codes (README's doctor bullet, CLAUDE.md's,
-# glossary's) also names `doctor-unhealthy` — an ERROR KIND, kebab-shaped, not a
-# doctor code — so a subset claim would flag it as nonexistent on every run, and
-# the regions are partial so `complete` cannot apply. Cry-wolf kills guards;
-# the registry + TestDoctorCodeRegistryCoversEmitted (both directions, single
-# emission file) carry the freight instead.
+# doc region that names doctor codes also names `doctor-unhealthy` — an ERROR
+# KIND, kebab-shaped, not a doctor code — so a subset claim would flag it as
+# nonexistent on every run, and the regions are partial so `complete` cannot
+# apply. Cry-wolf kills guards; the registry +
+# TestDoctorCodeRegistryCoversEmitted (both directions, single emission file)
+# carry the freight instead.
 CLAIMS
 
 if [ "$status" -ne 0 ]; then

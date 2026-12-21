@@ -29,9 +29,9 @@ that can go stale against the board it drives, and (as with MCP) it would add
 no capability the CLI does not already expose.*
 
 The actual integration layer is deliberate and CLI-shaped: a `CLAUDE.md`
-contract plus the `--json` flag. Its rules (shards are furrow's to
-write, bodies are yours) are README's
-[Claude Code / agent integration](../README.md#claude-code--agent-integration).
+contract plus the `--json` flag. Its two lines are README's
+[Tell the repo's sessions](../README.md#tell-the-repos-sessions), its rules
+`furrow --help`'s.
 
 ### No session guard
 furrow does not look at other sessions on the machine before a write (it did
@@ -100,12 +100,12 @@ skipped rather than quietly minting one task per lapsed month.*
 
 The consequence is deliberate, not a gap: a repeating task you never close
 NEVER piles up (there is only ever one open occurrence). The next-due rule is
-`furrow done --help` and README's `done` [command note](../README.md#command-notes).
+`furrow done --help`'s.
 
 ### No stored offset, no cascade
 An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
-due can **follow** it (`set --follows <epic>`); the reschedule is README's `epic`
-[command note](../README.md#command-notes). That is the whole of the schedule model. A due stays one absolute instant; no
+due can **follow** it (`set --follows <epic>`); the reschedule is
+`furrow epic set --help`'s. That is the whole of the schedule model. A due stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
 propagates along a dependency edge; an epic's day is never rolled up from its
 members' dates.
@@ -184,7 +184,7 @@ built* below).
 
 Epics do not nest and a task has no child task: the breakdown inside a task is
 its checklist, and anything bigger is its own task in the same epic. `-q` has
-a ceiling of its own ([README](../README.md#typed-query---q)).
+a ceiling of its own (`furrow ls --help`).
 
 ### No semantic search
 `search` and `epic search` match the term they are given, as a case-insensitive

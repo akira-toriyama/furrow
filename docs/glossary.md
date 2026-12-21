@@ -38,9 +38,9 @@
 | **waiting** (lane) | The GTD *Waiting-For* lane: blocked on someone or something external (a `dep` is the internal kind). Terminal and parked — it does not stamp `closed`. |
 | **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), set by `set --priority` or computed by `set --before|--after`; only an exhausted gap respaces the lane (`furrow set --help`). |
 | **id** | A task's permanent handle (`t-k3m9p`): a prefix plus a random suffix minted with no shared counter, **frozen** — never reused or renumbered ([`architecture.md`](architecture.md#frozen-collision-free-random-ids)). |
-| **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (README, "Fields, estimates and revisit"). |
+| **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (it is a **repo**). |
 | **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow set --help`). |
-| **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (README, "Fields, estimates and revisit"). |
+| **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (`furrow set --help`). |
 | **repo** (the `repos` field) | An `owner/repo` identifier a task belongs to, 0..N per task as a set — what a **repo scope** filters on, bar `next`'s. |
 | **assignee repo** (the `assignee_repo` field) | The one repo that works a task, 0..1 (`--assignee-repo` on `add`, `set`); `next`'s repo scope reads it first. |
 | **delegated** | A task whose **assignee repo** is none of its `repos`: `-q is:delegated`, `brief`'s `delegated`. |
@@ -57,7 +57,7 @@
 | **terminal lane** | A lane whose tasks are not actionable: finished or parked (`[lanes].terminal`). The done lane is terminal *and* stamps `closed`; parked lanes do not (`furrow board`). |
 | **close** | Moving a task into the done lane, which stamps `closed`. A close asserts the completion condition is **met or gone** (the reason in `done --note`); there is no cancelled close ([non-goals.md](non-goals.md#no-cancelled-close)), and parking and `rm` are separate verbs. |
 | **actionable** | A task in a non-terminal `[next].lanes` lane with every dep in the done lane (`-q is:actionable`). `next` further scopes them to the active epic (`furrow next --help`). |
-| **typed query** (`-q`) | One filter string on every filtering read and, as a selector, on the batch mutators: an AND-list of `field:value`, presence, comparison, graph and `is:` terms. Grammar: README, "Typed query — `-q`"; vocabularies: `furrow vocab query-qualifiers` / `query-presence` / `query-is`. |
+| **typed query** (`-q`) | One filter string on every filtering read and, as a selector, on the batch mutators: an AND-list of `field:value`, presence, comparison, graph and `is:` terms. Grammar: `furrow ls --help`; vocabularies: `furrow vocab query-qualifiers` / `query-presence` / `query-is`. |
 | **revisit** | The read-only re-evaluation query, the counterpart to `next`: tasks whose metadata may be out of date, each with its signals (`furrow vocab revisit-codes`); `--epics` lists the epics with a signal instead. An empty result is healthy (`furrow revisit --help`). |
 | **stale** | The revisit signal for a task whose `updated` is older than `[revisit].stale_days` — the one keyed on elapsed time: open tasks, and parked ones in a `[revisit].watch_lanes` lane (`furrow revisit --help`). |
 | **archive** | Cold storage for aged done tasks at `.furrow/archive/`, a sibling sharded store (`furrow archive`; `unarchive` is the way back). A done task a staying task depends on is **held** (`furrow archive --help`). An archived id is never redrawn. Deletion is **rm**. |
@@ -67,7 +67,7 @@
 | **shared board** | A board with a git **remote** and several writers, kept converged by **sync** — the default **mode**, declared by omission, and why raising the layout is a **flag day**. Says nothing about layout. |
 | **standalone** (`mode = "standalone"`) | A board on one machine, under its own git, with no remote — the mode opposite of a **shared board**. Wording only; back it up with **autocommit** (README, "Standalone: a local board with no remote"). |
 | **scope** (a `[[board]]`'s `scopes`) | The directory subtree under which a `[[board]]` entry (or `FURROW_BOARD`) activates; the longest match wins, and outside every scope no central board resolves (README, "User-level config (no per-repo file)"). |
-| **store-to-be** | A configured directory with no store yet: empty or only dot-entries (no `.furrow`), and no git work tree's root. The first write stamps it; any other non-store directory is refused (README, "Discovery precedence"). |
+| **store-to-be** | A configured directory with no store yet: empty or only dot-entries (no `.furrow`), and no git work tree's root. The first write stamps it; any other non-store directory is refused ([`architecture.md`](architecture.md#user-level-config-central-boards)). |
 | **pointer** | A `.furrow-pointer.toml` at a repo root redirecting to a central board, optionally with a `default_repo`. It wins over the user-level boards and loses to a nearer or same-level `.furrow` (README, "Per-repo pointer"). |
 | **default_repo** | Two keys, one name: a **pointer**'s **repo scope** (`"auto"` allowed), and a board's own fallback repo scope in `config.toml` — a literal `owner/repo` that never outranks a pointer or `[[board]]` (README, "Discovery precedence"). |
 | **doctor** | The machine-wide board-setup health check: what is *wrong* and how to fix it (`boards` lists what is configured). Read-only, network-free, stable codes (`furrow vocab doctor-codes`; `furrow doctor --help`). |
@@ -77,7 +77,7 @@
 | **envelope** | The JSON object around a command's result: a mutation's `{before, after, changed}` on stdout, or `{"error": {…}}` on stderr (`furrow --help`). |
 | **kind** | The error envelope's stable kebab-case failure class — branch on it, never on the message or exit code (`furrow vocab error-kinds`). |
 | **retryable** | The error envelope's flag: `true` means re-running the same command is the documented recovery; anything else is terminal (`furrow --help`). |
-| **candidates** | The array an error envelope adds when an input *almost* resolved, so a caller picks an alternative instead of parsing prose (README, "Claude Code / agent integration"). |
+| **candidates** | The array an error envelope adds when an input *almost* resolved, so a caller picks an alternative instead of parsing prose (`furrow --help`). |
 | **preview** | Without `--yes`, a destructive operation reports what would change and writes nothing. A selection's preview runs the write itself where nothing lands (`furrow done --help`). List: `furrow --help`. |
 
 ## The determinism contract (why "never hand-edit a shard")

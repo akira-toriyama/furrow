@@ -52,7 +52,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 	}
 	// `live` waits on the retired task alone: an edge into the archive is
 	// retired, hence done, work — nothing live blocks it — so blocks:<live>
-	// is a true empty, not a fault (README's "graph" bullet says so).
+	// is a true empty, not a fault (`furrow ls --help` says so, under --archived).
 	if got := lsIDs(t, "-q", "blocks:"+live); len(got) != 0 {
 		t.Errorf("blocks:<live> = %v, want [] (its only dep is archived)", got)
 	}
@@ -174,7 +174,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 }
 
 // Every binder fault carries the term and its byte offset, the repo and lane
-// values included (README's claim, which the refutation pass measured false
+// values included (the claim of `furrow ls --help`, which the refutation pass measured false
 // for repo:/lane:), and the follows: day slip gets the epic hint.
 func TestQueryRefFaultDetails(t *testing.T) {
 	initStore(t)

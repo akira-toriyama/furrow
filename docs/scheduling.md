@@ -137,8 +137,8 @@ already reads — the tasks gone stale and the epics with a signal. The same
 launchd pattern as Recipe 2 — its `FURROW_DIR` export, a weekly
 `StartCalendarInterval` — schedules the nudge; point the script at
 `furrow brief --json | jq -c '.revisit'` and post the digest.
-`furrow revisit` and `furrow revisit --epics` list what it counted (README →
-*Command notes*, `revisit`). Answering a stale task is a write to it —
+`furrow revisit` and `furrow revisit --epics` list what it counted
+(`furrow revisit --help`). Answering a stale task is a write to it —
 `furrow note <id> "still waiting"` advances `updated` — so the next digest
 shows only what nobody looked at.
 
