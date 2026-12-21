@@ -344,6 +344,68 @@ func TestBoardDefaultRepo_DoctorStillWarnsWithoutIt(t *testing.T) {
 	}
 }
 
+// A board no [[board]] entry names has no declared repo to print, so its doctor
+// row carries the scope `furrow board` answers there. The row used to be empty
+// whatever the board declared, which read as "this board has no scope" (t-91h4).
+func TestBoardDefaultRepo_DoctorRowOfAnUnlistedBoard(t *testing.T) {
+	for _, c := range []struct{ name, config, want string }{
+		{"declared", "default_repo = \"acme/app\"\n", "acme/app"},
+		{"undeclared", "", ""},
+		{"auto, which a board may not declare", "default_repo = \"auto\"\n", ""},
+	} {
+		check := func(t *testing.T, cwd, wantSource string) {
+			t.Helper()
+			a, err := Open(cwd)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			info := a.Board()
+			r := mustDoctor(t, cwd)
+			if len(r.Boards) != 1 {
+				t.Fatalf("boards = %+v, want the resolved board alone", r.Boards)
+			}
+			if info.Source != wantSource {
+				t.Fatalf("source = %q, want %q", info.Source, wantSource)
+			}
+			if got := r.Boards[0].Repo; got != c.want || got != info.ScopeRepo {
+				t.Errorf("doctor's repo = %q, `board`'s scope_repo = %q, want %q from both", got, info.ScopeRepo, c.want)
+			}
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv(EnvDir, "")
+			t.Setenv(EnvBoard, "")
+			testutil.UserConfig(t, "# no boards\n")
+			dir := t.TempDir()
+			board := mustInitBoard(t, dir)
+			writeBoardConfig(t, board, c.config)
+			check(t, dir, SourceLocal)
+			t.Setenv(EnvDir, board)
+			check(t, t.TempDir(), SourceEnv)
+		})
+	}
+}
+
+// A board a [[board]] entry names keeps the entry's repo in its row, even where
+// its own default_repo is the scope in effect: the row says what the user
+// config declares, as in `furrow boards`.
+//
+// bite-exempt: it pins what the base already did, which the row of a board no
+// entry names must not change.
+func TestBoardDefaultRepo_DoctorRowOfAConfiguredBoard(t *testing.T) {
+	t.Setenv(EnvDir, "")
+	t.Setenv(EnvBoard, "")
+	scope := filepath.Join(t.TempDir(), "org")
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	writeBoardConfig(t, board, "default_repo = \"acme/board\"\n")
+	for _, repo := range []string{"auto", "acme/other", ""} {
+		testutil.UserConfig(t, testutil.BoardEntry(board, repo, scope))
+		r := mustDoctor(t, filepath.Dir(board))
+		if len(r.Boards) != 1 || r.Boards[0].Repo != repo {
+			t.Errorf("boards = %+v, want one row with the entry's repo %q", r.Boards, repo)
+		}
+	}
+}
+
 func warnMentions(warns []string, sub string) bool {
 	for _, w := range warns {
 		if strings.Contains(w, sub) {
