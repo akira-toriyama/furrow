@@ -177,7 +177,10 @@ That repo was named `furrow-test` until 2026-12-12.
   [doc-consistency policy](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md)
   (English-only, code-first, reduction-first — truth lives in the code/CLI and
   docs point at it), for which this repo is the reference implementation.
-  Keep [README.md](README.md) and the docs/ tier
+  [README.md](README.md)'s reader is a Claude Code session: it holds what one
+  needs before there is a binary or a board, and what no single `--help` says,
+  so a command's behaviour goes in its `--help` and not there.
+  Keep it and the docs/ tier
   (architecture/glossary/non-goals) agreeing with the code on any
   user-visible change, and **sweep the docs/ tier in the same change**: drift
   pools exactly where no guard looks. The guards that do look —
@@ -186,7 +189,7 @@ That repo was named `furrow-test` until 2026-12-12.
   paths' module major),
   [`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) and
   [`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) (a word cap
-  per prose doc) — say in their headers what they hold. **Add a member to a closed vocabulary (a command, a
+  per doc, README excepted) — say in their headers what they hold. **Add a member to a closed vocabulary (a command, a
   `[section]`, a revisit signal, a `-q` qualifier) and the doc regions its
   claims table names must enumerate it, or CI fails.**
 - README's command table is **generated** by `scripts/gen-command-table.sh`

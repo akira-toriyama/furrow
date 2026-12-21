@@ -246,7 +246,7 @@ afterwards, can leave v12-shaped shards on a board that declares v13, so
 names, or a `repos/` file, is converted by the same steps on the next run.
 Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
-[layout-gate section](../README.md#the-layout-version-gates-reads-and-writes-and-only-furrow-upgrade-raises-it)
+[Raise a board's layout](../README.md#raise-a-boards-layout-furrow-upgrade)
 states that order. `sync-task-lane.yml` pre-flights
 `furrow board --json` and fails with one annotated error when
 `.writable != true`.
@@ -459,8 +459,8 @@ it, and `next` orders tasks as before.
 ### CLI commands
 
 Registered in [`internal/cli/root.go`](../internal/cli/root.go); each command's
-contract — flags, `--json` shape, exit codes — is its `--help` and README's
-command notes (the README table is generated from this tree), never a copy here:
+contract — flags, `--json` shape, exit codes — is its `--help`, never a copy here
+or in the README, whose table is generated from this tree:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
 `board`, `boards`, `doctor`, `claim`, `release`, `edit`, `note`, `reconcile`, `attach`, `done`,
