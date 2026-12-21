@@ -22,6 +22,12 @@ func newEpicCmd() *cobra.Command {
 			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
 			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
 			"cheapest task on the whole board every time.\n\n" +
+			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
+			"--follows, --activate, …), is an epic's id, else a unique id prefix, else a\n" +
+			"unique title substring, in any letter case. A task's id is never one, also\n" +
+			"when a title quotes it: a ref of that shape ([ids].prefix) is not matched\n" +
+			"against the titles. What names no epic, or several, is exit 2 with\n" +
+			"candidates (epic-not-found, epic-ambiguous).\n\n" +
 			"furrow never opens an epic on its own: `epic done` clears the active flag\n" +
 			"and activates nothing unless --activate names an epic, and\n" +
 			"`furrow lint` warns (epic-no-active) until one is activated. It does\n" +
@@ -447,9 +453,9 @@ func newEpicSetCmd() *cobra.Command {
 			"--goal '' is exit 2, never a clear.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
-			"all-or-nothing, and each argument resolves like any epic reference (id,\n" +
-			"unique prefix, or unique title substring, in any letter case; --rm-dep takes\n" +
-			"a dangling edge's literal id too). An added dep must not be the epic itself,\n" +
+			"all-or-nothing, and each argument resolves like any epic reference\n" +
+			"(`furrow epic --help` says in what order; --rm-dep also takes\n" +
+			"a dangling edge's literal id). An added dep must not be the epic itself,\n" +
 			"close a cycle, or be the epic declared to open after this one; one already\n" +
 			"held, and a removed one not held, are no-ops. The edge is INFORMATION, not\n" +
 			"enforcement — deliberately weaker than a task dep: `epic activate` warns\n" +

@@ -291,15 +291,23 @@ func (a *App) otherKind(ids []string, wantTask bool) []string {
 }
 
 // epicSubjectMiss completes the epic resolver's miss on an epic COMMAND's own
-// operand that is a task's id, notFoundTask's twin. Only there: a `-e <ref>`
-// names the epic of a task write, where the task commands are no remedy.
+// operand that is a task's id, archived or not, notFoundTask's twin. Only there:
+// a `-e <ref>` names the epic of a task write, where the task commands are no
+// remedy.
 func (a *App) epicSubjectMiss(ref string, err error) error {
 	ce := core.AsError(err)
-	if ce == nil || ce.Kind != core.KindEpicNotFound || len(a.otherKind([]string{ref}, false)) == 0 {
+	if ce == nil || ce.Kind != core.KindEpicNotFound {
 		return err
 	}
 	c := *ce
-	c.Msg += " (it is a task — use `furrow set|done|…`)"
+	switch {
+	case len(a.otherKind([]string{ref}, false)) > 0:
+		c.Msg += " (it is a task — use `furrow set|done|…`)"
+	case len(a.ArchivedContains([]string{ref})) > 0:
+		c.Msg += fmt.Sprintf(" (it is an archived task — read it with `furrow show %s --archived`)", ref)
+	default:
+		return err
+	}
 	return &c
 }
 
