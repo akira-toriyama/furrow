@@ -668,4 +668,21 @@ func TestQueryRefCarriedLiteral(t *testing.T) {
 	if got := qTitles(t, a, "epic:"+box); !slices.Equal(got, []string{"member"}) {
 		t.Errorf("epic:<exact id> = %v, want [member]", got)
 	}
+	// A corrupt pointer holding an epic's id in another case: two targets, and
+	// the quoted spelling selects the carriers, as for any other pointer.
+	saveEpics(t, a, core.Epic{ID: "e-cased", Title: "quay"})
+	if idx, err = a.load(); err != nil {
+		t.Fatal(err)
+	}
+	idx.Add(core.Task{ID: "t-cased", Title: "cased pointer", Lane: "ready", Priority: 130, Epic: "E-CASED"})
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
+	ce = qErr(t, a, "epic:E-CASED")
+	if ce.Kind != core.KindEpicAmbiguous || !slices.Equal(ce.Candidates, []string{"E-CASED", "e-cased"}) || !strings.Contains(ce.Msg, "epic:'E-CASED'") {
+		t.Errorf("epic:<pointer that is an id in another case> = %q %v %q, want epic-ambiguous naming both and the quoted spelling", ce.Kind, ce.Candidates, ce.Msg)
+	}
+	if got := qTitles(t, a, "epic:'E-CASED'"); !slices.Equal(got, []string{"cased pointer"}) {
+		t.Errorf("epic:'<pointer that is an id in another case>' = %v, want the carrier", got)
+	}
 }

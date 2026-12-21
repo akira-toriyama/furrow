@@ -44,7 +44,7 @@ func TestEpicMissNamesTheNearestEpics(t *testing.T) {
 		{"one character wrong", "e-f821", []string{"e-f82z", "e-f82a", "e-1m3x"}},
 		{"two characters swapped", "e-7qw4", []string{"e-7wq4"}},
 		{"one character missing", "e-7w4", []string{"e-7wq4"}},
-		{"upper case", "E-7WQ4", []string{"e-7wq4"}},
+		{"two characters swapped, in upper case", "E-7QW4", []string{"e-7wq4"}},
 		{"another entity's prefix", "t-k2sr", []string{"e-k2sr"}},
 		{"a slip inside a title", "clean shutdwn", []string{"e-f82z"}},
 		{"a closed epic's title", "Parking lot", []string{"e-k2sr"}},

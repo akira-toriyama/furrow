@@ -209,11 +209,12 @@ func carriers(idx *core.Index, field, literal string) int {
 
 // resolveEpicRef binds one epic ref against the epics and the pointers the
 // snapshot carries. Unquoted, it is the SAME resolution -e uses (resolveEpicIn:
-// exact id, else unique id prefix, else unique case-folded title substring),
-// so `-q epic:X` cannot disagree with `-e X`; quoted, it is exact only — the
-// id, else the pointer itself, else the whole title (case-folded, as
-// title:'…' is whole-field) — which is how a pointer named in candidates is
-// selected, even one that spells an epic's whole title (the epic has its id).
+// exact id, else unique id prefix, else unique title substring, each
+// case-folded), so `-q epic:X` cannot disagree with `-e X`; quoted, it is exact
+// only — the id as written, else the pointer itself, else the id in another
+// case, else the whole title (case-folded, as title:'…' is whole-field) — which
+// is how a pointer named in candidates is selected, even one that spells an
+// epic's whole title or its id in another case (the epic has its id).
 // Beyond -e: a pointer the snapshot (or a union read's other snapshot) carries
 // in the field but no epic answers to resolves as that literal — the carriers,
 // non-empty by construction, which keeps `set -q epic:<gone> -e <new>` and
@@ -227,11 +228,10 @@ func carriers(idx *core.Index, field, literal string) int {
 // with the read that sees it: this read does not resolve there.
 func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core.Epic) (string, *core.Error) {
 	lit := v.Text
-	for i := range epics {
-		if epics[i].ID == lit {
-			// An exact epic id: the one target a carried copy of it also names.
-			return lit, nil
-		}
+	byID := epicsByWholeID(lit, epics)
+	if slices.Contains(byID, lit) {
+		// An epic id as written: the one target a carried copy of it also names.
+		return lit, nil
 	}
 	here := carriers(c.idx, field, lit)
 	total := here
@@ -275,8 +275,9 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 	}
 	if v.Quoted {
 		// Exact only, in the order a reader can always spell: the pointer
-		// itself (an epic is still nameable by its id), else the whole title —
-		// and a pointer that IS a whole title is the two targets again.
+		// itself (an epic is still nameable by its id as written), else the id
+		// in another case, else the whole title — and a pointer that IS a whole
+		// title is the two targets again.
 		switch {
 		case carried && len(byTitle) > 0:
 			return "", &core.Error{
@@ -287,13 +288,17 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 		case carried:
 			return lit, nil
 		}
-		switch len(byTitle) {
+		whole := byTitle
+		if len(byID) > 0 {
+			whole = byID
+		}
+		switch len(whole) {
 		case 1:
-			return byTitle[0], nil
+			return whole[0], nil
 		case 0:
 			return "", c.hintOtherCarriers(field, lit, epicNotFound(lit, epics))
 		default:
-			return "", &core.Error{Code: core.CodeValidation, Kind: core.KindEpicAmbiguous, Msg: fmt.Sprintf("epic %q is ambiguous (%s)", lit, strings.Join(byTitle, ", ")), Candidates: byTitle}
+			return "", &core.Error{Code: core.CodeValidation, Kind: core.KindEpicAmbiguous, Msg: fmt.Sprintf("epic %q is ambiguous (%s)", lit, strings.Join(whole, ", ")), Candidates: whole}
 		}
 	}
 	var hit string
