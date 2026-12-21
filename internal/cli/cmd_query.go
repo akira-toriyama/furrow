@@ -371,9 +371,9 @@ func newShowCmd() *cobra.Command {
 			"same view, the same --json object, and on a miss the same error: an id shaped\n" +
 			"like an epic's that names none is epic-not-found, and a title several epics\n" +
 			"match is epic-ambiguous (both exit 2, with candidates), where a task's miss is\n" +
-			"exit 1. --archived reads the task archive only (epics are never archived), and\n" +
-			"--backlinks names the tasks whose [[id]] links point at a TASK, so an epic\n" +
-			"carries no mentioned_by.\n" +
+			"exit 1, also when an epic's title quotes the id. --archived reads the task\n" +
+			"archive only (epics are never archived), and --backlinks names the tasks whose\n" +
+			"[[id]] links point at a TASK, so an epic carries no mentioned_by.\n" +
 			"\n" +
 			"With --backlinks, also list the tasks whose body mentions this one via the\n" +
 			"[[id]] notation (the local, rate-limit-free twin of GitHub's \"mentioned in\");\n" +

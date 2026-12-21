@@ -485,7 +485,8 @@ func newEditCmd() *cobra.Command {
 			"and read the body again after the sync that follows the write.\n\n" +
 			"<id> may name a TASK or an EPIC — both entities' prose lives in the one\n" +
 			"bodies/ directory, so this is the same file either way; store membership\n" +
-			"routes it, never the id's prefix.",
+			"routes it, never the id's prefix. A task id the board does not hold is exit 1\n" +
+			"(kind not-found), also when an epic's title quotes it.",
 		Example: "  furrow edit t-k3m9p\n" +
 			"  furrow edit t-k3m9p --body-file plan.md    # replace the body from a file\n" +
 			"  ridge-editor-save | furrow edit t-k3m9p --body -   # replace from stdin\n" +
