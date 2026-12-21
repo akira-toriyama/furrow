@@ -220,7 +220,8 @@ func TestRefTargetsEpicIgnoresOverlappingPrefixes(t *testing.T) {
 
 // Which refs the titles are read for. A ref shaped like a task id is an id, not a
 // title word, whatever its letter case and however many epics quote it; the shape
-// is the board's own [ids].prefix, and the id steps still come first.
+// is the board's own [ids].prefix, and the id steps still come first. ResolveEpic
+// (`-e`, the epic commands) and the reads of either entity give one answer.
 func TestATaskIDShapeIsNotReadAgainstEpicTitles(t *testing.T) {
 	type want struct {
 		epic string // the epic ShowBatch returns, "" for a miss
@@ -262,7 +263,7 @@ func TestATaskIDShapeIsNotReadAgainstEpicTitles(t *testing.T) {
 				"t-e3cn3": {epic: "t-e3cn3"},
 				"t-e3c":   {epic: "t-e3cn3"},
 				"T-E3CN3": {epic: "t-e3cn3"},
-				"t-e9999": {},
+				"t-e9999": {kind: core.KindEpicNotFound}, // as the id below, which no title quotes
 				"t-e8888": {kind: core.KindEpicNotFound},
 			},
 		},
@@ -297,6 +298,17 @@ func TestATaskIDShapeIsNotReadAgainstEpicTitles(t *testing.T) {
 				}
 				if toEpic, err := a.RefTargetsEpic(ref); err != nil || toEpic != (w.epic != "" || w.kind != "") {
 					t.Errorf("RefTargetsEpic(%q) = %v, %v; want the side `show` reads it on", ref, toEpic, err)
+				}
+				id, err := a.ResolveEpic(ref)
+				kind = ""
+				if err != nil {
+					kind = core.AsError(err).Kind
+				}
+				if w.epic == "" && w.kind == "" {
+					w.kind = core.KindEpicNotFound // neither entity: a miss for the reader that takes only epics
+				}
+				if id != w.epic || kind != w.kind {
+					t.Errorf("ResolveEpic(%q) = %q, %v; want epic %q, kind %q", ref, id, err, w.epic, w.kind)
 				}
 			}
 		})

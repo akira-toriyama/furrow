@@ -62,7 +62,7 @@ func (a *App) PlanAnchor(ref, date string) (*AnchorPlan, error) {
 	}
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, err
+		return nil, a.epicSubjectMiss(ref, err)
 	}
 	e := findEpic(epics, id)
 	if e == nil {

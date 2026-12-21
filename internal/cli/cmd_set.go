@@ -68,7 +68,8 @@ func newSetCmd() *cobra.Command {
 			"`furrow ls --all -q depends-on:<id>` lists the dependents as rows.\n" +
 			"\n" +
 			"Epic (-e, --clear-epic): file the task under an epic; --clear-epic unfiles it.\n" +
-			"An unresolvable -e epic exits 2 with the known epics.\n" +
+			"An -e that names no epic exits 2 with the nearest few in candidates; a task's\n" +
+			"id names none, also when an epic's title quotes it.\n" +
 			"\n" +
 			"Repos (--add-repo, --rm-repo): attach/detach repos. Strict resolution: a full\n" +
 			"owner/repo, or a short name that must match exactly one known repo, else exit\n" +

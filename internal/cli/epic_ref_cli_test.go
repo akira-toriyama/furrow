@@ -203,6 +203,78 @@ func TestATaskIDNeverNamesTheEpicWhoseTitleQuotesIt(t *testing.T) {
 	}
 }
 
+// The same id handed to a command or a flag that takes ONLY an epic resolved to
+// the epic quoting it too, also while the task was on the board: `epic rm` deleted
+// that epic, `epic done` closed it, and `add -e` filed a task there, at exit 0.
+func TestATaskIDIsNoEpicReference(t *testing.T) {
+	initStore(t)
+	task := addTask(t, "the first cut")
+	other := addTask(t, "a bystander", "--due", "2027-01-05")
+	box := addEpicWithAnchor(t, "what "+task+" left behind", "2027-01-05")
+	next := addEpicWithAnchor(t, "what comes after", "")
+	state := func() string {
+		return mustRun(t, "--json", "epic", "ls", "--all") + mustRun(t, "--json", "ls", "--all")
+	}
+
+	refuse := func(ref, clause string) {
+		t.Helper()
+		before := state()
+		// The epic the command is about: the miss says what the id is.
+		for _, args := range [][]string{
+			{"epic", "show", ref},
+			{"epic", "set", ref, "--goal", "x"},
+			{"epic", "set", ref, "--anchor", "2027-02-05"},
+			{"epic", "activate", ref},
+			{"epic", "deactivate", ref},
+			{"epic", "done", ref},
+			{"epic", "done", ref, "--activate", next},
+			{"epic", "reopen", ref},
+			{"epic", "rm", ref},
+			{"epic", "rm", ref, "--yes"},
+		} {
+			fe, _ := runErr(t, args...)
+			if want := "unknown epic \"" + ref + "\"" + clause; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want {
+				t.Errorf("%q = %+v; want epic-not-found exit 2 saying %q", args, fe, want)
+			}
+		}
+		// An epic another command or flag names.
+		for _, args := range [][]string{
+			{"add", "probe", "-e", ref},
+			{"add", "probe", "--due", "2027-01-05", "--follows", ref},
+			{"set", other, "-e", ref},
+			{"set", other, "--follows", ref},
+			{"epic", "done", next, "--activate", ref},
+			{"epic", "set", next, "--add-dep", ref},
+			{"epic", "set", next, "--successor", ref},
+			{"epic", "search", "left", "-e", ref},
+			{"ls", "-e", ref},
+			{"ls", "-q", "epic:" + ref},
+		} {
+			fe, _ := runErr(t, args...)
+			if fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation {
+				t.Errorf("%q = %+v; want epic-not-found exit 2", args, fe)
+			}
+		}
+		if after := state(); after != before {
+			t.Fatalf("a command on %s changed the board:\n%s\nwant\n%s", ref, after, before)
+		}
+	}
+	refuse(task, " (it is a task — use `furrow set|done|…`)")
+	refuse(strings.ToUpper(task), "")
+	mustRun(t, "done", task)
+	mustRun(t, "archive", task, "--yes")
+	refuse(task, " (it is an archived task — read it with `furrow show "+task+" --archived`)")
+
+	// The epic's own refs, a title phrase that holds the task id among them.
+	for i, ref := range []string{box, strings.ToUpper(box), box[:len(box)-1], "left behind", "what " + task} {
+		goal := "goal " + strconv.Itoa(i)
+		mustRun(t, "epic", "set", ref, "--goal", goal)
+		if out := mustRun(t, "epic", "show", box); !strings.Contains(out, goal) {
+			t.Errorf("epic set %q --goal %q did not reach %s:\n%s", ref, goal, box, out)
+		}
+	}
+}
+
 // An id that was not found but IS the other entity's is not a typo: a task
 // command handed an epic's id says so and names the epic commands, an epic
 // command handed a task's id the task commands. Kind and exit stay the
