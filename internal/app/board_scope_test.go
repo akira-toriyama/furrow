@@ -344,9 +344,11 @@ func TestBoardDefaultRepo_DoctorStillWarnsWithoutIt(t *testing.T) {
 	}
 }
 
-// A board no [[board]] entry names has no declared repo to print, so its doctor
-// row carries the scope `furrow board` answers there. The row used to be empty
-// whatever the board declared, which read as "this board has no scope" (t-91h4).
+// A board no [[board]] entry names carries its own default_repo in its doctor
+// row: the scope `furrow board` answers in the board's own tree and under
+// FURROW_DIR. A pointer or FURROW_BOARD declares a scope itself, so `board` may
+// answer another repo there. The row used to be empty whatever the board
+// declared, which read as "this board has no scope" (t-91h4).
 func TestBoardDefaultRepo_DoctorRowOfAnUnlistedBoard(t *testing.T) {
 	for _, c := range []struct{ name, config, want string }{
 		{"declared", "default_repo = \"acme/app\"\n", "acme/app"},
