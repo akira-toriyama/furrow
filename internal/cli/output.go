@@ -111,18 +111,6 @@ func emitList[T any](views []T, human func()) {
 	}
 }
 
-// capNames is the "name a few, count the rest" rule the human lines share:
-// the first maxNamed of n items are named and the remainder is a count. It
-// returns how many to name and the ", +N more" suffix ("" when none). Three
-// renderers carried the constant and the arithmetic (t-3tq4).
-func capNames(n int) (named int, more string) {
-	const maxNamed = 3
-	if n <= maxNamed {
-		return n, ""
-	}
-	return maxNamed, fmt.Sprintf(", +%d more", n-maxNamed)
-}
-
 // jsonMode reports whether machine output was requested in either form. It is
 // the single predicate a command gates on so --ndjson is honored everywhere
 // --json is — not just the list commands. (--ndjson wins when both are set;

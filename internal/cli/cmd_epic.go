@@ -1034,7 +1034,7 @@ func openMembersNotes(epicID string, members []app.EpicOpenMember) []string {
 // cap, for its reason: the count is exact, the line stays legible, and the full
 // list is the JSON open_members key.
 func namedMemberIDs(members []app.EpicOpenMember) string {
-	n, more := capNames(len(members))
+	n, more := app.CapNames(len(members))
 	ids := make([]string, n)
 	for i, m := range members[:n] {
 		ids[i] = m.ID

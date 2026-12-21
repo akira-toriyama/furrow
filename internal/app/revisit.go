@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -103,12 +104,35 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	return out
 }
 
-// stuckDetail words which of stuck's two shapes the epic is in.
+// stuckDetail words which of stuck's two shapes the epic is in. The open shape
+// also names the members only their lane holds, because moving one of those is
+// what unsticks the epic; with none, every open member waits on a dep and there
+// is no such id to name.
 func (s epicStats) stuckDetail() string {
-	if s.Open > 0 {
-		return fmt.Sprintf("%d open members but none actionable", s.Open)
+	if s.Open == 0 {
+		return fmt.Sprintf("no open members, and %d of %d parked rather than done", s.Total-s.Done, s.Total)
 	}
-	return fmt.Sprintf("no open members, and %d of %d parked rather than done", s.Total-s.Done, s.Total)
+	noun := "members"
+	if s.Open == 1 {
+		noun = "member"
+	}
+	detail := fmt.Sprintf("%d open %s but none actionable", s.Open, noun)
+	if n, more := CapNames(len(s.laneHeld)); n > 0 {
+		detail += " — only the lane holds " + strings.Join(s.laneHeld[:n], ", ") + more
+	}
+	return detail
+}
+
+// CapNames is the "name a few, count the rest" rule the human lines share:
+// the first maxNamed of n items are named and the remainder is a count. It
+// returns how many to name and the ", +N more" suffix ("" when none). The cli
+// renderers and stuckDetail read it from here, so the cap is one number.
+func CapNames(n int) (named int, more string) {
+	const maxNamed = 3
+	if n <= maxNamed {
+		return n, ""
+	}
+	return maxNamed, fmt.Sprintf(", +%d more", n-maxNamed)
 }
 
 // RevisitEpics lists the epics with at least one signal, in EpicList's order

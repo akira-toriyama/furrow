@@ -1,9 +1,11 @@
 package app
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +119,8 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	activeLeftover := box("active leftover", "o/a", "done", "icebox")
 	mustActivate(t, a, activeLeftover)
 	parkedLeftover := box("parked leftover", "o/b", "done", "icebox")
-	pinned := box("pinned", "o/c", "backlog")
+	pinned := box("pinned", "o/c")
+	pinnedMember := mustAdd(t, a, "pinned backlog", AddOpts{Epic: pinned, Lane: "backlog"}).ID
 	setFlag(t, a, pinned, nil, ptr(true))
 	activeDone := box("active done", "o/d", "done", "done")
 	mustActivate(t, a, activeDone)
@@ -138,7 +141,7 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	}
 	want := map[string]string{
 		activeLeftover: "epic-stuck: no open members, and 1 of 2 parked rather than done\n",
-		pinned:         "epic-stuck: 1 open members but none actionable\n",
+		pinned:         "epic-stuck: 1 open member but none actionable — only the lane holds " + pinnedMember + "\n",
 		activeDone:     "epic-all-done: all 2 members done — consider closing\n",
 	}
 	for id, w := range want {
@@ -166,6 +169,76 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 		if it.Epic.ID == closed && it.Stuck {
 			t.Error("a closed epic is not read by next, so it must not be stuck")
 		}
+	}
+}
+
+// epic-stuck's detail names the open members a lane move alone would make
+// actionable: every dep done, and in no next lane. A member that waits on a dep
+// is not one, whatever its lane, and neither is a parked one.
+func TestEpicStuckNamesTheMembersOnlyTheirLaneHolds(t *testing.T) {
+	a := newApp()
+	outside := mustAdd(t, a, "open task of no epic", AddOpts{Lane: "backlog"}).ID
+	closedDep := mustAdd(t, a, "closed task of no epic", AddOpts{Lane: "done"}).ID
+	n := 0
+	add := func(epic, lane string, deps ...string) string {
+		n++
+		return mustAdd(t, a, fmt.Sprintf("member %d", n), AddOpts{Epic: epic, Lane: lane, Deps: deps}).ID
+	}
+	epic := func(title string) string {
+		id := mustEpic(t, a, title, EpicAddOpts{})
+		setFlag(t, a, id, nil, ptr(true))
+		return id
+	}
+
+	one := epic("one held by its lane")
+	depDone := add(one, "backlog", closedDep)
+	add(one, "backlog", depDone)
+	add(one, "ready", outside)
+	add(one, "icebox")
+
+	none := epic("every open member waits on a dep")
+	add(none, "backlog", outside)
+	add(none, "ready", closedDep, outside)
+
+	three := epic("three held by their lane")
+	// Canonical order is the lane order, so the inbox member leads although it
+	// was added last.
+	b1, b2 := add(three, "backlog"), add(three, "backlog")
+	i1 := add(three, "inbox")
+
+	many := epic("more held than the detail names")
+	m := []string{add(many, "backlog"), add(many, "backlog"), add(many, "backlog")}
+	add(many, "backlog")
+	add(many, "backlog")
+
+	items, err := a.RevisitEpics(QueryOpts{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		for _, r := range it.Reasons {
+			got[it.Epic.ID] += r.Code + ": " + r.Detail + "\n"
+		}
+	}
+	for id, want := range map[string]string{
+		one:   "epic-stuck: 3 open members but none actionable — only the lane holds " + depDone + "\n",
+		none:  "epic-stuck: 2 open members but none actionable\n",
+		three: "epic-stuck: 3 open members but none actionable — only the lane holds " + i1 + ", " + b1 + ", " + b2 + "\n",
+		many:  "epic-stuck: 5 open members but none actionable — only the lane holds " + strings.Join(m, ", ") + ", +2 more\n",
+	} {
+		if got[id] != want {
+			t.Errorf("%s: reasons = %q, want %q", id, got[id], want)
+		}
+	}
+
+	// The detail's claim, acted on: the named member becomes actionable and the
+	// epic is no longer stuck.
+	if _, err := a.Move(depDone, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	if row := rowOf(t, a, one); row.Stuck {
+		t.Errorf("moving the named %s to ready must unstick %s", depDone, one)
 	}
 }
 

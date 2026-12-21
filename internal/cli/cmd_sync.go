@@ -474,7 +474,7 @@ func pushStderr(err error) string {
 
 // incomingLine renders what the pull brought in as one line, grouped by kind:
 // "incoming: 2 created (t-a, t-b), 1 moved (t-c ready→in-progress)". At most
-// three ids are named per kind (+N more, capNames) so a
+// three ids are named per kind (+N more, app.CapNames) so a
 // CI-heavy pull stays one legible line; the counts are exact and the full list
 // is the JSON `incoming` key. The group order is app.IncomingKindList(), the
 // classifier's own vocabulary, so a kind it learns cannot go unrendered here.
@@ -494,7 +494,7 @@ func incomingLine(changes []app.IncomingChange) string {
 		if len(group) == 0 {
 			continue
 		}
-		n, more := capNames(len(group))
+		n, more := app.CapNames(len(group))
 		ids := make([]string, n)
 		for i, c := range group[:n] {
 			ids[i] = c.ID
@@ -537,13 +537,13 @@ func claimLostLine(c app.ClaimMerge, now time.Time) string {
 
 // mergedLine renders the shards the pull merged field-wise as one line:
 // "merged: 1 shard(s) both sides had written (.furrow/tasks/t-x.json)".
-// At most three paths are named (capNames), the count is exact and the full
+// At most three paths are named (app.CapNames), the count is exact and the full
 // list is the JSON `merged_shards` key. Nothing merged -> "" (quiet).
 func mergedLine(paths []string) string {
 	if len(paths) == 0 {
 		return ""
 	}
-	n, more := capNames(len(paths))
+	n, more := app.CapNames(len(paths))
 	return fmt.Sprintf("merged: %d shard(s) both sides had written (%s%s)",
 		len(paths), strings.Join(paths[:n], ", "), more)
 }
