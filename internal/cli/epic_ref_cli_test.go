@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -144,6 +145,61 @@ func TestNoteAndEditAnswerAnAmbiguousEpicRefAsShowDoes(t *testing.T) {
 	}
 	if fe, _ := runErr(t, "note", "t-nope0", "x"); fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound {
 		t.Errorf("note t-nope0 = %+v; want not-found exit 1", fe)
+	}
+}
+
+// A task id the board does not hold resolved to the one epic whose TITLE quotes
+// it, at exit 0: `show` printed that epic, `note` wrote into its body and `edit
+// --body` replaced it. The id is not on the board when the task is archived, or
+// when it is typed in another case. It is a task's miss, and every ref that
+// names the epic still reaches it.
+func TestATaskIDNeverNamesTheEpicWhoseTitleQuotesIt(t *testing.T) {
+	initStore(t)
+	task := addTask(t, "the first cut")
+	box := addEpicWithAnchor(t, "what "+task+" left behind", "")
+	before := mustRun(t, "--json", "show", box)
+
+	refuse := func(ref string) {
+		t.Helper()
+		for _, args := range [][]string{
+			{"note", ref, "x"},
+			{"note", ref, "x", "--prepend"},
+			{"edit", ref, "--body", "replaced"},
+			{"edit", ref},
+			{"show", ref, "--archived"},
+			{"show", ref},
+		} {
+			fe, _ := runErr(t, args...)
+			if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound {
+				t.Errorf("%q = %+v; want not-found exit 1", args, fe)
+			}
+		}
+		if after := mustRun(t, "--json", "show", box); after != before {
+			t.Fatalf("a command on %s changed the epic:\n%s\nwant\n%s", ref, after, before)
+		}
+	}
+	refuse(strings.ToUpper(task))
+
+	mustRun(t, "done", task)
+	mustRun(t, "archive", task, "--yes")
+	refuse(strings.ToUpper(task))
+	for _, args := range [][]string{{"show", task}, {"note", task, "x"}, {"edit", task, "--body", "replaced"}} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Kind != core.KindNotFound || !strings.Contains(fe.Msg, "is archived") {
+			t.Errorf("%q = %+v; want not-found saying the task is archived", args, fe)
+		}
+	}
+	if after := mustRun(t, "--json", "show", box); after != before {
+		t.Fatalf("a command on %s changed the epic:\n%s\nwant\n%s", task, after, before)
+	}
+
+	// The epic's own refs, a title phrase that holds the task id among them.
+	for i, ref := range []string{box, strings.ToUpper(box), box[:len(box)-1], "left behind", "what " + task} {
+		note := "progress " + strconv.Itoa(i)
+		mustRun(t, "note", ref, note)
+		if out := mustRun(t, "show", ref); !strings.Contains(out, box) || !strings.Contains(out, note) {
+			t.Errorf("show %q after a note there = %s; want %s with %q", ref, out, box, note)
+		}
 	}
 }
 

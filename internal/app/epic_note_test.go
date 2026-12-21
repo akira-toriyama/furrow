@@ -218,6 +218,91 @@ func TestRefTargetsEpicIgnoresOverlappingPrefixes(t *testing.T) {
 	}
 }
 
+// Which refs the titles are read for. A ref shaped like a task id is an id, not a
+// title word, whatever its letter case and however many epics quote it; the shape
+// is the board's own [ids].prefix, and the id steps still come first.
+func TestATaskIDShapeIsNotReadAgainstEpicTitles(t *testing.T) {
+	type want struct {
+		epic string // the epic ShowBatch returns, "" for a miss
+		kind string // the kind of EpicRefMiss, "" for none
+	}
+	for _, board := range []struct {
+		name, cfg string
+		epics     map[string]string
+		refs      map[string]want
+	}{
+		{
+			name:  "default prefixes",
+			epics: map[string]string{"e-aaaa": "what t-73qa left", "e-bbbb": "t-dup0 one", "e-cccc": "t-dup0 two, a T-shirt", "e-dddd": "after e-gone"},
+			refs: map[string]want{
+				"t-73qa":      {},
+				"T-73QA":      {},
+				"t-73":        {}, // part of an id is shaped like one
+				"t-dup0":      {}, // several titles quote it
+				"T-shirt":     {}, // a title word can have the shape too
+				"a T-shirt":   {epic: "e-cccc"},
+				"t-73qa left": {epic: "e-aaaa"},
+				"73qa":        {epic: "e-aaaa"},
+				"t-":          {kind: core.KindEpicAmbiguous},
+				"e-gone":      {epic: "e-dddd"}, // an epic id's shape is still read against the titles
+				"e-none":      {kind: core.KindEpicNotFound},
+			},
+		},
+		{
+			name:  "an upper-case prefix",
+			cfg:   "[ids]\nprefix = \"F-\"\n",
+			epics: map[string]string{"e-aaaa": "what F-007 left", "e-bbbb": "after t-73qa"},
+			refs:  map[string]want{"F-007": {}, "f-007": {}, "t-73qa": {epic: "e-bbbb"}},
+		},
+		{
+			name:  "epic prefix extends the task prefix",
+			cfg:   "[ids]\nprefix = \"t-\"\nepic_prefix = \"t-e\"\n",
+			epics: map[string]string{"t-e3cn3": "what t-e9999 left"},
+			refs: map[string]want{
+				"t-e3cn3": {epic: "t-e3cn3"},
+				"t-e3c":   {epic: "t-e3cn3"},
+				"T-E3CN3": {epic: "t-e3cn3"},
+				"t-e9999": {},
+				"t-e8888": {kind: core.KindEpicNotFound},
+			},
+		},
+	} {
+		t.Run(board.name, func(t *testing.T) {
+			a := appWithConfig(t, board.cfg)
+			for id, title := range board.epics {
+				saveEpics(t, a, core.Epic{ID: id, Title: title})
+			}
+			for ref, w := range board.refs {
+				entries, missing, err := a.ShowBatch([]string{ref}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				if len(entries) == 1 && entries[0].Epic != nil {
+					got = entries[0].Epic.Epic.ID
+				}
+				if got != w.epic || (len(missing) == 1) != (w.epic == "") {
+					t.Errorf("ShowBatch(%q) = %q, missing %v; want %q", ref, got, missing, w.epic)
+				}
+				miss, err := a.EpicRefMiss(ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				kind := ""
+				if miss != nil {
+					kind = miss.Kind
+				}
+				if kind != w.kind {
+					t.Errorf("EpicRefMiss(%q) = %v; want kind %q", ref, miss, w.kind)
+				}
+				if toEpic, err := a.RefTargetsEpic(ref); err != nil || toEpic != (w.epic != "" || w.kind != "") {
+					t.Errorf("RefTargetsEpic(%q) = %v, %v; want the side `show` reads it on", ref, toEpic, err)
+				}
+			}
+		})
+	}
+}
+
 // appWithConfig builds an App on a memstore whose id prefixes come from an
 // inline config.toml — the only way to exercise a non-default [ids] block,
 // since Config compiles its patterns at load time.

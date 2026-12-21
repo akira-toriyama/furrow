@@ -1164,14 +1164,15 @@ func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epi
 //
 // So: a ref that names a real task is a task, always; else a ref the epic store
 // RESOLVES (exact id → unique id prefix → unique title substring, the contract
-// every other epic reference follows) is that epic; else the epic resolver's
-// verdict decides (routeRef) — and only to pick whose ERROR the caller gets (a
-// ref several epics match, or an unknown `e-` id, deserves the epic resolver's
-// exit 2 + candidates, an unknown task id the task path's exit 1), never where
-// a write lands. It therefore returns an error only when the store cannot be
-// read: an unresolvable ref is a routing answer, not a failure, which is what
-// keeps the write paths' own validation order intact (an empty note is still
-// exit 2 before any lookup).
+// every other epic reference follows, less the titles for a ref shaped like a
+// task id: epicNamedIn) is that epic; else the epic resolver's verdict decides
+// (routeRef) — and only to pick whose ERROR the caller gets (a ref several epics
+// match, or an unknown `e-` id, deserves the epic resolver's exit 2 +
+// candidates, an unknown task id the task path's exit 1), never where a write
+// lands. It therefore returns an error only when the store cannot be read: an
+// unresolvable ref is a routing answer, not a failure, which is what keeps the
+// write paths' own validation order intact (an empty note is still exit 2
+// before any lookup).
 func (a *App) RefTargetsEpic(ref string) (bool, error) {
 	epic, miss, err := a.routeRef(ref)
 	return epic || miss != nil, err
@@ -1207,14 +1208,52 @@ func (a *App) routeRef(ref string) (epic bool, miss *core.Error, err error) {
 	if err != nil {
 		return false, nil, err
 	}
-	_, rerr := a.resolveEpicIn(ref, epics)
-	if rerr == nil {
-		return true, nil, nil
+	id, miss := a.epicNamedIn(ref, epics)
+	return id != "", miss, nil
+}
+
+// epicNamedIn is the epic side of a ref that may name either entity and names no
+// task on the board: the id of the epic it resolves to, or the resolver's error
+// when it reads as an epic (routeRef's miss), or neither.
+//
+// A ref shaped like a task id is not matched against the titles. A title may
+// quote a task's id, and when the board holds no such task (it is archived, or
+// the id is typed in another case) the ref resolved to the epic quoting it:
+// `edit --body` replaced that epic's body at exit 0. It reads as neither, so the
+// caller gets the task's miss. ResolveEpic still matches it, since a `-e` names
+// nothing but an epic; the write that follows a routing resolves through it, so
+// what is returned here is always ResolveEpic's own answer or neither.
+func (a *App) epicNamedIn(ref string, epics []core.Epic) (id string, miss *core.Error) {
+	id, err := a.resolveEpicIn(ref, epics)
+	miss = core.AsError(err)
+	matched := err == nil || miss.Kind == core.KindEpicAmbiguous
+	switch {
+	case matched && a.isTaskIDShape(ref) && !startsAnEpicID(ref, epics):
+		return "", nil // only titles matched
+	case matched || a.isEpicIDShape(ref):
+		return id, miss
 	}
-	if ce := core.AsError(rerr); ce != nil && (ce.Kind == core.KindEpicAmbiguous || a.isEpicIDShape(ref)) {
-		return false, ce, nil
+	return "", nil
+}
+
+// startsAnEpicID reports whether an epic id begins with ref, in any letter case:
+// what resolveEpicIn's id steps match, the whole id included.
+func startsAnEpicID(ref string, epics []core.Epic) bool {
+	ref = strings.ToLower(ref)
+	for i := range epics {
+		if strings.HasPrefix(strings.ToLower(epics[i].ID), ref) {
+			return true
+		}
 	}
-	return false, nil, nil
+	return false
+}
+
+// isTaskIDShape reports whether ref LOOKS like a task id ([ids].prefix +
+// base32) in any letter case. Like isEpicIDShape it never picks where a write
+// lands: it only withholds an epic that a title alone matched.
+func (a *App) isTaskIDShape(ref string) bool {
+	suffix, ok := strings.CutPrefix(strings.ToLower(ref), strings.ToLower(a.Cfg.IDPrefix))
+	return ok && a.Cfg.IDPattern().MatchString(a.Cfg.IDPrefix+suffix)
 }
 
 // isEpicIDShape reports whether ref LOOKS like an epic id ([ids].epic_prefix +

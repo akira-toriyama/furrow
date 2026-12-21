@@ -572,9 +572,11 @@ func newNoteCmd() *cobra.Command {
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
 			"prefix: a ref naming a real task is always the task, else a ref the epic\n" +
 			"store resolves (exact id, unique id prefix, unique title substring, in any\n" +
-			"letter case — every other epic reference's contract) is that epic. A ref that\n" +
-			"resolves to neither fails on the side its prefix suggests: an unknown `e-` id\n" +
-			"is exit 2 with candidates, an unknown task id exit 1.",
+			"letter case — every other epic reference's contract) is that epic. One\n" +
+			"exception: a ref shaped like a task id is not matched against the titles, so\n" +
+			"the id of an archived task never names an epic whose title quotes it. A ref\n" +
+			"that resolves to neither fails on the side its prefix suggests: an unknown\n" +
+			"`e-` id is exit 2 with candidates, an unknown task id exit 1.",
 		Example: "  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
 			"  furrow note e-k3m9p \"方針: v7 の pinned に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +

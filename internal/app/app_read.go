@@ -166,8 +166,8 @@ type ShowEntry struct {
 // behind `furrow show <id>` taking an epic id (Show calls it with the one ref
 // the command takes). MEMBERSHIP routes each ref, the same
 // rule RefTargetsEpic states: a ref naming a real task is that task, else a ref
-// the epic store resolves is that epic, else it is missing. Duplicates collapse
-// to their first occurrence, as in GetBatch.
+// the epic store resolves (epicNamedIn) is that epic, else it is missing.
+// Duplicates collapse to their first occurrence, as in GetBatch.
 //
 // A miss stays a MISS here rather than becoming the epic resolver's exit 2: a
 // batch's partial failure is data, and a resolution error would throw away the
@@ -265,8 +265,8 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 		if _, err := loadEpicsOnce(); err != nil {
 			return nil, nil, err
 		}
-		id, rerr := a.resolveEpicIn(ref, epics)
-		if rerr != nil {
+		id, _ := a.epicNamedIn(ref, epics)
+		if id == "" {
 			// The store READ succeeded above, so this can only be "no such epic"
 			// (or an ambiguous ref, which for a batch read is equally a miss).
 			missing = append(missing, ref)
