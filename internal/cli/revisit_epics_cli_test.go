@@ -23,7 +23,7 @@ type revisitBoxRow struct {
 func TestCLIRevisitBoxesListsFlaggedEpics(t *testing.T) {
 	initStore(t)
 	stuck := addEpic(t, "an epic with nothing actionable", "-r", "o/r")
-	addTask(t, "parked member", "--lane", "backlog", "-e", stuck, "-r", "o/r")
+	held := addTask(t, "parked member", "--lane", "backlog", "-e", stuck, "-r", "o/r")
 	mustRun(t, "epic", "activate", stuck)
 	quiet := addEpic(t, "an epic that is fine", "-r", "o/q")
 	addTask(t, "ready member", "--lane", "ready", "-e", quiet, "-r", "o/q")
@@ -45,13 +45,18 @@ func TestCLIRevisitBoxesListsFlaggedEpics(t *testing.T) {
 	if len(rows[0].Revisit) != 1 || rows[0].Revisit[0].Code != core.RevisitEpicStuck {
 		t.Errorf("want one epic-stuck reason, got %+v", rows[0].Revisit)
 	}
+	// The member to move is in the detail, so this one read, in either form,
+	// says which id unsticks the epic.
+	if d := rows[0].Revisit[0].Detail; !strings.HasSuffix(d, " — only the lane holds "+held) {
+		t.Errorf("the detail should name %s, got %q", held, d)
+	}
 
 	hout, hcode := run(t, "revisit", "--epics")
 	if hcode != 0 {
 		t.Fatalf("revisit --epics exit = %d:\n%s", hcode, hout)
 	}
-	if !strings.Contains(hout, stuck) || !strings.Contains(hout, "← "+core.RevisitEpicStuck+": ") {
-		t.Errorf("the human row should name the epic and end with its signal:\n%s", hout)
+	if !strings.Contains(hout, stuck) || !strings.Contains(hout, "← "+core.RevisitEpicStuck+": "+rows[0].Revisit[0].Detail+"\n") {
+		t.Errorf("the human row should name the epic and end with its signal's code and detail:\n%s", hout)
 	}
 	if strings.Contains(hout, quiet) || strings.Contains(hout, parked) {
 		t.Errorf("an epic with no signal must not be listed:\n%s", hout)

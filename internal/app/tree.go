@@ -227,6 +227,10 @@ type epicStats struct {
 	Done       int // members in the done lane
 	Open       int // members in a non-terminal lane
 	Actionable int // open members `furrow next` would hand out
+	// laneHeld is the open members whose every dep is done and whose lane is
+	// not a next lane: moving the lane is all it takes to make one actionable.
+	// Ids, in canonical order.
+	laneHeld []string
 	// wait is the earliest future due among members parked in a due-tracked
 	// terminal lane, before the "no open work" rule is applied; waiting()
 	// applies it.
@@ -324,8 +328,11 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 		}
 		if !a.Cfg.IsTerminal(t.Lane) {
 			s.Open++
-			if a.actionable(idx, t, doneIDs) {
+			switch {
+			case a.actionable(idx, t, doneIDs):
 				s.Actionable++
+			case idx.Actionable(t, a.Cfg.Terminal, doneIDs):
+				s.laneHeld = append(s.laneHeld, t.ID)
 			}
 		} else if !skip[t.Lane] && t.Due != nil && t.Due.After(now) {
 			if s.wait == nil || t.Due.Before(s.wait.Until) || (t.Due.Equal(s.wait.Until) && t.ID < s.wait.Task) {

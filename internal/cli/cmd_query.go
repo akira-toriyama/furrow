@@ -714,10 +714,14 @@ func newRevisitCmd() *cobra.Command {
 			"for the close. epic-stuck: an epic `next` reads (open, and active or pinned)\n" +
 			"holds unfinished members and hands out none — open members with none\n" +
 			"actionable, or no open member while some sit parked outside the done lane.\n" +
-			"It is the `stuck` flag epic ls / epic show / ls --tree / brief print. An epic\n" +
-			"that is neither stays quiet: one waiting its turn (open, not active, not\n" +
-			"pinned) is supposed to hold unstarted work, and for the same reason its\n" +
-			"open members are left out of the stale count `sync` and `brief` report\n" +
+			"It is the `stuck` flag epic ls / epic show / ls --tree / brief print. With\n" +
+			"open members, epic-stuck's detail names the first three whose every dep is\n" +
+			"done and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
+			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
+			"every open member waits on a dep. An epic that is neither all-done nor stuck\n" +
+			"stays quiet: one waiting its turn (open, not active, not pinned) is supposed\n" +
+			"to hold unstarted work, and for the same reason its open members are left\n" +
+			"out of the stale count `sync` and `brief` report\n" +
 			"(their line says how many it left out — `N more in epics waiting their\n" +
 			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
