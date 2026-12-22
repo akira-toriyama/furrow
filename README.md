@@ -382,7 +382,7 @@ furrow alone writes `meta.json`, `tasks/` and `epics/`. Two people adding tasks 
 
 | File | Holds | Every key explained in |
 |---|---|---|
-| `.furrow/config.toml` | the board's rules: lanes, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes |
+| `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes |
 | `~/.config/furrow/config.toml` | this machine's central boards | [`config.global.toml`](config.global.toml), the file `furrow config init` writes |
 
 A bad key or value never stops a command: it falls back to the default, and `furrow lint` reports it. `furrow config set` is strict instead, and refuses a key or a value that a read would drop.

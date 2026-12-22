@@ -14,7 +14,7 @@ import (
 // enforces that, and this test is what tells you it is about to.
 func TestTopLevelKeysFrozen(t *testing.T) {
 	want := []string{
-		"lanes", "priority", "ids", "archive", "next",
+		"lanes", "epic", "priority", "ids", "archive", "next",
 		"revisit", "lint", "due", "mode", "default_repo",
 	}
 	got := TopLevelKeys()

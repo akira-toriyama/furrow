@@ -26,6 +26,16 @@ func newBoardCmd() *cobra.Command {
 			"introspection call for \"what lanes exist and what scope is active\" — so a\n" +
 			"typo'd `--lane`/`move` need not be provoked to learn the lanes. --json emits the\n" +
 			"object; --ndjson emits it as one compact line.\n\n" +
+			"The lanes of EPICS are a second vocabulary, [epic.lanes] in config.toml. Each\n" +
+			"board picks the names, so read an epic lane by its ROLE here, never by its name:\n" +
+			"  epic_lanes          every epic lane, in listing order\n" +
+			"  epic_default_lane   where a new epic goes\n" +
+			"  epic_active_lane    the epics being worked\n" +
+			"  epic_standing_lane  the permanent epics (\"\" = the board has no such lane)\n" +
+			"  epic_done_lane      where a finished epic goes\n" +
+			"  epic_closed_lanes   every closed lane, epic_done_lane included\n" +
+			"A lane with none of these roles is open, and nothing more. When [epic.lanes]\n" +
+			"has a mistake these are the defaults, and `furrow lint` names the key at fault.\n\n" +
 			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
 			"provoking an error:\n" +
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
@@ -172,6 +182,16 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "done:     %s\n", b.DoneLane)
 	fmt.Fprintf(out, "terminal: %s\n", strings.Join(b.Terminal, ", "))
 	fmt.Fprintf(out, "epic id:  %s\n", b.EpicIDPrefix)
+	standing := b.EpicStandingLane
+	if standing == "" {
+		standing = "(none)"
+	}
+	fmt.Fprintf(out, "epic lanes:    %s\n", strings.Join(b.EpicLanes, ", "))
+	fmt.Fprintf(out, "epic default:  %s\n", b.EpicDefaultLane)
+	fmt.Fprintf(out, "epic active:   %s\n", b.EpicActiveLane)
+	fmt.Fprintf(out, "epic standing: %s\n", standing)
+	fmt.Fprintf(out, "epic done:     %s\n", b.EpicDoneLane)
+	fmt.Fprintf(out, "epic closed:   %s\n", strings.Join(b.EpicClosedLanes, ", "))
 	fmt.Fprintf(out, "schema:   %s\n", schemaLine(b))
 	if line := boardGitLine(b.Git); line != "" {
 		fmt.Fprintf(out, "git:      %s\n", line)

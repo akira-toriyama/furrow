@@ -1,7 +1,6 @@
 package config
 
 import (
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -11,46 +10,30 @@ import (
 // the board-config parser reads MUST appear in the template `furrow init`
 // scaffolds (live or commented) — an agent reads --help and the file it was
 // handed, not the README, so a key absent from the template may as well not
-// exist. Derived by reflection from the raw decode struct (the same source as
-// TopLevelKeys), so a key added to the parser fails here until the template
-// names it.
+// exist. BoardKeys is reflection over the raw decode struct, so a key added to
+// the parser fails here until the template names it.
+//
+// A key is looked for inside ITS table's block: `order`, `default` and `done`
+// are keys of two tables, and the ones under [lanes] must not cover for
+// [epic.lanes].
 func TestTemplateCoversEveryShippedKey(t *testing.T) {
-	rt := reflect.TypeOf(raw{})
-	for i := 0; i < rt.NumField(); i++ {
-		f := rt.Field(i)
-		tag := tomlTag(f)
-		if tag == "" {
+	for _, k := range BoardKeys() {
+		// A dynamic table's key names are the operator's, so what the template
+		// must show is the header.
+		if k.Dynamic {
+			if !headerAppears(Template, k.Section) {
+				t.Errorf("template is missing sub-table [%s] (live or commented)", k.Section)
+			}
 			continue
 		}
-		switch f.Type.Kind() {
-		case reflect.Struct: // a [section] with leaf keys
-			section := "[" + tag + "]"
-			if !strings.Contains(Template, section) {
-				t.Errorf("template is missing section %s", section)
-				continue
-			}
-			for j := 0; j < f.Type.NumField(); j++ {
-				sf := f.Type.Field(j)
-				leaf := tomlTag(sf)
-				if leaf == "" {
-					continue
-				}
-				// A map leaf is a dynamic SUB-table ([lint.severity]): free-form
-				// keys, so what the template must show is the header.
-				if sf.Type.Kind() == reflect.Map {
-					if !headerAppears(Template, tag+"."+leaf) {
-						t.Errorf("template is missing sub-table [%s.%s] (live or commented)", tag, leaf)
-					}
-					continue
-				}
-				if !keyAppears(Template, leaf) {
-					t.Errorf("template is missing key %q of section %s (live or commented)", leaf, section)
-				}
-			}
-		default: // a bare top-level key
-			if !keyAppears(Template, tag) {
-				t.Errorf("template is missing top-level key %q (live or commented)", tag)
-			}
+		lines := strings.Split(Template, "\n")
+		start, end, ok := sectionSpan(lines, k.Section)
+		if !ok {
+			t.Errorf("template is missing section [%s]", k.Section)
+			continue
+		}
+		if !keyAppears(strings.Join(lines[start+1:end], "\n"), k.Name) {
+			t.Errorf("template is missing key %q (live or commented, in its own table)", k.dotted())
 		}
 	}
 }
@@ -68,15 +51,4 @@ func keyAppears(template, key string) bool {
 func headerAppears(template, dotted string) bool {
 	re := regexp.MustCompile(`(?m)^(# )?\[` + regexp.QuoteMeta(dotted) + `\]`)
 	return re.MatchString(template)
-}
-
-func tomlTag(f reflect.StructField) string {
-	tag := f.Tag.Get("toml")
-	if idx := strings.IndexByte(tag, ','); idx >= 0 {
-		tag = tag[:idx]
-	}
-	if tag == "-" {
-		return ""
-	}
-	return tag
 }

@@ -37,9 +37,10 @@ const (
 	KindStringSlice
 )
 
-// Key is one settable config key: Section "" means a top-level key; Dynamic
-// marks a table whose key names are operator-chosen ([lint.severity]), where
-// Name is the table itself.
+// Key is one settable config key: Section "" means a top-level key, and a table
+// inside a section is its dotted header ("epic.lanes"); Dynamic marks a table
+// whose key names are operator-chosen ([lint.severity]), where Name is the
+// table itself.
 type Key struct {
 	Section string
 	Name    string
@@ -69,7 +70,12 @@ func BoardKeys() []Key { return structKeys(reflect.TypeOf(raw{})) }
 // user-level config, derived from its raw decode struct the same way.
 func UserEntryKeys() []Key { return structKeys(reflect.TypeOf(rawBoard{})) }
 
-func structKeys(t reflect.Type) []Key {
+func structKeys(t reflect.Type) []Key { return tableKeys(t, "") }
+
+// tableKeys lists the keys of the table that t decodes, in declaration order,
+// a table inside it in its place. table is t's own dotted header ("" for the
+// document), the literal block SetInSection looks for.
+func tableKeys(t reflect.Type, table string) []Key {
 	var keys []Key
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
@@ -78,29 +84,22 @@ func structKeys(t reflect.Type) []Key {
 			continue
 		}
 		ft := f.Type
-		if ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct {
-			continue // an array of tables ([[board]]) is edited per entry
+		dotted := tag
+		if table != "" {
+			dotted = table + "." + tag
 		}
-		if ft.Kind() == reflect.Struct {
-			for j := 0; j < ft.NumField(); j++ {
-				sf := ft.Field(j)
-				stag, ok := tomlName(sf)
-				if !ok {
-					continue
-				}
-				// A map INSIDE a section is a dynamic SUB-table ([lint.severity]):
-				// its Section is the dotted table header, so SetInSection edits the
-				// literal `[section.subtable]` block and ResolveKey's prefix match
-				// peels the operator-chosen key off the end.
-				if sf.Type.Kind() == reflect.Map {
-					keys = append(keys, Key{Section: tag + "." + stag, Name: tag + "." + stag, Kind: KindString, Dynamic: true})
-					continue
-				}
-				keys = append(keys, Key{Section: tag, Name: stag, Kind: kindOf(sf.Type)})
-			}
-			continue
+		switch {
+		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct:
+			// an array of tables ([[board]]) is edited per entry
+		case ft.Kind() == reflect.Struct:
+			keys = append(keys, tableKeys(ft, dotted)...)
+		case ft.Kind() == reflect.Map:
+			// A dynamic table ([lint.severity]): ResolveKey's prefix match
+			// peels the operator-chosen key off the end.
+			keys = append(keys, Key{Section: dotted, Name: dotted, Kind: KindString, Dynamic: true})
+		default:
+			keys = append(keys, Key{Section: table, Name: tag, Kind: kindOf(ft)})
 		}
-		keys = append(keys, Key{Name: tag, Kind: kindOf(ft)})
 	}
 	return keys
 }

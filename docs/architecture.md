@@ -512,12 +512,12 @@ every command; **the one writer is `furrow config set`** (a surgical,
 git-config-style edit; `furrow init` writes the template once), landed with the
 store's tmp+rename. The policy is **clamp-don't-reject**: unknown keys are
 ignored, out-of-range values fall back with a warning `furrow lint` surfaces, a
-missing file is the defaults; only malformed TOML is an error — a table
-defined twice included, since blanking the header would hand its keys to the
-table above.
+missing file is the defaults; only malformed TOML is an error, a table
+defined twice included. One mistake in `[epic.lanes]` drops the whole table
+(`config.resolveEpicLanes` says why).
 
 Sections and their defaults:
-`[lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
+`[lanes]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
 `[due]`, `[revisit]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), the exact file `furrow init` writes and

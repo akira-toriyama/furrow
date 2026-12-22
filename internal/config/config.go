@@ -30,6 +30,10 @@ type raw struct {
 		Done     string   `toml:"done"`
 		Terminal []string `toml:"terminal"`
 	} `toml:"lanes"`
+	// Epic holds one table of its own, [epic.lanes], and no key of its own.
+	Epic struct {
+		Lanes rawEpicLanes `toml:"lanes"`
+	} `toml:"epic"`
 	Priority struct {
 		Step    *int `toml:"step"`
 		Default *int `toml:"default"`
@@ -115,11 +119,11 @@ func Load(path string) (*Config, []string, error) {
 // set`, which must know what a document WOULD mean before writing it.
 func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	var r raw
-	unknown, err := decodeSalvaging(data, &r, path)
+	unknown, mistyped, err := decodeSalvaging(data, &r, path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("config.toml: %w", err)
 	}
-	c, warn, err := fromRaw(r)
+	c, warn, err := fromRaw(r, mistyped)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,7 +136,10 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 // — exit 2, relaying go-toml's struct-tag prose, while the user-level loader
 // salvaged the same class of damage. A wrong-typed KEY now falls back to its
 // default with a warning naming file:line and the dotted key (symmetric with
-// the unknown-key path), and everything else keeps its written value.
+// the unknown-key path), and everything else keeps its written value. The dotted
+// keys that fell back come back beside the warnings: to the decoded struct they
+// are unset, and a table where unset is an answer has to tell the two apart
+// (resolveEpicLanes).
 //
 // Mechanics: on a type error, blank out exactly the offending LINE (keeping the
 // newline, so every later warning still carries the ORIGINAL line number) and
@@ -140,7 +147,7 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 // error without a position, or one inside a multi-line value whose blanked
 // first line breaks the TOML syntax — falls back to the original hard error:
 // salvage must never guess. Malformed TOML stays fatal as before.
-func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
+func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, err error) {
 	work := append([]byte(nil), data...)
 	var typeWarn []string
 	// first is the error the ORIGINAL document raised: every bail-out below
@@ -156,20 +163,20 @@ func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
 		reflect.ValueOf(v).Elem().SetZero()
 		unknown, err := decodeStrict(work, v, path)
 		if err == nil {
-			return append(typeWarn, unknown...), nil
+			return append(typeWarn, unknown...), mistyped, nil
 		}
 		if first == nil {
 			first = err
 		}
 		var de *toml.DecodeError
 		if !errors.As(err, &de) {
-			return nil, first // malformed TOML, not a value of the wrong type
+			return nil, nil, first // malformed TOML, not a value of the wrong type
 		}
 		row, _ := de.Position()
 		key := strings.Join(de.Key(), ".")
 		lines := bytes.Split(work, []byte("\n"))
 		if key == "" || row < 1 || row > len(lines) {
-			return nil, first // cannot isolate the damage — fail honestly
+			return nil, nil, first // cannot isolate the damage — fail honestly
 		}
 		blanked := append([]byte(nil), lines[row-1]...)
 		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
@@ -177,7 +184,7 @@ func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
 			// Blanking it would not drop the table: its keys would fall into
 			// whatever table stands above and be read as that table's (t-ge22).
 			// A document that says a table twice is malformed, and stays fatal.
-			return nil, fmt.Errorf("%s:%d: %w — a table defined twice cannot be salvaged; merge the two %s sections", path, row, err, strings.TrimSpace(string(blanked)))
+			return nil, nil, fmt.Errorf("%s:%d: %w — a table defined twice cannot be salvaged; merge the two %s sections", path, row, err, strings.TrimSpace(string(blanked)))
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line
 		// array is the element's line, not the key's: blanking that one line
@@ -190,12 +197,17 @@ func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
 		}
 		next := bytes.Join(lines, []byte("\n"))
 		if bytes.Equal(next, work) {
-			return nil, first // no progress (already-blank line) — fail, don't loop
+			return nil, nil, first // no progress (already-blank line) — fail, don't loop
 		}
 		work = next
-		typeWarn = append(typeWarn, fmt.Sprintf("%s:%d: key %q has the wrong type (%s); using the default", path, from+1, key, strings.TrimSpace(string(blanked))))
+		fallback := "using the default"
+		if isEpicLanesKey(key) {
+			fallback = epicLanesFallback
+		}
+		mistyped = append(mistyped, key)
+		typeWarn = append(typeWarn, fmt.Sprintf("%s:%d: key %q has the wrong type (%s); %s", path, from+1, key, strings.TrimSpace(string(blanked)), fallback))
 	}
-	return nil, fmt.Errorf("%s: too many wrong-typed values to salvage", path)
+	return nil, nil, fmt.Errorf("%s: too many wrong-typed values to salvage", path)
 }
 
 // valueSpan finds the line range [from, to] of the value whose decode failed
@@ -261,8 +273,9 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 }
 
 // fromRaw applies the clamp-don't-reject policy, collecting a warning for every
-// value it had to correct.
-func fromRaw(r raw) (*Config, []string, error) {
+// value it had to correct. mistyped are the keys decodeSalvaging blanked, whose
+// warnings it has already worded.
+func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	c := Default()
 	var warn []string
 
@@ -306,6 +319,11 @@ func fromRaw(r raw) (*Config, []string, error) {
 		}
 		c.Terminal = setOf(keep)
 	}
+
+	// [epic.lanes]: all or nothing, unlike every table around it.
+	epicLanes, epicWarn, broken := resolveEpicLanes(r.Epic.Lanes, slices.DeleteFunc(slices.Clone(mistyped), func(k string) bool { return !isEpicLanesKey(k) }))
+	c.EpicLanes, c.EpicLanesBroken = epicLanes, broken
+	warn = append(warn, epicWarn...)
 
 	// [due].ignore_lanes: the lanes where a due date raises no signal, kept to
 	// real lanes exactly like terminal. An EXPLICIT empty list is honored (it
