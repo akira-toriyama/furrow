@@ -81,7 +81,7 @@ store の port には決して直接触らない。TUI/GUI の front-end は rep
 アプリの書き込みが手の編集と 1 byte も違わないのは、この byte の作り方のおかげである。また、shard の未知の
 トップレベルのキーを取り置き、次の書き込みがそれを壊さずに書き戻せるようにするのは、この decoder である
 （**保持する ≠ 従う**: `lint` は `unknown-shard-key` を警告する）。規則が 2 つある。理由はコードの doc comment にあり、
-どちらも一度 release してから見つかった。1 つ目: 「このキーは既知か」の判定は `strings.EqualFold` で行う（json 自身の
+どちらも、破ったコードを一度 ship してから見つけた。1 つ目: 「このキーは既知か」の判定は `strings.EqualFold` で行う（json 自身の
 照合であって、小文字の集合ではない）。2 つ目: **`Task` に `MarshalJSON` メソッドを決して持たせない**（CLI の view が
 `Task` を embed しているので、昇格したメソッドが、並んだすべての field を黙って空にする）。
 
@@ -154,7 +154,7 @@ JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である�
   その 1 つである。[`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) は、README を除く文書ごとの分量の上限を
   見る。
   **閉じた語彙（コマンド、`[section]`、revisit の signal、`-q` の qualifier）に要素を足したら、
-  そのガードの claims の表が名指す文書の範囲にも列挙しなければならない。しなければ CI が失敗する。**
+  `check-docs-vocab.sh` の claims の表が名指す文書の範囲にも列挙しなければならない。しなければ CI が失敗する。**
 - README のコマンドの表は、`scripts/gen-command-table.sh` が**生成する**（手順はその header にある）: `internal/cli` の
   `Short`/flag を編集し、実行し直し、両方をコミットする — `commands:begin/end` の marker の間は、決して手で編集しない。
 - **1 item = 1 PR**（squash）。docs は同じ PR の中で更新する。

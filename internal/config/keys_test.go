@@ -10,7 +10,7 @@ import (
 // growing the config vocabulary should fail one test whose message names the
 // follow-through. When you add a section here, the docs that enumerate the
 // config vocabulary (README's annotated example, docs/architecture.md's table,
-// CLAUDE.md's Configuration note) must gain it too — scripts/check-docs-vocab.sh
+// CLAUDE.md's "設定" section) must gain it too — scripts/check-docs-vocab.sh
 // enforces that, and this test is what tells you it is about to.
 func TestTopLevelKeysFrozen(t *testing.T) {
 	want := []string{
