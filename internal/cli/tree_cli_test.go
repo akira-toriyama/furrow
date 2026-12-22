@@ -13,7 +13,6 @@ import (
 type groupJSON struct {
 	ID       *string `json:"id"`
 	Title    string  `json:"title"`
-	Active   bool    `json:"active"`
 	Progress *struct {
 		Done  int `json:"finished"`
 		Total int `json:"total"`

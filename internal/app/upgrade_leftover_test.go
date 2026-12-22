@@ -65,7 +65,9 @@ func wantSameStore(t *testing.T, what string, got, want map[string][]byte) {
 // The upgrade converts the shards such a board still holds in the older shape:
 // the preview lists the store and writes nothing, --yes converts those shards
 // alone, and the run after it is the clean no-op. The epics that held
-// `pinned: true` are counted; one that held false declared nothing.
+// `pinned: true` are counted; one that held false declared nothing. An epic a
+// merge left with a lane beside a v13 key keeps its lane, and one with no lane
+// gets it from its flags.
 func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	a := newFSApp(t)
 	mustAdd(t, a, "made after the upgrade", AddOpts{})
@@ -74,7 +76,7 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	never := mustEpic(t, a, "made on that clone too", EpicAddOpts{})
 	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
 	plantExtra(t, a.Dir, core.EpicPath(held), "budget", 1200)
-	plantExtra(t, a.Dir, core.EpicPath(never), "pinned", false)
+	plantV13Epic(t, a.Dir, core.EpicPath(never), false, true, false)
 	before := storeFiles(t, a.Dir)
 
 	rep, err := a.Upgrade(false)
@@ -87,6 +89,9 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	st := rep.Stores[0]
 	if st.From != core.SchemaVersion || st.To != core.SchemaVersion || st.Tasks != 0 || st.EpicsRewritten != 2 || st.Dropped.Pinned != 1 {
 		t.Errorf("store = %+v, want v%d -> v%d with the two epics, one of them pinned", st, core.SchemaVersion, core.SchemaVersion)
+	}
+	if want := []UpgradeLaneCount{{"standing", 1}}; !reflect.DeepEqual(st.EpicLanes, want) {
+		t.Errorf("epic lanes = %v, want %v: the one epic that had none", st.EpicLanes, want)
 	}
 	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
 
@@ -104,6 +109,9 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 		}
 		if got := e.ExtraKeys(); !slices.Equal(got, want) {
 			t.Errorf("%s after the upgrade still parks %v, want %v", id, got, want)
+		}
+		if lane := map[string]string{held: "someday", never: "standing"}[id]; e.Lane != lane {
+			t.Errorf("%s after the upgrade is in %q, want %q", id, e.Lane, lane)
 		}
 	}
 	after := storeFiles(t, a.Dir)

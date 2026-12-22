@@ -368,7 +368,7 @@ func TestTheOldTaskAnchorSpellingsAreRefused(t *testing.T) {
 // readers of eight derived the count from the preview; the help now states it.
 func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 	dir := v13Board(t)
-	// An archive store on the same layout, holding one of the five tasks.
+	// An archive store on the same layout, holding one of the six tasks.
 	arc := filepath.Join(dir, "archive")
 	for _, sub := range []string{"tasks", "bodies"} {
 		if err := os.MkdirAll(filepath.Join(arc, sub), 0o755); err != nil {
@@ -415,8 +415,8 @@ func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 		t.Fatalf("upgrade preview: want the board and its archive store, pending (%v):\n%s", err, out)
 	}
 	hot, archived := rep.Stores[0], rep.Stores[1]
-	if hot.Path != dir || hot.Tasks != shards("tasks") || hot.Tasks != 4 || hot.Epics != shards("epics") || hot.Epics != 2 {
-		t.Errorf("board store = %+v, want its 4 task shards and 2 epics", hot)
+	if hot.Path != dir || hot.Tasks != shards("tasks") || hot.Tasks != 5 || hot.Epics != shards("epics") || hot.Epics != 5 {
+		t.Errorf("board store = %+v, want its 5 task shards and 5 epics", hot)
 	}
 	if archived.Path != arc || archived.Tasks != shards("archive", "tasks") || archived.Tasks != 1 || archived.Epics != 0 {
 		t.Errorf("archive store = %+v, want its 1 task shard and no epic", archived)

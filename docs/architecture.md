@@ -384,6 +384,7 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
   with the active-epic scope (`App.NextScope`) and by who works a task
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
+- **An epic's state is its lane**, read by role (`core.EpicLanes`), never by name.
 - **Epic roll-ups are derived, never stored**, and computed for every epic in
   ONE pass over the full index (`epicMemberStats`) so a read filter cannot
   under-count an epic; `epic` is the GROUPING and `deps` the GATE (a DAG across

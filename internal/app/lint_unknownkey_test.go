@@ -161,7 +161,7 @@ func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 	if got := problemsWithCode(mustLint(t, a), "shard-outdated"); len(got) != 0 {
 		t.Fatalf("a board this furrow wrote must be clean, got %v", got)
 	}
-	plantExtra(t, a.Dir, core.EpicPath(epic), "pinned", false)
+	plantV13Epic(t, a.Dir, core.EpicPath(epic), false, false, false)
 	plantExtra(t, a.Dir, core.EpicPath(epic), "sprint", "s3")
 	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", true)
 
@@ -171,7 +171,7 @@ func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 		t.Errorf("shard-outdated = %v, want one on %s and one on %s", found, epic, archived)
 	}
 	for id, open := range map[string]string{
-		epic:     "epic shard epics/" + epic + ".json is in an older layout's shape (pinned)",
+		epic:     "epic shard epics/" + epic + ".json is in an older layout's shape (active, pinned, standing)",
 		archived: "epic shard archive/epics/" + archived + ".json is in an older layout's shape (pinned)",
 	} {
 		if p := found[id]; p.Severity != core.SevError || !strings.HasPrefix(p.Msg, open) || !strings.Contains(p.Msg, "`furrow upgrade --yes`") {

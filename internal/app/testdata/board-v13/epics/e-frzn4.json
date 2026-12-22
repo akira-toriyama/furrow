@@ -1,0 +1,18 @@
+{
+  "id": "e-frzn4",
+  "title": "a frozen epic closed with a done task",
+  "goal": "",
+  "active": false,
+  "labels": [],
+  "repos": [
+    "akira-toriyama/furrow"
+  ],
+  "meta": {},
+  "created": "2026-12-22T22:59:17Z",
+  "updated": "2026-12-22T22:59:18Z",
+  "closed": "2026-12-22T22:59:18Z",
+  "deps": [],
+  "standing": false,
+  "pinned": false,
+  "activated": "2026-12-22T22:59:18Z"
+}

@@ -80,7 +80,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 		After    struct {
 			ID      string `json:"id"`
 			Updated string `json:"updated"`
-			// An epic has no lane/priority: the epic envelope, not the task one.
+			// An epic has no priority: the epic envelope, not the task one.
 			Goal string `json:"goal"`
 		} `json:"after"`
 	}

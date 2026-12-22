@@ -21,8 +21,9 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 	return m
 }
 
-// brief lists epics under `active_epics`, where `active` is an epic's own bool,
-// and what has come due under `due_now`, where `due` is a task's date.
+// brief lists epics under `active_epics`, not under the bare `active` that is a
+// lane's name, and what has come due under `due_now`, where `due` is a task's
+// date.
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "focus", "-r", "me/r1")
@@ -36,11 +37,11 @@ func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 		}
 	}
 	var epics []struct {
-		ID     string `json:"id"`
-		Active *bool  `json:"active"`
+		ID   string `json:"id"`
+		Lane string `json:"lane"`
 	}
-	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Active == nil || !*epics[0].Active {
-		t.Errorf("active_epics = %s (%v), want [%s] with its own active: true", brief["active_epics"], err, box)
+	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Lane != "active" {
+		t.Errorf("active_epics = %s (%v), want [%s] in the active lane", brief["active_epics"], err, box)
 	}
 	var due struct {
 		Overdue []struct {

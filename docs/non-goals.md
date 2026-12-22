@@ -138,7 +138,8 @@ Entering the done lane is the only way a task stops being open, and it stamps th
 went away. There is no cancelled lane that closes, no resolution or close-reason
 field, no second glyph in `ls`, and an epic's `N/M` counts every done member:
 why a task closed is prose, written by `done --note "<why>"` in the same
-command and found by `search` or `-q`.
+command and found by `search` or `-q`. An epic is the exception: it has a goal to
+reach or drop, so `[epic.lanes]` takes any number of closed lanes.
 
 *Every close does the same three things — it settles the task for `next` and for
 whatever waits on it, ages it into `archive`, and lands in `stats`'s throughput
@@ -146,12 +147,11 @@ window — and a cancellation wants all three. The one bit a cancelled close wou
 add (achieved, or not) has no reader here: furrow keeps no velocity, burn-down
 or cycle-time figure for it to feed; `N/M` is how much of an epic is settled
 rather than how much was achieved, and the epic's own "all N members done" signal
-fires once every member is in the done lane, whatever each close meant; the epic itself is
-two-valued, since `epic done` stores no close-reason field either. The bit's one
+fires once every member is in the done lane, whatever each close meant. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
 — is one we found no documented answer to: Jira, Linear, GitHub Issues and
 Azure Boards all carry the bit, and none of their docs said what it does to a
-blocked dependent when this was written (GitHub's docs were re-read in 2026-12); Asana's task is a single `completed` boolean, as
+blocked dependent (GitHub's docs re-read in 2026-12); Asana's task is a single `completed` boolean, as
 this one is. Carrying it would cost a shard field, and with it a flag day for
 every pinned binary — or a `closed` stamp on a second lane, which an older
 binary (its config reader drops the key it does not know) would neither archive

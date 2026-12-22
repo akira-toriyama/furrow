@@ -488,7 +488,7 @@ func TestTidyUnknownKeysRefusesABoardWithV13ShapedShards(t *testing.T) {
 	_, archived := archivedBoard(t, a)
 	late := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
 	other := mustAdd(t, a, "carries a key from somewhere else", AddOpts{}).ID
-	plantExtra(t, a.Dir, core.EpicPath(late), "pinned", true)
+	plantV13Epic(t, a.Dir, core.EpicPath(late), true, false, true)
 	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", false)
 	plantExtra(t, a.Dir, core.TaskPath(other), "parent", "t-gone")
 	before := storeFiles(t, a.Dir)

@@ -223,14 +223,14 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 	var env struct {
 		OpenDeps []string `json:"open_deps"`
 		After    struct {
-			Active bool `json:"active"`
+			Lane string `json:"lane"`
 		} `json:"after"`
 	}
 	if err := json.Unmarshal([]byte(out), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, out)
 	}
-	if !env.After.Active {
-		t.Error("the epic must be active")
+	if env.After.Lane != "active" {
+		t.Errorf("the epic is in %q, want the active lane", env.After.Lane)
 	}
 	if len(env.OpenDeps) != 1 || env.OpenDeps[0] != moving {
 		t.Errorf("open_deps = %v, want [%s]", env.OpenDeps, moving)

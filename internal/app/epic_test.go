@@ -83,9 +83,10 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 	}
 }
 
-// `epic done` clears Active in the SAME write. Without that a closed epic keeps
-// its repos' slots forever and nothing can ever be opened after it — the board
-// wedges, and the only symptom is a confusing refusal on an unrelated command.
+// `epic done` takes the epic out of the active lane in the SAME write. Without
+// that a closed epic keeps its repos' slots forever and nothing can ever be
+// opened after it — the board wedges, and the only symptom is a confusing
+// refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	a := newApp()
 	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
@@ -97,7 +98,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if after.IsActive(a.EpicLanes()) {
-		t.Error("closing an epic must clear its active flag in the same write")
+		t.Error("closing an epic must take it out of the active lane in the same write")
 	}
 	if after.IsOpen(a.EpicLanes()) {
 		t.Error("closing an epic must stamp closed")

@@ -359,7 +359,7 @@ func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 			}
 		}
 	}
-	if out := mustRun(t, "--json", "epic", "show", box); !strings.Contains(out, `"active": false`) || !strings.Contains(out, `"closed": null`) {
+	if out := mustRun(t, "--json", "epic", "show", box); !strings.Contains(out, `"lane": "someday"`) || !strings.Contains(out, `"closed": null`) {
 		t.Errorf("a refused note switched the epic:\n%s", out)
 	}
 

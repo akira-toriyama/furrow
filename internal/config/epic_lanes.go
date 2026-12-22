@@ -48,6 +48,10 @@ const (
 // mistake costs the whole of it (see resolveEpicLanes).
 const epicLanesFallback = "the whole [epic.lanes] table falls back to its defaults"
 
+// IsEpicLanesWarning reports whether a Load warning is about [epic.lanes]: one
+// of the causes behind Config.EpicLanesBroken.
+func IsEpicLanesWarning(w string) bool { return strings.HasSuffix(w, epicLanesFallback) }
+
 func defaultEpicLanes() EpicLanes {
 	return EpicLanes{
 		Order:    []string{"active", "shortlist", "someday", "standing", "achieved", "dropped"},

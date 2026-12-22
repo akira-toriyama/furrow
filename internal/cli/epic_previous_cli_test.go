@@ -82,7 +82,7 @@ func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 		t.Errorf("done should suggest %s with the activate command:\n%s", ea, got)
 	}
 	st, _ := run(t, "--json", "epic", "show", ea)
-	if !strings.Contains(st, `"active": false`) {
+	if !strings.Contains(st, `"lane": "someday"`) {
 		t.Errorf("suggestion must never activate; epic show:\n%s", st)
 	}
 }

@@ -279,13 +279,13 @@ func TestCLIBriefBlockedBandNamesItsScope(t *testing.T) {
 func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 	initStore(t)
 	var box struct {
-		ID     string `json:"id"`
-		Active bool   `json:"active"`
+		ID   string `json:"id"`
+		Lane string `json:"lane"`
 	}
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn", "--repo", "o/r")), &box); err != nil {
 		t.Fatal(err)
 	}
-	if box.Active {
+	if box.Lane != "someday" {
 		t.Fatalf("this test needs an epic that is open and not active, got %+v", box)
 	}
 	addTask(t, "member of the waiting epic", "--lane", "ready", "-r", "o/r", "-e", box.ID)

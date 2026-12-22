@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -21,12 +22,20 @@ func (a *App) EpicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes
 //
 // The keys named are the ones the mistake involves, which need not be in the
 // file: a role left unset reads as its default, and that default can be the
-// lane another key closed.
+// lane another key closed. The message carries the causes themselves, in lint's
+// words, rather than sending the reader to lint: on a board that still needs
+// `furrow upgrade` lint is refused too, and answers "run `furrow upgrade`".
 func (a *App) epicLanesWritable(subject string) error {
 	if len(a.Cfg.EpicLanesBroken) == 0 {
 		return nil
 	}
+	var causes strings.Builder
+	for _, w := range a.Warnings {
+		if config.IsEpicLanesWarning(w) {
+			causes.WriteString("\n  " + w)
+		}
+	}
 	return core.Validationf(subject,
-		"[epic.lanes] in the board's config.toml has a mistake (it involves %s), so the epic lanes in force are furrow's defaults and not this board's — writing one into an epic would leave it in a lane the board does not have. Nothing was written: fix the table first (`furrow lint --code config-clamp` says what is wrong, `furrow config set` writes it)",
-		strings.Join(a.Cfg.EpicLanesBroken, ", "))
+		"[epic.lanes] in the board's config.toml has a mistake (it involves %s), so the epic lanes in force are furrow's defaults and not this board's — writing one into an epic would leave it in a lane the board does not have. Nothing was written: fix the table first (`furrow config set <key> <value>`)%s",
+		strings.Join(a.Cfg.EpicLanesBroken, ", "), causes.String())
 }
