@@ -10,7 +10,7 @@ func TestMarshalMetaCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "{\n  \"schema_version\": 13\n}\n"
+	want := "{\n  \"schema_version\": 14\n}\n"
 	if string(b) != want {
 		t.Errorf("MarshalMeta bytes = %q, want %q", b, want)
 	}
@@ -31,16 +31,16 @@ func TestUnmarshalMetaRejectsGarbage(t *testing.T) {
 	}
 }
 
-// SchemaVersion is 13: furrow v11's layout, the one bump of that major. Every
-// shard change v11 makes joins this version instead of taking a number of its
+// SchemaVersion is 14: furrow v12's layout, the one bump of that major. Every
+// shard change v12 makes joins this version instead of taking a number of its
 // own, so the const moves once on the integration branch and once for every
 // board (the history on the const says what each change was).
 //
 // The literal is deliberate (not `!= SchemaVersion`): this test's whole job is to
 // make a bump impossible to do by accident, so it has to fail when the const moves
 // and force the author to confirm the flag day.
-func TestSchemaVersionIsThirteen(t *testing.T) {
-	if SchemaVersion != 13 {
-		t.Errorf("SchemaVersion = %d, want 13 (furrow v11's layout)", SchemaVersion)
+func TestSchemaVersionIsFourteen(t *testing.T) {
+	if SchemaVersion != 14 {
+		t.Errorf("SchemaVersion = %d, want 14 (furrow v12's layout)", SchemaVersion)
 	}
 }

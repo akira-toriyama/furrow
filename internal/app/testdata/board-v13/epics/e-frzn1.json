@@ -17,10 +17,9 @@
   "created": "2026-07-01T09:00:00Z",
   "updated": "2026-07-13T04:15:00Z",
   "closed": null,
-  "body": "bodies/e-frzn1.md",
   "deps": [],
   "standing": false,
   "pinned": false,
-  "reviewed": "2026-07-20T06:30:00Z",
+  "activated": "2026-07-13T04:15:00Z",
   "budget": 1200
 }

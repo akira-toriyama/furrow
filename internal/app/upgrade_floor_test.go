@@ -58,7 +58,7 @@ func TestUpgradeRefusesABoardBelowTheFloor(t *testing.T) {
 }
 
 // A refusal is total. With the hot store at the floor and the archive below
-// it, raising the hot one alone would leave a v13 board over an archive no
+// it, raising the hot one alone would leave a v14 board over an archive no
 // furrow can write or upgrade — so pass 1 gates every store before pass 2
 // writes any, and the message says which store holds the board back.
 func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
@@ -122,12 +122,13 @@ func TestUpgradeStampsAFreshUnstampedStore(t *testing.T) {
 	}
 }
 
-// The v5 -> v6 conversion is gone with the floor, so the keys it consumed —
-// `type` and `parent`, retired in v6 — are ordinary unknown keys now: upgrade
-// carries them through untouched, lint names them, and `furrow tidy
-// --unknown-keys` is how a board drops them. The one thing upgrade must not do
-// is act on them (file the task under an epic, turn it into one).
-func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
+// A conversion goes when the floor rises past it, so the keys it consumed —
+// `type` and `parent`, retired in v6, and `status`, `reviewed` and `body`,
+// retired in v13 — are ordinary unknown keys now: upgrade carries them through
+// untouched, lint names them, and `furrow tidy --unknown-keys` is how a board
+// drops them. The one thing upgrade must not do is act on them (move the task
+// to the old lane, file it under an epic, turn it into one).
+func TestUpgradeLeavesTheKeysOfARetiredConversionParked(t *testing.T) {
 	dir := t.TempDir()
 	a, err := Init(dir)
 	if err != nil {
@@ -138,7 +139,7 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	raw := `{
   "id": "t-old01",
   "title": "filed under an epic, the v5 way",
-  "status": "backlog",
+  "lane": "backlog",
   "priority": 100,
   "labels": [],
   "repos": [],
@@ -148,9 +149,10 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
   "created": "2026-06-01T10:00:00Z",
   "updated": "2026-07-01T10:00:00Z",
   "closed": null,
-  "reviewed": null,
   "body": "bodies/t-old01.md",
   "parent": "t-box01",
+  "reviewed": "2026-06-20T01:02:03Z",
+  "status": "ready",
   "type": "epic"
 }
 `
@@ -167,14 +169,8 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	// The changes are v13's own: the board is on the floor layout, so the
-	// shard says `status`, which the upgrade respells in place, and carries
-	// `reviewed` and `body`, which v13 drops.
-	want := strings.Replace(raw, `"status": "backlog"`, `"lane": "backlog"`, 1)
-	want = strings.Replace(want, "  \"reviewed\": null,\n", "", 1)
-	want = strings.Replace(want, "  \"body\": \"bodies/t-old01.md\",\n", "", 1)
-	if got, _ := os.ReadFile(shard); string(got) != want {
-		t.Errorf("upgrade changed more than v13's own keys in a shard carrying retired keys:\n%s", got)
+	if got, _ := os.ReadFile(shard); string(got) != raw {
+		t.Errorf("upgrade changed a shard carrying retired keys:\n%s", got)
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -203,8 +199,11 @@ func TestUpgradeLeavesRetiredV5KeysParked(t *testing.T) {
 	if !rep.Applied || len(rep.UnknownKeys) == 0 {
 		t.Errorf("tidy --unknown-keys = %+v, want it to drop the retired keys", rep)
 	}
-	if got, _ := os.ReadFile(shard); strings.Contains(string(got), `"parent"`) || strings.Contains(string(got), `"type"`) {
-		t.Errorf("tidy --unknown-keys left a retired key:\n%s", got)
+	got, _ := os.ReadFile(shard)
+	for _, key := range []string{"body", "parent", "reviewed", "status", "type"} {
+		if strings.Contains(string(got), `"`+key+`":`) {
+			t.Errorf("tidy --unknown-keys left the retired key %s:\n%s", key, got)
+		}
 	}
 }
 

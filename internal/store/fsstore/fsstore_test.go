@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -448,67 +447,6 @@ func TestListAssets(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("ListAssets[%d] = %+v, want %+v", i, got[i], want[i])
 		}
-	}
-}
-
-// repos/ is a shard kind the layout dropped. The store names what is left of
-// it and removes it — its files, then the directory once that leaves it
-// empty — without decoding any of them, so one that no longer parses goes
-// like the rest and a file furrow did not write stays where it is.
-func TestRetiredShardsAreListedAndRemoved(t *testing.T) {
-	s := newStore(t)
-	if got, err := s.RetiredShards(); err != nil || got != nil {
-		t.Fatalf("RetiredShards on a fresh store = %v, %v; want nil, nil", got, err)
-	}
-	if n, err := s.RemoveRetiredShards(); err != nil || n != 0 {
-		t.Fatalf("RemoveRetiredShards on a fresh store = %d, %v; want 0, nil", n, err)
-	}
-
-	repos := filepath.Join(s.root, "repos")
-	if err := os.MkdirAll(filepath.Join(repos, "nested"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string]string{
-		"o__b.json": "{\n  \"repo\": \"o/b\",\n  \"last_reviewed\": null,\n  \"last_agent_reviewed\": null\n}\n",
-		"o__a.json": "{", // torn: never decoded, so removed like the rest
-		"NOTES.md":  "kept\n",
-	} {
-		if err := os.WriteFile(filepath.Join(repos, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := s.RetiredShards()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"repos/o__a.json", "repos/o__b.json"}; !slices.Equal(got, want) {
-		t.Fatalf("RetiredShards = %v, want %v", got, want)
-	}
-	if n, err := s.RemoveRetiredShards(); err != nil || n != 2 {
-		t.Fatalf("RemoveRetiredShards = %d, %v; want 2, nil", n, err)
-	}
-	if left, _ := s.RetiredShards(); left != nil {
-		t.Errorf("shards left after the removal: %v", left)
-	}
-	if _, err := os.Stat(filepath.Join(repos, "NOTES.md")); err != nil {
-		t.Errorf("a file furrow did not write must stay: %v", err)
-	}
-
-	// With nothing else in it, the directory goes too.
-	if err := os.Remove(filepath.Join(repos, "NOTES.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(repos, "nested")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repos, "o__c.json"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.RemoveRetiredShards(); err != nil || n != 1 {
-		t.Fatalf("RemoveRetiredShards = %d, %v; want 1, nil", n, err)
-	}
-	if _, err := os.Stat(repos); !os.IsNotExist(err) {
-		t.Errorf("an emptied repos/ must be removed: %v", err)
 	}
 }
 

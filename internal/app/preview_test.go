@@ -550,10 +550,10 @@ func TestPreviewStorePortClassified(t *testing.T) {
 		"LoadBody": "read", "BodyExists": "read", "ListBodyIDs": "read", "ListTaskIDs": "read",
 		"ListAssets": "read", "LoadAsset": "read", "NextID": "read",
 		"LoadEpic": "read", "LoadEpics": "read", "ListEpicIDs": "read",
-		"StaleEpicShards": "read", "RetiredShards": "read", "NextEpicID": "read", "BodyFile": "read",
+		"StaleEpicShards": "read", "NextEpicID": "read", "BodyFile": "read",
 		"Save": "absorbed", "SaveBody": "absorbed", "SaveBodies": "absorbed",
 		"SetBoardVersion": "refused", "PruneMetaExtras": "refused", "SaveAsset": "refused",
-		"SaveAssetRaw": "refused", "DeleteAsset": "refused", "RemoveRetiredShards": "refused",
+		"SaveAssetRaw": "refused", "DeleteAsset": "refused",
 		"SaveEpic": "refused", "DeleteEpic": "refused", "DeleteBody": "refused",
 	}
 	port := reflect.TypeFor[Store]()

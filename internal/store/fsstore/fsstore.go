@@ -52,11 +52,7 @@ func (s *Store) bodiesDir() string         { return filepath.Join(s.root, "bodie
 func (s *Store) bodyPath(id string) string {
 	return filepath.Join(s.bodiesDir(), id+".md")
 }
-func (s *Store) assetsDir() string { return filepath.Join(s.bodiesDir(), "assets") }
-
-// retiredReposDir is repos/, the per-repo review records' directory: a shard
-// kind v13 dropped. Only RetiredShards and RemoveRetiredShards name it.
-func (s *Store) retiredReposDir() string   { return filepath.Join(s.root, "repos") }
+func (s *Store) assetsDir() string         { return filepath.Join(s.bodiesDir(), "assets") }
 func (s *Store) epicsDir() string          { return filepath.Join(s.root, "epics") }
 func (s *Store) epicPath(id string) string { return filepath.Join(s.epicsDir(), id+".json") }
 
@@ -563,57 +559,6 @@ func (s *Store) StaleEpicShards() ([]string, error) {
 		data, err := core.MarshalEpic(e)
 		return e.ID, data, err
 	})
-}
-
-// RetiredShards names the repos/*.json files (core.Store has the contract),
-// store-relative and sorted. A missing repos/ has none.
-func (s *Store) RetiredShards() ([]string, error) {
-	entries, err := os.ReadDir(s.retiredReposDir())
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, core.Internalf("repos", "read repos/: %v", err)
-	}
-	var paths []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		paths = append(paths, "repos/"+e.Name())
-	}
-	sort.Strings(paths)
-	return paths, nil
-}
-
-// RemoveRetiredShards deletes what RetiredShards names, then repos/ itself
-// when that leaves it empty (a file furrow did not write keeps the directory
-// and stays where it is). A file already gone is not an error, so a re-run
-// after a failed upgrade finishes the removal.
-func (s *Store) RemoveRetiredShards() (int, error) {
-	if err := s.gateWrite(); err != nil {
-		return 0, err
-	}
-	paths, err := s.RetiredShards()
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, p := range paths {
-		err := os.Remove(filepath.Join(s.root, filepath.FromSlash(p)))
-		if err != nil && !os.IsNotExist(err) {
-			return n, core.Internalf("repos", "remove %s: %v", p, err)
-		}
-		if err == nil {
-			n++
-		}
-	}
-	if len(paths) > 0 {
-		// Fails on a directory that still holds something, which is the
-		// case it must leave alone.
-		_ = os.Remove(s.retiredReposDir())
-	}
-	return n, nil
 }
 
 // staleShards walks dir's *.json shards and returns the name of each whose

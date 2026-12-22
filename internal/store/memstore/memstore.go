@@ -324,12 +324,6 @@ func (s *Store) ListEpicIDs() ([]string, error) {
 // from it.
 func (s *Store) StaleEpicShards() ([]string, error) { return nil, nil }
 
-// RetiredShards is always empty here, and RemoveRetiredShards removes
-// nothing: this store holds records, and has no record of a kind the layout
-// dropped. The removal still answers the write gate, as fsstore's does.
-func (s *Store) RetiredShards() ([]string, error)  { return nil, nil }
-func (s *Store) RemoveRetiredShards() (int, error) { return 0, s.gateWrite() }
-
 // NextEpicID returns a fresh random epic id — the epic prefix plus the same
 // random suffix NextID uses.
 func (s *Store) NextEpicID() (string, error) {

@@ -182,20 +182,20 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 // refuseOutdatedShards stops the unknown-key sweep, preview and apply alike,
 // on a board that holds a shard in the previous layout's shape (lint's
 // shard-outdated). The sweep cannot tell that shard's keys from unknown ones
-// — they are parked the same way — and pruning them deletes the task's lane
-// and `follows` with nothing left to convert them from. Refusing the whole
+// — they are parked the same way — and pruning them deletes what they hold
+// with nothing left to convert it from. Refusing the whole
 // class rather than skipping those records keeps the preview and the apply
 // one answer, with the command that clears it.
 func refuseOutdatedShards(stores []*tidyStore) error {
 	var files []string
 	for _, s := range stores {
 		for i := range s.idx.Tasks {
-			if len(s.idx.Tasks[i].V12Keys()) > 0 {
+			if len(s.idx.Tasks[i].V13Keys()) > 0 {
 				files = append(files, s.dir+core.TaskPath(s.idx.Tasks[i].ID))
 			}
 		}
 		for i := range s.epics {
-			if len(s.epics[i].V12Keys()) > 0 {
+			if len(s.epics[i].V13Keys()) > 0 {
 				files = append(files, s.dir+core.EpicPath(s.epics[i].ID))
 			}
 		}
@@ -207,7 +207,7 @@ func refuseOutdatedShards(stores []*tidyStore) error {
 	if len(files) > 1 {
 		named = fmt.Sprintf("%s and %d more", files[0], len(files)-1)
 	}
-	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): their `status`, `anchor`, `reviewed` and `body` keys are that layout's own, not unknown keys, and pruning them would delete each task's lane for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
+	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): the keys they carry from that layout are not unknown keys, and pruning them would delete what they hold for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
 		len(files), named))
 }
 

@@ -14,48 +14,55 @@ import (
 )
 
 var updateFrozenBoard = flag.Bool("update-frozen-board", false,
-	"rewrite fsstore's frozen board from the upgrade of testdata/board-v12 (only alongside a change to the v13 shard shape)")
+	"rewrite fsstore's frozen board from the upgrade of testdata/board-v13 (only alongside a change to the v14 shard shape)")
 
 const (
-	// boardV12Dir is a board at the upgrade floor: fsstore's frozen board as it
-	// stood at layout v12, bytes a v12 furrow round-tripped. What it holds
-	// never moves — what a v12 furrow wrote is history. It only grows, by
-	// bytes a v12 furrow also wrote that a new conversion step reads (the
-	// `activated` lines in bodies/e-frzn1.md, which `epic activate` appended).
-	boardV12Dir = "testdata/board-v12"
+	// boardV13Dir is a board at the upgrade floor: fsstore's frozen board as it
+	// stood at layout v13, bytes a v13 furrow round-tripped. What it holds
+	// never moves — what a v13 furrow wrote is history. It only grows, by
+	// bytes a v13 furrow also wrote that a new conversion step reads.
+	boardV13Dir = "testdata/board-v13"
 	// frozenBoardDir is fsstore's frozen board, the board at THIS binary's
 	// layout (frozen_board_test.go there round-trips it).
 	frozenBoardDir = "../store/fsstore/testdata/frozen-board"
 )
 
-// The v12 -> v13 flag day against bytes this binary did not write: upgrading
-// the v12 board must give the frozen v13 board, file for file and byte for
-// byte. This is what holds convertV13 and the frozen board together — the
-// frozen board alone would pass a round-trip with a v12 key parked at the end
+// The v13 -> v14 flag day against bytes this binary did not write: upgrading
+// the v13 board must give the frozen v14 board, file for file and byte for
+// byte. This is what holds convertV14 and the frozen board together — the
+// frozen board alone would pass a round-trip with a v13 key parked at the end
 // of every shard, and a conversion alone has no committed bytes to answer to.
 //
-// The comparison covers every file the v12 board holds and every file the
+// The comparison covers every file the v13 board holds and every file the
 // upgrade leaves: a file the upgrade removes must be gone from the frozen
-// board too. A frozen-board file with no v12 namesake is outside it, which is
-// where a field v13 ADDS is shown (it has no v12 form to convert from).
+// board too. A frozen-board file with no v13 namesake is outside it, which is
+// where a field v14 ADDS is shown (it has no v13 form to convert from).
 //
-// Moving the v13 shape. Until furrow v11's flag day v13 is unreleased, so a
-// v11 change to a shard joins it with no second bump, by this recipe (after
+// Moving the v14 shape. Until furrow v12's flag day v14 is unreleased, so a
+// v12 change to a shard joins it with no second bump, by this recipe (after
 // the flag day a shape change is a new layout, with a floor board of its own):
 //
 //  1. change the struct, its schema const and docs/schema/, and add the step to
-//     convertV13;
-//  2. go test ./internal/app -run TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard -update-frozen-board
+//     convertV14;
+//  2. go test ./internal/app -run TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard -update-frozen-board
 //  3. go test ./internal/core -run TestShardFieldsGolden -update-fields
-//  4. read the frozen board's git diff: it is what every v12 board will see.
-func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
+//  4. read the frozen board's git diff: it is what every v13 board will see.
+//
+// The first step that drops or renames a key also brings back what no key
+// could test while v14 moved none: a v13-shaped shard on a board that declares
+// v14, through `furrow upgrade`, `furrow lint` (shard-outdated) and `furrow
+// tidy` (the refusal). v11.0.0 has those tests, written for its v12 keys:
+// upgrade_leftover_test.go, TestLintReportsAV12ShapedShardAsAnError,
+// TestTidyUnknownKeysRefusesABoardWithV12ShapedShards here, and
+// TestUpgradeFinishesAShardLeftInTheOlderShape in internal/cli.
+func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
 	store := filepath.Join(dir, DirName)
-	v12 := boardFiles(t, boardV12Dir)
-	for name, data := range v12 {
+	v13 := boardFiles(t, boardV13Dir)
+	for name, data := range v13 {
 		p := filepath.Join(store, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -69,12 +76,12 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v, err := a.Store.BoardVersion(); err != nil || v != core.UpgradeFloor {
-		t.Fatalf("%s declares v%d (%v), want the upgrade floor v%d", boardV12Dir, v, err, core.UpgradeFloor)
+		t.Fatalf("%s declares v%d (%v), want the upgrade floor v%d", boardV13Dir, v, err, core.UpgradeFloor)
 	}
 
 	rep, err := a.Upgrade(true)
 	if err != nil {
-		t.Fatalf("upgrade the v12 board: %v", err)
+		t.Fatalf("upgrade the v13 board: %v", err)
 	}
 	if !rep.Applied || rep.From != core.UpgradeFloor || rep.To != core.SchemaVersion {
 		t.Fatalf("report = %+v, want an applied v%d -> v%d", rep, core.UpgradeFloor, core.SchemaVersion)
@@ -84,11 +91,11 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 	}
 	got := boardFiles(t, store)
 
-	// Every convertV13 step must leave a v13 shard alone, and a no-op second
+	// Every convertV14 step must leave a v14 shard alone, and a no-op second
 	// run does not show that: it stops at the version. So the converted board
-	// is declared v12 again and upgraded once more; nothing but meta.json may
+	// is declared v13 again and upgraded once more; nothing but meta.json may
 	// have moved in between, and it must end where it was.
-	if err := os.WriteFile(filepath.Join(store, "meta.json"), v12["meta.json"], 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(store, "meta.json"), v13["meta.json"], 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Upgrade(true); err != nil {
@@ -96,12 +103,12 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 	}
 	for name, data := range boardFiles(t, store) {
 		if !bytes.Equal(data, got[name]) {
-			t.Errorf("%s: converting an already-converted shard changed it — a convertV13 step is not idempotent:\n--- first\n%s--- second\n%s",
+			t.Errorf("%s: converting an already-converted shard changed it — a convertV14 step is not idempotent:\n--- first\n%s--- second\n%s",
 				name, got[name], data)
 		}
 	}
 	names := map[string]bool{}
-	for n := range v12 {
+	for n := range v13 {
 		names[n] = true
 	}
 	for n := range got {
@@ -139,21 +146,21 @@ func TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard(t *testing.T) {
 		case gok && !fok:
 			t.Errorf("%s: the upgrade leaves it, the frozen board has no such file", name)
 		case !bytes.Equal(g, f):
-			t.Errorf("%s: the upgraded v12 shard is not the frozen board's:\n--- upgraded\n%s--- frozen\n%s"+
-				"A v13 shape change needs its step in convertV13 and the frozen board moved with it "+
+			t.Errorf("%s: the upgraded v13 shard is not the frozen board's:\n--- upgraded\n%s--- frozen\n%s"+
+				"A v14 shape change needs its step in convertV14 and the frozen board moved with it "+
 				"(the recipe is this test's doc comment).", name, g, f)
 		}
 	}
 	if *updateFrozenBoard {
-		t.Log("frozen board rewritten from the upgraded v12 board — review the git diff")
+		t.Log("frozen board rewritten from the upgraded v13 board — review the git diff")
 	}
 }
 
 // boardFiles reads a store's own files — meta.json and everything under the
 // shard and body directories — keyed by slash-separated relative path. A
 // store's config.toml and its git plumbing are not the layout's. The archive
-// store is not read: the v12 board has none, and Upgrade runs an archive
-// through the same convertV13 (upgrade_test.go covers raising both stores).
+// store is not read: the v13 board has none, and Upgrade runs an archive
+// through the same convertV14 (upgrade_test.go covers raising both stores).
 func boardFiles(t *testing.T, root string) map[string][]byte {
 	t.Helper()
 	out := map[string][]byte{}
@@ -167,7 +174,7 @@ func boardFiles(t *testing.T, root string) map[string][]byte {
 		}
 		rel = filepath.ToSlash(rel)
 		top, _, nested := strings.Cut(rel, "/")
-		if rel != "meta.json" && (!nested || !slices.Contains([]string{"tasks", "epics", "repos", "bodies"}, top)) {
+		if rel != "meta.json" && (!nested || !slices.Contains([]string{"tasks", "epics", "bodies"}, top)) {
 			return nil
 		}
 		data, err := os.ReadFile(p)
@@ -198,18 +205,21 @@ func (s *failingEpicStore) SaveEpic(e *core.Epic) error {
 }
 
 // An upgrade whose write fails part-way must not leave the store declaring
-// v13: the next run skips a store that does, and the epics it had not reached
-// would stay without their `activated` with nothing to say so — no code reads
-// the body it comes from once the board is v13. The store is declared v12
-// again, the error says to run the upgrade again, and that run ends on the
-// same bytes as an upgrade that never failed.
+// v14: the next run re-spells no epic shard of a store that does, and the one
+// this run had not reached — here an epic without `deps`, a key the schema
+// requires — would stay as it was with nothing to say so. The store is
+// declared v13 again, the error says to run the upgrade again, and that run
+// ends on the same bytes as an upgrade that never failed.
 func TestUpgradeThatStopsPartWayCanBeRunAgain(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
 	store := filepath.Join(dir, DirName)
-	for name, data := range boardFiles(t, boardV12Dir) {
+	files := boardFiles(t, boardV13Dir)
+	stale := core.EpicPath("e-frzn1")
+	files[stale] = bytes.Replace(files[stale], []byte("  \"deps\": [],\n"), nil, 1)
+	for name, data := range files {
 		p := filepath.Join(store, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
@@ -248,8 +258,5 @@ func TestUpgradeThatStopsPartWayCanBeRunAgain(t *testing.T) {
 		if want, ok := frozen[name]; ok && !bytes.Equal(data, want) {
 			t.Errorf("%s after the second run differs from the frozen board:\n%s", name, data)
 		}
-	}
-	if e, ok, err := a.Store.LoadEpic("e-frzn1"); err != nil || !ok || e.Activated == nil {
-		t.Errorf("e-frzn1 lost its activated across the failed run: %+v (%v)", e, err)
 	}
 }

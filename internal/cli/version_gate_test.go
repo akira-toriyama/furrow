@@ -53,7 +53,7 @@ func TestAnOutdatedBoardRefusesWritesAndReads(t *testing.T) {
 	if _, code := run(t, "add", "before the bump", "--lane", "ready"); code != 0 {
 		t.Fatalf("seed add: exit %d", code)
 	}
-	meta := setBoardSchema(t, "12")
+	meta := setBoardSchema(t, "13")
 	before, err := os.ReadFile(meta)
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +71,8 @@ func TestAnOutdatedBoardRefusesWritesAndReads(t *testing.T) {
 			t.Errorf("%v: err = {kind:%q exit:%d}, want {schema-upgrade-required 2}", args, fe.Kind, fe.Code)
 		}
 		d, ok := fe.Details.(map[string]any)
-		if !ok || d["board_schema"] != 12 || d["binary_schema"] != core.SchemaVersion {
-			t.Errorf("%v: details = %#v, want board_schema=12 binary_schema=%d", args, fe.Details, core.SchemaVersion)
+		if !ok || d["board_schema"] != 13 || d["binary_schema"] != core.SchemaVersion {
+			t.Errorf("%v: details = %#v, want board_schema=13 binary_schema=%d", args, fe.Details, core.SchemaVersion)
 		}
 	}
 
@@ -117,7 +117,7 @@ func TestBoardJSONDiagnosesAnyBoard(t *testing.T) {
 // guard) — a flag day is never one keystroke away.
 func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	initStore(t)
-	meta := setBoardSchema(t, "12")
+	meta := setBoardSchema(t, "13")
 
 	out, code := run(t, "upgrade")
 	if code != 0 {
@@ -126,7 +126,7 @@ func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	if !strings.Contains(out, "FLAG DAY") || !strings.Contains(out, "--yes") {
 		t.Errorf("the preview must state the flag day and how to apply it:\n%s", out)
 	}
-	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 12") {
+	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 13") {
 		t.Errorf("the preview wrote to the board: %s", b)
 	}
 
@@ -138,8 +138,8 @@ func TestUpgradeCLIPreviewsThenApplies(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	if rep["pending"] != false || rep["applied"] != true || rep["from_schema"] != float64(12) || rep["to_schema"] != float64(core.SchemaVersion) {
-		t.Errorf("report = %v, want applied:true, nothing pending, from_schema 12 to the current layout", rep)
+	if rep["pending"] != false || rep["applied"] != true || rep["from_schema"] != float64(13) || rep["to_schema"] != float64(core.SchemaVersion) {
+		t.Errorf("report = %v, want applied:true, nothing pending, from_schema 13 to the current layout", rep)
 	}
 	if _, code := run(t, "add", "now allowed"); code != 0 {
 		t.Errorf("after the upgrade, writes must work: exit %d", code)
@@ -176,7 +176,7 @@ func setStandalone(t *testing.T) {
 func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 	initStore(t)
 	setStandalone(t)
-	setBoardSchema(t, "12")
+	setBoardSchema(t, "13")
 
 	out, code := run(t, "upgrade")
 	if code != 0 {
@@ -209,7 +209,7 @@ func TestStandaloneUpgradeDropsFlagDay(t *testing.T) {
 // regardless of board type; only `furrow upgrade`'s own output differs.
 func TestSchemaBlockIsCIAgnostic(t *testing.T) {
 	initStore(t)
-	setBoardSchema(t, "12")
+	setBoardSchema(t, "13")
 
 	fe, _ := runErr(t, "add", "nope")
 	if fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
@@ -231,29 +231,30 @@ func TestSchemaBlockIsCIAgnostic(t *testing.T) {
 func TestUpgradeCLIRefusesABoardBelowTheFloor(t *testing.T) {
 	initStore(t)
 	mustRun(t, "add", "a task")
-	meta := setBoardSchema(t, "11")
+	setBoardSchema(t, "12")
+	before := boardBytes(t, os.Getenv(app.EnvDir))
 
 	for _, args := range [][]string{{"upgrade"}, {"upgrade", "--yes"}, {"upgrade", "--yes", "--json"}} {
 		fe, out := runErr(t, args...)
 		if fe == nil {
-			t.Fatalf("%v on a v11 board succeeded:\n%s", args, out)
+			t.Fatalf("%v on a v12 board succeeded:\n%s", args, out)
 		}
 		if fe.Kind != core.KindSchemaTooOld || exitOf(fe) != 2 {
 			t.Errorf("%v: kind %q exit %d, want schema-too-old exit 2", args, fe.Kind, exitOf(fe))
 		}
-		if !strings.Contains(fe.Msg, "only from v12") || !strings.Contains(fe.Msg, "furrow v10 release") {
-			t.Errorf("%v: message = %q, want the floor (v12) and the furrow that reaches it (v10)", args, fe.Msg)
+		if !strings.Contains(fe.Msg, "only from v13") || !strings.Contains(fe.Msg, "furrow v11 release") {
+			t.Errorf("%v: message = %q, want the floor (v13) and the furrow that reaches it (v11)", args, fe.Msg)
 		}
 		if out != "" {
 			t.Errorf("%v: a refused upgrade printed to stdout: %q", args, out)
 		}
 	}
-	if b, _ := os.ReadFile(meta); !strings.Contains(string(b), "\"schema_version\": 11") {
-		t.Errorf("a refused upgrade wrote to the board: %s", b)
+	if after := boardBytes(t, os.Getenv(app.EnvDir)); after != before {
+		t.Errorf("a refused upgrade wrote to the board:\n%s\n--- want ---\n%s", after, before)
 	}
 	// A read of such a board gives the same answer as the upgrade it would
 	// otherwise be told to run, and `board` still reports it.
-	if fe, _ := runErr(t, "ls", "--json"); fe == nil || fe.Kind != core.KindSchemaTooOld || !strings.Contains(fe.Msg, "furrow v10 release") {
+	if fe, _ := runErr(t, "ls", "--json"); fe == nil || fe.Kind != core.KindSchemaTooOld || !strings.Contains(fe.Msg, "furrow v11 release") {
 		t.Errorf("ls on a board below the floor = %+v, want schema-too-old naming the furrow that reaches the floor", fe)
 	}
 	if _, code := run(t, "board"); code != 0 {

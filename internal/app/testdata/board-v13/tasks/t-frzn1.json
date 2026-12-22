@@ -1,7 +1,7 @@
 {
   "id": "t-frzn1",
   "title": "a frozen task carrying every field furrow persists",
-  "status": "in-progress",
+  "lane": "in-progress",
   "priority": 100,
   "value": 4,
   "effort": 2,
@@ -32,8 +32,6 @@
   "created": "2026-07-01T09:00:00Z",
   "updated": "2026-07-13T04:15:00Z",
   "closed": null,
-  "reviewed": "2026-07-10T00:00:00Z",
-  "body": "bodies/t-frzn1.md",
   "epic": "e-frzn1",
   "due": "2026-07-20T14:59:59Z",
   "blocked": true,

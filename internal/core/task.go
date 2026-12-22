@@ -31,10 +31,12 @@ import (
 // read-breaking layout change, and update docs/schema/ + goldens in the same
 // change. The history below is the only copy (the published meta schema's
 // description points here), so extend it on every bump.
-// v13 = furrow v11's layout, the one bump of that major: every shard change
-// v11 makes joins this version, and each appends its own line here in the
+// v14 = furrow v12's layout, the one bump of that major: every shard change
+// v12 makes joins this version, and each appends its own line here in the
 // change that makes it (what moved, and what a binary that merely PRESERVED
-// the old shape would get wrong). It is also the first layout `furrow upgrade`
+// the old shape would get wrong).
+//
+// v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
 //   - a task's `status` is `lane` (the one word the CLI, the config and the
 //     docs already used). A binary that preserved `status` would read every
@@ -122,7 +124,7 @@ import (
 // write the loss back. v3 = shards whose tasks carry the required first-class
 // repos set (the repos pivot). v2 = per-task shards (tasks/<id>.json) +
 // meta.json (v1 was the monolithic index.json).
-const SchemaVersion = 13
+const SchemaVersion = 14
 
 // UpgradeFloor is the oldest layout `furrow upgrade` raises a board FROM, and
 // UpgradeFloorRelease the furrow major whose every release writes it. A hop's
@@ -134,8 +136,8 @@ const SchemaVersion = 13
 // not lost: that previous major takes it to the floor, and this binary takes
 // it from there (CheckUpgradable).
 const (
-	UpgradeFloor        = 12
-	UpgradeFloorRelease = "v10"
+	UpgradeFloor        = 13
+	UpgradeFloorRelease = "v11"
 )
 
 // Index is the in-memory aggregate of every task: the store folds the per-task

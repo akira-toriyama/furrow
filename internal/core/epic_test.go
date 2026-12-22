@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -207,5 +208,30 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
 func TestUnmarshalEpicRejectsGarbage(t *testing.T) {
 	if _, err := UnmarshalEpic([]byte("{ not json")); err == nil {
 		t.Error("expected a validation error on malformed epic shard")
+	}
+}
+
+// `activated` is written like every other instant in a shard — whole seconds,
+// UTC, RFC3339 — and an epic never activated has no key at all, so its bytes
+// are the ones a v12 furrow wrote.
+func TestMarshalEpicActivated(t *testing.T) {
+	never, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(never), "activated") {
+		t.Errorf("an epic never activated must carry no `activated` key:\n%s", never)
+	}
+	when := time.Date(2026, 12, 14, 22, 50, 7, 999, time.FixedZone("JST", 9*3600))
+	data, err := MarshalEpic(&Epic{ID: "e-0001", Title: "epic", Activated: &when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"activated": "2026-12-14T13:50:07Z"`) {
+		t.Errorf("activated must be whole-second UTC RFC3339:\n%s", data)
+	}
+	back, err := UnmarshalEpic(data)
+	if err != nil || back.Activated == nil || !back.Activated.Equal(when.Truncate(time.Second)) || len(back.ExtraKeys()) != 0 {
+		t.Errorf("round trip: activated = %v, parked = %v (%v)", back.Activated, back.ExtraKeys(), err)
 	}
 }

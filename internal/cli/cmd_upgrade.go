@@ -25,26 +25,14 @@ func newUpgradeCmd() *cobra.Command {
 		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
 			"is one — to the layout this binary writes, re-serializing every task and\n" +
 			"epic shard through the current marshaller (a shard an older layout wrote\n" +
-			"gains the keys that have since become required and loses `body`, the\n" +
-			"path bodies/<id>.md that the id alone decides; an epic gains\n" +
-			"`activated` from the newest `… activated` line in its body, which is\n" +
-			"where a v12 furrow kept that record; --json counts the shards it rewrites\n" +
-			"per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
+			"gains the keys that have since become required; --json counts the shards it\n" +
+			"rewrites per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
 			"from_schema and to_schema).\n\n" +
 			"No other command opens the shards of a board behind this binary, so the\n" +
 			"preview is also the one count of what such a board holds: in a store below\n" +
-			"this layout every task shard is rewritten, and on a board a v12 furrow\n" +
-			"wrote every epic shard too, so tasks_rewritten and epics_rewritten are\n" +
-			"that store's tasks and epics. The board and its archive store are counted\n" +
-			"apart.\n\n" +
-			"What the v12 -> v13 conversion changes in a shard: a task's `status`\n" +
-			"becomes `lane` and its `anchor` becomes `follows`; `reviewed` and the\n" +
-			"shard's `body` path go; the repos/ shards are removed.\n\n" +
-			"One record does not come along: the review record, which this layout\n" +
-			"does not have. Every `reviewed` key goes and the repos/ shards are\n" +
-			"removed; the preview and the result count what held a stamp, per store\n" +
-			"(--json `dropped`: {reviewed, repo_shards}), so read the preview first if\n" +
-			"you want the stamps kept somewhere — git keeps the board as it was.\n\n" +
+			"this layout every task shard is rewritten, so tasks_rewritten is that\n" +
+			"store's tasks. epics_rewritten counts only the epic shards whose bytes\n" +
+			"change. The board and its archive store are counted apart.\n\n" +
 			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
 			"raises it, so a flag day can never again happen as the side effect of a\n" +
 			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
@@ -67,8 +55,10 @@ func newUpgradeCmd() *cobra.Command {
 			fmt.Sprintf("It starts from schema v%d, the layout every furrow %s release writes. An\n"+
 				"older board is refused whole (schema-too-old, exit 2, details\n"+
 				"{board_schema, binary_schema, upgrade_floor}): upgrade it with a furrow %s\n"+
-				"release first, then with this one.\n\n",
-				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease) +
+				"release first, then with this one. Finish there too what that release's\n"+
+				"`furrow lint` still calls shard-outdated: this furrow converts only v%d\n"+
+				"shards, and would carry an older one's keys along as unknown keys.\n\n",
+				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease, core.UpgradeFloor) +
 			"It is a FLAG DAY with no downgrade (the way back is a git revert on the\n" +
 			"board repo). Afterwards, no older furrow can use this board — including\n" +
 			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
@@ -142,13 +132,8 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.EpicsRewritten > 0 {
 			fmt.Fprintf(out, "  older shapes: %d epic shard(s) rewritten in today's shape\n", s.EpicsRewritten)
 		}
-		if s.Dropped.Reviewed > 0 || s.Dropped.Repos > 0 {
-			fmt.Fprintf(out, "  dropped: the review record — %d `reviewed` stamp(s), %d repos/ shard(s)\n", s.Dropped.Reviewed, s.Dropped.Repos)
-		}
 	}
 	if !rep.Applied {
-		fmt.Fprint(out, "\nin a shard: a task's `status` becomes `lane` and its `anchor` becomes `follows`;\n")
-		fmt.Fprint(out, "`reviewed` and the shard's `body` path go; the repos/ shards are removed.\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")
