@@ -45,7 +45,9 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 	}
 
 	// stuck is silenced too: deposits sitting non-actionable (an inbox full of
-	// untriaged backlog) is a standing channel's other healthy resting state.
+	// untriaged backlog) is a standing epic's other healthy resting state. The
+	// epic is active here, since epic-stuck is said of no other.
+	mustActivate(t, a, inbox)
 	blocked := mustAddReady(t, a, "waits forever", inbox)
 	gate := mustAdd(t, a, "the gate", AddOpts{Epic: inbox})
 	if _, err := a.AddDep(blocked, gate.ID); err != nil {
