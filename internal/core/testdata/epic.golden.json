@@ -2,7 +2,6 @@
   "id": "e-k3m9",
   "title": "旅行の準備",
   "goal": "旅行前の準備をして <b>パンフレット</b> を作る",
-  "active": true,
   "labels": [
     "aug",
     "travel"
@@ -21,7 +20,7 @@
     "e-aa01",
     "e-zz10"
   ],
-  "standing": true,
   "anchor": "2026-08-10",
-  "successor": "e-nx01"
+  "successor": "e-nx01",
+  "lane": "active"
 }

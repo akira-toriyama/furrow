@@ -37,19 +37,23 @@ type EpicRevisitItem struct {
 //
 // all-done and stuck are mutually exclusive by construction (all-done short
 // circuits), but stale is orthogonal and can accompany either — an active epic can
-// be both blocked and forgotten, and that is worth saying twice. A STANDING epic
-// (v7) is exempt from all-done, dep-done AND stuck — the nags that assume an epic
-// is meant to finish, open, and drain: its healthy resting states are open 0 (a
-// drained inbox) and open N with none actionable (deposits awaiting triage), and
-// a board with a dozen standing channels would otherwise report a dozen
-// permanent stucks that drown the real one. dep-done is
+// be both blocked and forgotten, and that is worth saying twice. An epic in the
+// STANDING lane is exempt from all-done, dep-done AND stuck — the nags that
+// assume an epic is meant to finish, open, and drain: its healthy resting states
+// are open 0 (a drained inbox) and open N with none actionable (deposits awaiting
+// triage), and a board with a dozen standing channels would otherwise report a
+// dozen permanent stucks that drown the real one. The exemption is the LANE's:
+// a permanent epic moved to the active lane to be worked is read like every
+// other active epic until it is moved back. dep-done is
 // dep-done's epic twin and needs the EPIC set (the edges point at epics, not
-// members), which is why epics rides in: it fires only for a non-active epic
-// with >=1 dep, every one of them existing and closed — never on a broken
-// graph (a dangling dep is lint's epic-dep-missing) and never for the active
-// epic (already open, nothing to nudge).
+// members), which is why epics rides in: it fires only for an open epic in
+// neither the active nor the standing lane with >=1 dep, every one of them
+// existing and in a closed lane — never on a broken graph (a dangling dep is
+// lint's epic-dep-missing) and never for an active epic (already open, nothing
+// to nudge).
 func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now time.Time, staleDays int) []core.RevisitReason {
-	if !e.IsOpen() {
+	lanes := a.EpicLanes()
+	if !e.IsOpen(lanes) {
 		return nil
 	}
 	var out []core.RevisitReason
@@ -58,28 +62,28 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	case st.Total == 0:
 		// A freshly declared epic. Nothing to say.
 	case st.Done == st.Total:
-		// A STANDING epic (v7) is exempt: every deposit consumed is its healthy
-		// resting state (a drained inbox, a parking lot between
+		// An epic in the standing lane is exempt: every deposit consumed is its
+		// healthy resting state (a drained inbox, a parking lot between
 		// deposits), so "consider closing" would be a permanent false nag — the
 		// exact failure mode a signal cannot recover from.
-		if !e.Standing {
+		if !e.IsStanding(lanes) {
 			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone,
 				Detail: fmt.Sprintf("all %d members done — consider closing", st.Total)})
 		}
-	case st.stuck(e):
-		// epicStats.stuck carries every exemption (not read by next, standing,
-		// waiting), so this signal and the `stuck` flag the reads print can
-		// never disagree about an epic.
+	case st.stuck(e, lanes):
+		// epicStats.stuck carries every exemption (not read by next, waiting),
+		// so this signal and the `stuck` flag the reads print can never
+		// disagree about an epic.
 		out = append(out, core.RevisitReason{Code: core.RevisitEpicStuck, Detail: st.stuckDetail()})
 	}
 
 	// A standing epic also has no "turn to open" — it is always on — so the
 	// dep-done nudge below skips it too.
-	if !e.Active && !e.Standing && len(e.Deps) > 0 {
+	if !e.IsActive(lanes) && !e.IsStanding(lanes) && len(e.Deps) > 0 {
 		satisfied := 0
 		for _, d := range e.Deps {
 			for i := range epics {
-				if epics[i].ID == d && !epics[i].IsOpen() {
+				if epics[i].ID == d && !epics[i].IsOpen(lanes) {
 					satisfied++
 					break
 				}
@@ -94,7 +98,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	// Staleness applies only to the ACTIVE epic: a parked epic is SUPPOSED to sit
 	// untouched, so flagging it would make the signal meaningless. The active one
 	// going quiet is exactly the failure this whole feature exists to catch.
-	if e.Active && staleDays > 0 && !e.Updated.IsZero() {
+	if e.IsActive(lanes) && staleDays > 0 && !e.Updated.IsZero() {
 		if days := int(now.Sub(e.Updated).Hours() / 24); days >= staleDays {
 			out = append(out, core.RevisitReason{Code: core.RevisitEpicStale,
 				Detail: fmt.Sprintf("active but not updated for %d days", days)})
@@ -173,8 +177,9 @@ func (a *App) revisitEpicsFrom(idx *core.Index, epics []core.Epic, o QueryOpts, 
 			out = append(out, EpicRevisitItem{Epic: *e, Reasons: rs})
 		}
 	}
+	lanes := a.EpicLanes()
 	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := epicRank(out[i].Epic), epicRank(out[j].Epic)
+		ri, rj := epicRank(out[i].Epic, lanes), epicRank(out[j].Epic, lanes)
 		if ri != rj {
 			return ri < rj
 		}
@@ -369,6 +374,7 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 	doneIDs := a.doneSet(idx)
 	now := a.Clock.Now()
 	byID := core.EpicsByID(epics)
+	lanes := a.EpicLanes()
 	sum := RevisitSummary{}
 	env := a.revisitEnvFor(idx, now, staleDays, doneIDs)
 	for i := range idx.Tasks {
@@ -386,7 +392,7 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 		// doing, or the last waiting member of an epic nobody reopens is exactly
 		// the task this read would lose.
 		box := byID[t.Epic]
-		boxWaitsItsTurn := !parked && box != nil && parkedBox(box)
+		boxWaitsItsTurn := !parked && box != nil && parkedBox(box, lanes)
 		stale := false
 		for _, r := range env.reasons(t, parked) {
 			if r.Code == core.RevisitStale {

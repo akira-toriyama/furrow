@@ -11,10 +11,10 @@ import (
 // One epic listing the same repo in two spellings holds ONE slot.
 func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 	epics := []Epic{
-		{ID: "e-upper", Title: "u", Active: true, Repos: []string{"O/R"}},
-		{ID: "e-lower", Title: "l", Active: true, Repos: []string{"o/r"}},
+		{ID: "e-upper", Title: "u", Lane: "active", Repos: []string{"O/R"}},
+		{ID: "e-lower", Title: "l", Lane: "active", Repos: []string{"o/r"}},
 	}
-	ps := activeEpicProblems(&Index{}, epics, map[string]bool{})
+	ps := activeEpicProblems(&Index{}, epics, map[string]bool{}, recLanes)
 	found := false
 	for _, p := range ps {
 		if p.Code == "epic-multi-active" && p.ID == "O/R" {
@@ -25,8 +25,8 @@ func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 		t.Errorf("want epic-multi-active with id O/R, got %+v", ps)
 	}
 
-	one := []Epic{{ID: "e-both", Title: "b", Active: true, Repos: []string{"O/R", "o/r"}}}
-	for _, p := range activeEpicProblems(&Index{}, one, map[string]bool{}) {
+	one := []Epic{{ID: "e-both", Title: "b", Lane: "active", Repos: []string{"O/R", "o/r"}}}
+	for _, p := range activeEpicProblems(&Index{}, one, map[string]bool{}, recLanes) {
 		if p.Code == "epic-multi-active" {
 			t.Errorf("one epic naming O/R and o/r: got %+v", p)
 		}
@@ -39,9 +39,9 @@ func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 // it — t-5h94), and open work in two spellings of one repo with no epic is ONE
 // idle repo, reported in the spelling its tasks carry.
 func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
-	epics := []Epic{{ID: "e-epic", Title: "epic", Active: true, Repos: []string{"Foo-Bar/baz"}}}
+	epics := []Epic{{ID: "e-epic", Title: "epic", Lane: "active", Repos: []string{"Foo-Bar/baz"}}}
 	idx := &Index{Tasks: []Task{{ID: "t-1", Lane: "ready", Repos: []string{"Foo-Bar/baz"}}}}
-	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}) {
+	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}, recLanes) {
 		if p.Code == "epic-no-active" {
 			t.Errorf("active epic Foo-Bar/baz, open task Foo-Bar/baz: got %+v", p)
 		}
@@ -52,9 +52,9 @@ func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 		{ID: "t-2", Lane: "ready", Repos: []string{"Foo-Bar/baz"}},
 	}}
 	closed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	epics = []Epic{{ID: "e-closed", Title: "closed", Active: true, Closed: &closed, Repos: []string{"Foo-Bar/baz"}}}
+	epics = []Epic{{ID: "e-closed", Title: "closed", Lane: "achieved", Closed: &closed, Repos: []string{"Foo-Bar/baz"}}}
 	var got []Problem
-	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}) {
+	for _, p := range activeEpicProblems(idx, epics, map[string]bool{}, recLanes) {
 		if p.Code == "epic-no-active" {
 			got = append(got, p)
 		}
@@ -74,7 +74,7 @@ func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 		{ID: "t-filed", Lane: "ready", Epic: "e-epic"},
 	}}
 	terminal := map[string]bool{"done": true}
-	box := []Epic{{ID: "e-epic", Title: "b", Active: true}}
+	box := []Epic{{ID: "e-epic", Title: "b", Lane: "active"}}
 	required := func(ps []Problem) []string {
 		var ids []string
 		for _, p := range ps {
@@ -87,13 +87,13 @@ func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 		}
 		return ids
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, false)); len(got) != 0 {
+	if got := required(EpicProblems(idx, box, terminal, recLanes, nil, false)); len(got) != 0 {
 		t.Errorf("off by default: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, nil, terminal, nil, true)); len(got) != 0 {
+	if got := required(EpicProblems(idx, nil, terminal, recLanes, nil, true)); len(got) != 0 {
 		t.Errorf("a board with no epic has nothing to file under: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, true)); len(got) != 1 || got[0] != "t-open0" {
+	if got := required(EpicProblems(idx, box, terminal, recLanes, nil, true)); len(got) != 1 || got[0] != "t-open0" {
 		t.Errorf("switched on = %v, want only the open unfiled task t-open0", got)
 	}
 }
@@ -107,7 +107,7 @@ func TestEpicOtherRepo(t *testing.T) {
 		{ID: "e-glyph", Title: "g", Repos: []string{"o/glyph"}},
 		{ID: "e-two", Title: "t", Repos: []string{"o/glyph", "o/prq"}},
 		{ID: "e-none", Title: "n"},
-		{ID: "e-shut", Title: "s", Repos: []string{"o/glyph"}, Closed: &closed},
+		{ID: "e-shut", Title: "s", Repos: []string{"o/glyph"}, Lane: "achieved", Closed: &closed},
 	}
 	terminal := map[string]bool{"done": true, "icebox": true}
 	cases := []struct {
@@ -132,12 +132,12 @@ func TestEpicOtherRepo(t *testing.T) {
 	for _, c := range cases {
 		// The lint run and the write's note read one rule: both must agree.
 		var lint []Problem
-		for _, p := range EpicProblems(&Index{Tasks: []Task{c.task}}, epics, terminal, nil, false) {
+		for _, p := range EpicProblems(&Index{Tasks: []Task{c.task}}, epics, terminal, recLanes, nil, false) {
 			if p.Code == "epic-other-repo" {
 				lint = append(lint, p)
 			}
 		}
-		note := EpicOtherRepoProblems([]*Task{&c.task}, epics, terminal)
+		note := EpicOtherRepoProblems([]*Task{&c.task}, epics, terminal, recLanes)
 		if got := len(lint) == 1; got != c.want {
 			t.Errorf("%s: lint reports %+v, want a finding = %v", c.name, lint, c.want)
 		}
@@ -151,7 +151,7 @@ func TestEpicOtherRepo(t *testing.T) {
 
 	// The message names both sides and both ways out, with the real ids.
 	task := Task{ID: "t-9", Lane: "backlog", Epic: "e-two", Repos: []string{"o/zmk"}, AssigneeRepo: "o/kiln"}
-	ps := EpicOtherRepoProblems([]*Task{&task}, epics, terminal)
+	ps := EpicOtherRepoProblems([]*Task{&task}, epics, terminal, recLanes)
 	want := "epic e-two is of o/glyph, o/prq and this task of o/zmk, o/kiln — no repo in common: re-file the task (`furrow set t-9 -e <epic>`), or add its repo to the epic (`furrow epic set e-two --add-repo <repo>`)"
 	if len(ps) != 1 || ps[0].Msg != want {
 		t.Errorf("message = %+v\nwant %q", ps, want)
@@ -168,7 +168,7 @@ func TestEpicOtherRepo(t *testing.T) {
 		{ID: "t-e", Lane: "done", Epic: "e-glyph", Repos: []string{"o/zmk"}},
 	}
 	var got []Problem
-	for _, p := range EpicProblems(&Index{Tasks: board}, epics, terminal, nil, false) {
+	for _, p := range EpicProblems(&Index{Tasks: board}, epics, terminal, recLanes, nil, false) {
 		if p.Code == "epic-other-repo" {
 			got = append(got, p)
 		}
@@ -178,7 +178,7 @@ func TestEpicOtherRepo(t *testing.T) {
 		t.Errorf("lint over a board = %+v\nwant one folded warn on e-glyph (%q) and t-d's own", got, folded)
 	}
 	ptrs := []*Task{&board[0], &board[1], &board[2], &board[3], &board[4]}
-	if each := EpicOtherRepoProblems(ptrs, epics, terminal); len(each) != 3 || each[0].ID != "t-a" || each[1].ID != "t-b" || each[2].ID != "t-d" {
+	if each := EpicOtherRepoProblems(ptrs, epics, terminal, recLanes); len(each) != 3 || each[0].ID != "t-a" || each[1].ID != "t-b" || each[2].ID != "t-d" {
 		t.Errorf("the write's rule over the same tasks = %+v, want t-a, t-b and t-d, one each", each)
 	}
 }

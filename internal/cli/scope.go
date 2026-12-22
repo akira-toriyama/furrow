@@ -86,9 +86,7 @@ type repoGuard interface{ DidYouMeanRepo(label string) error }
 //     where next's contract differs from the classic board.
 //   - an active epic has open members and none actionable: next structurally
 //     cannot show why it skipped the focus (it just returns rescue tasks or
-//     nothing), so it says so — unblocking the epic is the day's move. A
-//     standing focus gets the note too, minus the word "stuck" its flag never
-//     carries.
+//     nothing), so it says so — unblocking the epic is the day's move.
 //   - the scope left actionable tasks out: one line with the count and the
 //     escape (--all-epics). The focus is next's definition, not a filter, but
 //     the root contract — a read never narrows silently — holds for it too:
@@ -135,12 +133,8 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		if !scope.Active[it.Epic.ID] || !it.NoneActionable {
 			continue
 		}
-		state := "is stuck — it has"
-		if !it.Stuck {
-			state = "has"
-		}
-		fmt.Fprintf(errOut, "note: focus %s %q %s open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
-			it.Epic.ID, it.Epic.Title, state, it.Epic.ID)
+		fmt.Fprintf(errOut, "note: focus %s %q is stuck — it has open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
+			it.Epic.ID, it.Epic.Title, it.Epic.ID)
 	}
 }
 

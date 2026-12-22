@@ -30,6 +30,19 @@ type UpgradeStore struct {
 	// for. The same numbers in preview and apply, and always present, so
 	// "nothing was lost" is a 0 a machine can read.
 	Dropped UpgradeDropped `json:"dropped"`
+	// EpicLanes counts the epics the conversion puts in each lane, in the
+	// board's [epic.lanes] order, a lane that takes none left out. The upgrade
+	// is the one moment every epic of a board is placed at once, from flags no
+	// reader will see again, so the preview says where they land before --yes
+	// writes it. The same numbers in preview and apply; always present.
+	EpicLanes []UpgradeLaneCount `json:"epic_lanes"`
+}
+
+// UpgradeLaneCount is one lane and how many of a store's epics the conversion
+// puts there.
+type UpgradeLaneCount struct {
+	Lane  string `json:"lane"`
+	Count int    `json:"count"`
 }
 
 // UpgradeDropped counts what a store loses to the v13 -> v14 conversion.
@@ -66,6 +79,8 @@ type pendingUpgrade struct {
 	epics []core.Epic
 	// dropped is what the conversion left behind, counted while converting.
 	dropped UpgradeDropped
+	// placed is lane -> how many epics the conversion put there.
+	placed map[string]int
 	// The epics/ shards to re-save. Listed before any write so a shard that
 	// does not parse refuses the upgrade before the first one.
 	staleEpics []string
@@ -108,9 +123,10 @@ func (p pendingUpgrade) epicsRewritten() int {
 //
 // The run is three steps so that what can be refused is refused before the
 // first byte moves: gate every store, then load and convert every outdated one
-// in memory (a shard that does not parse, or an id held twice, stops here),
-// then write them. A write that fails part-way puts that store's version
-// back (upgradeStopped), so the next run converts what this one did not reach.
+// in memory (a shard that does not parse, an id held twice, or an epic that
+// needs a lane on a board whose [epic.lanes] cannot be read stops here), then
+// write them. A write that fails part-way puts that store's version back
+// (upgradeStopped), so the next run converts what this one did not reach.
 //
 // Outdated is asked of the SHARDS as well as of meta.json. A store that
 // already declares this layout can still hold shards in the older shape: the
@@ -174,24 +190,31 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 	}
 
-	// Load and convert every outdated store. Nothing is written.
-	var pend []pendingUpgrade
-	for _, t := range stores {
+	// Load every store and convert its tasks. Nothing is written.
+	type loadedStore struct {
+		sv         storeVersion
+		view       core.Store
+		idx        *core.Index
+		tasks      int
+		staleEpics []string
 		// leftover: the store declares this layout, so only a record still in
 		// the older shape is converted, and with none of them the store is
 		// current and is not listed.
-		leftover := t.Version == core.SchemaVersion
-		view := t.Store.ForUpgrade()
-		idx, err := view.Load()
+		leftover bool
+	}
+	var loaded []loadedStore
+	for _, t := range stores {
+		l := loadedStore{sv: t, view: t.Store.ForUpgrade(), leftover: t.Version == core.SchemaVersion}
+		idx, err := l.view.Load()
 		if err != nil {
 			return nil, err
 		}
-		tasks := len(idx.Tasks)
-		if leftover {
-			tasks = 0
+		l.idx, l.tasks = idx, len(idx.Tasks)
+		if l.leftover {
+			l.tasks = 0
 			for i := range idx.Tasks {
 				if len(idx.Tasks[i].V13Keys()) > 0 {
-					tasks++
+					l.tasks++
 				}
 			}
 		}
@@ -199,25 +222,53 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		// Save's own refusal, asked here: it would otherwise come after this
 		// store's version is raised. A store that takes no Save (writeUpgrade)
 		// is not asked: a duplicate id there is lint's to report.
-		if err := core.CheckUniqueIDs(idx); err != nil && (!leftover || tasks > 0) {
+		if err := core.CheckUniqueIDs(idx); err != nil && (!l.leftover || l.tasks > 0) {
 			return nil, a.inStore(t, err)
 		}
-		var staleEpics []string
-		if !leftover {
-			if staleEpics, err = t.Store.StaleEpicShards(); err != nil {
+		if !l.leftover {
+			if l.staleEpics, err = t.Store.StaleEpicShards(); err != nil {
 				return nil, a.inStore(t, err)
 			}
 		}
-		// After the listing: it names a shard that does not parse by its
-		// path, which this load would not.
-		epics, pinned, err := convertEpicsV14(view, leftover)
-		if err != nil {
-			return nil, a.inStore(t, err)
+		loaded = append(loaded, l)
+	}
+
+	// Convert every store's epics, after every store's tasks are in hand: where
+	// a closed epic lands asks whether it has a done task (core.Epic.ConvertV14),
+	// and an epic closed long ago has its done tasks in the archive, not on the
+	// board. "Done" is the board's own done lane, whatever it is named.
+	hasDone := map[string]bool{}
+	for _, l := range loaded {
+		for i := range l.idx.Tasks {
+			if t := &l.idx.Tasks[i]; t.Epic != "" && t.Lane == a.Cfg.DoneLane {
+				hasDone[t.Epic] = true
+			}
 		}
-		if leftover && tasks == 0 && len(epics) == 0 {
+	}
+	var pend []pendingUpgrade
+	placedAny := false
+	for _, l := range loaded {
+		// After the listing of stale shards: it names a shard that does not
+		// parse by its path, which this load would not.
+		conv, err := convertEpicsV14(l.view, l.leftover, a.EpicLanes(), hasDone)
+		if err != nil {
+			return nil, a.inStore(l.sv, err)
+		}
+		if l.leftover && l.tasks == 0 && len(conv.changed) == 0 {
 			continue
 		}
-		pend = append(pend, pendingUpgrade{sv: t, idx: idx, tasks: tasks, epics: epics, dropped: UpgradeDropped{Pinned: pinned}, staleEpics: staleEpics})
+		placedAny = placedAny || len(conv.placed) > 0
+		pend = append(pend, pendingUpgrade{sv: l.sv, idx: l.idx, tasks: l.tasks, epics: conv.changed,
+			dropped: UpgradeDropped{Pinned: conv.pinned}, placed: conv.placed, staleEpics: l.staleEpics})
+	}
+	// The lanes just assigned are furrow's defaults when the board's own table
+	// could not be read, and --yes would write them into every epic. Refused in
+	// the preview as well: the lanes it would list are not the ones the fixed
+	// board converts into.
+	if placedAny {
+		if err := a.epicLanesWritable(""); err != nil {
+			return nil, err
+		}
 	}
 
 	// A worktree copy takes no upgrade, and its preview says so too: listing
@@ -237,6 +288,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          p.tasks,
 			EpicsRewritten: p.epicsRewritten(), Dropped: p.dropped,
+			EpicLanes: a.laneCounts(p.placed),
 		}
 		rep.Stores = append(rep.Stores, st)
 		if !apply {
@@ -333,42 +385,73 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // fsstore's frozen board byte for byte. Its doc comment has the recipe for
 // moving both.
 //
-// Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` dropped), in
-// convertEpicsV14. No task key has moved yet; a task's step goes in
-// core.Task.ConvertV14.
+// Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` dropped;
+// `active`, `standing` and the open/closed reading of `closed` turned into the
+// epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
+// goes in core.Task.ConvertV14.
 func convertV14(idx *core.Index) {
 	for i := range idx.Tasks {
 		idx.Tasks[i].ConvertV14()
 	}
 }
 
+// epicsV14 is what convertEpicsV14 did to one store's epics.
+type epicsV14 struct {
+	changed []core.Epic    // the epics a step changed, as the apply will save them
+	pinned  int            // how many of them held `pinned: true`
+	placed  map[string]int // lane -> the epics the step put there
+}
+
 // convertEpicsV14 is convertV14 for the epics: it loads the store's epics
 // through view (Store.ForUpgrade — the one load that reads a v13 board), runs
-// each epic's own step (core.Epic.ConvertV14) and returns the epics a step
-// changed, for the apply to save, with how many of them were pinned. Nothing
+// each epic's own step (core.Epic.ConvertV14) and returns what it did. Nothing
 // is written here.
+//
+// lanes is the board's epic lane roles, and hasDone the ids of the epics with
+// at least one done task anywhere on the board — the two things the step
+// reads beyond the epic itself.
 //
 // leftover is a store that already declares v14: there the step runs only on
 // an epic still carrying a v13 key. One without is a v14 epic, and has nothing
 // to convert.
-func convertEpicsV14(view core.Store, leftover bool) (changed []core.Epic, pinned int, err error) {
+func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDone map[string]bool) (epicsV14, error) {
+	var out epicsV14
 	epics, err := view.LoadEpics()
 	if err != nil {
-		return nil, 0, err
+		return out, err
 	}
 	for i := range epics {
 		if leftover && len(epics[i].V13Keys()) == 0 {
 			continue
 		}
-		moved, wasPinned := epics[i].ConvertV14()
-		if moved {
-			changed = append(changed, epics[i])
+		step := epics[i].ConvertV14(lanes, hasDone[epics[i].ID])
+		if step.Changed {
+			out.changed = append(out.changed, epics[i])
 		}
-		if wasPinned {
-			pinned++
+		if step.Pinned {
+			out.pinned++
+		}
+		if step.Lane != "" {
+			if out.placed == nil {
+				out.placed = map[string]int{}
+			}
+			out.placed[step.Lane]++
 		}
 	}
-	return changed, pinned, nil
+	return out, nil
+}
+
+// laneCounts is placed as the report lists it: the board's [epic.lanes] order,
+// the lanes that took an epic only. Never nil, so the JSON key is always an
+// array.
+func (a *App) laneCounts(placed map[string]int) []UpgradeLaneCount {
+	out := []UpgradeLaneCount{}
+	for _, l := range a.EpicLanes().Order {
+		if n := placed[l]; n > 0 {
+			out = append(out, UpgradeLaneCount{Lane: l, Count: n})
+		}
+	}
+	return out
 }
 
 // inStore completes a store-relative shard path in err for the archive store

@@ -296,7 +296,7 @@ func (c *queryCompiler) resolveEpicRef(field string, v query.Value, epics []core
 		case 1:
 			return whole[0], nil
 		case 0:
-			return "", c.hintOtherCarriers(field, lit, epicNotFound(lit, epics))
+			return "", c.hintOtherCarriers(field, lit, epicNotFound(lit, epics, c.app.EpicLanes()))
 		default:
 			return "", &core.Error{Code: core.CodeValidation, Kind: core.KindEpicAmbiguous, Msg: fmt.Sprintf("epic %q is ambiguous (%s)", lit, strings.Join(whole, ", ")), Candidates: whole}
 		}

@@ -145,7 +145,7 @@ func TestEpicDeactivateRecordsItsReasonOnlyForASwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Active {
+	if after.IsActive(a.EpicLanes()) {
 		t.Error("the epic is still active")
 	}
 	body := mustBody(t, a, box)

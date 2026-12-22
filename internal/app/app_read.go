@@ -240,7 +240,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 			if t.Follows != "" {
 				// Same best-effort rule as the epic title below.
 				if es, eerr := loadEpicsOnce(); eerr == nil {
-					item.AnchorRef = anchorRefFor(es, t.Follows)
+					item.AnchorRef = anchorRefFor(es, t.Follows, a.EpicLanes())
 				}
 			}
 			if t.Epic != "" {
@@ -256,7 +256,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 				// there the store IS the answer. Same contract as
 				// ArchivedContains: no enrichment, never a different error.
 				if es, eerr := loadEpicsOnce(); eerr == nil {
-					item.EpicRef = epicRefFor(es, t.Epic)
+					item.EpicRef = epicRefFor(es, t.Epic, a.EpicLanes())
 				}
 			}
 			out = append(out, ShowEntry{Task: &item})

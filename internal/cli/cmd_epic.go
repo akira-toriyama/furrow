@@ -28,8 +28,20 @@ func newEpicCmd() *cobra.Command {
 			"when a title quotes it: a ref of that shape ([ids].prefix) is not matched\n" +
 			"against the titles. What names no epic, or several, is exit 2 with\n" +
 			"candidates (epic-not-found, epic-ambiguous).\n\n" +
-			"furrow never opens an epic on its own: `epic done` clears the active flag\n" +
-			"and activates nothing unless --activate names an epic, and\n" +
+			"An epic's state is its LANE, one of the board's [epic.lanes] (`furrow\n" +
+			"board` prints them; `lane` in --json). furrow reads a lane by its role,\n" +
+			"never by its name, and these commands move an epic between the roles:\n" +
+			"`epic add` puts it in the lane new epics enter, `epic activate` in the\n" +
+			"active lane, `epic deactivate` and `epic reopen` back in the lane new\n" +
+			"epics enter, `epic done` in the done lane, and `epic set --standing` in\n" +
+			"the standing lane. `closed` is when the epic entered a closed lane and\n" +
+			"`activated` when it last entered the active one. An epic in a lane the\n" +
+			"config does not name reads as open, in no role. While [epic.lanes] has a\n" +
+			"mistake (`furrow lint --code config-clamp` says which), each of these\n" +
+			"writes is refused (validation, exit 2): the lanes in force are then\n" +
+			"furrow's defaults, and one written into an epic would outlast the fix.\n\n" +
+			"furrow never opens an epic on its own: `epic done` takes the epic out of\n" +
+			"the active lane and activates nothing unless --activate names an epic, and\n" +
 			"`furrow lint` warns (epic-no-active) until one is activated. It does\n" +
 			"PROPOSE — `epic done` names the successor the epic DECLARED\n" +
 			"(`epic set --successor`, the plan written ahead), and for what no\n" +
@@ -218,9 +230,10 @@ func newEpicLsCmd() *cobra.Command {
 			}
 			closed := 0
 			if !all {
+				lanes := a.EpicLanes()
 				open := matched[:0:0]
 				for _, it := range matched {
-					if it.Epic.IsOpen() {
+					if it.Epic.IsOpen(lanes) {
 						open = append(open, it)
 					}
 				}
@@ -440,7 +453,7 @@ func newEpicSetCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing declaration",
+		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day or successor, or move it to the standing lane",
 		Long: "Edit an epic's metadata.\n\n" +
 			"--title renames the epic, and the body's leading `# ` heading follows\n" +
 			"while it still reads the old title (the line `epic add` seeds). Any other\n" +
@@ -525,14 +538,19 @@ func newEpicSetCmd() *cobra.Command {
 			"epic-successor-closed and epic-successor-standing (warns); a closed\n" +
 			"declarer keeps the pointer as history. `epic rm` counts a declaration as\n" +
 			"a reference.\n\n" +
-			"--standing declares a PERMANENT epic (a parking lot, an inbox): it is\n" +
-			"exempt from the lifecycle nags (revisit's epic-all-done / epic-dep-done /\n" +
-			"epic-stuck, and the `stuck` flag epic ls / epic show / ls --tree print;\n" +
-			"epic-stale still reads it while it is the active epic). It is orthogonal\n" +
-			"to activate: `next` treats a standing epic like any other. Clear it\n" +
-			"explicitly with --standing=false — an omitted flag never touches the\n" +
-			"stored value. Which epics carry it is an operating convention, not\n" +
-			"furrow's: furrow stays name-independent.",
+			"--standing moves the epic into the board's standing lane, the PERMANENT\n" +
+			"epics (a parking lot, an inbox). An epic there is exempt from the\n" +
+			"lifecycle nags: revisit's epic-all-done / epic-dep-done / epic-stuck, and\n" +
+			"the `stuck` flag epic ls / epic show / ls --tree print. The exemption is\n" +
+			"the lane's. `epic activate` moves the epic to the active lane, where\n" +
+			"`next` and every nag read it like any other, and --standing moves it back\n" +
+			"(`epic deactivate` leaves it in the lane new epics enter). --standing=false\n" +
+			"moves an epic that is in the standing lane to the lane new epics enter,\n" +
+			"and leaves any other epic where it is; an omitted flag never moves one.\n" +
+			"Refused (exit 2): a closed epic (`epic reopen` it first), and a board with\n" +
+			"no standing lane (`furrow board` prints which lane it is). Which epics\n" +
+			"belong there is an operating convention, not furrow's: furrow stays\n" +
+			"name-independent.",
 		Example: "  furrow epic add \"会場\" --anchor 2026-11-21             # the event day\n" +
 			"  furrow set -q 'epic:e-v0zdq has:due' --follows e-v0zdq --yes  # mark the dues that follow it\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new due\n" +
@@ -647,7 +665,7 @@ func newEpicSetCmd() *cobra.Command {
 	// carry a comma.
 	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
 	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
-	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent epic (exempt from epic-all-done/epic-dep-done; --standing=false clears)")
+	cmd.Flags().BoolVar(&standing, "standing", false, "move the epic to the standing lane, the permanent epics (exempt from epic-all-done/epic-dep-done/epic-stuck); --standing=false moves it out, to the lane new epics enter")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day (followers keep their pointer and are disclosed)")
 	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")
@@ -668,7 +686,8 @@ func newEpicActivateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "activate <epic>",
 		Short: "Make this the active epic for its repos (at most one each)",
-		Long: "Open an epic for work. `furrow next` then scopes to it.\n\n" +
+		Long: "Open an epic for work: it moves to the board's active lane, and `furrow\n" +
+			"next` then scopes to it.\n\n" +
 			"At most ONE epic may be active per repo, and an epic naming several repos\n" +
 			"consumes a slot in every one of them — a cross-repo epic really is the\n" +
 			"current core on both sides. Activating a second one for a repo is exit 2,\n" +
@@ -722,8 +741,9 @@ func newEpicDeactivateCmd() *cobra.Command {
 	var note string
 	cmd := &cobra.Command{
 		Use:   "deactivate <epic>",
-		Short: "Clear the active flag without closing the epic (suggests where to return)",
-		Long: "Step away from an epic without closing it. The output carries the\n" +
+		Short: "Move an epic out of the active lane without closing it (suggests where to return)",
+		Long: "Step away from an epic without closing it: it moves from the active lane\n" +
+			"to the lane new epics enter. The output carries the\n" +
 			"previous-active SUGGESTION (see `epic done --help` — same mechanism, same\n" +
 			"contract: computed from each epic's `activated`, never auto-activated,\n" +
 			"`unknown` when no epic there has one). A declared successor is not\n" +
@@ -763,8 +783,9 @@ func newEpicDoneCmd() *cobra.Command {
 	var next, note string
 	cmd := &cobra.Command{
 		Use:   "done <epic>",
-		Short: "Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the epic you name)",
-		Long: "Close the epic and free its repos' slots. furrow does NOT pick the next\n" +
+		Short: "Close an epic (it leaves the active lane; proposes the declared successor, else the previous active; --activate opens the epic you name)",
+		Long: "Close the epic — it moves to the board's done lane — and free its repos'\n" +
+			"slots. furrow does NOT pick the next\n" +
 			"epic — whoever runs the command chooses — so without --activate the repo is\n" +
 			"left with no active epic and `furrow lint` warns epic-no-active until\n" +
 			"someone activates one. It PROPOSES, in this order:\n\n" +
@@ -907,12 +928,13 @@ func emitEpicDoneActivateResult(a *app.App, res *app.DoneActivate, members []app
 	if jsonMode() {
 		return nil
 	}
-	if res.OpenedBefore.Active {
+	lanes := a.EpicLanes()
+	if res.OpenedBefore.IsActive(lanes) {
 		fmt.Fprintf(out, "opened: %s %q was already active — no switch to make\n", res.Opened.ID, res.Opened.Title)
 	} else {
 		fmt.Fprintf(out, "opened: %s %q\n", res.Opened.ID, res.Opened.Title)
 	}
-	if !res.ClosedBefore.Active {
+	if !res.ClosedBefore.IsActive(lanes) {
 		return nil
 	}
 	left := app.ReposOutside(res.ClosedBefore.Repos, res.Opened)
@@ -963,7 +985,7 @@ func emitEpicDoneResult(a *app.App, before, after *core.Epic, members []app.Epic
 		return nil
 	}
 	printSuccessorLines(succ)
-	if !before.Active {
+	if !before.IsActive(a.EpicLanes()) {
 		return nil
 	}
 	// A spent or unusable plan leaves every freed slot to the previous line —
@@ -1097,7 +1119,8 @@ func newEpicReopenCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "reopen <epic>",
 		Short: "Reopen a closed epic (clears closed; never re-activates)",
-		Long: "Clear the epic's closed stamp — the CLI way back for an epic closed by\n" +
+		Long: "Move a closed epic back to the lane new epics enter, which clears its\n" +
+			"closed stamp — the CLI way back for an epic closed by\n" +
 			"mistake (before this verb, recovery meant hand-editing the shard, which\n" +
 			"the store contract forbids, or a git revert on the board repo). The epic\n" +
 			"comes back OPEN and INACTIVE: reopening is one deliberate act, choosing\n" +

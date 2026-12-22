@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -93,7 +94,7 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Pending || !rep.Applied || len(rep.Stores) != 1 || rep.Stores[0] != st {
+	if rep.Pending || !rep.Applied || len(rep.Stores) != 1 || !reflect.DeepEqual(rep.Stores[0], st) {
 		t.Errorf("apply = %+v, want the preview's store applied", rep)
 	}
 	for id, want := range map[string][]string{held: {"budget"}, never: nil} {

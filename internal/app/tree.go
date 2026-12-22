@@ -41,8 +41,9 @@ type TreeGroup struct {
 	// tree that dropped them would show fewer tasks than the same flags without
 	// --tree.
 	Epic *core.Epic
-	// Active mirrors Epic.Active, hoisted so a renderer does not have to nil-check
-	// the pointer to answer the question every reader asks first.
+	// Active is whether the epic is in the board's active lane, hoisted so a
+	// renderer does not have to nil-check the pointer, or hold the board's
+	// roles, to answer the question every reader asks first.
 	Active bool
 	// Progress is the member-completion roll-up over the FULL index, so a read
 	// filter that hides some members cannot under-count the epic. Nil for the
@@ -125,6 +126,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
 	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
+	lanes := a.EpicLanes()
 
 	groups := make([]TreeGroup, 0, len(epics)+1)
 	for i := range epics {
@@ -136,15 +138,15 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 		p := st.progress()
 		groups = append(groups, TreeGroup{
 			Epic:     e,
-			Active:   e.Active,
+			Active:   e.IsActive(lanes),
 			Progress: &p,
-			Stuck:    st.stuck(e),
-			OpenDeps: openEpicDeps(e, epics),
+			Stuck:    st.stuck(e, lanes),
+			OpenDeps: openEpicDeps(e, epics, lanes),
 			Waiting:  st.waiting(),
 			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs),
 		})
 	}
-	sortEpicGroups(groups)
+	sortEpicGroups(groups, lanes)
 
 	// The unfiled group is appended LAST and is suppressed when a single epic was
 	// requested (`--tree -e <id>` asked about one epic, not about the backlog
@@ -173,12 +175,12 @@ func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]b
 // so the print order never depends on map iteration. The tree used to carry a
 // rank of its own, and the two views printed one board in two orders; one rank,
 // two views (t-bt89).
-func sortEpicGroups(gs []TreeGroup) {
+func sortEpicGroups(gs []TreeGroup, lanes core.EpicLanes) {
 	rank := func(g TreeGroup) int {
 		if g.Epic == nil {
 			return 3 // unfiled always last
 		}
-		return epicRank(*g.Epic)
+		return epicRank(*g.Epic, lanes)
 	}
 	sort.SliceStable(gs, func(i, j int) bool {
 		if ri, rj := rank(gs[i]), rank(gs[j]); ri != rj {
@@ -243,14 +245,16 @@ type epicStats struct {
 // entity instead of a task.
 func (s epicStats) progress() Progress { return Progress{Done: s.Done, Total: s.Total} }
 
-// nextReads reports whether `furrow next` reads the epic: open and active —
-// nextScopeIn's set, without its repo filter.
-func nextReads(e *core.Epic) bool { return e.IsOpen() && e.Active }
+// nextReads reports whether `furrow next` reads the epic: it is in the active
+// lane — nextScopeIn's set, without its repo filter.
+func nextReads(e *core.Epic, lanes core.EpicLanes) bool { return e.IsActive(lanes) }
 
 // parkedBox reports an epic waiting its turn: open, not read by `next`, and not
 // a standing channel. Its members are SUPPOSED to sit unstarted and untouched,
 // so the signals that mean "act on this epic now" skip it and them.
-func parkedBox(e *core.Epic) bool { return e.IsOpen() && !nextReads(e) && !e.Standing }
+func parkedBox(e *core.Epic, lanes core.EpicLanes) bool {
+	return e.IsOpen(lanes) && !nextReads(e, lanes) && !e.IsStanding(lanes)
+}
 
 // stuck is the state of an epic `furrow next` reads that still holds unfinished
 // members and hands out none of them. It is the state next structurally cannot
@@ -263,25 +267,27 @@ func parkedBox(e *core.Epic) bool { return e.IsOpen() && !nextReads(e) && !e.Sta
 //     a parked epic is for, and the reader of the flag has no move to make.
 //   - an epic with NO members (declaring it before filling it is a legitimate
 //     first step) or with every member in the done lane (epic-all-done's).
-//   - a STANDING epic: open members with none actionable (deposits awaiting
-//     triage, an `upstream` epic whose members all wait) is its resting state.
+//   - an epic in the STANDING lane, which is the first case again: open
+//     members with none actionable (deposits awaiting triage, an `upstream`
+//     epic whose members all wait) is its resting state. One moved to the
+//     active lane to be worked is read like any other active epic.
 //   - a WAITING epic: what remains is parked with a due still ahead, and the
 //     date's own surfaces take over once it arrives.
 //
 // The ONE definition: revisit's epic-stuck and every `stuck` a read prints
 // (epic ls / epic show / ls --tree / brief, text and JSON) come from here, so
 // the signal and the flag cannot disagree about an epic.
-func (s epicStats) stuck(e *core.Epic) bool {
-	if !nextReads(e) || e.Standing || s.Total == 0 || s.Done == s.Total {
+func (s epicStats) stuck(e *core.Epic, lanes core.EpicLanes) bool {
+	if !nextReads(e, lanes) || s.Total == 0 || s.Done == s.Total {
 		return false
 	}
 	return s.Actionable == 0 && s.waiting() == nil
 }
 
-// noneActionable is open members with not one of them actionable, whatever
-// the epic declares. `next` explains its empty focus from this, not from stuck
-// — a standing epic that is the active focus hands out nothing just the same,
-// and the exemption is about nagging, not about why the read came back empty.
+// noneActionable is open members with not one of them actionable. `next`
+// explains its empty focus from this, not from stuck: its note says open tasks
+// are in the way, and stuck is also true of an epic whose unfinished members
+// all sit in a terminal lane.
 func (s epicStats) noneActionable() bool { return s.Open > 0 && s.Actionable == 0 }
 
 // waiting is the EpicWait for an epic; nil when the epic has open (non-terminal)

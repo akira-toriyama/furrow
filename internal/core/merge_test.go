@@ -333,7 +333,7 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 		return data
 	}
 	activated := func(at time.Time) func(*Epic) {
-		return func(e *Epic) { e.Active, e.Activated, e.Updated = true, &at, at }
+		return func(e *Epic) { e.Lane, e.Activated, e.Updated = "active", &at, at }
 	}
 	for name, c := range map[string]struct {
 		base, ours, theirs []byte
@@ -354,7 +354,7 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !e.Active || e.Activated == nil || !e.Activated.Equal(c.want) || e.Title != c.title || !e.Updated.Equal(t2) {
+		if e.Lane != "active" || e.Activated == nil || !e.Activated.Equal(c.want) || e.Title != c.title || !e.Updated.Equal(t2) {
 			t.Errorf("%s: merged = %s; want active, activated %s, title %q, updated %s", name, merged, c.want, c.title, t2)
 		}
 	}

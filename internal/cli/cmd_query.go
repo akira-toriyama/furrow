@@ -646,7 +646,7 @@ func newBriefCmd() *cobra.Command {
 			"`repo <owner/repo>` or `draft` (the band ignores the board's repo scope; next\n" +
 			"does not), else `epic <id>` or `unfiled` (nothing active).\n" +
 			"\n" +
-			"`active_epics` = the open+active epic(s) next scopes to, with their member\n" +
+			"`active_epics` = the epic(s) in the active lane, which next scopes to, with their member\n" +
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
 			"active, so next is deliberately empty\").\n" +
 			"\n" +
@@ -764,7 +764,7 @@ func newRevisitCmd() *cobra.Command {
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
-			"for the close. epic-stuck: an epic `next` reads (open and active) holds\n" +
+			"for the close. epic-stuck: an epic `next` reads (one in the active lane) holds\n" +
 			"unfinished members and hands out none — open members with none actionable,\n" +
 			"or no open member while some sit parked outside the done lane. It is the\n" +
 			"`stuck` flag epic ls / epic show / ls --tree / brief print. With open\n" +
@@ -778,7 +778,7 @@ func newRevisitCmd() *cobra.Command {
 			"(their line says how many it left out — `N more in epics waiting their\n" +
 			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
-			"waits on something outside the epic). A standing epic raises neither\n" +
+			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
 			"signal, nor does an epic whose remaining members are parked with a due\n" +
 			"still ahead (`furrow epic show --help`).\n\n" +
 			"-q ANDs a typed query onto the surfaced set — the same language as `ls -q`\n" +
@@ -821,7 +821,7 @@ func newRevisitCmd() *cobra.Command {
 					shown = all[:o.Limit]
 				}
 				hintCapped(len(shown), o.Limit, "", func() (int, error) { return len(all), nil })
-				return emitRevisitEpics(shown)
+				return emitRevisitEpics(a, shown)
 			}
 			items, err := a.Revisit(o, days)
 			if err != nil {

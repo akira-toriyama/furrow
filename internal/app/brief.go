@@ -15,7 +15,7 @@ import (
 // existing reads' inner halves over ONE snapshot, so its answers can never
 // diverge from the commands it summarizes, nor from each other.
 type BriefData struct {
-	// Active is the open+active epic(s) for the scope — the focus Next scopes to,
+	// Active is the epic(s) in the active lane for the scope — the focus Next scopes to,
 	// with the member roll-up. EpicsDeclared distinguishes the two empty cases a
 	// reader must tell apart: false = the board never declared an epic (the scope
 	// discipline is off, Next is board-wide), true+empty = participating board
@@ -215,16 +215,17 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	if repoScope == "" {
 		repoScope = o.ScopeRepo
 	}
+	lanes := a.EpicLanes()
 	var active []EpicItem
 	for _, it := range a.epicListIn(all, idx, EpicQueryOpts{Repo: repoScope}) {
-		if it.Epic.Active {
+		if it.Epic.IsActive(lanes) {
 			active = append(active, it)
 		}
 	}
 	var successor *ResolvedSuccessor
 	var planned time.Time
 	if len(active) == 0 {
-		successor, planned = plannedSuccessorIn(all, repoScope)
+		successor, planned = plannedSuccessorIn(all, repoScope, lanes)
 	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail

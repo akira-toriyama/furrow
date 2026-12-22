@@ -73,16 +73,16 @@ func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.ClosedBefore.Active || res.Closed.Active || res.Closed.IsOpen() {
-		t.Errorf("closed epic: before active=%v, after active=%v open=%v", res.ClosedBefore.Active, res.Closed.Active, res.Closed.IsOpen())
+	if !res.ClosedBefore.IsActive(a.EpicLanes()) || res.Closed.IsActive(a.EpicLanes()) || res.Closed.IsOpen(a.EpicLanes()) {
+		t.Errorf("closed epic: before active=%v, after active=%v open=%v", res.ClosedBefore.IsActive(a.EpicLanes()), res.Closed.IsActive(a.EpicLanes()), res.Closed.IsOpen(a.EpicLanes()))
 	}
-	if res.OpenedBefore.Active || !res.Opened.Active {
-		t.Errorf("opened epic: before active=%v, after active=%v", res.OpenedBefore.Active, res.Opened.Active)
+	if res.OpenedBefore.IsActive(a.EpicLanes()) || !res.Opened.IsActive(a.EpicLanes()) {
+		t.Errorf("opened epic: before active=%v, after active=%v", res.OpenedBefore.IsActive(a.EpicLanes()), res.Opened.IsActive(a.EpicLanes()))
 	}
-	if e := mustLoadEpic(t, a, from); e.Active || e.IsOpen() {
-		t.Errorf("stored %s: active=%v open=%v, want closed", from, e.Active, e.IsOpen())
+	if e := mustLoadEpic(t, a, from); e.IsActive(a.EpicLanes()) || e.IsOpen(a.EpicLanes()) {
+		t.Errorf("stored %s: active=%v open=%v, want closed", from, e.IsActive(a.EpicLanes()), e.IsOpen(a.EpicLanes()))
 	}
-	if e := mustLoadEpic(t, a, to); !e.Active {
+	if e := mustLoadEpic(t, a, to); !e.IsActive(a.EpicLanes()) {
 		t.Errorf("stored %s is not active", to)
 	}
 	closedBody := mustBody(t, a, from)
@@ -272,7 +272,7 @@ func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 	if len(res.OpenDeps) != 1 || res.OpenDeps[0] != other {
 		t.Errorf("open deps = %v, want [%s] (the dep on the closed epic no longer waits)", res.OpenDeps, other)
 	}
-	if !res.Opened.Active {
+	if !res.Opened.IsActive(a.EpicLanes()) {
 		t.Error("the warned epic must still open")
 	}
 }
@@ -294,8 +294,8 @@ func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.OpenedBefore.Active || !res.Opened.Active {
-		t.Errorf("the next epic was active before and after: %v / %v", res.OpenedBefore.Active, res.Opened.Active)
+	if !res.OpenedBefore.IsActive(a.EpicLanes()) || !res.Opened.IsActive(a.EpicLanes()) {
+		t.Errorf("the next epic was active before and after: %v / %v", res.OpenedBefore.IsActive(a.EpicLanes()), res.Opened.IsActive(a.EpicLanes()))
 	}
 	if got := mustLoadEpic(t, a, to); !got.Updated.Equal(shard.Updated) {
 		t.Errorf("an already-active epic was written: updated %v -> %v", shard.Updated, got.Updated)
@@ -303,7 +303,7 @@ func TestEpicDoneActivateAlreadyActiveNextIsANoOp(t *testing.T) {
 	if got := mustBody(t, a, to); got != body {
 		t.Errorf("an already-active epic got a second record:\n%s", got)
 	}
-	if e := mustLoadEpic(t, a, from); e.IsOpen() {
+	if e := mustLoadEpic(t, a, from); e.IsOpen(a.EpicLanes()) {
 		t.Error("the close must still land")
 	}
 	if b := mustBody(t, a, from); !strings.Contains(b, " closed — user: done with a") {
@@ -331,10 +331,10 @@ func TestEpicDoneActivateFailedOpenNamesTheFinishingCommand(t *testing.T) {
 		}
 	}
 	st.bodyBudget = 0
-	if e := mustLoadEpic(t, a, from); e.IsOpen() || e.Active {
-		t.Errorf("the close landed before the failure: open=%v active=%v", e.IsOpen(), e.Active)
+	if e := mustLoadEpic(t, a, from); e.IsOpen(a.EpicLanes()) || e.IsActive(a.EpicLanes()) {
+		t.Errorf("the close landed before the failure: open=%v active=%v", e.IsOpen(a.EpicLanes()), e.IsActive(a.EpicLanes()))
 	}
-	if e := mustLoadEpic(t, a, to); e.Active {
+	if e := mustLoadEpic(t, a, to); e.IsActive(a.EpicLanes()) {
 		t.Error("the next epic opened although its record failed")
 	}
 	if _, _, _, err := a.EpicActivate(to, "why"); err != nil {

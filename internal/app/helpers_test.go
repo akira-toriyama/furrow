@@ -53,6 +53,25 @@ func withCfg(edit func(*config.Config)) appOpt {
 	return func(s *appSpec) { s.cfg = append(s.cfg, edit) }
 }
 
+// renamedEpicLanes gives the board the six epic lane roles under names of its
+// own, none of them a recommended one: a reader that passes on the shipped
+// config and fails here compares a lane with a name instead of asking its role.
+func renamedEpicLanes() appOpt {
+	return withCfg(func(c *config.Config) {
+		c.EpicLanes = config.EpicLanes{
+			Order:   []string{"now", "queue", "pool", "keep", "won", "lost"},
+			Default: "pool", Active: "now", Standing: "keep", Done: "won",
+			Closed: map[string]bool{"won": true, "lost": true},
+		}
+	})
+}
+
+// epicBoards is the two boards an epic lane rule is shown on: the recommended
+// lanes, and every name changed.
+func epicBoards() map[string][]appOpt {
+	return map[string][]appOpt{"recommended": nil, "renamed": {renamedEpicLanes()}}
+}
+
 // seeded makes the store mint sequential ids (t-0001, …) so a test can name
 // them in advance.
 func seeded() appOpt { return func(s *appSpec) { s.seed = true } }

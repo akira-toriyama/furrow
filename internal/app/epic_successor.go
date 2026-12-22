@@ -52,7 +52,7 @@ func (a *App) SuccessorSuggest(closedID string) *ResolvedSuccessor {
 	if err != nil {
 		return nil
 	}
-	return successorSuggestIn(epics, closedID)
+	return successorSuggestIn(epics, closedID, a.EpicLanes())
 }
 
 // successorSuggestIn is SuccessorSuggest over a loaded epic set. The walk
@@ -61,20 +61,19 @@ func (a *App) SuccessorSuggest(closedID string) *ResolvedSuccessor {
 // a merge landed). A dead end past the declared epic reports the DECLARED epic
 // as closed — the plan as written is what the human must re-judge, and lint's
 // epic-successor-closed already names it while the declarer is open.
-func successorSuggestIn(epics []core.Epic, closedID string) *ResolvedSuccessor {
+func successorSuggestIn(epics []core.Epic, closedID string, lanes core.EpicLanes) *ResolvedSuccessor {
 	byID := core.EpicsByID(epics)
 	from := byID[closedID]
 	if from == nil || from.Successor == "" {
 		return nil
 	}
-	if from.IsOpen() {
+	if from.IsOpen(lanes) {
 		// The answer is the one the close will give: judge it on a copy of the
 		// set where the declarer is already closed.
 		closed := append([]core.Epic(nil), epics...)
 		for i := range closed {
 			if closed[i].ID == closedID {
-				at := closed[i].Created
-				closed[i].Closed, closed[i].Active = &at, false
+				closeFn(lanes, closed[i].Created)(&closed[i])
 			}
 		}
 		epics, byID = closed, core.EpicsByID(closed)
@@ -93,8 +92,8 @@ func successorSuggestIn(epics []core.Epic, closedID string) *ResolvedSuccessor {
 			return s
 		case !ok:
 			return s.closedDeadEnd(byID)
-		case e.IsOpen():
-			s.proposeOpen(e, epics)
+		case e.IsOpen(lanes):
+			s.proposeOpen(e, epics, lanes)
 			return s
 		}
 		s.Skipped = append(s.Skipped, id)
@@ -113,13 +112,13 @@ func (s *ResolvedSuccessor) closedDeadEnd(byID map[string]*core.Epic) *ResolvedS
 // caveat the activation would meet: the same per-repo slot rule
 // `epic activate` enforces (heldSlots), judged on the epic set AFTER the
 // close, so the epic just closed holds nothing.
-func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic) {
+func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) {
 	s.ID, s.Title, s.State = e.ID, e.Title, "open"
-	if deps := openEpicDeps(e, epics); len(deps) > 0 {
+	if deps := openEpicDeps(e, epics, lanes); len(deps) > 0 {
 		s.OpenDeps = deps
 	}
-	switch held := heldSlots(e, epics); {
-	case e.Active:
+	switch held := heldSlots(e, epics, lanes); {
+	case e.IsActive(lanes):
 		s.Reason = SuccessorActive
 	case len(e.Repos) == 0:
 		s.Reason = SuccessorNoRepo
@@ -200,15 +199,19 @@ func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
 // recently closed one's successor — the latest decision wins, a same-instant
 // tie to the smaller declarer id. It returns the proposal and when its
 // declarer (DeclaredBy) closed; nil when no plan is open to take.
-func plannedSuccessorIn(epics []core.Epic, repo string) (*ResolvedSuccessor, time.Time) {
+//
+// "Most recently closed" reads the declarer's Closed stamp. A closed epic may
+// carry none (core.Epic.Closed), and is then the oldest candidate: the zero
+// instant.
+func plannedSuccessorIn(epics []core.Epic, repo string, lanes core.EpicLanes) (*ResolvedSuccessor, time.Time) {
 	var best *ResolvedSuccessor
 	var bestAt time.Time
 	for i := range epics {
 		e := &epics[i]
-		if e.IsOpen() || e.Successor == "" || (repo != "" && !anyRepoMatch(e.Repos, []string{repo})) {
+		if e.IsOpen(lanes) || e.Successor == "" || (repo != "" && !anyRepoMatch(e.Repos, []string{repo})) {
 			continue
 		}
-		s := successorSuggestIn(epics, e.ID)
+		s := successorSuggestIn(epics, e.ID, lanes)
 		if s == nil || s.Reason != "" {
 			continue
 		}
@@ -218,7 +221,10 @@ func plannedSuccessorIn(epics []core.Epic, repo string) (*ResolvedSuccessor, tim
 		if repo != "" && !anyRepoMatch(core.EpicsByID(epics)[s.ID].Repos, []string{repo}) {
 			continue
 		}
-		at := *e.Closed
+		var at time.Time
+		if e.Closed != nil {
+			at = *e.Closed
+		}
 		if best == nil || at.After(bestAt) || (at.Equal(bestAt) && strings.Compare(e.ID, best.DeclaredBy) < 0) {
 			best, bestAt = s, at
 		}

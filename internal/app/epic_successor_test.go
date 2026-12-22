@@ -83,7 +83,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	// A shard a merge left standing+declared is lint's, not every edit's: a
 	// title rename must still land.
 	e, _, _ := a.Store.LoadEpic(ea)
-	e.Standing = true
+	e.Lane = a.EpicLanes().Standing
 	if err := a.saveEpic(e); err != nil {
 		t.Fatal(err)
 	}
@@ -94,12 +94,12 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 		t.Errorf("lint must name the standing declarer, got %v", ps)
 	}
 	e, _, _ = a.Store.LoadEpic(ea)
-	e.Standing = false
+	e.Lane = a.EpicLanes().Default
 	if err := a.saveEpic(e); err != nil {
 		t.Fatal(err)
 	}
 	// One coherent write: clear the plan and declare standing together.
-	if _, after, _, err := a.EpicSet(ea, EpicSetOpts{Standing: ptr(true), ClearSuccessor: true}); err != nil || after.Successor != "" || !after.Standing {
+	if _, after, _, err := a.EpicSet(ea, EpicSetOpts{Standing: ptr(true), ClearSuccessor: true}); err != nil || after.Successor != "" || !after.IsStanding(a.EpicLanes()) {
 		t.Errorf("--standing --clear-successor must land as one write: %v %+v", err, after)
 	}
 	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{}); err == nil || !strings.Contains(err.Error(), "--successor") || !strings.Contains(err.Error(), "--clear-successor") {

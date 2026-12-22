@@ -397,7 +397,7 @@ func newRootCmd() *cobra.Command {
 			"at once, `ls --all-repos -q 'id:a,b,c'` returns their rows (show takes one\n" +
 			"id; a second is exit 2). A mutation that changes nothing leaves `updated`\n" +
 			"alone — an idempotent retry writes no shard. A key has the same JSON type\n" +
-			"in every command's output (`epic` is an id and `active` a bool on every\n" +
+			"in every command's output (`epic` is an id and `lane` a string on every\n" +
 			"row). Keys are snake_case; the values of a closed vocabulary (kinds, codes)\n" +
 			"are kebab-case, and so is an object keyed by them. An instant is RFC 3339\n" +
 			"in UTC, a calendar day YYYY-MM-DD.\n" +

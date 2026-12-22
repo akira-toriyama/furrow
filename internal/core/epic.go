@@ -19,10 +19,10 @@ import "time"
 // binary that parks them as extras would re-emit them there anyway and the two
 // writers would churn a one-line move on every alternating save.
 //
-// The state model is deliberately two-valued: an epic is open (Closed == nil) or
-// closed. It does NOT live in a lane. Lanes describe how work is progressing;
-// an epic's progress is derived from its members, so giving it a lane would create
-// a second, hand-maintained copy of a number furrow can always compute.
+// Its state is its Lane, and nothing else: which lanes exist and what each one
+// means is the board's ([epic.lanes], EpicLanes), so every question about an
+// epic's state takes the board's roles (IsOpen, IsActive, IsStanding). An
+// epic's PROGRESS is still derived from its members and never stored.
 type Epic struct {
 	// ID is frozen and never reused, like a task's. It carries its own prefix
 	// ([ids].epic_prefix, default "e-") so task and epic ids stay disjoint, which
@@ -39,17 +39,6 @@ type Epic struct {
 	// absence. Its value is that `epic ls` can show it, which is what you read when
 	// deciding which epic to open next.
 	Goal string `json:"goal"`
-	// Active marks the ONE epic currently being worked. `furrow next` scopes to it,
-	// which is the whole point of the entity: without it, every session picks the
-	// juiciest single task from the whole board and the work scatters. At most one
-	// epic may be active PER REPO (an epic naming several repos holds a slot in
-	// every one of them); the app enforces that on the write path (EpicActivate)
-	// and `furrow lint` reports a violation merged in from another machine.
-	//
-	// furrow does NOT police WHO flips it — it cannot; a CLI has no caller
-	// identity. That rule lives in the operator's own docs, and if it must be
-	// enforced, in the agent harness's permission layer.
-	Active bool `json:"active"`
 	// Labels are pure free-form tags, exactly as on a task.
 	Labels []string `json:"labels"`
 	// Repos are the owner/repo identifiers this epic spans, same shape and
@@ -70,9 +59,15 @@ type Epic struct {
 	// anything load-bearing belongs in a real field from the start.
 	Meta map[string]string `json:"meta"`
 
-	Created time.Time  `json:"created"`
-	Updated time.Time  `json:"updated"`
-	Closed  *time.Time `json:"closed"` // nil (-> null) while open
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	// Closed is WHEN the epic entered a closed lane, and only that: whether it is
+	// closed is its Lane's to say (IsOpen). EnterLane keeps it: stamped on the
+	// way into a closed lane, kept across a move between two closed lanes,
+	// cleared on the way out. null for an open epic — and for a closed one that
+	// nothing stamped (a lane the board's config closed afterwards, a hand
+	// edit), so a reader of the instant must take nil.
+	Closed *time.Time `json:"closed"`
 
 	// The long-form prose lives at BodyPath(ID), e.g. "bodies/e-k3m9.md" — no
 	// field holds the path. It shares the TASK body directory on purpose: ids
@@ -90,24 +85,11 @@ type Epic struct {
 	// The edge is INFORMATION, not enforcement — deliberately weaker than a task
 	// dep, which gates `furrow next`. Nothing here is ever gated: `epic activate`
 	// WARNS about a still-open dependency and proceeds (furrow never chooses, and
-	// never refuses, which epic a human opens), a dep on a CLOSED epic is simply a
-	// satisfied one, and revisit's epic-dep-done says "every epic this one waited
-	// on is closed — its turn" without acting on it. Parallelism needs no
+	// never refuses, which epic a human opens), a dep on an epic in ANY closed
+	// lane is simply a satisfied one, and revisit's epic-dep-done says "every
+	// epic this one waited on is closed — its turn" without acting on it. Parallelism needs no
 	// feature: two epics with the same dep are two branches of the graph.
 	Deps []string `json:"deps"`
-
-	// Standing declares a PERMANENT epic (schema v7): one whose goal is to sit
-	// there — an inbox of instructions, a parking lot. Its whole
-	// effect is to silence the lifecycle nags that assume an epic is meant to
-	// finish: revisit's epic-all-done (every deposit consumed is this epic's
-	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on epic
-	// has no "turn to open"), and epic-stuck (handing out nothing while
-	// deposits await triage or sit parked is an inbox's OTHER resting state).
-	// It keeps epic-stale, which reads `active` and `updated` and nothing
-	// else, and furrow still never auto-closes anything.
-	// Which epics get the flag is an operating convention (the operator's
-	// reserved-epics doc), not furrow's: furrow stays name-independent.
-	Standing bool `json:"standing"`
 
 	// Anchor is the epic's own calendar day (schema v11) — the event, the
 	// release, the deadline every derived date counts back from — as a bare
@@ -132,22 +114,22 @@ type Epic struct {
 	// it: `epic done` PROPOSES the declared epic, resolved at the close (a
 	// closed target is walked past along its own chain; an active, slot-held
 	// or repo-less one is reported as such), and falls back to the computed
-	// previous only for a freed slot no declaration covers. A standing epic
-	// never closes, so it carries none (the write path refuses both
-	// directions). lint keeps an OPEN declarer honest afterwards
+	// previous only for a freed slot no declaration covers. An epic in the
+	// standing lane never closes, so it carries none (the write path refuses
+	// both directions). lint keeps an OPEN declarer honest afterwards
 	// (epic-successor-missing / -closed / -dep / -standing); a closed declarer keeps
 	// the pointer as history. omitempty, so a board that plans nothing keeps
 	// its exact pre-v12 bytes.
 	Successor string `json:"successor,omitempty"`
 
 	// Activated is when this epic was last activated (schema v13): the instant
-	// `epic activate` (or `epic done --activate`) last set Active on it, and
-	// nil for an epic that never was. It is the activation record furrow READS:
-	// `epic done` / `epic deactivate` name as `previous` the open epic with the
-	// newest one, and `furrow sync` reports as a switch each epic whose stamp
-	// the commits it publishes moved. It stays through a deactivate, a close
-	// and a reopen — it says when the epic was last opened for work, not
-	// whether it is open now (Active says that). Until v13 the record was a
+	// it last entered the active lane (`epic activate`, `epic done --activate`),
+	// and nil for an epic that never did. It is the activation record furrow
+	// READS: `epic done` / `epic deactivate` name as `previous` the open epic
+	// with the newest one, and `furrow sync` reports as a switch each epic whose
+	// stamp the commits it publishes moved. It stays through every later move —
+	// it says when the epic was last opened for work, not whether it is being
+	// worked now (Lane says that). Until v13 the record was a
 	// `YYYY-MM-DD HH:MM activated` line in the epic's BODY, read back by a
 	// regular expression — prose the body's contract ("yours, edit freely")
 	// lets anyone rewrite, so replacing a body erased the record and a line
@@ -155,6 +137,30 @@ type Epic struct {
 	// human reading it; nothing reads it back. omitempty, so an epic never
 	// activated keeps its exact pre-v13 bytes.
 	Activated *time.Time `json:"activated,omitempty"`
+
+	// Lane is the epic's state (board layout v14): one of the board's
+	// [epic.lanes].order. It replaces the `active` and `standing` flags and the
+	// open/closed reading of `closed` that every layout before v14 carried —
+	// three values that could contradict each other (closed and active at once,
+	// from two machines) where one cannot.
+	//
+	// furrow reads it by ROLE, never by name (EpicLanes): the active lane is the
+	// epics being worked, which `furrow next` scopes to — at most one per repo,
+	// an epic naming several repos holding a slot in each, enforced on the write
+	// path and backstopped by lint's epic-multi-active; the standing lane is the
+	// permanent epics (an inbox, a parking lot), exempt from the nags that
+	// assume an epic is meant to finish; a closed lane is a finished or dropped
+	// epic. A lane with no role is open and nothing more.
+	//
+	// A lane the board's config does not name — "" included, and every lane of a
+	// board whose [epic.lanes] could not be read — is read as open and as no
+	// role: the epic stays visible, `next` does not scope to it, and it holds no
+	// slot. Nothing is guessed from the name.
+	//
+	// furrow does NOT police WHO moves an epic — it cannot; a CLI has no caller
+	// identity. That rule lives in the operator's own docs, and if it must be
+	// enforced, in the agent harness's permission layer.
+	Lane string `json:"lane"`
 
 	// extras: the unknown-key passthrough's carrier — passthrough.go states
 	// the contract once; Task's comment carries the MarshalJSON rule.
@@ -193,7 +199,47 @@ func EpicsByID(epics []Epic) map[string]*Epic {
 	return byID
 }
 
-// IsOpen reports whether the epic has not been closed. The single predicate for
-// "open", so no caller re-derives it as `Closed == nil` and drifts if the state
-// model ever grows.
-func (e *Epic) IsOpen() bool { return e.Closed == nil }
+// IsClosed reports whether lane is one of the board's closed lanes.
+func (l EpicLanes) IsClosed(lane string) bool { return l.Closed[lane] }
+
+// IsOpen reports whether the epic sits outside the board's closed lanes. The
+// single predicate for "open": a lane the board does not name is open (see
+// Epic.Lane), and `closed` is never consulted — it is a record of when.
+func (e *Epic) IsOpen(l EpicLanes) bool { return !l.IsClosed(e.Lane) }
+
+// IsActive reports whether the epic is in the board's active lane: one of the
+// epics being worked, which `furrow next` scopes to and which holds its repos'
+// slots.
+func (e *Epic) IsActive(l EpicLanes) bool { return l.Active != "" && e.Lane == l.Active }
+
+// IsStanding reports whether the epic is in the board's standing lane. Always
+// false on a board that has none.
+func (e *Epic) IsStanding(l EpicLanes) bool { return l.Standing != "" && e.Lane == l.Standing }
+
+// EnterLane moves the epic to lane and keeps the two stamps a move owns in
+// step with it — the one definition of a lane change, so no caller sets Lane
+// and forgets a stamp:
+//
+//   - Closed: stamped with at on the way into a closed lane when the epic
+//     carries none — so it is left alone between two closed lanes (renaming a
+//     closed lane must not rewrite when its epics closed) — and cleared on the
+//     way into an open one.
+//   - Activated: stamped with at on the way INTO the active lane from any
+//     other.
+//
+// Moving to the lane the epic is already in changes nothing.
+func (e *Epic) EnterLane(l EpicLanes, lane string, at time.Time) {
+	if e.Lane == lane {
+		return
+	}
+	switch {
+	case !l.IsClosed(lane):
+		e.Closed = nil
+	case e.Closed == nil:
+		e.Closed = &at
+	}
+	if lane == l.Active && l.Active != "" {
+		e.Activated = &at
+	}
+	e.Lane = lane
+}

@@ -111,8 +111,10 @@ type EpicSetOpts struct {
 	// and a removed one not held, are no-ops.
 	AddDeps []string
 	RmDeps  []string
-	// Standing flips the v7 declaration (see core.Epic); a nil pointer leaves
-	// it alone, so `--standing=false` is an explicit clear, never a default.
+	// Standing moves the epic into the board's standing lane (true) or, when
+	// it is there, out of it to the default lane (false) — applyStanding has the
+	// cases. A nil pointer leaves the lane alone, so `--standing=false` is an
+	// explicit request, never a default.
 	Standing *bool
 	// Anchor sets or MOVES the epic's day (core.AnchorLayout). A move — the epic
 	// already had a different day — shifts every open follower's due by the
@@ -125,8 +127,9 @@ type EpicSetOpts struct {
 	// Successor declares the epic to open after this one closes (core.Epic
 	// .Successor): any epic reference, stored as the id. The write refuses a
 	// self-reference, a closed target, a cycle through the chain, a target
-	// this epic already waits on (--add-dep), and a standing declarer — the
-	// judgments only the write path can make before a merge lands them.
+	// this epic already waits on (--add-dep), and a declarer in the standing
+	// lane — the judgments only the write path can make before a merge lands
+	// them.
 	// ClearSuccessor drops the plan and is exclusive with Successor.
 	Successor      *string
 	ClearSuccessor bool
@@ -165,10 +168,13 @@ func (o EpicSetOpts) requested() []optFlag {
 
 func (o EpicSetOpts) empty() bool { return !anyRequested(o.requested()) }
 
-// EpicAdd creates an epic. It never sets Active: opening an epic is a separate,
-// deliberate act (`furrow epic activate`), so creating one can never silently
-// change what `furrow next` hands out.
+// EpicAdd creates an epic in the board's default lane — never the active one:
+// opening an epic is a separate, deliberate act (`furrow epic activate`), so
+// creating one can never silently change what `furrow next` hands out.
 func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
+	if err := a.epicLanesWritable(""); err != nil {
+		return nil, err
+	}
 	title = core.NormalizeTitle(title)
 	if strings.TrimSpace(title) == "" {
 		return nil, core.Validationf("", "epic title must not be empty")
@@ -220,7 +226,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	e := core.Epic{
 		ID: id, Title: title, Goal: strings.TrimSpace(o.Goal),
 		Labels: o.Labels, Repos: repos, Meta: o.Meta, Anchor: anchor,
-		Created: now, Updated: now,
+		Created: now, Updated: now, Lane: a.EpicLanes().Default,
 	}
 
 	body := o.Body
@@ -262,11 +268,12 @@ func (a *App) EpicList(o EpicQueryOpts) ([]EpicItem, error) {
 // epicListIn is EpicList over a snapshot the caller already holds.
 func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []EpicItem {
 	stats := a.epicMemberStats(idx, a.doneSet(idx), a.Clock.Now())
+	lanes := a.EpicLanes()
 
 	out := make([]EpicItem, 0, len(epics))
 	for i := range epics {
 		e := epics[i]
-		if !o.All && !e.IsOpen() {
+		if !o.All && !e.IsOpen(lanes) {
 			continue
 		}
 		// matchAnyLabel is the task reads' -l matcher (comma = OR, exact), so an
@@ -279,12 +286,12 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 			continue
 		}
 		st := stats[e.ID]
-		out = append(out, EpicItem{Epic: e, Progress: st.progress(), Stuck: st.stuck(&e),
+		out = append(out, EpicItem{Epic: e, Progress: st.progress(), Stuck: st.stuck(&e, lanes),
 			NoneActionable: st.noneActionable(),
-			OpenDeps:       openEpicDeps(&e, epics), Waiting: st.waiting()})
+			OpenDeps:       openEpicDeps(&e, epics, lanes), Waiting: st.waiting()})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := epicRank(out[i].Epic), epicRank(out[j].Epic)
+		ri, rj := epicRank(out[i].Epic, lanes), epicRank(out[j].Epic, lanes)
 		if ri != rj {
 			return ri < rj
 		}
@@ -293,13 +300,13 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 	return out
 }
 
-// epicRank orders `epic ls`: the active epic first (the focus), then the other
-// open ones, then closed.
-func epicRank(e core.Epic) int {
+// epicRank orders `epic ls`: the epics in the active lane first (the focus),
+// then the other open ones, then the closed.
+func epicRank(e core.Epic, lanes core.EpicLanes) int {
 	switch {
-	case e.Active && e.IsOpen():
+	case e.IsActive(lanes):
 		return 0
-	case e.IsOpen():
+	case e.IsOpen(lanes):
 		return 1
 	default:
 		return 2
@@ -332,19 +339,20 @@ func (a *App) EpicShow(ref string) (*EpicDetail, error) {
 // skips the body file.
 func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBody bool) (*EpicDetail, error) {
 	byID := core.EpicsByID(epics)
+	lanes := a.EpicLanes()
 	e := byID[id]
 	deps := []EpicRef{}
 	for _, d := range e.Deps {
-		deps = append(deps, epicRefOf(d, byID[d]))
+		deps = append(deps, epicRefOf(d, byID[d], lanes))
 	}
 	blocks := []EpicRef{}
 	for i := range epics {
 		if epics[i].ID != id && slices.Contains(epics[i].Deps, id) {
-			blocks = append(blocks, epicRefOf(epics[i].ID, byID[epics[i].ID]))
+			blocks = append(blocks, epicRefOf(epics[i].ID, byID[epics[i].ID], lanes))
 		}
 	}
 	sort.Slice(blocks, func(i, j int) bool { return blocks[i].ID < blocks[j].ID })
-	successor := successorSuggestIn(epics, id)
+	successor := successorSuggestIn(epics, id, lanes)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err
@@ -376,7 +384,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	return &EpicDetail{
 		Epic:        *e,
 		Progress:    st.progress(),
-		Stuck:       st.stuck(e),
+		Stuck:       st.stuck(e, lanes),
 		Open:        st.Open,
 		Waiting:     st.waiting(),
 		Deps:        deps,
@@ -446,6 +454,11 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	if o.Splice && o.Successor == nil {
 		return nil, nil, nil, nil, core.Validationf(ref, "--splice puts the --successor epic into the chain; pass --successor with it")
 	}
+	if o.Standing != nil {
+		if err := a.epicLanesWritable(ref); err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
 	for _, l := range []struct {
 		flag string
 		vals []string
@@ -513,7 +526,10 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
-		refs := epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos}
+		refs := epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos, lanes: a.EpicLanes()}
+		if o.Standing != nil {
+			refs.now = a.Clock.Now()
+		}
 		if depEdit {
 			add, rm, err := a.resolveEpicDepArgs(e, o, epics)
 			if err != nil {
@@ -525,7 +541,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return err
 		}
 		if o.Splice {
-			n, err := spliceTarget(e.ID, successor, handOver, epics)
+			n, err := spliceTarget(e.ID, successor, handOver, epics, refs.lanes)
 			if err != nil {
 				return err
 			}
@@ -629,7 +645,7 @@ func inOrder(steps ...func() error) func() error {
 // declaration is what a plain --successor on that epic says. The hand-over
 // itself is judged like any declaration (checkSuccessor), so a closed handOver,
 // a loop, a wait and a standing epic are refused with the same words.
-func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic, error) {
+func spliceTarget(id, successor, handOver string, epics []core.Epic, lanes core.EpicLanes) (*core.Epic, error) {
 	if handOver == "" || handOver == successor {
 		return nil, nil
 	}
@@ -644,10 +660,10 @@ func spliceTarget(id, successor, handOver string, epics []core.Epic) (*core.Epic
 	if n.Successor != "" {
 		return nil, core.Validationf(id, "--splice would hand %s (this epic's successor until now) to %s, and %s already declares %s — set its plan yourself first (`furrow epic set %s --successor %s`), or drop --splice to leave %s out of the chain", handOver, successor, successor, n.Successor, successor, handOver, handOver)
 	}
-	if n.Standing {
+	if n.IsStanding(lanes) {
 		return nil, core.Validationf(id, "--splice would declare %s after %s, and %s is standing — a standing epic never closes, so nothing opens after it; drop --splice", handOver, successor, successor)
 	}
-	if err := checkSuccessor(n, handOver, epics); err != nil {
+	if err := checkSuccessor(n, handOver, epics, lanes); err != nil {
 		var fe *core.Error
 		if errors.As(err, &fe) && fe.Code == core.CodeValidation {
 			return nil, core.Validationf(id, "--splice would declare %s after %s, which is refused: %s", handOver, successor, fe.Msg)
@@ -702,6 +718,10 @@ type epicFieldRefs struct {
 	addRepos  []string    // the resolved --add-repo
 	addDeps   []string    // the resolved --add-dep
 	rmDeps    []string    // the resolved --rm-dep
+	// lanes is the board's roles; now is the instant a lane move is stamped
+	// with, read only when the write asks for one (--standing).
+	lanes core.EpicLanes
+	now   time.Time
 }
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, standing,
@@ -723,7 +743,9 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 		e.Goal = strings.TrimSpace(*o.Goal)
 	}
 	if o.Standing != nil {
-		e.Standing = *o.Standing
+		if err := applyStanding(e, *o.Standing, refs.lanes, refs.now); err != nil {
+			return err
+		}
 	}
 	// The dep removals land before the successor is judged, on the set as
 	// this write has left the epic so far: `--rm-dep X --successor X` is one
@@ -746,7 +768,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 		e.Successor = ""
 	}
 	if o.Successor != nil {
-		if err := checkSuccessor(e, refs.successor, refs.epics); err != nil {
+		if err := checkSuccessor(e, refs.successor, refs.epics, refs.lanes); err != nil {
 			return err
 		}
 		e.Successor = refs.successor
@@ -755,8 +777,8 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	// is one coherent write and `--standing --successor` one refusal — and
 	// only when one of them was passed: a shard a merge left in this state
 	// is lint's (epic-successor-standing), not every later edit's.
-	if (o.Standing != nil || o.Successor != nil) && e.Standing && e.Successor != "" {
-		return core.Validationf(e.ID, "epic %s is standing — a standing epic never closes, so nothing can be declared to open after it; clear the declaration (`--clear-successor`) or the flag (`--standing=false`)", e.ID)
+	if (o.Standing != nil || o.Successor != nil) && e.IsStanding(refs.lanes) && e.Successor != "" {
+		return core.Validationf(e.ID, "epic %s is standing — a standing epic never closes, so nothing can be declared to open after it; clear the declaration (`--clear-successor`) or move the epic out of the standing lane (`--standing=false`)", e.ID)
 	}
 	if len(o.SetMeta) > 0 && e.Meta == nil {
 		e.Meta = map[string]string{}
@@ -785,6 +807,29 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	// semantics (and their edge cases) identical across the two entities.
 	e.Labels = labelDelta(e.Labels, o.AddLabels, o.RmLabels)
 	e.Repos = labelDelta(e.Repos, refs.addRepos, rmRepos)
+	return nil
+}
+
+// applyStanding is `epic set --standing[=false]` as the lane move it is in v14.
+// --standing puts the epic in the board's standing lane, from the active lane
+// too (how a permanent epic that was being worked goes back); on a board with
+// no such lane, and on a closed epic — which a lane move would reopen, a
+// deliberate act of its own — it is refused. --standing=false moves an epic
+// that is in the standing lane to the default lane, and leaves any other
+// where it is: it was not standing.
+func applyStanding(e *core.Epic, on bool, lanes core.EpicLanes, at time.Time) error {
+	switch {
+	case !on:
+		if e.IsStanding(lanes) {
+			e.EnterLane(lanes, lanes.Default, at)
+		}
+	case lanes.Standing == "":
+		return core.Validationf(e.ID, "this board has no standing lane ([epic.lanes].standing is empty), so --standing has no lane to move %s to — name one first (`furrow config set epic.lanes.standing <lane>`)", e.ID)
+	case !e.IsOpen(lanes):
+		return core.Validationf(e.ID, "epic %s is closed — run `furrow epic reopen %s` first", e.ID, e.ID)
+	default:
+		e.EnterLane(lanes, lanes.Standing, at)
+	}
 	return nil
 }
 
@@ -868,7 +913,7 @@ func (a *App) applyEpicAnchor(idx *core.Index, e *core.Epic, o EpicSetOpts) (*An
 // against the loaded epic set: the cases a merge could still land (lint's
 // epic-successor-* rules) and the ones only this moment can refuse — a loop
 // through the chain, and a declaration that contradicts the epic's own wait.
-func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
+func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes core.EpicLanes) error {
 	if successor == e.ID {
 		return core.Validationf(e.ID, "an epic cannot be its own successor")
 	}
@@ -876,7 +921,7 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 	if target == nil {
 		return core.NotFound(successor)
 	}
-	if !target.IsOpen() {
+	if !target.IsOpen(lanes) {
 		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic reopen %s`) or name another", successor, successor)
 	}
 	if core.EpicSuccessorReaches(epics, successor, e.ID) {
@@ -888,8 +933,8 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 	return nil
 }
 
-// EpicActivate opens an epic for work. This is where the per-repo single-active
-// invariant is enforced.
+// EpicActivate opens an epic for work: it moves it into the board's active
+// lane. This is where the per-repo single-active invariant is enforced.
 //
 // The constraint is per REPO, not per board: reads are repo-scoped by default, so
 // a board-wide limit would force a deactivate/activate every time you changed
@@ -915,6 +960,9 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic) error {
 // way. The CLI prints it to stderr and puts it in the --json envelope; lint's
 // epic-dep-open keeps the state visible afterwards.
 func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDeps []string, err error) {
+	if err := a.epicLanesWritable(ref); err != nil {
+		return nil, nil, nil, err
+	}
 	// One read of the epics: the ref resolves, the slot check judges, and the
 	// write lands on the same snapshot (three loads used to put the judgment
 	// and the write on different ones).
@@ -933,7 +981,7 @@ func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDe
 	if openDeps, err = a.activationCheck(target, epics); err != nil {
 		return nil, nil, nil, err
 	}
-	if target.Active {
+	if target.IsActive(a.EpicLanes()) {
 		// Idempotent: re-activating the open epic is a no-op, not an error.
 		b := *target
 		return &b, target, openDeps, nil
@@ -952,22 +1000,23 @@ func (a *App) EpicActivate(ref, reason string) (before, after *core.Epic, openDe
 // target skips the slot check, as the idempotent no-op it is.
 func (a *App) activationCheck(target *core.Epic, epics []core.Epic) (openDeps []string, err error) {
 	id := target.ID
-	if !target.IsOpen() {
+	lanes := a.EpicLanes()
+	if !target.IsOpen(lanes) {
 		return nil, core.Validationf(id, "epic %s is closed — run `furrow epic reopen %s` first", id, id)
 	}
 	if len(target.Repos) == 0 {
 		return nil, core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less epic would bypass the one-active-per-repo rule", id, id)
 	}
-	openDeps = openEpicDeps(target, epics)
-	if target.Active {
+	openDeps = openEpicDeps(target, epics, lanes)
+	if target.IsActive(lanes) {
 		return openDeps, nil
 	}
 	return openDeps, a.checkRepoSlots(target, epics)
 }
 
-// activateFn is the activation's mutation: Active, and Activated — the record
-// PreviousActiveSuggest and sync's publishedSwitches read — in the one shard
-// write. The body line is written INSIDE it, before the shard lands —
+// activateFn is the activation's mutation: the move into the active lane,
+// which stamps Activated — the record PreviousActiveSuggest and sync's
+// publishedSwitches read — in the one shard write (core.Epic.EnterLane). The body line is written INSIDE it, before the shard lands —
 // EpicNote's shape: a failed append then refuses the activation whole, where
 // written after it the epic was open with its --note lost (t-5n2x).
 func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
@@ -975,8 +1024,8 @@ func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 		if err := a.recordSwitch(e.ID, reason, at); err != nil {
 			return err
 		}
-		e.Active = true
-		e.Activated = &at
+		lanes := a.EpicLanes()
+		e.EnterLane(lanes, lanes.Active, at)
 		return nil
 	}
 }
@@ -984,7 +1033,7 @@ func (a *App) activateFn(at time.Time, reason string) func(*core.Epic) error {
 // checkRepoSlots refuses an activation that would give a repo two active epics,
 // naming the repo AND the incumbent so the fix is one command away.
 func (a *App) checkRepoSlots(target *core.Epic, epics []core.Epic) error {
-	held := heldSlots(target, epics)
+	held := heldSlots(target, epics, a.EpicLanes())
 	if len(held) == 0 {
 		return nil
 	}
@@ -1005,16 +1054,16 @@ func (a *App) checkRepoSlots(target *core.Epic, epics []core.Epic) error {
 }
 
 // heldSlots maps each of target's repos (as target spells it) to the OTHER
-// open, active epic holding that repo's slot — empty when target could be
+// epic in the active lane holding that repo's slot — empty when target could be
 // activated now. Keyed by the folded name: repos compare case-insensitively
 // everywhere else (anyRepoMatch), and `O/R` beside `o/r` used to hold two
 // slots. The one slot judgment, read by the activate refusal and by the
 // successor proposal (slot-held).
-func heldSlots(target *core.Epic, epics []core.Epic) map[string]string {
+func heldSlots(target *core.Epic, epics []core.Epic, lanes core.EpicLanes) map[string]string {
 	holder := map[string]string{} // repo (folded) -> the epic already holding its slot
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == target.ID || !e.Active || !e.IsOpen() {
+		if e.ID == target.ID || !e.IsActive(lanes) {
 			continue
 		}
 		for _, r := range e.Repos {
@@ -1231,15 +1280,20 @@ func (a *App) isEpicIDShape(ref string) bool {
 	return true
 }
 
-// EpicDeactivate closes the epic for work without closing the epic. reason is
-// recorded as recordReason's `deactivated` line. An epic that was not active is
-// left as it was, with no line: no switch, so no record, as EpicActivate
-// writes none for an epic already active. The blank check comes before the
-// clock read, so a deactivation without a reason reads the clock once, for
-// the shard's stamp, as it did before it took a reason.
+// EpicDeactivate steps away from an epic without closing it: it moves it out
+// of the active lane, to the board's default lane. reason is recorded as
+// recordReason's `deactivated` line. An epic that was not active is left as it
+// was, with no line: no switch, so no record, as EpicActivate writes none for
+// an epic already active. The blank check comes before the clock read, so a
+// deactivation without a reason reads the clock once, for the shard's stamp,
+// as it did before it took a reason.
 func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error) {
+	if err := a.epicLanesWritable(ref); err != nil {
+		return nil, nil, err
+	}
+	lanes := a.EpicLanes()
 	return a.mutateEpic(ref, func(e *core.Epic) error {
-		if !e.Active {
+		if !e.IsActive(lanes) {
 			return nil
 		}
 		if strings.TrimSpace(reason) != "" {
@@ -1247,14 +1301,16 @@ func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error)
 				return err
 			}
 		}
-		e.Active = false
+		// The default lane is open and is not the active one, so this move
+		// stamps nothing and is given no instant.
+		e.EnterLane(lanes, lanes.Default, time.Time{})
 		return nil
 	})
 }
 
-// EpicDone closes an epic, and clears Active in the SAME write — a closed epic that
-// kept its flag would hold its repos' slots forever and nothing could be opened
-// after it.
+// EpicDone closes an epic: it moves it into the board's done lane, which takes
+// it out of the active lane in the same write — one field says both, so no
+// closed epic can go on holding its repos' slots.
 //
 // It deliberately does NOT pick the next epic. Choosing what to work on is the
 // one judgement here that is genuinely the human's; furrow does the bookkeeping,
@@ -1266,27 +1322,29 @@ func (a *App) EpicDeactivate(ref, reason string) (*core.Epic, *core.Epic, error)
 // reason is recorded with the close's instant (recordReason's `closed` line),
 // after the already-closed refusal, so a refused close writes nothing.
 func (a *App) EpicDone(ref, reason string) (*core.Epic, *core.Epic, error) {
+	if err := a.epicLanesWritable(ref); err != nil {
+		return nil, nil, err
+	}
+	lanes := a.EpicLanes()
 	return a.mutateEpic(ref, func(e *core.Epic) error {
-		if !e.IsOpen() {
+		if !e.IsOpen(lanes) {
 			return core.Validationf(e.ID, "epic %s is already closed", e.ID)
 		}
 		now := a.Clock.Now()
 		if err := a.recordReason(e.ID, "closed", reason, now); err != nil {
 			return err
 		}
-		closeFn(now)(e)
+		closeFn(lanes, now)(e)
 		return nil
 	})
 }
 
-// closeFn is the one definition of a close. EpicDoneActivate judges its
-// activation on a board closed with it and then writes the close with it, so
-// the board it judged is the board the close leaves.
-func closeFn(at time.Time) func(*core.Epic) {
-	return func(e *core.Epic) {
-		e.Closed = &at
-		e.Active = false
-	}
+// closeFn is the one definition of a close: the move into the done lane, which
+// stamps Closed (core.Epic.EnterLane). EpicDoneActivate judges its activation
+// on a board closed with it and then writes the close with it, so the board it
+// judged is the board the close leaves.
+func closeFn(lanes core.EpicLanes, at time.Time) func(*core.Epic) {
+	return func(e *core.Epic) { e.EnterLane(lanes, lanes.Done, at) }
 }
 
 // DoneActivate is EpicDoneActivate's result: each epic as it stood before its
@@ -1317,6 +1375,10 @@ type DoneActivate struct {
 // closed epic, and recordSwitch's line on the opened one unless it was already
 // active (no switch, so no record).
 func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) {
+	if err := a.epicLanesWritable(ref); err != nil {
+		return nil, err
+	}
+	lanes := a.EpicLanes()
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil, err
@@ -1342,13 +1404,13 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	if openID == closeID {
 		return nil, core.Validationf(closeID, "--activate names %s, the epic being closed — name the epic to open next", closeID)
 	}
-	if !closing.IsOpen() {
+	if !closing.IsOpen(lanes) {
 		// The hint names `epic activate` only when the next epic passes that
 		// command's own checks on this board, which the closed epic no longer
 		// changes.
 		msg := fmt.Sprintf("epic %s is already closed", closeID)
 		if _, err := a.activationCheck(target, epics); err == nil {
-			if target.Active {
+			if target.IsActive(lanes) {
 				msg += fmt.Sprintf(", and %s is already active — there is no switch to make", openID)
 			} else {
 				msg += fmt.Sprintf(" — `furrow epic activate %s` opens %s on its own", openID, openID)
@@ -1360,7 +1422,7 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	afterClose := slices.Clone(epics)
 	for i := range afterClose {
 		if afterClose[i].ID == closeID {
-			closeFn(now)(&afterClose[i])
+			closeFn(lanes, now)(&afterClose[i])
 		}
 	}
 	openDeps, err := a.activationCheck(findEpic(afterClose, openID), afterClose)
@@ -1373,13 +1435,13 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 		if err := a.recordReason(e.ID, "closed", reason, now); err != nil {
 			return err
 		}
-		closeFn(now)(e)
+		closeFn(lanes, now)(e)
 		return nil
 	}, nil)
 	if err != nil {
 		return nil, err
 	}
-	if target.Active {
+	if target.IsActive(lanes) {
 		b := *target
 		res.OpenedBefore, res.Opened = &b, target
 		return res, nil
@@ -1397,19 +1459,24 @@ func (a *App) EpicDoneActivate(ref, next, reason string) (*DoneActivate, error) 
 	return res, nil
 }
 
-// EpicReopen clears a closed epic's Closed stamp — the inverse of EpicDone, for
-// the epic closed by mistake (recovery used to be a hand-edit of the shard,
-// which the store contract forbids, or a git revert on the board repo). It
-// never re-activates: the epic comes back OPEN and INACTIVE, and choosing it
-// again stays the human's own `epic activate` — reopening is a deliberate act,
-// activating is another. An already-open epic is exit 2, mirroring done's
-// already-closed refusal.
+// EpicReopen moves a closed epic back to the board's default lane, which
+// clears its Closed stamp — the inverse of EpicDone, for the epic closed by
+// mistake (recovery used to be a hand-edit of the shard, which the store
+// contract forbids, or a git revert on the board repo). It never re-activates:
+// the epic comes back OPEN and INACTIVE, and choosing it again stays the
+// human's own `epic activate` — reopening is a deliberate act, activating is
+// another. An already-open epic is exit 2, mirroring done's already-closed
+// refusal.
 func (a *App) EpicReopen(ref string) (*core.Epic, *core.Epic, error) {
+	if err := a.epicLanesWritable(ref); err != nil {
+		return nil, nil, err
+	}
+	lanes := a.EpicLanes()
 	return a.mutateEpic(ref, func(e *core.Epic) error {
-		if e.IsOpen() {
+		if e.IsOpen(lanes) {
 			return core.Validationf(e.ID, "epic %s is already open", e.ID)
 		}
-		e.Closed = nil
+		e.EnterLane(lanes, lanes.Default, a.Clock.Now())
 		return nil
 	})
 }
@@ -1425,8 +1492,8 @@ type EpicScope struct {
 	// switches the discipline on (the same rule epic-no-active follows in
 	// lint).
 	Engaged bool
-	// Active is the set of open+active epic ids for the read's repo scope
-	// (o.Repo, else o.ScopeRepo, else board-wide). Empty while Engaged means
+	// Active is the ids of the epics in the active lane for the read's repo
+	// scope (o.Repo, else o.ScopeRepo, else board-wide). Empty while Engaged means
 	// "a participating board with no epic open": Next matches nothing but the
 	// tasks assigned to the read's repo.
 	Active map[string]bool
@@ -1474,9 +1541,10 @@ func (a *App) nextScopeIn(epics []core.Epic, o QueryOpts) EpicScope {
 		repo = o.ScopeRepo
 	}
 	s := EpicScope{Engaged: true, Active: map[string]bool{}}
+	lanes := a.EpicLanes()
 	for i := range epics {
 		e := &epics[i]
-		if !e.IsOpen() || !e.Active {
+		if !e.IsActive(lanes) {
 			continue
 		}
 		if repo != "" && !anyRepoMatch(e.Repos, []string{repo}) {
@@ -1542,7 +1610,7 @@ func (a *App) resolveEpicIn(ref string, epics []core.Epic) (string, error) {
 			}
 		}
 	}
-	return "", epicNotFound(ref, epics)
+	return "", epicNotFound(ref, epics, a.EpicLanes())
 }
 
 // epicsByWholeID is the ids ref spells whole, the one comparison every epic ref

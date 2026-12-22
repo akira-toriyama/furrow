@@ -166,7 +166,7 @@ func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("activate must proceed despite open deps: %v", err)
 	}
-	if !after.Active {
+	if !after.IsActive(a.EpicLanes()) {
 		t.Error("the epic must actually be active")
 	}
 	if len(openDeps) != 1 || openDeps[0] != moving {

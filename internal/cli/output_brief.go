@@ -39,7 +39,7 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 // neither the -n cap nor the next-lane band silently hides its own size.
 type briefView struct {
 	Repo string `json:"repo"`
-	// active_epics is the open+active epic(s) next scopes to ([], never
+	// active_epics is the epic(s) in the active lane, which next scopes to ([], never
 	// null); epics_declared tells the two empty cases apart (false = the board
 	// has no epics and the scope discipline is off; true = empty means nothing
 	// active, so next is deliberately empty). Not `active`: that key is an

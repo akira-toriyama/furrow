@@ -2,7 +2,6 @@
   "id": "e-frzn2",
   "title": "a frozen epic carrying the v11 anchor",
   "goal": "pin the box's calendar day in bytes a hand wrote",
-  "active": false,
   "labels": [],
   "repos": [
     "akira-toriyama/furrow"
@@ -12,6 +11,6 @@
   "updated": "2026-07-14T04:15:00Z",
   "closed": null,
   "deps": [],
-  "standing": false,
-  "anchor": "2026-08-10"
+  "anchor": "2026-08-10",
+  "lane": "someday"
 }
