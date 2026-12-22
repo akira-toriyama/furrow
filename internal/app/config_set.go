@@ -37,10 +37,12 @@ type ConfigEdit struct {
 // surgical (config.SetInSection: comments, ordering, and every untouched byte
 // survive), and the WRITER is strict where the reader is lenient: an unknown
 // key is exit 2 with the key vocabulary in candidates (writing it would create
-// a key nothing ever deletes), and a value the reader would clamp away with a
-// warning is refused BEFORE the write — the edited document is re-parsed with
-// the real loader, and any warning the old document did not carry aborts the
-// set. What you wrote is exactly what a read will honor, or nothing changed.
+// a key nothing ever deletes), and a value a read would clamp away, or that
+// makes a read clamp ANOTHER key away, is refused BEFORE the write — the edited
+// document is re-parsed with the real loader, and a warning the write adds
+// aborts it (guardConfigRegression). A lint code is checked here, not there:
+// only core knows that vocabulary, and lint, not the loader, warns about one
+// that names nothing.
 //
 // It writes config.toml and never a shard. A due.timezone change therefore
 // re-reads every stored date in another calendar, and the edit lists the series
@@ -61,6 +63,9 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if err != nil {
 		return nil, core.Validationf("config", "%s: %v", dotted, err)
 	}
+	if err := checkConfigLintCodes(k, name, typed); err != nil {
+		return nil, err.WithPrefixf("%s: ", dotted)
+	}
 	path := filepath.Join(a.Dir, "config.toml")
 	// #nosec G304 -- the board's own config path, derived from the resolved
 	// store dir, never caller-supplied.
@@ -78,7 +83,7 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 		return nil, core.Validationf("config", "%s: %v", path, err)
 	}
 	baseline := config.UnsetInSection(string(data), k.Section, name)
-	if err := guardConfigRegression(path, []byte(baseline), []byte(res.Doc), boardWarnings); err != nil {
+	if err := guardConfigRegression(path, data, []byte(baseline), []byte(res.Doc), boardWarnings); err != nil {
 		return nil, err
 	}
 	// Read before the write, while this App still holds the calendar the board
@@ -139,10 +144,29 @@ func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
 		return nil, core.Validationf("config", "%s: %v", path, err)
 	}
 	baseline := config.UnsetInArrayTable(string(data), "board", idx)(name)
-	if err := guardConfigRegression(path, []byte(baseline), []byte(res.Doc), userWarnings); err != nil {
+	if err := guardConfigRegression(path, data, []byte(baseline), []byte(res.Doc), userWarnings); err != nil {
 		return nil, err
 	}
 	return finishConfigEdit(path, dotted, typed, res)
+}
+
+// checkConfigLintCodes refuses a lint code that names no check, in the two keys
+// that take one: the entry of [lint.severity] being set, and every member of
+// [lint].ignore_codes.
+func checkConfigLintCodes(k config.Key, name string, typed any) *core.Error {
+	var codes []string
+	switch {
+	case k.Section == "lint.severity":
+		codes = []string{name}
+	case k.Section == "lint" && k.Name == "ignore_codes":
+		codes, _ = typed.([]string)
+	}
+	if err := core.CheckLintCodes(codes); err != nil {
+		fe := core.AsError(err)
+		fe.Subject = "config"
+		return fe
+	}
+	return nil
 }
 
 // boardWarnings is every warning a READ of this document would raise: the
@@ -167,47 +191,83 @@ func userWarnings(data []byte, path string) ([]string, error) {
 }
 
 // guardConfigRegression re-parses the edited document with the REAL loader and
-// refuses the write when it fails to parse or carries a clamp warning the
-// BASELINE — the same document without the key being set — does not: the
-// moment "the reader would ignore what you just wrote" becomes an exit 2
-// instead of a note in some later lint. The baseline is the document minus
-// the key, not the document as it was, because a key whose current value is
-// already clamped carried its warning before the edit too, and "no new
-// warning" let a bogus value through as "unchanged" when the file
-// already said bogus. Warnings are compared with line numbers stripped, since
-// an insertion shifts every line below it.
+// refuses the write when it fails to parse or carries a clamp warning that one
+// of two documents does not: the moment "a read would ignore this" becomes an
+// exit 2 instead of a note in some later lint. The two answer different
+// questions, and each alone let something through:
+//
+//   - baseline, the document WITHOUT the key: is the value itself honored? A
+//     key whose current value is already clamped carried its warning before the
+//     edit too, so against the old document a bogus value over the same bogus
+//     value passed as "unchanged".
+//   - old, the document as it was: does every OTHER key still say what it said?
+//     Dropping a lane from lanes.order while lanes.terminal names it looked
+//     innocent against the baseline alone, where the lane is missing too (the
+//     default order never had it).
+//
+// A document that is already broken stays repairable one key at a time: what
+// each key was warned about before the edit is in both comparisons.
 //
 // A document that no longer parses is validation (exit 2): the input made it
 // so (a key or value TOML cannot carry in that spelling), and nothing was
 // written.
-func guardConfigRegression(path string, baseline, newData []byte, warnings func([]byte, string) ([]string, error)) error {
-	oldWarn, _ := warnings(baseline, path)
+func guardConfigRegression(path string, old, baseline, newData []byte, warnings func([]byte, string) ([]string, error)) error {
 	newWarn, err := warnings(newData, path)
 	if err != nil {
 		return core.Validationf("config", "the edit would produce a document that does not parse (%v) — nothing was written", err)
 	}
-	old := map[string]int{}
-	for _, w := range oldWarn {
-		old[stripLineNumbers(w)]++
-	}
-	var gained []string
-	for _, w := range newWarn {
-		n := stripLineNumbers(w)
-		if old[n] > 0 {
-			old[n]--
-			continue
+	oldWarn, _ := warnings(old, path)
+	baseWarn, _ := warnings(baseline, path)
+	gained := gainedWarnings(baseWarn, newWarn)
+	for _, w := range gainedWarnings(oldWarn, newWarn) {
+		if !slices.Contains(gained, w) {
+			gained = append(gained, w)
 		}
-		gained = append(gained, w)
 	}
 	if len(gained) > 0 {
-		return core.Validationf("config", "the reader would clamp this value away — refused, nothing written:\n  %s", strings.Join(gained, "\n  "))
+		return core.Validationf("config", "refused, nothing written — a read of the edited file would clamp:\n  %s", strings.Join(gained, "\n  "))
 	}
 	return nil
 }
 
-var lineNumberRe = regexp.MustCompile(`:\d+:`)
+// gainedWarnings returns the warnings of after that before does not account for,
+// matched by subject and counted: two warnings about one subject need two.
+func gainedWarnings(before, after []string) []string {
+	seen := map[string]int{}
+	for _, w := range before {
+		seen[warningSubject(w)]++
+	}
+	var gained []string
+	for _, w := range after {
+		s := warningSubject(w)
+		if seen[s] > 0 {
+			seen[s]--
+			continue
+		}
+		gained = append(gained, w)
+	}
+	return gained
+}
 
-func stripLineNumbers(w string) string { return lineNumberRe.ReplaceAllString(w, ":") }
+var (
+	lineNumberRe = regexp.MustCompile(`:\d+:`)
+	// subjectRe is a warning up to its first quoted value.
+	subjectRe = regexp.MustCompile(`^[^"]*"(?:[^"\\]|\\.)*"`)
+)
+
+// warningSubject is WHAT a clamp warning is about: the key and the value it
+// opens with, or the whole text when it quotes none. The rest is left out
+// because an edit elsewhere rewords it with the subject as broken as before:
+// the line number (an insertion shifts every line below it), the reason (a lane
+// that was missing from the order is now there, and not a terminal one), and the
+// fallback (`using "inbox"`, from an order that has just changed).
+func warningSubject(w string) string {
+	w = lineNumberRe.ReplaceAllString(w, ":")
+	if m := subjectRe.FindString(w); m != "" {
+		return m
+	}
+	return w
+}
 
 // finishConfigEdit writes the document (skipping a no-op byte-identically, the
 // Save discipline) and shapes the envelope.

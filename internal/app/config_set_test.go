@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
 // `config set` is strict where the reader is lenient: a value the reader would
@@ -53,5 +54,150 @@ func TestConfigSetBoardRefusesADefaultRepoTheReaderWouldClamp(t *testing.T) {
 				t.Errorf("atomic write left a temp behind: %s", e.Name())
 			}
 		}
+	}
+}
+
+// boardWithConfig opens a board whose config.toml is exactly doc.
+func boardWithConfig(t *testing.T, doc string) (a *App, path string) {
+	t.Helper()
+	a = newFSApp(t)
+	path = filepath.Join(a.Dir, "config.toml")
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return a, path
+}
+
+// A lane another key names cannot leave the order. The guard compared the edit
+// with the file MINUS the key alone, and there the board's own lanes are
+// missing already (an unset order is the default one), so the keys the write
+// orphaned looked orphaned before it: exit 0, and the next lint warned.
+func TestConfigSetBoardRefusesDroppingALaneAnotherKeyNames(t *testing.T) {
+	cases := []struct {
+		name, doc, key, value string
+		names                 []string
+	}{
+		{"lanes.order", `[lanes]
+order = ["inbox", "ready", "parked", "done"]
+terminal = ["done", "parked"]
+[due]
+ignore_lanes = ["parked"]
+`, "lanes.order", "inbox,ready,done", []string{"lanes.terminal", "due.ignore_lanes"}},
+		{"epic.lanes.order, a role", `[epic.lanes]
+order = ["doing", "later", "finished"]
+default = "later"
+active = "doing"
+done = "finished"
+`, "epic.lanes.order", "later,finished", []string{"epic.lanes.active"}},
+		{"epic.lanes.order, a closed lane", `[epic.lanes]
+order = ["active", "someday", "achieved", "abandoned"]
+closed = ["abandoned"]
+`, "epic.lanes.order", "active,someday,achieved", []string{"epic.lanes.closed"}},
+		{"epic.lanes.order, a role read from its default", `[epic.lanes]
+order = ["active", "someday", "achieved"]
+`, "epic.lanes.order", "active,achieved", []string{"epic.lanes.default"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, path := boardWithConfig(t, tc.doc)
+			_, err := a.ConfigSetBoard(tc.key, tc.value)
+			fe := core.AsError(err)
+			if fe == nil || fe.Code != core.CodeValidation {
+				t.Fatalf("config set %s %s = %v, want exit 2", tc.key, tc.value, err)
+			}
+			for _, name := range tc.names {
+				if !strings.Contains(fe.Msg, name) {
+					t.Errorf("the refusal must name %s: %q", name, fe.Msg)
+				}
+			}
+			if after, _ := os.ReadFile(path); string(after) != tc.doc {
+				t.Errorf("a refused set wrote the file:\n%s", after)
+			}
+		})
+	}
+}
+
+// A file with two mistakes is repaired by two sets: only a warning the write
+// ADDS refuses it. The last three cases hold a step that rewords the mistake it
+// leaves behind (another fallback lane, another reason for the same entry),
+// which is not a new one.
+func TestConfigSetBoardRepairsOneMistakeAtATime(t *testing.T) {
+	type set struct{ key, value string }
+	twoRoles := "[epic.lanes]\ndefault = \"nope\"\nactive = \"nah\"\n"
+	typeAndClosed := "[epic.lanes]\ndefault = \"dropped\"\nactive = 3\n"
+	orderAndClosed := `[epic.lanes]
+order = ["doing", "finished"]
+default = "later"
+active = "doing"
+done = "finished"
+closed = ["gone"]
+`
+	cases := []struct {
+		name, doc string
+		sets      []set
+	}{
+		{"two epic roles", twoRoles, []set{{"epic.lanes.default", "someday"}, {"epic.lanes.active", "active"}}},
+		{"two epic roles, the other first", twoRoles, []set{{"epic.lanes.active", "active"}, {"epic.lanes.default", "someday"}}},
+		{"a wrong type, then a closed lane", typeAndClosed, []set{{"epic.lanes.active", "active"}, {"epic.lanes.default", "shortlist"}}},
+		{"a closed lane, then a wrong type", typeAndClosed, []set{{"epic.lanes.default", "shortlist"}, {"epic.lanes.active", "active"}}},
+		{"the epic order, then closed", orderAndClosed, []set{{"epic.lanes.order", "doing,later,finished"}, {"epic.lanes.closed", "finished"}}},
+		{"closed, then the epic order", orderAndClosed, []set{{"epic.lanes.closed", "finished"}, {"epic.lanes.order", "doing,later,finished"}}},
+		{"three epic roles in one lane", "[epic.lanes]\ndefault = \"active\"\nactive = \"active\"\nstanding = \"active\"\n",
+			[]set{{"epic.lanes.default", "someday"}, {"epic.lanes.standing", "standing"}}},
+		{"an epic role missing from the order, then closed", "[epic.lanes]\norder = [\"active\", \"achieved\"]\ndefault = \"x\"\nclosed = [\"x\"]\n",
+			[]set{{"epic.lanes.order", "active,x,achieved"}, {"epic.lanes.closed", "achieved"}}},
+		{"the task order, then the default lane whose fallback it moved", "[lanes]\norder = [\"a\", \"b\"]\ndefault = \"x\"\nterminal = [\"b\", \"c\"]\n",
+			[]set{{"lanes.order", "b,c"}, {"lanes.default", "b"}}},
+		{"the task order, then terminal, for one watched lane", "[lanes]\norder = [\"a\", \"b\"]\nterminal = [\"b\"]\n[revisit]\nwatch_lanes = [\"w\"]\n",
+			[]set{{"lanes.order", "a,w,b"}, {"lanes.terminal", "b,w"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, path := boardWithConfig(t, tc.doc)
+			for _, s := range tc.sets {
+				if _, err := a.ConfigSetBoard(s.key, s.value); err != nil {
+					t.Fatalf("config set %s %s: %v", s.key, s.value, err)
+				}
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if warn, err := boardWarnings(data, path); err != nil || len(warn) != 0 {
+				t.Errorf("after both sets the file still warns: %v %v\n%s", warn, err, data)
+			}
+		})
+	}
+}
+
+// The other half of the guard stays: a value that is itself part of a mistake is
+// refused over the same value, whatever else the file had wrong.
+func TestConfigSetBoardRefusesAnEpicRoleItsLaneAlreadyHas(t *testing.T) {
+	doc := "[epic.lanes]\ndefault = \"active\"\nactive = \"active\"\n"
+	a, path := boardWithConfig(t, doc)
+	for _, key := range []string{"epic.lanes.default", "epic.lanes.active"} {
+		if fe := core.AsError(func() error { _, err := a.ConfigSetBoard(key, "active"); return err }()); fe == nil || fe.Code != core.CodeValidation {
+			t.Errorf("config set %s active must be exit 2 while both roles name it, got %+v", key, fe)
+		}
+	}
+	if after, _ := os.ReadFile(path); string(after) != doc {
+		t.Errorf("a refused set wrote the file:\n%s", after)
+	}
+}
+
+// The user-level file has the same guard, and the same hole: an entry with no
+// path is dropped, and so is one whose path was just set to "" — which the
+// file minus the key could not tell from the edit.
+func TestConfigSetUserRefusesToDropTheEntry(t *testing.T) {
+	testutil.UserConfig(t, testutil.BoardEntry("/b/.furrow", "auto", "/b"))
+	before, _ := os.ReadFile(userConfigPath(t))
+	for _, key := range []string{"path", "scopes"} {
+		_, err := ConfigSetUser("", key, "")
+		if fe := core.AsError(err); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "ignoring it") {
+			t.Errorf("config set --user %s \"\" = %v, want exit 2 saying the entry would be ignored", key, err)
+		}
+	}
+	if after, _ := os.ReadFile(userConfigPath(t)); string(after) != string(before) {
+		t.Errorf("a refused set wrote the file:\n%s", after)
 	}
 }

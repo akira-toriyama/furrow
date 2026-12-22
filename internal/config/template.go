@@ -104,7 +104,7 @@ older_than_days = 30
 # 0 (the default) disables the nudge.
 # archive_done = 0
 # Lint codes to suppress on every run (a permanently-dead check that keeps firing).
-# An entry naming no real code only warns (clamp-don't-reject). Filtering drives the
+# An entry naming no real code only warns on read. Filtering drives the
 # exit code, so ignoring the last error makes lint exit 0. CLI twins: ` + "`--code`" + ` /
 # ` + "`--exclude-code`" + ` / ` + "`--severity error`" + ` (those reject an unknown code with exit 2).
 # ignore_codes = ["reconcile-gap", "epic-no-active"]
