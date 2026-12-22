@@ -41,48 +41,6 @@ import (
 // written by a current binary byte-identical to what it has always written.
 type extras map[string]json.RawMessage
 
-// takeString removes the parked key named key and returns its value, when
-// that value is a JSON string; any other value stays parked. It is how a
-// layout conversion consumes a key the new layout no longer has (see
-// Task.ConvertV13). The match is encoding/json's own (a simple case fold),
-// since that is how the older furrow read the key into its field.
-func (x *extras) takeString(key string) (string, bool) {
-	for k, raw := range *x {
-		if !strings.EqualFold(k, key) {
-			continue
-		}
-		var v string
-		if json.Unmarshal(raw, &v) != nil {
-			return "", false
-		}
-		delete(*x, k)
-		if len(*x) == 0 {
-			*x = nil
-		}
-		return v, true
-	}
-	return "", false
-}
-
-// drop removes the parked key named key, whatever its value, and reports
-// whether it held one (anything but a JSON null). It is how a layout
-// conversion discards a key the new layout no longer has and has nowhere to
-// carry (see Task.ConvertV13's `reviewed`). The match is takeString's.
-func (x *extras) drop(key string) (held, found bool) {
-	for k, raw := range *x {
-		if !strings.EqualFold(k, key) {
-			continue
-		}
-		held = held || strings.TrimSpace(string(raw)) != "null"
-		found = true
-		delete(*x, k)
-	}
-	if len(*x) == 0 {
-		*x = nil
-	}
-	return held, found
-}
-
 // knownNames returns the json key names a struct type declares, so unmarshalling
 // can tell "a field I know" from "a field from the future". Derived by reflection
 // rather than hand-listed: a hand-list would drift the moment someone adds a

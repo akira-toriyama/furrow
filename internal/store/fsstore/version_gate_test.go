@@ -233,8 +233,7 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 // An outdated board refuses every write, not just the task shard write. The
 // subtle ones are the doors that do not go through Save(): an epic shard
 // written onto a board that old would plant a shape the board never promised
-// — the same lie the shard gate exists to prevent — and RemoveRetiredShards
-// would delete the records the board's own layout still reads. SaveBody/SaveAsset
+// — the same lie the shard gate exists to prevent. SaveBody/SaveAsset
 // matter for a different reason: without the gate, a refused `add` still leaves
 // its body on disk (an orphan the next lint flags), so the refusal isn't total.
 func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
@@ -248,22 +247,10 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	retired := filepath.Join(root, "repos", "owner__app.json")
-	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(retired, []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	writes := map[string]func() error{
 		"Save":     func() error { return s.Save(&core.Index{Tasks: []core.Task{{ID: "t-0001", Title: "x"}}}) },
 		"SaveBody": func() error { return s.SaveBody("t-0001", "# x\n") },
 		"SaveEpic": func() error { return s.SaveEpic(&core.Epic{ID: "e-0001", Title: "epic"}) },
-		"RemoveRetiredShards": func() error {
-			_, err := s.RemoveRetiredShards()
-			return err
-		},
 		"SaveAsset": func() error {
 			_, err := s.SaveAsset("t-0001", "shot.png", []byte("x"))
 			return err
@@ -284,9 +271,6 @@ func TestOutdatedBoardIsReadOnlyForEveryWrite(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); !os.IsNotExist(err) {
 			t.Errorf("%s exists — an outdated board must refuse every write, totally", p)
 		}
-	}
-	if _, err := os.Stat(retired); err != nil {
-		t.Errorf("the refused removal must leave repos/ as it was: %v", err)
 	}
 }
 

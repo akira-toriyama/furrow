@@ -182,16 +182,6 @@ type Store interface {
 	// state for an epic shard, so it stays as found. A store that keeps
 	// records rather than bytes has none.
 	StaleEpicShards() ([]string, error)
-	// RetiredShards names the files of a shard kind this layout no longer has
-	// — today repos/*.json, the per-repo review records v13 dropped — by
-	// store-relative path, sorted, and RemoveRetiredShards deletes them and
-	// reports how many went. Only `furrow upgrade` calls either: the preview
-	// counts with the first, the apply runs the second. Nothing decodes the
-	// files, so one that no longer parses is removed like the rest. A store
-	// that never held such a file has none. The removal is a write, gated
-	// like every other.
-	RetiredShards() ([]string, error)
-	RemoveRetiredShards() (int, error)
 	// NextEpicID returns a fresh, random, collision-resistant epic id (e.g.
 	// "e-k3m9"): the epic prefix plus the same random Crockford-base32 suffix
 	// NextID uses. Separate from NextID because the PREFIX is what tells an id's

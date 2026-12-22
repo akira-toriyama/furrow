@@ -235,15 +235,15 @@ passthrough's (above).
 `App.Upgrade` ([`internal/app/upgrade.go`](../internal/app/upgrade.go)) is the
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
-stores, every task and epic shard re-serialized, the review record that v13
-dropped is counted and removed, idempotent, no downgrade). It starts from `core.UpgradeFloor`, the layout the previous major
+stores, every task and epic shard re-serialized, idempotent, no downgrade).
+It starts from `core.UpgradeFloor`, the layout the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
-**`schema-too-old`**, exit 2), and a hop's one conversion is `convertV13`.
-`TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard` holds it to committed bytes: a
-v12 board, upgraded, must be the frozen board. A run killed outright, or git
-afterwards, can leave v12-shaped shards on a board that declares v13, so
-`App.Upgrade` asks the shards too: a record `Task.V12Keys` / `Epic.V12Keys`
-names, or a `repos/` file, is converted by the same steps on the next run.
+**`schema-too-old`**, exit 2), and a hop's one conversion is `convertV14`.
+`TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` holds it to committed bytes: a
+v13 board, upgraded, must be the frozen board. A run killed outright, or git
+afterwards, can leave v13-shaped shards on a board that declares v14, so
+`App.Upgrade` asks the shards too: a record `Task.V13Keys` / `Epic.V13Keys`
+names is converted by the same steps on the next run.
 Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
 [Raise a board's layout](../README.md#raise-a-boards-layout-furrow-upgrade)
@@ -280,7 +280,7 @@ A `.furrow/` store directory contains:
   bodies/<id>.md       prose, one file per task OR epic (hand/agent editable;
                          ids are prefix-disjoint, so one directory is unambiguous)
   bodies/assets/       <id>-<sanitized-name>, written ONLY via Store.SaveAsset / SaveAssetRaw
-  meta.json            {"schema_version": 13} — MarshalMeta; stamped only on a
+  meta.json            {"schema_version": 14} — MarshalMeta; stamped only on a
                          fresh store (`init`) or by `furrow upgrade`; an ordinary
                          Save READS it (the write gate) and leaves it alone
   config.toml          human config (written by `init`, then only by `furrow config set`)

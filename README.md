@@ -348,7 +348,7 @@ These need a decision that the message cannot make for you:
 
 ## Raise a board's layout: `furrow upgrade`
 
-Each board declares a layout version, `{"schema_version": 13}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own layout, and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
+Each board declares a layout version, `{"schema_version": 14}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own layout, and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
 
 Afterwards no older furrow can use the board, pinned CI included, and there is no downgrade. furrow cannot see those pins, so the order is yours to keep:
 

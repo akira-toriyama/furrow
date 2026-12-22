@@ -49,7 +49,7 @@ import (
 // as it HONOURING one. A change that CONVERTS a shard (a key renamed or dropped)
 // does not regenerate the board here: a Load → Save of the old bytes only parks
 // the retired key at the end of the shard. internal/app's
-// TestUpgradeTurnsTheV12BoardIntoTheFrozenBoard writes it instead, from the
+// TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard writes it instead, from the
 // upgrade of the previous layout's board — its doc comment has the recipe.
 var updateBoard = flag.Bool("update-board", false, "rewrite testdata/frozen-board from this binary's output (only alongside a deliberate schema bump)")
 
@@ -209,7 +209,7 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if series, j := idx.Find("t-frzn4"); j < 0 || series.Repeat != "FREQ=WEEKLY;BYDAY=MO" || series.RepeatAnchor == nil || series.Follows != "e-frzn2" || len(series.ExtraKeys()) != 0 {
 		t.Errorf("t-frzn4's repeat, repeat_anchor and anchor must read as fields: %+v", series)
 	}
-	// The fields v13 adds, on the one shard no v12 board has a form of.
+	// The fields v13 added.
 	delegated, j := idx.Find("t-frzn5")
 	if j < 0 || delegated.AssigneeRepo != "akira-toriyama/furrow" || !delegated.Delegated() || len(delegated.ExtraKeys()) != 0 {
 		t.Fatalf("t-frzn5's assignee_repo must read as the field: %+v", delegated)
@@ -223,10 +223,6 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	}
 	if got := meta.ExtraKeys(); !slices.Equal(got, []string{"written_by"}) {
 		t.Errorf("meta.json's unknown key must be parked too: got %v", got)
-	}
-	// The layout has no repos/ shard, and a board at this layout holds none.
-	if retired, err := s.RetiredShards(); err != nil || len(retired) != 0 {
-		t.Errorf("the frozen board must hold no retired shard: %v, %v", retired, err)
 	}
 }
 

@@ -31,12 +31,11 @@ type EpicSwitch struct {
 // one epic between two syncs are one switch (the last), and an epic activated
 // and then deactivated again is still named — the switch happened.
 //
-// A range that also carries the layout upgrade names none. `furrow upgrade`
-// is the one other writer of `activated` (it carries each epic's last v12 body
-// record into the field), so against an upstream still on an older layout
-// every converted epic would read as a switch made now. The upstream's shards
-// pass the gate every other read passes (core.Meta.Readable): a layout this
-// binary does not write is not read.
+// A range that also carries the layout upgrade names none: the upstream's
+// shards pass the gate every other read passes (core.Meta.Readable), and a
+// layout this binary does not write is not read. A conversion may write
+// `activated` itself (v13's did), and each such epic would read as a switch
+// made now.
 //
 // Best-effort display data: any read failure returns nil — a summary line
 // must never fail a sync.

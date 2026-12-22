@@ -27,7 +27,7 @@ func newTidyCmd() *cobra.Command {
 			"                  edges gate nothing (`next` treats them met) — but a board\n" +
 			"                  may keep them as history on purpose (epic slices wired as\n" +
 			"                  deps), so this is per-run opt-in, never config or default.\n" +
-			"  --unknown-keys  the unknown keys the passthrough parks in task/epic/repo\n" +
+			"  --unknown-keys  the unknown keys the passthrough parks in task/epic\n" +
 			"                  shards and meta.json, the board's and archive/'s alike (a\n" +
 			"                  row's file names its store) — what `furrow upgrade` \"kept\n" +
 			"                  for a human\" and lint's unknown-shard-key keep naming.\n" +
