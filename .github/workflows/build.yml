@@ -95,7 +95,7 @@ jobs:
       - name: release-config invariants guard
         run: sh scripts/check-release-invariants.sh
 
-      - name: docs word-budget guard
+      - name: docs size-budget guard
         run: sh scripts/check-docs-budget.sh
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -156,7 +156,7 @@ sh scripts/check-version-lockstep.sh
 echo "→ release-config invariants guard"
 sh scripts/check-release-invariants.sh
 
-echo "→ docs word-budget guard"
+echo "→ docs size-budget guard"
 sh scripts/check-docs-budget.sh
 
 # The workflow/TOML linters CI runs as separate gates (actionlint.yml, taplo.yml,
