@@ -33,20 +33,6 @@ type BriefData struct {
 	// `epic ls`. SuccessorPlanned is when its declarer closed.
 	Successor        *ResolvedSuccessor
 	SuccessorPlanned time.Time
-	// Pinned is the open pinned epic(s) NOT already listed in Active — the
-	// always-visible channels whose tasks lead Next regardless of the active
-	// scope (v7). Board-wide like NextScope's pinned band (pinning is not
-	// repo-slotted; the tasks repo-filter themselves), and deduped against
-	// Active so an epic both active and pinned appears once, as the focus.
-	// Only channels with an OPEN member appear: an empty standing epic is its
-	// healthy state (a mandate inbox sits empty most sessions), so a fleet of
-	// them would put a band of inert header lines on every brief. The rest
-	// collapse to PinnedQuiet — hidden, never silently.
-	Pinned []EpicItem
-	// PinnedQuiet counts the open pinned epics Pinned omitted because every
-	// member is closed (or none exist) — the next_total pattern: a filter must
-	// keep the size of what it hid readable.
-	PinnedQuiet int
 	// Due is what has come DUE — overdue first, then today. It LEADS the read
 	// because a date is the one thing on this board that expires: everything else
 	// brief reports waits for you, a date passes without you. Deliberately not
@@ -81,8 +67,8 @@ type BriefData struct {
 	// BlockedTotal is the same count across every OPEN lane in this scope. The
 	// band above is deliberately next-lane only — a dep blocking nothing in
 	// flight is not this session's problem — but a lane filter must not hide the
-	// size of what it skipped (the NextTotal/PinnedQuiet rule). Terminal lanes
-	// stay out: a closed or parked row's unmet dep is nobody's work to unblock.
+	// size of what it skipped (the NextTotal rule). Terminal lanes stay out: a
+	// closed or parked row's unmet dep is nobody's work to unblock.
 	BlockedTotal int
 	Revisit      RevisitSummary
 	Drafts       int // repo-less tasks, board-wide by definition (a draft has no repo, so no scope can own it)
@@ -240,20 +226,6 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	if len(active) == 0 {
 		successor, planned = plannedSuccessorIn(all, repoScope)
 	}
-	// The pinned channels, board-wide (no repo filter): a pinned epic outside
-	// this repo can still lead Next when its tasks match the scope.
-	var pinned []EpicItem
-	quiet := 0
-	for _, it := range a.epicListIn(all, idx, EpicQueryOpts{}) {
-		if !it.Epic.Pinned || it.Epic.Active {
-			continue
-		}
-		if it.Progress.Total-it.Progress.Done == 0 {
-			quiet++
-			continue
-		}
-		pinned = append(pinned, it)
-	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail
 	// because a lint sweep hit an IO error.
@@ -276,8 +248,6 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		EpicsDeclared:    len(all) > 0,
 		Successor:        successor,
 		SuccessorPlanned: planned,
-		Pinned:           pinned,
-		PinnedQuiet:      quiet,
 		Due:              due,
 		Next:             picks,
 		NextTotal:        total,

@@ -59,7 +59,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 		// A freshly declared epic. Nothing to say.
 	case st.Done == st.Total:
 		// A STANDING epic (v7) is exempt: every deposit consumed is its healthy
-		// resting state (a drained mandate inbox, a parking lot between
+		// resting state (a drained inbox, a parking lot between
 		// deposits), so "consider closing" would be a permanent false nag — the
 		// exact failure mode a signal cannot recover from.
 		if !e.Standing {

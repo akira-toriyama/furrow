@@ -70,7 +70,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	initStore(t)
 	epic := addEpic(t, "an epic", "-r", "o/r")
 
-	out, code := run(t, "--json", "note", epic, "方針: pinned に寄せる。")
+	out, code := run(t, "--json", "note", epic, "方針: standing に寄せる。")
 	if code != 0 {
 		t.Fatalf("note on epic exit = %d:\n%s", code, out)
 	}
@@ -90,7 +90,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	if env.After.ID != epic {
 		t.Errorf("after.id = %q, want the epic %q", env.After.ID, epic)
 	}
-	if env.Appended != "方針: pinned に寄せる。" {
+	if env.Appended != "方針: standing に寄せる。" {
 		t.Errorf("appended = %q", env.Appended)
 	}
 	if len(env.Changed) != 0 {
@@ -115,7 +115,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	}
 
 	body := readBody(t, epic)
-	want := "# an epic\n\n方針: pinned に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
+	want := "# an epic\n\n方針: standing に寄せる。\n\n止まった所: dispatch まで。\n\nline A\nline B\n"
 	if body != want {
 		t.Errorf("body =\n%q\nwant\n%q", body, want)
 	}

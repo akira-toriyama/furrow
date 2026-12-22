@@ -130,20 +130,6 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("a pinned epic leads the handed tasks too", func(t *testing.T) {
-		b := newAssigneeBoard(t)
-		on := true
-		pinned := mustEpic(t, b.a, "channel", EpicAddOpts{Repos: []string{"o/worker"}})
-		if _, _, _, err := b.a.EpicSet(pinned, EpicSetOpts{Pinned: &on}); err != nil {
-			t.Fatal(err)
-		}
-		inPinned := mustAdd(t, b.a, "in the channel", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, Epic: pinned}).ID
-		want := []string{inPinned, b.workerFocus, b.handed, b.narrowed, b.unfiled}
-		if got := b.next(t, QueryOpts{ScopeRepo: "o/worker"}); !slices.Equal(got, want) {
-			t.Fatalf("next in o/worker = %v, want %v (pinned, focus, assigned, rescue)", got, want)
-		}
-	})
-
 	t.Run("a draft handed to a repo is in that repo's next", func(t *testing.T) {
 		b := newAssigneeBoard(t)
 		draft := mustAdd(t, b.a, "a draft", AddOpts{Lane: "ready", NoEpic: true}).ID

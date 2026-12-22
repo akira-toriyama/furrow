@@ -35,6 +35,10 @@ import (
 // v12 makes joins this version, and each appends its own line here in the
 // change that makes it (what moved, and what a binary that merely PRESERVED
 // the old shape would get wrong).
+//   - an epic's `pinned` is gone, with `epic set --pinned` and the band it put
+//     at the top of `next` and `brief`. `upgrade` drops the key and reports how
+//     many epics held true. A binary that preserved the key would go on handing
+//     out an epic's tasks past the active one.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.

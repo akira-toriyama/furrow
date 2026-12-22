@@ -52,8 +52,8 @@
 # config.toml instead of copying subkeys, and the init-template byte-diff in
 # check-live.sh guards that file.
 # Most cobra help strings (Use/Short/Long) are NOT guarded: review sees them
-# move with the command, and the two rots found anyway (schema epic, brief's
-# due/pinned) were fixed by hand rather than by growing a help-scanning guard.
+# move with the command, and the two rots found anyway (schema epic, the bands
+# of brief) were fixed by hand rather than by growing a help-scanning guard.
 # The exceptions are claims on a source file below: a help text that is the one
 # home of a vocabulary whose registry sits in another package.
 #

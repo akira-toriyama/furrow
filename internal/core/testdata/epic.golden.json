@@ -21,8 +21,7 @@
     "e-aa01",
     "e-zz10"
   ],
-  "standing": false,
-  "pinned": true,
+  "standing": true,
   "anchor": "2026-08-10",
   "successor": "e-nx01"
 }

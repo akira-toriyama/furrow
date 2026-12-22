@@ -182,7 +182,7 @@ func newEpicLsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List epics (open only by default), active first",
-		Long: "List the epics: the active one first, then pinned open, then open by id,\n" +
+		Long: "List the epics: the active one first, then the other open ones by id,\n" +
 			"then closed (with --all; without it stderr counts the closed epics the\n" +
 			"default hid). The board's repo scope applies exactly as on the\n" +
 			"task reads: inside a scoped checkout a bare `epic ls` lists this repo's\n" +
@@ -437,11 +437,10 @@ func newEpicSetCmd() *cobra.Command {
 		addDeps   []string
 		rmDeps    []string
 		standing  bool
-		pinned    bool
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing/pinned declarations",
+		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing declaration",
 		Long: "Edit an epic's metadata.\n\n" +
 			"--title renames the epic, and the body's leading `# ` heading follows\n" +
 			"while it still reads the old title (the line `epic add` seeds). Any other\n" +
@@ -512,7 +511,7 @@ func newEpicSetCmd() *cobra.Command {
 			"an active target (resolved at the\n" +
 			"close), several epics declaring the same successor (the first to close\n" +
 			"proposes it; a real join is B's --add-dep A1 --add-dep A2), and a standing target\n" +
-			"(a mandate epic can be what opens next). --clear-successor drops the plan.\n" +
+			"(a permanent epic can be what opens next). --clear-successor drops the plan.\n" +
 			"--splice with --successor puts the named epic INTO the chain: when this\n" +
 			"epic already declares a successor S, the same write declares S on the\n" +
 			"named epic, so A→S becomes A→B→S and S is never left undeclared (the\n" +
@@ -526,16 +525,13 @@ func newEpicSetCmd() *cobra.Command {
 			"epic-successor-closed and epic-successor-standing (warns); a closed\n" +
 			"declarer keeps the pointer as history. `epic rm` counts a declaration as\n" +
 			"a reference.\n\n" +
-			"--standing and --pinned (v7) are the two PERMANENT-\n" +
-			"channel declarations: a standing epic is exempt from the lifecycle nags\n" +
-			"(revisit's epic-all-done / epic-dep-done / epic-stuck, and the `stuck`\n" +
-			"flag epic ls / epic show / ls --tree print; epic-stale still reads it\n" +
-			"while it is the active epic) and a pinned\n" +
-			"epic's actionable tasks lead `next`/`brief` regardless of the active scope.\n" +
-			"They are orthogonal to each other and to activate (a mandate epic is\n" +
-			"standing + pinned; a parking lot is standing only). Clear one explicitly\n" +
-			"with --standing=false / --pinned=false — an omitted flag never touches the\n" +
-			"stored value. Which epics carry them is an operating convention, not\n" +
+			"--standing declares a PERMANENT epic (a parking lot, an inbox): it is\n" +
+			"exempt from the lifecycle nags (revisit's epic-all-done / epic-dep-done /\n" +
+			"epic-stuck, and the `stuck` flag epic ls / epic show / ls --tree print;\n" +
+			"epic-stale still reads it while it is the active epic). It is orthogonal\n" +
+			"to activate: `next` treats a standing epic like any other. Clear it\n" +
+			"explicitly with --standing=false — an omitted flag never touches the\n" +
+			"stored value. Which epics carry it is an operating convention, not\n" +
 			"furrow's: furrow stays name-independent.",
 		Example: "  furrow epic add \"会場\" --anchor 2026-11-21             # the event day\n" +
 			"  furrow set -q 'epic:e-v0zdq has:due' --follows e-v0zdq --yes  # mark the dues that follow it\n" +
@@ -593,9 +589,6 @@ func newEpicSetCmd() *cobra.Command {
 			if cmd.Flags().Changed("standing") {
 				o.Standing = &standing
 			}
-			if cmd.Flags().Changed("pinned") {
-				o.Pinned = &pinned
-			}
 			// A move is a write to every follower, so it previews like a `set -q`
 			// selection until --yes: the plan is computed the way the write
 			// computes it (PlanAnchor), and a plan that moves nothing — a first
@@ -609,7 +602,7 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "clear-goal", "standing", "pinned", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "add-dep", "rm-dep", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "clear-goal", "standing", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "add-dep", "rm-dep", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
@@ -655,7 +648,6 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
 	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
 	cmd.Flags().BoolVar(&standing, "standing", false, "declare a permanent epic (exempt from epic-all-done/epic-dep-done; --standing=false clears)")
-	cmd.Flags().BoolVar(&pinned, "pinned", false, "surface this epic's actionable tasks in next/brief regardless of the active scope (--pinned=false clears)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day (followers keep their pointer and are disclosed)")
 	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")

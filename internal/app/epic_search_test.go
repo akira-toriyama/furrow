@@ -61,7 +61,7 @@ func TestEpicSearchFields(t *testing.T) {
 	}
 }
 
-// The order is `epic ls --all`'s: active, pinned, open, closed, each by id —
+// The order is `epic ls --all`'s: active, open, closed, each by id —
 // the row data the JSON view is built from.
 func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 	a := newApp()

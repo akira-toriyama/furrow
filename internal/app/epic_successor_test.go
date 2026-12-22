@@ -72,13 +72,13 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 
 	// Standing in either direction: an epic that never closes has no "after".
 	wantSetRefused(t, a, ea, EpicSetOpts{Standing: ptr(true)}, "standing")
-	mandate := mustEpic(t, a, "mandate", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, _, err := a.EpicSet(mandate, EpicSetOpts{Standing: ptr(true)}); err != nil {
+	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	if _, _, _, err := a.EpicSet(inbox, EpicSetOpts{Standing: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
-	wantSetRefused(t, a, mandate, EpicSetOpts{Successor: ptr(eb)}, "standing")
-	// ...but a standing TARGET is a legitimate "open the mandate epic next".
-	mustSetSuccessor(t, a, ed, mandate)
+	wantSetRefused(t, a, inbox, EpicSetOpts{Successor: ptr(eb)}, "standing")
+	// ...but a standing TARGET is a legitimate "open the inbox epic next".
+	mustSetSuccessor(t, a, ed, inbox)
 
 	// A shard a merge left standing+declared is lint's, not every edit's: a
 	// title rename must still land.

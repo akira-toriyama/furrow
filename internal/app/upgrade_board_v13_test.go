@@ -48,13 +48,13 @@ const (
 //  3. go test ./internal/core -run TestShardFieldsGolden -update-fields
 //  4. read the frozen board's git diff: it is what every v13 board will see.
 //
-// The first step that drops or renames a key also brings back what no key
-// could test while v14 moved none: a v13-shaped shard on a board that declares
-// v14, through `furrow upgrade`, `furrow lint` (shard-outdated) and `furrow
-// tidy` (the refusal). v11.0.0 has those tests, written for its v12 keys:
-// upgrade_leftover_test.go, TestLintReportsAV12ShapedShardAsAnError,
-// TestTidyUnknownKeysRefusesABoardWithV12ShapedShards here, and
-// TestUpgradeFinishesAShardLeftInTheOlderShape in internal/cli.
+// A v13-shaped shard on a board that declares v14 has tests of its own, through
+// `furrow upgrade` (upgrade_leftover_test.go), `furrow lint` (shard-outdated:
+// TestLintReportsAV13ShapedShardAsAnError), `furrow tidy` (the refusal:
+// TestTidyUnknownKeysRefusesABoardWithV13ShapedShards) and all three from the
+// CLI (TestUpgradeFinishesAShardLeftInTheOlderShape in internal/cli). They
+// plant an epic's `pinned`. No TASK key has moved yet, so none of them holds a
+// v13-shaped task: the first step that moves one adds it there.
 func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir); err != nil {
@@ -85,6 +85,11 @@ func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	}
 	if !rep.Applied || rep.From != core.UpgradeFloor || rep.To != core.SchemaVersion {
 		t.Fatalf("report = %+v, want an applied v%d -> v%d", rep, core.UpgradeFloor, core.SchemaVersion)
+	}
+	// e-frzn1 held `pinned: false` and e-frzn2 true: both are rewritten, and
+	// only the one that was pinned is counted as a loss.
+	if st := rep.Stores[0]; st.EpicsRewritten != 2 || st.Dropped.Pinned != 1 {
+		t.Errorf("store = %+v, want both epics rewritten and one counted as pinned", st)
 	}
 	if again, err := a.Upgrade(true); err != nil || again.Pending || again.Applied || len(again.Stores) != 0 {
 		t.Errorf("a second upgrade = %+v (%v), want a clean no-op", again, err)

@@ -182,9 +182,8 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 // that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
 // is the rule: zero actives means no focus to inherit, and two or more (a
 // multi-repo board) would make furrow GUESS which focus the capture belongs to,
-// which it never does. Pinned-but-inactive channels do not count — pinned is a
-// visibility declaration, not a focus. Errors resolve to "" (capture must not
-// fail on a broken epic shard; the task just lands unfiled).
+// which it never does. Errors resolve to "" (capture must not fail on a broken
+// epic shard; the task just lands unfiled).
 func (a *App) inheritableEpic() string {
 	scope := ""
 	if a.AutoFilter {

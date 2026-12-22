@@ -2,9 +2,10 @@ package cli
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,9 +14,9 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// An epic shard with the keys a pre-v7 furrow wrote — no `deps`, `standing` or
-// `pinned`, the three keys `furrow schema epic` has since made required (the
-// central board's e-0007, but for the title and the `body` path v13 dropped).
+// An epic shard with the keys a pre-v7 furrow wrote — no `deps` or `standing`,
+// the two keys `furrow schema epic` has since made required (the central
+// board's e-0007, but for the title and the `body` path v13 dropped).
 // Fixed bytes: the code under test did not write them.
 const preV7EpicShard = `{
   "id": "e-0007",
@@ -122,13 +123,13 @@ func TestUpgradeRewritesOldEpicShards(t *testing.T) {
 			t.Fatalf("%s: want the hot store and archive/, got %+v", label, rep.Stores)
 		}
 		// Each holds the one old epic and one task, and a store says no more
-		// than this: nothing is dropped by a v13 -> v14 upgrade.
+		// than this. The old epic has no `pinned`, so nothing is dropped.
 		for i, path := range []string{root, filepath.Join(root, "archive")} {
 			want := map[string]any{
 				"path": path, "from_schema": float64(core.UpgradeFloor), "to_schema": float64(core.SchemaVersion),
-				"tasks_rewritten": 1.0, "epics_rewritten": 1.0,
+				"tasks_rewritten": 1.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 0.0},
 			}
-			if !maps.Equal(rep.Stores[i], want) {
+			if !reflect.DeepEqual(rep.Stores[i], want) {
 				t.Errorf("%s: store = %v, want %v", label, rep.Stores[i], want)
 			}
 		}
@@ -245,13 +246,14 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview := mustRun(t, "upgrade")
-	for _, want := range []string{"FLAG DAY", "on every other clone that holds unpushed board work", "`furrow upgrade --yes` before its next `furrow sync`"} {
+	for _, want := range []string{"in a shard: an epic's `pinned` goes", "FLAG DAY", "on every other clone that holds unpushed board work", "`furrow upgrade --yes` before its next `furrow sync`"} {
 		if !strings.Contains(preview, want) {
 			t.Errorf("the preview lacks %q:\n%s", want, preview)
 		}
 	}
 	help := mustRun(t, "upgrade", "--help")
-	for _, want := range []string{"It starts from schema v13, the layout every furrow v11 release writes",
+	for _, want := range []string{"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\ngoes.", "`dropped`: {pinned}",
+		"It starts from schema v13, the layout every furrow v11 release writes",
 		"`furrow lint` still calls shard-outdated: this furrow converts only v13\nshards",
 		"a clone that still holds unpushed board\nwork runs `furrow upgrade --yes` itself before its next `furrow sync`",
 		"still checked for shards left\nin the older shape", "an upgrade killed part-way\n(run `furrow upgrade --yes` again to finish it)",
@@ -259,5 +261,161 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 		if !strings.Contains(help, want) {
 			t.Errorf("upgrade --help lacks %q:\n%s", want, help)
 		}
+	}
+}
+
+// plantPinned gives an epic shard on disk the key a v13 furrow wrote into every
+// one, as git brings such a shard in: by its bytes. It returns them.
+func plantPinned(t *testing.T, path string, held bool) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const after = "\"standing\": false,"
+	shard := strings.Replace(string(b), after, after+"\n  \"pinned\": "+strconv.FormatBool(held)+",", 1)
+	if shard == string(b) {
+		// `standing` is the last key of an epic with no optional one.
+		shard = strings.Replace(string(b), "\"standing\": false\n", "\"standing\": false,\n  \"pinned\": "+strconv.FormatBool(held)+"\n", 1)
+	}
+	if shard == string(b) {
+		t.Fatalf("the shard has no `standing` to put the key after:\n%s", b)
+	}
+	if err := os.WriteFile(path, []byte(shard), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return shard
+}
+
+// The whole round of a v13-shaped shard on a board that declares v14, from the
+// CLI: no read follows its `pinned`, `lint` and `tidy` send the operator to the
+// upgrade, the preview writes nothing and says what goes, and --yes finishes
+// the shard.
+func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
+	initStore(t)
+	root := os.Getenv(app.EnvDir)
+	addTask(t, "made after the upgrade")
+	late := addEpic(t, "pinned on a clone before it pulled the upgrade", "-r", "o/r")
+	work := addTask(t, "its work", "--lane", "ready", "-e", late, "-r", "o/r")
+	shard := filepath.Join(root, "epics", late+".json")
+	planted := plantPinned(t, shard, true)
+
+	if out := mustRun(t, "next"); strings.Contains(out, work) {
+		t.Errorf("next follows a parked `pinned`:\n%s", out)
+	}
+	brief := keysOf(t, mustRun(t, "--json", "brief"))
+	for _, gone := range []string{"pinned_epics", "pinned_quiet"} {
+		if v, there := brief[gone]; there {
+			t.Errorf("brief --json carries %s = %s", gone, v)
+		}
+	}
+	if string(brief["active_epics"]) != "[]" || string(brief["next_total"]) != "0" {
+		t.Errorf("brief: active_epics = %s, next_total = %s; want neither the epic nor its task", brief["active_epics"], brief["next_total"])
+	}
+	for _, args := range [][]string{{"--json", "epic", "show", late}, {"--json", "epic", "ls"}, {"epic", "show", late}, {"epic", "ls"}} {
+		if out := strings.ReplaceAll(mustRun(t, args...), "pinned on a clone", ""); strings.Contains(out, "pinned") {
+			t.Errorf("%v still shows the declaration:\n%s", args, out)
+		}
+	}
+
+	keys := func(v any) string {
+		m, _ := v.(map[string]any)
+		ks := make([]string, 0, len(m))
+		for k := range m {
+			ks = append(ks, k)
+		}
+		slices.Sort(ks)
+		return strings.Join(ks, ",")
+	}
+	report := func(label string, args ...string) map[string]any {
+		t.Helper()
+		var rep map[string]any
+		if err := json.Unmarshal([]byte(mustRun(t, args...)), &rep); err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(rep); got != "applied,from_schema,pending,stores,to_schema" {
+			t.Errorf("%s: report keys = %s", label, got)
+		}
+		return rep
+	}
+	preview := report("preview", "--json", "upgrade")
+	stores, _ := preview["stores"].([]any)
+	if preview["pending"] != true || preview["applied"] != false || len(stores) != 1 {
+		t.Fatalf("preview = %v, want the one store pending", preview)
+	}
+	at := float64(core.SchemaVersion)
+	want := map[string]any{"path": root, "from_schema": at, "to_schema": at,
+		"tasks_rewritten": 0.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 1.0}}
+	if !reflect.DeepEqual(stores[0], want) {
+		t.Errorf("store = %v, want %v", stores[0], want)
+	}
+	if b, _ := os.ReadFile(shard); string(b) != planted {
+		t.Errorf("the preview rewrote the shard:\n%s", b)
+	}
+
+	human := mustRun(t, "upgrade")
+	for _, want := range []string{"schema: v14 already, with shards left in the older shape", "1 epic shard(s) rewritten in today's shape",
+		"dropped: `pinned` — 1 epic(s) held true", "in a shard: an epic's `pinned` goes",
+		"this is no flag day", "`furrow lint --code shard-outdated`", "re-run with --yes"} {
+		if !strings.Contains(human, want) {
+			t.Errorf("the preview lacks %q:\n%s", want, human)
+		}
+	}
+	if strings.Contains(human, "FLAG DAY") || strings.Contains(human, "nothing to do") {
+		t.Errorf("the board declares the layout already: no flag-day checklist, and not a no-op:\n%s", human)
+	}
+
+	fe, out := runErr(t, "lint")
+	if fe == nil || fe.Kind != core.KindLintErrors || !strings.Contains(out, "shard-outdated") || !strings.Contains(out, "`furrow upgrade --yes`") {
+		t.Errorf("lint = %+v, want lint-errors naming shard-outdated and `furrow upgrade --yes`:\n%s", fe, out)
+	}
+	if strings.Contains(out, "furrow tidy --unknown-keys") {
+		t.Errorf("lint sends the v13 key to the prune:\n%s", out)
+	}
+	for _, args := range [][]string{{"tidy"}, {"tidy", "--unknown-keys", "--yes"}} {
+		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || !strings.Contains(fe.Msg, "`furrow upgrade --yes`") {
+			t.Errorf("%v = %+v, want schema-upgrade-required naming `furrow upgrade --yes`", args, fe)
+		}
+	}
+	if b, _ := os.ReadFile(shard); string(b) != planted {
+		t.Errorf("a refused tidy rewrote the shard:\n%s", b)
+	}
+
+	if applied := report("apply", "--json", "upgrade", "--yes"); applied["pending"] != false || applied["applied"] != true {
+		t.Errorf("apply = %v", applied)
+	}
+	if b, _ := os.ReadFile(shard); strings.Contains(string(b), `"pinned"`) {
+		t.Errorf("the shard after --yes:\n%s", b)
+	}
+	if out, code := run(t, "lint", "--code", "shard-outdated"); code != 0 {
+		t.Errorf("lint after the upgrade: exit %d:\n%s", code, out)
+	}
+	if out := mustRun(t, "upgrade", "--yes"); !strings.Contains(out, "nothing to do") {
+		t.Errorf("a second --yes must be the no-op:\n%s", out)
+	}
+	again := report("no-op", "--json", "upgrade")
+	if s, _ := again["stores"].([]any); again["pending"] != false || again["applied"] != false || len(s) != 0 {
+		t.Errorf("no-op = %v", again)
+	}
+}
+
+// The declaration has no spelling left to write it: `epic set --pinned` is an
+// unknown flag (exit 2), with a value or without, and writes nothing.
+func TestEpicSetHasNoPinnedFlag(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "an epic", "-r", "o/r")
+	shard := filepath.Join(os.Getenv(app.EnvDir), "epics", epic+".json")
+	before, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--pinned"}, {"--pinned=false"}, {"--standing", "--pinned"}} {
+		fe, _ := runErr(t, append([]string{"epic", "set", epic}, args...)...)
+		if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown flag: --pinned") {
+			t.Errorf("epic set %v = %+v, want exit 2 for the unknown flag --pinned", args, fe)
+		}
+	}
+	if after, _ := os.ReadFile(shard); string(after) != string(before) {
+		t.Errorf("a refused flag wrote the shard:\n%s", after)
 	}
 }

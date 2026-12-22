@@ -170,7 +170,7 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 }
 
 // With nothing active in the assignee's checkout, next is the handed tasks
-// alone, and the stderr note does not call them a pinned epic's.
+// alone, and the stderr note says that is what they are.
 func TestCLINextWithNoFocusStillHandsOutAnAssignedTask(t *testing.T) {
 	initStore(t)
 	homeBox := addEpic(t, "home plan", "--repo", "o/home")
@@ -183,7 +183,7 @@ func TestCLINextWithNoFocusStillHandsOutAnAssignedTask(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, handed) {
 		t.Fatalf("next in o/worker (exit %d) must hand out %s:\n%s%s", code, handed, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "no active epic for o/worker") || !strings.Contains(stderr, "the tasks assigned to the repo") {
+	if !strings.Contains(stderr, "no active epic for o/worker") || !strings.Contains(stderr, "these are only the tasks assigned to the repo (") {
 		t.Errorf("the note must say what the rows are:\n%s", stderr)
 	}
 }

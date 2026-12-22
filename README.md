@@ -287,7 +287,7 @@ A standalone board has nothing to sync: leave both `sync` lines out.
 | `done` | is closed. Only this lane sets `closed` |
 | `icebox` | is parked and may come back |
 
-These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` keeps to the tasks of the active epic and of pinned epics, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
+These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` keeps to the tasks of the active epic, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
 
 ### Read without missing rows
 
@@ -399,7 +399,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in the active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
-| `brief` | One-shot session-orient read: due band, active/pinned epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
+| `brief` | One-shot session-orient read: due band, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
 | `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Summarize the board: counts by lane, repo, and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
@@ -420,7 +420,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `epic ls` | List epics (open only by default), active first | `--all`, `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo` |
 | `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
-| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing/pinned declarations | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--pinned`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
+| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing declaration | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
 | `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--note` |
 | `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | `--note` |
 | `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |

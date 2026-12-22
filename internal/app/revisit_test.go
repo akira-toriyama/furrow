@@ -83,10 +83,10 @@ func TestRevisitEpicSignals(t *testing.T) {
 	// A STANDING epic is read the same way: it is exempt from the finish-shaped
 	// signals, not from this one, which is the one freshness signal it has.
 	standingActive := mustEpic(t, a, "a standing epic, active", EpicAddOpts{Repos: []string{"o/sa"}})
-	setFlag(t, a, standingActive, ptr(true), nil)
+	setStanding(t, a, standingActive)
 	mustActivate(t, a, standingActive)
 	standingParked := mustEpic(t, a, "a standing epic, not active", EpicAddOpts{Repos: []string{"o/sp"}})
-	setFlag(t, a, standingParked, ptr(true), nil)
+	setStanding(t, a, standingParked)
 	clk.t = clk.t.AddDate(0, 0, 60)
 
 	sum, err = a.RevisitSummary(QueryOpts{}, 30)
@@ -119,9 +119,9 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	activeLeftover := box("active leftover", "o/a", "done", "icebox")
 	mustActivate(t, a, activeLeftover)
 	parkedLeftover := box("parked leftover", "o/b", "done", "icebox")
-	pinned := box("pinned", "o/c")
-	pinnedMember := mustAdd(t, a, "pinned backlog", AddOpts{Epic: pinned, Lane: "backlog"}).ID
-	setFlag(t, a, pinned, nil, ptr(true))
+	activeQueued := box("active queued", "o/c")
+	queued := mustAdd(t, a, "active queued backlog", AddOpts{Epic: activeQueued, Lane: "backlog"}).ID
+	mustActivate(t, a, activeQueued)
 	activeDone := box("active done", "o/d", "done", "done")
 	mustActivate(t, a, activeDone)
 	closed := box("closed", "o/e", "backlog")
@@ -141,7 +141,7 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	}
 	want := map[string]string{
 		activeLeftover: "epic-stuck: no open members, and 1 of 2 parked rather than done\n",
-		pinned:         "epic-stuck: 1 open member but none actionable — only the lane holds " + pinnedMember + "\n",
+		activeQueued:   "epic-stuck: 1 open member but none actionable — only the lane holds " + queued + "\n",
 		activeDone:     "epic-all-done: all 2 members done — consider closing\n",
 	}
 	for id, w := range want {
@@ -156,7 +156,7 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	}
 
 	// The flag every read prints comes from the same definition.
-	for id, wantStuck := range map[string]bool{activeLeftover: true, pinned: true, activeDone: false, parkedLeftover: false, activeLive: false} {
+	for id, wantStuck := range map[string]bool{activeLeftover: true, activeQueued: true, activeDone: false, parkedLeftover: false, activeLive: false} {
 		if row := rowOf(t, a, id); row.Stuck != wantStuck {
 			t.Errorf("%s: epic ls stuck = %v, want %v", row.Epic.Title, row.Stuck, wantStuck)
 		}
@@ -184,9 +184,11 @@ func TestEpicStuckNamesTheMembersOnlyTheirLaneHolds(t *testing.T) {
 		n++
 		return mustAdd(t, a, fmt.Sprintf("member %d", n), AddOpts{Epic: epic, Lane: lane, Deps: deps}).ID
 	}
+	epics := 0
 	epic := func(title string) string {
-		id := mustEpic(t, a, title, EpicAddOpts{})
-		setFlag(t, a, id, nil, ptr(true))
+		epics++ // one active epic per repo
+		id := mustEpic(t, a, title, EpicAddOpts{Repos: []string{fmt.Sprintf("o/r%d", epics)}})
+		mustActivate(t, a, id)
 		return id
 	}
 
@@ -253,10 +255,8 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	_, parkedTask := member("parked", "o/a")
 	active, activeTask := member("active", "o/b")
 	mustActivate(t, a, active)
-	pinned, pinnedTask := member("pinned", "o/c")
-	setFlag(t, a, pinned, nil, ptr(true))
 	standing, standingTask := member("standing", "o/d")
-	setFlag(t, a, standing, ptr(true), nil)
+	setStanding(t, a, standing)
 	closed, closedTask := member("closed", "o/e")
 	mustEpicDone(t, a, closed)
 	unfiled := mustAdd(t, a, "unfiled", AddOpts{Lane: "backlog", Repos: []string{"o/f"}}).ID
@@ -266,7 +266,7 @@ func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{activeTask, pinnedTask, standingTask, closedTask, unfiled}
+	want := []string{activeTask, standingTask, closedTask, unfiled}
 	sort.Strings(want)
 	got := slices.Clone(sum.Stale)
 	sort.Strings(got)

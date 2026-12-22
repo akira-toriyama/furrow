@@ -41,6 +41,26 @@ import (
 // written by a current binary byte-identical to what it has always written.
 type extras map[string]json.RawMessage
 
+// dropFlag removes the parked key named key, whatever its value, and reports
+// whether it held true (set) and whether it was there at all (found). It is
+// how a layout conversion discards a bool the new layout no longer has (see
+// Epic.ConvertV14's `pinned`). The match is encoding/json's own (a simple case
+// fold), since that is how the older furrow read the key into its field.
+func (x *extras) dropFlag(key string) (set, found bool) {
+	for k, raw := range *x {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		found = true
+		set = set || strings.TrimSpace(string(raw)) == "true"
+		delete(*x, k)
+	}
+	if len(*x) == 0 {
+		*x = nil
+	}
+	return set, found
+}
+
 // knownNames returns the json key names a struct type declares, so unmarshalling
 // can tell "a field I know" from "a field from the future". Derived by reflection
 // rather than hand-listed: a hand-list would drift the moment someone adds a

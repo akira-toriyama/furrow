@@ -113,8 +113,9 @@ an array of five dicts — one per `Weekday` 1–5 (Mon–Fri), each with `Hour`
 `Minute` 0; a single dict fires on its one weekday only. Because `next` on an
 empty board exits 0 (an empty result is healthy), the digest fails only when
 furrow does, never just because there is nothing to do. With epics but none
-active, add `--all-epics` (`next` alone returns only pinned work). The title travels as an
-argument, so a quote in it cannot break the AppleScript.
+active, add `--all-epics` (`next` alone returns only the tasks assigned to the
+scope repo). The title travels as an argument, so a quote in it cannot break the
+AppleScript.
 
 ## Recipe 3 — interval instead of a clock time
 
