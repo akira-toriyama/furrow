@@ -123,6 +123,8 @@ func idsOf[T any](xs []T) []string {
 			out[i] = v.Task.ID
 		case ShowItem:
 			out[i] = v.Task.ID
+		case EpicItem:
+			out[i] = v.Epic.ID
 		case TreeGroup:
 			if v.Epic == nil {
 				out[i] = "(none)"

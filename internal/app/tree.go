@@ -83,9 +83,9 @@ type TreeNode struct {
 // empty tree.
 //
 // Groups are ordered as `epic ls` orders its rows (epicRank): the active epic
-// first, then pinned open epics, then the remaining open epics by id, then
-// closed epics, then the unfiled group. That is the order the reader's
-// attention should go in, and it is total (no ties), so two runs print alike.
+// first, then the remaining open epics by id, then closed epics, then the
+// unfiled group. That is the order the reader's attention should go in, and it
+// is total (no ties), so two runs print alike.
 //
 // o.Limit caps the number of GROUPS, never the tasks — a limit that truncated
 // mid-group would silently amputate members from an epic it did show.
@@ -169,14 +169,14 @@ func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]b
 }
 
 // sortEpicGroups orders `ls --tree`'s groups as `epic ls` orders its rows
-// (epicRank: active, pinned, open, closed), the unfiled group last. Stable and
-// total, so the print order never depends on map iteration. The tree used to
-// carry its own rank with no pinned tier, so a pinned epic sat among the plain
-// open ones here and above them in `epic ls`; one rank, two views (t-bt89).
+// (epicRank: active, open, closed), the unfiled group last. Stable and total,
+// so the print order never depends on map iteration. The tree used to carry a
+// rank of its own, and the two views printed one board in two orders; one rank,
+// two views (t-bt89).
 func sortEpicGroups(gs []TreeGroup) {
 	rank := func(g TreeGroup) int {
 		if g.Epic == nil {
-			return 4 // unfiled always last
+			return 3 // unfiled always last
 		}
 		return epicRank(*g.Epic)
 	}
@@ -243,9 +243,9 @@ type epicStats struct {
 // entity instead of a task.
 func (s epicStats) progress() Progress { return Progress{Done: s.Done, Total: s.Total} }
 
-// nextReads reports whether `furrow next` reads the epic: open, and active or
-// pinned — nextScopeIn's two sets, without its repo filter.
-func nextReads(e *core.Epic) bool { return e.IsOpen() && (e.Active || e.Pinned) }
+// nextReads reports whether `furrow next` reads the epic: open and active —
+// nextScopeIn's set, without its repo filter.
+func nextReads(e *core.Epic) bool { return e.IsOpen() && e.Active }
 
 // parkedBox reports an epic waiting its turn: open, not read by `next`, and not
 // a standing channel. Its members are SUPPOSED to sit unstarted and untouched,

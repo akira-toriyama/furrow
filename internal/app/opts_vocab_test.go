@@ -10,7 +10,7 @@ import (
 // source both empty() and the no-op refusal read, so a field added to the
 // struct without a table entry is caught here rather than by an operator
 // reading a message that forgot their flag (t-8sgn: --repeat/--clear-repeat
-// and --standing/--pinned were both missing from the prose).
+// and --standing were both missing from the prose).
 func TestSetOptsVocabularyCoversEveryField(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fields int

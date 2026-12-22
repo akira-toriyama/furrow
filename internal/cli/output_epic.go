@@ -51,9 +51,6 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 				mark = "▶"
 			}
 			line := fmt.Sprintf("%s %s  %d/%d  %s", mark, v.ID, v.Progress.Done, v.Progress.Total, v.Title)
-			if v.Pinned {
-				line += "  📌 pinned"
-			}
 			if v.Standing {
 				line += "  [standing]"
 			}
@@ -257,9 +254,6 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	}
 	if d.Epic.Active {
 		state += ", active"
-	}
-	if d.Epic.Pinned {
-		state += ", pinned"
 	}
 	if d.Epic.Standing {
 		state += ", standing"
@@ -476,9 +470,6 @@ func changedEpicFields(before, after *core.Epic) []string {
 	}
 	if before.Standing != after.Standing {
 		ch = append(ch, "standing")
-	}
-	if before.Pinned != after.Pinned {
-		ch = append(ch, "pinned")
 	}
 	if (before.Closed == nil) != (after.Closed == nil) {
 		ch = append(ch, "closed")

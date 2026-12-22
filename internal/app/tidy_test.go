@@ -17,7 +17,7 @@ import (
 // plantExtra rewrites a shard on disk with an extra top-level key, so the next
 // Load parks it — the only honest way into the passthrough (nothing in furrow
 // can invent an unknown key).
-func plantExtra(t *testing.T, dir, rel, key, val string) {
+func plantExtra(t *testing.T, dir, rel, key string, val any) {
 	t.Helper()
 	p := filepath.Join(dir, rel)
 	b, err := os.ReadFile(p)
@@ -476,5 +476,57 @@ func TestTidySavesTheArchiveIndexOnlyForTaskKeys(t *testing.T) {
 		if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, orig) {
 			t.Errorf("%s was rewritten (%v); the archive index must not be saved", filepath.Base(p), err)
 		}
+	}
+}
+
+// --unknown-keys refuses a board that still holds v13-shaped shards, in either
+// store, and changes nothing: pruning a v13 key would leave the upgrade nothing
+// to convert or count. --done-deps alone runs. After the upgrade the prune
+// takes the unknown key and nothing else.
+func TestTidyUnknownKeysRefusesABoardWithV13ShapedShards(t *testing.T) {
+	a := newFSApp(t)
+	_, archived := archivedBoard(t, a)
+	late := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
+	other := mustAdd(t, a, "carries a key from somewhere else", AddOpts{}).ID
+	plantExtra(t, a.Dir, core.EpicPath(late), "pinned", true)
+	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", false)
+	plantExtra(t, a.Dir, core.TaskPath(other), "parent", "t-gone")
+	before := storeFiles(t, a.Dir)
+
+	for _, o := range []TidyOpts{
+		{UnknownKeys: true},
+		{UnknownKeys: true, Apply: true},
+		{DoneDeps: true, UnknownKeys: true},
+		{DoneDeps: true, UnknownKeys: true, Apply: true},
+	} {
+		rep, err := a.Tidy(o)
+		fe := core.AsError(err)
+		if rep != nil || fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
+			t.Fatalf("Tidy(%+v) = %+v, %v; want schema-upgrade-required at exit 2", o, rep, err)
+		}
+		for _, want := range []string{"2 shard(s)", "epics/" + late + ".json", "1 more", "`furrow upgrade --yes`", "nothing was changed"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("Tidy(%+v): the refusal must say %q, got %q", o, want, fe.Msg)
+			}
+		}
+		if d, _ := fe.Details.(map[string]any); d["board_schema"] != core.SchemaVersion || d["binary_schema"] != core.SchemaVersion {
+			t.Errorf("Tidy(%+v): details = %v, want the kind's {board_schema, binary_schema}, both this layout", o, fe.Details)
+		}
+	}
+	wantSameStore(t, "a refused tidy", storeFiles(t, a.Dir), before)
+	if rep, err := a.Tidy(TidyOpts{DoneDeps: true, Apply: true}); err != nil || rep.Applied {
+		t.Errorf("--done-deps alone = %+v (%v), want it to run, with nothing to prune here", rep, err)
+	}
+
+	if _, err := a.Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.Tidy(TidyOpts{UnknownKeys: true, Apply: true})
+	if err != nil || !rep.Applied {
+		t.Fatalf("tidy after the upgrade = %+v (%v)", rep, err)
+	}
+	want := []TidyUnknownKeys{{ID: other, File: "tasks/" + other + ".json", Keys: []string{"parent"}}}
+	if !reflect.DeepEqual(rep.UnknownKeys, want) {
+		t.Errorf("pruned = %+v, want %+v", rep.UnknownKeys, want)
 	}
 }

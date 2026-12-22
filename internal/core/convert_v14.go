@@ -30,10 +30,17 @@ func (t *Task) V13Keys() []string {
 }
 
 // ConvertV14 is the epic half of the v13 -> v14 conversion: it rewrites an
-// epic a v13 furrow wrote into the v14 shape, in place, and reports whether it
-// changed anything (the epic needs saving). No epic key has moved yet, so
-// today it changes nothing; a step added here follows Task.ConvertV14's rule.
-func (e *Epic) ConvertV14() (changed bool) { return false }
+// epic a v13 furrow wrote into the v14 shape, in place. changed reports whether
+// it changed anything (the epic needs saving), pinnedDropped that the epic was
+// pinned — the one thing this conversion loses, so `furrow upgrade` counts it.
+// On an epic already in the v14 shape it is a no-op.
+//
+//   - `pinned` goes, true or false: v14 has no epic whose tasks `next` hands
+//     out while another epic is active. A shard without the key was not pinned.
+func (e *Epic) ConvertV14() (changed, pinnedDropped bool) {
+	pinnedDropped, changed = e.extras.dropFlag("pinned")
+	return changed, pinnedDropped
+}
 
 // V13Keys is Task.V13Keys for an epic: the keys Epic.ConvertV14 would consume.
 func (e *Epic) V13Keys() []string {

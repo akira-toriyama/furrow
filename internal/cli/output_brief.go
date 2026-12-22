@@ -51,13 +51,6 @@ type briefView struct {
 	// `epic show` and `epic done` carry under the same key; omitted when an epic
 	// is active or no declaration resolves (app.BriefData.Successor).
 	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved,omitempty"`
-	// pinned_epics is the open pinned epic(es) not already in active_epics —
-	// the always-visible channels whose tasks lead next (omitted when none).
-	// Only channels with an open member are listed; pinned_quiet counts the
-	// ones hidden because everything inside is closed (the next_total pattern
-	// — a filter never hides its size silently).
-	Pinned      []epicView `json:"pinned_epics,omitempty"`
-	PinnedQuiet int        `json:"pinned_quiet,omitempty"`
 	// due_now is what has come due — {overdue, today}, each an ls row (task +
 	// actionable/blocked_by). It leads the object because it leads the printed
 	// dashboard, and struct order IS key order; omitted entirely when nothing
@@ -244,10 +237,6 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 	for _, it := range b.Active {
 		v.Active = append(v.Active, toEpicView(it))
 	}
-	for _, it := range b.Pinned {
-		v.Pinned = append(v.Pinned, toEpicView(it))
-	}
-	v.PinnedQuiet = b.PinnedQuiet
 	// sync hides an empty summary behind omitempty; brief always shows it,
 	// so its `stale` array must come out [] never null (an agent indexes it
 	// unconditionally — the house nil-slice rule).
@@ -330,11 +319,11 @@ func printBriefDelegated(b *app.BriefData, wLane int) {
 }
 
 // printBriefEpics is the focus header: which epic `next` is scoped to, or the
-// fact that none is, plus the pinned channels riding under it.
+// fact that none is.
 func printBriefEpics(a *app.App, b *app.BriefData) {
 	// The focus header, only on a participating board: which epic `next` is
 	// scoped to — or the fact that none is, which is WHY next holds no plan
-	// (a pinned epic's tasks and the tasks assigned to the repo are all it has).
+	// (the tasks assigned to the repo are all it has).
 	if b.EpicsDeclared {
 		switch {
 		case len(b.Active) > 0:
@@ -353,14 +342,6 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 				line += "  " + waitingUntil(a, it.Waiting)
 			}
 			fmt.Fprintln(out, withTags(line, anchorTag(&it.Epic), successorTag(&it.Epic)))
-		}
-		// The pinned channels ride under the focus line: their tasks lead next,
-		// so the header must say which epics injected them.
-		for _, it := range b.Pinned {
-			fmt.Fprintln(out, withTags(fmt.Sprintf("epic: 📌 %s  %d/%d  %s", it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title), anchorTag(&it.Epic)))
-		}
-		if b.PinnedQuiet > 0 {
-			fmt.Fprintf(out, "epic: 📌 +%d quiet pinned (no open members)\n", b.PinnedQuiet)
 		}
 	}
 }

@@ -228,9 +228,9 @@ type SetOpts struct {
 // requested it. An options struct lists its fields as these ONCE, and both
 // "is there anything to do?" and the refusal that names every flag read that
 // list — the hand-written message forgot --repeat/--clear-repeat (v10) and
-// --standing/--pinned (v7) in turn, each time a field was added to the struct
-// and to empty() but not to the prose (t-8sgn). TestSetOptsVocabulary pins
-// the table's length to the struct's field count.
+// --standing (v7) in turn, each time a field was added to the struct and to
+// empty() but not to the prose (t-8sgn). TestSetOptsVocabulary pins the
+// table's length to the struct's field count.
 type optFlag struct {
 	name string
 	set  bool

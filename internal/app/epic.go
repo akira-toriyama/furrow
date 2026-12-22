@@ -111,11 +111,9 @@ type EpicSetOpts struct {
 	// and a removed one not held, are no-ops.
 	AddDeps []string
 	RmDeps  []string
-	// Standing / Pinned flip the v7 declarations (see core.Epic); a nil pointer
-	// leaves the flag alone, so `--standing=false` is an explicit clear, never a
-	// default.
+	// Standing flips the v7 declaration (see core.Epic); a nil pointer leaves
+	// it alone, so `--standing=false` is an explicit clear, never a default.
 	Standing *bool
-	Pinned   *bool
 	// Anchor sets or MOVES the epic's day (core.AnchorLayout). A move — the epic
 	// already had a different day — shifts every open follower's due by the
 	// calendar-day delta in the same call (planAnchorIn), which is the one
@@ -142,7 +140,7 @@ type EpicSetOpts struct {
 
 // requested is the one table EpicSet's no-op refusal reads, in flag order —
 // the epic twin of SetOpts.requested, and the same reason: the message that
-// listed the flags by hand forgot --standing/--pinned when v7 added them.
+// listed the flags by hand forgot --standing when v7 added it.
 func (o EpicSetOpts) requested() []optFlag {
 	return []optFlag{
 		{"--title", o.Title != nil},
@@ -157,7 +155,6 @@ func (o EpicSetOpts) requested() []optFlag {
 		{"--add-dep", len(o.AddDeps) > 0},
 		{"--rm-dep", len(o.RmDeps) > 0},
 		{"--standing", o.Standing != nil},
-		{"--pinned", o.Pinned != nil},
 		{"--anchor", o.Anchor != nil},
 		{"--clear-anchor", o.ClearAnchor},
 		{"--successor", o.Successor != nil},
@@ -296,19 +293,16 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 	return out
 }
 
-// epicRank orders `epic ls`: the active epic first (the focus), then pinned
-// open epics (the always-visible channels), then plain open, then closed. An
-// epic both active and pinned ranks as active — focus outranks channel.
+// epicRank orders `epic ls`: the active epic first (the focus), then the other
+// open ones, then closed.
 func epicRank(e core.Epic) int {
 	switch {
 	case e.Active && e.IsOpen():
 		return 0
-	case e.Pinned && e.IsOpen():
-		return 1
 	case e.IsOpen():
-		return 2
+		return 1
 	default:
-		return 3
+		return 2
 	}
 }
 
@@ -711,9 +705,9 @@ type epicFieldRefs struct {
 }
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, standing,
-// pinned, successor, the dep removals, meta, labels and repos, judged on the
-// epic alone (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it writes the
-// followers' index too.
+// successor, the dep removals, meta, labels and repos, judged on the epic alone
+// (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it
+// writes the followers' index too.
 func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if o.Title != nil {
 		t := core.NormalizeTitle(*o.Title)
@@ -730,9 +724,6 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	}
 	if o.Standing != nil {
 		e.Standing = *o.Standing
-	}
-	if o.Pinned != nil {
-		e.Pinned = *o.Pinned
 	}
 	// The dep removals land before the successor is judged, on the set as
 	// this write has left the epic so far: `--rm-dep X --successor X` is one
@@ -1436,25 +1427,20 @@ type EpicScope struct {
 	Engaged bool
 	// Active is the set of open+active epic ids for the read's repo scope
 	// (o.Repo, else o.ScopeRepo, else board-wide). Empty while Engaged means
-	// "a participating board with no epic open": Next matches nothing EXCEPT the
-	// pinned pass-through below.
+	// "a participating board with no epic open": Next matches nothing but the
+	// tasks assigned to the read's repo.
 	Active map[string]bool
-	// Pinned is the set of open+PINNED epic ids (v7) — the epics whose
-	// actionable tasks pass through the active scope, at the top of the result.
-	// Deliberately NOT repo-filtered, unlike Active: pinning holds no per-repo
-	// slot, and the read's own repo filter already scopes the TASKS it can
-	// surface — filtering the epics too would only hide a cross-repo channel.
-	Pinned map[string]bool
 }
 
 // admits reports whether Next may hand out a task filed under epic ("" =
-// unfiled): anything when the scope is not engaged; else a pinned epic's task,
-// an active epic's, or an unfiled one — the last only while some epic is active,
-// since a participating board with nothing active is deliberately empty apart
-// from the pinned band. Brief's due band asks the same question of each row,
-// so a row it marks outside next is exactly one next leaves out.
+// unfiled): anything when the scope is not engaged; else an active epic's task
+// or an unfiled one — the last only while some epic is active, since a
+// participating board with nothing active is deliberately empty. (A task
+// assigned to the read's repo passes without being asked: AssignedHere.)
+// Brief's due band asks the same question of each row, so a row it marks
+// outside next is exactly one next leaves out.
 func (s EpicScope) admits(epic string) bool {
-	if !s.Engaged || s.Pinned[epic] {
+	if !s.Engaged {
 		return true
 	}
 	if len(s.Active) == 0 {
@@ -1466,8 +1452,7 @@ func (s EpicScope) admits(epic string) bool {
 // NextScope computes the active-epic scope Next will apply to o. One epic is
 // active per repo, so a repo-scoped read sees at most one id; a board-wide read
 // (`-r ”`) sees every repo's active epic — their union, not an error, since a
-// cross-repo listing has no single focus to pick. Pinned epics ride alongside
-// regardless of repo (see EpicScope.Pinned).
+// cross-repo listing has no single focus to pick.
 func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
 	if o.Epic != "" || o.AllEpics {
 		return EpicScope{}, nil
@@ -1488,16 +1473,10 @@ func (a *App) nextScopeIn(epics []core.Epic, o QueryOpts) EpicScope {
 	if repo == "" {
 		repo = o.ScopeRepo
 	}
-	s := EpicScope{Engaged: true, Active: map[string]bool{}, Pinned: map[string]bool{}}
+	s := EpicScope{Engaged: true, Active: map[string]bool{}}
 	for i := range epics {
 		e := &epics[i]
-		if !e.IsOpen() {
-			continue
-		}
-		if e.Pinned {
-			s.Pinned[e.ID] = true
-		}
-		if !e.Active {
+		if !e.IsOpen() || !e.Active {
 			continue
 		}
 		if repo != "" && !anyRepoMatch(e.Repos, []string{repo}) {

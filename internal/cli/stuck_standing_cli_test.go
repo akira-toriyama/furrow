@@ -7,20 +7,19 @@ import (
 	"testing"
 )
 
-// Two epics `next` reads (one active, one pinned) of the same shape — one open
-// member, none actionable — differing in the standing declaration. Every read
-// that says "stuck" must agree with revisit about both: the plain epic is stuck
-// everywhere, the standing one nowhere.
+// Two epics `next` reads (both active, each in its own repo) of the same shape —
+// one open member, none actionable — differing in the standing declaration.
+// Every read that says "stuck" must agree with revisit about both: the plain
+// epic is stuck everywhere, the standing one nowhere.
 func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
 	plain := addEpic(t, "plain epic", "-r", "o/r")
 	addTask(t, "parked member", "--lane", "backlog", "-e", plain, "-r", "o/r")
 	mustRun(t, "epic", "activate", plain)
-	standing := addEpic(t, "standing epic")
-	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing)
-	if out, code := run(t, "epic", "set", standing, "--standing", "--pinned"); code != 0 {
-		t.Fatalf("epic set --standing --pinned: exit %d:\n%s", code, out)
-	}
+	standing := addEpic(t, "standing epic", "-r", "o/s")
+	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing, "-r", "o/s")
+	mustRun(t, "epic", "set", standing, "--standing")
+	mustRun(t, "epic", "activate", standing)
 
 	type flagged struct {
 		ID    string `json:"id"`
@@ -88,10 +87,10 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	if len(boxes) != 1 || boxes[0].ID != plain {
 		t.Errorf("revisit --epics: want only %s, got %+v", plain, boxes)
 	}
-	// brief carries the flag twice: revisit's summary, and the pinned band's
-	// rows (a mandate epic is standing + pinned, the shape that showed it).
+	// brief carries the flag twice: revisit's summary, and the rows of the
+	// epics next reads.
 	var brief struct {
-		Pinned  []flagged `json:"pinned_epics"`
+		Active  []flagged `json:"active_epics"`
 		Revisit struct {
 			EpicStuck []string `json:"epic-stuck"`
 		} `json:"revisit"`
@@ -100,10 +99,12 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	if len(brief.Revisit.EpicStuck) != 1 || brief.Revisit.EpicStuck[0] != plain {
 		t.Errorf("brief: revisit.epic-stuck = %v, want only %s", brief.Revisit.EpicStuck, plain)
 	}
-	if len(brief.Pinned) != 1 || brief.Pinned[0].ID != standing {
-		t.Fatalf("brief: want the standing epic in the pinned band, got %+v", brief.Pinned)
+	if len(brief.Active) != 2 {
+		t.Fatalf("brief: want both active epics, got %+v", brief.Active)
 	}
-	check("brief pinned", standing, brief.Pinned[0].Stuck)
+	for _, e := range brief.Active {
+		check("brief active_epics", e.ID, e.Stuck)
+	}
 
 	// The human renderings: the marker rides the plain epic's line and no line
 	// of the standing epic's.

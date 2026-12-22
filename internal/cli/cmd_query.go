@@ -77,10 +77,10 @@ func newLsCmd() *cobra.Command {
 			"actionable and blocked_by to each row.\n" +
 			"\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s order:\n" +
-			"the active epic first, then pinned open epics, then open epics by id, then\n" +
-			"closed ones, then the unfiled group — or that one epic's group when -e names\n" +
-			"one. Every filter still applies, and the grouping is built over what matched,\n" +
-			"so --tree never shows fewer tasks than the same flags without it. With --tree,\n" +
+			"the active epic first, then the other open epics by id, then closed ones,\n" +
+			"then the unfiled group — or that one epic's group when -e names one. Every\n" +
+			"filter still applies, and the grouping is built over what matched, so\n" +
+			"--tree never shows fewer tasks than the same flags without it. With --tree,\n" +
 			"-n caps the number of GROUPS (never the tasks: truncating mid-group would\n" +
 			"amputate members from an epic it did show). Each group carries the epic's\n" +
 			"member progress ({finished,total}, counted over the FULL board so a filter\n" +
@@ -486,27 +486,25 @@ func newNextCmd() *cobra.Command {
 			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
 			"dependency already in the done lane, in canonical order.\n\n" +
 			"On a board that has declared at least one epic, the result is ALSO scoped to\n" +
-			"the ACTIVE epic for the repo, plus tasks filed under no epic — a PINNED\n" +
-			"epic's actionable tasks first (the always-visible channel, whatever the\n" +
-			"scope), then the active epic's, then the tasks ASSIGNED to the repo (below;\n" +
-			"whatever epic they are filed under), then the unfiled pile. With no active\n" +
-			"epic the result is deliberately EMPTY apart from the pinned and assigned\n" +
-			"bands (exit 0, and a stderr note that counts the actionable tasks it left\n" +
-			"out, unfiled ones apart from other epics' members): pick an epic with\n" +
-			"`furrow epic activate <id>`. The scope is next's definition, not a silent\n" +
-			"filter: when it leaves actionable tasks out (members of other epics), one\n" +
-			"stderr line counts them (`note: N actionable task(s) in other epic(s) hidden\n" +
-			"…`) and names --all-epics as the escape, so a scoped read is never mistaken\n" +
-			"for the whole board. A due date that has arrived is noted on stderr\n" +
-			"(`note: N due (M OVERDUE)`), never folded into the rows. -e <epic> reads one\n" +
-			"epic explicitly (strict — no unfiled carve-out) and --all-epics ignores the\n" +
-			"scope entirely; a board with no epics at all is not participating and\n" +
-			"behaves classically. Use --repo to restrict to a repo (a unique short name\n" +
-			"works) and --label to AND a tag filter on top. An empty result is healthy\n" +
-			"(nothing to pick up right now) and exits 0 — the same contract as\n" +
-			"ls/revisit. When it is empty while tasks with every dep done wait in an open\n" +
-			"lane next does not read (inbox, backlog), one stderr line counts them by\n" +
-			"lane and names `furrow move <id> ready`.\n\n" +
+			"the ACTIVE epic for the repo, plus tasks filed under no epic — the active\n" +
+			"epic's first, then the tasks ASSIGNED to the repo (below; whatever epic they\n" +
+			"are filed under), then the unfiled pile. With no active epic the result is\n" +
+			"deliberately EMPTY apart from the assigned tasks (exit 0, and a stderr note\n" +
+			"that counts the actionable tasks it left out, unfiled ones apart from other\n" +
+			"epics' members): pick an epic with `furrow epic activate <id>`. The scope\n" +
+			"is next's definition, not a silent filter: when it leaves actionable tasks\n" +
+			"out (members of other epics), one stderr line counts them (`note: N\n" +
+			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +
+			"escape, so a scoped read is never mistaken for the whole board. A due date\n" +
+			"that has arrived is noted on stderr (`note: N due (M OVERDUE)`), never\n" +
+			"folded into the rows. -e <epic> reads one epic explicitly (strict — no\n" +
+			"unfiled carve-out) and --all-epics ignores the scope entirely; a board with\n" +
+			"no epics at all is not participating and behaves classically. Use --repo to\n" +
+			"restrict to a repo (a unique short name works) and --label to AND a tag\n" +
+			"filter on top. An empty result is healthy (nothing to pick up right now) and\n" +
+			"exits 0 — the same contract as ls/revisit. When it is empty while tasks with\n" +
+			"every dep done wait in an open lane next does not read (inbox, backlog), one\n" +
+			"stderr line counts them by lane and names `furrow move <id> ready`.\n\n" +
 			"The repo scope of next asks which checkout WORKS a task, not where it\n" +
 			"belongs. A task with an assignee repo (`assignee_repo`; `furrow set\n" +
 			"--assignee-repo`) is in that repo's next and in no other, whatever its\n" +
@@ -623,7 +621,7 @@ func newBriefCmd() *cobra.Command {
 	f.limit = 3 // the registrar takes the field's current value as the default
 	cmd := &cobra.Command{
 		Use:   "brief",
-		Short: "One-shot session-orient read: due band, active/pinned epics, next picks (bodies with --json), blocked, revisit, drafts",
+		Short: "One-shot session-orient read: due band, active epics, next picks (bodies with --json), blocked, revisit, drafts",
 		Long: "Answer \"where am I?\" in ONE process at session start — the next → show read\n" +
 			"folded into a single process (brief never touches git: run `furrow sync` first\n" +
 			"on a shared board):\n" +
@@ -651,10 +649,6 @@ func newBriefCmd() *cobra.Command {
 			"`active_epics` = the open+active epic(s) next scopes to, with their member\n" +
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
 			"active, so next is deliberately empty\").\n" +
-			"\n" +
-			"`pinned_epics` = the open pinned channel(s) whose actionable tasks lead next\n" +
-			"regardless of the active scope (shown even with nothing active; pinned_quiet\n" +
-			"counts the ones with no open work).\n" +
 			"\n" +
 			"`next` = the top -n actionable tasks (next's predicate) WITH their bodies\n" +
 			"(show's `body` — the follow-up read folded in), plus next_total, the uncapped\n" +
@@ -770,17 +764,17 @@ func newRevisitCmd() *cobra.Command {
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
-			"for the close. epic-stuck: an epic `next` reads (open, and active or pinned)\n" +
-			"holds unfinished members and hands out none — open members with none\n" +
-			"actionable, or no open member while some sit parked outside the done lane.\n" +
-			"It is the `stuck` flag epic ls / epic show / ls --tree / brief print. With\n" +
-			"open members, epic-stuck's detail names the first three whose every dep is\n" +
-			"done and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
+			"for the close. epic-stuck: an epic `next` reads (open and active) holds\n" +
+			"unfinished members and hands out none — open members with none actionable,\n" +
+			"or no open member while some sit parked outside the done lane. It is the\n" +
+			"`stuck` flag epic ls / epic show / ls --tree / brief print. With open\n" +
+			"members, epic-stuck's detail names the first three whose every dep is done\n" +
+			"and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
 			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
 			"every open member waits on a dep. An epic that is neither all-done nor stuck\n" +
-			"stays quiet: one waiting its turn (open, not active, not pinned) is supposed\n" +
-			"to hold unstarted work, and for the same reason its open members are left\n" +
-			"out of the stale count `sync` and `brief` report\n" +
+			"stays quiet: one waiting its turn (open, not active) is supposed to hold\n" +
+			"unstarted work, and for the same reason its open members are left out of\n" +
+			"the stale count `sync` and `brief` report\n" +
 			"(their line says how many it left out — `N more in epics waiting their\n" +
 			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +

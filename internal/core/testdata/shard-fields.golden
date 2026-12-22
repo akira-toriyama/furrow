@@ -41,7 +41,6 @@ Epic
   closed *time.Time
   deps []string
   standing bool
-  pinned bool
   anchor string (omitempty)
   successor string (omitempty)
   activated *time.Time (omitempty)

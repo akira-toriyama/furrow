@@ -744,19 +744,15 @@ func validateSortField(field string) error {
 //
 // On a board that has declared at least one epic, the result is ALSO scoped to
 // the active epic(s) for the read's repo scope, plus the unfiled pile (see
-// NextScope) — the mechanism that keeps a session on the declared focus. A
-// PINNED epic's tasks pass through that scope entirely and lead the result (v7):
-// a pinned channel (a mandate epic) must be seen without stealing `active` from
-// the epic being worked. Then the active epics' tasks (they ARE the focus), then
-// the tasks ASSIGNED to the read's repo (QueryOpts.AssignedHere — they pass
-// the scope like a pinned epic's, since the hand-off names this checkout
-// whatever epic they are filed under, and they come after the focus so a
-// hand-off never outranks the plan), then the unfiled rescue — canonical order
-// within each band. An engaged scope with nothing active matches nothing BUT
-// the pinned and assigned bands: "no epic open" must not silently degrade into
-// "show me the unfiled pile", while an always-visible channel stays visible
-// by definition. An explicit -e (o.Epic)
-// or --all-epics bypasses the scope, the bands included.
+// NextScope) — the mechanism that keeps a session on the declared focus. The
+// active epics' tasks come first (they ARE the focus), then the tasks ASSIGNED
+// to the read's repo (QueryOpts.AssignedHere — they pass the scope, since the
+// hand-off names this checkout whatever epic they are filed under, and they
+// come after the focus so a hand-off never outranks the plan), then the unfiled
+// rescue — canonical order within each band. An engaged scope with nothing
+// active matches nothing BUT the assigned band: "no epic open" must not
+// silently degrade into "show me the unfiled pile". An explicit -e (o.Epic) or
+// --all-epics bypasses the scope, the bands included.
 //
 // The repo scope asks which checkout WORKS a task (QueryOpts.ByAssignee): a
 // task with an assignee repo is in that repo's next alone.
@@ -882,13 +878,12 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 	if err != nil {
 		return nil, err
 	}
-	// With the scope engaged, pinned (pass-through), focus (active-epic
-	// members), assigned (pass-through) and rescue (unfiled) collect
-	// separately so the bands stack in that order regardless of canonical
-	// interleaving; the limit therefore applies AFTER the partition, so `-n1`
-	// hands you the pinned channel first, then the focus, never whatever
+	// With the scope engaged, focus (active-epic members), assigned
+	// (pass-through) and rescue (unfiled) collect separately so the bands stack
+	// in that order regardless of canonical interleaving; the limit therefore
+	// applies AFTER the partition, so `-n1` hands you the focus, never whatever
 	// assigned or unfiled task sorts first.
-	var pinned, out, assigned, rescue []core.Task
+	var out, assigned, rescue []core.Task
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if !o.match(t) {
@@ -915,11 +910,6 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 			}
 		}
 		switch {
-		case scope.Engaged && scope.Pinned[t.Epic]:
-			// An epic both pinned and active lands here: the pass-through band is
-			// the stronger claim on attention.
-			pinned = append(pinned, *t)
-			continue
 		case scope.Engaged && handed && !scope.Active[t.Epic]:
 			// Filed under this repo's own focus, an assigned task is the plan's
 			// and stays in the focus band.
@@ -934,7 +924,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 			break
 		}
 	}
-	out = slices.Concat(pinned, out, assigned, rescue)
+	out = slices.Concat(out, assigned, rescue)
 	if o.Limit > 0 && len(out) > o.Limit {
 		out = out[:o.Limit]
 	}

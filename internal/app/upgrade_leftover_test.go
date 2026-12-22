@@ -59,6 +59,103 @@ func wantSameStore(t *testing.T, what string, got, want map[string][]byte) {
 	}
 }
 
+// A v13-shaped shard reaches a board that already declares v14 through git — a
+// clone's unpushed write from before the flag day, a branch merged after it.
+// The upgrade converts the shards such a board still holds in the older shape:
+// the preview lists the store and writes nothing, --yes converts those shards
+// alone, and the run after it is the clean no-op. The epics that held
+// `pinned: true` are counted; one that held false declared nothing.
+func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
+	a := newFSApp(t)
+	mustAdd(t, a, "made after the upgrade", AddOpts{})
+	kept := mustEpic(t, a, "declared after the upgrade", EpicAddOpts{})
+	held := mustEpic(t, a, "pinned on a clone before it pulled the upgrade", EpicAddOpts{})
+	never := mustEpic(t, a, "made on that clone too", EpicAddOpts{})
+	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
+	plantExtra(t, a.Dir, core.EpicPath(held), "budget", 1200)
+	plantExtra(t, a.Dir, core.EpicPath(never), "pinned", false)
+	before := storeFiles(t, a.Dir)
+
+	rep, err := a.Upgrade(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Pending || rep.Applied || len(rep.Stores) != 1 {
+		t.Fatalf("preview = %+v, want the one store pending", rep)
+	}
+	st := rep.Stores[0]
+	if st.From != core.SchemaVersion || st.To != core.SchemaVersion || st.Tasks != 0 || st.EpicsRewritten != 2 || st.Dropped.Pinned != 1 {
+		t.Errorf("store = %+v, want v%d -> v%d with the two epics, one of them pinned", st, core.SchemaVersion, core.SchemaVersion)
+	}
+	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
+
+	rep, err = a.Upgrade(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pending || !rep.Applied || len(rep.Stores) != 1 || rep.Stores[0] != st {
+		t.Errorf("apply = %+v, want the preview's store applied", rep)
+	}
+	for id, want := range map[string][]string{held: {"budget"}, never: nil} {
+		e, _, err := a.Store.LoadEpic(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.ExtraKeys(); !slices.Equal(got, want) {
+			t.Errorf("%s after the upgrade still parks %v, want %v", id, got, want)
+		}
+	}
+	after := storeFiles(t, a.Dir)
+	for name, data := range after {
+		if name != core.EpicPath(held) && name != core.EpicPath(never) && !bytes.Equal(data, before[name]) {
+			t.Errorf("%s changed, and only %s and %s were in the older shape (%s is a v14 shard)", name, held, never, kept)
+		}
+	}
+
+	rep, err = a.Upgrade(true)
+	if err != nil || rep.Pending || rep.Applied || len(rep.Stores) != 0 {
+		t.Errorf("the run after = %+v (%v), want a clean no-op", rep, err)
+	}
+	wantSameStore(t, "the run after", storeFiles(t, a.Dir), after)
+}
+
+// With no active epic in the read's repo, `next` lists the tasks assigned to
+// that repo and nothing else: not the unfiled pile, not a standing epic's, not
+// one filed under another repo's active epic, and not those of an epic whose
+// shard still holds the `pinned: true` a v13 furrow wrote. The key is parked,
+// not followed, until the upgrade drops it.
+func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
+	a := newFSApp(t)
+	here := []string{"o/here"}
+	ready := func(title, epic string, repos ...string) string {
+		return mustAdd(t, a, title, AddOpts{Lane: "ready", Repos: repos, Epic: epic, NoEpic: epic == ""}).ID
+	}
+	open := mustEpic(t, a, "waiting its turn", EpicAddOpts{Repos: here})
+	standing := mustEpic(t, a, "a standing epic", EpicAddOpts{Repos: here})
+	setStanding(t, a, standing)
+	held := mustEpic(t, a, "pinned by an older furrow", EpicAddOpts{Repos: here})
+	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
+	elsewhere := mustEpic(t, a, "another repo's focus", EpicAddOpts{Repos: []string{"o/there"}})
+	mustActivate(t, a, elsewhere)
+	ready("unfiled", "", "o/here")
+	ready("in the open epic", open, "o/here")
+	ready("in the standing epic", standing, "o/here")
+	ready("in the older epic", held, "o/here")
+	ready("in the other repo's focus", elsewhere, "o/here")
+	handed := ready("handed to this repo", elsewhere, "o/there")
+
+	o := QueryOpts{ScopeRepo: "o/here"}
+	if got, err := a.Next(o); err != nil || len(got) != 0 {
+		t.Errorf("next in o/here = %v (%v), want nothing while none of its epics is active", idsOf(got), err)
+	}
+	if _, _, _, err := a.Set(handed, SetOpts{AssigneeRepo: ptr("o/here")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.Next(o); err != nil || !slices.Equal(idsOf(got), []string{handed}) {
+		t.Errorf("next in o/here = %v (%v), want only the task assigned to it, %s", idsOf(got), err, handed)
+	}
+}
+
 // What the upgrade must leave alone on a board that declares v14, each of them
 // a state the conversion has nothing to say about: an unknown key, the
 // `status` a v12 furrow wrote (its conversion went with the floor), a task
@@ -173,8 +270,18 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 		}
 		a, store := plant(files)
 
-		if _, err := a.Upgrade(true); err != nil {
-			t.Fatalf("killed after %d shard(s): the run after: %v", landed, err)
+		// The epics land last and each holds a v13 key until it does, so the
+		// board is unfinished until every shard has landed.
+		unfinished := landed < len(order)
+		rep, err := a.Upgrade(false)
+		if err != nil || rep.Pending != unfinished || (len(rep.Stores) == 1) != unfinished {
+			t.Fatalf("killed after %d shard(s): preview = %+v (%v), want pending %v", landed, rep, err, unfinished)
+		}
+		if unfinished && rep.Stores[0].From != core.SchemaVersion {
+			t.Errorf("killed after %d shard(s): the store is listed from v%d, want v%d", landed, rep.Stores[0].From, core.SchemaVersion)
+		}
+		if rep, err = a.Upgrade(true); err != nil || rep.Applied != unfinished {
+			t.Fatalf("killed after %d shard(s): the run after = %+v (%v)", landed, rep, err)
 		}
 		wantSameStore(t, "the run after a kill", boardFiles(t, store), clean)
 		if rep, err := a.Upgrade(true); err != nil || len(rep.Stores) != 0 {

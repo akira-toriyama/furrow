@@ -576,7 +576,7 @@ func newNoteCmd() *cobra.Command {
 			"is exit 2 with candidates, an unknown task id exit 1, also when an epic's\n" +
 			"title quotes it.",
 		Example: "  furrow note t-k3m9p \"検証完了。次: アダプタ選定。\"\n" +
-			"  furrow note e-k3m9p \"方針: v7 の pinned に寄せる。\"\n" +
+			"  furrow note e-k3m9p \"方針: v7 の standing に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +
 			"  furrow note t-k3m9p --file notes.md\n" +
 			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"",

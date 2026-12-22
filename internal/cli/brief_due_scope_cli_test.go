@@ -39,20 +39,17 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 // t-b8dg: the header alone did not settle it — a later drill still took a
 // due-band pick, found it missing from next, and re-ran `next -n 0` to learn
 // why. A due row next cannot hand out now names the epic that keeps it out;
-// rows next can hand out (the focus, a pinned epic, the unfiled pile while an epic
-// is active) stay unmarked, and with nothing active every non-pinned row is out.
+// rows next can hand out (the focus, the unfiled pile while an epic is active)
+// stay unmarked, and with nothing active every row is out.
 func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
 	focus := addEpic(t, "focus", "--repo", "o/r")
 	other := addEpic(t, "elsewhere", "--repo", "o/r")
-	channel := addEpic(t, "channel", "--repo", "o/r")
 	mustRun(t, "epic", "activate", focus)
-	mustRun(t, "epic", "set", channel, "--pinned")
 	late := dayOffset(t, -2)
 	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)
 	outside := addTask(t, "in another epic", "--lane", "ready", "-r", "o/r", "-e", other, "--due", late)
-	pinned := addTask(t, "in the pinned epic", "--lane", "ready", "-r", "o/r", "-e", channel, "--due", late)
 	unfiled := addTask(t, "unfiled", "--lane", "ready", "-r", "o/r", "--unfiled", "--due", late)
 
 	row := dueRow(t)
@@ -60,7 +57,7 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	if r := row(out, outside); !strings.HasSuffix(r, "outside next: epic "+other) {
 		t.Errorf("a row in an epic next leaves out must name it:\n%s", r)
 	}
-	for _, id := range []string{inFocus, pinned, unfiled} {
+	for _, id := range []string{inFocus, unfiled} {
 		if r := row(out, id); strings.Contains(r, "outside next") {
 			t.Errorf("a row next can hand out must stay unmarked:\n%s", r)
 		}
@@ -73,9 +70,6 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	}
 	if r := row(out, unfiled); !strings.HasSuffix(r, "outside next: unfiled") {
 		t.Errorf("with nothing active, the unfiled pile is outside next too:\n%s", r)
-	}
-	if r := row(out, pinned); strings.Contains(r, "outside next") {
-		t.Errorf("a pinned epic passes through even with nothing active:\n%s", r)
 	}
 }
 

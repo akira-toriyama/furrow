@@ -30,9 +30,15 @@ func newUpgradeCmd() *cobra.Command {
 			"from_schema and to_schema).\n\n" +
 			"No other command opens the shards of a board behind this binary, so the\n" +
 			"preview is also the one count of what such a board holds: in a store below\n" +
-			"this layout every task shard is rewritten, so tasks_rewritten is that\n" +
-			"store's tasks. epics_rewritten counts only the epic shards whose bytes\n" +
-			"change. The board and its archive store are counted apart.\n\n" +
+			"this layout every task shard is rewritten, and on a board a v13 furrow\n" +
+			"wrote every epic shard too, so tasks_rewritten and epics_rewritten are\n" +
+			"that store's tasks and epics. The board and its archive store are counted\n" +
+			"apart.\n\n" +
+			"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\n" +
+			"goes. This layout has no such declaration: `next` and `brief` treat an\n" +
+			"epic that was pinned like any other, so its tasks lead them only once it\n" +
+			"is the active epic. The preview and the result count the epics that held\n" +
+			"true, per store (--json `dropped`: {pinned}).\n\n" +
 			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
 			"raises it, so a flag day can never again happen as the side effect of a\n" +
 			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
@@ -132,8 +138,13 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.EpicsRewritten > 0 {
 			fmt.Fprintf(out, "  older shapes: %d epic shard(s) rewritten in today's shape\n", s.EpicsRewritten)
 		}
+		if s.Dropped.Pinned > 0 {
+			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
+		}
 	}
 	if !rep.Applied {
+		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
+		fmt.Fprint(out, "any other.\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")

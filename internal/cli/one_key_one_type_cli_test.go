@@ -21,20 +21,16 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 	return m
 }
 
-// brief lists epics under `active_epics` / `pinned_epics`, where `active` and
-// `pinned` are an epic's own bools, and what has come due under `due_now`,
-// where `due` is a task's date.
+// brief lists epics under `active_epics`, where `active` is an epic's own bool,
+// and what has come due under `due_now`, where `due` is a task's date.
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "focus", "-r", "me/r1")
 	mustRun(t, "epic", "activate", box)
-	channel := addEpic(t, "channel", "-r", "me/r1")
-	mustRun(t, "epic", "set", channel, "--standing", "--pinned")
-	addTask(t, "in the channel", "--lane", "ready", "-r", "me/r1", "-e", channel)
 	addTask(t, "overdue", "--lane", "ready", "-r", "me/r1", "-e", box, "--due", "2020-01-01")
 
 	brief := keysOf(t, mustRun(t, "--json", "brief"))
-	for _, gone := range []string{"active", "pinned", "due", "next_up"} {
+	for _, gone := range []string{"active", "due", "next_up"} {
 		if _, there := brief[gone]; there {
 			t.Errorf("brief --json still carries %q", gone)
 		}
@@ -42,14 +38,9 @@ func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	var epics []struct {
 		ID     string `json:"id"`
 		Active *bool  `json:"active"`
-		Pinned *bool  `json:"pinned"`
 	}
 	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Active == nil || !*epics[0].Active {
 		t.Errorf("active_epics = %s (%v), want [%s] with its own active: true", brief["active_epics"], err, box)
-	}
-	epics = nil
-	if err := json.Unmarshal(brief["pinned_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != channel || epics[0].Pinned == nil || !*epics[0].Pinned {
-		t.Errorf("pinned_epics = %s (%v), want [%s] with its own pinned: true", brief["pinned_epics"], err, channel)
 	}
 	var due struct {
 		Overdue []struct {

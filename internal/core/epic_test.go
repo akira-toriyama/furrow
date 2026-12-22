@@ -28,7 +28,7 @@ func sampleEpic() *Epic {
 		Updated:   created,
 		Closed:    nil,
 		Deps:      []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
-		Pinned:    true,
+		Standing:  true,
 		Anchor:    "2026-08-10", // the v11 anchor day
 		Successor: "e-nx01",     // the v12 declared successor
 	}

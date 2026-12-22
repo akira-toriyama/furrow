@@ -25,7 +25,7 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 
 	clk.t = clk.t.Add(48 * time.Hour)
 
-	before, after, err := a.EpicNote(e.ID, "方針: pinned に寄せる。")
+	before, after, err := a.EpicNote(e.ID, "方針: standing に寄せる。")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,17 +40,17 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 	}
 
 	body, _ := a.Store.LoadBody(e.ID)
-	if want := "# an epic\n\n方針: pinned に寄せる。\n"; body != want {
+	if want := "# an epic\n\n方針: standing に寄せる。\n"; body != want {
 		t.Errorf("body = %q, want %q", body, want)
 	}
 
 	// A second note appends another paragraph separated by exactly one blank
 	// line, and is not deduped — the AddNote contract, unchanged.
-	if _, _, err := a.EpicNote(e.ID, "方針: pinned に寄せる。"); err != nil {
+	if _, _, err := a.EpicNote(e.ID, "方針: standing に寄せる。"); err != nil {
 		t.Fatal(err)
 	}
 	body, _ = a.Store.LoadBody(e.ID)
-	if n := strings.Count(body, "pinned に寄せる"); n != 2 {
+	if n := strings.Count(body, "standing に寄せる"); n != 2 {
 		t.Errorf("a repeated note must still append (want 2 copies), got %d in:\n%s", n, body)
 	}
 	if strings.Contains(body, "\n\n\n") {

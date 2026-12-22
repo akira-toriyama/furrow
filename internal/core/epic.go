@@ -97,7 +97,7 @@ type Epic struct {
 	Deps []string `json:"deps"`
 
 	// Standing declares a PERMANENT epic (schema v7): one whose goal is to sit
-	// there — an inbox-like channel (a mandate epic), a parking lot. Its whole
+	// there — an inbox of instructions, a parking lot. Its whole
 	// effect is to silence the lifecycle nags that assume an epic is meant to
 	// finish: revisit's epic-all-done (every deposit consumed is this epic's
 	// HEALTHY state, not "consider closing"), epic-dep-done (an always-on epic
@@ -108,16 +108,6 @@ type Epic struct {
 	// Which epics get the flag is an operating convention (the operator's
 	// reserved-epics doc), not furrow's: furrow stays name-independent.
 	Standing bool `json:"standing"`
-	// Pinned makes the epic's actionable tasks surface in `next`/`brief`
-	// REGARDLESS of the active-epic scope, at the top (schema v7) — the
-	// pass-through channel a mandate epic needs: its instructions must be seen
-	// without stealing `active` from the epic being worked. Orthogonal to both
-	// Active (an epic can be pinned and active) and Standing (mandate = standing +
-	// pinned; a parking lot = standing only). Unlike activation it needs no repo
-	// slot and no repo at all — the read's own repo filter already scopes the
-	// TASKS it surfaces. It shows and never opens: `furrow next` still hands out
-	// work, and which epic is "the focus" stays the human's declaration.
-	Pinned bool `json:"pinned"`
 
 	// Anchor is the epic's own calendar day (schema v11) — the event, the
 	// release, the deadline every derived date counts back from — as a bare

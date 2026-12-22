@@ -20,11 +20,23 @@ type UpgradeStore struct {
 	// == To) the ones left in the older shape.
 	Tasks int `json:"tasks_rewritten"`
 	// EpicsRewritten counts the epics/ shards the upgrade writes — the ones a
-	// conversion step changed and the ones whose bytes were not the current
+	// conversion step changed (on a v13 board that is every epic: each one
+	// loses its `pinned`) and the ones whose bytes were not the current
 	// marshaller's (Store.StaleEpicShards): the same number in preview and
 	// apply. Always present; 0 when every such shard was already in today's
 	// shape.
 	EpicsRewritten int `json:"epics_rewritten"`
+	// Dropped is what the conversion leaves behind — what v14 has no place
+	// for. The same numbers in preview and apply, and always present, so
+	// "nothing was lost" is a 0 a machine can read.
+	Dropped UpgradeDropped `json:"dropped"`
+}
+
+// UpgradeDropped counts what a store loses to the v13 -> v14 conversion.
+type UpgradeDropped struct {
+	// Pinned is the epic shards that held `pinned: true` (a false one is not
+	// counted: it declared nothing).
+	Pinned int `json:"pinned"`
 }
 
 // UpgradeReport is what `furrow upgrade` emits. Pending says a store is out of
@@ -52,6 +64,8 @@ type pendingUpgrade struct {
 	// epics are the epics a convertEpicsV14 step changed, as they will be
 	// saved.
 	epics []core.Epic
+	// dropped is what the conversion left behind, counted while converting.
+	dropped UpgradeDropped
 	// The epics/ shards to re-save. Listed before any write so a shard that
 	// does not parse refuses the upgrade before the first one.
 	staleEpics []string
@@ -196,14 +210,14 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 		// After the listing: it names a shard that does not parse by its
 		// path, which this load would not.
-		epics, err := convertEpicsV14(view, leftover)
+		epics, pinned, err := convertEpicsV14(view, leftover)
 		if err != nil {
 			return nil, a.inStore(t, err)
 		}
 		if leftover && tasks == 0 && len(epics) == 0 {
 			continue
 		}
-		pend = append(pend, pendingUpgrade{sv: t, idx: idx, tasks: tasks, epics: epics, staleEpics: staleEpics})
+		pend = append(pend, pendingUpgrade{sv: t, idx: idx, tasks: tasks, epics: epics, dropped: UpgradeDropped{Pinned: pinned}, staleEpics: staleEpics})
 	}
 
 	// A worktree copy takes no upgrade, and its preview says so too: listing
@@ -222,7 +236,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		st := UpgradeStore{
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          p.tasks,
-			EpicsRewritten: p.epicsRewritten(),
+			EpicsRewritten: p.epicsRewritten(), Dropped: p.dropped,
 		}
 		rep.Stores = append(rep.Stores, st)
 		if !apply {
@@ -319,8 +333,9 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // fsstore's frozen board byte for byte. Its doc comment has the recipe for
 // moving both.
 //
-// No step yet: each task's own goes in core.Task.ConvertV14, each epic's in
-// core.Epic.ConvertV14 (convertEpicsV14).
+// Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` dropped), in
+// convertEpicsV14. No task key has moved yet; a task's step goes in
+// core.Task.ConvertV14.
 func convertV14(idx *core.Index) {
 	for i := range idx.Tasks {
 		idx.Tasks[i].ConvertV14()
@@ -330,25 +345,30 @@ func convertV14(idx *core.Index) {
 // convertEpicsV14 is convertV14 for the epics: it loads the store's epics
 // through view (Store.ForUpgrade — the one load that reads a v13 board), runs
 // each epic's own step (core.Epic.ConvertV14) and returns the epics a step
-// changed, for the apply to save. Nothing is written here.
+// changed, for the apply to save, with how many of them were pinned. Nothing
+// is written here.
 //
 // leftover is a store that already declares v14: there the step runs only on
 // an epic still carrying a v13 key. One without is a v14 epic, and has nothing
 // to convert.
-func convertEpicsV14(view core.Store, leftover bool) (changed []core.Epic, err error) {
+func convertEpicsV14(view core.Store, leftover bool) (changed []core.Epic, pinned int, err error) {
 	epics, err := view.LoadEpics()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for i := range epics {
 		if leftover && len(epics[i].V13Keys()) == 0 {
 			continue
 		}
-		if epics[i].ConvertV14() {
+		moved, wasPinned := epics[i].ConvertV14()
+		if moved {
 			changed = append(changed, epics[i])
 		}
+		if wasPinned {
+			pinned++
+		}
 	}
-	return changed, nil
+	return changed, pinned, nil
 }
 
 // inStore completes a store-relative shard path in err for the archive store

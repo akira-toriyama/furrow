@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -25,34 +26,28 @@ func findGroup(gs []TreeGroup, id string) *TreeGroup {
 }
 
 // The tree groups tasks by epic and orders the groups as `epic ls` orders its
-// rows: active epic first, then pinned open epics, then the other open epics by
-// id, then closed ones, then the unfiled tasks. That order is the reader's
-// attention order, and it must be total — a tie would make two runs print
-// differently. The pinned tier is asserted because the tree once carried a rank
-// of its own without it, so a pinned epic sat among the plain open ones here and
-// above them in `epic ls` (t-bt89); the two ids are drawn so that id order
-// alone would put the pinned epic LAST among the open ones.
+// rows: active epic first, then the other open epics by id, then closed ones,
+// then the unfiled tasks. That order is the reader's attention order, and it
+// must be total — a tie would make two runs print differently. The rows of
+// `epic ls` are asked too: the tree once carried a rank of its own, and one
+// board printed in two orders (t-bt89).
 func TestTreeGroupsAndOrder(t *testing.T) {
 	a := newApp()
 	active := mustEpic(t, a, "active epic", EpicAddOpts{Repos: []string{"o/r"}})
 	other := mustEpic(t, a, "other epic", EpicAddOpts{})
-	pinned := mustEpic(t, a, "pinned epic", EpicAddOpts{})
+	later := mustEpic(t, a, "later epic", EpicAddOpts{})
 	closed := mustEpic(t, a, "closed epic", EpicAddOpts{})
-	if pinned < other {
-		other, pinned = pinned, other
+	if later < other {
+		other, later = later, other
 	}
 	mustActivate(t, a, active)
-	on := true
-	if _, _, _, err := a.EpicSet(pinned, EpicSetOpts{Pinned: &on}); err != nil {
-		t.Fatal(err)
-	}
 	if _, _, err := a.EpicDone(closed, ""); err != nil {
 		t.Fatal(err)
 	}
 
 	mustAdd(t, a, "in active", AddOpts{Epic: active})
 	mustAdd(t, a, "in other", AddOpts{Epic: other})
-	mustAdd(t, a, "in pinned", AddOpts{Epic: pinned})
+	mustAdd(t, a, "in later", AddOpts{Epic: later})
 	mustAdd(t, a, "in closed", AddOpts{Epic: closed})
 	mustAdd(t, a, "unfiled", AddOpts{NoEpic: true}) // meant unfiled; inheritance would file it under the active epic
 
@@ -61,14 +56,21 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := idsOf(groups)
-	want := []string{active, pinned, other, closed, "(none)"}
+	want := []string{active, other, later, closed, "(none)"}
 	if len(got) != len(want) {
 		t.Fatalf("groups = %v, want %v", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("group %d = %s, want %s (active, pinned, open, closed, unfiled)", i, got[i], want[i])
+			t.Errorf("group %d = %s, want %s (active, open by id, closed, unfiled)", i, got[i], want[i])
 		}
+	}
+	rows, err := a.EpicList(EpicQueryOpts{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ls := idsOf(rows); !slices.Equal(ls, want[:len(want)-1]) {
+		t.Errorf("epic ls --all = %v, want the tree's order %v", ls, want[:len(want)-1])
 	}
 	if g := findGroup(groups, active); g == nil || !g.Active {
 		t.Error("the active epic's group must report Active")

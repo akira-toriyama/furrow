@@ -136,8 +136,8 @@ func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 // for both reasons, and reports its wait like any other epic.
 func TestWaitingStandingBoxStaysQuiet(t *testing.T) {
 	a := newApp()
-	inbox := mustEpic(t, a, "mandate", EpicAddOpts{Repos: []string{"o/r"}})
-	setFlag(t, a, inbox, ptr(true), nil)
+	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	setStanding(t, a, inbox)
 	park(t, a, mustAddReady(t, a, "check back", inbox), "2026-10-01")
 	mustActivate(t, a, inbox)
 	if done, stuck := boxSignals(t, a); len(done)+len(stuck) != 0 {

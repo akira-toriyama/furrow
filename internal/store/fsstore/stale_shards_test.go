@@ -10,7 +10,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// An epic shard as a pre-v7 furrow wrote it: no `deps`, `standing` or `pinned`
+// An epic shard as a pre-v7 furrow wrote it: no `deps` or `standing`
 // (the central board's e-0007, verbatim but for the title). Fixed bytes, not
 // produced by the code under test.
 const preV7Epic = `{

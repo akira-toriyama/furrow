@@ -45,8 +45,9 @@ func boardBytes(t *testing.T, dir string) string {
 // A furrow reads and writes only a board on its own layout. On a board one
 // layout behind, every command that would open a shard refuses with
 // schema-upgrade-required — reads as well as writes, since this binary carries
-// no reader for a layout it does not write. Every top-level command is either refused here or named as one
-// that answers, so a new command fails this until it is classified.
+// no reader for a layout it does not write. Every top-level command is either
+// refused here or named as one that answers, so a new command fails this until
+// it is classified.
 func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 	dir := v13Board(t)
 	file := filepath.Join(t.TempDir(), "file.md")
@@ -362,10 +363,9 @@ func TestTheOldTaskAnchorSpellingsAreRefused(t *testing.T) {
 }
 
 // The upgrade preview is the one count of a board behind this binary, and
-// `upgrade --help` says so: per store, tasks_rewritten is every task shard.
-// Eight readers of eight derived the count from the preview; the help now
-// states it. epics_rewritten is no such count: it is the epic shards whose
-// bytes change, none on a board whose epics a v13 furrow wrote.
+// `upgrade --help` says so: per store, tasks_rewritten is every task shard, and
+// on a board a v13 furrow wrote epics_rewritten is every epic shard. Eight
+// readers of eight derived the count from the preview; the help now states it.
 func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 	dir := v13Board(t)
 	// An archive store on the same layout, holding one of the five tasks.
@@ -415,8 +415,8 @@ func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 		t.Fatalf("upgrade preview: want the board and its archive store, pending (%v):\n%s", err, out)
 	}
 	hot, archived := rep.Stores[0], rep.Stores[1]
-	if hot.Path != dir || hot.Tasks != shards("tasks") || hot.Tasks != 4 || hot.Epics != 0 {
-		t.Errorf("board store = %+v, want its 4 task shards and no epic shard to rewrite", hot)
+	if hot.Path != dir || hot.Tasks != shards("tasks") || hot.Tasks != 4 || hot.Epics != shards("epics") || hot.Epics != 2 {
+		t.Errorf("board store = %+v, want its 4 task shards and 2 epics", hot)
 	}
 	if archived.Path != arc || archived.Tasks != shards("archive", "tasks") || archived.Tasks != 1 || archived.Epics != 0 {
 		t.Errorf("archive store = %+v, want its 1 task shard and no epic", archived)
@@ -426,7 +426,7 @@ func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 	for _, want := range []string{
 		"the preview is also the one count of what such a board holds",
 		"in a store below this layout every task shard is rewritten",
-		"epics_rewritten counts only the epic shards whose bytes change",
+		"tasks_rewritten and epics_rewritten are that store's tasks and epics",
 		"The board and its archive store are counted apart",
 	} {
 		if !strings.Contains(help, want) {
