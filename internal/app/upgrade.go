@@ -266,9 +266,9 @@ func writeUpgrade(p pendingUpgrade) error {
 // A store left declaring this layout is converted by the next `furrow upgrade`
 // only where a shard still carries a key of the older one (V13Keys), and a
 // shard the failed run did not reach that differs in any other way would stay
-// unconverted with nothing reporting it. Declared old again, the store is refused by every read
-// until the upgrade is run again, and that run converts the rest: each step
-// is a no-op on a shard the failed run already wrote.
+// unconverted with nothing reporting it. Declared old again, the store is
+// refused by every read until the upgrade is run again, and that run converts
+// the rest: each step is a no-op on a shard the failed run already wrote.
 //
 // A run killed outright cannot put anything back and leaves the version
 // raised; the next run finds the shards it did not reach by their shape
