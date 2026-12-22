@@ -434,6 +434,19 @@ func TestLoadBytesSalvagesWrongTypedKeys(t *testing.T) {
 	}
 }
 
+// One wrong-typed value is one warning. A decode that fails has already
+// allocated the pointer of the value it refused, and the next pass kept it:
+// `mode = 3` also warned that `mode ""` is not a mode.
+func TestSalvageKeepsNothingOfTheFailedDecode(t *testing.T) {
+	c, warn, err := LoadBytes([]byte("mode = 3\n"), "config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], `key "mode" has the wrong type`) || c.Mode != ModeShared {
+		t.Errorf("mode = %q, warnings = %q; want the default and the wrong type alone", c.Mode, warn)
+	}
+}
+
 // A table defined twice is malformed TOML and stays fatal. The salvaging
 // decoder used to blank the second header line as if it were a wrong-typed
 // key: the keys under it then fell into whatever table stood above, so a

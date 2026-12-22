@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -149,6 +150,10 @@ func decodeSalvaging(data []byte, v any, path string) ([]string, error) {
 	var first error
 	// One iteration per bad key; the bound only stops a pathological document.
 	for range 128 {
+		// From zero each time: a decode that fails keeps what it had already
+		// stored, a pointer allocated for the very value it refused included, and
+		// that residue would read as a key the document sets.
+		reflect.ValueOf(v).Elem().SetZero()
 		unknown, err := decodeStrict(work, v, path)
 		if err == nil {
 			return append(typeWarn, unknown...), nil
