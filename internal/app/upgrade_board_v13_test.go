@@ -93,7 +93,7 @@ func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	if st := rep.Stores[0]; st.EpicsRewritten != 5 || st.Dropped.Pinned != 1 {
 		t.Errorf("store = %+v, want the five epics rewritten and one counted as pinned", st)
 	}
-	if got, want := rep.Stores[0].EpicLanes, []UpgradeLaneCount{{"active", 1}, {"someday", 1}, {"standing", 1}, {"achieved", 1}, {"dropped", 1}}; !slices.Equal(got, want) {
+	if got, want := rep.Stores[0].EpicsByLane, []UpgradeLaneCount{{"active", 1}, {"someday", 1}, {"standing", 1}, {"achieved", 1}, {"dropped", 1}}; !slices.Equal(got, want) {
 		t.Errorf("epic lanes = %v, want %v", got, want)
 	}
 	if again, err := a.Upgrade(true); err != nil || again.Pending || again.Applied || len(again.Stores) != 0 {

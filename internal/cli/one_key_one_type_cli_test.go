@@ -2,6 +2,9 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -95,6 +98,19 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	}
 	if human := mustRun(t, "brief"); !strings.Contains(human, to+` "to" was declared to follow `+from) {
 		t.Errorf("brief's line names the plan and its declarer:\n%s", human)
+	}
+	// A closed epic may carry no stamp (its lane was closed by the config
+	// afterwards, or by a merge): the line then says only that it closed.
+	shard := filepath.Join(os.Getenv("FURROW_DIR"), "epics", from+".json")
+	raw, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shard, regexp.MustCompile(`"closed": "[^"]*"`).ReplaceAll(raw, []byte(`"closed": null`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if human := mustRun(t, "brief"); !strings.Contains(human, "to follow "+from+", closed: `furrow epic activate "+to+"`") {
+		t.Errorf("brief on a closed declarer with no stamp:\n%s", human)
 	}
 
 	// Taken: the plan leaves brief the moment an epic is active again.

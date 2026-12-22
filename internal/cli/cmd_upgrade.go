@@ -57,7 +57,7 @@ func newUpgradeCmd() *cobra.Command {
 			"board's own [lanes].done. A missing key reads as false, `closed` stays as\n" +
 			"the record of when, and no epic lands in a lane without a role. The\n" +
 			"preview and the result count the epics per lane, per store (--json\n" +
-			"`epic_lanes`: [{lane, count}]). On a board whose [epic.lanes] has a\n" +
+			"`epics_by_lane`: [{lane, count}]). On a board whose [epic.lanes] has a\n" +
 			"mistake, an upgrade with an epic to place is refused, preview and --yes\n" +
 			"alike (validation, exit 2, naming the keys involved): the lanes in force\n" +
 			"there are furrow's defaults, not the board's.\n\n" +
@@ -163,9 +163,9 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.Dropped.Pinned > 0 {
 			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
 		}
-		if len(s.EpicLanes) > 0 {
-			placed := make([]string, 0, len(s.EpicLanes))
-			for _, l := range s.EpicLanes {
+		if len(s.EpicsByLane) > 0 {
+			placed := make([]string, 0, len(s.EpicsByLane))
+			for _, l := range s.EpicsByLane {
 				placed = append(placed, fmt.Sprintf("%s %d", l.Lane, l.Count))
 			}
 			fmt.Fprintf(out, "  epic lanes: %s\n", strings.Join(placed, ", "))

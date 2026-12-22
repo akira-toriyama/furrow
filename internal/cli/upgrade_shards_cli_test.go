@@ -129,7 +129,7 @@ func TestUpgradeRewritesOldEpicShards(t *testing.T) {
 			want := map[string]any{
 				"path": path, "from_schema": float64(core.UpgradeFloor), "to_schema": float64(core.SchemaVersion),
 				"tasks_rewritten": 1.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 0.0},
-				"epic_lanes": []any{map[string]any{"lane": "dropped", "count": 1.0}},
+				"epics_by_lane": []any{map[string]any{"lane": "dropped", "count": 1.0}},
 			}
 			if !reflect.DeepEqual(rep.Stores[i], want) {
 				t.Errorf("%s: store = %v, want %v", label, rep.Stores[i], want)
@@ -255,7 +255,7 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 	}
 	help := mustRun(t, "upgrade", "--help")
 	for _, want := range []string{"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\ngoes.", "`dropped`: {pinned}",
-		"An epic's `active` and `standing` go too, and the epic gets a `lane`", "`epic_lanes`: [{lane, count}]",
+		"An epic's `active` and `standing` go too, and the epic gets a `lane`", "`epics_by_lane`: [{lane, count}]",
 		"It starts from schema v13, the layout every furrow v11 release writes",
 		"`furrow lint` still calls shard-outdated: this furrow converts only v13\nshards",
 		"a clone that still holds unpushed board\nwork runs `furrow upgrade --yes` itself before its next `furrow sync`",
@@ -347,7 +347,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 	at := float64(core.SchemaVersion)
 	want := map[string]any{"path": root, "from_schema": at, "to_schema": at,
 		"tasks_rewritten": 0.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 1.0},
-		"epic_lanes": []any{map[string]any{"lane": "standing", "count": 1.0}}}
+		"epics_by_lane": []any{map[string]any{"lane": "standing", "count": 1.0}}}
 	if !reflect.DeepEqual(stores[0], want) {
 		t.Errorf("store = %v, want %v", stores[0], want)
 	}

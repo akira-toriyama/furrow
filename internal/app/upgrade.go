@@ -30,12 +30,12 @@ type UpgradeStore struct {
 	// for. The same numbers in preview and apply, and always present, so
 	// "nothing was lost" is a 0 a machine can read.
 	Dropped UpgradeDropped `json:"dropped"`
-	// EpicLanes counts the epics the conversion puts in each lane, in the
+	// EpicsByLane counts the epics the conversion puts in each lane, in the
 	// board's [epic.lanes] order, a lane that takes none left out. The upgrade
 	// is the one moment every epic of a board is placed at once, from flags no
 	// reader will see again, so the preview says where they land before --yes
 	// writes it. The same numbers in preview and apply; always present.
-	EpicLanes []UpgradeLaneCount `json:"epic_lanes"`
+	EpicsByLane []UpgradeLaneCount `json:"epics_by_lane"`
 }
 
 // UpgradeLaneCount is one lane and how many of a store's epics the conversion
@@ -288,7 +288,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			Path: p.sv.Path, From: p.sv.Version, To: core.SchemaVersion,
 			Tasks:          p.tasks,
 			EpicsRewritten: p.epicsRewritten(), Dropped: p.dropped,
-			EpicLanes: a.laneCounts(p.placed),
+			EpicsByLane: a.laneCounts(p.placed),
 		}
 		rep.Stores = append(rep.Stores, st)
 		if !apply {

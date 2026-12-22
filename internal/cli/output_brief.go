@@ -328,8 +328,12 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 		switch {
 		case len(b.Active) > 0:
 		case b.Successor != nil:
-			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, closed %s: `furrow epic activate %s`)\n",
-				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, calendarTime(a, b.SuccessorPlanned), b.Successor.ID)
+			closed := "closed"
+			if !b.SuccessorPlanned.IsZero() {
+				closed += " " + calendarTime(a, b.SuccessorPlanned)
+			}
+			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic activate %s`)\n",
+				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID)
 		default:
 			fmt.Fprintln(out, "epic: (none active — next has no focus until `furrow epic activate <id>`; pick with `furrow epic ls`)")
 		}

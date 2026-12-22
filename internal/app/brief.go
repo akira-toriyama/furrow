@@ -30,7 +30,8 @@ type BriefData struct {
 	// epic with a free slot. The one line that lets a fresh session read "B
 	// opens after A" off the board after A closed, since `epic done`'s
 	// proposal is printed once and the closed epic leaves the default
-	// `epic ls`. SuccessorPlanned is when its declarer closed.
+	// `epic ls`. SuccessorPlanned is when its declarer closed, the zero time
+	// when it carries no stamp (core.Epic.Closed).
 	Successor        *ResolvedSuccessor
 	SuccessorPlanned time.Time
 	// Due is what has come DUE — overdue first, then today. It LEADS the read

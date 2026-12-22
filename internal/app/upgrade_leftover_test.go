@@ -90,8 +90,8 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	if st.From != core.SchemaVersion || st.To != core.SchemaVersion || st.Tasks != 0 || st.EpicsRewritten != 2 || st.Dropped.Pinned != 1 {
 		t.Errorf("store = %+v, want v%d -> v%d with the two epics, one of them pinned", st, core.SchemaVersion, core.SchemaVersion)
 	}
-	if want := []UpgradeLaneCount{{"standing", 1}}; !reflect.DeepEqual(st.EpicLanes, want) {
-		t.Errorf("epic lanes = %v, want %v: the one epic that had none", st.EpicLanes, want)
+	if want := []UpgradeLaneCount{{"standing", 1}}; !reflect.DeepEqual(st.EpicsByLane, want) {
+		t.Errorf("epic lanes = %v, want %v: the one epic that had none", st.EpicsByLane, want)
 	}
 	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
 

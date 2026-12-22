@@ -165,8 +165,8 @@ closed = ["won", "lost", "void"]
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(rep.Stores) != 2 || !reflect.DeepEqual(rep.Stores[0].EpicLanes, board.hot) || !reflect.DeepEqual(rep.Stores[1].EpicLanes, board.archivedCnt) {
-					t.Errorf("apply=%v: stores = %+v, want epic_lanes %v and %v", apply, rep.Stores, board.hot, board.archivedCnt)
+				if len(rep.Stores) != 2 || !reflect.DeepEqual(rep.Stores[0].EpicsByLane, board.hot) || !reflect.DeepEqual(rep.Stores[1].EpicsByLane, board.archivedCnt) {
+					t.Errorf("apply=%v: stores = %+v, want epics_by_lane %v and %v", apply, rep.Stores, board.hot, board.archivedCnt)
 				}
 				if !apply {
 					wantSameStore(t, "the preview", storeFiles(t, store), before)
