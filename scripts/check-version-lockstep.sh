@@ -5,9 +5,9 @@
 # so it is the one version this repo must write down by hand (audit F9: it sat at
 # "0.1.0-dev" through the whole v0.6.x line). Everything else either derives from
 # the tag or is compared against this pin (README's `uses:` example —
-# check-readme-parity.sh).
+# check-readme-parity.sh; the module path's major — check 3).
 #
-# Three checks, pure text extraction (no git-tag or network dependency):
+# Four checks, pure text extraction (no git-tag or network dependency):
 #   1. sync-task-lane.yml carries NO concrete `furrow-version` default. It
 #      derives the binary version from the tag the caller pinned (job.workflow_ref);
 #      the hand-bumped default it replaced shipped v4.0.0 inside the v5.0.0 and
@@ -16,7 +16,11 @@
 #      and v5.1.0 this pin and README's were still 4.0.0 — release-prep had been
 #      skipped and the release shipped anyway. It runs before GoReleaser, so a
 #      skipped release-prep publishes nothing.
-#   3. flake.nix's vendorHash was re-pinned after the last go.sum change. It
+#   3. go.mod's module path ends in the pin's major (/vN). `go install` refuses
+#      a v12.0.0 tag over a /v11 go.mod, whether asked for /v11 or /v12
+#      (measured 2026-12-23). It needs no tag, so a release-prep that bumps the
+#      pin and forgets the path fails on its own PR.
+#   4. flake.nix's vendorHash was re-pinned after the last go.sum change. It
 #      gates the release too, since release.yml runs this whole script: a tag
 #      whose `nix build` is already broken does not ship.
 set -eu
@@ -68,6 +72,25 @@ if [ -n "$tag" ]; then
 else
   echo "ok — release pin is $flake_ver (flake.nix)"
 fi
+
+# No v0/v1 case (Go's unsuffixed path): internal/version's
+# TestModulePathCarriesTheMajorAndReadmeSpellsIt already requires a /v2+ suffix.
+module="$(awk '/^module /{print $2; exit}' go.mod)"
+major="${flake_ver%%.*}"
+case "$module" in
+  */v"$major") ;;
+  *)
+    echo "✖ go.mod's module path does not carry the release pin's major:" >&2
+    echo "  flake.nix version: $flake_ver" >&2
+    echo "  go.mod module:     ${module:-<none>}" >&2
+    echo >&2
+    echo "'go install' cannot install a v$flake_ver tag over this go.mod. Release-prep" >&2
+    echo "bumps the two together: end the module path in /v$major (go.mod, every import," >&2
+    echo "the ldflags -X paths, the docs' Go paths), or correct flake.nix's version." >&2
+    exit 1
+    ;;
+esac
+echo "ok — go.mod's module path carries the release pin's major (/v$major)"
 
 # vendorHash freshness. A flake cannot re-derive the vendored-module hash at
 # eval time, so flake.nix carries a stamp of the go.sum its vendorHash was
