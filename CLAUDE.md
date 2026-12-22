@@ -1,49 +1,39 @@
 # CLAUDE.md
 
-Guidance for working in this repository (and for furrow itself as a tool).
+この repo での作業（と、ツールとしての furrow そのもの）の手引き。
 
-## For Claude Code — integration contract (read first)
+## Claude Code へ — 連携の契約（最初に読む）
 
-furrow's own tasks live on the **shared central board** (the private
-`akira-toriyama/projects` repo). This repo deliberately has **no local
-`.furrow/`**, so `furrow` commands run here resolve to that board via the
-user-level config.
+furrow 自身の task は、**共有の central board**（private な `akira-toriyama/projects` repo）にある。
+この repo には意図して**ローカルの `.furrow/` を置いていない**ので、ここで実行した `furrow` のコマンドは、
+user-level の設定を通してその board に解決される。
 
-- Canonical commands: `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`.
-  **`furrow brief [--json]`** is the session-start read (`next -r` →
-  `show <id>` in ONE process; it never touches git): orient a shared board
-  with `furrow sync && furrow brief`, and run `furrow sync` before reading
-  and after writing.
-- **`furrow --help` is the contract** (`newRootCmd`'s `Long` in
-  `internal/cli/root.go`): owned shards vs. free bodies, the error envelope
-  (branch on `kind` and `retryable`, never on the message or exit code),
-  JSON cardinality, `board-busy`, destructive previews and the schema-gate
-  kinds. A rule only one scene needs is in that command's help, which the
-  root help names (the flag day's order: `furrow upgrade --help`); each
-  command's own contract is `furrow <cmd> --help`. This file holds only the
-  rules for CHANGING furrow.
-- furrow is **non-interactive by default**; the front-end (ridge, a TUI) is
-  a separate repo driving its CLI/JSON contract.
+- 正規のコマンド:
+  `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`。
+  **`furrow brief [--json]`** は、セッションの開始時に読むもの（`next -r` → `show <id>` を 1 つのプロセスで行う。
+  git には決して触らない）。共有の board では `furrow sync && furrow brief` で状況をつかみ、読む前と書いた後に
+  `furrow sync` を実行する。
+- **`furrow --help` が契約である**（`internal/cli/root.go` にある `newRootCmd` の `Long`）。契約が扱うのは、所有される
+  shard と自由な body、エラーの envelope、JSON の cardinality、`board-busy`、破壊的な操作の preview、schema の関門の
+  kind。エラーの分岐は `kind` と `retryable` で行い、メッセージや exit code では決して行わない。1 つの場面だけが要る規則は、そのコマンドの
+  help にあり、root の help がそのコマンドを名指す（flag day の順序は `furrow upgrade --help`）。各コマンド自身の契約は
+  `furrow <cmd> --help` にある。このファイルが持つのは、furrow を**変更する**ときの規則だけ。
+- furrow は**既定で非対話**である。front-end（TUI の ridge）は別の repo で、furrow の CLI/JSON の契約を通して動かす。
 
-## What this is
+## これは何か
 
-furrow — an alternative to GitHub Projects/Issues: a clonable, git-native,
-plain-text task tracker. The store either sits **inside** the repo it serves (a
-**repo-local board**) or outside it, reached by configuration (a **central
-board**, which can therefore back many repos — tasks carry their repositories
-in the first-class `repos` field). That axis is the **layout**, and `furrow
-board` reports it as `central` or `repo-local`. Orthogonal to it is the
-**mode**: a board with a git remote and other writers is a **shared board** (the
-default, declared by omission), while a board on one machine with no remote sets
-`mode = "standalone"`. Structured metadata lives in
-one JSON shard per task, `.furrow/tasks/<id>.json` (likewise `epics/`;
-deterministic, machine-written), with the board-wide layout version in `.furrow/meta.json`
-(`{"schema_version": 13}`); long-form prose lives in
-`.furrow/bodies/<id>.md` (hand/agent-editable); human config is
-`.furrow/config.toml`. A cobra CLI drives it. Go,
-cross-platform, brew/nix packaged.
+furrow — GitHub Projects/Issues の代わりになるもの。clone でき、git-native で、プレーンテキストの task tracker。
+store は、それが仕える repo の**中**に置くか（**repo-local board**）、外に置いて設定でたどり着く
+（**central board**。そのため多くの repo を支えられる。task は自分の repo を first-class の `repos` field に持つ）。
+この軸が **layout** で、`furrow board` はそれを `central` か `repo-local` と報告する。これと直交するのが
+**mode** で、git の remote があり、ほかの書き手がいる board は **shared board**（既定。何も書かないことで宣言する）、
+remote の無い 1 台の機械の上の board は `mode = "standalone"` を設定する。構造化されたメタデータは、
+task ごとに 1 つの JSON の shard `.furrow/tasks/<id>.json` にあり（`epics/` も同じ。決定的で、機械が書く）、
+board 全体の layout の版は `.furrow/meta.json`（`{"schema_version": 13}`）にある。長い文章は
+`.furrow/bodies/<id>.md` にあり（手でも agent でも編集できる）、人間の設定は `.furrow/config.toml` にある。
+cobra の CLI がこれを動かす。Go 製で、クロスプラットフォーム、brew/nix でパッケージしている。
 
-## Build / run
+## build と実行
 
 ```sh
 go build ./...                          # compile (use GOTOOLCHAIN=local on Go 1.26+)
@@ -52,7 +42,7 @@ sh scripts/repin-vendorhash.sh            # after go.mod/go.sum change: re-deriv
 ./run.sh ls --json                      # build + run a subcommand
 ```
 
-## Verify (how to confirm a change works — runnable headless)
+## 検証（変更が効くことの確かめ方 — headless で実行できる）
 
 ```sh
 sh scripts/check.sh   # the one command; its header says what it runs and
@@ -60,145 +50,117 @@ sh scripts/check.sh   # the one command; its header says what it runs and
                       # Run it before finishing.
 ```
 
-- **CLI**: directly runnable headless.
-- **Determinism / drift** is guarded, not promised: docs/architecture.md's
-  "How the invariant is guarded" lists the guards (golden round-trip,
-  `TestShardFieldsGolden`, `TestFrozenBoardRoundTripsByteIdentical` — the one
-  fixture the code under test did not write — and the single-path and
-  schema-write greps); `check.sh` adds the schema/config/docs drift diffs.
-- **The release pipeline** runs for real on every PR (`build.yml`'s
-  `--snapshot` build with syft); `scripts/check-release-artifacts.sh`'s header
-  says what it asserts — `goreleaser check` validates the config's schema only.
+- **CLI**: headless でそのまま実行できる。
+- **決定性と drift** は、約束ではなくガードで守る。ガードの一覧は、docs/architecture.md の
+  "How the invariant is guarded" にある（golden の round-trip、`TestShardFieldsGolden`、
+  `TestFrozenBoardRoundTripsByteIdentical` — テスト対象のコードが書いていない唯一の fixture — と、single-path と
+  schema-write の grep）。`check.sh` は、これに schema/config/docs の drift の diff を足す。
+- **release の pipeline** は、すべての PR で実際に走る（`build.yml` の、syft を使う `--snapshot` build）。何を
+  確かめるかは `scripts/check-release-artifacts.sh` の header が述べている。`goreleaser check` が検証するのは、
+  設定の schema だけである。
 
-## Source-of-truth references
+## 正本への参照
 
-Consult before adding behavior; keep terms consistent with them: [docs/architecture.md](docs/architecture.md)
-(layers), [docs/glossary.md](docs/glossary.md) (language), [docs/non-goals.md](docs/non-goals.md) (what furrow won't do).
+振る舞いを足す前に調べ、用語をこれらに合わせる: [docs/architecture.md](docs/architecture.md)（層）、
+[docs/glossary.md](docs/glossary.md)（言葉）、[docs/non-goals.md](docs/non-goals.md)（furrow がしないこと）。
 
-## Non-obvious constraints — read before editing
+## 自明でない制約 — 編集する前に読む
 
-### Layer rules (the spine)
-`internal/core` is **pure** (stdlib only — no cobra, os, or filepath).
-Ports (`Store`, `Clock`) are interfaces **defined in core**;
-`internal/store/fsstore` is the **only** package that loads the store or writes its files;
-`internal/store/memstore` is its in-memory twin for tests. `internal/cli` is the
-only presentation layer and mutates **only** through `internal/app.App` (the
-single mutation funnel); it never touches the store port directly. Any
-TUI/GUI front-end lives out-of-repo and drives the CLI, not these packages.
-Crossing a layer means a port is missing — add the interface, don't add the
-import.
+### 層の規則（背骨）
+`internal/core` は**純粋**である（stdlib のみ — cobra も os も filepath も使わない）。
+port（`Store`、`Clock`）は、**core の中で定義した** interface である。store を読み込み、そのファイルを書くパッケージは
+`internal/store/fsstore` **だけ**で、`internal/store/memstore` はそのテスト用の in-memory の双子である。
+`internal/cli` は唯一の presentation 層で、変更は `internal/app.App`（変更が通る唯一の funnel）を通して**だけ**行い、
+store の port には決して直接触らない。TUI/GUI の front-end は repo の外にあり、これらのパッケージではなく CLI を
+動かす。層をまたぐ必要が出たなら、port が欠けている — import を足さず、interface を足す。
 
-### The single marshaller path — DO NOT regress this
-`core.MarshalTask` / `MarshalEpic` / `MarshalMeta` are the
-**only** encoders of persisted values, and `core.UnmarshalTask` / `UnmarshalEpic`
-/ `UnmarshalMeta` the only decoders (`internal/core/marshal.go`,
-`passthrough.go`). Never call `json.Marshal`/`json.Unmarshal` on a persisted
-type anywhere else: the byte recipe is what makes an app write equal a
-hand-edit byte-for-byte, and the decoders are what park a shard's unknown
-top-level keys so the next write re-emits instead of destroying them
-(**preserved ≠ honoured**: `lint` warns `unknown-shard-key`). Two rules,
-reasoned in the code's doc comments and both shipped-and-caught: "is this key
-known?" is `strings.EqualFold` (json's own matcher, not a lowercase set), and
-**`Task` must never grow a `MarshalJSON` method** (the CLI's views embed it; a
-promoted method would silently empty every sibling field).
+### marshaller の経路は 1 つ — これを後退させない
+永続化する値の encoder は `core.MarshalTask` / `MarshalEpic` / `MarshalMeta` **だけ**で、decoder は
+`core.UnmarshalTask` / `UnmarshalEpic` / `UnmarshalMeta` だけである（`internal/core/marshal.go`、
+`passthrough.go`）。永続化する型に対して、`json.Marshal`/`json.Unmarshal` をほかの場所で決して呼ばない。
+アプリの書き込みが手の編集と 1 byte も違わないのは、この byte の作り方のおかげである。また、shard の未知の
+トップレベルのキーを取り置き、次の書き込みがそれを壊さずに書き戻せるようにするのは、この decoder である
+（**保持する ≠ 従う**: `lint` は `unknown-shard-key` を警告する）。規則が 2 つある。理由はコードの doc comment にあり、
+どちらも、破ったコードを一度 ship してから見つけた。1 つ目: 「このキーは既知か」の判定は `strings.EqualFold` で行う（json 自身の
+照合であって、小文字の集合ではない）。2 つ目: **`Task` に `MarshalJSON` メソッドを決して持たせない**（CLI の view が
+`Task` を embed しているので、昇格したメソッドが、並んだすべての field を黙って空にする）。
 
-### Frozen, collision-free ids & sparse priority
-ids (`t-k3m9p`) are **frozen**: never reused, never renumbered. They are
-**random** (prefix + a random Crockford-base32 suffix, `[ids].width` chars),
-generated locally with no shared counter, so concurrent `furrow add` from
-separate worktrees won't collide (the app retries on the rare clash with a hot
-or archived id; `lint` flags any duplicate, across the board and `archive/`
-too; both store implementations REFUSE to Save an index carrying one).
-Legacy numeric ids (`t-0042`) stay valid. Order within a lane is the sparse
-integer `priority` (10-step); only an exhausted gap respaces the lane, reported
-in the envelope's `renumbered` without advancing the neighbours' `updated`.
+### 凍結され、衝突しない id と、疎な priority
+id（`t-k3m9p`）は**凍結**されている: 決して再利用せず、決して番号を振り直さない。id は**ランダム**で
+（prefix + ランダムな Crockford-base32 の suffix、`[ids].width` 文字）、共有のカウンタ無しに手元で生成する。そのため、
+別々の worktree から同時に `furrow add` しても衝突しない（使用中の id か archive 済みの id とまれにぶつかったときは、
+アプリがやり直す。`lint` は、board と `archive/` をまたいで、重複をすべて指摘する。store の 2 つの実装はどちらも、
+重複を含む index の Save を**拒否する**）。古い数字の id（`t-0042`）は有効なままである。lane の中の順序は、
+疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは隙間が尽きたときだけで、それは envelope の
+`renumbered` で報告し、隣の task の `updated` は進めない。
 
-### Configuration
-`.furrow/config.toml` reads are **clamp-don't-reject**: unknown keys and
-out-of-range values fall back to defaults with a warning that
-`furrow lint` surfaces. Read it through `internal/config`. **The one writer is
-`furrow config set`** — surgical, and STRICT where reads are lenient
-(`furrow config set --help`); every other command only reads, bar `init` and
-`config init` writing a fresh template. The shipped sections
-are `[lanes]`, `[next]`, `[priority]`, `[ids]`,
-`[archive]`, `[lint]`, `[due]`, `[revisit]`,
-and the top-level `mode` and `default_repo` — the repo-root `config.toml` (which `furrow init` writes
-and check.sh diffs byte-for-byte) is the canonical annotated copy; read it rather
-than trusting a prose list here. The USER-LEVEL config holds the per-machine
-`[[board]]` entries (repo-root `config.global.toml` is its annotated copy).
-**The board's own `default_repo` is the FALLBACK scope**
-(docs/architecture.md's "Scope vs store"); deriving a repo from the checkout is
-`internal/app`'s job.
+### 設定
+`.furrow/config.toml` の読み取りは **clamp-don't-reject** である: 未知のキーと範囲外の値は既定値に戻り、
+`furrow lint` が出す警告になる。読むときは `internal/config` を通す。**唯一の書き手は `furrow config set`** で、
+必要な箇所だけを書き換え、読み取りが寛容なのに対して**厳格**である（`furrow config set --help`）。ほかの
+コマンドは読むだけで、例外は、新しいテンプレートを書く `init` と `config init` である。
+出荷している section は `[lanes]`、`[next]`、`[priority]`、`[ids]`、`[archive]`、`[lint]`、`[due]`、`[revisit]` と、
+トップレベルの `mode` と `default_repo` である。
+注釈付きの正本の写しは、repo の root の `config.toml`（`furrow init` が書き、check.sh が 1 byte ずつ照合する）である。
+ここの文章の一覧を信じず、それを読む。USER-LEVEL の設定は、機械ごとの `[[board]]` の項目を持つ（repo の root の
+`config.global.toml` が、その注釈付きの写しである）。
+**board 自身の `default_repo` は FALLBACK の scope である**（docs/architecture.md の "Scope vs store"）。checkout から
+repo を導くのは、`internal/app` の仕事である。
 
 ### Schema
-`internal/schema.TaskV2` / `MetaV2` / `EpicV2` are the sources of the
-JSON Schemas (`furrow schema [task|meta|epic]`; CI diffs them against
-`docs/schema/`): change a struct → schema const, committed file and golden
-together. Top-level objects declare `additionalProperties: true` (the
-passthrough writes unknown keys); `$defs.checklistItem` stays `false`.
+JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である（`furrow schema [task|meta|epic]`。CI が
+`docs/schema/` と diff する）。struct を変えたら、schema の const、コミットしたファイル、golden を一緒に変える。
+トップレベルの object は `additionalProperties: true` を宣言する（passthrough が未知のキーを書くため）。
+`$defs.checklistItem` は `false` のままにする。
 
-**Adding a shard field? The default answer is BUMP.** Passthrough makes an old
-binary **preserve** a field it does not know, not **honour** it (a future
-`"blocked": true` is carried faithfully and the task still comes out of
-`next`); only `core.SchemaVersion` can say "refuse to operate".
-**`TestShardFieldsGolden`** FAILS on any shape change, naming the version to
-bump; skip the bump only if **no** query, sort, filter, or lane decision reads
-the field — a class that has never had a member. Accept the shape with
-`-update-fields` and `-update-board` (the frozen board) in the same change as
-the schema const and `docs/schema/`; new fields go at the **END** of the struct
-(an old binary re-emits unknown keys last).
+**shard の field を足すなら、既定の答えは BUMP である。** passthrough によって、古い binary は知らない field を
+**保持する**が、それに**従う**わけではない（将来の `"blocked": true` は忠実に運ばれ、それでも task は `next` に
+出てくる）。「操作を拒否する」と言えるのは `core.SchemaVersion` だけである。**`TestShardFieldsGolden`** は、形が
+変われば必ず**失敗**し、上げるべき版を名指す。bump を省くのは、その field を読む query、sort、filter、lane の判断が
+**1 つも無い**ときだけ — これに当たる field は、これまで 1 つも無い。形を受け入れるには、schema の const と
+`docs/schema/` と同じ変更の中で、`-update-fields` と `-update-board`（凍結した board）を使う。新しい field は struct の
+**末尾**に置く（古い binary は、未知のキーを最後に書き戻す）。
 
-**The version gate is two-sided, and `core.SchemaVersion` is what THIS BINARY
-writes — not what the board declares.** A NEWER board is `schema-too-new`
-(`core.CheckSchemaVersion`); an OLDER one is `schema-upgrade-required` for reads
-(`core.CheckReadable`) and writes (`core.CheckWritable`) alike, and no code
-reads a layout this binary does not write — docs/architecture.md's
-"two-sided version gate". So **an ordinary write never touches `meta.json`'s
-`schema_version`** (`fsstore.Save` stamps only a fresh, empty store);
-`scripts/check-schema-write-guard.sh` greps that back into place (the
-2026-07-13 outage it answers is recorded in docs/non-goals.md). **The only raiser is `furrow
-upgrade`**, a **flag day** whose order (release, bump every pin, THEN upgrade)
-is docs/architecture.md's "`furrow upgrade`" section — run it on the `projects`
-board AND on `akira-toriyama/furrow-usage-example` (README links it as the
-worked example; a stale one refuses the reader who follows the link).
-That repo was named `furrow-test` until 2026-12-12.
+**版の関門は両側にあり、`core.SchemaVersion` は、この binary が書く版である — board が宣言する版ではない**。
+より**新しい** board は `schema-too-new`（`core.CheckSchemaVersion`）、より**古い** board は、読み取り
+（`core.CheckReadable`）でも書き込み（`core.CheckWritable`）でも `schema-upgrade-required` になる。この binary が
+書かない layout を読むコードは無い — docs/architecture.md の "two-sided version gate"。そのため、**普通の書き込みは
+`meta.json` の `schema_version` に決して触らない**（`fsstore.Save` が版を書き込むのは、新しい空の store だけ）。
+`scripts/check-schema-write-guard.sh` が、これが崩れていないことを grep で確かめる（このガードのきっかけになった
+2026-07-13 の障害は、docs/non-goals.md に記録がある）。**版を上げるのは `furrow upgrade` だけ**で、それは
+**flag day** である。順序（release し、すべての pin を上げ、**その後で** upgrade する）は、docs/architecture.md の
+"`furrow upgrade`" の節にある。`projects` の board と `akira-toriyama/furrow-usage-example` の**両方**で実行する
+（README が後者を実例としてリンクしている。古いままだと、リンクをたどった読み手を拒否する）。
+その repo の名前は、2026-12-12 まで `furrow-test` だった。
 
-## Conventions
+## 規約
 
-- Commits: gitmoji-driven — the grammar is `glyph.toml`'s `template` (its
-  sigil, not the gitmoji, drives release semver). Enable the hook once with
-  `git config core.hooksPath scripts/hooks`; `scripts/hooks/commit-msg` is
-  glyph's generated script (regenerate, never hand-edit) — its comments say why
-  only a convention violation stops the commit: CI is the authority.
-  Spec: [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md).
-- `go build ./...` and `go test ./...` must pass before finishing a turn.
-- English is the only committed language — **there is no `README.ja.md`;
-  translations are not stored**. That is the fleet
-  [doc-consistency policy](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md)
-  (English-only, code-first, reduction-first — truth lives in the code/CLI and
-  docs point at it), for which this repo is the reference implementation.
-  [README.md](README.md)'s reader is a Claude Code session: it holds what one
-  needs before there is a binary or a board, and what no single `--help` says,
-  so a command's behaviour goes in its `--help` and not there.
-  Keep it and the docs/ tier
-  (architecture/glossary/non-goals) agreeing with the code on any
-  user-visible change, and **sweep the docs/ tier in the same change**: drift
-  pools exactly where no guard looks. The guards that do look —
-  [`scripts/check-readme-parity.sh`](scripts/check-readme-parity.sh) (the
-  README's workflow pin, the layout version in literal and prose, the Go
-  paths' module major),
-  [`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) and
-  [`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) (a word cap
-  per doc, README excepted) — say in their headers what they hold. **Add a member to a closed vocabulary (a command, a
-  `[section]`, a revisit signal, a `-q` qualifier) and the doc regions its
-  claims table names must enumerate it, or CI fails.**
-- README's command table is **generated** by `scripts/gen-command-table.sh`
-  (its header has the recipe): edit `Short`/flags in `internal/cli`, rerun it,
-  commit both — never hand-edit between the `commands:begin/end` markers.
-- **1 item = 1 PR** (squash); update docs in the same PR.
+- commit: gitmoji 駆動 — 文法は `glyph.toml` の `template`（release の semver を決めるのは、gitmoji ではなく
+  sigil）。hook は `git config core.hooksPath scripts/hooks` で一度だけ有効にする。`scripts/hooks/commit-msg` は
+  glyph が生成したスクリプトである（生成し直し、決して手で編集しない）。規約違反だけが commit を止める理由は、
+  そのコメントにある: 権威は CI である。
+  仕様: [CONTRIBUTING.md](https://github.com/akira-toriyama/.github/blob/main/CONTRIBUTING.md)。
+- turn を終える前に、`go build ./...` と `go test ./...` が通らなければならない。
+- Claude への指示を除いて、コミットする言語は英語だけである — **`README.ja.md` は無く、翻訳は保存しない**。これは
+  fleet の [doc-consistency policy](https://github.com/akira-toriyama/.github/blob/main/docs/doc-consistency-policy.md)
+  （English-only、code-first、reduction-first — 真実はコードと CLI にあり、docs はそれを指す）で、この repo はその参照
+  実装である。[README.md](README.md) の読み手は Claude Code のセッションである。README は、binary も board もまだ無い
+  ときに要ることと、どの `--help` も単独では言わないことを持つ。だから、コマンドの振る舞いは README ではなく、その
+  `--help` に書く。ユーザーに見える変更では、README と docs/ の層（architecture/glossary/non-goals）をコードと一致
+  させ、**同じ変更の中で docs/ の層を見渡して直す**: drift は、ちょうどガードの見ていないところに溜まる。見ている
+  ガードは 3 つあり、何を守るかはそれぞれの header にある。
+  [`scripts/check-readme-parity.sh`](scripts/check-readme-parity.sh) は、README の workflow の pin、literal と文章の
+  両方の layout の版、Go の path の module major を見る。[`scripts/check-docs-vocab.sh`](scripts/check-docs-vocab.sh) も
+  その 1 つである。[`scripts/check-docs-budget.sh`](scripts/check-docs-budget.sh) は、README を除く文書ごとの分量の上限を
+  見る。
+  **閉じた語彙（コマンド、`[section]`、revisit の signal、`-q` の qualifier）に要素を足したら、
+  `check-docs-vocab.sh` の claims の表が名指す文書の範囲にも列挙しなければならない。しなければ CI が失敗する。**
+- README のコマンドの表は、`scripts/gen-command-table.sh` が**生成する**（手順はその header にある）: `internal/cli` の
+  `Short`/flag を編集し、実行し直し、両方をコミットする — `commands:begin/end` の marker の間は、決して手で編集しない。
+- **1 item = 1 PR**（squash）。docs は同じ PR の中で更新する。
 
-## References
+## 参考資料
 
-- clig.dev — CLI design guidelines (reviewed 2026-06-25)
-- gitmoji.dev; glyph (gitmoji-driven lint/semver/notes) (reviewed 2026-07-20)
-- GoReleaser homebrew_casks/nix (reviewed 2026-06-25)
+- clig.dev — CLI の設計の指針（2026-06-25 に確認）
+- gitmoji.dev、glyph（gitmoji 駆動の lint/semver/notes）（2026-07-20 に確認）
+- GoReleaser の homebrew_casks/nix（2026-06-25 に確認）

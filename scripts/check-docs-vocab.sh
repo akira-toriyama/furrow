@@ -112,8 +112,8 @@ fi
 #
 # Prints the doc region a claim is about: the line matching <start-anchor>
 # through the line BEFORE the next line matching <end-anchor>. Start is
-# INCLUSIVE, because a one-line enumeration (CLAUDE.md's `Canonical commands:`
-# bullet) has no "between" to speak of; end is exclusive, so the anchor can be
+# INCLUSIVE, because a one-line enumeration (the command list in
+# CLAUDE.md) has no "between" to speak of; end is exclusive, so the anchor can be
 # the next structural line without dragging it into the region.
 #
 # The anchors are EREs from the claims table — i.e. data — and every layer that
@@ -506,11 +506,11 @@ while IFS='|' read -r dir vocab shape file start end; do
   check_claim "$dir" "$vocab" "$shape" "$file" "$start" "$end" || status=1
   checked=$((checked + 1))
 done <<'CLAIMS'
-complete|commands||CLAUDE.md|^- Canonical commands:|^  \*\*`furrow brief \[--json\]`
-complete|config-keys||CLAUDE.md|^`furrow lint` surfaces\. Read it through `internal/config`|^### Schema
+complete|commands||CLAUDE.md|^- 正規のコマンド:|^  \*\*`furrow brief \[--json\]`
+complete|config-keys||CLAUDE.md|^出荷している section は |^注釈付きの正本の写しは
 complete|config-keys||docs/architecture.md|^Sections and their defaults:|^`lane` is just a name
-complete|modes||CLAUDE.md|^## What this is|^## Build / run
-complete|layouts||CLAUDE.md|^## What this is|^## Build / run
+complete|modes||CLAUDE.md|^## これは何か|^## build と実行
+complete|layouts||CLAUDE.md|^## これは何か|^## build と実行
 complete|modes||README.md|^### Choose the layout and the mode|^### Repo-local board
 complete|layouts||README.md|^### Choose the layout and the mode|^### Repo-local board
 complete|revisit-codes||internal/app/revisit.go|^// Revisit lists the tasks that may need a fresh judgment|^func \(a \*App\) Revisit\(
