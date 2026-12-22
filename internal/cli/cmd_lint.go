@@ -92,10 +92,10 @@ func newLintCmd() *cobra.Command {
 			// policy) — app.Lint warns about an unknown entry there instead.
 			codes = splitCSV(codes)
 			exclude = splitCSV(exclude)
-			if err := validateLintCodes(codes); err != nil {
+			if err := core.CheckLintCodes(codes); err != nil {
 				return err
 			}
-			if err := validateLintCodes(exclude); err != nil {
+			if err := core.CheckLintCodes(exclude); err != nil {
 				return err
 			}
 			if severity != "" && severity != core.SevError && severity != core.SevWarn {
@@ -146,7 +146,7 @@ func newLintCmd() *cobra.Command {
 // splitCSV flattens a repeatable comma-OR flag (--code, --exclude-code) into a
 // trimmed, empty-dropped slice — the same "--lane a,b == --lane a --lane b" union the lane
 // filter uses, kept here rather than in the app so the code vocabulary check
-// (validateLintCodes) can run on a clean token list before the store is even read.
+// (core.CheckLintCodes) can run on a clean token list before the store is even read.
 func splitCSV(vals []string) []string {
 	var out []string
 	for _, v := range vals {
@@ -157,22 +157,4 @@ func splitCSV(vals []string) []string {
 		}
 	}
 	return out
-}
-
-// validateLintCodes rejects the first token that is not a known lint code, with
-// the full vocabulary in Candidates — the did-you-mean guard a closed vocabulary
-// gets (symmetric with an unknown lane), so a typo'd --code is a loud exit 2, not
-// a silent empty listing.
-func validateLintCodes(codes []string) error {
-	for _, c := range codes {
-		if !core.IsLintCode(c) {
-			return &core.Error{
-				Code:       core.CodeValidation,
-				Kind:       core.KindValidation,
-				Msg:        fmt.Sprintf("unknown lint code %q (`furrow vocab lint-codes` prints the vocabulary)", c),
-				Candidates: core.LintCodeList(),
-			}
-		}
-	}
-	return nil
 }

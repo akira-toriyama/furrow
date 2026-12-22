@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -84,13 +85,21 @@ type BoardGit struct {
 // by both introspection views (`board`'s BoardInfo, `boards`' BoardEntry) so
 // the key names are shared structurally and cannot drift.
 type BoardVocab struct {
-	Lanes                []string `json:"lanes"`          // the closed lane vocabulary, in order
-	NextLanes            []string `json:"next_lanes"`     // lanes `furrow next` considers
-	DefaultLane          string   `json:"default_lane"`   // lane `add` assigns
-	DoneLane             string   `json:"done_lane"`      // lane `done` moves into
-	Terminal             []string `json:"terminal"`       // lanes excluded from `next`, in lane order
-	EpicIDPrefix         string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
-	StaleDays            int      `json:"stale_days"`     // revisit staleness window (0 disables)
+	Lanes        []string `json:"lanes"`          // the closed lane vocabulary, in order
+	NextLanes    []string `json:"next_lanes"`     // lanes `furrow next` considers
+	DefaultLane  string   `json:"default_lane"`   // lane `add` assigns
+	DoneLane     string   `json:"done_lane"`      // lane `done` moves into
+	Terminal     []string `json:"terminal"`       // lanes excluded from `next`, in lane order
+	EpicIDPrefix string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
+	// The epic lanes and their roles ([epic.lanes]). A reader tells an epic's
+	// state by these, never by a lane's name: the names are the board's own.
+	EpicLanes            []string `json:"epic_lanes"`         // every epic lane, in listing order
+	EpicDefaultLane      string   `json:"epic_default_lane"`  // lane a new epic goes to
+	EpicActiveLane       string   `json:"epic_active_lane"`   // lane of the epics being worked
+	EpicStandingLane     string   `json:"epic_standing_lane"` // lane of the permanent epics ("" = the board has none)
+	EpicDoneLane         string   `json:"epic_done_lane"`     // lane a finished epic goes to
+	EpicClosedLanes      []string `json:"epic_closed_lanes"`  // the closed epic lanes, epic_done_lane included, in listing order
+	StaleDays            int      `json:"stale_days"`         // revisit staleness window (0 disables)
 	ArchiveOlderThanDays int      `json:"archive_older_than_days"`
 	// Timezone is the calendar a wall-clock date binds in ([due].timezone).
 	// Empty = undeclared, i.e. the zone of whatever process runs the command —
@@ -280,23 +289,38 @@ func schemaVersions(t SchemaTriple) (board, binary int) {
 // boardVocab snapshots the resolved config's vocabulary. Every field is a copy,
 // so a caller can never mutate the live config through it.
 func (a *App) boardVocab() BoardVocab {
-	// Terminal lanes in canonical (lane-order) form, not the config membership
-	// map's random iteration order, so the output is deterministic.
-	terminal := []string{}
-	for _, l := range a.Cfg.Lanes {
-		if a.Cfg.IsTerminal(l) {
-			terminal = append(terminal, l)
-		}
-	}
+	epics := a.epicLanes()
 	return BoardVocab{
 		Lanes:                append([]string(nil), a.Cfg.Lanes...),
 		NextLanes:            append([]string(nil), a.Cfg.NextLanes...),
 		DefaultLane:          a.Cfg.DefaultLane,
 		DoneLane:             a.Cfg.DoneLane,
-		Terminal:             terminal,
+		Terminal:             inLaneOrder(a.Cfg.Lanes, a.Cfg.Terminal),
 		EpicIDPrefix:         a.Cfg.EpicIDPrefix,
+		EpicLanes:            slices.Clone(epics.Order),
+		EpicDefaultLane:      epics.Default,
+		EpicActiveLane:       epics.Active,
+		EpicStandingLane:     epics.Standing,
+		EpicDoneLane:         epics.Done,
+		EpicClosedLanes:      inLaneOrder(epics.Order, epics.Closed),
 		StaleDays:            a.Cfg.RevisitStaleDays,
 		ArchiveOlderThanDays: a.Cfg.ArchiveOlderThanDays,
 		Timezone:             a.Cfg.DueTimezoneName,
 	}
+}
+
+// epicLanes is the board's epic lane roles as core's type: the seam where
+// config's struct, which cannot import core, becomes the one the rest reads.
+func (a *App) epicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes) }
+
+// inLaneOrder lists the lanes of a membership set in canonical (lane-order)
+// form, not the map's random iteration order, so the output is deterministic.
+func inLaneOrder(order []string, set map[string]bool) []string {
+	out := []string{}
+	for _, l := range order {
+		if set[l] {
+			out = append(out, l)
+		}
+	}
+	return out
 }

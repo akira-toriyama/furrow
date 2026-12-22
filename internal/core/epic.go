@@ -161,6 +161,24 @@ type Epic struct {
 	extras extras
 }
 
+// EpicLanes is the board's epic lane vocabulary and the roles furrow reads the
+// lanes by. Which lanes exist, how many, their names and their order are the
+// board's ([epic.lanes]); furrow owns the roles alone, so code asks which role a
+// lane has and never compares it with a literal name. A lane with no role is
+// legal: open, and in none of the places a role puts an epic.
+//
+// internal/config resolves the table and guarantees the shape (config.EpicLanes,
+// the same fields): every role names a lane of Order, and Default, Active and
+// Standing are three different lanes outside Closed.
+type EpicLanes struct {
+	Order    []string        // every lane, in the order a listing shows them
+	Default  string          // where a new epic goes
+	Active   string          // the epics being worked
+	Standing string          // the permanent epics; "" = the board has no such lane
+	Done     string          // where a finished epic goes
+	Closed   map[string]bool // the closed lanes, Done always included
+}
+
 // EpicPath returns the canonical relative shard path for an epic: epics/<id>.json.
 // The store owns this path; callers never assemble it.
 func EpicPath(id string) string { return "epics/" + id + ".json" }

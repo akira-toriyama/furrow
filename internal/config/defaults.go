@@ -69,6 +69,15 @@ type Config struct {
 	DoneLane    string
 	Terminal    map[string]bool // membership set built from the terminal lane list
 	NextLanes   []string        // lanes `furrow next` considers (besides deps-done)
+
+	// EpicLanes is [epic.lanes]. EpicLanesBroken names the keys (dotted) of a
+	// table that could not be read; EpicLanes is then the defaults and NOT what
+	// the board declared. Reads carry on with them, and a command that writes an
+	// epic's lane must refuse: the lane name it would store is one the repaired
+	// table may not have.
+	EpicLanes       EpicLanes
+	EpicLanesBroken []string
+
 	// DueIgnoreLanes are the [due].ignore_lanes: lanes where a due date raises no
 	// lint finding and no brief section entry (the done lane is skipped on top of
 	// these, structurally). Empty = signal in every lane but done.
@@ -188,6 +197,7 @@ func Default() *Config {
 		DefaultLane:          defaultLane,
 		DoneLane:             defaultDoneLane,
 		Terminal:             setOf(defaultTerminal),
+		EpicLanes:            defaultEpicLanes(),
 		PriorityStep:         defaultPriorityStep,
 		PriorityDefault:      defaultPriorityDefault,
 		IDPrefix:             defaultIDPrefix,

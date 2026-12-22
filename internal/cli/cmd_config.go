@@ -55,12 +55,19 @@ func newConfigSetCmd() *cobra.Command {
 			"~/.config/furrow/config.toml instead: a key of one [[board]] entry\n" +
 			"(--board <ref> picks the entry by path or scope — exact, else unique\n" +
 			"substring, candidates on a miss; omit it when one entry exists).\n\n" +
-			"<key> is dotted (lanes.default, next.lanes, lint.severity.<code>; bare for a\n" +
-			"top-level key like mode). A list value is comma-split\n" +
+			"<key> is dotted (lanes.default, epic.lanes.order, lint.severity.<code>; bare\n" +
+			"for a top-level key like mode). A list value is comma-split\n" +
 			"(next.lanes ready,in-progress). The writer is STRICT where the reader is\n" +
-			"lenient: an unknown key is exit 2 with the vocabulary in candidates, and a\n" +
-			"value the reader would clamp away with a warning is refused before the\n" +
-			"write — what you set is exactly what a read will honor, or nothing changed.\n" +
+			"lenient. Each of these is exit 2 and writes nothing:\n" +
+			"  - an unknown key, or a lint code that names no check (the vocabulary is in\n" +
+			"    candidates)\n" +
+			"  - a value a read would clamp away with a warning\n" +
+			"  - a value that makes a read clamp ANOTHER key away: dropping a lane from\n" +
+			"    lanes.order or epic.lanes.order while a key still names it. The message\n" +
+			"    names that key. To rename a lane, add the new name to the order, move the\n" +
+			"    keys to it, then drop the old one\n" +
+			"A file that already has mistakes can be repaired one key at a time: only a\n" +
+			"warning the write ADDS refuses it.\n\n" +
 			"Where autocommit is on for the board (this machine's [[board]] entry), a\n" +
 			"board write is committed right after the command. Elsewhere it stays\n" +
 			"uncommitted, like every machine-written file, until `furrow sync` or a\n" +

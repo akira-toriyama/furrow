@@ -38,6 +38,29 @@ done = "done"
 # and waiting-for — the last two are parked, so they never stamp Closed).
 terminal = ["done", "icebox", "waiting"]
 
+[epic.lanes]
+# The lanes of EPICS, a set of their own: the names, their number and their
+# order are yours. furrow reads only the ROLES the keys below give them, never
+# a name. `furrow board` prints both. A lane with no role is fine ("shortlist"
+# here): it is open, and nothing more.
+# One mistake (a role whose lane is not in order, one lane in two open roles, a
+# closed lane in an open role, a value of the wrong type) makes a read ignore
+# this whole table and use these defaults; `furrow lint` names the key.
+# The order a listing shows them in.
+order = ["active", "shortlist", "someday", "standing", "achieved", "dropped"]
+# Where a new epic goes.
+default = "someday"
+# The epics being worked.
+active = "active"
+# The permanent epics (an inbox, a parking lot). Optional: "" means the board
+# has no such lane.
+standing = "standing"
+# Where a finished epic goes. Always a closed lane, listed below or not.
+done = "achieved"
+# The closed lanes, as many as you like. default, active and standing are three
+# different lanes, and none of them is closed.
+closed = ["achieved", "dropped"]
+
 [next]
 # Lanes `furrow next` considers "ready to work" (besides the deps-done
 # check). Intake/planning lanes are excluded so next stays focused. Set to all
@@ -71,7 +94,7 @@ older_than_days = 30
 # 0 (the default) disables the nudge.
 # archive_done = 0
 # Lint codes to suppress on every run (a permanently-dead check that keeps firing).
-# An entry naming no real code only warns (clamp-don't-reject). Filtering drives the
+# An entry naming no real code only warns on read. Filtering drives the
 # exit code, so ignoring the last error makes lint exit 0. CLI twins: `--code` /
 # `--exclude-code` / `--severity error` (those reject an unknown code with exit 2).
 # ignore_codes = ["reconcile-gap", "epic-no-active"]

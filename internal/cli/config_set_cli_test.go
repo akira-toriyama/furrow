@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -210,5 +211,37 @@ func TestConfigSetRevisitWatchLanes(t *testing.T) {
 	}
 	if readBoardConfig(t) != before {
 		t.Error("a refused set must write nothing")
+	}
+}
+
+// `config set` knows the lint codes: one that names no check used to be written
+// at exit 0 and warned about by the next lint. The refusal is `lint --code`'s,
+// candidates included, and a real code is written as before.
+func TestConfigSetRefusesAnUnknownLintCode(t *testing.T) {
+	initStore(t)
+	before := readBoardConfig(t)
+	want, _ := runErr(t, "lint", "--code", "nosuch")
+	for _, kv := range [][2]string{
+		{"lint.severity.nosuch", "error"},
+		{"lint.ignore_codes", "nosuch"},
+		{"lint.ignore_codes", "reconcile-gap,nosuch"},
+	} {
+		fe, _ := runErr(t, "config", "set", kv[0], kv[1])
+		if fe == nil || fe.Code != core.CodeValidation || !reflect.DeepEqual(fe.Candidates, want.Candidates) || len(fe.Candidates) == 0 {
+			t.Errorf("config set %s %s must be exit 2 with the lint codes as candidates, got %+v", kv[0], kv[1], fe)
+			continue
+		}
+		if fe.Subject != "config" || !strings.HasPrefix(fe.Msg, kv[0]+": ") || !strings.HasSuffix(fe.Msg, want.Msg) {
+			t.Errorf("config set %s %s: subject %q, message %q; want the key, then %q", kv[0], kv[1], fe.Subject, fe.Msg, want.Msg)
+		}
+	}
+	if readBoardConfig(t) != before {
+		t.Error("a refused set must write nothing")
+	}
+	mustRun(t, "config", "set", "lint.severity.due-overdue", "error")
+	mustRun(t, "config", "set", "lint.ignore_codes", "reconcile-gap,epic-no-active")
+	mustRun(t, "config", "set", "lint.ignore_codes", "") // and back to none
+	if ps, _ := lintProblems(t); len(ps) != 0 {
+		t.Errorf("lint after legal sets: %+v", ps)
 	}
 }
