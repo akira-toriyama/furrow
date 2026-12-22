@@ -99,6 +99,7 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 	if err != nil {
 		return nil, nil, nil
 	}
+	lanes := a.EpicLanes()
 	holder := map[string]string{} // folded repo -> the active epic holding its slot
 	var leaving []string
 	for i := range epics {
@@ -106,7 +107,7 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 		switch {
 		case e.ID == exceptID:
 			leaving = e.Repos
-		case e.Active && e.IsOpen():
+		case e.IsActive(lanes):
 			for _, r := range e.Repos {
 				holder[strings.ToLower(r)] = e.ID
 			}
@@ -134,7 +135,7 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 	}
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == exceptID || !e.IsOpen() || e.Activated == nil || !anyRepoMatch(e.Repos, free) {
+		if e.ID == exceptID || !e.IsOpen(lanes) || e.Activated == nil || !anyRepoMatch(e.Repos, free) {
 			continue
 		}
 		at := *e.Activated

@@ -39,7 +39,7 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 // neither the -n cap nor the next-lane band silently hides its own size.
 type briefView struct {
 	Repo string `json:"repo"`
-	// active_epics is the open+active epic(s) next scopes to ([], never
+	// active_epics is the epic(s) in the active lane, which next scopes to ([], never
 	// null); epics_declared tells the two empty cases apart (false = the board
 	// has no epics and the scope discipline is off; true = empty means nothing
 	// active, so next is deliberately empty). Not `active`: that key is an
@@ -328,8 +328,12 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 		switch {
 		case len(b.Active) > 0:
 		case b.Successor != nil:
-			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, closed %s: `furrow epic activate %s`)\n",
-				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, calendarTime(a, b.SuccessorPlanned), b.Successor.ID)
+			closed := "closed"
+			if !b.SuccessorPlanned.IsZero() {
+				closed += " " + calendarTime(a, b.SuccessorPlanned)
+			}
+			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic activate %s`)\n",
+				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID)
 		default:
 			fmt.Fprintln(out, "epic: (none active — next has no focus until `furrow epic activate <id>`; pick with `furrow epic ls`)")
 		}

@@ -99,7 +99,7 @@ func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
-	if e.Active {
+	if e.IsActive(a.EpicLanes()) {
 		t.Error("the epic is active although its activation record was never written")
 	}
 	body, _ := a.Store.LoadBody(box)
@@ -111,7 +111,7 @@ func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 	}
 	e, _, _ = a.Store.LoadEpic(box)
 	body, _ = a.Store.LoadBody(box)
-	if !e.Active || strings.Count(body, "activated") != 1 {
-		t.Errorf("retry: active=%v records=%d", e.Active, strings.Count(body, "activated"))
+	if !e.IsActive(a.EpicLanes()) || strings.Count(body, "activated") != 1 {
+		t.Errorf("retry: active=%v records=%d", e.IsActive(a.EpicLanes()), strings.Count(body, "activated"))
 	}
 }

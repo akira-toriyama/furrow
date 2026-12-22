@@ -32,7 +32,6 @@ Epic
   id string
   title string
   goal string
-  active bool
   labels []string
   repos []string
   meta map[string]string
@@ -40,10 +39,10 @@ Epic
   updated time.Time
   closed *time.Time
   deps []string
-  standing bool
   anchor string (omitempty)
   successor string (omitempty)
   activated *time.Time (omitempty)
+  lane string
 
 ChecklistItem
   text string

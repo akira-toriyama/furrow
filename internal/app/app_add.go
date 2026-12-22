@@ -189,17 +189,18 @@ func (a *App) inheritableEpic() string {
 	if a.AutoFilter {
 		scope = a.DefaultRepo
 	}
-	// The epics alone decide (open, active, in scope — EpicList's own filter
-	// minus the member stats): going through EpicList read the task index a
+	// The epics alone decide (in the active lane, in scope — EpicList's own
+	// filter minus the member stats): going through EpicList read the task index a
 	// second time on every add.
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return ""
 	}
 	found := ""
+	lanes := a.EpicLanes()
 	for i := range epics {
 		e := &epics[i]
-		if !e.IsOpen() || !e.Active {
+		if !e.IsActive(lanes) {
 			continue
 		}
 		if scope != "" && !anyRepoMatch(e.Repos, []string{scope}) {

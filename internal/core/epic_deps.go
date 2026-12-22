@@ -78,12 +78,13 @@ func EpicRmDepsRemedy(epics []Epic, id, to string) string {
 //     mutation time (`epic set --add-dep` refuses the closing edge), so like dep-cycle
 //     this is the git-merge backstop; a cycle makes epic-dep-done unreachable
 //     for every epic in it — silent starvation, hence an error.
-//   - epic-dep-open    (warn)  an ACTIVE epic still waiting on an open epic.
+//   - epic-dep-open    (warn)  an epic in the active lane still waiting on an
+//     open epic (a dep in any closed lane is satisfied).
 //     Deliberately a warning, never a gate: `epic activate` already said this
 //     out loud and proceeded (the ordering is advice, and furrow never chooses
 //     — or refuses — which epic a human opens), so lint's job is only to keep
 //     the out-of-order state visible after the fact.
-func epicDepProblems(epics []Epic) []Problem {
+func epicDepProblems(epics []Epic, lanes EpicLanes) []Problem {
 	var out []Problem
 
 	byID := EpicsByID(epics)
@@ -104,12 +105,12 @@ func epicDepProblems(epics []Epic) []Problem {
 
 	for i := range epics {
 		e := &epics[i]
-		if !e.Active || !e.IsOpen() {
+		if !e.IsActive(lanes) {
 			continue
 		}
 		var open []string
 		for _, d := range e.Deps {
-			if dep, ok := byID[d]; ok && dep.IsOpen() {
+			if dep, ok := byID[d]; ok && dep.IsOpen(lanes) {
 				open = append(open, d)
 			}
 		}

@@ -17,7 +17,6 @@ func sampleEpic() *Epic {
 		ID:     "e-k3m9",
 		Title:  "旅行の準備",
 		Goal:   "旅行前の準備をして <b>パンフレット</b> を作る",
-		Active: true,
 		Labels: []string{"travel", "aug", "travel"}, // unsorted + duplicated
 		Repos:  []string{"akira-toriyama/furrow"},
 		Meta: map[string]string{
@@ -28,27 +27,15 @@ func sampleEpic() *Epic {
 		Updated:   created,
 		Closed:    nil,
 		Deps:      []string{"e-zz10", "e-aa01", "e-zz10"}, // unsorted + duplicated, like Labels
-		Standing:  true,
-		Anchor:    "2026-08-10", // the v11 anchor day
-		Successor: "e-nx01",     // the v12 declared successor
+		Anchor:    "2026-08-10",                           // the v11 anchor day
+		Successor: "e-nx01",                               // the v12 declared successor
+		Lane:      "active",                               // the v14 lane
 	}
 }
 
 func TestEpicPath(t *testing.T) {
 	if got := EpicPath("e-k3m9"); got != "epics/e-k3m9.json" {
 		t.Errorf("EpicPath = %q, want %q", got, "epics/e-k3m9.json")
-	}
-}
-
-func TestEpicIsOpen(t *testing.T) {
-	e := sampleEpic()
-	if !e.IsOpen() {
-		t.Error("a nil Closed must read as open")
-	}
-	now := time.Now()
-	e.Closed = &now
-	if e.IsOpen() {
-		t.Error("a set Closed must read as closed")
 	}
 }
 
@@ -126,7 +113,7 @@ func TestMarshalEpicDetails(t *testing.T) {
 		`"場所": "北海道"`,
 		`"created": "2026-07-28T01:02:03Z"`, // sub-second truncated
 		`"closed": null`,
-		`"active": true`,
+		`"lane": "active"`,
 	} {
 		if !bytes.Contains(b, []byte(want)) {
 			t.Errorf("marshalled epic missing %s:\n%s", want, b)
@@ -167,13 +154,13 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
   "id": "e-k3m9",
   "title": "旅行の準備",
   "goal": "",
-  "active": false,
   "labels": [],
   "repos": [],
   "meta": {},
   "created": "2026-07-28T00:00:00Z",
   "updated": "2026-07-28T00:00:00Z",
   "closed": null,
+  "lane": "someday",
   "budget": 1200,
   "owner_hint": "tommy"
 }

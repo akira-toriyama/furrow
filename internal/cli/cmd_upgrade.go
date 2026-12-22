@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/config"
@@ -39,6 +40,27 @@ func newUpgradeCmd() *cobra.Command {
 			"epic that was pinned like any other, so its tasks lead them only once it\n" +
 			"is the active epic. The preview and the result count the epics that held\n" +
 			"true, per store (--json `dropped`: {pinned}).\n\n" +
+			"An epic's `active` and `standing` go too, and the epic gets a `lane`. It\n" +
+			"is written by ROLE, from the board's [epic.lanes] — so a board that wants\n" +
+			"its own lane names sets them with `furrow config set` before upgrading\n" +
+			"(the upgrade never edits config.toml):\n" +
+			"  closed, with a task in the done lane  the `done` lane\n" +
+			"  closed, with none                     the first other lane of `order`\n" +
+			"                                        that is closed (the `done` lane\n" +
+			"                                        on a board with no other)\n" +
+			"  open and active                       the `active` lane\n" +
+			"  open and standing                     the `standing` lane (the\n" +
+			"                                        `default` lane on a board with\n" +
+			"                                        none)\n" +
+			"  open, neither                         the `default` lane\n" +
+			"A task counts where it lies, on the board or in the archive, and by the\n" +
+			"board's own [lanes].done. A missing key reads as false, `closed` stays as\n" +
+			"the record of when, and no epic lands in a lane without a role. The\n" +
+			"preview and the result count the epics per lane, per store (--json\n" +
+			"`epics_by_lane`: [{lane, count}]). On a board whose [epic.lanes] has a\n" +
+			"mistake, an upgrade with an epic to place is refused, preview and --yes\n" +
+			"alike (validation, exit 2, naming the keys involved): the lanes in force\n" +
+			"there are furrow's defaults, not the board's.\n\n" +
 			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
 			"raises it, so a flag day can never again happen as the side effect of a\n" +
 			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
@@ -141,10 +163,18 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.Dropped.Pinned > 0 {
 			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
 		}
+		if len(s.EpicsByLane) > 0 {
+			placed := make([]string, 0, len(s.EpicsByLane))
+			for _, l := range s.EpicsByLane {
+				placed = append(placed, fmt.Sprintf("%s %d", l.Lane, l.Count))
+			}
+			fmt.Fprintf(out, "  epic lanes: %s\n", strings.Join(placed, ", "))
+		}
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
-		fmt.Fprint(out, "any other.\n")
+		fmt.Fprint(out, "any other. An epic's `active` and `standing` go, and it gets a `lane` by the\n")
+		fmt.Fprint(out, "roles in this board's [epic.lanes] (the table is in `furrow upgrade --help`).\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")

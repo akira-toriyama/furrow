@@ -40,6 +40,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 	for _, it := range items {
 		views = append(views, toEpicView(it))
 	}
+	lanes := a.EpicLanes()
 	emitList(views, func() {
 		if len(views) == 0 {
 			fmt.Fprintln(out, "(no epics)")
@@ -47,14 +48,14 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 		}
 		for _, v := range views {
 			mark := " "
-			if v.Active {
+			if v.IsActive(lanes) {
 				mark = "▶"
 			}
 			line := fmt.Sprintf("%s %s  %d/%d  %s", mark, v.ID, v.Progress.Done, v.Progress.Total, v.Title)
-			if v.Standing {
+			if v.IsStanding(lanes) {
 				line += "  [standing]"
 			}
-			if !v.IsOpen() {
+			if !v.IsOpen(lanes) {
 				line += "  [closed]"
 			}
 			if v.Stuck {
@@ -90,7 +91,8 @@ type epicRevisitView struct {
 // entities), --ndjson one epic per line, the human form one `epic ls`-style row
 // per epic ending `← code: detail` so the row alone says why. Empty is the
 // healthy "no epic needs a look" state (exit 0), as for the task read.
-func emitRevisitEpics(items []app.EpicRevisitItem) error {
+func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
+	lanes := a.EpicLanes()
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
 		views = append(views, epicRevisitView{Epic: it.Epic, Signals: it.Reasons})
@@ -102,11 +104,11 @@ func emitRevisitEpics(items []app.EpicRevisitItem) error {
 		}
 		for _, v := range views {
 			mark := " "
-			if v.Active {
+			if v.IsActive(lanes) {
 				mark = "▶"
 			}
 			line := fmt.Sprintf("%s %s  %s", mark, v.ID, v.Title)
-			if v.Standing {
+			if v.IsStanding(lanes) {
 				line += "  [standing]"
 			}
 			fmt.Fprintf(out, "%s  ← %s\n", line, signalTrailer(v.Signals))
@@ -248,14 +250,15 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	if d.Epic.Goal != "" {
 		fmt.Fprintf(out, "goal:     %s\n", d.Epic.Goal)
 	}
+	lanes := a.EpicLanes()
 	state := "open"
-	if !d.Epic.IsOpen() {
+	if !d.Epic.IsOpen(lanes) {
 		state = "closed"
 	}
-	if d.Epic.Active {
+	if d.Epic.IsActive(lanes) {
 		state += ", active"
 	}
-	if d.Epic.Standing {
+	if d.Epic.IsStanding(lanes) {
 		state += ", standing"
 	}
 	fmt.Fprintf(out, "state:    %s\n", state)
@@ -453,9 +456,6 @@ func changedEpicFields(before, after *core.Epic) []string {
 	if before.Goal != after.Goal {
 		ch = append(ch, "goal")
 	}
-	if before.Active != after.Active {
-		ch = append(ch, "active")
-	}
 	if !strsEq(before.Labels, after.Labels) {
 		ch = append(ch, "labels")
 	}
@@ -468,9 +468,6 @@ func changedEpicFields(before, after *core.Epic) []string {
 	if !strsEq(before.Deps, after.Deps) {
 		ch = append(ch, "deps")
 	}
-	if before.Standing != after.Standing {
-		ch = append(ch, "standing")
-	}
 	if (before.Closed == nil) != (after.Closed == nil) {
 		ch = append(ch, "closed")
 	}
@@ -482,6 +479,9 @@ func changedEpicFields(before, after *core.Epic) []string {
 	}
 	if !timeEq(before.Activated, after.Activated) {
 		ch = append(ch, "activated")
+	}
+	if before.Lane != after.Lane {
+		ch = append(ch, "lane")
 	}
 	return ch
 }

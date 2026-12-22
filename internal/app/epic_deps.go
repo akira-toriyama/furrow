@@ -7,10 +7,10 @@ import (
 )
 
 // EpicRef is one epic dep edge resolved for legibility: id plus title and
-// state, the epic twin of TaskRef. State is "open" or "closed" — an epic has
-// no lane. A dangling edge (an id naming no epic — lint's epic-dep-missing)
-// resolves to the id with an empty Title and State, so a broken edge is still
-// reported rather than vanishing.
+// state, the epic twin of TaskRef. State is "open" or "closed", read off the
+// epic's lane by the board's roles. A dangling edge (an id naming no epic —
+// lint's epic-dep-missing) resolves to the id with an empty Title and State,
+// so a broken edge is still reported rather than vanishing.
 type EpicRef struct {
 	ID    string
 	Title string
@@ -36,12 +36,12 @@ func findEpic(epics []core.Epic, id string) *core.Epic {
 // epicRefOf renders e as an edge endpoint (id+title+state). e is nil for a
 // dangling id, which yields the id alone, so the edge is still reported
 // (faithful to the shard) and lint's epic-dep-missing is the place that flags it.
-func epicRefOf(id string, e *core.Epic) EpicRef {
+func epicRefOf(id string, e *core.Epic, lanes core.EpicLanes) EpicRef {
 	if e == nil {
 		return EpicRef{ID: id}
 	}
 	state := "open"
-	if !e.IsOpen() {
+	if !e.IsOpen(lanes) {
 		state = "closed"
 	}
 	return EpicRef{ID: e.ID, Title: e.Title, State: state}
@@ -58,12 +58,12 @@ type AnchorRef struct {
 // anchorRefFor resolves a task's Follows pointer against the loaded epic set —
 // epicRefFor's twin for the second pointer a task can carry. Nil when the id
 // names no epic, so the renderer falls back to the bare id.
-func anchorRefFor(epics []core.Epic, id string) *AnchorRef {
+func anchorRefFor(epics []core.Epic, id string, lanes core.EpicLanes) *AnchorRef {
 	e := findEpic(epics, id)
 	if e == nil {
 		return nil
 	}
-	return &AnchorRef{EpicRef: epicRefOf(id, e), Date: e.Anchor}
+	return &AnchorRef{EpicRef: epicRefOf(id, e, lanes), Date: e.Anchor}
 }
 
 // epicRefFor resolves a MEMBERSHIP id (a task's Epic) against the loaded epic
@@ -71,24 +71,24 @@ func anchorRefFor(epics []core.Epic, id string) *AnchorRef {
 // slice and needs exactly one lookup. A membership naming no epic yields
 // nil rather than a blank-titled ref: `show` falls back to printing the bare id,
 // and lint's epic-missing owns calling that a defect.
-func epicRefFor(epics []core.Epic, id string) *EpicRef {
+func epicRefFor(epics []core.Epic, id string, lanes core.EpicLanes) *EpicRef {
 	e := findEpic(epics, id)
 	if e == nil {
 		return nil
 	}
-	r := epicRefOf(id, e)
+	r := epicRefOf(id, e, lanes)
 	return &r
 }
 
 // openEpicDeps returns the deps of e that exist and are still OPEN — the
-// unsatisfied edges, sorted. What `epic activate` warns with, `epic ls`
-// surfaces as waits, and epic-dep-done requires to be empty. A dangling dep is
-// deliberately NOT listed (it is neither open nor closed — lint's
-// epic-dep-missing owns it).
-func openEpicDeps(e *core.Epic, epics []core.Epic) []string {
+// unsatisfied edges, sorted; a dep in any closed lane is satisfied. What `epic
+// activate` warns with, `epic ls` surfaces as waits, and epic-dep-done
+// requires to be empty. A dangling dep is deliberately NOT listed (it is
+// neither open nor closed — lint's epic-dep-missing owns it).
+func openEpicDeps(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) []string {
 	var out []string
 	for _, d := range e.Deps {
-		if dep := findEpic(epics, d); dep != nil && dep.IsOpen() {
+		if dep := findEpic(epics, d); dep != nil && dep.IsOpen(lanes) {
 			out = append(out, d)
 		}
 	}

@@ -289,7 +289,7 @@ func schemaVersions(t SchemaTriple) (board, binary int) {
 // boardVocab snapshots the resolved config's vocabulary. Every field is a copy,
 // so a caller can never mutate the live config through it.
 func (a *App) boardVocab() BoardVocab {
-	epics := a.epicLanes()
+	epics := a.EpicLanes()
 	return BoardVocab{
 		Lanes:                append([]string(nil), a.Cfg.Lanes...),
 		NextLanes:            append([]string(nil), a.Cfg.NextLanes...),
@@ -308,10 +308,6 @@ func (a *App) boardVocab() BoardVocab {
 		Timezone:             a.Cfg.DueTimezoneName,
 	}
 }
-
-// epicLanes is the board's epic lane roles as core's type: the seam where
-// config's struct, which cannot import core, becomes the one the rest reads.
-func (a *App) epicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes) }
 
 // inLaneOrder lists the lanes of a membership set in canonical (lane-order)
 // form, not the map's random iteration order, so the output is deterministic.

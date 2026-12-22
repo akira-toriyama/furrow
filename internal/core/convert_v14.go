@@ -29,26 +29,101 @@ func (t *Task) V13Keys() []string {
 	return consumedKeys(t.extras, probe.extras)
 }
 
+// EpicV14Step is what Epic.ConvertV14 did to one epic.
+type EpicV14Step struct {
+	// Changed reports that the epic differs from the shard it was read from, so
+	// it needs saving.
+	Changed bool
+	// Pinned reports that the epic held `pinned: true` — the one declaration
+	// this conversion loses, so `furrow upgrade` counts it.
+	Pinned bool
+	// Lane is the lane the conversion put the epic in, "" when it left the lane
+	// alone (the epic already had one).
+	Lane string
+}
+
 // ConvertV14 is the epic half of the v13 -> v14 conversion: it rewrites an
-// epic a v13 furrow wrote into the v14 shape, in place. changed reports whether
-// it changed anything (the epic needs saving), pinnedDropped that the epic was
-// pinned — the one thing this conversion loses, so `furrow upgrade` counts it.
-// On an epic already in the v14 shape it is a no-op.
+// epic a v13 furrow wrote into the v14 shape, in place. On an epic already in
+// the v14 shape it is a no-op.
 //
 //   - `pinned` goes, true or false: v14 has no epic whose tasks `next` hands
 //     out while another epic is active. A shard without the key was not pinned.
-func (e *Epic) ConvertV14() (changed, pinnedDropped bool) {
-	pinnedDropped, changed = e.extras.dropFlag("pinned")
-	return changed, pinnedDropped
+//   - `active` and `standing` go, and with the open/closed reading of `closed`
+//     they become the epic's Lane (v14LaneFor has the table). A shard without
+//     one of the keys said false: epics written before a key existed never
+//     gained it. `closed` itself stays, as the record of when.
+//
+// lanes is the board's [epic.lanes] — the conversion writes ROLES, so a board
+// that named its lanes before upgrading is converted into those names — and
+// hasDone whether at least one task in the board's done lane is filed under
+// this epic, counted over the archive too: it is all a v13 board says about
+// WHY a closed epic closed.
+//
+// An epic that already has a lane keeps it, whatever v13 keys ride beside it
+// (a merge can leave both): the lane is the statement a v14 furrow wrote, the
+// keys are what an older one left behind, and only they are dropped.
+func (e *Epic) ConvertV14(lanes EpicLanes, hasDone bool) EpicV14Step {
+	var step EpicV14Step
+	pinned, hadPinned := e.extras.dropFlag("pinned")
+	active, hadActive := e.extras.dropFlag("active")
+	standing, hadStanding := e.extras.dropFlag("standing")
+	step.Pinned = pinned
+	step.Changed = hadPinned || hadActive || hadStanding
+	if e.Lane == "" {
+		e.Lane = v14LaneFor(lanes, e.Closed != nil, active, standing, hasDone)
+		step.Lane = e.Lane
+		step.Changed = true
+	}
+	return step
+}
+
+// v14LaneFor is the lane a v13 epic's state becomes, by role:
+//
+//	closed, with a done task    the done lane
+//	closed, with none           the first closed lane of the order that is not
+//	                            the done lane; the done lane on a board with
+//	                            no other
+//	open and active             the active lane (standing or not: the epic is
+//	                            being worked, and the active lane is what
+//	                            keeps `next` handing out its tasks)
+//	open and standing           the standing lane; the default lane on a board
+//	                            that has none
+//	open, neither               the default lane
+//
+// A closed epic's flags are not read: v13 let a closed epic keep them, and
+// they said nothing once it had closed. Telling a finished epic from a dropped
+// one by its done tasks is a heuristic — v13 recorded no reason for a close.
+// Nothing lands in a lane without a role: which epic is "next" is a judgment
+// no v13 field holds.
+func v14LaneFor(lanes EpicLanes, closed, active, standing, hasDone bool) string {
+	switch {
+	case closed && hasDone:
+		return lanes.Done
+	case closed:
+		for _, l := range lanes.Order {
+			if lanes.Closed[l] && l != lanes.Done {
+				return l
+			}
+		}
+		return lanes.Done
+	case active:
+		return lanes.Active
+	case standing && lanes.Standing != "":
+		return lanes.Standing
+	}
+	return lanes.Default
 }
 
 // V13Keys is Task.V13Keys for an epic: the keys Epic.ConvertV14 would consume.
+// An epic with no lane and none of them is not named: it is a v14 epic in a
+// lane the board does not have, which is lint's to report, not a conversion
+// left undone.
 func (e *Epic) V13Keys() []string {
 	if len(e.extras) == 0 {
 		return nil
 	}
 	probe := Epic{extras: maps.Clone(e.extras)}
-	probe.ConvertV14()
+	probe.ConvertV14(EpicLanes{}, false)
 	return consumedKeys(e.extras, probe.extras)
 }
 

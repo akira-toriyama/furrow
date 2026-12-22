@@ -9,13 +9,12 @@ import (
 func depTestEpic(id string, deps ...string) Epic {
 	now := time.Date(2026, 7, 30, 1, 2, 3, 0, time.UTC)
 	return Epic{ID: id, Title: "epic " + id, Repos: []string{"o/r"},
-		Created: now, Updated: now, Deps: deps}
+		Created: now, Updated: now, Deps: deps, Lane: recLanes.Default}
 }
 
 func closedDepTestEpic(id string, deps ...string) Epic {
 	e := depTestEpic(id, deps...)
-	c := e.Created
-	e.Closed = &c
+	e.EnterLane(recLanes, recLanes.Done, e.Created)
 	return e
 }
 
@@ -51,7 +50,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("dangling dep is an error", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-gone")}
-		ps := EpicProblems(idx, epics, terminal, nil, false)
+		ps := EpicProblems(idx, epics, terminal, recLanes, nil, false)
 		if !hasProblem(ps, "epic-dep-missing", "e-a") {
 			t.Errorf("want epic-dep-missing for e-a, got %v", ps)
 		}
@@ -59,7 +58,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("a merged-in cycle is an error naming the knot", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-b"), depTestEpic("e-b", "e-a")}
-		ps := EpicProblems(idx, epics, terminal, nil, false)
+		ps := EpicProblems(idx, epics, terminal, recLanes, nil, false)
 		found := false
 		for _, p := range ps {
 			if p.Code == "epic-dep-cycle" {
@@ -76,9 +75,9 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("an active epic waiting on an open epic warns", func(t *testing.T) {
 		waiting := depTestEpic("e-a", "e-open", "e-done")
-		waiting.Active = true
+		waiting.Lane = recLanes.Active
 		epics := []Epic{waiting, depTestEpic("e-open"), closedDepTestEpic("e-done")}
-		ps := EpicProblems(idx, epics, terminal, nil, false)
+		ps := EpicProblems(idx, epics, terminal, recLanes, nil, false)
 		var warn *Problem
 		for i := range ps {
 			if ps[i].Code == "epic-dep-open" {
@@ -98,7 +97,7 @@ func TestEpicDepProblems(t *testing.T) {
 
 	t.Run("a parked epic waiting on an open epic says nothing", func(t *testing.T) {
 		epics := []Epic{depTestEpic("e-a", "e-open"), depTestEpic("e-open")}
-		for _, p := range EpicProblems(idx, epics, terminal, nil, false) {
+		for _, p := range EpicProblems(idx, epics, terminal, recLanes, nil, false) {
 			if p.Code == "epic-dep-open" {
 				t.Errorf("epic-dep-open must fire only for the ACTIVE epic: %+v", p)
 			}

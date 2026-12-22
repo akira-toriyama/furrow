@@ -80,8 +80,8 @@ func TestRevisitEpicSignals(t *testing.T) {
 	active := mustEpic(t, a, "the active epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mk("live member", AddOpts{Epic: active, Lane: "ready"})
 	mustActivate(t, a, active)
-	// A STANDING epic is read the same way: it is exempt from the finish-shaped
-	// signals, not from this one, which is the one freshness signal it has.
+	// A standing epic taken up for work is in the active lane, and is read the
+	// same way; one left in the standing lane is not.
 	standingActive := mustEpic(t, a, "a standing epic, active", EpicAddOpts{Repos: []string{"o/sa"}})
 	setStanding(t, a, standingActive)
 	mustActivate(t, a, standingActive)
@@ -100,7 +100,7 @@ func TestRevisitEpicSignals(t *testing.T) {
 		t.Errorf("a NON-active epic must never be epic-stale (parked is not forgotten); got %v", sum.EpicStale)
 	}
 	if !has(sum.EpicStale, standingActive) || has(sum.EpicStale, standingParked) {
-		t.Errorf("a standing epic is epic-stale when active and untouched, and only then; got %v", sum.EpicStale)
+		t.Errorf("a standing epic is epic-stale once it is in the active lane and untouched, and only then; got %v", sum.EpicStale)
 	}
 }
 

@@ -20,8 +20,8 @@ import (
 //   - epic-closed     (warn)  an open task under a closed epic
 //   - epic-other-repo (warn)  an open task under an open epic that shares no
 //     repo with it; several under one epic fold into one finding on the epic
-//   - epic-multi-active (error) two active epics naming the same repo
-//   - epic-no-active  (warn)  a repo with open work but no active epic
+//   - epic-multi-active (error) two epics in the active lane naming the same repo
+//   - epic-no-active  (warn)  a repo with open work but no epic in the active lane
 //   - epic-id-pattern / epic-duplicate-id (error) the id-shape backstops
 //   - epic-dep-missing / epic-dep-cycle (error), epic-dep-open (warn) — the
 //     epic dep graph rules (epic_deps.go)
@@ -31,9 +31,11 @@ import (
 //
 // terminal is the configured terminal-lane set: a done or parked task predating
 // the epic it would have belonged to is not a defect, so those are exempt from
-// epic-required. epicIDPattern may be nil (skip the shape check). requireEpic is
-// the board's [lint].epic_required switch.
-func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
+// epic-required. lanes is the board's epic lane roles: every rule that asks
+// whether an epic is open, active or standing reads them, never a lane's name.
+// epicIDPattern may be nil (skip the shape check). requireEpic is the board's
+// [lint].epic_required switch.
+func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes EpicLanes, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
 	var out []Problem
 
 	byID := make(map[string]*Epic, len(epics))
@@ -58,10 +60,10 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPatt
 	// to next's epic scope — which the scope's own rule (EpicScope.admits in
 	// internal/app) contradicts. Switched on, it still waits for the board's
 	// first epic: with none there is nothing to file a task under.
-	out = append(out, epicMembershipProblems(idx, byID, terminal, requireEpic && len(epics) > 0)...)
-	out = append(out, activeEpicProblems(idx, epics, terminal)...)
-	out = append(out, epicDepProblems(epics)...)
-	out = append(out, epicSuccessorProblems(epics)...)
+	out = append(out, epicMembershipProblems(idx, byID, terminal, lanes, requireEpic && len(epics) > 0)...)
+	out = append(out, activeEpicProblems(idx, epics, terminal, lanes)...)
+	out = append(out, epicDepProblems(epics, lanes)...)
+	out = append(out, epicSuccessorProblems(epics, lanes)...)
 
 	sortProblems(out)
 	return out
@@ -69,7 +71,7 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, epicIDPatt
 
 // epicMembershipProblems covers the task->epic edge: unfiled, dangling, and
 // filed-under-a-closed-epic.
-func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[string]bool, requireMembership bool) []Problem {
+func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[string]bool, lanes EpicLanes, requireMembership bool) []Problem {
 	var out []Problem
 	strangers := map[string][]Problem{} // epic id -> its epic-other-repo members, in index order
 	var strangerEpics []*Epic           // those epics, in first-seen order
@@ -93,7 +95,7 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			out = append(out, Problem{SevError, "epic-missing", t.ID, fmt.Sprintf("epic %q does not exist", t.Epic)})
 			continue
 		}
-		if !e.IsOpen() {
+		if !e.IsOpen(lanes) {
 			// Warn, not error: closing an epic ahead of its tail is untidy, not broken,
 			// and the data is intact. It clears when the task closes, moves to a
 			// terminal lane, is re-filed, or the epic is reopened.
@@ -140,7 +142,7 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 // the next run. A task in a terminal lane, with no epic, or under an epic
 // that is missing or closed has none (the last two are other findings). One
 // problem per task, never folded: a write names the tasks it just wrote.
-func EpicOtherRepoProblems(tasks []*Task, epics []Epic, terminal map[string]bool) []Problem {
+func EpicOtherRepoProblems(tasks []*Task, epics []Epic, terminal map[string]bool, lanes EpicLanes) []Problem {
 	byID := make(map[string]*Epic, len(epics))
 	for i := range epics {
 		byID[epics[i].ID] = &epics[i]
@@ -151,7 +153,7 @@ func EpicOtherRepoProblems(tasks []*Task, epics []Epic, terminal map[string]bool
 			continue
 		}
 		e, ok := byID[t.Epic]
-		if !ok || !e.IsOpen() {
+		if !ok || !e.IsOpen(lanes) {
 			continue
 		}
 		if msg := epicOtherRepoMsg(t, e); msg != "" {
@@ -201,14 +203,15 @@ func hasRepoFold(repos []string, repo string) bool {
 	return false
 }
 
-// activeEpicProblems covers the per-repo `active` invariant, in both directions.
+// activeEpicProblems covers the per-repo invariant of the active lane, in both
+// directions.
 //
 // The constraint is per REPO, not per board: reads are repo-scoped by default, so
 // forcing a deactivate/activate every time you change repo would cost more than it
 // buys. An epic naming several repos consumes a slot in EVERY one of them — a
 // cross-repo epic really is "the current core" on both sides, and the arithmetic
 // stays a count per repo rather than a special case.
-func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Problem {
+func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes EpicLanes) []Problem {
 	var out []Problem
 
 	// A repo name compares case-insensitively, as every match of one does
@@ -226,13 +229,13 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool) []Pr
 		return k
 	}
 
-	// fold(repo) -> the open+active epics naming it, each once: an epic listing
-	// one repo in two spellings holds one slot, not two.
+	// fold(repo) -> the epics in the active lane naming it, each once: an epic
+	// listing one repo in two spellings holds one slot, not two.
 	activeByRepo := map[string][]string{}
 	for i := range epics {
 		e := &epics[i]
-		if !e.Active || !e.IsOpen() {
-			continue // a closed epic holds no slot, however its flag was left
+		if !e.IsActive(lanes) {
+			continue
 		}
 		for _, r := range e.Repos {
 			k := fold(r)

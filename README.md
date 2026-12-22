@@ -420,10 +420,10 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `epic ls` | List epics (open only by default), active first | `--all`, `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo` |
 | `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
-| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day, successor, or its standing declaration | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
+| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day or successor, or move it to the standing lane | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
 | `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--note` |
-| `epic deactivate <epic>` | Clear the active flag without closing the epic (suggests where to return) | `--note` |
-| `epic done <epic>` | Close an epic (clears active; proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |
+| `epic deactivate <epic>` | Move an epic out of the active lane without closing it (suggests where to return) | `--note` |
+| `epic done <epic>` | Close an epic (it leaves the active lane; proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |
 | `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
 | `epic rm <epic>` | Delete an epic outright — withdraw an epic, never close one (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |

@@ -148,7 +148,7 @@ func (a *App) GetBatchArchived(ids []string, withBody bool) ([]ShowItem, []strin
 			epics, _ = a.Store.LoadEpics()
 			loaded = true
 		}
-		items[i].EpicRef = epicRefFor(epics, items[i].Task.Epic)
+		items[i].EpicRef = epicRefFor(epics, items[i].Task.Epic, a.EpicLanes())
 	}
 	if withBody {
 		a.fillHandedOnTo(items, &seriesPool{idx: idx, loadBody: arc.LoadBody, doneIDs: a.doneSet(idx)})

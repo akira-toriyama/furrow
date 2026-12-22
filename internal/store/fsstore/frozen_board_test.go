@@ -182,8 +182,8 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(epics) != 2 {
-		t.Fatalf("the frozen board must carry two epics (one with an unknown key, one with the v11 anchor), got %d", len(epics))
+	if len(epics) != 5 {
+		t.Fatalf("the frozen board must carry five epics (one per recommended role, the first with an unknown key and the second with the v11 anchor), got %d", len(epics))
 	}
 	var frzn1, frzn2 *core.Epic
 	for i := range epics {

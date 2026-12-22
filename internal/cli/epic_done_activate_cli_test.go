@@ -229,17 +229,17 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 		t.Errorf("the open-members note goes to stderr:\n%s", stderr)
 	}
 	var closed struct {
-		Active bool    `json:"active"`
+		Lane   string  `json:"lane"`
 		Closed *string `json:"closed"`
 	}
-	if err := json.Unmarshal(env["after"], &closed); err != nil || closed.Active || closed.Closed == nil {
+	if err := json.Unmarshal(env["after"], &closed); err != nil || closed.Lane != "achieved" || closed.Closed == nil {
 		t.Errorf("after is the closed epic: %s (%v)", env["after"], err)
 	}
 	var opened struct {
-		Before struct{ Active bool } `json:"before"`
+		Before struct{ Lane string } `json:"before"`
 		After  struct {
-			ID     string
-			Active bool
+			ID   string
+			Lane string
 		} `json:"after"`
 		Changed  []string `json:"changed"`
 		OpenDeps []string `json:"open_deps"`
@@ -247,11 +247,11 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	if err := json.Unmarshal(env["opened"], &opened); err != nil {
 		t.Fatalf("parse opened: %v\n%s", err, env["opened"])
 	}
-	if opened.Before.Active || !opened.After.Active || opened.After.ID != to {
-		t.Errorf("opened = %s, want %s going from inactive to active", env["opened"], to)
+	if opened.Before.Lane != "someday" || opened.After.Lane != "active" || opened.After.ID != to {
+		t.Errorf("opened = %s, want %s going from someday to active", env["opened"], to)
 	}
-	if strings.Join(opened.Changed, ",") != "active,activated" || strings.Join(opened.OpenDeps, ",") != other {
-		t.Errorf("opened changed=%v open_deps=%v, want [active activated] and [%s]", opened.Changed, opened.OpenDeps, other)
+	if strings.Join(opened.Changed, ",") != "activated,lane" || strings.Join(opened.OpenDeps, ",") != other {
+		t.Errorf("opened changed=%v open_deps=%v, want [activated lane] and [%s]", opened.Changed, opened.OpenDeps, other)
 	}
 	// `activated` is the opened epic's own field, an instant; the envelope
 	// key for the epic itself is `opened`, so the word names one thing.

@@ -2,6 +2,9 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,8 +24,9 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 	return m
 }
 
-// brief lists epics under `active_epics`, where `active` is an epic's own bool,
-// and what has come due under `due_now`, where `due` is a task's date.
+// brief lists epics under `active_epics`, not under the bare `active` that is a
+// lane's name, and what has come due under `due_now`, where `due` is a task's
+// date.
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "focus", "-r", "me/r1")
@@ -36,11 +40,11 @@ func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 		}
 	}
 	var epics []struct {
-		ID     string `json:"id"`
-		Active *bool  `json:"active"`
+		ID   string `json:"id"`
+		Lane string `json:"lane"`
 	}
-	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Active == nil || !*epics[0].Active {
-		t.Errorf("active_epics = %s (%v), want [%s] with its own active: true", brief["active_epics"], err, box)
+	if err := json.Unmarshal(brief["active_epics"], &epics); err != nil || len(epics) != 1 || epics[0].ID != box || epics[0].Lane != "active" {
+		t.Errorf("active_epics = %s (%v), want [%s] in the active lane", brief["active_epics"], err, box)
 	}
 	var due struct {
 		Overdue []struct {
@@ -94,6 +98,19 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	}
 	if human := mustRun(t, "brief"); !strings.Contains(human, to+` "to" was declared to follow `+from) {
 		t.Errorf("brief's line names the plan and its declarer:\n%s", human)
+	}
+	// A closed epic may carry no stamp (its lane was closed by the config
+	// afterwards, or by a merge): the line then says only that it closed.
+	shard := filepath.Join(os.Getenv("FURROW_DIR"), "epics", from+".json")
+	raw, err := os.ReadFile(shard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shard, regexp.MustCompile(`"closed": "[^"]*"`).ReplaceAll(raw, []byte(`"closed": null`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if human := mustRun(t, "brief"); !strings.Contains(human, "to follow "+from+", closed: `furrow epic activate "+to+"`") {
+		t.Errorf("brief on a closed declarer with no stamp:\n%s", human)
 	}
 
 	// Taken: the plan leaves brief the moment an epic is active again.

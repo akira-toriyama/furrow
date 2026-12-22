@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// Two epics `next` reads (both active, each in its own repo) of the same shape —
-// one open member, none actionable — differing in the standing declaration.
-// Every read that says "stuck" must agree with revisit about both: the plain
-// epic is stuck everywhere, the standing one nowhere.
+// Two epics of the same shape, one open member and none actionable: one in the
+// active lane, one in the standing lane. Every read that says "stuck" must agree
+// with revisit about both: the active epic is stuck everywhere, the standing
+// one nowhere.
 func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
 	plain := addEpic(t, "plain epic", "-r", "o/r")
@@ -19,7 +19,6 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	standing := addEpic(t, "standing epic", "-r", "o/s")
 	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing, "-r", "o/s")
 	mustRun(t, "epic", "set", standing, "--standing")
-	mustRun(t, "epic", "activate", standing)
 
 	type flagged struct {
 		ID    string `json:"id"`
@@ -99,8 +98,8 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	if len(brief.Revisit.EpicStuck) != 1 || brief.Revisit.EpicStuck[0] != plain {
 		t.Errorf("brief: revisit.epic-stuck = %v, want only %s", brief.Revisit.EpicStuck, plain)
 	}
-	if len(brief.Active) != 2 {
-		t.Fatalf("brief: want both active epics, got %+v", brief.Active)
+	if len(brief.Active) != 1 || brief.Active[0].ID != plain {
+		t.Fatalf("brief: want %s alone in active_epics, got %+v", plain, brief.Active)
 	}
 	for _, e := range brief.Active {
 		check("brief active_epics", e.ID, e.Stuck)
@@ -134,12 +133,12 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	}
 }
 
-// The exemption is about the flag, not about explaining an empty read: a
-// standing epic that is the active focus hands `next` nothing just the same, so
-// the note that says why still prints — without calling the epic stuck. The
-// command it names runs, and lists every member with its reason: a lane is one
-// as much as a dep, and a member can be in a repo the default scope hides.
-func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
+// A focus that hands `next` nothing is explained: the note calls the epic stuck,
+// and an epic that came to the active lane from the standing one is no
+// exception, since the exemption is the standing lane's. The command the note
+// names runs, and lists every member with its reason: a lane is one as much as
+// a dep, and a member can be in a repo the default scope hides.
+func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
 	hint := regexp.MustCompile("none are actionable; `furrow ([^`]+)`")
 	for _, standing := range []bool{false, true} {
 		initStore(t)
@@ -159,9 +158,6 @@ func TestCLINextExplainsAnEmptyStandingFocus(t *testing.T) {
 			t.Fatalf("standing=%v: next exit %d:\n%s", standing, code, stderr)
 		}
 		want := "note: focus " + box + ` "the focus" is stuck — it has open tasks but none are actionable`
-		if standing {
-			want = "note: focus " + box + ` "the focus" has open tasks but none are actionable`
-		}
 		if !strings.Contains(stderr, want) {
 			t.Errorf("standing=%v: next must say why the focus is empty; want %q in:\n%s", standing, want, stderr)
 		}

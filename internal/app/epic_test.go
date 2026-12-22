@@ -83,9 +83,10 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 	}
 }
 
-// `epic done` clears Active in the SAME write. Without that a closed epic keeps
-// its repos' slots forever and nothing can ever be opened after it — the board
-// wedges, and the only symptom is a confusing refusal on an unrelated command.
+// `epic done` takes the epic out of the active lane in the SAME write. Without
+// that a closed epic keeps its repos' slots forever and nothing can ever be
+// opened after it — the board wedges, and the only symptom is a confusing
+// refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	a := newApp()
 	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
@@ -96,10 +97,10 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Active {
-		t.Error("closing an epic must clear its active flag in the same write")
+	if after.IsActive(a.EpicLanes()) {
+		t.Error("closing an epic must take it out of the active lane in the same write")
 	}
-	if after.IsOpen() {
+	if after.IsOpen(a.EpicLanes()) {
 		t.Error("closing an epic must stamp closed")
 	}
 	if _, _, _, err := a.EpicActivate(next, ""); err != nil {
@@ -288,7 +289,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
-	if e.Active {
+	if e.IsActive(a.EpicLanes()) {
 		t.Error("a freshly created epic must not be active")
 	}
 }
@@ -407,7 +408,7 @@ func TestEpicReopen(t *testing.T) {
 	if before.Closed == nil || after.Closed != nil {
 		t.Errorf("reopen must clear closed: before=%v after=%v", before.Closed, after.Closed)
 	}
-	if after.Active {
+	if after.IsActive(a.EpicLanes()) {
 		t.Error("reopen must NOT re-activate — choosing again is the human's own activate")
 	}
 	// And the epic is activatable again (the message that used to dead-end).

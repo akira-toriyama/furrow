@@ -2,8 +2,8 @@ package app
 
 import "testing"
 
-// setStanding declares an epic standing via the same EpicSet path the CLI
-// drives.
+// setStanding moves an epic to the standing lane via the same EpicSet path
+// the CLI drives.
 func setStanding(t *testing.T, a *App, id string) {
 	t.Helper()
 	if _, _, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(true)}); err != nil {
@@ -11,7 +11,9 @@ func setStanding(t *testing.T, a *App, id string) {
 	}
 }
 
-// standing silences the lifecycle nags: all-done, dep-done, and stuck.
+// The standing lane silences the lifecycle nags: all-done, dep-done, and
+// stuck. (TestEpicSignalsByLane has every lane; this is the standing epic's
+// own story, start to end.)
 func TestStandingSilencesFinishNags(t *testing.T) {
 	a := newApp()
 	inbox := mustEpic(t, a, "standing inbox", EpicAddOpts{Repos: []string{"o/r"}})
@@ -44,21 +46,34 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 		t.Errorf("a standing epic has no turn to open: %v", sum.EpicDepDone)
 	}
 
-	// stuck is silenced too: deposits sitting non-actionable (an inbox full of
-	// untriaged backlog) is a standing epic's other healthy resting state. The
-	// epic is active here, since epic-stuck is said of no other.
-	mustActivate(t, a, inbox)
+	// stuck is said of an epic in the active lane only, so deposits sitting
+	// non-actionable in the standing lane (an inbox full of untriaged
+	// backlog) raise nothing.
 	blocked := mustAddReady(t, a, "waits forever", inbox)
 	gate := mustAdd(t, a, "the gate", AddOpts{Epic: inbox})
 	if _, err := a.AddDep(blocked, gate.ID); err != nil {
 		t.Fatal(err)
 	}
-	sum, err = a.RevisitSummary(QueryOpts{}, 0)
-	if err != nil {
-		t.Fatal(err)
+	stuck := func() []string {
+		t.Helper()
+		sum, err := a.RevisitSummary(QueryOpts{}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum.EpicStuck
 	}
-	if len(sum.EpicStuck) != 0 {
-		t.Errorf("a standing epic must not report stuck: %v", sum.EpicStuck)
+	if got := stuck(); len(got) != 0 {
+		t.Errorf("an epic in the standing lane must not report stuck: %v", got)
+	}
+	// The exemption is the lane's. Taken up for work the epic is in the
+	// active lane, where it is read like any other; moved back, it is quiet.
+	mustActivate(t, a, inbox)
+	if got := stuck(); len(got) != 1 || got[0] != inbox {
+		t.Errorf("a standing epic moved to the active lane is stuck like any other: got %v, want %s", got, inbox)
+	}
+	setStanding(t, a, inbox)
+	if got := stuck(); len(got) != 0 {
+		t.Errorf("back in the standing lane the epic must be quiet again: %v", got)
 	}
 }
 

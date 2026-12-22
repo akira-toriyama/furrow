@@ -23,7 +23,7 @@ func (a *App) EpicOtherRepoNotes(tasks []*core.Task) []string {
 		return nil
 	}
 	var notes []string
-	for _, p := range a.applyLintPolicy(core.EpicOtherRepoProblems(tasks, epics, a.Cfg.Terminal)) {
+	for _, p := range a.applyLintPolicy(core.EpicOtherRepoProblems(tasks, epics, a.Cfg.Terminal, a.EpicLanes())) {
 		notes = append(notes, fmt.Sprintf("%s: %s (lint: %s)", p.ID, p.Msg, p.Code))
 	}
 	return notes

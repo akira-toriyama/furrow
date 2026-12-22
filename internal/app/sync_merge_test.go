@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -402,6 +403,63 @@ func TestSyncConflictNamesTheDisagreeingFields(t *testing.T) {
 		}
 		if tk, _, err := board.Get(other.ID); err != nil || tk.Lane != "done" || tk.Value == nil || *tk.Value != 2 {
 			t.Errorf("%s: the mergeable shard must carry A's close AND B's value: %+v %v", name, tk, err)
+		}
+	}
+}
+
+// One epic moved to different lanes on two machines stops the sync on that
+// epic's `lane`, with the local board as it was: which of the two decisions
+// stands is not furrow's to pick. Settling it on this side lets the sync
+// through.
+func TestSyncEpicMovedToTwoLanesIsAConflict(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
+	mustSync := func(dir string) {
+		t.Helper()
+		if _, err := openBoard(t, dir).Sync(context.Background(), SyncOpts{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	box := mustEpic(t, boardAt(t, cloneA, t1.Add(-time.Hour)), "shared", EpicAddOpts{Repos: []string{"o/r"}})
+	mustSync(cloneA)
+	mustSync(cloneB)
+
+	mustActivate(t, boardAt(t, cloneA, t1), box)
+	mustSync(cloneA)
+	mustEpicDone(t, boardAt(t, cloneB, t1.Add(time.Second)), box)
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("sync = %+v, %v; want sync-conflict", p, err)
+	}
+	if !p.Conflict || p.Pulled || p.Pushed || len(p.MergedShards) != 0 {
+		t.Errorf("progress = %+v; want a conflict with nothing pulled, pushed or merged", p)
+	}
+	details, _ := fe.Details.(map[string]any)
+	fields, _ := details["fields"].(map[string][]string)
+	if want := map[string][]string{DirName + "/" + core.EpicPath(box): {"lane"}}; !reflect.DeepEqual(fields, want) {
+		t.Errorf("details.fields = %v, want %v", fields, want)
+	}
+	if status := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "status", "--porcelain")); status != "" {
+		t.Errorf("the board must be clean after the abort:\n%s", status)
+	}
+	b := openBoard(t, cloneB)
+	if got, want := epicLane(t, b, box), b.EpicLanes().Done; got != want {
+		t.Errorf("after the refused sync the epic is in %q here, want its own %q", got, want)
+	}
+
+	if _, _, err := b.EpicReopen(box); err != nil {
+		t.Fatal(err)
+	}
+	mustActivate(t, b, box)
+	mustSync(cloneB)
+	mustSync(cloneA)
+	for name, dir := range map[string]string{"A": cloneA, "B": cloneB} {
+		a := openBoard(t, dir)
+		if e := mustLoadEpic(t, a, box); e.Lane != a.EpicLanes().Active || e.Closed != nil {
+			t.Errorf("%s: lane %q, closed %v; want the lane both sides now agree on", name, e.Lane, e.Closed)
 		}
 	}
 }

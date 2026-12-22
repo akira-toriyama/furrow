@@ -123,8 +123,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 	})
 
 	t.Run("a closed active epic frees the scope", func(t *testing.T) {
-		// EpicDone clears Active in the same write; the scope must see that, not
-		// the stale flag.
+		// EpicDone moves the epic to the done lane, and the scope reads the lane.
 		a, eA, _, _, _, _ := setup(t)
 		if _, _, err := a.EpicDone(eA, ""); err != nil {
 			t.Fatal(err)

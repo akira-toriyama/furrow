@@ -55,9 +55,9 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 		Progress struct {
 			Total int `json:"total"`
 		} `json:"progress"`
-		Tasks  []map[string]any `json:"tasks"`
-		Body   string           `json:"body"`
-		Status string           `json:"lane"` // an epic has no lane
+		Tasks []map[string]any `json:"tasks"`
+		Body  string           `json:"body"`
+		Lane  string           `json:"lane"` // the epic's own, one of [epic.lanes]
 	}
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse show --json: %v\n%s", err, out)
@@ -65,8 +65,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	if box.ID != epic || box.Goal != "curry is served" || box.Progress.Total != 1 || len(box.Tasks) != 1 {
 		t.Errorf("not the epic view: %+v\n%s", box, out)
 	}
-	if box.Status != "" {
-		t.Errorf("an epic has no lane, got lane %q", box.Status)
+	if box.Lane != "someday" {
+		t.Errorf("lane = %q, want the lane new epics enter, not its member's", box.Lane)
 	}
 
 	// --no-body OMITS the key, exactly as it does for a task — an empty string

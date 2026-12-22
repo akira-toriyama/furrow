@@ -333,7 +333,7 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 		return data
 	}
 	activated := func(at time.Time) func(*Epic) {
-		return func(e *Epic) { e.Active, e.Activated, e.Updated = true, &at, at }
+		return func(e *Epic) { e.Lane, e.Activated, e.Updated = "active", &at, at }
 	}
 	for name, c := range map[string]struct {
 		base, ours, theirs []byte
@@ -354,8 +354,71 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !e.Active || e.Activated == nil || !e.Activated.Equal(c.want) || e.Title != c.title || !e.Updated.Equal(t2) {
+		if e.Lane != "active" || e.Activated == nil || !e.Activated.Equal(c.want) || e.Title != c.title || !e.Updated.Equal(t2) {
 			t.Errorf("%s: merged = %s; want active, activated %s, title %q, updated %s", name, merged, c.want, c.title, t2)
+		}
+	}
+}
+
+// An epic's lane is a decision, like a task's: moved to two different lanes, it
+// is a conflict on `lane` and on nothing else — the stamps the two moves carry
+// are clocks, or one side's alone. The same move typed twice merges, and one
+// side's move lands beside the other's edit.
+func TestMergeShardEpicLane(t *testing.T) {
+	l := recLanes
+	t0 := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
+	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
+	epic := func(lane string, muts ...func(*Epic)) []byte {
+		t.Helper()
+		e := &Epic{ID: "e-lane", Title: "epic", Repos: []string{"me/r"}, Created: t0, Updated: t0}
+		e.EnterLane(l, lane, t0)
+		for _, mut := range muts {
+			mut(e)
+		}
+		data, err := MarshalEpic(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	move := func(lane string, at time.Time) func(*Epic) {
+		return func(e *Epic) { e.EnterLane(l, lane, at); e.Updated = at }
+	}
+	retitle := func(e *Epic) { e.Title, e.Updated = "renamed", t2 }
+	for name, c := range map[string]struct {
+		from         string
+		ours, theirs func(*Epic)
+		lane         string // "" is a conflict on lane alone
+		closed       *time.Time
+	}{
+		"activated here, closed there":       {l.Default, move(l.Active, t1), move(l.Done, t2), "", nil},
+		"to two open lanes":                  {l.Default, move(l.Active, t1), move(l.Standing, t2), "", nil},
+		"to two closed lanes":                {l.Active, move(l.Done, t1), move("dropped", t2), "", nil},
+		"reopened here, dropped there":       {l.Done, move(l.Default, t1), move("dropped", t2), "", nil},
+		"closed twice into one lane":         {l.Active, move(l.Done, t2), move(l.Done, t1), l.Done, &t1},
+		"closed here, retitled there":        {l.Active, move(l.Done, t1), retitle, l.Done, &t1},
+		"retitled here, made standing there": {l.Default, retitle, move(l.Standing, t1), l.Standing, nil},
+	} {
+		merged, conflicts, err := MergeShard(ShardEpic, epic(c.from), epic(c.from, c.ours), epic(c.from, c.theirs))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.lane == "" {
+			if !slices.Equal(conflicts, []string{"lane"}) {
+				t.Errorf("%s: conflicts = %v, want [lane]", name, conflicts)
+			}
+			continue
+		}
+		if len(conflicts) > 0 {
+			t.Errorf("%s: conflicts = %v, want a clean merge", name, conflicts)
+			continue
+		}
+		e, err := UnmarshalEpic(merged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Lane != c.lane || (e.Closed == nil) != (c.closed == nil) || (c.closed != nil && !e.Closed.Equal(*c.closed)) {
+			t.Errorf("%s: merged = %s; want lane %q, closed %v", name, merged, c.lane, c.closed)
 		}
 	}
 }
