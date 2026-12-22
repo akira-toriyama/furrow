@@ -167,14 +167,21 @@ func resolveEpicLanes(r rawEpicLanes, mistyped []string) (lanes EpicLanes, warn,
 			}
 		}
 	}
+	closedBy := map[string][]string{} // lane -> the keys that close it
+	for l := range closed {
+		closedBy[l] = []string{epicLanesClosedKey}
+	}
 	if !unread(epicLanesDoneKey) {
 		closed[done.lane] = true
+		closedBy[done.lane] = append(closedBy[done.lane], epicLanesDoneKey)
 	}
 
-	// The open roles are different lanes, and none of them is closed.
+	// The open roles are different lanes, and none of them is closed. The key
+	// that closes the lane is at fault too: `done = "active"` alone is a mistake,
+	// in a file that does not have epic.lanes.active.
 	for i, ro := range open {
-		if closed[ro.lane] {
-			fail(fmt.Sprintf("%s is a closed lane (in %s, or the %s lane)", ro.subject(), epicLanesClosedKey, epicLanesDoneKey), ro.key)
+		if by := closedBy[ro.lane]; len(by) > 0 {
+			fail(fmt.Sprintf("%s is a closed lane (named by %s)", ro.subject(), strings.Join(by, " and ")), append([]string{ro.key}, by...)...)
 		}
 		for _, other := range open[i+1:] {
 			if ro.lane == other.lane {
