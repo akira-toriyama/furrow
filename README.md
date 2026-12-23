@@ -320,9 +320,9 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 `furrow sync` commits the board, rebases on the remote and pushes. Run it before you read a shared board and after you write to it, from any directory that uses the board.
 
 - It acts on the git repo that holds the board. It commits only `.furrow/`, but it pushes the whole branch: your own unpushed commits there go with it.
-- **Exit 0 is not yet "published".** With `--json`, read `complete`: true means that all of your board changes are on the remote. Without it, the summary line ends in a count such as `pending_bodies=N` when something was left behind, and a line with no count is complete. `pushed=true` says only that the push ran, even with nothing to send.
+- **Exit 0 is not yet "published".** With `--json`, read `complete`: true means that all of your board changes are on the remote. Without it, the summary line ends in a count such as `pending_bodies=N` when something was left behind, and a line with no count is complete. `pushed=true` says only that the remote has the branch's commits, and a change that `sync` left uncommitted is in none of them.
 - Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`.
-- A clone that only reads runs `furrow sync --pull-only`.
+- A clone that only reads runs the same `furrow sync`. With nothing to send it runs no push, so the clone needs no key that may push. `--pull-only` is for a checkout whose own writes are not to go out yet.
 
 The rest, with every failure and its way out, is in `furrow sync --help`.
 
