@@ -175,6 +175,27 @@ func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 	}
 }
 
+// An epic already in the lane enters nothing, so no rule is judged: of two
+// epics that hold one repo's slot (a merge can leave that), each stays where it
+// is with exit 0 and no write.
+func TestEpicMoveToItsOwnLaneIsNotJudged(t *testing.T) {
+	a := newApp()
+	ea := mustEpic(t, a, "epic a", EpicAddOpts{Repos: []string{"o/a"}})
+	eb := mustEpic(t, a, "epic b", EpicAddOpts{Repos: []string{"o/b"}})
+	mustActivate(t, a, ea)
+	mustActivate(t, a, eb)
+	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{AddRepos: []string{"o/a"}}); err != nil {
+		t.Fatal(err)
+	}
+	before := epicBoardBytes(t, a)
+	if _, err := a.EpicMove([]string{ea, eb}, a.EpicLanes().Active, EpicMoveOpts{}); err != nil {
+		t.Errorf("a move to the lane they are in = %v, want exit 0", err)
+	}
+	if got := epicBoardBytes(t, a); got != before {
+		t.Errorf("it wrote the board:\n%s\nwant\n%s", got, before)
+	}
+}
+
 // --activate goes with one epic and a lane that is not the active one, and
 // takes a closed epic as the move itself does.
 func TestEpicMoveActivate(t *testing.T) {

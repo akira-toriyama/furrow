@@ -97,7 +97,7 @@ func newEpicMoveCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			envs := epicMoveEnvelopes(a, res)
+			envs := epicMoveEnvelopes(a, res, false)
 			switch {
 			case flagNDJSON:
 				for _, e := range envs {
@@ -191,9 +191,9 @@ func newEpicDoneCmd() *cobra.Command {
 			"not span: for the repos it spans, the next epic was named, and a plan gets\n" +
 			"no successor line, whatever its state, when the epic that line would name\n" +
 			"spans none of the rest.\n\n" +
-			"JSON: --json is one {before,after,changed} object, with `previous`,\n" +
-			"`successor_resolved` and `open_members` when this command closed the epic\n" +
-			"(it closes nothing when the epic was closed before).",
+			"JSON: --json is one {before,after,changed} object that always has\n" +
+			"`previous`, `successor_resolved` and `open_members`, computed as the board\n" +
+			"stands now, also when the epic was closed before.",
 		Example: "  furrow epic done e-k3m9p\n" +
 			"  furrow epic done e-k3m9p --note \"user: k3m9p is finished\"\n" +
 			"  furrow epic done e-k3m9p --activate e-a1b2c --note \"user: k3m9p is finished; a1b2c next\"",
@@ -211,7 +211,7 @@ func newEpicDoneCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if env := epicMoveEnvelopes(a, res); jsonMode() {
+			if env := epicMoveEnvelopes(a, res, true); jsonMode() {
 				emitObject(env[0])
 			}
 			return nil
@@ -245,8 +245,10 @@ func epicMoveOpts(cmd *cobra.Command, next, note string) (app.EpicMoveOpts, erro
 // computed AFTER every write, so they can never affect the move.
 //
 // A key is on an envelope when its event happened, and null then means
-// "computed, no answer".
-func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult) []any {
+// "computed, no answer". done is `epic done`, whose object always has the three
+// keys of a close: run again after a write failed half-way, it closes nothing
+// and still answers what the failed run could not.
+func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 	printNotes(a)
 	lanes := a.EpicLanes()
 	envs := make([]any, 0, len(res.Moved))
@@ -254,15 +256,17 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult) []any {
 		keys := map[string]any{}
 		openDepsKey(m, keys)
 		var succ *app.ResolvedSuccessor
-		if m.Closed(lanes) {
+		if m.Closed(lanes) || done {
 			members := a.EpicOpenMembers(m.After.ID)
-			for _, line := range openMembersNotes(m.After.ID, members) {
-				stderrNote(line)
+			if m.Closed(lanes) {
+				for _, line := range openMembersNotes(m.After.ID, members) {
+					stderrNote(line)
+				}
 			}
 			succ = a.SuccessorSuggest(m.After.ID)
 			keys["successor_resolved"], keys["open_members"] = succ, members
 		}
-		if m.Closed(lanes) || m.LeftActive(lanes) {
+		if m.Closed(lanes) || m.LeftActive(lanes) || done {
 			prev, _ := a.PreviousActiveSuggest(m.After.ID)
 			keys["previous"] = prev
 		}
@@ -299,11 +303,12 @@ func openDepsKey(m app.EpicMoved, keys map[string]any) {
 		m.After.ID, strings.Join(m.OpenDeps, ", "), m.After.ID)
 }
 
-// printEpicNext prints what may open after m: the successor's lines (succ, nil
-// unless m closed and declared one), then the previous line for the freed slots
-// the proposal leaves uncovered. An epic opened by the same command answered
-// for the repos it spans — the human named it — so both speak only for the
-// rest, and the JSON keeps the plan's answer for a consumer that wants it.
+// printEpicNext prints what may open after m, when m left the active lane or
+// closed: the successor's lines (succ, nil without a declared one), then the
+// previous line for the freed slots the proposal leaves uncovered. An epic
+// opened by the same command answered for the repos it spans — the human named
+// it — so both speak only for the rest, and the JSON keeps the plan's answer
+// for a consumer that wants it.
 func printEpicNext(a *app.App, m app.EpicMoved, opened *app.EpicMoved, succ *app.ResolvedSuccessor) {
 	lanes := a.EpicLanes()
 	id, repos, left := m.After.ID, m.Before.Repos, m.LeftActive(lanes)
@@ -465,7 +470,7 @@ func newRetiredEpicCmd(name string, lane func(core.EpicLanes) string) *cobra.Com
 			return &core.Error{
 				Code: core.CodeValidation, Kind: core.KindUnknownSubcommand,
 				Msg:        fmt.Sprintf("`epic %s` was removed: `%s` does it now, and takes --note", name, call),
-				Candidates: []string{call},
+				Candidates: []string{"move"},
 			}
 		},
 	}

@@ -142,6 +142,53 @@ func TestEpicMoveEnvelopes(t *testing.T) {
 	}
 }
 
+// `epic done --json` always carries what may open next and what is left open:
+// on an epic that was closed before it answers as the close did, and only the
+// stderr note, which tells of a close, is gone.
+func TestEpicDoneOnAClosedEpicStillAnswers(t *testing.T) {
+	initStore(t)
+	older := addEpic(t, "older", "-r", "me/r1")
+	plan := addEpic(t, "plan", "-r", "me/r1")
+	epic := addEpic(t, "epic", "-r", "me/r1")
+	member := addTask(t, "member", "-e", epic)
+	mustRun(t, "epic", "set", epic, "--successor", plan)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday", "--activate", epic)
+
+	answers := func(want string) (keys [3]string, stderr string) {
+		t.Helper()
+		stdout, stderr, code := runSplit(t, "--json", "epic", "done", epic)
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil || code != 0 {
+			t.Fatalf("%s: exit %d (%v):\n%s", want, code, err, stdout)
+		}
+		for i, c := range []struct{ key, id string }{{"previous", older}, {"successor_resolved", plan}, {"open_members", member}} {
+			if keys[i] = string(env[c.key]); !strings.Contains(keys[i], c.id) {
+				t.Errorf("%s: %s = %q, want it to name %s", want, c.key, keys[i], c.id)
+			}
+		}
+		return keys, stderr
+	}
+	first, stderr := answers("the close")
+	if !strings.Contains(stderr, "1 open member(s)") {
+		t.Errorf("the close must disclose the open member:\n%s", stderr)
+	}
+	for _, from := range []string{"achieved", "dropped"} {
+		mustRun(t, "epic", "move", epic, from)
+		if again, stderr := answers("again, from " + from); again != first || strings.Contains(stderr, "open member") {
+			t.Errorf("from %s: %v, want the close's %v and no note:\n%s", from, again, first, stderr)
+		}
+	}
+
+	// To a human, only a close and a move out of the active lane say what may
+	// open next.
+	for _, args := range [][]string{{"epic", "done", epic}, {"epic", "move", epic, "shortlist"}, {"epic", "move", epic, "active"}} {
+		if out := mustRun(t, args...); out != epic+"  epic\n" {
+			t.Errorf("%v printed more than the epic:\n%s", args, out)
+		}
+	}
+}
+
 // Every command furrow suggests names the board's own lanes, on a board that
 // renamed them all.
 func TestEpicSuggestionsNameTheBoardsLanes(t *testing.T) {
@@ -235,7 +282,7 @@ func TestRemovedEpicVerbsNameTheMove(t *testing.T) {
 			for _, tail := range [][]string{{epic}, {epic, "--note", "user: go"}, {epic, "--json"}, {"an epic"}} {
 				fe, _ := runErr(t, append([]string{"epic", verb}, tail...)...)
 				if fe == nil || exitOf(fe) != 2 || fe.Kind != core.KindUnknownSubcommand ||
-					!strings.Contains(fe.Msg, "`"+call+"`") || !slices.Equal(fe.Candidates, []string{call}) {
+					!strings.Contains(fe.Msg, "`"+call+"`") || !slices.Equal(fe.Candidates, []string{"move"}) {
 					t.Errorf("epic %s %v = %+v, want exit 2 naming `%s`", verb, tail, fe, call)
 				}
 			}
