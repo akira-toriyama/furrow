@@ -6,16 +6,15 @@ import (
 	"time"
 )
 
-// The due stamp — "look at this on that day" — and the two findings it raises.
+// The due stamp — "this is to be finished by then" — and the findings it raises.
 //
-// A due date is a promise about WHEN, and the board had nowhere to keep one: the
-// date lived in a body paragraph and the reminder lived in a human's head. Two
-// things follow from what the date is FOR, and they shape everything here:
+// Two things follow from what a deadline is, and they shape everything here:
 //
-//   - It is a reminder, not a deadline table. The signal has to fire where a
-//     session already looks (brief) and be checked board-wide (lint), never only
-//     inside the active epic's focus — the operational tasks that carry dates are
-//     exactly the ones parked outside it.
+//   - It passes whether or not anybody is working the task. So the signal has to
+//     fire where a session already looks (brief) and be checked board-wide (lint),
+//     never only inside the active epic's focus — the operational tasks that carry
+//     dates are exactly the ones parked outside it. The day to look at a task
+//     again, or to begin it, is another date: its start (start.go).
 //   - It is an INSTANT, not a day. "after 10:30" was the case that asked for the
 //     field. A date-only input is bound to the END of its day by the write path
 //     (app.parseDueAt), so a task promised for the 4th is not overdue at 00:01 on
@@ -64,25 +63,44 @@ func DueStateOf(t *Task, now time.Time, loc *time.Location) string {
 	return DueLater
 }
 
+// DueRaised is the due warning t gets at now: DueOverdue, DueToday, or DueNone
+// for a date still to come, no date, and a lane in skipLanes (DueProblems' set).
+// The ONE answer to "does its deadline warn?": lint and brief's band report by
+// it, and a start that has passed is reported only where it says no
+// (StartPassed).
+func DueRaised(t *Task, now time.Time, loc *time.Location, skipLanes map[string]bool) string {
+	if skipLanes[t.Lane] {
+		return DueNone
+	}
+	if state := DueStateOf(t, now, loc); state == DueOverdue || state == DueToday {
+		return state
+	}
+	return DueNone
+}
+
 // formatDue renders a due stamp in loc, the same way `furrow show` prints a
 // timestamp. Empty for a task with no date, so a caller can append it
 // unconditionally.
 func formatDue(t *Task, loc *time.Location) string {
-	if t.Due == nil {
+	return formatDate(t.Due, loc)
+}
+
+// formatDate is one date as every finding here prints it, "" for none.
+func formatDate(d *time.Time, loc *time.Location) string {
+	if d == nil {
 		return ""
 	}
 	if loc == nil {
 		loc = time.UTC
 	}
-	return t.Due.In(loc).Format(TimeLayout)
+	return d.In(loc).Format(TimeLayout)
 }
 
 // DueProblems reports the tasks whose promised day has arrived (`due-today`)
 // or passed (`due-overdue`), both warns. It is deliberately board-wide — no
 // epic scope, no `next` lane filter — because the work that carries a date is
 // usually parked outside the focus: the case this exists for was a task in
-// `waiting`, in an epic nobody had activated, whose only remaining step was to look
-// at something the next morning.
+// `waiting`, in an epic nobody had activated, where `next` never looks.
 //
 // Overdue ships as a warn: it is the one finding that turns up with no write —
 // a promised instant passes — so as an error (its level until v11) it made
@@ -97,22 +115,18 @@ func formatDue(t *Task, loc *time.Location) string {
 // skipLanes are the lanes where a date raises nothing: the done lane (the promise
 // is settled) plus the configured parked lanes ([due].ignore_lanes, "icebox" by
 // default). Terminal lanes as a class are deliberately NOT skipped — a board may
-// mark `waiting` terminal, and a waiting task is the archetype of one that still
-// needs the reminder.
+// mark `waiting` terminal, and a waiting task's deadline still runs.
 //
 // terminal is the caller's lane vocabulary (as in ReadyBlockedProblems) and only
-// shapes the REMEDY: a task parked in a terminal lane is not being worked, so its
-// date is a reminder to chase whoever it waits on, and "do it" is the one remedy
-// that is wrong there. The same overdue state in an open lane offers the work
-// itself. Closing is named in both — a finished wait is closed from where it sits.
+// shapes the REMEDY: a task parked in a terminal lane is not being worked, so what
+// is late there is whatever it waits for, and "do it" is the one remedy that is
+// wrong. The same overdue state in an open lane offers the work itself. Closing is
+// named in both — a finished wait is closed from where it sits.
 func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, terminal map[string]bool) []Problem {
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Due == nil || skipLanes[t.Lane] {
-			continue
-		}
-		switch DueStateOf(t, now, loc) {
+		switch DueRaised(t, now, loc, skipLanes) {
 		case DueOverdue:
 			drop := "drop it (`--clear-due`)"
 			if t.Repeat != "" {
@@ -123,7 +137,7 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 				formatDue(t, loc), t.ID, t.ID, drop)
 			if terminal[t.Lane] {
 				msg = fmt.Sprintf(
-					"due %s has passed while the task is parked in %q, where the date is a reminder rather than work to do — chase or escalate, close it (`furrow done %s`), or push the date (`furrow set %s --due +1d`) / %s",
+					"due %s has passed with the task still parked in %q, so what it waits for is late — chase or escalate, close it (`furrow done %s`), or push the date (`furrow set %s --due +1d`) / %s",
 					formatDue(t, loc), t.Lane, t.ID, t.ID, drop)
 			}
 			out = append(out, Problem{SevWarn, "due-overdue", t.ID, msg})
@@ -148,7 +162,7 @@ func DueProblems(idx *Index, now time.Time, loc *time.Location, skipLanes, termi
 // akira-toriyama/furrow-usage-example carried one such edge (t-fejrz → t-ehf4f)
 // until a rebuild found it by hand; this is the check that would have said so.
 func DueInversionProblems(idx *Index, loc *time.Location, skipLanes map[string]bool) []Problem {
-	byID := idx.tasksByID()
+	byID := idx.TasksByID()
 	var out []Problem
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]

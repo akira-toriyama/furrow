@@ -138,7 +138,7 @@ func TestStartHoldsATaskOutOfNextUntilItComes(t *testing.T) {
 	if _, n, err := a.NextAndHeld(QueryOpts{Lanes: []string{"backlog"}}); err != nil || n != 1 {
 		t.Errorf("--lanes backlog holds back %d (%v), want the 1 dated task there", n, err)
 	}
-	if lanes, err := a.NextOutsideLanes(QueryOpts{}); err != nil || len(lanes) != 0 {
+	if lanes, _, err := a.NextOutsideLanes(QueryOpts{}); err != nil || len(lanes) != 0 {
 		t.Errorf("NextOutsideLanes = %v (%v): moving %s would not put it in next, so it must not be counted", lanes, err, early.ID)
 	}
 	clk.t = time.Date(2026, 12, 29, 14, 59, 59, 0, time.UTC)

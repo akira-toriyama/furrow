@@ -144,27 +144,27 @@ launchd pattern as Recipe 2 — its `FURROW_DIR` export, a weekly
 `furrow note <id> "still waiting"` advances `updated` — so the next digest
 shows only what nobody looked at.
 
-## Recipe 5 — a due-date digest
+## Recipe 5 — a date digest
 
-A task can carry a **due** stamp (`furrow add --due` / `furrow set --due`), but
-nothing fires when it comes. `furrow brief` LEADS with it and
-`furrow lint` finds it (`due-overdue` and `due-today`, both warnings — the
-codes: `furrow vocab lint-codes`). **Both are board-wide**: `lint` has
-no repo filter, and brief's band drops every AUTOMATIC narrowing (`furrow brief
---help`), so a digest built on either sees the whole promise whichever repo you
-are sitting in; only an explicit `-r`/`-l` narrows the band. Scheduling turns
+A task can carry a deadline (`--due`) and a day to begin (`--start`), but
+nothing fires when either comes. `furrow brief` LEADS with them and
+`furrow lint` finds them (`due-overdue`, `due-today` and `start-passed`, all
+warnings; a task gets one of them, the due's first). **Both are board-wide**:
+`lint` has no repo filter, and brief's bands drop every AUTOMATIC narrowing
+(`furrow brief --help`), so a digest built on either sees every date whichever
+repo you are in; only an explicit `-r`/`-l` narrows the bands. Scheduling turns
 those pull-reads into a push, with the same launchd pattern as Recipe 2:
 
 ```sh
 export FURROW_DIR="/Users/you/src/github.com/you/projects/.furrow"
 set -o pipefail   # or the pipe swallows lint's exit code (see below)
 
-# what has come due, as a digest (empty output = nothing due)
-/opt/homebrew/bin/furrow lint --code due-overdue --code due-today --json |
+# what has come, as a digest (empty output = nothing)
+/opt/homebrew/bin/furrow lint --code due-overdue,due-today,start-passed --json |
   jq -r '.[] | "\(.severity)\t\(.id)\t\(.message)"'
 ```
 
-Note the exit code: both codes are warnings, so `lint` exits 0 and the job only
+Note the exit code: all three are warnings, so `lint` exits 0 and the job only
 prints. A board that wants the job to FAIL while anything is overdue sets
 `[lint.severity]` `due-overdue = "error"`: `lint` then exits 1 every day until
 the promise is kept or pushed (`furrow set <id> --due +1d`). A POSIX pipeline

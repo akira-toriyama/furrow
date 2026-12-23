@@ -32,9 +32,10 @@ type epicView struct {
 	// derived, so it sits beside the stored deps set rather than replacing it.
 	// omitempty: an epic with no waits keeps the pre-v7 row shape.
 	OpenDeps []string `json:"open_deps,omitempty"`
-	// Waiting is the epic's "parked until" state — every non-terminal member
-	// done, a parked member's due still ahead — as `{until, task}`; omitted
-	// otherwise. The human rows print it as `⏳ waiting until <due> (<task>)`.
+	// Waiting is what the epic waits for (app.EpicWait): the earliest date
+	// ahead, with nothing left that can move before it, as `{until, task}`;
+	// omitted otherwise. The human rows print it as
+	// `⏳ waiting until <date> (<task>)`.
 	Waiting *app.EpicWait `json:"waiting,omitempty"`
 }
 
@@ -302,7 +303,7 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 		}
 	}
 	if d.Waiting != nil {
-		fmt.Fprintf(out, "          %s — open work done, a parked member's due still ahead\n", waitingUntil(a, d.Waiting))
+		fmt.Fprintf(out, "          %s — nothing left in it can start before that date\n", waitingUntil(a, d.Waiting))
 	}
 	if len(d.Epic.Labels) > 0 {
 		fmt.Fprintf(out, "labels:   %s\n", strings.Join(d.Epic.Labels, ", "))

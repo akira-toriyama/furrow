@@ -232,14 +232,17 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	}
 	ps = append(ps, core.ReadyBlockedProblems(idx, nextLanes, a.Cfg.Terminal, doneIDs)...)
 
-	// Due dates (due-overdue and due-today, both warns). Board-wide on purpose:
-	// no epic scope and no `next` lane filter, because the work that carries a
-	// date is usually parked outside the focus — the case this exists for sat in
-	// `waiting`, under an epic nobody had activated, where `next` could never have
-	// surfaced it. `brief` leads with the same set (App.Due), and both go through
-	// core.DueStateOf, so the session-start read and the checker cannot disagree
-	// about the day boundary or the skipped lanes.
+	// Dates that have arrived (due-overdue, due-today and start-passed, all
+	// warns). Board-wide on purpose: no epic scope and no `next` lane filter,
+	// because the work that carries a date is usually parked outside the focus —
+	// the case this exists for sat in `waiting`, under an epic nobody had
+	// activated, where `next` could never have surfaced it. `brief` leads with
+	// the same set (App.Due), and both go through core.DueRaised and
+	// core.StartPassed, so the session-start read and the checker cannot disagree
+	// about the day boundary, the skipped lanes, or which date a task with both is
+	// reported for.
 	ps = append(ps, core.DueProblems(idx, a.Clock.Now(), a.loc(), a.dueSkipLanes(), a.Cfg.Terminal)...)
+	ps = append(ps, core.StartProblems(idx, a.Clock.Now(), a.loc(), a.startLanes(), doneIDs)...)
 
 	// due-inversion (warn): a dated task waiting on a dep promised for a later
 	// instant — its date is broken on paper before any work is late. The same

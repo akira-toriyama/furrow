@@ -1053,7 +1053,9 @@ func bareDateMoved(x time.Time, edge recur.Edge, was, now *time.Location) bool {
 // series stands where it was, and binding it again would re-anchor it and
 // start a COUNT over for nothing. That holds off the series' own days too (a
 // date the operator had moved there), which the note then says; a rebind there
-// would turn a timed series into a bare-date one. The anchor: the rule bound
+// would turn a timed series into a bare-date one. Either way a task that carries
+// a start beside that due gets both dates in the command (startBesideDue). The
+// anchor: the rule bound
 // again from the day the DATE stood on — the occurrence the operator is looking
 // at, not the anchor's day, which on a series that has advanced is long
 // settled — judged by offerRebind in the NEW calendar, the one the printed
@@ -1112,10 +1114,17 @@ func (a *App) calendarChangeNote(t *core.Task, c calendarChange) string {
 	}
 	dateDay := day(*date)
 	at, err := field.parse(dateDay, a.Clock.Now(), c.now)
+	dates := field.arg(dateDay)
+	if err == nil && field.edge == recur.DayEnds && t.Start != nil {
+		var start string
+		if start, err = a.startBesideDue(*t.Start, at, c); err == nil {
+			dates = start + " " + dates
+		}
+	}
 	if anchorMoved {
 		offer := rebindOffer{refused: err}
 		if err == nil {
-			offer = offerRebind(t, at, field.edge, field.arg(dateDay), c.now)
+			offer = offerRebind(t, at, field.edge, dates, c.now)
 		}
 		switch {
 		case offer.offLattice:
@@ -1129,13 +1138,37 @@ func (a *App) calendarChangeNote(t *core.Task, c calendarChange) string {
 	if err != nil {
 		return note + fmt.Sprintf("; no re-date to %s is offered: %v", dateDay, err)
 	}
-	command := fmt.Sprintf("furrow set %s %s", t.ID, field.arg(dateDay))
+	command := fmt.Sprintf("furrow set %s %s", t.ID, dates)
 	// reDatedNote's test for a date that stands on its series: the anchor, or a
 	// date the rule hands out.
 	if lands, err := recur.Lands(t.Repeat, anchor, field.edge, at, c.now); at.Equal(anchor) || (err == nil && lands) {
 		return note + fmt.Sprintf("; to put the %s back on its day: `%s`", field.name, command)
 	}
 	return note + fmt.Sprintf("; `%s` puts the %s back on that day, which is not one the series lands on, as before", command, field.name)
+}
+
+// startBesideDue is the `--start` a printed command carries when it puts a due
+// back on its day and the task has a start too: the start as the old calendar
+// showed it. The due alone can land before the stored start in the new calendar,
+// a pair no write may leave (startAfterDueErr), so the command was an exit 2. at
+// is where the due lands; a start that would still be after it is an error.
+func (a *App) startBesideDue(start, at time.Time, c calendarChange) (string, error) {
+	local := start.In(c.was)
+	spelling := local.Format("2006-01-02T15:04")
+	switch {
+	case startField.edge.Bare(start, c.was):
+		spelling = local.Format(dueDateLayout)
+	case local.Second() != 0:
+		spelling = local.Format("2006-01-02T15:04:05")
+	}
+	moved, err := startField.parse(spelling, a.Clock.Now(), c.now)
+	if err != nil {
+		return "", err
+	}
+	if moved.After(at) {
+		return "", fmt.Errorf("its start, %s, would be after that day", spelling)
+	}
+	return startField.arg(spelling), nil
 }
 
 // skipNote words the skip by the PERIOD that lacks the day, because the remedy

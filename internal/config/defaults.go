@@ -122,8 +122,9 @@ type Config struct {
 	DueIgnoreLanes map[string]bool
 
 	// StartIgnoreLanes are the [start].ignore_lanes: lanes where a start date
-	// still ahead does not keep a task out of `next` (the done lane is skipped on
-	// top of these, structurally). Empty = the date counts in every lane but done.
+	// neither keeps a task out of `next` while it is ahead nor raises start-passed
+	// once it has come (the done lane is skipped on top of these, structurally).
+	// Empty = the date counts in every lane but done.
 	StartIgnoreLanes map[string]bool
 
 	// DueTimezone is the [due].timezone: the calendar a wall-clock `--due` or
