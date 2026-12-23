@@ -83,6 +83,42 @@ func TestUpgradeListsTheReposNoTaskNames(t *testing.T) {
 	}
 }
 
+// The open epics come first also on a board whose lane order starts with its
+// closed lanes, and an epic in a lane the board does not name is open: after
+// the lanes it has, before the closed ones.
+func TestUpgradeListsTheOpenEpicsLosingReposFirst(t *testing.T) {
+	const repos = `"repos":["o/gone"]`
+	a := reposBoard(t, map[string]string{
+		"e-0001": `"active":false,"closed":"2026-07-16T08:36:29Z",` + repos,
+		"e-0002": `"lane":"nowhere","closed":null,` + repos,
+		"e-0003": `"active":false,"closed":null,` + repos,
+		"e-0004": `"active":true,"closed":null,` + repos,
+	}, nil)
+	writeStoreFile(t, a.Dir, "config.toml", `[epic.lanes]
+order = ["dropped", "achieved", "active", "someday"]
+default = "someday"
+active = "active"
+standing = ""
+done = "achieved"
+closed = ["achieved", "dropped"]
+`)
+	a, err := openAt(a.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.Upgrade(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range rep.Stores[0].Dropped.ReposLost {
+		got = append(got, e.ID+" "+e.Lane)
+	}
+	if want := []string{"e-0004 active", "e-0003 someday", "e-0002 nowhere", "e-0001 dropped"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("repos_lost = %v, want %v", got, want)
+	}
+}
+
 // A v13 board counted an active epic in the repos it declared, v14 in the
 // repos of its unfinished tasks. The upgrade reports each repo that comes out
 // over the limit, once, with every epic using it, and goes through: a repo two

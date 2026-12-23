@@ -430,9 +430,8 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // moving both.
 //
 // Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` and `repos`
-// dropped;
-// `active`, `standing` and the open/closed reading of `closed` turned into the
-// epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
+// dropped; `active`, `standing` and the open/closed reading of `closed` turned
+// into the epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
 // goes in core.Task.ConvertV14.
 func convertV14(idx *core.Index) {
 	for i := range idx.Tasks {
@@ -494,14 +493,17 @@ func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDo
 		}
 	}
 	out.all = epics
-	// By lane, in the board's order, so the epics still open come first: a
-	// repo a closed epic loses is history, one an open epic loses is work.
-	rank := map[string]int{}
-	for i, l := range lanes.Order {
-		rank[l] = i
+	// The epics still open first, wherever the board's order puts its closed
+	// lanes: a repo a closed epic loses is history, one an open epic loses is
+	// work. Then by lane, as every listing of epics goes.
+	place := func(e UpgradeLostRepos) int {
+		if lanes.IsClosed(e.Lane) {
+			return len(lanes.Order) + 1 + lanes.Rank(e.Lane)
+		}
+		return lanes.Rank(e.Lane)
 	}
-	slices.SortStableFunc(out.dropped.ReposLost, func(a, b UpgradeLostRepos) int {
-		return cmp.Or(cmp.Compare(rank[a.Lane], rank[b.Lane]), cmp.Compare(a.ID, b.ID))
+	slices.SortFunc(out.dropped.ReposLost, func(a, b UpgradeLostRepos) int {
+		return cmp.Or(cmp.Compare(place(a), place(b)), cmp.Compare(a.ID, b.ID))
 	})
 	return out, nil
 }

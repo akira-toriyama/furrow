@@ -23,7 +23,7 @@ func newEpicCmd() *cobra.Command {
 			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
 			"cheapest task on the whole board every time.\n\n" +
 			"An epic's repos are written nowhere: every read computes them from its\n" +
-			"tasks, and --json carries both sets on every epic ([] when empty).\n" +
+			"tasks, and its --json carries both sets on each epic ([] when empty).\n" +
 			"  repos         the repos the epic is USING: those of its tasks outside\n" +
 			"                the done lane and outside [epic].ignore_task_lanes (the\n" +
 			"                shelved and the dropped). The one-active-per-repo rule\n" +

@@ -21,10 +21,8 @@ type epicView struct {
 	core.Epic
 	// Repos and MemberRepos are the epic's repos, computed from its member
 	// tasks (core.EpicRepos): the repos it is using, and every repo it belongs
-	// to. Always present ([] when none). `repos` takes the place of the
-	// embedded shard's key of that name — encoding/json keeps the shallower of
-	// two — which is a list nothing reads any more. Every view of an epic
-	// below carries the same two fields for the same reason.
+	// to. Always present ([] when none). The shard holds neither, so every
+	// view of an epic below carries the same two fields.
 	Repos       []string     `json:"repos"`
 	MemberRepos []string     `json:"member_repos"`
 	Progress    app.Progress `json:"progress"`

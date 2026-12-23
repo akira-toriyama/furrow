@@ -188,7 +188,9 @@ func TestEpicLsCountsTheEpicsWithNoRepoItHides(t *testing.T) {
 			t.Errorf("%v = %q, stderr %q; want the two epics with no repo hidden and counted, and none of another repo", args, so, se)
 		}
 	}
-	other := addEpicIn(t, "other epic", "me/other")
+	// An epic belongs to the repos of its finished tasks too.
+	other := addEpic(t, "other epic")
+	mustRun(t, "done", addTask(t, "finished", "-e", other, "-r", "me/other"))
 	if _, se := mustSplit(t, "epic", "ls"); !strings.Contains(se, "note: 1 epic(s) outside me/demo hidden") || !strings.Contains(se, "note: 2 "+noRepo) {
 		t.Errorf("each kind is counted once: %q", se)
 	}
