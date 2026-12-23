@@ -37,9 +37,9 @@ type Progress struct {
 // TreeGroup is one epic with its member tasks — the unit `ls --tree` prints.
 type TreeGroup struct {
 	// Epic is the epic. Nil for the synthetic trailing group that collects tasks
-	// belonging to no epic: they are a lint error, not a fiction to hide, and a
-	// tree that dropped them would show fewer tasks than the same flags without
-	// --tree.
+	// belonging to no epic, or to one that does not exist: they are a lint error,
+	// not a fiction to hide, and a tree that dropped them would show fewer tasks
+	// than the same flags without --tree.
 	Epic *core.Epic
 	// Active is whether the epic is in the board's active lane, hoisted so a
 	// renderer does not have to nil-check the pointer, or hold the board's
@@ -117,8 +117,11 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// whatever order the query produced (canonical lane->priority->id, or --sort's).
 	members := map[string][]core.Task{}
 	var unfiled []core.Task
+	known := core.EpicsByID(epics)
 	for _, t := range tasks {
-		if t.Epic == "" {
+		// An epic that does not exist (lint's epic-missing) has no group to hold
+		// the task, so it is drawn with the unfiled ones rather than dropped.
+		if known[t.Epic] == nil {
 			unfiled = append(unfiled, t)
 			continue
 		}

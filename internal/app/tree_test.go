@@ -3,6 +3,8 @@ package app
 import (
 	"slices"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // groupIDs names the groups a Tree call produced, in order, using "(none)" for
@@ -79,10 +81,24 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 // An unfiled task is drawn in a trailing "(none)" group, never dropped. A tree
 // that showed fewer tasks than the same flags without --tree would be worse than
 // one with an extra group, and unfiled tasks are a lint error the reader has to
-// be able to SEE in order to fix.
+// be able to SEE in order to fix. So is a task whose epic does not exist, which
+// a hand edit or a merge can leave: `ls` lists it, and no other group can.
 func TestTreeKeepsUnfiledTasks(t *testing.T) {
 	a := newApp()
 	mustAdd(t, a, "orphan", AddOpts{})
+	mustAdd(t, a, "stray", AddOpts{})
+	idx, err := a.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Tasks[slices.IndexFunc(idx.Tasks, func(t core.Task) bool { return t.Title == "stray" })].Epic = "e-gone"
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := a.List(QueryOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	groups, err := a.Tree(QueryOpts{})
 	if err != nil {
@@ -91,8 +107,8 @@ func TestTreeKeepsUnfiledTasks(t *testing.T) {
 	if len(groups) != 1 || groups[0].Epic != nil {
 		t.Fatalf("want a single unfiled group, got %v", idsOf(groups))
 	}
-	if titles := taskTitles(groups[0]); len(titles) != 1 || titles[0] != "orphan" {
-		t.Errorf("unfiled group = %v, want [orphan]", titles)
+	if titles := taskTitles(groups[0]); len(listed) != 2 || !slices.Equal(titles, []string{"orphan", "stray"}) {
+		t.Errorf("unfiled group = %v, want [orphan stray], the %d tasks ls lists", titles, len(listed))
 	}
 	if groups[0].Progress != nil {
 		t.Error("the unfiled group must carry no progress — 'not in an epic' is not progress toward anything")
