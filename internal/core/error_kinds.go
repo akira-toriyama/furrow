@@ -39,7 +39,7 @@ const (
 	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
 	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several epics; candidates carries them
 	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no epic
-	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command
+	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command — retryable only when a hook kept refusing sync's push while the board changed under it
 	KindGitMissing            = "git-missing"             // git itself is not on PATH
 	KindLintErrors            = "lint-errors"             // `furrow lint` ran and found errors; stdout lists them (exit 1)
 	KindNoGitRepo             = "no-git-repo"             // the board dir is not inside a git repository
@@ -61,7 +61,7 @@ const (
 	KindSyncLockStale         = "sync-lock-stale"         // a git lock/fetch race outlived the retry budget; remove the stale .git/*.lock
 	KindSyncNoUpstream        = "sync-no-upstream"        // the branch tracks no upstream: nothing to pull from or push to
 	KindSyncOpInProgress      = "sync-op-in-progress"     // a non-rebase git operation (your own merge, say) blocks sync
-	KindSyncPushRejected      = "sync-push-rejected"      // a co-writer kept winning the push race — retryable
+	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable
 	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it

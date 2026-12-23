@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -435,7 +436,9 @@ func TestSyncBodyRetryAfterALostPushNamesTheSameBodies(t *testing.T) {
 	gittest.RunGit(t, git, origin, "config", "core.hooksPath", hooks)
 
 	opts := SyncOpts{Bodies: []string{e.ID, x.ID}}
-	p, err := openBoard(t, cloneA).Sync(context.Background(), opts)
+	a = openBoard(t, cloneA)
+	a.sleep = func(time.Duration) {} // ride out the push retries instantly
+	p, err := a.Sync(context.Background(), opts)
 	if fe := core.AsError(err); fe == nil || !fe.Retryable || !p.Committed || p.Pushed {
 		t.Fatalf("first sync = %+v (progress %+v); want a retryable failure after the commit", err, p)
 	}

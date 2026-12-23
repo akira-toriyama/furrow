@@ -26,8 +26,8 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// ErrNonFastForward marks a push rejected because the remote moved ahead —
-// the one push failure `furrow sync` retries (pull --rebase, push again).
+// ErrNonFastForward marks a push rejected because the remote moved ahead:
+// `furrow sync` pulls and pushes again.
 var ErrNonFastForward = errors.New("push rejected: non-fast-forward")
 
 // ErrTransientRace marks a git step that lost a concurrent writer's lock or
@@ -677,6 +677,24 @@ func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream 
 	return ahead, behind, true, nil
 }
 
+// UnpushedCommits identifies the commits of rev that branch's upstream
+// tracking ref lacks, by what a rebase keeps of a commit (author, author date,
+// message) and not by the sha it replaces: two calls name one commit alike even
+// when a co-writer rebased the branch between them. The date is in whole
+// seconds, so two commits a script made in one second under one message share a
+// name; sync's own carry the writing process in their trailer.
+func (r *Repo) UnpushedCommits(ctx context.Context, branch, rev string) ([]string, error) {
+	span := branch + "@{u}.." + rev
+	out, stderr, err := runGit(ctx, r.git, r.top, "log", "-z", "--format=%an%n%ae%n%at%n%B", span, "--")
+	if err != nil {
+		return nil, gitFailed("git log %s: %s", span, firstLine(stderr))
+	}
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
+}
+
 // isNoUpstream classifies the rev-parse/rev-list stderr for "@{u} names
 // nothing here": an un-tracked branch ("no upstream configured", or "no
 // tracking information" from older gits), a detached HEAD ("HEAD does not
@@ -776,8 +794,8 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 }
 
 // Push runs `git push`. A rejection because the remote moved ahead is returned
-// as ErrNonFastForward (wrapped) so the caller can retry pull→push exactly
-// once; everything else is an internal error whose one-line message carries
+// as ErrNonFastForward (wrapped) so the caller can pull and push again;
+// everything else is an internal error whose one-line message carries
 // git's first error-ish stderr line and whose Details carry the FULL stderr.
 // The details half exists for the pre-push hook: on a board whose only gate is
 // client-side, the hook's block reason (which lint code fired, the
