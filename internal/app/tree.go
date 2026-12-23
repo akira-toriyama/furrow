@@ -214,8 +214,7 @@ func blockedDeps(t *core.Task, doneIDs map[string]bool) []string {
 // epicStats is one epic's member roll-up. Every epic's stats come out of ONE
 // pass over the full index (epicMemberStats); the four consumers — progress,
 // stuck, waiting, and the revisit signals — used to walk the whole index once
-// per epic each, O(epics × tasks), and epicWaiting allocated the due-skip lane
-// set on every call.
+// per epic each, O(epics × tasks).
 type epicStats struct {
 	Total      int // every member outside the dropped lanes
 	Done       int // members in the done lane
@@ -226,15 +225,16 @@ type epicStats struct {
 	// dropped (all done) from one that never had any (nothing to say): both have
 	// a Total of 0.
 	Dropped int
-	// laneHeld is the open members whose every dep is done, whose start date is
-	// not ahead and whose lane is not a next lane: moving the lane is all it
-	// takes to make one actionable.
+	// laneHeld is the open members whose every dep is done, whose start date
+	// holds them back neither here nor in the queue lane, and whose lane is not a
+	// next lane: moving the lane is all it takes to make one actionable.
 	// Ids, in canonical order.
 	laneHeld []string
-	// wait is the earliest future due among members parked in a due-tracked
-	// terminal lane, before the "no open work" rule is applied; waiting()
-	// applies it.
-	wait *EpicWait
+	// dateHeld is how many of the open members wait for a date (dateWaits.of),
+	// and wait is the earliest one ahead, of theirs and of the parked members',
+	// before the "every open member waits" rule is applied; waiting() applies it.
+	dateHeld int
+	wait     *EpicWait
 }
 
 // progress is the done/total roll-up `ls --tree`, `epic ls` and `epic show`
@@ -271,8 +271,8 @@ func parkedBox(e *core.Epic, lanes core.EpicLanes) bool {
 //     members with none actionable (deposits awaiting triage, an `upstream`
 //     epic whose members all wait) is its resting state. One moved to the
 //     active lane to be worked is read like any other active epic.
-//   - a WAITING epic: what remains is parked with a due still ahead, and the
-//     date's own surfaces take over once it arrives.
+//   - a WAITING epic (EpicWait): nothing left in it can move before a date that
+//     is still ahead, and the date's own surfaces take over once it arrives.
 //
 // The ONE definition: revisit's epic-stuck and every `stuck` a read prints
 // (epic ls / epic show / ls --tree / brief, text and JSON) come from here, so
@@ -290,38 +290,104 @@ func (s epicStats) stuck(e *core.Epic, lanes core.EpicLanes) bool {
 // all sit in a terminal lane.
 func (s epicStats) noneActionable() bool { return s.Open > 0 && s.Actionable == 0 }
 
-// waiting is the EpicWait for an epic; nil when the epic has open (non-terminal)
-// work — then it is not merely waiting — or no future-due parked member.
+// waiting is the EpicWait for an epic; nil when an open member waits for no date
+// — then the epic is not merely waiting — or no date is ahead.
 func (s epicStats) waiting() *EpicWait {
-	if s.Open > 0 {
+	if s.dateHeld < s.Open {
 		return nil
 	}
 	return s.wait
 }
 
-// EpicWait is the "parked until" state of an epic: every non-terminal member is
-// done and at least one member sits in a due-tracked parked lane (a terminal
-// lane outside the done lane, the dropped lanes and [due].ignore_lanes —
-// `waiting` on the shipped config) with a due still ahead. It names the EARLIEST
-// such due and the member carrying it, so a row can say what the epic waits for
-// without a second read.
+// EpicWait is the "nothing here before that day" state of an epic. Every
+// unfinished member is parked (a terminal lane outside the done lane and the
+// dropped ones), or held by its start date, or waits, through its deps, on a
+// task that is one of the two; and at least one of those tasks carries a date
+// still ahead. It names the EARLIEST such date and the task carrying it, so a
+// row can say what the epic waits for without a second read. That task is
+// outside the epic when a member waits on another epic's.
 //
-// The lane test is dueSkipLanes, not the lane's name: furrow never binds a lane
-// name to a meaning, and the board's own due policy already says which parked
-// lanes carry a date that counts. A parked member with NO due (or an arrived
-// one) never makes an epic wait — nobody could say what it waits for, which is
-// exactly the epic that is stuck when next reads it.
+// The deps count because of how an epic is put off to a day: its first task gets
+// the start and the rest wait on that task, none of them with a date of its own.
+//
+// Whether a date counts is the board's own policy (startSkipLanes, dueSkipLanes),
+// not a lane's name: furrow never binds a lane name to a meaning. A parked task
+// with NO date ahead never makes an epic wait — nobody could say what it waits
+// for, which is exactly the epic that is stuck when next reads it.
 type EpicWait struct {
 	Until time.Time `json:"until"`
 	Task  string    `json:"task"`
 }
 
+// earlier is the sooner of two waits, either of them nil. A same-instant tie
+// breaks by task id, so the carrier an epic names is deterministic.
+func (w *EpicWait) earlier(o *EpicWait) *EpicWait {
+	switch {
+	case w == nil:
+		return o
+	case o == nil:
+		return w
+	}
+	if c := o.Until.Compare(w.Until); c < 0 || c == 0 && o.Task < w.Task {
+		return o
+	}
+	return w
+}
+
+// dateWaits answers whether a task waits for a date, over one index.
+type dateWaits struct {
+	a       *App
+	byID    map[string]*core.Task
+	doneIDs map[string]bool
+	dueSkip map[string]bool
+	now     time.Time
+}
+
+// own is what t itself waits for, deps aside. holds: t is parked, or held by its
+// start. until is the date still ahead that ends it, nil for a parked task with
+// none. A parked task's due counts beside its start; an open task's does not,
+// since a deadline holds nothing back. The caller leaves out a task in the done
+// lane or a dropped one.
+func (w dateWaits) own(t *core.Task) (holds bool, until *EpicWait) {
+	parked := w.a.Cfg.IsTerminal(t.Lane)
+	if w.a.heldByStart(t, w.now) {
+		holds, until = true, &EpicWait{Until: *t.Start, Task: t.ID}
+	}
+	if parked && !w.dueSkip[t.Lane] && t.Due != nil && t.Due.After(w.now) {
+		until = until.earlier(&EpicWait{Until: *t.Due, Task: t.ID})
+	}
+	return holds || parked, until
+}
+
+// of is own for an open task that may wait through its deps: it follows the
+// unfinished ones, each until it reaches a task that holds. One such task is
+// enough, whatever the other deps are doing, since the task waits on all of
+// them. A dep the board does not hold, or one in a dropped lane, will not close,
+// so it is no wait for a date. seen keeps a dep cycle (lint's dep-cycle) from
+// going round.
+func (w dateWaits) of(t *core.Task) (holds bool, until *EpicWait) {
+	seen := map[string]bool{t.ID: true}
+	for queue := []*core.Task{t}; len(queue) > 0; queue = queue[1:] {
+		if h, at := w.own(queue[0]); h {
+			holds, until = true, until.earlier(at)
+			continue
+		}
+		for _, id := range queue[0].Deps {
+			dep := w.byID[id]
+			if dep != nil && !w.doneIDs[id] && !w.a.Cfg.EpicDroppedTaskLanes[dep.Lane] && !seen[id] {
+				seen[id] = true
+				queue = append(queue, dep)
+			}
+		}
+	}
+	return holds, until
+}
+
 // epicMemberStats tallies every epic's members in one pass over the full index.
-// A same-instant tie for the waiting carrier breaks by task id so it is
-// deterministic. An epic with no members is absent from the map; the zero
-// epicStats reads as empty, which every consumer treats as "nothing to say".
+// An epic with no members is absent from the map; the zero epicStats reads as
+// empty, which every consumer treats as "nothing to say".
 func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time.Time) map[string]epicStats {
-	skip := a.dueSkipLanes()
+	waits := dateWaits{a: a, byID: idx.TasksByID(), doneIDs: doneIDs, dueSkip: a.dueSkipLanes(), now: now}
 	out := map[string]epicStats{}
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
@@ -335,20 +401,23 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 			continue
 		}
 		s.Total++
-		if t.Lane == a.Cfg.DoneLane {
+		switch {
+		case t.Lane == a.Cfg.DoneLane:
 			s.Done++
-		}
-		if !a.Cfg.IsTerminal(t.Lane) {
+		case a.Cfg.IsTerminal(t.Lane):
+			_, until := waits.own(t)
+			s.wait = s.wait.earlier(until)
+		default:
 			s.Open++
+			held, until := waits.of(t)
 			switch {
+			case held:
+				s.dateHeld++
+				s.wait = s.wait.earlier(until)
 			case a.actionable(idx, t, doneIDs, now):
 				s.Actionable++
-			case idx.Actionable(t, a.Cfg.Terminal, doneIDs) && !a.heldByStart(t, now):
+			case idx.Actionable(t, a.Cfg.Terminal, doneIDs) && !a.heldByStartOnceQueued(t, now):
 				s.laneHeld = append(s.laneHeld, t.ID)
-			}
-		} else if !skip[t.Lane] && t.Due != nil && t.Due.After(now) {
-			if s.wait == nil || t.Due.Before(s.wait.Until) || (t.Due.Equal(s.wait.Until) && t.ID < s.wait.Task) {
-				s.wait = &EpicWait{Until: *t.Due, Task: t.ID}
 			}
 		}
 		out[t.Epic] = s

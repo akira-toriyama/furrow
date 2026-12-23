@@ -192,7 +192,7 @@ type EpicLanes struct {
 // The store owns this path; callers never assemble it.
 func EpicPath(id string) string { return "epics/" + id + ".json" }
 
-// EpicsByID maps each id to its epic, the epic twin of Index.tasksByID: the
+// EpicsByID maps each id to its epic, the epic twin of Index.TasksByID: the
 // pointers are into epics, and on a duplicate id the later epic wins.
 func EpicsByID(epics []Epic) map[string]*Epic {
 	byID := make(map[string]*Epic, len(epics))

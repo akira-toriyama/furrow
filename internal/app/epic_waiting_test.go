@@ -41,9 +41,10 @@ func rowOf(t *testing.T, a *App, id string) EpicItem {
 	return EpicItem{}
 }
 
-// An epic next reads whose open work is done but whose remaining member is
-// parked with a due still ahead is WAITING, not stuck: revisit stays quiet, and
-// epic ls/show say until when and on whose account.
+// The parked half of an epic's wait (the start half is
+// TestAnEpicWaitsForTheDatesItsMembersWaitFor): open work done, the remaining
+// member parked with a due still ahead. Revisit stays quiet, and epic ls/show
+// say until when and on whose account.
 func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "feather sku", EpicAddOpts{})

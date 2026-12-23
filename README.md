@@ -207,7 +207,7 @@ The scope repo is what `add` attaches to a task and what reads filter by. It dep
 
 ### Board git hooks
 
-Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue`; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
+Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue` and `start-passed`; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
 
 ```sh
 git config core.hooksPath <that directory>
@@ -399,7 +399,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
-| `brief` | One-shot session-orient read: due band, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
+| `brief` | One-shot session-orient read: due and start-passed bands, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
 | `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Summarize the board: counts by lane, repo, and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |

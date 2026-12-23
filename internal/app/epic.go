@@ -34,8 +34,8 @@ type EpicItem struct {
 	// "open after" edges, resolved here so a row can say what it waits on
 	// without a second read. Empty for an epic whose deps are all closed.
 	OpenDeps []string
-	// Waiting is the epic's "parked until" state (epicWaiting): nil unless every
-	// non-terminal member is done and a parked member's due is still ahead.
+	// Waiting is what the epic waits for (EpicWait), nil unless nothing left in
+	// it can move before a date still ahead.
 	Waiting *EpicWait
 }
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -488,25 +489,62 @@ func startAfterDueBatchErr(ids []string, total int) *core.Error {
 }
 
 // heldByStart reports whether t's start date keeps it out of `next` at now: the
-// date is still ahead, and t sits in a lane where a start date is read — not the
-// done lane, nor one of [start].ignore_lanes.
+// date is still ahead, and t sits in a lane where a start date is read.
 func (a *App) heldByStart(t *core.Task, now time.Time) bool {
-	return t.StartAhead(now) && t.Lane != a.Cfg.DoneLane && !a.Cfg.StartIgnoreLanes[t.Lane]
+	return t.StartAhead(now) && !a.startSkipLanes()[t.Lane]
+}
+
+// heldByStartOnceQueued is heldByStart for t moved into QueueLane, or where it
+// sits: whether a note may promise that the move makes it actionable. The two
+// lanes can differ in whether they read a start. On a board that ignores one in
+// `backlog`, a task there is held by nothing until the printed `furrow move
+// <id> ready` puts it where its start counts.
+func (a *App) heldByStartOnceQueued(t *core.Task, now time.Time) bool {
+	return a.heldByStart(t, now) || t.StartAhead(now) && !a.startSkipLanes()[a.QueueLane()]
+}
+
+// startSkipLanes is the lane set where a start date says nothing: the done lane
+// plus [start].ignore_lanes. dueSkipLanes' twin.
+func (a *App) startSkipLanes() map[string]bool {
+	return withLane(a.Cfg.StartIgnoreLanes, a.Cfg.DoneLane)
+}
+
+// withLane is a copy of set with lane in it.
+func withLane(set map[string]bool, lane string) map[string]bool {
+	out := make(map[string]bool, len(set)+1)
+	maps.Copy(out, set)
+	out[lane] = true
+	return out
+}
+
+// startLanes is the lane vocabulary core.StartProblems and the brief band read a
+// passed start by.
+func (a *App) startLanes() core.StartLanes {
+	lanes := core.StartLanes{
+		Skip:     a.startSkipLanes(),
+		DueSkip:  a.dueSkipLanes(),
+		Terminal: a.Cfg.Terminal,
+		Next:     make(map[string]bool, len(a.Cfg.NextLanes)),
+	}
+	for _, l := range a.Cfg.NextLanes {
+		lanes.Next[l] = true
+	}
+	for _, l := range a.Cfg.Lanes {
+		if lanes.Next[l] && lanes.Skip[l] {
+			lanes.Begun = l
+			break
+		}
+	}
+	return lanes
 }
 
 // dueSkipLanes is the lane set where a due date raises nothing: the done lane
 // (structural — the promise is settled the moment the task closes) plus the
 // configured parked lanes ([due].ignore_lanes, icebox by default). Terminal
 // lanes as a CLASS are deliberately not skipped: `waiting` is terminal on the
-// shipped config, and a waiting task whose last step is "look at this tomorrow"
-// is the case the field exists for.
+// shipped config, and a waiting task's deadline still runs.
 func (a *App) dueSkipLanes() map[string]bool {
-	skip := make(map[string]bool, len(a.Cfg.DueIgnoreLanes)+1)
-	for l := range a.Cfg.DueIgnoreLanes {
-		skip[l] = true
-	}
-	skip[a.Cfg.DoneLane] = true
-	return skip
+	return withLane(a.Cfg.DueIgnoreLanes, a.Cfg.DoneLane)
 }
 
 // DueDisplayState is the classification a RENDERER may show: core.DueStateOf,
@@ -527,8 +565,9 @@ func (a *App) DueDisplayState(t *core.Task) string {
 }
 
 // DueSummary is what `furrow brief` leads with: the tasks whose promised instant
-// has PASSED and the ones whose day is TODAY, most-overdue first. NO AUTOMATIC
-// SCOPE NARROWS IT — not the active epic, not the board's repo scope — because
+// has PASSED and the ones whose day is TODAY, most-overdue first, then the tasks
+// whose start has passed with nobody having begun them. NO AUTOMATIC SCOPE
+// NARROWS IT — not the active epic, not the board's repo scope — because
 // every one of those is applied without the reader asking for it, and a date is
 // the one thing on the board that expires whether or not you are sitting in its
 // repo today. An explicitly TYPED filter (-r, -l) still applies: that one the
@@ -536,19 +575,24 @@ func (a *App) DueDisplayState(t *core.Task) string {
 type DueSummary struct {
 	Overdue []ListItem `json:"overdue"`
 	Today   []ListItem `json:"today"`
+	// StartPassed is a band of its own, longest-passed first: the tasks
+	// core.StartPassed names, none of which is in the two above. NoDue and
+	// Total are about those two alone.
+	StartPassed []ListItem `json:"start_passed"`
 }
 
-// Empty reports whether there is nothing to say (no section to print).
-func (d DueSummary) Empty() bool { return len(d.Overdue) == 0 && len(d.Today) == 0 }
+// NoDue reports whether no due date has arrived (no due section to print).
+func (d DueSummary) NoDue() bool { return len(d.Overdue) == 0 && len(d.Today) == 0 }
 
-// Total is the size of the whole band, the number a due surface quotes.
+// Total is the size of the due band, the number a due surface quotes.
 func (d DueSummary) Total() int { return len(d.Overdue) + len(d.Today) }
 
-// Due returns the arrived due dates under o's scope — the read behind brief's
-// leading section and `next`'s one-line hint. The "what has arrived" rule is
-// written once, in core.DueStateOf, which `lint` consumes through
-// core.DueProblems, so the session-start read and the checker can disagree about
-// neither the day boundary nor the skipped lanes.
+// Due returns the arrived dates under o's scope — the read behind brief's
+// leading sections and `next`'s one-line hint. The "what has arrived" rules are
+// written once, in core.DueRaised and core.StartPassed, which `lint` consumes
+// through core.DueProblems and core.StartProblems, so the session-start read and
+// the checker can disagree about neither the day boundary, nor the skipped lanes,
+// nor which of its two dates a task is reported for.
 //
 // Scoping matches `revisit`, not `ls`: a repo filter applies to tasks that HAVE
 // repos, and an open DRAFT passes it (matchRevisit). Without that carve-out a
@@ -572,9 +616,9 @@ func (d DueSummary) Total() int { return len(d.Overdue) + len(d.Today) }
 // one free to forget it; a read whose whole point is "nothing you did not ask
 // for may hide this" must not depend on its callers opting in.
 //
-// Ordering is by due instant ascending, so the longest-overdue task leads; a
-// same-instant tie (every bare-day due lands on 23:59:59) breaks by the index's
-// canonical lane -> priority -> id order. See sortByDue.
+// Ordering is by the band's own instant ascending, so the longest-overdue task
+// leads; a same-instant tie (every bare-day due lands on 23:59:59) breaks by the
+// index's canonical lane -> priority -> id order. See sortByDate.
 func (a *App) Due(o QueryOpts) (DueSummary, error) {
 	idx, err := a.load()
 	if err != nil {
@@ -588,46 +632,50 @@ func (a *App) dueIn(idx *core.Index, o QueryOpts) DueSummary {
 	o.ScopeRepo = ""
 	doneIDs := a.doneSet(idx)
 	now, loc := a.Clock.Now(), a.loc()
-	skip := a.dueSkipLanes()
+	lanes := a.startLanes()
 	var sum DueSummary
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
-		if t.Due == nil || skip[t.Lane] || !o.matchRevisit(t) {
+		if t.Undated() || !o.matchRevisit(t) {
 			continue
 		}
-		state := core.DueStateOf(t, now, loc)
-		if state != core.DueOverdue && state != core.DueToday {
-			continue
+		var band *[]ListItem
+		switch core.DueRaised(t, now, loc, lanes.DueSkip) {
+		case core.DueOverdue:
+			band = &sum.Overdue
+		case core.DueToday:
+			band = &sum.Today
+		default:
+			if !core.StartPassed(t, now, loc, lanes) {
+				continue
+			}
+			band = &sum.StartPassed
 		}
 		actionable, blockedBy := a.factsFor(idx, t, doneIDs, now)
-		it := ListItem{Task: *t, Actionable: actionable, BlockedBy: blockedBy}
-		if state == core.DueOverdue {
-			sum.Overdue = append(sum.Overdue, it)
-		} else {
-			sum.Today = append(sum.Today, it)
-		}
+		*band = append(*band, ListItem{Task: *t, Actionable: actionable, BlockedBy: blockedBy})
 	}
 	canon := core.TaskOrder(a.Cfg.Lanes)
-	sortByDue(sum.Overdue, canon)
-	sortByDue(sum.Today, canon)
+	sortByDate(sum.Overdue, dueField, canon)
+	sortByDate(sum.Today, dueField, canon)
+	sortByDate(sum.StartPassed, startField, canon)
 	return sum
 }
 
-// sortByDue orders one due band: earliest instant first, so the longest-overdue
-// task leads. canon is what makes the comparator a TOTAL order, and it is the
-// whole reason this is a named function rather than a closure: parseDueAt pins a
-// bare-day due to that day's 23:59:59, so every task promised for the same day
-// carries a byte-identical instant and compares EQUAL on the primary key. Their
-// order used to be decided by nothing but sort.SliceStable's stability re-
+// sortByDate orders one band by the date it is about: earliest instant first, so
+// the longest-overdue task leads. canon is what makes the comparator a TOTAL
+// order, and it is the whole reason this is a named function rather than a
+// closure: parseDueAt pins a bare-day due to that day's 23:59:59, so every task
+// promised for the same day carries a byte-identical instant and compares EQUAL
+// on the primary key. Their order used to be decided by nothing but sort.SliceStable's stability re-
 // emitting core.Canonicalize's index order — an invisible dependency that a
 // literal reading of Go's "prefer slices.SortFunc over sort.Slice" advice
 // silently breaks: swapping the call scrambled brief's overdue band from its
 // first row with the test suite still green. Tiebreaking on the same order the
 // index already carries reproduces that band from ANY algorithm, so it is the
 // tiebreak, not the stability, that holds it.
-func sortByDue(items []ListItem, canon func(a, b *core.Task) int) {
+func sortByDate(items []ListItem, field dateField, canon func(a, b *core.Task) int) {
 	sort.SliceStable(items, func(i, j int) bool {
-		if c := items[i].Task.Due.Compare(*items[j].Task.Due); c != 0 {
+		if c := field.of(&items[i].Task).Compare(*field.of(&items[j].Task)); c != 0 {
 			return c < 0
 		}
 		return canon(&items[i].Task, &items[j].Task) < 0

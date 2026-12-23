@@ -100,7 +100,7 @@ func TestRevisitReasons(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := RevisitReasons(c.task, now, c.staleDays, done)
+			got := RevisitReasons(c.task, now, c.staleDays, done, false)
 			if !slices.Equal(codesOf(got), c.want) {
 				t.Errorf("codes = %v, want %v", codesOf(got), c.want)
 			}
@@ -111,7 +111,7 @@ func TestRevisitReasons(t *testing.T) {
 func TestRevisitReasonsDepDoneNamesDep(t *testing.T) {
 	now := time.Date(2026, time.June, 29, 12, 0, 0, 0, time.UTC)
 	done := map[string]bool{"t-d1": true}
-	rs := RevisitReasons(Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: []string{"t-d1"}}, now, 30, done)
+	rs := RevisitReasons(Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: []string{"t-d1"}}, now, 30, done, false)
 	if len(rs) != 1 || rs[0].Code != RevisitDepDone {
 		t.Fatalf("want one dep-done, got %v", rs)
 	}
@@ -125,7 +125,7 @@ func TestRevisitReasonsDepDoneOrder(t *testing.T) {
 	done := map[string]bool{"t-d1": true, "t-d2": true}
 	// The emitted order follows Deps, not the done map's iteration order — that is
 	// what makes this assertion deterministic at all.
-	rs := RevisitReasons(Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: []string{"t-open", "t-d2", "t-d1"}}, now, 30, done)
+	rs := RevisitReasons(Task{Repos: []string{"o/r"}, Value: ptr(1), Effort: ptr(1), Updated: now, Deps: []string{"t-open", "t-d2", "t-d1"}}, now, 30, done, false)
 	want := []RevisitReason{
 		{Code: RevisitDepDone, Detail: "dep t-d2 is done"},
 		{Code: RevisitDepDone, Detail: "dep t-d1 is done"},
@@ -160,25 +160,28 @@ func TestParkedRevisitReasons(t *testing.T) {
 		staleDays int
 		dueCounts bool
 		want      []string
+
+		startHolds bool
 	}{
-		{"untouched, no due, no dep -> stale", Task{Updated: old}, 30, true, []string{RevisitStale}},
-		{"touched inside the window -> none", Task{Updated: fresh}, 30, true, []string{}},
-		{"no repo and no estimates are an open task's signals", Task{Updated: fresh}, 30, true, []string{}},
-		{"a due still ahead is the wait's own clock", Task{Updated: old, Due: &ahead}, 30, true, []string{}},
-		{"a due ahead in a lane [due] ignores never speaks, so stale does", Task{Updated: old, Due: &ahead}, 30, false, []string{RevisitStale}},
-		{"an arrived due no longer holds stale back", Task{Updated: old, Due: &arrived}, 30, true, []string{RevisitStale}},
-		{"a dep revisit still reads is the wait's own clock", Task{Updated: old, Deps: []string{"t-open"}}, 30, true, []string{}},
-		{"a dep frozen out of revisit's sight holds nothing back", Task{Updated: old, Deps: []string{"t-frozen"}}, 30, true, []string{RevisitStale}},
-		{"neither does a dangling one", Task{Updated: old, Deps: []string{"t-gone"}}, 30, true, []string{RevisitStale}},
-		{"one read dep is enough to wait on", Task{Updated: old, Deps: []string{"t-frozen", "t-open"}}, 30, true, []string{}},
-		{"a dep that closed -> stale and dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 30, true, []string{RevisitStale, RevisitDepDone}},
-		{"one dep closed, one not -> dep-done only", Task{Updated: old, Deps: []string{"t-d1", "t-open"}}, 30, true, []string{RevisitDepDone}},
-		{"dep-done does not wait for the stale window", Task{Updated: fresh, Deps: []string{"t-d1", "t-d2"}}, 30, true, []string{RevisitDepDone, RevisitDepDone}},
-		{"stale_days 0 disables stale, not dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 0, true, []string{RevisitDepDone}},
+		{"untouched, no due, no dep -> stale", Task{Updated: old}, 30, true, []string{RevisitStale}, false},
+		{"touched inside the window -> none", Task{Updated: fresh}, 30, true, []string{}, false},
+		{"no repo and no estimates are an open task's signals", Task{Updated: fresh}, 30, true, []string{}, false},
+		{"a due still ahead is the wait's own clock", Task{Updated: old, Due: &ahead}, 30, true, []string{}, false},
+		{"a due ahead in a lane [due] ignores never speaks, so stale does", Task{Updated: old, Due: &ahead}, 30, false, []string{RevisitStale}, false},
+		{"an arrived due no longer holds stale back", Task{Updated: old, Due: &arrived}, 30, true, []string{RevisitStale}, false},
+		{"a dep revisit still reads is the wait's own clock", Task{Updated: old, Deps: []string{"t-open"}}, 30, true, []string{}, false},
+		{"a dep frozen out of revisit's sight holds nothing back", Task{Updated: old, Deps: []string{"t-frozen"}}, 30, true, []string{RevisitStale}, false},
+		{"neither does a dangling one", Task{Updated: old, Deps: []string{"t-gone"}}, 30, true, []string{RevisitStale}, false},
+		{"one read dep is enough to wait on", Task{Updated: old, Deps: []string{"t-frozen", "t-open"}}, 30, true, []string{}, false},
+		{"a dep that closed -> stale and dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 30, true, []string{RevisitStale, RevisitDepDone}, false},
+		{"one dep closed, one not -> dep-done only", Task{Updated: old, Deps: []string{"t-d1", "t-open"}}, 30, true, []string{RevisitDepDone}, false},
+		{"dep-done does not wait for the stale window", Task{Updated: fresh, Deps: []string{"t-d1", "t-d2"}}, 30, true, []string{RevisitDepDone, RevisitDepDone}, false},
+		{"stale_days 0 disables stale, not dep-done", Task{Updated: old, Deps: []string{"t-d1"}}, 0, true, []string{RevisitDepDone}, false},
+		{"a start that holds is the wait's own clock", Task{Updated: old, Deps: []string{"t-d1"}}, 30, true, []string{RevisitDepDone}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rs := ParkedRevisitReasons(c.task, now, c.staleDays, done, read, c.dueCounts)
+			rs := ParkedRevisitReasons(c.task, now, c.staleDays, done, read, c.startHolds, c.dueCounts)
 			if rs == nil {
 				t.Fatal("reasons must be [] not nil, like RevisitReasons")
 			}

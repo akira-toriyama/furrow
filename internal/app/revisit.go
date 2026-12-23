@@ -329,13 +329,14 @@ type revisitEnv struct {
 	doneIDs   map[string]bool // tasks in the done lane
 	readIDs   map[string]bool // tasks revisitReads lets through; nil when no lane is watched
 	dueSkip   map[string]bool // dueSkipLanes: lanes where an arriving due raises nothing
+	startSkip map[string]bool // startSkipLanes: lanes where a start says nothing
 }
 
 // revisitEnvFor builds the pass's view once. readIDs is only ever consulted
 // for a parked task, and none is read on a board with no watched lane — so
 // that board, every board before the key existed, pays for no extra pass.
 func (a *App) revisitEnvFor(idx *core.Index, now time.Time, staleDays int, doneIDs map[string]bool) revisitEnv {
-	env := revisitEnv{now: now, staleDays: staleDays, doneIDs: doneIDs, dueSkip: a.dueSkipLanes()}
+	env := revisitEnv{now: now, staleDays: staleDays, doneIDs: doneIDs, dueSkip: a.dueSkipLanes(), startSkip: a.startSkipLanes()}
 	if len(a.Cfg.RevisitWatchLanes) > 0 {
 		env.readIDs = make(map[string]bool, len(idx.Tasks))
 		for i := range idx.Tasks {
@@ -348,14 +349,15 @@ func (a *App) revisitEnvFor(idx *core.Index, now time.Time, staleDays int, doneI
 }
 
 // reasons is the signals for a task revisitReads let through: an open task's
-// full set, or a parked task's two. A due only counts as the parked task's own
-// clock in a lane where its arrival raises something (dueSkip), and a dep only
-// while revisit reads it (readIDs).
+// full set, or a parked task's two. A date only counts as the task's own clock in
+// a lane where its arrival raises something (startSkip, dueSkip), and a parked
+// task's dep only while revisit reads it (readIDs).
 func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
+	startHolds := t.StartAhead(e.now) && !e.startSkip[t.Lane]
 	if parked {
-		return core.ParkedRevisitReasons(*t, e.now, e.staleDays, e.doneIDs, e.readIDs, !e.dueSkip[t.Lane])
+		return core.ParkedRevisitReasons(*t, e.now, e.staleDays, e.doneIDs, e.readIDs, startHolds, !e.dueSkip[t.Lane])
 	}
-	return core.RevisitReasons(*t, e.now, e.staleDays, e.doneIDs)
+	return core.RevisitReasons(*t, e.now, e.staleDays, e.doneIDs, startHolds)
 }
 
 // RevisitSummary is the "silent staleness" signals the session loop must not
@@ -365,7 +367,7 @@ func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 // gives when asked, not a nudge (the human line dropped it first, and the
 // JSON carries what the line does).
 type RevisitSummary struct {
-	Stale []string `json:"stale,omitempty"` // task ids not updated within staleDays, a parked epic's open members left out
+	Stale []string `json:"stale,omitempty"` // task ids not updated within staleDays, a parked epic's open members and tasks waiting for a date left out
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
 	// and so are their id spaces. omitempty so a board with no epics keeps a
 	// minimal JSON shape.

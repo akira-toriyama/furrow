@@ -196,9 +196,9 @@ func calendarTime(a *app.App, t time.Time) string {
 	return t.In(a.Calendar()).Format(core.TimeLayout)
 }
 
-// waitingUntil renders an epic's EpicWait for the human rows: the earliest parked
-// due in the board's calendar (the same calendarTime `show` prints a task's due
-// with) and the member carrying it, so "until when" and "on whose account" are
+// waitingUntil renders an epic's EpicWait for the human rows: the earliest date it
+// waits for in the board's calendar (the same calendarTime `show` prints a task's
+// dates with) and the task carrying it, so "until when" and "on whose account" are
 // one glance.
 func waitingUntil(a *app.App, w *app.EpicWait) string {
 	return fmt.Sprintf("⏳ waiting until %s (%s)", calendarTime(a, w.Until), w.Task)

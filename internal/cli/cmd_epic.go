@@ -358,11 +358,16 @@ func newEpicShowCmd() *cobra.Command {
 			"is absent when it would be empty. Under --json `deps` and `blocks` are\n" +
 			"always arrays of epic ids, and `deps_resolved` carries each dep as\n" +
 			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
-			"An epic with no non-terminal member left and a parked member, not a dropped\n" +
-			"one, whose due is still ahead is WAITING: it prints `⏳ waiting until <due>\n" +
-			"(<task>)` for the earliest such due (`waiting: {until, task}` in --json),\n" +
-			"and it is not stuck while it waits (`furrow revisit --help` has the stuck\n" +
-			"rule).",
+			"An epic is WAITING when nothing left in it can start before a date still\n" +
+			"ahead: it prints `⏳ waiting until <date> (<task>)` for the earliest such date\n" +
+			"(`waiting: {until, task}` in --json), and it is not stuck while it waits\n" +
+			"(`furrow revisit --help` has the stuck rule). Every unfinished member has to\n" +
+			"be parked, or held by its own start date, or waiting through its deps on a\n" +
+			"task that is one of the two, in this epic or another. The dates are those\n" +
+			"tasks' starts and the parked ones' dues, in lanes that read them\n" +
+			"([start].ignore_lanes, [due].ignore_lanes). So to hold an epic until a day,\n" +
+			"give its first task the start and make the others wait on it (`furrow set\n" +
+			"<id> --add-dep <first>`).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

@@ -79,8 +79,8 @@ trigger lives outside furrow in your OS scheduler — see [scheduling.md](schedu
 A task can carry a `start` and a deadline (`due`), but nothing fires at either.
 furrow rings no bell and sends no notification: a date is state, surfaced by
 the reads you already run — `furrow next` lists a task from its start, `furrow
-brief` leads with what has come due, and `furrow lint` warns `due-overdue`
-board-wide. — *A notifier needs an
+brief` leads with what has come, and `furrow lint` warns `due-overdue`
+and `start-passed` board-wide. — *A notifier needs an
 always-on process, which is the daemon non-goal above wearing a different hat.*
 Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.

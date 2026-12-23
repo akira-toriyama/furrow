@@ -34,13 +34,14 @@ type BriefData struct {
 	// when it carries no stamp (core.Epic.Closed).
 	Successor        *ResolvedSuccessor
 	SuccessorPlanned time.Time
-	// Due is what has come DUE — overdue first, then today. It LEADS the read
-	// because a date is the one thing on this board that expires: everything else
-	// brief reports waits for you, a date passes without you. Deliberately not
+	// Due is what has come DUE — overdue first, then today — and, after it, what
+	// is past its start date. It LEADS the read because a date is the one thing on
+	// this board that expires: everything else brief reports waits for you, a date
+	// passes without you. Deliberately not
 	// epic-scoped (promised work is usually parked outside the active focus),
 	// and blind to the board's automatic repo scope too (App.Due) — only an
-	// explicit -r/-l narrows it. `lint`'s
-	// due-overdue/due-today are its twin — this is the surface a session cannot
+	// explicit -r/-l narrows it. `lint`'s due-overdue, due-today and
+	// start-passed are its twin — this is the surface a session cannot
 	// miss, that one is the check a sweep goes looking for.
 	Due       DueSummary
 	Next      []ShowItem
@@ -80,8 +81,8 @@ type BriefData struct {
 	// errors only, by code). Best-effort: a lint failure zeroes it rather than
 	// failing the orientation read.
 	Lint LintErrorSummary
-	// OutsideNext names, per due task id, why next cannot hand that task out
-	// under this read's scope (see outsideNext); a task next can reach has no
+	// OutsideNext names, per task id of the date bands, why next cannot hand that
+	// task out under this read's scope (see outsideNext); a task next can reach has no
 	// entry. The due band is scoped by neither the epic focus nor the automatic
 	// repo scope, so a due row can be one next never lists, and the band says
 	// which scope keeps it out.
@@ -244,7 +245,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 
 	outside := map[string]string{}
-	for _, band := range [][]ListItem{due.Overdue, due.Today} {
+	for _, band := range [][]ListItem{due.Overdue, due.Today, due.StartPassed} {
 		for i := range band {
 			if why := outsideNext(no, scope, &band[i].Task); why != "" {
 				outside[band[i].Task.ID] = why

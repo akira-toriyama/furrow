@@ -510,8 +510,9 @@ func newNextCmd() *cobra.Command {
 			"out (members of other epics), one stderr line counts them (`note: N\n" +
 			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +
 			"escape, so a scoped read is never mistaken for the whole board. A due date\n" +
-			"that has arrived is noted on stderr (`note: N due (M OVERDUE)`), never\n" +
-			"folded into the rows. -e <epic> reads one epic explicitly (strict — no\n" +
+			"that has arrived, and a start date that has passed, are noted on stderr\n" +
+			"(`note: N due (M OVERDUE), K past the start date`), never folded into the\n" +
+			"rows. -e <epic> reads one epic explicitly (strict — no\n" +
 			"unfiled carve-out) and --all-epics ignores the scope entirely; a board with\n" +
 			"no epics at all is not participating and behaves classically. Use --repo to\n" +
 			"restrict to a repo (a unique short name works) and --label to AND a tag\n" +
@@ -636,7 +637,7 @@ func newBriefCmd() *cobra.Command {
 	f.limit = 3 // the registrar takes the field's current value as the default
 	cmd := &cobra.Command{
 		Use:   "brief",
-		Short: "One-shot session-orient read: due band, active epics, next picks (bodies with --json), blocked, revisit, drafts",
+		Short: "One-shot session-orient read: due and start-passed bands, active epics, next picks (bodies with --json), blocked, revisit, drafts",
 		Long: "Answer \"where am I?\" in ONE process at session start — the next → show read\n" +
 			"folded into a single process (brief never touches git: run `furrow sync` first\n" +
 			"on a shared board):\n" +
@@ -660,6 +661,12 @@ func newBriefCmd() *cobra.Command {
 			"`outside next: assignee-repo <owner/repo>` (another repo's checkout works it),\n" +
 			"`repo <owner/repo>` or `draft` (the band ignores the board's repo scope; next\n" +
 			"does not), else `epic <id>` or `unfiled` (nothing active).\n" +
+			"\n" +
+			"`start_passed` = the tasks whose start date has passed and that still sit in\n" +
+			"a lane that reads one (not the done lane or [start].ignore_lanes): the rows,\n" +
+			"the scope and the header of due_now, longest-passed first ([] when none). A\n" +
+			"task due_now holds is not repeated here. `furrow lint --code start-passed`\n" +
+			"says what each can do next.\n" +
 			"\n" +
 			"`active_epics` = the epic(s) in the active lane, which next scopes to, with their member\n" +
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
@@ -756,7 +763,8 @@ func newRevisitCmd() *cobra.Command {
 		Short: "List tasks (or, with --epics, epics) due a second look, each with the signal that says why",
 		Long: "List the tasks worth a fresh judgment, the read-only counterpart to\n" +
 			"`next`. An open task surfaces when it is a draft (no repo), an estimate is unset\n" +
-			"(value/effort), it has gone stale (no update within [revisit].stale_days),\n" +
+			"(value/effort), it has gone stale (no update within [revisit].stale_days,\n" +
+			"and no start date still ahead in a lane [start] reads),\n" +
 			"or a dependency is already done. Every row ends `← code: detail` (several\n" +
 			"signals joined by `; `) — `dep-done: dep t-xxxx is done` names the ONE dep\n" +
 			"that closed, not all of them; the task may still be blocked. --json/--ndjson\n" +
@@ -768,14 +776,14 @@ func newRevisitCmd() *cobra.Command {
 			"A terminal lane is out of this read: finished or parked work has nothing\n" +
 			"to re-weigh. A parked lane the board names in [revisit].watch_lanes is\n" +
 			"the exception, watched for the two signals that say a wait may be over:\n" +
-			"dep-done, and stale unless the wait has a clock of its own — a due still\n" +
-			"ahead in a lane [due] tracks, or a dependency this read still reads (one\n" +
-			"frozen in a lane it does not watch never reports back, so it holds\n" +
-			"nothing back). Answer a stale one with `furrow note <id> \"still\n" +
-			"waiting\"`: `updated` advances, stale stays off until the next window,\n" +
-			"and the body keeps the record. dep-done stays, as on an open task, until\n" +
-			"the task leaves the lane or the edge is pruned (`furrow tidy\n" +
-			"--done-deps`). `furrow lint`'s reconcile-gap reads the same lanes.\n\n" +
+			"dep-done, and stale unless the wait has a clock of its own — a start or a due\n" +
+			"still ahead in a lane [start] or [due] reads, or a dependency this read still\n" +
+			"reads (one frozen in a lane it does not watch never reports back, so it holds\n" +
+			"nothing back). Answer a stale one with `furrow note <id> \"still waiting\"`:\n" +
+			"`updated` advances, stale stays off until the next window, and the body keeps\n" +
+			"the record. dep-done stays, as on an open task, until the task leaves the lane\n" +
+			"or the edge is pruned (`furrow tidy --done-deps`). `furrow lint`'s\n" +
+			"reconcile-gap reads the same lanes.\n\n" +
 			"--epics lists the EPICS with a signal instead — the four epic codes\n" +
 			"(epic-all-done, epic-stuck, epic-stale, epic-dep-done)\n" +
 			"that `sync` and `brief` count — one row per epic ending the same\n" +
@@ -806,8 +814,8 @@ func newRevisitCmd() *cobra.Command {
 			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
 			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
-			"signal, nor does an epic whose remaining members are parked with a due\n" +
-			"still ahead (`furrow epic show --help`). epic-dep-done names each dep with\n" +
+			"signal, nor does an epic that waits for a date (`furrow epic show --help`).\n" +
+			"epic-dep-done names each dep with\n" +
 			"its lane (`e-a [achieved], e-b [dropped]`): what comes next depends on\n" +
 			"whether that work was finished or dropped. While [epic.lanes] has a mistake,\n" +
 			"epic-all-done and epic-dep-done are left out, here and in the counts, and a\n" +
@@ -817,8 +825,8 @@ func newRevisitCmd() *cobra.Command {
 			"task still needs at least one revisit signal to appear. Within -q,\n" +
 			"is:stale uses this call's staleness window (--stale-days included), so the\n" +
 			"flag and the query share one threshold. is:stale is the age test alone: a\n" +
-			"watched parked task whose wait has its own clock matches it without\n" +
-			"carrying the stale signal.",
+			"task whose start is still ahead, or a watched parked task whose wait has its\n" +
+			"own clock, matches it without carrying the stale signal.",
 		Example: "  furrow revisit                 # everything worth a fresh look\n" +
 			"  furrow revisit --json -n5\n" +
 			"  furrow revisit --epics         # the epics with a signal (stuck, all done, …)\n" +

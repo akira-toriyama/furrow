@@ -22,17 +22,19 @@ func newLintCmd() *cobra.Command {
 			"the hot board and archive/, a shard still in an older layout's shape on a\n" +
 			"board that declares this one — shard-outdated (error: its older keys are\n" +
 			"not read until `furrow upgrade --yes` converts it), lanes, the index<->body\n" +
-			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
-			"(error), a dated task waiting on a dependency promised later than its own\n" +
-			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
-			"missing epic (epic-missing, error) or under a closed one (epic-closed,\n" +
-			"warn: the epic closed with work left under it), an open epic with no task\n" +
-			"on the board or in the archive (epic-empty, warn; the standing lane is\n" +
-			"exempt), and\n" +
-			"cycles in the epic dep graph (epic-dep-cycle, error), an epic in a lane\n" +
-			"[epic.lanes] does not name (epic-unknown-lane, warn: it reads as open, in\n" +
-			"no role) or in an open lane with a closed timestamp (epic-open-closed,\n" +
-			"warn: a merge lost its close, or its lane left epic.lanes.closed) — each\n" +
+			"1:1 mapping, dep references and dependency cycles — dep-cycle (error), a date\n" +
+			"that has come: a deadline (due-today, due-overdue, warn) or a start date on a\n" +
+			"task nobody has begun (start-passed, warn; not beside a due warning on the\n" +
+			"same task), each quiet in the lanes [due].ignore_lanes or [start].ignore_lanes\n" +
+			"names, a dated task waiting on a dependency promised later than its own due\n" +
+			"(due-inversion, warn), the epic linkage — an open task filed under a missing\n" +
+			"epic (epic-missing, error) or under a closed one (epic-closed, warn: the epic\n" +
+			"closed with work left under it), an open epic with no task on the board or in\n" +
+			"the archive (epic-empty, warn; the standing lane is exempt), and cycles in the\n" +
+			"epic dep graph (epic-dep-cycle, error), an epic in a lane [epic.lanes] does\n" +
+			"not name (epic-unknown-lane, warn: it reads as open, in no role) or in an open\n" +
+			"lane with a closed timestamp (epic-open-closed, warn: a merge lost its close,\n" +
+			"or its lane left epic.lanes.closed) — each\n" +
 			"ONE finding per lane; a mistake in [epic.lanes] itself is a config-clamp\n" +
 			"warning, and until it is fixed these two and epic-no-active stay quiet,\n" +
 			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +

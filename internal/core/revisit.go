@@ -70,8 +70,12 @@ type RevisitReason struct {
 // this only reports signals, and it is the OPEN task's set — a task in a parked
 // lane revisit reads gets ParkedRevisitReasons instead. Reasons come back in a stable order
 // (no-repo, value, effort, stale, then one dep-done per done dep in Deps order)
-// so output is deterministic. A staleDays <= 0 disables the stale signal.
-func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]bool) []RevisitReason {
+// so output is deterministic. A staleDays <= 0 disables the stale signal, and so
+// does startHolds: a start still ahead in a lane that reads it. Such a task is
+// MEANT to sit untouched until its day, and that day has a finding of its own
+// (start-passed). A due ahead does not hold stale back here: a deadline is no
+// reason to leave open work alone.
+func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]bool, startHolds bool) []RevisitReason {
 	rs := []RevisitReason{}
 	if len(t.Repos) == 0 {
 		rs = append(rs, RevisitReason{Code: RevisitNoRepo, Detail: "attached to no repo (draft)"})
@@ -82,7 +86,7 @@ func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]boo
 	if t.Effort == nil {
 		rs = append(rs, RevisitReason{Code: RevisitEffortUnset, Detail: "effort estimate missing"})
 	}
-	if IsStale(t, now, staleDays) {
+	if !startHolds && IsStale(t, now, staleDays) {
 		rs = append(rs, staleReason(t, now, staleDays))
 	}
 	return append(rs, depDoneReasons(t, doneIDs)...)
@@ -93,12 +97,13 @@ func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]boo
 // work to weigh, so the draft and estimate signals stay out; what remains are
 // the two that say its wait may be over:
 //
-//   - stale, withheld while the wait has a clock of its own — a due still
-//     ahead (dueCounts: the lane is one [due] tracks, so the date speaks when
-//     it arrives) or a dep revisit still reads (readIDs: its close is the
-//     dep-done below, and until then the dep is itself in front of the
-//     reader). A parked task with neither is the one no other read brings
-//     back, and elapsed time is all that is left to ask "still waiting?" with;
+//   - stale, withheld while the wait has a clock of its own — a start or a due
+//     still ahead (startHolds, and dueCounts: the lane is one [start] or [due]
+//     reads, so the date speaks when it arrives) or a dep revisit still reads
+//     (readIDs: its close is the dep-done below, and until then the dep is
+//     itself in front of the reader). A parked task with none is the one no
+//     other read brings back, and elapsed time is all that is left to ask "still
+//     waiting?" with;
 //   - dep-done, one per done dep, exactly as for an open task.
 //
 // readIDs is the tasks revisit reads: the open ones and those parked in a
@@ -106,8 +111,8 @@ func RevisitReasons(t Task, now time.Time, staleDays int, doneIDs map[string]boo
 // nobody watches, or a dangling edge — will never report back, so it holds
 // nothing back: waiting on it is waiting on nothing the board can see. Pure
 // like RevisitReasons: which lanes are read is the caller's job.
-func ParkedRevisitReasons(t Task, now time.Time, staleDays int, doneIDs, readIDs map[string]bool, dueCounts bool) []RevisitReason {
-	ownClock := dueCounts && t.Due != nil && t.Due.After(now)
+func ParkedRevisitReasons(t Task, now time.Time, staleDays int, doneIDs, readIDs map[string]bool, startHolds, dueCounts bool) []RevisitReason {
+	ownClock := startHolds || dueCounts && t.Due != nil && t.Due.After(now)
 	for _, dep := range t.Deps {
 		if readIDs[dep] {
 			ownClock = true

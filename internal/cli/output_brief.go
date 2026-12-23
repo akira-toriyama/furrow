@@ -55,9 +55,13 @@ type briefView struct {
 	// actionable/blocked_by). It leads the object because it leads the printed
 	// dashboard, and struct order IS key order; omitted entirely when nothing
 	// is due. Not `due`: that key is a task's own date.
-	Due       *briefDueView `json:"due_now,omitempty"`
-	Next      []taskView    `json:"next"`
-	NextTotal int           `json:"next_total"`
+	Due *briefDueView `json:"due_now,omitempty"`
+	// start_passed is the tasks whose start has passed with nobody having begun
+	// them, longest first, each a due_now row ([], never null). A task due_now
+	// holds is not here: it is reported once, for its deadline.
+	StartPassed []briefDueRowView `json:"start_passed"`
+	Next        []taskView        `json:"next"`
+	NextTotal   int               `json:"next_total"`
 	// next_hidden is what -n dropped, per lane in [lanes].order with the ids,
 	// and omitted when the cap did not bite — next_total says how many, this
 	// says WHAT: the lane order puts in-progress after ready, so the cap
@@ -102,7 +106,7 @@ type briefDelegatedView struct {
 	EpicTitle string `json:"epic_title,omitempty"`
 }
 
-// briefDueRowView is one due row: the ls row plus outside_next — why `next`
+// briefDueRowView is one row of due_now or start_passed: the ls row plus outside_next — why `next`
 // cannot hand this task out under the read's scope (`assignee-repo …`,
 // `repo …`, `draft`, `epic …`, `unfiled`; see app.BriefData.OutsideNext) — the fact the human
 // band's `outside next:` tag carried alone. Omitted when next can reach it.
@@ -114,17 +118,18 @@ type briefDueRowView struct {
 // toBriefDueView converts the app summary, or returns nil when nothing is due —
 // which is what keeps the `due` key off a dateless board's brief.
 func toBriefDueView(d app.DueSummary, outside map[string]string) *briefDueView {
-	if d.Empty() {
+	if d.NoDue() {
 		return nil
 	}
-	v := &briefDueView{Overdue: []briefDueRowView{}, Today: []briefDueRowView{}}
-	for _, it := range d.Overdue {
-		v.Overdue = append(v.Overdue, briefDueRowView{listItemView: toListItemView(it), OutsideNext: outside[it.Task.ID]})
+	return &briefDueView{Overdue: briefDueRows(d.Overdue, outside), Today: briefDueRows(d.Today, outside)}
+}
+
+func briefDueRows(items []app.ListItem, outside map[string]string) []briefDueRowView {
+	rows := make([]briefDueRowView, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, briefDueRowView{listItemView: toListItemView(it), OutsideNext: outside[it.Task.ID]})
 	}
-	for _, it := range d.Today {
-		v.Today = append(v.Today, briefDueRowView{listItemView: toListItemView(it), OutsideNext: outside[it.Task.ID]})
-	}
-	return v
+	return rows
 }
 
 // hiddenLaneView is one next_hidden row: the lane, how many rows the cap
@@ -228,6 +233,7 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 		NextTotal:         b.NextTotal,
 		BlockedTotal:      b.BlockedTotal,
 		Due:               toBriefDueView(b.Due, b.OutsideNext),
+		StartPassed:       briefDueRows(b.Due.StartPassed, b.OutsideNext),
 		Delegated:         make([]briefDelegatedView, 0, len(b.Delegated)),
 		Blocked:           make([]briefBlockedView, 0, len(b.Blocked)),
 		Revisit:           b.Revisit,
@@ -262,20 +268,20 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 	return v
 }
 
-// printBriefDue is the due band: the one section that expires, so it leads.
+// printBriefDue is the date bands, the ones that lead: what is due, the one
+// section that expires, then what is past its start date.
 func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
-	// What has come DUE leads the dashboard: it is the only section that expires.
-	// Printed only when there is something to say — an empty band every session
-	// would train the eye to skip the place the dates land.
-	if !b.Due.Empty() {
-		// On a board with epics the band says it is not scoped to the focus the
-		// next band obeys: a due-today task outside the active epic appears here
-		// and not below, and a drill session read the two bands as one scope
-		// (t-kvsa). A board with no epics has no focus to differ from.
-		scopeNote := ""
-		if b.EpicsDeclared {
-			scopeNote = ", every epic"
-		}
+	// On a board with epics each band says it is not scoped to the focus the
+	// next band obeys: a due-today task outside the active epic appears here
+	// and not below, and a drill session read the two bands as one scope
+	// (t-kvsa). A board with no epics has no focus to differ from.
+	scopeNote := ""
+	if b.EpicsDeclared {
+		scopeNote = ", every epic"
+	}
+	// Each is printed only when there is something to say — an empty band every
+	// session would train the eye to skip the place the dates land.
+	if !b.Due.NoDue() {
 		fmt.Fprintf(out, "due (%d%s):\n", b.Due.Total(), scopeNote)
 		for _, it := range b.Due.Overdue {
 			row := fmt.Sprintf("  ! %s  %-*s %s  (overdue %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
@@ -283,6 +289,13 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 		}
 		for _, it := range b.Due.Today {
 			row := fmt.Sprintf("  · %s  %-*s %s  (today %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
+			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), claimTag(&it.Task), outsideNextTag(b, it.Task.ID)))
+		}
+	}
+	if len(b.Due.StartPassed) > 0 {
+		fmt.Fprintf(out, "start passed (%d%s):\n", len(b.Due.StartPassed), scopeNote)
+		for _, it := range b.Due.StartPassed {
+			row := fmt.Sprintf("  · %s  %-*s %s  (start %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Start))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), claimTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 	}

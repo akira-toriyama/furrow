@@ -100,6 +100,7 @@ var lintCodes = map[string]bool{
 	"shard-misnamed":          true,
 	"shard-outdated":          true,
 	"stale-inbox":             true,
+	"start-passed":            true,
 	"unknown-lane":            true,
 	"unknown-shard-key":       true,
 	"value-range":             true,

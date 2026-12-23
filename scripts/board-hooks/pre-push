@@ -26,10 +26,10 @@
 command -v furrow >/dev/null 2>&1 || exit 0
 [ -d .furrow ] || exit 0
 
-# due-overdue is excluded from the GATE, and only from the gate. It ships as a
-# warning, which never blocks; the exclusion is for the board that raised it to
-# an error ([lint.severity]) so a scheduled lint goes red. There it is the one
-# error that appears on its own — nobody edits the board, a promised instant
+# due-overdue and start-passed are excluded from the GATE, and only from the gate.
+# They ship as warnings, which never block; the exclusion is for the board that
+# raised one to an error ([lint.severity]) so a scheduled lint goes red. There it
+# is an error that appears on its own — nobody edits the board, a date
 # passes, and a push that has nothing to do with that task would be refused
 # (including the push inside `furrow sync`, so the board stops publishing). A
 # gate must fail on what THIS push did; a date is state, not an integrity breach.
@@ -37,7 +37,7 @@ command -v furrow >/dev/null 2>&1 || exit 0
 # `furrow lint` by hand names it, and a scheduled board-lint goes red on the day.
 #
 # `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both.
-report="$(furrow lint --exclude-code due-overdue 2>&1)"
+report="$(furrow lint --exclude-code due-overdue,start-passed 2>&1)"
 rc=$?
 if [ "$rc" -eq 1 ]; then
 	printf '%s\n' "$report" >&2

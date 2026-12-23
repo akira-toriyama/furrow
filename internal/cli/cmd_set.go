@@ -86,17 +86,18 @@ func newSetCmd() *cobra.Command {
 			"Refs (--add-ref, --rm-ref): a file:line or URL, stored verbatim and never\n" +
 			"checked for existence; refs keep the order they were given, so an add appends.\n" +
 			"\n" +
-			"Start (--start, --clear-start): set or clear the start date, the instant before\n" +
-			"which the task is not to be started. It takes --due's spellings, a bare date\n" +
-			"binding the FIRST instant of that day in the board's calendar. Until then\n" +
+			"Start (--start, --clear-start): set or clear the start date, the instant\n" +
+			"before which the task is not to be started. It takes --due's spellings, a bare\n" +
+			"date binding the FIRST instant of that day in the board's calendar. Until then\n" +
 			"`next` leaves the task out and it is not is:actionable, except in a lane\n" +
 			"[start].ignore_lanes names (in-progress among them, so work begun early stays\n" +
-			"in `next`); moving the task and working it are never refused. It is a date you\n" +
-			"set, not a record of when work began. A write that touches either date and\n" +
-			"would leave the start after the due is exit 2, --due-shift included (the same\n" +
-			"instant is legal; of several ids, every such one is in\n" +
-			"details.start_after_due): move both in one write, `--start <date> --due\n" +
-			"<date>`. An empty --start '' is exit 2, never a clear.\n" +
+			"in `next`); moving the task and working it are never refused. From that day\n" +
+			"`lint` (start-passed) and `brief` name the task while it stays in a lane that\n" +
+			"reads the date. It is a date you set, not a record of when work began. A write\n" +
+			"that touches either date and would leave the start after the due is exit 2,\n" +
+			"--due-shift included (the same instant is legal; of several ids, every such\n" +
+			"one is in details.start_after_due): move both in one write, `--start <date>\n" +
+			"--due <date>`. An empty --start '' is exit 2, never a clear.\n" +
 			"\n" +
 			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
 			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +

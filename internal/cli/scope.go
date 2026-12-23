@@ -164,6 +164,11 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		if !scope.Active[it.Epic.ID] || !it.NoneActionable {
 			continue
 		}
+		if it.Waiting != nil {
+			fmt.Fprintf(errOut, "note: focus %s %q is %s — nothing in it can start before that date\n",
+				it.Epic.ID, it.Epic.Title, waitingUntil(a, it.Waiting))
+			continue
+		}
 		fmt.Fprintf(errOut, "note: focus %s %q is stuck — it has open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
 			it.Epic.ID, it.Epic.Title, it.Epic.ID)
 	}
@@ -229,7 +234,7 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	if len(tasks) > 0 {
 		return
 	}
-	lanes, err := a.NextOutsideLanes(o)
+	lanes, startAhead, err := a.NextOutsideLanes(o)
 	if err != nil || len(lanes) == 0 {
 		return
 	}
@@ -241,22 +246,12 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		names[i] = l.Lane
 		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
 	}
-	stderrNote(fmt.Sprintf("next reads only the lanes %s: %d task(s) with every dep done wait outside them (%s) — `furrow move <id> %s` makes one actionable; `furrow next --lanes %s` lists them",
-		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), queueLane(a), strings.Join(names, ",")))
-}
-
-// queueLane is the lane the note above tells the reader to move a task into.
-// It names ONE lane so the command can be typed as printed: `ready` wherever
-// next reads it — the queue of a default board, whatever order [next].lanes
-// lists it in (the worked example's is "in-progress, ready", and "move it to
-// in-progress" is not the advice) — and a board that named its lanes
-// otherwise gets the first one next reads.
-func queueLane(a *app.App) string {
-	const queue = "ready"
-	if a.Cfg.IsNextLane(queue) {
-		return queue
+	list := "furrow next --lanes " + strings.Join(names, ",")
+	if startAhead > 0 {
+		list += " -q '-start:>+0d'"
 	}
-	return a.Cfg.NextLanes[0]
+	stderrNote(fmt.Sprintf("next reads only the lanes %s: %d task(s) with every dep done wait outside them (%s) — `furrow move <id> %s` makes one actionable; `%s` lists them",
+		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), a.QueueLane(), list))
 }
 
 // hintWorkedElsewhere is next's note for its other scope rule: a task that
@@ -632,26 +627,34 @@ func noteHeldByStart(n int) {
 	}
 }
 
-// hintDue notes on STDERR what has come due, so a `furrow next` — the command a
-// session runs when it is deciding what to do — cannot silently skip a promise
-// whose day has arrived. It is a note, never a row: `next` hands out what is
-// ACTIONABLE, and the tasks that carry dates are usually parked in a lane next
-// deliberately excludes, so folding them into the list would change what the
-// command means. stdout stays a clean array for `next --json`.
+// hintDue notes on STDERR what has come due and what is past its start date, so a
+// `furrow next` — the command a session runs when it is deciding what to do —
+// cannot silently skip a date that has arrived. It is a note, never a row: `next`
+// hands out what is ACTIONABLE, and the tasks that carry dates are usually parked
+// in a lane next deliberately excludes, so folding them into the list would change
+// what the command means. stdout stays a clean array for `next --json`.
 //
 // Scope: the due read drops the caller's lane filter here and the board's repo
 // scope inside App.Due (no AUTOMATIC narrowing may hide a date), so the count
-// still matches `furrow brief`'s section. An explicit -r/-l applies to both.
+// still matches `furrow brief`'s sections. An explicit -r/-l applies to both.
 func hintDue(a *app.App, o app.QueryOpts) {
 	o.Query, o.Lanes, o.AllEpics = "", nil, false
 	o.Epic, o.Lane = "", ""
 	sum, err := a.Due(o)
-	if err != nil || sum.Empty() {
+	if err != nil {
 		return
 	}
-	if n := len(sum.Overdue); n > 0 {
-		fmt.Fprintf(errOut, "note: %d due (%d OVERDUE) — `furrow brief` lists them\n", sum.Total(), n)
-		return
+	var arrived []string
+	switch n := len(sum.Overdue); {
+	case n > 0:
+		arrived = append(arrived, fmt.Sprintf("%d due (%d OVERDUE)", sum.Total(), n))
+	case !sum.NoDue():
+		arrived = append(arrived, fmt.Sprintf("%d due today", sum.Total()))
 	}
-	fmt.Fprintf(errOut, "note: %d due today — `furrow brief` lists them\n", sum.Total())
+	if n := len(sum.StartPassed); n > 0 {
+		arrived = append(arrived, fmt.Sprintf("%d past the start date", n))
+	}
+	if len(arrived) > 0 {
+		fmt.Fprintf(errOut, "note: %s — `furrow brief` lists them\n", strings.Join(arrived, ", "))
+	}
 }
