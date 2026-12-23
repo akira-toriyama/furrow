@@ -330,42 +330,6 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	}
 }
 
-// t-2z4t: `epic add` falls back to the board-scope repo when no -r is given
-// — without it, an epic created on a scoped board carried no repo
-// and was invisible to the scoped `epic ls` (and brief's epic header) from
-// birth: the state a task reaches only by asking for --draft.
-func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
-	a := newApp()
-	a.DefaultRepo = "o/scope"
-
-	find := func(id string) core.Epic {
-		t.Helper()
-		epics, err := a.Store.LoadEpics()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range epics {
-			if e.ID == id {
-				return e
-			}
-		}
-		t.Fatalf("epic %s not found", id)
-		return core.Epic{}
-	}
-
-	plain := mustEpic(t, a, "scoped epic", EpicAddOpts{})
-	if got := find(plain).Repos; len(got) != 1 || got[0] != "o/scope" {
-		t.Errorf("plain epic add must union the scope repo, got %v", got)
-	}
-	// Deliberately weaker than the task-side union: an explicit -r names the
-	// epic's realm on purpose (a cross-repo requests epic), so the scope repo is
-	// NOT glued on top.
-	explicit := mustEpic(t, a, "explicit epic", EpicAddOpts{Repos: []string{"o/other"}})
-	if got := find(explicit).Repos; len(got) != 1 || got[0] != "o/other" {
-		t.Errorf("an explicit -r must stand alone: got %v", got)
-	}
-}
-
 // t-3z2k: moving a mis-closed epic to an open lane is the way back — before there
 // was one, the only recovery was a forbidden hand-edit or a git revert.
 func TestEpicReopen(t *testing.T) {
@@ -389,31 +353,5 @@ func TestEpicReopen(t *testing.T) {
 	// And the epic is activatable again (the message that used to dead-end).
 	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("a reopened epic must be activatable: %v", err)
-	}
-}
-
-// `epic set --rm-repo` resolves its argument exactly as --add-repo and the task
-// side do (t-8sgn: it took the raw string, so a short name shed nothing and an
-// unknown name said nothing, both exit 0) — against the board's universe plus
-// the epic's OWN repos, since the repo being shed may be one no task carries.
-func TestEpicSetRmRepoResolvesLikeAddRepo(t *testing.T) {
-	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"acme/widget", "acme/gadget"}})
-
-	_, after, _, err := a.EpicSet(box, EpicSetOpts{RmRepos: []string{"widget"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Repos) != 1 || after.Repos[0] != "acme/gadget" {
-		t.Errorf("a short --rm-repo must shed the epic's own repo, got %v", after.Repos)
-	}
-
-	_, _, _, err = a.EpicSet(box, EpicSetOpts{RmRepos: []string{"nope"}})
-	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindRepoUnknown || fe.Code != core.CodeValidation {
-		t.Fatalf("an unknown --rm-repo must be exit 2 repo-unknown, got %v", err)
-	}
-	if len(fe.Candidates) == 0 || fe.Candidates[0] != "acme/gadget" {
-		t.Errorf("candidates must carry the epic's repos, got %v", fe.Candidates)
 	}
 }

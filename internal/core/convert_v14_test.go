@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func TestEpicConvertV14DropsPinned(t *testing.T) {
 		{"absent", ``, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"","labels":[],"repos":[],"meta":{},` + v13Stamps + `"deps":[],"lane":"someday",` + c.key + v12Keys + `}`))
+			e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"","labels":[],"meta":{},` + v13Stamps + `"deps":[],"lane":"someday",` + c.key + v12Keys + `}`))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,19 +67,53 @@ func TestEpicConvertV14DropsPinned(t *testing.T) {
 			if got, want := e.ExtraKeys(), []string{"body", "parent", "reviewed", "status"}; !slices.Equal(got, want) {
 				t.Errorf("parked after the conversion = %v, want the unknown keys %v", got, want)
 			}
-			if step := e.ConvertV14(recLanes, false); step != (EpicV14Step{}) || e.V13Keys() != nil {
+			if step := e.ConvertV14(recLanes, false); !reflect.DeepEqual(step, EpicV14Step{}) || e.V13Keys() != nil {
 				t.Errorf("a second conversion = %+v, V13Keys %v; want a no-op", step, e.V13Keys())
 			}
 		})
 	}
 }
 
-// v13Epic is an epic shard as a v13 furrow wrote it, with the state keys a
-// case names: `"active":true,"standing":false,` and so on. closed is the
+// An epic's `repos` goes and the conversion hands back what it declared, sorted
+// and once each. A value no furrow could read as a list is left parked, where
+// lint names it: it is not dropped without a word.
+func TestEpicConvertV14DropsRepos(t *testing.T) {
+	for _, c := range []struct {
+		name, key    string
+		keys, parked []string
+		want         []string
+	}{
+		{"a list", `"repos":["o/b","o/a","o/b"],`, []string{"repos"}, nil, []string{"o/a", "o/b"}},
+		{"another case", `"Repos":["o/a"],`, []string{"Repos"}, nil, []string{"o/a"}},
+		{"empty", `"repos":[],`, []string{"repos"}, nil, nil},
+		{"null", `"repos":null,`, []string{"repos"}, nil, nil},
+		{"no list", `"repos":"o/a",`, nil, []string{"repos"}, nil},
+		{"absent", ``, nil, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"","labels":[],"meta":{},` + v13Stamps + c.key + `"deps":[],"lane":"someday"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.V13Keys(); !slices.Equal(got, c.keys) {
+				t.Errorf("V13Keys = %v, want %v", got, c.keys)
+			}
+			if step := e.ConvertV14(recLanes, false); step.Changed != (c.keys != nil) || !slices.Equal(step.Repos, c.want) {
+				t.Errorf("ConvertV14 = %+v; want changed %v, repos %v", step, c.keys != nil, c.want)
+			}
+			if got := e.ExtraKeys(); !slices.Equal(got, c.parked) {
+				t.Errorf("parked after the conversion = %v, want %v", got, c.parked)
+			}
+		})
+	}
+}
+
+// v13Epic is an epic shard as a v13 furrow wrote it, its `repos` left out
+// (TestEpicConvertV14DropsRepos), with the state keys a case names: `"active":true,"standing":false,` and so on. closed is the
 // shard's `closed` value.
 func v13Epic(t *testing.T, closed, keys string) *Epic {
 	t.Helper()
-	e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"",` + keys + `"labels":[],"repos":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":` + closed + `,"deps":[]}`))
+	e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"",` + keys + `"labels":[],"meta":{},"created":"2026-06-01T10:00:00Z","updated":"2026-06-01T10:00:00Z","closed":` + closed + `,"deps":[]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +164,7 @@ func TestEpicConvertV14TurnsTheFlagsIntoALane(t *testing.T) {
 			if e.IsOpen(l) == wasClosed {
 				t.Errorf("%v: %s: lane %q reads open %v for an epic whose closed was set: %v", l.Order, c.name, e.Lane, e.IsOpen(l), wasClosed)
 			}
-			if again := e.ConvertV14(l, !c.hasDone); again != (EpicV14Step{}) || e.Lane != c.want {
+			if again := e.ConvertV14(l, !c.hasDone); !reflect.DeepEqual(again, EpicV14Step{}) || e.Lane != c.want {
 				t.Errorf("%v: %s: a second conversion = %+v, lane %q; want a no-op", l.Order, c.name, again, e.Lane)
 			}
 		}
@@ -166,7 +201,7 @@ func TestEpicConvertV14KeepsALaneAlreadyThere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := e.V13Keys(), []string{"active", "standing"}; !slices.Equal(got, want) {
+	if got, want := e.V13Keys(), []string{"active", "repos", "standing"}; !slices.Equal(got, want) {
 		t.Errorf("V13Keys = %v, want %v", got, want)
 	}
 	if step := e.ConvertV14(recLanes, true); !step.Changed || step.Lane != "" || e.Lane != "shortlist" || e.ExtraKeys() != nil {
@@ -177,7 +212,7 @@ func TestEpicConvertV14KeepsALaneAlreadyThere(t *testing.T) {
 // An epic with no lane and no v13 key is not a conversion left undone:
 // V13Keys names nothing, so `furrow upgrade` on a v14 board leaves it alone.
 func TestEpicWithNoLaneAndNoV13KeyIsNotOutdated(t *testing.T) {
-	e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"","labels":[],"repos":[],"meta":{},` + v13Stamps + `"deps":[],"lane":""}`))
+	e, err := UnmarshalEpic([]byte(`{"id":"e-0001","title":"x","goal":"","labels":[],"meta":{},` + v13Stamps + `"deps":[],"lane":""}`))
 	if err != nil {
 		t.Fatal(err)
 	}

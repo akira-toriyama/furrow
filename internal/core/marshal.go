@@ -95,9 +95,6 @@ func canonicalizeEpic(e *Epic) {
 	if e.Labels == nil {
 		e.Labels = []string{}
 	}
-	if e.Repos == nil {
-		e.Repos = []string{}
-	}
 	if e.Meta == nil {
 		e.Meta = map[string]string{}
 	}
@@ -105,7 +102,6 @@ func canonicalizeEpic(e *Epic) {
 		e.Deps = []string{}
 	}
 	e.Labels = sortDedup(e.Labels)
-	e.Repos = sortDedup(e.Repos)
 	e.Deps = sortDedup(e.Deps)
 
 	e.Created = normTime(e.Created)

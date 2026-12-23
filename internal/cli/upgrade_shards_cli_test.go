@@ -123,12 +123,14 @@ func TestUpgradeRewritesOldEpicShards(t *testing.T) {
 			t.Fatalf("%s: want the hot store and archive/, got %+v", label, rep.Stores)
 		}
 		// Each holds the one old epic and one task, and a store says no more
-		// than this. The old epic has no `pinned`, so nothing is dropped, and it
-		// closed with no done task, so it lands in the other closed lane.
+		// than this. The old epic has no `pinned`, declares a repo its store's task
+		// does not name, and closed with no done task, so it lands in the other
+		// closed lane.
 		for i, path := range []string{root, filepath.Join(root, "archive")} {
 			want := map[string]any{
 				"path": path, "from_schema": float64(core.UpgradeFloor), "to_schema": float64(core.SchemaVersion),
-				"tasks_rewritten": 1.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 0.0},
+				"tasks_rewritten": 1.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 0.0, "repos_declared": 1.0, "repos_lost": []any{
+					map[string]any{"id": "e-0007", "title": "an old epic", "lane": "dropped", "repos": []any{"akira-toriyama/vista"}}}},
 				"epics_by_lane": []any{map[string]any{"lane": "dropped", "count": 1.0}},
 			}
 			if !reflect.DeepEqual(rep.Stores[i], want) {
@@ -255,6 +257,7 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 	}
 	help := mustRun(t, "upgrade", "--help")
 	for _, want := range []string{"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\ngoes.", "`dropped`: {pinned}",
+		"{repos_declared, repos_lost: [{id, title, lane, repos}]}", "`active_over_limit`: [{repo, limit, epics}]",
 		"An epic's `active` and `standing` go too, and the epic gets a `lane`", "`epics_by_lane`: [{lane, count}]",
 		"It starts from schema v13, the layout every furrow v11 release writes",
 		"`furrow lint` still calls shard-outdated: this furrow converts only v13\nshards",
@@ -269,7 +272,8 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 
 // plantV13 rewrites the shard of an open epic in no role but the default as a
 // v13 furrow wrote it, the way git brings one in: by its bytes. `lane` goes, and
-// `active`, `standing` and `pinned` are back. It returns the bytes.
+// `active`, `standing`, `pinned` and a `repos` of o/gone and o/r are back. It
+// returns the bytes.
 func plantV13(t *testing.T, path string, standing, pinned bool) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -278,7 +282,7 @@ func plantV13(t *testing.T, path string, standing, pinned bool) string {
 	}
 	shard := strings.Replace(string(b), "\"lane\": \"someday\"\n",
 		"\"standing\": "+strconv.FormatBool(standing)+",\n  \"pinned\": "+strconv.FormatBool(pinned)+"\n", 1)
-	shard = strings.Replace(shard, "\"goal\": \"\",\n", "\"goal\": \"\",\n  \"active\": false,\n", 1)
+	shard = strings.Replace(shard, "\"goal\": \"\",\n", "\"goal\": \"\",\n  \"active\": false,\n  \"repos\": [\"o/gone\", \"o/r\"],\n", 1)
 	if strings.Contains(shard, "\"lane\"") || !strings.Contains(shard, "\"active\"") {
 		t.Fatalf("the shard is not the one this helper rewrites:\n%s", b)
 	}
@@ -334,7 +338,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 		if err := json.Unmarshal([]byte(mustRun(t, args...)), &rep); err != nil {
 			t.Fatal(err)
 		}
-		if got := keys(rep); got != "applied,from_schema,pending,stores,to_schema" {
+		if got := keys(rep); got != "active_over_limit,applied,from_schema,pending,stores,to_schema" {
 			t.Errorf("%s: report keys = %s", label, got)
 		}
 		return rep
@@ -346,7 +350,8 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 	}
 	at := float64(core.SchemaVersion)
 	want := map[string]any{"path": root, "from_schema": at, "to_schema": at,
-		"tasks_rewritten": 0.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 1.0},
+		"tasks_rewritten": 0.0, "epics_rewritten": 1.0, "dropped": map[string]any{"pinned": 1.0, "repos_declared": 2.0, "repos_lost": []any{
+			map[string]any{"id": late, "title": "pinned on a clone before it pulled the upgrade", "lane": "standing", "repos": []any{"o/gone"}}}},
 		"epics_by_lane": []any{map[string]any{"lane": "standing", "count": 1.0}}}
 	if !reflect.DeepEqual(stores[0], want) {
 		t.Errorf("store = %v, want %v", stores[0], want)
@@ -357,7 +362,9 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 
 	human := mustRun(t, "upgrade")
 	for _, want := range []string{"schema: v14 already, with shards left in the older shape", "1 epic shard(s) rewritten in today's shape",
-		"dropped: `pinned` — 1 epic(s) held true", "epic lanes: standing 1\n", "in a shard: an epic's `pinned` goes",
+		"dropped: `pinned` — 1 epic(s) held true",
+		"  dropped: `repos` — 2 declared, 1 named by a task of its epic, 1 lost on 1 epic(s):\n    " + late + "  [standing]  pinned on a clone before it pulled the upgrade — o/gone\n",
+		"An epic's `repos` goes, and its repos are those of its tasks", "epic lanes: standing 1\n", "in a shard: an epic's `pinned` goes",
 		"An epic's `active` and `standing` go, and it gets a `lane`",
 		"this is no flag day", "`furrow lint --code shard-outdated`", "re-run with --yes"} {
 		if !strings.Contains(human, want) {
@@ -387,7 +394,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 	if applied := report("apply", "--json", "upgrade", "--yes"); applied["pending"] != false || applied["applied"] != true {
 		t.Errorf("apply = %v", applied)
 	}
-	if b, _ := os.ReadFile(shard); strings.Contains(string(b), `"pinned"`) || strings.Contains(string(b), `"active"`) ||
+	if b, _ := os.ReadFile(shard); strings.Contains(string(b), `"pinned"`) || strings.Contains(string(b), `"active"`) || strings.Contains(string(b), `"repos"`) ||
 		strings.Contains(string(b), `"standing":`) || !strings.Contains(string(b), `"lane": "standing"`) {
 		t.Errorf("the shard after --yes:\n%s", b)
 	}

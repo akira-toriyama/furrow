@@ -1,7 +1,9 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -50,6 +52,31 @@ type UpgradeDropped struct {
 	// Pinned is the epic shards that held `pinned: true` (a false one is not
 	// counted: it declared nothing).
 	Pinned int `json:"pinned"`
+	// ReposDeclared is how many repos the epic shards declared, summed over the
+	// epics. v14 computes an epic's repos from its tasks, so a declared one is
+	// lost only when no task of the epic names it: ReposLost lists those, and
+	// the difference between the two counts is what the tasks still say.
+	ReposDeclared int                `json:"repos_declared"`
+	ReposLost     []UpgradeLostRepos `json:"repos_lost"`
+}
+
+// UpgradeLostRepos is one epic and the repos it declared that none of its tasks
+// names, on the board or in the archive: nothing on the board says them once
+// the epic is converted. Title and Lane (the one the conversion gives it) are
+// there because an epic may be told from its namesakes by its repo alone.
+type UpgradeLostRepos struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Lane  string   `json:"lane"`
+	Repos []string `json:"repos"`
+}
+
+// UpgradeActiveRepo is one repo that more epics of the active lane are using
+// than its limit allows.
+type UpgradeActiveRepo struct {
+	Repo  string   `json:"repo"`
+	Limit int      `json:"limit"`
+	Epics []string `json:"epics"`
 }
 
 // UpgradeReport is what `furrow upgrade` emits. Pending says a store is out of
@@ -65,6 +92,14 @@ type UpgradeReport struct {
 	Pending bool           `json:"pending"`     // a store is out of date and this run did not convert it
 	Applied bool           `json:"applied"`     // --yes was passed and the write happened
 	Stores  []UpgradeStore `json:"stores"`
+	// ActiveOverLimit is the repos whose limit the board exceeds once it is
+	// converted. A v13 board counted an epic in the repos it declared and v14
+	// counts it in the repos of its unfinished tasks, so a board that kept to
+	// the limit can come out above it. It is reported and never refused: which
+	// epic leaves the active lane is a choice only the board's owner can make,
+	// and `furrow lint` reports the same repos afterwards. The same in preview
+	// and apply, always present, and empty when there is nothing to convert.
+	ActiveOverLimit []UpgradeActiveRepo `json:"active_over_limit"`
 }
 
 // pendingUpgrade is one outdated store, loaded and converted in memory but not
@@ -144,7 +179,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		return nil, core.Internalf("", "upgrade requires a file-backed store")
 	}
 
-	rep := &UpgradeReport{To: core.SchemaVersion, Stores: []UpgradeStore{}}
+	rep := &UpgradeReport{To: core.SchemaVersion, Stores: []UpgradeStore{}, ActiveOverLimit: []UpgradeActiveRepo{}}
 	// `from` is the OLDEST store's version, not the hot one's. Taking it from the
 	// hot store alone made a board whose only outdated store was the archive report
 	// from 4, to 4 and "something to do" — keys contradicting each other, and a
@@ -235,31 +270,39 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 
 	// Convert every store's epics, after every store's tasks are in hand: where
 	// a closed epic lands asks whether it has a done task (core.Epic.ConvertV14),
-	// and an epic closed long ago has its done tasks in the archive, not on the
-	// board. "Done" is the board's own done lane, whatever it is named.
+	// what it loses asks which repos its tasks name, and an epic closed long ago
+	// has its tasks in the archive, not on the board. "Done" is the board's own
+	// done lane, whatever it is named.
 	hasDone := map[string]bool{}
+	var tasks []core.Task
 	for _, l := range loaded {
+		tasks = append(tasks, l.idx.Tasks...)
 		for i := range l.idx.Tasks {
 			if t := &l.idx.Tasks[i]; t.Epic != "" && t.Lane == a.Cfg.DoneLane {
 				hasDone[t.Epic] = true
 			}
 		}
 	}
+	named := core.DeriveEpicRepos(tasks, nil)
 	var pend []pendingUpgrade
 	placedAny := false
+	var overLimit []UpgradeActiveRepo
 	for _, l := range loaded {
 		// After the listing of stale shards: it names a shard that does not
 		// parse by its path, which this load would not.
-		conv, err := convertEpicsV14(l.view, l.leftover, a.EpicLanes(), hasDone)
+		conv, err := convertEpicsV14(l.view, l.leftover, a.EpicLanes(), hasDone, named)
 		if err != nil {
 			return nil, a.inStore(l.sv, err)
+		}
+		if l.sv.Path == a.Dir {
+			overLimit = activeOverLimit(conv.all, a.epicRepos(l.idx), a.EpicLanes())
 		}
 		if l.leftover && l.tasks == 0 && len(conv.changed) == 0 {
 			continue
 		}
 		placedAny = placedAny || len(conv.placed) > 0
 		pend = append(pend, pendingUpgrade{sv: l.sv, idx: l.idx, tasks: l.tasks, epics: conv.changed,
-			dropped: UpgradeDropped{Pinned: conv.pinned}, placed: conv.placed, staleEpics: l.staleEpics})
+			dropped: conv.dropped, placed: conv.placed, staleEpics: l.staleEpics})
 	}
 	// The lanes just assigned are furrow's defaults when the board's own table
 	// could not be read, and --yes would write them into every epic. Refused in
@@ -279,6 +322,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if err := a.refuseInCopy("upgrade"); err != nil {
 			return nil, err
 		}
+		rep.ActiveOverLimit = overLimit
 	}
 
 	// Write each store.
@@ -385,7 +429,8 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // fsstore's frozen board byte for byte. Its doc comment has the recipe for
 // moving both.
 //
-// Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` dropped;
+// Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` and `repos`
+// dropped;
 // `active`, `standing` and the open/closed reading of `closed` turned into the
 // epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
 // goes in core.Task.ConvertV14.
@@ -397,8 +442,9 @@ func convertV14(idx *core.Index) {
 
 // epicsV14 is what convertEpicsV14 did to one store's epics.
 type epicsV14 struct {
+	all     []core.Epic    // every epic of the store, as it reads afterwards
 	changed []core.Epic    // the epics a step changed, as the apply will save them
-	pinned  int            // how many of them held `pinned: true`
+	dropped UpgradeDropped // what the step left behind
 	placed  map[string]int // lane -> the epics the step put there
 }
 
@@ -409,13 +455,14 @@ type epicsV14 struct {
 //
 // lanes is the board's epic lane roles, and hasDone the ids of the epics with
 // at least one done task anywhere on the board — the two things the step
-// reads beyond the epic itself.
+// reads beyond the epic itself. named is the repos each epic's tasks name,
+// anywhere on the board: a declared repo outside them is lost.
 //
 // leftover is a store that already declares v14: there the step runs only on
 // an epic still carrying a v13 key. One without is a v14 epic, and has nothing
 // to convert.
-func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDone map[string]bool) (epicsV14, error) {
-	var out epicsV14
+func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDone map[string]bool, named map[string]core.EpicRepos) (epicsV14, error) {
+	out := epicsV14{dropped: UpgradeDropped{ReposLost: []UpgradeLostRepos{}}}
 	epics, err := view.LoadEpics()
 	if err != nil {
 		return out, err
@@ -429,7 +476,15 @@ func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDo
 			out.changed = append(out.changed, epics[i])
 		}
 		if step.Pinned {
-			out.pinned++
+			out.dropped.Pinned++
+		}
+		out.dropped.ReposDeclared += len(step.Repos)
+		lost := slices.DeleteFunc(step.Repos, func(r string) bool {
+			return anyRepoMatch(named[epics[i].ID].Member, []string{r})
+		})
+		if len(lost) > 0 {
+			out.dropped.ReposLost = append(out.dropped.ReposLost,
+				UpgradeLostRepos{ID: epics[i].ID, Title: epics[i].Title, Lane: epics[i].Lane, Repos: lost})
 		}
 		if step.Lane != "" {
 			if out.placed == nil {
@@ -438,7 +493,30 @@ func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDo
 			out.placed[step.Lane]++
 		}
 	}
+	out.all = epics
+	// By lane, in the board's order, so the epics still open come first: a
+	// repo a closed epic loses is history, one an open epic loses is work.
+	rank := map[string]int{}
+	for i, l := range lanes.Order {
+		rank[l] = i
+	}
+	slices.SortStableFunc(out.dropped.ReposLost, func(a, b UpgradeLostRepos) int {
+		return cmp.Or(cmp.Compare(rank[a.Lane], rank[b.Lane]), cmp.Compare(a.ID, b.ID))
+	})
 	return out, nil
+}
+
+// activeOverLimit is the repos that more epics of the active lane use than the
+// limit allows: lint's epic-multi-active, asked of the converted board. Never
+// nil, so the JSON key is always an array.
+func activeOverLimit(epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) []UpgradeActiveRepo {
+	out := []UpgradeActiveRepo{}
+	for _, u := range core.ActiveEpicsByRepo(epics, repos, lanes) {
+		if len(u.Epics) > core.ActiveEpicsPerRepo {
+			out = append(out, UpgradeActiveRepo{Repo: u.Repo, Limit: core.ActiveEpicsPerRepo, Epics: u.Epics})
+		}
+	}
+	return out
 }
 
 // laneCounts is placed as the report lists it: the board's [epic.lanes] order,

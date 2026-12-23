@@ -169,7 +169,6 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 		}
 	}
 	noteDelegatedHere(app.AddOpts{}, derived)
-	noteEpicOtherRepo(a, taskPtrs(created))
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {

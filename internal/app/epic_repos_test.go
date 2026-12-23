@@ -377,6 +377,10 @@ func TestAddInheritsTheEpicUsingTheScopeRepo(t *testing.T) {
 		if got := added(t, a); got != here {
 			t.Errorf("filed under %q, want %s", got, here)
 		}
+		// It has work going on, so it takes a task whatever repo that names.
+		if got := mustAdd(t, a, "captured", AddOpts{Repos: []string{"o/new"}}).Epic; got != here {
+			t.Errorf("a task of another repo is filed under %q, want %s", got, here)
+		}
 	})
 	t.Run("not one that is finished with it", func(t *testing.T) {
 		a := scoped(t)
@@ -402,15 +406,42 @@ func TestAddInheritsTheEpicUsingTheScopeRepo(t *testing.T) {
 			t.Errorf("the second task filed under %q, want %s", got, fresh)
 		}
 	})
-	// "Uses no repo" is the slot: an epic whose work is all done takes the
-	// next task as a new one takes its first.
+	// An epic whose work is all done uses no repo either, and belongs to the
+	// repos its tasks name: it takes the next task of one of those, and no
+	// other repo's. Asked of the task, whatever checkout files it, and of each
+	// task of a batch on its own.
 	t.Run("the only active epic, with its work finished", func(t *testing.T) {
-		a := scoped(t)
-		over := mustEpic(t, a, "over", EpicAddOpts{})
-		mustMember(t, a, over, "done", "o/x")
-		mustActivate(t, a, over)
-		if got := added(t, a); got != over {
-			t.Errorf("filed under %q, want %s", got, over)
+		for _, scope := range []string{"o/r", "o/x", ""} {
+			a := newApp()
+			a.DefaultRepo, a.AutoFilter = scope, scope != ""
+			over := mustEpic(t, a, "over", EpicAddOpts{})
+			mustMember(t, a, over, "done", "O/X")
+			mustActivate(t, a, over)
+			got, err := a.AddMany([]AddSpec{
+				{Title: "no repo named"},
+				{Title: "its repo", AddOpts: AddOpts{Repos: []string{"o/x"}}},
+				{Title: "another repo", AddOpts: AddOpts{Repos: []string{"o/y"}}},
+				{Title: "both", AddOpts: AddOpts{Repos: []string{"o/x", "o/y"}}},
+				{Title: "a draft", AddOpts: AddOpts{Draft: true}},
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range []bool{scope == "o/x", true, false, true, false} {
+				if in := got[i].Epic == over; in != want || !in && got[i].Epic != "" {
+					t.Errorf("scope %q: %s is filed under %q, want in the finished epic %v", scope, got[i].Title, got[i].Epic, want)
+				}
+			}
+		}
+	})
+	t.Run("the only active epic, with no task, for any repo", func(t *testing.T) {
+		for _, repo := range []string{"o/r", "o/x"} {
+			a := scoped(t)
+			fresh := mustEpic(t, a, "fresh", EpicAddOpts{})
+			mustActivate(t, a, fresh)
+			if got := mustAdd(t, a, "captured", AddOpts{Repos: []string{repo}}).Epic; got != fresh {
+				t.Errorf("a first task of %s is filed under %q, want %s", repo, got, fresh)
+			}
 		}
 	})
 	t.Run("not between two active epics that use no repo", func(t *testing.T) {

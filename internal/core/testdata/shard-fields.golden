@@ -33,7 +33,6 @@ Epic
   title string
   goal string
   labels []string
-  repos []string
   meta map[string]string
   created time.Time
   updated time.Time

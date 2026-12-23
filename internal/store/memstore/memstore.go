@@ -151,7 +151,6 @@ func (s *Store) load() (*core.Index, error) {
 // cloneEpic is core.CloneTask's epic twin (slices + the Meta map).
 func cloneEpic(e core.Epic) core.Epic {
 	e.Labels = cloneStrings(e.Labels)
-	e.Repos = cloneStrings(e.Repos)
 	e.Deps = cloneStrings(e.Deps)
 	if e.Meta != nil {
 		m := make(map[string]string, len(e.Meta))

@@ -85,7 +85,6 @@ func newEpicAddCmd() *cobra.Command {
 		goal   string
 		meta   []string
 		labels []string
-		repos  []string
 		body   bodyFlags
 		anchor string
 		lane   string
@@ -99,6 +98,9 @@ func newEpicAddCmd() *cobra.Command {
 			"It starts in the lane new epics enter (`furrow board` prints it). --lane\n" +
 			"names another that is neither the active lane nor a closed one (a shortlist,\n" +
 			"the standing lane); those two take it with `epic move`, once it exists.\n\n" +
+			"It names no repo: an epic's repos are those of its tasks (`furrow epic\n" +
+			"--help`), so until it has a task no list narrowed to a repo shows it, a\n" +
+			"scoped checkout's bare `epic ls` included. stderr says so there.\n\n" +
 			"--goal is the closing condition in one line, and is OPTIONAL: an epic whose\n" +
 			"title already says it (\"make curry\") gains nothing from restating it, so\n" +
 			"furrow neither requires a goal nor lints its absence.\n\n" +
@@ -114,7 +116,7 @@ func newEpicAddCmd() *cobra.Command {
 			"naming that call in candidates when both resolve on the board.",
 		Args: epicAddArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, "", "repo", "label", "meta"); err != nil {
+			if err := emptyFlagErr(cmd, "", "label", "meta"); err != nil {
 				return err
 			}
 			a, lock, err := openAppLockLater()
@@ -140,10 +142,14 @@ func newEpicAddCmd() *cobra.Command {
 				return err
 			}
 			e, err := a.EpicAdd(args[0], app.EpicAddOpts{
-				Goal: goal, Meta: m, Labels: labels, Repos: repos, Body: bodyText, Anchor: anchor, Lane: lane,
+				Goal: goal, Meta: m, Labels: labels, Body: bodyText, Anchor: anchor, Lane: lane,
 			})
 			if err != nil {
 				return err
+			}
+			// A bare `epic ls` in this checkout would leave the new epic out.
+			if a.AutoFilter && a.DefaultRepo != "" {
+				stderrNote(fmt.Sprintf("no list narrowed to a repo shows %s until it has a task: file its first with `furrow add \"<title>\" -e %s`; `furrow epic ls --all-repos` lists it now", e.ID, e.ID))
 			}
 			if jsonMode() {
 				emitObject(e)
@@ -156,11 +162,17 @@ func newEpicAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&goal, "goal", "", "the closing condition, in one line (optional)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil, "free-form key=value furrow never interprets (repeatable)")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "a repo list kept on the epic, which only lint's epic-other-repo reads: the epic's repos come from its tasks (owner/repo, or a unique short name; repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dues are derived from")
 	cmd.Flags().StringVar(&lane, "lane", "", "the lane it starts in, neither the active lane nor a closed one (default: the lane new epics enter)")
 	hintDashText(cmd, 0, "a title starting with '-' needs a `--` separator: furrow epic add -- \"<title>\"")
+	dashText := cmd.FlagErrorFunc()
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if retired := retiredEpicRepoErr(err); retired != nil {
+			return retired
+		}
+		return dashText(c, err)
+	})
 	return cmd
 }
 
@@ -230,8 +242,8 @@ func newEpicLsCmd() *cobra.Command {
 			"--all-repos reads the whole board — with a stderr note whenever the scope hid\n" +
 			"epics. A repo's epics are those with a task in it, done or not\n" +
 			"(`member_repos`; `furrow epic --help`), so an epic with no task shows\n" +
-			"under --all-repos alone. -l is the task reads' tag filter (comma = OR,\n" +
-			"repeatable unions).",
+			"under --all-repos alone, and a note of its own counts those. -l is the task\n" +
+			"reads' tag filter (comma = OR, repeatable unions).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -269,8 +281,21 @@ func newEpicLsCmd() *cobra.Command {
 			if repo != "" {
 				u := o
 				u.Repo = ""
-				if board, err := a.EpicList(u); err == nil && len(board) > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic ls --all-repos\n", len(board)-len(matched), repo)
+				if board, err := a.EpicList(u); err == nil {
+					// An epic none of whose tasks names a repo is in no repo's
+					// list, so it is counted apart from the ones in another's.
+					noRepo := 0
+					for i := range board {
+						if len(board[i].Repos.Member) == 0 {
+							noRepo++
+						}
+					}
+					if n := len(board) - len(matched) - noRepo; n > 0 {
+						fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic ls --all-repos\n", n, repo)
+					}
+					if noRepo > 0 {
+						fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — furrow epic ls --all-repos\n", noRepo)
+					}
 				}
 			}
 			// And what the open-only default hid, as `ls` does (t-vzd3): the
@@ -473,14 +498,12 @@ func newEpicSetCmd() *cobra.Command {
 		rmMeta    []string
 		addLabels []string
 		rmLabels  []string
-		addRepos  []string
-		rmRepos   []string
 		addDeps   []string
 		rmDeps    []string
 	)
 	cmd := &cobra.Command{
 		Use:   "set <epic>",
-		Short: "Edit an epic's title, goal, meta, labels, repos, deps, anchor day or successor",
+		Short: "Edit an epic's title, goal, meta, labels, deps, anchor day or successor",
 		Long: "Edit an epic's metadata. Its lane is `furrow epic move`'s.\n\n" +
 			"--title renames the epic, and the body's leading `# ` heading follows\n" +
 			"while it still reads the old title (the line `epic add` seeds). Any other\n" +
@@ -577,7 +600,7 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, args[0], "add-label", "rm-label", "add-repo", "rm-repo", "meta", "rm-meta"); err != nil {
+			if err := emptyFlagErr(cmd, args[0], "add-label", "rm-label", "meta", "rm-meta"); err != nil {
 				return err
 			}
 			a, err := openApp()
@@ -601,7 +624,6 @@ func newEpicSetCmd() *cobra.Command {
 			o := app.EpicSetOpts{
 				SetMeta: m, RmMeta: rmMeta,
 				AddLabels: addLabels, RmLabels: rmLabels,
-				AddRepos: addRepos, RmRepos: rmRepos,
 				AddDeps: addDeps, RmDeps: rmDeps,
 				ClearGoal: clearGoal, ClearAnchor: clearAnchor, ClearSuccessor: clearSuccessor,
 				Splice: splice,
@@ -631,7 +653,7 @@ func newEpicSetCmd() *cobra.Command {
 					// The other edits on the line ride the same --yes; a preview
 					// that showed only the move hid them (t-r6vt).
 					var pending []string
-					for _, f := range []string{"title", "goal", "clear-goal", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-repo", "rm-repo", "add-dep", "rm-dep", "meta", "rm-meta"} {
+					for _, f := range []string{"title", "goal", "clear-goal", "successor", "splice", "clear-successor", "add-label", "rm-label", "add-dep", "rm-dep", "meta", "rm-meta"} {
 						if cmd.Flags().Changed(f) {
 							pending = append(pending, f)
 						}
@@ -670,8 +692,6 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "add to the repo list kept on the epic, which only lint's epic-other-repo reads: the epic's repos come from its tasks (owner/repo or a unique short name; repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "remove from that list (same forms; repeatable; comma-separated)")
 	// StringArray: an epic reference may be a title substring, and a title may
 	// carry a comma.
 	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
@@ -685,7 +705,12 @@ func newEpicSetCmd() *cobra.Command {
 	// Only an --anchor move previews here, so the shared usage line ("the
 	// previewed write") left --yes reading as a confirmation for any edit.
 	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move (only for an --anchor move: no other edit previews, and --yes without --anchor is refused)"
-	cmd.SetFlagErrorFunc(retiredStandingErr)
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		if retired := retiredEpicRepoErr(err); retired != nil {
+			return retired
+		}
+		return retiredStandingErr(c, err)
+	})
 	cmd.MarkFlagsMutuallyExclusive("goal", "clear-goal")
 	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")

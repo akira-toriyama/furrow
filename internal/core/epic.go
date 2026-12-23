@@ -25,7 +25,8 @@ import (
 // Its state is its Lane, and nothing else: which lanes exist and what each one
 // means is the board's ([epic.lanes], EpicLanes), so every question about an
 // epic's state takes the board's roles (IsOpen, IsActive, IsStanding). An
-// epic's PROGRESS is still derived from its members and never stored.
+// epic's PROGRESS and its REPOS (EpicRepos) are derived from its members and
+// never stored.
 type Epic struct {
 	// ID is frozen and never reused, like a task's. It carries its own prefix
 	// ([ids].epic_prefix, default "e-") so task and epic ids stay disjoint, which
@@ -44,12 +45,6 @@ type Epic struct {
 	Goal string `json:"goal"`
 	// Labels are pure free-form tags, exactly as on a task.
 	Labels []string `json:"labels"`
-	// Repos is a repo list kept on the epic, in Task.Repos' shape. It is NOT
-	// the epic's repos: those are computed from its tasks on every read
-	// (EpicRepos), and they carry every rule. This list is written by `epic
-	// add -r` and `epic set --add-repo/--rm-repo` and read by lint's
-	// epic-other-repo alone.
-	Repos []string `json:"repos"`
 	// Meta is the deliberate escape hatch: free-form key/value that furrow stores,
 	// round-trips, and NEVER interprets. It is flat (map[string]string) rather than
 	// arbitrary nested JSON so the determinism recipe still holds for free —

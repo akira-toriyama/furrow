@@ -493,9 +493,6 @@ func changedEpicFields(before, after *core.Epic) []string {
 	if !strsEq(before.Labels, after.Labels) {
 		ch = append(ch, "labels")
 	}
-	if !strsEq(before.Repos, after.Repos) {
-		ch = append(ch, "repos")
-	}
 	if !metaEq(before.Meta, after.Meta) {
 		ch = append(ch, "meta")
 	}

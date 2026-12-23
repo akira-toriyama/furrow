@@ -34,9 +34,13 @@ type EpicV14Step struct {
 	// Changed reports that the epic differs from the shard it was read from, so
 	// it needs saving.
 	Changed bool
-	// Pinned reports that the epic held `pinned: true` — the one declaration
-	// this conversion loses, so `furrow upgrade` counts it.
+	// Pinned reports that the epic held `pinned: true`, a declaration this
+	// conversion loses, so `furrow upgrade` counts it.
 	Pinned bool
+	// Repos is the repo list the epic declared, sorted, nil when it declared
+	// none. It is lost too, except where a task of the epic names the same
+	// repo — which the epic alone cannot tell, so `furrow upgrade` compares.
+	Repos []string
 	// Lane is the lane the conversion put the epic in, "" when it left the lane
 	// alone (the epic already had one).
 	Lane string
@@ -48,6 +52,7 @@ type EpicV14Step struct {
 //
 //   - `pinned` goes, true or false: v14 has no epic whose tasks `next` hands
 //     out while another epic is active. A shard without the key was not pinned.
+//   - `repos` goes: an epic's repos are computed from its tasks (EpicRepos).
 //   - `active` and `standing` go, and with the open/closed reading of `closed`
 //     they become the epic's Lane (v14LaneFor has the table). A shard without
 //     one of the keys said false: epics written before a key existed never
@@ -67,8 +72,10 @@ func (e *Epic) ConvertV14(lanes EpicLanes, hasDone bool) EpicV14Step {
 	pinned, hadPinned := e.extras.dropFlag("pinned")
 	active, hadActive := e.extras.dropFlag("active")
 	standing, hadStanding := e.extras.dropFlag("standing")
+	repos, hadRepos := e.extras.dropStrings("repos")
 	step.Pinned = pinned
-	step.Changed = hadPinned || hadActive || hadStanding
+	step.Repos = repos
+	step.Changed = hadPinned || hadActive || hadStanding || hadRepos
 	if e.Lane == "" {
 		e.Lane = v14LaneFor(lanes, e.Closed != nil, active, standing, hasDone)
 		step.Lane = e.Lane

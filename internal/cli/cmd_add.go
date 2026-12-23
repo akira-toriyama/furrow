@@ -71,11 +71,13 @@ func newAddCmd() *cobra.Command {
 			"when an epic's title quotes it. A bare add (no -e) files under the active\n" +
 			"epic that is using the scope's repo (its `repos`, `furrow epic --help`), and\n" +
 			"says so on stderr. When none is, it files under the board's only active\n" +
-			"epic while that one uses no repo yet: a new epic's first task. With two\n" +
-			"candidates, or none, the task is unfiled. --unfiled creates the task in no\n" +
-			"epic, also where a bare add would inherit one; an empty -e '' is exit 2,\n" +
-			"never that. Leaving a task unfiled is legal; a board that sets\n" +
-			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
+			"epic while that one uses no repo: a new epic's first task, whatever its\n" +
+			"repo, and the next task of a finished epic when they share a repo (its\n" +
+			"`member_repos`). With two candidates, or none, the task is unfiled.\n" +
+			"--unfiled creates the task in no epic, also where a bare add would\n" +
+			"inherit one; an empty -e '' is exit 2, never that. Leaving a task\n" +
+			"unfiled is legal; a board that sets [lint].epic_required gets lint's\n" +
+			"epic-required error for an open one.\n" +
 			"\n" +
 			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
 			"reads it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
@@ -236,7 +238,6 @@ func newAddCmd() *cobra.Command {
 			warnDrafted(a, opts.Draft, draftCount([]core.Task{*t}))
 			noteInheritedEpic(cmd, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
-			noteEpicOtherRepo(a, []*core.Task{t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
 			printOK("added", addedTaskView{Task: *t, RepeatWarnings: warns[0]})
 			return nil
@@ -309,7 +310,6 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	warnDrafted(a, opts.Draft, draftCount(created))
 	noteInheritedEpic(cmd, created)
 	noteDelegatedHere(opts, created)
-	noteEpicOtherRepo(a, taskPtrs(created))
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
@@ -391,25 +391,6 @@ func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
 		return
 	}
 	fmt.Fprintf(errOut, "note: %d task(s) delegated to %s — -r names where a task belongs, and this checkout works it (assignee repo; `--assignee-repo <repo>` on add names another, `furrow set <id> --clear-assignee-repo` hands it to the repos it belongs to)\n", n, repo)
-}
-
-// noteEpicOtherRepo says on stderr, of tasks a write just filed or re-homed,
-// what lint's epic-other-repo will say of them (app.EpicOtherRepoNotes): one
-// note per task, exit unchanged.
-func noteEpicOtherRepo(a *app.App, tasks []*core.Task) {
-	for _, n := range a.EpicOtherRepoNotes(tasks) {
-		stderrNote(n)
-	}
-}
-
-// taskPtrs is ts as pointers into it, for the helpers that take a write's
-// tasks that way.
-func taskPtrs(ts []core.Task) []*core.Task {
-	ps := make([]*core.Task, len(ts))
-	for i := range ts {
-		ps[i] = &ts[i]
-	}
-	return ps
 }
 
 // warnDrafted says on stderr that an add drafted — n tasks landed repo-less,

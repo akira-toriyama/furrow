@@ -18,7 +18,6 @@ func sampleEpic() *Epic {
 		Title:  "旅行の準備",
 		Goal:   "旅行前の準備をして <b>パンフレット</b> を作る",
 		Labels: []string{"travel", "aug", "travel"}, // unsorted + duplicated
-		Repos:  []string{"akira-toriyama/furrow"},
 		Meta: map[string]string{
 			"場所": "北海道",
 			"期間": "2026/08/10 ~ 2026/08/15", // inserted before 場所? map order is random either way
@@ -130,7 +129,7 @@ func TestMarshalEpicDetails(t *testing.T) {
 	}
 }
 
-// TestMarshalEpicEmptyCollections: nil Labels/Repos/Meta serialize as empty
+// TestMarshalEpicEmptyCollections: nil Labels/Meta serialize as empty
 // containers, never null — the []-not-null rule, extended to the meta map. A
 // null would make "no labels" and "labels absent" two different on-disk shapes.
 func TestMarshalEpicEmptyCollections(t *testing.T) {
@@ -138,7 +137,7 @@ func TestMarshalEpicEmptyCollections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"labels": []`, `"repos": []`, `"meta": {}`, `"goal": ""`} {
+	for _, want := range []string{`"labels": []`, `"meta": {}`, `"goal": ""`} {
 		if !bytes.Contains(b, []byte(want)) {
 			t.Errorf("bare epic missing %s:\n%s", want, b)
 		}
@@ -155,7 +154,6 @@ func TestEpicRoundTripPreservesUnknownKeys(t *testing.T) {
   "title": "旅行の準備",
   "goal": "",
   "labels": [],
-  "repos": [],
   "meta": {},
   "created": "2026-07-28T00:00:00Z",
   "updated": "2026-07-28T00:00:00Z",

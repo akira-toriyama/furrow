@@ -40,6 +40,20 @@ func newUpgradeCmd() *cobra.Command {
 			"epic that was pinned like any other, so its tasks lead them only once it\n" +
 			"is the active epic. The preview and the result count the epics that held\n" +
 			"true, per store (--json `dropped`: {pinned}).\n\n" +
+			"An epic's `repos` goes: every read computes an epic's repos from its tasks\n" +
+			"(`furrow epic --help`). A repo the epic declared is lost when no task of\n" +
+			"the epic names it, on the board or in the archive, and the preview and the\n" +
+			"result list those per epic, the open epics first (--json `dropped`:\n" +
+			"{repos_declared, repos_lost: [{id, title, lane, repos}]}, repos_declared\n" +
+			"counting every declared repo). Read the list before --yes: several epics\n" +
+			"of one title may be told apart by their repo alone. An epic keeps a repo\n" +
+			"once a task that names it is filed there.\n\n" +
+			"The limit of one active epic per repo counts an epic in the repos of its\n" +
+			"unfinished tasks, not in the ones it declared, so a board that kept to it\n" +
+			"can exceed it after the conversion. The upgrade does not stop on that. It\n" +
+			"lists each repo over the limit with its active epics (--json\n" +
+			"`active_over_limit`: [{repo, limit, epics}]), and `furrow lint` reports\n" +
+			"them as epic-multi-active until the others leave the active lane.\n\n" +
 			"An epic's `active` and `standing` go too, and the epic gets a `lane`. It\n" +
 			"is written by ROLE, from the board's [epic.lanes] — so a board that wants\n" +
 			"its own lane names sets them with `furrow config set` before upgrading\n" +
@@ -100,7 +114,8 @@ func newUpgradeCmd() *cobra.Command {
 			"before the upgrade and merged after it, or an upgrade killed part-way\n" +
 			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
 			"one as the error shard-outdated until then.\n\n" +
-			"--json is one report, {from_schema, to_schema, pending, applied, stores}:\n" +
+			"--json is one report, {from_schema, to_schema, pending, applied, stores,\n" +
+			"active_over_limit}:\n" +
 			"`pending` says a store is behind and this run did not convert it (re-run\n" +
 			"with --yes), `applied` that this run converted the stores it lists. A store\n" +
 			"that declares the layout and holds leftover shards is listed with\n" +
@@ -163,6 +178,7 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.Dropped.Pinned > 0 {
 			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
 		}
+		printLostRepos(s.Dropped)
 		if len(s.EpicsByLane) > 0 {
 			placed := make([]string, 0, len(s.EpicsByLane))
 			for _, l := range s.EpicsByLane {
@@ -171,9 +187,20 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 			fmt.Fprintf(out, "  epic lanes: %s\n", strings.Join(placed, ", "))
 		}
 	}
+	if over := rep.ActiveOverLimit; len(over) > 0 {
+		fmt.Fprintf(out, "\nover the limit of %d active epic(s) per repo, counted by the epics' unfinished tasks:\n", over[0].Limit)
+		for _, o := range over {
+			fmt.Fprintf(out, "  %s  %d: %s\n", o.Repo, len(o.Epics), strings.Join(o.Epics, ", "))
+		}
+		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` reports each repo as\n")
+		fmt.Fprint(out, "epic-multi-active until the others leave the active lane\n")
+		fmt.Fprint(out, "(`furrow epic move <id>... <lane>`).\n")
+	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
-		fmt.Fprint(out, "any other. An epic's `active` and `standing` go, and it gets a `lane` by the\n")
+		fmt.Fprint(out, "any other. An epic's `repos` goes, and its repos are those of its tasks: to keep\n")
+		fmt.Fprint(out, "one listed as lost, file a task that names it under the epic.\n")
+		fmt.Fprint(out, "An epic's `active` and `standing` go, and it gets a `lane` by the\n")
 		fmt.Fprint(out, "roles in this board's [epic.lanes] (the table is in `furrow upgrade --help`).\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
@@ -205,4 +232,27 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		return
 	}
 	fmt.Fprint(out, "\nupgraded — run `furrow sync` to publish it\n")
+}
+
+// printLostRepos prints what a store's epics lose with their `repos`: the
+// count that adds up, then one row per epic that loses some. No row is left
+// out, however many there are: this list is the last place those repos are
+// written.
+func printLostRepos(d app.UpgradeDropped) {
+	if d.ReposDeclared == 0 {
+		return
+	}
+	lost := 0
+	for _, e := range d.ReposLost {
+		lost += len(e.Repos)
+	}
+	if lost == 0 {
+		fmt.Fprintf(out, "  dropped: `repos` — %d declared, each named by a task of its epic\n", d.ReposDeclared)
+		return
+	}
+	fmt.Fprintf(out, "  dropped: `repos` — %d declared, %d named by a task of its epic, %d lost on %d epic(s):\n",
+		d.ReposDeclared, d.ReposDeclared-lost, lost, len(d.ReposLost))
+	for _, e := range d.ReposLost {
+		fmt.Fprintf(out, "    %s  [%s]  %s — %s\n", e.ID, e.Lane, e.Title, strings.Join(e.Repos, ", "))
+	}
 }

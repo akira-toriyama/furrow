@@ -356,7 +356,7 @@ func plantTask(t *testing.T, a *App, id string) {
 func plantEpic(t *testing.T, a *App, id string) {
 	t.Helper()
 	now := a.Clock.Now()
-	e := core.Epic{ID: id, Title: "planted " + id, Repos: []string{"o/r"},
+	e := core.Epic{ID: id, Title: "planted " + id,
 		Created: now, Updated: now}
 	if err := a.Store.SaveEpic(&e); err != nil {
 		t.Fatal(err)

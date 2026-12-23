@@ -102,23 +102,23 @@ const MetaV2 = `{
 // schema_version — that lives in meta.json (see MetaV2). v2 began as the
 // board-layout v7 shape (the required deps set: the epic ids this epic waits
 // on) and has followed every layout since; in v14 the required lane replaced
-// the active and standing booleans. v1 is retired, not dual-supported — the
-// published v1 document is deleted rather than silently rewritten.
+// the active and standing booleans, and repos went. v1 is retired, not
+// dual-supported — the published v1 document is deleted rather than silently
+// rewritten.
 const EpicV2 = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/akira-toriyama/furrow/main/docs/schema/furrow.epic.v2.json",
   "title": "furrow epic shard v2",
-  "description": "Schema for one .furrow/epics/<id>.json shard (a single epic: a body of work with member tasks). The board-wide schema_version lives in .furrow/meta.json, never in a shard. The required deps set is the epic ids this epic waits on — information, not enforcement: moving it into the active lane warns about an open dep and proceeds. From board layout v14 an epic's state is its lane, which replaced the active and standing booleans. Pin to a tagged URL or vendor this file.",
+  "description": "Schema for one .furrow/epics/<id>.json shard (a single epic: a body of work with member tasks). The board-wide schema_version lives in .furrow/meta.json, never in a shard. The required deps set is the epic ids this epic waits on — information, not enforcement: moving it into the active lane warns about an open dep and proceeds. From board layout v14 an epic's state is its lane, which replaced the active and standing booleans. A shard names no repo: the repos an epic uses and belongs to are computed from its tasks on every read (repos and member_repos in the JSON of furrow epic ls and show). Pin to a tagged URL or vendor this file.",
   "type": "object",
   "additionalProperties": true,
   "$comment": "true, deliberately: furrow PRESERVES top-level keys it does not know (a field written by a newer furrow that did not bump the layout version) and re-emits them on write, so a shard furrow itself produces may legitimately carry extras. Declaring them invalid here would make this artifact call furrow's own output non-conforming. Typo detection therefore lives in furrow lint, which warns unknown-shard-key (naming the epic) — nothing else can, since no write drops an extra implicitly: it stays until the operator prunes it with furrow tidy --unknown-keys.",
-  "required": ["id", "title", "goal", "labels", "repos", "meta", "created", "updated", "closed", "deps", "lane"],
+  "required": ["id", "title", "goal", "labels", "meta", "created", "updated", "closed", "deps", "lane"],
   "properties": {
     "id": { "type": "string", "description": "frozen id, e- prefixed; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
     "goal": { "type": "string", "description": "the closing condition in one line. OPTIONAL in practice (\"\" is valid and never linted): an epic whose title already says it gains nothing from restating it. Its value is that epic ls can show it." },
     "labels": { "type": "array", "items": { "type": "string" }, "description": "free-form tags, same semantics as a task's" },
-    "repos": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$" }, "description": "a repo list kept on the epic, owner/repo form, sorted+deduped, written by furrow epic add -r and furrow epic set --add-repo/--rm-repo. Read by furrow lint's epic-other-repo and by nothing else: the repos an epic USES and BELONGS to are computed from its tasks on every read (repos and member_repos in the JSON of furrow epic ls and show), and those carry the rule of one epic in the active lane per repo." },
     "meta": { "type": "object", "additionalProperties": { "type": "string" }, "description": "free-form key/value furrow stores, round-trips and NEVER interprets. Flat (string values only) so the deterministic byte recipe holds: encoding/json sorts a map's keys, and a string cannot reintroduce float-precision churn. Not queryable by design — read it with jq." },
     "created": { "type": "string", "format": "date-time" },
     "updated": { "type": "string", "format": "date-time" },

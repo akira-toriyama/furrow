@@ -86,11 +86,6 @@ func TestBlankListValuesAreRefusedEverywhere(t *testing.T) {
 		{"check", id, "--add", "  "},
 		{"epic", "set", box, "--rm-label", ""},
 		{"epic", "set", box, "--rm-label", " "},
-		{"epic", "set", box, "--add-repo", ""},
-		{"epic", "set", box, "--add-repo", " "},
-		{"epic", "set", box, "--rm-repo", " "},
-		{"epic", "add", "new", "-r", ""},
-		{"epic", "add", "new", "-r", " "},
 		{"epic", "add", "new", "--label", " "},
 	} {
 		fe, _ := runErr(t, args...)

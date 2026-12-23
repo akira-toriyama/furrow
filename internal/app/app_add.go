@@ -176,13 +176,13 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 	return "", core.Internalf("", "could not generate a unique id after 100 attempts")
 }
 
-// inheritableEpic returns the id of the ONE active epic of the board scope, or
-// "" — the epic a plain `add` files new work under (the epic mirror of
+// inheritableEpic returns the ONE active epic of the board scope, or none —
+// the epic a plain `add` files new work under (the epic mirror of
 // placeAdd's scope repo: a capture during a declared focus defaults to that
 // focus, disclosed by the CLI and reversed with `set --clear-epic`).
 // Exactly-one is the rule: zero actives means no focus to inherit, and two or
 // more would make furrow GUESS which focus the capture belongs to, which it
-// never does. Errors resolve to "" (capture must not fail on a broken epic
+// never does. Errors resolve to none (capture must not fail on a broken epic
 // shard; the task just lands unfiled).
 //
 // With a scope repo the epic is the one USING it — the slot
@@ -193,14 +193,19 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 // never match one, and would land unfiled with next left empty: the first
 // thing a new board does. A board with a second active epic is back to
 // guessing, and gets none.
-func (a *App) inheritableEpic(idx *core.Index) string {
+//
+// An epic that uses no repo but belongs to some (every task of it that names
+// one is finished) takes only a task of a repo it belongs to
+// (inheritedEpic.of): its next task there is more of the same work, and
+// another repo's is not.
+func (a *App) inheritableEpic(idx *core.Index) inheritedEpic {
 	scope := ""
 	if a.AutoFilter {
 		scope = a.DefaultRepo
 	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return ""
+		return inheritedEpic{}
 	}
 	repos := a.epicRepos(idx)
 	lanes := a.EpicLanes()
@@ -215,13 +220,34 @@ func (a *App) inheritableEpic(idx *core.Index) string {
 			using = append(using, e.ID)
 		}
 	}
+	in := inheritedEpic{}
 	switch {
 	case len(using) == 1:
-		return using[0]
+		in.id = using[0]
 	case len(using) == 0 && len(active) == 1 && len(repos[active[0]].Slot) == 0:
-		return active[0]
+		in.id = active[0]
+	default:
+		return in // none, or several — never guess between focuses
 	}
-	return "" // none, or several — never guess between focuses
+	if r := repos[in.id]; len(r.Slot) == 0 {
+		in.only = r.Member
+	}
+	return in
+}
+
+// inheritedEpic is the epic a plain add files under ("" = none), and the repos
+// a task must name one of to be filed there (empty = any task is).
+type inheritedEpic struct {
+	id   string
+	only []string
+}
+
+// of is the epic a task of repos inherits, "" when it inherits none.
+func (in inheritedEpic) of(repos []string) string {
+	if len(in.only) > 0 && !anyRepoMatch(in.only, repos) {
+		return ""
+	}
+	return in.id
 }
 
 // placeAdd decides where a new task belongs and who works it, from the repos

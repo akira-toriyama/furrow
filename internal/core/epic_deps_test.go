@@ -8,7 +8,7 @@ import (
 
 func depTestEpic(id string, deps ...string) Epic {
 	now := time.Date(2026, 7, 30, 1, 2, 3, 0, time.UTC)
-	return Epic{ID: id, Title: "epic " + id, Repos: []string{"o/r"},
+	return Epic{ID: id, Title: "epic " + id,
 		Created: now, Updated: now, Deps: deps, Lane: recLanes.Default}
 }
 
