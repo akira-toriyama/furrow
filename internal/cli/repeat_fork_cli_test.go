@@ -601,7 +601,7 @@ func TestSetRepeatForkRefusalComesAfterTheTasksOwn(t *testing.T) {
 		want  string
 	}{
 		{"no due to count from", func(t *testing.T, pred string) { mustRun(t, "set", pred, "--clear-due") }, "weekly", "--repeat needs a --due"},
-		{"a rule that ends before the due", func(*testing.T, string) {}, "weekly until 2098-12-01", "before the series starts"},
+		{"a rule that ends before the due", func(*testing.T, string) {}, "weekly until 2098-12-01", "before the series begins"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			pred := reopened(t)

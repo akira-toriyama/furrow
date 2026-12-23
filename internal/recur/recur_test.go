@@ -129,7 +129,7 @@ func TestMonthlyOn31SkipsShortMonths(t *testing.T) {
 	}
 	cur := anchor
 	for _, w := range want {
-		next, ok, err := Next(line, anchor, cur, jst)
+		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next after %s: ok=%v err=%v", cur, ok, err)
 		}
@@ -160,13 +160,13 @@ func TestSeriesEnds(t *testing.T) {
 		}
 		cur := anchor
 		for i := 0; i < 2; i++ {
-			next, ok, err := Next(line, anchor, cur, jst)
+			next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 			if err != nil || !ok {
 				t.Fatalf("occurrence %d: ok=%v err=%v", i+2, ok, err)
 			}
 			cur = next
 		}
-		next, ok, err := Next(line, anchor, cur, jst)
+		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -181,7 +181,7 @@ func TestSeriesEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok, err := Next(line, anchor, until.AddDate(0, 0, 1), jst); ok || err != nil {
+		if _, ok, err := Next(line, anchor, DayEnds, until.AddDate(0, 0, 1), jst); ok || err != nil {
 			t.Errorf("past UNTIL: ok=%v err=%v, want (false, nil)", ok, err)
 		}
 	})
@@ -192,7 +192,7 @@ func TestSeriesEnds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok, err := Next(line, anchor, anchor, jst); ok || err != nil {
+		if _, ok, err := Next(line, anchor, DayEnds, anchor, jst); ok || err != nil {
 			t.Errorf("impossible rule: ok=%v err=%v, want (false, nil) — never an error", ok, err)
 		}
 	})
@@ -210,7 +210,7 @@ func TestOccurrencesKeepTheAnchorsWallClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, ok, err := Next(line, anchor, anchor.AddDate(0, 0, 20), ny)
+	next, ok, err := Next(line, anchor, DayEnds, anchor.AddDate(0, 0, 20), ny)
 	if err != nil || !ok {
 		t.Fatalf("Next: ok=%v err=%v", ok, err)
 	}
@@ -255,7 +255,7 @@ func TestOccurrencesLandOnADayWithNoLocalMidnight(t *testing.T) {
 				anchor := endOfDay(-2)
 				cur := anchor
 				for _, want := range []time.Time{endOfDay(-1), endOfDay(0), endOfDay(1)} {
-					next, ok, err := Next(line, anchor, cur, loc)
+					next, ok, err := Next(line, anchor, DayEnds, cur, loc)
 					if err != nil || !ok {
 						t.Fatalf("Next after %s: ok=%v err=%v", cur, ok, err)
 					}
@@ -272,7 +272,7 @@ func TestOccurrencesLandOnADayWithNoLocalMidnight(t *testing.T) {
 					t.Fatal(err)
 				}
 				anchor := endOfDay(-7)
-				next, ok, err := Next(line, anchor, anchor, loc)
+				next, ok, err := Next(line, anchor, DayEnds, anchor, loc)
 				if err != nil || !ok {
 					t.Fatalf("Next: ok=%v err=%v", ok, err)
 				}
@@ -288,7 +288,7 @@ func TestOccurrencesLandOnADayWithNoLocalMidnight(t *testing.T) {
 					t.Fatal(err)
 				}
 				anchor := endOfDay(-40) // the month before, whatever its length
-				next, ok, err := Next(line, anchor, endOfDay(-1), loc)
+				next, ok, err := Next(line, anchor, DayEnds, endOfDay(-1), loc)
 				if err != nil || !ok {
 					t.Fatalf("Next: ok=%v err=%v", ok, err)
 				}
@@ -314,7 +314,7 @@ func TestCountBetweenCountsADayWithNoLocalMidnight(t *testing.T) {
 	}
 	anchor := time.Date(2026, 9, 5, 23, 59, 59, 0, loc) // promised for the 5th
 	closedOn := time.Date(2026, 9, 13, 0, 0, 0, 0, loc) // cleared on the 13th
-	n, err := CountBetween(line, anchor, anchor, closedOn, loc)
+	n, err := CountBetween(line, anchor, DayEnds, anchor, closedOn, loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestAnOccurrenceInsideTheSkippedHourKeepsItsDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	anchor := time.Date(2026, 8, 6, 0, 30, 0, 0, loc) // 00:30 does not exist on 6 September
-	next, ok, err := Next(line, anchor, anchor, loc)
+	next, ok, err := Next(line, anchor, DayEnds, anchor, loc)
 	if err != nil || !ok {
 		t.Fatalf("Next: ok=%v err=%v", ok, err)
 	}
@@ -355,14 +355,14 @@ func TestCountBetweenReportsSkippedCycles(t *testing.T) {
 	}
 	// Promised for 1 March, closed on 15 May: 1 April and 1 May went by.
 	closedAt := time.Date(2026, 5, 15, 12, 0, 0, 0, jst)
-	next, ok, err := Next(line, anchor, closedAt, jst)
+	next, ok, err := Next(line, anchor, DayEnds, closedAt, jst)
 	if err != nil || !ok {
 		t.Fatalf("Next: ok=%v err=%v", ok, err)
 	}
 	if got := next.Format(time.RFC3339); got != "2026-06-01T23:59:59+09:00" {
 		t.Fatalf("next = %s, want 2026-06-01T23:59:59+09:00", got)
 	}
-	n, err := CountBetween(line, anchor, anchor, next, jst)
+	n, err := CountBetween(line, anchor, DayEnds, anchor, next, jst)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,10 +373,10 @@ func TestCountBetweenReportsSkippedCycles(t *testing.T) {
 
 func TestValidRejectsAStoredRuleThatStoppedParsing(t *testing.T) {
 	anchor := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := Valid("FREQ=MONTHLY;BYMONTHDAY=15", anchor, time.UTC); err != nil {
+	if err := Valid("FREQ=MONTHLY;BYMONTHDAY=15", anchor, DayEnds, time.UTC); err != nil {
 		t.Errorf("a good rule reported invalid: %v", err)
 	}
-	if err := Valid("FREQ=SOMETIMES", anchor, time.UTC); err == nil {
+	if err := Valid("FREQ=SOMETIMES", anchor, DayEnds, time.UTC); err == nil {
 		t.Error("a rule that does not parse must be reported, or the series ends in silence")
 	}
 }
@@ -390,10 +390,10 @@ func TestValidReportsWhatCompileRefuses(t *testing.T) {
 	if _, err := Compile("FREQ=MINUTELY", nil); err == nil {
 		t.Error("a sub-daily rule compiled")
 	}
-	if err := Valid("FREQ=MINUTELY;INTERVAL=1", anchor, time.UTC); err == nil {
+	if err := Valid("FREQ=MINUTELY;INTERVAL=1", anchor, DayEnds, time.UTC); err == nil {
 		t.Error("a stored sub-daily rule was reported valid — lint would never see it")
 	}
-	if err := Valid("FREQ=DAILY", anchor, time.UTC); err != nil {
+	if err := Valid("FREQ=DAILY", anchor, DayEnds, time.UTC); err != nil {
 		t.Errorf("a daily rule was reported invalid: %v", err)
 	}
 }
@@ -411,7 +411,7 @@ func TestSubDailyIsRefusedWhicheverSpellingAsksForIt(t *testing.T) {
 		if line, err := Compile(spec, nil); err == nil {
 			t.Errorf("Compile(%q) = %q, want a refusal", spec, line)
 		}
-		if err := Valid(spec, anchor, time.UTC); err == nil {
+		if err := Valid(spec, anchor, DayEnds, time.UTC); err == nil {
 			t.Errorf("Valid(%q) accepted a stored sub-daily rule — lint would never see it", spec)
 		}
 	}
@@ -431,13 +431,13 @@ func TestDtstartIsRefusedAtBothDoors(t *testing.T) {
 		if line, err := Compile(spec, nil); err == nil {
 			t.Errorf("Compile(%q) = %q, want a refusal — the DTSTART was dropped", spec, line)
 		}
-		if err := Valid(spec, anchor, time.UTC); err == nil {
+		if err := Valid(spec, anchor, DayEnds, time.UTC); err == nil {
 			t.Errorf("Valid(%q) accepted a stored DTSTART — lint would never see it", spec)
 		}
 	}
 	// The refusal reads the DTSTART off the parsed LINE, before build assigns
 	// the anchor to Dtstart — a check after that refuses everything.
-	if err := Valid("FREQ=DAILY", anchor, time.UTC); err != nil {
+	if err := Valid("FREQ=DAILY", anchor, DayEnds, time.UTC); err != nil {
 		t.Errorf("a plain stored rule was reported invalid: %v", err)
 	}
 }
@@ -454,10 +454,10 @@ func TestOutOfRangeCountIsRefused(t *testing.T) {
 // Bindable is the door a rule that can never fire again must not get through.
 func TestBindableRejectsARuleWithNothingLeft(t *testing.T) {
 	anchor := time.Date(2026, 3, 1, 23, 59, 59, 0, jst)
-	if err := Bindable("FREQ=DAILY;COUNT=1", anchor, jst); err == nil {
+	if err := Bindable("FREQ=DAILY;COUNT=1", anchor, DayEnds, jst); err == nil {
 		t.Error("a rule whose only occurrence is the anchor was called bindable")
 	}
-	if err := Bindable("FREQ=DAILY;COUNT=2", anchor, jst); err != nil {
+	if err := Bindable("FREQ=DAILY;COUNT=2", anchor, DayEnds, jst); err != nil {
 		t.Errorf("a rule with one more occurrence was refused: %v", err)
 	}
 }
@@ -487,7 +487,7 @@ func TestUntilReadsTheStoredTerminator(t *testing.T) {
 		}
 	}
 	// The refusal it words names no cause of its own.
-	if err := Bindable("FREQ=DAILY;UNTIL=20260101T145959Z", time.Date(2027, 1, 4, 23, 59, 59, 0, jst), jst); !errors.Is(err, ErrNothingLeft) {
+	if err := Bindable("FREQ=DAILY;UNTIL=20260101T145959Z", time.Date(2027, 1, 4, 23, 59, 59, 0, jst), DayEnds, jst); !errors.Is(err, ErrNothingLeft) {
 		t.Errorf("Bindable(an UNTIL before the anchor) = %v, want ErrNothingLeft", err)
 	}
 }
@@ -641,7 +641,7 @@ func TestTheLeapDayRemediesLandEveryYear(t *testing.T) {
 		if _, ok := Skips(line, c.anchor, c.anchor.Location()); ok {
 			t.Errorf("%q was reported as skipping; it is the rule the note recommends", line)
 		}
-		next, ok, err := Next(line, c.anchor, c.anchor, jst)
+		next, ok, err := Next(line, c.anchor, DayEnds, c.anchor, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next(%q): ok=%v err=%v", line, ok, err)
 		}
@@ -692,7 +692,7 @@ func TestOffLatticeReportsTheRulesOwnFirstDate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Compile(%q): %v", c.spec, err)
 			}
-			first, off := OffLattice(line, c.anchor, jst)
+			first, off := OffLattice(line, c.anchor, DayEnds, jst)
 			if off != !c.want.IsZero() {
 				t.Fatalf("OffLattice(%q) = (%s, %v), want off=%v", line, first.Format(time.RFC3339), off, !c.want.IsZero())
 			}
@@ -704,12 +704,12 @@ func TestOffLatticeReportsTheRulesOwnFirstDate(t *testing.T) {
 
 	// A raw RRULE line — the escape hatch for what the short grammar cannot say —
 	// is read exactly the same way.
-	if first, off := OffLattice("FREQ=WEEKLY;BYDAY=MO", friday, jst); !off || !first.Equal(monday) {
+	if first, off := OffLattice("FREQ=WEEKLY;BYDAY=MO", friday, DayEnds, jst); !off || !first.Equal(monday) {
 		t.Errorf("OffLattice(raw RRULE) = (%s, %v), want (%s, true)", first.Format(time.RFC3339), off, monday.Format(time.RFC3339))
 	}
 	// A stored rule that no longer parses is `lint`'s finding (repeat-invalid),
 	// not this one's: a note naming no date would say less than silence.
-	if _, off := OffLattice("FREQ=NONSENSE", friday, jst); off {
+	if _, off := OffLattice("FREQ=NONSENSE", friday, DayEnds, jst); off {
 		t.Error("an unparseable rule was reported as off-lattice")
 	}
 }
@@ -769,7 +769,7 @@ func assertEveryOccurrenceLands(t *testing.T, line string, anchor time.Time) {
 	want := anchor.Day()
 	cur := anchor
 	for i := 0; i < 8; i++ {
-		next, ok, err := Next(line, anchor, cur, jst)
+		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next(%q) after %s: ok=%v err=%v", line, cur.Format("2006-01-02"), ok, err)
 		}
@@ -885,7 +885,7 @@ func assertLandsEveryPeriod(t *testing.T, line string, anchor time.Time, years b
 	}
 	cur := anchor
 	for i := 0; i < 12; i++ {
-		next, ok, err := Next(line, anchor, cur, jst)
+		next, ok, err := Next(line, anchor, DayEnds, cur, jst)
 		if err != nil || !ok {
 			t.Fatalf("Next(%q) after %s: ok=%v err=%v", line, cur.Format("2006-01-02"), ok, err)
 		}
@@ -932,7 +932,7 @@ func TestAnOccurrenceKeepsItsDayWhenTheEveningHasAGap(t *testing.T) {
 	anchor := time.Date(2027, 3, 20, 23, 59, 59, 0, nuuk)
 	cur := anchor
 	for i := 0; i < 4; i++ {
-		next, ok, err := Next("FREQ=WEEKLY", anchor, cur, nuuk)
+		next, ok, err := Next("FREQ=WEEKLY", anchor, DayEnds, cur, nuuk)
 		if err != nil || !ok {
 			t.Fatalf("Next after %s: ok=%v err=%v", cur.Format(time.RFC3339), ok, err)
 		}
@@ -953,7 +953,7 @@ func TestAnOccurrenceKeepsItsDayWhenTheEveningHasAGap(t *testing.T) {
 	}
 	// The occurrence on the gap day itself is the last instant of that day the
 	// zone has, which is where the same board's `--due 2027-03-27` also lands.
-	got, _, err := Next("FREQ=WEEKLY", anchor, time.Date(2027, 3, 26, 0, 0, 0, 0, nuuk), nuuk)
+	got, _, err := Next("FREQ=WEEKLY", anchor, DayEnds, time.Date(2027, 3, 26, 0, 0, 0, 0, nuuk), nuuk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -974,7 +974,7 @@ func TestAnOccurrenceMovesForwardWhenMidnightItselfIsMissing(t *testing.T) {
 	// Santiago springs forward at 00:00 on 2026-09-06; a rule landing at 00:30
 	// that day has no instant of its own.
 	anchor := time.Date(2026, 8, 30, 0, 30, 0, 0, scl)
-	got, ok, err := Next("FREQ=WEEKLY", anchor, time.Date(2026, 9, 5, 0, 0, 0, 0, scl), scl)
+	got, ok, err := Next("FREQ=WEEKLY", anchor, DayEnds, time.Date(2026, 9, 5, 0, 0, 0, 0, scl), scl)
 	if err != nil || !ok {
 		t.Fatalf("Next: ok=%v err=%v", ok, err)
 	}
@@ -988,10 +988,10 @@ func TestAnOccurrenceMovesForwardWhenMidnightItselfIsMissing(t *testing.T) {
 // it through (an endless series where a bounded one was written).
 func TestValidRefusesAZeroCount(t *testing.T) {
 	anchor := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	if err := Valid("FREQ=DAILY;COUNT=0", anchor, nil); err == nil || !strings.Contains(err.Error(), "count") {
+	if err := Valid("FREQ=DAILY;COUNT=0", anchor, DayEnds, nil); err == nil || !strings.Contains(err.Error(), "count") {
 		t.Errorf("Valid(COUNT=0) = %v; want a count refusal", err)
 	}
-	if err := Valid("FREQ=DAILY;COUNT=3", anchor, nil); err != nil {
+	if err := Valid("FREQ=DAILY;COUNT=3", anchor, DayEnds, nil); err != nil {
 		t.Errorf("Valid(COUNT=3) = %v; want ok", err)
 	}
 }
@@ -1015,16 +1015,16 @@ func TestEveryExpansionRefusesTheBindDoorsFourShapes(t *testing.T) {
 		" RRULE:COUNT=0;FREQ=DAILY",
 		"FREQ=DAILY;INTERVAL=20000",
 	} {
-		if _, _, err := Next(line, anchor, after, jst); err == nil {
+		if _, _, err := Next(line, anchor, DayEnds, after, jst); err == nil {
 			t.Errorf("Next(%q) expanded one of the bind door's four shapes", line)
 		}
-		if _, err := CountBetween(line, anchor, anchor, after.AddDate(0, 1, 0), jst); err == nil {
+		if _, err := CountBetween(line, anchor, DayEnds, anchor, after.AddDate(0, 1, 0), jst); err == nil {
 			t.Errorf("CountBetween(%q) expanded one of the bind door's four shapes", line)
 		}
-		if _, err := Lands(line, anchor, after, jst); err == nil {
+		if _, err := Lands(line, anchor, DayEnds, after, jst); err == nil {
 			t.Errorf("Lands(%q) expanded one of the bind door's four shapes", line)
 		}
-		if err := Valid(line, anchor, jst); err == nil {
+		if err := Valid(line, anchor, DayEnds, jst); err == nil {
 			t.Errorf("Valid(%q) = nil, want the refusal lint reports", line)
 		}
 	}
@@ -1061,7 +1061,7 @@ func TestLandsTellsASeriesDateFromOneBesideIt(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := Lands(c.line, c.anchor, c.at, jst)
+			got, err := Lands(c.line, c.anchor, DayEnds, c.at, jst)
 			if err != nil {
 				t.Fatalf("Lands(%q): %v", c.line, err)
 			}
@@ -1073,7 +1073,7 @@ func TestLandsTellsASeriesDateFromOneBesideIt(t *testing.T) {
 
 	// An unreadable rule is an error, never "does not land": the caller's note
 	// would otherwise speak for a series the expander cannot read.
-	if _, err := Lands("FREQ=NONSENSE", wed, wed, jst); err == nil {
+	if _, err := Lands("FREQ=NONSENSE", wed, DayEnds, wed, jst); err == nil {
 		t.Error("Lands on an unparseable rule returned no error")
 	}
 }
@@ -1095,11 +1095,11 @@ func TestEveryDateNextHandsOutLands(t *testing.T) {
 			anchor := time.Date(2026, 1, 1, clock[0], clock[1], clock[2], 0, loc)
 			cur := anchor
 			for i := 0; i < 500; i++ {
-				next, ok, err := Next("FREQ=DAILY", anchor, cur, loc)
+				next, ok, err := Next("FREQ=DAILY", anchor, DayEnds, cur, loc)
 				if err != nil || !ok {
 					t.Fatalf("%s %v step %d: Next ok=%v err=%v", zone, clock, i, ok, err)
 				}
-				if lands, err := Lands("FREQ=DAILY", anchor, next, loc); err != nil || !lands {
+				if lands, err := Lands("FREQ=DAILY", anchor, DayEnds, next, loc); err != nil || !lands {
 					t.Fatalf("%s: the occurrence %s (a daily series at %02d:%02d:%02d) does not land on its own series (err=%v)",
 						zone, next.Format(time.RFC3339), clock[0], clock[1], clock[2], err)
 				}
@@ -1114,7 +1114,7 @@ func TestEveryDateNextHandsOutLands(t *testing.T) {
 // by walking the whole series from its anchor rather than from `after`.
 func zonedAfter(t *testing.T, line string, anchor, after time.Time, loc *time.Location) (time.Time, bool) {
 	t.Helper()
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, DayEnds, loc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1181,7 +1181,7 @@ func TestNextAgreesWithTheCalendarAcrossEveryOffsetChange(t *testing.T) {
 			noon := time.Date(c.day[0], time.Month(c.day[1]), c.day[2], 12, 0, 0, 0, loc)
 			wrong, first := 0, ""
 			for after := noon.Add(-24 * time.Hour); after.Before(noon.Add(24 * time.Hour)); after = after.Add(time.Minute) {
-				got, ok, err := Next(line, anchor, after, loc)
+				got, ok, err := Next(line, anchor, DayEnds, after, loc)
 				if err != nil {
 					t.Fatalf("%s %s: Next: %v", c.zone, line, err)
 				}
@@ -1222,13 +1222,13 @@ func TestNextNeverHandsBackTheRepeatedHourItSettled(t *testing.T) {
 		"FREQ=WEEKLY": "2027-11-07T01:30:00Z",
 	} {
 		for _, late := range []time.Duration{0, 10 * time.Minute} {
-			got, ok, err := Next(line, due, due.Add(late), lon)
+			got, ok, err := Next(line, due, DayEnds, due.Add(late), lon)
 			if err != nil || !ok || got.Format(time.RFC3339) != want {
 				t.Errorf("%s closed %s after its 01:30 BST due: Next = %s (ok=%v, err=%v), want %s", line, late, got.Format(time.RFC3339), ok, err, want)
 			}
 		}
 	}
-	if err := Bindable("FREQ=DAILY;COUNT=1", due, lon); err == nil {
+	if err := Bindable("FREQ=DAILY;COUNT=1", due, DayEnds, lon); err == nil {
 		t.Error("a COUNT=1 rule anchored at the first pass was bindable: its one occurrence was counted twice")
 	}
 }
@@ -1243,7 +1243,7 @@ func TestNextHandsOutTheOccurrenceAMidnightGapMoved(t *testing.T) {
 	anchor := time.Date(2026, 8, 30, 0, 30, 0, 0, scl)
 	after := time.Date(2026, 9, 6, 1, 10, 0, 0, scl)
 	for _, line := range []string{"FREQ=DAILY", "FREQ=WEEKLY"} {
-		got, ok, err := Next(line, anchor, after, scl)
+		got, ok, err := Next(line, anchor, DayEnds, after, scl)
 		if err != nil || !ok {
 			t.Fatalf("%s: Next ok=%v err=%v", line, ok, err)
 		}
@@ -1284,7 +1284,7 @@ func TestASkippedClockIsReadLaterInEveryZone(t *testing.T) {
 		}
 		cur := anchor
 		for _, want := range []string{c.gapDay, c.dayAfter} {
-			next, ok, err := Next("FREQ=DAILY", anchor, cur, loc)
+			next, ok, err := Next("FREQ=DAILY", anchor, DayEnds, cur, loc)
 			if err != nil || !ok {
 				t.Fatalf("%s: Next after %s: ok=%v err=%v", c.zone, cur.Format(time.RFC3339), ok, err)
 			}
@@ -1325,12 +1325,12 @@ func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
 			t.Errorf("DayEnd(%s) = %v, want %v", c.at.In(nuuk).Format(time.RFC3339), got, c.want)
 		}
 	}
-	if first, off := OffLattice("FREQ=DAILY", sat, nuuk); off {
+	if first, off := OffLattice("FREQ=DAILY", sat, DayEnds, nuuk); off {
 		t.Errorf("a daily rule bound on that Saturday is called off its own dates (first %s)", first.Format(time.RFC3339))
 	}
 	cur := sat
 	for _, want := range []string{"2027-03-28T23:59:59-01:00", "2027-03-29T23:59:59-01:00"} {
-		next, ok, err := Next("FREQ=DAILY", sat, cur, nuuk)
+		next, ok, err := Next("FREQ=DAILY", sat, DayEnds, cur, nuuk)
 		if err != nil || !ok {
 			t.Fatalf("Next after %s: ok=%v err=%v", cur.Format(time.RFC3339), ok, err)
 		}
@@ -1382,14 +1382,14 @@ func TestAnUntilOnASkippedEveningKeepsThatDaysOccurrence(t *testing.T) {
 	if got := line; got != "FREQ=DAILY;UNTIL=20270328T005959Z" {
 		t.Fatalf("the rule is %s, want its UNTIL at 22:59:59 -02:00 — the fixture is wrong", got)
 	}
-	if err := Bindable(line, fri, nuuk); err != nil {
+	if err := Bindable(line, fri, DayEnds, nuuk); err != nil {
 		t.Errorf("bound on 2027-03-26, a daily rule until 2027-03-27 is refused: %v", err)
 	}
-	if next, ok, err := Next(line, fri, fri, nuuk); err != nil || !ok || !next.Equal(sat) {
+	if next, ok, err := Next(line, fri, DayEnds, fri, nuuk); err != nil || !ok || !next.Equal(sat) {
 		t.Errorf("after 2027-03-26 the series hands out %s (ok=%v err=%v), want %s — the day it runs until",
 			next.Format(time.RFC3339), ok, err, sat.Format(time.RFC3339))
 	}
-	if next, ok, err := Next(line, fri, sat, nuuk); err != nil || ok {
+	if next, ok, err := Next(line, fri, DayEnds, sat, nuuk); err != nil || ok {
 		t.Errorf("after 2027-03-27 the series hands out %s (ok=%v err=%v), want it complete", next.Format(time.RFC3339), ok, err)
 	}
 }
@@ -1620,12 +1620,12 @@ func TestBothPassesOfARepeatedHourLand(t *testing.T) {
 		if got := at.In(ny).Format("15:04"); got != "01:30" {
 			t.Fatalf("%s reads %s in New York, want 01:30 — the fixture is wrong", name, got)
 		}
-		if lands, err := Lands("FREQ=DAILY", anchor, at, ny); err != nil || !lands {
+		if lands, err := Lands("FREQ=DAILY", anchor, DayEnds, at, ny); err != nil || !lands {
 			t.Errorf("%s of 01:30 does not land on a daily 01:30 series (err=%v)", name, err)
 		}
 	}
 	// An hour that is not the series' clock still does not, on that day or any.
-	if lands, _ := Lands("FREQ=DAILY", anchor, time.Date(2026, 11, 1, 7, 30, 0, 0, time.UTC), ny); lands {
+	if lands, _ := Lands("FREQ=DAILY", anchor, DayEnds, time.Date(2026, 11, 1, 7, 30, 0, 0, time.UTC), ny); lands {
 		t.Error("02:30 landed on a daily 01:30 series")
 	}
 }
@@ -1656,5 +1656,185 @@ func TestCountNamesOnlyTheTerminatorARebindRestarts(t *testing.T) {
 	}
 	if n, ok := Count(line); n != 3 || !ok {
 		t.Errorf("Count(%q) = (%d, %v) for a compiled `for 3 times`, want (3, true)", line, n, ok)
+	}
+}
+
+// noMidnightDays are days a zone begins at 01:00: its clocks go forward at
+// 00:00, so the day's own midnight is an instant the zone never shows.
+var noMidnightDays = []struct{ zone, day string }{
+	{"America/Santiago", "2026-09-06"},
+	{"America/Havana", "2026-03-08"},
+	{"Atlantic/Azores", "2026-03-29"},
+	{"Asia/Beirut", "2026-03-29"},
+	{"Africa/Cairo", "2026-04-24"},
+}
+
+// firstInstants loads the zone and returns the first instant of the days
+// around one of noMidnightDays, by offset from it, checking the fixture: that
+// day begins at 01:00, its neighbours at 00:00.
+func firstInstants(t *testing.T, zone, day string) (*time.Location, func(offset int) time.Time) {
+	t.Helper()
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Skipf("no tzdata for %s: %v", zone, err)
+	}
+	at, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, mo, d := at.Date()
+	first := func(offset int) time.Time { return Wall(y, mo, d+offset, 0, 0, 0, 0, loc) }
+	for offset, clock := range map[int]string{-1: "00:00:00", 0: "01:00:00", 1: "00:00:00"} {
+		want := time.Date(y, mo, d+offset, 0, 0, 0, 0, time.UTC).Format("2006-01-02") + "T" + clock
+		if got := first(offset).In(loc).Format("2006-01-02T15:04:05"); got != want {
+			t.Fatalf("%s: the day at offset %d begins at %s, want %s — the fixture is wrong", zone, offset, got, want)
+		}
+	}
+	return loc, first
+}
+
+// DayStart is the test a bare start date is told by, as DayEnd is a bare
+// due's: the first instant of its day, which on a day with no midnight is
+// 01:00, and no other instant of the day.
+func TestDayStartIsTheFirstInstantOfItsDay(t *testing.T) {
+	for _, c := range noMidnightDays {
+		t.Run(c.zone, func(t *testing.T) {
+			loc, first := firstInstants(t, c.zone, c.day)
+			for offset := -1; offset <= 1; offset++ {
+				start := first(offset)
+				if !DayStart(start, loc) || !DayStarts.Bare(start, loc) {
+					t.Errorf("%s is not read as the start of its day", start.Format(time.RFC3339))
+				}
+				// A shard holds whole seconds; what a clock adds below one is not
+				// another instant of the series.
+				if !DayStart(start.Add(500*time.Millisecond), loc) {
+					t.Errorf("%s and half a second is not read as the start of its day", start.Format(time.RFC3339))
+				}
+				for _, off := range []time.Duration{time.Second, time.Hour, -time.Second} {
+					if x := start.Add(off); DayStart(x, loc) {
+						t.Errorf("%s is read as the start of a day", x.In(loc).Format(time.RFC3339))
+					}
+				}
+				if DayEnds.Bare(start, loc) {
+					t.Errorf("%s is read as the END of a day", start.Format(time.RFC3339))
+				}
+			}
+			// The second before a day begins ends the day before, and is no start.
+			if end := first(1).Add(-time.Second); !DayEnds.Bare(end, loc) || DayStarts.Bare(end, loc) {
+				t.Errorf("%s: want the end of a day and not the start of one", end.In(loc).Format(time.RFC3339))
+			}
+		})
+	}
+	// A nil calendar is UTC, never the machine's zone.
+	if utc := time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC); !DayStart(utc, nil) || !DayStart(utc.In(jst), nil) || DayStart(utc, jst) {
+		t.Error("DayStart did not read a nil calendar as UTC")
+	}
+}
+
+// A series counted from bare start dates hands out the first instant of each
+// day: 01:00 on the day with no midnight, 00:00 again the day after. Its
+// anchor's clock is not the series' clock — bound ON that day it is still a
+// series of days, where the same instant counted as a due is a daily 01:00.
+func TestBareStartDatesLandOnTheFirstInstantOfEachDay(t *testing.T) {
+	const daily = "FREQ=DAILY"
+	for _, c := range noMidnightDays {
+		t.Run(c.zone, func(t *testing.T) {
+			loc, first := firstInstants(t, c.zone, c.day)
+			walk := func(anchor time.Time, edge Edge, want ...time.Time) {
+				t.Helper()
+				cur := anchor
+				for _, w := range want {
+					next, ok, err := Next(daily, anchor, edge, cur, loc)
+					if err != nil || !ok || !next.Equal(w) {
+						t.Fatalf("after %s: %s (ok=%v err=%v), want %s", cur.In(loc).Format(time.RFC3339), next.In(loc).Format(time.RFC3339), ok, err, w.In(loc).Format(time.RFC3339))
+					}
+					cur = next
+				}
+			}
+			t.Run("passing the day", func(t *testing.T) {
+				walk(first(-2), DayStarts, first(-1), first(0), first(1), first(2))
+			})
+			t.Run("bound on the day", func(t *testing.T) {
+				walk(first(0), DayStarts, first(1), first(2))
+			})
+			t.Run("the same anchor counted as a due is a timed 01:00", func(t *testing.T) {
+				walk(first(0), DayEnds, first(1).Add(time.Hour), first(2).Add(time.Hour))
+			})
+			t.Run("a late close counts the day once", func(t *testing.T) {
+				// From the start of two days before, through the end of the day
+				// after: the three days between lapsed.
+				n, err := CountBetween(daily, first(-2), DayStarts, first(-2).Add(24*time.Hour-time.Second), first(2), loc)
+				if err != nil || n != 3 {
+					t.Errorf("lapsed = %d (err=%v), want 3", n, err)
+				}
+			})
+			t.Run("every date handed out lands", func(t *testing.T) {
+				for offset := -1; offset <= 2; offset++ {
+					if ok, err := Lands(daily, first(-2), DayStarts, first(offset), loc); err != nil || !ok {
+						t.Errorf("the start of the day at offset %d does not land (err=%v)", offset, err)
+					}
+				}
+				if ok, _ := Lands(daily, first(-2), DayStarts, first(1).Add(time.Hour), loc); ok {
+					t.Error("01:00 of an ordinary day lands on a series of days")
+				}
+			})
+		})
+	}
+}
+
+// The lattice questions a bind asks read a start the same way: a weekday rule
+// lands on the first instant of its weekday, and an anchor off it is told so
+// with the rule's own first date, at 00:00.
+func TestALatticeOfStartDates(t *testing.T) {
+	const mondays = "FREQ=WEEKLY;BYDAY=MO"
+	day := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, jst) } // 2027-01-04 is a Monday
+	if first, off := OffLattice(mondays, day(4), DayStarts, jst); off {
+		t.Errorf("a Monday start is off a Monday rule; its first date would be %s", first)
+	}
+	first, off := OffLattice(mondays, day(8), DayStarts, jst)
+	if !off || !first.Equal(day(11)) {
+		t.Errorf("a Friday start: off=%v first=%s, want the rule's first date, the start of Monday the 11th", off, first.Format(time.RFC3339))
+	}
+	for d, want := range map[int]bool{4: false, 11: true, 12: false, 18: true} {
+		// The anchor itself is not one of the series' dates when the rule does not
+		// land on it; from a Friday, the 4th is before the series.
+		if ok, err := Lands(mondays, day(8), DayStarts, day(d), jst); err != nil || ok != want {
+			t.Errorf("Lands(2027-01-%02d) = %v (err=%v), want %v", d, ok, err, want)
+		}
+	}
+	// The end of a Monday is not a date of a series of Monday starts.
+	if ok, _ := Lands(mondays, day(8), DayStarts, day(12).Add(-time.Second), jst); ok {
+		t.Error("23:59:59 of a Monday lands on a series of Monday starts")
+	}
+	if err := Valid(mondays, day(4), DayStarts, jst); err != nil {
+		t.Errorf("Valid: %v", err)
+	}
+}
+
+// A bare `until <day>` is the END of that day whichever date the series counts
+// from, so a series of start dates keeps the occurrence that starts on it.
+func TestAnUntilKeepsTheStartOnItsDay(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, jst) }
+	line, err := Compile("daily until 2027-01-22", fixedDate(day(23).Add(-time.Second)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Bindable(line, day(20), DayStarts, jst); err != nil {
+		t.Fatalf("Bindable: %v", err)
+	}
+	cur := day(20)
+	for _, want := range []time.Time{day(21), day(22)} {
+		next, ok, err := Next(line, day(20), DayStarts, cur, jst)
+		if err != nil || !ok || !next.Equal(want) {
+			t.Fatalf("after %s: %s (ok=%v err=%v), want %s", cur.Format(time.RFC3339), next.Format(time.RFC3339), ok, err, want.Format(time.RFC3339))
+		}
+		cur = next
+	}
+	if next, ok, err := Next(line, day(20), DayStarts, cur, jst); err != nil || ok {
+		t.Errorf("after the until's day: %s (ok=%v err=%v), want the series complete", next.Format(time.RFC3339), ok, err)
+	}
+	// Bound on the until's own day there is nothing after the first.
+	if err := Bindable(line, day(22), DayStarts, jst); err == nil {
+		t.Error("a rule bound on its until's day is bindable")
 	}
 }

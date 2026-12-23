@@ -197,7 +197,7 @@ func TestSetSaysWhenAnAbsoluteDueLeavesTheSeries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Set: %v", err)
 			}
-			ws := a.SetRepeatWarnings(after, o, task.Due)
+			ws := a.SetRepeatWarnings(after, o, task)
 			if c.want == nil {
 				if len(ws) != 0 {
 					t.Fatalf("the write said %q, want silence", ws)
@@ -247,7 +247,7 @@ func TestTheOffSeriesNoteNamesWhatACloseDoesAndTheWriteThatChangesIt(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &clock}, task.Due)
+	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &clock}, task)
 	if len(ws) != 1 || !strings.Contains(ws[0], "next one for 2026-11-19 23:59 +09:00") {
 		t.Fatalf("SetRepeatWarnings = %q, want the note naming 2026-11-19 23:59", ws)
 	}
@@ -269,7 +269,7 @@ func TestTheOffSeriesNoteNamesWhatACloseDoesAndTheWriteThatChangesIt(t *testing.
 	if err != nil {
 		t.Fatalf("the remedy the note prints was refused: %v", err)
 	}
-	if ws := b.SetRepeatWarnings(rebound, remedy, task.Due); len(ws) != 0 {
+	if ws := b.SetRepeatWarnings(rebound, remedy, task); len(ws) != 0 {
 		t.Errorf("the remedy raised %q", ws)
 	}
 	_, rep, err = b.moveOne(task.ID, b.Cfg.DoneLane)
@@ -297,7 +297,7 @@ func TestRebindingACountedRuleStartsItsCountOver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &clock}, rep.Due)
+	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &clock}, &core.Task{Due: rep.Due})
 	if len(ws) != 1 || !strings.Contains(ws[0], "its COUNT starts over from that date") {
 		t.Fatalf("SetRepeatWarnings = %q, want the COUNT clause", ws)
 	}
@@ -339,7 +339,7 @@ func TestALandingDateFurtherOnLeavesTheOccurrencesBetweenUncreated(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &later}, task.Due)
+	ws := a.SetRepeatWarnings(moved, SetOpts{Due: &later}, task)
 	if len(ws) != 1 || !strings.Contains(ws[0], "the 2 occurrences between") || !strings.Contains(ws[0], "next one for 2026-11-24 23:59 +09:00") {
 		t.Fatalf("SetRepeatWarnings = %q, want the 2 occurrences passed and 2026-11-24 next", ws)
 	}
@@ -349,7 +349,7 @@ func TestALandingDateFurtherOnLeavesTheOccurrencesBetweenUncreated(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws := a.SetRepeatWarnings(again, SetOpts{Due: &back}, moved.Due); len(ws) != 0 {
+	if ws := a.SetRepeatWarnings(again, SetOpts{Due: &back}, moved); len(ws) != 0 {
 		t.Errorf("a date moved back onto the series said %q, want silence", ws)
 	}
 	if _, _, _, err := a.Set(task.ID, SetOpts{Due: &later}); err != nil {
@@ -402,7 +402,7 @@ func TestAClockedOccurrenceOfAWholeDaySeriesPassesNothingOnItsOwnDay(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			ws := a.SetRepeatWarnings(moved, SetOpts{Due: &to}, clocked.Due)
+			ws := a.SetRepeatWarnings(moved, SetOpts{Due: &to}, clocked)
 			if c.want == "" {
 				if len(ws) != 0 {
 					t.Fatalf("the write said %q, want silence", ws)

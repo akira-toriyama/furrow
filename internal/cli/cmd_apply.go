@@ -189,7 +189,7 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 			if o.WillComplete {
 				fmt.Fprintf(out, "%s  would complete the series — no further occurrences\n", o.ID)
 			}
-			if r := o.Repeat; r != nil && (r.Completed || (r.Created != nil && r.Due != nil)) {
+			if r := o.Repeat; r != nil && (r.Completed || r.Created != nil) {
 				fmt.Fprintf(out, "%s  %s\n", o.ID, seriesLine(a, r))
 			}
 		case "annotated":

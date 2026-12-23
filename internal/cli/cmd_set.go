@@ -103,12 +103,12 @@ func newSetCmd() *cobra.Command {
 			"datetime is read in the board's [due].timezone — an RFC3339 instant carries\n" +
 			"its own zone, and `ls --json` prints stored dues as UTC instants. On a\n" +
 			"repeating task --due moves THIS occurrence only — the series anchor never\n" +
-			"moves — and --clear-due there is exit 2. An empty --due '' is exit 2, never a\n" +
-			"silent clear (--clear-due is the clear). A `set` that wrote a start or a due\n" +
-			"echoes it on the human line, in the board's calendar. A due is a promise, so a\n" +
-			"task wanted only if time allows (a release's stretch work) gets none: leave it\n" +
-			"undated, placed after the promised tasks (--after <id>) — nothing then turns\n" +
-			"overdue, and what is still open when the day passes carries over as it is.\n" +
+			"moves. An empty --due '' is exit 2, never a silent clear (--clear-due is the\n" +
+			"clear). A `set` that wrote a start or a due echoes it on the human line, in\n" +
+			"the board's calendar. A due is a promise, so a task wanted only if time allows\n" +
+			"(a release's stretch work) gets none: leave it undated, placed after the\n" +
+			"promised tasks (--after <id>) — nothing then turns overdue, and what is still\n" +
+			"open when the day passes carries over as it is.\n" +
 			"\n" +
 			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
 			"offset — the reschedule, when the date the promises were derived from moved:\n" +
@@ -122,36 +122,46 @@ func newSetCmd() *cobra.Command {
 			"too, moves this occurrence only.\n" +
 			"\n" +
 			"Repeat (--repeat <rule>, --clear-repeat): bind or drop a recurrence rule. The\n" +
-			"spellings are `furrow add --help`'s — `weekly on mon,thu`,\n" +
-			"`monthly on last fri`, a raw RRULE line — with the same endings,\n" +
-			"`until <date>` or `for <n> times`. The rule is anchored to the due of the same\n" +
-			"write — so `--due <date> --repeat <rule>` in ONE write is how a series is\n" +
-			"re-anchored, --due alone never is, and --repeat alone re-anchors the rule to\n" +
-			"the due the task already carries. A rule is refused, exit 2, where the task's\n" +
-			"series would then run on two tasks — a close hands the rule to the occurrence\n" +
-			"it mints, so a series is a chain of `previous:` links with the rule on ONE\n" +
-			"open task of it: an open task already holding the rule above or below this one\n" +
-			"in its chain refuses the bind, and so do two tasks of one chain in one write.\n" +
-			"That refusal comes after the task's own (no due, a pointer, a rule its due\n" +
-			"cannot start), names the holder, and prints `furrow set <it> --repeat <rule>`\n" +
-			"when the rule can be bound from the holder's due. What the write does not see,\n" +
-			"lint's `repeat-fork` reports — on a lint run, never as a note on the write:\n" +
-			"two occurrences of one predecessor, and a chain that passes through the\n" +
-			"archive. Neither sees a chain `rm --force` cut (it de-links it), and both\n" +
-			"believe a hand-written `previous:` line.\n" +
+			"spellings are `furrow add --help`'s — `weekly on mon,thu`, `monthly on last\n" +
+			"fri`, a raw RRULE line — with the same endings, `until <date>` or `for <n>\n" +
+			"times`. A series counts from the task's due, or from its start when the task\n" +
+			"has no due, and the rule is anchored to that date as the same write leaves it\n" +
+			"— so `--due <date> --repeat <rule>` in ONE write is how a series is\n" +
+			"re-anchored, --due alone never is (nor --start alone, on a series of start\n" +
+			"dates: it moves this occurrence only), and --repeat alone re-anchors the rule\n" +
+			"to the date the task already carries. A repeating task keeps a date: a write\n" +
+			"that would leave it with neither is exit 2. So is one that changes which date\n" +
+			"the series counts from — --clear-due with a start left, --due on a series of\n" +
+			"start dates — unless --repeat rides with it, and the error prints that write\n" +
+			"with the rule the task carries (a COUNT starts over there). A rule is refused,\n" +
+			"exit 2, where the task's series would then run on two tasks — a close hands\n" +
+			"the rule to the occurrence it mints, so a series is a chain of `previous:`\n" +
+			"links with the rule on ONE open task of it: an open task already holding the\n" +
+			"rule above or below this one in its chain refuses the bind, and so do two\n" +
+			"tasks of one chain in one write. That refusal comes after the task's own (no\n" +
+			"date, a pointer, a rule its date cannot begin), names the holder, and prints\n" +
+			"`furrow set <it> --repeat <rule>` when the rule can be bound from the holder's\n" +
+			"date. What the write does not see, lint's `repeat-fork` reports — on a lint\n" +
+			"run, never as a note on the write: two occurrences of one predecessor, and a\n" +
+			"chain that passes through the archive. Neither sees a chain `rm --force` cut\n" +
+			"(it de-links it), and both believe a hand-written `previous:` line.\n" +
 			"\n" +
 			"Repeat, what the write says: a --repeat bind whose rule skips the months (or\n" +
 			"years) lacking its day, or whose anchor is not a date the rule lands on, says\n" +
 			"so: a stderr note, and the same messages in the envelope's `repeat_warnings`\n" +
 			"(absent when there are none) — on the CLOSED task's when the write also closes\n" +
 			"it, since the rule passes to the occurrence its `repeat` names. An absolute\n" +
-			"--due that leaves a repeating task's due where its series never lands (another\n" +
-			"clock, a day the rule does not name), or carries it past other occurrences,\n" +
-			"says so the same way: only this occurrence moved, the occurrences between its\n" +
-			"old date and the new one are never created — so a deadline that has to outlast\n" +
-			"occurrences belongs on another task's due — and what a close now hands back.\n" +
-			"An offset (+1d, --due-shift) stays silent — a delta can only mean this\n" +
-			"occurrence — and so does a date the series lands on with none between.\n" +
+			"--due (--start, on a series of start dates) that leaves the date a series\n" +
+			"counts from where the series never lands (another clock, a day the rule does\n" +
+			"not name), or carries it past other occurrences, says so the same way: only\n" +
+			"this occurrence moved, the occurrences between its old date and the new one\n" +
+			"are never created — so a deadline that has to outlast occurrences belongs on\n" +
+			"another task's due — and what a close now hands back. An offset (+1d,\n" +
+			"--due-shift) stays silent — a delta can only mean this occurrence — and so\n" +
+			"does a date the series lands on with none between. One more note is for a\n" +
+			"repeating task with both a start and a due, when a write moves either, an\n" +
+			"offset included: the two dates the next occurrence would get, since the days\n" +
+			"between them go on to it as a close finds them.\n" +
 			"\n" +
 			"Follows (--follows <epic>, --clear-follows): mark the due as FOLLOWING an\n" +
 			"epic's day. The epic must already carry one,\n" +
@@ -195,10 +205,10 @@ func newSetCmd() *cobra.Command {
 			"row tag and JSON `series` of `furrow done --help`), answered from the task as\n" +
 			"THIS write would leave it: --clear-repeat ends the series and mints nothing\n" +
 			"(no tag, no entry), --repeat hands the new rule on — from a row that carried\n" +
-			"none, too — and a --due or --due-shift moves the due the next occurrence is\n" +
-			"counted from. An explicit id list gets that preview through `-q 'id:<a>,<b>'`\n" +
-			"— under the board scope, so add --all-repos to see every id the id form would\n" +
-			"write; there is no dry-run flag on the id form.",
+			"none, too — and a --due, --due-shift or --start moves the date the next\n" +
+			"occurrence is counted from. An explicit id list gets that preview through\n" +
+			"`-q 'id:<a>,<b>'` — under the board scope, so add --all-repos to see every id\n" +
+			"the id form would write; there is no dry-run flag on the id form.",
 		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
 			"  furrow set t-k3m9p --title \"a clearer, shorter title\"\n" +
 			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
@@ -242,7 +252,7 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.due, "due", "", "set the due date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d (the snooze)")
 	cmd.Flags().BoolVar(&f.clearDue, "clear-due", false, "clear the due date")
 	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
-	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due; a raw RRULE line also works, minus a DTSTART)")
+	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due or a start; a raw RRULE line also works, minus a DTSTART)")
 	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "stop this task recurring (drops the rule and its anchor)")
 	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the epic must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
 	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the due following an epic's day (the due stays)")
@@ -557,12 +567,13 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 	}
 	var renumbered []core.PriorityChange
 	rs, closed := newSeriesReports(), []*core.Task(nil)
-	// The re-date note counts the occurrences passed from the due each task
+	// The re-date note counts the occurrences passed from the date each task
 	// carried BEFORE the write, which the shard no longer holds after it — so a
-	// write that can owe that note (app.SetRepeatWarnings's gate) reads the
-	// selection first, and the emitter's own pre-read reuses it.
+	// write that can owe that note (app.SetRepeatWarnings's gate: it names a
+	// start or a due and binds no rule) reads the selection first, and the
+	// emitter's own pre-read reuses it.
 	var befores map[string]*core.Task
-	if o.Due != nil && !o.ClearDue && o.Repeat == nil {
+	if (o.Due != nil && !o.ClearDue || o.Start != nil && !o.ClearStart) && o.Repeat == nil {
 		befores = readBefores(a, ids)
 	}
 	mutate := func() ([]*core.Task, error) {

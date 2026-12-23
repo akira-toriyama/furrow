@@ -258,9 +258,10 @@ func (g *forkGuard) upstream(x *core.Task) (carrier, row string) {
 // what stands in the way and the writes that settle it.
 //
 // A printed command must not be one furrow refuses in turn. The set on the
-// holder is printed only when the rule can be bound from the HOLDER's due —
-// asked of bindRepeat itself on a copy, so the answer is the refusal that set
-// would get — and otherwise its reason is given in the command's place.
+// holder is printed only when the rule can be bound from the HOLDER's date
+// (seriesDate) — asked of bindRepeat itself on a copy, so the answer is the
+// refusal that set would get — and otherwise its reason is given in the
+// command's place.
 // Removing the holder is offered only when it is t's own occurrence (further
 // down, the tasks between link to each other) and carries its own condition:
 // whether another body links to the occurrence is not read here.

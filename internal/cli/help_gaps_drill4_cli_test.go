@@ -47,7 +47,7 @@ func TestSetRepeatAloneReanchorsToTheExistingDue(t *testing.T) {
 	if !strings.Contains(row.Repeat, "INTERVAL=2") || !endOfLocalDay(t, row.RepeatAnchor, 2026, 3, 2) {
 		t.Errorf("repeat %q anchor %q, want the new rule bound to the existing due", row.Repeat, row.RepeatAnchor)
 	}
-	if help := flatHelp(t, "set"); !strings.Contains(help, "--repeat alone re-anchors the rule to the due the task already carries") {
+	if help := flatHelp(t, "set"); !strings.Contains(help, "--repeat alone re-anchors the rule to the date the task already carries") {
 		t.Errorf("set --help does not say what --repeat alone does")
 	}
 }

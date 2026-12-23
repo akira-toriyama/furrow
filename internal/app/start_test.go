@@ -350,17 +350,18 @@ func TestACrossedTaskStillTakesOtherEdits(t *testing.T) {
 	}
 }
 
-// The rule computes the next occurrence's due and nothing else, so the start of
-// the closed one must not be copied to a task it would no longer fit.
-func TestTheNextOccurrenceHasNoStart(t *testing.T) {
+// The start goes on to the next occurrence with the due, as many days before it
+// as on the closed one (repeat_start_test.go has the cases). This is the batch
+// close's path to the same answer.
+func TestTheNextOccurrenceStartsAsFarBeforeItsDue(t *testing.T) {
 	a := newRepeatApp(startNow)
 	tk := mustAdd(t, a, "weekly", AddOpts{Lane: "ready", Start: "2026-12-25", Due: "2026-12-27", Repeat: "weekly on sun"})
 	if _, _, err := a.DoneMany([]string{tk.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := other(t, a, tk.ID)
-	if next.Start != nil || next.Due == nil {
-		t.Errorf("the next occurrence: start %v, due %v; want a due alone", next.Start, next.Due)
+	if !isAt(next.Start, sod(2027, 1, 1)) || !isAt(next.Due, eod(2027, 1, 3)) {
+		t.Errorf("the next occurrence: start %v, due %v; want 2027-01-01 and 2027-01-03", next.Start, next.Due)
 	}
 	if stored(t, a, tk.ID).Start == nil {
 		t.Error("the closed occurrence lost its start")

@@ -206,9 +206,10 @@ type SetOpts struct {
 	Start      *string
 	ClearStart bool
 	// Repeat is the raw `--repeat` spelling (see recur.Compile). A non-nil
-	// pointer binds or rebinds the rule, anchoring it to the task's due AFTER
-	// this same call's `--due` is applied — so `set --due <d> --repeat <r>` is
-	// one coherent write. ClearRepeat removes rule and anchor and wins.
+	// pointer binds or rebinds the rule, anchoring it to the date the series
+	// counts from (seriesDate) AFTER this same call's dates are applied — so
+	// `set --due <d> --repeat <r>` is one coherent write. ClearRepeat removes
+	// rule and anchor and wins.
 	Repeat      *string
 	ClearRepeat bool
 	// Follows is the raw `--follows` reference: the epic whose day this task's
@@ -304,8 +305,10 @@ func (o SetOpts) empty() bool { return !anyRequested(o.requested()) }
 // read: the lane, the due, the rule or the pointer. Only such a write is
 // judged on its end state (applySetSeries, closedRuleErr). A task a hand-edit
 // or an older binary left in a state lint flags — closed with a rule, a rule
-// with no due — must still take the edits that have nothing to do with it:
+// with no date — must still take the edits that have nothing to do with it:
 // `set` is the only field editor, and lint's own remedies are `set` lines.
+// The start is not in the list: of those invariants only a series' own date
+// reads it, and applySetSeries judges that one on movesDates too.
 func (o SetOpts) movesSeries() bool {
 	return o.Lane != nil || o.Due != nil || o.ClearDue || o.DueShift != nil ||
 		o.Repeat != nil || o.ClearRepeat || o.Follows != nil || o.ClearFollows
@@ -819,8 +822,8 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 	}
 	if o.Repeat != nil {
 		// Here and nowhere earlier or later. AFTER every refusal about this
-		// task alone — no due to count from, a pointer beside the rule, a rule
-		// its due cannot start, a close that cannot advance: the write itself
+		// task alone — no date to count from, a pointer beside the rule, a rule
+		// its date cannot begin, a close that cannot advance: the write itself
 		// can cure those or they deny the request outright, while this one is
 		// cured by writing ANOTHER task (the order undatedBoxErr keeps for the
 		// epic's day). BEFORE closedRuleErr, whose "reopen it first" is the
@@ -981,13 +984,15 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 // then the rule and the pointer bound to it — in the one order the write uses;
 // an edit that can change what a close does to a series belongs in here.
 func (a *App) applySetSchedule(t *core.Task, o SetOpts, dates setDates, anchor string) error {
+	// Which date the series counted from, read before the write moves one.
+	_, counted := seriesDate(t)
 	if err := a.applySetDates(t, o, dates); err != nil {
 		return err
 	}
 	if o.movesDates() && t.StartAfterDue() {
 		return a.startAfterDueErr(t)
 	}
-	return a.applySetSeries(t, o, anchor)
+	return a.applySetSeries(t, o, anchor, counted)
 }
 
 // closedRuleErr is a set's end-state invariant, asked where the end state is
@@ -1053,9 +1058,10 @@ func (a *App) applySetDates(t *core.Task, o SetOpts, dates setDates) error {
 
 // applySetSeries is the repeat-and-anchor half of applySet: the rule and the
 // pointer land, then the END state is judged, so every ordering of the flags
-// in one write is refused or accepted the same way.
-func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
-	if !o.movesSeries() {
+// in one write is refused or accepted the same way. counted is the field the
+// task's series counted from before this write moved a date (seriesDate).
+func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string, counted dateField) error {
+	if !o.movesSeries() && !o.movesDates() {
 		// Nothing here moves, so there is no end state of this write's to
 		// judge (movesSeries).
 		return nil
@@ -1070,12 +1076,32 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string) error {
 			return err
 		}
 	}
-	// A repeating task's anchor is its due: dropping the date would leave the
-	// rule with nothing to expand from, so furrow refuses rather than silently
-	// ending the series or inventing a start. The check reads the END state, so
-	// the remedy is one write — "drop the rule first" sent the operator to two.
-	if t.Repeat != "" && t.Due == nil {
-		return core.Validationf(id, "task %s repeats, so it must keep a due date — to end the series, drop the rule in the same write: `furrow set %s --clear-repeat --clear-due`", id, id)
+	if t.Repeat != "" {
+		// A series counts from a date of its task: dropping the last one would
+		// leave the rule with nothing to expand from, so furrow refuses rather
+		// than silently ending the series or inventing a date. The check reads
+		// the END state, so the remedy is one write — "drop the rule first" sent
+		// the operator to two.
+		date, field := seriesDate(t)
+		if date == nil {
+			clears := ""
+			if o.ClearStart {
+				clears += " --clear-start"
+			}
+			if o.ClearDue || !o.ClearStart {
+				clears += " --clear-due"
+			}
+			return core.Validationf(id, "task %s repeats, so it must keep the date its series counts from, a due or a start — to end the series, drop the rule in the same write: `furrow set %s --clear-repeat%s`", id, id, clears)
+		}
+		// The series may move to the task's other date only with its rule bound
+		// again, which this write did not do.
+		if o.Repeat == nil && field.edge != counted.edge {
+			return a.seriesDateErr(t, o, counted)
+		}
+	}
+	if !o.movesSeries() {
+		// The pointer's invariants read no start (movesSeries).
+		return nil
 	}
 	switch {
 	case o.ClearFollows:

@@ -110,16 +110,111 @@ type dateField struct {
 	// day binds a bare YYYY-MM-DD: the end of the day for a deadline, its first
 	// instant for a start.
 	day func(y int, mo time.Month, d int, loc *time.Location) time.Time
+	// edge is that same end of the day as recur names it: how a stored value is
+	// read back as a bare date, and what a series counted from this field
+	// expands on.
+	edge recur.Edge
 	// zero is what `+0d` would say, for the refusal of it.
 	zero string
 }
 
 var (
-	dueField   = dateField{"due", dayEnd, "promises this very second"}
-	startField = dateField{"start", dayStart, "holds nothing back"}
+	dueField   = dateField{"due", dayEnd, recur.DayEnds, "promises this very second"}
+	startField = dateField{"start", dayStart, recur.DayStarts, "holds nothing back"}
 )
 
 func (f dateField) flag() string { return "--" + f.name }
+
+// arg spells this field's flag with a value, as a printed command carries it.
+// A zoneless datetime may be spelled with a space; nothing else an absolute
+// date can carry needs quoting.
+func (f dateField) arg(spelling string) string {
+	if strings.ContainsAny(spelling, " \t") {
+		spelling = "'" + spelling + "'"
+	}
+	return f.flag() + " " + spelling
+}
+
+// of is the task's value of this field, nil when it carries none.
+func (f dateField) of(t *core.Task) *time.Time {
+	if f.edge == recur.DayStarts {
+		return t.Start
+	}
+	return t.Due
+}
+
+// put sets the task's value of this field.
+func (f dateField) put(t *core.Task, x *time.Time) {
+	if f.edge == recur.DayStarts {
+		t.Start = x
+		return
+	}
+	t.Due = x
+}
+
+// written is the spelling a set gives this field, nil when the write leaves it
+// alone or clears it.
+func (f dateField) written(o SetOpts) *string {
+	if f.edge == recur.DayStarts {
+		if o.ClearStart {
+			return nil
+		}
+		return o.Start
+	}
+	if o.ClearDue {
+		return nil
+	}
+	return o.Due
+}
+
+// shiftDays moves x, a value of this field, by whole calendar days in loc and
+// keeps its wall clock: a 21:30 stays 21:30 across a DST boundary, and a bare
+// date stays one.
+//
+// A wall clock the target day SKIPS (02:30 on a spring-forward day; 00:30 where
+// a zone springs forward at midnight — Santiago, Havana, the Azores) is the
+// dayStart hazard again: time.Date's choice of side is not guaranteed, and west
+// of UTC it resolves BACKWARD, so "+1d" landed an hour early, or on the same
+// calendar day, and a "-1d" did not bring it back. A timed value lands the
+// gap's width AFTER the requested clock — 03:30 for a requested 02:30 — never
+// before it; a bare due keeps its day, on the last second that day has, where
+// later would be the day after (America/Nuuk springs forward at 23:00). Both
+// readings are recur.Wall, the ones a series' occurrences get, so a shifted
+// date and an occurrence cannot disagree about one skipped clock.
+func (f dateField) shiftDays(x time.Time, days int, loc *time.Location) time.Time {
+	local := x.In(loc)
+	h, m, s := local.Clock()
+	if f.edge.Bare(x, loc) {
+		// A bare date is asked for by its own clock, not the one this day shows.
+		// On the day a zone skips its last second a due sits at 22:59:59, and
+		// shifting THAT clock on left every later day an hour short: +1d twice
+		// was not +2d. A start on a day with no midnight sits at 01:00 likewise.
+		h, m, s = f.edge.Clock()
+	}
+	return recur.Wall(local.Year(), local.Month(), local.Day()+days, h, m, s, local.Nanosecond(), loc)
+}
+
+// seriesDate is the date a repeating task's series counts from, and the field
+// that holds it: its due, or its start when it carries no due. The rule is
+// anchored on it (bindRepeat), a close advances it, and the other date, when
+// there is one, moves along (occurrenceDates).
+//
+// nil for a task that carries neither, which only a shard furrow did not write
+// can be with a rule; the field is then the due's, the one such a shard was
+// bound under before a start could carry a series.
+func seriesDate(t *core.Task) (*time.Time, dateField) {
+	if t.Due == nil && t.Start != nil {
+		return t.Start, startField
+	}
+	return t.Due, dueField
+}
+
+// calendarDays is how many calendar days in loc lie from from's day to to's.
+func calendarDays(from, to time.Time, loc *time.Location) int {
+	fy, fm, fd := from.In(loc).Date()
+	ty, tm, td := to.In(loc).Date()
+	return int(time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC).Sub(time.Date(fy, fm, fd, 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
+}
 
 // dayEnd is the last whole second of a calendar day in loc, the instant a bare
 // `--due` binds — the same convention `stats --until` and the `-q` date bounds
@@ -286,32 +381,13 @@ func parseDueShift(s string) (dueShift, error) {
 }
 
 // apply moves due by the shift: calendar days keep the wall clock in loc (a
-// 23:59:59 stays 23:59:59, a 21:30 stays 21:30, across a DST boundary too);
-// a duration is exact arithmetic.
-//
-// A wall clock the target day SKIPS (02:30 on a spring-forward day; 00:30 where
-// a zone springs forward at midnight — Santiago, Havana, the Azores) is the
-// dayStart hazard again: time.Date's choice of side is not guaranteed, and west
-// of UTC it resolves BACKWARD, so "+1d" landed an hour early, or on the same
-// calendar day, and a "-1d" did not bring it back. A timed promise lands the
-// gap's width AFTER the requested clock — 03:30 for a requested 02:30 — never
-// before it; a bare date (23:59:59) keeps its day, on the last second that day
-// has, where later would be the day after (America/Nuuk springs forward at
-// 23:00). Both readings are recur.Wall, the ones a series' occurrences get, so
-// a shifted due and an occurrence cannot disagree about one skipped clock.
+// 23:59:59 stays 23:59:59, a 21:30 stays 21:30, across a DST boundary too —
+// dateField.shiftDays); a duration is exact arithmetic.
 func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	if sh.days == 0 {
 		return due.Add(sh.dur)
 	}
-	local := due.In(loc)
-	h, m, s := local.Clock()
-	if recur.DayEnd(due, loc) {
-		// A bare date stays one. On the day a zone skips its last second it
-		// sits at an earlier clock (22:59:59), and shifting THAT clock on left
-		// every later day an hour short: +1d twice was not +2d.
-		h, m, s = 23, 59, 59
-	}
-	return recur.Wall(local.Year(), local.Month(), local.Day()+sh.days, h, m, s, local.Nanosecond(), loc)
+	return dueField.shiftDays(due, sh.days, loc)
 }
 
 // checkDueShift vets a `--due-shift` spelling without a due to apply it to —
