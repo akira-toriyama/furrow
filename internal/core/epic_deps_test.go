@@ -90,8 +90,8 @@ func TestEpicDepProblems(t *testing.T) {
 		if warn.Severity != SevWarn || warn.ID != "e-a" {
 			t.Errorf("epic-dep-open must be a warn on the active epic, got %+v", warn)
 		}
-		if !strings.Contains(warn.Msg, "e-open") || strings.Contains(warn.Msg, "e-done") {
-			t.Errorf("the warn must name the OPEN dep only (a closed dep is satisfied): %q", warn.Msg)
+		if !strings.Contains(warn.Msg, "e-open ["+epics[1].Lane+"]") || strings.Contains(warn.Msg, "e-done") {
+			t.Errorf("the warn must name the OPEN dep only (a closed dep is satisfied), with its lane: %q", warn.Msg)
 		}
 	})
 

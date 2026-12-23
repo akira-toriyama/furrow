@@ -77,18 +77,21 @@ func newLsCmd() *cobra.Command {
 			"actionable and blocked_by to each row.\n" +
 			"\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s order:\n" +
-			"the active epic first, then the other open epics by id, then closed ones,\n" +
-			"then the unfiled group — or that one epic's group when -e names one. Every\n" +
-			"filter still applies, and the grouping is built over what matched, so\n" +
-			"--tree never shows fewer tasks than the same flags without it. With --tree,\n" +
-			"-n caps the number of GROUPS (never the tasks: truncating mid-group would\n" +
-			"amputate members from an epic it did show). Each group carries the epic's\n" +
+			"the board's epic lanes in order, by id inside a lane, then the unfiled\n" +
+			"group — or that one epic's group when -e names one. Every filter still\n" +
+			"applies, and the grouping is built over what matched, so --tree never shows\n" +
+			"fewer tasks than the same flags without it, and an epic none of whose tasks\n" +
+			"match has no group (`furrow epic ls` lists it; -e keeps the group of the\n" +
+			"epic it names, empty or not). With --tree, -n caps the number of GROUPS\n" +
+			"printed (never the tasks: truncating mid-group would amputate members from\n" +
+			"an epic it did show). Each group carries the epic's [lane], its\n" +
 			"member progress ({finished,total}, counted over the FULL board so a filter\n" +
 			"can't under-count the epic) and a stuck flag (the epic is one `next` reads,\n" +
 			"holds unfinished members and hands out none — `furrow revisit --help` has the\n" +
 			"rule). In --json a group is the epic's `epic ls` row with its `tasks` beside\n" +
 			"it — each an `ls` row, with `actionable` + `blocked_by` — and the unfiled\n" +
-			"group is {id: null, tasks}; --ndjson streams one whole group per line.\n" +
+			"group is {id: null, tasks}; --ndjson streams one whole group per line. A task\n" +
+			"whose epic does not exist (lint's epic-missing) is in the unfiled group.\n" +
 			"\n" +
 			"The query (-q) is one string of terms, and every command that takes it reads\n" +
 			"it the same way: ls, next, revisit, stats and search filter by it, and done,\n" +
@@ -786,7 +789,9 @@ func newRevisitCmd() *cobra.Command {
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
 			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
 			"signal, nor does an epic whose remaining members are parked with a due\n" +
-			"still ahead (`furrow epic show --help`). While [epic.lanes] has a mistake,\n" +
+			"still ahead (`furrow epic show --help`). epic-dep-done names each dep with\n" +
+			"its lane (`e-a [achieved], e-b [dropped]`): what comes next depends on\n" +
+			"whether that work was finished or dropped. While [epic.lanes] has a mistake,\n" +
 			"epic-all-done and epic-dep-done are left out, here and in the counts, and a\n" +
 			"stderr note names the keys at fault.\n\n" +
 			"-q ANDs a typed query onto the surfaced set — the same language as `ls -q`\n" +

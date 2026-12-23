@@ -73,6 +73,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		// filter flags: stringArray + downstream comma-OR split (joinOrFilter).
 		"brief --label":       "stringArray",
 		"epic ls --label":     "stringArray",
+		"epic ls --lane":      "stringArray",
 		"epic search --label": "stringArray",
 		"lint --code":         "stringArray",
 		"lint --exclude-code": "stringArray",

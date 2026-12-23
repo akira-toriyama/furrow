@@ -70,6 +70,25 @@ func (a *App) unknownEpicLaneErr(id, lane string) *core.Error {
 	}
 }
 
+// validateEpicLaneFilter is validateLaneFilter for `epic ls --lane`. While
+// [epic.lanes] has a mistake the refusal says so: the lane asked for may well
+// be the board's, and the candidates are then furrow's defaults.
+func (a *App) validateEpicLaneFilter(filter string) error {
+	order := a.EpicLanes().Order
+	for _, tok := range strings.Split(filter, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" || slices.Contains(order, tok) {
+			continue
+		}
+		err := a.unknownEpicLaneErr("", tok)
+		if mistake := a.EpicLanesMistake(); mistake != "" {
+			err.Msg += " — " + mistake + ", so these are furrow's defaults and not this board's (`furrow lint --code config-clamp`)"
+		}
+		return err
+	}
+	return nil
+}
+
 // newEpicLane is the lane a new epic starts in: asked, or the board's default
 // lane for "". The active lane and the closed ones are refused, naming the move
 // that puts the epic there once it exists: entering them is judged, recorded

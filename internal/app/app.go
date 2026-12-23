@@ -312,6 +312,12 @@ func matchAnyLane(filter, lane string) bool {
 	return matchAnyToken(filter, func(tok string) bool { return lane == tok })
 }
 
+// namesLane reports whether lane is one of a --lane filter's tokens. It is not
+// matchAnyLane: a filter with no token lets every lane through and names none.
+func namesLane(filter, lane string) bool {
+	return lane != "" && slices.ContainsFunc(strings.Split(filter, ","), func(tok string) bool { return strings.TrimSpace(tok) == lane })
+}
+
 // matchAnyToken is the comma-OR filter walk matchAnyLane and matchAnyLabel
 // share: no non-empty token = no constraint, else any token hit passes.
 func matchAnyToken(filter string, hit func(tok string) bool) bool {

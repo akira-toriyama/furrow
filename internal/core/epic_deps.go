@@ -111,7 +111,7 @@ func epicDepProblems(epics []Epic, lanes EpicLanes) []Problem {
 		var open []string
 		for _, d := range e.Deps {
 			if dep, ok := byID[d]; ok && dep.IsOpen(lanes) {
-				open = append(open, d)
+				open = append(open, dep.LaneTagged())
 			}
 		}
 		if len(open) > 0 {

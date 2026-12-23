@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -249,13 +250,23 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 // EpicQueryOpts filters `epic ls`.
 type EpicQueryOpts struct {
 	All   bool   // include closed epics (default: open only)
+	Lane  string // lane filter — the task reads' --lane semantics (comma = OR; an unknown lane is refused)
 	Label string // tag filter — the task reads' -l semantics (comma = OR, exact match)
 	Repo  string // owner/repo filter, already resolved
 }
 
-// EpicList returns the epics matching o, sorted by epicRank then id — the order
-// attention should go in.
+// Hides reports whether the open-only default is what keeps e out of the read:
+// a closed epic, without All, in a lane the read does not name. NamesClosed is
+// the task twin.
+func (o EpicQueryOpts) Hides(e *core.Epic, lanes core.EpicLanes) bool {
+	return !o.All && !e.IsOpen(lanes) && !namesLane(o.Lane, e.Lane)
+}
+
+// EpicList returns the epics matching o, in compareEpics' order.
 func (a *App) EpicList(o EpicQueryOpts) ([]EpicItem, error) {
+	if err := a.validateEpicLaneFilter(o.Lane); err != nil {
+		return nil, err
+	}
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil, err
@@ -267,7 +278,8 @@ func (a *App) EpicList(o EpicQueryOpts) ([]EpicItem, error) {
 	return a.epicListIn(epics, idx, o), nil
 }
 
-// epicListIn is EpicList over a snapshot the caller already holds.
+// epicListIn is EpicList over a snapshot the caller already holds, its Lane
+// filter already validated.
 func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []EpicItem {
 	stats := a.epicMemberStats(idx, a.doneSet(idx), a.Clock.Now())
 	lanes := a.EpicLanes()
@@ -275,7 +287,7 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 	out := make([]EpicItem, 0, len(epics))
 	for i := range epics {
 		e := epics[i]
-		if !o.All && !e.IsOpen(lanes) {
+		if o.Hides(&e, lanes) || !matchAnyLane(o.Lane, e.Lane) {
 			continue
 		}
 		// matchAnyLabel is the task reads' -l matcher (comma = OR, exact), so an
@@ -292,27 +304,14 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 			NoneActionable: st.noneActionable(),
 			OpenDeps:       openEpicDeps(&e, epics, lanes), Waiting: st.waiting()})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := epicRank(out[i].Epic, lanes), epicRank(out[j].Epic, lanes)
-		if ri != rj {
-			return ri < rj
-		}
-		return out[i].Epic.ID < out[j].Epic.ID
-	})
+	slices.SortStableFunc(out, func(x, y EpicItem) int { return compareEpics(&x.Epic, &y.Epic, lanes) })
 	return out
 }
 
-// epicRank orders `epic ls`: the epics in the active lane first (the focus),
-// then the other open ones, then the closed.
-func epicRank(e core.Epic, lanes core.EpicLanes) int {
-	switch {
-	case e.IsActive(lanes):
-		return 0
-	case e.IsOpen(lanes):
-		return 1
-	default:
-		return 2
-	}
+// compareEpics is the one order epics are listed in — `epic ls`, `epic search`,
+// `ls --tree` and `revisit --epics`: the board's lane order, then id.
+func compareEpics(x, y *core.Epic, lanes core.EpicLanes) int {
+	return cmp.Or(cmp.Compare(lanes.Rank(x.Lane), lanes.Rank(y.Lane)), cmp.Compare(x.ID, y.ID))
 }
 
 // EpicShow resolves ref and returns the epic with its members. It loads the

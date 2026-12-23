@@ -35,6 +35,11 @@ func toEpicView(it app.EpicItem) epicView {
 	return epicView{Epic: it.Epic, Progress: it.Progress, Stuck: it.Stuck, OpenDeps: it.OpenDeps, Waiting: it.Waiting}
 }
 
+// epicLaneTag is the lane as every epic row prints it, after the title: the
+// name is the board's and can be in any script, so a column of its own would
+// push the columns behind it out of line.
+func epicLaneTag(e *core.Epic) string { return "  [" + e.Lane + "]" }
+
 func emitEpicList(a *app.App, items []app.EpicItem) error {
 	views := make([]epicView, 0, len(items))
 	for _, it := range items {
@@ -52,12 +57,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 				mark = "▶"
 			}
 			line := fmt.Sprintf("%s %s  %d/%d  %s", mark, v.ID, v.Progress.Done, v.Progress.Total, v.Title)
-			if v.IsStanding(lanes) {
-				line += "  [standing]"
-			}
-			if !v.IsOpen(lanes) {
-				line += "  [closed]"
-			}
+			line += epicLaneTag(&v.Epic)
 			if v.Stuck {
 				line += "  ⚠ stuck"
 			}
@@ -107,10 +107,7 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 			if v.IsActive(lanes) {
 				mark = "▶"
 			}
-			line := fmt.Sprintf("%s %s  %s", mark, v.ID, v.Title)
-			if v.IsStanding(lanes) {
-				line += "  [standing]"
-			}
+			line := fmt.Sprintf("%s %s  %s", mark, v.ID, v.Title) + epicLaneTag(&v.Epic)
 			fmt.Fprintf(out, "%s  ← %s\n", line, signalTrailer(v.Signals))
 		}
 	})
@@ -250,6 +247,7 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	if d.Epic.Goal != "" {
 		fmt.Fprintf(out, "goal:     %s\n", d.Epic.Goal)
 	}
+	fmt.Fprintf(out, "lane:     %s\n", d.Epic.Lane)
 	lanes := a.EpicLanes()
 	state := "open"
 	if !d.Epic.IsOpen(lanes) {

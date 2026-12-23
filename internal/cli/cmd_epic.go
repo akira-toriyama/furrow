@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -201,15 +202,20 @@ func newEpicLsCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List epics (open only by default), active first",
-		Long: "List the epics: the active one first, then the other open ones by id,\n" +
-			"then closed (with --all; without it stderr counts the closed epics the\n" +
-			"default hid). The board's repo scope applies exactly as on the\n" +
-			"task reads: inside a scoped checkout a bare `epic ls` lists this repo's\n" +
-			"epics (the population `furrow brief`'s epic header draws from), an explicit\n" +
-			"-r overrides it, and --all-repos reads the whole board — with a stderr note\n" +
-			"whenever the scope hid epics. -l is the task reads' tag filter (comma = OR,\n" +
-			"repeatable unions).",
+		Short: "List epics (open only by default), in the board's epic lane order",
+		Long: "List the epics lane by lane, in the order of the board's [epic.lanes].order\n" +
+			"(`furrow board` prints it), and by id inside a lane. An epic in a lane the\n" +
+			"config does not name comes last. Each row ends its title with the epic's\n" +
+			"[lane], and ▶ marks the epics in the active lane.\n\n" +
+			"The closed lanes are left out: --all adds them, and without it stderr counts\n" +
+			"the closed epics the default hid. --lane keeps only the lanes it names, a\n" +
+			"closed one too, with or without --all; a lane the board does not have is\n" +
+			"exit 2 (unknown-lane) with the board's lanes in candidates.\n\n" +
+			"The board's repo scope applies exactly as on the task reads: inside a scoped\n" +
+			"checkout a bare `epic ls` lists this repo's epics (the population `furrow\n" +
+			"brief`'s epic header draws from), an explicit -r overrides it, and\n" +
+			"--all-repos reads the whole board — with a stderr note whenever the scope hid\n" +
+			"epics. -l is the task reads' tag filter (comma = OR, repeatable unions).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -225,28 +231,19 @@ func newEpicLsCmd() *cobra.Command {
 			if repo == "" {
 				repo = scope
 			}
-			o := app.EpicQueryOpts{All: all, Label: joinOrFilter(f.label), Repo: repo}
-			// One uncapped read, closed epics included: without --all the open
-			// ones are listed and the closed ones only counted (the closed
-			// epics sort last, so dropping them keeps the order). -n is a
-			// slice of it, so the cap note needs no second query.
+			o := app.EpicQueryOpts{All: all, Lane: joinOrFilter(f.lane), Label: joinOrFilter(f.label), Repo: repo}
+			// One uncapped read, closed epics included: the ones the open-only
+			// default hides are dropped here and counted. -n is a slice of it,
+			// so the cap note needs no second query.
 			every := o
 			every.All = true
 			matched, err := a.EpicList(every)
 			if err != nil {
 				return err
 			}
-			closed := 0
-			if !all {
-				lanes := a.EpicLanes()
-				open := matched[:0:0]
-				for _, it := range matched {
-					if it.Epic.IsOpen(lanes) {
-						open = append(open, it)
-					}
-				}
-				closed, matched = len(matched)-len(open), open
-			}
+			lanes, found := a.EpicLanes(), len(matched)
+			matched = slices.DeleteFunc(matched, func(it app.EpicItem) bool { return o.Hides(&it.Epic, lanes) })
+			closed := found - len(matched)
 			items := matched
 			if f.limit > 0 && len(items) > f.limit {
 				items = items[:f.limit]
@@ -270,7 +267,11 @@ func newEpicLsCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "include closed epics")
-	addFilterFlags(cmd, &f, want("label"), want("repo"), want("limit"))
+	addFilterFlags(cmd, &f,
+		// A closed lane named here is listed without --all, which the canonical
+		// line (its example names task lanes) does not say.
+		wantUsage("lane", "filter by epic lane, a closed one too (OR; comma-separated or repeated --lane)"),
+		want("label"), want("repo"), want("limit"))
 	return cmd
 }
 

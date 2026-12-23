@@ -557,10 +557,8 @@ func (a *App) NamesClosed(o QueryOpts) bool {
 		return true
 	}
 	done := a.Cfg.DoneLane
-	for _, tok := range strings.Split(o.Lane, ",") {
-		if strings.TrimSpace(tok) == done {
-			return true
-		}
+	if namesLane(o.Lane, done) {
+		return true
 	}
 	q, err := query.Parse(o.Query)
 	if err != nil {

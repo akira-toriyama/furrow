@@ -139,11 +139,14 @@ func TestCapDisclosure(t *testing.T) {
 	}
 }
 
-// ls --tree -n caps GROUPS; the disclosure says so in the same stderr shape.
+// ls --tree -n caps GROUPS; the disclosure says so in the same stderr shape,
+// counting the groups the tree prints: an epic with no matching task has none.
 func TestCapDisclosure_TreeGroups(t *testing.T) {
 	initStore(t)
-	mustRun(t, "epic", "add", "epic one")
-	mustRun(t, "epic", "add", "epic two")
+	for _, title := range []string{"epic one", "epic two"} {
+		addTask(t, "member", "-e", addEpic(t, title))
+	}
+	mustRun(t, "epic", "add", "an empty epic")
 	addTask(t, "unfiled")
 
 	_, se := mustSplit(t, "ls", "--tree", "-n", "1")

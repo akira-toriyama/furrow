@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Epic is one body of work: the object in a single .furrow/epics/<id>.json shard.
 // It is NOT a task and deliberately does not reuse Task — an epic is not a work
@@ -202,6 +205,16 @@ func EpicsByID(epics []Epic) map[string]*Epic {
 // IsClosed reports whether lane is one of the board's closed lanes.
 func (l EpicLanes) IsClosed(lane string) bool { return l.Closed[lane] }
 
+// Rank is lane's place in the board's order, the order every listing of epics
+// goes in. A lane the board does not name ranks after all of them, as an
+// unknown lane does among tasks.
+func (l EpicLanes) Rank(lane string) int {
+	if i := slices.Index(l.Order, lane); i >= 0 {
+		return i
+	}
+	return len(l.Order)
+}
+
 // IsOpen reports whether the epic sits outside the board's closed lanes. The
 // single predicate for "open": a lane the board does not name is open (see
 // Epic.Lane), and `closed` is never consulted — it is a record of when.
@@ -215,6 +228,10 @@ func (e *Epic) IsActive(l EpicLanes) bool { return l.Active != "" && e.Lane == l
 // IsStanding reports whether the epic is in the board's standing lane. Always
 // false on a board that has none.
 func (e *Epic) IsStanding(l EpicLanes) bool { return l.Standing != "" && e.Lane == l.Standing }
+
+// LaneTagged is the epic's id with its lane, as a message names an epic whose
+// lane matters: `e-k3m9p [someday]`.
+func (e *Epic) LaneTagged() string { return e.ID + " [" + e.Lane + "]" }
 
 // EnterLane moves the epic to lane and keeps the two stamps a move owns in
 // step with it — the one definition of a lane change, so no caller sets Lane

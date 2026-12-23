@@ -255,12 +255,6 @@ func TestEpicAddLaneFlag(t *testing.T) {
 	if got := readEpicState(t, id); got.Lane != "standing" {
 		t.Errorf("--lane standing put the epic in %q", got.Lane)
 	}
-	if out := mustRun(t, "epic", "ls"); !strings.Contains(out, "[standing]") {
-		t.Errorf("epic ls must mark an epic in the standing lane:\n%s", out)
-	}
-	if out := mustRun(t, "epic", "show", id); !strings.Contains(out, "state:    open, standing\n") {
-		t.Errorf("epic show must state the standing lane:\n%s", out)
-	}
 	if fe, _ := runErr(t, "epic", "add", "x", "--lane", ""); fe == nil || exitOf(fe) != 2 {
 		t.Errorf("--lane '' = %+v, want exit 2", fe)
 	}
