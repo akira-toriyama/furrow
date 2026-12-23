@@ -269,14 +269,15 @@ func newSyncCmd() *cobra.Command {
 			"this checkout and a sync take turns: sync holds the board lock from its\n" +
 			"pre-flight until its pull has rebased (not while it pushes), so a write never\n" +
 			"lands under the rebase, and a sync that cannot get its turn in 30s is the\n" +
-			"retryable \"board-busy\" with nothing committed in that turn. A co-writer's\n" +
-			"fetch racing a ref/index lock during the pull is waited out with a bounded\n" +
-			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
-			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
-			"\"sync-lock-stale\"; a pre-flight foreign rebase or git am that stays stuck\n" +
-			"instead exits with the retryable kind \"sync-busy\", as does one that begins\n" +
-			"while sync pulls: sync settles or aborts only a rebase it started, and leaves\n" +
-			"another as it stopped).\n" +
+			"retryable \"board-busy\" with nothing committed in that turn. When that is the\n" +
+			"turn after a refused push, what sync committed before it is intact in this\n" +
+			"checkout, and the re-run sends it. A co-writer's fetch racing a ref/index lock\n" +
+			"during the pull is waited out with a bounded backoff; a live race clears in\n" +
+			"under a second, so a lock that persists is a likely-stale .git/*.lock and sync\n" +
+			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
+			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
+			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
+			"only a rebase it started, and leaves another as it stopped).\n" +
 			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // shortBoardLockWait makes a held lock fail fast. Not for a parallel test: the
@@ -165,5 +168,80 @@ func TestSyncIsBoardBusyBehindAnotherHolderAndCommitsNothing(t *testing.T) {
 	p, err = openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
 	if err != nil || !p.Committed || !p.Pushed {
 		t.Fatalf("the re-run must publish the write: %+v %v", p, err)
+	}
+}
+
+// The push is outside the lock, so a sync can lose its turn after it committed:
+// the push is refused, and another writer holds the board past the wait. The
+// failure is the same board-busy, and must not say that nothing was written: the
+// commit is in this checkout, and the re-run sends it.
+func TestSyncIsBoardBusyAfterARefusedPushAndNamesItsCommit(t *testing.T) {
+	shortBoardLockWait(t)
+	for name, refuse := range map[string]string{
+		"the push race":       "unset $(git rev-parse --local-env-vars); git -C '%s' push -q >&2",
+		"a hook on the board": "exit 1 # %s",
+	} {
+		t.Run(name, func(t *testing.T) {
+			git, clone, a, ids := openPushBoard(t, 1)
+			other := filepath.ToSlash(filepath.Join(t.TempDir(), "other"))
+			gittest.RunGit(t, git, clone, "clone", "-q", originOf(t, git, clone), other)
+			gittest.RunGit(t, git, other, "-c", "user.name=o", "-c", "user.email=o@e", "commit", "-q", "--allow-empty", "-m", "from another clone")
+			signals := filepath.ToSlash(t.TempDir())
+			pushes := writePrePush(t, clone, "if [ $n = 1 ]; then : >'"+signals+"/pushing'; i=0; while [ ! -e '"+signals+"/held' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; "+
+				fmt.Sprintf(refuse, other)+"\nfi\n")
+
+			type hold struct {
+				lock *dirlock.Lock
+				err  error
+			}
+			holding := make(chan hold, 1)
+			go func() {
+				for range 600 {
+					if _, err := os.Stat(signals + "/pushing"); err == nil {
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				l, err := dirlock.Acquire(context.Background(), a.Dir, 0)
+				if err == nil {
+					err = os.WriteFile(signals+"/held", nil, 0o644)
+				}
+				holding <- hold{l, err}
+			}()
+
+			if err := label(a, ids[0], "the-callers-own"); err != nil {
+				t.Fatal(err)
+			}
+			p, err := a.Sync(context.Background(), SyncOpts{})
+			held := <-holding
+			if held.err != nil {
+				t.Fatal(held.err)
+			}
+			t.Cleanup(held.lock.Release)
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal || !p.Committed || p.Pushed || pushes() != 1 {
+				t.Fatalf("sync = %+v after %d pushes (progress %+v); want retryable board-busy (exit 3) after one, with a commit", err, pushes(), p)
+			}
+			if strings.Contains(fe.Msg, "nothing") {
+				t.Errorf("the message denies the commit this sync made: %s", fe.Msg)
+			}
+			for _, want := range []string{a.Dir, "refused", "intact in this checkout", "re-run 'furrow sync' to send them"} {
+				if !strings.Contains(fe.Msg, want) {
+					t.Errorf("the message does not say %q: %s", want, fe.Msg)
+				}
+			}
+			if ahead := gittest.RunGit(t, git, clone, "show", "@{u}..HEAD", "--", DirName+"/"+core.TaskPath(ids[0])); !strings.Contains(ahead, "the-callers-own") {
+				t.Errorf("the write is not in an unpushed commit of this checkout:\n%s", ahead)
+			}
+
+			held.lock.Release()
+			p, err = a.Sync(context.Background(), SyncOpts{})
+			if err != nil || p.Committed || !p.Pushed {
+				t.Fatalf("the re-run = %v (progress %+v); want it to send the commit already made", err, p)
+			}
+			if shard := onRemote(t, git, clone, core.TaskPath(ids[0])); !strings.Contains(shard, "the-callers-own") {
+				t.Errorf("not on the remote:\n%s", shard)
+			}
+		})
 	}
 }
