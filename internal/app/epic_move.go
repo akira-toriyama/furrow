@@ -218,7 +218,7 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 // friction that outweighs what it buys. An epic takes a slot in EVERY repo its
 // unfinished members name (core.EpicRepos.Slot, from repos), because a
 // cross-repo epic really is "the current core" on both sides. An epic that
-// uses no repo — no task yet, drafts alone, every member finished or shelved —
+// uses no repo — no task yet, drafts alone, every member done, shelved or dropped —
 // enters freely: it takes no slot, and the task that gives it a repo later is
 // a task write, which nothing here judges (lint's epic-multi-active reports
 // the clash it can cause).

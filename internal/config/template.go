@@ -61,7 +61,7 @@ terminal = ["done", "icebox", "waiting"]
 # tasks: they are out of its progress (N/M), and it is all done once the others
 # are. Parked lanes only: listed in [lanes].terminal, and not the done lane.
 # "icebox" is left out on purpose: a shelved task may come back, so an epic
-# that holds one is not all done. Unset: bin, on a board that has that lane.
+# that holds one is not all done. Unset: bin, on a board that has it parked.
 # dropped_task_lanes = ["bin"]
 
 [epic.lanes]
