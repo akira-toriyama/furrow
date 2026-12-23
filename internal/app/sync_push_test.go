@@ -232,6 +232,41 @@ func TestSyncIsDoneWhenOnlyACoWritersCommitIsLeft(t *testing.T) {
 	}
 }
 
+// The race was lost to another clone, so this sync's commit is nowhere but in
+// this checkout, and two things can hide it there: a message that the rebase
+// changed (the merge of a shard drops its lines that start with "#"), and a tag
+// called like the branch. Neither may read as "the remote has it".
+func TestSyncNeverTakesAnUnpushedCommitForALandedOne(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ message, tag string }{
+		"the rebase changed its message":   {message: "#123 the caller's message"},
+		"a tag has the name of the branch": {tag: "main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, clone, other, id, t1, t2 := mergeClones(t)
+			if tc.tag != "" {
+				gittest.RunGit(t, git, clone, "tag", tc.tag)
+			}
+			if _, err := boardAt(t, other, t1).Check(id, 0, true); err != nil {
+				t.Fatal(err)
+			}
+			gittest.RunGit(t, git, other, "commit", "-q", "-am", "from another clone")
+			pushes := writePrePush(t, clone, "if [ $n = 1 ]; then unset $(git rev-parse --local-env-vars); git -C '"+filepath.ToSlash(other)+"' push -q >&2; fi\n")
+			if err := label(boardAt(t, clone, t2), id, "the-callers-own"); err != nil {
+				t.Fatal(err)
+			}
+			p, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{Message: tc.message})
+			if err != nil || !p.Pushed || len(p.MergedShards) != 1 || pushes() != 2 {
+				t.Fatalf("sync = %v after %d pushes (progress %+v); want the shard merged and the second push through", err, pushes(), p)
+			}
+			if shard := onRemote(t, git, clone, core.TaskPath(id)); !strings.Contains(shard, "the-callers-own") {
+				t.Errorf("sync succeeded, and the remote lacks its commit:\n%s", shard)
+			}
+		})
+	}
+}
+
 // The two tests of writers at once are serial, and wait for the board lock as
 // long as it takes: on a loaded machine beside the parallel tests, a writer
 // waited past the 30 seconds and got board-busy, which is not what they ask.

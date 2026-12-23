@@ -677,15 +677,17 @@ func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream 
 	return ahead, behind, true, nil
 }
 
-// UnpushedCommits identifies the commits of rev that branch's upstream
-// tracking ref lacks, by what a rebase keeps of a commit (author, author date,
-// message) and not by the sha it replaces: two calls name one commit alike even
-// when a co-writer rebased the branch between them. The date is in whole
-// seconds, so two commits a script made in one second under one message share a
-// name; sync's own carry the writing process in their trailer.
-func (r *Repo) UnpushedCommits(ctx context.Context, branch, rev string) ([]string, error) {
-	span := branch + "@{u}.." + rev
-	out, stderr, err := runGit(ctx, r.git, r.top, "log", "-z", "--format=%an%n%ae%n%at%n%B", span, "--")
+// CommitNames names the commits that to has and from lacks by what a rebase
+// keeps of a commit (author, author date, message) and not by the sha it
+// replaces: two calls name one commit alike even when a co-writer rebased it
+// between them. Two limits. The date is in whole seconds, so two commits a
+// script made in one second under one message share a name; sync's own carry the
+// writing process in their trailer. And a rebase that stopped on a conflict
+// drops the message's lines that start with "#" (ContinueRebase), so a commit
+// can lose its name: a name that is missing proves nothing about its commit.
+func (r *Repo) CommitNames(ctx context.Context, from, to string) ([]string, error) {
+	span := from + ".." + to
+	out, stderr, err := runGit(ctx, r.git, r.top, "log", "-z", "--no-show-signature", "--format=%an%n%ae%n%at%n%B", span, "--")
 	if err != nil {
 		return nil, gitFailed("git log %s: %s", span, firstLine(stderr))
 	}
@@ -738,9 +740,11 @@ func (r *Repo) upstreamNotPushedYet(ctx context.Context, stderr string) bool {
 
 // Branch reports the checked-out branch's short name; detached is true (with
 // branch "") when HEAD points at a commit rather than a branch. An unborn
-// branch (a repo with no commits yet) is still a branch.
+// branch (a repo with no commits yet) is still a branch. The name is cut from the
+// full ref: git's own --short says "heads/main" beside a tag called main, and
+// "heads/main@{u}" names no branch.
 func (r *Repo) Branch(ctx context.Context) (branch string, detached bool, err error) {
-	out, stderr, err := runGit(ctx, r.git, r.top, "symbolic-ref", "-q", "--short", "HEAD")
+	out, stderr, err := runGit(ctx, r.git, r.top, "symbolic-ref", "-q", "HEAD")
 	if err != nil {
 		// -q: a detached HEAD exits 1 and says nothing; anything with words is
 		// a real failure.
@@ -749,7 +753,7 @@ func (r *Repo) Branch(ctx context.Context) (branch string, detached bool, err er
 		}
 		return "", false, gitFailed("git symbolic-ref HEAD: %s", firstLine(stderr))
 	}
-	return strings.TrimSpace(out), false, nil
+	return strings.TrimPrefix(strings.TrimSpace(out), "refs/heads/"), false, nil
 }
 
 // HasUpstream reports whether the checked-out branch tracks an upstream ref —

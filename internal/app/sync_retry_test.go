@@ -333,13 +333,14 @@ func TestPushWithRetry(t *testing.T) {
 	other := errors.New("disk on fire")
 	repeat := func(err error) []error { return slices.Repeat([]error{err}, 4) }
 	pol := testRebaseWait
-	pol.max = 3
+	pol.max = maxUnexplained
 
 	tests := []struct {
 		name       string
 		pushErrs   []error // one per push attempt, nil = success
 		landed     bool    // the remote has our commits when a push is refused
 		moved      bool    // the board in this checkout changed during every push
+		alone      bool    // nobody else pushed to the remote
 		lands      int     // the turn whose fetch finds our commits on the remote
 		againErr   error
 		wantKind   string
@@ -355,6 +356,7 @@ func TestPushWithRetry(t *testing.T) {
 		{name: "a race lost twice waits before the next turn", pushErrs: []error{race, race, nil}, wantPushes: 3, wantTurns: 2, wantSleeps: 1},
 		{name: "a race lost to the end is the retryable kind", pushErrs: repeat(race), wantKind: core.KindSyncPushRejected, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
 		{name: "a race lost to the end, but carried by the last winner, is a finished sync", pushErrs: repeat(race), lands: 4, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a race with nobody else in it is given up sooner", pushErrs: repeat(race), alone: true, wantKind: core.KindSyncPushRejected, wantPushes: maxUnexplained, wantTurns: maxUnexplained, wantSleeps: maxUnexplained - 1},
 		{name: "a hook that refused a board that moved is pushed again", pushErrs: []error{hook, nil}, moved: true, wantPushes: 2, wantTurns: 1},
 		{name: "a hook that refused a moving board to the end is retryable", pushErrs: repeat(hook), moved: true, wantKind: core.KindGitFailed, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
 		{name: "a hook that refused a moving board, with our commits on the remote, is a finished sync", pushErrs: []error{hook}, moved: true, landed: true, wantPushes: 1},
@@ -377,6 +379,7 @@ func TestPushWithRetry(t *testing.T) {
 				landed: func() (bool, error) { return tc.landed, nil },
 				moved:  func() bool { return tc.moved },
 				again:  func() (bool, error) { turns++; return turns == tc.lands, tc.againErr },
+				raced:  func() bool { return !tc.alone },
 			}, func(time.Duration) error { sleeps++; return nil }, pol)
 
 			if pushes != tc.wantPushes || turns != tc.wantTurns || sleeps != tc.wantSleeps {
@@ -412,6 +415,7 @@ func TestPushRetryBoundsAreWhatARefusedPushWaits(t *testing.T) {
 		push:   func() error { pushes++; return gitrepo.ErrNonFastForward },
 		landed: func() (bool, error) { return false, nil },
 		again:  func() (bool, error) { return false, nil },
+		raced:  func() bool { return true },
 	}, func(d time.Duration) error { waited += d; return nil }, defaultPushRetry)
 	if err == nil {
 		t.Fatal("a push that never got through reported success")

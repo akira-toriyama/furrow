@@ -740,10 +740,10 @@ func TestAnUpstreamThatIsDamagedOrGoneStaysAnError(t *testing.T) {
 	})
 }
 
-// UnpushedCommits must name a commit alike before and after a rebase gave it a
+// CommitNames must name a commit alike before and after a rebase gave it a
 // new sha: app.Sync asks it whether its own commit is among those still
 // unpushed, and a co-writer in the same checkout may have rebased in between.
-func TestUnpushedCommitsNamesACommitAlikeAcrossARebase(t *testing.T) {
+func TestCommitNamesNamesACommitAlikeAcrossARebase(t *testing.T) {
 	git := gittest.GitOrSkip(t)
 	origin := t.TempDir()
 	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
@@ -772,16 +772,16 @@ func TestUnpushedCommitsNamesACommitAlikeAcrossARebase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	was, err := r.UnpushedCommits(context.Background(), "main", ours)
+	was, err := r.CommitNames(context.Background(), "@{u}", ours)
 	if err != nil || len(was) != 1 {
-		t.Fatalf("UnpushedCommits(ours) = %q, %v; want one", was, err)
+		t.Fatalf("CommitNames(ours) = %q, %v; want one", was, err)
 	}
-	now, err := r.UnpushedCommits(context.Background(), "main", "HEAD")
+	now, err := r.CommitNames(context.Background(), "@{u}", "HEAD")
 	if err != nil || len(now) != 2 || !slices.Contains(now, was[0]) {
-		t.Fatalf("UnpushedCommits(HEAD) = %q, %v; want two, %q among them", now, err, was[0])
+		t.Fatalf("CommitNames(HEAD) = %q, %v; want two, %q among them", now, err, was[0])
 	}
 	run("push", "-q", "origin", "HEAD:main")
-	if left, err := r.UnpushedCommits(context.Background(), "main", "HEAD"); err != nil || len(left) != 0 {
-		t.Errorf("after the push, UnpushedCommits(HEAD) = %q, %v; want none", left, err)
+	if left, err := r.CommitNames(context.Background(), "@{u}", "HEAD"); err != nil || len(left) != 0 {
+		t.Errorf("after the push, CommitNames(HEAD) = %q, %v; want none", left, err)
 	}
 }

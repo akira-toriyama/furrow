@@ -130,6 +130,12 @@ var defaultPushRetry = retryPolicy{
 	max:    10,
 }
 
+// maxUnexplained is how many race refusals in a row pushWithRetry takes from a
+// remote nobody else pushed to. A lost race has a winner, so such a refusal is
+// the remote's own (branch protection, a server hook), which git words like a
+// race; it is not believed at once, because a server can also fail for a moment.
+const maxUnexplained = 3
+
 // PushRetryBounds is defaultPushRetry as `furrow sync --help` states it: how
 // many times a refused push is tried again, and how long the waits between
 // those tries add up to.
@@ -156,6 +162,8 @@ type pushSteps struct {
 	// again prepares another push (commit, fetch, rebase) and reports landed
 	// anew.
 	again func() (landed bool, err error)
+	// raced reports whether the remote's tip moved between the last two turns.
+	raced func() bool
 }
 
 // pushWithRetry pushes until the remote has this sync's commits, or until pol
@@ -171,6 +179,8 @@ type pushSteps struct {
 // where to (a lint error, a key that may not push), and is returned unchanged
 // at once.
 //
+// A race is given up early when nobody else is in it (maxUnexplained).
+//
 // What the remote has is asked before anything is tried again: the writers of
 // one checkout push the same branch, so the push that won the race usually
 // carried this sync's commits too.
@@ -184,6 +194,7 @@ type pushSteps struct {
 // again" from "stop and fix me", which it must never read off the message.
 func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolicy) error {
 	backoff := pol.base
+	unexplained := 0
 	for retries := 0; ; retries++ {
 		err := st.push()
 		if err == nil {
@@ -207,21 +218,31 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		if landed, aerr := st.again(); aerr != nil || landed {
 			return aerr
 		}
-		if last {
-			return pushExhausted(err, retries+1)
+		if errors.Is(err, gitrepo.ErrNonFastForward) && !st.raced() {
+			unexplained++
+		} else {
+			unexplained = 0
+		}
+		if last || unexplained == maxUnexplained {
+			return pushExhausted(err, retries+1, unexplained == maxUnexplained)
 		}
 	}
 }
 
-// pushExhausted is the retryable error for the last of pushes refused pushes.
-func pushExhausted(err error, pushes int) error {
+// pushExhausted is the retryable error for the last of pushes refused pushes;
+// unexplained says that nobody else pushed meanwhile (maxUnexplained).
+func pushExhausted(err error, pushes int, unexplained bool) error {
 	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run 'furrow sync'"
 	if errors.Is(err, gitrepo.ErrNonFastForward) {
+		why := "co-writers kept winning the push race"
+		if unexplained {
+			why = "the remote refuses the push although nobody else is pushing to it, so its own rules may be the reason (branch protection, a server hook)"
+		}
 		return &core.Error{
 			Code:      core.CodeInternal,
 			Kind:      core.KindSyncPushRejected,
 			Retryable: true,
-			Msg:       fmt.Sprintf("co-writers kept winning the push race (%d pushes refused), %s (last error: %v)", pushes, wayOut, err),
+			Msg:       fmt.Sprintf("%s (%d pushes refused), %s (last error: %v)", why, pushes, wayOut, err),
 		}
 	}
 	e := &core.Error{

@@ -329,6 +329,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		landed: s.landed,
 		moved:  s.moved,
 		again:  s.pushAgain,
+		raced:  func() bool { return s.raced },
 	}, s.sleep, defaultPushRetry); err != nil {
 		return p, err
 	}
@@ -356,6 +357,10 @@ type syncRun struct {
 	// head is HEAD at the end of the last turn under the board lock: what the
 	// push was prepared from, and what moved compares with.
 	head string
+	// tip is upstream's tip at the end of that turn, and raced whether it is
+	// another one than the turn before left: somebody pushed in between.
+	tip   string
+	raced bool
 	// own is head after the FIRST turn: its unpublished commits are what this
 	// sync set out to publish. Every write made before the sync began is in
 	// them, whoever's commit carries it, so a commit added later is a
@@ -370,6 +375,9 @@ type syncRun struct {
 // switched was still published in this sync.
 func (s *syncRun) readyToPush() {
 	s.head = s.r.Head(s.ctx)
+	// The rebase has put HEAD on upstream's tip, so that is where they part.
+	tip := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
+	s.raced, s.tip = tip != s.tip, tip
 	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec) {
 		if i := slices.IndexFunc(s.p.Switches, func(have EpicSwitch) bool { return have.Epic == sw.Epic }); i >= 0 {
 			s.p.Switches[i] = sw
@@ -403,20 +411,31 @@ func (s *syncRun) moved() bool {
 // push went through, it is published by its own writer's sync.
 //
 // The commits are matched by what a rebase keeps of them, never by sha: a
-// co-writer's sync may have rebased them (gitrepo.UnpushedCommits). The branch
-// is asked for by name, since this also runs outside the board lock: while a
-// co-writer's sync rebases, HEAD is upstream's tip with our commits not yet
-// replayed, and would read as "all landed"; the branch moves only at the end.
+// co-writer's sync may have rebased them (gitrepo.CommitNames). One that is not
+// among the unpushed must also be found on the remote, because a rebase can
+// change that name too: on absence alone, such a commit was reported as pushed
+// while only this checkout had it. A commit found in neither is pushed again,
+// which costs a push and settles it.
+//
+// The branch is asked for by name, since this also runs outside the board lock:
+// while a co-writer's sync rebases, HEAD is upstream's tip with our commits not
+// yet replayed, and would read as "all landed"; the branch moves only at the
+// end. The name is the full ref, as a tag called like the branch outranks it.
 func (s *syncRun) landed() (bool, error) {
-	left, err := s.r.UnpushedCommits(s.ctx, s.branch, s.branch)
+	upstream := s.branch + "@{u}"
+	left, err := s.r.CommitNames(s.ctx, upstream, "refs/heads/"+s.branch)
 	if err != nil || len(left) == 0 {
 		return err == nil, err
 	}
-	own, err := s.r.UnpushedCommits(s.ctx, s.branch, s.own)
+	own, err := s.r.CommitNames(s.ctx, upstream, s.own)
 	if err != nil {
 		return false, err
 	}
-	return !slices.ContainsFunc(own, func(c string) bool { return slices.Contains(left, c) }), nil
+	there, err := s.r.CommitNames(s.ctx, s.own, upstream)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(own, func(c string) bool { return slices.Contains(left, c) || !slices.Contains(there, c) }), nil
 }
 
 // pushAgain is one more turn at the board after a refused push: the same

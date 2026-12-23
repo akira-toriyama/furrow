@@ -246,7 +246,8 @@ func newSyncCmd() *cobra.Command {
 			"that too (what a co-writer committed since is for that writer's own sync).\n" +
 			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
 			pushRetryBounds() + ". `incoming` and\n" +
-			"`switches` count what those rounds took in. Any other refusal is git-failed\n" +
+			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
+			"keeps refusing while nobody else pushes to it. Any other refusal is git-failed\n" +
 			"at once, not retryable: a hook that refuses a board nobody is changing means\n" +
 			"what it says, and details.stderr holds its words.\n" +
 			"\n" +
