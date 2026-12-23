@@ -134,7 +134,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		pick := fmt.Sprintf("with `furrow epic ls` + `furrow epic move <id> %s`", a.EpicLanes().Active)
 		none, fixRows, fixEmpty := "no active epic for "+where, "pick a focus "+pick, "pick one "+pick
 		// An epic can be active and belong to the repo while it uses none of
-		// it: every task it holds there is done or shelved.
+		// it: every task it holds there is done, shelved or dropped.
 		if belongs, finished := activeWithoutWork(a, o); belongs {
 			none = "no active epic has open work in " + where
 			if len(finished) > 0 {
@@ -173,11 +173,11 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 
 // activeWithoutWork looks at the active epics that belong to the read's repo
 // while next's scope for it is empty: none of them uses the repo, because
-// every task they hold there is done or in a lane [epic].ignore_task_lanes
-// names. belongs is whether there is one. finished is those that use no other
-// repo either and hold no open draft: ready to close. One at work elsewhere is
-// not. A read of the whole board has neither: its scope takes every active
-// epic.
+// every task they hold there is done, shelved ([epic].ignore_task_lanes) or
+// dropped ([epic].dropped_task_lanes). belongs is whether there is one.
+// finished is those that use no other repo either and hold no open draft: ready
+// to close. One at work elsewhere is not. A read of the whole board has
+// neither: its scope takes every active epic.
 func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, finished []string) {
 	repo := o.Repo
 	if repo == "" {

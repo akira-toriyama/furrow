@@ -66,6 +66,16 @@ func renamedEpicLanes() appOpt {
 	})
 }
 
+// withBin gives the board a `bin`, the parked lane [epic].dropped_task_lanes
+// names when it is unset. The shipped board has no such lane.
+func withBin() appOpt {
+	return withCfg(func(c *config.Config) {
+		c.Lanes = append(c.Lanes, "bin")
+		c.Terminal["bin"] = true
+		c.EpicDroppedTaskLanes = map[string]bool{"bin": true}
+	})
+}
+
 // epicBoards is the two boards an epic lane rule is shown on: the recommended
 // lanes, and every name changed.
 func epicBoards() map[string][]appOpt {

@@ -35,12 +35,17 @@ var (
 	defaultDueIgnoreLanes = []string{"icebox"}
 
 	// defaultEpicIgnoreTaskLanes are the lanes whose tasks take no repo slot for
-	// their epic, ON TOP of the done lane: the shelved and the dropped. `bin` is
-	// not a lane of the shipped board; it is here for the boards that have one,
-	// and a default the board lacks is dropped silently (laneSet). `waiting` is
-	// absent on purpose: a waiting task is work in progress, and its repo is
-	// still in use.
-	defaultEpicIgnoreTaskLanes = []string{"icebox", "bin"}
+	// their epic, ON TOP of the done lane and the dropped ones: the shelved.
+	// `waiting` is absent on purpose: a waiting task is work in progress, and
+	// its repo is still in use.
+	defaultEpicIgnoreTaskLanes = []string{"icebox"}
+
+	// defaultEpicDroppedTaskLanes are the lanes whose tasks an epic does not
+	// count. `bin` is not a lane of the shipped board; it is here for the boards
+	// that have one, and is passed over silently on the others
+	// (defaultDroppedTaskLanes). `icebox` is absent on purpose: a shelved task
+	// may come back, so the epic holding it is not finished.
+	defaultEpicDroppedTaskLanes = []string{"bin"}
 
 	// defaultNextLanes is the "actionable now" set `furrow next` considers (in
 	// addition to the deps-satisfied check). Intake/planning lanes are excluded
@@ -87,10 +92,15 @@ type Config struct {
 	EpicLanesBroken []string
 
 	// EpicIgnoreTaskLanes are the [epic].ignore_task_lanes: the lanes whose TASKS
-	// take no repo slot for their epic (core.EpicRepos.Slot). The done lane is
-	// passed over on top of these, structurally. Empty = every member outside
-	// the done lane takes a slot.
+	// take no repo slot for their epic (core.EpicRepos.Slot). The done lane and
+	// EpicDroppedTaskLanes are passed over on top of these.
 	EpicIgnoreTaskLanes map[string]bool
+
+	// EpicDroppedTaskLanes are the [epic].dropped_task_lanes: the parked lanes
+	// (terminal, not the done lane) whose TASKS will not be done. They are out of
+	// their epic's progress and of its all-done and stuck tests, and take no repo
+	// slot. Empty = every member counts.
+	EpicDroppedTaskLanes map[string]bool
 
 	// DueIgnoreLanes are the [due].ignore_lanes: lanes where a due date raises no
 	// lint finding and no brief section entry (the done lane is skipped on top of
@@ -223,9 +233,18 @@ func Default() *Config {
 		Mode:                 defaultMode,
 	}
 	c.EpicIgnoreTaskLanes = laneSet(nil, defaultEpicIgnoreTaskLanes, c.Lanes, "", nil)
+	c.EpicDroppedTaskLanes = defaultDroppedTaskLanes(c)
 	c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	c.compile()
 	return c
+}
+
+// defaultDroppedTaskLanes is defaultEpicDroppedTaskLanes on c's lanes. An entry
+// the board has no parked lane for is passed over without a warning: the file
+// never named it.
+func defaultDroppedTaskLanes(c *Config) map[string]bool {
+	var unnamed []string
+	return parkedLaneSet(defaultEpicDroppedTaskLanes, c, "", "", "", &unnamed)
 }
 
 // fallbackNextLanes falls back to every non-terminal lane when the board's lane

@@ -12,8 +12,7 @@ import (
 // for their epic. It reads as [due].ignore_lanes does: a list the file writes
 // is the answer, an empty one included; a lane the board does not have is
 // warned about when the FILE named it, and dropped without a word when it is
-// one of the defaults — the shipped board has no `bin`, and must not warn about
-// a lane it never named.
+// one of the defaults.
 func TestEpicIgnoreTaskLanes(t *testing.T) {
 	const key = "epic.ignore_task_lanes"
 	withBin := "[lanes]\norder = [\"inbox\", \"ready\", \"done\", \"icebox\", \"bin\"]\nterminal = [\"done\", \"icebox\", \"bin\"]\n"
@@ -23,8 +22,8 @@ func TestEpicIgnoreTaskLanes(t *testing.T) {
 		warns      bool
 	}{
 		{"unset on the shipped lanes: icebox", "", []string{"icebox"}, false},
-		{"unset on a board with a bin: both", withBin, []string{"bin", "icebox"}, false},
-		{"unset on a board with neither: none", "[lanes]\norder = [\"todo\", \"done\"]\nterminal = [\"done\"]\n", nil, false},
+		{"unset on a board with a bin: icebox, the bin being dropped_task_lanes'", withBin, []string{"icebox"}, false},
+		{"unset on a board without one: none", "[lanes]\norder = [\"todo\", \"done\"]\nterminal = [\"done\"]\n", nil, false},
 		{"a list is taken as written", "[epic]\nignore_task_lanes = [\"waiting\"]\n", []string{"waiting"}, false},
 		{"an empty list is an answer", "[epic]\nignore_task_lanes = []\n", nil, false},
 		{"a written entry that is no lane warns", "[epic]\nignore_task_lanes = [\"icebox\", \"nolane\"]\n", []string{"icebox"}, true},

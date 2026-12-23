@@ -30,11 +30,12 @@ type raw struct {
 		Done     string   `toml:"done"`
 		Terminal []string `toml:"terminal"`
 	} `toml:"lanes"`
-	// Epic holds one key of its own and one table, [epic.lanes]. The key names
-	// lanes of TASKS, which is why it does not sit in the table of epic lanes.
+	// Epic holds two keys of its own and one table, [epic.lanes]. The keys name
+	// lanes of TASKS, which is why they do not sit in the table of epic lanes.
 	Epic struct {
-		IgnoreTaskLanes []string     `toml:"ignore_task_lanes"`
-		Lanes           rawEpicLanes `toml:"lanes"`
+		IgnoreTaskLanes  []string     `toml:"ignore_task_lanes"`
+		DroppedTaskLanes []string     `toml:"dropped_task_lanes"`
+		Lanes            rawEpicLanes `toml:"lanes"`
 	} `toml:"epic"`
 	Priority struct {
 		Step    *int `toml:"step"`
@@ -331,6 +332,16 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	// for their epic.
 	c.EpicIgnoreTaskLanes = laneSet(r.Epic.IgnoreTaskLanes, defaultEpicIgnoreTaskLanes, c.Lanes, "epic.ignore_task_lanes", &warn)
 
+	// [epic].dropped_task_lanes: the parked lanes whose members the epic does not
+	// count at all. A done task is finished, and an open one is still to do:
+	// leaving either out would call an epic done that is not, or hide what was.
+	if r.Epic.DroppedTaskLanes != nil {
+		c.EpicDroppedTaskLanes = parkedLaneSet(r.Epic.DroppedTaskLanes, c, "epic.dropped_task_lanes",
+			"a finished task counts as done", "a task there is still to do", &warn)
+	} else {
+		c.EpicDroppedTaskLanes = defaultDroppedTaskLanes(c)
+	}
+
 	// [due].ignore_lanes: the lanes where a due date raises no signal.
 	c.DueIgnoreLanes = laneSet(r.Due.IgnoreLanes, defaultDueIgnoreLanes, c.Lanes, "due.ignore_lanes", &warn)
 
@@ -424,25 +435,12 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	}
 
 	// [revisit].watch_lanes: the parked lanes revisit keeps reading (Config's
-	// RevisitWatchLanes says for what). Kept to lanes that ARE parked — terminal
-	// and not the done lane — so each entry names a lane whose tasks would
-	// otherwise be skipped: an open lane is read already, and a closed task has
-	// nothing left to wait for.
+	// RevisitWatchLanes says for what). Kept to the parked lanes so each entry
+	// names a lane whose tasks would otherwise be skipped: an open lane is read
+	// already, and a closed task has nothing left to wait for.
 	if len(r.Revisit.WatchLanes) > 0 {
-		var keep []string
-		for _, l := range r.Revisit.WatchLanes {
-			switch {
-			case !slices.Contains(c.Lanes, l):
-				warn = append(warn, fmt.Sprintf("revisit.watch_lanes entry %q is not a lane; ignored", l))
-			case l == c.DoneLane:
-				warn = append(warn, fmt.Sprintf("revisit.watch_lanes entry %q is the done lane (a closed task is never revisited); ignored", l))
-			case !c.Terminal[l]:
-				warn = append(warn, fmt.Sprintf("revisit.watch_lanes entry %q is not a terminal lane (revisit already reads it); ignored", l))
-			default:
-				keep = append(keep, l)
-			}
-		}
-		c.RevisitWatchLanes = setOf(keep)
+		c.RevisitWatchLanes = parkedLaneSet(r.Revisit.WatchLanes, c, "revisit.watch_lanes",
+			"a closed task is never revisited", "revisit already reads it", &warn)
 	}
 
 	// [lint].archive_done: a count knob — 0 (default) disables the archive nudge;
@@ -550,6 +548,27 @@ func laneSet(written, defaults, lanes []string, key string, warn *[]string) map[
 			if slices.Contains(lanes, l) {
 				keep = append(keep, l)
 			}
+		}
+	}
+	return setOf(keep)
+}
+
+// parkedLaneSet keeps the written entries that name a PARKED lane — terminal,
+// and not the done lane — and warns about each of the others. whyNotDone and
+// whyNotOpen are the reasons key's entries cannot be the done lane or an open
+// one. c's lanes, done lane and terminal set must be settled.
+func parkedLaneSet(written []string, c *Config, key, whyNotDone, whyNotOpen string, warn *[]string) map[string]bool {
+	var keep []string
+	for _, l := range written {
+		switch {
+		case !slices.Contains(c.Lanes, l):
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is not a lane; ignored", key, l))
+		case l == c.DoneLane:
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is the done lane (%s); ignored", key, l, whyNotDone))
+		case !c.Terminal[l]:
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is not a terminal lane (%s); ignored", key, l, whyNotOpen))
+		default:
+			keep = append(keep, l)
 		}
 	}
 	return setOf(keep)

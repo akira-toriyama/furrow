@@ -78,6 +78,37 @@ func TestActivationCountsTheEnteringEpicBySlotToo(t *testing.T) {
 	}
 }
 
+// A task in an [epic].dropped_task_lanes lane holds no slot, whatever
+// ignore_task_lanes says: a board names its `bin` once. On a board that drops no
+// lane it is a parked task like any other, and holds one.
+func TestDroppedTaskLanesHoldNoSlot(t *testing.T) {
+	noIgnore := withCfg(func(c *config.Config) { c.EpicIgnoreTaskLanes = map[string]bool{} })
+	noDropped := withCfg(func(c *config.Config) { c.EpicDroppedTaskLanes = map[string]bool{} })
+	for _, c := range []struct {
+		name string
+		opts []appOpt
+		held bool
+	}{
+		{"the shipped lists", []appOpt{withBin()}, false},
+		{"ignore_task_lanes emptied", []appOpt{withBin(), noIgnore}, false},
+		{"dropped_task_lanes emptied", []appOpt{withBin(), noDropped}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newAppWith(c.opts...)
+			holder := mustEpic(t, a, "holder", EpicAddOpts{})
+			mustMember(t, a, holder, "bin", "o/r")
+			mustActivate(t, a, holder)
+			next := mustEpicIn(t, a, "next", "o/r")
+			_, _, _, err := epicActivate(a, next, "")
+			if c.held {
+				wantClash(t, err, "o/r", holder)
+			} else if err != nil {
+				t.Errorf("a dropped task holds no slot: %v", err)
+			}
+		})
+	}
+}
+
 // [epic].ignore_task_lanes is the board's: with the list emptied, a shelved
 // task keeps its repo's slot.
 func TestIgnoreTaskLanesDecideWhichTasksHoldASlot(t *testing.T) {

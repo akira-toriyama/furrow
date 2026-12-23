@@ -51,12 +51,18 @@ terminal = ["done", "icebox", "waiting"]
 [epic]
 # The task lanes (from [lanes].order) whose tasks do not make an epic USE
 # their repos. An epic's repos are written nowhere: it uses the repos of its
-# tasks, those in the done lane and in THESE lanes left out, and the active
-# lane has room for one epic per repo used. So a repo is free for another epic
-# once the work in it is finished or shelved. "waiting" is left out on purpose:
-# a waiting task is work in progress. Unset: icebox, and bin on a board that
-# has that lane.
+# tasks, those in the done lane, in THESE lanes and in dropped_task_lanes left
+# out, and the active lane has room for one epic per repo used. So a repo is
+# free for another epic once the work in it is finished, shelved or dropped.
+# "waiting" is left out on purpose: a waiting task is work in progress. Unset:
+# icebox.
 # ignore_task_lanes = ["icebox"]
+# The task lanes that hold what will not be done. An epic does not count these
+# tasks: they are out of its progress (N/M), and it is all done once the others
+# are. Parked lanes only: listed in [lanes].terminal, and not the done lane.
+# "icebox" is left out on purpose: a shelved task may come back, so an epic
+# that holds one is not all done. Unset: bin, on a board that has it parked.
+# dropped_task_lanes = ["bin"]
 
 [epic.lanes]
 # The lanes of EPICS, a set of their own: the names, their number and their

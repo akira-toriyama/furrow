@@ -24,9 +24,9 @@ func newEpicCmd() *cobra.Command {
 			"cheapest task on the whole board every time.\n\n" +
 			"An epic's repos are written nowhere: every read computes them from its\n" +
 			"tasks, and its --json carries both sets on each epic ([] when empty).\n" +
-			"  repos         the repos the epic is USING: those of its tasks outside\n" +
-			"                the done lane and outside [epic].ignore_task_lanes (the\n" +
-			"                shelved and the dropped). The one-active-per-repo rule\n" +
+			"  repos         the repos the epic is USING: those of its tasks that are\n" +
+			"                not done, shelved ([epic].ignore_task_lanes) or dropped\n" +
+			"                ([epic].dropped_task_lanes). The one-active-per-repo rule\n" +
 			"                counts these, `next` scopes by them, and a plain `add`\n" +
 			"                files under the active epic that has the checkout's repo\n" +
 			"                among them. A repo leaves the set as the work in it ends.\n" +
@@ -327,6 +327,8 @@ func newEpicShowCmd() *cobra.Command {
 			"`repos:` is the repos the epic is using and `member repos:` every repo it\n" +
 			"belongs to, both computed from its tasks (`furrow epic --help`). The\n" +
 			"second line is printed only when it differs from the first.\n\n" +
+			"`progress:` is <done>/<members>. A member in one of the board's\n" +
+			"[epic].dropped_task_lanes is in neither number; the list still shows it.\n\n" +
 			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +
 			"unfinished dep (what can start now), `stage N` the ones whose latest\n" +
 			"unfinished dep is in stage N-1. A stage is counted from the deps alone,\n" +
@@ -350,10 +352,11 @@ func newEpicShowCmd() *cobra.Command {
 			"is absent when it would be empty. Under --json `deps` and `blocks` are\n" +
 			"always arrays of epic ids, and `deps_resolved` carries each dep as\n" +
 			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
-			"An epic with no non-terminal member left and a parked member whose due is\n" +
-			"still ahead is WAITING: it prints `⏳ waiting until <due> (<task>)` for the\n" +
-			"earliest such due (`waiting: {until, task}` in --json), and it is not\n" +
-			"stuck while it waits (`furrow revisit --help` has the stuck rule).",
+			"An epic with no non-terminal member left and a parked member, not a dropped\n" +
+			"one, whose due is still ahead is WAITING: it prints `⏳ waiting until <due>\n" +
+			"(<task>)` for the earliest such due (`waiting: {until, task}` in --json),\n" +
+			"and it is not stuck while it waits (`furrow revisit --help` has the stuck\n" +
+			"rule).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
