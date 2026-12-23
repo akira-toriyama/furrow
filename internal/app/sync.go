@@ -393,11 +393,24 @@ func (s *syncRun) readyToPush() {
 
 // moved reports whether a co-writer changed the board in this checkout since
 // the push was prepared: a file a plain sync commits is dirty, or HEAD is
-// another commit. The files are read first — a co-writer who commits between
-// the two reads has then moved HEAD, and in the other order would show in
-// neither. A read that fails says "not moved", which leaves the push's own
-// error standing.
+// another commit.
+//
+// It takes its turn at the board first, so that a write in progress is finished
+// before it is judged. A hook that ran during that write saw its temporary file
+// or its body, and neither is a file a plain sync commits: read before the shard
+// is in place, the board would seem to have stood still. A turn that never came
+// is a co-writer's doing too.
+//
+// The files are read before HEAD: a commit made by git itself, which takes no
+// turn, has then moved HEAD if it is not in the files, and in the other order
+// would show in neither. A read that fails says "not moved", which leaves the
+// push's own error standing.
 func (s *syncRun) moved() bool {
+	unlock, err := s.a.LockBoard(s.ctx)
+	if err != nil {
+		return true
+	}
+	defer unlock()
 	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
 	if err != nil {
 		return false

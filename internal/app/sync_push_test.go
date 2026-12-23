@@ -145,6 +145,68 @@ func TestSyncCommitsWhatACoWriterWroteDuringThePush(t *testing.T) {
 	}
 }
 
+// The hook runs while a co-writer is in the middle of a write: a temporary file
+// is there, and the shard is not. Neither is anything a plain sync commits, so
+// the board counts as changed only once that write is finished.
+func TestSyncWaitsOutAWriteTheHookSawHalfDone(t *testing.T) {
+	t.Parallel()
+	git, clone, a, ids := openPushBoard(t, 2)
+	signals := t.TempDir()
+	pushing, writing := filepath.Join(signals, "pushing"), filepath.Join(signals, "writing")
+	pushes := writePrePush(t, clone, "if [ $n = 1 ]; then : >'"+filepath.ToSlash(pushing)+"'; i=0; while [ ! -e '"+filepath.ToSlash(writing)+"' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; fi\n"+dirtyBoardGate)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- func() error {
+			for range 600 {
+				if _, err := os.Stat(pushing); err == nil {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			b, err := Open(clone)
+			if err != nil {
+				return err
+			}
+			unlock, err := b.LockBoard(context.Background())
+			if err != nil {
+				return err
+			}
+			defer unlock()
+			tmp := filepath.Join(clone, DirName, "bodies", ".tmp-1")
+			if err := os.WriteFile(tmp, nil, 0o644); err != nil {
+				return err
+			}
+			if err := os.WriteFile(writing, nil, 0o644); err != nil {
+				return err
+			}
+			// Long enough for the hook to refuse and for sync to ask. A machine
+			// too slow for that makes this test pass without proving anything.
+			time.Sleep(time.Second)
+			if err := os.Remove(tmp); err != nil {
+				return err
+			}
+			return label(b, ids[1], "half-done")
+		}()
+	}()
+
+	if err := label(a, ids[0], "the-callers-own"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if werr := <-done; werr != nil {
+		t.Fatal(werr)
+	}
+	if err != nil || !p.Pushed || pushes() != 2 {
+		t.Fatalf("sync = %v after %d pushes (progress %+v); want the second push through", err, pushes(), p)
+	}
+	for i, name := range []string{"the-callers-own", "half-done"} {
+		if shard := onRemote(t, git, clone, core.TaskPath(ids[i])); !strings.Contains(shard, name) {
+			t.Errorf("%q is not on the remote:\n%s", name, shard)
+		}
+	}
+}
+
 // A hook that refuses a board nobody is changing (a lint error) is not a race:
 // one push, and git's failure as it is.
 func TestSyncDoesNotRetryAHookThatRefusedAStillBoard(t *testing.T) {
