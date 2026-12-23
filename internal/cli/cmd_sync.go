@@ -129,6 +129,13 @@ func syncScope(a *app.App) app.QueryOpts {
 	return app.QueryOpts{ScopeRepo: boardScopeRepo(a)}
 }
 
+// pushRetryBounds is the help's clause for how long a refused push is retried,
+// read from the policy itself so that the two cannot drift.
+func pushRetryBounds() string {
+	retries, wait := app.PushRetryBounds()
+	return fmt.Sprintf("up to %d more times, with waits of %s in all", retries, wait)
+}
+
 // newSyncCmd wires `furrow sync` — the multi-machine ritual (commit the board,
 // pull --rebase, push) as one non-interactive command. The progress object is
 // printed to stdout on success AND failure (the error envelope still goes to
@@ -152,23 +159,28 @@ func newSyncCmd() *cobra.Command {
 			"     repo are never swept in)\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
 			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
-			"  3. git push (one pull→push retry on non-fast-forward)\n" +
+			"  3. git push, when the branch has a commit the remote lacks, whoever made it\n" +
+			"     (tried again when a co-writer got it refused, as below)\n" +
+			"\n" +
+			"With nothing to send, step 3 is left out: no push, no pre-push hook, and no\n" +
+			"need of a key that may push. One case pushes all the same: git push goes\n" +
+			"somewhere else than the branch pulls from (a pushRemote, a push URL of its\n" +
+			"own), as that place can be behind.\n" +
 			"\n" +
 			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
-			"committed and git push is never run, so it is the sync of a clone that only\n" +
-			"reads the board — a plain sync pushes even with nothing to send, which a\n" +
-			"read-only key refuses, and runs the pre-push hook. Dirty files are autostashed\n" +
-			"around the rebase and local commits replayed onto upstream, as in a plain\n" +
-			"sync; what the checkout then holds that the remote lacks is counted in\n" +
-			"`unpublished` and keeps `complete` false — a plain `furrow sync` publishes it.\n" +
+			"committed and git push is never run, so it reads the board from a checkout\n" +
+			"whose own writes are not to go out yet. Dirty files are autostashed around the\n" +
+			"rebase and local commits replayed onto upstream, as in a plain sync; what the\n" +
+			"checkout then holds that the remote lacks is counted in `unpublished` and\n" +
+			"keeps `complete` false — a plain `furrow sync` publishes it.\n" +
 			"--message, --include-body and --all-bodies shape the commit, so each is exit 2\n" +
 			"beside --pull-only.\n" +
 			"\n" +
 			"The paragraphs go in the order a session meets them: what the commit takes,\n" +
-			"what sync prints, the failures a re-run settles, the refusals before anything\n" +
-			"is committed, your own dirty files — then what a pull that meets another\n" +
-			"writer's work does: the merge, a claim, a sync-conflict and the way out of it,\n" +
-			"and a repeating task closed on both sides.\n" +
+			"what sync prints, a push that is refused, the failures a re-run settles, the\n" +
+			"refusals before anything is committed, your own dirty files — then what a pull\n" +
+			"that meets another writer's work does: the merge, a claim, a sync-conflict and\n" +
+			"the way out of it, and a repeating task closed on both sides.\n" +
 			"\n" +
 			"What the commit takes: within .furrow/, machine-written files (the tasks/ and\n" +
 			"epics/ *.json shards, meta.json, config.toml, the board's .gitattributes /\n" +
@@ -192,15 +204,16 @@ func newSyncCmd() *cobra.Command {
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
 			"foreign_files, switches, incoming, merged_shards, claims_lost, unpublished} on\n" +
-			"stdout, on failure too; `complete` is true only for a sync that succeeded with\n" +
-			"no body or stash left pending and nothing unpublished, so neither a\n" +
-			"pushed-but-incomplete sync nor a failed one reads as fully published. Without\n" +
-			"--json, stdout is one summary line in its place, `sync: committed=… pulled=…\n" +
-			"pushed=… conflict=…`. It has no `complete`: `pending_bodies=N`,\n" +
-			"`pending_stash=N`, `unpublished_commits=N` and `unpublished_files=N` end the\n" +
-			"line when the sync left any, so after exit 0 a line with none of them is the\n" +
-			"complete one (`foreign_files=N` is appended the same way and does not make a\n" +
-			"sync incomplete).\n" +
+			"stdout, on failure too. `pushed` is true when the remote has every commit sync\n" +
+			"found on the branch, also when it had them all before and no push was run.\n" +
+			"`complete` is true only for a sync that succeeded with no body or stash left\n" +
+			"pending and nothing unpublished, so neither a pushed-but-incomplete sync nor a\n" +
+			"failed one reads as fully published. Without --json, stdout is one summary\n" +
+			"line in its place, `sync: committed=… pulled=… pushed=… conflict=…`. It has no\n" +
+			"`complete`: `pending_bodies=N`, `pending_stash=N`, `unpublished_commits=N` and\n" +
+			"`unpublished_files=N` end the line when the sync left any, so after exit 0 a\n" +
+			"line with none of them is the complete one (`foreign_files=N` is appended the\n" +
+			"same way and does not make a sync incomplete).\n" +
 			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
 			"0): the branch's commits upstream lacks after the rebase, and the changed\n" +
 			"board files a plain sync would commit or list in pending_bodies.\n" +
@@ -230,21 +243,41 @@ func newSyncCmd() *cobra.Command {
 			"the sync that publishes a `furrow upgrade`, whose conversion fills the field)\n" +
 			"— so a focus switch surfaces in the same session that made it.\n" +
 			"\n" +
-			"Failures a re-run settles: a co-writer that keeps winning the push race is the\n" +
-			"retryable \"sync-push-rejected\" (the board is untouched; re-running is the\n" +
-			"whole fix), and a Ctrl-C / SIGTERM mid-run is the retryable \"sync-interrupted\"\n" +
-			"(exit 130 / 143; the pre-flight of the re-run waits out or reports what it\n" +
-			"left). A furrow write in this checkout and a sync take turns: sync holds the\n" +
-			"board lock from its pre-flight until its pull has rebased (not while it\n" +
-			"pushes), so a write never lands under the rebase, and a sync that cannot get\n" +
-			"its turn in 30s is the retryable \"board-busy\" with nothing committed. A\n" +
-			"co-writer's fetch racing a ref/index lock during the pull is waited out with a\n" +
-			"bounded backoff; a live race clears in under a second, so a lock that persists\n" +
-			"is a likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
-			"\"sync-lock-stale\"; a pre-flight foreign rebase or git am that stays stuck\n" +
-			"instead exits with the retryable kind \"sync-busy\", as does one that begins\n" +
-			"while sync pulls: sync settles or aborts only a rebase it started, and leaves\n" +
-			"another as it stopped).\n" +
+			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
+			"through them. The remote moved (the push race), or a pre-push hook refused\n" +
+			"while the board in this checkout changed — such a hook judges the working\n" +
+			"tree, and finds a shard another writer has not committed yet. Sync is done\n" +
+			"when the remote has its commits all the same: writers in one checkout push the\n" +
+			"same branch, so the push that won often carried them, and `pushed` is true for\n" +
+			"that too (what a co-writer committed since is for that writer's own sync).\n" +
+			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
+			pushRetryBounds() + ". `incoming` and\n" +
+			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
+			"keeps refusing while nobody else pushes to it.\n" +
+			"\n" +
+			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
+			"intact in this checkout and the refuser's words in details.stderr. A pre-push\n" +
+			"hook that refuses a board nobody is changing means what it says. So does the\n" +
+			"remote when it refuses by a rule of its own (a server hook, branch\n" +
+			"protection), whatever the board does meanwhile; the message quotes it.\n" +
+			"\n" +
+			"Failures a re-run settles: a push still refused after those rounds is\n" +
+			"retryable, with your commits intact in this checkout — \"sync-push-rejected\"\n" +
+			"for the race, git-failed with `retryable` true for the hook — and a Ctrl-C /\n" +
+			"SIGTERM mid-run is the retryable \"sync-interrupted\" (exit 130 / 143; the\n" +
+			"pre-flight of the re-run waits out or reports what it left). A furrow write in\n" +
+			"this checkout and a sync take turns: sync holds the board lock from its\n" +
+			"pre-flight until its pull has rebased (not while it pushes), so a write never\n" +
+			"lands under the rebase, and a sync that cannot get its turn in 30s is the\n" +
+			"retryable \"board-busy\" with nothing committed in that turn. When that is the\n" +
+			"turn after a refused push, what sync committed before it is intact in this\n" +
+			"checkout, and the re-run sends it. A co-writer's fetch racing a ref/index lock\n" +
+			"during the pull is waited out with a bounded backoff; a live race clears in\n" +
+			"under a second, so a lock that persists is a likely-stale .git/*.lock and sync\n" +
+			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
+			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
+			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
+			"only a rebase it started, and leaves another as it stopped).\n" +
 			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +
@@ -347,7 +380,7 @@ func newSyncCmd() *cobra.Command {
 			"  furrow sync --include-body t-k3m9p   # also commit that task's edited body\n" +
 			"  furrow sync --include-body e-x7q2p   # an epic's edited body, the same way\n" +
 			"  furrow sync --all-bodies      # commit every dirty body (solo checkout)\n" +
-			"  furrow sync --pull-only       # fetch + rebase only (a clone that only reads)",
+			"  furrow sync --pull-only       # fetch + rebase only: publish nothing yet",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -448,7 +481,7 @@ func newSyncCmd() *cobra.Command {
 	// Not --body: on add / edit / epic add that flag IS the markdown (t-dv7h).
 	c.Flags().StringSliceVar(&bodies, "include-body", nil, "also commit the hand-edited bodies/<id>.md of these task or epic ids (repeatable; comma-separated)")
 	c.Flags().BoolVar(&allBodies, "all-bodies", false, "commit every dirty body (the pre-scoping sweep; only on a checkout that is yours alone)")
-	c.Flags().BoolVar(&pullOnly, "pull-only", false, "fetch and rebase only: commit nothing and never push (the sync of a clone that only reads the board)")
+	c.Flags().BoolVar(&pullOnly, "pull-only", false, "fetch and rebase only: commit nothing and never push, whatever this checkout holds")
 	// Each of the three shapes the commit a pull-only sync does not make.
 	for _, f := range []string{"message", "include-body", "all-bodies"} {
 		c.MarkFlagsMutuallyExclusive("pull-only", f)

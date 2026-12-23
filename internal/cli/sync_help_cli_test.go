@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -25,5 +26,16 @@ func TestSyncHelpNamesEveryProgressKeyAndSyncKind(t *testing.T) {
 		if named && !strings.Contains(help, kind) {
 			t.Errorf("sync --help does not name failure kind %q", kind)
 		}
+	}
+}
+
+// How long a sync goes on by itself is what a caller sets its own timeout
+// against, so the help states both bounds, as the policy has them.
+func TestSyncHelpStatesHowLongARefusedPushIsRetried(t *testing.T) {
+	initStore(t)
+	retries, wait := app.PushRetryBounds()
+	want := fmt.Sprintf("up to %d more times, with waits of %s in all", retries, wait)
+	if help := mustRun(t, "sync", "--help"); !strings.Contains(help, want) {
+		t.Errorf("sync --help does not say %q", want)
 	}
 }

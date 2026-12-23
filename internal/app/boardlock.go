@@ -38,11 +38,18 @@ var BoardLockWait = 30 * time.Second
 // has rebased, and lets go for the push. It nests: a holder that asks again
 // gets a no-op release, so the outermost caller decides how long it is held.
 //
-// Failure is board-busy (exit 3, retryable) and means nothing was read or
-// written. A store that is not a directory on disk (tests' memstore) takes no
-// lock; a filesystem that cannot lock is a stderr note and an unserialized
-// write, which is what every write was before the lock existed.
+// Failure is board-busy (exit 3, retryable) and says that nothing was read or
+// written, so a caller that can already have written uses lockBoard. A store
+// that is not a directory on disk (tests' memstore) takes no lock; a filesystem
+// that cannot lock is a stderr note and an unserialized write, which is what
+// every write was before the lock existed.
 func (a *App) LockBoard(ctx context.Context) (unlock func(), err error) {
+	return a.lockBoard(ctx, "this command read and wrote nothing — re-run it")
+}
+
+// lockBoard is LockBoard for a caller that says itself what a failed wait
+// leaves behind and what to run next: outcome is that clause of the message.
+func (a *App) lockBoard(ctx context.Context, outcome string) (unlock func(), err error) {
 	if a.Dir == "" {
 		return func() {}, nil
 	}
@@ -57,17 +64,17 @@ func (a *App) LockBoard(ctx context.Context) (unlock func(), err error) {
 			Code:      core.CodeInternal,
 			Kind:      core.KindBoardBusy,
 			Retryable: true,
-			Msg: fmt.Sprintf("another furrow process held the write lock on %s for more than %s, so this command "+
-				"read and wrote nothing — re-run it. Writes to one board take turns and each takes milliseconds; "+
+			Msg: fmt.Sprintf("another furrow process held the write lock on %s for more than %s, so %s. "+
+				"Writes to one board take turns and each takes milliseconds; "+
 				"if this persists a furrow process is stuck (`pgrep -fl furrow`), and the lock goes with that process",
-				a.Dir, BoardLockWait),
+				a.Dir, BoardLockWait, outcome),
 		}
 	case ctx.Err() != nil:
 		return nil, &core.Error{
 			Code:      core.CodeInternal,
 			Kind:      core.KindBoardBusy,
 			Retryable: true,
-			Msg:       fmt.Sprintf("interrupted while waiting for the write lock on %s; nothing was read or written — re-run the command", a.Dir),
+			Msg:       fmt.Sprintf("interrupted while waiting for the write lock on %s, so %s", a.Dir, outcome),
 		}
 	default:
 		a.note("the board's write lock is unavailable (%v) — this write is not serialized against other furrow processes on this machine", err)

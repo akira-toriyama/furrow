@@ -9,9 +9,9 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
-// A clone that only reads the board: its remote takes no push, which is what
-// a read-only deploy key is. A plain sync has nothing to send and still runs
-// `git push`, so it fails there; a pull-only sync never runs it.
+// A pull-only sync never runs `git push`, so it works where any push fails. The
+// push URL here is one of its own, so a plain sync runs the push even with
+// nothing to send (TestSyncPushesToAPlaceItDidNotFetchFrom) and shows it failing.
 func TestSyncPullOnlyNeedsNoPush(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB := setupClones(t)
@@ -19,8 +19,7 @@ func TestSyncPullOnlyNeedsNoPush(t *testing.T) {
 	// push fails.
 	gittest.RunGit(t, git, cloneB, "remote", "set-url", "--push", "origin", filepath.Join(t.TempDir(), "takes-no-push"))
 
-	// Positive control: this clone cannot push, and a plain sync with nothing
-	// to send finds that out.
+	// Positive control: this clone cannot push, and a plain sync finds that out.
 	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
 	if err == nil || !p.Pulled || p.Pushed || p.Complete {
 		t.Fatalf("a plain sync on a clone that cannot push: err = %v, progress %+v; want the push to fail after the pull", err, p)

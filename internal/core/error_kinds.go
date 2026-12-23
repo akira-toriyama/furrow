@@ -31,7 +31,7 @@ const (
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
 	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
-	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was read or written — retryable (exit 3)
+	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was read or written, except by a sync that had committed before its push was refused — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
 	KindClaimHeld             = "claim-held"              // `claim` on a task another name's claim holds; details.claim is that claim {by, until} (exit 2)
 	KindClaimUnnamed          = "claim-unnamed"           // `claim` or `release` ran with no usable name in FURROW_AS; details.env names the variable (exit 2)
@@ -39,7 +39,7 @@ const (
 	KindEpicActiveClash       = "epic-active-clash"       // the move would take a repo past [epic].max_active_per_repo; details.held names the active epics there (exit 2)
 	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several epics; candidates carries them
 	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no epic
-	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command
+	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command — retryable only when a pre-push hook kept refusing sync's push while the board changed under it
 	KindGitMissing            = "git-missing"             // git itself is not on PATH
 	KindLintErrors            = "lint-errors"             // `furrow lint` ran and found errors; stdout lists them (exit 1)
 	KindNoGitRepo             = "no-git-repo"             // the board dir is not inside a git repository
@@ -61,7 +61,7 @@ const (
 	KindSyncLockStale         = "sync-lock-stale"         // a git lock/fetch race outlived the retry budget; remove the stale .git/*.lock
 	KindSyncNoUpstream        = "sync-no-upstream"        // the branch tracks no upstream: nothing to pull from or push to
 	KindSyncOpInProgress      = "sync-op-in-progress"     // a non-rebase git operation (your own merge, say) blocks sync
-	KindSyncPushRejected      = "sync-push-rejected"      // a co-writer kept winning the push race — retryable
+	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed)
 	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it

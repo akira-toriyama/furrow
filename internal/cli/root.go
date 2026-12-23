@@ -417,7 +417,8 @@ func newRootCmd() *cobra.Command {
 			"                 it. `furrow claim --help`.\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
 			"                 machine. One that waited 30s gave up with nothing read or\n" +
-			"                 written — re-run it. Reads never wait.\n" +
+			"                 written — re-run it. Reads never wait. (A `sync` that waits\n" +
+			"                 after a refused push has committed: `furrow sync --help`.)\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
 			"                 you read: the replacement of a whole body (`edit --body` /\n" +
 			"                 `--body-file`). Pass that read's `updated` as\n" +

@@ -47,10 +47,12 @@ type SyncOpts struct {
 type SyncProgress struct {
 	Committed bool `json:"committed"` // a board auto-commit was created
 	Pulled    bool `json:"pulled"`    // pull --rebase completed
-	Pushed    bool `json:"pushed"`    // push completed
+	Pushed    bool `json:"pushed"`    // the remote has every commit this sync found on the branch: by its own push, by a co-writer's from the same checkout, or because it had them already (no push is run then)
 	Conflict  bool `json:"conflict"`  // pull hit conflicts (rebase aborted), or a series fork stopped it before the rebase
 	// Complete is true when the sync SUCCEEDED and left NOTHING behind: no
-	// PendingBodies, no PendingStash and no Unpublished. A sync can report pushed=true at exit 0
+	// PendingBodies, no PendingStash and no Unpublished. (What a co-writer added
+	// to this checkout during the push is that writer's to publish, and does not
+	// count.) A sync can report pushed=true at exit 0
 	// and still be incomplete (a modified body deliberately not committed), so
 	// `pushed` alone is not "the board is fully published" — `complete` is the
 	// single key an agent branches on, which is why a failed sync (a conflict, a
@@ -186,8 +188,9 @@ func interruptError(err error, ctxErr error) error {
 // machine-written shards plus new/opted-in bodies so a co-located operator's
 // in-progress body is never committed under the wrong author; see partitionSync),
 // fetch + rebase --autostash @{u} (onto the tracking ref, not FETCH_HEAD), push
-// (retrying pull→push once on non-fast-forward). Between the fetch and the
-// rebase a read-only check refuses a forked series (refuseSeriesFork): the one
+// (tried again when a co-writer got it refused, see pushWithRetry; left out when
+// there is nothing to send, see nothingToPush). Between the fetch and the rebase
+// a read-only check refuses a forked series (refuseSeriesFork): the one
 // sync-conflict that aborts nothing, because nothing was started.
 // It is a thin git wrapper by design — no daemon, no sync server (see
 // docs/non-goals.md).
@@ -195,10 +198,9 @@ func interruptError(err error, ctxErr error) error {
 // opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
 // the rebase run as above (dirty files autostashed around it, local commits
 // replayed), and the sync ends there — nothing is committed and `git push` is
-// never run. A plain sync pushes even with nothing to send, and a remote that
-// takes no push from this clone (a read-only deploy key) refuses the
-// connection itself, so a clone that only reads could not sync at all. What
-// the checkout then still holds is counted in Unpublished.
+// never run. It is for a checkout that holds writes and is not to publish them
+// yet; one that holds none gets the same from a plain sync, which has nothing to
+// push. What the checkout then still holds is counted in Unpublished.
 //
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
@@ -266,8 +268,9 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// board unreadable (measured 2026-12-14, 10 of 10) — and a write that
 	// landed while the rebase rewrote the tree was simply gone (14 of 15).
 	// The push is outside the lock: it does not touch the working tree, and
-	// writers should not wait for an upload. Its race retry pulls again, and
-	// pullOnce takes the lock for that pull itself.
+	// writers should not wait for an upload. What they write or commit
+	// meanwhile can get the push refused; the retry then takes the lock again
+	// for one more such turn (pushAgain).
 	unlock, err := a.LockBoard(ctx)
 	if err != nil {
 		return p, err
@@ -286,10 +289,11 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	}
 
 	// baseHead anchors the incoming report: HEAD after the auto-commit, before
-	// any pull. The report is computed in a defer over the FINAL HEAD — the
-	// push-race retry can pull a second batch, and it must count — on success
-	// and failure alike; an aborted rebase restores HEAD, so a conflicted sync
-	// honestly reports nothing incoming.
+	// any pull. The report is computed in a defer over the FINAL HEAD — a push
+	// retry can pull a second batch, and commit what co-writers in this checkout
+	// wrote meanwhile, and both must count — on success and failure alike; an
+	// aborted rebase restores HEAD, so a conflicted sync honestly reports
+	// nothing incoming.
 	baseHead := r.Head(ctx)
 	defer func() {
 		if p.Pulled {
@@ -315,12 +319,21 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		return p, err
 	}
 
-	// Between pull and push, @{upstream}..HEAD is exactly what this sync will
-	// publish — the one moment the switches can be read off the commits.
-	p.Switches = a.publishedSwitches(ctx, r, s.spec)
+	s.readyToPush()
+	s.own = s.head
 
+	if s.nothingToPush() {
+		p.Pushed = true
+		return p, nil
+	}
 	unlock()
-	if err := pushWithRetry(func() error { return r.Push(ctx) }, s.pull); err != nil {
+	if err := pushWithRetry(pushSteps{
+		push:   func() error { return r.Push(ctx) },
+		landed: s.landed,
+		moved:  s.moved,
+		again:  s.pushAgain,
+		raced:  func() bool { return s.raced },
+	}, s.sleep, defaultPushRetry); err != nil {
 		return p, err
 	}
 	p.Pushed = true
@@ -340,8 +353,159 @@ type syncRun struct {
 	sleep func(time.Duration) error
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
-	// pull() because sync can pull twice (the non-fast-forward retry).
+	// pull() because sync can pull again (pushAgain).
 	stranded bool
+	// branch is the checked-out branch, as preflight found it.
+	branch string
+	// head is HEAD at the end of the last turn under the board lock: what the
+	// push was prepared from, and what moved compares with.
+	head string
+	// tip is upstream's tip at the end of that turn, and raced whether it is
+	// another one than the turn before left: somebody pushed in between.
+	tip   string
+	raced bool
+	// tracked is whether the tracking ref answers for the ref `git push` writes
+	// (gitrepo.PushTargetFetched), as of the end of that turn. If not, what the
+	// remote has is unknown here, and only a push that goes through settles it.
+	tracked bool
+	// own is head after the FIRST turn: its unpublished commits are what this
+	// sync set out to publish. Every write made before the sync began is in
+	// them, whoever's commit carries it, so a commit added later is a
+	// co-writer's (see landed).
+	own string
+}
+
+// readyToPush closes a turn under the board lock. Between pull and push,
+// @{upstream}..HEAD is exactly what the push will publish — the one moment the
+// switches can be read off the commits. A retry adds to the list: the commit a
+// co-writer's push carried away is out of the range by then, and what it
+// switched was still published in this sync.
+func (s *syncRun) readyToPush() {
+	s.head = s.r.Head(s.ctx)
+	// The rebase has put HEAD on upstream's tip, so that is where they part.
+	tip := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
+	s.raced, s.tip = tip != s.tip, tip
+	// Asked under the lock: another sync's fetch rewrites what it reads.
+	s.tracked = s.r.PushTargetFetched(s.ctx, s.branch)
+	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec) {
+		if i := slices.IndexFunc(s.p.Switches, func(have EpicSwitch) bool { return have.Epic == sw.Epic }); i >= 0 {
+			s.p.Switches[i] = sw
+			continue
+		}
+		s.p.Switches = append(s.p.Switches, sw)
+	}
+}
+
+// moved reports whether a co-writer changed the board in this checkout since
+// the push was prepared: a file a plain sync commits is dirty, or HEAD is
+// another commit.
+//
+// It takes its turn at the board first, so that a write in progress is finished
+// before it is judged. A hook that ran during that write saw its temporary file
+// or its body, and neither is a file a plain sync commits: read before the shard
+// is in place, the board would seem to have stood still. A turn that never came
+// is a co-writer's doing too.
+//
+// The files are read before HEAD: a commit made by git itself, which takes no
+// turn, has then moved HEAD if it is not in the files, and in the other order
+// would show in neither. A read that fails says "not moved", which leaves the
+// push's own error standing.
+func (s *syncRun) moved() bool {
+	unlock, err := s.a.LockBoard(s.ctx)
+	if err != nil {
+		return true
+	}
+	defer unlock()
+	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
+	if err != nil {
+		return false
+	}
+	if commitPaths, _, _, _ := partitionSync(s.spec, changes, SyncOpts{}); len(commitPaths) > 0 {
+		return true
+	}
+	return s.r.Head(s.ctx) != s.head
+}
+
+// landed reports whether the remote has every commit this sync set out to
+// publish, by the tracking ref as it stands: fresh after a fetch, and moved by
+// every push from this checkout, the only place that has those commits. What
+// co-writers committed since does not count: like a write that lands after a
+// push went through, it is published by its own writer's sync.
+//
+// A tracking ref that does not stand for the push's target (tracked) proves
+// nothing, so the answer is then no. It was once asked regardless, and a refused
+// push with nothing ahead of upstream read as pushed.
+//
+// The commits are matched by what a rebase keeps of them, never by sha: a
+// co-writer's sync may have rebased them (gitrepo.CommitNames). One that is not
+// among the unpushed must also be found on the remote, because a rebase can
+// change that name too: on absence alone, such a commit was reported as pushed
+// while only this checkout had it. A commit found in neither is pushed again,
+// which costs a push and settles it.
+//
+// The branch is asked for by name, since this also runs outside the board lock:
+// while a co-writer's sync rebases, HEAD is upstream's tip with our commits not
+// yet replayed, and would read as "all landed"; the branch moves only at the
+// end. The name is the full ref, as a tag called like the branch outranks it.
+func (s *syncRun) landed() (bool, error) {
+	if !s.tracked {
+		return false, nil
+	}
+	upstream := s.branch + "@{u}"
+	left, err := s.r.CommitNames(s.ctx, upstream, "refs/heads/"+s.branch)
+	if err != nil || len(left) == 0 {
+		return err == nil, err
+	}
+	own, err := s.r.CommitNames(s.ctx, upstream, s.own)
+	if err != nil {
+		return false, err
+	}
+	there, err := s.r.CommitNames(s.ctx, s.own, upstream)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(own, func(c string) bool { return slices.Contains(left, c) || !slices.Contains(there, c) }), nil
+}
+
+// nothingToPush reports, once the pull has rebased, that `git push` would find
+// the remote up to date. Running it all the same is not free: it enters the push
+// race, it runs the pre-push hook, which can refuse a board this sync did not
+// touch, and a clone that may not push (a read-only deploy key) fails on it.
+//
+// Commits another writer left unpushed count as something to send, as they
+// always did: s.own holds them too. A question that fails is a no, and the push
+// then answers for itself.
+func (s *syncRun) nothingToPush() bool {
+	landed, err := s.landed()
+	return err == nil && landed
+}
+
+// pushAgain is one more turn at the board after a refused push: the same
+// pre-flight, commit, fetch and rebase as the first, under the same lock. It
+// ends in the question landed answers, now with a fetch behind it.
+//
+// The commit takes what co-writers wrote during the push, by the rules of a
+// plain sync, and not by this sync's options: -m describes the caller's
+// change, and a body named with --include-body went with the first commit, so
+// an edit to it since then is one the caller has not seen.
+func (s *syncRun) pushAgain() (landed bool, err error) {
+	unlock, err := s.a.lockBoard(s.ctx, "this sync could not try its refused push again; the commits it set out "+
+		"to push are intact in this checkout — re-run 'furrow sync' to send them")
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if err := s.preflight(); err != nil {
+		return false, err
+	}
+	if err := s.autocommit(SyncOpts{}); err != nil {
+		return false, err
+	}
+	if err := s.pull(); err != nil {
+		return false, err
+	}
+	s.readyToPush()
+	return s.landed()
 }
 
 // rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
@@ -430,6 +594,7 @@ func (s *syncRun) preflight() error {
 				"is checked out. Check out the board's branch (`git -C %s switch <branch>`), then re-run furrow sync", r.Toplevel(), r.Toplevel()),
 		}
 	}
+	s.branch = branch
 	tracked, err := r.HasUpstream(ctx)
 	if err != nil {
 		return err
@@ -482,7 +647,8 @@ func (s *syncRun) preflight() error {
 // carrying conflict markers, commit what rides, and rewrite the
 // touched-bodies journal to what is still pending. Sets Committed,
 // CommittedBodies, PendingBodies and ForeignFiles; a refusal here has changed
-// nothing at all.
+// nothing at all. A push retry runs it again (pushAgain): what was committed
+// adds up, and what was left is as the last run saw it.
 func (s *syncRun) autocommit(opts SyncOpts) error {
 	a, ctx, r, p := s.a, s.ctx, s.r, s.p
 	changes, err := r.DirtyChanges(ctx, s.spec)
@@ -510,6 +676,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	}
 	if len(changes) == 0 {
 		// A clean tree: every journaled body is already published.
+		p.PendingBodies, p.ForeignFiles = nil, nil
 		a.settleBodyJournal(journal, nil)
 		return nil
 	}
@@ -539,12 +706,11 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 		case errors.Is(err, gitrepo.ErrNothingToCommit):
 			// A co-writer in this checkout committed these paths between
 			// the status read and the commit: published, not by us.
-			p.Committed = false
 		case err != nil:
 			return err
 		default:
 			p.Committed = true
-			p.CommittedBodies = committedBodies
+			p.CommittedBodies = appendUnique(p.CommittedBodies, committedBodies...)
 		}
 		// Consume what this sync just committed (autocommit's twin), so a
 		// later JournalTouchedBodies in the same process journals only
@@ -624,21 +790,16 @@ func (s *syncRun) pull() error {
 // sets Pulled. The rebase's stop and its success both probe the stash
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
 // on the success path it is the only tell there is.
+//
+// The caller holds the board lock (see Sync): the whole pull is one turn.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
-	// The whole pull is one turn under the board lock (see Sync): a no-op
-	// inside Sync's own hold, the lock itself for the push race's re-pull.
-	unlock, err := s.a.LockBoard(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	before := autostashCommits(ctx, r)
 	if err := r.Fetch(ctx); err != nil {
 		return err
 	}
 	// Between the two halves, so every pull runs it — the transient
-	// retry's and the push race's re-pull too, which is the one that meets
+	// retry's and the push retry's too, which is the one that meets
 	// what a co-writer published a moment ago.
 	if ferr := s.refuseSeriesFork(); ferr != nil {
 		return ferr
@@ -676,8 +837,8 @@ func (s *syncRun) pullOnce() error {
 // by the rebase, and the message says so rather than promise the sync.
 //
 // The check itself writes nothing — no rebase to abort, no autostash to probe
-// for — but the message claims that as a STATE, not a history: on the push
-// race's re-pull an earlier pull of the same run has already rebased.
+// for — but the message claims that as a STATE, not a history: on a push
+// retry an earlier pull of the same run has already rebased.
 func (s *syncRun) refuseSeriesFork() error {
 	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec)
 	if err != nil || len(ds) == 0 {
@@ -1043,8 +1204,8 @@ func gitAbortFailed(stop, abort error, paths []string, top string) error {
 }
 
 // appendUnique appends the paths not already listed and keeps the list sorted
-// — a sync can pull twice (the push-race retry), and a shard merged on both
-// pulls is one shard.
+// — a sync can take several turns (pushAgain), and a shard merged or a body
+// committed in two of them is one.
 func appendUnique(list []string, paths ...string) []string {
 	have := make(map[string]bool, len(list))
 	for _, p := range list {
