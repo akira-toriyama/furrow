@@ -63,8 +63,8 @@ go build ./...
 echo "→ go vet"
 go vet ./...
 
-echo "→ go test -race (all packages)"
-go test -race ./...
+echo "→ go test -race (all packages, side by side)"
+sh scripts/test-parallel.sh
 
 # golangci-lint runs at exactly the version build.yml pins, installed into a
 # directory of its own. Not the PATH binary: that one tracks the fleet go-ci.yml
