@@ -615,6 +615,8 @@ func TestPushTargetFetched(t *testing.T) {
 	gittest.RunGit(t, git, origin, "branch", "-m", "main", "trunk")
 	fetch()
 	expect(false, "after a fetch that found the branch gone")
+	gittest.RunGit(t, git, dir, "fetch", "-q", "origin", "trunk")
+	expect(false, "after a co-writer's fetch of another branch")
 }
 
 // The reads behind sync's switch disclosure — which files the unpushed

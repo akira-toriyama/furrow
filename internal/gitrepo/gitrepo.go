@@ -857,15 +857,17 @@ func (r *Repo) Push(ctx context.Context) error {
 // It answers true only when it is sure: what cannot be read is false, and so is
 // a FETCH_HEAD that somebody else's fetch has rewritten.
 func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
-	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream)%00%(push)%00%(upstream:remotename)", "refs/heads/"+branch)
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream)%00%(push)%00%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
 	if err != nil {
 		return false
 	}
 	refs := strings.Split(strings.TrimSpace(out), "\x00")
-	if len(refs) != 3 || refs[0] == "" || refs[0] != refs[1] || refs[2] == "" {
+	if len(refs) != 4 || refs[0] == "" || refs[0] != refs[1] || refs[2] == "" {
 		return false
 	}
 	upstream, remote := refs[0], refs[2]
+	// By name: a fetch marks every branch it was asked for, not only this one.
+	named := "\t\tbranch '" + strings.TrimPrefix(refs[3], "refs/heads/") + "' of "
 
 	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", remote)
 	if err != nil {
@@ -885,7 +887,7 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 	return slices.ContainsFunc(strings.Split(string(fetched), "\n"), func(line string) bool {
-		sha, _, forMerge := strings.Cut(line, "\t\t")
+		sha, _, forMerge := strings.Cut(line, named)
 		if !forMerge {
 			return false
 		}
