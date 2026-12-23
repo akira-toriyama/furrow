@@ -30,9 +30,11 @@ type raw struct {
 		Done     string   `toml:"done"`
 		Terminal []string `toml:"terminal"`
 	} `toml:"lanes"`
-	// Epic holds two keys of its own and one table, [epic.lanes]. The keys name
-	// lanes of TASKS, which is why they do not sit in the table of epic lanes.
+	// Epic holds three keys of its own and one table, [epic.lanes]. The two lane
+	// lists name lanes of TASKS, which is why they do not sit in the table of
+	// epic lanes.
 	Epic struct {
+		MaxActivePerRepo *int         `toml:"max_active_per_repo"`
 		IgnoreTaskLanes  []string     `toml:"ignore_task_lanes"`
 		DroppedTaskLanes []string     `toml:"dropped_task_lanes"`
 		Lanes            rawEpicLanes `toml:"lanes"`
@@ -327,6 +329,18 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	epicLanes, epicWarn, broken := resolveEpicLanes(r.Epic.Lanes, slices.DeleteFunc(slices.Clone(mistyped), func(k string) bool { return !isEpicLanesKey(k) }))
 	c.EpicLanes, c.EpicLanesBroken = epicLanes, broken
 	warn = append(warn, epicWarn...)
+
+	// [epic].max_active_per_repo: 0 is an answer (no limit), as in the "days"
+	// knobs. A negative one clamps to 1, not to the default: whoever wrote it
+	// wanted the limit low.
+	if r.Epic.MaxActivePerRepo != nil {
+		if *r.Epic.MaxActivePerRepo < 0 {
+			warn = append(warn, fmt.Sprintf("epic.max_active_per_repo %d < 0; using 1 (0 is no limit)", *r.Epic.MaxActivePerRepo))
+			c.EpicMaxActivePerRepo = 1
+		} else {
+			c.EpicMaxActivePerRepo = *r.Epic.MaxActivePerRepo
+		}
+	}
 
 	// [epic].ignore_task_lanes: the task lanes whose members take no repo slot
 	// for their epic.

@@ -18,7 +18,7 @@ import (
 // human line per reason; a consumer branches on the field, never the text.
 const (
 	SuccessorActive   = "active"    // the epic is already active: no switch to make
-	SuccessorSlotHeld = "slot-held" // another epic holds a repo slot it needs (Held)
+	SuccessorSlotHeld = "slot-held" // active epics fill a repo it needs (Held)
 	SuccessorClosed   = "closed"    // it (and every epic its own chain leads to) is closed
 	SuccessorMissing  = "missing"   // the declared id names no epic
 )
@@ -27,20 +27,20 @@ const (
 // next (ID), resolved from what DeclaredBy declared (Declared) by walking past
 // closed epics along their own chains (Skipped), with the one Reason it cannot
 // simply be activated, the deps it would still cross (OpenDeps) and, when
-// slot-held, the holders (Held: repo -> epic). Reason, OpenDeps and Held are
+// slot-held, the holders (Held: repo -> epics). Reason, OpenDeps and Held are
 // judged as of the declarer's close — a declarer still open is counted as
 // closed, so it is never its own successor's holder or open dep. It is display
 // data, never a gate.
 type ResolvedSuccessor struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title"`
-	State      string            `json:"state"` // open | closed | missing
-	Declared   string            `json:"declared"`
-	DeclaredBy string            `json:"declared_by"`
-	Reason     string            `json:"reason,omitempty"`
-	Skipped    []string          `json:"skipped"`
-	OpenDeps   []string          `json:"open_deps"`
-	Held       map[string]string `json:"held,omitempty"`
+	ID         string              `json:"id"`
+	Title      string              `json:"title"`
+	State      string              `json:"state"` // open | closed | missing
+	Declared   string              `json:"declared"`
+	DeclaredBy string              `json:"declared_by"`
+	Reason     string              `json:"reason,omitempty"`
+	Skipped    []string            `json:"skipped"`
+	OpenDeps   []string            `json:"open_deps"`
+	Held       map[string][]string `json:"held,omitempty"`
 }
 
 // SuccessorSuggest resolves the declared successor of the epic id. nil when
@@ -50,7 +50,7 @@ func (r *EpicsRead) SuccessorSuggest(closedID string) *ResolvedSuccessor {
 	if !r.ok {
 		return nil
 	}
-	return successorSuggestIn(r.epics, closedID, r.repos, r.lanes)
+	return successorSuggestIn(r.epics, closedID, r.repos, r.lanes, r.limit)
 }
 
 // successorSuggestIn is SuccessorSuggest over a loaded epic set and its
@@ -60,7 +60,7 @@ func (r *EpicsRead) SuccessorSuggest(closedID string) *ResolvedSuccessor {
 // a merge landed). A dead end past the declared epic reports the DECLARED epic
 // as closed — the plan as written is what the human must re-judge, and lint's
 // epic-successor-closed already names it while the declarer is open.
-func successorSuggestIn(epics []core.Epic, closedID string, repos map[string]core.EpicRepos, lanes core.EpicLanes) *ResolvedSuccessor {
+func successorSuggestIn(epics []core.Epic, closedID string, repos map[string]core.EpicRepos, lanes core.EpicLanes, limit int) *ResolvedSuccessor {
 	byID := core.EpicsByID(epics)
 	from := byID[closedID]
 	if from == nil || from.Successor == "" {
@@ -92,7 +92,7 @@ func successorSuggestIn(epics []core.Epic, closedID string, repos map[string]cor
 		case !ok:
 			return s.closedDeadEnd(byID)
 		case e.IsOpen(lanes):
-			s.proposeOpen(e, epics, repos, lanes)
+			s.proposeOpen(e, epics, repos, lanes, limit)
 			return s
 		}
 		s.Skipped = append(s.Skipped, id)
@@ -112,12 +112,12 @@ func (s *ResolvedSuccessor) closedDeadEnd(byID map[string]*core.Epic) *ResolvedS
 // the active lane enforces (heldSlots), judged on the epic set AFTER the
 // close, so the epic just closed holds nothing. An epic that uses no repo
 // takes no slot and is simply proposed, as the move would let it in.
-func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) {
+func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, limit int) {
 	s.ID, s.Title, s.State = e.ID, e.Title, "open"
 	if deps := openEpicDeps(e, epics, lanes); len(deps) > 0 {
 		s.OpenDeps = deps
 	}
-	switch held := heldSlots(e, epics, repos, lanes); {
+	switch held := heldSlots(e, epics, repos, lanes, limit); {
 	case e.IsActive(lanes):
 		s.Reason = SuccessorActive
 	case len(held) > 0:
@@ -189,7 +189,7 @@ func (r *EpicsRead) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
 // "Most recently closed" reads the declarer's Closed stamp. A closed epic may
 // carry none (core.Epic.Closed), and is then the oldest candidate: the zero
 // instant.
-func plannedSuccessorIn(epics []core.Epic, repos map[string]core.EpicRepos, repo string, lanes core.EpicLanes) (*ResolvedSuccessor, time.Time) {
+func plannedSuccessorIn(epics []core.Epic, repos map[string]core.EpicRepos, repo string, lanes core.EpicLanes, limit int) (*ResolvedSuccessor, time.Time) {
 	var best *ResolvedSuccessor
 	var bestAt time.Time
 	for i := range epics {
@@ -200,7 +200,7 @@ func plannedSuccessorIn(epics []core.Epic, repos map[string]core.EpicRepos, repo
 		if e.IsOpen(lanes) || e.Successor == "" || (repo != "" && !anyRepoMatch(repos[e.ID].Member, []string{repo})) {
 			continue
 		}
-		s := successorSuggestIn(epics, e.ID, repos, lanes)
+		s := successorSuggestIn(epics, e.ID, repos, lanes, limit)
 		if s == nil || s.Reason != "" {
 			continue
 		}

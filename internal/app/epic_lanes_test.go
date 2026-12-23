@@ -100,12 +100,12 @@ func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 }
 
 // `next` reads the epics in the active lane and no other: not one in the
-// default lane, the standing lane or a lane with no role. The active lane
-// holds one epic per repo.
+// default lane, the standing lane or a lane with no role. The board
+// here lets one active epic use a repo.
 func TestNextReadsTheActiveLane(t *testing.T) {
 	for name, opts := range epicBoards() {
 		t.Run(name, func(t *testing.T) {
-			a, _ := newAppWith(opts...)
+			a, _ := newAppWith(append(opts, activeLimit(1))...)
 			l := a.EpicLanes()
 			repo := []string{"o/r"}
 			ready := func(title, epic string) string {
@@ -141,7 +141,7 @@ func TestNextReadsTheActiveLane(t *testing.T) {
 				t.Errorf("lint = %v, want neither finding with one epic in the active lane", ps)
 			}
 
-			// One epic per repo: a second activation is refused, naming the
+			// At the limit, one epic per repo here: a second activation is refused, naming the
 			// holder, and the standing epic is no exception.
 			for _, second := range []string{waiting, inbox} {
 				if _, _, _, err := epicActivate(a, second, ""); err == nil || !strings.Contains(err.Error(), focus) {
@@ -161,11 +161,11 @@ func TestNextReadsTheActiveLane(t *testing.T) {
 				t.Errorf("next = %v (%v), want the activated inbox's task %s alone", idsOf(got), err, inInbox)
 			}
 
-			// Two epics in the active lane for one repo — a merge's doing — is
-			// lint's error.
+			// More epics in the active lane for one repo than the limit — a
+			// merge's doing — is lint's to report.
 			placeEpic(t, a, focus, l.Active)
-			if ps := problemsWithCode(mustLint(t, a), "epic-multi-active"); len(ps) != 1 || ps[0].Severity != core.SevError {
-				t.Errorf("epic-multi-active = %v, want one error", ps)
+			if ps := problemsWithCode(mustLint(t, a), "epic-multi-active"); len(ps) != 1 || ps[0].Severity != core.SevWarn {
+				t.Errorf("epic-multi-active = %v, want one warn", ps)
 			}
 		})
 	}

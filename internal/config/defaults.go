@@ -34,6 +34,11 @@ var (
 	// terminal class as a whole would silence the very case due dates exist for.
 	defaultDueIgnoreLanes = []string{"icebox"}
 
+	// defaultEpicMaxActivePerRepo is how many epics of the active lane may use one
+	// repo on a board that does not say. The template writes the same number, so a
+	// board from before the key and a new one agree.
+	defaultEpicMaxActivePerRepo = 2
+
 	// defaultEpicIgnoreTaskLanes are the lanes whose tasks take no repo slot for
 	// their epic, ON TOP of the done lane and the dropped ones: the shelved.
 	// `waiting` is absent on purpose: a waiting task is work in progress, and
@@ -90,6 +95,10 @@ type Config struct {
 	// table may not have.
 	EpicLanes       EpicLanes
 	EpicLanesBroken []string
+
+	// EpicMaxActivePerRepo is the [epic].max_active_per_repo: how many epics of
+	// the active lane may use one repo. 0 = no limit.
+	EpicMaxActivePerRepo int
 
 	// EpicIgnoreTaskLanes are the [epic].ignore_task_lanes: the lanes whose TASKS
 	// take no repo slot for their epic (core.EpicRepos.Slot). The done lane and
@@ -222,6 +231,7 @@ func Default() *Config {
 		DoneLane:             defaultDoneLane,
 		Terminal:             setOf(defaultTerminal),
 		EpicLanes:            defaultEpicLanes(),
+		EpicMaxActivePerRepo: defaultEpicMaxActivePerRepo,
 		PriorityStep:         defaultPriorityStep,
 		PriorityDefault:      defaultPriorityDefault,
 		IDPrefix:             defaultIDPrefix,

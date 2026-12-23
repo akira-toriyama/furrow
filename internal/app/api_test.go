@@ -86,11 +86,11 @@ func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
 	return a.ReadEpics().SuccessorSpans(s, repos)
 }
 
-func (a *App) PreviousActiveSuggest(id string) (*PreviousActive, map[string]string) {
+func (a *App) PreviousActiveSuggest(id string) (*PreviousActive, map[string][]string) {
 	return a.ReadEpics().PreviousActiveSuggest(id)
 }
 
-func (a *App) PreviousActiveAmong(id string, only []string) (*PreviousActive, map[string]string) {
+func (a *App) PreviousActiveAmong(id string, only []string) (*PreviousActive, map[string][]string) {
 	return a.ReadEpics().PreviousActiveAmong(id, only)
 }
 

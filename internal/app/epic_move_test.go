@@ -121,7 +121,7 @@ func TestEpicDoneOnAClosedEpic(t *testing.T) {
 func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 	for name, opts := range epicBoards() {
 		t.Run(name, func(t *testing.T) {
-			a, _ := newAppWith(opts...)
+			a, _ := newAppWith(append(opts, activeLimit(1))...)
 			l := a.EpicLanes()
 			ea := mustEpicIn(t, a, "epic a", "o/a")
 			eb := mustEpicIn(t, a, "epic b", "o/b", "o/shared")
@@ -138,7 +138,7 @@ func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 			}{
 				{"an unknown epic", []string{ea, "e-nothere"}, l.Default, "unknown epic", core.KindEpicNotFound},
 				{"an unknown lane", []string{ea, eb}, "nolane", `unknown epic lane "nolane"`, core.KindUnknownLane},
-				{"two for one repo", []string{ea, eb, ec}, l.Active, "at most one active epic", core.KindEpicActiveClash},
+				{"two for one repo", []string{ea, eb, ec}, l.Active, "name fewer epics in one command", core.KindEpicActiveClash},
 				{"a successor", []string{ea, plans}, l.Standing, "--clear-successor", core.KindValidation},
 			} {
 				before := epicBoardBytes(t, a)

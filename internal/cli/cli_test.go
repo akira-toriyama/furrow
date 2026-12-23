@@ -127,6 +127,14 @@ func initStore(t *testing.T) {
 	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))
 }
 
+// initExclusiveStore is initStore on a board that lets ONE active epic use a
+// repo: the shortest way to a held slot, for the tests about what one does.
+func initExclusiveStore(t *testing.T) {
+	t.Helper()
+	initStore(t)
+	mustRun(t, "config", "set", "epic.max_active_per_repo", "1")
+}
+
 // addDanglingDep hand-edits id's shard to carry dep in `deps` — the one way a
 // dep the hot store cannot resolve is still reached now that `dep` refuses to
 // create one, `archive` refuses to strand one and `unarchive` refuses to

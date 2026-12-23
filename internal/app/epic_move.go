@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -63,7 +62,7 @@ type EpicMoveResult struct {
 // creation. EpicDone is this move to the done lane.
 //
 // All or nothing: the references, the lane, and every rule a lane has
-// (checkEntry) are judged before the first byte lands, once, on the epics as
+// (checkStandingEntry, checkActiveEntry) are judged before the first byte lands, once, on the epics as
 // they will stand AFTER the whole command — so an epic can take the slot
 // another one frees, and a dep on an epic this command closes no longer counts
 // as open. A refused command leaves every epic as it was.
@@ -141,23 +140,29 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 		}
 	}
 	// The epics in the order they are written: the moved ones first, so no
-	// instant holds two active epics for one repo.
+	// instant holds an active epic more than the command leaves.
 	order := ids
 	if next != "" {
 		order = append(slices.Clone(ids), next)
 	}
 	openDeps := map[string][]string{}
+	var entering []*core.Epic // the epics this command puts in the active lane
 	for _, id := range order {
 		if findEpic(epics, id).Lane == to[id] {
 			continue // already there: this command puts it nowhere
 		}
 		target := findEpic(after, id)
-		if err := checkEntry(target, after, repos, lanes, to); err != nil {
+		if err := checkStandingEntry(target, lanes); err != nil {
 			return nil, err
 		}
 		if target.IsActive(lanes) {
 			openDeps[id] = openEpicDeps(target, after, lanes)
+			entering = append(entering, target)
 		}
+	}
+	still, err := a.checkActiveEntry(entering, to, epics, after, idx, repos)
+	if err != nil {
+		return nil, err
 	}
 
 	res := &EpicMoveResult{}
@@ -172,6 +177,9 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 		} else {
 			res.Moved = append(res.Moved, m)
 		}
+	}
+	if len(still) > 0 {
+		a.note("still over the limit of %d active epic(s) per repo, as before this move: %s", a.Cfg.EpicMaxActivePerRepo, core.OverLimitList(still))
 	}
 	return res, nil
 }
@@ -208,86 +216,182 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 	return next, nil
 }
 
-// checkEntry judges the lane an epic is entering against the epics as they
-// will stand after the command. Two roles have rules; every other lane takes
-// any epic, from any lane.
+// checkStandingEntry refuses the standing lane to an epic that declares a
+// successor: a standing epic never closes, so nothing can open after it.
+func checkStandingEntry(target *core.Epic, lanes core.EpicLanes) error {
+	if !target.IsStanding(lanes) || target.Successor == "" {
+		return nil
+	}
+	return core.Validationf(target.ID, "epic %s declares %s to open after it, and an epic in %q, the standing lane, never closes — clear the declaration first (`furrow epic set %s --clear-successor`)", target.ID, target.Successor, target.Lane, target.ID)
+}
+
+// checkActiveEntry is where the active lane's limit is enforced: how many of
+// its epics may use one repo ([epic].max_active_per_repo). entering is the
+// epics the command puts in the lane, named every epic it names; before and
+// after are the epics as they stand around the whole command.
 //
-// The active lane is where the per-repo single-active invariant is enforced.
-// The constraint is per REPO, not per board: reads are repo-scoped by default,
-// so a board-wide limit would force a switch every time you changed repo —
-// friction that outweighs what it buys. An epic takes a slot in EVERY repo its
+// The limit is per REPO, not per board: reads are repo-scoped by default, so a
+// board-wide limit would force a switch every time you changed repo — friction
+// that outweighs what it buys. An epic takes a slot in EVERY repo its
 // unfinished members name (core.EpicRepos.Slot, from repos), because a
-// cross-repo epic really is "the current core" on both sides. An epic that
-// uses no repo — no task yet, drafts alone, every member done, shelved or dropped —
-// enters freely: it takes no slot, and the task that gives it a repo later is
-// a task write, which nothing here judges (lint's epic-multi-active reports
-// the clash it can cause).
+// cross-repo epic really is worked on both sides. An epic that uses no repo —
+// no task yet, drafts alone, every member done, shelved or dropped — enters
+// freely: it takes no slot, and the task that gives it a repo later is a task
+// write, which nothing here judges (lint's epic-multi-active reports what it
+// can cause).
 //
-// The standing lane takes no epic that declares a successor: a standing epic
-// never closes, so nothing can open after it.
-//
-// moving is every epic the command moves and its lane, which only words the
-// refusal: an incumbent the same command brings in is not one to move out.
-func checkEntry(target *core.Epic, after []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, moving map[string]string) error {
-	id := target.ID
-	switch {
-	case target.IsStanding(lanes) && target.Successor != "":
-		return core.Validationf(id, "epic %s declares %s to open after it, and an epic in %q, the standing lane, never closes — clear the declaration first (`furrow epic set %s --clear-successor`)", id, target.Successor, target.Lane, id)
-	case !target.IsActive(lanes):
-		return nil
+// A repo refuses the command only when it ends over the limit AND gains an
+// epic. A repo that was over already and gains none does not: a task write and
+// a lowered limit reach that state without being asked, and a command that
+// swaps one epic for another there would otherwise need the limit raised or a
+// second epic closed first. still is those repos, for the caller to disclose:
+// only the ones an entering epic uses.
+func (a *App) checkActiveEntry(entering []*core.Epic, named map[string]string, before, after []core.Epic, idx *core.Index, repos map[string]core.EpicRepos) (still []core.RepoEpics, err error) {
+	if len(entering) == 0 {
+		return nil, nil
 	}
-	held := heldSlots(target, after, repos, lanes)
-	if len(held) == 0 {
-		return nil
+	lanes, limit := a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo
+	had := map[string]int{} // folded repo -> its active epics before the command
+	for _, u := range core.ActiveEpicsByRepo(before, repos, lanes) {
+		had[strings.ToLower(u.Repo)] = len(u.Epics)
 	}
-	var clashes, holders []string
-	details := map[string]any{}
-	together := false
-	for r, other := range held {
-		clashes = append(clashes, fmt.Sprintf("%s (held by %s)", r, other))
-		details[r] = other
-		if !slices.Contains(holders, other) {
-			holders = append(holders, other)
+	var grown []core.RepoEpics
+	for _, u := range core.OverActiveLimit(core.ActiveEpicsByRepo(after, repos, lanes), limit) {
+		switch {
+		case len(u.Epics) > had[strings.ToLower(u.Repo)]:
+			grown = append(grown, u)
+		case slices.ContainsFunc(entering, func(e *core.Epic) bool { return slices.Contains(u.Epics, e.ID) }):
+			still = append(still, u)
 		}
-		together = together || moving[other] == lanes.Active
 	}
-	sort.Strings(clashes)
-	sort.Strings(holders)
-	msg := fmt.Sprintf("another epic is already active for %s — move it out of the active lane first (`furrow epic move %s %s`)",
-		strings.Join(clashes, ", "), strings.Join(holders, " "), lanes.Default)
-	if together {
-		msg = fmt.Sprintf("a repo has at most one active epic, and this command would also put %s in %q for %s — name one epic per repo",
-			strings.Join(holders, ", "), lanes.Active, strings.Join(clashes, ", "))
+	if len(grown) > 0 {
+		return nil, a.activeLimitErr(entering, named, grown, idx)
+	}
+	return still, nil
+}
+
+// activeLimitErr is the refusal of checkActiveEntry: per repo the command would
+// take past the limit, the epics already there and the tasks that hold their
+// slot — finishing one light task may be all it takes — and the two ways out,
+// each as a command that runs as printed.
+func (a *App) activeLimitErr(entering []*core.Epic, named map[string]string, grown []core.RepoEpics, idx *core.Index) error {
+	limit, noSlot := a.Cfg.EpicMaxActivePerRepo, a.noSlotLanes()
+	enters := func(id string) bool {
+		return slices.ContainsFunc(entering, func(e *core.Epic) bool { return e.ID == id })
+	}
+	// The epic the error is about: the first one entering a repo it overfills.
+	subject := entering[slices.IndexFunc(entering, func(e *core.Epic) bool {
+		return slices.ContainsFunc(grown, func(u core.RepoEpics) bool { return slices.Contains(u.Epics, e.ID) })
+	})]
+	var (
+		clauses []string
+		park    []string // the epics whose leaving makes room everywhere
+		most    int
+		choice  bool // more epics could make the room than have to
+		crowded bool // moving epics out cannot make the room: too many enter at once
+		held    = map[string][]string{}
+		tasks   = map[string]map[string][]string{}
+	)
+	for _, u := range grown {
+		var here, coming, names []string
+		tasks[u.Repo] = map[string][]string{}
+		for _, id := range u.Epics {
+			if enters(id) {
+				coming = append(coming, id)
+				continue
+			}
+			here = append(here, id)
+			ts := core.SlotTasks(idx.Tasks, noSlot, id, u.Repo)
+			tasks[u.Repo][id] = ts
+			n, more := CapNames(len(ts))
+			noun := "task"
+			if len(ts) > 1 {
+				noun = "tasks"
+			}
+			names = append(names, fmt.Sprintf("%s (%s %s%s)", id, noun, strings.Join(ts[:n], ", "), more))
+		}
+		held[u.Repo] = append([]string{}, here...)
+		most = max(most, len(u.Epics))
+		clause := fmt.Sprintf("%s would have %d", u.Repo, len(u.Epics))
+		if len(here) > 0 {
+			clause += " — held by " + strings.Join(names, ", ")
+		}
+		if len(coming) > 1 {
+			clause += ", and this command adds " + strings.Join(coming, ", ")
+		}
+		clauses = append(clauses, clause)
+
+		need := len(u.Epics) - limit
+		// An epic this command names would come straight back when it is run
+		// again.
+		can := slices.DeleteFunc(here, func(id string) bool { _, back := named[id]; return back })
+		choice, crowded = choice || len(can) > need, crowded || len(can) < need
+		for _, id := range can {
+			if slices.Contains(park, id) {
+				need--
+			}
+		}
+		for _, id := range can {
+			if need > 0 && !slices.Contains(park, id) {
+				park = append(park, id)
+				need--
+			}
+		}
+	}
+	slices.Sort(park)
+	room := fmt.Sprintf("`furrow epic move %s %s`", strings.Join(park, " "), a.EpicLanes().Default)
+	switch {
+	case crowded:
+		room = "name fewer epics in one command"
+	case choice:
+		room = "make room in the active lane (for example " + room + ")"
+	default:
+		room = "make room in the active lane (" + room + ")"
 	}
 	return &core.Error{
-		Code: core.CodeValidation, Kind: core.KindEpicActiveClash, Subject: id,
-		Msg: msg, Details: map[string]any{"held": details},
+		Code: core.CodeValidation, Kind: core.KindEpicActiveClash, Subject: subject.ID,
+		Msg: fmt.Sprintf("at most %d active epic(s) may use one repo ([epic].max_active_per_repo): %s; %s, or raise the limit (`furrow config set epic.max_active_per_repo %d`)",
+			limit, strings.Join(clauses, "; "), room, most),
+		Details: map[string]any{"limit": limit, "held": held, "slot_tasks": tasks},
 	}
 }
 
 // heldSlots maps each repo target would use (as its members spell it) to the
-// OTHER epic in the active lane using it — empty when target could be
-// activated now. Both sides are the slot (core.EpicRepos.Slot), never the
-// members' repos at large: a repo where either epic's work is over is not in
-// contention. Keyed by the folded name: repos compare case-insensitively
-// everywhere else (anyRepoMatch), and `O/R` beside `o/r` used to hold two
-// slots. The one slot judgment, read by the move's refusal and by the
-// successor proposal (slot-held).
-func heldSlots(target *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) map[string]string {
-	holder := map[string]string{} // repo (folded) -> the epic already holding its slot
-	for i := range epics {
-		e := &epics[i]
-		if e.ID == target.ID || !e.IsActive(lanes) {
-			continue
-		}
-		for _, r := range repos[e.ID].Slot {
-			holder[strings.ToLower(r)] = e.ID
+// OTHER epics in the active lane using it, for the repos whose limit those
+// fill — empty when target could be activated now, by a command that moves
+// nothing else. That is checkActiveEntry's answer for such a command, asked
+// ahead of it by the successor proposal (slot-held). limit is
+// [epic].max_active_per_repo.
+func heldSlots(target *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, limit int) map[string][]string {
+	return heldRepos(repos[target.ID].Slot, fullRepos(epics, repos, lanes, limit, target.ID))
+}
+
+// fullRepos is the repos with no room for one more active epic: the folded
+// name -> the epics of the active lane using it, except leaving out one epic
+// (the one the question is about). A limit of 0 leaves every repo with room.
+// Both sides are the slot (core.EpicRepos.Slot), never the members' repos at
+// large: a repo where an epic's work is over is not in contention.
+func fullRepos(epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, limit int, except string) map[string][]string {
+	full := map[string][]string{}
+	for _, u := range core.ActiveEpicsByRepo(epics, repos, lanes) {
+		ids := slices.DeleteFunc(u.Epics, func(id string) bool { return id == except })
+		if limit > 0 && len(ids) >= limit {
+			full[strings.ToLower(u.Repo)] = ids
 		}
 	}
-	held := map[string]string{}
-	for _, r := range repos[target.ID].Slot {
-		if other, ok := holder[strings.ToLower(r)]; ok {
-			held[r] = other
+	return full
+}
+
+// heldRepos is the part of repos that full names, each in the spelling repos
+// has it in. nil when none is full.
+func heldRepos(repos []string, full map[string][]string) map[string][]string {
+	var held map[string][]string
+	for _, r := range repos {
+		if ids, ok := full[strings.ToLower(r)]; ok {
+			if held == nil {
+				held = map[string][]string{}
+			}
+			held[r] = ids
 		}
 	}
 	return held

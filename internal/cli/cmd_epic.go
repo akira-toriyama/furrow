@@ -19,17 +19,22 @@ func newEpicCmd() *cobra.Command {
 		Use:   "epic",
 		Short: "Manage epics: add, ls, show, search, set, move, done, rm",
 		Long: "An epic is a body of work: a first-class entity with a goal, free-form\n" +
-			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
-			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
-			"cheapest task on the whole board every time.\n\n" +
+			"meta, and member tasks.\n\n" +
+			"An ACTIVE epic is a declaration: \"this epic is changing these repos now\".\n" +
+			"How many epics may declare that for one repo at the same time is the\n" +
+			"board's [epic].max_active_per_repo (1 gives the repo to one epic alone; 0 =\n" +
+			"no limit). `furrow next` scopes to the active epics, which is what keeps a\n" +
+			"session from picking the cheapest task on the whole board every time. The\n" +
+			"declaration locks nothing: the tasks of an epic that is not active are\n" +
+			"added and updated like any other.\n\n" +
 			"An epic's repos are written nowhere: every read computes them from its\n" +
 			"tasks, and its --json carries both sets on each epic ([] when empty).\n" +
 			"  repos         the repos the epic is USING: those of its tasks that are\n" +
 			"                not done, shelved ([epic].ignore_task_lanes) or dropped\n" +
-			"                ([epic].dropped_task_lanes). The one-active-per-repo rule\n" +
-			"                counts these, `next` scopes by them, and a plain `add`\n" +
-			"                files under the active epic that has the checkout's repo\n" +
-			"                among them. A repo leaves the set as the work in it ends.\n" +
+			"                ([epic].dropped_task_lanes). The limit of active epics per\n" +
+			"                repo counts these, `next` scopes by them, and a plain `add`\n" +
+			"                files under the one active epic that has the checkout's\n" +
+			"                repo among them. A repo leaves the set as the work in it ends.\n" +
 			"  member_repos  the repos the epic BELONGS to: those of all its tasks,\n" +
 			"                whatever their lane. -r, the scope of `brief` and\n" +
 			"                `revisit`, and the proposals of `epic done` read these.\n" +

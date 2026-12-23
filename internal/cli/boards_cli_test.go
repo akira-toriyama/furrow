@@ -49,7 +49,7 @@ func TestBoardsCLIListsAndSharesBoardKeys(t *testing.T) {
 	// The vocabulary and schema keys are `board --json`'s own — flat, same
 	// names — so one parser reads both views.
 	for _, k := range []string{"lanes", "next_lanes", "default_lane", "done_lane", "terminal", "epic_id_prefix",
-		"epic_lanes", "epic_default_lane", "epic_active_lane", "epic_standing_lane", "epic_done_lane", "epic_closed_lanes", "schema_version", "binary_schema_version", "schema_state", "writable"} {
+		"epic_lanes", "epic_default_lane", "epic_active_lane", "epic_standing_lane", "epic_done_lane", "epic_closed_lanes", "epic_max_active_per_repo", "schema_version", "binary_schema_version", "schema_state", "writable"} {
 		if _, ok := live[k]; !ok {
 			t.Errorf("boards entry missing shared board key %q", k)
 		}

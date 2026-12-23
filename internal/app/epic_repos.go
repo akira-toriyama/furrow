@@ -54,6 +54,7 @@ type EpicsRead struct {
 	lanes core.EpicLanes
 	epics []core.Epic
 	repos map[string]core.EpicRepos
+	limit int // [epic].max_active_per_repo
 	ok    bool
 }
 
@@ -61,5 +62,5 @@ type EpicsRead struct {
 // write the suggestions are about.
 func (a *App) ReadEpics() *EpicsRead {
 	epics, repos, err := a.epicsAndRepos()
-	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, repos: repos, ok: err == nil}
+	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, repos: repos, limit: a.Cfg.EpicMaxActivePerRepo, ok: err == nil}
 }

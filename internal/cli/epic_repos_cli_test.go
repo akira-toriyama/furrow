@@ -52,7 +52,7 @@ func epicReposIn(t *testing.T, out, id string) (repos, memberRepos []string, ok 
 // repo it belongs to. The epic here is finished with me/r1 and works on in
 // me/r2.
 func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	closed := addEpic(t, "a closed dep")
 	mustRun(t, "epic", "done", closed)
 	e := addEpic(t, "otter plan")
@@ -111,7 +111,7 @@ func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
 // finished: the second epic is refused with the holder named, and let in once
 // the holder's task there is done.
 func TestEpicMoveIsRefusedWhileTheHoldersTaskIsUnfinished(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	holder := addEpic(t, "holder")
 	work := addTask(t, "the work", "-e", holder, "-r", "me/r1", "--lane", "ready")
 	mustRun(t, "epic", "move", holder, "active")
@@ -128,7 +128,7 @@ func TestEpicMoveIsRefusedWhileTheHoldersTaskIsUnfinished(t *testing.T) {
 // An epic with no task, and one whose tasks are all drafts, enter the active
 // lane: they use no repo, so they take no slot.
 func TestEpicMoveTakesAnEpicThatUsesNoRepo(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	using := addEpicIn(t, "using", "me/r1")
 	empty := addEpic(t, "no task")
 	drafts := addEpic(t, "drafts")
@@ -157,7 +157,7 @@ func TestAPlainAddFilesTheFirstTaskOfTheOnlyActiveEpic(t *testing.T) {
 	}
 
 	t.Run("the only active epic", func(t *testing.T) {
-		initStore(t)
+		initExclusiveStore(t)
 		mustRun(t, "config", "set", "default_repo", "me/demo")
 		e := addEpic(t, "plan")
 		mustRun(t, "epic", "move", e, "active")
@@ -175,7 +175,7 @@ func TestAPlainAddFilesTheFirstTaskOfTheOnlyActiveEpic(t *testing.T) {
 	})
 
 	t.Run("beside another active epic", func(t *testing.T) {
-		initStore(t)
+		initExclusiveStore(t)
 		mustRun(t, "config", "set", "default_repo", "me/demo")
 		other := addEpicIn(t, "elsewhere", "me/other")
 		mustRun(t, "epic", "move", other, "active")
@@ -205,7 +205,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 	}
 
 	t.Run("the previous epic", func(t *testing.T) {
-		initStore(t)
+		initExclusiveStore(t)
 		before := addEpicIn(t, "before", "me/r1")
 		mustRun(t, "epic", "move", before, "active")
 		mustRun(t, "epic", "move", before, "someday")
@@ -232,7 +232,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 	// With work left in another repo the epic is not finished, and this repo's
 	// slot is free: next asks for a second epic, which the active lane takes.
 	t.Run("not while it is at work in another repo", func(t *testing.T) {
-		initStore(t)
+		initExclusiveStore(t)
 		e := finished(t, "finished in me/r1")
 		addTask(t, "parked elsewhere", "-e", e, "-r", "me/r2", "--lane", "waiting")
 
@@ -245,7 +245,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 	})
 
 	t.Run("the declared successor", func(t *testing.T) {
-		initStore(t)
+		initExclusiveStore(t)
 		after := addEpicIn(t, "after", "me/r1")
 		e := addEpic(t, "finished")
 		mustRun(t, "epic", "set", e, "--successor", after)

@@ -230,7 +230,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	var successor *ResolvedSuccessor
 	var planned time.Time
 	if len(active) == 0 {
-		successor, planned = plannedSuccessorIn(all, repos, repoScope, lanes)
+		successor, planned = plannedSuccessorIn(all, repos, repoScope, lanes, a.Cfg.EpicMaxActivePerRepo)
 	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail

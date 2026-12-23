@@ -193,7 +193,7 @@ func TestEpicDoneOnAClosedEpicStillAnswers(t *testing.T) {
 // renamed them all.
 func TestEpicSuggestionsNameTheBoardsLanes(t *testing.T) {
 	initStore(t)
-	writeBoardConfig(t, renamedEpicLanes)
+	writeBoardConfig(t, "[epic]\nmax_active_per_repo = 1\n"+renamedEpicLanes)
 	old := addEpicIn(t, "old", "me/r1")
 	plan := addEpicIn(t, "plan", "me/r1")
 	focus := addEpicIn(t, "focus", "me/r1")

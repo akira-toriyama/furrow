@@ -1,6 +1,8 @@
 package core
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -9,7 +11,7 @@ import (
 // but done takes a slot.
 func activeProblems(tasks []Task, epics []Epic) []Problem {
 	noSlot := map[string]bool{"done": true}
-	return activeEpicProblems(&Index{Tasks: tasks}, epics, DeriveEpicRepos(tasks, noSlot), map[string]bool{"done": true}, recLanes)
+	return activeEpicProblems(&Index{Tasks: tasks}, epics, DeriveEpicRepos(tasks, noSlot), map[string]bool{"done": true}, recLanes, 1)
 }
 
 func problemsOf(ps []Problem, code string) []Problem {
@@ -130,13 +132,70 @@ func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 		}
 		return ids
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, nil, false)); len(got) != 0 {
+	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, nil, false)); len(got) != 0 {
 		t.Errorf("off by default: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, nil, terminal, nil, recLanes, nil, true)); len(got) != 0 {
+	if got := required(EpicProblems(idx, nil, terminal, nil, recLanes, 1, nil, true)); len(got) != 0 {
 		t.Errorf("a board with no epic has nothing to file under: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, nil, true)); len(got) != 1 || got[0] != "t-open0" {
+	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, nil, true)); len(got) != 1 || got[0] != "t-open0" {
 		t.Errorf("switched on = %v, want only the open unfiled task t-open0", got)
+	}
+}
+
+// epic-multi-active counts by the board's limit: a repo AT it is fine, one past
+// it is a warn that says both numbers, 0 is no limit, and several repos fold
+// into one finding, as epic-no-active's do.
+func TestEpicMultiActiveCountsByTheLimit(t *testing.T) {
+	epics := []Epic{
+		{ID: "e-a", Lane: "active"}, {ID: "e-b", Lane: "active"}, {ID: "e-c", Lane: "active"},
+		{ID: "e-idle", Lane: "someday"},
+	}
+	var tasks []Task
+	for epic, repos := range map[string][]string{"e-a": {"o/x", "o/y"}, "e-b": {"o/x", "o/y"}, "e-c": {"o/x"}, "e-idle": {"o/x", "o/y"}} {
+		tasks = append(tasks, Task{ID: "t-" + epic, Lane: "ready", Epic: epic, Repos: repos})
+	}
+	repos := DeriveEpicRepos(tasks, nil)
+	for _, c := range []struct {
+		limit int
+		id    string // "" = no finding
+		says  []string
+	}{
+		{0, "", nil},
+		{3, "", nil},
+		{2, "o/x", []string{"3 epics are active for o/x (e-a, e-b, e-c), over the limit of 2", "`furrow config set epic.max_active_per_repo 3`", "`furrow epic move <id>... someday`"}},
+		{1, "board", []string{"2 repos have more active epics than the limit of 1: o/x 3 (e-a, e-b, e-c), o/y 2 (e-a, e-b)", "`furrow config set epic.max_active_per_repo 3`"}},
+	} {
+		got := problemsOf(activeEpicProblems(&Index{Tasks: tasks}, epics, repos, nil, recLanes, c.limit), "epic-multi-active")
+		if c.id == "" {
+			if len(got) != 0 {
+				t.Errorf("limit %d: %+v, want no finding", c.limit, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].ID != c.id || got[0].Severity != SevWarn {
+			t.Errorf("limit %d: %+v, want one warn about %s", c.limit, got, c.id)
+			continue
+		}
+		for _, s := range c.says {
+			if !strings.Contains(got[0].Msg, s) {
+				t.Errorf("limit %d: %q does not say %q", c.limit, got[0].Msg, s)
+			}
+		}
+	}
+}
+
+// The tasks that hold an epic's slot in a repo are its members there whose work
+// is not over, whatever the case either names the repo in.
+func TestSlotTasksAreTheMembersThatHoldTheRepo(t *testing.T) {
+	tasks := []Task{
+		{ID: "t-2", Lane: "ready", Epic: "e-a", Repos: []string{"o/y", "O/X"}},
+		{ID: "t-1", Lane: "waiting", Epic: "e-a", Repos: []string{"o/x"}},
+		{ID: "t-3", Lane: "done", Epic: "e-a", Repos: []string{"o/x"}},
+		{ID: "t-4", Lane: "ready", Epic: "e-a", Repos: []string{"o/y"}},
+		{ID: "t-5", Lane: "ready", Epic: "e-b", Repos: []string{"o/x"}},
+	}
+	if got := SlotTasks(tasks, map[string]bool{"done": true}, "e-a", "o/x"); !slices.Equal(got, []string{"t-1", "t-2"}) {
+		t.Errorf("SlotTasks = %v, want t-1 and t-2", got)
 	}
 }

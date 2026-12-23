@@ -295,7 +295,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			return nil, a.inStore(l.sv, err)
 		}
 		if l.sv.Path == a.Dir {
-			overLimit = activeOverLimit(conv.all, a.epicRepos(l.idx), a.EpicLanes())
+			overLimit = activeOverLimit(conv.all, a.epicRepos(l.idx), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo)
 		}
 		if l.leftover && l.tasks == 0 && len(conv.changed) == 0 {
 			continue
@@ -511,12 +511,10 @@ func convertEpicsV14(view core.Store, leftover bool, lanes core.EpicLanes, hasDo
 // activeOverLimit is the repos that more epics of the active lane use than the
 // limit allows: lint's epic-multi-active, asked of the converted board. Never
 // nil, so the JSON key is always an array.
-func activeOverLimit(epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) []UpgradeActiveRepo {
+func activeOverLimit(epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, limit int) []UpgradeActiveRepo {
 	out := []UpgradeActiveRepo{}
-	for _, u := range core.ActiveEpicsByRepo(epics, repos, lanes) {
-		if len(u.Epics) > core.ActiveEpicsPerRepo {
-			out = append(out, UpgradeActiveRepo{Repo: u.Repo, Limit: core.ActiveEpicsPerRepo, Epics: u.Epics})
-		}
+	for _, u := range core.OverActiveLimit(core.ActiveEpicsByRepo(epics, repos, lanes), limit) {
+		out = append(out, UpgradeActiveRepo{Repo: u.Repo, Limit: limit, Epics: u.Epics})
 	}
 	return out
 }

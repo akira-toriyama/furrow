@@ -287,7 +287,7 @@ A standalone board has nothing to sync: leave both `sync` lines out.
 | `done` | is closed. Only this lane sets `closed` |
 | `icebox` | is parked and may come back |
 
-These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` keeps to the tasks of the active epic, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
+These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done. Once the board has an epic, `next` keeps to the tasks of the active epics, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
 
 ### Read without missing rows
 
@@ -398,7 +398,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `add <title>...` | Add a task (or many with --stdin / --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--stdin`, `--unfiled`, `--value` |
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
-| `next` | Show actionable tasks (in the next-lanes, all deps done, in the active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
+| `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
 | `brief` | One-shot session-orient read: due band, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
 | `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |

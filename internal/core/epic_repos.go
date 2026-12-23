@@ -84,3 +84,19 @@ func DeriveEpicRepos(tasks []Task, noSlot map[string]bool) map[string]EpicRepos 
 	}
 	return out
 }
+
+// SlotTasks is the members that make an epic use a repo: the ids of its tasks
+// that name repo and lie outside noSlot, sorted. They are what has to finish,
+// be shelved or be dropped for the epic to leave the repo free.
+func SlotTasks(tasks []Task, noSlot map[string]bool, epic, repo string) []string {
+	var out []string
+	for i := range tasks {
+		t := &tasks[i]
+		if t.Epic == epic && !noSlot[t.Lane] &&
+			slices.ContainsFunc(t.Repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+			out = append(out, t.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func epicIn(t *testing.T, a *App, title string, repos ...string) *core.Epic {
 // that was activated last — computed from each epic's `activated`, with no
 // "previous" pointer stored.
 func TestPreviousActiveSuggest(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
 
@@ -57,7 +58,7 @@ func TestPreviousActiveSuggest(t *testing.T) {
 // The measure the task names: activate a, activate b, replace b's body — a
 // is still what `epic done b` returns to.
 func TestPreviousActiveSuggestReadsNoBody(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
 	ec := epicIn(t, a, "epic c", "me/r1")
@@ -93,7 +94,7 @@ func TestPreviousActiveSuggestReadsNoBody(t *testing.T) {
 // the suggestion is the same on every read. Stamps `furrow upgrade` carried
 // over from v12 bodies are whole minutes, so such ties are real.
 func TestPreviousActiveSuggestBreaksATieByID(t *testing.T) {
-	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, _ := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	p := epicIn(t, a, "epic p", "me/r1")
 	q := epicIn(t, a, "epic q", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
@@ -110,7 +111,7 @@ func TestPreviousActiveSuggestBreaksATieByID(t *testing.T) {
 // activation of an epic already active is no write and leaves it.
 func TestActivatedIsTheLastActivation(t *testing.T) {
 	t0 := time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)
-	a, clk := newAppWith(at(t0))
+	a, clk := newAppWith(activeLimit(1), at(t0))
 	e := epicIn(t, a, "epic", "me/r1")
 	if got := mustLoadEpic(t, a, e.ID).Activated; got != nil {
 		t.Fatalf("an epic never activated carries activated %s", got)
@@ -156,7 +157,7 @@ func TestActivatedIsTheLastActivation(t *testing.T) {
 // repo's session came from (t-b5q5). The newer same-repo record sits on the
 // larger id, so a first-match scan in id order fails too.
 func TestPreviousActiveSuggestNewestInRepoWins(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	p := epicIn(t, a, "epic p", "me/r1")
 	q := epicIn(t, a, "epic q", "me/r1")
 	older, newer := p, q
@@ -183,7 +184,7 @@ func TestPreviousActiveSuggestNewestInRepoWins(t *testing.T) {
 // second (an epic's repos are sorted, so checking only the first one fails), and
 // the candidate carries a repo the left epic lacks.
 func TestPreviousActiveSuggestOneSharedRepoIsEnough(t *testing.T) {
-	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, _ := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ey := epicIn(t, a, "epic y", "me/z9", "me/r2")
 	em := epicIn(t, a, "epic m", "me/r2", "me/a0")
 	if got := epicReposOf(t, a, em.ID).Member; len(got) != 2 || got[1] != "me/r2" {
@@ -199,7 +200,7 @@ func TestPreviousActiveSuggestOneSharedRepoIsEnough(t *testing.T) {
 // Repos match folded, as the slot map compares them: an epic spelled Me/R1 is in
 // me/r1 both when matching a candidate and when its slot is held.
 func TestPreviousActiveSuggestFoldsRepoCase(t *testing.T) {
-	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, _ := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
 	respellMembers(t, a, eb.ID, "Me/R1")
@@ -214,7 +215,7 @@ func TestPreviousActiveSuggestFoldsRepoCase(t *testing.T) {
 	if _, _, _, err := epicActivate(a, ea.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if prev, held := a.PreviousActiveSuggest(eb.ID); prev != nil || held["Me/R1"] != ea.ID {
+	if prev, held := a.PreviousActiveSuggest(eb.ID); prev != nil || !slices.Equal(held["Me/R1"], []string{ea.ID}) {
 		t.Fatalf("previous = %+v, held = %v; want none, Me/R1 held by %s", prev, held, ea.ID)
 	}
 }
@@ -222,7 +223,7 @@ func TestPreviousActiveSuggestFoldsRepoCase(t *testing.T) {
 // Neither a closed epic (it cannot be activated) nor the epic being left (its own
 // record is the newest) is a candidate.
 func TestPreviousActiveSuggestSkipsClosedAndSelf(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	ed := epicIn(t, a, "epic d", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
@@ -250,7 +251,7 @@ func TestPreviousActiveSuggestSkipsClosedAndSelf(t *testing.T) {
 // suggested there could not enter the active lane. A repo of the left epic
 // that is still free is answered as usual.
 func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ex := epicIn(t, a, "epic x", "me/r2")
 	ea := epicIn(t, a, "epic a", "me/r1")
 	ec := epicIn(t, a, "epic c", "me/r1")
@@ -266,7 +267,7 @@ func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
 	}
 
 	prev, held := a.PreviousActiveSuggest(eb.ID)
-	if prev != nil || len(held) != 1 || held["me/r1"] != ec.ID {
+	if prev != nil || len(held) != 1 || !slices.Equal(held["me/r1"], []string{ec.ID}) {
 		t.Fatalf("leaving parked b: previous = %+v, held = %v; want none, me/r1 held by %s", prev, held, ec.ID)
 	}
 	prev, held = a.PreviousActiveSuggest(ew.ID)
@@ -278,7 +279,7 @@ func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
 // An epic with no repo shares none, so leaving it answers unknown even though
 // another epic was activated before.
 func TestPreviousActiveSuggestNoRepoIsUnknown(t *testing.T) {
-	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, _ := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	en, err := a.EpicAdd("epic n", EpicAddOpts{})
 	if err != nil {
@@ -297,7 +298,7 @@ func TestPreviousActiveSuggestNoRepoIsUnknown(t *testing.T) {
 // No epic was ever activated -> nil (unknown): the caller must say "unknown",
 // not guess.
 func TestPreviousActiveSuggestUnknown(t *testing.T) {
-	a, _ := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, _ := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	ea := epicIn(t, a, "epic a", "me/r1")
 	eb := epicIn(t, a, "epic b", "me/r1")
 	_ = ea
@@ -312,7 +313,7 @@ func TestPreviousActiveSuggestUnknown(t *testing.T) {
 // the answer, and the caller printed a command that was refused
 // (epic-active-clash).
 func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	// q spells its repos in another case than the epics that hold them:
 	// slots compare folded, from the candidate's side too.
 	eq := epicIn(t, a, "epic q", "me/r1", "me/r2", "me/r3")
@@ -362,7 +363,7 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	if prev != nil || held != nil || w == nil || w.ID != eq.ID {
 		t.Fatalf("previous = %+v, held = %v, waiting = %+v; want none, with %s waiting", prev, held, w, eq.ID)
 	}
-	if len(w.Held) != 2 || w.Held["ME/R1"] != et.ID || w.Held["me/r3"] != eu.ID {
+	if len(w.Held) != 2 || !slices.Equal(w.Held["ME/R1"], []string{et.ID}) || !slices.Equal(w.Held["me/r3"], []string{eu.ID}) {
 		t.Errorf("waiting.Held = %v, want ME/R1 by %s and me/r3 by %s (q's own spelling)", w.Held, et.ID, eu.ID)
 	}
 
@@ -370,7 +371,7 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	if _, _, err := epicPark(a, et.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if w = waitingFor(); w == nil || len(w.Held) != 1 || w.Held["me/r3"] != eu.ID {
+	if w = waitingFor(); w == nil || len(w.Held) != 1 || !slices.Equal(w.Held["me/r3"], []string{eu.ID}) {
 		t.Errorf("waiting = %+v, want %s waiting on me/r3 alone", w, eq.ID)
 	}
 	// Both let go: q is the answer again.

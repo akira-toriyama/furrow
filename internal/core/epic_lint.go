@@ -19,7 +19,8 @@ import (
 //     — only on a board that asks for it (requireEpic)
 //   - epic-missing    (error) a task pointing at an epic that does not exist
 //   - epic-closed     (warn)  an open task under a closed epic
-//   - epic-multi-active (error) two epics in the active lane using the same repo
+//   - epic-multi-active (warn) more epics of the active lane using one repo than
+//     the board's limit lets in
 //   - epic-no-active  (warn)  a repo with open work that no epic in the active
 //     lane is using
 //   - epic-unknown-lane (warn) an epic in a lane the board does not name
@@ -37,9 +38,10 @@ import (
 // their epic (DeriveEpicRepos): the two active-lane rules read which repos an
 // epic is using from its tasks. lanes is the board's epic lane roles: every rule that asks
 // whether an epic is open, active or standing reads them, never a lane's name.
+// maxActive is the board's [epic].max_active_per_repo (0 = no limit).
 // epicIDPattern may be nil (skip the shape check). requireEpic is the board's
 // [lint].epic_required switch.
-func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, lanes EpicLanes, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
+func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, lanes EpicLanes, maxActive int, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
 	var out []Problem
 
 	byID := make(map[string]*Epic, len(epics))
@@ -65,7 +67,7 @@ func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, la
 	// internal/app) contradicts. Switched on, it still waits for the board's
 	// first epic: with none there is nothing to file a task under.
 	out = append(out, epicMembershipProblems(idx, byID, terminal, lanes, requireEpic && len(epics) > 0)...)
-	out = append(out, activeEpicProblems(idx, epics, DeriveEpicRepos(idx.Tasks, noSlot), terminal, lanes)...)
+	out = append(out, activeEpicProblems(idx, epics, DeriveEpicRepos(idx.Tasks, noSlot), terminal, lanes, maxActive)...)
 	out = append(out, epicLaneProblems(epics, lanes)...)
 	out = append(out, epicDepProblems(epics, lanes)...)
 	out = append(out, epicSuccessorProblems(epics, lanes)...)
@@ -110,9 +112,6 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 	return out
 }
 
-// ActiveEpicsPerRepo is how many epics of the active lane may use one repo.
-const ActiveEpicsPerRepo = 1
-
 // RepoEpics is one repo and the epics of the active lane that are using it, by
 // id.
 type RepoEpics struct {
@@ -153,10 +152,33 @@ func ActiveEpicsByRepo(epics []Epic, repos map[string]EpicRepos, lanes EpicLanes
 	return out
 }
 
-// activeEpicProblems covers the per-repo invariant of the active lane, in both
-// directions.
+// OverActiveLimit is the repos that more epics of the active lane use than
+// limit lets in: the entries of ActiveEpicsByRepo that exceed it. A limit of 0
+// is no limit, and nothing is over it.
+func OverActiveLimit(byRepo []RepoEpics, limit int) []RepoEpics {
+	var out []RepoEpics
+	for _, u := range byRepo {
+		if limit > 0 && len(u.Epics) > limit {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// OverLimitList renders repos over the limit for a message, one per repo:
+// `<repo> <count> (<id>, <id>, …)`.
+func OverLimitList(over []RepoEpics) string {
+	parts := make([]string, 0, len(over))
+	for _, u := range over {
+		parts = append(parts, fmt.Sprintf("%s %d (%s)", u.Repo, len(u.Epics), strings.Join(u.Epics, ", ")))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// activeEpicProblems covers the active lane per repo, in both directions: more
+// epics using a repo than the board lets in, and none.
 //
-// The constraint is per REPO, not per board: reads are repo-scoped by default, so
+// The limit is per REPO, not per board: reads are repo-scoped by default, so
 // forcing a switch every time you change repo would cost more than it
 // buys. An epic takes a slot in EVERY repo its unfinished members name
 // (EpicRepos.Slot, from repos) — a cross-repo epic really is "the current
@@ -164,7 +186,7 @@ func ActiveEpicsByRepo(epics []Epic, repos map[string]EpicRepos, lanes EpicLanes
 // special case. Both directions ask which epic is USING a repo, so neither
 // reads EpicRepos.Member: an active epic whose work in a repo is over leaves
 // that repo idle.
-func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, terminal map[string]bool, lanes EpicLanes) []Problem {
+func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, terminal map[string]bool, lanes EpicLanes, maxActive int) []Problem {
 	var out []Problem
 
 	// A repo name compares case-insensitively, as every match of one does
@@ -182,20 +204,33 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 		return k
 	}
 
+	byRepo := ActiveEpicsByRepo(epics, repos, lanes)
 	taken := map[string]bool{} // fold(repo) -> an epic in the active lane is using it
-	for _, u := range ActiveEpicsByRepo(epics, repos, lanes) {
-		k := fold(u.Repo)
-		taken[k] = true
-		if len(u.Epics) <= ActiveEpicsPerRepo {
-			continue
+	for i := range byRepo {
+		taken[fold(byRepo[i].Repo)] = true
+	}
+	// A warn, because no write that reaches it is refused: app.EpicMove refuses
+	// the move that adds an epic past the limit, but a write to a TASK (a member
+	// of an active epic takes on a repo the others fill), a lowered limit and a
+	// merge all land. As an error it would stop the push of the whole board for
+	// one such task. A board that wants it red raises it in [lint.severity].
+	//
+	// Several repos fold into one finding, as epic-no-active's do below and for
+	// the same reason.
+	if over := OverActiveLimit(byRepo, maxActive); len(over) > 0 {
+		id, most := over[0].Repo, 0
+		for _, u := range over {
+			most = max(most, len(u.Epics))
 		}
-		repo, ids := spelling[k], u.Epics
-		// app.EpicMove refuses the move that would do this. A write to a TASK is
-		// never refused, and reaches it: a member of one active epic that takes
-		// on a repo another active epic is using. So does a merge.
-		out = append(out, Problem{SevError, "epic-multi-active", repo, fmt.Sprintf(
-			"%d epics are active for %s (%s) — move all but one out of the active lane (`furrow epic move <id>... %s`)",
-			len(ids), repo, strings.Join(ids, ", "), lanes.Default)})
+		subject := fmt.Sprintf("%d epics are active for %s (%s), over the limit of %d",
+			len(over[0].Epics), id, strings.Join(over[0].Epics, ", "), maxActive)
+		if len(over) > 1 {
+			id = "board"
+			subject = fmt.Sprintf("%d repos have more active epics than the limit of %d: %s", len(over), maxActive, OverLimitList(over))
+		}
+		out = append(out, Problem{SevWarn, "epic-multi-active", id, fmt.Sprintf(
+			"%s — move one or more out of the active lane (`furrow epic move <id>... %s`), or raise the limit (`furrow config set epic.max_active_per_repo %d`)",
+			subject, lanes.Default, most)})
 	}
 
 	// The other direction: a repo carrying open work with no epic open. furrow
