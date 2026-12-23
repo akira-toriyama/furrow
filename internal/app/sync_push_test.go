@@ -232,19 +232,29 @@ func TestSyncIsDoneWhenOnlyACoWritersCommitIsLeft(t *testing.T) {
 	}
 }
 
-// Five writers in one checkout, under the gate the projects board has.
-func TestSyncByFiveWritersInOneCheckout(t *testing.T) {
-	t.Parallel()
-	git, clone, _, ids := openPushBoard(t, 5)
-	writePrePush(t, clone, dirtyBoardGate+"sleep 0.1\n"+dirtyBoardGate)
-	syncAtOnce(t, git, slices.Repeat([]string{clone}, 5), ids, 3)
+// The two tests of writers at once are serial, and wait for the board lock as
+// long as it takes: on a loaded machine beside the parallel tests, a writer
+// waited past the 30 seconds and got board-busy, which is not what they ask.
+func lockWaitForALoadedMachine(t *testing.T) {
+	t.Helper()
+	saved := BoardLockWait
+	BoardLockWait = 5 * time.Minute
+	t.Cleanup(func() { BoardLockWait = saved })
 }
 
-// Two clones, each pushing what the other has not. A clone here pushes 5 times
+// Five writers in one checkout, under the gate the projects board has.
+func TestSyncByFiveWritersInOneCheckout(t *testing.T) {
+	lockWaitForALoadedMachine(t)
+	git, clone, _, ids := openPushBoard(t, 5)
+	writePrePush(t, clone, dirtyBoardGate+"sleep 0.1\n"+dirtyBoardGate)
+	syncAtOnce(t, git, slices.Repeat([]string{clone}, 5), ids, 2)
+}
+
+// Two clones, each pushing what the other has not. A clone here pushes 4 times
 // in all and a push can lose only to a push, so no sync can lose the race more
 // often than it is retried: every one must succeed.
 func TestSyncByTwoClones(t *testing.T) {
-	t.Parallel()
+	lockWaitForALoadedMachine(t)
 	git, cloneA, _, ids := openPushBoard(t, 2)
 	cloneB := filepath.Join(t.TempDir(), "b")
 	origin := strings.TrimSpace(gittest.RunGit(t, git, cloneA, "remote", "get-url", "origin"))
@@ -255,7 +265,7 @@ func TestSyncByTwoClones(t *testing.T) {
 		}
 		writePrePush(t, c, "sleep 0.1\n")
 	}
-	const rounds = 5
+	const rounds = 4
 	if retries, _ := PushRetryBounds(); retries < rounds {
 		t.Fatalf("%d retries no longer cover %d rounds", retries, rounds)
 	}

@@ -357,7 +357,9 @@ func TestPushWithRetry(t *testing.T) {
 		{name: "a race lost to the end, but carried by the last winner, is a finished sync", pushErrs: repeat(race), lands: 4, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
 		{name: "a hook that refused a board that moved is pushed again", pushErrs: []error{hook, nil}, moved: true, wantPushes: 2, wantTurns: 1},
 		{name: "a hook that refused a moving board to the end is retryable", pushErrs: repeat(hook), moved: true, wantKind: core.KindGitFailed, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a hook that refused a moving board, with our commits on the remote, is a finished sync", pushErrs: []error{hook}, moved: true, landed: true, wantPushes: 1},
 		{name: "a hook that refused a board nobody touched stands", pushErrs: []error{hook}, wantErr: hook, wantPushes: 1},
+		{name: "it stands with nothing left to publish, too", pushErrs: []error{hook}, landed: true, wantErr: hook, wantPushes: 1},
 		{name: "a race, then a failure that is no co-writer's, is that failure", pushErrs: []error{race, other}, wantErr: other, wantPushes: 2, wantTurns: 1},
 		{name: "a turn that fails is the real problem", pushErrs: []error{race}, againErr: other, wantErr: other, wantPushes: 1, wantTurns: 1},
 	}

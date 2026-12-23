@@ -159,13 +159,7 @@ type pushSteps struct {
 }
 
 // pushWithRetry pushes until the remote has this sync's commits, or until pol
-// runs out.
-//
-// A refused push is not yet a failed sync. The writers of one checkout push the
-// same branch, so the push that won the race usually carried this sync's
-// commits too: what the remote has is asked before anything is tried again.
-//
-// Two refusals come from co-writers and are tried again:
+// runs out. Two refusals come from co-writers, and are not yet a failed sync:
 //
 //   - the push race (gitrepo.ErrNonFastForward): the remote moved;
 //   - any other failure while the board in this checkout moved. A pre-push hook
@@ -173,8 +167,13 @@ type pushSteps struct {
 //     the push refused, and committing that shard is the way through. The
 //     hook's words are never read: they are the board owner's to choose.
 //
-// Any other failure on a board that did not move is about what was pushed (a
-// lint error, a dead network), and is returned unchanged at once.
+// Any other failure on a board that did not move is about what was pushed or
+// where to (a lint error, a key that may not push), and is returned unchanged
+// at once.
+//
+// What the remote has is asked before anything is tried again: the writers of
+// one checkout push the same branch, so the push that won the race usually
+// carried this sync's commits too.
 //
 // A push still refused when pol runs out is RETRYABLE, unlike the other exit-3
 // outcomes of a sync (sync-conflict, sync-stash-stranded, a stale ref lock),
@@ -190,11 +189,11 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		if err == nil {
 			return nil
 		}
-		if landed, lerr := st.landed(); lerr == nil && landed {
-			return nil
-		}
 		if !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {
 			return err
+		}
+		if landed, lerr := st.landed(); lerr == nil && landed {
+			return nil
 		}
 		last := retries == pol.max
 		if retries > 0 && !last {
