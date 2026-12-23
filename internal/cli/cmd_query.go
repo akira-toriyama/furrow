@@ -710,6 +710,10 @@ func newBriefCmd() *cobra.Command {
 			if scope == "" {
 				scope = o.ScopeRepo
 			}
+			if mistake := a.EpicLanesMistake(); mistake != "" && jsonMode() && b.EpicsDeclared && len(b.Active) == 0 {
+				// The text says it in its header; in JSON the empty active_epics reads as "nothing active".
+				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
+			}
 			printBrief(a, b, scope)
 			return nil
 		},

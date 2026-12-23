@@ -183,6 +183,8 @@ func TestReadsNameTheMistakeInTheEpicLaneTable(t *testing.T) {
 				t.Errorf("next must still count what it left out:\n%s%s", stdout, stderr)
 			}
 			names("brief", mustRun(t, "brief", "-r", "me/r1"))
+			_, stderr, _ = runSplit(t, "brief", "--json", "-r", "me/r1")
+			names("brief --json", stderr)
 
 			addTask(t, "handed over", "--lane", "ready", "-r", "me/r2", "--assignee-repo", "me/r1")
 			stdout, stderr, _ = runSplit(t, "next", "-r", "me/r1")
