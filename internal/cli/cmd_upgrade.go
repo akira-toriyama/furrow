@@ -192,9 +192,9 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		for _, o := range over {
 			fmt.Fprintf(out, "  %s  %d: %s\n", o.Repo, len(o.Epics), strings.Join(o.Epics, ", "))
 		}
-		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` reports each repo as\n")
-		fmt.Fprint(out, "epic-multi-active until the others leave the active lane\n")
-		fmt.Fprint(out, "(`furrow epic move <id>... <lane>`).\n")
+		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` warns epic-multi-active until\n")
+		fmt.Fprint(out, "enough of them leave the active lane (`furrow epic move <id>... <lane>`) or the\n")
+		fmt.Fprint(out, "limit is raised (`furrow config set epic.max_active_per_repo <n>`).\n")
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
