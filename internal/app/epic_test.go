@@ -65,7 +65,7 @@ func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 // idempotent verb is safe to run from a script that cannot see current state.
 func TestEpicActivateIsIdempotent(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	mustActivate(t, a, box)
 	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("re-activating the active epic must be a no-op, got %v", err)
@@ -78,8 +78,8 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 // refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
-	next := mustEpic(t, a, "next epic", EpicAddOpts{Repos: []string{"o/r"}})
+	first := mustEpic(t, a, "first epic", EpicAddOpts{})
+	next := mustEpic(t, a, "next epic", EpicAddOpts{})
 	mustActivate(t, a, first)
 
 	_, after, err := epicDone(a, first, "")
@@ -105,7 +105,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 // misread instruction visible in the same session instead of weeks later.
 func TestEpicActivateRecordsTheSwitch(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	if _, _, _, err := epicActivate(a, box, "asked for by the human at standup"); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
 // out — opening is a separate, deliberate act.
 func TestEpicAddNeverActivates(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	e, ok, err := a.Store.LoadEpic(box)
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 // (NoEpic, the CLI's `--unfiled`) all inherit nothing.
 func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "focus epic", EpicAddOpts{})
 
 	t0, err := a.Add("before activate", AddOpts{})
 	if err != nil {
@@ -317,7 +317,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	}
 
 	// Two active epics: furrow never guesses between focuses.
-	box2 := mustEpic(t, a, "second focus", EpicAddOpts{Repos: []string{"o/r2"}})
+	box2 := mustEpic(t, a, "second focus", EpicAddOpts{})
 	if _, _, _, err := epicActivate(a, box2, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -330,47 +330,11 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	}
 }
 
-// t-2z4t: `epic add` falls back to the board-scope repo when no -r is given
-// — without it, an epic created on a scoped board carried no repo
-// and was invisible to the scoped `epic ls` (and brief's epic header) from
-// birth: the state a task reaches only by asking for --draft.
-func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
-	a := newApp()
-	a.DefaultRepo = "o/scope"
-
-	find := func(id string) core.Epic {
-		t.Helper()
-		epics, err := a.Store.LoadEpics()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range epics {
-			if e.ID == id {
-				return e
-			}
-		}
-		t.Fatalf("epic %s not found", id)
-		return core.Epic{}
-	}
-
-	plain := mustEpic(t, a, "scoped epic", EpicAddOpts{})
-	if got := find(plain).Repos; len(got) != 1 || got[0] != "o/scope" {
-		t.Errorf("plain epic add must union the scope repo, got %v", got)
-	}
-	// Deliberately weaker than the task-side union: an explicit -r names the
-	// epic's realm on purpose (a cross-repo requests epic), so the scope repo is
-	// NOT glued on top.
-	explicit := mustEpic(t, a, "explicit epic", EpicAddOpts{Repos: []string{"o/other"}})
-	if got := find(explicit).Repos; len(got) != 1 || got[0] != "o/other" {
-		t.Errorf("an explicit -r must stand alone: got %v", got)
-	}
-}
-
 // t-3z2k: moving a mis-closed epic to an open lane is the way back — before there
 // was one, the only recovery was a forbidden hand-edit or a git revert.
 func TestEpicReopen(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "oops epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "oops epic", EpicAddOpts{})
 	mustActivate(t, a, box)
 	if _, _, err := epicDone(a, box, ""); err != nil {
 		t.Fatal(err)
@@ -389,31 +353,5 @@ func TestEpicReopen(t *testing.T) {
 	// And the epic is activatable again (the message that used to dead-end).
 	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("a reopened epic must be activatable: %v", err)
-	}
-}
-
-// `epic set --rm-repo` resolves its argument exactly as --add-repo and the task
-// side do (t-8sgn: it took the raw string, so a short name shed nothing and an
-// unknown name said nothing, both exit 0) — against the board's universe plus
-// the epic's OWN repos, since the repo being shed may be one no task carries.
-func TestEpicSetRmRepoResolvesLikeAddRepo(t *testing.T) {
-	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"acme/widget", "acme/gadget"}})
-
-	_, after, _, err := a.EpicSet(box, EpicSetOpts{RmRepos: []string{"widget"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Repos) != 1 || after.Repos[0] != "acme/gadget" {
-		t.Errorf("a short --rm-repo must shed the epic's own repo, got %v", after.Repos)
-	}
-
-	_, _, _, err = a.EpicSet(box, EpicSetOpts{RmRepos: []string{"nope"}})
-	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindRepoUnknown || fe.Code != core.CodeValidation {
-		t.Fatalf("an unknown --rm-repo must be exit 2 repo-unknown, got %v", err)
-	}
-	if len(fe.Candidates) == 0 || fe.Candidates[0] != "acme/gadget" {
-		t.Errorf("candidates must carry the epic's repos, got %v", fe.Candidates)
 	}
 }

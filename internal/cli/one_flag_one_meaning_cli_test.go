@@ -21,7 +21,7 @@ import (
 // spellings are gone, with no alias.
 func TestTheRenamedFlagsAreGone(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	for _, args := range [][]string{
 		{"sync", "--body", "t-x"},
 		{"sync", "-b", "t-x"},
@@ -51,7 +51,7 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	// (t-d5pq) — the one split of meaning the CLI keeps, and the same four
 	// fields each time. The reads register through addFilterFlags.
 	"label": {"stringArray stringSlice", "add / epic add attach labels (comma list); a read filters by them (repeatable, comma = OR)"},
-	"repo":  {"stringArray stringSlice", "add / epic add attach repos and archive sweeps several (comma list); a read scopes to one"},
+	"repo":  {"stringArray stringSlice", "add attaches repos and archive sweeps several (comma list); a read scopes to one"},
 	"lane":  {"string stringArray", "add / epic add / set write one lane; a read filters by several"},
 	"epic":  {"string stringArray", "add / set file under one epic; a read of tasks takes one epic (a list, so a repeat is refused by name) and epic search names several epics"},
 	// One meaning, two value grammars: a task dep is an id (no comma inside),
@@ -70,8 +70,6 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 // two lines say the same thing is a reader's call this test cannot make.
 var sharedFlagWordings = map[string]int{
 	"add-dep": 2, "rm-dep": 2, // task ids / epic references
-	"add-repo":  2,                                                                    // a task's repos / the list kept on an epic, which is not the epic's repos
-	"rm-repo":   2,                                                                    // on a task, the last one leaves a draft
 	"all":       2,                                                                    // closed tasks / closed epics
 	"all-repos": 3,                                                                    // a read, a write selection, archive's sweep
 	"anchor":    2,                                                                    // epic add declares the day, epic set moves it
@@ -85,7 +83,7 @@ var sharedFlagWordings = map[string]int{
 	"meta":    2, // epic add / epic set
 	"no-body": 2, // show / epic show
 	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
-	"repo":    4, // add, epic add, the read scope, archive's sweep
+	"repo":    3, // add, the read scope, archive's sweep
 	"title":   2, // a task's / an epic's
 	"yes":     2, // every preview; epic set's is for an --anchor move alone
 }
@@ -352,7 +350,7 @@ func TestSetNoteRidesTheOtherProse(t *testing.T) {
 // plain switch while the flag was --reason.
 func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	for verb, args := range map[string][]string{"move": {"epic", "move", box, "active"}, "done": {"epic", "done", box}} {
 		for _, blank := range []string{"", "  ", "\n"} {
 			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {

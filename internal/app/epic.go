@@ -22,7 +22,7 @@ import (
 type EpicItem struct {
 	Epic core.Epic
 	// Repos is the epic's repos, computed from its members (core.EpicRepos):
-	// --json's `repos` and `member_repos`. The shard's own list is not read.
+	// --json's `repos` and `member_repos`. The shard holds neither.
 	Repos    core.EpicRepos
 	Progress Progress
 	Stuck    bool
@@ -84,7 +84,6 @@ type EpicAddOpts struct {
 	Goal   string
 	Meta   map[string]string
 	Labels []string
-	Repos  []string
 	Body   string // initial body markdown; "" seeds a heading from the title
 	// Anchor is the epic's calendar day (core.AnchorLayout); "" declares none.
 	// Validated like `epic set --anchor`, and with no members yet nothing can
@@ -110,8 +109,6 @@ type EpicSetOpts struct {
 	RmMeta    []string
 	AddLabels []string
 	RmLabels  []string
-	AddRepos  []string
-	RmRepos   []string
 	// AddDeps/RmDeps add and drop the epics this one waits on. Each resolves
 	// like any epic reference; a removal that exactly names a stored edge is
 	// taken verbatim first, so a dangling edge (lint's epic-dep-missing) can
@@ -157,8 +154,6 @@ func (o EpicSetOpts) requested() []optFlag {
 		{"--rm-meta", len(o.RmMeta) > 0},
 		{"--add-label", len(o.AddLabels) > 0},
 		{"--rm-label", len(o.RmLabels) > 0},
-		{"--add-repo", len(o.AddRepos) > 0},
-		{"--rm-repo", len(o.RmRepos) > 0},
 		{"--add-dep", len(o.AddDeps) > 0},
 		{"--rm-dep", len(o.RmDeps) > 0},
 		{"--anchor", o.Anchor != nil},
@@ -208,23 +203,6 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := requireNonBlank("", "-r/--repo", o.Repos); err != nil {
-		return nil, err
-	}
-	repos, err := a.resolveEpicRepos(o.Repos)
-	if err != nil {
-		return nil, err
-	}
-	// The list falls back to the board-scope repo when no -r was given, as it
-	// did while it WAS the epic's repos and kept a new epic in the scoped
-	// `epic ls`. It is not any more (core.Epic.Repos): a new epic enters a
-	// repo's reads with its first task of that repo, and until then only
-	// --all-repos lists it. The fallback stays because lint's epic-other-repo
-	// still compares against the list.
-	if len(repos) == 0 && a.DefaultRepo != "" {
-		repos = []string{a.DefaultRepo}
-	}
-
 	id, err := a.uniqueEpicID(epics)
 	if err != nil {
 		return nil, err
@@ -232,7 +210,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	now := a.Clock.Now()
 	e := core.Epic{
 		ID: id, Title: title, Goal: strings.TrimSpace(o.Goal),
-		Labels: o.Labels, Repos: repos, Meta: o.Meta, Anchor: anchor,
+		Labels: o.Labels, Meta: o.Meta, Anchor: anchor,
 		Created: now, Updated: now, Lane: lane,
 	}
 
@@ -468,23 +446,13 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	for _, l := range []struct {
 		flag string
 		vals []string
-	}{{"--add-label", o.AddLabels}, {"--rm-label", o.RmLabels}, {"--add-repo", o.AddRepos}, {"--rm-repo", o.RmRepos}, {"--add-dep", o.AddDeps}, {"--rm-dep", o.RmDeps}} {
+	}{{"--add-label", o.AddLabels}, {"--rm-label", o.RmLabels}, {"--add-dep", o.AddDeps}, {"--rm-dep", o.RmDeps}} {
 		if err := requireNonBlank(ref, l.flag, l.vals); err != nil {
 			return nil, nil, nil, nil, err
 		}
 	}
-	var universe []string
-	if len(o.AddRepos) > 0 || len(o.RmRepos) > 0 {
-		var err error
-		if universe, err = a.epicRepoUniverse(); err != nil {
-			return nil, nil, nil, nil, err
-		}
-	}
-	addRepos, err := resolveRepoArgs(o.AddRepos, "", universe)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
 	var (
+		err  error
 		idx  *core.Index
 		plan *AnchorPlan
 	)
@@ -532,7 +500,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
-		refs := epicFieldRefs{successor: successor, epics: epics, universe: universe, addRepos: addRepos, lanes: a.EpicLanes()}
+		refs := epicFieldRefs{successor: successor, epics: epics, lanes: a.EpicLanes()}
 		if depEdit {
 			add, rm, err := a.resolveEpicDepArgs(e, o, epics)
 			if err != nil {
@@ -712,21 +680,19 @@ func renameHeading(body, from, to string) (string, bool) {
 }
 
 // epicFieldRefs is what EpicSet resolved before the mutate — against the whole
-// epic set and the board's repo universe, which the single-shard mutate never
-// loads — for applyEpicFields to apply.
+// epic set, which the single-shard mutate never loads — for applyEpicFields to
+// apply.
 type epicFieldRefs struct {
 	successor string      // the resolved --successor ("" when not passed)
 	epics     []core.Epic // the loaded set, only when --successor or a dep flag was passed
-	universe  []string    // the repo universe, only when a repo flag was passed
-	addRepos  []string    // the resolved --add-repo
 	addDeps   []string    // the resolved --add-dep
 	rmDeps    []string    // the resolved --rm-dep
 	lanes     core.EpicLanes
 }
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, successor,
-// the dep removals, meta, labels and repos, judged on the epic alone
-// (plus the refs the caller resolved). The anchor is applyEpicAnchor's — it
+// the dep removals, meta and labels, judged on the epic alone (plus the refs
+// the caller resolved). The anchor is applyEpicAnchor's — it
 // writes the followers' index too.
 func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if o.Title != nil {
@@ -780,21 +746,9 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	for _, k := range o.RmMeta {
 		delete(e.Meta, k)
 	}
-	// A removal resolves like an addition (the task side's --rm-repo resolves
-	// both; this one took --rm-repo raw, so `--rm-repo widget` shed nothing
-	// and `--rm-repo nope` said nothing, exit 0 — t-8sgn), against the
-	// board's universe PLUS the epic's own repos: the repo being shed may be
-	// one no task carries — a cross-repo epic's extra, or the wrong scope
-	// fallback CLAUDE.md sends here to shed — and the board universe alone
-	// would call its short name unknown.
-	rmRepos, err := resolveRepoArgs(o.RmRepos, e.ID, sortedUnion(refs.universe, e.Repos))
-	if err != nil {
-		return err
-	}
 	// labelDelta is the task-side set editor; reusing it keeps add/remove
 	// semantics (and their edge cases) identical across the two entities.
 	e.Labels = labelDelta(e.Labels, o.AddLabels, o.RmLabels)
-	e.Repos = labelDelta(e.Repos, refs.addRepos, rmRepos)
 	return nil
 }
 
@@ -1274,7 +1228,6 @@ func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epi
 	// every reference field.
 	before := *e
 	before.Labels = slices.Clone(e.Labels)
-	before.Repos = slices.Clone(e.Repos)
 	before.Meta = maps.Clone(e.Meta)
 	before.Deps = slices.Clone(e.Deps)
 	snap, err := core.MarshalEpic(e)
@@ -1322,42 +1275,4 @@ func (a *App) uniqueEpicID(epics []core.Epic) (string, error) {
 		}
 	}
 	return "", core.Internalf("", "could not draw a free epic id after 8 attempts")
-}
-
-// resolveEpicRepos runs an epic's repo arguments through the SAME strict resolver
-// tasks use, so `-r furrow` means the same thing on both entities.
-func (a *App) resolveEpicRepos(repos []string) ([]string, error) {
-	if len(repos) == 0 {
-		return nil, nil
-	}
-	universe, err := a.epicRepoUniverse()
-	if err != nil {
-		return nil, err
-	}
-	return resolveRepoArgs(repos, "", universe)
-}
-
-// epicRepoUniverse is what an epic's repo args resolve against: every task's
-// repos and assignee repo plus the board's (repoUniverse), read in one load.
-func (a *App) epicRepoUniverse() ([]string, error) {
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	return repoUniverse(idx, a.BoardRepos), nil
-}
-
-// sortedUnion is the union of two repo lists in the sorted, deduped shape a
-// resolver's candidates are published in.
-func sortedUnion(a, b []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, r := range append(append([]string(nil), a...), b...) {
-		if !seen[r] {
-			seen[r] = true
-			out = append(out, r)
-		}
-	}
-	sort.Strings(out)
-	return out
 }

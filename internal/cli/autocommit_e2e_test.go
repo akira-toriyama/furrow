@@ -60,7 +60,7 @@ func TestAutoCommit_EndToEndViaCLI(t *testing.T) {
 	// A NESTED mutator fires too: the gate is keyed by the top-level name, so
 	// `epic move` — which also writes a line into the BODY — commits its
 	// shard and prose in one autocommit named after the full command path.
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	before = commitCount()
 	if out, code := run(t, "epic", "move", box, "active"); code != 0 {
 		t.Fatalf("epic move exit %d:\n%s", code, out)

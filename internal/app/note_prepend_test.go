@@ -82,7 +82,7 @@ func TestPrependNoteWritesFirstAndBumpsUpdated(t *testing.T) {
 // The epic twin shares the placement rule and stamps the epic's Updated.
 func TestEpicPrependNoteWritesFirst(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,7 @@ import (
 func TestCLIAddInheritsActiveEpic(t *testing.T) {
 	initStore(t)
 	// An epic with a repo (activate requires one), then activate it.
-	out, code := run(t, "--json", "epic", "add", "focus epic", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "focus epic")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}

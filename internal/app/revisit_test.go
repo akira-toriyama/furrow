@@ -43,10 +43,10 @@ func TestRevisitEpicSignals(t *testing.T) {
 	}
 	allDone := mustEpic(t, a, "epic all done", EpicAddOpts{})
 	mk("done member", AddOpts{Epic: allDone, Lane: "done"})
-	stuck := mustEpic(t, a, "epic stuck", EpicAddOpts{Repos: []string{"o/s"}})
+	stuck := mustEpic(t, a, "epic stuck", EpicAddOpts{})
 	mk("backlog member", AddOpts{Epic: stuck, Lane: "backlog"}) // open, but backlog is not a next lane
 	mustActivate(t, a, stuck)
-	parked := mustEpic(t, a, "epic parked", EpicAddOpts{Repos: []string{"o/p"}})
+	parked := mustEpic(t, a, "epic parked", EpicAddOpts{})
 	mk("backlog member", AddOpts{Epic: parked, Lane: "backlog"})
 	empty := mustEpic(t, a, "epic empty", EpicAddOpts{})
 
@@ -77,15 +77,15 @@ func TestRevisitEpicSignals(t *testing.T) {
 
 	// epic-stale fires only for the ACTIVE epic: a parked epic is SUPPOSED to sit
 	// untouched, so flagging it would make the signal meaningless.
-	active := mustEpic(t, a, "the active epic", EpicAddOpts{Repos: []string{"o/r"}})
+	active := mustEpic(t, a, "the active epic", EpicAddOpts{})
 	mk("live member", AddOpts{Epic: active, Lane: "ready"})
 	mustActivate(t, a, active)
 	// A standing epic taken up for work is in the active lane, and is read the
 	// same way; one left in the standing lane is not.
-	standingActive := mustEpic(t, a, "a standing epic, active", EpicAddOpts{Repos: []string{"o/sa"}})
+	standingActive := mustEpic(t, a, "a standing epic, active", EpicAddOpts{})
 	setStanding(t, a, standingActive)
 	mustActivate(t, a, standingActive)
-	standingParked := mustEpic(t, a, "a standing epic, not active", EpicAddOpts{Repos: []string{"o/sp"}})
+	standingParked := mustEpic(t, a, "a standing epic, not active", EpicAddOpts{})
 	setStanding(t, a, standingParked)
 	clk.t = clk.t.AddDate(0, 0, 60)
 
@@ -109,24 +109,24 @@ func TestRevisitEpicSignals(t *testing.T) {
 // neither: they make an epic next reads stuck, and leave any other epic quiet.
 func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	a := newApp()
-	box := func(title, repo string, lanes ...string) string {
-		id := mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
+	box := func(title string, lanes ...string) string {
+		id := mustEpic(t, a, title, EpicAddOpts{})
 		for _, lane := range lanes {
 			mustAdd(t, a, title+" "+lane, AddOpts{Epic: id, Lane: lane})
 		}
 		return id
 	}
-	activeLeftover := box("active leftover", "o/a", "done", "icebox")
+	activeLeftover := box("active leftover", "done", "icebox")
 	mustActivate(t, a, activeLeftover)
-	parkedLeftover := box("parked leftover", "o/b", "done", "icebox")
-	activeQueued := box("active queued", "o/c")
+	parkedLeftover := box("parked leftover", "done", "icebox")
+	activeQueued := box("active queued")
 	queued := mustAdd(t, a, "active queued backlog", AddOpts{Epic: activeQueued, Lane: "backlog"}).ID
 	mustActivate(t, a, activeQueued)
-	activeDone := box("active done", "o/d", "done", "done")
+	activeDone := box("active done", "done", "done")
 	mustActivate(t, a, activeDone)
-	closed := box("closed", "o/e", "backlog")
+	closed := box("closed", "backlog")
 	mustEpicDone(t, a, closed)
-	activeLive := box("active live", "o/f", "ready", "icebox")
+	activeLive := box("active live", "ready", "icebox")
 	mustActivate(t, a, activeLive)
 
 	items, err := a.RevisitEpics(QueryOpts{}, 0)
@@ -185,10 +185,8 @@ func TestEpicStuckNamesTheMembersOnlyTheirLaneHolds(t *testing.T) {
 		n++
 		return mustAdd(t, a, fmt.Sprintf("member %d", n), AddOpts{Epic: epic, Lane: lane, Deps: deps}).ID
 	}
-	epics := 0
 	epic := func(title string) string {
-		epics++ // one active epic per repo
-		id := mustEpic(t, a, title, EpicAddOpts{Repos: []string{fmt.Sprintf("o/r%d", epics)}})
+		id := mustEpic(t, a, title, EpicAddOpts{})
 		mustActivate(t, a, id)
 		return id
 	}
@@ -250,7 +248,7 @@ func TestEpicStuckNamesTheMembersOnlyTheirLaneHolds(t *testing.T) {
 func TestRevisitSummaryStaleSkipsParkedBoxMembers(t *testing.T) {
 	a, clk := revisitApp()
 	member := func(title, repo string) (box, task string) {
-		box = mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
+		box = mustEpic(t, a, title, EpicAddOpts{})
 		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Lane: "backlog", Repos: []string{repo}}).ID
 	}
 	_, parkedTask := member("parked", "o/a")
@@ -631,7 +629,7 @@ func TestRevisitParkedDueCountsOnlyWhereDuesAreTracked(t *testing.T) {
 func TestRevisitSummaryCountsParkedLaneMembersOfAnyBox(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)), watchWaiting())
 	member := func(title, repo, lane string) (box, task string) {
-		box = mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
+		box = mustEpic(t, a, title, EpicAddOpts{})
 		return box, mustAdd(t, a, title+" member", AddOpts{Epic: box, Lane: lane, Repos: []string{repo}}).ID
 	}
 	turnBox, turnWaiting := member("waits its turn", "o/a", "waiting")

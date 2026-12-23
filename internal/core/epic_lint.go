@@ -19,8 +19,6 @@ import (
 //     — only on a board that asks for it (requireEpic)
 //   - epic-missing    (error) a task pointing at an epic that does not exist
 //   - epic-closed     (warn)  an open task under a closed epic
-//   - epic-other-repo (warn)  an open task under an open epic that shares no
-//     repo with it; several under one epic fold into one finding on the epic
 //   - epic-multi-active (error) two epics in the active lane using the same repo
 //   - epic-no-active  (warn)  a repo with open work that no epic in the active
 //     lane is using
@@ -80,8 +78,6 @@ func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, la
 // filed-under-a-closed-epic.
 func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[string]bool, lanes EpicLanes, requireMembership bool) []Problem {
 	var out []Problem
-	strangers := map[string][]Problem{} // epic id -> its epic-other-repo members, in index order
-	var strangerEpics []*Epic           // those epics, in first-seen order
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
 		if terminal[t.Lane] {
@@ -109,105 +105,52 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			out = append(out, Problem{SevWarn, "epic-closed", t.ID, fmt.Sprintf(
 				"epic %s is closed but this task is still open — re-file it (`furrow set %s -e <epic>`) or reopen the epic (`furrow epic move %s %s`)",
 				t.Epic, t.ID, t.Epic, lanes.Default)})
-			continue
 		}
-		if msg := epicOtherRepoMsg(t, e); msg != "" {
-			if len(strangers[e.ID]) == 0 {
-				strangerEpics = append(strangerEpics, e)
-			}
-			strangers[e.ID] = append(strangers[e.ID], Problem{SevWarn, "epic-other-repo", t.ID, msg})
-		}
-	}
-	// One member keeps the per-task line (id = the task, the fix spelled for
-	// it). Several under one epic fold into ONE problem on the epic, every id in
-	// the message — epic-no-active's fold, for its reason: an epic that reaches
-	// into many repos while naming one (a fleet-wide change filed under its hub
-	// repo) printed a line per member, 27 of them for one epic on the board that
-	// asked for this rule, and a wall the reader scrolls past no longer warns.
-	for _, e := range strangerEpics {
-		ps := strangers[e.ID]
-		if len(ps) == 1 {
-			out = append(out, ps[0])
-			continue
-		}
-		ids := make([]string, len(ps))
-		for i, p := range ps {
-			ids[i] = p.ID
-		}
-		sort.Strings(ids) // by id, not by board position: a reorder must not reword the finding
-		out = append(out, Problem{SevWarn, "epic-other-repo", e.ID, fmt.Sprintf(
-			"%d open member tasks share no repo with this epic (%s): %s — re-file them (`furrow set <id> -e <epic>`), or add their repos to the epic (`furrow epic set %s --add-repo <repo>`)",
-			len(ps), strings.Join(e.Repos, ", "), strings.Join(ids, ", "), e.ID)})
 	}
 	return out
 }
 
-// EpicOtherRepoProblems is the epic-other-repo rule on its own, over tasks a
-// write has just filed or re-homed: the same finding, under the same
-// exemptions, that EpicProblems reports on a lint run — so the command that
-// put a task in another repo's epic can say so at once, where lint says it at
-// the next run. A task in a terminal lane, with no epic, or under an epic
-// that is missing or closed has none (the last two are other findings). One
-// problem per task, never folded: a write names the tasks it just wrote.
-func EpicOtherRepoProblems(tasks []*Task, epics []Epic, terminal map[string]bool, lanes EpicLanes) []Problem {
-	byID := make(map[string]*Epic, len(epics))
+// ActiveEpicsPerRepo is how many epics of the active lane may use one repo.
+const ActiveEpicsPerRepo = 1
+
+// RepoEpics is one repo and the epics of the active lane that are using it, by
+// id.
+type RepoEpics struct {
+	Repo  string
+	Epics []string
+}
+
+// ActiveEpicsByRepo counts the active lane the way its limit does: per repo,
+// the epics there whose Slot names it. repos is DeriveEpicRepos' answer. The
+// result is sorted by repo, each named in its smallest spelling, and a repo no
+// active epic uses is not in it.
+func ActiveEpicsByRepo(epics []Epic, repos map[string]EpicRepos, lanes EpicLanes) []RepoEpics {
+	byRepo := map[string]*RepoEpics{} // keyed by the case-folded name
 	for i := range epics {
-		byID[epics[i].ID] = &epics[i]
-	}
-	var out []Problem
-	for _, t := range tasks {
-		if terminal[t.Lane] || t.Epic == "" {
+		e := &epics[i]
+		if !e.IsActive(lanes) {
 			continue
 		}
-		e, ok := byID[t.Epic]
-		if !ok || !e.IsOpen(lanes) {
-			continue
-		}
-		if msg := epicOtherRepoMsg(t, e); msg != "" {
-			out = append(out, Problem{SevWarn, "epic-other-repo", t.ID, msg})
+		for _, r := range repos[e.ID].Slot {
+			k := strings.ToLower(r)
+			u := byRepo[k]
+			if u == nil {
+				u = &RepoEpics{Repo: r}
+				byRepo[k] = u
+			}
+			u.Repo = min(u.Repo, r)
+			if !slices.Contains(u.Epics, e.ID) {
+				u.Epics = append(u.Epics, e.ID)
+			}
 		}
 	}
+	out := make([]RepoEpics, 0, len(byRepo))
+	for _, u := range byRepo {
+		slices.Sort(u.Epics)
+		out = append(out, *u)
+	}
+	slices.SortFunc(out, func(a, b RepoEpics) int { return strings.Compare(a.Repo, b.Repo) })
 	return out
-}
-
-// epicOtherRepoMsg is the epic-other-repo finding for t filed under e, "" when
-// there is none. The two sides are the repos each names: the epic's, and the
-// task's own plus its assignee repo — a task delegated to a repo of the epic
-// is that repo's work, filed in that repo's epic, whichever repo it belongs
-// to. A side that names no repo (a draft; an epic of no repo) has nothing to
-// disagree with. Names compare case-folded, as repos do everywhere.
-//
-// A warn, never an error: an epic that reaches into another repo is legal, and
-// only its owner knows whether the task was filed in the wrong epic or the
-// epic lists repos its work does not touch. Sharing ONE repo is enough — a
-// task of one repo among an epic's several is the ordinary cross-repo epic,
-// and warning on "not a subset" fired on 139 of 341 open tasks of the board
-// that asked for this rule, against 13 for "nothing in common".
-func epicOtherRepoMsg(t *Task, e *Epic) string {
-	mine := append([]string(nil), t.Repos...)
-	if t.AssigneeRepo != "" && !hasRepoFold(mine, t.AssigneeRepo) {
-		mine = append(mine, t.AssigneeRepo)
-	}
-	if len(mine) == 0 || len(e.Repos) == 0 {
-		return ""
-	}
-	for _, r := range mine {
-		if hasRepoFold(e.Repos, r) {
-			return ""
-		}
-	}
-	return fmt.Sprintf("epic %s is of %s and this task of %s — no repo in common: re-file the task (`furrow set %s -e <epic>`), or add its repo to the epic (`furrow epic set %s --add-repo <repo>`)",
-		e.ID, strings.Join(e.Repos, ", "), strings.Join(mine, ", "), t.ID, e.ID)
-}
-
-// hasRepoFold reports whether repos names repo, case-folded.
-func hasRepoFold(repos []string, repo string) bool {
-	for _, r := range repos {
-		if strings.EqualFold(r, repo) {
-			return true
-		}
-	}
-	return false
 }
 
 // activeEpicProblems covers the per-repo invariant of the active lane, in both
@@ -239,26 +182,14 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 		return k
 	}
 
-	// fold(repo) -> the epics in the active lane taking its slot, each once.
-	activeByRepo := map[string][]string{}
-	for i := range epics {
-		e := &epics[i]
-		if !e.IsActive(lanes) {
+	taken := map[string]bool{} // fold(repo) -> an epic in the active lane is using it
+	for _, u := range ActiveEpicsByRepo(epics, repos, lanes) {
+		k := fold(u.Repo)
+		taken[k] = true
+		if len(u.Epics) <= ActiveEpicsPerRepo {
 			continue
 		}
-		for _, r := range repos[e.ID].Slot {
-			k := fold(r)
-			if ids := activeByRepo[k]; len(ids) == 0 || ids[len(ids)-1] != e.ID {
-				activeByRepo[k] = append(ids, e.ID)
-			}
-		}
-	}
-	for k, ids := range activeByRepo {
-		if len(ids) < 2 {
-			continue
-		}
-		sort.Strings(ids)
-		repo := spelling[k]
+		repo, ids := spelling[k], u.Epics
 		// app.EpicMove refuses the move that would do this. A write to a TASK is
 		// never refused, and reaches it: a member of one active epic that takes
 		// on a repo another active epic is using. So does a merge.
@@ -289,7 +220,7 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 	}
 	var idle []string
 	for k := range openRepos {
-		if len(activeByRepo[k]) == 0 {
+		if !taken[k] {
 			idle = append(idle, spelling[k])
 		}
 	}

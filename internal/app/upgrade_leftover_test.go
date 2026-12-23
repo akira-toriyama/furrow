@@ -136,14 +136,13 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 // an epic's repos are its tasks', so that epic would be this repo's focus.)
 func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
 	a := newFSApp(t)
-	here := []string{"o/here"}
 	ready := func(title, epic string, repos ...string) string {
 		return mustAdd(t, a, title, AddOpts{Lane: "ready", Repos: repos, Epic: epic, NoEpic: epic == ""}).ID
 	}
-	open := mustEpic(t, a, "waiting its turn", EpicAddOpts{Repos: here})
-	standing := mustEpic(t, a, "a standing epic", EpicAddOpts{Repos: here})
+	open := mustEpic(t, a, "waiting its turn", EpicAddOpts{})
+	standing := mustEpic(t, a, "a standing epic", EpicAddOpts{})
 	setStanding(t, a, standing)
-	held := mustEpic(t, a, "pinned by an older furrow", EpicAddOpts{Repos: here})
+	held := mustEpic(t, a, "pinned by an older furrow", EpicAddOpts{})
 	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
 	elsewhere := mustEpic(t, a, "another repo's focus", EpicAddOpts{})
 	mustActivate(t, a, elsewhere)

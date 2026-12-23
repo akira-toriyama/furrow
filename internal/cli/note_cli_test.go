@@ -68,7 +68,7 @@ func TestCLINoteErrors(t *testing.T) {
 // so a caller reads one thing whichever id it passed.
 func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	out, code := run(t, "--json", "note", epic, "方針: standing に寄せる。")
 	if code != 0 {
@@ -123,7 +123,7 @@ func TestCLINoteOnEpicWritesTheBoxBodyAndEnvelope(t *testing.T) {
 
 func TestCLINoteOnEpicErrors(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	if _, code := run(t, "note", epic, "   "); code != 2 {
 		t.Errorf("empty note want exit 2, got %d", code)

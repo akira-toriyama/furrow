@@ -21,7 +21,7 @@ func TestEpicMoveBetweenEveryPairOfLanes(t *testing.T) {
 			l := a.EpicLanes()
 			for _, from := range l.Order {
 				for _, to := range l.Order {
-					id := mustEpic(t, a, from+" to "+to, EpicAddOpts{Repos: []string{"o/r"}})
+					id := mustEpic(t, a, from+" to "+to, EpicAddOpts{})
 					if _, err := epicMoveOne(a, id, from, ""); err != nil {
 						t.Fatalf("to %s: %v", from, err)
 					}
@@ -77,7 +77,7 @@ func TestEpicDoneOnAClosedEpic(t *testing.T) {
 			a, clk := newAppWith(opts...)
 			l := a.EpicLanes()
 			dropped := l.Order[5]
-			id := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+			id := mustEpic(t, a, "epic", EpicAddOpts{})
 			if _, err := epicMoveOne(a, id, dropped, "user: not doing this"); err != nil {
 				t.Fatal(err)
 			}
@@ -179,13 +179,12 @@ func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 // is with exit 0 and no write.
 func TestEpicMoveToItsOwnLaneIsNotJudged(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "epic a", EpicAddOpts{Repos: []string{"o/a"}})
-	eb := mustEpic(t, a, "epic b", EpicAddOpts{Repos: []string{"o/b"}})
+	ea := mustEpic(t, a, "epic a", EpicAddOpts{})
+	eb := mustEpic(t, a, "epic b", EpicAddOpts{})
 	mustActivate(t, a, ea)
 	mustActivate(t, a, eb)
-	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{AddRepos: []string{"o/a"}}); err != nil {
-		t.Fatal(err)
-	}
+	mustMember(t, a, ea, "ready", "o/a")
+	mustMember(t, a, eb, "ready", "o/a")
 	before := epicBoardBytes(t, a)
 	if _, err := a.EpicMove([]string{ea, eb}, a.EpicLanes().Active, EpicMoveOpts{}); err != nil {
 		t.Errorf("a move to the lane they are in = %v, want exit 0", err)
@@ -202,9 +201,9 @@ func TestEpicMoveActivate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, _ := newAppWith(opts...)
 			l := a.EpicLanes()
-			from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-			other := mustEpic(t, a, "other", EpicAddOpts{Repos: []string{"o/x"}})
-			next := mustEpic(t, a, "next", EpicAddOpts{Repos: []string{"o/r"}})
+			from := mustEpic(t, a, "from", EpicAddOpts{})
+			other := mustEpic(t, a, "other", EpicAddOpts{})
+			next := mustEpic(t, a, "next", EpicAddOpts{})
 			mustActivate(t, a, from)
 			mustEpicDone(t, a, next)
 
@@ -256,7 +255,7 @@ func TestEpicAddLane(t *testing.T) {
 			}
 			for _, lane := range l.Order {
 				before := epicBoardBytes(t, a)
-				e, err := a.EpicAdd("in "+lane, EpicAddOpts{Lane: lane, Repos: []string{"o/r"}})
+				e, err := a.EpicAdd("in "+lane, EpicAddOpts{Lane: lane})
 				if lane != l.Active && !l.IsClosed(lane) {
 					if err != nil || e.Lane != lane || e.Closed != nil || e.Activated != nil {
 						t.Errorf("--lane %s = %+v (%v), want it there with no stamp", lane, e, err)
@@ -287,7 +286,7 @@ func TestANoteWithLineBreaksStaysOnOneLine(t *testing.T) {
 	const forged = "確認　済み\n2099-01-01 00:00 someday → active — forged\r\n\rtab\there"
 	const folded = "確認　済み 2099-01-01 00:00 someday → active — forged tab\there"
 	a := newApp()
-	id := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	id := mustEpic(t, a, "epic", EpicAddOpts{})
 	from := "someday"
 	for _, lane := range []string{"active", "standing", "active", "achieved"} {
 		if _, err := epicMoveOne(a, id, lane, forged); err != nil {

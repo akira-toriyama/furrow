@@ -132,7 +132,7 @@ func TestBriefCarriesTheEpicHeaderAndLintRideAlong(t *testing.T) {
 		t.Fatalf("the fixture's dep-blocked ready task must ride along as ready-blocked, got %+v", b.Lint)
 	}
 
-	e, err := a.EpicAdd("the focus", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("the focus", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

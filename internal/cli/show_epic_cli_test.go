@@ -18,7 +18,7 @@ import (
 // to know which command to reach for.
 func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "--goal", "curry is served", "-r", "o/r")
+	epic := addEpic(t, "an epic", "--goal", "curry is served")
 	task := addTask(t, "a member", "-e", epic)
 
 	viaShow, code := run(t, "show", epic)
@@ -100,8 +100,8 @@ func TestCLIShowEpicMatchesEpicShow(t *testing.T) {
 // them.
 func TestCLIShowSurfacesCorruptEpicShard(t *testing.T) {
 	initStore(t)
-	healthy := addEpic(t, "healthy epic", "-r", "o/r")
-	sick := addEpic(t, "sick epic", "-r", "o/r")
+	healthy := addEpic(t, "healthy epic")
+	sick := addEpic(t, "sick epic")
 	shard := filepath.Join(os.Getenv("FURROW_DIR"), "epics", sick+".json")
 	if err := os.WriteFile(shard, []byte("<<<<<<< HEAD\n{}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestCLICorruptShardNamesItsFile(t *testing.T) {
 // epic has none — and asking for it reads the epic as it is, without the key.
 func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	plain := mustRun(t, "--json", "show", epic)
 	if out := mustRun(t, "--json", "show", epic, "--backlinks"); out != plain || strings.Contains(out, "mentioned_by") {
@@ -188,7 +188,7 @@ func TestCLIShowEpicIgnoresBacklinks(t *testing.T) {
 
 func TestCLIShowEpicMisses(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	// An epic-shaped miss says EPIC — "task not found" would send the reader to
 	// the wrong store — and it is `epic show`'s own answer, field for field:
@@ -207,7 +207,7 @@ func TestCLIShowEpicMisses(t *testing.T) {
 
 	// A title two epics match is the resolver's epic-ambiguous, candidates
 	// included, on both entrances.
-	other := addEpic(t, "an epic too", "-r", "o/r")
+	other := addEpic(t, "an epic too")
 	fe, _ = runErr(t, "show", "an epic")
 	peer, _ = runErr(t, "epic", "show", "an epic")
 	if fe == nil || fe.Kind != core.KindEpicAmbiguous || !reflect.DeepEqual(fe, peer) {
@@ -235,7 +235,7 @@ func TestCLIShowEpicMisses(t *testing.T) {
 // task path returns, created on demand.
 func TestCLIEditEpicBodyPath(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 
 	out, code := run(t, "edit", epic)
 	if code != 0 {

@@ -39,6 +39,13 @@ import (
 //     at the top of `next` and `brief`. `upgrade` drops the key and reports how
 //     many epics held true. A binary that preserved the key would go on handing
 //     out an epic's tasks past the active one.
+//   - an epic's `active` and `standing` are its `lane`, one of the board's
+//     [epic.lanes]. A binary that preserved the two booleans would read every
+//     epic as inactive, and hand out no epic's tasks.
+//   - an epic's `repos` is gone: its repos are computed from its tasks
+//     (EpicRepos). `upgrade` drops the key and lists what no task says. A
+//     binary that preserved it would go on judging an epic by a list its tasks
+//     have left behind.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.

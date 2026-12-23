@@ -322,7 +322,7 @@ func TestMergeShardActivatedIsTheLaterActivation(t *testing.T) {
 	t0 := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
 	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
 	epic := func(mut func(*Epic)) []byte {
-		e := &Epic{ID: "e-act", Title: "epic", Repos: []string{"me/r"}, Created: t0, Updated: t0}
+		e := &Epic{ID: "e-act", Title: "epic", Created: t0, Updated: t0}
 		if mut != nil {
 			mut(e)
 		}
@@ -370,7 +370,7 @@ func TestMergeShardEpicLane(t *testing.T) {
 	t1, t2 := t0.Add(time.Minute), t0.Add(2*time.Minute)
 	epic := func(lane string, muts ...func(*Epic)) []byte {
 		t.Helper()
-		e := &Epic{ID: "e-lane", Title: "epic", Repos: []string{"me/r"}, Created: t0, Updated: t0}
+		e := &Epic{ID: "e-lane", Title: "epic", Created: t0, Updated: t0}
 		e.EnterLane(l, lane, t0)
 		for _, mut := range muts {
 			mut(e)

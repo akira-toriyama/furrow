@@ -61,6 +61,32 @@ func (x *extras) dropFlag(key string) (set, found bool) {
 	return set, found
 }
 
+// dropStrings is dropFlag for a list of strings: it removes the parked key
+// and returns what it held. A value that is no such list stays parked and is
+// not found: no older furrow could read a shard that held it, so what it was
+// meant to say is unknown, and lint names it as an unknown key instead.
+func (x *extras) dropStrings(key string) (vals []string, found bool) {
+	for k, raw := range *x {
+		if !strings.EqualFold(k, key) {
+			continue
+		}
+		var list []string
+		if err := json.Unmarshal(raw, &list); err != nil {
+			continue
+		}
+		found = true
+		vals = append(vals, list...)
+		delete(*x, k)
+	}
+	if !found {
+		return nil, false
+	}
+	if len(*x) == 0 {
+		*x = nil
+	}
+	return sortDedup(vals), true
+}
+
 // knownNames returns the json key names a struct type declares, so unmarshalling
 // can tell "a field I know" from "a field from the future". Derived by reflection
 // rather than hand-listed: a hand-list would drift the moment someone adds a

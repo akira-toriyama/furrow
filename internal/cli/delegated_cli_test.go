@@ -61,8 +61,8 @@ func readBriefDelegated(t *testing.T) (briefDelegated, string) {
 func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	homeBox := addEpic(t, "home plan", "--repo", "o/home")
-	workerBox := addEpic(t, "worker plan", "--repo", "o/worker")
+	homeBox := addEpic(t, "home plan")
+	workerBox := addEpic(t, "worker plan")
 	mustRun(t, "epic", "move", homeBox, "active")
 	mustRun(t, "epic", "move", workerBox, "active")
 	late := dayOffset(t, -2)
@@ -173,7 +173,7 @@ func TestCLIADelegatedTaskIsReadInItsAssigneeRepo(t *testing.T) {
 // alone, and the stderr note says that is what they are.
 func TestCLINextWithNoFocusStillHandsOutAnAssignedTask(t *testing.T) {
 	initStore(t)
-	homeBox := addEpic(t, "home plan", "--repo", "o/home")
+	homeBox := addEpic(t, "home plan")
 	mustRun(t, "epic", "move", homeBox, "active")
 	handed := addTask(t, "handed", "--lane", "ready", "-r", "o/home", "-e", homeBox)
 	mustRun(t, "set", handed, "--assignee-repo", "o/worker")

@@ -17,7 +17,7 @@ func claimedBoard(t *testing.T) (box, held string, at time.Time) {
 	at = time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	testClock = instantClock{at}
 	t.Cleanup(func() { testClock = nil })
-	mustRun(t, "epic", "add", "epic", "-r", "acme/app")
+	mustRun(t, "epic", "add", "epic")
 	var epics []struct {
 		ID string `json:"id"`
 	}
@@ -173,7 +173,7 @@ func TestCLIBriefTagsAClaimedDelegatedRow(t *testing.T) {
 	initStore(t)
 	testClock = instantClock{time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)}
 	t.Cleanup(func() { testClock = nil })
-	homeBox := addEpic(t, "home plan", "--repo", "o/home")
+	homeBox := addEpic(t, "home plan")
 	mustRun(t, "epic", "move", homeBox, "active")
 	handed := addTask(t, "handed", "--lane", "ready", "-r", "o/home", "-e", homeBox)
 	mustRun(t, "set", handed, "--assignee-repo", "o/worker")

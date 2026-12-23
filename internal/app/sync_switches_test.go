@@ -26,7 +26,7 @@ func TestActivationIsRecordedInUTC(t *testing.T) {
 	cfg := config.Default()
 	now := time.Date(2026, 6, 25, 19, 0, 0, 0, jst)
 	a := NewWithStore(newStore(cfg), cfg, zonedClock{t: now})
-	e, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"me/r1"}})
+	e, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

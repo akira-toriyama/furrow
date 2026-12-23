@@ -153,9 +153,10 @@ type addBatch struct {
 	// uniqueIDExcluding), which a dep may name before the task exists.
 	preminted map[string]bool
 	dues      []*time.Time // per spec, the bound --due (nil = none)
-	// inheritedEpic is the scope's single active epic, computed once for the
-	// batch on the first spec that needs it (nil = not yet computed).
-	inheritedEpic *string
+	// inherited is the scope's single active epic, computed once for the
+	// batch on the first spec that needs it (nil = not yet computed). Whether
+	// a spec is filed there is asked per spec, of its own repos.
+	inherited *inheritedEpic
 	// epics is the epic set read once for the batch, on the first --anchor
 	// (nil = not yet read).
 	epics []core.Epic
@@ -259,11 +260,11 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	case !s.NoEpic:
 		// Mirror single Add's active-epic inheritance (computed once — the
 		// scope's single active epic is the same for the whole batch).
-		if b.inheritedEpic == nil {
+		if b.inherited == nil {
 			inherited := a.inheritableEpic(b.idx)
-			b.inheritedEpic = &inherited
+			b.inherited = &inherited
 		}
-		s.Epic = *b.inheritedEpic
+		s.Epic = b.inherited.of(s.Repos)
 	}
 	// Mirror single Add's due binding, for the same reason the epic ref is
 	// resolved here: the bulk path must not be the one door a raw spelling —

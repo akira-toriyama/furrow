@@ -474,7 +474,7 @@ func TestCLIExemptLanesAreNeverRenderedOverdue(t *testing.T) {
 func TestCLITreeShowsDue(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	epic, code := run(t, "--json", "epic", "add", "ops", "-r", "o/r")
+	epic, code := run(t, "--json", "epic", "add", "ops")
 	if code != 0 {
 		t.Fatalf("epic add exit = %d:\n%s", code, epic)
 	}

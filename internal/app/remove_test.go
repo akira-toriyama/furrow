@@ -160,8 +160,8 @@ func TestRemoveTasksChainAndAllOrNothing(t *testing.T) {
 // and deletes shard + body.
 func TestRemoveEpicRefusesThenForceSevers(t *testing.T) {
 	a := newApp()
-	box, _ := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"o/r"}})
-	later, _ := a.EpicAdd("later", EpicAddOpts{Repos: []string{"o/r"}})
+	box, _ := a.EpicAdd("epic", EpicAddOpts{})
+	later, _ := a.EpicAdd("later", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(later.ID, []string{box.ID}); err != nil {
 		t.Fatal(err)
 	}

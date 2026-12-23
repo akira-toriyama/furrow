@@ -24,7 +24,6 @@ func epicNamed(id, title string) *core.Epic {
 		Title:   title,
 		Goal:    "done when the pamphlet is printed",
 		Labels:  []string{"travel"},
-		Repos:   []string{"akira-toriyama/furrow"},
 		Meta:    map[string]string{"place": "Hokkaido"},
 		Created: now,
 		Updated: now,

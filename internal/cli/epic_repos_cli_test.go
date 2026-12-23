@@ -50,13 +50,12 @@ func epicReposIn(t *testing.T, out, id string) (repos, memberRepos []string, ok 
 // Every read that prints an epic in --json carries its two repo sets under
 // the same two keys: `repos`, the repos it is using, and `member_repos`, every
 // repo it belongs to. The epic here is finished with me/r1 and works on in
-// me/r2, and the list `epic add -r` keeps on it names me/stored, which is
-// neither.
+// me/r2.
 func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
 	initStore(t)
 	closed := addEpic(t, "a closed dep")
 	mustRun(t, "epic", "done", closed)
-	e := addEpic(t, "otter plan", "-r", "me/stored")
+	e := addEpic(t, "otter plan")
 	mustRun(t, "epic", "set", e, "--add-dep", closed)
 	mustRun(t, "done", addTask(t, "finished", "-e", e, "-r", "me/r1", "--lane", "ready"))
 	addTask(t, "open", "-e", e, "-r", "me/r2", "--lane", "ready")
@@ -84,7 +83,7 @@ func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
 	check("brief", "--all-repos")
 
 	// -r asks where an epic BELONGS: the repo it is finished with still lists it.
-	for repo, want := range map[string]bool{"me/r1": true, "me/r2": true, "me/stored": false} {
+	for repo, want := range map[string]bool{"me/r1": true, "me/r2": true, "me/r3": false} {
 		out, _ := run(t, "epic", "ls", "-r", repo)
 		if got := strings.Contains(out, e); got != want {
 			t.Errorf("epic ls -r %s lists %s: %v, want %v:\n%s", repo, e, got, want, out)

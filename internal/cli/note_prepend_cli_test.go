@@ -59,7 +59,7 @@ func TestCLINotePrependWritesFirstAndReportsEffect(t *testing.T) {
 // Membership routes --prepend to the epic exactly as it routes a plain note.
 func TestCLINotePrependOnEpic(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	mustRun(t, "note", box, "older")
 	out, code := run(t, "--json", "note", box, "--prepend", "newest")
 	if code != 0 {

@@ -25,13 +25,8 @@ func newLintCmd() *cobra.Command {
 			"1:1 mapping, dep references and dependency cycles — dep-cycle\n" +
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
 			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
-			"missing epic (epic-missing, error),\n" +
-			"or under a closed one (epic-closed, warn: the epic closed with work left\n" +
-			"under it), or under one that shares no repo with it (epic-other-repo, warn:\n" +
-			"the task's repos and assignee repo against the epic's repos — the task is in\n" +
-			"another repo's epic, or the epic names repos its work does not touch; an\n" +
-			"epic's several such tasks are ONE finding, on the epic, naming them all; `add`\n" +
-			"and `set` say the same in a note when they file a task that way), and\n" +
+			"missing epic (epic-missing, error) or under a closed one (epic-closed,\n" +
+			"warn: the epic closed with work left under it), and\n" +
 			"cycles in the epic dep graph (epic-dep-cycle, error), an epic in a lane\n" +
 			"[epic.lanes] does not name (epic-unknown-lane, warn: it reads as open, in\n" +
 			"no role) or in an open lane with a closed timestamp (epic-open-closed,\n" +

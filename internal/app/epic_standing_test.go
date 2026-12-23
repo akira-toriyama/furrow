@@ -15,7 +15,7 @@ func setStanding(t *testing.T, a *App, id string) {
 // own story, start to end.)
 func TestStandingSilencesFinishNags(t *testing.T) {
 	a := newApp()
-	inbox := mustEpic(t, a, "standing inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	inbox := mustEpic(t, a, "standing inbox", EpicAddOpts{})
 	setStanding(t, a, inbox)
 
 	// A drained inbox: its one member is done — open 0 is HEALTHY here.
@@ -32,7 +32,7 @@ func TestStandingSilencesFinishNags(t *testing.T) {
 	}
 
 	// dep-done: a standing epic waiting on a closed epic is NOT nudged to open.
-	dep := mustEpic(t, a, "gone epic", EpicAddOpts{Repos: []string{"o/r2"}})
+	dep := mustEpic(t, a, "gone epic", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(inbox, []string{dep}); err != nil {
 		t.Fatal(err)
 	}

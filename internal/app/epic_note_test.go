@@ -17,7 +17,7 @@ import (
 // entity's id instead of an `epic note` verb.
 func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 // `epic move --note` appends through the same helper.
 func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 // an unknown epic is exit 2 with candidates where an unknown task id is exit 1.
 func TestEpicNoteResolutionAndValidation(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
-	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestRefTargetsEpicRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
+	e, err := a.EpicAdd("an epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func plantTask(t *testing.T, a *App, id string) {
 func plantEpic(t *testing.T, a *App, id string) {
 	t.Helper()
 	now := a.Clock.Now()
-	e := core.Epic{ID: id, Title: "planted " + id, Repos: []string{"o/r"},
+	e := core.Epic{ID: id, Title: "planted " + id,
 		Created: now, Updated: now}
 	if err := a.Store.SaveEpic(&e); err != nil {
 		t.Fatal(err)

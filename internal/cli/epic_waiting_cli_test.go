@@ -12,7 +12,7 @@ import (
 // the epic, active as it is.
 func TestCLIEpicWaitingUntil(t *testing.T) {
 	initStore(t)
-	run(t, "epic", "add", "feather sku", "-r", "o/r")
+	run(t, "epic", "add", "feather sku")
 	done := addTask(t, "ship it", "--lane", "ready", "-r", "o/r", "-e", "feather")
 	run(t, "done", done)
 	watch := addTask(t, "confirm zero incidents", "--lane", "waiting", "-r", "o/r", "-e", "feather", "--due", "2126-10-01")
@@ -76,7 +76,7 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 // detail, instead of "all N members done".
 func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "leftovers", "-r", "o/r")
+	box := addEpic(t, "leftovers")
 	mustRun(t, "done", addTask(t, "shipped", "--lane", "ready", "-r", "o/r", "-e", box))
 	addTask(t, "shelved", "--lane", "icebox", "-r", "o/r", "-e", box)
 

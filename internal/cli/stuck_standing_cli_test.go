@@ -13,10 +13,10 @@ import (
 // one nowhere.
 func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
-	plain := addEpic(t, "plain epic", "-r", "o/r")
+	plain := addEpic(t, "plain epic")
 	addTask(t, "parked member", "--lane", "backlog", "-e", plain, "-r", "o/r")
 	mustRun(t, "epic", "move", plain, "active")
-	standing := addEpic(t, "standing epic", "-r", "o/s")
+	standing := addEpic(t, "standing epic")
 	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing, "-r", "o/s")
 	mustRun(t, "epic", "move", standing, "standing")
 
@@ -143,7 +143,7 @@ func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
 	for _, standing := range []bool{false, true} {
 		initStore(t)
 		mustRun(t, "config", "set", "default_repo", "o/r")
-		box := addEpic(t, "the focus", "-r", "o/r")
+		box := addEpic(t, "the focus")
 		parked := addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
 		dep := addTask(t, "outside the focus", "--lane", "backlog", "-r", "o/r")
 		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s")

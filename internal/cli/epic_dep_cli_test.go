@@ -53,8 +53,8 @@ func epicWork(t *testing.T, epic string) string {
 // `blocks`, the ids of the epics waiting on this one.
 func TestEpicSetDepsAndShowBothWays(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/r")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 
 	out := mustRun(t, "--json", "epic", "set", furniture, "--add-dep", moving)
 	var env struct {
@@ -141,8 +141,8 @@ type epicEdges struct {
 // coherent write.
 func TestEpicSetDepRefusals(t *testing.T) {
 	initStore(t)
-	a := addEpic(t, "epic a", "-r", "o/r")
-	b := addEpic(t, "epic b", "-r", "o/r")
+	a := addEpic(t, "epic a")
+	b := addEpic(t, "epic b")
 	mustRun(t, "epic", "set", b, "--add-dep", a)
 
 	for name, args := range map[string][]string{
@@ -159,8 +159,8 @@ func TestEpicSetDepRefusals(t *testing.T) {
 	}
 	// The successor this very write declares counts: with no edge between
 	// the two yet, only that declaration stands in the way.
-	c := addEpic(t, "epic c", "-r", "o/r")
-	d := addEpic(t, "epic d", "-r", "o/r")
+	c := addEpic(t, "epic c")
+	d := addEpic(t, "epic d")
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", d, "--add-dep", d); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "successor") {
 		t.Errorf("--successor X --add-dep X in one write want exit 2 about the successor, got %+v", fe)
 	}
@@ -170,7 +170,7 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// And it counts through the chain it starts: the epic that opens after
 	// the declared successor is just as far down the line.
-	far := addEpic(t, "epic far", "-r", "o/r")
+	far := addEpic(t, "epic far")
 	mustRun(t, "epic", "set", d, "--successor", far)
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", d, "--add-dep", far); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "successor") {
 		t.Errorf("--successor X --add-dep <the epic after X> in one write want exit 2 about the successor, got %+v", fe)
@@ -179,7 +179,7 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// A dep that itself waits on the successor is the same contradiction one
 	// step removed (lint's epic-successor-dep), in one write or two.
-	e := addEpic(t, "epic e", "-r", "o/r")
+	e := addEpic(t, "epic e")
 	mustRun(t, "epic", "set", e, "--add-dep", d) // e waits on d
 	for name, args := range map[string][]string{
 		"one write":  {"epic", "set", c, "--successor", d, "--add-dep", e},
@@ -207,8 +207,8 @@ func TestEpicSetDepRefusals(t *testing.T) {
 
 	// --splice hands this epic's successor to the epic going into the chain;
 	// a dep added in the same write is judged against the chain it leaves.
-	s := addEpic(t, "epic s", "-r", "o/r")
-	n := addEpic(t, "epic n", "-r", "o/r")
+	s := addEpic(t, "epic s")
+	n := addEpic(t, "epic n")
 	mustRun(t, "epic", "set", c, "--successor", s)
 	if fe, _ := runErr(t, "epic", "set", c, "--successor", n, "--splice", "--add-dep", s); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("--splice with --add-dep on the handed-over epic want exit 2, got %+v", fe)
@@ -234,8 +234,8 @@ func TestEpicSetDepRefusals(t *testing.T) {
 // stderr, and carries open_deps in the envelope.
 func TestEpicActivateOpenDepsWarning(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/f")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 	if _, code := run(t, "epic", "set", furniture, "--add-dep", moving); code != 0 {
 		t.Fatal("dep")
 	}
@@ -274,8 +274,8 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 // line; lint reports the active×open-dep state as epic-dep-open.
 func TestEpicDepSurfacesInLsShowAndLint(t *testing.T) {
 	initStore(t)
-	moving := addEpic(t, "moving", "-r", "o/r")
-	furniture := addEpic(t, "buy furniture", "-r", "o/f")
+	moving := addEpic(t, "moving")
+	furniture := addEpic(t, "buy furniture")
 	if _, code := run(t, "epic", "set", furniture, "--add-dep", moving); code != 0 {
 		t.Fatal("dep")
 	}

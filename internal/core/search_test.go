@@ -195,7 +195,6 @@ func TestFindEpicText(t *testing.T) {
 		Goal:   "the fox and the hound are both out",
 		Meta:   map[string]string{"zeta": "hound fox", "alpha": "fox den"},
 		Labels: []string{"cub"},
-		Repos:  []string{"me/burrow"},
 	}
 	body := func() (string, error) { return "# ship the fox\n\nthe hound sleeps; a cub waits\n", nil }
 	regex := func(p string) Needle {
@@ -479,7 +478,6 @@ func TestFindAllEpicText(t *testing.T) {
 		Goal:   "every fox is home",
 		Meta:   map[string]string{"zeta": "fox den", "alpha": "fox run", "mid": "hound"},
 		Labels: []string{"fox"},
-		Repos:  []string{"me/fox"},
 	}
 	body := func() (string, error) { return "# the fox epic\n## Log\na fox came\n", nil }
 	got, err := FindAllEpicText(e, SubstringNeedle("fox"), body, 60)

@@ -251,7 +251,7 @@ func errMsg(t *testing.T, args ...string) string {
 // The lane an epic is created in, through the flag.
 func TestEpicAddLaneFlag(t *testing.T) {
 	initStore(t)
-	id := strings.Fields(mustRun(t, "epic", "add", "inbox", "-r", "me/r1", "--lane", "standing"))[0]
+	id := strings.Fields(mustRun(t, "epic", "add", "inbox", "--lane", "standing"))[0]
 	if got := readEpicState(t, id); got.Lane != "standing" {
 		t.Errorf("--lane standing put the epic in %q", got.Lane)
 	}
@@ -299,6 +299,30 @@ func TestRemovedEpicVerbsNameTheMove(t *testing.T) {
 	}
 	if out := mustRun(t, "epic", "--help"); strings.Contains(out, "\n  reopen ") || strings.Contains(out, "\n  activate ") {
 		t.Errorf("epic --help still lists a removed verb:\n%s", out)
+	}
+}
+
+// The flags that kept a repo list on an epic are gone, and each names the write
+// that gives an epic a repo. `epic add` still reads a title starting with `-`
+// as its own mistake.
+func TestTheRepoFlagsOfAnEpicNameItsTasks(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "epic")
+	before := boardFiles(t)
+	for _, args := range [][]string{
+		{"epic", "add", "new", "-r", "o/r"}, {"epic", "add", "-r", "o/r", "new"}, {"epic", "add", "new", "--repo=o/r"},
+		{"epic", "set", epic, "--add-repo", "o/r"}, {"epic", "set", epic, "--rm-repo", "o/r"},
+	} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "`furrow add \"<title>\" -e <epic> -r <repo>`") {
+			t.Errorf("%v = %+v, want exit 2 naming the task that gives the epic a repo", args, fe)
+		}
+	}
+	if fe, _ := runErr(t, "epic", "add", "-rough idea"); fe == nil || !strings.Contains(fe.Msg, "needs a `--` separator") {
+		t.Errorf("epic add '-rough idea' = %+v, want the `--` separator named", fe)
+	}
+	if !sameFiles(before, boardFiles(t)) {
+		t.Error("a removed flag wrote the board")
 	}
 }
 

@@ -490,6 +490,17 @@ func newRetiredEpicCmd(name string, lane func(core.EpicLanes) string) *cobra.Com
 	}
 }
 
+// retiredEpicRepoErr is the answer of `epic add` and `epic set` to the flags
+// that kept a repo list on the epic (v12 removed them), nil for any other flag
+// error.
+func retiredEpicRepoErr(err error) error {
+	switch err.Error() {
+	case "unknown flag: --repo", "unknown shorthand flag: 'r' in -r", "unknown flag: --add-repo", "unknown flag: --rm-repo":
+		return core.Validationf("", "%s — it was removed: an epic's repos are the repos of its tasks (`furrow add \"<title>\" -e <epic> -r <repo>` files one; `furrow set <task> --add-repo <repo>`, or --rm-repo, edits one)", err)
+	}
+	return nil
+}
+
 // retiredStandingErr is `epic set`'s answer to --standing, the flag a move to
 // the standing lane replaced (v12). Any other flag error passes through.
 func retiredStandingErr(_ *cobra.Command, err error) error {

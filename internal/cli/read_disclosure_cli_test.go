@@ -167,6 +167,47 @@ func TestCapDisclosure_EpicLs(t *testing.T) {
 	}
 }
 
+// An epic none of whose tasks names a repo is in no repo's list, so a
+// repo-scoped `epic ls` counts it in a note of its own, apart from the epics of
+// other repos, and only among what the read's other filters leave. `epic add`
+// says so of the epic it made where a bare `epic ls` would leave it out.
+func TestEpicLsCountsTheEpicsWithNoRepoItHides(t *testing.T) {
+	_, _ = pointerRepoLayout(t)
+	const noRepo = "epic(s) with no repo hidden"
+	so, se := mustSplit(t, "epic", "add", "no task yet", "-l", "plan")
+	id := strings.Fields(so)[0]
+	if !strings.Contains(se, "no list narrowed to a repo shows "+id+" until it has a task") || !strings.Contains(se, "-e "+id) {
+		t.Errorf("epic add in a scoped checkout: stderr %q, want the note on %s", se, id)
+	}
+	addTask(t, "a thought", "-e", addEpic(t, "drafts alone"), "--draft")
+	addEpicIn(t, "demo epic", "me/demo")
+
+	for _, args := range [][]string{{"epic", "ls"}, {"epic", "ls", "-r", "me/demo"}} {
+		so, se := mustSplit(t, args...)
+		if strings.Contains(so, id) || !strings.Contains(se, "note: 2 "+noRepo) || strings.Contains(se, "outside") {
+			t.Errorf("%v = %q, stderr %q; want the two epics with no repo hidden and counted, and none of another repo", args, so, se)
+		}
+	}
+	// An epic belongs to the repos of its finished tasks too.
+	other := addEpic(t, "other epic")
+	mustRun(t, "done", addTask(t, "finished", "-e", other, "-r", "me/other"))
+	if _, se := mustSplit(t, "epic", "ls"); !strings.Contains(se, "note: 1 epic(s) outside me/demo hidden") || !strings.Contains(se, "note: 2 "+noRepo) {
+		t.Errorf("each kind is counted once: %q", se)
+	}
+	if _, se := mustSplit(t, "epic", "ls", "-l", "plan"); !strings.Contains(se, "note: 1 "+noRepo) || strings.Contains(se, "outside") {
+		t.Errorf("-l plan leaves one epic, with no repo: %q", se)
+	}
+	if so, se := mustSplit(t, "epic", "ls", "--all-repos"); !strings.Contains(so, id) || !strings.Contains(so, other) || strings.Contains(se, "hidden") {
+		t.Errorf("--all-repos hides nothing: %q, stderr %q", so, se)
+	}
+
+	// On a board with no scope a bare `epic ls` lists it, so add says nothing.
+	initStore(t)
+	if _, se := mustSplit(t, "epic", "add", "no task yet"); strings.Contains(se, "note:") {
+		t.Errorf("epic add with no scope notes %q", se)
+	}
+}
+
 // epic ls obeys the board scope like every task read (it was the one read
 // whose population ignored it — same cwd, and brief's epic header disagreed),
 // discloses what the scope hid, and --all-repos escapes to the whole board.

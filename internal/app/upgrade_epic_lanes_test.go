@@ -182,7 +182,7 @@ closed = ["won", "lost", "void"]
 				if err := json.Unmarshal(after[rel], &is); err != nil {
 					t.Fatal(err)
 				}
-				for _, k := range []string{"active", "standing", "pinned"} {
+				for _, k := range []string{"active", "standing", "pinned", "repos"} {
 					delete(was, k)
 				}
 				was["lane"] = board.roles[e.role]

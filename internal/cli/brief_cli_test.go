@@ -145,7 +145,7 @@ func TestCLIBriefEmptyCollectionsAreNeverNull(t *testing.T) {
 func TestCLIBriefEpicHeader(t *testing.T) {
 	initStore(t)
 	addTask(t, "ready a", "--lane", "ready", "-r", "o/r")
-	run(t, "epic", "add", "the focus", "-r", "o/r")
+	run(t, "epic", "add", "the focus")
 
 	out, code := run(t, "brief")
 	if code != 0 {
@@ -212,7 +212,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 // activated lines) is the follow-up read a session actually wants.
 func TestCLIEpicShowCarriesTheBody(t *testing.T) {
 	initStore(t)
-	run(t, "epic", "add", "the focus", "-r", "o/r", "--body", "# the focus\n\nthe plan lives here\n")
+	run(t, "epic", "add", "the focus", "--body", "# the focus\n\nthe plan lives here\n")
 
 	out, code := run(t, "--json", "epic", "show", "focus")
 	if code != 0 {
@@ -282,7 +282,7 @@ func TestCLIBriefStaleCountAddsUpToRevisit(t *testing.T) {
 		ID   string `json:"id"`
 		Lane string `json:"lane"`
 	}
-	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn", "--repo", "o/r")), &box); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "add", "waits its turn")), &box); err != nil {
 		t.Fatal(err)
 	}
 	if box.Lane != "someday" {
