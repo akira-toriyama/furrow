@@ -27,9 +27,15 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// ErrNonFastForward marks a push rejected because the remote moved ahead:
-// `furrow sync` pulls and pushes again.
-var ErrNonFastForward = errors.New("push rejected: non-fast-forward")
+// ErrNonFastForward marks a push rejected because the remote moved ahead, or
+// for a reason furrow does not know (classifyPush): `furrow sync` pulls and
+// pushes again.
+var ErrNonFastForward = errors.New("push rejected")
+
+// ErrRemoteRefused marks a push the remote refused by a rule of its own, such as
+// a server hook or branch protection. Pushing the same again gets the same
+// answer. The *core.Error in its chain holds the remote's words.
+var ErrRemoteRefused = errors.New("push refused by a rule of the remote")
 
 // ErrTransientRace marks a git step that lost a concurrent writer's lock or
 // ref race in a shared checkout — a fetch or rebase clobbered by a co-writer's
@@ -802,6 +808,7 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 // as ErrNonFastForward (wrapped) so the caller can pull and push again;
 // everything else is an internal error whose one-line message carries
 // git's first error-ish stderr line and whose Details carry the FULL stderr.
+// One such error is wrapped in ErrRemoteRefused too, and quotes the remote.
 // The details half exists for the pre-push hook: on a board whose only gate is
 // client-side, the hook's block reason (which lint code fired, the
 // `--no-verify` escape) matches none of errorLine's error:/fatal:/! prefixes,
@@ -813,12 +820,20 @@ func (r *Repo) Push(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	if isNonFastForward(stderr) {
-		return fmt.Errorf("%w: %s", ErrNonFastForward, firstLine(stderr))
+	verdict, status := classifyPush(stderr)
+	if verdict == pushRaced {
+		return fmt.Errorf("%w: %s", ErrNonFastForward, status)
 	}
 	e := gitFailed("git push: %s", errorLine(stderr))
 	if s := strings.TrimSpace(stderr); s != "" {
 		e.Details = map[string]any{"stderr": s}
+	}
+	if verdict == pushRefused {
+		e.Msg = "git push: " + status
+		if words := remoteWords(stderr); words != "" {
+			e.Msg += "; the remote said: " + words
+		}
+		return fmt.Errorf("%w: %w", ErrRemoteRefused, e)
 	}
 	return e
 }
@@ -875,21 +890,77 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 	})
 }
 
-// isNonFastForward classifies a push rejection from git's stderr. git phrases
-// it a few ways depending on version and cause ("non-fast-forward",
-// "fetch first", "[rejected]"), and a server that refuses a compare-and-swap
-// push — the TRUE race, two clients pushing on the same old tip — says
-// `! [remote rejected] main -> main (incorrect old value provided)`, which
-// carries neither "[rejected]" nor "non-fast-forward" and so surfaced as a
-// terminal git-failed that CI never retried (t-3t68). Any of them means
-// "remote moved — pull and retry", which is all sync needs to know.
-func isNonFastForward(stderr string) bool {
-	s := strings.ToLower(stderr)
-	return strings.Contains(s, "non-fast-forward") ||
-		strings.Contains(s, "fetch first") ||
-		strings.Contains(s, "[rejected]") ||
-		strings.Contains(s, "[remote rejected]") ||
-		strings.Contains(s, "incorrect old value")
+// pushVerdict is what classifyPush makes of a failed push.
+type pushVerdict int
+
+const (
+	pushFailed  pushVerdict = iota // no ref was rejected: it did not get that far (a pre-push hook, the network)
+	pushRaced                      // the remote moved, or refused for a reason furrow does not know
+	pushRefused                    // the remote refused by a rule of its own (isRemoteRule)
+)
+
+// classifyPush reads a failed push off git's status lines, such as
+// "! [rejected] main -> main (fetch first)", and returns the line that decided.
+// Every other line may be a hook's, here or on the remote, and says what the
+// hook's author likes.
+//
+// "[rejected]" is git's own comparison with the remote's tip: it moved.
+// "[remote rejected]" is the server's answer, and covers both the race lost
+// inside the server (two clients on one old tip) and the server's rules. The
+// race has too many wordings to list: git 2.54 says "incorrect old value
+// provided" when the tip moved and "reference already exists" when another push
+// holds the ref's lock, older ones "failed to update ref", and GitHub "cannot
+// lock ref …". So the rules are what is listed, and any other reason is a race,
+// which app.Sync gives up soon when nobody else is in it.
+func classifyPush(stderr string) (verdict pushVerdict, status string) {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		byRemote := strings.HasPrefix(line, "! [remote rejected]")
+		if !byRemote && !strings.HasPrefix(line, "! [rejected]") {
+			continue
+		}
+		// The reason ends the line in parentheses; a ref name has no space in it.
+		_, reason, _ := strings.Cut(line, " (")
+		if !byRemote || !isRemoteRule(strings.TrimSuffix(reason, ")")) {
+			return pushRaced, line
+		}
+		if verdict == pushFailed {
+			verdict, status = pushRefused, line
+		}
+	}
+	return verdict, status
+}
+
+// isRemoteRule reports whether a "[remote rejected]" reason is a rule of the
+// server's. The first two and the hooks are git's words (receive-pack.c); the
+// rest is GitHub's: "protected branch hook declined", "push declined due to
+// repository rule violations" (or to email privacy), "refusing to allow an OAuth
+// App to create or update workflow …".
+func isRemoteRule(reason string) bool {
+	return reason == "branch is currently checked out" ||
+		reason == "deny updating a hidden ref" ||
+		strings.HasSuffix(reason, "hook declined") ||
+		strings.HasPrefix(reason, "push declined") ||
+		strings.HasPrefix(reason, "refusing to allow")
+}
+
+// remoteWords is what the server printed during a push (git marks each line
+// "remote:"), as one line for an error message. It leaves out the unpacking
+// progress and cuts a long answer short, as the details hold all of it.
+func remoteWords(stderr string) string {
+	const most = 3
+	var said []string
+	for _, line := range strings.FieldsFunc(stderr, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		words, ok := strings.CutPrefix(line, "remote:")
+		words = strings.TrimSpace(words)
+		if ok && words != "" && !strings.HasPrefix(words, "Resolving deltas:") {
+			said = append(said, words)
+		}
+	}
+	if more := len(said) - most; more > 0 {
+		said = append(said[:most], fmt.Sprintf("… (%d more in details.stderr)", more))
+	}
+	return strings.Join(said, "; ")
 }
 
 // absGitPath resolves `git rev-parse --git-path` output (relative to the
@@ -953,7 +1024,8 @@ func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (s
 // the one such reader furrow had (t-3t68). None is left — sync's switches are
 // read from the shards the pushed commits moved, by --name-status and `show`,
 // which neither setting touches — and the pins stay so that the next one
-// starts from known output. One place, so no reader of git output carries its
+// starts from known output. A push's status lines have colour settings of their
+// own, which outrank color.ui. One place, so no reader of git output carries its
 // own copy — three did, and two readers had none.
 func gitConfig() []string {
 	return []string{
@@ -961,6 +1033,9 @@ func gitConfig() []string {
 		"-c", "diff.noprefix=false",
 		"-c", "diff.mnemonicPrefix=false",
 		"-c", "color.ui=false",
+		"-c", "color.push=false",
+		"-c", "color.transport=false",
+		"-c", "color.remote=false",
 	}
 }
 

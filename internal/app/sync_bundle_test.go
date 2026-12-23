@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -396,11 +395,10 @@ func TestSyncBodyRefusesAnIDThatNamesNoTaskOrEpic(t *testing.T) {
 }
 
 // A task or epic id is accepted whatever its body's git state. A sync that
-// committed the bodies and then lost the push (retryable) is recovered by
-// re-running the same command, and by then the bodies are clean: a guard that
-// keyed on the dirty set refused that retry as a validation error and left the
-// commit unpushed. The rejecting pre-receive hook reads to sync as a lost push
-// race (sync-push-rejected), given up early as one that nobody else is in.
+// committed the bodies and then lost the push is recovered by re-running the same
+// command (here once the remote's hook lets it through), and by then the bodies
+// are clean: a guard that keyed on the dirty set refused that retry as a
+// validation error and left the commit unpushed.
 func TestSyncBodyRetryAfterALostPushNamesTheSameBodies(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)
@@ -437,11 +435,9 @@ func TestSyncBodyRetryAfterALostPushNamesTheSameBodies(t *testing.T) {
 
 	opts := SyncOpts{Bodies: []string{e.ID, x.ID}}
 	a = openBoard(t, cloneA)
-	a.sleep = func(time.Duration) {} // ride out the push retries instantly
-	pushes := writePrePush(t, cloneA, "")
 	p, err := a.Sync(context.Background(), opts)
-	if fe := core.AsError(err); fe == nil || !fe.Retryable || !p.Committed || p.Pushed || pushes() != maxUnexplained {
-		t.Fatalf("first sync = %+v after %d pushes (progress %+v); want a retryable failure after the commit and %d pushes", err, pushes(), p, maxUnexplained)
+	if err == nil || !p.Committed || p.Pushed {
+		t.Fatalf("first sync = %v (progress %+v); want it to fail after the commit", err, p)
 	}
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)

@@ -330,6 +330,7 @@ func TestInterruptError(t *testing.T) {
 func TestPushWithRetry(t *testing.T) {
 	race := fmt.Errorf("rejected: %w", gitrepo.ErrNonFastForward)
 	hook := &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: refused", Details: map[string]any{"stderr": "the hook's words"}}
+	rule := fmt.Errorf("%w: %w", gitrepo.ErrRemoteRefused, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: declined", Details: map[string]any{"stderr": "the remote's words"}})
 	other := errors.New("disk on fire")
 	repeat := func(err error) []error { return slices.Repeat([]error{err}, 4) }
 	pol := testRebaseWait
@@ -344,6 +345,7 @@ func TestPushWithRetry(t *testing.T) {
 		lands      int     // the turn whose fetch finds our commits on the remote
 		againErr   error
 		wantKind   string
+		final      bool  // the error of wantKind is not retryable
 		wantErr    error // non-nil: must be returned as it is
 		wantPushes int
 		wantTurns  int
@@ -362,6 +364,9 @@ func TestPushWithRetry(t *testing.T) {
 		{name: "a hook that refused a moving board, with our commits on the remote, is a finished sync", pushErrs: []error{hook}, moved: true, landed: true, wantPushes: 1},
 		{name: "a hook that refused a board nobody touched stands", pushErrs: []error{hook}, wantErr: hook, wantPushes: 1},
 		{name: "it stands with nothing left to publish, too", pushErrs: []error{hook}, landed: true, wantErr: hook, wantPushes: 1},
+		{name: "a rule of the remote's stands, though the board moved", pushErrs: []error{rule}, moved: true, wantKind: core.KindGitFailed, final: true, wantPushes: 1},
+		{name: "it stands after a lost race, too", pushErrs: []error{race, rule}, wantKind: core.KindGitFailed, final: true, wantPushes: 2, wantTurns: 1},
+		{name: "a rule of the remote's, with our commits there by someone else's push, is a finished sync", pushErrs: []error{rule}, landed: true, wantPushes: 1},
 		{name: "a race, then a failure that is no co-writer's, is that failure", pushErrs: []error{race, other}, wantErr: other, wantPushes: 2, wantTurns: 1},
 		{name: "a turn that fails is the real problem", pushErrs: []error{race}, againErr: other, wantErr: other, wantPushes: 1, wantTurns: 1},
 	}
@@ -392,11 +397,11 @@ func TestPushWithRetry(t *testing.T) {
 				}
 			case tc.wantKind != "":
 				fe := core.AsError(err)
-				if fe == nil || fe.Kind != tc.wantKind || !fe.Retryable || fe.Code != core.CodeInternal {
-					t.Fatalf("err = %+v, want kind %q, retryable, exit 3", err, tc.wantKind)
+				if fe == nil || fe.Kind != tc.wantKind || fe.Retryable == tc.final || fe.Code != core.CodeInternal {
+					t.Fatalf("err = %+v, want kind %q, retryable %v, exit 3", err, tc.wantKind, !tc.final)
 				}
-				if !strings.Contains(fe.Msg, "re-run") {
-					t.Errorf("a retryable error must name the recovery, got: %s", fe.Msg)
+				if !strings.Contains(fe.Msg, "re-run") || !strings.Contains(fe.Msg, "intact here") {
+					t.Errorf("the error must say what a re-run does and where the commits are, got: %s", fe.Msg)
 				}
 				if tc.wantKind == core.KindGitFailed && fe.Details == nil {
 					t.Error("the hook's words were dropped from the details")

@@ -253,9 +253,13 @@ func newSyncCmd() *cobra.Command {
 			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
 			pushRetryBounds() + ". `incoming` and\n" +
 			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
-			"keeps refusing while nobody else pushes to it. Any other refusal is git-failed\n" +
-			"at once, not retryable: a hook that refuses a board nobody is changing means\n" +
-			"what it says, and details.stderr holds its words.\n" +
+			"keeps refusing while nobody else pushes to it.\n" +
+			"\n" +
+			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
+			"intact in this checkout and the refuser's words in details.stderr. A pre-push\n" +
+			"hook that refuses a board nobody is changing means what it says. So does the\n" +
+			"remote when it refuses by a rule of its own (a server hook, branch\n" +
+			"protection), whatever the board does meanwhile; the message quotes it.\n" +
 			"\n" +
 			"Failures a re-run settles: a push still refused after those rounds is\n" +
 			"retryable, with your commits intact in this checkout — \"sync-push-rejected\"\n" +
