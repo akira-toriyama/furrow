@@ -376,8 +376,7 @@ it; a replacement equal to the stored body writes nothing.
 The invariants the funnel keeps, beyond what each verb's `--help` promises:
 
 - **`Move` / `Done`**: moving INTO the done lane stamps `Closed`, moving OUT
-  clears it; other terminal lanes (`icebox`, `waiting`) leave it alone — *parked
-  is not closed*.
+  clears it; the parked lanes leave it alone — *parked is not closed*.
 - **Actionable has one definition** (`App.readiness`: in a `[next].lanes` lane,
   every dep done, no start ahead — NOT epic-aware), shared by `-q
   is:actionable`, `ls`'s ★ and `next`, which narrows it further

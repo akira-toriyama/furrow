@@ -540,7 +540,7 @@ func (a *App) startLanes() core.StartLanes {
 
 // dueSkipLanes is the lane set where a due date raises nothing: the done lane
 // (structural — the promise is settled the moment the task closes) plus the
-// configured parked lanes ([due].ignore_lanes, icebox by default). Terminal
+// configured parked lanes ([due].ignore_lanes, by default icebox and bin). Terminal
 // lanes as a CLASS are deliberately not skipped: `waiting` is terminal on the
 // shipped config, and a waiting task's deadline still runs.
 func (a *App) dueSkipLanes() map[string]bool {

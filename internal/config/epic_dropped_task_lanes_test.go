@@ -22,13 +22,13 @@ func TestEpicDroppedTaskLanes(t *testing.T) {
 		want       []string
 		warning    string
 	}{
-		{"unset on the shipped lanes: none", "", nil, ""},
-		{"unset on a board with a bin", withBin, []string{"bin"}, ""},
+		{"unset on the shipped lanes: bin", "", []string{"bin"}, ""},
+		{"unset on a board without one: none", "[lanes]\norder = [\"todo\", \"done\"]\nterminal = [\"done\"]\n", nil, ""},
 		{"unset where bin is an open lane: none", openBin, nil, ""},
 		{"unset where bin is the done lane: none", binDone, nil, ""},
 		{"a list is taken as written", withBin + "[epic]\ndropped_task_lanes = [\"icebox\"]\n", []string{"icebox"}, ""},
 		{"an empty list is an answer", withBin + "[epic]\ndropped_task_lanes = []\n", nil, ""},
-		{"an entry that is no lane", withBin + "[epic]\ndropped_task_lanes = [\"bin\", \"nolane\"]\n", []string{"bin"}, `"nolane" is not a lane; ignored`},
+		{"an entry that is no lane", withBin + "[epic]\ndropped_task_lanes = [\"bin\", \"nolane\"]\n", []string{"bin"}, `"nolane" is not in lanes.order; ignored`},
 		{"the done lane", withBin + "[epic]\ndropped_task_lanes = [\"done\"]\n", nil, `"done" is the done lane (a finished task counts as done); ignored`},
 		{"an open lane", withBin + "[epic]\ndropped_task_lanes = [\"ready\", \"bin\"]\n", []string{"bin"}, `"ready" is not a terminal lane (a task there is still to do); ignored`},
 	} {

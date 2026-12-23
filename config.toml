@@ -1,195 +1,215 @@
 # furrow — board configuration (.furrow/config.toml).
 # https://github.com/akira-toriyama/furrow
 #
-# Ordinary furrow commands only READ this file; the one writer is
-# `furrow config set <key> <value>`, which edits a single key surgically and
-# preserves comments. Unknown keys and out-of-range values are clamped to safe
-# defaults on read (a typo can't break the tool); `furrow lint` reports what it clamped, unknown keys with their line.
+# The values here are the ones furrow recommends, and a new board works with
+# them as they are. None is a rule: rename the lanes, drop some, add your own.
 #
-# Two top-level keys (bare — TOML requires them ABOVE the [sections]):
+# Edit this file by hand, or one key at a time with
+# `furrow config set <key> <value>`, which keeps the comments and refuses a
+# value furrow cannot use. No other command writes it. Where the file does have
+# such a key or value, no command stops: the default applies, and `furrow lint`
+# names it. So run `furrow lint` after an edit by hand.
 #
-# The board's MODE: "shared" (a git remote and co-writers — the default) or
-# "standalone" (one machine, its own git, no remote, no `furrow sync`, no CI).
-# It changes only wording (`furrow upgrade` drops the shared-board flag-day
-# checklist) — never behavior, the schema gate, or an on-disk byte. The OTHER
-# axis, layout (central / repo-local), is not configured: it follows from how
-# discovery reached this board. `furrow board` prints both.
-# mode = "shared"
+# "# key = value" is a key that is not set. Two keys belong to no section, and
+# TOML wants them here, above the first one.
 #
-# The repo this board is FOR. `furrow add` attaches it and reads filter by it
-# whenever discovery supplied no scope of its own — i.e. from inside the board's
-# own directory tree, or under FURROW_DIR. A pointer's default_repo and a
-# user-level [[board]]'s repo are nearer and still win. A literal "owner/repo"
-# only: this file is committed and shared, so "auto" is refused (a derived repo
-# would differ per checkout, which is the cwd-dependence this key removes).
+# The repo this board is for. A command run inside the directory that holds the
+# board, or through FURROW_DIR, takes its repo from here: `furrow add` files the
+# new task under it, and reads keep to it. Unset, that `add` makes a task with no
+# repo. A repo named by .furrow-pointer.toml or by this machine's own config wins
+# over it. Write the repo out: "auto" is refused, because this file is shared and
+# every checkout would read another repo in it.
 # default_repo = "owner/repo"
+#
+# "shared" is a board with a git remote and other writers. "standalone" is a
+# board on one machine, with no remote and no `furrow sync`. It changes only
+# what messages say (`furrow upgrade` leaves out the steps for the other
+# writers). Unset: shared.
+# mode = "shared"
 
 [lanes]
-# The lanes AND their top->bottom sort rank. Mirrors GitHub Projects #5.
-# Editing this list is how you rename or reorder lanes. A task whose lane
-# is not in this list sorts last and is flagged by `furrow lint`.
-# "waiting" is the GTD Waiting-For lane (delegated / blocked on someone else).
-order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"]
-# Lane assigned by `furrow add` when --lane is omitted.
+# The lanes of TASKS, in the order a listing shows them. The epics have lanes of
+# their own, in [epic.lanes].
+#   inbox        new, and not sorted yet
+#   backlog      to do, but not now
+#   ready        can start
+#   in-progress  being worked on
+#   waiting      held up by something outside the work
+#   done         finished
+#   icebox       shelved: it may come back
+#   bin          will not be done
+# The names are yours: furrow reads a lane by the keys that name it.
+#
+# To rename a lane, in this order:
+#   1. Add the new name to `order`, and to `terminal` if the old one is there.
+#   2. Put the new name in place of the old one in every other key that has it:
+#      `default` and `done` here, `lanes` in [next], `ignore_lanes` in [start]
+#      and in [due], `watch_lanes` in [revisit], and `ignore_task_lanes` and
+#      `dropped_task_lanes` in [epic].
+#   3. Move its tasks:
+#      furrow move -q 'lane:<old>' <new> --all-repos --yes
+#   4. Take the old name out of `terminal` and `order`, and run `furrow lint`.
+# Step 2 comes before step 3 for the done lane. While `done` still has the old
+# name, a finished task that leaves that lane is reopened, and the time it was
+# closed is lost. Archived tasks are in the done lane too, and step 3 does not
+# reach them. So before you rename that lane, bring them back to the board:
+#      furrow unarchive $(furrow ls --archived --all-repos --ndjson | jq -r .id)
+# and archive them again after step 4:
+#      furrow archive --all-repos --yes
+order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"]
+# Where `furrow add` puts a task when --lane is left out.
 default = "inbox"
-# Lane `furrow done` moves a task into (and where Closed is stamped).
+# Where `furrow done` puts a task. No other lane closes one.
 done = "done"
-# Lanes whose tasks are NOT actionable for `furrow next` (done, parked,
-# and waiting-for — the last two are parked, so they never stamp Closed).
-terminal = ["done", "icebox", "waiting"]
-
-[epic]
-# How many epics of the active lane may use one repo at a time. A move into that
-# lane is refused when it would exceed this. A write to a task never is: it says
-# so on stderr, and `furrow lint` warns epic-multi-active. 0 = no limit.
-max_active_per_repo = 2
-# The task lanes (from [lanes].order) whose tasks do not make an epic USE
-# their repos. An epic's repos are written nowhere: it uses the repos of its
-# tasks, those in the done lane, in THESE lanes and in dropped_task_lanes left
-# out. So an epic stops counting against a repo's limit once its work there is
-# finished, shelved or dropped.
-# "waiting" is left out on purpose: a waiting task is work in progress. Unset:
-# icebox.
-# ignore_task_lanes = ["icebox"]
-# The task lanes that hold what will not be done. An epic does not count these
-# tasks: they are out of its progress (N/M), and it is all done once the others
-# are. Parked lanes only: listed in [lanes].terminal, and not the done lane.
-# "icebox" is left out on purpose: a shelved task may come back, so an epic
-# that holds one is not all done. Unset: bin, on a board that has it parked.
-# dropped_task_lanes = ["bin"]
-
-[epic.lanes]
-# The lanes of EPICS, a set of their own: the names, their number and their
-# order are yours. furrow reads only the ROLES the keys below give them, never
-# a name. `furrow board` prints both. A lane with no role is fine ("shortlist"
-# here): it is open, and nothing more.
-# One mistake (a role whose lane is not in order, one lane in two open roles, a
-# closed lane in an open role, a value of the wrong type) makes a read ignore
-# this whole table and use these defaults; `furrow lint` names the key.
-# The order a listing shows them in.
-order = ["active", "shortlist", "someday", "standing", "achieved", "dropped"]
-# Where a new epic goes.
-default = "someday"
-# The epics being worked.
-active = "active"
-# The permanent epics (an inbox, a parking lot). Optional: "" means the board
-# has no such lane.
-standing = "standing"
-# Where a finished epic goes. Always a closed lane, listed below or not.
-done = "achieved"
-# The closed lanes, as many as you like. default, active and standing are three
-# different lanes, and none of them is closed.
-closed = ["achieved", "dropped"]
+# The lanes `furrow next` never hands a task out of: the done lane, and the
+# parked ones. A parked task is still open.
+terminal = ["done", "icebox", "waiting", "bin"]
 
 [next]
-# Lanes `furrow next` considers "ready to work" (besides the deps-done
-# check). Intake/planning lanes are excluded so next stays focused. Set to all
-# non-terminal lanes if you want next to show everything actionable.
+# The lanes `furrow next` takes tasks from. It hands one out once its deps are
+# done and its start date, if it has one, has come. Which epics it keeps to is
+# in `furrow next --help`.
 lanes = ["ready", "in-progress"]
 
-[priority]
-# Sparse integer step so reordering edits one field instead of renumbering.
-step = 10
-default = 100
+[start]
+# The task lanes where a start date says NOTHING: one still ahead does not keep
+# a task out of `furrow next`, and one that has passed raises no `furrow lint`
+# finding and no `furrow brief` entry. "in-progress" is here because work begun
+# early goes on, and the other two because nobody is to begin a task from there.
+# The done lane is always one of them. [due].timezone says when the day begins.
+ignore_lanes = ["in-progress", "icebox", "bin"]
 
-[ids]
-# Random id format: prefix + a random Crockford-base32 suffix (e.g. t-k3m9p).
-# Ids are frozen (never reused); randomness avoids collisions when several
-# operators add tasks concurrently. width = number of random suffix chars.
-prefix = "t-"
-width = 5 # t-k3m9p
-# Epics get their OWN prefix so an id names its entity kind on sight
-# (e.g. e-k3m9p). Letters, digits and dashes, starting with a letter or digit
-# (a prefix is a filename stem). Must differ from prefix (furrow falls back to
-# a prefix that does differ if not).
-epic_prefix = "e-"
+[due]
+# The task lanes where a due date says NOTHING: no `furrow lint` finding and no
+# `furrow brief` entry. The done lane is always one of them. "waiting" is left
+# out on purpose: a task held up by somebody else still has its deadline.
+ignore_lanes = ["icebox", "bin"]
+# The calendar of this board, an IANA zone name. A date is a day in this zone,
+# whichever machine writes or reads it: `--due 2026-08-04` is the end of that
+# day here. Unset, it is a day in the zone of the machine that runs the command,
+# so a CI runner in UTC can take it for another day. That is why a repeating
+# task needs this key, and `furrow lint` reports an error (repeat-no-timezone)
+# without it. "Local" is no answer: it names the machine again.
+# Start dates, due dates and repeats are shown in this zone, and the times a
+# task was created, updated and closed in the reader's own.
+# A new value changes no task, but its dates are read in the new zone from then
+# on. `furrow config set due.timezone <zone>` lists the repeating tasks whose
+# dates that moves.
+# timezone = "Asia/Tokyo"
+
+[revisit]
+# `furrow revisit` lists the tasks to look at again. An open one is stale after
+# this many days without an update. 0 turns stale off, and no other signal.
+stale_days = 30
+# The parked lanes (in [lanes].terminal, and not the done lane) that revisit
+# watches too, for a wait that may be over. It lists a task there when a dep is
+# done (dep-done), and when it is stale, unless a start or due date that counts
+# in that lane is still ahead, or it waits for a dep that revisit reads. If the
+# wait goes on, say so with `furrow note <id> "still waiting"`: that is an
+# update, so stale is quiet for stale_days more. `furrow lint` reads the same
+# lanes for reconcile-gap.
+# Unset: no parked lane is watched.
+watch_lanes = ["waiting"]
+
+[epic]
+# How many epics in the active lane may use the same repo. `furrow epic move`
+# refuses the move that would pass it. A write to a task is never refused: it
+# prints a note, and `furrow lint` warns (epic-multi-active). 0 = no limit.
+# Raise it to work on more epics of one repo at a time. furrow does not look at
+# the files they change, so whether two of them touch the same ones is yours to
+# watch. While two active epics use a repo, `furrow add` without -e picks
+# neither, and the task is in no epic.
+# A task with no repo is not counted. Where `furrow add` gives a task none (see
+# default_repo at the top), the limit never applies.
+max_active_per_repo = 2
+
+# The next two keys name lanes of TASKS, from [lanes].order. The lanes of epics
+# are in [epic.lanes], below.
+#
+# An epic uses the repos of its tasks, except the tasks in the done lane, in
+# these lanes and in dropped_task_lanes. So it stops counting against the limit
+# of a repo once its work there is finished, shelved or dropped. "waiting" is
+# left out on purpose: a waiting task is work in progress.
+ignore_task_lanes = ["icebox"]
+# The task lanes for what will not be done. An epic leaves these tasks out of
+# its progress (N/M), and is all done once the others are. Parked lanes only: in
+# [lanes].terminal, and not the done lane. "icebox" is left out on purpose: a
+# shelved task may come back, so its epic is not finished.
+dropped_task_lanes = ["bin"]
+
+[epic.lanes]
+# The lanes of EPICS. Their names, their number and their order are yours:
+# furrow reads only the five roles that the keys below give to a lane.
+#   default   where `furrow epic add` puts a new epic
+#   active    the epics being worked on. `furrow next` keeps to their tasks
+#   standing  the permanent epics (an inbox, a parking lot), which nothing
+#             reports as finished or stuck. "" = this board has none
+#   done      where `furrow epic done` puts an epic. Always a closed lane
+#   closed    the lanes of the epics that are over, finished or given up: as
+#             many as you like
+# default, active and standing are three different lanes, and none is closed. A
+# lane may have no role, as "shortlist" here: an epic in it is open, and nothing
+# more. One mistake makes furrow read none of this table: it goes by its own
+# defaults, and refuses to add or move an epic until you correct the key that
+# `furrow lint` names.
+#
+# To rename a lane, in this order (steps 2 and 3 are the other way round from
+# those of a task lane):
+#   1. Add the new name to `order`, and to `closed` if the old one is there.
+#   2. Move its epics. `furrow epic ls --lane <old> --all-repos` lists them:
+#      furrow epic move <id>... <new>
+#   3. Put the new name in place of the old one in `default`, `active`,
+#      `standing` or `done`.
+#   4. Take the old name out of `closed` and `order`, and run `furrow lint`.
+# Step 2 comes before step 3 for the active lane. A move into the lane that
+# `active` names is held to max_active_per_repo, and can be refused.
+order = ["active", "shortlist", "someday", "standing", "achieved", "dropped"]
+default = "someday"
+active = "active"
+standing = "standing"
+done = "achieved"
+closed = ["achieved", "dropped"]
 
 [archive]
-# Default window for `furrow archive --older-than` (days; done tasks only).
+# `furrow archive` moves the tasks closed more than this many days ago to
+# .furrow/archive/ (--older-than gives one run another number).
 older_than_days = 30
 
 [lint]
-# `furrow lint` warns when at least this many done tasks are older than
-# [archive].older_than_days and ready to archive — a nudge to run `furrow archive`.
-# 0 (the default) disables the nudge.
+# Warn (archive-backlog) when at least this many tasks are ready for
+# `furrow archive`. 0 = never. Unset: 0.
 # archive_done = 0
-# Lint codes to suppress on every run (a permanently-dead check that keeps firing).
-# An entry naming no real code only warns on read. Filtering drives the
-# exit code, so ignoring the last error makes lint exit 0. CLI twins: `--code` /
-# `--exclude-code` / `--severity error` (those reject an unknown code with exit 2).
-# ignore_codes = ["reconcile-gap", "epic-no-active"]
-# When > 0, `furrow lint` warns `stale-inbox` on every open task sitting in the
-# default (intake) lane for at least this many days without an update — the
-# inbox-zero pressure (intake is for triage; backlog is where waiting is fine).
-# Shorter and lane-bound, unlike [revisit].stale_days. 0 (the default) = off.
+# Warn (stale-inbox) about an open task that has been in the default lane this
+# many days without an update. 0 = never. Unset: 0.
 # stale_inbox_days = 0
-# When true, `furrow lint` errors `epic-required` on every open task filed under
-# no epic, once the board has an epic. Off by default: furrow itself works with
-# an unfiled task (`next` hands it out beside the active epic's), so requiring
-# an epic is this board's choice.
+# Report an error (epic-required) for an open task in no epic, once the board
+# has an epic. Unset: false. furrow itself needs no epic: `furrow next` hands
+# such a task out beside those of the active epics.
 # epic_required = false
+# Codes `furrow lint` leaves out on every run. A left-out error does not count
+# in the exit code either. For one run there are --code, --exclude-code and
+# --severity.
+# ignore_codes = ["reconcile-gap", "epic-no-active"]
 
-# [lint.severity] re-levels one code for THIS board: code = "error" | "warn".
-# For the code whose shipped level fits one operation and not another —
-# `due-overdue` is a warn because a date passes with no write, so a board whose
-# scheduled CI run should go red on it promotes it to an error in one committed
-# line; demoting an error works the same way. Unlike ignore_codes the
-# finding stays VISIBLE — only its level (and with it lint's exit code and the
-# sync ride-along's error count) changes. A level other than error/warn is
-# clamped away with a warning; a code naming no real check warns via `furrow lint`.
+# The level of one code on this board, "error" or "warn". The finding is still
+# shown, but only an error makes `furrow lint` exit 1. due-overdue is a warning,
+# because a date passes without any write. Make it an error where a scheduled CI
+# run should fail on it.
 # [lint.severity]
 # due-overdue = "error"
 
-[due]
-# Lanes where a due date raises NOTHING — no lint finding, no `furrow brief`
-# section entry. The done lane is always exempt on top of this (a closed task's
-# promise is settled). Terminal lanes are deliberately NOT exempt as a class:
-# "waiting" is terminal here, and a task parked on somebody else still has its
-# deadline.
-# ignore_lanes = ["icebox"]
+[priority]
+# The step between the priorities of two tasks in a lane. The gaps let a task
+# move between two others without a write to them.
+step = 10
+# The priority of the first task in a lane.
+default = 100
 
-# The calendar this board keeps. An IANA zone name; unset means the zone of
-# whatever process runs the command. Declared here because config.toml is
-# committed and shared: a bare --due date binds the END of that day, and "that
-# day" has to mean one thing whether the operator's machine or a UTC CI runner
-# writes it. A name that will not load falls back to the process zone with a
-# warning that furrow lint surfaces, and so does "Local" — it names the running
-# machine, which is the absence of a calendar, not one. A board that carries a REPEATING
-# task needs one (on every mode — the mode changes wording only): its series is expanded, and the day a close settles is
-# chosen, in the zone of whichever machine closes it, so a UTC CI runner lands
-# a weekly/monthly occurrence a day off for anyone bound in another zone —
-# furrow lint errors repeat-no-timezone until the calendar is declared. It is
-# also the zone every calendar-bound value is PRINTED in — a due, a repeat
-# anchor — so a row carries the date the board promised wherever it is read;
-# event stamps (created/updated/closed) stay in the reader's own zone.
-# Declaring or changing it rewrites no task: the stored instants are read in
-# the new zone, and furrow config set lists the series whose dates that moves,
-# as the calendar it replaces read them. On a board that declared none that is
-# the zone of the machine running the command, so a series bound from a machine
-# in another zone is not among them.
-# timezone = "Asia/Tokyo"
-
-[start]
-# Lanes where a start date says NOTHING: one still ahead does not keep a task out
-# of `furrow next`, and one that has passed raises no lint finding and no
-# `furrow brief` entry.
-# "in-progress" is here because work begun early goes on; the parked lanes,
-# because nobody is to begin a task from one. The done lane is always exempt on
-# top of this. The date itself is read in [due].timezone, the board's calendar.
-# ignore_lanes = ["in-progress", "icebox", "bin"]
-
-[revisit]
-# Days a task may go without an update before `furrow revisit` flags it
-# stale. 0 disables the stale signal (the other revisit signals still fire).
-stale_days = 30
-
-# Parked lanes (terminal, not the done lane) revisit keeps watching; unset, it
-# skips every terminal lane. A task in a lane named here raises the two signals
-# that say its wait may be over: dep-done when a dependency closes, and stale
-# once nobody has touched it for stale_days — unless the wait has a clock of
-# its own (a start or a due still ahead in a lane [start] or [due] reads, or a
-# dependency revisit still reads). Answer a stale one with
-# `furrow note <id> "still waiting"`: it advances `updated`, so stale stays
-# off until the next window and the body keeps the record. `furrow lint`'s
-# reconcile-gap reads the same lanes.
-# watch_lanes = ["waiting"]
+[ids]
+# An id is a prefix and `width` random characters, such as t-k3m9p. It is never
+# reused, and because it is random, two writers can add tasks at the same time.
+# A prefix has letters, digits and dashes, and starts with a letter or a digit.
+prefix = "t-"
+width = 5
+# The prefix of an epic's id. It must differ from the prefix of a task's.
+epic_prefix = "e-"

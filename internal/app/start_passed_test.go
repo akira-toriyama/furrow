@@ -70,9 +70,9 @@ func TestStartPassedAndDueWarnInTheirOwnLanes(t *testing.T) {
 			want: map[string]string{"inbox": "start-passed", "backlog": "start-passed", "ready": "start-passed", "waiting": "start-passed"}},
 		{name: "a start still ahead", start: ahead, want: map[string]string{}},
 		{name: "the start's own lanes", opts: []appOpt{ignoreLanes([]string{"backlog"}, []string{"waiting"})}, start: past,
-			want: map[string]string{"inbox": "start-passed", "ready": "start-passed", "in-progress": "start-passed", "waiting": "start-passed", "icebox": "start-passed"}},
+			want: map[string]string{"inbox": "start-passed", "ready": "start-passed", "in-progress": "start-passed", "waiting": "start-passed", "icebox": "start-passed", "bin": "start-passed"}},
 		{name: "the due's own lanes", opts: []appOpt{ignoreLanes([]string{"backlog"}, []string{"waiting"})}, due: past,
-			want: map[string]string{"inbox": "due-overdue", "backlog": "due-overdue", "ready": "due-overdue", "in-progress": "due-overdue", "icebox": "due-overdue"}},
+			want: map[string]string{"inbox": "due-overdue", "backlog": "due-overdue", "ready": "due-overdue", "in-progress": "due-overdue", "icebox": "due-overdue", "bin": "due-overdue"}},
 		{name: "both passed: the due alone", start: past, due: past,
 			want: map[string]string{"inbox": "due-overdue", "backlog": "due-overdue", "ready": "due-overdue", "in-progress": "due-overdue", "waiting": "due-overdue"}},
 		{name: "due today: the due alone", start: past, due: today,
@@ -80,7 +80,7 @@ func TestStartPassedAndDueWarnInTheirOwnLanes(t *testing.T) {
 		{name: "a due still ahead leaves the start to speak", start: past, due: ahead,
 			want: map[string]string{"inbox": "start-passed", "backlog": "start-passed", "ready": "start-passed", "waiting": "start-passed"}},
 		{name: "both passed, the due quiet in waiting and the start in backlog", opts: []appOpt{ignoreLanes([]string{"backlog"}, []string{"waiting"})}, start: past, due: past,
-			want: map[string]string{"inbox": "due-overdue", "backlog": "due-overdue", "ready": "due-overdue", "in-progress": "due-overdue", "waiting": "start-passed", "icebox": "due-overdue"}},
+			want: map[string]string{"inbox": "due-overdue", "backlog": "due-overdue", "ready": "due-overdue", "in-progress": "due-overdue", "waiting": "start-passed", "icebox": "due-overdue", "bin": "due-overdue"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a, _ := newAppWith(append([]appOpt{at(startNow), zone(jst)}, c.opts...)...)

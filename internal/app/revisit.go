@@ -243,7 +243,7 @@ type RevisitItem struct {
 // no-repo, value-unset, effort-unset, stale, or dep-done. The four EPIC signals
 // (epic-all-done, epic-stuck, epic-stale, epic-dep-done) are
 // about an epic rather than a task and are reported separately by RevisitEpics. Terminal-lane tasks
-// (done/icebox/waiting) are skipped — there is nothing to re-evaluate about
+// (done/icebox/waiting/bin) are skipped — there is nothing to re-evaluate about
 // parked or finished work — except in a parked lane the board named in
 // [revisit].watch_lanes, whose tasks keep the two signals that say a wait may
 // be over (revisitReads, core.ParkedRevisitReasons). The query's filters restrict the result like

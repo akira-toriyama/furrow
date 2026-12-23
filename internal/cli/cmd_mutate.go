@@ -283,7 +283,8 @@ func newDoneCmd() *cobra.Command {
 			"a task is done. That condition can be MET or GONE: a task whose premise died\n" +
 			"closes the same way and stamps the same `closed` — furrow has no cancelled\n" +
 			"close and no close-reason field (docs/non-goals.md). Say which in --note; park\n" +
-			"it in the icebox instead only when it may still come back.\n" +
+			"it instead in the icebox when it may still come back, or in a lane of\n" +
+			"[epic].dropped_task_lanes (bin) to take it out of its epic's N/M.\n" +
 			"\n" +
 			"JSON: --json is ALWAYS an array of {before,after,changed} envelopes, one per\n" +
 			"id (a single id is a one-element array; the preview of a -q selection is one\n" +

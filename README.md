@@ -286,8 +286,9 @@ A standalone board has nothing to sync: leave both `sync` lines out.
 | `waiting` | is parked on something outside the work |
 | `done` | is closed. Only this lane sets `closed` |
 | `icebox` | is parked and may come back |
+| `bin` | will not be done. It is parked, not closed, and its epic's progress leaves it out |
 
-These are the defaults; `furrow board` prints the board's own. `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done and whose `start`, if any, has come. Once the board has an epic, `next` keeps to the tasks of the active epics, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
+These are the defaults; `furrow board` prints the board's own, which may have other names ([Configuration](#configuration)). `furrow next` lists the tasks in `ready` and `in-progress` whose deps are all done and whose `start`, if any, has come. Once the board has an epic, `next` keeps to the tasks of the active epics, those assigned to this repo, and those in no epic. With no epic active, it leaves out the ones in no epic too (`furrow next --help`).
 
 ### Read without missing rows
 
@@ -384,6 +385,8 @@ furrow alone writes `meta.json`, `tasks/` and `epics/`. Two people adding tasks 
 |---|---|---|
 | `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes |
 | `~/.config/furrow/config.toml` | this machine's central boards | [`config.global.toml`](config.global.toml), the file `furrow config init` writes |
+
+The board's file starts out with the settings furrow recommends, and works unedited. The names of the lanes are the board's to choose; the comments on `[lanes]` and `[epic.lanes]` give the steps to rename one.
 
 A bad key or value never stops a command: it falls back to the default, and `furrow lint` reports it. `furrow config set` is strict instead: it refuses a key or a value that a read would drop, and a value that would make a read drop another key.
 
