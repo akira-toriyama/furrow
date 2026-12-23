@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -498,28 +499,124 @@ func TestPushCarriesHookStderrInDetails(t *testing.T) {
 	}
 }
 
-// The push-rejection classifier reads git's stderr, and the TRUE race — a
-// server refusing a compare-and-swap push because another client landed on the
-// same old tip — is worded `[remote rejected] … (incorrect old value provided)`,
-// with neither "[rejected]" nor "non-fast-forward" in it. It used to be a
-// terminal git-failed that sync-task-lane.yml never retried (t-3t68).
-func TestIsNonFastForwardWordings(t *testing.T) {
+// The verdict on a failed push is read off git's stderr. A lost race must be
+// pushed again in every wording a server has for it, or a close from CI is lost
+// (t-3t68), and a rule of the remote's must not, or a caller repeats it for ever.
+// A reason nobody listed counts as a race, which sync gives up by itself.
+func TestClassifyPushWordings(t *testing.T) {
 	for _, tc := range []struct {
 		stderr string
-		want   bool
+		want   pushVerdict
 	}{
-		{"! [rejected]        main -> main (non-fast-forward)", true},
-		{"! [rejected]        main -> main (fetch first)", true},
-		{"! [remote rejected] main -> main (incorrect old value provided)", true},
-		{"! [remote rejected] main -> main (cannot lock ref 'refs/heads/main': is at X but expected Y)", true},
-		{"remote: error: GH006: Protected branch update failed", false},
-		{"fatal: unable to access 'https://…': Could not resolve host", false},
-		{"", false},
+		{" ! [rejected]        main -> main (non-fast-forward)", pushRaced},
+		{" ! [rejected]        main -> main (fetch first)", pushRaced},
+		{" ! [remote rejected] main -> main (incorrect old value provided)", pushRaced},
+		{" ! [remote rejected] main -> main (reference already exists)", pushRaced},
+		{" ! [remote rejected] main -> main (failed to update ref)", pushRaced},
+		{" ! [remote rejected] main -> main (cannot lock ref 'refs/heads/main': is at X but expected Y)", pushRaced},
+		{" ! [remote rejected] hook-declined -> hook-declined (cannot lock ref 'refs/heads/hook-declined': is at X but expected Y)", pushRaced},
+		{" ! [remote rejected] main -> main (words of tomorrow)", pushRaced},
+
+		{" ! [remote rejected] main -> main (pre-receive hook declined)", pushRefused},
+		{" ! [remote rejected] main -> main (hook declined)", pushRefused},
+		{" ! [remote rejected] main -> main (protected branch hook declined)", pushRefused},
+		{" ! [remote rejected] main -> main (push declined due to repository rule violations)", pushRefused},
+		{" ! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)", pushRefused},
+		{" ! [remote rejected] main -> main (branch is currently checked out)", pushRefused},
+		{" ! [remote rejected] main -> main (deny updating a hidden ref)", pushRefused},
+
+		// Two refs in one push: the one that raced can still go through.
+		{" ! [remote rejected] main -> main (hook declined)\n ! [rejected]        dev -> dev (fetch first)", pushRaced},
+		// What a hook prints is not git's verdict.
+		{"remote: ! [rejected] fetch first\n ! [remote rejected] main -> main (pre-receive hook declined)", pushRefused},
+		{"lint: non-fast-forward, fetch first\nerror: failed to push some refs to 'x'", pushFailed},
+		{"remote: error: GH006: Protected branch update failed", pushFailed},
+		{"fatal: unable to access 'https://…': Could not resolve host", pushFailed},
+		{"", pushFailed},
 	} {
-		if got := isNonFastForward(tc.stderr); got != tc.want {
-			t.Errorf("isNonFastForward(%q) = %v, want %v", tc.stderr, got, tc.want)
+		if got, _ := classifyPush(tc.stderr); got != tc.want {
+			t.Errorf("classifyPush(%q) = %v, want %v", tc.stderr, got, tc.want)
 		}
 	}
+}
+
+// What the server said is what the reader of a refused push needs, so the
+// message quotes it: on one line, not all of a long answer, and not the
+// progress a server mixes in. An operator who has git colour everything gets the
+// same verdict.
+func TestPushQuotesTheRemoteThatRefused(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	dir := initRepo(t, git)
+	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+	for _, key := range []string{"color.ui", "color.push", "color.transport", "color.remote"} {
+		gittest.RunGit(t, git, dir, "config", key, "always")
+	}
+	script := "#!/bin/sh\nprintf 'Resolving deltas: 50%%\\rResolving deltas: 100%%, done.\\n' >&2\n" +
+		"for w in 'error: the board has lint errors' '' 'epic-required: t-1' 'epic-required: t-2' 'epic-required: t-3' 'ask the owner'; do echo \"$w\" >&2; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(origin, "hooks", "pre-receive"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "refused")
+
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushErr := r.Push(context.Background())
+	fe := core.AsError(pushErr)
+	if !errors.Is(pushErr, ErrRemoteRefused) || errors.Is(pushErr, ErrNonFastForward) || fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
+		t.Fatalf("push = %+v; want ErrRemoteRefused around a git-failed that is not retryable", pushErr)
+	}
+	const want = "git push: ! [remote rejected] main -> main (pre-receive hook declined); the remote said: " +
+		"error: the board has lint errors; epic-required: t-1; epic-required: t-2; … (2 more in details.stderr)"
+	if fe.Msg != want {
+		t.Errorf("message = %q\nwant      %q", fe.Msg, want)
+	}
+	if m, _ := fe.Details.(map[string]any); !strings.Contains(fmt.Sprint(m["stderr"]), "ask the owner") {
+		t.Errorf("details = %v; want all the remote said", fe.Details)
+	}
+}
+
+// The tracking ref answers for the push's target while the last fetch found the
+// branch there, also when a push from this checkout has moved the ref since: in
+// a checkout with several writers that is the usual state of things.
+func TestPushTargetFetched(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	dir := initRepo(t, git)
+	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+	gittest.RunGit(t, git, dir, "config", "fetch.prune", "false")
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(want bool, when string) {
+		t.Helper()
+		if got := r.PushTargetFetched(context.Background(), "main"); got != want {
+			t.Errorf("%s: PushTargetFetched = %v, want %v", when, got, want)
+		}
+	}
+	fetch := func() {
+		t.Helper()
+		if err := r.Fetch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch()
+	expect(true, "after a fetch")
+	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "a co-writer's")
+	gittest.RunGit(t, git, dir, "push", "-q")
+	expect(true, "after a push that followed the fetch")
+	gittest.RunGit(t, git, origin, "branch", "-m", "main", "trunk")
+	fetch()
+	expect(false, "after a fetch that found the branch gone")
+	gittest.RunGit(t, git, dir, "fetch", "-q", "origin", "trunk")
+	expect(false, "after a co-writer's fetch of another branch")
 }
 
 // The reads behind sync's switch disclosure — which files the unpushed

@@ -132,8 +132,10 @@ var defaultPushRetry = retryPolicy{
 
 // maxUnexplained is how many race refusals in a row pushWithRetry takes from a
 // remote nobody else pushed to. A lost race has a winner, so such a refusal is
-// the remote's own (branch protection, a server hook), which git words like a
-// race; it is not believed at once, because a server can also fail for a moment.
+// something else that reads like one: a rule of the remote's in words furrow does
+// not know (gitrepo.ErrRemoteRefused has those it does), or a push to another
+// place than the pull reads. It is not believed at once, because a server can
+// also fail for a moment.
 const maxUnexplained = 3
 
 // PushRetryBounds is defaultPushRetry as `furrow sync --help` states it: how
@@ -177,7 +179,9 @@ type pushSteps struct {
 //
 // Any other failure on a board that did not move is about what was pushed or
 // where to (a lint error, a key that may not push), and is returned unchanged
-// at once.
+// at once. So is, on any board, a push the remote refuses by a rule of its own
+// (gitrepo.ErrRemoteRefused): it judged the commits it was sent, not this
+// working tree.
 //
 // A race is given up early when nobody else is in it (maxUnexplained).
 //
@@ -200,11 +204,15 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		if err == nil {
 			return nil
 		}
-		if !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {
+		refused := errors.Is(err, gitrepo.ErrRemoteRefused)
+		if !refused && !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {
 			return err
 		}
 		if landed, lerr := st.landed(); lerr == nil && landed {
 			return nil
+		}
+		if refused {
+			return pushRefused(err)
 		}
 		last := retries == pol.max
 		if retries > 0 && !last {
@@ -229,6 +237,17 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 	}
 }
 
+// pushRefused is the error for a push the remote refused by a rule of its own:
+// git-failed with the remote's words in the message, and not retryable.
+func pushRefused(err error) error {
+	fe := core.AsError(err)
+	if fe == nil {
+		return err
+	}
+	return fe.WithPrefixf("the remote refused the push by a rule of its own (a server hook, branch protection), " +
+		"so a re-run alone fails the same way; this sync's commit is not on the remote, and is intact here — ")
+}
+
 // pushExhausted is the retryable error for the last of pushes refused pushes;
 // unexplained says that nobody else pushed meanwhile (maxUnexplained).
 func pushExhausted(err error, pushes int, unexplained bool) error {
@@ -236,7 +255,7 @@ func pushExhausted(err error, pushes int, unexplained bool) error {
 	if errors.Is(err, gitrepo.ErrNonFastForward) {
 		why := "co-writers kept winning the push race"
 		if unexplained {
-			why = "the remote refuses the push although nobody else is pushing to it, so its own rules may be the reason (branch protection, a server hook)"
+			why = "the remote refuses the push although nobody else is pushing to it, so its own rules may be the reason (branch protection, a server hook), or git push goes to another place than the branch pulls from"
 		}
 		return &core.Error{
 			Code:      core.CodeInternal,
