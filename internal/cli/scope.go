@@ -90,10 +90,10 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //     where next's contract differs from the classic board. While [epic.lanes]
 //     has a mistake the note names that instead: an epic may well be active, in
 //     a lane furrow cannot read, and the move that picks one is refused. And
-//     when an active epic of the repo has no open work left in ANY repo, the
-//     note names it: the fix is to close it or file under it, not to open
-//     another. One still at work in another repo is not to be closed, and this
-//     repo's slot is free, so there the fix is to pick one.
+//     when an active epic of the repo has a member signal, the note says what
+//     `revisit --epics` says of it: all done, the fix is to close it or file
+//     under it, not to open another; stuck, it is not to be closed, and this
+//     repo's slot is free, so the fix is still to pick one.
 //   - an active epic has open members and none actionable: next structurally
 //     cannot show why it skipped the focus (it just returns rescue tasks or
 //     nothing), so it says so — unblocking the epic is the day's move.
@@ -135,14 +135,12 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		none, fixRows, fixEmpty := "no active epic for "+where, "pick a focus "+pick, "pick one "+pick
 		// An epic can be active and belong to the repo while it uses none of
 		// it: every task it holds there is done, shelved or dropped.
-		if belongs, finished := activeWithoutWork(a, o); belongs {
+		if belongs, signaled := activeWithoutWork(a, o); belongs {
 			none = "no active epic has open work in " + where
-			if len(finished) > 0 {
-				id, verb := finished[0], "is"
-				if len(finished) > 1 {
-					id, verb = "<id>", "are"
-				}
-				fixRows = fmt.Sprintf("%s %s active with no open work left in any repo: close it (`furrow epic done %s`), or file its next task (`furrow add -e %s`)", strings.Join(finished, ", "), verb, id, id)
+			if says, closable := sayEpicSignals(signaled); closable {
+				fixRows, fixEmpty = says, says
+			} else if says != "" {
+				fixRows = says + "; or pick another epic " + pick
 				fixEmpty = fixRows
 			}
 		}
@@ -175,10 +173,11 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 // while next's scope for it is empty: none of them uses the repo, because
 // every task they hold there is done, shelved ([epic].ignore_task_lanes) or
 // dropped ([epic].dropped_task_lanes). belongs is whether there is one.
-// finished is those that use no other repo either and hold no open draft: ready
-// to close. One at work elsewhere is not. A read of the whole board has
-// neither: its scope takes every active epic.
-func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, finished []string) {
+// signaled is those `revisit --epics` has a member signal for. Whether an epic
+// is ready to close is that read's answer, never a count made here: the two
+// once disagreed about an epic with only shelved members (t-3x8f). A read of
+// the whole board has neither: its scope takes every active epic.
+func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, signaled []app.EpicRevisitItem) {
 	repo := o.Repo
 	if repo == "" {
 		repo = o.ScopeRepo
@@ -187,15 +186,36 @@ func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, finished []st
 		return false, nil
 	}
 	items, err := a.EpicList(app.EpicQueryOpts{Repo: repo, Lane: a.EpicLanes().Active})
-	if err != nil {
+	if err != nil || len(items) == 0 {
 		return false, nil
 	}
-	for _, it := range items {
-		if len(it.Repos.Slot) == 0 && len(a.EpicOpenMembers(it.Epic.ID)) == 0 {
-			finished = append(finished, it.Epic.ID)
+	// A window of 0 leaves epic-stale out: an epic's age is not next's question.
+	signaled, err = a.RevisitEpics(app.QueryOpts{Repo: repo}, 0)
+	if err != nil {
+		return true, nil
+	}
+	lanes := a.EpicLanes()
+	return true, slices.DeleteFunc(signaled, func(it app.EpicRevisitItem) bool { return !it.Epic.IsActive(lanes) })
+}
+
+// sayEpicSignals words the active epics' signals for next's note, each in
+// revisit's own detail. closable is whether one of them is all done.
+func sayEpicSignals(signaled []app.EpicRevisitItem) (says string, closable bool) {
+	var each []string
+	for _, it := range signaled {
+		id := it.Epic.ID
+		for _, r := range it.Reasons {
+			say := fmt.Sprintf("%s is active: %s", id, r.Detail)
+			if r.Code == core.RevisitEpicAllDone {
+				closable = true
+				say += fmt.Sprintf("; or file its next task (`furrow add -e %s`)", id)
+			} else {
+				say += fmt.Sprintf(" (`furrow epic show %s` lists its members)", id)
+			}
+			each = append(each, say)
 		}
 	}
-	return len(items) > 0, finished
+	return strings.Join(each, "; "), closable
 }
 
 // hintOutsideNextLanes is next's note for an EMPTY result that the lanes

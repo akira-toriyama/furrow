@@ -497,8 +497,8 @@ func newNextCmd() *cobra.Command {
 			"such epic the result is deliberately EMPTY apart from the assigned tasks\n" +
 			"(exit 0, and a stderr note that counts the actionable tasks it left out,\n" +
 			"unfiled ones apart from other epics' members): move one into the active lane\n" +
-			"(`furrow epic move`) — or, when the note names an active epic with no open\n" +
-			"work left in any repo, close that one or file its next task under it. The scope\n" +
+			"(`furrow epic move`) — or, when the note names an active epic that is all done\n" +
+			"(epic-all-done), close that one or file its next task under it. The scope\n" +
 			"is next's definition, not a silent filter: when it leaves actionable tasks\n" +
 			"out (members of other epics), one stderr line counts them (`note: N\n" +
 			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +
