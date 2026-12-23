@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // epicReposIn finds the epic id in any --json output and returns its two repo
@@ -191,6 +193,55 @@ func TestAPlainAddFilesTheFirstTaskOfTheOnlyActiveEpic(t *testing.T) {
 	})
 }
 
+// While no active epic uses the repo, next's note says of the epic in the way
+// what `revisit --epics` says, and asks for its close only when revisit does: an
+// epic with a shelved member is stuck, not finished.
+func TestNextSaysOfAnActiveEpicWhatRevisitSays(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		lanes []string
+		code  string
+	}{
+		{"only shelved", []string{"icebox"}, core.RevisitEpicStuck},
+		{"done and shelved", []string{"done", "icebox"}, core.RevisitEpicStuck},
+		{"all dropped", []string{"bin", "bin"}, core.RevisitEpicAllDone},
+		{"all done", []string{"done", "done"}, core.RevisitEpicAllDone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			initStore(t)
+			mustRun(t, "config", "set", "lanes.order", "inbox,backlog,ready,in-progress,waiting,done,icebox,bin")
+			mustRun(t, "config", "set", "lanes.terminal", "done,icebox,waiting,bin")
+			e := addEpic(t, "otter plan")
+			for _, lane := range c.lanes {
+				id := addTask(t, "a member", "-e", e, "-r", "me/r1", "--lane", "ready")
+				mustRun(t, "move", id, lane)
+			}
+			mustRun(t, "epic", "move", e, "active")
+
+			var rows []revisitBoxRow
+			out := mustRun(t, "--json", "revisit", "--epics", "-r", "me/r1")
+			if err := json.Unmarshal([]byte(out), &rows); err != nil {
+				t.Fatalf("parse: %v\n%s", err, out)
+			}
+			if len(rows) != 1 || rows[0].ID != e || len(rows[0].Revisit) != 1 || rows[0].Revisit[0].Code != c.code {
+				t.Fatalf("revisit --epics = %+v, want %s with %s alone", rows, e, c.code)
+			}
+
+			_, stderr := mustSplit(t, "next", "-r", "me/r1")
+			if want := e + " is active: " + rows[0].Revisit[0].Detail; !strings.Contains(stderr, want) {
+				t.Errorf("next must say what revisit does, %q:\n%s", want, stderr)
+			}
+			allDone := c.code == core.RevisitEpicAllDone
+			if got := strings.Contains(stderr, "furrow epic done"); got != allDone {
+				t.Errorf("next names the close: %v, want %v:\n%s", got, allDone, stderr)
+			}
+			if got := strings.Contains(stderr, "pick another epic"); got == allDone {
+				t.Errorf("next asks for another epic: %v, want %v:\n%s", got, !allDone, stderr)
+			}
+		})
+	}
+}
+
 // An active epic whose every task is done uses no repo and still belongs to
 // its repo. `brief -r` keeps it in the header, next says which epic is in the
 // way instead of asking for another, and the close proposes for the repo: the
@@ -216,7 +267,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 		}
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, e+" is active with no open work left in any repo: close it (`furrow epic done "+e+"`)") {
+			!strings.Contains(stderr, e+" is active: all 1 members done — consider closing it (`furrow epic done "+e+"`)") {
 			t.Errorf("next must name the epic in the way, not ask for another:\n%s", stderr)
 		}
 		addTask(t, "a draft", "-e", e, "--lane", "ready")
@@ -238,7 +289,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, "pick one with `furrow epic ls`") || strings.Contains(stderr, "furrow epic done") {
+			!strings.Contains(stderr, "pick another epic with `furrow epic ls`") || strings.Contains(stderr, "furrow epic done") {
 			t.Errorf("next must ask for an epic for me/r1, and not for the close of %s:\n%s", e, stderr)
 		}
 		mustRun(t, "epic", "move", addEpicIn(t, "second", "me/r1"), "active")
