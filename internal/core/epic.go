@@ -95,9 +95,9 @@ type Epic struct {
 	// Anchor is the epic's own calendar day (schema v11) — the event, the
 	// release, the deadline every derived date counts back from — as a bare
 	// YYYY-MM-DD, or "" for an epic that has none. A DAY, not an instant: the
-	// derived dues are the instants, and "D-14" is a count of days. Its readers
+	// derived dates are the instants, and "D-14" is a count of days. Its readers
 	// are `epic set --anchor <new day>`, which moves every task whose Follows
-	// names this epic by the day delta, `show`, which renders a follower's due as
+	// names this epic by the day delta, `show`, which renders a follower's date as
 	// D-N against it, and the epic rows of `epic ls`/`brief`, so a session sees
 	// the one date the epic hangs from at its first read. An epic carries at most
 	// one; a project with several dates is several epics. Meta was where this

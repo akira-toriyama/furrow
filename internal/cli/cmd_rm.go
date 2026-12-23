@@ -21,7 +21,7 @@ const rmLongTail = "It is NOT `archive`: archive RETIRES done work into .furrow/
 	"a dep edge is dropped, a live [[id]] link is de-linked to the bare id (the\n" +
 	"prose keeps its words), a member is unfiled, an epic dep is dropped, a\n" +
 	"successor declaration naming the epic is dropped, and a follower's `follows`\n" +
-	"is dropped (its due stays the absolute instant it was).\n" +
+	"is dropped (its start and due stay the instants they were).\n" +
 	"Severing never advances `updated` (bookkeeping, not progress). The id is\n" +
 	"never reused.\n" +
 	"The deletion is one furrow-owned change, so a plain `furrow sync` (or\n" +

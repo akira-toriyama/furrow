@@ -434,7 +434,7 @@ func referencedErr(subject string, refs References) *core.Error {
 		Kind:    core.KindReferenced,
 		Subject: subject,
 		Msg: fmt.Sprintf("still referenced — %s; drop the references first, or pass --force to sever them "+
-			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dues stay)", refs.summary()),
+			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dates stay)", refs.summary()),
 		Details: map[string]any{"references": refs},
 	}
 }
