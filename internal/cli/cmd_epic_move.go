@@ -164,11 +164,11 @@ func newEpicDoneCmd() *cobra.Command {
 			"epic, so the same warn comes back under this closed epic every cycle. The\n" +
 			"fix is one-shot — re-file the live occurrence (`furrow set <id> -e\n" +
 			"<open-epic>`) and every later occurrence inherits the new epic.\n\n" +
-			"The previous suggestion: among the open epics sharing a repo of\n" +
-			"this one that no other active epic holds, the output names the one\n" +
-			"activated last (`previous: <id> …` and the command that returns to it, its\n" +
-			"time in local time with the offset; a `previous` key in --json, {id,\n" +
-			"title, at} with at that epic's `activated` in RFC3339, null = no\n" +
+			"The previous suggestion: among the open epics outside the active lane\n" +
+			"sharing a repo of this one that no active epic holds, the output names\n" +
+			"the one activated last (`previous: <id> …` and the command that returns to\n" +
+			"it, its time in local time with the offset; a `previous` key in --json,\n" +
+			"{id, title, at} with at that epic's `activated` in RFC3339, null = no\n" +
 			"suggestion). Sharing is by `member_repos` on both sides, and holding by\n" +
 			"`repos`. Another repo's epic is never suggested. An epic with no repo\n" +
 			"gets unknown, and one whose repos all still have an active epic gets\n" +
@@ -455,7 +455,7 @@ func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (no task of this epic names a repo, so no epic shares one — pick one with `furrow epic ls`)")
 	default:
-		fmt.Fprintln(out, "previous: unknown (no open epic in its repos was ever activated — pick one with `furrow epic ls`)")
+		fmt.Fprintln(out, "previous: unknown (no inactive open epic in its repos was ever activated — pick one with `furrow epic ls`)")
 	}
 }
 

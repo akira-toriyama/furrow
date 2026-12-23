@@ -157,14 +157,14 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 			t.Errorf("suggest = %+v, want slot-held by %s", s, holder)
 		}
 	})
-	t.Run("a repo-less epic cannot be activated", func(t *testing.T) {
+	t.Run("an epic that uses no repo is the plain proposal", func(t *testing.T) {
 		a := newApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpic(t, a, "b", EpicAddOpts{})
 		mustSetSuccessor(t, a, ea, eb)
 		mustEpicDone(t, a, ea)
 		if s := a.SuccessorSuggest(ea); s == nil || s.Reason != "" {
-			t.Errorf("suggest = %+v, want no-repo", s)
+			t.Errorf("suggest = %+v, want a plain proposal", s)
 		}
 	})
 	t.Run("a closed successor is walked past along its own chain", func(t *testing.T) {

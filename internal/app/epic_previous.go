@@ -53,9 +53,11 @@ type PreviousWaiting struct {
 //     board-wide recency handed nearly every epic on a central board another
 //     repo's focus (t-b5q5). A repo still held already has its focus, so
 //     closing a parked epic beside it leaves nothing to return to (held), and
-//     an epic suggested there could not enter the active lane. An active
-//     epic never qualifies, since it holds its own repos. An epic with no repo
-//     shares none, so leaving it answers unknown.
+//     an epic suggested there could not enter the active lane. An epic with
+//     no repo shares none, so leaving it answers unknown.
+//   - An epic in the active lane is no candidate: there is nothing to return
+//     to. Its slots do not keep it out by themselves, because one whose work
+//     in the freed repo is over still belongs there and does not hold it.
 //   - Two of the four reads below ask where an epic BELONGS, two what it is
 //     USING (core.EpicRepos), and swapping either pair is silent. The left
 //     epic's repos and a candidate's share of them are Member: an epic being
@@ -143,7 +145,7 @@ func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *Previou
 	}
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == exceptID || !e.IsOpen(lanes) || e.Activated == nil || !anyRepoMatch(repos[e.ID].Member, free) {
+		if e.ID == exceptID || !e.IsOpen(lanes) || e.IsActive(lanes) || e.Activated == nil || !anyRepoMatch(repos[e.ID].Member, free) {
 			continue
 		}
 		at := *e.Activated

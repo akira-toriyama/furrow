@@ -255,6 +255,27 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 		}
 	})
 
+	// An epic in the active lane is nowhere to return to. One that is finished
+	// with the freed repo belongs to it and does not hold it, so its slots do
+	// not rule it out: at work elsewhere it would be named as waiting on its
+	// own slot, and finished everywhere as the epic to move to the lane it is
+	// in.
+	t.Run("an active epic is no candidate", func(t *testing.T) {
+		for _, elsewhere := range []string{"ready", "done"} {
+			a, _ := newAppWith(at(start))
+			over := mustEpic(t, a, "over in o/r", EpicAddOpts{})
+			mustMember(t, a, over, "done", "o/r")
+			mustMember(t, a, over, elsewhere, "o/x")
+			mustActivate(t, a, over)
+			left := mustEpicIn(t, a, "left", "o/r")
+
+			prev, held := a.PreviousActiveSuggest(left)
+			if waiting := a.PreviousWaitingAmong(left, nil); prev != nil || held != nil || waiting != nil {
+				t.Errorf("its work in o/x is %s: previous = %+v, held = %v, waiting = %+v; want none", elsewhere, prev, held, waiting)
+			}
+		}
+	})
+
 	// Which epics are candidates is told by Member: one whose work in the
 	// freed repo is done still has its place there.
 	t.Run("a candidate finished with the repo is still its epic", func(t *testing.T) {

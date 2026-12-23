@@ -1075,7 +1075,8 @@ type EpicScope struct {
 	// Active is the ids of the epics in the active lane that are using the
 	// read's repo (o.Repo, else o.ScopeRepo) — every active epic for a read of
 	// the whole board. Empty while Engaged means "a participating board with no
-	// epic open": Next matches nothing but the tasks assigned to the read's repo.
+	// epic at work here": Next matches nothing but the tasks assigned to the
+	// read's repo.
 	Active map[string]bool
 }
 
@@ -1096,10 +1097,12 @@ func (s EpicScope) admits(epic string) bool {
 	return epic == "" || s.Active[epic]
 }
 
-// NextScope computes the active-epic scope Next will apply to o. One epic is
-// active per repo, so a repo-scoped read sees at most one id; a board-wide read
-// (`-r ”`) sees every repo's active epic — their union, not an error, since a
-// cross-repo listing has no single focus to pick.
+// NextScope computes the active-epic scope Next will apply to o. A move lets
+// one epic per repo in, so a repo-scoped read sees one id, or several where a
+// task write or a merge gave a second active epic work in the repo (lint's
+// epic-multi-active); a board-wide read (`--all-repos`) sees every repo's active
+// epic — their union, not an error, since a cross-repo listing has no single
+// focus to pick.
 func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
 	if o.Epic != "" || o.AllEpics {
 		return EpicScope{}, nil
@@ -1127,9 +1130,8 @@ func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
 // already holds.
 //
 // A repo-scoped read takes the active epics USING the repo — the slot
-// (core.EpicRepos.Slot), the same set the one-active-per-repo rule counts, so
-// the scope is at most the epic that rule lets in. An active epic whose work
-// in the repo is over is not the repo's focus any more.
+// (core.EpicRepos.Slot), the same set the one-active-per-repo rule counts. An
+// active epic whose work in the repo is over is not the repo's focus any more.
 func (a *App) nextScopeIn(epics []core.Epic, repos map[string]core.EpicRepos, o QueryOpts) EpicScope {
 	if o.Epic != "" || o.AllEpics || len(epics) == 0 {
 		return EpicScope{}
