@@ -140,7 +140,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 			if says, closable := sayEpicSignals(signaled); closable {
 				fixRows, fixEmpty = says, says
 			} else if says != "" {
-				fixRows = says + "; or pick another epic " + pick
+				fixRows = says + ", or pick another epic " + pick
 				fixEmpty = fixRows
 			}
 		}
@@ -210,7 +210,7 @@ func sayEpicSignals(signaled []app.EpicRevisitItem) (says string, closable bool)
 				closable = true
 				say += fmt.Sprintf("; or file its next task (`furrow add -e %s`)", id)
 			} else {
-				say += fmt.Sprintf(" (`furrow epic show %s` lists its members)", id)
+				say += fmt.Sprintf("; unstick it (`furrow epic show %s` lists its members)", id)
 			}
 			each = append(each, say)
 		}
