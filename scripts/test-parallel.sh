@@ -12,6 +12,9 @@
 # -list` names with the tests that reported a result, package by package, and a
 # listed test with no result fails it.
 #
+# One thing `go test -race ./...` sees and this does not: a data race between two
+# t.Parallel tests, since a piece runs one test at a time. CI runs the former.
+#
 # Usage: sh scripts/test-parallel.sh
 #   TEST_JOBS=N   run at most N tests at once, t.Parallel or not (default: half
 #                 the CPUs, since other sessions test on the same machine).
@@ -34,7 +37,9 @@ case "$jobs" in
     ;;
 esac
 
-work="$(mktemp -d)"
+# Under $TMPDIR: a bare `mktemp -d` on macOS ignores it, and the folder it picks
+# is closed to a sandboxed session.
+work="$(mktemp -d "${TMPDIR:-/tmp}/test-parallel.XXXXXX")"
 keep=""
 trap '[ -n "$keep" ] || rm -rf "$work"' EXIT
 trap 'exit 130' INT
@@ -64,7 +69,9 @@ if ! go test -race -p "$jobs" -list . ./... >"$work/list.out" 2>&1; then
   echo "✖ the tests did not build or could not be listed (above); nothing ran" >&2
   exit 1
 fi
-listed "$work/list.out" | LC_ALL=C sort >"$work/listed"
+# -u: a package and its _test package may each hold a test of the same name, and
+# one -run pattern runs both.
+listed "$work/list.out" | LC_ALL=C sort -u >"$work/listed"
 [ -s "$work/listed" ] || { echo "✖ go test -list named no test" >&2; exit 1; }
 
 # One file per piece holds the arguments after `go test`: a -run pattern and
@@ -109,7 +116,10 @@ for failed in "$work"/*.failed; do
   awk '
     function top(name) { sub(/\/.*/, "", name); return name }
     /^=== [A-Z]+ / { cur = top($3) }
-    /^ *--- (PASS|FAIL|SKIP): / { cur = top($3); if ($2 == "FAIL:") bad[cur] = 1 }
+    match($0, /--- (PASS|FAIL|SKIP): [^ ]+ \([0-9.]+s\)$/) {
+      split(substr($0, RSTART, RLENGTH), word, " ")
+      cur = top(word[3]); if (word[2] == "FAIL:") bad[cur] = 1
+    }
     /^(panic: |fatal error: |WARNING: DATA RACE)/ { cur = "/process"; bad[cur] = 1 }
     /^(ok|FAIL) *\t/ { flush(); if ($1 == "FAIL") print; next }
     /^(PASS|FAIL)$/ { next }
@@ -135,4 +145,4 @@ if [ -n "$keep" ]; then
   echo "✖ go test failed; full logs: $work" >&2
   exit 1
 fi
-echo "  $(wc -l <"$work/reported" | tr -d ' ') tests passed, all that go test -list names"
+echo "  $(wc -l <"$work/reported" | tr -d ' ') tests passed or skipped, all that go test -list names"
