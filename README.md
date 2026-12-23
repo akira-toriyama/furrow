@@ -294,6 +294,7 @@ These are the defaults; `furrow board` prints the board's own, which may have ot
 
 - **An empty list does not mean there are none.** Reads keep to the scope repo, and `ls` to open tasks; `--all-repos` and `--all` lift the two limits. `ls`, `next` and `search` count on stderr what they left out, so do not discard stderr. `stats` and `revisit` do not count it.
 - With `--json`, stdout holds the data and nothing else. `furrow --help` says which commands print an object and which an array.
+- Every row of a task or an epic has all its keys: `null` where there is no value, `[]` for an empty list.
 - Count tasks per label or repo with `furrow stats`, not by grouping `ls --json`, which drops the tasks that have none.
 
 ### Typed query: `-q`

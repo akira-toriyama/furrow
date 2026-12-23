@@ -117,7 +117,7 @@ func newAddCmd() *cobra.Command {
 			"on last` always lands), as does a 5th weekday (`monthly on last fri` always\n" +
 			"lands), and February 29 skips the years that lack one; each says so at bind\n" +
 			"time, and --json carries the same messages in `repeat_warnings` beside the\n" +
-			"created task (absent when there are none). Only a close advances a series —\n" +
+			"created task ([] when there are none). Only a close advances a series —\n" +
 			"see `furrow done --help`.\n" +
 			"\n" +
 			"With --stdin, read one title per line from stdin and create them all in a\n" +
@@ -139,10 +139,10 @@ func newAddCmd() *cobra.Command {
 			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +
 			"checklist item becomes [[id]] once ids are minted — so an epic with a\n" +
 			"dependency graph is written in one file, in any order, with no id known in\n" +
-			"advance. Keys never reach the board; --json echoes each task's key beside it,\n" +
-			"which is how a caller learns the ids. A duplicate key, a key that is an\n" +
-			"existing id, a dep naming neither an id nor a key, or a dep cycle inside the\n" +
-			"batch is exit 2 and writes nothing.",
+			"advance. Keys never reach the board; --json echoes each task's key beside it\n" +
+			"(null for none), which is how a caller learns the ids. A duplicate key, a key\n" +
+			"that is an existing id, a dep naming neither an id nor a key, or a dep cycle\n" +
+			"inside the batch is exit 2 and writes nothing.",
 		Example: "  furrow add \"Wire up the config loader\"\n" +
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
@@ -254,7 +254,7 @@ func newAddCmd() *cobra.Command {
 			noteInheritedEpic(cmd, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
 			warns := noteRepeatBinds(a, []core.Task{*t})
-			printOK("added", addedTaskView{Task: *t, RepeatWarnings: warns[0]})
+			printOK("added", newAddedTaskView(*t, "", warns[0]))
 			return nil
 		},
 	}
@@ -329,7 +329,7 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
-		views = append(views, addedTaskView{Task: created[i], RepeatWarnings: warns[i]})
+		views = append(views, newAddedTaskView(created[i], "", warns[i]))
 	}
 	emitList(views, func() { printTaskTable(a, created) })
 	return nil
@@ -338,13 +338,17 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 // addedTaskView is a created task plus what only the add knows: the batch key
 // it was declared under (shards never carry it) and the bind-time notes of the
 // rule it bound — the machine twin of noteRepeatBinds's stderr lines, since a
-// front-end reads only stdout on exit 0. Both are omitted when empty, so a
-// plain add emits the task's own shape. core.Task is embedded (the usual rule:
-// it must never grow a MarshalJSON, or both keys would silently vanish).
+// front-end reads only stdout on exit 0. Both keys are on every row, null and []
+// when there is nothing to say. The row is embedded, so listItemView's rule about
+// MarshalJSON applies.
 type addedTaskView struct {
-	core.Task
-	Key            string   `json:"key,omitempty"`
-	RepeatWarnings []string `json:"repeat_warnings,omitempty"`
+	taskRow
+	Key            *string  `json:"key"`
+	RepeatWarnings []string `json:"repeat_warnings"`
+}
+
+func newAddedTaskView(t core.Task, key string, warnings []string) addedTaskView {
+	return addedTaskView{taskRow: newTaskRow(t), Key: orNull(key), RepeatWarnings: append([]string{}, warnings...)}
 }
 
 // noteRepeatBinds says, once per distinct note, what a rule this add bound will

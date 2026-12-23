@@ -42,8 +42,6 @@ func TestChangedFieldsTracksEpic(t *testing.T) {
 // write never reports (the frozen id, the immutable created, the derived
 // updated) must be named when it alone differs.
 func TestChangedNamesEveryPersistedField(t *testing.T) {
-	n := 1
-	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	typ := reflect.TypeOf(core.Task{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
@@ -52,29 +50,39 @@ func TestChangedNamesEveryPersistedField(t *testing.T) {
 			continue
 		}
 		before, after := &core.Task{}, &core.Task{}
-		v := reflect.ValueOf(after).Elem().Field(i)
-		switch v.Interface().(type) {
-		case string:
-			v.SetString("x")
-		case int:
-			v.SetInt(7)
-		case *int:
-			v.Set(reflect.ValueOf(&n))
-		case []string:
-			v.Set(reflect.ValueOf([]string{"x"}))
-		case []core.ChecklistItem:
-			v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
-		case *time.Time:
-			v.Set(reflect.ValueOf(&when))
-		case *core.Claim:
-			v.Set(reflect.ValueOf(&core.Claim{By: "x", Until: when}))
-		default:
-			t.Errorf("core.Task.%s has type %s, which this test cannot set — teach it, and changedFields, the new type", f.Name, f.Type)
-			continue
-		}
+		setField(t, "core.Task."+f.Name, reflect.ValueOf(after).Elem().Field(i))
 		if got := changedFields(before, after); !slices.Equal(got, []string{key}) {
 			t.Errorf("only %s differs, changed = %v; want [%s] — add the field to changedFields", key, got, key)
 		}
+	}
+}
+
+// setField gives one field of a stored record a value that is not its zero.
+func setField(t *testing.T, name string, v reflect.Value) {
+	t.Helper()
+	n := 1
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	switch v.Interface().(type) {
+	case string:
+		v.SetString("x")
+	case int:
+		v.SetInt(7)
+	case *int:
+		v.Set(reflect.ValueOf(&n))
+	case []string:
+		v.Set(reflect.ValueOf([]string{"x"}))
+	case map[string]string:
+		v.Set(reflect.ValueOf(map[string]string{"x": "y"}))
+	case []core.ChecklistItem:
+		v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
+	case time.Time:
+		v.Set(reflect.ValueOf(when))
+	case *time.Time:
+		v.Set(reflect.ValueOf(&when))
+	case *core.Claim:
+		v.Set(reflect.ValueOf(&core.Claim{By: "x", Until: when}))
+	default:
+		t.Fatalf("%s has type %s, which setField cannot set — teach it, and what it is testing, the new type", name, v.Type())
 	}
 }
 

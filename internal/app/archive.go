@@ -217,9 +217,9 @@ func (r References) archivedDeps() []string {
 // because a task staying there depends on them (always empty on a by-id
 // retire, which refuses instead).
 type ArchiveReport struct {
-	Tasks  []core.Task   `json:"tasks"`
-	Assets AssetTransfer `json:"assets"`
-	Held   []HeldTask    `json:"held_tasks"`
+	Tasks  []core.Task
+	Assets AssetTransfer
+	Held   []HeldTask
 }
 
 // HeldTask is one done task the age sweep selected but left in the hot store.

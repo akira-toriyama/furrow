@@ -281,7 +281,7 @@ func TestAddWarnsAboutAFifthWeekday(t *testing.T) {
 		t.Errorf("a fifth-to-last Friday of January alone did not carry its skipped-years note:\n%s", stdout)
 	}
 
-	if _, _, stdout = add("最終金曜", "monthly on last fri"); strings.Contains(stdout, "repeat_warnings") {
+	if _, _, stdout = add("最終金曜", "monthly on last fri"); !strings.Contains(stdout, `"repeat_warnings": []`) {
 		t.Errorf("`monthly on last fri` always lands; it must not be warned about:\n%s", stdout)
 	}
 }
@@ -956,7 +956,7 @@ func TestSetRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 		t.Errorf("the shared skip note was said %d times on stderr, want once:\n%s", n, se)
 	}
 
-	// A clean rule has nothing to say, so the key is absent — not [] or null.
+	// A clean rule has nothing to say, so the envelope has no such key.
 	stdout, code = run(t, "set", onDay, "--repeat", "monthly on last", "--json")
 	if code != 0 {
 		t.Fatalf("set exit %d: %s", code, stdout)
@@ -1040,8 +1040,8 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("add exit %d: %s", code, stdout)
 	}
-	if strings.Contains(stdout, "repeat_warnings") {
-		t.Errorf("an anchor ON the lattice carried repeat_warnings:\n%s", stdout)
+	if !strings.Contains(stdout, `"repeat_warnings": []`) {
+		t.Errorf("an anchor ON the lattice: want an empty repeat_warnings:\n%s", stdout)
 	}
 
 	// --stdin shares the flags, so every task carries the note while stderr
@@ -1077,7 +1077,7 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &keyed); err != nil {
 		t.Fatalf("add --batch --json: %v\n%s", err, stdout)
 	}
-	if len(keyed) != 2 || keyed[0].Key != "off" || keyed[0].RepeatWarnings == nil || len(*keyed[0].RepeatWarnings) != 1 || keyed[1].RepeatWarnings != nil {
+	if len(keyed) != 2 || keyed[0].Key != "off" || keyed[0].RepeatWarnings == nil || len(*keyed[0].RepeatWarnings) != 1 || keyed[1].RepeatWarnings == nil || len(*keyed[1].RepeatWarnings) != 0 {
 		t.Errorf("add --batch --json: want the note on the off-lattice line only:\n%s", stdout)
 	}
 }

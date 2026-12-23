@@ -180,7 +180,7 @@ const (
 // SeenStems). A literal Index has met nothing, so saving one writes its tasks
 // and deletes nothing.
 type Index struct {
-	Tasks []Task `json:"tasks"`
+	Tasks []Task
 
 	seen map[string][]byte
 }

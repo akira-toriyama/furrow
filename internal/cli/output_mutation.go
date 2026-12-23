@@ -44,7 +44,7 @@ func printMutation(verb string, before, after *core.Task, extra map[string]any) 
 // be added twice or the batch path would quietly emit a different envelope from
 // the single one.
 func mutationEnvelope(before, after *core.Task, extra map[string]any) map[string]any {
-	return envelope(before, after, changedFields(before, after), extra)
+	return envelope(rowOrNull(before, newTaskRow), rowOrNull(after, newTaskRow), changedFields(before, after), extra)
 }
 
 // envelope is the {before, after, changed} shape every mutation's --json

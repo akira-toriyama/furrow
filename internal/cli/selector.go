@@ -220,9 +220,6 @@ const (
 // (`moves`, the arrow) and what each close does to its series (`series`, the
 // sentence).
 func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.WritePreview) {
-	if tasks == nil {
-		tasks = []core.Task{} // array shape, never null
-	}
 	var refusals []app.Refusal
 	if pv != nil {
 		refusals = pv.Refusals
@@ -241,7 +238,7 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 	}
 	tags, moves, series := previewOutcome(a, tasks, pv)
 	if jsonMode() {
-		obj := map[string]any{"dry_run": true, "tasks": tasks}
+		obj := map[string]any{"dry_run": true, "tasks": taskRows(tasks)}
 		if len(refusals) > 0 {
 			obj["refused"] = append([]string{}, refusedIDs...)
 			rs := make([]map[string]any, 0, len(refusals))

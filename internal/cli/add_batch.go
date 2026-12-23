@@ -173,7 +173,7 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 	warns := noteRepeatBinds(a, created)
 	views := make([]addedTaskView, 0, len(created))
 	for i := range created {
-		views = append(views, addedTaskView{Task: created[i], Key: keys[i], RepeatWarnings: warns[i]})
+		views = append(views, newAddedTaskView(created[i], keys[i], warns[i]))
 	}
 	emitList(views, func() { printTaskTable(a, created) })
 	return nil

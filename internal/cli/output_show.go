@@ -66,7 +66,7 @@ func factsOf(it app.ShowItem) showFacts {
 // facts, so they read `false` and `null` on picks that are actionable by
 // construction. A shape two commands emit is changed on purpose or not at all.
 type taskView struct {
-	core.Task
+	taskRow
 	Body string `json:"body"`
 }
 
@@ -97,7 +97,7 @@ type taskView struct {
 // It goes after the showFacts embed, for showFacts' own reason: a new key
 // appends, and every key before it keeps its place.
 type showTaskView struct {
-	core.Task
+	taskRow
 	Body string `json:"body"`
 	showFacts
 	HandedOnTo *mentionRef `json:"handed_on_to"`
@@ -115,7 +115,7 @@ func handedOnRef(r *app.TaskRef) *mentionRef {
 // metaBacklinkView is `show --no-body --backlinks`: metadata plus mentioned_by,
 // with no `body` key at all (absent, not an empty placeholder).
 type metaBacklinkView struct {
-	core.Task
+	taskRow
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts
 }
@@ -126,7 +126,7 @@ type metaBacklinkView struct {
 // the one an agent uses to decide what to pick up. `blocks` follows them: every
 // key of an `ls` row, in its order, then the one fact only `show` computes.
 type metaView struct {
-	core.Task
+	taskRow
 	showFacts
 }
 
@@ -138,13 +138,13 @@ type metaView struct {
 func showView(it app.ShowItem, mentions []core.Task, noBody, backlinks bool) any {
 	switch {
 	case noBody && backlinks:
-		return metaBacklinkView{Task: it.Task, showFacts: factsOf(it), MentionedBy: toMentionRefs(mentions)}
+		return metaBacklinkView{taskRow: newTaskRow(it.Task), showFacts: factsOf(it), MentionedBy: toMentionRefs(mentions)}
 	case noBody:
-		return metaView{Task: it.Task, showFacts: factsOf(it)}
+		return metaView{taskRow: newTaskRow(it.Task), showFacts: factsOf(it)}
 	case backlinks:
-		return backlinkView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return backlinkView{taskRow: newTaskRow(it.Task), showFacts: factsOf(it), Body: it.Body, MentionedBy: toMentionRefs(mentions), HandedOnTo: handedOnRef(it.HandedOnTo)}
 	default:
-		return showTaskView{Task: it.Task, showFacts: factsOf(it), Body: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
+		return showTaskView{taskRow: newTaskRow(it.Task), showFacts: factsOf(it), Body: it.Body, HandedOnTo: handedOnRef(it.HandedOnTo)}
 	}
 }
 
@@ -396,7 +396,7 @@ type mentionRef struct {
 // the tasks that mention it. mentioned_by is always present (never null) so a
 // "nobody mentions this" result is [] rather than a missing key.
 type backlinkView struct {
-	core.Task
+	taskRow
 	Body        string       `json:"body"`
 	MentionedBy []mentionRef `json:"mentioned_by"`
 	showFacts

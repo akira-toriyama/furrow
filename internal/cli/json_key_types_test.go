@@ -41,8 +41,16 @@ type jsonKeyUse struct {
 // What it cannot see: a value typed `any` (a config value is whatever the key
 // holds), a key computed at run time, and a meaning that changes while the
 // type stays put. Those are review's job.
+//
+// The same pass holds that no writer encodes a core.Task or a core.Epic but
+// through taskRow and epicRow: the bare struct leaves out each key that holds
+// nothing, so its rows differ in their keys. It is one test because a second
+// pass of the type checker is ten seconds under -race.
 func TestJSONKeysHaveOneBaseType(t *testing.T) {
-	uses := scanJSONKeys(t)
+	uses, bare := scanJSONKeys(t)
+	for _, where := range bare {
+		t.Errorf("%s writes a stored record as JSON itself — make it a row first (newTaskRow, newEpicRow), or its keys come and go with their values", where)
+	}
 	byKey := map[string]map[string][]string{}
 	for _, u := range uses {
 		if u.class == "any" {
@@ -84,10 +92,15 @@ func TestJSONKeysHaveOneBaseType(t *testing.T) {
 	}
 }
 
+// jsonEmitters are package cli's functions that write a value given as `any`,
+// or put one in an envelope: where a stored record could go out by itself.
+var jsonEmitters = map[string]bool{"mustJSON": true, "printJSON": true, "printNDJSONValue": true, "emitObject": true, "emitList": true, "envelope": true}
+
 // scanJSONKeys type-checks every non-test package under internal/ and returns
 // each json-tagged struct field and each constant string key of a
-// map[string]any, with the JSON base type its value encodes to.
-func scanJSONKeys(t *testing.T) []jsonKeyUse {
+// map[string]any, with the JSON base type its value encodes to, and each place
+// that writes a stored record as JSON without making it a row.
+func scanJSONKeys(t *testing.T) (uses []jsonKeyUse, bare []string) {
 	t.Helper()
 	const module = "github.com/akira-toriyama/furrow/v11/"
 	root := filepath.Join("..", "..")
@@ -108,7 +121,6 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 	fset := token.NewFileSet()
 	imp := importer.ForCompiler(fset, "source", nil)
 	seenInput := map[string]bool{}
-	var uses []jsonKeyUse
 	for dir := range dirs {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
@@ -167,6 +179,10 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 					}
 				case *ast.StructType:
 					for _, fld := range x.Fields.List {
+						embedded := len(fld.Names) == 0 && pkg.Name() == "cli" && owner != "cli.taskRow" && owner != "cli.epicRow"
+						if (fld.Tag != nil || embedded) && holdsStoredRecord(info.TypeOf(fld.Type)) {
+							bare = append(bare, owner+" at "+at(fld))
+						}
 						if fld.Tag == nil {
 							continue
 						}
@@ -181,6 +197,14 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 						}
 						uses = append(uses, jsonKeyUse{key, jsonBaseType(info.TypeOf(fld.Type)), owner + "." + name})
 					}
+				case *ast.CallExpr:
+					if fn, ok := x.Fun.(*ast.Ident); ok && pkg.Name() == "cli" && jsonEmitters[fn.Name] {
+						for _, arg := range x.Args {
+							if holdsStoredRecord(info.TypeOf(arg)) {
+								bare = append(bare, fn.Name+" at "+at(x))
+							}
+						}
+					}
 				case *ast.CompositeLit:
 					if !isAnyMap(x) {
 						return true
@@ -192,6 +216,9 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 						}
 						if key, ok := constKey(kv.Key); ok {
 							uses = append(uses, jsonKeyUse{key, jsonBaseType(info.TypeOf(kv.Value)), pkg.Name() + " map at " + at(kv)})
+							if holdsStoredRecord(info.TypeOf(kv.Value)) {
+								bare = append(bare, "the map at "+at(kv))
+							}
 						}
 					}
 				case *ast.AssignStmt:
@@ -202,6 +229,9 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 						}
 						if key, ok := constKey(ix.Index); ok {
 							uses = append(uses, jsonKeyUse{key, jsonBaseType(info.TypeOf(x.Rhs[i])), pkg.Name() + " map at " + at(ix)})
+							if holdsStoredRecord(info.TypeOf(x.Rhs[i])) {
+								bare = append(bare, "the map at "+at(ix))
+							}
 						}
 					}
 				}
@@ -214,7 +244,26 @@ func scanJSONKeys(t *testing.T) []jsonKeyUse {
 			t.Errorf("jsonKeyInputTypes lists %s, which no longer exists — drop the entry", owner)
 		}
 	}
-	return uses
+	return uses, bare
+}
+
+// holdsStoredRecord reports whether typ is core.Task or core.Epic, or a
+// pointer, list or map of them.
+func holdsStoredRecord(typ types.Type) bool {
+	switch u := typ.(type) {
+	case *types.Pointer:
+		return holdsStoredRecord(u.Elem())
+	case *types.Slice:
+		return holdsStoredRecord(u.Elem())
+	case *types.Array:
+		return holdsStoredRecord(u.Elem())
+	case *types.Map:
+		return holdsStoredRecord(u.Elem())
+	case *types.Named:
+		o := u.Obj()
+		return o.Pkg() != nil && o.Pkg().Name() == "core" && (o.Name() == "Task" || o.Name() == "Epic")
+	}
+	return false
 }
 
 // jsonBaseType names what encoding/json writes for a Go type: string, number,

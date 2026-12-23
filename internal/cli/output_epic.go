@@ -15,11 +15,11 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
-// epicView is one epic row/record in --json. core.Epic is embedded for the same
-// reason core.Task is elsewhere: the derived facts sit BESIDE the stored ones, so
-// a reader gets the shard's keys unchanged plus progress/stuck.
+// epicView is one epic row/record in --json. The row is embedded for the same
+// reason taskRow is elsewhere: the derived facts sit BESIDE the stored ones, so
+// a reader gets the shard's keys plus progress/stuck.
 type epicView struct {
-	core.Epic
+	epicRow
 	// Repos and MemberRepos are the epic's repos, computed from its member
 	// tasks (core.EpicRepos): the repos it is using, and every repo it belongs
 	// to. Always present ([] when none). The shard holds neither, so every
@@ -30,13 +30,13 @@ type epicView struct {
 	Stuck       bool         `json:"stuck"`
 	// OpenDeps are the deps still open (the unsatisfied "open after" edges) —
 	// derived, so it sits beside the stored deps set rather than replacing it.
-	// omitempty: an epic with no waits keeps the pre-v7 row shape.
-	OpenDeps []string `json:"open_deps,omitempty"`
+	// Always present ([] when it waits on none).
+	OpenDeps []string `json:"open_deps"`
 	// Waiting is what the epic waits for (app.EpicWait): the earliest date
 	// ahead, with nothing left that can move before it, as `{until, task}`;
-	// omitted otherwise. The human rows print it as
+	// null otherwise. The human rows print it as
 	// `⏳ waiting until <date> (<task>)`.
-	Waiting *app.EpicWait `json:"waiting,omitempty"`
+	Waiting *app.EpicWait `json:"waiting"`
 }
 
 func toEpicView(it app.EpicItem) epicView {
@@ -46,7 +46,7 @@ func toEpicView(it app.EpicItem) epicView {
 // newEpicView is the one assembly of an epic row, for `epic ls` and for the
 // `ls --tree` group that is the same row with tasks beside it.
 func newEpicView(e *core.Epic, r core.EpicRepos, p app.Progress, stuck bool, openDeps []string, waiting *app.EpicWait) epicView {
-	v := epicView{Epic: *e, Progress: p, Stuck: stuck, OpenDeps: openDeps, Waiting: waiting}
+	v := epicView{epicRow: newEpicRow(*e), Progress: p, Stuck: stuck, OpenDeps: append([]string{}, openDeps...), Waiting: waiting}
 	v.Repos, v.MemberRepos = derivedRepos(r)
 	return v
 }
@@ -104,7 +104,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 // and like it the lean shape: no progress/stuck beside the stored keys, the
 // reasons' details already say what the row is here for.
 type epicRevisitView struct {
-	core.Epic
+	epicRow
 	Repos       []string             `json:"repos"`
 	MemberRepos []string             `json:"member_repos"`
 	Signals     []core.RevisitReason `json:"signals"`
@@ -119,7 +119,7 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 	lanes := a.EpicLanes()
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
-		v := epicRevisitView{Epic: it.Epic, Signals: it.Reasons}
+		v := epicRevisitView{epicRow: newEpicRow(it.Epic), Signals: it.Reasons}
 		v.Repos, v.MemberRepos = derivedRepos(it.Repos)
 		views = append(views, v)
 	}
@@ -143,12 +143,12 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 // epicDetailView is `epic show --json`: the epic plus its members, in the same
 // row shape `ls --json` uses so a consumer parses one task type, not two.
 type epicDetailView struct {
-	core.Epic
+	epicRow
 	Repos       []string      `json:"repos"`
 	MemberRepos []string      `json:"member_repos"`
 	Progress    app.Progress  `json:"progress"`
 	Stuck       bool          `json:"stuck"`
-	Waiting     *app.EpicWait `json:"waiting,omitempty"`
+	Waiting     *app.EpicWait `json:"waiting"`
 	// ResolvedDeps is the human `deps:` line's fact — each dep edge with its
 	// title and state (open / done / missing) — beside the raw id set the
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
@@ -183,12 +183,12 @@ type epicMemberView struct {
 // emitting the key for an epic whose body is genuinely empty: the flag decides
 // whether the key exists, never the content.
 type epicMetaView struct {
-	core.Epic
+	epicRow
 	Repos             []string               `json:"repos"`
 	MemberRepos       []string               `json:"member_repos"`
 	Progress          app.Progress           `json:"progress"`
 	Stuck             bool                   `json:"stuck"`
-	Waiting           *app.EpicWait          `json:"waiting,omitempty"`
+	Waiting           *app.EpicWait          `json:"waiting"`
 	ResolvedDeps      []epicRefView          `json:"deps_resolved"`
 	Blocks            []string               `json:"blocks"`
 	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
@@ -222,12 +222,12 @@ func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
 // minus the prose. One projection, so the two commands cannot drop different
 // keys (they did: `show` lost deps_resolved, both lost successor_resolved).
 func (v epicDetailView) meta() epicMetaView {
-	return epicMetaView{Epic: v.Epic, Repos: v.Repos, MemberRepos: v.MemberRepos, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
+	return epicMetaView{epicRow: v.epicRow, Repos: v.Repos, MemberRepos: v.MemberRepos, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
 		ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
 }
 
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
-	v := epicDetailView{Epic: d.Epic, Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
+	v := epicDetailView{epicRow: newEpicRow(d.Epic), Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
 	v.Repos, v.MemberRepos = derivedRepos(d.Repos)
 	v.ResolvedDeps = make([]epicRefView, 0, len(d.Deps))
 	for _, r := range d.Deps {
@@ -473,7 +473,7 @@ func printEpicMutation(a *app.App, verb string, before, after *core.Epic, extra 
 // single assembly point for the shape, for the reason mutationEnvelope
 // documents on the task side: assembled twice, a new key gets added once.
 func epicMutationEnvelope(before, after *core.Epic, extra map[string]any) map[string]any {
-	return envelope(before, after, changedEpicFields(before, after), extra)
+	return envelope(rowOrNull(before, newEpicRow), rowOrNull(after, newEpicRow), changedEpicFields(before, after), extra)
 }
 
 // changedEpicFields names the epic fields a mutation actually altered — the

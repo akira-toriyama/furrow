@@ -143,20 +143,20 @@ func uniqueFrom(edges []DepEdge) []string {
 // RemoveTasksReport is `furrow rm`'s result: the targets (as they were) and
 // the references found — refused without Force, severed with it.
 type RemoveTasksReport struct {
-	DryRun     bool          `json:"dry_run"`
-	Force      bool          `json:"force"`
-	Tasks      []core.Task   `json:"tasks"`
-	References References    `json:"references"`
-	Assets     AssetTransfer `json:"assets"` // what goes with the targets, and what stays because another body still shows it
+	DryRun     bool
+	Force      bool
+	Tasks      []core.Task
+	References References
+	Assets     AssetTransfer // what goes with the targets, and what stays because another body still shows it
 }
 
 // RemoveEpicReport is `furrow epic rm`'s result.
 type RemoveEpicReport struct {
-	DryRun     bool          `json:"dry_run"`
-	Force      bool          `json:"force"`
-	Epic       *core.Epic    `json:"-"` // the JSON lists it under `epics`, as `rm` lists `tasks`
-	References References    `json:"references"`
-	Assets     AssetTransfer `json:"assets"`
+	DryRun     bool
+	Force      bool
+	Epic       *core.Epic
+	References References
+	Assets     AssetTransfer
 }
 
 // RemoveTasks deletes the named tasks — shard, body, and the assets nothing

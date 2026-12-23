@@ -35,7 +35,7 @@ func TestCLIAddBatchKeysDepsAndLinks(t *testing.T) {
 		t.Fatalf("parse: %v\n%s", err, stdout)
 	}
 	if len(rows) != 3 || rows[0].Key != "serve" || rows[1].Key != "cook" || rows[2].Key != "" {
-		t.Fatalf("rows = %+v, want spec order with keys echoed (blank key omitted)", rows)
+		t.Fatalf("rows = %+v, want spec order with keys echoed (a blank key null)", rows)
 	}
 	serve, cook := rows[0], rows[1]
 	if len(serve.Deps) != 1 || serve.Deps[0] != cook.ID {
