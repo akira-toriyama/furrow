@@ -30,9 +30,11 @@ type raw struct {
 		Done     string   `toml:"done"`
 		Terminal []string `toml:"terminal"`
 	} `toml:"lanes"`
-	// Epic holds one table of its own, [epic.lanes], and no key of its own.
+	// Epic holds one key of its own and one table, [epic.lanes]. The key names
+	// lanes of TASKS, which is why it does not sit in the table of epic lanes.
 	Epic struct {
-		Lanes rawEpicLanes `toml:"lanes"`
+		IgnoreTaskLanes []string     `toml:"ignore_task_lanes"`
+		Lanes           rawEpicLanes `toml:"lanes"`
 	} `toml:"epic"`
 	Priority struct {
 		Step    *int `toml:"step"`
@@ -325,29 +327,12 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	c.EpicLanes, c.EpicLanesBroken = epicLanes, broken
 	warn = append(warn, epicWarn...)
 
-	// [due].ignore_lanes: the lanes where a due date raises no signal, kept to
-	// real lanes exactly like terminal. An EXPLICIT empty list is honored (it
-	// means "nag everywhere"), which is why the nil check is on the raw slice —
-	// absent falls back to the default parked lane.
-	if r.Due.IgnoreLanes != nil {
-		var keep []string
-		for _, l := range r.Due.IgnoreLanes {
-			if slices.Contains(c.Lanes, l) {
-				keep = append(keep, l)
-			} else {
-				warn = append(warn, fmt.Sprintf("due.ignore_lanes entry %q is not a lane; ignored", l))
-			}
-		}
-		c.DueIgnoreLanes = setOf(keep)
-	} else {
-		var keep []string
-		for _, l := range defaultDueIgnoreLanes {
-			if slices.Contains(c.Lanes, l) {
-				keep = append(keep, l)
-			}
-		}
-		c.DueIgnoreLanes = setOf(keep)
-	}
+	// [epic].ignore_task_lanes: the task lanes whose members take no repo slot
+	// for their epic.
+	c.EpicIgnoreTaskLanes = laneSet(r.Epic.IgnoreTaskLanes, defaultEpicIgnoreTaskLanes, c.Lanes, "epic.ignore_task_lanes", &warn)
+
+	// [due].ignore_lanes: the lanes where a due date raises no signal.
+	c.DueIgnoreLanes = laneSet(r.Due.IgnoreLanes, defaultDueIgnoreLanes, c.Lanes, "due.ignore_lanes", &warn)
 
 	// [due].timezone: the board's calendar. Unset keeps the process zone, which
 	// is what every board did before the key existed, so adding it rewrites no
@@ -543,6 +528,31 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 
 	c.compile()
 	return c, warn, nil
+}
+
+// laneSet reads a key that lists task lanes, kept to the lanes the board has
+// (as [lanes].terminal is). A list the file writes is taken as written, an
+// empty one included — it is an answer, "no lane" — and an entry that is not a
+// lane is dropped with a warning; that is why the test is on nil, not on
+// length. An absent key takes its defaults, and a default the board does not
+// have is dropped without a word: the board never named it.
+func laneSet(written, defaults, lanes []string, key string, warn *[]string) map[string]bool {
+	var keep []string
+	for _, l := range written {
+		if slices.Contains(lanes, l) {
+			keep = append(keep, l)
+		} else {
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is not a lane; ignored", key, l))
+		}
+	}
+	if written == nil {
+		for _, l := range defaults {
+			if slices.Contains(lanes, l) {
+				keep = append(keep, l)
+			}
+		}
+	}
+	return setOf(keep)
 }
 
 func clampLane(v, fallback string, lanes []string, key string, warn *[]string) string {

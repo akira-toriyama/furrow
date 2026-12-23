@@ -129,10 +129,11 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 }
 
 // With no active epic in the read's repo, `next` lists the tasks assigned to
-// that repo and nothing else: not the unfiled pile, not a standing epic's, not
-// one filed under another repo's active epic, and not those of an epic whose
-// shard still holds the `pinned: true` a v13 furrow wrote. The key is parked,
-// not followed, until the upgrade drops it.
+// that repo and nothing else: not the unfiled pile, not a standing epic's, and
+// not those of an epic whose shard still holds the `pinned: true` a v13 furrow
+// wrote. The key is parked, not followed, until the upgrade drops it. (A task
+// of this repo filed under another repo's active epic is not a case any more:
+// an epic's repos are its tasks', so that epic would be this repo's focus.)
 func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
 	a := newFSApp(t)
 	here := []string{"o/here"}
@@ -144,13 +145,12 @@ func TestNextWithNoActiveEpicInTheRepoIsTheAssignedTasksAlone(t *testing.T) {
 	setStanding(t, a, standing)
 	held := mustEpic(t, a, "pinned by an older furrow", EpicAddOpts{Repos: here})
 	plantExtra(t, a.Dir, core.EpicPath(held), "pinned", true)
-	elsewhere := mustEpic(t, a, "another repo's focus", EpicAddOpts{Repos: []string{"o/there"}})
+	elsewhere := mustEpic(t, a, "another repo's focus", EpicAddOpts{})
 	mustActivate(t, a, elsewhere)
 	ready("unfiled", "", "o/here")
 	ready("in the open epic", open, "o/here")
 	ready("in the standing epic", standing, "o/here")
 	ready("in the older epic", held, "o/here")
-	ready("in the other repo's focus", elsewhere, "o/here")
 	handed := ready("handed to this repo", elsewhere, "o/there")
 
 	o := QueryOpts{ScopeRepo: "o/here"}

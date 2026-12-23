@@ -19,7 +19,6 @@ import (
 const (
 	SuccessorActive   = "active"    // the epic is already active: no switch to make
 	SuccessorSlotHeld = "slot-held" // another epic holds a repo slot it needs (Held)
-	SuccessorNoRepo   = "no-repo"   // it names no repo, so it cannot be activated
 	SuccessorClosed   = "closed"    // it (and every epic its own chain leads to) is closed
 	SuccessorMissing  = "missing"   // the declared id names no epic
 )
@@ -45,23 +44,23 @@ type ResolvedSuccessor struct {
 }
 
 // SuccessorSuggest resolves the declared successor of the epic id. nil when
-// the epic declares none; best-effort, never an error (an unreadable epic set
+// the epic declares none; best-effort, never an error (an unreadable board
 // is a silent nil, as PreviousActiveSuggest treats it).
-func (a *App) SuccessorSuggest(closedID string) *ResolvedSuccessor {
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
+func (r *EpicsRead) SuccessorSuggest(closedID string) *ResolvedSuccessor {
+	if !r.ok {
 		return nil
 	}
-	return successorSuggestIn(epics, closedID, a.EpicLanes())
+	return successorSuggestIn(r.epics, closedID, r.repos, r.lanes)
 }
 
-// successorSuggestIn is SuccessorSuggest over a loaded epic set. The walk
+// successorSuggestIn is SuccessorSuggest over a loaded epic set and its
+// derived repos. The walk
 // follows successor pointers from the declaration until an open epic or a
 // dead end: a missing id, an empty pointer, or an id already visited (a cycle
 // a merge landed). A dead end past the declared epic reports the DECLARED epic
 // as closed — the plan as written is what the human must re-judge, and lint's
 // epic-successor-closed already names it while the declarer is open.
-func successorSuggestIn(epics []core.Epic, closedID string, lanes core.EpicLanes) *ResolvedSuccessor {
+func successorSuggestIn(epics []core.Epic, closedID string, repos map[string]core.EpicRepos, lanes core.EpicLanes) *ResolvedSuccessor {
 	byID := core.EpicsByID(epics)
 	from := byID[closedID]
 	if from == nil || from.Successor == "" {
@@ -93,7 +92,7 @@ func successorSuggestIn(epics []core.Epic, closedID string, lanes core.EpicLanes
 		case !ok:
 			return s.closedDeadEnd(byID)
 		case e.IsOpen(lanes):
-			s.proposeOpen(e, epics, lanes)
+			s.proposeOpen(e, epics, repos, lanes)
 			return s
 		}
 		s.Skipped = append(s.Skipped, id)
@@ -111,17 +110,16 @@ func (s *ResolvedSuccessor) closedDeadEnd(byID map[string]*core.Epic) *ResolvedS
 // proposeOpen fills the proposal for the open epic the walk reached, with the
 // caveat the activation would meet: the same per-repo slot rule a move into
 // the active lane enforces (heldSlots), judged on the epic set AFTER the
-// close, so the epic just closed holds nothing.
-func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) {
+// close, so the epic just closed holds nothing. An epic that uses no repo
+// takes no slot and is simply proposed, as the move would let it in.
+func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) {
 	s.ID, s.Title, s.State = e.ID, e.Title, "open"
 	if deps := openEpicDeps(e, epics, lanes); len(deps) > 0 {
 		s.OpenDeps = deps
 	}
-	switch held := heldSlots(e, epics, lanes); {
+	switch held := heldSlots(e, epics, repos, lanes); {
 	case e.IsActive(lanes):
 		s.Reason = SuccessorActive
-	case len(e.Repos) == 0:
-		s.Reason = SuccessorNoRepo
 	case len(held) > 0:
 		s.Reason, s.Held = SuccessorSlotHeld, held
 	}
@@ -136,28 +134,22 @@ func (s *ResolvedSuccessor) Proposed() bool {
 }
 
 // uncoveredRepos is the subset of `repos` (the closed epic's) the proposed
-// successor does not span — the freed slots the declaration says nothing
+// successor does not belong to — the freed repos the declaration says nothing
 // about, which the computed previous answers for. Every repo when nothing is
-// proposed.
-func (s *ResolvedSuccessor) uncoveredRepos(repos []string, epics []core.Epic) []string {
+// proposed. derived is every epic's repos; a plan covers the repos its epic
+// BELONGS to (core.EpicRepos.Member), the set the closed epic's own repos are
+// told by.
+func (s *ResolvedSuccessor) uncoveredRepos(repos []string, derived map[string]core.EpicRepos) []string {
 	if !s.Proposed() {
 		return repos
 	}
-	var covers []string
-	if e := core.EpicsByID(epics)[s.ID]; e != nil {
-		covers = e.Repos
-	}
-	return reposOutside(repos, covers)
+	return ReposOutside(repos, derived[s.ID].Member)
 }
 
-// ReposOutside is the subset of repos (the closed epic's) the opened epic does
-// not span: the freed slots --activate leaves to the move's own proposals, the
-// plan and then the previous epic.
-func ReposOutside(repos []string, opened *core.Epic) []string {
-	return reposOutside(repos, opened.Repos)
-}
-
-func reposOutside(repos, covers []string) []string {
+// ReposOutside is the subset of repos (the closed epic's) outside covers, the
+// member repos of the epic that takes over: the freed repos --activate leaves
+// to the move's own proposals, the plan and then the previous epic.
+func ReposOutside(repos, covers []string) []string {
 	var out []string
 	for _, r := range repos {
 		if !anyRepoMatch(covers, []string{r}) {
@@ -167,30 +159,24 @@ func reposOutside(repos, covers []string) []string {
 	return out
 }
 
-// UncoveredRepos is uncoveredRepos over the store's epic set (nil on a read
+// UncoveredRepos is uncoveredRepos over the board as it stands (nil on a read
 // failure, i.e. nothing to answer for — a suggestion must not fail the
 // mutation it rides on).
-func (a *App) UncoveredRepos(s *ResolvedSuccessor, repos []string) []string {
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
+func (r *EpicsRead) UncoveredRepos(s *ResolvedSuccessor, repos []string) []string {
+	if !r.ok {
 		return nil
 	}
-	return s.uncoveredRepos(repos, epics)
+	return s.uncoveredRepos(repos, r.repos)
 }
 
-// SuccessorSpans reports whether the epic s names spans one of repos: whether
-// the plan speaks for any of those freed slots at all. A nil suggestion and a
-// missing epic span none.
-func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
-	if s == nil {
+// SuccessorSpans reports whether the epic s names belongs to one of repos:
+// whether the plan speaks for any of those freed repos at all. A nil
+// suggestion and a missing epic span none.
+func (r *EpicsRead) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
+	if s == nil || !r.ok {
 		return false
 	}
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
-		return false
-	}
-	e := core.EpicsByID(epics)[s.ID]
-	return e != nil && anyRepoMatch(e.Repos, repos)
+	return core.EpicsByID(r.epics)[s.ID] != nil && anyRepoMatch(r.repos[s.ID].Member, repos)
 }
 
 // plannedSuccessorIn is brief's "nothing active, but a plan says what opens
@@ -203,22 +189,25 @@ func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
 // "Most recently closed" reads the declarer's Closed stamp. A closed epic may
 // carry none (core.Epic.Closed), and is then the oldest candidate: the zero
 // instant.
-func plannedSuccessorIn(epics []core.Epic, repo string, lanes core.EpicLanes) (*ResolvedSuccessor, time.Time) {
+func plannedSuccessorIn(epics []core.Epic, repos map[string]core.EpicRepos, repo string, lanes core.EpicLanes) (*ResolvedSuccessor, time.Time) {
 	var best *ResolvedSuccessor
 	var bestAt time.Time
 	for i := range epics {
 		e := &epics[i]
-		if e.IsOpen(lanes) || e.Successor == "" || (repo != "" && !anyRepoMatch(e.Repos, []string{repo})) {
+		// The declarer is closed, so every member is done and it USES no repo:
+		// the scope is told by where it belongs (Member), as brief's own
+		// header is.
+		if e.IsOpen(lanes) || e.Successor == "" || (repo != "" && !anyRepoMatch(repos[e.ID].Member, []string{repo})) {
 			continue
 		}
-		s := successorSuggestIn(epics, e.ID, lanes)
+		s := successorSuggestIn(epics, e.ID, repos, lanes)
 		if s == nil || s.Reason != "" {
 			continue
 		}
 		// The proposal must serve THIS scope: a declarer spanning two repos
-		// whose successor serves only one of them left the other repo's brief
-		// naming an epic that activating would not make its focus.
-		if repo != "" && !anyRepoMatch(core.EpicsByID(epics)[s.ID].Repos, []string{repo}) {
+		// whose successor belongs to only one of them left the other repo's
+		// brief naming an epic that is none of its own.
+		if repo != "" && !anyRepoMatch(repos[s.ID].Member, []string{repo}) {
 			continue
 		}
 		var at time.Time

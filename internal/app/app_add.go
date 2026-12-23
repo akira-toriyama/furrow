@@ -176,42 +176,52 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 	return "", core.Internalf("", "could not generate a unique id after 100 attempts")
 }
 
-// inheritableEpic returns the id of the ONE active epic visible in the board
-// scope, or "" — the epic a plain `add` files new work under (the epic mirror of
-// placeAdd's scope repo: a capture during a declared focus defaults to
-// that focus, disclosed by the CLI and reversed with `set --clear-epic`). Exactly-one
-// is the rule: zero actives means no focus to inherit, and two or more (a
-// multi-repo board) would make furrow GUESS which focus the capture belongs to,
-// which it never does. Errors resolve to "" (capture must not fail on a broken
-// epic shard; the task just lands unfiled).
-func (a *App) inheritableEpic() string {
+// inheritableEpic returns the id of the ONE active epic of the board scope, or
+// "" — the epic a plain `add` files new work under (the epic mirror of
+// placeAdd's scope repo: a capture during a declared focus defaults to that
+// focus, disclosed by the CLI and reversed with `set --clear-epic`).
+// Exactly-one is the rule: zero actives means no focus to inherit, and two or
+// more would make furrow GUESS which focus the capture belongs to, which it
+// never does. Errors resolve to "" (capture must not fail on a broken epic
+// shard; the task just lands unfiled).
+//
+// With a scope repo the epic is the one USING it — the slot
+// (core.EpicRepos.Slot), next's own scope, so a task filed by this rule is in
+// the next read of the same checkout. One case has no such epic and still has
+// an answer: the board's ONLY active epic, while it uses no repo at all. An
+// epic's repos come from its tasks, so the first task of a new epic could
+// never match one, and would land unfiled with next left empty: the first
+// thing a new board does. A board with a second active epic is back to
+// guessing, and gets none.
+func (a *App) inheritableEpic(idx *core.Index) string {
 	scope := ""
 	if a.AutoFilter {
 		scope = a.DefaultRepo
 	}
-	// The epics alone decide (in the active lane, in scope — EpicList's own
-	// filter minus the member stats): going through EpicList read the task index a
-	// second time on every add.
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return ""
 	}
-	found := ""
+	repos := a.epicRepos(idx)
 	lanes := a.EpicLanes()
+	var active, using []string
 	for i := range epics {
 		e := &epics[i]
 		if !e.IsActive(lanes) {
 			continue
 		}
-		if scope != "" && !anyRepoMatch(e.Repos, []string{scope}) {
-			continue
+		active = append(active, e.ID)
+		if scope == "" || anyRepoMatch(repos[e.ID].Slot, []string{scope}) {
+			using = append(using, e.ID)
 		}
-		if found != "" {
-			return "" // two actives — never guess between focuses
-		}
-		found = e.ID
 	}
-	return found
+	switch {
+	case len(using) == 1:
+		return using[0]
+	case len(using) == 0 && len(active) == 1 && len(repos[active[0]].Slot) == 0:
+		return active[0]
+	}
+	return "" // none, or several — never guess between focuses
 }
 
 // placeAdd decides where a new task belongs and who works it, from the repos

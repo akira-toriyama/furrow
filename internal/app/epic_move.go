@@ -26,6 +26,11 @@ type EpicMoveOpts struct {
 // are equal when it was already in the lane.
 type EpicMoved struct {
 	Before, After *core.Epic
+	// MemberRepos is the repos the epic belongs to (core.EpicRepos.Member), as
+	// the move found its members: the repos a move out of the active lane
+	// speaks for when it proposes what to open next. Not the slots it took —
+	// an epic being closed has every member done, and takes none.
+	MemberRepos []string
 	// OpenDeps names the deps still open when the move put the epic in the
 	// active lane: the "this epic was meant to open after those" edges being
 	// crossed. Deliberately a WARNING payload, never a gate: the dep is
@@ -36,7 +41,7 @@ type EpicMoved struct {
 }
 
 // LeftActive reports whether the move took the epic out of the active lane:
-// its repos' slots are free, so there is a previous epic to suggest.
+// it uses no repo any more, so there is a previous epic to suggest.
 func (m EpicMoved) LeftActive(l core.EpicLanes) bool {
 	return m.Before.IsActive(l) && !m.After.IsActive(l)
 }
@@ -95,11 +100,17 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 		return nil, a.unknownEpicLaneErr(subject, lane)
 	}
 	// One read of the epics: the references resolve, the rules judge, and the
-	// writes land on the same snapshot.
+	// writes land on the same snapshot. The tasks are read beside them, because
+	// which repos an epic uses is theirs to say; no move writes one.
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
 		return nil, err
 	}
+	idx, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	repos := a.epicRepos(idx)
 	var ids []string
 	for _, ref := range refs {
 		id, err := a.resolveEpicIn(ref, epics)
@@ -141,7 +152,7 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 			continue // already there: this command puts it nowhere
 		}
 		target := findEpic(after, id)
-		if err := checkEntry(target, after, lanes, to); err != nil {
+		if err := checkEntry(target, after, repos, lanes, to); err != nil {
 			return nil, err
 		}
 		if target.IsActive(lanes) {
@@ -155,7 +166,7 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 		if err != nil {
 			return nil, unfinishedMove(err, id, order[:i])
 		}
-		m.OpenDeps = openDeps[id]
+		m.OpenDeps, m.MemberRepos = openDeps[id], repos[id].Member
 		if id == next {
 			res.Opened = &m
 		} else {
@@ -204,28 +215,28 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 // The active lane is where the per-repo single-active invariant is enforced.
 // The constraint is per REPO, not per board: reads are repo-scoped by default,
 // so a board-wide limit would force a switch every time you changed repo —
-// friction that outweighs what it buys. An epic naming several repos consumes a
-// slot in EVERY one of them, because a cross-repo epic really is "the current
-// core" on both sides. A repo-LESS epic cannot enter at all: with no repo to
-// consume, it would slip past the per-repo count, and you could hold
-// arbitrarily many "current" epics at once.
+// friction that outweighs what it buys. An epic takes a slot in EVERY repo its
+// unfinished members name (core.EpicRepos.Slot, from repos), because a
+// cross-repo epic really is "the current core" on both sides. An epic that
+// uses no repo — no task yet, drafts alone, every member finished or shelved —
+// enters freely: it takes no slot, and the task that gives it a repo later is
+// a task write, which nothing here judges (lint's epic-multi-active reports
+// the clash it can cause).
 //
 // The standing lane takes no epic that declares a successor: a standing epic
 // never closes, so nothing can open after it.
 //
 // moving is every epic the command moves and its lane, which only words the
 // refusal: an incumbent the same command brings in is not one to move out.
-func checkEntry(target *core.Epic, after []core.Epic, lanes core.EpicLanes, moving map[string]string) error {
+func checkEntry(target *core.Epic, after []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes, moving map[string]string) error {
 	id := target.ID
 	switch {
 	case target.IsStanding(lanes) && target.Successor != "":
 		return core.Validationf(id, "epic %s declares %s to open after it, and an epic in %q, the standing lane, never closes — clear the declaration first (`furrow epic set %s --clear-successor`)", id, target.Successor, target.Lane, id)
 	case !target.IsActive(lanes):
 		return nil
-	case len(target.Repos) == 0:
-		return core.Validationf(id, "epic %s names no repo — attach one first (`furrow epic set %s --add-repo <owner/repo>`); a repo-less epic would bypass the one-active-per-repo rule", id, id)
 	}
-	held := heldSlots(target, after, lanes)
+	held := heldSlots(target, after, repos, lanes)
 	if len(held) == 0 {
 		return nil
 	}
@@ -254,25 +265,27 @@ func checkEntry(target *core.Epic, after []core.Epic, lanes core.EpicLanes, movi
 	}
 }
 
-// heldSlots maps each of target's repos (as target spells it) to the OTHER
-// epic in the active lane holding that repo's slot — empty when target could be
-// activated now. Keyed by the folded name: repos compare case-insensitively
+// heldSlots maps each repo target would use (as its members spell it) to the
+// OTHER epic in the active lane using it — empty when target could be
+// activated now. Both sides are the slot (core.EpicRepos.Slot), never the
+// members' repos at large: a repo where either epic's work is over is not in
+// contention. Keyed by the folded name: repos compare case-insensitively
 // everywhere else (anyRepoMatch), and `O/R` beside `o/r` used to hold two
 // slots. The one slot judgment, read by the move's refusal and by the
 // successor proposal (slot-held).
-func heldSlots(target *core.Epic, epics []core.Epic, lanes core.EpicLanes) map[string]string {
+func heldSlots(target *core.Epic, epics []core.Epic, repos map[string]core.EpicRepos, lanes core.EpicLanes) map[string]string {
 	holder := map[string]string{} // repo (folded) -> the epic already holding its slot
 	for i := range epics {
 		e := &epics[i]
 		if e.ID == target.ID || !e.IsActive(lanes) {
 			continue
 		}
-		for _, r := range e.Repos {
+		for _, r := range repos[e.ID].Slot {
 			holder[strings.ToLower(r)] = e.ID
 		}
 	}
 	held := map[string]string{}
-	for _, r := range target.Repos {
+	for _, r := range repos[target.ID].Slot {
 		if other, ok := holder[strings.ToLower(r)]; ok {
 			held[r] = other
 		}

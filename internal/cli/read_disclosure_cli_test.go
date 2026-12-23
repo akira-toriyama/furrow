@@ -172,8 +172,8 @@ func TestCapDisclosure_EpicLs(t *testing.T) {
 // discloses what the scope hid, and --all-repos escapes to the whole board.
 func TestEpicLs_BoardScopeAppliesAndDiscloses(t *testing.T) {
 	_, _ = pointerRepoLayout(t)
-	mustRun(t, "epic", "add", "demo epic", "-r", "me/demo")
-	mustRun(t, "epic", "add", "other epic", "-r", "me/other")
+	addEpicIn(t, "demo epic", "me/demo")
+	addEpicIn(t, "other epic", "me/other")
 
 	so, se := mustSplit(t, "epic", "ls")
 	if !strings.Contains(so, "demo epic") {
@@ -233,8 +233,11 @@ func elsewhereBoard(t *testing.T) {
 		}
 		return tk.ID
 	}
-	add(a, "otter demo", app.AddOpts{})
-	add(board, "otter other one", app.AddOpts{Repos: []string{"me/other"}, Labels: []string{"river"}})
+	// An epic's repos are its tasks': the first two tasks are what makes the
+	// crate me/demo's and the barge me/other's.
+	crate, barge := addEpic(t, "otter crate"), addEpic(t, "otter barge", "-l", "river")
+	add(a, "otter demo", app.AddOpts{Epic: crate})
+	add(board, "otter other one", app.AddOpts{Repos: []string{"me/other"}, Labels: []string{"river"}, Epic: barge})
 	add(board, "otter other two", app.AddOpts{Repos: []string{"me/other"}})
 	add(a, "otter draft", app.AddOpts{Draft: true})
 	for _, o := range []app.AddOpts{{Repos: []string{"me/demo"}}, {Repos: []string{"me/other"}, Labels: []string{"river"}}} {
@@ -242,8 +245,6 @@ func elsewhereBoard(t *testing.T) {
 		mustRun(t, "done", id)
 		mustRun(t, "archive", id, "--yes")
 	}
-	mustRun(t, "epic", "add", "otter crate", "-r", "me/demo")
-	mustRun(t, "epic", "add", "otter barge", "-r", "me/other", "-l", "river")
 }
 
 // elsewhereScoped is the stderr of a scoped `search otter` on elsewhereBoard.
@@ -285,7 +286,7 @@ func TestSearch_CountsHitsElsewhere(t *testing.T) {
 		{"--lane narrows the archive and drops the epics", []string{"search", "otter", "--lane", "done"}, nil, archived},
 		{"-q narrows the archive and drops the epics", []string{"search", "otter", "-q", "is:open"}, []string{"otter demo"},
 			drafts + "note: 2 task(s) outside me/demo hidden — furrow search ... --all-repos\n"},
-		{"-e drops the epics", []string{"search", "otter", "-e", "crate"}, nil, ""},
+		{"-e drops the epics", []string{"search", "otter", "-e", "crate"}, []string{"otter demo"}, ""},
 		{"a term found nowhere", []string{"search", "zzqx"}, nil, ""},
 	}
 	for _, c := range cases {

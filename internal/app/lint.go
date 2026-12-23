@@ -176,7 +176,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// The epic rules need a SECOND store read (the epics), which is why they are
 	// their own entry point rather than another Validate parameter — Validate's
 	// contract is "everything derivable from the Index alone".
-	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.EpicLanes(), a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)
+	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes(), a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)
 	if a.EpicLanesMistake() != "" {
 		// The lanes in force are furrow's defaults, not this board's: on a board
 		// that renamed its lanes every epic sits in an unknown one and none is

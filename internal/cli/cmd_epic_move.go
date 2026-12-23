@@ -34,11 +34,13 @@ func newEpicMoveCmd() *cobra.Command {
 			"epics as they stand after the whole command, and one refusal (exit 2)\n" +
 			"leaves all of them as they were. An epic already in <lane> is left alone,\n" +
 			"exit 0. The rules:\n" +
-			"  - At most ONE epic per repo is in the active lane, and an epic naming\n" +
-			"    several repos holds a slot in each. A second one is refused\n" +
-			"    (epic-active-clash, the holders in details.held).\n" +
-			"  - An epic with no repo cannot enter the active lane: with no slot to\n" +
-			"    hold it would slip past that count.\n" +
+			"  - At most ONE epic per repo is in the active lane. An epic holds a slot\n" +
+			"    in each of its `repos`, the repos its unfinished tasks name (`furrow\n" +
+			"    epic --help`), and a second epic for one of them is refused\n" +
+			"    (epic-active-clash, the holders in details.held). An epic with no\n" +
+			"    such repo holds no slot and enters freely. A write to a TASK is never\n" +
+			"    refused: when it gives an active epic a repo another one holds, lint\n" +
+			"    reports epic-multi-active.\n" +
 			"  - An epic that declares a successor cannot enter the standing lane: one\n" +
 			"    there never closes. `epic set --clear-successor` first.\n" +
 			"An open dep never refuses: the ordering is advice, so entering the active\n" +
@@ -124,10 +126,13 @@ func newEpicDoneCmd() *cobra.Command {
 			"0; one closed in another lane moves there and keeps its `closed`. For an\n" +
 			"epic that will not be done, move it to the board's other closed lane\n" +
 			"(`dropped` in the recommended ones).\n\n" +
-			"The close frees its repos' slots, and furrow does NOT pick the next\n" +
-			"epic — whoever runs the command chooses — so without --activate the repo is\n" +
-			"left with no active epic and `furrow lint` warns epic-no-active until\n" +
-			"someone opens one. It PROPOSES, in this order:\n\n" +
+			"The close frees the repos the epic was the active one of, and furrow does\n" +
+			"NOT pick the next epic — whoever runs the command chooses — so without\n" +
+			"--activate a repo with open work is left with no active epic and `furrow\n" +
+			"lint` warns epic-no-active until someone opens one. Those repos are the\n" +
+			"epic's `member_repos`, every repo one of its tasks names (`furrow epic\n" +
+			"--help`): its `repos` are empty by now, since its tasks are done. It\n" +
+			"PROPOSES, in this order:\n\n" +
 			"The DECLARED successor first (`epic set --successor`, the plan written\n" +
 			"ahead): the output names it (`successor: <id> …` and the command that opens\n" +
 			"it; `successor_resolved` in --json, null when the epic declared none,\n" +
@@ -137,15 +142,15 @@ func newEpicDoneCmd() *cobra.Command {
 			"epic that already closed is walked past along its own chain (`skipped`) to\n" +
 			"the first open one; `reason` is absent when the epic can simply be\n" +
 			"activated and otherwise says why not: `active` (no switch to make),\n" +
-			"`slot-held` (another epic holds a repo it needs, named in `held`), `no-repo`\n" +
-			"(attach one first), `closed` (the whole chain is closed) or `missing` (the\n" +
-			"id names no epic). `open_deps` lists the deps it would still cross,\n" +
+			"`slot-held` (another epic holds a repo it needs, named in `held`),\n" +
+			"`closed` (the whole chain is closed) or `missing` (the id names no\n" +
+			"epic). `open_deps` lists the deps it would still cross,\n" +
 			"computed after this close — and `epic show` on an epic still open answers\n" +
 			"as of its close, so the epic is never its own successor's holder or open\n" +
 			"dep. Branch on the fields, never on the line.\n\n" +
 			"The PREVIOUS active epic speaks for what the declaration does not cover:\n" +
-			"every repo when nothing is declared; else only a freed\n" +
-			"repo slot the proposed epic does not span, and never when the epic being\n" +
+			"every repo when nothing is declared; else only a freed repo that is none\n" +
+			"of the proposed epic's `member_repos`, and never when the epic being\n" +
 			"closed was not active (nothing was freed). The `previous` key in --json is\n" +
 			"always computed over every repo.\n\n" +
 			"Closing an epic ahead of its tail is untidy, not broken, so members still\n" +
@@ -164,10 +169,11 @@ func newEpicDoneCmd() *cobra.Command {
 			"activated last (`previous: <id> …` and the command that returns to it, its\n" +
 			"time in local time with the offset; a `previous` key in --json, {id,\n" +
 			"title, at} with at that epic's `activated` in RFC3339, null = no\n" +
-			"suggestion). Another repo's epic is never suggested. An epic with no repo\n" +
+			"suggestion). Sharing is by `member_repos` on both sides, and holding by\n" +
+			"`repos`. Another repo's epic is never suggested. An epic with no repo\n" +
 			"gets unknown, and one whose repos all still have an active epic gets\n" +
 			"none: that focus never left.\n" +
-			"An epic that spans a second repo another active epic holds cannot be\n" +
+			"An epic that needs a second repo another active epic holds cannot be\n" +
 			"activated, so it is passed over for the next-newest one that can: a\n" +
 			"non-null `previous` is always an epic the active lane accepts. When every\n" +
 			"such epic is held that way, the line names the newest and its holders\n" +
@@ -187,10 +193,10 @@ func newEpicDoneCmd() *cobra.Command {
 			"--json adds `opened`: the opened epic's\n" +
 			"before, after and changed, and open_deps when it crosses any. The human\n" +
 			"output adds an `opened:` line, and its successor and previous lines\n" +
-			"answer, by the rules above, only for the freed repos the opened epic does\n" +
-			"not span: for the repos it spans, the next epic was named, and a plan gets\n" +
-			"no successor line, whatever its state, when the epic that line would name\n" +
-			"spans none of the rest.\n\n" +
+			"answer, by the rules above, only for the freed repos outside the opened\n" +
+			"epic's `member_repos`: for the others, the next epic was named, and a plan\n" +
+			"gets no successor line, whatever its state, when the epic that line would\n" +
+			"name belongs to none of the rest.\n\n" +
 			"JSON: --json is one {before,after,changed} object that always has\n" +
 			"`previous`, `successor_resolved` and `open_members`, computed as the board\n" +
 			"stands now, also when the epic was closed before.",
@@ -251,8 +257,15 @@ func epicMoveOpts(cmd *cobra.Command, next, note string) (app.EpicMoveOpts, erro
 func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 	printNotes(a)
 	lanes := a.EpicLanes()
+	// One read answers every suggestion below, for every epic moved. It is
+	// taken when the first move asks for one: a move into the active lane
+	// asks for none.
+	var board *app.EpicsRead
 	envs := make([]any, 0, len(res.Moved))
 	for _, m := range res.Moved {
+		if board == nil && (m.Closed(lanes) || m.LeftActive(lanes) || done) {
+			board = a.ReadEpics()
+		}
 		keys := map[string]any{}
 		openDepsKey(m, keys)
 		var succ *app.ResolvedSuccessor
@@ -263,11 +276,11 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 					stderrNote(line)
 				}
 			}
-			succ = a.SuccessorSuggest(m.After.ID)
+			succ = board.SuccessorSuggest(m.After.ID)
 			keys["successor_resolved"], keys["open_members"] = succ, members
 		}
 		if m.Closed(lanes) || m.LeftActive(lanes) || done {
-			prev, _ := a.PreviousActiveSuggest(m.After.ID)
+			prev, _ := board.PreviousActiveSuggest(m.After.ID)
 			keys["previous"] = prev
 		}
 		if o := res.Opened; o != nil {
@@ -287,7 +300,7 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 			}
 			fmt.Fprintf(out, "opened: %s %q%s\n", o.After.ID, o.After.Title, tail)
 		}
-		printEpicNext(a, m, res.Opened, succ)
+		printEpicNext(board, lanes, m, res.Opened, succ)
 	}
 	return envs
 }
@@ -305,28 +318,31 @@ func openDepsKey(m app.EpicMoved, keys map[string]any) {
 
 // printEpicNext prints what may open after m, when m left the active lane or
 // closed: the successor's lines (succ, nil without a declared one), then the
-// previous line for the freed slots the proposal leaves uncovered. An epic
-// opened by the same command answered for the repos it spans — the human named
-// it — so both speak only for the rest, and the JSON keeps the plan's answer
-// for a consumer that wants it.
-func printEpicNext(a *app.App, m app.EpicMoved, opened *app.EpicMoved, succ *app.ResolvedSuccessor) {
-	lanes := a.EpicLanes()
-	id, repos, left := m.After.ID, m.Before.Repos, m.LeftActive(lanes)
+// previous line for the freed repos the proposal leaves uncovered. An epic
+// opened by the same command answered for the repos it belongs to — the human
+// named it — so both speak only for the rest, and the JSON keeps the plan's
+// answer for a consumer that wants it.
+//
+// Every repo here is a MEMBER repo (app.EpicMoved.MemberRepos), on the left
+// epic and on the opened one: a closed epic has every task done and would
+// otherwise free nothing.
+func printEpicNext(board *app.EpicsRead, lanes core.EpicLanes, m app.EpicMoved, opened *app.EpicMoved, succ *app.ResolvedSuccessor) {
+	id, repos, left := m.After.ID, m.MemberRepos, m.LeftActive(lanes)
 	switch {
 	case !left && !m.Closed(lanes):
 		return
 	case opened != nil:
 		if left {
-			repos = app.ReposOutside(repos, opened.After)
+			repos = app.ReposOutside(repos, opened.MemberRepos)
 		}
 		if !left || len(repos) == 0 {
 			return // nothing was freed, or the opened epic took all of it
 		}
 		// A plan spanning none of the rest speaks for no slot still to fill, so
 		// it gets no line.
-		if a.SuccessorSpans(succ, repos) {
+		if board.SuccessorSpans(succ, repos) {
 			printSuccessorLines(succ, lanes)
-			if repos = a.UncoveredRepos(succ, repos); len(repos) == 0 {
+			if repos = board.UncoveredRepos(succ, repos); len(repos) == 0 {
 				return
 			}
 		}
@@ -337,17 +353,17 @@ func printEpicNext(a *app.App, m app.EpicMoved, opened *app.EpicMoved, succ *app
 		}
 		// A spent or unusable plan leaves every freed slot to the previous line —
 		// printed even for a repo-less epic, whose answer is the "unknown" reason.
-		repos = a.UncoveredRepos(succ, repos)
+		repos = board.UncoveredRepos(succ, repos)
 		if len(repos) == 0 && succ.Proposed() {
 			return
 		}
 	default:
-		prev, held := a.PreviousActiveSuggest(id)
-		printPreviousLine(prev, held, a.PreviousWaitingAmong(id, nil), repos, lanes)
+		prev, held := board.PreviousActiveSuggest(id)
+		printPreviousLine(prev, held, board.PreviousWaitingAmong(id, nil), repos, lanes)
 		return
 	}
-	prev, held := a.PreviousActiveAmong(id, repos)
-	printPreviousLine(prev, held, a.PreviousWaitingAmong(id, repos), repos, lanes)
+	prev, held := board.PreviousActiveAmong(id, repos)
+	printPreviousLine(prev, held, board.PreviousWaitingAmong(id, repos), repos, lanes)
 }
 
 // printSuccessorLines renders the proposal, one line per fact a human acts on:
@@ -360,8 +376,6 @@ func printSuccessorLines(s *app.ResolvedSuccessor, lanes core.EpicLanes) {
 		fmt.Fprintf(out, "successor: %s %q is already active — no switch to make\n", s.ID, s.Title)
 	case app.SuccessorSlotHeld:
 		fmt.Fprintf(out, "successor: %s %q cannot open yet — its slot is held (%s); the declaration stays\n", s.ID, s.Title, heldList(s.Held))
-	case app.SuccessorNoRepo:
-		fmt.Fprintf(out, "successor: %s %q names no repo — attach one (`furrow epic set %s --add-repo <owner/repo>`), then open it (`furrow epic move %s %s`)\n", s.ID, s.Title, s.ID, s.ID, lanes.Active)
 	case app.SuccessorClosed:
 		fmt.Fprintf(out, "successor: %s %q is closed, and its own chain reaches no open epic — the plan is spent\n", s.ID, s.Title)
 	case app.SuccessorMissing:
@@ -439,7 +453,7 @@ func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting
 	case waiting != nil:
 		fmt.Fprintf(out, "previous: none can open yet (the one activated last is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
 	case len(repos) == 0:
-		fmt.Fprintln(out, "previous: unknown (this epic has no repo, so no epic shares one — pick one with `furrow epic ls`)")
+		fmt.Fprintln(out, "previous: unknown (no task of this epic names a repo, so no epic shares one — pick one with `furrow epic ls`)")
 	default:
 		fmt.Fprintln(out, "previous: unknown (no open epic in its repos was ever activated — pick one with `furrow epic ls`)")
 	}

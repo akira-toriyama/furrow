@@ -35,9 +35,9 @@ func wantSetRefused(t *testing.T, a *App, box string, o EpicSetOpts, want string
 // standing epic in either direction.
 func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "aws migration", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "standardization", EpicAddOpts{Repos: []string{"o/r"}})
-	ec := mustEpic(t, a, "closed epic", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpicIn(t, a, "aws migration", "o/r")
+	eb := mustEpicIn(t, a, "standardization", "o/r")
+	ec := mustEpicIn(t, a, "closed epic", "o/r")
 	mustEpicDone(t, a, ec)
 
 	before, after, _, err := a.EpicSet(ea, EpicSetOpts{Successor: ptr("standard")}) // a title substring resolves
@@ -64,7 +64,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustSetSuccessor(t, a, ea, eb)
-	ed := mustEpic(t, a, "waits on b", EpicAddOpts{Repos: []string{"o/r"}})
+	ed := mustEpicIn(t, a, "waits on b", "o/r")
 	if _, _, err := a.EpicAddDeps(ed, []string{eb}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	if _, err := epicMoveOne(a, ea, a.EpicLanes().Standing, ""); err == nil || !strings.Contains(err.Error(), "`furrow epic set "+ea+" --clear-successor`") {
 		t.Errorf("moving a declarer to the standing lane = %v, want a refusal naming --clear-successor", err)
 	}
-	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	inbox := mustEpicIn(t, a, "inbox", "o/r")
 	setStanding(t, a, inbox)
 	wantSetRefused(t, a, inbox, EpicSetOpts{Successor: ptr(eb)}, "standing")
 	// ...but a standing TARGET is a legitimate "open the inbox epic next".
@@ -112,9 +112,9 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 func TestSuccessorSuggestResolves(t *testing.T) {
 	t.Run("an open, inactive epic with a free slot is the plain proposal", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-		eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
-		ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
+		eb := mustEpicIn(t, a, "b", "o/r")
+		ec := mustEpicIn(t, a, "c", "o/r")
 		mustSetSuccessor(t, a, ea, eb)
 		if _, _, err := a.EpicAddDeps(eb, []string{ea, ec}); err != nil {
 			t.Fatal(err)
@@ -135,8 +135,8 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 	})
 	t.Run("an already active epic says so", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-		eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/other"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
+		eb := mustEpicIn(t, a, "b", "o/other")
 		mustSetSuccessor(t, a, ea, eb)
 		mustActivate(t, a, eb)
 		mustEpicDone(t, a, ea)
@@ -146,9 +146,9 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 	})
 	t.Run("a held slot names the holder", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-		eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/other"}})
-		holder := mustEpic(t, a, "holder", EpicAddOpts{Repos: []string{"o/other"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
+		eb := mustEpicIn(t, a, "b", "o/other")
+		holder := mustEpicIn(t, a, "holder", "o/other")
 		mustSetSuccessor(t, a, ea, eb)
 		mustActivate(t, a, holder)
 		mustEpicDone(t, a, ea)
@@ -159,19 +159,19 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 	})
 	t.Run("a repo-less epic cannot be activated", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpic(t, a, "b", EpicAddOpts{})
 		mustSetSuccessor(t, a, ea, eb)
 		mustEpicDone(t, a, ea)
-		if s := a.SuccessorSuggest(ea); s == nil || s.Reason != SuccessorNoRepo {
+		if s := a.SuccessorSuggest(ea); s == nil || s.Reason != "" {
 			t.Errorf("suggest = %+v, want no-repo", s)
 		}
 	})
 	t.Run("a closed successor is walked past along its own chain", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-		eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
-		ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
+		eb := mustEpicIn(t, a, "b", "o/r")
+		ec := mustEpicIn(t, a, "c", "o/r")
 		mustSetSuccessor(t, a, ea, eb)
 		mustSetSuccessor(t, a, eb, ec)
 		mustEpicDone(t, a, eb)
@@ -188,8 +188,8 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 	})
 	t.Run("a dangling declaration is missing", func(t *testing.T) {
 		a := newApp()
-		ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-		eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
+		ea := mustEpicIn(t, a, "a", "o/r")
+		eb := mustEpicIn(t, a, "b", "o/r")
 		mustSetSuccessor(t, a, ea, eb)
 		if _, err := a.RemoveEpic(eb, RemoveOpts{Apply: true, Force: true}); err != nil {
 			t.Fatal(err)
@@ -211,9 +211,9 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 // uncovered: a cross-repo declarer whose successor spans one of its repos.
 func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r", "o/other"}})
-	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
-	old := mustEpic(t, a, "old focus elsewhere", EpicAddOpts{Repos: []string{"o/other"}})
+	ea := mustEpicIn(t, a, "a", "o/r", "o/other")
+	eb := mustEpicIn(t, a, "b", "o/r")
+	old := mustEpicIn(t, a, "old focus elsewhere", "o/other")
 	mustActivate(t, a, old)
 	if _, _, err := epicPark(a, old, ""); err != nil {
 		t.Fatal(err)
@@ -238,8 +238,8 @@ func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 // the moment an epic is active again.
 func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpicIn(t, a, "a", "o/r")
+	eb := mustEpicIn(t, a, "b", "o/r")
 	mustSetSuccessor(t, a, ea, eb)
 	mustActivate(t, a, ea)
 	mustEpicDone(t, a, ea)
@@ -260,8 +260,8 @@ func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 
 	// A proposal only serves the repos the successor spans: a cross-repo
 	// declarer's other repo gets no plan from it.
-	ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r", "o/other"}})
-	ed := mustEpic(t, a, "d", EpicAddOpts{Repos: []string{"o/other"}})
+	ec := mustEpicIn(t, a, "c", "o/r", "o/other")
+	ed := mustEpicIn(t, a, "d", "o/other")
 	mustSetSuccessor(t, a, ec, ed)
 	mustEpicDone(t, a, ec)
 	if b, _ := a.Brief(QueryOpts{Repo: "o/other"}, 5, 0); b.Successor == nil || b.Successor.ID != ed {
@@ -279,8 +279,8 @@ func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 // severs under --force.
 func TestRemoveEpicCountsSuccessorDeclarations(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpicIn(t, a, "a", "o/r")
+	eb := mustEpicIn(t, a, "b", "o/r")
 	mustSetSuccessor(t, a, ea, eb)
 	_, err := a.RemoveEpic(eb, RemoveOpts{Apply: true})
 	refs := wantReferenced(t, err)
@@ -304,8 +304,8 @@ func TestRemoveEpicCountsSuccessorDeclarations(t *testing.T) {
 // successor still waits on.
 func TestEpicShowResolvesTheSuccessorAsOfTheClose(t *testing.T) {
 	a := newApp()
-	ea := mustEpic(t, a, "a", EpicAddOpts{Repos: []string{"o/r"}})
-	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
+	ea := mustEpicIn(t, a, "a", "o/r")
+	eb := mustEpicIn(t, a, "b", "o/r")
 	if _, _, err := a.EpicAddDeps(eb, []string{ea}); err != nil {
 		t.Fatal(err)
 	}
@@ -331,8 +331,8 @@ func TestEpicShowResolvesTheSuccessorAsOfTheClose(t *testing.T) {
 
 	// An epic that is somebody else's holder still is: only the declarer is
 	// counted as closed.
-	ec := mustEpic(t, a, "c", EpicAddOpts{Repos: []string{"o/r"}})
-	ed := mustEpic(t, a, "d", EpicAddOpts{Repos: []string{"o/r"}})
+	ec := mustEpicIn(t, a, "c", "o/r")
+	ed := mustEpicIn(t, a, "d", "o/r")
 	mustSetSuccessor(t, a, ec, ed)
 	mustActivate(t, a, eb)
 	d, err = a.EpicShow(ec)

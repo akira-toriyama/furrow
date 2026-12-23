@@ -58,7 +58,7 @@ func TestEpicOpenMembersCountsWhatEpicClosedWarnsAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	warned := 0
-	for _, p := range core.EpicProblems(idx, epics, a.Cfg.Terminal, a.EpicLanes(), nil, false) {
+	for _, p := range core.EpicProblems(idx, epics, a.Cfg.Terminal, nil, a.EpicLanes(), nil, false) {
 		if p.Code == "epic-closed" {
 			warned++
 		}

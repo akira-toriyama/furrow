@@ -43,7 +43,7 @@ func toGroupViews(groups []app.TreeGroup) []any {
 			continue
 		}
 		out = append(out, groupView{
-			epicView: epicView{Epic: *g.Epic, Progress: *g.Progress, Stuck: g.Stuck, OpenDeps: g.OpenDeps, Waiting: g.Waiting},
+			epicView: newEpicView(g.Epic, g.Repos, *g.Progress, g.Stuck, g.OpenDeps, g.Waiting),
 			Tasks:    toTreeViews(g.Tasks),
 		})
 	}

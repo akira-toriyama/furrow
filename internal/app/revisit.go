@@ -15,7 +15,9 @@ import (
 // sometimes one and sometimes the other would force every consumer to type-switch
 // before it could read a field.
 type EpicRevisitItem struct {
-	Epic    core.Epic
+	Epic core.Epic
+	// Repos is EpicItem.Repos.
+	Repos   core.EpicRepos
 	Reasons []core.RevisitReason
 }
 
@@ -183,17 +185,22 @@ func (a *App) revisitEpicsIn(idx *core.Index, o QueryOpts, staleDays int) ([]Epi
 func (a *App) revisitEpicsFrom(idx *core.Index, epics []core.Epic, o QueryOpts, staleDays int) []EpicRevisitItem {
 	now := a.Clock.Now()
 	stats := a.epicMemberStats(idx, a.doneSet(idx), now)
+	repos := a.epicRepos(idx)
 	var out []EpicRevisitItem
 	for i := range epics {
 		e := &epics[i]
-		if o.Repo != "" && !anyRepoMatch(e.Repos, []string{o.Repo}) {
+		// The scope asks which epics BELONG to the repo (core.EpicRepos.Member),
+		// as `epic ls -r` does: epic-all-done is about an epic whose every
+		// member is done, and such an epic uses no repo.
+		member := repos[e.ID].Member
+		if o.Repo != "" && !anyRepoMatch(member, []string{o.Repo}) {
 			continue
 		}
-		if o.ScopeRepo != "" && o.Repo == "" && !anyRepoMatch(e.Repos, []string{o.ScopeRepo}) {
+		if o.ScopeRepo != "" && o.Repo == "" && !anyRepoMatch(member, []string{o.ScopeRepo}) {
 			continue
 		}
 		if rs := a.epicReasons(e, stats[e.ID], epics, now, staleDays); len(rs) > 0 {
-			out = append(out, EpicRevisitItem{Epic: *e, Reasons: rs})
+			out = append(out, EpicRevisitItem{Epic: *e, Repos: repos[e.ID], Reasons: rs})
 		}
 	}
 	lanes := a.EpicLanes()

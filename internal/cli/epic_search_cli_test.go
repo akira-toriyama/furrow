@@ -95,9 +95,9 @@ func TestEpicSearchHumanTable(t *testing.T) {
 // on stderr with the escape, and --all-repos reads the whole board with no note.
 func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 	_, _ = pointerRepoLayout(t)
-	mustRun(t, "epic", "add", "demo otter", "-r", "me/demo")
-	mustRun(t, "epic", "add", "other otter", "-r", "me/other")
-	mustRun(t, "epic", "add", "other beaver", "-r", "me/other")
+	addEpicIn(t, "demo otter", "me/demo")
+	addEpicIn(t, "other otter", "me/other")
+	addEpicIn(t, "other beaver", "me/other")
 
 	so, se := mustSplit(t, "epic", "search", "otter")
 	if !strings.Contains(so, "demo otter") || strings.Contains(so, "other otter") {

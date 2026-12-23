@@ -24,6 +24,30 @@ func addEpic(t *testing.T, args ...string) string {
 	return e.ID
 }
 
+// addEpicIn adds an epic that belongs to repos and is using them. An epic's
+// repos are its tasks', so this files one backlog task that names them — under
+// a title no test searches for.
+func addEpicIn(t *testing.T, title string, repos ...string) string {
+	t.Helper()
+	id := addEpic(t, title)
+	mustRun(t, "add", "its work", "-e", id, "-r", strings.Join(repos, ","), "--lane", "backlog")
+	return id
+}
+
+// epicWork is the task addEpicIn filed under the epic: the one to edit when a
+// test changes which repos the epic uses.
+func epicWork(t *testing.T, epic string) string {
+	t.Helper()
+	out := mustRun(t, "--json", "ls", "--all", "--all-repos", "-e", epic)
+	var tasks []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(out), &tasks); err != nil || len(tasks) != 1 {
+		t.Fatalf("epic %s should hold the one task addEpicIn filed (%v):\n%s", epic, err, out)
+	}
+	return tasks[0].ID
+}
+
 // The dep edit rides `epic set` and its envelope: changed names "deps", and
 // `epic show` reads both directions — `deps` with `deps_resolved`, and
 // `blocks`, the ids of the epics waiting on this one.

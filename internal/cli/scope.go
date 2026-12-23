@@ -89,7 +89,9 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //     open"), not "nothing to do" — name the fix, since this is the one state
 //     where next's contract differs from the classic board. While [epic.lanes]
 //     has a mistake the note names that instead: an epic may well be active, in
-//     a lane furrow cannot read, and the move that picks one is refused.
+//     a lane furrow cannot read, and the move that picks one is refused. And
+//     when an active epic belongs to the repo with no open work left there, the
+//     note names it: the fix is to close it or file under it, not to open another.
 //   - an active epic has open members and none actionable: next structurally
 //     cannot show why it skipped the focus (it just returns rescue tasks or
 //     nothing), so it says so — unblocking the epic is the day's move.
@@ -127,12 +129,26 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 			fmt.Fprintf(errOut, "note: %s, so furrow cannot tell which epic is active for %s, and %s (%s) — %s (--all-epics reads the whole board)\n", mistake, where, listed, hidden, fixEpicLanes)
 			return
 		}
+		// An epic can be active and belong to the repo while it uses none of
+		// it: every task it holds there is done or shelved. "Pick one" would
+		// open a second epic beside it, so the note names what ends the state.
+		pick := fmt.Sprintf("with `furrow epic ls` + `furrow epic move <id> %s`", a.EpicLanes().Active)
+		none, fixRows, fixEmpty := "no active epic for "+where, "pick a focus "+pick, "pick one "+pick
+		if idle := activeWithoutWork(a, o); len(idle) > 0 {
+			id, verb := idle[0], "is"
+			if len(idle) > 1 {
+				id, verb = "<id>", "are"
+			}
+			none = "no active epic has open work in " + where
+			fixRows = fmt.Sprintf("%s %s active with none left there: close it (`furrow epic done %s`), or file its next task (`furrow add -e %s`)", strings.Join(idle, ", "), verb, id, id)
+			fixEmpty = fixRows
+		}
 		// A task assigned to the repo can populate the result even with nothing
 		// active, so the wording must not call a non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: no active epic for %s — these are only the tasks assigned to the repo (%s); pick a focus with `furrow epic ls` + `furrow epic move <id> %s`\n", where, hidden, a.EpicLanes().Active)
+			fmt.Fprintf(errOut, "note: %s — these are only the tasks assigned to the repo (%s); %s\n", none, hidden, fixRows)
 		} else {
-			fmt.Fprintf(errOut, "note: no active epic for %s, so next is deliberately empty (%s) — pick one with `furrow epic ls` + `furrow epic move <id> %s` (--all-epics reads the whole board)\n", where, hidden, a.EpicLanes().Active)
+			fmt.Fprintf(errOut, "note: %s, so next is deliberately empty (%s) — %s (--all-epics reads the whole board)\n", none, hidden, fixEmpty)
 		}
 		return
 	}
@@ -150,6 +166,29 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		fmt.Fprintf(errOut, "note: focus %s %q is stuck — it has open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
 			it.Epic.ID, it.Epic.Title, it.Epic.ID)
 	}
+}
+
+// activeWithoutWork is the active epics that belong to the read's repo while
+// next's scope for it is empty: none of them uses the repo, because every task
+// they hold there is done or in a lane [epic].ignore_task_lanes names. Nil on
+// a read of the whole board, whose scope takes every active epic.
+func activeWithoutWork(a *app.App, o app.QueryOpts) []string {
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	if repo == "" {
+		return nil
+	}
+	items, err := a.EpicList(app.EpicQueryOpts{Repo: repo, Lane: a.EpicLanes().Active})
+	if err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.Epic.ID)
+	}
+	return ids
 }
 
 // hintOutsideNextLanes is next's note for an EMPTY result that the lanes

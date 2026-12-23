@@ -260,7 +260,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		// Mirror single Add's active-epic inheritance (computed once — the
 		// scope's single active epic is the same for the whole batch).
 		if b.inheritedEpic == nil {
-			inherited := a.inheritableEpic()
+			inherited := a.inheritableEpic(b.idx)
 			b.inheritedEpic = &inherited
 		}
 		s.Epic = *b.inheritedEpic

@@ -40,9 +40,9 @@ func parseDone(t *testing.T, out string) doneEnvelope {
 // previous line when the proposal covers every freed slot.
 func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "aws migration", "-r", "me/r1")
-	eb := addEpic(t, "standardization", "-r", "me/r1")
-	older := addEpic(t, "older focus", "-r", "me/r1")
+	ea := addEpicIn(t, "aws migration", "me/r1")
+	eb := addEpicIn(t, "standardization", "me/r1")
+	older := addEpicIn(t, "older focus", "me/r1")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
 
@@ -80,7 +80,7 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 
 	// The JSON side, on a second declarer: the proposal is a plain object,
 	// previous rides alongside as always.
-	ec := addEpic(t, "c", "-r", "me/r1")
+	ec := addEpicIn(t, "c", "me/r1")
 	mustRun(t, "epic", "set", ec, "--successor", eb)
 	mustRun(t, "epic", "move", ec, "active")
 	env := parseDone(t, mustRun(t, "--json", "epic", "done", ec))
@@ -99,13 +99,13 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 // successor null); with a spent one the previous line speaks for the slot.
 func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "a", "-r", "me/r1")
-	eb := addEpic(t, "b", "-r", "me/r1")
-	older := addEpic(t, "older", "-r", "me/r1")
+	ea := addEpicIn(t, "a", "me/r1")
+	eb := addEpicIn(t, "b", "me/r1")
+	older := addEpicIn(t, "older", "me/r1")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
 	mustRun(t, "epic", "set", ea, "--successor", eb)
-	ec := addEpic(t, "c", "-r", "me/r1")
+	ec := addEpicIn(t, "c", "me/r1")
 	mustRun(t, "epic", "set", ec, "--successor", eb)
 	mustRun(t, "epic", "done", eb)
 
@@ -135,8 +135,8 @@ func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
 // ride one line.
 func TestEpicSetSuccessorRefusals(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "a", "-r", "me/r1")
-	eb := addEpic(t, "b", "-r", "me/r1")
+	ea := addEpicIn(t, "a", "me/r1")
+	eb := addEpicIn(t, "b", "me/r1")
 	mustRun(t, "epic", "done", eb)
 	fe, _ := runErr(t, "epic", "set", ea, "--successor", eb)
 	if fe == nil || core.ExitCode(fe) != 2 || !strings.Contains(fe.Msg, "is closed") {
@@ -149,7 +149,7 @@ func TestEpicSetSuccessorRefusals(t *testing.T) {
 	if _, code := run(t, "epic", "set", ea, "--successor", eb, "--clear-successor"); code == 0 {
 		t.Error("--successor with --clear-successor must be refused")
 	}
-	ec := addEpic(t, "c", "-r", "me/r1")
+	ec := addEpicIn(t, "c", "me/r1")
 	mustRun(t, "epic", "set", ea, "--successor", ec)
 	fe, _ = runErr(t, "epic", "rm", ec, "--yes")
 	if fe == nil || !strings.Contains(fe.Msg, "successor declaration") {
@@ -170,9 +170,9 @@ func TestEpicSetSuccessorRefusals(t *testing.T) {
 // output names it on a second line.
 func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "first", "-r", "me/r1")
-	es := addEpic(t, "last", "-r", "me/r1")
-	eb := addEpic(t, "between", "-r", "me/r1")
+	ea := addEpicIn(t, "first", "me/r1")
+	es := addEpicIn(t, "last", "me/r1")
+	eb := addEpicIn(t, "between", "me/r1")
 	mustRun(t, "epic", "set", ea, "--successor", es)
 
 	out := mustRun(t, "epic", "set", ea, "--successor", eb, "--splice", "--json")
@@ -212,12 +212,12 @@ func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
 
 	// Text mode: a second line for the epic that went in. A plain --successor
 	// (nothing to hand over) prints no such line.
-	ec := addEpic(t, "another", "-r", "me/r1")
+	ec := addEpicIn(t, "another", "me/r1")
 	text := mustRun(t, "epic", "set", eb, "--successor", ec, "--splice")
 	if !strings.Contains(text, "spliced: "+ec) || !strings.Contains(text, "→ then "+es) {
 		t.Errorf("text output must name the spliced epic and what it now leads to:\n%s", text)
 	}
-	ed := addEpic(t, "tail", "-r", "me/r1")
+	ed := addEpicIn(t, "tail", "me/r1")
 	if plain := mustRun(t, "epic", "set", es, "--successor", ed, "--splice"); strings.Contains(plain, "spliced:") {
 		t.Errorf("an epic with no successor takes --splice as a plain declaration:\n%s", plain)
 	}

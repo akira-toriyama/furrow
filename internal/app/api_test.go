@@ -71,3 +71,29 @@ func (a *App) Backlinks(id string) ([]core.Task, error) {
 	}
 	return links, nil
 }
+
+// The suggestions a move prints, each asked of a read of its own: a test asks
+// one at a time, between writes.
+func (a *App) SuccessorSuggest(id string) *ResolvedSuccessor {
+	return a.ReadEpics().SuccessorSuggest(id)
+}
+
+func (a *App) UncoveredRepos(s *ResolvedSuccessor, repos []string) []string {
+	return a.ReadEpics().UncoveredRepos(s, repos)
+}
+
+func (a *App) SuccessorSpans(s *ResolvedSuccessor, repos []string) bool {
+	return a.ReadEpics().SuccessorSpans(s, repos)
+}
+
+func (a *App) PreviousActiveSuggest(id string) (*PreviousActive, map[string]string) {
+	return a.ReadEpics().PreviousActiveSuggest(id)
+}
+
+func (a *App) PreviousActiveAmong(id string, only []string) (*PreviousActive, map[string]string) {
+	return a.ReadEpics().PreviousActiveAmong(id, only)
+}
+
+func (a *App) PreviousWaitingAmong(id string, only []string) *PreviousWaiting {
+	return a.ReadEpics().PreviousWaitingAmong(id, only)
+}

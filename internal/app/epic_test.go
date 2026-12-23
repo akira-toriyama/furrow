@@ -18,9 +18,9 @@ import (
 // the check and watching nothing fail) is what surfaced the gap.
 func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
-	second := mustEpic(t, a, "second epic", EpicAddOpts{Repos: []string{"o/r"}})
-	elsewhere := mustEpic(t, a, "other repo epic", EpicAddOpts{Repos: []string{"o/other"}})
+	first := mustEpicIn(t, a, "first epic", "o/r")
+	second := mustEpicIn(t, a, "second epic", "o/r")
+	elsewhere := mustEpicIn(t, a, "other repo epic", "o/other")
 
 	mustActivate(t, a, first)
 
@@ -47,28 +47,17 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 	}
 }
 
-// An epic naming several repos consumes a slot in EVERY one of them: a cross-repo
-// epic really is "the current core" on both sides, and holding only one slot would
-// let a second epic open behind it.
+// An epic whose tasks name several repos consumes a slot in EVERY one of them: a
+// cross-repo epic really is "the current core" on both sides, and holding only one
+// slot would let a second epic open behind it.
 func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 	a := newApp()
-	fleet := mustEpic(t, a, "fleet epic", EpicAddOpts{Repos: []string{"o/a", "o/b"}})
-	justB := mustEpic(t, a, "b epic", EpicAddOpts{Repos: []string{"o/b"}})
+	fleet := mustEpicIn(t, a, "fleet epic", "o/a", "o/b")
+	justB := mustEpicIn(t, a, "b epic", "o/b")
 
 	mustActivate(t, a, fleet)
 	if _, _, _, err := epicActivate(a, justB, ""); err == nil {
 		t.Error("a multi-repo active epic must hold the slot in each of its repos")
-	}
-}
-
-// A repo-less epic cannot be activated: with no slot to consume it would slip
-// past the per-repo count entirely, and you could hold arbitrarily many "current"
-// epics at once.
-func TestEpicActivateRefusesARepolessBox(t *testing.T) {
-	a := newApp()
-	draft := mustEpic(t, a, "draft epic", EpicAddOpts{})
-	if _, _, _, err := epicActivate(a, draft, ""); err == nil {
-		t.Error("an epic naming no repo must not be activatable")
 	}
 }
 

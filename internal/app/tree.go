@@ -41,6 +41,8 @@ type TreeGroup struct {
 	// not a fiction to hide, and a tree that dropped them would show fewer tasks
 	// than the same flags without --tree.
 	Epic *core.Epic
+	// Repos is EpicItem.Repos. Zero for the unfiled group.
+	Repos core.EpicRepos
 	// Active is whether the epic is in the board's active lane, hoisted so a
 	// renderer does not have to nil-check the pointer, or hold the board's
 	// roles, to answer the question every reader asks first.
@@ -132,6 +134,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
 	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
+	repos := a.epicRepos(idx)
 	lanes := a.EpicLanes()
 
 	groups := make([]TreeGroup, 0, len(members)+1)
@@ -147,6 +150,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 		p := st.progress()
 		groups = append(groups, TreeGroup{
 			Epic:     e,
+			Repos:    repos[e.ID],
 			Active:   e.IsActive(lanes),
 			Progress: &p,
 			Stuck:    st.stuck(e, lanes),

@@ -212,12 +212,12 @@ func TestRevisitLeavesOutTheMovesABrokenLaneTableRefuses(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
-			finished, drained := addEpic(t, "finished", "-r", "me/r1"), addEpic(t, "drained", "-r", "me/r1")
+			finished, drained := addEpic(t, "finished"), addEpic(t, "drained")
 			for _, e := range []string{finished, drained} {
 				mustRun(t, "done", addTask(t, "a member", "-e", e, "-r", "me/r1"))
 			}
 			mustRun(t, "epic", "done", finished)
-			mustRun(t, "epic", "set", addEpic(t, "its turn", "-r", "me/r1"), "--add-dep", finished)
+			mustRun(t, "epic", "set", addEpicIn(t, "its turn", "me/r1"), "--add-dep", finished)
 
 			stdout, stderr, _ := runSplit(t, "revisit", "--epics", "-r", "me/r1")
 			if strings.Count(stdout, "epic-all-done") != 1 || strings.Count(stdout, "epic-dep-done") != 1 || strings.Contains(stderr, key) {

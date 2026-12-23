@@ -23,8 +23,8 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 	testClock = instantClock{time.Date(2026, 10, 28, 8, 51, 30, 0, time.UTC)}
 	t.Cleanup(func() { testClock = nil })
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
-	eb := addEpic(t, "epic b", "-r", "me/r1")
+	ea := addEpicIn(t, "epic a", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
 	mustRun(t, "epic", "move", ea, "someday")
 	mustRun(t, "epic", "move", eb, "active")
@@ -68,8 +68,8 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 // `previous` key in --json — computed from each epic's `activated`, never executed.
 func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
-	eb := addEpic(t, "epic b", "-r", "me/r1")
+	ea := addEpicIn(t, "epic a", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
 	mustRun(t, "epic", "move", ea, "someday")
 	mustRun(t, "epic", "move", eb, "active")
@@ -89,8 +89,8 @@ func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 
 func TestEpicMoveSuggestsPreviousActiveJSON(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
-	eb := addEpic(t, "epic b", "-r", "me/r1")
+	ea := addEpicIn(t, "epic a", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
 	mustRun(t, "epic", "move", ea, "someday")
 	mustRun(t, "epic", "move", eb, "active")
@@ -116,7 +116,7 @@ func TestEpicMoveSuggestsPreviousActiveJSON(t *testing.T) {
 // PRESENT, so "computed, no answer" differs from an older binary's absence).
 func TestEpicDonePreviousUnknown(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
+	ea := addEpicIn(t, "epic a", "me/r1")
 
 	got, code := run(t, "epic", "done", ea)
 	if code != 0 {
@@ -126,7 +126,7 @@ func TestEpicDonePreviousUnknown(t *testing.T) {
 		t.Errorf("done with no records should say unknown:\n%s", got)
 	}
 
-	eb := addEpic(t, "epic b", "-r", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r1")
 	jgot, _ := run(t, "--json", "epic", "done", eb)
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(jgot), &env); err != nil {
@@ -146,9 +146,9 @@ func TestEpicDonePreviousUnknown(t *testing.T) {
 // is unknown. --json keeps previous null for both.
 func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
-	eb := addEpic(t, "epic b", "-r", "me/r1")
-	ec := addEpic(t, "epic c", "-r", "me/r1")
+	ea := addEpicIn(t, "epic a", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r1")
+	ec := addEpicIn(t, "epic c", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
 	mustRun(t, "epic", "move", ea, "someday")
 	mustRun(t, "epic", "move", eb, "active")
@@ -181,8 +181,8 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("epic done exit = %d:\n%s", code, got)
 	}
-	if !strings.Contains(got, "previous: unknown (this epic has no repo") {
-		t.Errorf("done on a repo-less epic should say it has no repo:\n%s", got)
+	if !strings.Contains(got, "previous: unknown (no task of this epic names a repo") {
+		t.Errorf("done on an epic of no repo should say so:\n%s", got)
 	}
 }
 
@@ -192,10 +192,10 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 func heldPreviousFixture(t *testing.T) (ec, eq, eold, eo string) {
 	t.Helper()
 	initStore(t)
-	ec = addEpic(t, "epic c", "-r", "me/r1", "-r", "me/r2")
-	eq = addEpic(t, "epic q", "-r", "me/r1", "-r", "me/r2")
-	eold = addEpic(t, "epic old", "-r", "me/r2")
-	eo = addEpic(t, "epic o", "-r", "me/r1")
+	ec = addEpicIn(t, "epic c", "me/r1", "me/r2")
+	eq = addEpicIn(t, "epic q", "me/r1", "me/r2")
+	eold = addEpicIn(t, "epic old", "me/r2")
+	eo = addEpicIn(t, "epic o", "me/r1")
 	clockAt(t, 8)
 	mustRun(t, "epic", "move", eold, "active")
 	mustRun(t, "epic", "move", eold, "someday")
@@ -251,9 +251,7 @@ func TestEpicDoneActivatePreviousJSONIsABoxThatCanOpen(t *testing.T) {
 func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 	ec, eq, eold, eo := heldPreviousFixture(t)
 	// c lets me/r1 go to o and keeps me/r2; the one epic that could open closes.
-	mustRun(t, "epic", "move", ec, "someday")
-	mustRun(t, "epic", "set", ec, "--rm-repo", "me/r1")
-	mustRun(t, "epic", "move", ec, "active")
+	mustRun(t, "set", epicWork(t, ec), "--rm-repo", "me/r1")
 	mustRun(t, "epic", "move", eo, "active")
 	mustRun(t, "epic", "done", eold)
 
@@ -278,9 +276,9 @@ func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 // gets its previous line — the epic is the one activated last there too.
 func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
 	initStore(t)
-	ec := addEpic(t, "epic c", "-r", "me/r1", "-r", "me/r2")
-	ep := addEpic(t, "epic p", "-r", "me/r1", "-r", "me/r2")
-	eo := addEpic(t, "epic o", "-r", "me/r1")
+	ec := addEpicIn(t, "epic c", "me/r1", "me/r2")
+	ep := addEpicIn(t, "epic p", "me/r1", "me/r2")
+	eo := addEpicIn(t, "epic o", "me/r1")
 	mustRun(t, "epic", "move", ep, "active")
 	mustRun(t, "epic", "move", ep, "someday")
 	mustRun(t, "epic", "move", ec, "active")

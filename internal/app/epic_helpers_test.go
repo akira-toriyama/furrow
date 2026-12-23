@@ -17,6 +17,52 @@ func mustEpic(t *testing.T, a *App, title string, o EpicAddOpts) string {
 	return e.ID
 }
 
+// mustEpicIn is mustEpic for an epic that is USING repos. An epic's repos are
+// its tasks', so it gets one open task that names them: in the backlog, a lane
+// `next` does not read and no board here passes over.
+func mustEpicIn(t *testing.T, a *App, title string, repos ...string) string {
+	t.Helper()
+	id := mustEpic(t, a, title, EpicAddOpts{})
+	mustAdd(t, a, title+" work", AddOpts{Epic: id, Repos: repos, Lane: "backlog"})
+	return id
+}
+
+// mustMember files one task under the epic, in lane, naming repos (none = a
+// draft).
+func mustMember(t *testing.T, a *App, epic, lane string, repos ...string) *core.Task {
+	t.Helper()
+	return mustAdd(t, a, "work in "+lane, AddOpts{Epic: epic, Lane: lane, Repos: repos, Draft: len(repos) == 0})
+}
+
+// epicReposOf is an epic's repos as a read computes them.
+func epicReposOf(t *testing.T, a *App, id string) core.EpicRepos {
+	t.Helper()
+	idx, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.epicRepos(idx)[id]
+}
+
+// respellMembers rewrites the repos of every task of the epic in the store,
+// as a hand edit or a merge does. `add` resolves a repo against the board's,
+// so no command leaves two spellings of one.
+func respellMembers(t *testing.T, a *App, epic string, repos ...string) {
+	t.Helper()
+	idx, err := a.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range idx.Tasks {
+		if idx.Tasks[i].Epic == epic {
+			idx.Tasks[i].Repos = repos
+		}
+	}
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func mustActivate(t *testing.T, a *App, id string) {
 	t.Helper()
 	if _, _, _, err := epicActivate(a, id, ""); err != nil {

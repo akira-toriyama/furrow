@@ -84,8 +84,14 @@ open() {
   grep -qF "the close goes ahead" "$work/err" || die "$1: stderr does not say the close goes ahead"
 }
 
-epic() { "$BIN" --json epic add "$1" -r "$2" | jq -r .id; }
 task() { "$BIN" --json add "$@" | jq -r .id; }
+# An epic belongs to the repos of its tasks. The one task here is done, as an
+# epic's are when it closes: the epic still belongs to $2 and uses no repo.
+epic() {
+  id="$("$BIN" --json epic add "$1" | jq -r .id)"
+  "$BIN" done "$(task "work in $2" -e "$id" -r "$2" --lane ready)" >/dev/null
+  echo "$id"
+}
 
 ( cd "$work/board"
   "$BIN" init >/dev/null
@@ -97,7 +103,7 @@ cd "$work/board"
 # An epic of another repo is not this script's to judge, whatever was released.
 other="$(epic "another repo's epic" akira-toriyama/glyph)"
 verdict "$other" "$work/minor-since.json"
-pass "an epic whose repos do not include $OURS"
+pass "an epic that does not belong to $OURS"
 
 # No done refresh task anywhere yet: nothing to measure from.
 e="$(epic "an epic of furrow" "$OURS")"

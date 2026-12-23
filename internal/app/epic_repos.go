@@ -1,0 +1,63 @@
+package app
+
+import "github.com/akira-toriyama/furrow/v11/internal/core"
+
+// noSlotLanes is the task lanes whose members take no repo slot for their
+// epic: the done lane (structural — finished work uses no repo) plus the
+// board's [epic].ignore_task_lanes, the shelved and the dropped. Terminal
+// lanes as a CLASS are not passed over: `waiting` is terminal on the shipped
+// config, and a waiting task is work still in progress.
+func (a *App) noSlotLanes() map[string]bool {
+	skip := make(map[string]bool, len(a.Cfg.EpicIgnoreTaskLanes)+1)
+	for l := range a.Cfg.EpicIgnoreTaskLanes {
+		skip[l] = true
+	}
+	skip[a.Cfg.DoneLane] = true
+	return skip
+}
+
+// epicRepos derives every epic's two repo sets from the task index
+// (core.EpicRepos says which question each answers). Nothing keeps the
+// result: every read computes it from the snapshot its other answers come
+// from, so an epic's repos cannot disagree with the tasks beside them.
+func (a *App) epicRepos(idx *core.Index) map[string]core.EpicRepos {
+	return core.DeriveEpicRepos(idx.Tasks, a.noSlotLanes())
+}
+
+// epicsAndRepos reads the epics and derives their repos: the pair every
+// answer about which epic can open needs.
+func (a *App) epicsAndRepos() ([]core.Epic, map[string]core.EpicRepos, error) {
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil, nil, err
+	}
+	idx, err := a.load()
+	if err != nil {
+		return nil, nil, err
+	}
+	return epics, a.epicRepos(idx), nil
+}
+
+// EpicsRead is the board's epics and their repos as ONE read found them, for
+// the questions a move's output asks one after another: the declared
+// successor, the previous epic, what a plan leaves uncovered. They are
+// questions about one state, and an epic's repos take the whole index to
+// answer — asked of the App one by one, each read the board again, and `epic
+// done` took 0.7 s longer on a board of 1.5k tasks.
+//
+// Best-effort throughout: a read that failed answers every question with
+// "nothing to suggest", because a suggestion must not fail the move it rides
+// on.
+type EpicsRead struct {
+	lanes core.EpicLanes
+	epics []core.Epic
+	repos map[string]core.EpicRepos
+	ok    bool
+}
+
+// ReadEpics reads the board for the suggestion queries. Take it AFTER the
+// write the suggestions are about.
+func (a *App) ReadEpics() *EpicsRead {
+	epics, repos, err := a.epicsAndRepos()
+	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, repos: repos, ok: err == nil}
+}

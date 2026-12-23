@@ -91,14 +91,15 @@ func dueRow(t *testing.T) func(out, id string) string {
 // it: a row from another repo, or a draft, is out of next whatever its epic —
 // so the row names the repo first, and naming its epic (even an active one)
 // would send the reader to an epic that does not bring it in. The epic is
-// judged by the scope next applies for THIS repo: an epic active only for
-// another repo still keeps a task of this repo out. Today rows carry the mark
-// as overdue rows do.
+// judged by the scope next applies for THIS repo, and an epic's repos are its
+// tasks': an active epic that holds a task of this repo is using this repo,
+// whatever else it works on, so that task is in next and stays unmarked.
+// Today rows carry the mark as overdue rows do.
 func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	boxA := addEpic(t, "a's focus", "--repo", "o/a")
-	boxB := addEpic(t, "b's focus", "--repo", "o/b")
+	boxA := addEpic(t, "a's focus")
+	boxB := addEpic(t, "b's focus")
 	mustRun(t, "epic", "move", boxA, "active")
 	mustRun(t, "epic", "move", boxB, "active")
 	late, today := dayOffset(t, -2), dayOffset(t, 0)
@@ -121,7 +122,7 @@ func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	if r := row(out, draft); !strings.HasSuffix(r, "outside next: draft") {
 		t.Errorf("a draft is outside a repo-scoped next:\n%s", r)
 	}
-	if r := row(out, crossed); !strings.HasSuffix(r, "outside next: epic "+boxB) {
-		t.Errorf("an epic active only for another repo keeps this repo's task out:\n%s", r)
+	if r := row(out, crossed); strings.Contains(r, "outside next") {
+		t.Errorf("a task of this repo makes its active epic one of this repo's:\n%s", r)
 	}
 }

@@ -22,6 +22,19 @@ func newEpicCmd() *cobra.Command {
 			"meta, and member tasks. At most ONE epic may be active per repo, and\n" +
 			"`furrow next` scopes to it — that is what keeps a session from picking the\n" +
 			"cheapest task on the whole board every time.\n\n" +
+			"An epic's repos are written nowhere: every read computes them from its\n" +
+			"tasks, and --json carries both sets on every epic ([] when empty).\n" +
+			"  repos         the repos the epic is USING: those of its tasks outside\n" +
+			"                the done lane and outside [epic].ignore_task_lanes (the\n" +
+			"                shelved and the dropped). The one-active-per-repo rule\n" +
+			"                counts these, `next` scopes by them, and a plain `add`\n" +
+			"                files under the active epic that has the checkout's repo\n" +
+			"                among them. A repo leaves the set as the work in it ends.\n" +
+			"  member_repos  the repos the epic BELONGS to: those of all its tasks,\n" +
+			"                whatever their lane. -r, the scope of `brief` and\n" +
+			"                `revisit`, and the proposals of `epic done` read these.\n" +
+			"An epic with no task has neither: no repo-scoped read lists it\n" +
+			"(--all-repos does), and it enters the active lane without a slot.\n\n" +
 			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
 			"--follows, --activate, …), is an epic's id, else a unique id prefix, else a\n" +
 			"unique title substring, in any letter case. A task's id is never one, also\n" +
@@ -143,7 +156,7 @@ func newEpicAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&goal, "goal", "", "the closing condition, in one line (optional)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil, "free-form key=value furrow never interprets (repeatable)")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo this epic spans (owner/repo, or a unique short name; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "a repo list kept on the epic, which only lint's epic-other-repo reads: the epic's repos come from its tasks (owner/repo, or a unique short name; repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dues are derived from")
 	cmd.Flags().StringVar(&lane, "lane", "", "the lane it starts in, neither the active lane nor a closed one (default: the lane new epics enter)")
@@ -215,7 +228,10 @@ func newEpicLsCmd() *cobra.Command {
 			"checkout a bare `epic ls` lists this repo's epics (the population `furrow\n" +
 			"brief`'s epic header draws from), an explicit -r overrides it, and\n" +
 			"--all-repos reads the whole board — with a stderr note whenever the scope hid\n" +
-			"epics. -l is the task reads' tag filter (comma = OR, repeatable unions).",
+			"epics. A repo's epics are those with a task in it, done or not\n" +
+			"(`member_repos`; `furrow epic --help`), so an epic with no task shows\n" +
+			"under --all-repos alone. -l is the task reads' tag filter (comma = OR,\n" +
+			"repeatable unions).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -283,6 +299,9 @@ func newEpicShowCmd() *cobra.Command {
 		Long: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body.\n\n" +
 			"--no-body omits the body (`body` under --json) — the lean metadata read,\n" +
 			"the same switch `furrow show <epic-id> --no-body` honors.\n\n" +
+			"`repos:` is the repos the epic is using and `member repos:` every repo it\n" +
+			"belongs to, both computed from its tasks (`furrow epic --help`). The\n" +
+			"second line is printed only when it differs from the first.\n\n" +
 			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +
 			"unfinished dep (what can start now), `stage N` the ones whose latest\n" +
 			"unfinished dep is in stage N-1. A stage is counted from the deps alone,\n" +
@@ -521,7 +540,7 @@ func newEpicSetCmd() *cobra.Command {
 			"epic reference. Nothing is opened by it: `epic done` PROPOSES the\n" +
 			"declared epic, walking past one that already closed along its own chain,\n" +
 			"and says why when it cannot simply be activated (already active, its\n" +
-			"slot held, no repo); `furrow brief` names it while nothing is active,\n" +
+			"slot held); `furrow brief` names it while nothing is active,\n" +
 			"and `epic show` gives the same answer ahead of the close — all three\n" +
 			"as one object, `successor_resolved` (`furrow epic done --help`).\n" +
 			"Refused (exit 2): the epic itself, a closed target (reopen it or\n" +
@@ -651,8 +670,8 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "attach a repo (owner/repo or a unique short name; repeatable; comma-separated)")
-	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "detach a repo (same forms; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&addRepos, "add-repo", nil, "add to the repo list kept on the epic, which only lint's epic-other-repo reads: the epic's repos come from its tasks (owner/repo or a unique short name; repeatable; comma-separated)")
+	cmd.Flags().StringSliceVar(&rmRepos, "rm-repo", nil, "remove from that list (same forms; repeatable; comma-separated)")
 	// StringArray: an epic reference may be a title substring, and a title may
 	// carry a comma.
 	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")

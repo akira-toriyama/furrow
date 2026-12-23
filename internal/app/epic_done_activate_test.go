@@ -62,8 +62,8 @@ func mustLoadEpic(t *testing.T, a *App, id string) *core.Epic {
 // stamp.
 func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
 	a := newApp()
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-	to := mustEpic(t, a, "to", EpicAddOpts{Repos: []string{"o/r"}})
+	from := mustEpicIn(t, a, "from", "o/r")
+	to := mustEpicIn(t, a, "to", "o/r")
 	mustActivate(t, a, from)
 	if _, _, _, err := epicActivate(a, to, ""); err == nil {
 		t.Fatal("fixture: from must hold o/r's slot")
@@ -125,8 +125,8 @@ func (c *minuteClock) Now() time.Time {
 func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 	cfg := config.Default()
 	a := NewWithStore(newStore(cfg), cfg, &minuteClock{next: defaultNow})
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-	to := mustEpic(t, a, "to", EpicAddOpts{Repos: []string{"o/r"}})
+	from := mustEpicIn(t, a, "from", "o/r")
+	to := mustEpicIn(t, a, "to", "o/r")
 	mustActivate(t, a, from)
 
 	res, err := epicDoneActivate(a, from, to, "why")
@@ -158,22 +158,19 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 // epic with --activate is judged by the same rules.
 func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
 	a := newApp()
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-	shut := mustEpic(t, a, "shut", EpicAddOpts{Repos: []string{"o/r"}})
-	bare := mustEpic(t, a, "bare", EpicAddOpts{})
-	wide := mustEpic(t, a, "wide", EpicAddOpts{Repos: []string{"o/r", "o/x"}})
-	third := mustEpic(t, a, "third", EpicAddOpts{Repos: []string{"o/x"}})
+	from := mustEpicIn(t, a, "from", "o/r")
+	shut := mustEpicIn(t, a, "shut", "o/r")
+	wide := mustEpicIn(t, a, "wide", "o/r", "o/x")
+	third := mustEpicIn(t, a, "third", "o/x")
 	mustActivate(t, a, from)
 	mustActivate(t, a, third)
 	mustEpicDone(t, a, shut)
 
 	for _, lane := range []string{"achieved", "someday"} {
 		for _, c := range []struct{ name, ref, next, want, kind string }{
-			{"an epic already closed, next names no repo", shut, bare, "names no repo", core.KindValidation},
 			{"an epic already closed, next's slot is held", shut, wide, "o/r (held by " + from + ")", core.KindEpicActiveClash},
 			{"next is the epic being moved", from, from, "the epic being moved to " + lane, core.KindValidation},
 			{"next is blank", from, " ", "needs the epic to open next", core.KindValidation},
-			{"next names no repo", from, bare, "names no repo", core.KindValidation},
 			{"a third epic holds a slot the move does not free", from, wide, "o/x (held by " + third + ")", core.KindEpicActiveClash},
 			{"unknown next", from, "e-nothere", "unknown epic", core.KindEpicNotFound},
 			{"unknown epic", "e-nothere", from, "unknown epic", core.KindEpicNotFound},
@@ -209,9 +206,9 @@ func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
 // the active lane's warning — returned, never a refusal.
 func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 	a := newApp()
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-	to := mustEpic(t, a, "to", EpicAddOpts{Repos: []string{"o/r"}})
-	other := mustEpic(t, a, "other", EpicAddOpts{Repos: []string{"o/y"}})
+	from := mustEpicIn(t, a, "from", "o/r")
+	to := mustEpicIn(t, a, "to", "o/r")
+	other := mustEpicIn(t, a, "other", "o/y")
 	mustActivate(t, a, from)
 	if _, _, err := a.EpicAddDeps(to, []string{from}); err != nil {
 		t.Fatal(err)
@@ -224,7 +221,7 @@ func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 		t.Errorf("a dep on the epic just closed is satisfied, got open deps %v", res.Opened.OpenDeps)
 	}
 
-	next := mustEpic(t, a, "next", EpicAddOpts{Repos: []string{"o/r"}})
+	next := mustEpicIn(t, a, "next", "o/r")
 	if _, _, err := a.EpicAddDeps(next, []string{to, other}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,9 +243,9 @@ func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
 // written, and the close lands; with both done, nothing is written at all.
 func TestEpicDoneActivatePassesOverTheHalfThatIsDone(t *testing.T) {
 	a, clk := newAppWith()
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/a"}})
-	to := mustEpic(t, a, "to", EpicAddOpts{Repos: []string{"o/a"}})
-	other := mustEpic(t, a, "other", EpicAddOpts{Repos: []string{"o/b"}})
+	from := mustEpicIn(t, a, "from", "o/a")
+	to := mustEpicIn(t, a, "to", "o/a")
+	other := mustEpicIn(t, a, "other", "o/b")
 	mustEpicDone(t, a, from)
 	mustActivate(t, a, other)
 	clk.t = clk.t.Add(time.Hour)
@@ -296,8 +293,8 @@ func TestEpicDoneActivatePassesOverTheHalfThatIsDone(t *testing.T) {
 // then says what landed and what did not, and the same command finishes it.
 func TestAFailedWriteIsFinishedByTheSameCommand(t *testing.T) {
 	a, st := newProseFailApp()
-	from := mustEpic(t, a, "from", EpicAddOpts{Repos: []string{"o/r"}})
-	to := mustEpic(t, a, "to", EpicAddOpts{Repos: []string{"o/r"}})
+	from := mustEpicIn(t, a, "from", "o/r")
+	to := mustEpicIn(t, a, "to", "o/r")
 	mustActivate(t, a, from)
 	st.bodyBudget, st.bodyCalls = 1, 0 // the first line lands, the second fails
 

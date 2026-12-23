@@ -116,7 +116,8 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	no := o
 	no.ByAssignee = true
 	no.Limit = 0
-	scope := a.nextScopeIn(all, no)
+	repos := a.epicRepos(idx)
+	scope := a.nextScopeIn(all, repos, no)
 	nextTasks, err := a.nextIn(idx, scope, no)
 	if err != nil {
 		return nil, err
@@ -210,8 +211,11 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	due := a.dueIn(idx, dueOpts)
 
 	// The epic header: EpicsDeclared is board-wide (participation is a board
-	// property), Active is scoped like Next's own scope (o.Repo, else the
-	// board's ScopeRepo) so the line names the focus THIS session's next obeys.
+	// property), Active is the active epics that BELONG to the read's repo
+	// (o.Repo, else the board's ScopeRepo; epicListIn's -r). That is wider than
+	// Next's own scope, which takes the epics USING the repo: an active epic
+	// whose every member is done uses none, and it is the one this header must
+	// keep showing, because closing it is the session's next move.
 	repoScope := o.Repo
 	if repoScope == "" {
 		repoScope = o.ScopeRepo
@@ -226,7 +230,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	var successor *ResolvedSuccessor
 	var planned time.Time
 	if len(active) == 0 {
-		successor, planned = plannedSuccessorIn(all, repoScope, lanes)
+		successor, planned = plannedSuccessorIn(all, repos, repoScope, lanes)
 	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail
