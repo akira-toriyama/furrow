@@ -322,114 +322,106 @@ func TestInterruptError(t *testing.T) {
 	}
 }
 
-// pushWithRetry: the co-writer push race. Losing it is RETRYABLE and must say so
-// with its own id — folded into the generic "sync" id (as it was), a caller could
-// only tell "run me again" from "stop and fix me" by matching the message, which
-// furrow's error contract forbids. sync-task-lane.yml's publish retry branches
-// on exactly this id.
-func TestPushWithRetryClassifiesTheExhaustedRace(t *testing.T) {
-	nfe := fmt.Errorf("rejected: %w", gitrepo.ErrNonFastForward)
+// pushWithRetry decides three things: when a refused push is a finished sync
+// all the same (the remote has the commits, by someone else's push), which
+// refusals are a co-writer's doing and are tried again, and what a caller is
+// told when the tries run out. sync-task-lane.yml's publish step branches on
+// the retryable kind.
+func TestPushWithRetry(t *testing.T) {
+	race := fmt.Errorf("rejected: %w", gitrepo.ErrNonFastForward)
+	hook := &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git push: refused", Details: map[string]any{"stderr": "the hook's words"}}
 	other := errors.New("disk on fire")
+	repeat := func(err error) []error { return slices.Repeat([]error{err}, 4) }
+	pol := testRebaseWait
+	pol.max = maxUnexplained
 
 	tests := []struct {
-		name        string
-		pushErrs    []error // one per push attempt, nil = success
-		pullErr     error
-		wantErrKind string // "" = no *core.Error expected
-		wantErr     error  // non-nil: must be returned unchanged (errors.Is)
-		wantPushes  int
-		wantPulls   int
+		name       string
+		pushErrs   []error // one per push attempt, nil = success
+		landed     bool    // the remote has our commits when a push is refused
+		moved      bool    // the board in this checkout changed during every push
+		alone      bool    // nobody else pushed to the remote
+		lands      int     // the turn whose fetch finds our commits on the remote
+		againErr   error
+		wantKind   string
+		wantErr    error // non-nil: must be returned as it is
+		wantPushes int
+		wantTurns  int
+		wantSleeps int
 	}{
-		{
-			name:       "a clean push does not pull at all",
-			pushErrs:   []error{nil},
-			wantPushes: 1,
-		},
-		{
-			name:       "the race self-resolves: pull once, push again, succeed",
-			pushErrs:   []error{nfe, nil},
-			wantPushes: 2,
-			wantPulls:  1,
-		},
-		{
-			name:        "still rejected after the retry is the retryable id",
-			pushErrs:    []error{nfe, nfe},
-			wantErrKind: core.KindSyncPushRejected,
-			wantPushes:  2,
-			wantPulls:   1,
-		},
-		{
-			name:       "a non-race push failure is returned unchanged and never retried",
-			pushErrs:   []error{other},
-			wantErr:    other,
-			wantPushes: 1,
-		},
-		{
-			name:       "a second-push failure that is NOT a race stays unchanged",
-			pushErrs:   []error{nfe, other},
-			wantErr:    other,
-			wantPushes: 2,
-			wantPulls:  1,
-		},
-		{
-			name:       "a pull failure during the race wins (it is the real problem)",
-			pushErrs:   []error{nfe},
-			pullErr:    other,
-			wantErr:    other,
-			wantPushes: 1,
-			wantPulls:  1,
-		},
+		{name: "a clean push takes no other turn", pushErrs: []error{nil}, wantPushes: 1},
+		{name: "a race whose winner carried our commits is a finished sync", pushErrs: []error{race}, landed: true, wantPushes: 1},
+		{name: "the same, seen only by the next turn's fetch", pushErrs: []error{race}, lands: 1, wantPushes: 1, wantTurns: 1},
+		{name: "a lost race is pushed again at once", pushErrs: []error{race, nil}, wantPushes: 2, wantTurns: 1},
+		{name: "a race lost twice waits before the next turn", pushErrs: []error{race, race, nil}, wantPushes: 3, wantTurns: 2, wantSleeps: 1},
+		{name: "a race lost to the end is the retryable kind", pushErrs: repeat(race), wantKind: core.KindSyncPushRejected, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a race lost to the end, but carried by the last winner, is a finished sync", pushErrs: repeat(race), lands: 4, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a race with nobody else in it is given up sooner", pushErrs: repeat(race), alone: true, wantKind: core.KindSyncPushRejected, wantPushes: maxUnexplained, wantTurns: maxUnexplained, wantSleeps: maxUnexplained - 1},
+		{name: "a hook that refused a board that moved is pushed again", pushErrs: []error{hook, nil}, moved: true, wantPushes: 2, wantTurns: 1},
+		{name: "a hook that refused a moving board to the end is retryable", pushErrs: repeat(hook), moved: true, wantKind: core.KindGitFailed, wantPushes: 4, wantTurns: 4, wantSleeps: 2},
+		{name: "a hook that refused a moving board, with our commits on the remote, is a finished sync", pushErrs: []error{hook}, moved: true, landed: true, wantPushes: 1},
+		{name: "a hook that refused a board nobody touched stands", pushErrs: []error{hook}, wantErr: hook, wantPushes: 1},
+		{name: "it stands with nothing left to publish, too", pushErrs: []error{hook}, landed: true, wantErr: hook, wantPushes: 1},
+		{name: "a race, then a failure that is no co-writer's, is that failure", pushErrs: []error{race, other}, wantErr: other, wantPushes: 2, wantTurns: 1},
+		{name: "a turn that fails is the real problem", pushErrs: []error{race}, againErr: other, wantErr: other, wantPushes: 1, wantTurns: 1},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			pushes, pulls := 0, 0
-			push := func() error {
-				pushes++
-				if pushes <= len(tc.pushErrs) {
+			pushes, turns, sleeps := 0, 0, 0
+			err := pushWithRetry(pushSteps{
+				push: func() error {
+					pushes++
+					if pushes > len(tc.pushErrs) {
+						t.Fatalf("push called %d times, more than the %d planned", pushes, len(tc.pushErrs))
+					}
 					return tc.pushErrs[pushes-1]
-				}
-				t.Fatalf("push called %d times, more than the %d planned", pushes, len(tc.pushErrs))
-				return nil
-			}
-			pull := func() error { pulls++; return tc.pullErr }
+				},
+				landed: func() (bool, error) { return tc.landed, nil },
+				moved:  func() bool { return tc.moved },
+				again:  func() (bool, error) { turns++; return turns == tc.lands, tc.againErr },
+				raced:  func() bool { return !tc.alone },
+			}, func(time.Duration) error { sleeps++; return nil }, pol)
 
-			err := pushWithRetry(push, pull)
-
-			if pushes != tc.wantPushes {
-				t.Errorf("pushes = %d, want %d", pushes, tc.wantPushes)
-			}
-			if pulls != tc.wantPulls {
-				t.Errorf("pulls = %d, want %d", pulls, tc.wantPulls)
+			if pushes != tc.wantPushes || turns != tc.wantTurns || sleeps != tc.wantSleeps {
+				t.Errorf("pushes, turns, sleeps = %d, %d, %d; want %d, %d, %d", pushes, turns, sleeps, tc.wantPushes, tc.wantTurns, tc.wantSleeps)
 			}
 			switch {
 			case tc.wantErr != nil:
-				if !errors.Is(err, tc.wantErr) {
-					t.Fatalf("err = %v, want it to wrap %v", err, tc.wantErr)
+				if err != tc.wantErr { //nolint:errorlint // the very value must pass through
+					t.Fatalf("err = %v, want %v as it is", err, tc.wantErr)
 				}
-				if fe := core.AsError(err); fe != nil {
-					t.Errorf("a pass-through error must not be reclassified, got kind %q", fe.Kind)
-				}
-			case tc.wantErrKind != "":
+			case tc.wantKind != "":
 				fe := core.AsError(err)
-				if fe == nil {
-					t.Fatalf("err = %v, want a *core.Error with id %q", err, tc.wantErrKind)
-				}
-				if fe.Kind != tc.wantErrKind {
-					t.Errorf("kind = %q, want %q", fe.Kind, tc.wantErrKind)
-				}
-				if fe.Code != core.CodeInternal {
-					t.Errorf("code = %d, want %d (retryable exit 3, not the do-not-retry exit 2)", fe.Code, core.CodeInternal)
+				if fe == nil || fe.Kind != tc.wantKind || !fe.Retryable || fe.Code != core.CodeInternal {
+					t.Fatalf("err = %+v, want kind %q, retryable, exit 3", err, tc.wantKind)
 				}
 				if !strings.Contains(fe.Msg, "re-run") {
 					t.Errorf("a retryable error must name the recovery, got: %s", fe.Msg)
 				}
-			default:
-				if err != nil {
-					t.Fatalf("err = %v, want nil", err)
+				if tc.wantKind == core.KindGitFailed && fe.Details == nil {
+					t.Error("the hook's words were dropped from the details")
 				}
+			case err != nil:
+				t.Fatalf("err = %v, want nil", err)
 			}
 		})
+	}
+}
+
+// The bounds the help states are the ones a push refused to the end runs into.
+func TestPushRetryBoundsAreWhatARefusedPushWaits(t *testing.T) {
+	pushes, waited := 0, time.Duration(0)
+	err := pushWithRetry(pushSteps{
+		push:   func() error { pushes++; return gitrepo.ErrNonFastForward },
+		landed: func() (bool, error) { return false, nil },
+		again:  func() (bool, error) { return false, nil },
+		raced:  func() bool { return true },
+	}, func(d time.Duration) error { waited += d; return nil }, defaultPushRetry)
+	if err == nil {
+		t.Fatal("a push that never got through reported success")
+	}
+	if retries, wait := PushRetryBounds(); pushes != retries+1 || waited != wait {
+		t.Errorf("%d pushes waiting %v; PushRetryBounds says %d retries waiting %v", pushes, waited, retries, wait)
 	}
 }
 

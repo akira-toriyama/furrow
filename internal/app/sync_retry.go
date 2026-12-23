@@ -1,7 +1,7 @@
 // The bounded retries a sync runs its git steps under: the pre-flight wait
 // for a foreign rebase, the transient lock/ref race on the auto-commit and
-// the pull, and the push race. Policy and sleep are injected; nothing here
-// touches the store.
+// the pull, and a push refused because of a co-writer. Policy and sleep are
+// injected; nothing here touches the store.
 
 package app
 
@@ -112,43 +112,147 @@ func retryTransient(once func() error, sleep func(time.Duration) error, pol retr
 	return err
 }
 
-// pushWithRetry pushes and, if the remote moved between our pull and our push
-// (gitrepo.ErrNonFastForward), pulls once more and pushes again — the co-writer
-// race, which self-resolves. A push still rejected after that retry is reported
-// as the RETRYABLE id "sync-push-rejected".
+// defaultPushRetry bounds how often a refused push is tried again: 10 more
+// pushes after the first. The first goes out at once, since what refused the
+// push is usually over by the time git has said so; each later one waits first
+// (100+200+400+800ms, then 800ms each: 5.5s in all).
 //
-// That id exists because the distinction is not decorative. Losing this race
-// leaves the board untouched and the local sync commit intact, so the fix is to
-// run again — exactly like sync-busy, and unlike every other exit-3 outcome of a
-// sync (sync-conflict, sync-stash-stranded, a stale ref lock), all of which are
-// terminal and want a human. Folded into the generic "sync" id, as it was, a
-// caller could only tell "run me again" from "stop and fix me" by matching this
-// message — the one thing furrow's error contract tells callers never to do. So
-// sync-task-lane.yml's publish step had no honest retry policy available: it
-// could retry terminal failures, or abandon a race it should ride out.
+// Measured 2026-12-23 on throwaway boards. Five writers in one checkout, under
+// a hook that refuses a dirty board, needed at most 3 pushes. The count is for
+// separate clones, where another clone's push never carries this one's commit
+// and a clone that syncs without a pause can win many times in a row: with 5
+// retries, 1 sync in 30 still lost to one such clone; with 10, none of 90 did,
+// and 1 of 90 against four.
+var defaultPushRetry = retryPolicy{
+	base:   100 * time.Millisecond,
+	factor: 2,
+	cap:    800 * time.Millisecond,
+	max:    10,
+}
+
+// maxUnexplained is how many race refusals in a row pushWithRetry takes from a
+// remote nobody else pushed to. A lost race has a winner, so such a refusal is
+// the remote's own (branch protection, a server hook), which git words like a
+// race; it is not believed at once, because a server can also fail for a moment.
+const maxUnexplained = 3
+
+// PushRetryBounds is defaultPushRetry as `furrow sync --help` states it: how
+// many times a refused push is tried again, and how long the waits between
+// those tries add up to.
+func PushRetryBounds() (retries int, wait time.Duration) {
+	backoff := defaultPushRetry.base
+	for i := 1; i < defaultPushRetry.max; i++ {
+		wait += backoff
+		backoff = defaultPushRetry.next(backoff)
+	}
+	return defaultPushRetry.max, wait
+}
+
+// pushSteps is what pushWithRetry needs from a sync, injected (like
+// retryTransient's once) so that every outcome is reachable in a test: as real
+// git, each needs a co-writer to act between two specific instants.
+type pushSteps struct {
+	push func() error
+	// landed reports whether the remote has this sync's commits, as far as
+	// this checkout knows.
+	landed func() (bool, error)
+	// moved reports whether the board in this checkout changed since the push
+	// was prepared.
+	moved func() bool
+	// again prepares another push (commit, fetch, rebase) and reports landed
+	// anew.
+	again func() (landed bool, err error)
+	// raced reports whether the remote's tip moved between the last two turns.
+	raced func() bool
+}
+
+// pushWithRetry pushes until the remote has this sync's commits, or until pol
+// runs out. Two refusals come from co-writers, and are not yet a failed sync:
 //
-// A helper with injected push/pull (like retryTransient above) so the exhausted
-// case is reachable in a test — as real git it needs the remote to move between
-// two specific instants.
-func pushWithRetry(push, pull func() error) error {
-	err := push()
-	if err == nil || !errors.Is(err, gitrepo.ErrNonFastForward) {
-		return err
-	}
-	if err := pull(); err != nil {
-		return err
-	}
-	if err := push(); err != nil {
-		if !errors.Is(err, gitrepo.ErrNonFastForward) {
+//   - the push race (gitrepo.ErrNonFastForward): the remote moved;
+//   - any other failure while the board in this checkout moved. A pre-push hook
+//     judges the working tree, so a shard a co-writer wrote during the push gets
+//     the push refused, and committing that shard is the way through. The
+//     hook's words are never read: they are the board owner's to choose.
+//
+// Any other failure on a board that did not move is about what was pushed or
+// where to (a lint error, a key that may not push), and is returned unchanged
+// at once.
+//
+// A race is given up early when nobody else is in it (maxUnexplained).
+//
+// What the remote has is asked before anything is tried again: the writers of
+// one checkout push the same branch, so the push that won the race usually
+// carried this sync's commits too.
+//
+// A push still refused when pol runs out is RETRYABLE, unlike the other exit-3
+// outcomes of a sync (sync-conflict, sync-stash-stranded, a stale ref lock),
+// which want a human: the local commits are intact and running again is the
+// whole fix. The race has a kind of its own, sync-push-rejected; the other
+// refusal stays git-failed with git's stderr in its details, since the hook's
+// words are what the reader needs. The flag is what tells a caller "run me
+// again" from "stop and fix me", which it must never read off the message.
+func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolicy) error {
+	backoff := pol.base
+	unexplained := 0
+	for retries := 0; ; retries++ {
+		err := st.push()
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {
 			return err
+		}
+		if landed, lerr := st.landed(); lerr == nil && landed {
+			return nil
+		}
+		last := retries == pol.max
+		if retries > 0 && !last {
+			if serr := sleep(backoff); serr != nil {
+				return serr // cancelled mid-backoff — stop retrying and propagate
+			}
+			backoff = pol.next(backoff)
+		}
+		// The last turn has no push after it. It is taken for its fetch, so
+		// that no commit the remote has is reported as a failure.
+		if landed, aerr := st.again(); aerr != nil || landed {
+			return aerr
+		}
+		if errors.Is(err, gitrepo.ErrNonFastForward) && !st.raced() {
+			unexplained++
+		} else {
+			unexplained = 0
+		}
+		if last || unexplained == maxUnexplained {
+			return pushExhausted(err, retries+1, unexplained == maxUnexplained)
+		}
+	}
+}
+
+// pushExhausted is the retryable error for the last of pushes refused pushes;
+// unexplained says that nobody else pushed meanwhile (maxUnexplained).
+func pushExhausted(err error, pushes int, unexplained bool) error {
+	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run 'furrow sync'"
+	if errors.Is(err, gitrepo.ErrNonFastForward) {
+		why := "co-writers kept winning the push race"
+		if unexplained {
+			why = "the remote refuses the push although nobody else is pushing to it, so its own rules may be the reason (branch protection, a server hook)"
 		}
 		return &core.Error{
 			Code:      core.CodeInternal,
 			Kind:      core.KindSyncPushRejected,
 			Retryable: true,
-			Msg: fmt.Sprintf("a co-writer kept winning the push race, so the board is unchanged and "+
-				"your local sync commit is intact — re-run 'furrow sync' (last error: %v)", err),
+			Msg:       fmt.Sprintf("%s (%d pushes refused), %s (last error: %v)", why, pushes, wayOut, err),
 		}
 	}
-	return nil
+	e := &core.Error{
+		Code:      core.CodeInternal,
+		Kind:      core.KindGitFailed,
+		Retryable: true,
+		Msg:       fmt.Sprintf("the board kept changing while it was pushed (%d pushes refused), %s (last error: %v)", pushes, wayOut, err),
+	}
+	if fe := core.AsError(err); fe != nil {
+		e.Details = fe.Details
+	}
+	return e
 }

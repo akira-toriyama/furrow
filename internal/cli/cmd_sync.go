@@ -129,6 +129,13 @@ func syncScope(a *app.App) app.QueryOpts {
 	return app.QueryOpts{ScopeRepo: boardScopeRepo(a)}
 }
 
+// pushRetryBounds is the help's clause for how long a refused push is retried,
+// read from the policy itself so that the two cannot drift.
+func pushRetryBounds() string {
+	retries, wait := app.PushRetryBounds()
+	return fmt.Sprintf("up to %d more times, with waits of %s in all", retries, wait)
+}
+
 // newSyncCmd wires `furrow sync` — the multi-machine ritual (commit the board,
 // pull --rebase, push) as one non-interactive command. The progress object is
 // printed to stdout on success AND failure (the error envelope still goes to
@@ -152,7 +159,7 @@ func newSyncCmd() *cobra.Command {
 			"     repo are never swept in)\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
 			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
-			"  3. git push (one pull→push retry on non-fast-forward)\n" +
+			"  3. git push (tried again when a co-writer got it refused, as below)\n" +
 			"\n" +
 			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
 			"committed and git push is never run, so it is the sync of a clone that only\n" +
@@ -165,10 +172,10 @@ func newSyncCmd() *cobra.Command {
 			"beside --pull-only.\n" +
 			"\n" +
 			"The paragraphs go in the order a session meets them: what the commit takes,\n" +
-			"what sync prints, the failures a re-run settles, the refusals before anything\n" +
-			"is committed, your own dirty files — then what a pull that meets another\n" +
-			"writer's work does: the merge, a claim, a sync-conflict and the way out of it,\n" +
-			"and a repeating task closed on both sides.\n" +
+			"what sync prints, a push that is refused, the failures a re-run settles, the\n" +
+			"refusals before anything is committed, your own dirty files — then what a pull\n" +
+			"that meets another writer's work does: the merge, a claim, a sync-conflict and\n" +
+			"the way out of it, and a repeating task closed on both sides.\n" +
 			"\n" +
 			"What the commit takes: within .furrow/, machine-written files (the tasks/ and\n" +
 			"epics/ *.json shards, meta.json, config.toml, the board's .gitattributes /\n" +
@@ -230,17 +237,32 @@ func newSyncCmd() *cobra.Command {
 			"the sync that publishes a `furrow upgrade`, whose conversion fills the field)\n" +
 			"— so a focus switch surfaces in the same session that made it.\n" +
 			"\n" +
-			"Failures a re-run settles: a co-writer that keeps winning the push race is the\n" +
-			"retryable \"sync-push-rejected\" (the board is untouched; re-running is the\n" +
-			"whole fix), and a Ctrl-C / SIGTERM mid-run is the retryable \"sync-interrupted\"\n" +
-			"(exit 130 / 143; the pre-flight of the re-run waits out or reports what it\n" +
-			"left). A furrow write in this checkout and a sync take turns: sync holds the\n" +
-			"board lock from its pre-flight until its pull has rebased (not while it\n" +
-			"pushes), so a write never lands under the rebase, and a sync that cannot get\n" +
-			"its turn in 30s is the retryable \"board-busy\" with nothing committed. A\n" +
-			"co-writer's fetch racing a ref/index lock during the pull is waited out with a\n" +
-			"bounded backoff; a live race clears in under a second, so a lock that persists\n" +
-			"is a likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
+			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
+			"through them. The remote moved (the push race), or a pre-push hook refused\n" +
+			"while the board in this checkout changed — such a hook judges the working\n" +
+			"tree, and finds a shard another writer has not committed yet. Sync is done\n" +
+			"when the remote has its commits all the same: writers in one checkout push the\n" +
+			"same branch, so the push that won often carried them, and `pushed` is true for\n" +
+			"that too (what a co-writer committed since is for that writer's own sync).\n" +
+			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
+			pushRetryBounds() + ". `incoming` and\n" +
+			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
+			"keeps refusing while nobody else pushes to it. Any other refusal is git-failed\n" +
+			"at once, not retryable: a hook that refuses a board nobody is changing means\n" +
+			"what it says, and details.stderr holds its words.\n" +
+			"\n" +
+			"Failures a re-run settles: a push still refused after those rounds is\n" +
+			"retryable, with your commits intact in this checkout — \"sync-push-rejected\"\n" +
+			"for the race, git-failed with `retryable` true for the hook — and a Ctrl-C /\n" +
+			"SIGTERM mid-run is the retryable \"sync-interrupted\" (exit 130 / 143; the\n" +
+			"pre-flight of the re-run waits out or reports what it left). A furrow write in\n" +
+			"this checkout and a sync take turns: sync holds the board lock from its\n" +
+			"pre-flight until its pull has rebased (not while it pushes), so a write never\n" +
+			"lands under the rebase, and a sync that cannot get its turn in 30s is the\n" +
+			"retryable \"board-busy\" with nothing committed in that turn. A co-writer's\n" +
+			"fetch racing a ref/index lock during the pull is waited out with a bounded\n" +
+			"backoff; a live race clears in under a second, so a lock that persists is a\n" +
+			"likely-stale .git/*.lock and sync fails terminally naming it (kind\n" +
 			"\"sync-lock-stale\"; a pre-flight foreign rebase or git am that stays stuck\n" +
 			"instead exits with the retryable kind \"sync-busy\", as does one that begins\n" +
 			"while sync pulls: sync settles or aborts only a rebase it started, and leaves\n" +

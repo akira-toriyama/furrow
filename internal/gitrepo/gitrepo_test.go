@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -737,4 +738,50 @@ func TestAnUpstreamThatIsDamagedOrGoneStaysAnError(t *testing.T) {
 		gittest.RunGit(t, git, dir, "fetch", "-q", "--prune")
 		stillAnError(t, dir)
 	})
+}
+
+// CommitNames must name a commit alike before and after a rebase gave it a
+// new sha: app.Sync asks it whether its own commit is among those still
+// unpushed, and a co-writer in the same checkout may have rebased in between.
+func TestCommitNamesNamesACommitAlikeAcrossARebase(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	dir := initRepo(t, git)
+	run := func(args ...string) string { return strings.TrimSpace(gittest.RunGit(t, git, dir, args...)) }
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	run("remote", "add", "origin", origin)
+	run("push", "-q", "-u", "origin", "HEAD:main")
+	run("branch", "-q", "-u", "origin/main")
+	base := run("rev-parse", "HEAD")
+
+	run("commit", "-q", "--allow-empty", "-m", "ours", "-m", "with a body\nof two lines")
+	ours := run("rev-parse", "HEAD")
+	// Another clone's commit reaches the remote, and ours is replayed on it.
+	run("checkout", "-q", "--detach", base)
+	run("commit", "-q", "--allow-empty", "-m", "theirs")
+	run("push", "-q", "origin", "HEAD:main")
+	run("checkout", "-q", "-")
+	run("rebase", "-q", "@{u}")
+	if run("rev-parse", "HEAD") == ours {
+		t.Fatal("the rebase kept the sha, so this test proves nothing")
+	}
+	run("commit", "-q", "--allow-empty", "-m", "a co-writer's")
+
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, err := r.CommitNames(context.Background(), "@{u}", ours)
+	if err != nil || len(was) != 1 {
+		t.Fatalf("CommitNames(ours) = %q, %v; want one", was, err)
+	}
+	now, err := r.CommitNames(context.Background(), "@{u}", "HEAD")
+	if err != nil || len(now) != 2 || !slices.Contains(now, was[0]) {
+		t.Fatalf("CommitNames(HEAD) = %q, %v; want two, %q among them", now, err, was[0])
+	}
+	run("push", "-q", "origin", "HEAD:main")
+	if left, err := r.CommitNames(context.Background(), "@{u}", "HEAD"); err != nil || len(left) != 0 {
+		t.Errorf("after the push, CommitNames(HEAD) = %q, %v; want none", left, err)
+	}
 }
