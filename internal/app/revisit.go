@@ -153,8 +153,8 @@ func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
 
 // stuckDetail words which of stuck's two shapes the epic is in. The open shape
 // also names the members only their lane holds, because moving one of those is
-// what unsticks the epic; with none, every open member waits on a dep and there
-// is no such id to name.
+// what unsticks the epic; with none, every open member waits on a dep or on its
+// start date and there is no such id to name.
 func (s epicStats) stuckDetail() string {
 	if s.Open == 0 {
 		return fmt.Sprintf("no open members, and %d of %d parked rather than done", s.Total-s.Done, s.Total)

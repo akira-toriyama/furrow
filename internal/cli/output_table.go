@@ -108,8 +108,9 @@ func reasonFor(t core.Task) actionReason {
 	if deps == nil {
 		deps = []string{}
 	}
-	// A task is in `next` only when its lane is a next-lane and every dep is
-	// done, so the lane qualifies it and its deps are exactly what it satisfied.
+	// A task is in `next` only when its lane is a next-lane, every dep is done and
+	// no start date is ahead, so the lane qualifies it and its deps are exactly
+	// what it satisfied; a start that has come is on the task itself.
 	return actionReason{InNextLane: t.Lane, DepsSatisfied: deps}
 }
 

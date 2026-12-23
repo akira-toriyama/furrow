@@ -147,6 +147,59 @@ func TestStartHoldsATaskOutOfNextUntilItComes(t *testing.T) {
 	check("on the instant", []string{held.ID, free.ID, begun.ID, past.ID}, 0)
 }
 
+// The count is of the tasks a start date ALONE leaves out: one that a filter, the
+// epic scope or an open dep leaves out as well is not in it, and the limit does
+// not cap it. So it is what the same read lists more of once the day has come.
+func TestNextCountsOnlyWhatTheStartAloneLeavesOut(t *testing.T) {
+	a, clk := newAppWith(at(startNow), zone(jst))
+	focus, other := mustEpic(t, a, "focus", EpicAddOpts{}), mustEpic(t, a, "not active", EpicAddOpts{})
+	mustActivate(t, a, focus)
+	here, lib := []string{"o/here"}, []string{"o/lib"}
+	open := mustAdd(t, a, "still open", AddOpts{Lane: "backlog", Epic: focus, Repos: here})
+	mustAdd(t, a, "no date", AddOpts{Lane: "ready", Epic: focus, Repos: here, Labels: []string{"post"}})
+	for title, o := range map[string]AddOpts{
+		"in the focus":              {Epic: focus, Repos: here, Labels: []string{"post"}},
+		"in no epic":                {NoEpic: true, Repos: here},
+		"assigned from another":     {Epic: other, Repos: lib, AssigneeRepo: "o/here"},
+		"in an epic not active":     {Epic: other, Repos: here},
+		"in another repo":           {Epic: focus, Repos: lib},
+		"waits on an open dep, too": {Epic: focus, Repos: here, Deps: []string{open.ID}},
+	} {
+		o.Lane, o.Start = "ready", "2026-12-30"
+		mustAdd(t, a, title, o)
+	}
+	for _, c := range []struct {
+		name string
+		o    QueryOpts
+		want int
+	}{
+		{"the repo's next", QueryOpts{ScopeRepo: "o/here"}, 3},
+		{"-n1", QueryOpts{ScopeRepo: "o/here", Limit: 1}, 3},
+		{"--all-epics", QueryOpts{ScopeRepo: "o/here", AllEpics: true}, 4},
+		{"--all-epics -n1", QueryOpts{ScopeRepo: "o/here", AllEpics: true, Limit: 1}, 4},
+		{"-e", QueryOpts{ScopeRepo: "o/here", Epic: focus}, 1},
+		{"--label", QueryOpts{ScopeRepo: "o/here", Label: "post"}, 1},
+		{"-q", QueryOpts{ScopeRepo: "o/here", Query: "label:post"}, 1},
+		{"--all-repos", QueryOpts{}, 3},
+	} {
+		clk.t = startNow
+		_, held, err := a.NextAndHeld(c.o)
+		if err != nil || held != c.want {
+			t.Errorf("%s: %d held back (%v), want %d", c.name, held, err, c.want)
+		}
+		c.o.Limit = 0
+		now, err := a.Next(c.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clk.t = time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+		then, still, err := a.NextAndHeld(c.o)
+		if err != nil || still != 0 || len(then)-len(now) != held {
+			t.Errorf("%s: %d listed now and %d on the day (%v, %d still held), so the count must be the difference, not %d", c.name, len(now), len(then), err, still, held)
+		}
+	}
+}
+
 // [start].ignore_lanes is the board's answer, an empty one included; the done
 // lane is skipped whatever it says.
 func TestStartIgnoreLanes(t *testing.T) {

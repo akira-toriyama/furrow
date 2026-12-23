@@ -794,10 +794,11 @@ func newRevisitCmd() *cobra.Command {
 			"hands out none — open members with none actionable, or no open member while\n" +
 			"some sit parked outside the done lane. It is the `stuck` flag epic ls /\n" +
 			"epic show / ls --tree / brief print. With open\n" +
-			"members, epic-stuck's detail names the first three whose every dep is done\n" +
-			"and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
-			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
-			"every open member waits on a dep. An epic that is neither all-done nor stuck\n" +
+			"members, epic-stuck's detail names the first three that wait on neither a\n" +
+			"dep nor a start date, and counts the rest (`only the lane holds t-a, t-b,\n" +
+			"t-c, +2 more`): `furrow move <id> ready` makes one actionable. A detail that\n" +
+			"names none means every open member waits on a dep or on its start date.\n" +
+			"An epic that is neither all-done nor stuck\n" +
 			"stays quiet: one waiting its turn (open, not active) is supposed to hold\n" +
 			"unstarted work, and for the same reason its open members are left out of\n" +
 			"the stale count `sync` and `brief` report\n" +

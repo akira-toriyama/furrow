@@ -142,10 +142,11 @@ func isTTY() bool {
 // --tree`, classified against the BOARD's lane vocabulary (which lane is done,
 // which are terminal — both configurable), never a hardcoded lane name:
 //
-//	★  ready to pick up — in a next lane, every dep done
+//	★  ready to pick up — in a next lane, every dep done, no start date ahead
 //	✓  done
 //	~  parked in a terminal lane that is not done (icebox, waiting)
-//	·  open, but not available: blocked by a dep, or not in a next lane
+//	·  open, but not available: blocked by a dep, held by its start date, or not
+//	   in a next lane
 //
 // NOTE the ★ no longer means "exactly what `furrow next` would hand you": next
 // ALSO scopes to the active epic and to the repo that works a task, so across

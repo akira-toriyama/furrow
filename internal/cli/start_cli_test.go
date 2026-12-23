@@ -74,6 +74,9 @@ func TestCLIStartRefusals(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "report", "--start", "2030-09-20", "--due", "2030-09-21")
 	plan := writeBodyFile(t, "plan.ndjson", `{"title": "empty", "start": ""}`+"\n")
+	// Only the middle line is crossed: the line before it must not be written.
+	crossed := writeBodyFile(t, "crossed.ndjson", `{"key": "a", "title": "first"}`+"\n"+
+		`{"title": "crossed", "start": "2030-09-22", "due": "2030-09-21", "deps": ["a"]}`+"\n"+`{"title": "last"}`+"\n")
 	before := shardSnapshot(t)
 	for _, c := range []struct {
 		args []string
@@ -83,6 +86,7 @@ func TestCLIStartRefusals(t *testing.T) {
 		{[]string{"add", "x", "--start", "soon"}, "--start"},
 		{[]string{"add", "x", "--start", "2030-09-22", "--due", "2030-09-21"}, "is after due"},
 		{[]string{"add", "--batch", plan}, `"start" is empty`},
+		{[]string{"add", "--batch", crossed}, `--batch line 2 ("crossed"): start `},
 		{[]string{"set", id, "--start", ""}, "--clear-start"},
 		{[]string{"set", id, "--start", "2030-09-22"}, "--start <date> --due <date>"},
 		{[]string{"set", id, "--due", "2030-09-19"}, "--start <date> --due <date>"},
