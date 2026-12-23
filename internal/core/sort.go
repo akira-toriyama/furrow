@@ -8,7 +8,7 @@ import (
 )
 
 // SortFields are the fields `ls --sort` accepts, in help/candidate order.
-var SortFields = []string{"updated", "created", "closed", "value", "effort"}
+var SortFields = []string{"updated", "created", "closed", "start", "value", "effort"}
 
 // IsSortField reports whether field is a recognized --sort key.
 func IsSortField(field string) bool {
@@ -44,10 +44,11 @@ func TaskOrder(laneOrder []string) func(a, b *Task) int {
 }
 
 // SortTasks orders tasks in place by field. The default (reverse=false)
-// direction is "most first": newest updated/created/closed, highest
-// value/effort. An unset value/effort always sorts LAST — it is unranked, not
-// zero — in BOTH directions, and so does a task with no closed stamp (an open
-// one, or one parked in a terminal lane that is not the done lane). Ties break
+// direction is "most first": newest updated/created/closed, latest start,
+// highest value/effort. An unset value/effort always sorts LAST — it is
+// unranked, not zero — in BOTH directions, and so does a task with no start, or
+// with no closed stamp (an open one, or one parked in a terminal lane that is
+// not the done lane). Ties break
 // by id ascending for a deterministic order. field must be one of SortFields;
 // an unrecognized field leaves the slice in id order.
 func SortTasks(tasks []Task, field string, reverse bool) {
@@ -65,15 +66,16 @@ func SortTasks(tasks []Task, field string, reverse bool) {
 				}
 				return *av > *bv
 			}
-		case "closed":
-			if (a.Closed == nil) != (b.Closed == nil) {
-				return a.Closed != nil // the closed one comes first, regardless of reverse
+		case "closed", "start":
+			at, bt := optionalStamp(a, field), optionalStamp(b, field)
+			if (at == nil) != (bt == nil) {
+				return at != nil // the stamped one comes first, regardless of reverse
 			}
-			if a.Closed != nil && !a.Closed.Equal(*b.Closed) {
+			if at != nil && !at.Equal(*bt) {
 				if reverse {
-					return a.Closed.Before(*b.Closed)
+					return at.Before(*bt)
 				}
-				return a.Closed.After(*b.Closed)
+				return at.After(*bt)
 			}
 		case "updated", "created":
 			at, bt := stamp(a, field), stamp(b, field)
@@ -93,6 +95,13 @@ func estimate(t *Task, field string) *int {
 		return t.Effort
 	}
 	return t.Value
+}
+
+func optionalStamp(t *Task, field string) *time.Time {
+	if field == "start" {
+		return t.Start
+	}
+	return t.Closed
 }
 
 func stamp(t *Task, field string) time.Time {

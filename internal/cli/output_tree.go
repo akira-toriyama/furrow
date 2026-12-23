@@ -106,7 +106,7 @@ func printTreeNode(a *app.App, n app.TreeNode) {
 	// The same tags the flat row carries: --tree is the same matched rows
 	// regrouped, so it must not be the one view where a promise — or a series —
 	// disappears.
-	line = withTags(line, dueTag(a, &n.Task), repeatTag(&n.Task), claimTag(&n.Task))
+	line = withTags(line, startTag(a, &n.Task), dueTag(a, &n.Task), repeatTag(&n.Task), claimTag(&n.Task))
 	if len(n.BlockedBy) > 0 {
 		line += "  ← blocked by: " + strings.Join(n.BlockedBy, ", ")
 	}

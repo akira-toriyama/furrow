@@ -175,6 +175,9 @@ func changedFields(before, after *core.Task) []string {
 	if !claimEq(before.Claim, after.Claim) {
 		ch = append(ch, "claim")
 	}
+	if !timeEq(before.Start, after.Start) {
+		ch = append(ch, "start")
+	}
 	return ch
 }
 

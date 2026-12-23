@@ -114,8 +114,9 @@ an array of five dicts — one per `Weekday` 1–5 (Mon–Fri), each with `Hour`
 empty board exits 0 (an empty result is healthy), the digest fails only when
 furrow does, never just because there is nothing to do. With epics but none
 active, add `--all-epics` (`next` alone returns only the tasks assigned to the
-scope repo). The title travels as an argument, so a quote in it cannot break the
-AppleScript.
+scope repo). A task with a `start` still ahead is not in `next`, so it can reach
+the digest only from that day on. The title travels as an argument, so a quote in
+it cannot break the AppleScript.
 
 ## Recipe 3 — interval instead of a clock time
 
@@ -146,7 +147,7 @@ shows only what nobody looked at.
 ## Recipe 5 — a due-date digest
 
 A task can carry a **due** stamp (`furrow add --due` / `furrow set --due`), but
-nothing fires at the promised instant. `furrow brief` LEADS with it and
+nothing fires when it comes. `furrow brief` LEADS with it and
 `furrow lint` finds it (`due-overdue` and `due-today`, both warnings — the
 codes: `furrow vocab lint-codes`). **Both are board-wide**: `lint` has
 no repo filter, and brief's band drops every AUTOMATIC narrowing (`furrow brief

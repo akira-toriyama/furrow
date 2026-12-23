@@ -217,6 +217,10 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if c := delegated.Claim; c == nil || c.By != "thread-7" || !c.Until.Equal(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("t-frzn5's claim must read as the field: %+v", delegated.Claim)
 	}
+	// The one v14 added to a task.
+	if dated, j := idx.Find("t-frzn7"); j < 0 || dated.Start == nil || !dated.Start.Equal(time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)) || len(dated.ExtraKeys()) != 0 {
+		t.Errorf("t-frzn7's start must read as the field: %+v", dated)
+	}
 	meta, err := s.LoadMeta()
 	if err != nil {
 		t.Fatal(err)

@@ -116,7 +116,7 @@ func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string
 	}
 	items, missing := []ShowItem{}, []string{}
 	seen := map[string]bool{}
-	doneIDs := a.doneSet(resolveIdx)
+	doneIDs, now := a.doneSet(resolveIdx), a.Clock.Now()
 	for _, id := range ids {
 		if seen[id] {
 			continue
@@ -135,7 +135,7 @@ func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string
 			}
 			body = b
 		}
-		items = append(items, a.showItem(resolveIdx, t, body, doneIDs))
+		items = append(items, a.showItem(resolveIdx, t, body, doneIDs, now))
 	}
 	return items, missing, nil
 }
@@ -144,12 +144,12 @@ func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string
 // single constructor for the type, so the batch reads and ShowBatch's per-ref
 // path cannot drift on what "resolved" means. EpicRef is left nil here: the
 // epic store is a separate read the caller owns.
-func (a *App) showItem(idx *core.Index, t *core.Task, body string, doneIDs map[string]bool) ShowItem {
+func (a *App) showItem(idx *core.Index, t *core.Task, body string, doneIDs map[string]bool, now time.Time) ShowItem {
 	deps := make([]TaskRef, 0, len(t.Deps))
 	for _, depID := range t.Deps {
 		deps = append(deps, resolveTaskRef(idx, depID, doneIDs))
 	}
-	actionable, blockedBy := a.factsFor(idx, t, doneIDs)
+	actionable, blockedBy := a.factsFor(idx, t, doneIDs, now)
 	return ShowItem{Task: *t, Body: body, Deps: deps, Blocks: blocksOf(idx, t.ID, doneIDs), Actionable: actionable, BlockedBy: blockedBy}
 }
 
@@ -209,7 +209,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 		return epics, epicsErr
 	}
 	out, missing := []ShowEntry{}, []string{}
-	doneIDs := a.doneSet(idx)
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	// One pool for the whole batch: it memoizes the candidate bodies it reads.
 	series := &seriesPool{idx: idx, loadBody: a.Store.LoadBody, doneIDs: doneIDs}
 	seenRef, seenID := map[string]bool{}, map[string]bool{}
@@ -229,7 +229,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 					return nil, nil, err
 				}
 			}
-			item := a.showItem(idx, t, body, doneIDs)
+			item := a.showItem(idx, t, body, doneIDs, now)
 			if withBody {
 				// The hot store alone, as the deps are: an occurrence archived
 				// ahead of its predecessor is not named, because finding it would
@@ -693,16 +693,16 @@ func (a *App) ListItems(o QueryOpts) ([]ListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.listItemsIn(idx, tasks, a.doneSet(idx)), nil
+	return a.listItemsIn(idx, tasks, a.doneSet(idx), a.Clock.Now()), nil
 }
 
 // listItemsIn enriches tasks with the derived facts against the snapshot they
 // were matched in.
-func (a *App) listItemsIn(idx *core.Index, tasks []core.Task, doneIDs map[string]bool) []ListItem {
+func (a *App) listItemsIn(idx *core.Index, tasks []core.Task, doneIDs map[string]bool, now time.Time) []ListItem {
 	items := make([]ListItem, 0, len(tasks))
 	for i := range tasks {
 		t := &tasks[i]
-		actionable, blockedBy := a.factsFor(idx, t, doneIDs)
+		actionable, blockedBy := a.factsFor(idx, t, doneIDs, now)
 		items = append(items, ListItem{Task: *t, Actionable: actionable, BlockedBy: blockedBy})
 	}
 	return items
@@ -737,7 +737,8 @@ func validateSortField(field string) error {
 
 // Next returns the actionable tasks in canonical order — the work that is ready
 // to pick up: lane in the configured next-lanes ([next].lanes, default
-// ready+in-progress) AND every dependency already done. The query's filters
+// ready+in-progress), every dependency already done AND no start date still
+// ahead (heldByStart). The query's filters
 // restrict the result with the same semantics as List.
 //
 // On a board that has declared at least one epic, the result is ALSO scoped to
@@ -755,13 +756,22 @@ func validateSortField(field string) error {
 // The repo scope asks which checkout WORKS a task (QueryOpts.ByAssignee): a
 // task with an assignee repo is in that repo's next alone.
 func (a *App) Next(o QueryOpts) ([]core.Task, error) {
+	tasks, _, err := a.NextAndHeld(o)
+	return tasks, err
+}
+
+// NextAndHeld is Next with the number of tasks it leaves out for their start
+// date alone. They pass every other test of the same walk, the filters and the
+// epic scope included, so each one counted is a task the read lists once its day
+// comes. The limit caps the tasks and not the count.
+func (a *App) NextAndHeld(o QueryOpts) (tasks []core.Task, held int, err error) {
 	idx, err := a.load()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	scope, err := a.nextScopeOn(idx, o)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	o.ByAssignee = true
 	return a.nextIn(idx, scope, o)
@@ -786,7 +796,7 @@ func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
 		return 0, err
 	}
 	o.ByAssignee, o.Limit = false, 0
-	byRepos, err := a.nextIn(idx, scope, o)
+	byRepos, _, err := a.nextIn(idx, scope, o)
 	if err != nil {
 		return 0, err
 	}
@@ -806,9 +816,10 @@ type LaneCount struct {
 }
 
 // NextOutsideLanes counts, lane by lane, the tasks a Next read with o leaves
-// out for their lane alone: open, every dep done, inside the read's repo,
-// label, query and epic scope, and sitting in a lane that is neither one of
-// [next].lanes nor terminal (the default board's inbox and backlog). It is
+// out for their lane alone: open, every dep done, no start date ahead, inside
+// the read's repo, label, query and epic scope, and sitting in a lane that is
+// neither one of [next].lanes nor terminal (the default board's inbox and
+// backlog). It is
 // Next's own walk over those lanes, so each task counted is one that
 // `furrow move <id> <a next lane>` puts in the read — a task waiting on a dep
 // is not counted, since moving it would only raise ready-blocked. Lanes come
@@ -845,16 +856,17 @@ func (a *App) NextOutsideLanes(o QueryOpts) ([]LaneCount, error) {
 	return out, nil
 }
 
-// nextIn is Next over a snapshot the caller already holds (brief's one load).
+// nextIn is NextAndHeld over a snapshot the caller already holds (brief's one
+// load).
 // The caller sets o.ByAssignee: Next and brief do, NextWorkedElsewhere reads
 // the same walk without it.
-func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task, error) {
-	doneIDs := a.doneSet(idx)
+func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) (tasks []core.Task, held int, err error) {
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	// inNextLane is normally the configured [next].lanes membership; --lanes
 	// (o.Lanes) overrides it for this call ONLY — a non-destructive, in-memory
-	// swap that never rewrites config. The deps-done half of the predicate
-	// (idx.Actionable) is unchanged and shared, so `--lanes` widens WHICH lanes
-	// count as "now", not what "ready" means.
+	// swap that never rewrites config. The rest of the predicate (App.readiness) is
+	// unchanged and shared, so `--lanes` widens WHICH lanes count as "now", not
+	// what "ready" means.
 	inNextLane := a.Cfg.IsNextLane
 	if len(o.Lanes) > 0 {
 		// A --lanes token is an explicit CLI arg, so an unknown one fails fast with
@@ -863,7 +875,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 		override := make(map[string]bool, len(o.Lanes))
 		for _, l := range o.Lanes {
 			if !a.Cfg.IsLane(l) {
-				return nil, a.unknownLaneErr("", l)
+				return nil, 0, a.unknownLaneErr("", l)
 			}
 			override[l] = true
 		}
@@ -874,7 +886,7 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 	// loads a body for a task that was not ready anyway.
 	qpred, err := a.queryPred(o.Query, idx, queryRead{staleDays: a.Cfg.RevisitStaleDays})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// With the scope engaged, focus (active-epic members), assigned
 	// (pass-through) and rescue (unfiled) collect separately so the bands stack
@@ -891,23 +903,26 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 		if !handed && !scope.admits(t.Epic) {
 			continue
 		}
-		// "Ready" = in a next lane AND every dep done — the same rule
-		// App.actionable encodes, expressed here against the (possibly
-		// overridden) lane set so `ls --tree`'s ★ and a plain `next` still agree.
-		ready := inNextLane(t.Lane) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
-		if !ready {
+		ready, waits := a.readiness(idx, t, inNextLane, doneIDs, now)
+		// Past the limit only the count reads on, so -n1 still loads no body for
+		// a row it would drop.
+		full := !scope.Engaged && o.Limit > 0 && len(out) >= o.Limit
+		if !waits && (!ready || full) {
 			continue
 		}
 		if qpred != nil {
 			ok, err := qpred(t)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if !ok {
 				continue
 			}
 		}
 		switch {
+		case waits:
+			held++
+			continue
 		case scope.Engaged && handed && !scope.Active[t.Epic]:
 			// Filed under this repo's own focus, an assigned task is the plan's
 			// and stays in the focus band.
@@ -918,13 +933,10 @@ func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) ([]core.Task
 			continue
 		}
 		out = append(out, *t)
-		if !scope.Engaged && o.Limit > 0 && len(out) >= o.Limit {
-			break
-		}
 	}
 	out = slices.Concat(out, assigned, rescue)
 	if o.Limit > 0 && len(out) > o.Limit {
 		out = out[:o.Limit]
 	}
-	return out, nil
+	return out, held, nil
 }

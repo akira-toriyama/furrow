@@ -10,12 +10,12 @@ import (
 
 // newSetCmd is the one field editor: every edit to a task's shard fields is a
 // flag here (the title, the lane and position, the estimates, the label, repo
-// and ref lists, the epic, the due and its rule), and several ride one write.
+// and ref lists, the epic, the start, the due and its rule), and several ride one write.
 func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows)",
+		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows)",
 		Long: "Edit a task's fields — `set` is the one command that does, and several edits\n" +
 			"ride a single write. At least one change is required. It takes one id, several\n" +
 			"ids, or a -q selection:\n" +
@@ -86,17 +86,29 @@ func newSetCmd() *cobra.Command {
 			"Refs (--add-ref, --rm-ref): a file:line or URL, stored verbatim and never\n" +
 			"checked for existence; refs keep the order they were given, so an add appends.\n" +
 			"\n" +
-			"Due (--due, --clear-due): set or clear the due date. --due +1d is the snooze,\n" +
-			"measured from now, and a bare date or datetime is read in the board's\n" +
-			"[due].timezone — an RFC3339 instant carries its own zone, and `ls --json`\n" +
-			"prints stored dues as UTC instants. On a repeating task --due moves THIS\n" +
-			"occurrence only — the series anchor never moves — and --clear-due there is\n" +
-			"exit 2. An empty --due '' is exit 2, never a silent clear (--clear-due is the\n" +
-			"clear). A `set` that wrote a due echoes it on the human line, in the board's\n" +
-			"calendar. A due is a promise, so a task wanted only if time allows (a\n" +
-			"release's stretch work) gets none: leave it undated, placed after the promised\n" +
-			"tasks (--after <id>) — nothing then turns overdue, and what is still open when\n" +
-			"the day passes carries over as it is.\n" +
+			"Start (--start, --clear-start): set or clear the start date, the instant before\n" +
+			"which the task is not to be started. It takes --due's spellings, a bare date\n" +
+			"binding the FIRST instant of that day in the board's calendar. Until then\n" +
+			"`next` leaves the task out and it is not is:actionable, except in a lane\n" +
+			"[start].ignore_lanes names (in-progress among them, so work begun early stays\n" +
+			"in `next`); moving the task and working it are never refused. It is a date you\n" +
+			"set, not a record of when work began. A write that touches either date and\n" +
+			"would leave the start after the due is exit 2, --due-shift included (the same\n" +
+			"instant is legal; of several ids, every such one is in\n" +
+			"details.start_after_due): move both in one write, `--start <date> --due\n" +
+			"<date>`. An empty --start '' is exit 2, never a clear.\n" +
+			"\n" +
+			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
+			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +
+			"datetime is read in the board's [due].timezone — an RFC3339 instant carries\n" +
+			"its own zone, and `ls --json` prints stored dues as UTC instants. On a\n" +
+			"repeating task --due moves THIS occurrence only — the series anchor never\n" +
+			"moves — and --clear-due there is exit 2. An empty --due '' is exit 2, never a\n" +
+			"silent clear (--clear-due is the clear). A `set` that wrote a start or a due\n" +
+			"echoes it on the human line, in the board's calendar. A due is a promise, so a\n" +
+			"task wanted only if time allows (a release's stretch work) gets none: leave it\n" +
+			"undated, placed after the promised tasks (--after <id>) — nothing then turns\n" +
+			"overdue, and what is still open when the day passes carries over as it is.\n" +
 			"\n" +
 			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
 			"offset — the reschedule, when the date the promises were derived from moved:\n" +
@@ -199,7 +211,8 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p t-x1y2z t-9f2qr --lane backlog --add-label triaged\n" +
 			"  furrow set t-a1b2c t-b2c3d t-c3d4e --add-repo owner/app   # bulk attach, one write\n" +
 			"  furrow set t-k3m9p --assignee-repo owner/tools            # owner/tools works it; its repos stay where the change lands\n" +
-			"  furrow set t-k3m9p --due 2026-08-04     # promise it for that whole day\n" +
+			"  furrow set t-k3m9p --start 2026-12-30   # not before that day: next leaves it out until then\n" +
+			"  furrow set t-k3m9p --due 2026-08-04     # to finish by the end of that day\n" +
 			"  furrow set t-k3m9p --due +1d            # snooze a day from now\n" +
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
 			"  furrow set -q 'id:t-k3m9p,t-x1y2z' --all-repos --due-shift -1d   # ids, previewed via -q id: over the whole board\n" +
@@ -224,6 +237,8 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().IntVar(&f.effort, "effort", 0, "set the 1..5 effort estimate")
 	cmd.Flags().BoolVar(&f.clearValue, "clear-value", false, "clear the value estimate")
 	cmd.Flags().BoolVar(&f.clearEffort, "clear-effort", false, "clear the effort estimate")
+	cmd.Flags().StringVar(&f.start, "start", "", "set the start date, before which the task is not to be started: 2026-12-30 (from the first instant of that day), 2026-12-30T10:30, an RFC3339 instant, or an offset like +1d")
+	cmd.Flags().BoolVar(&f.clearStart, "clear-start", false, "clear the start date")
 	cmd.Flags().StringVar(&f.due, "due", "", "set the due date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d (the snooze)")
 	cmd.Flags().BoolVar(&f.clearDue, "clear-due", false, "clear the due date")
 	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
@@ -257,6 +272,7 @@ func newSetCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("epic", "clear-epic")
 	cmd.MarkFlagsMutuallyExclusive("value", "clear-value")
 	cmd.MarkFlagsMutuallyExclusive("effort", "clear-effort")
+	cmd.MarkFlagsMutuallyExclusive("start", "clear-start")
 	cmd.MarkFlagsMutuallyExclusive("due", "clear-due", "due-shift")
 	cmd.MarkFlagsMutuallyExclusive("priority", "before", "after")
 	addSelectorFlags(cmd, &f.sel)
@@ -287,6 +303,8 @@ type setFlags struct {
 	priority     int
 	before       string
 	after        string
+	start        string
+	clearStart   bool
 	due          string
 	clearDue     bool
 	dueShift     string
@@ -317,6 +335,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		ClearEpic:    f.clearEpic,
 		ClearValue:   f.clearValue,
 		ClearEffort:  f.clearEffort,
+		ClearStart:   f.clearStart,
 		ClearDue:     f.clearDue,
 		ClearRepeat:  f.clearRepeat,
 		ClearFollows: f.clearFollows,
@@ -351,6 +370,9 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 	if changed("epic") {
 		o.Epic = &f.epicRef
 	}
+	if changed("start") {
+		o.Start = &f.start
+	}
 	if changed("due") {
 		o.Due = &f.due
 	}
@@ -371,7 +393,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 // refuse for carrying nothing.
 func setHasEdit(o app.SetOpts) bool {
 	return o.Lane != nil || o.Value != nil || o.Effort != nil || o.Epic != nil || o.ClearEpic || o.Due != nil ||
-		o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
+		o.Start != nil || o.ClearStart || o.DueShift != nil || o.Follows != nil || o.ClearFollows ||
 		len(o.AddRefs) > 0 || len(o.RmRefs) > 0 ||
 		len(o.AddDeps) > 0 || len(o.RmDeps) > 0 ||
 		o.AssigneeRepo != nil || o.ClearAssigneeRepo ||
@@ -407,6 +429,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	if err := emptyFlagRemedyErr(cmd, subject,
 		flagRemedy{"title", "pass the new title"},
 		flagRemedy{"epic", "pass the epic to file the task under, or use --clear-epic to unfile it"},
+		flagRemedy{"start", "pass a date, or use --clear-start to remove it"},
 		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
 		flagRemedy{"due-shift", "pass a signed offset like +7d"},
 		flagRemedy{"follows", "pass the epic whose day the due follows, or use --clear-follows to remove it"},
@@ -516,12 +539,21 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 		return map[string]any{"clamped": clamped}
 	}
-	// The due a write bound is echoed on the human line: the one field
-	// whose stored value the caller could not have typed (a snooze is
+	// The dates a write bound are echoed on the human line: the one kind of
+	// field whose stored value the caller could not have typed (an offset is
 	// from now, a shift from a stamp they may not have read).
-	var dueEcho func(*core.Task) string
-	if o.Due != nil || o.DueShift != nil {
-		dueEcho = func(t *core.Task) string { return dueTag(a, t) }
+	var dateEcho func(*core.Task) string
+	if o.Start != nil || o.Due != nil || o.DueShift != nil {
+		dateEcho = func(t *core.Task) string {
+			var said []string
+			if o.Start != nil {
+				said = append(said, startTag(a, t))
+			}
+			if o.Due != nil || o.DueShift != nil {
+				said = append(said, dueTag(a, t))
+			}
+			return strings.Join(said, "  ")
+		}
 	}
 	var renumbered []core.PriorityChange
 	rs, closed := newSeriesReports(), []*core.Task(nil)
@@ -554,7 +586,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 		return mergeExtra(extra, rs.annotate(after))
 	}
-	if err := emitMutationManyTagged(a, "set", ids, befores, mutate, annotate, dueEcho); err != nil {
+	if err := emitMutationManyTagged(a, "set", ids, befores, mutate, annotate, dateEcho); err != nil {
 		return err
 	}
 	// `set --lane done` closes like `done` does, so it owes the same receipt:

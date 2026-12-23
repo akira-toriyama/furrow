@@ -1,0 +1,19 @@
+{
+  "id": "t-frzn7",
+  "title": "a task that is not to be started before its day",
+  "lane": "ready",
+  "priority": 110,
+  "labels": [],
+  "repos": [
+    "akira-toriyama/furrow"
+  ],
+  "deps": [],
+  "refs": [],
+  "checklist": [],
+  "created": "2026-12-24T00:00:00Z",
+  "updated": "2026-12-24T00:00:00Z",
+  "closed": null,
+  "epic": "e-frzn2",
+  "due": "2026-12-31T14:59:59Z",
+  "start": "2026-12-29T15:00:00Z"
+}

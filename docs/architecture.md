@@ -378,9 +378,9 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
 - **`Move` / `Done`**: moving INTO the done lane stamps `Closed`, moving OUT
   clears it; other terminal lanes (`icebox`, `waiting`) leave it alone — *parked
   is not closed*.
-- **Actionable has one definition** (`App.actionable`: in a `[next].lanes` lane,
-  every dep done — deliberately NOT epic-aware), shared by `-q
-  is:actionable` and `ls`'s ★; `next` inlines it and narrows it further
+- **Actionable has one definition** (`App.readiness`: in a `[next].lanes` lane,
+  every dep done, no start ahead — NOT epic-aware), shared by `-q
+  is:actionable`, `ls`'s ★ and `next`, which narrows it further
   with the active-epic scope (`App.NextScope`) and by who works a task
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
@@ -519,7 +519,7 @@ defined twice included. One mistake in `[epic.lanes]` drops the whole table
 
 Sections and their defaults:
 `[lanes]`, `[epic]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
-`[due]`, `[revisit]`, and the top-level
+`[due]`, `[start]`, `[revisit]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), the exact file `furrow init` writes and
 check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to

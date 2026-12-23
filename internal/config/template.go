@@ -154,8 +154,8 @@ older_than_days = 30
 # Lanes where a due date raises NOTHING — no lint finding, no ` + "`furrow brief`" + `
 # section entry. The done lane is always exempt on top of this (a closed task's
 # promise is settled). Terminal lanes are deliberately NOT exempt as a class:
-# "waiting" is terminal here, and a waiting task whose only remaining step is
-# "look at this on that day" is exactly what a due date is for.
+# "waiting" is terminal here, and a task parked on somebody else still has its
+# deadline.
 # ignore_lanes = ["icebox"]
 
 # The calendar this board keeps. An IANA zone name; unset means the zone of
@@ -178,6 +178,13 @@ older_than_days = 30
 # the zone of the machine running the command, so a series bound from a machine
 # in another zone is not among them.
 # timezone = "Asia/Tokyo"
+
+[start]
+# Lanes where a start date still ahead does NOT keep a task out of ` + "`furrow next`" + `.
+# "in-progress" is here because work begun early goes on; the parked lanes,
+# because nobody is to begin a task from one. The done lane is always exempt on
+# top of this. The date itself is read in [due].timezone, the board's calendar.
+# ignore_lanes = ["in-progress", "icebox", "bin"]
 
 [revisit]
 # Days a task may go without an update before ` + "`furrow revisit`" + ` flags it

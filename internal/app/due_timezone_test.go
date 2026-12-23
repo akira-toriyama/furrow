@@ -45,13 +45,15 @@ func TestBoardTimezoneBindsDueOnDisk(t *testing.T) {
 	}
 
 	// A bare date binds the END of that day, and "that day" is the board's.
-	got, err := a.parseDue("2026-08-04")
+	day := "2026-08-04"
+	dates, err := a.resolveDates(SetOpts{Due: &day})
 	if err != nil {
-		t.Fatalf("parseDue: %v", err)
+		t.Fatalf("resolveDates: %v", err)
 	}
+	got := *dates.due
 	want := time.Date(2026, 8, 4, 14, 59, 59, 0, time.UTC) // 23:59:59 +09:00
 	if !got.Equal(want) {
-		t.Errorf("parseDue = %s, want %s — the process zone won over the board's",
+		t.Errorf("resolveDates = %s, want %s — the process zone won over the board's",
 			got.UTC().Format(time.RFC3339), want.Format(time.RFC3339))
 	}
 }

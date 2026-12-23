@@ -45,6 +45,9 @@ type BriefData struct {
 	Due       DueSummary
 	Next      []ShowItem
 	NextTotal int // actionable count BEFORE the display cap — a cap must never hide the size of the queue
+	// NextHeldByStart counts the tasks Next leaves out for a start date still
+	// ahead and nothing else (App.NextAndHeld's count, on this read's snapshot).
+	NextHeldByStart int
 	// NextHidden is what the cap dropped, grouped per lane in [lanes].order
 	// with the ids — the total alone once misled: the picks follow canonical
 	// order, whose lane order puts in-progress after ready, so a board with -n
@@ -118,7 +121,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	no.Limit = 0
 	repos := a.epicRepos(idx)
 	scope := a.nextScopeIn(all, repos, no)
-	nextTasks, err := a.nextIn(idx, scope, no)
+	nextTasks, held, err := a.nextIn(idx, scope, no)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +142,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 
 	// The blocked band is next's other half (in a next lane, a dep open), so
 	// it reads the repo scope as next does: by who works the task.
-	doneIDs := a.doneSet(idx)
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	bo := o
 	bo.ByAssignee = true
 	bo.Limit = 0
@@ -149,7 +152,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	if err != nil {
 		return nil, err
 	}
-	blocked := a.listItemsIn(idx, blockedTasks, doneIDs)
+	blocked := a.listItemsIn(idx, blockedTasks, doneIDs, now)
 
 	// The same read with the lane filter widened to every open lane, so the
 	// band can print what its own scope left out instead of a bare 0.
@@ -180,7 +183,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		for i := range all {
 			titles[all[i].ID] = all[i].Title
 		}
-		for _, it := range a.listItemsIn(idx, worked, doneIDs) {
+		for _, it := range a.listItemsIn(idx, worked, doneIDs, now) {
 			if do.delegatedHere(&it.Task) {
 				delegated = append(delegated, DelegatedItem{ListItem: it, EpicTitle: titles[it.Task.Epic]})
 			}
@@ -257,6 +260,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		Due:              due,
 		Next:             picks,
 		NextTotal:        total,
+		NextHeldByStart:  held,
 		NextHidden:       hidden,
 		Delegated:        delegated,
 		Blocked:          blocked,

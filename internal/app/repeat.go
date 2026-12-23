@@ -99,9 +99,9 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 	due := step.next.UTC()
 	// Everything carries over except what the close settles (closed),
 	// what the rule computes (due), what belonged to THIS occurrence's run
-	// (deps — a satisfied edge is not a promise about the next cycle), and its
-	// POSITION: priority is relative to a lane, and the occurrence is born in a
-	// different one, so insertOccurrences appends it there exactly as `add` would
+	// (deps — a satisfied edge is not a promise about the next cycle — and
+	// start, a date of this occurrence alone), and its POSITION: priority is
+	// relative to a lane, and the occurrence is born in a different one, so insertOccurrences appends it there exactly as `add` would
 	// — a copied number tied an existing task in the default lane and sorted
 	// ahead of it.
 	occurrence := core.Task{

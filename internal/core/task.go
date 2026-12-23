@@ -46,6 +46,11 @@ import (
 //     (EpicRepos). `upgrade` drops the key and lists what no task says. A
 //     binary that preserved it would go on judging an epic by a list its tasks
 //     have left behind.
+//   - a task gains `start` (omitempty): the instant before which it is not to
+//     be started, and `due` is left with the deadline alone. `next` and
+//     `is:actionable` hold the task back until then, and `-q start:`,
+//     `has:start` and `--sort start` read it. A binary that preserved the key
+//     would refuse those words and hand the task out early.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
@@ -362,11 +367,12 @@ type Task struct {
 	// (see the extras note below).
 	Epic string `json:"epic,omitempty"`
 
-	// Due is when this task is promised for — the "look at this on that day"
-	// stamp the board had no place for, so the reminder lived in a body paragraph
-	// and in a human's memory. An INSTANT, not a day: the case that asked for it
-	// ("check the workflow after 10:30 on 8/4") is only answerable with a time, and
-	// reusing the created/updated/closed representation keeps one date vocabulary.
+	// Due is this task's DEADLINE: the instant it is to be finished by. "Do not
+	// begin before that day" is Start's, below; until v14 the one stamp said
+	// both, and a task whose real deadline was two weeks later carried the day to
+	// begin as its due and the deadline in its title. An INSTANT, not a day: a
+	// deadline may have an hour, and reusing the created/updated/closed
+	// representation keeps one date vocabulary.
 	// A date-only input is bound to the END of that day by the write path, so the
 	// day itself never starts out overdue.
 	//
@@ -450,6 +456,20 @@ type Task struct {
 	// It lives at the END of the struct per the shard-shape rule.
 	Claim *Claim `json:"claim,omitempty"`
 
+	// Start is the instant before which this task is NOT to be started (schema
+	// v14), or nil when any time will do — the default. It is a date somebody
+	// set, never a record of when the work began. While it is ahead, `next`
+	// leaves the task out and `is:actionable` and ★ are false, except in the
+	// lanes [start].ignore_lanes names; nothing stops a task being started by
+	// hand before it. A date-only input is bound to the FIRST instant of that
+	// day, the mirror of Due's last one.
+	//
+	// The write path refuses a Start after Due, in a write that touches either
+	// one. A merge can still leave the two inverted (sync merges key by key), so
+	// no reader may assume the order. It lives at the END of the struct per the
+	// shard-shape rule.
+	Start *time.Time `json:"start,omitempty"`
+
 	// lapsed is the stored claim while it does not hold (SettleClaim). It is
 	// unexported so no JSON view can show it, and MarshalTask writes it back
 	// under `claim` when Claim is nil: a claim that ran out stays in the shard
@@ -503,6 +523,18 @@ func (t *Task) Delegated() bool {
 	return true
 }
 
+// StartAhead reports whether the task's start date is still to come at now. The
+// instant itself has arrived: a task that starts at 09:00 is not ahead at 09:00.
+// Which lanes the date counts in is the board's to say (app.heldByStart).
+func (t *Task) StartAhead(now time.Time) bool { return t.Start != nil && t.Start.After(now) }
+
+// StartAfterDue reports whether the task may only begin once its deadline has
+// passed, the pair of dates no write may leave behind. The same instant for
+// both is legal.
+func (t *Task) StartAfterDue() bool {
+	return t.Start != nil && t.Due != nil && t.Start.After(*t.Due)
+}
+
 // ROI is the derived return-on-investment, Value/Effort — the signal an agent
 // uses to pick the next task. It is computed, never stored, so editing value or
 // effort always yields a current ROI with no stale number to reconcile. ROI is
@@ -529,6 +561,7 @@ func CloneTask(t Task) Task {
 	t.Effort = cloneInt(t.Effort)
 	t.Closed = cloneTime(t.Closed)
 	t.Due = cloneTime(t.Due)
+	t.Start = cloneTime(t.Start)
 	t.RepeatAnchor = cloneTime(t.RepeatAnchor)
 	t.Claim = cloneClaim(t.Claim)
 	t.lapsed = cloneClaim(t.lapsed)

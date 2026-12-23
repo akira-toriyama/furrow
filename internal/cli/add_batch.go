@@ -39,6 +39,7 @@ type batchLine struct {
 	Refs      []string     `json:"refs"`
 	Body      *string      `json:"body"`
 	Checklist []batchCheck `json:"checklist"`
+	Start     *string      `json:"start"`
 	Due       *string      `json:"due"`
 	Repeat    *string      `json:"repeat"`
 	Follows   *string      `json:"follows"`
@@ -90,7 +91,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "due", "repeat", "follows"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "start", "due", "repeat", "follows"}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -235,7 +236,7 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		for _, f := range []struct {
 			name  string
 			value *string
-		}{{"lane", l.Lane}, {"assignee_repo", l.Assignee}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
+		}{{"lane", l.Lane}, {"assignee_repo", l.Assignee}, {"start", l.Start}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
 			if f.value != nil && strings.TrimSpace(*f.value) == "" {
 				return nil, core.Validationf("", "--batch line %d: %q is empty; give it a value or leave the key out", lineNo, f.name)
 			}
@@ -290,6 +291,9 @@ func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	}
 	if l.Body != nil {
 		o.Body = *l.Body
+	}
+	if l.Start != nil {
+		o.Start = *l.Start
 	}
 	if l.Due != nil {
 		o.Due = *l.Due

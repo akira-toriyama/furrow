@@ -76,10 +76,11 @@ whole premise is "plain files in your repo".* To run furrow **on a schedule**, t
 trigger lives outside furrow in your OS scheduler — see [scheduling.md](scheduling.md) for launchd recipes.
 
 ### No reminders or alarms
-A task can be **promised** for an instant (`due`), but nothing fires at it.
-furrow rings no bell and sends no notification: the date is state, surfaced by
-the reads you already run — `furrow brief` leads with what has come due, and
-`furrow lint` warns `due-overdue` board-wide. — *A notifier needs an
+A task can carry a `start` and a deadline (`due`), but nothing fires at either.
+furrow rings no bell and sends no notification: a date is state, surfaced by
+the reads you already run — `furrow next` lists a task from its start, `furrow
+brief` leads with what has come due, and `furrow lint` warns `due-overdue`
+board-wide. — *A notifier needs an
 always-on process, which is the daemon non-goal above wearing a different hat.*
 Pushing the pull-read to a schedule is the OS's job — see
 [scheduling.md](scheduling.md), Recipe 5.
@@ -90,25 +91,24 @@ ever makes it happen: the close that settles one occurrence writes the next and
 hands the rule on with it. Nothing
 generates a task while furrow is not running.
 
-That is the whole of the design, and it is what keeps recurrence inside the
-non-goals above rather than against them. *A time-driven rule would need
+That keeps recurrence inside the non-goals above. *A time-driven rule would need
 something awake at midnight — the daemon non-goal again — and would have to
 decide, alone, whether a month you never closed anything in still owes you a
 task. The on-done rule cannot drift: the series only advances when a human or
 an agent says this one is finished, and a late close says how many cycles it
 skipped rather than quietly minting one task per lapsed month.*
 
-The consequence is deliberate, not a gap: a repeating task you never close
-NEVER piles up (there is only ever one open occurrence). The next-due rule is
+So a repeating task you never close NEVER piles up (one occurrence is open at a
+time). The next-due rule is
 `furrow done --help`'s.
 
 ### No stored offset, no cascade
 An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
 due can **follow** it (`set --follows <epic>`); the reschedule is
-`furrow epic set --help`'s. That is the whole of the schedule model. A due stays one absolute instant; no
+`furrow epic set --help`'s. A due stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
 propagates along a dependency edge; an epic's day is never rolled up from its
-members' dates.
+members' dates, and an epic has no start or due, which those dates already say.
 
 *The reschedule that asked for this (a one-day event, ~90 tasks, the day
 slipping a week) needed exactly one thing the board lacked: a way to say which
