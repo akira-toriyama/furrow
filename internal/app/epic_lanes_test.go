@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -404,5 +405,153 @@ func TestEpicLaneWritesAreRefusedWhileTheTableIsBroken(t *testing.T) {
 	}
 	if _, err := a.Next(QueryOpts{}); err != nil {
 		t.Errorf("next on the broken board: %v", err)
+	}
+}
+
+// `epic ls`, `ls --tree`, `epic search` and `revisit --epics` go lane by lane in
+// the board's own order, by id inside a lane, and an epic in a lane the config
+// does not name comes last. The second board also lists its lanes in another order — a closed
+// lane first, the active one near the end — so an order taken from the roles
+// passes the first board and fails there. --lane names closed lanes too, and
+// needs no --all for them.
+func TestEpicsAreListedInTheBoardsLaneOrder(t *testing.T) {
+	boards := []struct {
+		name        string
+		opts        []appOpt
+		open, lanes []string
+	}{
+		{"recommended", nil,
+			[]string{"active", "shortlist", "someday", "standing"},
+			[]string{"active", "shortlist", "someday", "standing", "achieved", "dropped"}},
+		{"renamed and reordered", []appOpt{renamedEpicLanes(), withCfg(func(c *config.Config) {
+			c.EpicLanes.Order = []string{"lost", "queue", "keep", "won", "now", "pool"}
+		})},
+			[]string{"queue", "keep", "now", "pool"},
+			[]string{"lost", "queue", "keep", "won", "now", "pool"}},
+	}
+	for _, b := range boards {
+		t.Run(b.name, func(t *testing.T) {
+			a, _ := newAppWith(b.opts...)
+			const unknown = "gone"
+			in := map[string][]string{}
+			for _, lane := range append([]string{unknown}, b.lanes...) {
+				for range 2 {
+					id := mustEpic(t, a, "otter in "+lane, EpicAddOpts{})
+					// Done, so every open epic outside the standing lane is
+					// epic-all-done and `revisit --epics` lists it.
+					if _, err := a.Done(mustAdd(t, a, "a task", AddOpts{Epic: id}).ID); err != nil {
+						t.Fatal(err)
+					}
+					placeEpic(t, a, id, lane)
+					in[lane] = append(in[lane], id)
+				}
+				slices.Sort(in[lane])
+			}
+			idsIn := func(lanes ...string) []string {
+				var ids []string
+				for _, l := range lanes {
+					ids = append(ids, in[l]...)
+				}
+				return ids
+			}
+			every := idsIn(append(slices.Clone(b.lanes), unknown)...)
+
+			for _, c := range []struct {
+				name string
+				o    EpicQueryOpts
+				want []string
+			}{
+				{"epic ls", EpicQueryOpts{}, idsIn(append(slices.Clone(b.open), unknown)...)},
+				{"--all", EpicQueryOpts{All: true}, every},
+				// Two lanes, given against the board's order.
+				{"--lane of two", EpicQueryOpts{Lane: b.lanes[3] + ", " + b.lanes[0]}, idsIn(b.lanes[0], b.lanes[3])},
+				{"--lane with no name in it", EpicQueryOpts{Lane: " , "}, idsIn(append(slices.Clone(b.open), unknown)...)},
+			} {
+				rows, err := a.EpicList(c.o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := idsOf(rows); !slices.Equal(got, c.want) {
+					t.Errorf("%s = %v, want %v", c.name, got, c.want)
+				}
+			}
+			for _, lane := range b.lanes {
+				for _, all := range []bool{false, true} {
+					rows, err := a.EpicList(EpicQueryOpts{Lane: lane, All: all})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := idsOf(rows); !slices.Equal(got, in[lane]) {
+						t.Errorf("--lane %s (all %v) = %v, want %v", lane, all, got, in[lane])
+					}
+				}
+			}
+			_, err := a.EpicList(EpicQueryOpts{Lane: b.lanes[0] + "," + unknown})
+			if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation || ce.Kind != core.KindUnknownLane || !slices.Equal(ce.Candidates, b.lanes) {
+				t.Errorf("--lane %s = %+v, want unknown-lane with the board's lanes %v", unknown, ce, b.lanes)
+			}
+
+			groups, err := a.Tree(QueryOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := idsOf(groups); !slices.Equal(got, every) {
+				t.Errorf("ls --tree = %v, want epic ls's order %v", got, every)
+			}
+			items, err := a.RevisitEpics(QueryOpts{}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var flagged []string
+			for _, it := range items {
+				flagged = append(flagged, it.Epic.ID)
+			}
+			drained := slices.DeleteFunc(slices.Clone(b.open), func(l string) bool { return l == a.EpicLanes().Standing })
+			if want := idsIn(append(drained, unknown)...); !slices.Equal(flagged, want) {
+				t.Errorf("revisit --epics = %v, want epic ls's order %v", flagged, want)
+			}
+			hits, err := a.EpicSearch(EpicSearchOpts{}, "otter", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var found []string
+			for _, h := range hits {
+				found = append(found, h.Item.Epic.ID)
+			}
+			if !slices.Equal(found, every) {
+				t.Errorf("epic search = %v, want epic ls's order %v", found, every)
+			}
+		})
+	}
+}
+
+// epic-dep-done names each dep with its lane: a dep that was dropped and one
+// that was finished both open the way, and what comes next is not the same.
+func TestDepDoneNamesTheLaneOfEachDep(t *testing.T) {
+	for name, opts := range epicBoards() {
+		t.Run(name, func(t *testing.T) {
+			a, _ := newAppWith(opts...)
+			l := a.EpicLanes()
+			finished := mustEpic(t, a, "finished", EpicAddOpts{})
+			mustEpicDone(t, a, finished)
+			dropped := mustEpic(t, a, "dropped", EpicAddOpts{})
+			placeEpic(t, a, dropped, l.Order[5])
+			next := mustEpic(t, a, "next", EpicAddOpts{})
+			if _, _, err := a.EpicAddDeps(next, []string{finished, dropped}); err != nil {
+				t.Fatal(err)
+			}
+			items, err := a.RevisitEpics(QueryOpts{}, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(items) != 1 || items[0].Epic.ID != next || len(items[0].Reasons) != 1 || items[0].Reasons[0].Code != core.RevisitEpicDepDone {
+				t.Fatalf("revisit --epics = %+v, want epic-dep-done on %s", items, next)
+			}
+			for _, want := range []string{finished + " [" + l.Done + "]", dropped + " [" + l.Order[5] + "]"} {
+				if d := items[0].Reasons[0].Detail; !strings.Contains(d, want) {
+					t.Errorf("the detail does not name %q: %s", want, d)
+				}
+			}
+		})
 	}
 }

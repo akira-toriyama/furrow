@@ -306,7 +306,7 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 	if brief := mustRun(t, "brief"); !strings.Contains(brief, "epic: ▶ "+epic+"  1/3  会場  anchor 2026-11-21") {
 		t.Errorf("brief's epic row should carry the day:\n%s", brief)
 	}
-	if ls := mustRun(t, "epic", "ls"); !strings.Contains(ls, "会場  ⚠ stuck  anchor 2026-11-21") && !strings.Contains(ls, "会場  anchor 2026-11-21") {
+	if ls := mustRun(t, "epic", "ls"); !strings.Contains(ls, "会場  [active]  ⚠ stuck  anchor 2026-11-21") && !strings.Contains(ls, "会場  [active]  anchor 2026-11-21") {
 		t.Errorf("epic ls row should carry the day:\n%s", ls)
 	}
 	if show := mustRun(t, "epic", "show", epic, "--no-body"); !strings.Contains(show, "anchor:   2026-11-21") {

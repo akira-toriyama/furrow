@@ -17,14 +17,14 @@ import (
 // is tested on both, because a message that spells a recommended name passes
 // the first and fails the second.
 type laneBoard struct {
-	name, config                  string
-	active, def, noRole, standing string
+	name, config                        string
+	active, def, noRole, standing, done string
 }
 
 func laneBoards() []laneBoard {
 	return []laneBoard{
-		{"recommended", recommendedEpicLaneTable, "active", "someday", "shortlist", "standing"},
-		{"renamed", renamedEpicLanes, "doing", "later", "next", "always"},
+		{"recommended", recommendedEpicLaneTable, "active", "someday", "shortlist", "standing", "achieved"},
+		{"renamed", renamedEpicLanes, "doing", "later", "next", "always", "finished"},
 	}
 }
 

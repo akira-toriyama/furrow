@@ -79,7 +79,7 @@ var sharedFlagWordings = map[string]int{
 	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
-	"lane":    4, // add, epic add, set, the filter
+	"lane":    5, // add, epic add, set, the filter, the filter over epic lanes
 	"limit":   3, // rows; ls's top N under --sort; brief's picks
 	"meta":    2, // epic add / epic set
 	"no-body": 2, // show / epic show

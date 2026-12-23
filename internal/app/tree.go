@@ -1,7 +1,7 @@
 package app
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -83,10 +83,13 @@ type TreeNode struct {
 // reference resolves as -e does, and an unknown one is an error, never an
 // empty tree.
 //
-// Groups are ordered as `epic ls` orders its rows (epicRank): the active epic
-// first, then the remaining open epics by id, then closed epics, then the
-// unfiled group. That is the order the reader's attention should go in, and it
-// is total (no ties), so two runs print alike.
+// An epic none of whose tasks match has no group: the tree is the matched tasks
+// regrouped, and the headings of every epic the board ever had would bury them.
+// The epic o.Epic names keeps its group, empty or not — it is what the reader
+// asked about, and its roll-up is an answer.
+//
+// Groups are ordered as `epic ls` orders its rows (compareEpics), the unfiled
+// group last.
 //
 // o.Limit caps the number of GROUPS, never the tasks — a limit that truncated
 // mid-group would silently amputate members from an epic it did show.
@@ -128,10 +131,13 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
 	lanes := a.EpicLanes()
 
-	groups := make([]TreeGroup, 0, len(epics)+1)
+	groups := make([]TreeGroup, 0, len(members)+1)
 	for i := range epics {
 		e := &epics[i]
 		if rootID != "" && e.ID != rootID {
+			continue
+		}
+		if rootID == "" && len(members[e.ID]) == 0 {
 			continue
 		}
 		st := stats[e.ID]
@@ -146,7 +152,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs),
 		})
 	}
-	sortEpicGroups(groups, lanes)
+	slices.SortStableFunc(groups, func(x, y TreeGroup) int { return compareEpics(x.Epic, y.Epic, lanes) })
 
 	// The unfiled group is appended LAST and is suppressed when a single epic was
 	// requested (`--tree -e <id>` asked about one epic, not about the backlog
@@ -168,29 +174,6 @@ func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]b
 		out = append(out, TreeNode{Task: t, Actionable: actionable, BlockedBy: blockedBy})
 	}
 	return out
-}
-
-// sortEpicGroups orders `ls --tree`'s groups as `epic ls` orders its rows
-// (epicRank: active, open, closed), the unfiled group last. Stable and total,
-// so the print order never depends on map iteration. The tree used to carry a
-// rank of its own, and the two views printed one board in two orders; one rank,
-// two views (t-bt89).
-func sortEpicGroups(gs []TreeGroup, lanes core.EpicLanes) {
-	rank := func(g TreeGroup) int {
-		if g.Epic == nil {
-			return 3 // unfiled always last
-		}
-		return epicRank(*g.Epic, lanes)
-	}
-	sort.SliceStable(gs, func(i, j int) bool {
-		if ri, rj := rank(gs[i]), rank(gs[j]); ri != rj {
-			return ri < rj
-		}
-		if gs[i].Epic == nil || gs[j].Epic == nil {
-			return false
-		}
-		return gs[i].Epic.ID < gs[j].Epic.ID
-	})
 }
 
 // factsFor computes the per-task facts that the flat `ls` and `ls --tree` both

@@ -84,9 +84,7 @@ func printTreeGroup(a *app.App, g app.TreeGroup) {
 		if g.Progress != nil {
 			head += fmt.Sprintf("  (%d/%d)", g.Progress.Done, g.Progress.Total)
 		}
-		if !g.Epic.IsOpen(a.EpicLanes()) {
-			head += "  [closed]"
-		}
+		head += epicLaneTag(g.Epic)
 		if g.Stuck {
 			head += "  ⚠ stuck"
 		}

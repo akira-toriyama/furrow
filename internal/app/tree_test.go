@@ -26,9 +26,8 @@ func findGroup(gs []TreeGroup, id string) *TreeGroup {
 }
 
 // The tree groups tasks by epic and orders the groups as `epic ls` orders its
-// rows: active epic first, then the other open epics by id, then closed ones,
-// then the unfiled tasks. That order is the reader's attention order, and it
-// must be total — a tie would make two runs print differently. The rows of
+// rows — lane by lane, by id inside a lane — then the unfiled tasks. That order
+// must be total: a tie would make two runs print differently. The rows of
 // `epic ls` are asked too: the tree once carried a rank of its own, and one
 // board printed in two orders (t-bt89).
 func TestTreeGroupsAndOrder(t *testing.T) {
@@ -62,7 +61,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("group %d = %s, want %s (active, open by id, closed, unfiled)", i, got[i], want[i])
+			t.Errorf("group %d = %s, want %s (active, someday by id, achieved, unfiled)", i, got[i], want[i])
 		}
 	}
 	rows, err := a.EpicList(EpicQueryOpts{All: true})
@@ -164,8 +163,55 @@ func TestTreeStuck(t *testing.T) {
 	if g := findGroup(groups, live); g == nil || g.Stuck {
 		t.Error("an active epic with an actionable member must NOT be stuck")
 	}
+	// An empty epic has a group only when it is named.
+	groups, err = a.Tree(QueryOpts{Epic: empty})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if g := findGroup(groups, empty); g == nil || g.Stuck {
 		t.Error("an empty epic must NOT be stuck — declaring it before filling it is legitimate")
+	}
+}
+
+// An epic none of whose tasks match has no group, whether it is empty, closed
+// or its tasks are filtered out, and -n counts the groups that are left. The
+// epic -e names keeps its group with nothing in it.
+func TestTreeLeavesOutEpicsWithNoMatch(t *testing.T) {
+	a := newApp()
+	// Active, so its lane sorts first: a cap that still counted it would spend
+	// its one group on a heading.
+	empty := mustEpic(t, a, "empty", EpicAddOpts{Repos: []string{"o/e"}})
+	mustActivate(t, a, empty)
+	parked := mustEpic(t, a, "holds a backlog task", EpicAddOpts{})
+	mustAdd(t, a, "later", AddOpts{Epic: parked, Lane: "backlog"})
+	live := mustEpic(t, a, "holds a ready task", EpicAddOpts{})
+	mustAdd(t, a, "now", AddOpts{Epic: live, Lane: "ready"})
+	closed := mustEpic(t, a, "closed", EpicAddOpts{})
+	finished := mustAdd(t, a, "finished", AddOpts{Epic: closed})
+	if _, err := a.Done(finished.ID); err != nil {
+		t.Fatal(err)
+	}
+	mustEpicDone(t, a, closed)
+
+	for _, c := range []struct {
+		name string
+		o    QueryOpts
+		want []string
+	}{
+		{"a filter", QueryOpts{Lane: "ready"}, []string{live}},
+		{"-n", QueryOpts{Lane: "ready", Limit: 1}, []string{live}},
+		{"the open tasks", QueryOpts{OpenOnly: true}, slices.Sorted(slices.Values([]string{parked, live}))},
+		{"the done tasks", QueryOpts{Lane: "done"}, []string{closed}},
+		{"-e on an empty epic", QueryOpts{Epic: empty}, []string{empty}},
+		{"-e under a filter that matches none", QueryOpts{Epic: parked, Lane: "ready"}, []string{parked}},
+	} {
+		groups, err := a.Tree(c.o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := idsOf(groups); !slices.Equal(got, c.want) {
+			t.Errorf("%s: groups = %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

@@ -2,7 +2,7 @@ package app
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,18 +85,18 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	// A standing epic also has no "turn to open" — it is always on — so the
 	// dep-done nudge below skips it too.
 	if lanesRead && !e.IsActive(lanes) && !e.IsStanding(lanes) && len(e.Deps) > 0 {
-		satisfied := 0
+		// Each dep is named with its lane: a board can have several closed
+		// lanes, and what comes next depends on whether the work this epic
+		// waited for was finished or dropped.
+		var closed []string
 		for _, d := range e.Deps {
-			for i := range epics {
-				if epics[i].ID == d && !epics[i].IsOpen(lanes) {
-					satisfied++
-					break
-				}
+			if dep := findEpic(epics, d); dep != nil && !dep.IsOpen(lanes) {
+				closed = append(closed, dep.LaneTagged())
 			}
 		}
-		if satisfied == len(e.Deps) {
+		if len(closed) == len(e.Deps) {
 			out = append(out, core.RevisitReason{Code: core.RevisitEpicDepDone,
-				Detail: fmt.Sprintf("all %d dep epic(s) closed — this epic's turn to open", len(e.Deps))})
+				Detail: fmt.Sprintf("all %d dep epic(s) closed (%s) — this epic's turn to open", len(e.Deps), strings.Join(closed, ", "))})
 		}
 	}
 
@@ -158,8 +158,8 @@ func CapNames(n int) (named int, more string) {
 	return maxNamed, fmt.Sprintf(", +%d more", n-maxNamed)
 }
 
-// RevisitEpics lists the epics with at least one signal, in EpicList's order
-// (active first) — the read behind `furrow revisit --epics`, and the source of
+// RevisitEpics lists the epics with at least one signal, in EpicList's order —
+// the read behind `furrow revisit --epics`, and the source of
 // RevisitSummary's epic keys. Read-only.
 func (a *App) RevisitEpics(o QueryOpts, staleDays int) ([]EpicRevisitItem, error) {
 	idx, err := a.load()
@@ -197,13 +197,7 @@ func (a *App) revisitEpicsFrom(idx *core.Index, epics []core.Epic, o QueryOpts, 
 		}
 	}
 	lanes := a.EpicLanes()
-	sort.SliceStable(out, func(i, j int) bool {
-		ri, rj := epicRank(out[i].Epic, lanes), epicRank(out[j].Epic, lanes)
-		if ri != rj {
-			return ri < rj
-		}
-		return out[i].Epic.ID < out[j].Epic.ID
-	})
+	slices.SortStableFunc(out, func(x, y EpicRevisitItem) int { return compareEpics(&x.Epic, &y.Epic, lanes) })
 	return out
 }
 
