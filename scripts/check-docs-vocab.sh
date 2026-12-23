@@ -344,7 +344,7 @@ check_claim() {
 # metacharacters that broke the sed-based first version, so that failure cannot
 # come back quietly either.
 self_test() {
-  st_dir="$(mktemp -d)"
+  st_dir="$(mktemp -d "${TMPDIR:-/tmp}/check-docs-vocab.XXXXXX")"
   st_start='^`internal/config` region begins'
   st_end='^region ends `a/b`'
 

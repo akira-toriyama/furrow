@@ -25,7 +25,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 script="$(pwd)/scripts/pre-epic-done.sh"
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/check-pre-epic-done.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/board"
 # The same isolation as check-live.sh's smoke: the user config could redirect
