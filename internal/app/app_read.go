@@ -755,11 +755,11 @@ func validateSortField(field string) error {
 // The repo scope asks which checkout WORKS a task (QueryOpts.ByAssignee): a
 // task with an assignee repo is in that repo's next alone.
 func (a *App) Next(o QueryOpts) ([]core.Task, error) {
-	scope, err := a.NextScope(o)
+	idx, err := a.load()
 	if err != nil {
 		return nil, err
 	}
-	idx, err := a.load()
+	scope, err := a.nextScopeOn(idx, o)
 	if err != nil {
 		return nil, err
 	}
@@ -777,11 +777,11 @@ func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
 	if o.here() == "" {
 		return 0, nil
 	}
-	scope, err := a.NextScope(o)
+	idx, err := a.load()
 	if err != nil {
 		return 0, err
 	}
-	idx, err := a.load()
+	scope, err := a.nextScopeOn(idx, o)
 	if err != nil {
 		return 0, err
 	}

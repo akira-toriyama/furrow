@@ -14,8 +14,8 @@ import (
 // furrow emits: RFC3339 in --json.
 //
 // An epic named here can be activated as far as the slot rule goes: no repo it
-// spans is held by another active epic. So `epic move <id>` to the active lane
-// is the command the caller prints, and a JSON consumer can run it.
+// would use is held by another active epic. So `epic move <id>` to the active
+// lane is the command the caller prints, and a JSON consumer can run it.
 type PreviousActive struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
@@ -24,7 +24,7 @@ type PreviousActive struct {
 
 // PreviousWaiting is why there is no previous epic although one was activated
 // before: the candidate activated last, whose move there would be refused
-// (epic-active-clash) because another active epic holds a repo it spans. Held
+// (epic-active-clash) because another active epic holds a repo it would use. Held
 // names those slots (repo -> epic). It is text for the human line only; the
 // JSON `previous` key stays null, as for every other "no suggestion".
 type PreviousWaiting struct {
@@ -53,10 +53,19 @@ type PreviousWaiting struct {
 //     board-wide recency handed nearly every epic on a central board another
 //     repo's focus (t-b5q5). A repo still held already has its focus, so
 //     closing a parked epic beside it leaves nothing to return to (held), and
-//     an epic suggested there could not enter the active lane. An active
-//     epic never qualifies, since it holds its own repos. An epic with no repo
-//     shares none, so leaving it answers unknown.
-//   - A candidate may span MORE repos than the one it shares, and one of
+//     an epic suggested there could not enter the active lane. An epic with
+//     no repo shares none, so leaving it answers unknown.
+//   - An epic in the active lane is no candidate: there is nothing to return
+//     to. Its slots do not keep it out by themselves, because one whose work
+//     in the freed repo is over still belongs there and does not hold it.
+//   - Two of the four reads below ask where an epic BELONGS, two what it is
+//     USING (core.EpicRepos), and swapping either pair is silent. The left
+//     epic's repos and a candidate's share of them are Member: an epic being
+//     closed has every member done, so by Slot it would free nothing, and a
+//     candidate's place in a repo does not end with its work there. Who holds
+//     a repo, and which repos a candidate needs, are Slot: they must agree
+//     with the move the caller prints, which is judged by Slot (heldSlots).
+//   - A candidate may need MORE repos than the one it shares, and one of
 //     those may be held. Such an epic is passed over: its move is refused,
 //     so the next-newest epic that can open is the answer (until t-aerf
 //     the held epic was named with a command that was refused). When nothing
@@ -64,7 +73,7 @@ type PreviousWaiting struct {
 //     the caller can say why instead of "no record".
 //   - Only OPEN epics are candidates: a closed one is finished or dropped, not
 //     a focus someone stepped away from.
-//   - Best-effort, never an error: an unreadable epic set is a silent nil —
+//   - Best-effort, never an error: an unreadable board is a silent nil —
 //     a suggestion must not fail the mutation it rides on. nil means UNKNOWN
 //     (no epic there was ever activated), and the caller says so rather than
 //     guessing.
@@ -74,16 +83,16 @@ type PreviousWaiting struct {
 // A same-instant tie breaks to the smaller id, so the answer is deterministic
 // (every stamp `furrow upgrade` carried over from a v12 body is a whole
 // minute, so ties there are real).
-func (a *App) PreviousActiveSuggest(exceptID string) (prev *PreviousActive, held map[string]string) {
-	return a.PreviousActiveAmong(exceptID, nil)
+func (r *EpicsRead) PreviousActiveSuggest(exceptID string) (prev *PreviousActive, held map[string]string) {
+	return r.PreviousActiveAmong(exceptID, nil)
 }
 
 // PreviousActiveAmong is PreviousActiveSuggest over a subset of the left epic's
 // repos — the freed slots a declared successor does not cover (v12), so the
 // return suggestion speaks only for what the plan left unanswered. nil =
 // every repo of the epic (PreviousActiveSuggest's whole answer).
-func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string) {
-	prev, held, _ = a.previousAmong(exceptID, only)
+func (r *EpicsRead) PreviousActiveAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string) {
+	prev, held, _ = r.previousAmong(exceptID, only)
 	return prev, held
 }
 
@@ -91,26 +100,25 @@ func (a *App) PreviousActiveAmong(exceptID string, only []string) (prev *Previou
 // when that one found no epic: the candidate activated last, passed over
 // because a slot it needs is held, or nil when there was none. It is nil
 // whenever PreviousActiveAmong names an epic.
-func (a *App) PreviousWaitingAmong(exceptID string, only []string) *PreviousWaiting {
-	_, _, waiting := a.previousAmong(exceptID, only)
+func (r *EpicsRead) PreviousWaitingAmong(exceptID string, only []string) *PreviousWaiting {
+	_, _, waiting := r.previousAmong(exceptID, only)
 	return waiting
 }
 
-func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string, waiting *PreviousWaiting) {
-	epics, err := a.Store.LoadEpics()
-	if err != nil {
+func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *PreviousActive, held map[string]string, waiting *PreviousWaiting) {
+	if !r.ok {
 		return nil, nil, nil
 	}
-	lanes := a.EpicLanes()
+	epics, repos, lanes := r.epics, r.repos, r.lanes
 	holder := map[string]string{} // folded repo -> the active epic holding its slot
 	var leaving []string
 	for i := range epics {
 		e := &epics[i]
 		switch {
 		case e.ID == exceptID:
-			leaving = e.Repos
+			leaving = repos[e.ID].Member
 		case e.IsActive(lanes):
-			for _, r := range e.Repos {
+			for _, r := range repos[e.ID].Slot {
 				holder[strings.ToLower(r)] = e.ID
 			}
 		}
@@ -137,14 +145,14 @@ func (a *App) previousAmong(exceptID string, only []string) (prev *PreviousActiv
 	}
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == exceptID || !e.IsOpen(lanes) || e.Activated == nil || !anyRepoMatch(e.Repos, free) {
+		if e.ID == exceptID || !e.IsOpen(lanes) || e.IsActive(lanes) || e.Activated == nil || !anyRepoMatch(repos[e.ID].Member, free) {
 			continue
 		}
 		at := *e.Activated
 		// The left epic holds nothing here, whether or not its write has
 		// landed yet — so the local holder map, not heldSlots.
 		var blocked map[string]string
-		for _, r := range e.Repos {
+		for _, r := range repos[e.ID].Slot {
 			if id, ok := holder[strings.ToLower(r)]; ok {
 				if blocked == nil {
 					blocked = map[string]string{}

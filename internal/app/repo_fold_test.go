@@ -11,18 +11,14 @@ import (
 // epics for one repo — activate accepted the second and next admitted both.
 func TestEpicActivateFoldsRepoCase(t *testing.T) {
 	a := newApp()
-	upper, err := a.EpicAdd("upper", EpicAddOpts{Repos: []string{"O/R"}})
-	if err != nil {
-		t.Fatal(err)
+	upper := mustEpicIn(t, a, "upper", "o/r")
+	respellMembers(t, a, upper, "O/R")
+	lower := mustEpicIn(t, a, "lower", "o/r")
+	if got := epicReposOf(t, a, upper).Slot; len(got) != 1 || got[0] != "O/R" {
+		t.Fatalf("fixture: upper uses %v, want [O/R]", got)
 	}
-	lower, err := a.EpicAdd("lower", EpicAddOpts{Repos: []string{"o/r"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := epicActivate(a, upper.ID, ""); err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, err = epicActivate(a, lower.ID, "")
+	mustActivate(t, a, upper)
+	_, _, _, err := epicActivate(a, lower, "")
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindEpicActiveClash {
 		t.Fatalf("activating o/r beside active O/R = %v; want epic-active-clash", err)

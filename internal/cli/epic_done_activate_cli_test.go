@@ -25,12 +25,12 @@ func clockAt(t *testing.T, h int) {
 // does not.
 func TestEpicDoneActivateHumanLines(t *testing.T) {
 	initStore(t)
-	older := addEpic(t, "older", "-r", "me/r2")
+	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
-	planned := addEpic(t, "planned", "-r", "me/r1")
-	to := addEpic(t, "to", "-r", "me/r1")
+	from := addEpicIn(t, "from", "me/r1", "me/r2")
+	planned := addEpicIn(t, "planned", "me/r1")
+	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "move", from, "active")
 
@@ -48,14 +48,14 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 		t.Errorf("me/r2, which %s does not span, gets the previous line:\n%s", to, got)
 	}
 
-	next := addEpic(t, "next", "-r", "me/r1")
+	next := addEpicIn(t, "next", "me/r1")
 	got = mustRun(t, "epic", "done", to, "--activate", next)
 	if strings.Contains(got, "previous") {
 		t.Errorf("the opened epic spans every freed repo, so no previous line:\n%s", got)
 	}
 
-	parked := addEpic(t, "parked", "-r", "me/r1,me/r5")
-	parkedPlan := addEpic(t, "parked plan", "-r", "me/r5")
+	parked := addEpicIn(t, "parked", "me/r1", "me/r5")
+	parkedPlan := addEpicIn(t, "parked plan", "me/r5")
 	mustRun(t, "epic", "set", parked, "--successor", parkedPlan)
 	got = mustRun(t, "epic", "done", parked, "--activate", next)
 	if !strings.Contains(got, "opened: "+next+` "next" was already active — no switch to make`) {
@@ -71,18 +71,18 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 // with no repo, and a spent plan whose closed epic spans another repo.
 func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	initStore(t)
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
+	from := addEpicIn(t, "from", "me/r1", "me/r2")
 	unplaced := addEpic(t, "unplaced")
-	to := addEpic(t, "to", "-r", "me/r1")
+	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", unplaced)
 	mustRun(t, "epic", "move", from, "active")
 	if got := mustRun(t, "epic", "done", from, "--activate", to); strings.Contains(got, "successor") {
 		t.Errorf("a plan with no repo spans none of me/r2, so no successor line:\n%s", got)
 	}
 
-	again := addEpic(t, "again", "-r", "me/r3,me/r4")
-	spent := addEpic(t, "spent", "-r", "me/r9")
-	next := addEpic(t, "next", "-r", "me/r3")
+	again := addEpicIn(t, "again", "me/r3", "me/r4")
+	spent := addEpicIn(t, "spent", "me/r9")
+	next := addEpicIn(t, "next", "me/r3")
 	mustRun(t, "epic", "set", again, "--successor", spent)
 	mustRun(t, "epic", "done", spent)
 	mustRun(t, "epic", "move", again, "active")
@@ -97,17 +97,17 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
 	initStore(t)
 	clockAt(t, 1)
-	older := addEpic(t, "older", "-r", "me/r2")
+	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
 	clockAt(t, 2)
-	recent := addEpic(t, "recent", "-r", "me/r1")
+	recent := addEpicIn(t, "recent", "me/r1")
 	mustRun(t, "epic", "move", recent, "active")
 	mustRun(t, "epic", "move", recent, "someday")
 	clockAt(t, 3)
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
-	planned := addEpic(t, "planned", "-r", "me/r1")
-	elsewhere := addEpic(t, "elsewhere", "-r", "me/r9")
+	from := addEpicIn(t, "from", "me/r1", "me/r2")
+	planned := addEpicIn(t, "planned", "me/r1")
+	elsewhere := addEpicIn(t, "elsewhere", "me/r9")
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "move", from, "active")
 
@@ -124,14 +124,14 @@ func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
 // covers nothing, so the previous line answers for that repo too.
 func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
 	initStore(t)
-	older := addEpic(t, "older", "-r", "me/r2")
+	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
-	holder := addEpic(t, "holder", "-r", "me/r3")
+	holder := addEpicIn(t, "holder", "me/r3")
 	mustRun(t, "epic", "move", holder, "active")
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
-	planned := addEpic(t, "planned", "-r", "me/r2,me/r3")
-	to := addEpic(t, "to", "-r", "me/r1")
+	from := addEpicIn(t, "from", "me/r1", "me/r2")
+	planned := addEpicIn(t, "planned", "me/r2", "me/r3")
+	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "move", from, "active")
 
@@ -149,12 +149,12 @@ func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
 // a record shares one.
 func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing.T) {
 	initStore(t)
-	older := addEpic(t, "older", "-r", "me/r2")
+	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
-	planned := addEpic(t, "planned", "-r", "me/r2")
-	to := addEpic(t, "to", "-r", "me/r1")
+	from := addEpicIn(t, "from", "me/r1", "me/r2")
+	planned := addEpicIn(t, "planned", "me/r2")
+	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "move", from, "active")
 
@@ -174,22 +174,23 @@ func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing
 func TestEpicDoneActivateJSON(t *testing.T) {
 	initStore(t)
 	clockAt(t, 1)
-	older := addEpic(t, "older", "-r", "me/r2")
+	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
 	// to's record is newer than older's, so a previous computed before the
 	// switch, while to was still open and idle, would name to.
 	clockAt(t, 2)
-	to := addEpic(t, "to", "-r", "me/r1")
+	to := addEpicIn(t, "to", "me/r1")
 	mustRun(t, "epic", "move", to, "active")
 	mustRun(t, "epic", "move", to, "someday")
 	clockAt(t, 3)
-	from := addEpic(t, "from", "-r", "me/r1,me/r2")
-	planned := addEpic(t, "planned", "-r", "me/r1")
-	other := addEpic(t, "other", "-r", "me/r9")
+	from := addEpic(t, "from")
+	planned := addEpicIn(t, "planned", "me/r1")
+	other := addEpicIn(t, "other", "me/r9")
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "set", to, "--add-dep", other)
-	member := addTask(t, "member", "-e", from)
+	// from's one member gives it its repos, and is still open at the close.
+	member := addTask(t, "member", "-e", from, "-r", "me/r1,me/r2")
 	mustRun(t, "epic", "move", from, "active")
 
 	stdout, stderr, code := runSplit(t, "--json", "epic", "done", from, "--activate", to)
@@ -262,7 +263,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 		t.Errorf("the open-deps warning goes to stderr:\n%s", stderr)
 	}
 
-	alone := addEpic(t, "alone", "-r", "me/r3")
+	alone := addEpicIn(t, "alone", "me/r3")
 	var plain map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "done", alone)), &plain); err != nil {
 		t.Fatal(err)
@@ -276,7 +277,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 // or without — never run as a plain close.
 func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "me/r1")
+	box := addEpicIn(t, "epic", "me/r1")
 	mustRun(t, "epic", "move", box, "active")
 	before := mustRun(t, "--json", "epic", "show", box)
 
@@ -306,8 +307,8 @@ func TestEpicDoneActivateAutoCommitNamesBothBoxes(t *testing.T) {
 			t.Errorf("commit subject = %q, want it to end with %q%s", subj, want, why)
 		}
 	}
-	from := addEpic(t, "from", "-r", "o/r")
-	to := addEpic(t, "to", "-r", "o/r")
+	from := addEpicIn(t, "from", "o/r")
+	to := addEpicIn(t, "to", "o/r")
 	mustRun(t, "epic", "move", from, "active")
 
 	before := commitCount()
@@ -320,11 +321,11 @@ func TestEpicDoneActivateAutoCommitNamesBothBoxes(t *testing.T) {
 	}
 	subjectEndsWith("furrow epic done "+from+" --activate "+to, "")
 
-	next := addEpic(t, "next epic", "-r", "o/r")
+	next := addEpicIn(t, "next epic", "o/r")
 	mustRun(t, "epic", "done", to, "--activate", "next epic")
 	subjectEndsWith("furrow epic done "+to+" --activate", ": for the epic named by its title, the subject echoes the flag alone")
 
-	later := addEpic(t, "later", "-r", "o/r")
+	later := addEpicIn(t, "later", "o/r")
 	mustRun(t, "epic", "set", next, "--successor", later)
 	subjectEndsWith("furrow epic set "+next, ": --successor is no operand")
 

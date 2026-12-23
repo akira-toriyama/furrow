@@ -11,7 +11,7 @@ import (
 // way, so the filters are unaffected.
 func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	terminal := map[string]bool{"done": true, "icebox": true}
-	epics := []Epic{{ID: "e-1", Title: "epic", Repos: []string{"me/x"}}}
+	epics := []Epic{{ID: "e-1", Title: "epic"}}
 
 	noActive := func(ps []Problem) []Problem {
 		var out []Problem
@@ -26,7 +26,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 	idx := &Index{Tasks: []Task{
 		{ID: "t-1", Title: "a", Lane: "inbox", Repos: []string{"me/a"}, Epic: "e-1"},
 	}}
-	got := noActive(EpicProblems(idx, epics, terminal, recLanes, nil, false))
+	got := noActive(EpicProblems(idx, epics, terminal, nil, recLanes, nil, false))
 	if len(got) != 1 || got[0].ID != "me/a" || !strings.Contains(got[0].Msg, "furrow epic ls -r me/a") {
 		t.Fatalf("single idle repo should keep the per-repo line, got %+v", got)
 	}
@@ -37,7 +37,7 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 		{ID: "t-3", Title: "c", Lane: "inbox", Repos: []string{"me/c"}, Epic: "e-1"},
 		{ID: "t-4", Title: "done elsewhere", Lane: "done", Repos: []string{"me/quiet"}, Epic: "e-1"},
 	}}
-	got = noActive(EpicProblems(idx, epics, terminal, recLanes, nil, false))
+	got = noActive(EpicProblems(idx, epics, terminal, nil, recLanes, nil, false))
 	if len(got) != 1 {
 		t.Fatalf("several idle repos should fold to ONE problem, got %+v", got)
 	}
@@ -54,11 +54,15 @@ func TestEpicNoActiveFoldsManyRepos(t *testing.T) {
 		t.Errorf("terminal-only repo must not be named, got %q", p.Msg)
 	}
 
-	// A repo with an ACTIVE epic is not idle: only the uncovered ones fold.
+	// A repo an ACTIVE epic is using is not idle: only the uncovered ones
+	// fold. e-1 is using me/a alone; the other two repos' tasks are e-2's,
+	// which is not active.
 	epics = []Epic{
-		{ID: "e-1", Title: "epic", Repos: []string{"me/a"}, Lane: "active"},
+		{ID: "e-1", Title: "epic", Lane: "active"},
+		{ID: "e-2", Title: "parked", Lane: "someday"},
 	}
-	got = noActive(EpicProblems(idx, epics, terminal, recLanes, nil, false))
+	idx.Tasks[1].Epic, idx.Tasks[2].Epic = "e-2", "e-2"
+	got = noActive(EpicProblems(idx, epics, terminal, map[string]bool{"done": true}, recLanes, nil, false))
 	if len(got) != 1 || got[0].ID != "board" || strings.Contains(got[0].Msg, "me/a,") {
 		t.Fatalf("covered repo must drop out of the fold, got %+v", got)
 	}

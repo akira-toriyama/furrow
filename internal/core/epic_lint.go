@@ -21,8 +21,9 @@ import (
 //   - epic-closed     (warn)  an open task under a closed epic
 //   - epic-other-repo (warn)  an open task under an open epic that shares no
 //     repo with it; several under one epic fold into one finding on the epic
-//   - epic-multi-active (error) two epics in the active lane naming the same repo
-//   - epic-no-active  (warn)  a repo with open work but no epic in the active lane
+//   - epic-multi-active (error) two epics in the active lane using the same repo
+//   - epic-no-active  (warn)  a repo with open work that no epic in the active
+//     lane is using
 //   - epic-unknown-lane (warn) an epic in a lane the board does not name
 //   - epic-open-closed  (warn) an epic in an open lane with a closed timestamp
 //   - epic-id-pattern / epic-duplicate-id (error) the id-shape backstops
@@ -34,11 +35,13 @@ import (
 //
 // terminal is the configured terminal-lane set: a done or parked task predating
 // the epic it would have belonged to is not a defect, so those are exempt from
-// epic-required. lanes is the board's epic lane roles: every rule that asks
+// epic-required. noSlot is the task lanes whose members take no repo slot for
+// their epic (DeriveEpicRepos): the two active-lane rules read which repos an
+// epic is using from its tasks. lanes is the board's epic lane roles: every rule that asks
 // whether an epic is open, active or standing reads them, never a lane's name.
 // epicIDPattern may be nil (skip the shape check). requireEpic is the board's
 // [lint].epic_required switch.
-func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes EpicLanes, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
+func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, lanes EpicLanes, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
 	var out []Problem
 
 	byID := make(map[string]*Epic, len(epics))
@@ -64,7 +67,7 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes Epic
 	// internal/app) contradicts. Switched on, it still waits for the board's
 	// first epic: with none there is nothing to file a task under.
 	out = append(out, epicMembershipProblems(idx, byID, terminal, lanes, requireEpic && len(epics) > 0)...)
-	out = append(out, activeEpicProblems(idx, epics, terminal, lanes)...)
+	out = append(out, activeEpicProblems(idx, epics, DeriveEpicRepos(idx.Tasks, noSlot), terminal, lanes)...)
 	out = append(out, epicLaneProblems(epics, lanes)...)
 	out = append(out, epicDepProblems(epics, lanes)...)
 	out = append(out, epicSuccessorProblems(epics, lanes)...)
@@ -212,10 +215,13 @@ func hasRepoFold(repos []string, repo string) bool {
 //
 // The constraint is per REPO, not per board: reads are repo-scoped by default, so
 // forcing a switch every time you change repo would cost more than it
-// buys. An epic naming several repos consumes a slot in EVERY one of them — a
-// cross-repo epic really is "the current core" on both sides, and the arithmetic
-// stays a count per repo rather than a special case.
-func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes EpicLanes) []Problem {
+// buys. An epic takes a slot in EVERY repo its unfinished members name
+// (EpicRepos.Slot, from repos) — a cross-repo epic really is "the current
+// core" on both sides, and the arithmetic stays a count per repo rather than a
+// special case. Both directions ask which epic is USING a repo, so neither
+// reads EpicRepos.Member: an active epic whose work in a repo is over leaves
+// that repo idle.
+func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, terminal map[string]bool, lanes EpicLanes) []Problem {
 	var out []Problem
 
 	// A repo name compares case-insensitively, as every match of one does
@@ -233,15 +239,14 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lane
 		return k
 	}
 
-	// fold(repo) -> the epics in the active lane naming it, each once: an epic
-	// listing one repo in two spellings holds one slot, not two.
+	// fold(repo) -> the epics in the active lane taking its slot, each once.
 	activeByRepo := map[string][]string{}
 	for i := range epics {
 		e := &epics[i]
 		if !e.IsActive(lanes) {
 			continue
 		}
-		for _, r := range e.Repos {
+		for _, r := range repos[e.ID].Slot {
 			k := fold(r)
 			if ids := activeByRepo[k]; len(ids) == 0 || ids[len(ids)-1] != e.ID {
 				activeByRepo[k] = append(ids, e.ID)
@@ -254,8 +259,9 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lane
 		}
 		sort.Strings(ids)
 		repo := spelling[k]
-		// Only reachable by a merge: app.EpicMove refuses the second one — the
-		// git-merge backstop against a state the write path cannot produce.
+		// app.EpicMove refuses the move that would do this. A write to a TASK is
+		// never refused, and reaches it: a member of one active epic that takes
+		// on a repo another active epic is using. So does a merge.
 		out = append(out, Problem{SevError, "epic-multi-active", repo, fmt.Sprintf(
 			"%d epics are active for %s (%s) — move all but one out of the active lane (`furrow epic move <id>... %s`)",
 			len(ids), repo, strings.Join(ids, ", "), lanes.Default)})

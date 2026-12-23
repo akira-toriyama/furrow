@@ -123,11 +123,11 @@ func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, _ := newAppWith(opts...)
 			l := a.EpicLanes()
-			ea := mustEpic(t, a, "epic a", EpicAddOpts{Repos: []string{"o/a"}})
-			eb := mustEpic(t, a, "epic b", EpicAddOpts{Repos: []string{"o/b", "o/shared"}})
-			ec := mustEpic(t, a, "epic c", EpicAddOpts{Repos: []string{"O/Shared"}})
-			bare := mustEpic(t, a, "no repo", EpicAddOpts{})
-			plans := mustEpic(t, a, "plans", EpicAddOpts{Repos: []string{"o/p"}})
+			ea := mustEpicIn(t, a, "epic a", "o/a")
+			eb := mustEpicIn(t, a, "epic b", "o/b", "o/shared")
+			ec := mustEpicIn(t, a, "epic c", "o/shared")
+			respellMembers(t, a, ec, "O/Shared")
+			plans := mustEpicIn(t, a, "plans", "o/p")
 			mustSetSuccessor(t, a, plans, ea)
 
 			for _, c := range []struct {
@@ -138,7 +138,6 @@ func TestEpicMoveOfSeveralIsAllOrNothing(t *testing.T) {
 			}{
 				{"an unknown epic", []string{ea, "e-nothere"}, l.Default, "unknown epic", core.KindEpicNotFound},
 				{"an unknown lane", []string{ea, eb}, "nolane", `unknown epic lane "nolane"`, core.KindUnknownLane},
-				{"no repo", []string{ea, bare}, l.Active, "names no repo", core.KindValidation},
 				{"two for one repo", []string{ea, eb, ec}, l.Active, "at most one active epic", core.KindEpicActiveClash},
 				{"a successor", []string{ea, plans}, l.Standing, "--clear-successor", core.KindValidation},
 			} {

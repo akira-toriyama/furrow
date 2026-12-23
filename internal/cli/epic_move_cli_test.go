@@ -88,8 +88,8 @@ func sameFiles(a, b map[string]string) bool {
 // the active lane, what it left behind when it closed.
 func TestEpicMoveEnvelopes(t *testing.T) {
 	initStore(t)
-	ea := addEpic(t, "epic a", "-r", "me/r1")
-	eb := addEpic(t, "epic b", "-r", "me/r2")
+	ea := addEpicIn(t, "epic a", "me/r1")
+	eb := addEpicIn(t, "epic b", "me/r2")
 	member := addTask(t, "member", "-e", eb)
 	keysOf := func(args ...string) []map[string]json.RawMessage {
 		t.Helper()
@@ -147,10 +147,10 @@ func TestEpicMoveEnvelopes(t *testing.T) {
 // stderr note, which tells of a close, is gone.
 func TestEpicDoneOnAClosedEpicStillAnswers(t *testing.T) {
 	initStore(t)
-	older := addEpic(t, "older", "-r", "me/r1")
-	plan := addEpic(t, "plan", "-r", "me/r1")
-	epic := addEpic(t, "epic", "-r", "me/r1")
-	member := addTask(t, "member", "-e", epic)
+	older := addEpicIn(t, "older", "me/r1")
+	plan := addEpicIn(t, "plan", "me/r1")
+	epic := addEpic(t, "epic")
+	member := addTask(t, "member", "-e", epic, "-r", "me/r1")
 	mustRun(t, "epic", "set", epic, "--successor", plan)
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday", "--activate", epic)
@@ -194,9 +194,9 @@ func TestEpicDoneOnAClosedEpicStillAnswers(t *testing.T) {
 func TestEpicSuggestionsNameTheBoardsLanes(t *testing.T) {
 	initStore(t)
 	writeBoardConfig(t, renamedEpicLanes)
-	old := addEpic(t, "old", "-r", "me/r1")
-	plan := addEpic(t, "plan", "-r", "me/r1")
-	focus := addEpic(t, "focus", "-r", "me/r1")
+	old := addEpicIn(t, "old", "me/r1")
+	plan := addEpicIn(t, "plan", "me/r1")
+	focus := addEpicIn(t, "focus", "me/r1")
 	member := addTask(t, "member", "--lane", "ready", "-e", focus, "-r", "me/r1")
 	mustRun(t, "epic", "move", old, "doing")
 
@@ -234,7 +234,7 @@ func TestEpicSuggestionsNameTheBoardsLanes(t *testing.T) {
 	says("lint on the open member "+member, lint, "`furrow epic move "+focus+" later`")
 	says("lint on the idle repo", lint, "`furrow epic move <id> doing`")
 
-	after := addEpic(t, "after", "-r", "me/r1")
+	after := addEpicIn(t, "after", "me/r1")
 	mustRun(t, "epic", "move", old, "always")
 	says("a plan on a standing epic", errMsg(t, "epic", "set", old, "--successor", after), "`furrow epic move "+old+" later`")
 }
@@ -264,7 +264,7 @@ func TestEpicAddLaneFlag(t *testing.T) {
 // in the board's lanes, with or without the flags they used to take.
 func TestRemovedEpicVerbsNameTheMove(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "me/r1")
+	epic := addEpicIn(t, "an epic", "me/r1")
 	for _, board := range []struct{ config, active, def, standing string }{
 		{"", "active", "someday", "standing"},
 		{renamedEpicLanes, "doing", "later", "always"},
@@ -307,8 +307,8 @@ func TestRemovedEpicVerbsNameTheMove(t *testing.T) {
 // goes on: a task's lane is not an epic's, and `epic set` writes no lane.
 func TestABrokenEpicLaneTableStopsOnlyLaneWrites(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "me/r1")
-	next := addEpic(t, "next", "-r", "me/r1")
+	epic := addEpicIn(t, "an epic", "me/r1")
+	next := addEpicIn(t, "next", "me/r1")
 	task := addTask(t, "a task", "--lane", "ready", "-e", epic)
 	writeBoardConfig(t, "[epic.lanes]\nactive = \"nope\"\n")
 
@@ -363,13 +363,16 @@ func TestRenamingAnEpicLaneKeepsItsEpicsAsTheyWere(t *testing.T) {
 			initStore(t)
 			var ids []string
 			for _, title := range []string{"one", "two"} {
-				id := addEpic(t, title, "-r", "me/"+title)
+				id := addEpic(t, title)
 				mustRun(t, "epic", "move", id, "active")
 				mustRun(t, "epic", "move", id, c.old)
 				ids = append(ids, id)
 			}
 			if c.old == "active" {
-				mustRun(t, "epic", "set", ids[1], "--add-repo", "me/one") // both hold me/one now
+				// Both use me/one now: no move would let the second one in.
+				for _, id := range ids {
+					addTask(t, "work in one", "-e", id, "-r", "me/one")
+				}
 			}
 			was := map[string]epicState{}
 			for _, id := range ids {

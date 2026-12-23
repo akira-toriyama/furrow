@@ -19,8 +19,16 @@ import (
 // a reader gets the shard's keys unchanged plus progress/stuck.
 type epicView struct {
 	core.Epic
-	Progress app.Progress `json:"progress"`
-	Stuck    bool         `json:"stuck"`
+	// Repos and MemberRepos are the epic's repos, computed from its member
+	// tasks (core.EpicRepos): the repos it is using, and every repo it belongs
+	// to. Always present ([] when none). `repos` takes the place of the
+	// embedded shard's key of that name — encoding/json keeps the shallower of
+	// two — which is a list nothing reads any more. Every view of an epic
+	// below carries the same two fields for the same reason.
+	Repos       []string     `json:"repos"`
+	MemberRepos []string     `json:"member_repos"`
+	Progress    app.Progress `json:"progress"`
+	Stuck       bool         `json:"stuck"`
 	// OpenDeps are the deps still open (the unsatisfied "open after" edges) —
 	// derived, so it sits beside the stored deps set rather than replacing it.
 	// omitempty: an epic with no waits keeps the pre-v7 row shape.
@@ -32,7 +40,21 @@ type epicView struct {
 }
 
 func toEpicView(it app.EpicItem) epicView {
-	return epicView{Epic: it.Epic, Progress: it.Progress, Stuck: it.Stuck, OpenDeps: it.OpenDeps, Waiting: it.Waiting}
+	return newEpicView(&it.Epic, it.Repos, it.Progress, it.Stuck, it.OpenDeps, it.Waiting)
+}
+
+// newEpicView is the one assembly of an epic row, for `epic ls` and for the
+// `ls --tree` group that is the same row with tasks beside it.
+func newEpicView(e *core.Epic, r core.EpicRepos, p app.Progress, stuck bool, openDeps []string, waiting *app.EpicWait) epicView {
+	v := epicView{Epic: *e, Progress: p, Stuck: stuck, OpenDeps: openDeps, Waiting: waiting}
+	v.Repos, v.MemberRepos = derivedRepos(r)
+	return v
+}
+
+// derivedRepos is an epic's computed repos as --json carries them: `repos`
+// and `member_repos`, each [] and never null.
+func derivedRepos(r core.EpicRepos) (repos, memberRepos []string) {
+	return append([]string{}, r.Slot...), append([]string{}, r.Member...)
 }
 
 // epicLaneTag is the lane as every epic row prints it, after the title: the
@@ -83,7 +105,9 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 // reasons' details already say what the row is here for.
 type epicRevisitView struct {
 	core.Epic
-	Signals []core.RevisitReason `json:"signals"`
+	Repos       []string             `json:"repos"`
+	MemberRepos []string             `json:"member_repos"`
+	Signals     []core.RevisitReason `json:"signals"`
 }
 
 // emitRevisitEpics renders `revisit --epics`: --json an array of epics (empty
@@ -95,7 +119,9 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 	lanes := a.EpicLanes()
 	views := make([]epicRevisitView, 0, len(items))
 	for _, it := range items {
-		views = append(views, epicRevisitView{Epic: it.Epic, Signals: it.Reasons})
+		v := epicRevisitView{Epic: it.Epic, Signals: it.Reasons}
+		v.Repos, v.MemberRepos = derivedRepos(it.Repos)
+		views = append(views, v)
 	}
 	emitList(views, func() {
 		if len(views) == 0 {
@@ -118,9 +144,11 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 // row shape `ls --json` uses so a consumer parses one task type, not two.
 type epicDetailView struct {
 	core.Epic
-	Progress app.Progress  `json:"progress"`
-	Stuck    bool          `json:"stuck"`
-	Waiting  *app.EpicWait `json:"waiting,omitempty"`
+	Repos       []string      `json:"repos"`
+	MemberRepos []string      `json:"member_repos"`
+	Progress    app.Progress  `json:"progress"`
+	Stuck       bool          `json:"stuck"`
+	Waiting     *app.EpicWait `json:"waiting,omitempty"`
 	// ResolvedDeps is the human `deps:` line's fact — each dep edge with its
 	// title and state (open / done / missing) — beside the raw id set the
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
@@ -156,6 +184,8 @@ type epicMemberView struct {
 // whether the key exists, never the content.
 type epicMetaView struct {
 	core.Epic
+	Repos             []string               `json:"repos"`
+	MemberRepos       []string               `json:"member_repos"`
 	Progress          app.Progress           `json:"progress"`
 	Stuck             bool                   `json:"stuck"`
 	Waiting           *app.EpicWait          `json:"waiting,omitempty"`
@@ -192,12 +222,13 @@ func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
 // minus the prose. One projection, so the two commands cannot drop different
 // keys (they did: `show` lost deps_resolved, both lost successor_resolved).
 func (v epicDetailView) meta() epicMetaView {
-	return epicMetaView{Epic: v.Epic, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
+	return epicMetaView{Epic: v.Epic, Repos: v.Repos, MemberRepos: v.MemberRepos, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
 		ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
 }
 
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 	v := epicDetailView{Epic: d.Epic, Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
+	v.Repos, v.MemberRepos = derivedRepos(d.Repos)
 	v.ResolvedDeps = make([]epicRefView, 0, len(d.Deps))
 	for _, r := range d.Deps {
 		state := r.State
@@ -277,8 +308,13 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	if len(d.Epic.Labels) > 0 {
 		fmt.Fprintf(out, "labels:   %s\n", strings.Join(d.Epic.Labels, ", "))
 	}
-	if len(d.Epic.Repos) > 0 {
-		fmt.Fprintf(out, "repos:    %s\n", strings.Join(d.Epic.Repos, ", "))
+	// The repos it is using, then — only when that says more — every repo it
+	// belongs to: the two differ once the work in a repo is over.
+	if len(d.Repos.Slot) > 0 {
+		fmt.Fprintf(out, "repos:    %s\n", strings.Join(d.Repos.Slot, ", "))
+	}
+	if !slices.Equal(d.Repos.Slot, d.Repos.Member) {
+		fmt.Fprintf(out, "member repos: %s\n", strings.Join(d.Repos.Member, ", "))
 	}
 	if len(d.Deps) > 0 {
 		parts := make([]string, 0, len(d.Deps))

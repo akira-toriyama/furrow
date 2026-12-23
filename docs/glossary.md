@@ -15,7 +15,7 @@
 | Term | Meaning |
 |---|---|
 | **task** | furrow's unit of work: a **shard** of metadata plus a **body** of prose. The fields are `core.Task` (`internal/core/task.go`; struct order is key order), the schema `furrow schema task`. |
-| **epic** | A **box of work**: a first-class entity (`.furrow/epics/<id>.json`, `e-` ids), not a task wearing a type. `next` scopes to the active epic; furrow never auto-closes or auto-picks one — whoever runs the command chooses (`furrow epic --help`). |
+| **epic** | A **box of work**: a first-class entity (`.furrow/epics/<id>.json`, `e-` ids), not a task wearing a type. Its repos are computed from its tasks. `next` scopes to the active epic; furrow never auto-closes or auto-picks one — whoever runs the command chooses (`furrow epic --help`). |
 | **standing** | The **epic lane** role for permanent epics: no lifecycle nags (`furrow epic move --help`). |
 | **parking lot** | An example name for a **standing** epic; furrow reads the lane, never the name (`furrow epic move --help`). |
 | **successor** (epic) | An epic's declared "open this after me" (`successor` on the epic, `epic set --successor`): the declared schedule, where a **dep** is the wait — a dep sits on the epic that waits and may be many, a successor on the epic that closes and is one; a chain is a queue. `epic done` proposes it (activates only what `--activate` names), `epic show` answers ahead of the close and `brief` names it while nothing is active — one object, `successor_resolved`; `lint` keeps an open declarer honest (`epic-successor-missing`, `-closed`, `-dep`, `-standing`). Not the repeat side's next **occurrence** (`furrow epic set --help`). |

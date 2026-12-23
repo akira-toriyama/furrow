@@ -18,7 +18,7 @@ type assigneeBoard struct {
 	workerBox    string // active for o/worker
 	unfiled      string // o/worker, no epic
 	handed       string // o/home's, in homeBox, assignee o/worker (delegated)
-	narrowed     string // o/home + o/worker, in homeBox, assignee o/worker
+	narrowed     string // o/home + o/worker, no epic, assignee o/worker
 	workerFocus  string // o/worker, in workerBox
 	homeFocus    string // o/home, in homeBox
 	handedQueued string // delegated to o/worker, backlog
@@ -28,8 +28,11 @@ func newAssigneeBoard(t *testing.T) assigneeBoard {
 	t.Helper()
 	a, _ := newAppWith(at(time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)))
 	b := assigneeBoard{a: a}
-	b.homeBox = mustEpic(t, a, "home plan", EpicAddOpts{Repos: []string{"o/home"}})
-	b.workerBox = mustEpic(t, a, "worker plan", EpicAddOpts{Repos: []string{"o/worker"}})
+	// An epic's repos are its tasks': homeBox uses o/home and workerBox
+	// o/worker through the tasks below. The task of both repos is unfiled —
+	// under homeBox it would make that epic a second focus of o/worker.
+	b.homeBox = mustEpic(t, a, "home plan", EpicAddOpts{})
+	b.workerBox = mustEpic(t, a, "worker plan", EpicAddOpts{})
 	mustActivate(t, a, b.homeBox)
 	mustActivate(t, a, b.workerBox)
 	assign := func(id string) {
@@ -41,7 +44,7 @@ func newAssigneeBoard(t *testing.T) assigneeBoard {
 	b.unfiled = mustAdd(t, a, "unfiled", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, NoEpic: true}).ID
 	b.handed = mustAdd(t, a, "handed", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: b.homeBox}).ID
 	assign(b.handed)
-	b.narrowed = mustAdd(t, a, "narrowed", AddOpts{Lane: "ready", Repos: []string{"o/home", "o/worker"}, Epic: b.homeBox}).ID
+	b.narrowed = mustAdd(t, a, "narrowed", AddOpts{Lane: "ready", Repos: []string{"o/home", "o/worker"}, NoEpic: true}).ID
 	assign(b.narrowed)
 	b.workerFocus = mustAdd(t, a, "worker focus", AddOpts{Lane: "ready", Repos: []string{"o/worker"}, Epic: b.workerBox}).ID
 	b.homeFocus = mustAdd(t, a, "home focus", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: b.homeBox}).ID

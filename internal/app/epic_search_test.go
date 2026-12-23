@@ -95,8 +95,9 @@ func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 // searched.
 func TestEpicSearchLabelAndRepoFilter(t *testing.T) {
 	a := newApp()
-	tagged := mustEpic(t, a, "otter tagged", EpicAddOpts{Labels: []string{"river"}, Repos: []string{"me/a"}})
-	mustEpic(t, a, "otter plain", EpicAddOpts{Repos: []string{"me/b"}})
+	tagged := mustEpic(t, a, "otter tagged", EpicAddOpts{Labels: []string{"river"}})
+	mustMember(t, a, tagged, "backlog", "me/a")
+	mustEpicIn(t, a, "otter plain", "me/b")
 
 	if got := epicSearchIDs(t, a, EpicSearchOpts{Label: "river"}, "otter", false); !slices.Equal(got, []string{tagged}) {
 		t.Errorf("-l river = %v, want [%s]", got, tagged)

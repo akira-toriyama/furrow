@@ -70,6 +70,7 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 // two lines say the same thing is a reader's call this test cannot make.
 var sharedFlagWordings = map[string]int{
 	"add-dep": 2, "rm-dep": 2, // task ids / epic references
+	"add-repo":  2,                                                                    // a task's repos / the list kept on an epic, which is not the epic's repos
 	"rm-repo":   2,                                                                    // on a task, the last one leaves a draft
 	"all":       2,                                                                    // closed tasks / closed epics
 	"all-repos": 3,                                                                    // a read, a write selection, archive's sweep

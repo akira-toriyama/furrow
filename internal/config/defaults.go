@@ -34,6 +34,14 @@ var (
 	// terminal class as a whole would silence the very case due dates exist for.
 	defaultDueIgnoreLanes = []string{"icebox"}
 
+	// defaultEpicIgnoreTaskLanes are the lanes whose tasks take no repo slot for
+	// their epic, ON TOP of the done lane: the shelved and the dropped. `bin` is
+	// not a lane of the shipped board; it is here for the boards that have one,
+	// and a default the board lacks is dropped silently (laneSet). `waiting` is
+	// absent on purpose: a waiting task is work in progress, and its repo is
+	// still in use.
+	defaultEpicIgnoreTaskLanes = []string{"icebox", "bin"}
+
 	// defaultNextLanes is the "actionable now" set `furrow next` considers (in
 	// addition to the deps-satisfied check). Intake/planning lanes are excluded
 	// so next stays focused on what's ready to work. Falls back to all
@@ -77,6 +85,12 @@ type Config struct {
 	// table may not have.
 	EpicLanes       EpicLanes
 	EpicLanesBroken []string
+
+	// EpicIgnoreTaskLanes are the [epic].ignore_task_lanes: the lanes whose TASKS
+	// take no repo slot for their epic (core.EpicRepos.Slot). The done lane is
+	// passed over on top of these, structurally. Empty = every member outside
+	// the done lane takes a slot.
+	EpicIgnoreTaskLanes map[string]bool
 
 	// DueIgnoreLanes are the [due].ignore_lanes: lanes where a due date raises no
 	// lint finding and no brief section entry (the done lane is skipped on top of
@@ -208,6 +222,7 @@ func Default() *Config {
 		DueIgnoreLanes:       setOf(defaultDueIgnoreLanes),
 		Mode:                 defaultMode,
 	}
+	c.EpicIgnoreTaskLanes = laneSet(nil, defaultEpicIgnoreTaskLanes, c.Lanes, "", nil)
 	c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	c.compile()
 	return c

@@ -44,8 +44,11 @@ type Epic struct {
 	Goal string `json:"goal"`
 	// Labels are pure free-form tags, exactly as on a task.
 	Labels []string `json:"labels"`
-	// Repos are the owner/repo identifiers this epic spans, same shape and
-	// semantics as Task.Repos.
+	// Repos is a repo list kept on the epic, in Task.Repos' shape. It is NOT
+	// the epic's repos: those are computed from its tasks on every read
+	// (EpicRepos), and they carry every rule. This list is written by `epic
+	// add -r` and `epic set --add-repo/--rm-repo` and read by lint's
+	// epic-other-repo alone.
 	Repos []string `json:"repos"`
 	// Meta is the deliberate escape hatch: free-form key/value that furrow stores,
 	// round-trips, and NEVER interprets. It is flat (map[string]string) rather than
@@ -115,8 +118,8 @@ type Epic struct {
 	// sits on the epic that closes ("after A, open B" is A's declaration, and
 	// A has at most one) — a chain A→B→C is a queue. Nothing is ever opened by
 	// it: `epic done` PROPOSES the declared epic, resolved at the close (a
-	// closed target is walked past along its own chain; an active, slot-held
-	// or repo-less one is reported as such), and falls back to the computed
+	// closed target is walked past along its own chain; an active or
+	// slot-held one is reported as such), and falls back to the computed
 	// previous only for a freed slot no declaration covers. An epic in the
 	// standing lane never closes, so it carries none (the write path refuses
 	// both directions). lint keeps an OPEN declarer honest afterwards
@@ -149,11 +152,13 @@ type Epic struct {
 	//
 	// furrow reads it by ROLE, never by name (EpicLanes): the active lane is the
 	// epics being worked, which `furrow next` scopes to — at most one per repo,
-	// an epic naming several repos holding a slot in each, enforced on the write
-	// path and backstopped by lint's epic-multi-active; the standing lane is the
-	// permanent epics (an inbox, a parking lot), exempt from the nags that
-	// assume an epic is meant to finish; a closed lane is a finished or dropped
-	// epic. A lane with no role is open and nothing more.
+	// counted by the repos an epic is using (EpicRepos.Slot), an epic using
+	// several holding a slot in each. A move INTO the lane is refused for it; a
+	// write to a task is not, and lint's epic-multi-active reports what one
+	// reaches. The standing lane is the permanent epics (an inbox, a parking
+	// lot), exempt from the nags that assume an epic is meant to finish; a
+	// closed lane is a finished or dropped epic. A lane with no role is open
+	// and nothing more.
 	//
 	// A lane the board's config does not name — "" included, and every lane of a
 	// board whose [epic.lanes] could not be read — is read as open and as no

@@ -48,6 +48,16 @@ done = "done"
 # and waiting-for — the last two are parked, so they never stamp Closed).
 terminal = ["done", "icebox", "waiting"]
 
+[epic]
+# The task lanes (from [lanes].order) whose tasks do not make an epic USE
+# their repos. An epic's repos are written nowhere: it uses the repos of its
+# tasks, those in the done lane and in THESE lanes left out, and the active
+# lane has room for one epic per repo used. So a repo is free for another epic
+# once the work in it is finished or shelved. "waiting" is left out on purpose:
+# a waiting task is work in progress. Unset: icebox, and bin on a board that
+# has that lane.
+# ignore_task_lanes = ["icebox"]
+
 [epic.lanes]
 # The lanes of EPICS, a set of their own: the names, their number and their
 # order are yours. furrow reads only the ROLES the keys below give them, never

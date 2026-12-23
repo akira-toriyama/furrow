@@ -385,10 +385,10 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
 - **An epic's state is its lane**, read by role (`core.EpicLanes`), never by name.
-- **Epic roll-ups are derived, never stored**, and computed for every epic in
-  ONE pass over the full index (`epicMemberStats`) so a read filter cannot
-  under-count an epic; `epic` is the GROUPING and `deps` the GATE (a DAG across
-  epics), so they never nest.
+- **Epic roll-ups and an epic's repos are derived, never stored**: each is
+  ONE pass over the full index (`epicMemberStats`, `core.DeriveEpicRepos`), so
+  a read filter cannot under-count an epic; `epic` is the GROUPING and `deps`
+  the GATE (a DAG across epics), so they never nest.
 - **Assets move by one rule** (`asset_hold.go`, shared by archive / unarchive /
   rm): a store loses a file only when nothing remaining there holds it — no
   remaining body shows it, no remaining entity owns it — and a move never
@@ -518,7 +518,7 @@ defined twice included. One mistake in `[epic.lanes]` drops the whole table
 (`config.resolveEpicLanes` says why).
 
 Sections and their defaults:
-`[lanes]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
+`[lanes]`, `[epic]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
 `[due]`, `[revisit]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), the exact file `furrow init` writes and
