@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -820,6 +821,58 @@ func (r *Repo) Push(ctx context.Context) error {
 		e.Details = map[string]any{"stderr": s}
 	}
 	return e
+}
+
+// PushTargetFetched reports whether the last fetch read the very ref `git push`
+// writes, so that a branch with nothing ahead of its upstream has nothing to
+// push. The counts against the tracking ref do not say so by themselves:
+//
+//   - the branch may be pushed to another ref than it pulls from
+//     (branch.<name>.pushRemote, remote.pushDefault, push.default);
+//   - the remote may have push URLs of its own, and they may name another
+//     repository, or several;
+//   - the upstream branch may be gone from the remote: a fetch passes over that
+//     without a word and leaves the tracking ref where it was (unless
+//     fetch.prune is set). FETCH_HEAD tells, as it marks what the fetch found
+//     for this branch by the lack of a "not-for-merge".
+//
+// It answers true only when it is sure: what cannot be read is false, and so is
+// a FETCH_HEAD that somebody else's fetch has rewritten.
+func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream)%00%(push)%00%(upstream:remotename)", "refs/heads/"+branch)
+	if err != nil {
+		return false
+	}
+	refs := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(refs) != 3 || refs[0] == "" || refs[0] != refs[1] || refs[2] == "" {
+		return false
+	}
+	upstream, remote := refs[0], refs[2]
+
+	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", remote)
+	if err != nil {
+		return false
+	}
+	to, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", "--push", "--all", remote)
+	if err != nil || to != from {
+		return false
+	}
+
+	tip, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", upstream)
+	if err != nil {
+		return false
+	}
+	path, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "FETCH_HEAD")
+	if err != nil {
+		return false
+	}
+	fetched, err := os.ReadFile(r.absGitPath(path))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(strings.Split(string(fetched), "\n"), func(line string) bool {
+		return strings.HasPrefix(line, strings.TrimSpace(tip)+"\t\t")
+	})
 }
 
 // isNonFastForward classifies a push rejection from git's stderr. git phrases

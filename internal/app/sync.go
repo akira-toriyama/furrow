@@ -47,7 +47,7 @@ type SyncOpts struct {
 type SyncProgress struct {
 	Committed bool `json:"committed"` // a board auto-commit was created
 	Pulled    bool `json:"pulled"`    // pull --rebase completed
-	Pushed    bool `json:"pushed"`    // the remote has this sync's commits: by its own push, or by a co-writer's from the same checkout
+	Pushed    bool `json:"pushed"`    // the remote has every commit this sync found on the branch: by its own push, by a co-writer's from the same checkout, or because it had them already (no push is run then)
 	Conflict  bool `json:"conflict"`  // pull hit conflicts (rebase aborted), or a series fork stopped it before the rebase
 	// Complete is true when the sync SUCCEEDED and left NOTHING behind: no
 	// PendingBodies, no PendingStash and no Unpublished. (What a co-writer added
@@ -188,20 +188,19 @@ func interruptError(err error, ctxErr error) error {
 // machine-written shards plus new/opted-in bodies so a co-located operator's
 // in-progress body is never committed under the wrong author; see partitionSync),
 // fetch + rebase --autostash @{u} (onto the tracking ref, not FETCH_HEAD), push
-// (tried again when a co-writer got it refused, see pushWithRetry). Between the
-// fetch and the rebase a read-only check refuses a forked series
-// (refuseSeriesFork): the one sync-conflict that aborts nothing, because
-// nothing was started.
+// (tried again when a co-writer got it refused, see pushWithRetry; left out when
+// there is nothing to send, see nothingToPush). Between the fetch and the rebase
+// a read-only check refuses a forked series (refuseSeriesFork): the one
+// sync-conflict that aborts nothing, because nothing was started.
 // It is a thin git wrapper by design — no daemon, no sync server (see
 // docs/non-goals.md).
 //
 // opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
 // the rebase run as above (dirty files autostashed around it, local commits
 // replayed), and the sync ends there — nothing is committed and `git push` is
-// never run. A plain sync pushes even with nothing to send, and a remote that
-// takes no push from this clone (a read-only deploy key) refuses the
-// connection itself, so a clone that only reads could not sync at all. What
-// the checkout then still holds is counted in Unpublished.
+// never run. It is for a checkout that holds writes and is not to publish them
+// yet; one that holds none gets the same from a plain sync, which has nothing to
+// push. What the checkout then still holds is counted in Unpublished.
 //
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
@@ -323,6 +322,11 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	s.readyToPush()
 	s.own = s.head
 
+	// Asked under the lock: another sync's fetch rewrites what it reads.
+	if s.nothingToPush() {
+		p.Pushed = true
+		return p, nil
+	}
 	unlock()
 	if err := pushWithRetry(pushSteps{
 		push:   func() error { return r.Push(ctx) },
@@ -389,11 +393,24 @@ func (s *syncRun) readyToPush() {
 
 // moved reports whether a co-writer changed the board in this checkout since
 // the push was prepared: a file a plain sync commits is dirty, or HEAD is
-// another commit. The files are read first — a co-writer who commits between
-// the two reads has then moved HEAD, and in the other order would show in
-// neither. A read that fails says "not moved", which leaves the push's own
-// error standing.
+// another commit.
+//
+// It takes its turn at the board first, so that a write in progress is finished
+// before it is judged. A hook that ran during that write saw its temporary file
+// or its body, and neither is a file a plain sync commits: read before the shard
+// is in place, the board would seem to have stood still. A turn that never came
+// is a co-writer's doing too.
+//
+// The files are read before HEAD: a commit made by git itself, which takes no
+// turn, has then moved HEAD if it is not in the files, and in the other order
+// would show in neither. A read that fails says "not moved", which leaves the
+// push's own error standing.
 func (s *syncRun) moved() bool {
+	unlock, err := s.a.LockBoard(s.ctx)
+	if err != nil {
+		return true
+	}
+	defer unlock()
 	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
 	if err != nil {
 		return false
@@ -436,6 +453,19 @@ func (s *syncRun) landed() (bool, error) {
 		return false, err
 	}
 	return !slices.ContainsFunc(own, func(c string) bool { return slices.Contains(left, c) || !slices.Contains(there, c) }), nil
+}
+
+// nothingToPush reports, once the pull has rebased, that `git push` would find
+// the remote up to date. Running it all the same is not free: it enters the push
+// race, it runs the pre-push hook, which can refuse a board this sync did not
+// touch, and a clone that may not push (a read-only deploy key) fails on it.
+//
+// Commits another writer left unpushed count as something to send, as they
+// always did: s.own holds them too. A question that fails is a no, and the push
+// then answers for itself.
+func (s *syncRun) nothingToPush() bool {
+	landed, err := s.landed()
+	return err == nil && landed && s.r.PushTargetFetched(s.ctx, s.branch)
 }
 
 // pushAgain is one more turn at the board after a refused push: the same
