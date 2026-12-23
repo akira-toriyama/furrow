@@ -220,6 +220,10 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 			!strings.Contains(stderr, e+" is active with no open work left in any repo: close it (`furrow epic done "+e+"`)") {
 			t.Errorf("next must name the epic in the way, not ask for another:\n%s", stderr)
 		}
+		addTask(t, "a draft", "-e", e, "--lane", "ready")
+		if _, stderr := mustSplit(t, "next", "-r", "me/r1"); strings.Contains(stderr, "furrow epic done") {
+			t.Errorf("next must not ask to close %s while it holds an open draft:\n%s", e, stderr)
+		}
 		got := mustRun(t, "epic", "done", e)
 		if !strings.Contains(got, "previous: "+before) {
 			t.Errorf("the close must name %s, the epic active in me/r1 before:\n%s", before, got)
@@ -231,7 +235,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 	t.Run("not while it is at work in another repo", func(t *testing.T) {
 		initStore(t)
 		e := finished(t, "finished in me/r1")
-		addTask(t, "work elsewhere", "-e", e, "-r", "me/r2", "--lane", "ready")
+		addTask(t, "parked elsewhere", "-e", e, "-r", "me/r2", "--lane", "waiting")
 
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||

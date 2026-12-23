@@ -175,7 +175,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 // while next's scope for it is empty: none of them uses the repo, because
 // every task they hold there is done or in a lane [epic].ignore_task_lanes
 // names. belongs is whether there is one. finished is those that use no other
-// repo either, which are ready to close; an epic still at work elsewhere is
+// repo either and hold no open draft: ready to close. One at work elsewhere is
 // not. A read of the whole board has neither: its scope takes every active
 // epic.
 func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, finished []string) {
@@ -191,7 +191,7 @@ func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, finished []st
 		return false, nil
 	}
 	for _, it := range items {
-		if len(it.Repos.Slot) == 0 {
+		if len(it.Repos.Slot) == 0 && len(a.EpicOpenMembers(it.Epic.ID)) == 0 {
 			finished = append(finished, it.Epic.ID)
 		}
 	}
