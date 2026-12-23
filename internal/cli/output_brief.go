@@ -325,8 +325,12 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 	// scoped to — or the fact that none is, which is WHY next holds no plan
 	// (the tasks assigned to the repo are all it has).
 	if b.EpicsDeclared {
+		mistake := a.EpicLanesMistake()
 		switch {
 		case len(b.Active) > 0:
+		case mistake != "":
+			// Before the plan: the move it names is refused too.
+			fmt.Fprintf(out, "epic: (unknown — %s, so furrow cannot tell which epic is active; %s)\n", mistake, fixEpicLanes)
 		case b.Successor != nil:
 			closed := "closed"
 			if !b.SuccessorPlanned.IsZero() {

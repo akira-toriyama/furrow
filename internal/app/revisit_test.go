@@ -142,7 +142,8 @@ func TestRevisitBoxSignalsFollowWhatNextReads(t *testing.T) {
 	want := map[string]string{
 		activeLeftover: "epic-stuck: no open members, and 1 of 2 parked rather than done\n",
 		activeQueued:   "epic-stuck: 1 open member but none actionable — only the lane holds " + queued + "\n",
-		activeDone:     "epic-all-done: all 2 members done — consider closing\n",
+		activeDone: "epic-all-done: all 2 members done — consider closing it (`furrow epic done " + activeDone + "`), or, if it is a permanent epic, " +
+			"moving it back (`furrow epic move " + activeDone + " standing`)\n",
 	}
 	for id, w := range want {
 		if got[id] != w {

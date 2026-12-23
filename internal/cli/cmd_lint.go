@@ -32,7 +32,12 @@ func newLintCmd() *cobra.Command {
 			"another repo's epic, or the epic names repos its work does not touch; an\n" +
 			"epic's several such tasks are ONE finding, on the epic, naming them all; `add`\n" +
 			"and `set` say the same in a note when they file a task that way), and\n" +
-			"cycles in the epic dep graph (epic-dep-cycle, error),\n" +
+			"cycles in the epic dep graph (epic-dep-cycle, error), an epic in a lane\n" +
+			"[epic.lanes] does not name (epic-unknown-lane, warn: it reads as open, in\n" +
+			"no role) or in an open lane with a closed timestamp (epic-open-closed,\n" +
+			"warn: a merge lost its close, or its lane left epic.lanes.closed) — each\n" +
+			"ONE finding per lane; a mistake in [epic.lanes] itself is a config-clamp\n" +
+			"warning, and until it is fixed these two and epic-no-active stay quiet,\n" +
 			"git conflict markers left in a body — conflict-marker, a half-merged progress\n" +
 			"record (error; `furrow sync` refuses to commit one, this catches the ones\n" +
 			"already on the board), dangling [[id]] body links (warn), reconcile gaps — an open task whose done\n" +
@@ -52,8 +57,9 @@ func newLintCmd() *cobra.Command {
 			"Every problem carries a stable kebab-case `code` — branch on that, never on the\n" +
 			"message (the `id` field is contextual: a task id, an epic id, a shard\n" +
 			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
-			"`archive`, `config`, `global-config`, or `board` — the id of the\n" +
-			"folded epic-no-active row that names several idle repos).\n\n" +
+			"`archive`, `config`, `global-config`, or `board` — the id of a folded\n" +
+			"row: epic-no-active naming several idle repos, epic-unknown-lane or\n" +
+			"epic-open-closed naming several epics).\n\n" +
 			"Narrow the output with --code (allow-list), --exclude-code (deny-list; wins\n" +
 			"over --code), and --severity error|warn (exact level). An unknown --code /\n" +
 			"--exclude-code token is exit 2 with the known codes as candidates (a closed\n" +

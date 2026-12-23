@@ -710,6 +710,10 @@ func newBriefCmd() *cobra.Command {
 			if scope == "" {
 				scope = o.ScopeRepo
 			}
+			if mistake := a.EpicLanesMistake(); mistake != "" && jsonMode() && b.EpicsDeclared && len(b.Active) == 0 {
+				// The text says it in its header; in JSON the empty active_epics reads as "nothing active".
+				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
+			}
 			printBrief(a, b, scope)
 			return nil
 		},
@@ -764,10 +768,12 @@ func newRevisitCmd() *cobra.Command {
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
-			"for the close. epic-stuck: an epic `next` reads (one in the active lane) holds\n" +
-			"unfinished members and hands out none — open members with none actionable,\n" +
-			"or no open member while some sit parked outside the done lane. It is the\n" +
-			"`stuck` flag epic ls / epic show / ls --tree / brief print. With open\n" +
+			"for the close, or, for a permanent epic that was opened for work, move it\n" +
+			"back to the standing lane (the detail prints the commands). epic-stuck: an\n" +
+			"epic `next` reads (one in the active lane) holds unfinished members and\n" +
+			"hands out none — open members with none actionable, or no open member while\n" +
+			"some sit parked outside the done lane. It is the `stuck` flag epic ls /\n" +
+			"epic show / ls --tree / brief print. With open\n" +
 			"members, epic-stuck's detail names the first three whose every dep is done\n" +
 			"and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
 			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
@@ -780,7 +786,9 @@ func newRevisitCmd() *cobra.Command {
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
 			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
 			"signal, nor does an epic whose remaining members are parked with a due\n" +
-			"still ahead (`furrow epic show --help`).\n\n" +
+			"still ahead (`furrow epic show --help`). While [epic.lanes] has a mistake,\n" +
+			"epic-all-done and epic-dep-done are left out, here and in the counts, and a\n" +
+			"stderr note names the keys at fault.\n\n" +
 			"-q ANDs a typed query onto the surfaced set — the same language as `ls -q`\n" +
 			"— narrowing WHICH flagged tasks come back (`revisit -q 'label:cli'`); a\n" +
 			"task still needs at least one revisit signal to appear. Within -q,\n" +
@@ -821,6 +829,9 @@ func newRevisitCmd() *cobra.Command {
 					shown = all[:o.Limit]
 				}
 				hintCapped(len(shown), o.Limit, "", func() (int, error) { return len(all), nil })
+				if mistake := a.EpicLanesMistake(); mistake != "" {
+					stderrNote(mistake + ", so epic-all-done and epic-dep-done are left out — " + fixEpicLanes)
+				}
 				return emitRevisitEpics(a, shown)
 			}
 			items, err := a.Revisit(o, days)

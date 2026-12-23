@@ -15,6 +15,22 @@ import (
 // IsActive, IsStanding) — no caller compares a lane with a name.
 func (a *App) EpicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes) }
 
+// EpicLanesMistake names the keys behind a [epic.lanes] that could not be read,
+// as the opening clause of a message, and is "" while the table is fine. A read
+// asks it before it says which epic is active, or that one is due to be opened
+// or closed: the lanes in force are then not this board's, and `furrow epic
+// move` is refused until the table is fixed.
+//
+// The keys named are the ones the mistake involves, which need not be in the
+// file: a role left unset reads as its default, and that default can be the
+// lane another key closed.
+func (a *App) EpicLanesMistake() string {
+	if len(a.Cfg.EpicLanesBroken) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[epic.lanes] in the board's config.toml has a mistake (it involves %s)", strings.Join(a.Cfg.EpicLanesBroken, ", "))
+}
+
 // epicLanesWritable refuses a write of an epic's lane while the board's
 // [epic.lanes] could not be read (config.Config.EpicLanesBroken). The roles in
 // force are then the defaults and not the board's: reads keep answering from
@@ -22,13 +38,12 @@ func (a *App) EpicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes
 // stays after the table is fixed — an epic in a lane the board does not have.
 // Every command that sets core.Epic.Lane asks first, `furrow upgrade` included.
 //
-// The keys named are the ones the mistake involves, which need not be in the
-// file: a role left unset reads as its default, and that default can be the
-// lane another key closed. The message carries the causes themselves, in lint's
-// words, rather than sending the reader to lint: on a board that still needs
-// `furrow upgrade` lint is refused too, and answers "run `furrow upgrade`".
+// The message carries the causes themselves, in lint's words, rather than
+// sending the reader to lint: on a board that still needs `furrow upgrade` lint
+// is refused too, and answers "run `furrow upgrade`".
 func (a *App) epicLanesWritable(subject string) error {
-	if len(a.Cfg.EpicLanesBroken) == 0 {
+	mistake := a.EpicLanesMistake()
+	if mistake == "" {
 		return nil
 	}
 	var causes strings.Builder
@@ -38,8 +53,8 @@ func (a *App) epicLanesWritable(subject string) error {
 		}
 	}
 	return core.Validationf(subject,
-		"[epic.lanes] in the board's config.toml has a mistake (it involves %s), so the epic lanes in force are furrow's defaults and not this board's — writing one into an epic would leave it in a lane the board does not have. Nothing was written: fix the table first (`furrow config set <key> <value>`)%s",
-		strings.Join(a.Cfg.EpicLanesBroken, ", "), causes.String())
+		"%s, so the epic lanes in force are furrow's defaults and not this board's — writing one into an epic would leave it in a lane the board does not have. Nothing was written: fix the table first (`furrow config set <key> <value>`)%s",
+		mistake, causes.String())
 }
 
 // unknownEpicLaneErr is unknownLaneErr's epic twin: a lane [epic.lanes].order
