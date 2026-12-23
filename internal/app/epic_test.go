@@ -17,7 +17,7 @@ import (
 // `next --containers` shipped with zero coverage. Mutation-testing it (deleting
 // the check and watching nothing fail) is what surfaced the gap.
 func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	first := mustEpicIn(t, a, "first epic", "o/r")
 	second := mustEpicIn(t, a, "second epic", "o/r")
 	elsewhere := mustEpicIn(t, a, "other repo epic", "o/other")
@@ -35,8 +35,8 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 		t.Fatalf("want a validation error, got %v", err)
 	}
 	d, _ := fe.Details.(map[string]any)
-	held, _ := d["held"].(map[string]any)
-	if held["o/r"] != first {
+	held, _ := d["held"].(map[string][]string)
+	if !slices.Equal(held["o/r"], []string{first}) {
 		t.Errorf("details must name the incumbent per repo, got %v", fe.Details)
 	}
 
@@ -51,7 +51,7 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 // cross-repo epic really is "the current core" on both sides, and holding only one
 // slot would let a second epic open behind it.
 func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	fleet := mustEpicIn(t, a, "fleet epic", "o/a", "o/b")
 	justB := mustEpicIn(t, a, "b epic", "o/b")
 
@@ -77,7 +77,7 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 // opened after it — the board wedges, and the only symptom is a confusing
 // refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	first := mustEpic(t, a, "first epic", EpicAddOpts{})
 	next := mustEpic(t, a, "next epic", EpicAddOpts{})
 	mustActivate(t, a, first)

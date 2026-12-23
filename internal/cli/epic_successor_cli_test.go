@@ -9,15 +9,15 @@ import (
 )
 
 type successorJSON struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title"`
-	State      string            `json:"state"`
-	Declared   string            `json:"declared"`
-	DeclaredBy string            `json:"declared_by"`
-	Reason     string            `json:"reason"`
-	Skipped    []string          `json:"skipped"`
-	OpenDeps   []string          `json:"open_deps"`
-	Held       map[string]string `json:"held"`
+	ID         string              `json:"id"`
+	Title      string              `json:"title"`
+	State      string              `json:"state"`
+	Declared   string              `json:"declared"`
+	DeclaredBy string              `json:"declared_by"`
+	Reason     string              `json:"reason"`
+	Skipped    []string            `json:"skipped"`
+	OpenDeps   []string            `json:"open_deps"`
+	Held       map[string][]string `json:"held"`
 }
 
 type doneEnvelope struct {
@@ -39,7 +39,7 @@ func parseDone(t *testing.T, out string) doneEnvelope {
 // one human line with the command, a `successor` object in --json, and no
 // previous line when the proposal covers every freed slot.
 func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "aws migration", "me/r1")
 	eb := addEpicIn(t, "standardization", "me/r1")
 	older := addEpicIn(t, "older focus", "me/r1")
@@ -98,7 +98,7 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 // With no declaration the close behaves exactly as before (previous line,
 // successor null); with a spent one the previous line speaks for the slot.
 func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "a", "me/r1")
 	eb := addEpicIn(t, "b", "me/r1")
 	older := addEpicIn(t, "older", "me/r1")
@@ -134,7 +134,7 @@ func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
 // The refusals surface as exit 2 with the reason, and the two flags cannot
 // ride one line.
 func TestEpicSetSuccessorRefusals(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "a", "me/r1")
 	eb := addEpicIn(t, "b", "me/r1")
 	mustRun(t, "epic", "done", eb)
@@ -169,7 +169,7 @@ func TestEpicSetSuccessorRefusals(t *testing.T) {
 // `epic ls`, the second epic rides the envelope as `spliced`, and the text
 // output names it on a second line.
 func TestEpicSetSpliceWritesBothBoxesAndReportsThem(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "first", "me/r1")
 	es := addEpicIn(t, "last", "me/r1")
 	eb := addEpicIn(t, "between", "me/r1")

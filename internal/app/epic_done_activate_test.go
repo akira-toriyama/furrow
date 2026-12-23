@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func mustLoadEpic(t *testing.T, a *App, id string) *core.Epic {
 // while the closing epic holds it — and the note sits in both bodies at one
 // stamp.
 func TestEpicDoneActivateClosesThenOpensAndRecordsBoth(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	from := mustEpicIn(t, a, "from", "o/r")
 	to := mustEpicIn(t, a, "to", "o/r")
 	mustActivate(t, a, from)
@@ -157,7 +158,7 @@ func TestEpicDoneActivateStampsOneInstant(t *testing.T) {
 // which a half-applied switch would leave closed with nothing open. Parking an
 // epic with --activate is judged by the same rules.
 func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	from := mustEpicIn(t, a, "from", "o/r")
 	shut := mustEpicIn(t, a, "shut", "o/r")
 	wide := mustEpicIn(t, a, "wide", "o/r", "o/x")
@@ -168,10 +169,10 @@ func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
 
 	for _, lane := range []string{"achieved", "someday"} {
 		for _, c := range []struct{ name, ref, next, want, kind string }{
-			{"an epic already closed, next's slot is held", shut, wide, "o/r (held by " + from + ")", core.KindEpicActiveClash},
+			{"an epic already closed, next's slot is held", shut, wide, "o/r would have 2 — held by " + from, core.KindEpicActiveClash},
 			{"next is the epic being moved", from, from, "the epic being moved to " + lane, core.KindValidation},
 			{"next is blank", from, " ", "needs the epic to open next", core.KindValidation},
-			{"a third epic holds a slot the move does not free", from, wide, "o/x (held by " + third + ")", core.KindEpicActiveClash},
+			{"a third epic holds a slot the move does not free", from, wide, "o/x would have 2 — held by " + third, core.KindEpicActiveClash},
 			{"unknown next", from, "e-nothere", "unknown epic", core.KindEpicNotFound},
 			{"unknown epic", "e-nothere", from, "unknown epic", core.KindEpicNotFound},
 		} {
@@ -196,7 +197,7 @@ func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
 	// frees, is not held — only the third epic's o/x is.
 	_, err := epicDoneActivate(a, from, wide, "")
 	d, _ := core.AsError(err).Details.(map[string]any)
-	if held, _ := d["held"].(map[string]any); len(held) != 1 || held["o/x"] != third {
+	if held, _ := d["held"].(map[string][]string); len(held) != 1 || !slices.Equal(held["o/x"], []string{third}) {
 		t.Errorf("held = %v, want only o/x by %s", d["held"], third)
 	}
 }
@@ -205,7 +206,7 @@ func TestActivateBesideAMoveRefusesWithoutWriting(t *testing.T) {
 // on the closing epic is satisfied by it, while a dep on any other open epic is
 // the active lane's warning — returned, never a refusal.
 func TestEpicDoneActivateJudgesDepsAfterTheClose(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	from := mustEpicIn(t, a, "from", "o/r")
 	to := mustEpicIn(t, a, "to", "o/r")
 	other := mustEpicIn(t, a, "other", "o/y")

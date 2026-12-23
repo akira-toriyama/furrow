@@ -48,12 +48,12 @@ func newUpgradeCmd() *cobra.Command {
 			"counting every declared repo). Read the list before --yes: several epics\n" +
 			"of one title may be told apart by their repo alone. An epic keeps a repo\n" +
 			"once a task that names it is filed there.\n\n" +
-			"The limit of one active epic per repo counts an epic in the repos of its\n" +
-			"unfinished tasks, not in the ones it declared, so a board that kept to it\n" +
-			"can exceed it after the conversion. The upgrade does not stop on that. It\n" +
-			"lists each repo over the limit with its active epics (--json\n" +
-			"`active_over_limit`: [{repo, limit, epics}]), and `furrow lint` reports\n" +
-			"them as epic-multi-active until the others leave the active lane.\n\n" +
+			"The limit of active epics per repo ([epic].max_active_per_repo) counts an\n" +
+			"epic in the repos of its unfinished tasks, not in the ones it declared, so\n" +
+			"a board that kept to it can exceed it after the conversion. The upgrade\n" +
+			"does not stop on that. It lists each repo over the limit with its active\n" +
+			"epics (--json `active_over_limit`: [{repo, limit, epics}]), and `furrow\n" +
+			"lint` warns epic-multi-active until enough of them leave the active lane.\n\n" +
 			"An epic's `active` and `standing` go too, and the epic gets a `lane`. It\n" +
 			"is written by ROLE, from the board's [epic.lanes] — so a board that wants\n" +
 			"its own lane names sets them with `furrow config set` before upgrading\n" +
@@ -192,9 +192,9 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		for _, o := range over {
 			fmt.Fprintf(out, "  %s  %d: %s\n", o.Repo, len(o.Epics), strings.Join(o.Epics, ", "))
 		}
-		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` reports each repo as\n")
-		fmt.Fprint(out, "epic-multi-active until the others leave the active lane\n")
-		fmt.Fprint(out, "(`furrow epic move <id>... <lane>`).\n")
+		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` warns epic-multi-active until\n")
+		fmt.Fprint(out, "enough of them leave the active lane (`furrow epic move <id>... <lane>`) or the\n")
+		fmt.Fprint(out, "limit is raised (`furrow config set epic.max_active_per_repo <n>`).\n")
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")

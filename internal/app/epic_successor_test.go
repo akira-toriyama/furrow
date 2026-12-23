@@ -34,7 +34,7 @@ func wantSetRefused(t *testing.T, a *App, box string, o EpicSetOpts, want string
 // target, a loop through the chain, a target the epic already waits on, and a
 // standing epic in either direction.
 func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	ea := mustEpicIn(t, a, "aws migration", "o/r")
 	eb := mustEpicIn(t, a, "standardization", "o/r")
 	ec := mustEpicIn(t, a, "closed epic", "o/r")
@@ -111,7 +111,7 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 // What `epic done` proposes from the declaration, per outcome.
 func TestSuccessorSuggestResolves(t *testing.T) {
 	t.Run("an open, inactive epic with a free slot is the plain proposal", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpicIn(t, a, "b", "o/r")
 		ec := mustEpicIn(t, a, "c", "o/r")
@@ -134,7 +134,7 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 		}
 	})
 	t.Run("an already active epic says so", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpicIn(t, a, "b", "o/other")
 		mustSetSuccessor(t, a, ea, eb)
@@ -145,7 +145,7 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 		}
 	})
 	t.Run("a held slot names the holder", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpicIn(t, a, "b", "o/other")
 		holder := mustEpicIn(t, a, "holder", "o/other")
@@ -153,12 +153,12 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 		mustActivate(t, a, holder)
 		mustEpicDone(t, a, ea)
 		s := a.SuccessorSuggest(ea)
-		if s == nil || s.Reason != SuccessorSlotHeld || s.Held["o/other"] != holder || s.Proposed() {
+		if s == nil || s.Reason != SuccessorSlotHeld || !slices.Equal(s.Held["o/other"], []string{holder}) || s.Proposed() {
 			t.Errorf("suggest = %+v, want slot-held by %s", s, holder)
 		}
 	})
 	t.Run("an epic that uses no repo is the plain proposal", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpic(t, a, "b", EpicAddOpts{})
 		mustSetSuccessor(t, a, ea, eb)
@@ -168,7 +168,7 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 		}
 	})
 	t.Run("a closed successor is walked past along its own chain", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpicIn(t, a, "b", "o/r")
 		ec := mustEpicIn(t, a, "c", "o/r")
@@ -187,7 +187,7 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 		}
 	})
 	t.Run("a dangling declaration is missing", func(t *testing.T) {
-		a := newApp()
+		a := newExclusiveApp()
 		ea := mustEpicIn(t, a, "a", "o/r")
 		eb := mustEpicIn(t, a, "b", "o/r")
 		mustSetSuccessor(t, a, ea, eb)
@@ -210,7 +210,7 @@ func TestSuccessorSuggestResolves(t *testing.T) {
 // The previous suggestion restricted to the slots the proposal leaves
 // uncovered: a cross-repo declarer whose successor spans one of its repos.
 func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	ea := mustEpicIn(t, a, "a", "o/r", "o/other")
 	eb := mustEpicIn(t, a, "b", "o/r")
 	old := mustEpicIn(t, a, "old focus elsewhere", "o/other")
@@ -237,7 +237,7 @@ func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 // brief names the plan a closed epic left when nothing is active, and drops it
 // the moment an epic is active again.
 func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	ea := mustEpicIn(t, a, "a", "o/r")
 	eb := mustEpicIn(t, a, "b", "o/r")
 	mustSetSuccessor(t, a, ea, eb)
@@ -278,7 +278,7 @@ func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 // A declaration naming the epic is a reference `epic rm` refuses over, and
 // severs under --force.
 func TestRemoveEpicCountsSuccessorDeclarations(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	ea := mustEpicIn(t, a, "a", "o/r")
 	eb := mustEpicIn(t, a, "b", "o/r")
 	mustSetSuccessor(t, a, ea, eb)
@@ -303,7 +303,7 @@ func TestRemoveEpicCountsSuccessorDeclarations(t *testing.T) {
 // closed, so it is not the holder of its successor's slot nor a dep the
 // successor still waits on.
 func TestEpicShowResolvesTheSuccessorAsOfTheClose(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	ea := mustEpicIn(t, a, "a", "o/r")
 	eb := mustEpicIn(t, a, "b", "o/r")
 	if _, _, err := a.EpicAddDeps(eb, []string{ea}); err != nil {
@@ -339,7 +339,7 @@ func TestEpicShowResolvesTheSuccessorAsOfTheClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := d.Successor; s == nil || s.Reason != SuccessorSlotHeld || s.Held["o/r"] != eb {
+	if s := d.Successor; s == nil || s.Reason != SuccessorSlotHeld || !slices.Equal(s.Held["o/r"], []string{eb}) {
 		t.Errorf("successor of the inactive %s = %+v, want slot-held by the active %s", ec, s, eb)
 	}
 }

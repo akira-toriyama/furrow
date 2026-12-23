@@ -21,12 +21,12 @@ func wantClash(t *testing.T, err error, repo, holder string) {
 		t.Fatalf("want epic-active-clash, got %v", err)
 	}
 	d, _ := fe.Details.(map[string]any)
-	if held, _ := d["held"].(map[string]any); len(held) != 1 || held[repo] != holder {
+	if held, _ := d["held"].(map[string][]string); len(held) != 1 || !slices.Equal(held[repo], []string{holder}) {
 		t.Errorf("held = %v, want only %s by %s", d["held"], repo, holder)
 	}
 }
 
-// The active lane takes one epic per repo, counted by the repos the epics are
+// The active lane's limit (here one epic per repo) counts the repos the epics are
 // USING: a second epic for a repo is refused while a task of the first is
 // unfinished there, and let in once that task is done or shelved. A waiting
 // task is work in progress and keeps the slot.
@@ -37,7 +37,7 @@ func TestActivationCountsTheReposOfUnfinishedTasks(t *testing.T) {
 				lane  string
 				frees bool
 			}{{"done", true}, {"icebox", true}, {"waiting", false}, {"backlog", false}} {
-				a, _ := newAppWith(opts...)
+				a, _ := newAppWith(append(opts, activeLimit(1))...)
 				holder := mustEpic(t, a, "holder", EpicAddOpts{})
 				work := mustMember(t, a, holder, "ready", "o/r")
 				mustActivate(t, a, holder)
@@ -64,7 +64,7 @@ func TestActivationCountsTheReposOfUnfinishedTasks(t *testing.T) {
 // The epic that ENTERS is counted the same way: its finished work in a repo
 // another epic is using does not keep it out.
 func TestActivationCountsTheEnteringEpicBySlotToo(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	holder := mustEpicIn(t, a, "holder", "o/r")
 	mustActivate(t, a, holder)
 	next := mustEpic(t, a, "next", EpicAddOpts{})
@@ -94,7 +94,7 @@ func TestDroppedTaskLanesHoldNoSlot(t *testing.T) {
 		{"dropped_task_lanes emptied", []appOpt{withBin(), noDropped}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			a, _ := newAppWith(c.opts...)
+			a, _ := newAppWith(append(c.opts, activeLimit(1))...)
 			holder := mustEpic(t, a, "holder", EpicAddOpts{})
 			mustMember(t, a, holder, "bin", "o/r")
 			mustActivate(t, a, holder)
@@ -112,7 +112,7 @@ func TestDroppedTaskLanesHoldNoSlot(t *testing.T) {
 // [epic].ignore_task_lanes is the board's: with the list emptied, a shelved
 // task keeps its repo's slot.
 func TestIgnoreTaskLanesDecideWhichTasksHoldASlot(t *testing.T) {
-	a, _ := newAppWith(withCfg(func(c *config.Config) { c.EpicIgnoreTaskLanes = map[string]bool{} }))
+	a, _ := newAppWith(activeLimit(1), withCfg(func(c *config.Config) { c.EpicIgnoreTaskLanes = map[string]bool{} }))
 	holder := mustEpic(t, a, "holder", EpicAddOpts{})
 	mustMember(t, a, holder, "icebox", "o/r")
 	mustActivate(t, a, holder)
@@ -121,7 +121,7 @@ func TestIgnoreTaskLanesDecideWhichTasksHoldASlot(t *testing.T) {
 	wantClash(t, err, "o/r", holder)
 
 	// The done lane is passed over whatever the list says.
-	b, _ := newAppWith(withCfg(func(c *config.Config) { c.EpicIgnoreTaskLanes = map[string]bool{} }))
+	b, _ := newAppWith(activeLimit(1), withCfg(func(c *config.Config) { c.EpicIgnoreTaskLanes = map[string]bool{} }))
 	holder = mustEpic(t, b, "holder", EpicAddOpts{})
 	mustMember(t, b, holder, "done", "o/r")
 	mustActivate(t, b, holder)
@@ -135,7 +135,7 @@ func TestIgnoreTaskLanesDecideWhichTasksHoldASlot(t *testing.T) {
 // freely: one with no task at all, and one whose tasks are all drafts — beside
 // each other, and beside an epic that is using a repo.
 func TestAnEpicWithNoRepoEntersTheActiveLane(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	using := mustEpicIn(t, a, "using", "o/r")
 	empty := mustEpic(t, a, "no task", EpicAddOpts{})
 	drafts := mustEpic(t, a, "drafts", EpicAddOpts{})
@@ -154,7 +154,7 @@ func TestAnEpicWithNoRepoEntersTheActiveLane(t *testing.T) {
 // whose work there is done is not that repo's focus, though it still belongs
 // to it.
 func TestNextScopeTakesTheEpicsUsingTheRepo(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	e := mustEpic(t, a, "half done", EpicAddOpts{})
 	mustMember(t, a, e, "done", "o/r")
 	mustMember(t, a, e, "ready", "o/x")
@@ -179,7 +179,7 @@ func TestNextScopeTakesTheEpicsUsingTheRepo(t *testing.T) {
 // an active epic whose every task is done uses no repo, and it is the one
 // those reads must keep showing, because closing it is the next move.
 func TestAFinishedActiveEpicStaysInItsReposReads(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	e := mustEpic(t, a, "finished", EpicAddOpts{})
 	mustMember(t, a, e, "done", "o/r")
 	mustActivate(t, a, e)
@@ -218,7 +218,7 @@ func TestAFinishedActiveEpicStaysInItsReposReads(t *testing.T) {
 // successor is proposed. Read by the repos the epic was USING, the close would
 // free nothing and propose nothing.
 func TestClosingAFinishedEpicProposesForItsMemberRepos(t *testing.T) {
-	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
+	a, clk := newAppWith(activeLimit(1), at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
 	before := mustEpicIn(t, a, "before", "o/r")
 	activateAndLeave(t, a, before)
 	clk.t = clk.t.Add(time.Hour)
@@ -263,7 +263,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 	// Who holds a repo is told by Slot: an active epic that is finished with
 	// o/r does not hold it, so the epic that was there before can return.
 	t.Run("an active epic finished with the repo does not hold it", func(t *testing.T) {
-		a, _ := newAppWith(at(start))
+		a, _ := newAppWith(activeLimit(1), at(start))
 		cand := mustEpicIn(t, a, "candidate", "o/r")
 		activateAndLeave(t, a, cand)
 		over := mustEpic(t, a, "over in o/r", EpicAddOpts{})
@@ -288,7 +288,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 	// in.
 	t.Run("an active epic is no candidate", func(t *testing.T) {
 		for _, elsewhere := range []string{"ready", "done"} {
-			a, _ := newAppWith(at(start))
+			a, _ := newAppWith(activeLimit(1), at(start))
 			over := mustEpic(t, a, "over in o/r", EpicAddOpts{})
 			mustMember(t, a, over, "done", "o/r")
 			mustMember(t, a, over, elsewhere, "o/x")
@@ -305,7 +305,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 	// Which epics are candidates is told by Member: one whose work in the
 	// freed repo is done still has its place there.
 	t.Run("a candidate finished with the repo is still its epic", func(t *testing.T) {
-		a, _ := newAppWith(at(start))
+		a, _ := newAppWith(activeLimit(1), at(start))
 		cand := mustEpic(t, a, "candidate", EpicAddOpts{})
 		mustMember(t, a, cand, "done", "o/r")
 		mustMember(t, a, cand, "ready", "o/x")
@@ -320,7 +320,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 	// Which repos a candidate NEEDS is told by Slot: a held repo it is
 	// finished with does not keep it from opening.
 	t.Run("a candidate needs only the repos it is using", func(t *testing.T) {
-		a, _ := newAppWith(at(start))
+		a, _ := newAppWith(activeLimit(1), at(start))
 		cand := mustEpic(t, a, "candidate", EpicAddOpts{})
 		mustMember(t, a, cand, "ready", "o/r")
 		mustMember(t, a, cand, "done", "o/x")
@@ -343,7 +343,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 // repos it is USING. One that is finished with a held repo is proposed
 // plainly.
 func TestSuccessorIsSlotHeldByTheReposItUses(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	closing := mustEpicIn(t, a, "closing", "o/c")
 	next := mustEpic(t, a, "next", EpicAddOpts{})
 	mustMember(t, a, next, "done", "o/r")
@@ -357,7 +357,7 @@ func TestSuccessorIsSlotHeldByTheReposItUses(t *testing.T) {
 	}
 	other := mustEpicIn(t, a, "holder of o/x", "o/x")
 	mustActivate(t, a, other)
-	if s := a.SuccessorSuggest(closing); s == nil || s.Reason != SuccessorSlotHeld || len(s.Held) != 1 || s.Held["o/x"] != other {
+	if s := a.SuccessorSuggest(closing); s == nil || s.Reason != SuccessorSlotHeld || len(s.Held) != 1 || !slices.Equal(s.Held["o/x"], []string{other}) {
 		t.Fatalf("successor = %+v, want slot-held on o/x by %s alone", s, other)
 	}
 }
@@ -367,7 +367,7 @@ func TestSuccessorIsSlotHeldByTheReposItUses(t *testing.T) {
 // Member here: the declarer is closed with its task done, and the successor's
 // only task in the repo is done.
 func TestBriefNamesAPlanByWhereItsEpicsBelong(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	closing := mustEpic(t, a, "closing", EpicAddOpts{})
 	mustMember(t, a, closing, "done", "o/r")
 	next := mustEpic(t, a, "next", EpicAddOpts{})
@@ -390,7 +390,7 @@ func TestBriefNamesAPlanByWhereItsEpicsBelong(t *testing.T) {
 func TestAddInheritsTheEpicUsingTheScopeRepo(t *testing.T) {
 	scoped := func(t *testing.T) *App {
 		t.Helper()
-		a := newApp()
+		a := newExclusiveApp()
 		a.DefaultRepo, a.AutoFilter = "o/r", true
 		return a
 	}
@@ -443,7 +443,7 @@ func TestAddInheritsTheEpicUsingTheScopeRepo(t *testing.T) {
 	// task of a batch on its own.
 	t.Run("the only active epic, with its work finished", func(t *testing.T) {
 		for _, scope := range []string{"o/r", "o/x", ""} {
-			a := newApp()
+			a := newExclusiveApp()
 			a.DefaultRepo, a.AutoFilter = scope, scope != ""
 			over := mustEpic(t, a, "over", EpicAddOpts{})
 			mustMember(t, a, over, "done", "O/X")
@@ -523,7 +523,7 @@ func TestLintCountsSlotsByTheBoardsIgnoredLanes(t *testing.T) {
 	}
 	build := func(t *testing.T, opts ...appOpt) *App {
 		t.Helper()
-		a, _ := newAppWith(opts...)
+		a, _ := newAppWith(append(opts, activeLimit(1))...)
 		one := mustEpicIn(t, a, "one", "o/r")
 		two := mustEpic(t, a, "two", EpicAddOpts{})
 		mustActivate(t, a, one)
@@ -543,7 +543,7 @@ func TestLintCountsSlotsByTheBoardsIgnoredLanes(t *testing.T) {
 // A write to a task is never refused for the slot rule, and the state it can
 // reach — two active epics using one repo — is lint's to report.
 func TestATaskWriteCanPutTwoActiveEpicsInOneRepo(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	one := mustEpicIn(t, a, "one", "o/r")
 	two := mustEpicIn(t, a, "two", "o/x")
 	mustActivate(t, a, one)

@@ -146,14 +146,14 @@ type Epic struct {
 	// from two machines) where one cannot.
 	//
 	// furrow reads it by ROLE, never by name (EpicLanes): the active lane is the
-	// epics being worked, which `furrow next` scopes to — at most one per repo,
-	// counted by the repos an epic is using (EpicRepos.Slot), an epic using
-	// several holding a slot in each. A move INTO the lane is refused for it; a
-	// write to a task is not, and lint's epic-multi-active reports what one
-	// reaches. The standing lane is the permanent epics (an inbox, a parking
-	// lot), exempt from the nags that assume an epic is meant to finish; a
-	// closed lane is a finished or dropped epic. A lane with no role is open
-	// and nothing more.
+	// epics being worked, which `furrow next` scopes to. The board limits how
+	// many of them may use one repo ([epic].max_active_per_repo), counted by the
+	// repos an epic is using (EpicRepos.Slot), an epic using several holding a
+	// slot in each. A move INTO the lane is refused for it; a write to a task is
+	// not, and lint's epic-multi-active reports what one reaches. The standing
+	// lane is the permanent epics (an inbox, a parking lot), exempt from the nags
+	// that assume an epic is meant to finish; a closed lane is a finished or
+	// dropped epic. A lane with no role is open and nothing more.
 	//
 	// A lane the board's config does not name — "" included, and every lane of a
 	// board whose [epic.lanes] could not be read — is read as open and as no

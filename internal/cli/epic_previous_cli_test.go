@@ -22,7 +22,7 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 	pinLocalTZ(t, 9*3600)
 	testClock = instantClock{time.Date(2026, 10, 28, 8, 51, 30, 0, time.UTC)}
 	t.Cleanup(func() { testClock = nil })
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "epic a", "me/r1")
 	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
@@ -67,7 +67,7 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 // epic done/move suggest the previous active epic: one human line and a
 // `previous` key in --json — computed from each epic's `activated`, never executed.
 func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "epic a", "me/r1")
 	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
@@ -88,7 +88,7 @@ func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 }
 
 func TestEpicMoveSuggestsPreviousActiveJSON(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "epic a", "me/r1")
 	eb := addEpicIn(t, "epic b", "me/r1")
 	mustRun(t, "epic", "move", ea, "active")
@@ -115,7 +115,7 @@ func TestEpicMoveSuggestsPreviousActiveJSON(t *testing.T) {
 // No record anywhere: the human line says unknown, the JSON key is null (still
 // PRESENT, so "computed, no answer" differs from an older binary's absence).
 func TestEpicDonePreviousUnknown(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "epic a", "me/r1")
 
 	got, code := run(t, "epic", "done", ea)
@@ -145,7 +145,7 @@ func TestEpicDonePreviousUnknown(t *testing.T) {
 // the holder (that repo's focus never left); an epic with no repo says why it
 // is unknown. --json keeps previous null for both.
 func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ea := addEpicIn(t, "epic a", "me/r1")
 	eb := addEpicIn(t, "epic b", "me/r1")
 	ec := addEpicIn(t, "epic c", "me/r1")
@@ -191,7 +191,7 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 // alone, the older one). Epic o, on me/r1, has no record.
 func heldPreviousFixture(t *testing.T) (ec, eq, eold, eo string) {
 	t.Helper()
-	initStore(t)
+	initExclusiveStore(t)
 	ec = addEpicIn(t, "epic c", "me/r1", "me/r2")
 	eq = addEpicIn(t, "epic q", "me/r1", "me/r2")
 	eold = addEpicIn(t, "epic old", "me/r2")
@@ -275,7 +275,7 @@ func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 // line says so for the plan, and the freed slot the plan left uncovered still
 // gets its previous line — the epic is the one activated last there too.
 func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	ec := addEpicIn(t, "epic c", "me/r1", "me/r2")
 	ep := addEpicIn(t, "epic p", "me/r1", "me/r2")
 	eo := addEpicIn(t, "epic o", "me/r1")

@@ -34,13 +34,16 @@ func newEpicMoveCmd() *cobra.Command {
 			"epics as they stand after the whole command, and one refusal (exit 2)\n" +
 			"leaves all of them as they were. An epic already in <lane> is left alone,\n" +
 			"exit 0. The rules:\n" +
-			"  - At most ONE epic per repo is in the active lane. An epic holds a slot\n" +
-			"    in each of its `repos`, the repos its unfinished tasks name (`furrow\n" +
-			"    epic --help`), and a second epic for one of them is refused\n" +
-			"    (epic-active-clash, the holders in details.held). An epic with no\n" +
-			"    such repo holds no slot and enters freely. A write to a TASK is never\n" +
-			"    refused: when it gives an active epic a repo another one holds, lint\n" +
-			"    reports epic-multi-active.\n" +
+			"  - The active lane takes [epic].max_active_per_repo epics per repo (0 = no\n" +
+			"    limit). An epic counts in each of its `repos`, the repos its unfinished\n" +
+			"    tasks name (`furrow epic --help`); one with none enters freely. A\n" +
+			"    command that takes a repo past the limit is refused (epic-active-clash),\n" +
+			"    with the active epics there and the tasks that hold their slot (`limit`,\n" +
+			"    `held`: {repo: [epic]}, `slot_tasks`: {repo: {epic: [task]}} in details). A\n" +
+			"    repo already past it refuses only a command that ADDS an epic there:\n" +
+			"    one that swaps an epic for another goes through, with a stderr note. A\n" +
+			"    write to a TASK is never refused, and lint warns epic-multi-active\n" +
+			"    while a repo is past the limit.\n" +
 			"  - An epic that declares a successor cannot enter the standing lane: one\n" +
 			"    there never closes. `epic set --clear-successor` first.\n" +
 			"An open dep never refuses: the ordering is advice, so entering the active\n" +
@@ -128,8 +131,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"(`dropped` in the recommended ones).\n\n" +
 			"The close frees the repos the epic was the active one of, and furrow does\n" +
 			"NOT pick the next epic — whoever runs the command chooses — so without\n" +
-			"--activate a repo with open work is left with no active epic and `furrow\n" +
-			"lint` warns epic-no-active until someone opens one. Those repos are the\n" +
+			"--activate a repo with open work can be left with no active epic, and\n" +
+			"`furrow lint` then warns epic-no-active until someone opens one. Those repos are the\n" +
 			"epic's `member_repos`, every repo one of its tasks names (`furrow epic\n" +
 			"--help`): its `repos` are empty by now, since its tasks are done. It\n" +
 			"PROPOSES, in this order:\n\n" +
@@ -142,7 +145,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"epic that already closed is walked past along its own chain (`skipped`) to\n" +
 			"the first open one; `reason` is absent when the epic can simply be\n" +
 			"activated and otherwise says why not: `active` (no switch to make),\n" +
-			"`slot-held` (another epic holds a repo it needs, named in `held`),\n" +
+			"`slot-held` (a repo it needs is at its limit of active epics, named in\n" +
+			"`held`: {repo: [epic]}),\n" +
 			"`closed` (the whole chain is closed) or `missing` (the id names no\n" +
 			"epic). `open_deps` lists the deps it would still cross,\n" +
 			"computed after this close — and `epic show` on an epic still open answers\n" +
@@ -165,15 +169,16 @@ func newEpicDoneCmd() *cobra.Command {
 			"fix is one-shot — re-file the live occurrence (`furrow set <id> -e\n" +
 			"<open-epic>`) and every later occurrence inherits the new epic.\n\n" +
 			"The previous suggestion: among the open epics outside the active lane\n" +
-			"sharing a repo of this one that no active epic holds, the output names\n" +
-			"the one activated last (`previous: <id> …` and the command that returns to\n" +
+			"sharing a repo of this one that has room for one more active epic (the\n" +
+			"limit is in `furrow epic move --help`), the output names the one\n" +
+			"activated last (`previous: <id> …` and the command that returns to\n" +
 			"it, its time in local time with the offset; a `previous` key in --json,\n" +
 			"{id, title, at} with at that epic's `activated` in RFC3339, null = no\n" +
-			"suggestion). Sharing is by `member_repos` on both sides, and holding by\n" +
+			"suggestion). Sharing is by `member_repos` on both sides, and room by\n" +
 			"`repos`. Another repo's epic is never suggested. An epic with no repo\n" +
-			"gets unknown, and one whose repos all still have an active epic gets\n" +
+			"gets unknown, and one whose repos are all still at the limit gets\n" +
 			"none: that focus never left.\n" +
-			"An epic that needs a second repo another active epic holds cannot be\n" +
+			"An epic that needs a second repo, one at the limit, cannot be\n" +
 			"activated, so it is passed over for the next-newest one that can: a\n" +
 			"non-null `previous` is always an epic the active lane accepts. When every\n" +
 			"such epic is held that way, the line names the newest and its holders\n" +
@@ -429,12 +434,13 @@ func namedMemberIDs(members []app.EpicOpenMember) string {
 	return strings.Join(ids, ", ") + more
 }
 
-// heldList renders a held map (repo -> the epic holding its slot) the one way
-// the successor and previous lines print it: `<repo> by <id>`, sorted.
-func heldList(held map[string]string) string {
+// heldList renders a held map (repo -> the active epics that fill it) the one
+// way the successor and previous lines print it: `<repo> by <id> + <id>`,
+// sorted by repo.
+func heldList(held map[string][]string) string {
 	parts := make([]string, 0, len(held))
-	for repo, id := range held {
-		parts = append(parts, repo+" by "+id)
+	for repo, ids := range held {
+		parts = append(parts, repo+" by "+strings.Join(ids, " + "))
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, ", ")
@@ -444,7 +450,7 @@ func heldList(held map[string]string) string {
 // which alone says WHY there is none: the repos' focus never left, every epic
 // activated before waits on a held slot (waiting names the newest), no repo, or no epic there was ever activated. repos are the ones the
 // answer was computed over.
-func printPreviousLine(prev *app.PreviousActive, held map[string]string, waiting *app.PreviousWaiting, repos []string, lanes core.EpicLanes) {
+func printPreviousLine(prev *app.PreviousActive, held map[string][]string, waiting *app.PreviousWaiting, repos []string, lanes core.EpicLanes) {
 	switch {
 	case prev != nil:
 		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic move %s %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID, lanes.Active)

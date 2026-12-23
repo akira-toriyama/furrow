@@ -36,7 +36,7 @@ const (
 	KindClaimHeld             = "claim-held"              // `claim` on a task another name's claim holds; details.claim is that claim {by, until} (exit 2)
 	KindClaimUnnamed          = "claim-unnamed"           // `claim` or `release` ran with no usable name in FURROW_AS; details.env names the variable (exit 2)
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
-	KindEpicActiveClash       = "epic-active-clash"       // another epic already holds this repo's active slot
+	KindEpicActiveClash       = "epic-active-clash"       // the move would take a repo past [epic].max_active_per_repo; details.held names the active epics there (exit 2)
 	KindEpicAmbiguous         = "epic-ambiguous"          // an epic ref matched several epics; candidates carries them
 	KindEpicNotFound          = "epic-not-found"          // an epic ref resolved to no epic
 	KindGitFailed             = "git-failed"              // a git invocation failed; the message names the command

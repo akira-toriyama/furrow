@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
-
-	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // reposBoard is a board a v13 furrow wrote, opened by this binary: each epic
@@ -140,31 +139,30 @@ func TestUpgradeReportsTheReposOverTheActiveLimitAndGoesOn(t *testing.T) {
 		{"tasks", "e-0003", "ready", `["o/x","o/two"]`},
 		{"tasks", "e-0004", "ready", `["o/x"]`},
 	})
-	want := []UpgradeActiveRepo{
-		{Repo: "O/X", Limit: core.ActiveEpicsPerRepo, Epics: []string{"e-0001", "e-0002", "e-0003"}},
-		{Repo: "o/two", Limit: core.ActiveEpicsPerRepo, Epics: []string{"e-0001", "e-0003"}},
+	three := UpgradeActiveRepo{Repo: "O/X", Limit: 1, Epics: []string{"e-0001", "e-0002", "e-0003"}}
+	two := UpgradeActiveRepo{Repo: "o/two", Limit: 1, Epics: []string{"e-0001", "e-0003"}}
+	atTwo := three
+	atTwo.Limit = 2
+	if a.Cfg.EpicMaxActivePerRepo != 2 {
+		t.Fatalf("the board's limit = %d, want the default 2", a.Cfg.EpicMaxActivePerRepo)
 	}
-	for _, apply := range []bool{false, true} {
-		rep, err := a.Upgrade(apply)
-		if err != nil || rep.Applied != apply {
-			t.Fatalf("apply=%v: %+v (%v), want it to go through", apply, rep, err)
-		}
-		if !reflect.DeepEqual(rep.ActiveOverLimit, want) {
-			t.Errorf("apply=%v: over the limit = %+v, want %+v", apply, rep.ActiveOverLimit, want)
-		}
-	}
-	ps, err := a.Lint()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var over []string
-	for _, p := range ps {
-		if p.Code == "epic-multi-active" {
-			over = append(over, p.ID)
+	for _, c := range []struct {
+		limit int
+		want  []UpgradeActiveRepo
+	}{{2, []UpgradeActiveRepo{atTwo}}, {0, []UpgradeActiveRepo{}}, {1, []UpgradeActiveRepo{three, two}}} {
+		a.Cfg.EpicMaxActivePerRepo = c.limit
+		rep, err := a.Upgrade(false)
+		if err != nil || !reflect.DeepEqual(rep.ActiveOverLimit, c.want) {
+			t.Errorf("limit %d: over the limit = %+v (%v), want %+v", c.limit, rep, err, c.want)
 		}
 	}
-	if !reflect.DeepEqual(over, []string{"O/X", "o/two"}) {
-		t.Errorf("lint's epic-multi-active = %v, want the repos the upgrade named", over)
+	rep, err := a.Upgrade(true)
+	if err != nil || !rep.Applied || !reflect.DeepEqual(rep.ActiveOverLimit, []UpgradeActiveRepo{three, two}) {
+		t.Fatalf("applied: %+v (%v), want it to go through and report the same repos", rep, err)
+	}
+	ps := problemsWithCode(mustLint(t, a), "epic-multi-active")
+	if len(ps) != 1 || !strings.Contains(ps[0].Msg, "O/X 3 (e-0001, e-0002, e-0003), o/two 2 (e-0001, e-0003)") {
+		t.Errorf("lint's epic-multi-active = %v, want the repos the upgrade named", ps)
 	}
 	if rep, err := a.Upgrade(false); err != nil || rep.ActiveOverLimit == nil || len(rep.ActiveOverLimit) != 0 {
 		t.Errorf("a current board: %+v (%v), want an empty list", rep, err)

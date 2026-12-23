@@ -93,13 +93,14 @@ type BoardVocab struct {
 	EpicIDPrefix string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
 	// The epic lanes and their roles ([epic.lanes]). A reader tells an epic's
 	// state by these, never by a lane's name: the names are the board's own.
-	EpicLanes            []string `json:"epic_lanes"`         // every epic lane, in listing order
-	EpicDefaultLane      string   `json:"epic_default_lane"`  // lane a new epic goes to
-	EpicActiveLane       string   `json:"epic_active_lane"`   // lane of the epics being worked
-	EpicStandingLane     string   `json:"epic_standing_lane"` // lane of the permanent epics ("" = the board has none)
-	EpicDoneLane         string   `json:"epic_done_lane"`     // lane a finished epic goes to
-	EpicClosedLanes      []string `json:"epic_closed_lanes"`  // the closed epic lanes, epic_done_lane included, in listing order
-	StaleDays            int      `json:"stale_days"`         // revisit staleness window (0 disables)
+	EpicLanes            []string `json:"epic_lanes"`               // every epic lane, in listing order
+	EpicDefaultLane      string   `json:"epic_default_lane"`        // lane a new epic goes to
+	EpicActiveLane       string   `json:"epic_active_lane"`         // lane of the epics being worked
+	EpicStandingLane     string   `json:"epic_standing_lane"`       // lane of the permanent epics ("" = the board has none)
+	EpicDoneLane         string   `json:"epic_done_lane"`           // lane a finished epic goes to
+	EpicClosedLanes      []string `json:"epic_closed_lanes"`        // the closed epic lanes, epic_done_lane included, in listing order
+	EpicMaxActivePerRepo int      `json:"epic_max_active_per_repo"` // how many active epics may use one repo (0 = no limit)
+	StaleDays            int      `json:"stale_days"`               // revisit staleness window (0 disables)
 	ArchiveOlderThanDays int      `json:"archive_older_than_days"`
 	// Timezone is the calendar a wall-clock date binds in ([due].timezone).
 	// Empty = undeclared, i.e. the zone of whatever process runs the command —
@@ -303,6 +304,7 @@ func (a *App) boardVocab() BoardVocab {
 		EpicStandingLane:     epics.Standing,
 		EpicDoneLane:         epics.Done,
 		EpicClosedLanes:      inLaneOrder(epics.Order, epics.Closed),
+		EpicMaxActivePerRepo: a.Cfg.EpicMaxActivePerRepo,
 		StaleDays:            a.Cfg.RevisitStaleDays,
 		ArchiveOlderThanDays: a.Cfg.ArchiveOlderThanDays,
 		Timezone:             a.Cfg.DueTimezoneName,

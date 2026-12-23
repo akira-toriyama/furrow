@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func clockAt(t *testing.T, h int) {
 // nothing, so it prints neither, though its plan spans a repo the opened epic
 // does not.
 func TestEpicDoneActivateHumanLines(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
@@ -70,7 +71,7 @@ func TestEpicDoneActivateHumanLines(t *testing.T) {
 // would name spans none of the freed repos the opened epic leaves: here an epic
 // with no repo, and a spent plan whose closed epic spans another repo.
 func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	from := addEpicIn(t, "from", "me/r1", "me/r2")
 	unplaced := addEpic(t, "unplaced")
 	to := addEpicIn(t, "to", "me/r1")
@@ -95,7 +96,7 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 // declared plan where it spans that repo, and the previous epic only for the
 // rest — not the newest epic of a repo the plan covers.
 func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	clockAt(t, 1)
 	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
@@ -123,7 +124,7 @@ func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
 // A plan that cannot open yet keeps its line for the freed repo it spans, and
 // covers nothing, so the previous line answers for that repo too.
 func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
@@ -148,7 +149,7 @@ func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
 // taking the other, no repo is left for the previous line, though an epic with
 // a record shares one.
 func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
 	mustRun(t, "epic", "move", older, "someday")
@@ -172,7 +173,7 @@ func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing
 // with its open_deps; done's and activate's warnings go to stderr as each
 // command's own do. `epic done` alone carries no `activated` key.
 func TestEpicDoneActivateJSON(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	clockAt(t, 1)
 	older := addEpicIn(t, "older", "me/r2")
 	mustRun(t, "epic", "move", older, "active")
@@ -213,11 +214,11 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 		t.Errorf("previous = %s, want %s: computed after the switch, the active %s is out of the running", env["previous"], older, to)
 	}
 	var succ struct {
-		ID     string            `json:"id"`
-		Reason string            `json:"reason"`
-		Held   map[string]string `json:"held"`
+		ID     string              `json:"id"`
+		Reason string              `json:"reason"`
+		Held   map[string][]string `json:"held"`
 	}
-	if err := json.Unmarshal(env["successor_resolved"], &succ); err != nil || succ.ID != planned || succ.Reason != "slot-held" || succ.Held["me/r1"] != to {
+	if err := json.Unmarshal(env["successor_resolved"], &succ); err != nil || succ.ID != planned || succ.Reason != "slot-held" || !slices.Equal(succ.Held["me/r1"], []string{to}) {
 		t.Errorf("successor_resolved = %s, want %s with me/r1 held by the opened %s", env["successor_resolved"], planned, to)
 	}
 	var members []struct {
@@ -276,7 +277,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 // An empty --activate is refused before anything is written, with --reason
 // or without — never run as a plain close.
 func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
-	initStore(t)
+	initExclusiveStore(t)
 	box := addEpicIn(t, "epic", "me/r1")
 	mustRun(t, "epic", "move", box, "active")
 	before := mustRun(t, "--json", "epic", "show", box)

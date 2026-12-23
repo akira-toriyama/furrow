@@ -2,6 +2,7 @@ package app
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -114,7 +115,7 @@ func (a *App) NewLintErrors() ([]core.Problem, error) {
 	}
 	had := map[[2]string]bool{}
 	before := a.indexErrors(beforeIdx, beforeEpics)
-	members := errorMembers(beforeIdx)
+	members := a.errorMembers(beforeIdx, beforeEpics)
 	for _, p := range before {
 		for _, m := range members(p) {
 			had[[2]string{p.Code, m}] = true
@@ -122,7 +123,7 @@ func (a *App) NewLintErrors() ([]core.Problem, error) {
 	}
 	var out []core.Problem
 	after := a.indexErrors(afterIdx, afterEpics)
-	members = errorMembers(afterIdx)
+	members = a.errorMembers(afterIdx, afterEpics)
 	for _, p := range after {
 		for _, m := range members(p) {
 			if !had[[2]string{p.Code, m}] {
@@ -144,8 +145,14 @@ func (a *App) NewLintErrors() ([]core.Problem, error) {
 // a region finding — one per dep cycle or priority tie, filed under its
 // smallest id — is about every task in the region, so a write that only
 // shrinks or splits a region (moving its smallest id) is not a new error,
-// while a task newly drawn into one is.
-func errorMembers(idx *core.Index) func(core.Problem) []string {
+// while a task newly drawn into one is. epic-multi-active is a warn a board may
+// raise to an error, and is about every repo over the limit: several are one
+// finding, so its ID changes with their number.
+func (a *App) errorMembers(idx *core.Index, epics []core.Epic) func(core.Problem) []string {
+	var over []string
+	for _, u := range core.OverActiveLimit(core.ActiveEpicsByRepo(epics, a.epicRepos(idx), a.EpicLanes()), a.Cfg.EpicMaxActivePerRepo) {
+		over = append(over, strings.ToLower(u.Repo))
+	}
 	cycles := core.CycleRegions(idx)
 	ties := map[string][]string{}
 	for _, tie := range priorityTies(idx) {
@@ -161,6 +168,8 @@ func errorMembers(idx *core.Index) func(core.Problem) []string {
 			if m, ok := ties[p.ID]; ok {
 				return m
 			}
+		case "epic-multi-active":
+			return over
 		}
 		return []string{p.ID}
 	}

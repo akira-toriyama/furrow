@@ -10,7 +10,7 @@ import (
 // active-slot check compared exactly, so `O/R` and `o/r` held two active
 // epics for one repo — activate accepted the second and next admitted both.
 func TestEpicActivateFoldsRepoCase(t *testing.T) {
-	a := newApp()
+	a := newExclusiveApp()
 	upper := mustEpicIn(t, a, "upper", "o/r")
 	respellMembers(t, a, upper, "O/R")
 	lower := mustEpicIn(t, a, "lower", "o/r")

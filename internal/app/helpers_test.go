@@ -66,6 +66,11 @@ func renamedEpicLanes() appOpt {
 	})
 }
 
+// activeLimit sets [epic].max_active_per_repo.
+func activeLimit(n int) appOpt {
+	return withCfg(func(c *config.Config) { c.EpicMaxActivePerRepo = n })
+}
+
 // withBin gives the board a `bin`, the parked lane [epic].dropped_task_lanes
 // names when it is unset. The shipped board has no such lane.
 func withBin() appOpt {
@@ -117,6 +122,10 @@ func newAppWith(opts ...appOpt) (*App, *fixedClock) {
 
 // newApp is the plain fixture: shipped config, default clock.
 func newApp() *App { a, _ := newAppWith(); return a }
+
+// newExclusiveApp is newApp on a board that lets ONE active epic use a repo:
+// the shortest way to a held slot, for the tests about what a held slot does.
+func newExclusiveApp() *App { a, _ := newAppWith(activeLimit(1)); return a }
 
 // newDueApp runs at now on a JST machine with no board zone declared — the
 // due tests' fixture.

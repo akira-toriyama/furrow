@@ -35,7 +35,9 @@ func newBoardCmd() *cobra.Command {
 			"  epic_done_lane      where a finished epic goes\n" +
 			"  epic_closed_lanes   every closed lane, epic_done_lane included\n" +
 			"A lane with none of these roles is open, and nothing more. When [epic.lanes]\n" +
-			"has a mistake these are the defaults, and `furrow lint` names the key at fault.\n\n" +
+			"has a mistake these are the defaults, and `furrow lint` names the key at fault.\n" +
+			"epic_max_active_per_repo is how many epics of the active lane may use one repo\n" +
+			"([epic].max_active_per_repo; 0 = no limit).\n\n" +
 			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
 			"provoking an error:\n" +
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
@@ -192,6 +194,11 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "epic standing: %s\n", standing)
 	fmt.Fprintf(out, "epic done:     %s\n", b.EpicDoneLane)
 	fmt.Fprintf(out, "epic closed:   %s\n", strings.Join(b.EpicClosedLanes, ", "))
+	limit := fmt.Sprintf("%d active per repo", b.EpicMaxActivePerRepo)
+	if b.EpicMaxActivePerRepo == 0 {
+		limit = "(none)"
+	}
+	fmt.Fprintf(out, "epic limit:    %s\n", limit)
 	fmt.Fprintf(out, "schema:   %s\n", schemaLine(b))
 	if line := boardGitLine(b.Git); line != "" {
 		fmt.Fprintf(out, "git:      %s\n", line)

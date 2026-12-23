@@ -485,13 +485,13 @@ func newNextCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "next",
-		Short: "Show actionable tasks (in the next-lanes, all deps done, in the active epic)",
+		Short: "Show actionable tasks (in the next-lanes, all deps done, in an active epic)",
 		Long: "List the tasks ready to pick up: lane in the configured next-lanes\n" +
 			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
 			"dependency already in the done lane, in canonical order.\n\n" +
 			"On a board that has declared at least one epic, the result is ALSO scoped to\n" +
-			"the ACTIVE epic for the repo, plus tasks filed under no epic — the active\n" +
-			"epic's first, then the tasks ASSIGNED to the repo (below; whatever epic they\n" +
+			"the repo's ACTIVE epics, plus tasks filed under no epic — the active epics'\n" +
+			"first, then the tasks ASSIGNED to the repo (below; whatever epic they\n" +
 			"are filed under), then the unfiled pile. An active epic is the repo's while\n" +
 			"it has unfinished work there (its `repos`, `furrow epic --help`). With no\n" +
 			"such epic the result is deliberately EMPTY apart from the assigned tasks\n" +
@@ -519,7 +519,7 @@ func newNextCmd() *cobra.Command {
 			"none is in the next of every repo it belongs to. In its assignee repo\n" +
 			"the task passes the active-epic scope — the hand-off names the checkout,\n" +
 			"whatever epic the task is filed under — and is listed after the active\n" +
-			"epic's tasks, so a hand-off never outranks the plan. `ls -r` and every\n" +
+			"epics' tasks, so a hand-off never outranks the plan. `ls -r` and every\n" +
 			"other read keep asking where a task belongs, and when this rule leaves a\n" +
 			"task of the read's repo out, one stderr line counts them (`note: N\n" +
 			"actionable task(s) of <repo> left to another repo's next …`). `furrow\n" +
