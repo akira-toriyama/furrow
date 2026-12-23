@@ -12,7 +12,8 @@ import (
 )
 
 // The tests here are the pushes that a remote turns down: by a rule of its own,
-// or by a race lost inside the server.
+// by a race lost inside the server, or at a place the tracking ref does not
+// stand for.
 
 func originOf(t *testing.T, git, clone string) string {
 	t.Helper()
@@ -86,5 +87,60 @@ func TestSyncPushesAgainAfterARaceLostInTheServer(t *testing.T) {
 				t.Errorf("the remote's main is %q; want HEAD, %s", got, want)
 			}
 		})
+	}
+}
+
+// Nothing is ahead of upstream, and the place the push goes to refuses it. What
+// upstream has says nothing about that place, so this is no finished sync.
+func TestSyncFailsWhenAnotherPlaceRefusesThePush(t *testing.T) {
+	t.Parallel()
+	for name, configure := range map[string]func(git, clone, elsewhere string){
+		"a pushRemote": func(git, clone, elsewhere string) {
+			gittest.RunGit(t, git, clone, "remote", "add", "elsewhere", elsewhere)
+			gittest.RunGit(t, git, clone, "config", "branch.main.pushRemote", "elsewhere")
+			gittest.RunGit(t, git, clone, "config", "push.default", "current")
+		},
+		"a push URL": func(git, clone, elsewhere string) {
+			gittest.RunGit(t, git, clone, "remote", "set-url", "--push", "origin", elsewhere)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, clone, a, _ := openPushBoard(t, 1)
+			elsewhere := t.TempDir()
+			gittest.RunGit(t, git, elsewhere, "init", "-q", "--bare", "-b", "main")
+			gittest.RunGit(t, git, clone, "push", "-q", elsewhere, "main")
+			// It has moved on, with a commit this clone never sees.
+			gittest.RunGit(t, git, elsewhere, "-c", "user.name=o", "-c", "user.email=o@e", "update-ref", "refs/heads/main",
+				strings.TrimSpace(gittest.RunGit(t, git, elsewhere, "-c", "user.name=o", "-c", "user.email=o@e", "commit-tree", "-p", "main", "-m", "elsewhere", "main^{tree}")))
+			configure(git, clone, elsewhere)
+
+			p, err := a.Sync(context.Background(), SyncOpts{})
+			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncPushRejected || p.Pushed || p.Complete {
+				t.Fatalf("sync = %+v (progress %+v); want sync-push-rejected", err, p)
+			}
+		})
+	}
+}
+
+// The branch is gone from the remote, and the tracking ref the fetch left behind
+// still has every commit of this checkout. A push the board's own hook refuses
+// while a co-writer writes is then no finished sync either: the remote has none
+// of it.
+func TestSyncFailsWhenTheRemoteLostTheBranchAndTheHookRefuses(t *testing.T) {
+	t.Parallel()
+	git, clone, a, ids := openPushBoard(t, 1)
+	origin := originOf(t, git, clone)
+	gittest.RunGit(t, git, origin, "branch", "-m", "main", "trunk")
+	gittest.RunGit(t, git, clone, "config", "fetch.prune", "false")
+	replay := coWrite(t, git, clone, func(b *App) error { return label(b, ids[0], "written-during-the-push") })
+	writePrePush(t, clone, "if [ $n = 1 ]; then "+replay+"fi\nexit 1\n")
+
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if err == nil || p.Pushed || p.Complete {
+		t.Fatalf("sync = %v (progress %+v); want it to fail", err, p)
+	}
+	if tip := remoteTip(t, git, origin, "main"); tip != "" {
+		t.Errorf("the remote's main is %s; it was to stay gone, or this test proves nothing", tip)
 	}
 }

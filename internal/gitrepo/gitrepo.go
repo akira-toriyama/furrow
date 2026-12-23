@@ -851,6 +851,9 @@ func (r *Repo) Push(ctx context.Context) error {
 //     fetch.prune is set). FETCH_HEAD tells, as it marks what the fetch found
 //     for this branch by the lack of a "not-for-merge".
 //
+// The tracking ref may be ahead of what the fetch found: a push from this
+// checkout that ended since has moved it, and shows that the branch is there.
+//
 // It answers true only when it is sure: what cannot be read is false, and so is
 // a FETCH_HEAD that somebody else's fetch has rewritten.
 func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
@@ -873,10 +876,6 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 
-	tip, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", upstream)
-	if err != nil {
-		return false
-	}
 	path, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "FETCH_HEAD")
 	if err != nil {
 		return false
@@ -886,7 +885,12 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 	return slices.ContainsFunc(strings.Split(string(fetched), "\n"), func(line string) bool {
-		return strings.HasPrefix(line, strings.TrimSpace(tip)+"\t\t")
+		sha, _, forMerge := strings.Cut(line, "\t\t")
+		if !forMerge {
+			return false
+		}
+		_, _, err := runGit(ctx, r.git, r.top, "merge-base", "--is-ancestor", sha, upstream)
+		return err == nil
 	})
 }
 

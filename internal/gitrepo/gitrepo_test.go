@@ -580,6 +580,43 @@ func TestPushQuotesTheRemoteThatRefused(t *testing.T) {
 	}
 }
 
+// The tracking ref answers for the push's target while the last fetch found the
+// branch there, also when a push from this checkout has moved the ref since: in
+// a checkout with several writers that is the usual state of things.
+func TestPushTargetFetched(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	dir := initRepo(t, git)
+	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+	gittest.RunGit(t, git, dir, "config", "fetch.prune", "false")
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(want bool, when string) {
+		t.Helper()
+		if got := r.PushTargetFetched(context.Background(), "main"); got != want {
+			t.Errorf("%s: PushTargetFetched = %v, want %v", when, got, want)
+		}
+	}
+	fetch := func() {
+		t.Helper()
+		if err := r.Fetch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch()
+	expect(true, "after a fetch")
+	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "a co-writer's")
+	gittest.RunGit(t, git, dir, "push", "-q")
+	expect(true, "after a push that followed the fetch")
+	gittest.RunGit(t, git, origin, "branch", "-m", "main", "trunk")
+	fetch()
+	expect(false, "after a fetch that found the branch gone")
+}
+
 // The reads behind sync's switch disclosure — which files the unpushed
 // commits moved (ChangedFiles against @{upstream}) and a file's bytes on
 // either side (FileAt) — must answer the same under any operator git config.

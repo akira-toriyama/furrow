@@ -322,7 +322,6 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	s.readyToPush()
 	s.own = s.head
 
-	// Asked under the lock: another sync's fetch rewrites what it reads.
 	if s.nothingToPush() {
 		p.Pushed = true
 		return p, nil
@@ -365,6 +364,10 @@ type syncRun struct {
 	// another one than the turn before left: somebody pushed in between.
 	tip   string
 	raced bool
+	// tracked is whether the tracking ref answers for the ref `git push` writes
+	// (gitrepo.PushTargetFetched), as of the end of that turn. If not, what the
+	// remote has is unknown here, and only a push that goes through settles it.
+	tracked bool
 	// own is head after the FIRST turn: its unpublished commits are what this
 	// sync set out to publish. Every write made before the sync began is in
 	// them, whoever's commit carries it, so a commit added later is a
@@ -382,6 +385,8 @@ func (s *syncRun) readyToPush() {
 	// The rebase has put HEAD on upstream's tip, so that is where they part.
 	tip := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
 	s.raced, s.tip = tip != s.tip, tip
+	// Asked under the lock: another sync's fetch rewrites what it reads.
+	s.tracked = s.r.PushTargetFetched(s.ctx, s.branch)
 	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec) {
 		if i := slices.IndexFunc(s.p.Switches, func(have EpicSwitch) bool { return have.Epic == sw.Epic }); i >= 0 {
 			s.p.Switches[i] = sw
@@ -427,6 +432,10 @@ func (s *syncRun) moved() bool {
 // co-writers committed since does not count: like a write that lands after a
 // push went through, it is published by its own writer's sync.
 //
+// A tracking ref that does not stand for the push's target (tracked) proves
+// nothing, so the answer is then no. It was once asked regardless, and a refused
+// push with nothing ahead of upstream read as pushed.
+//
 // The commits are matched by what a rebase keeps of them, never by sha: a
 // co-writer's sync may have rebased them (gitrepo.CommitNames). One that is not
 // among the unpushed must also be found on the remote, because a rebase can
@@ -439,6 +448,9 @@ func (s *syncRun) moved() bool {
 // yet replayed, and would read as "all landed"; the branch moves only at the
 // end. The name is the full ref, as a tag called like the branch outranks it.
 func (s *syncRun) landed() (bool, error) {
+	if !s.tracked {
+		return false, nil
+	}
 	upstream := s.branch + "@{u}"
 	left, err := s.r.CommitNames(s.ctx, upstream, "refs/heads/"+s.branch)
 	if err != nil || len(left) == 0 {
@@ -465,7 +477,7 @@ func (s *syncRun) landed() (bool, error) {
 // then answers for itself.
 func (s *syncRun) nothingToPush() bool {
 	landed, err := s.landed()
-	return err == nil && landed && s.r.PushTargetFetched(s.ctx, s.branch)
+	return err == nil && landed
 }
 
 // pushAgain is one more turn at the board after a refused push: the same
