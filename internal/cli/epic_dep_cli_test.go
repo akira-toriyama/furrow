@@ -216,7 +216,7 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 		t.Fatal("dep")
 	}
 
-	out, code := run(t, "--json", "epic", "activate", furniture)
+	out, code := run(t, "--json", "epic", "move", furniture, "active")
 	if code != 0 {
 		t.Fatalf("activate must proceed, exit=%d:\n%s", code, out)
 	}
@@ -226,9 +226,7 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 			Lane string `json:"lane"`
 		} `json:"after"`
 	}
-	if err := json.Unmarshal([]byte(out), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, out)
-	}
+	onlyMove(t, out, &env)
 	if env.After.Lane != "active" {
 		t.Errorf("the epic is in %q, want the active lane", env.After.Lane)
 	}
@@ -239,7 +237,7 @@ func TestEpicActivateOpenDepsWarning(t *testing.T) {
 	if _, code := run(t, "epic", "done", moving); code != 0 {
 		t.Fatal("done")
 	}
-	out, code = run(t, "--json", "epic", "activate", furniture) // idempotent re-activate
+	out, code = run(t, "--json", "epic", "move", furniture, "active") // idempotent re-activate
 	if code != 0 {
 		t.Fatalf("re-activate exit=%d:\n%s", code, out)
 	}
@@ -272,8 +270,8 @@ func TestEpicDepSurfacesInLsShowAndLint(t *testing.T) {
 		t.Errorf("epic show must print the resolved deps line:\n%s", out)
 	}
 
-	if _, code := run(t, "epic", "activate", furniture); code != 0 {
-		t.Fatal("activate")
+	if _, code := run(t, "epic", "move", furniture, "active"); code != 0 {
+		t.Fatal("epic move")
 	}
 	out, _ = run(t, "--json", "lint")
 	if !strings.Contains(out, "epic-dep-open") {

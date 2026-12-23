@@ -56,7 +56,7 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	initStore(t)
 	focus := addEpic(t, "focus", "-r", "o/r")
 	other := addEpic(t, "other", "-r", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	mustRun(t, "epic", "move", focus, "active")
 	in := addTask(t, "in focus", "-e", focus, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
 	outside := addTask(t, "outside", "-e", other, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
 	out := mustRun(t, "--json", "brief", "--all-repos")

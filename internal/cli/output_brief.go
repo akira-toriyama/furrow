@@ -332,10 +332,10 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			if !b.SuccessorPlanned.IsZero() {
 				closed += " " + calendarTime(a, b.SuccessorPlanned)
 			}
-			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic activate %s`)\n",
-				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID)
+			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic move %s %s`)\n",
+				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID, a.EpicLanes().Active)
 		default:
-			fmt.Fprintln(out, "epic: (none active — next has no focus until `furrow epic activate <id>`; pick with `furrow epic ls`)")
+			fmt.Fprintf(out, "epic: (none active — next has no focus until `furrow epic move <id> %s`; pick with `furrow epic ls`)\n", a.EpicLanes().Active)
 		}
 		for _, it := range b.Active {
 			line := fmt.Sprintf("epic: ▶ %s  %d/%d  %s", it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title)

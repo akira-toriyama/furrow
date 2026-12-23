@@ -25,8 +25,8 @@ func TestCLIAddInheritsActiveEpic(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatalf("parse epic add --json: %v\n%s", err, out)
 	}
-	if _, code := run(t, "epic", "activate", box.ID); code != 0 {
-		t.Fatalf("epic activate exit %d", code)
+	if _, code := run(t, "epic", "move", box.ID, "active"); code != 0 {
+		t.Fatalf("epic move exit %d", code)
 	}
 
 	stdout, stderr, code := runSplit(t, "--json", "add", "captured mid-focus")

@@ -30,10 +30,10 @@ func TestActivationIsRecordedInUTC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.EpicActivate(e.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastLine(mustBody(t, a, e.ID)); got != "2026-06-25 10:00 activated" {
+	if got := lastLine(mustBody(t, a, e.ID)); got != "2026-06-25 10:00 someday → active" {
 		t.Errorf("body line = %q, want the UTC wall clock 2026-06-25 10:00 (19:00 JST)", got)
 	}
 	got := mustLoadEpic(t, a, e.ID).Activated

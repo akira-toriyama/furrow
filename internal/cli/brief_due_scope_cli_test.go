@@ -21,7 +21,7 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 
 	focus := addEpic(t, "focus", "--repo", "o/r")
 	other := addEpic(t, "elsewhere", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	mustRun(t, "epic", "move", focus, "active")
 	outside := addTask(t, "due today, outside the focus", "--lane", "ready", "-e", other, "--due", today)
 	out, code = run(t, "brief")
 	if code != 0 {
@@ -46,7 +46,7 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	initStore(t)
 	focus := addEpic(t, "focus", "--repo", "o/r")
 	other := addEpic(t, "elsewhere", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	mustRun(t, "epic", "move", focus, "active")
 	late := dayOffset(t, -2)
 	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)
 	outside := addTask(t, "in another epic", "--lane", "ready", "-r", "o/r", "-e", other, "--due", late)
@@ -63,7 +63,7 @@ func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 		}
 	}
 
-	mustRun(t, "epic", "deactivate", focus)
+	mustRun(t, "epic", "move", focus, "someday")
 	out = mustRun(t, "brief")
 	if r := row(out, inFocus); !strings.HasSuffix(r, "outside next: epic "+focus) {
 		t.Errorf("with nothing active, a filed row is outside next:\n%s", r)
@@ -99,8 +99,8 @@ func TestCLIBriefDueRowNamesTheRepoBeforeTheBox(t *testing.T) {
 	initStore(t)
 	boxA := addEpic(t, "a's focus", "--repo", "o/a")
 	boxB := addEpic(t, "b's focus", "--repo", "o/b")
-	mustRun(t, "epic", "activate", boxA)
-	mustRun(t, "epic", "activate", boxB)
+	mustRun(t, "epic", "move", boxA, "active")
+	mustRun(t, "epic", "move", boxB, "active")
 	late, today := dayOffset(t, -2), dayOffset(t, 0)
 	mine := addTask(t, "mine", "--lane", "ready", "-r", "o/a", "-e", boxA, "--due", late)
 	theirs := addTask(t, "theirs, in b's ACTIVE epic", "--lane", "ready", "-r", "o/b", "-e", boxB, "--due", late)

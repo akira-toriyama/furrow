@@ -91,7 +91,7 @@ func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 	a, st := newProseFailApp()
 	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	st.failBody = true
-	if _, _, _, err := a.EpicActivate(box, "go"); err == nil {
+	if _, _, _, err := epicActivate(a, box, "go"); err == nil {
 		t.Fatal("a failed activation record must fail the activation")
 	}
 	st.failBody = false
@@ -103,15 +103,15 @@ func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 		t.Error("the epic is active although its activation record was never written")
 	}
 	body, _ := a.Store.LoadBody(box)
-	if strings.Contains(body, "activated") {
+	if strings.Contains(body, "→ active") {
 		t.Errorf("a record landed for a failed activation: %q", body)
 	}
-	if _, _, _, err := a.EpicActivate(box, "go"); err != nil {
+	if _, _, _, err := epicActivate(a, box, "go"); err != nil {
 		t.Fatal(err)
 	}
 	e, _, _ = a.Store.LoadEpic(box)
 	body, _ = a.Store.LoadBody(box)
-	if !e.IsActive(a.EpicLanes()) || strings.Count(body, "activated") != 1 {
-		t.Errorf("retry: active=%v records=%d", e.IsActive(a.EpicLanes()), strings.Count(body, "activated"))
+	if !e.IsActive(a.EpicLanes()) || strings.Count(body, "→ active") != 1 {
+		t.Errorf("retry: active=%v records=%d", e.IsActive(a.EpicLanes()), strings.Count(body, "→ active"))
 	}
 }

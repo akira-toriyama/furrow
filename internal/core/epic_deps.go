@@ -80,7 +80,7 @@ func EpicRmDepsRemedy(epics []Epic, id, to string) string {
 //     for every epic in it — silent starvation, hence an error.
 //   - epic-dep-open    (warn)  an epic in the active lane still waiting on an
 //     open epic (a dep in any closed lane is satisfied).
-//     Deliberately a warning, never a gate: `epic activate` already said this
+//     Deliberately a warning, never a gate: the move there already said this
 //     out loud and proceeded (the ordering is advice, and furrow never chooses
 //     — or refuses — which epic a human opens), so lint's job is only to keep
 //     the out-of-order state visible after the fact.

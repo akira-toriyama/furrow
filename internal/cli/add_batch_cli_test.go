@@ -141,8 +141,8 @@ func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &other); err != nil {
 		t.Fatal(err)
 	}
-	if _, code := run(t, "epic", "activate", box.ID); code != 0 {
-		t.Fatalf("epic activate exit %d", code)
+	if _, code := run(t, "epic", "move", box.ID, "active"); code != 0 {
+		t.Fatalf("epic move exit %d", code)
 	}
 
 	// Every line filed: no inheritance, no note.

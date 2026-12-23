@@ -14,7 +14,7 @@ func TestCLINextDisclosesActionableHiddenByFocus(t *testing.T) {
 	initStore(t)
 	focus := addEpic(t, "focus epic", "--repo", "o/r")
 	other := addEpic(t, "other epic", "--repo", "o/r")
-	mustRun(t, "epic", "activate", focus)
+	mustRun(t, "epic", "move", focus, "active")
 	in := addTask(t, "in focus", "-e", focus, "--lane", "ready")
 	out1 := addTask(t, "elsewhere one", "-e", other, "--lane", "ready")
 	out2 := addTask(t, "elsewhere two", "-e", other, "--lane", "ready")
@@ -177,7 +177,7 @@ func TestCLINextLaneNoteFollowsTheEpicScope(t *testing.T) {
 	if !strings.Contains(stderr, "deliberately empty (nothing actionable hidden)") || strings.Contains(stderr, "next reads only the lanes") {
 		t.Errorf("no active epic: the scope's note alone:\n%s", stderr)
 	}
-	mustRun(t, "epic", "activate", epic)
+	mustRun(t, "epic", "move", epic, "active")
 	_, stderr, _ = runSplit(t, "next")
 	if !strings.Contains(stderr, "1 task(s) with every dep done wait outside them (backlog 1)") {
 		t.Errorf("the focus's member is counted, the other epic's is not:\n%s", stderr)

@@ -73,7 +73,7 @@ func successorSuggestIn(epics []core.Epic, closedID string, lanes core.EpicLanes
 		closed := append([]core.Epic(nil), epics...)
 		for i := range closed {
 			if closed[i].ID == closedID {
-				closeFn(lanes, closed[i].Created)(&closed[i])
+				closed[i].EnterLane(lanes, lanes.Done, closed[i].Created)
 			}
 		}
 		epics, byID = closed, core.EpicsByID(closed)
@@ -109,8 +109,8 @@ func (s *ResolvedSuccessor) closedDeadEnd(byID map[string]*core.Epic) *ResolvedS
 }
 
 // proposeOpen fills the proposal for the open epic the walk reached, with the
-// caveat the activation would meet: the same per-repo slot rule
-// `epic activate` enforces (heldSlots), judged on the epic set AFTER the
+// caveat the activation would meet: the same per-repo slot rule a move into
+// the active lane enforces (heldSlots), judged on the epic set AFTER the
 // close, so the epic just closed holds nothing.
 func (s *ResolvedSuccessor) proposeOpen(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) {
 	s.ID, s.Title, s.State = e.ID, e.Title, "open"
@@ -151,8 +151,8 @@ func (s *ResolvedSuccessor) uncoveredRepos(repos []string, epics []core.Epic) []
 }
 
 // ReposOutside is the subset of repos (the closed epic's) the opened epic does
-// not span: the freed slots `epic done --activate` leaves to done's own
-// proposals, the plan and then the previous epic.
+// not span: the freed slots --activate leaves to the move's own proposals, the
+// plan and then the previous epic.
 func ReposOutside(repos []string, opened *core.Epic) []string {
 	return reposOutside(repos, opened.Repos)
 }

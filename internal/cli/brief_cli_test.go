@@ -155,7 +155,7 @@ func TestCLIBriefEpicHeader(t *testing.T) {
 		t.Errorf("human brief must explain the empty next on a participating board:\n%s", out)
 	}
 
-	out, code = run(t, "epic", "activate", "focus")
+	out, code = run(t, "epic", "move", "focus", "active")
 	if code != 0 {
 		t.Fatalf("activate exit = %d:\n%s", code, out)
 	}

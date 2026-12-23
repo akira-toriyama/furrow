@@ -11,7 +11,7 @@ import (
 // mustEpicDone closes an epic, failing the test on error.
 func mustEpicDone(t *testing.T, a *App, id string) {
 	t.Helper()
-	if _, _, err := a.EpicDone(id, ""); err != nil {
+	if _, _, err := epicDone(a, id, ""); err != nil {
 		t.Fatalf("epic done %s: %v", id, err)
 	}
 }
@@ -162,7 +162,7 @@ func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, after, openDeps, err := a.EpicActivate(furniture, "")
+	_, after, openDeps, err := epicActivate(a, furniture, "")
 	if err != nil {
 		t.Fatalf("activate must proceed despite open deps: %v", err)
 	}

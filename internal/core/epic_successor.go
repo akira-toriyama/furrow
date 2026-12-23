@@ -45,8 +45,8 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 //     both flags refuse (`epic set --successor`, `--add-dep`), landed by
 //     a merge of two consistent halves.
 //   - epic-successor-standing (warn) an epic in the standing lane carrying a
-//     declaration: it never closes, so the plan never fires, and `epic set`
-//     refuses either flag on it until one is cleared.
+//     declaration: it never closes, so the plan never fires. `epic set
+//     --successor` and `epic move` each refuse the write that would make one.
 //
 // Only OPEN declarers are judged: a closed epic's pointer is history, and a
 // target that closes after its declarer did is the ordinary order of events.
@@ -76,7 +76,7 @@ func epicSuccessorProblems(epics []Epic, lanes EpicLanes) []Problem {
 		}
 		if e.IsStanding(lanes) {
 			out = append(out, Problem{SevWarn, "epic-successor-standing", e.ID, fmt.Sprintf(
-				"is standing (never closes) but declares successor %s — the plan never fires; clear it (`furrow epic set %s --clear-successor`) or move the epic out of the standing lane (`--standing=false`)", e.Successor, e.ID)})
+				"is standing (never closes) but declares successor %s — the plan never fires; clear it (`furrow epic set %s --clear-successor`) or move the epic out of the standing lane (`furrow epic move %s %s`)", e.Successor, e.ID, e.ID, lanes.Default)})
 		}
 	}
 	return out

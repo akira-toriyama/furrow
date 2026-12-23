@@ -21,7 +21,7 @@ type EpicRef struct {
 // carries id. Every caller that holds the set as a slice and needs ONE epic goes
 // through here (a map build is for callers that look up many). On a duplicate
 // id (lint's epic-duplicate-id; two shards, one id) the LATER shard wins, the
-// same copy core.EpicsByID hands out, so `epic show` and `epic activate` never
+// same copy core.EpicsByID hands out, so `epic show` and `epic move` never
 // act on different copies. The eight loops this replaced split four-and-four
 // between first and last (t-bt89's refutation pass caught the split).
 func findEpic(epics []core.Epic, id string) *core.Epic {
@@ -81,8 +81,8 @@ func epicRefFor(epics []core.Epic, id string, lanes core.EpicLanes) *EpicRef {
 }
 
 // openEpicDeps returns the deps of e that exist and are still OPEN — the
-// unsatisfied edges, sorted; a dep in any closed lane is satisfied. What `epic
-// activate` warns with, `epic ls` surfaces as waits, and epic-dep-done
+// unsatisfied edges, sorted; a dep in any closed lane is satisfied. What a move
+// into the active lane warns with, `epic ls` surfaces as waits, and epic-dep-done
 // requires to be empty. A dangling dep is deliberately NOT listed (it is
 // neither open nor closed — lint's epic-dep-missing owns it).
 func openEpicDeps(e *core.Epic, epics []core.Epic, lanes core.EpicLanes) []string {

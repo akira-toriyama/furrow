@@ -71,11 +71,11 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	wantSetRefused(t, a, ed, EpicSetOpts{Successor: ptr(eb)}, "waits on")
 
 	// Standing in either direction: an epic that never closes has no "after".
-	wantSetRefused(t, a, ea, EpicSetOpts{Standing: ptr(true)}, "standing")
-	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, _, err := a.EpicSet(inbox, EpicSetOpts{Standing: ptr(true)}); err != nil {
-		t.Fatal(err)
+	if _, err := epicMoveOne(a, ea, a.EpicLanes().Standing, ""); err == nil || !strings.Contains(err.Error(), "`furrow epic set "+ea+" --clear-successor`") {
+		t.Errorf("moving a declarer to the standing lane = %v, want a refusal naming --clear-successor", err)
 	}
+	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	setStanding(t, a, inbox)
 	wantSetRefused(t, a, inbox, EpicSetOpts{Successor: ptr(eb)}, "standing")
 	// ...but a standing TARGET is a legitimate "open the inbox epic next".
 	mustSetSuccessor(t, a, ed, inbox)
@@ -98,10 +98,11 @@ func TestEpicSetSuccessorDeclaresAndRefuses(t *testing.T) {
 	if err := a.saveEpic(e); err != nil {
 		t.Fatal(err)
 	}
-	// One coherent write: clear the plan and declare standing together.
-	if _, after, _, err := a.EpicSet(ea, EpicSetOpts{Standing: ptr(true), ClearSuccessor: true}); err != nil || after.Successor != "" || !after.IsStanding(a.EpicLanes()) {
-		t.Errorf("--standing --clear-successor must land as one write: %v %+v", err, after)
+	// With the plan cleared the epic may stand.
+	if _, _, _, err := a.EpicSet(ea, EpicSetOpts{ClearSuccessor: true}); err != nil {
+		t.Fatal(err)
 	}
+	setStanding(t, a, ea)
 	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{}); err == nil || !strings.Contains(err.Error(), "--successor") || !strings.Contains(err.Error(), "--clear-successor") {
 		t.Errorf("the no-op refusal must list the new flags: %v", err)
 	}
@@ -214,7 +215,7 @@ func TestSuccessorUncoveredReposAndPreviousAmong(t *testing.T) {
 	eb := mustEpic(t, a, "b", EpicAddOpts{Repos: []string{"o/r"}})
 	old := mustEpic(t, a, "old focus elsewhere", EpicAddOpts{Repos: []string{"o/other"}})
 	mustActivate(t, a, old)
-	if _, _, err := a.EpicDeactivate(old, ""); err != nil {
+	if _, _, err := epicPark(a, old, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustSetSuccessor(t, a, ea, eb)
@@ -266,7 +267,7 @@ func TestBriefNamesTheDeclaredSuccessor(t *testing.T) {
 	if b, _ := a.Brief(QueryOpts{Repo: "o/other"}, 5, 0); b.Successor == nil || b.Successor.ID != ed {
 		t.Errorf("successor in o/other = %+v, want %s", b.Successor, ed)
 	}
-	if _, _, err := a.EpicDeactivate(eb, ""); err != nil {
+	if _, _, err := epicPark(a, eb, ""); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := a.Brief(QueryOpts{Repo: "o/r"}, 5, 0); b.Successor != nil && b.Successor.ID == ed {

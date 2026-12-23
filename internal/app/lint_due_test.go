@@ -105,7 +105,7 @@ func TestLintDueIgnoresEpicScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.EpicActivate(active.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, active.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	other, err := a.EpicAdd("operations", EpicAddOpts{Repos: []string{"akira-toriyama/furrow"}})

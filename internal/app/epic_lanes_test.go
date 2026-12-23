@@ -4,9 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -32,99 +30,9 @@ func epicLane(t *testing.T, a *App, id string) string {
 	return mustLoadEpic(t, a, id).Lane
 }
 
-// The commands that set an epic's state write the lane of a role: add and
-// reopen the default lane, activate the active one, deactivate the default
-// one, done the done lane, --standing the standing one. `closed` is stamped by
-// a close and cleared by a reopen; `activated` is stamped by each activation
-// and kept by everything else.
-func TestEpicCommandsWriteTheLaneOfARole(t *testing.T) {
-	for name, opts := range epicBoards() {
-		t.Run(name, func(t *testing.T) {
-			a, clk := newAppWith(opts...)
-			l := a.EpicLanes()
-			id := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-			want := func(step, lane string, closed, activated bool) {
-				t.Helper()
-				e := mustLoadEpic(t, a, id)
-				if e.Lane != lane || (e.Closed != nil) != closed || (e.Activated != nil) != activated {
-					t.Errorf("%s: lane %q, closed %v, activated %v; want lane %q, closed set %v, activated set %v",
-						step, e.Lane, e.Closed, e.Activated, lane, closed, activated)
-				}
-			}
-			want("epic add", l.Default, false, false)
-
-			mustActivate(t, a, id)
-			want("epic activate", l.Active, false, true)
-			first := *mustLoadEpic(t, a, id).Activated
-
-			if _, _, err := a.EpicDeactivate(id, ""); err != nil {
-				t.Fatal(err)
-			}
-			want("epic deactivate", l.Default, false, true)
-
-			setStanding(t, a, id)
-			want("epic set --standing", l.Standing, false, true)
-			if _, _, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(false)}); err != nil {
-				t.Fatal(err)
-			}
-			want("epic set --standing=false", l.Default, false, true)
-
-			// --standing=false on an epic that is not in the standing lane
-			// moves nothing: it was not standing.
-			mustActivate(t, a, id)
-			if _, after, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(false)}); err != nil || after.Lane != l.Active {
-				t.Errorf("--standing=false on an active epic: lane %q (%v), want it left in %q", after.Lane, err, l.Active)
-			}
-			// --standing takes an epic that is being worked back to the
-			// standing lane.
-			setStanding(t, a, id)
-			want("epic set --standing, from the active lane", l.Standing, false, true)
-
-			clk.t = clk.t.Add(time.Hour)
-			mustActivate(t, a, id)
-			if got := mustLoadEpic(t, a, id).Activated; got == nil || !got.After(first) {
-				t.Errorf("a second activation left activated at %v, want it moved past %v", got, first)
-			}
-			mustEpicDone(t, a, id)
-			want("epic done", l.Done, true, true)
-
-			// A closed epic is not moved to the standing lane: that would
-			// reopen it, which is `epic reopen`'s to do.
-			_, _, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(true)})
-			if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation || !strings.Contains(ce.Msg, "epic reopen") {
-				t.Errorf("--standing on a closed epic = %v, want exit 2 naming `epic reopen`", err)
-			}
-			want("a refused --standing", l.Done, true, true)
-
-			if _, _, err := a.EpicReopen(id); err != nil {
-				t.Fatal(err)
-			}
-			want("epic reopen", l.Default, false, true)
-		})
-	}
-}
-
-// On a board that left the standing role out, --standing has no lane to move
-// the epic to and is refused; --standing=false has nothing to move.
-func TestEpicSetStandingOnABoardWithNoStandingLane(t *testing.T) {
-	a, _ := newAppWith(withCfg(func(c *config.Config) {
-		c.EpicLanes.Standing = ""
-		c.EpicLanes.Order = []string{"active", "shortlist", "someday", "achieved", "dropped"}
-	}))
-	id := mustEpic(t, a, "epic", EpicAddOpts{})
-	_, _, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(true)})
-	if ce := core.AsError(err); ce == nil || ce.Code != core.CodeValidation || !strings.Contains(ce.Msg, "no standing lane") {
-		t.Errorf("--standing = %v, want exit 2 saying the board has no standing lane", err)
-	}
-	if _, after, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(false)}); err != nil || after.Lane != "someday" {
-		t.Errorf("--standing=false = lane %q (%v), want the epic left where it is", after.Lane, err)
-	}
-}
-
 // Open and closed are the lane's: an epic in the done lane or in any other
 // closed lane is closed, and one in a lane with no role is open. `epic ls`
-// hides the closed ones, a closed epic takes no activation and is no
-// successor, a dep on it is satisfied, and its open members are lint's
+// hides the closed ones, a closed epic is no successor, a dep on it is satisfied, and its open members are lint's
 // epic-closed.
 func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 	for name, opts := range epicBoards() {
@@ -155,27 +63,17 @@ func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 			}
 
 			for _, closed := range []string{finished, dropped} {
-				if _, _, _, err := a.EpicActivate(closed, ""); err == nil || !strings.Contains(err.Error(), "is closed") {
-					t.Errorf("activating the closed %s = %v, want exit 2", closed, err)
-				}
-				if _, _, err := a.EpicDone(closed, ""); err == nil || !strings.Contains(err.Error(), "already closed") {
-					t.Errorf("closing the closed %s = %v, want exit 2", closed, err)
-				}
 				wantSetRefused(t, a, queued, EpicSetOpts{Successor: ptr(closed)}, "is closed")
 				if d, err := a.EpicShow(closed); err != nil || d.Epic.ID != closed {
 					t.Fatalf("epic show %s: %v", closed, err)
 				}
 			}
-			if _, _, err := a.EpicReopen(queued); err == nil || !strings.Contains(err.Error(), "already open") {
-				t.Errorf("reopening the open %s = %v, want exit 2", queued, err)
-			}
-
 			// A dep on an epic in either closed lane is satisfied.
 			waiting := mustEpic(t, a, "waits on both", EpicAddOpts{Repos: []string{"o/w"}})
 			if _, _, err := a.EpicAddDeps(waiting, []string{finished, dropped}); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, deps, err := a.EpicActivate(waiting, ""); err != nil || len(deps) != 0 {
+			if _, _, deps, err := epicActivate(a, waiting, ""); err != nil || len(deps) != 0 {
 				t.Errorf("activating an epic whose deps are both closed: open deps %v (%v), want none", deps, err)
 			}
 			if ps := problemsWithCode(mustLint(t, a), "epic-dep-open"); len(ps) != 0 {
@@ -245,13 +143,13 @@ func TestNextReadsTheActiveLane(t *testing.T) {
 			// One epic per repo: a second activation is refused, naming the
 			// holder, and the standing epic is no exception.
 			for _, second := range []string{waiting, inbox} {
-				if _, _, _, err := a.EpicActivate(second, ""); err == nil || !strings.Contains(err.Error(), focus) {
+				if _, _, _, err := epicActivate(a, second, ""); err == nil || !strings.Contains(err.Error(), focus) {
 					t.Errorf("activating %s beside the focus = %v, want exit 2 naming %s", second, err, focus)
 				}
 			}
 			// A standing epic taken up for work moves to the active lane, and
 			// its tasks are handed out like any other's.
-			if _, _, err := a.EpicDeactivate(focus, ""); err != nil {
+			if _, _, err := epicPark(a, focus, ""); err != nil {
 				t.Fatal(err)
 			}
 			mustActivate(t, a, inbox)
@@ -307,7 +205,7 @@ func TestEpicInALaneTheConfigDoesNotName(t *testing.T) {
 					t.Errorf("epic-multi-active = %v, want none", ps)
 				}
 				// And it can be activated itself once the slot is free.
-				if _, _, err := a.EpicDeactivate(focus, ""); err != nil {
+				if _, _, err := epicPark(a, focus, ""); err != nil {
 					t.Fatal(err)
 				}
 				mustActivate(t, a, stray)
@@ -480,20 +378,20 @@ func TestEpicLaneWritesAreRefusedWhileTheTableIsBroken(t *testing.T) {
 	}
 	_, err := a.EpicAdd("another", EpicAddOpts{})
 	refused("epic add", err)
-	_, _, _, err = a.EpicActivate(id, "")
-	refused("epic activate", err)
-	_, _, err = a.EpicDeactivate(active, "")
-	refused("epic deactivate", err)
-	_, _, err = a.EpicDone(id, "")
+	_, err = a.EpicAdd("another", EpicAddOpts{Lane: "someday"})
+	refused("epic add --lane", err)
+	_, _, _, err = epicActivate(a, id, "")
+	refused("epic move to the active lane", err)
+	_, err = a.EpicMove([]string{active, closed}, "someday", EpicMoveOpts{Note: "why"})
+	refused("epic move of several", err)
+	_, err = a.EpicMove([]string{active}, "someday", EpicMoveOpts{Activate: &id})
+	refused("epic move --activate", err)
+	_, err = a.EpicMove([]string{id}, "nolane", EpicMoveOpts{})
+	refused("epic move to a lane the defaults do not have", err)
+	_, _, err = epicDone(a, id, "")
 	refused("epic done", err)
-	_, err = a.EpicDoneActivate(active, id, "")
+	_, err = epicDoneActivate(a, active, id, "")
 	refused("epic done --activate", err)
-	_, _, err = a.EpicReopen(closed)
-	refused("epic reopen", err)
-	_, _, _, err = a.EpicSet(id, EpicSetOpts{Standing: ptr(true)})
-	refused("epic set --standing", err)
-	_, _, _, err = a.EpicSet(id, EpicSetOpts{Standing: ptr(false)})
-	refused("epic set --standing=false", err)
 	if after := epicBoardBytes(t, a); after != before {
 		t.Errorf("a refused write changed the board:\n%s\n--- was\n%s", after, before)
 	}

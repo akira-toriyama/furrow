@@ -9,10 +9,10 @@ import (
 // it again, so the epic has its `activated` but holds no slot.
 func activateAndLeave(t *testing.T, a *App, id string) {
 	t.Helper()
-	if _, _, _, err := a.EpicActivate(id, ""); err != nil {
+	if _, _, _, err := epicActivate(a, id, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDeactivate(id, ""); err != nil {
+	if _, _, err := epicPark(a, id, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -30,7 +30,7 @@ func TestPreviousActiveSuggest(t *testing.T) {
 
 	activateAndLeave(t, a, ea.ID)
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(eb.ID, "switching"); err != nil {
+	if _, _, _, err := epicActivate(a, eb.ID, "switching"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +58,7 @@ func TestPreviousActiveSuggestReadsNoBody(t *testing.T) {
 
 	activateAndLeave(t, a, ea.ID)
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(eb.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, eb.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{ea.ID, eb.ID} {
@@ -115,31 +115,31 @@ func TestActivatedIsTheLastActivation(t *testing.T) {
 			t.Fatalf("after %s: activated = %v, want %s", after, got, when)
 		}
 	}
-	if _, after, _, err := a.EpicActivate(e.ID, ""); err != nil || after.Activated == nil || !after.Activated.Equal(t0) {
+	if _, after, _, err := epicActivate(a, e.ID, ""); err != nil || after.Activated == nil || !after.Activated.Equal(t0) {
 		t.Fatalf("activate: %v, returned activated %v, want %s", err, after.Activated, t0)
 	}
 	want(t0, "activate")
 
 	clk.t = t0.Add(time.Hour)
-	if _, _, _, err := a.EpicActivate(e.ID, "again"); err != nil {
+	if _, _, _, err := epicActivate(a, e.ID, "again"); err != nil {
 		t.Fatal(err)
 	}
 	want(t0, "activating an epic already active")
-	if _, _, err := a.EpicDeactivate(e.ID, ""); err != nil {
+	if _, _, err := epicPark(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t0, "deactivate")
-	if _, _, err := a.EpicDone(e.ID, ""); err != nil {
+	if _, _, err := epicDone(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	want(t0, "done")
-	if _, _, err := a.EpicReopen(e.ID); err != nil {
+	if _, _, err := epicReopen(a, e.ID); err != nil {
 		t.Fatal(err)
 	}
 	want(t0, "reopen")
 
 	clk.t = t0.Add(2*time.Hour + 30*time.Second)
-	if _, _, _, err := a.EpicActivate(e.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	want(clk.t, "the second activation")
@@ -164,7 +164,7 @@ func TestPreviousActiveSuggestNewestInRepoWins(t *testing.T) {
 		activateAndLeave(t, a, id)
 		clk.t = clk.t.Add(5 * time.Minute)
 	}
-	if _, _, _, err := a.EpicActivate(eb.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, eb.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -204,7 +204,7 @@ func TestPreviousActiveSuggestFoldsRepoCase(t *testing.T) {
 	if prev, _ := a.PreviousActiveSuggest(eb.ID); prev == nil || prev.ID != ea.ID {
 		t.Fatalf("previous = %+v, want %s (Me/R1 is me/r1)", prev, ea.ID)
 	}
-	if _, _, _, err := a.EpicActivate(ea.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, ea.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if prev, held := a.PreviousActiveSuggest(eb.ID); prev != nil || held["Me/R1"] != ea.ID {
@@ -222,14 +222,14 @@ func TestPreviousActiveSuggestSkipsClosedAndSelf(t *testing.T) {
 
 	activateAndLeave(t, a, ea.ID) // oldest record
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(ed.ID, ""); err != nil { // newer, then CLOSED
+	if _, _, _, err := epicActivate(a, ed.ID, ""); err != nil { // newer, then CLOSED
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDone(ed.ID, ""); err != nil {
+	if _, _, err := epicDone(a, ed.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(eb.ID, ""); err != nil { // newest, the epic being left
+	if _, _, _, err := epicActivate(a, eb.ID, ""); err != nil { // newest, the epic being left
 		t.Fatal(err)
 	}
 
@@ -240,7 +240,7 @@ func TestPreviousActiveSuggestSkipsClosedAndSelf(t *testing.T) {
 
 // Closing a parked epic while another epic holds its repo leaves that repo's
 // focus in place: nothing to return to, and the holder is named. An epic
-// suggested there would be one `epic activate` refuses. A repo of the left epic
+// suggested there could not enter the active lane. A repo of the left epic
 // that is still free is answered as usual.
 func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
 	a, clk := newAppWith(at(time.Date(2026, 6, 25, 10, 0, 0, 0, time.UTC)))
@@ -254,7 +254,7 @@ func TestPreviousActiveSuggestHeldRepo(t *testing.T) {
 	clk.t = clk.t.Add(5 * time.Minute)
 	activateAndLeave(t, a, ea.ID) // newer record, me/r1
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(ec.ID, ""); err != nil { // c holds me/r1
+	if _, _, _, err := epicActivate(a, ec.ID, ""); err != nil { // c holds me/r1
 		t.Fatal(err)
 	}
 
@@ -299,9 +299,9 @@ func TestPreviousActiveSuggestUnknown(t *testing.T) {
 	}
 }
 
-// An epic activated before may span a second repo another active epic holds. `epic
-// activate` refuses it, so it is passed over for the next-newest epic that
-// can open, and named as waiting only when nothing can. Before t-aerf it was
+// An epic that was active before may span a second repo another active epic
+// holds. Its activation is refused, so it is passed over for the next-newest
+// epic that can open, and named as waiting only when nothing can. Before t-aerf it was
 // the answer, and the caller printed a command that was refused
 // (epic-active-clash).
 func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
@@ -319,7 +319,7 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	clk.t = clk.t.Add(5 * time.Minute)
 	activateAndLeave(t, a, eq.ID)
 	clk.t = clk.t.Add(5 * time.Minute)
-	if _, _, _, err := a.EpicActivate(ec.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, ec.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -331,7 +331,7 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	// t and u take two of q's slots: the older epic that can open is the
 	// answer, and an epic that can open leaves nothing to explain.
 	for _, id := range []string{et.ID, eu.ID} {
-		if _, _, _, err := a.EpicActivate(id, ""); err != nil {
+		if _, _, _, err := epicActivate(a, id, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -339,13 +339,13 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	if prev == nil || prev.ID != eold.ID || held != nil || waitingFor() != nil {
 		t.Fatalf("previous = %+v, held = %v, waiting = %+v; want %s, the newest that can open", prev, held, waitingFor(), eold.ID)
 	}
-	// What is named is what `epic activate` accepts, and q is what it refuses.
-	if _, _, _, err := a.EpicActivate(eq.ID, ""); err == nil {
+	// What is named can enter the active lane, and q cannot.
+	if _, _, _, err := epicActivate(a, eq.ID, ""); err == nil {
 		t.Errorf("fixture: activating %s should be refused while its slots are held", eq.ID)
 	}
 
 	// The only epic that could open closes: no previous, and q is why.
-	if _, _, err := a.EpicDone(eold.ID, ""); err != nil {
+	if _, _, err := epicDone(a, eold.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	prev, held = a.PreviousActiveSuggest(ec.ID)
@@ -358,14 +358,14 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	}
 
 	// One holder lets go: q still waits, on the other alone.
-	if _, _, err := a.EpicDeactivate(et.ID, ""); err != nil {
+	if _, _, err := epicPark(a, et.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if w = waitingFor(); w == nil || len(w.Held) != 1 || w.Held["me/r3"] != eu.ID {
 		t.Errorf("waiting = %+v, want %s waiting on me/r3 alone", w, eq.ID)
 	}
 	// Both let go: q is the answer again.
-	if _, _, err := a.EpicDeactivate(eu.ID, ""); err != nil {
+	if _, _, err := epicPark(a, eu.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if prev, _ = a.PreviousActiveSuggest(ec.ID); prev == nil || prev.ID != eq.ID || waitingFor() != nil {

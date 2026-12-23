@@ -19,8 +19,8 @@ type BriefData struct {
 	// with the member roll-up. EpicsDeclared distinguishes the two empty cases a
 	// reader must tell apart: false = the board never declared an epic (the scope
 	// discipline is off, Next is board-wide), true+empty = participating board
-	// with nothing active, so Next is DELIBERATELY empty until someone runs
-	// `furrow epic activate`.
+	// with nothing active, so Next is DELIBERATELY empty until someone moves an
+	// epic into the active lane.
 	Active        []EpicItem
 	EpicsDeclared bool
 	// Successor is the plan a closed epic left for the scope when nothing is

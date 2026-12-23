@@ -43,8 +43,8 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 	ea := addEpic(t, "aws migration", "-r", "me/r1")
 	eb := addEpic(t, "standardization", "-r", "me/r1")
 	older := addEpic(t, "older focus", "-r", "me/r1")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 
 	out, code := run(t, "--json", "epic", "set", ea, "--successor", "standard")
 	if code != 0 {
@@ -60,12 +60,12 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 		t.Errorf("epic show must print the resolved successor:\n%s", show)
 	}
 
-	mustRun(t, "epic", "activate", ea)
+	mustRun(t, "epic", "move", ea, "active")
 	got, code := run(t, "epic", "done", ea)
 	if code != 0 {
 		t.Fatalf("epic done exit = %d:\n%s", code, got)
 	}
-	if !strings.Contains(got, "successor: "+eb) || !strings.Contains(got, "furrow epic activate "+eb) {
+	if !strings.Contains(got, "successor: "+eb) || !strings.Contains(got, "furrow epic move "+eb+" active`") {
 		t.Errorf("the successor line must name the epic and the command:\n%s", got)
 	}
 	if strings.Contains(got, "previous:") {
@@ -82,7 +82,7 @@ func TestEpicDoneProposesTheDeclaredSuccessor(t *testing.T) {
 	// previous rides alongside as always.
 	ec := addEpic(t, "c", "-r", "me/r1")
 	mustRun(t, "epic", "set", ec, "--successor", eb)
-	mustRun(t, "epic", "activate", ec)
+	mustRun(t, "epic", "move", ec, "active")
 	env := parseDone(t, mustRun(t, "--json", "epic", "done", ec))
 	if env.Successor == nil || env.Successor.ID != eb || env.Successor.Declared != eb || env.Successor.DeclaredBy != ec || env.Successor.Reason != "" || env.Successor.State != "open" {
 		t.Errorf("successor = %+v, want the plain proposal of %s", env.Successor, eb)
@@ -102,14 +102,14 @@ func TestEpicDoneFallsBackToPreviousWhenThePlanIsSpent(t *testing.T) {
 	ea := addEpic(t, "a", "-r", "me/r1")
 	eb := addEpic(t, "b", "-r", "me/r1")
 	older := addEpic(t, "older", "-r", "me/r1")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	mustRun(t, "epic", "set", ea, "--successor", eb)
 	ec := addEpic(t, "c", "-r", "me/r1")
 	mustRun(t, "epic", "set", ec, "--successor", eb)
 	mustRun(t, "epic", "done", eb)
 
-	mustRun(t, "epic", "activate", ea)
+	mustRun(t, "epic", "move", ea, "active")
 	got := mustRun(t, "epic", "done", ea)
 	if !strings.Contains(got, "successor: "+eb) || !strings.Contains(got, "is closed") {
 		t.Errorf("a spent plan is reported as closed:\n%s", got)

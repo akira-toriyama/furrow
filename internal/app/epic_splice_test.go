@@ -89,11 +89,9 @@ func TestEpicSetSpliceRefusals(t *testing.T) {
 	}
 
 	// A standing epic never closes, so it cannot take over a declaration.
-	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{Standing: ptr(true)}); err != nil {
-		t.Fatal(err)
-	}
+	setStanding(t, a, eb)
 	wantSetRefused(t, a, ea, EpicSetOpts{Successor: ptr(eb), Splice: true}, "is standing")
-	if _, _, _, err := a.EpicSet(eb, EpicSetOpts{Standing: ptr(false)}); err != nil {
+	if _, _, err := epicPark(a, eb, ""); err != nil {
 		t.Fatal(err)
 	}
 

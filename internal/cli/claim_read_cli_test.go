@@ -25,7 +25,7 @@ func claimedBoard(t *testing.T) (box, held string, at time.Time) {
 		t.Fatalf("epic ls: %v", err)
 	}
 	box = epics[0].ID
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	addTask(t, "first", "--lane", "ready", "-e", box, "-r", "acme/app")
 	held = addTask(t, "second", "--lane", "ready", "-e", box, "-r", "acme/app")
 	addTask(t, "third", "--lane", "ready", "-e", box, "-r", "acme/app")
@@ -174,7 +174,7 @@ func TestCLIBriefTagsAClaimedDelegatedRow(t *testing.T) {
 	testClock = instantClock{time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)}
 	t.Cleanup(func() { testClock = nil })
 	homeBox := addEpic(t, "home plan", "--repo", "o/home")
-	mustRun(t, "epic", "activate", homeBox)
+	mustRun(t, "epic", "move", homeBox, "active")
 	handed := addTask(t, "handed", "--lane", "ready", "-r", "o/home", "-e", homeBox)
 	mustRun(t, "set", handed, "--assignee-repo", "o/worker")
 	as(t, "thread-7")
