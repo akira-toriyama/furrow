@@ -18,8 +18,8 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 # ` + "`furrow config set <key> <value>`" + `, which keeps the comments and refuses a
 # value furrow cannot use. No other command writes it. A file that is not valid
 # TOML stops every command on this board. A key or value furrow cannot use does
-# not: furrow goes by a default, and ` + "`furrow lint`" + ` names the key. ([epic.lanes]
-# is stricter, and says how.) So run ` + "`furrow lint`" + ` after an edit by hand.
+# not: ` + "`furrow lint`" + ` names it, and says what applies instead. ([epic.lanes] is
+# stricter, and says how.) So run ` + "`furrow lint`" + ` after an edit by hand.
 #
 # "# key = value" is a key that is not set. Two keys belong to no section, and
 # TOML wants them here, above the first one.
