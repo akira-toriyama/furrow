@@ -16,9 +16,10 @@ import (
 func (a *App) EpicLanes() core.EpicLanes { return core.EpicLanes(a.Cfg.EpicLanes) }
 
 // EpicLanesMistake names the keys behind a [epic.lanes] that could not be read,
-// as the opening clause of a message, and is "" while the table is fine. Every
-// answer that would otherwise send the reader to `furrow epic move` asks it
-// first: until the table is fixed that command is refused.
+// as the opening clause of a message, and is "" while the table is fine. A read
+// asks it before it says which epic is active, or that one is due to be opened
+// or closed: the lanes in force are then not this board's, and `furrow epic
+// move` is refused until the table is fixed.
 //
 // The keys named are the ones the mistake involves, which need not be in the
 // file: a role left unset reads as its default, and that default can be the

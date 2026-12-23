@@ -200,6 +200,40 @@ func TestReadsNameTheMistakeInTheEpicLaneTable(t *testing.T) {
 	}
 }
 
+// With the same mistake, a board that renamed its lanes reads every epic it ever
+// finished as open and all done, and the moves epic-all-done and epic-dep-done
+// ask for are refused. Both stay out of `revisit --epics` and of brief's counts,
+// and a note says why.
+func TestRevisitLeavesOutTheMovesABrokenLaneTableRefuses(t *testing.T) {
+	const key = "epic.lanes.active"
+	for _, b := range laneBoards() {
+		t.Run(b.name, func(t *testing.T) {
+			initStore(t)
+			writeBoardConfig(t, b.config)
+			finished, drained := addEpic(t, "finished", "-r", "me/r1"), addEpic(t, "drained", "-r", "me/r1")
+			for _, e := range []string{finished, drained} {
+				mustRun(t, "done", addTask(t, "a member", "-e", e, "-r", "me/r1"))
+			}
+			mustRun(t, "epic", "done", finished)
+			mustRun(t, "epic", "set", addEpic(t, "its turn", "-r", "me/r1"), "--add-dep", finished)
+
+			stdout, stderr, _ := runSplit(t, "revisit", "--epics", "-r", "me/r1")
+			if strings.Count(stdout, "epic-all-done") != 1 || strings.Count(stdout, "epic-dep-done") != 1 || strings.Contains(stderr, key) {
+				t.Fatalf("on a good table:\n%s%s\nwant one epic-all-done, one epic-dep-done, no note", stdout, stderr)
+			}
+
+			writeBoardConfig(t, b.with(t, `active = "`+b.active+`"`, `active = "nope"`))
+			stdout, stderr, _ = runSplit(t, "revisit", "--epics", "-r", "me/r1")
+			if strings.Contains(stdout, "epic-") || !strings.Contains(stderr, key) || !strings.Contains(stderr, "epic-all-done and epic-dep-done are left out") {
+				t.Errorf("with the mistake:\n%s%s\nwant no signal, and a note naming %s", stdout, stderr, key)
+			}
+			if got := mustRun(t, "brief", "-r", "me/r1"); strings.Contains(got, "epic-all-done") || strings.Contains(got, "epic-dep-done") {
+				t.Errorf("brief counts a signal that asks for a refused move:\n%s", got)
+			}
+		})
+	}
+}
+
 // The members of an active epic are all done: revisit offers the close, and on
 // a board with a standing lane the move back there, because a permanent epic
 // opened for work looks the same. Each command runs as printed.

@@ -51,12 +51,18 @@ type EpicRevisitItem struct {
 // existing and in a closed lane — never on a broken graph (a dangling dep is
 // lint's epic-dep-missing) and never for an active epic (already open, nothing
 // to nudge).
+//
+// While [epic.lanes] has a mistake, all-done and dep-done stay quiet: furrow
+// then reads its default lanes, so on a board that renamed them every epic it
+// ever finished reads as open and all done, and the move either signal asks for
+// is refused until the table is fixed.
 func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now time.Time, staleDays int) []core.RevisitReason {
 	lanes := a.EpicLanes()
 	if !e.IsOpen(lanes) {
 		return nil
 	}
 	var out []core.RevisitReason
+	lanesRead := a.EpicLanesMistake() == ""
 
 	switch {
 	case st.Total == 0:
@@ -66,7 +72,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 		// healthy resting state (a drained inbox, a parking lot between
 		// deposits), so "consider closing" would be a permanent false nag — the
 		// exact failure mode a signal cannot recover from.
-		if !e.IsStanding(lanes) {
+		if lanesRead && !e.IsStanding(lanes) {
 			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone, Detail: allDoneDetail(e, st.Total, lanes)})
 		}
 	case st.stuck(e, lanes):
@@ -78,7 +84,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 
 	// A standing epic also has no "turn to open" — it is always on — so the
 	// dep-done nudge below skips it too.
-	if !e.IsActive(lanes) && !e.IsStanding(lanes) && len(e.Deps) > 0 {
+	if lanesRead && !e.IsActive(lanes) && !e.IsStanding(lanes) && len(e.Deps) > 0 {
 		satisfied := 0
 		for _, d := range e.Deps {
 			for i := range epics {

@@ -79,7 +79,7 @@ func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) er
 type repoGuard interface{ DidYouMeanRepo(label string) error }
 
 // fixEpicLanes is the way out of a mistake in [epic.lanes], for the reads that
-// have to say they cannot name the active epic (app.EpicLanesMistake).
+// have to say what they cannot answer (app.EpicLanesMistake).
 const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `furrow config set <key> <value>` corrects it"
 
 // hintEpicScope explains `furrow next`'s active-epic scope on stderr, in the three

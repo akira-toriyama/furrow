@@ -356,13 +356,13 @@ func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
 	}
 	for lane, ids := range reopened {
 		sort.Strings(ids)
-		id, subject := ids[0], "epic has"
-		fix := fmt.Sprintf("`furrow epic done %s` closes it again", id)
+		id := ids[0]
+		msg := fmt.Sprintf("epic has a closed timestamp but sits in %q, an open lane, so it reads as open — `furrow epic done %s` closes it again", lane, id)
 		if len(ids) > 1 {
-			id, subject = "board", fmt.Sprintf("%d epics have", len(ids))
-			fix = fmt.Sprintf("`furrow epic move %s %s` closes them again", strings.Join(ids, " "), lanes.Done)
+			id = "board"
+			msg = fmt.Sprintf("%d epics have a closed timestamp but sit in %q, an open lane, so they read as open — `furrow epic move %s %s` closes them again",
+				len(ids), lane, strings.Join(ids, " "), lanes.Done)
 		}
-		msg := fmt.Sprintf("%s a closed timestamp but sits in %q, an open lane, so it reads as open — %s", subject, lane, fix)
 		if lane != lanes.Default && lane != lanes.Active && lane != lanes.Standing { // a role's lane cannot be closed
 			msg += fmt.Sprintf(", or add %q to [epic.lanes].closed in config.toml", lane)
 		}

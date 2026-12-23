@@ -80,6 +80,6 @@ func TestEpicOpenClosedReadsTheLaneAndTheStamp(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("two in one lane = %v, want one finding", got)
 		}
-		wantFinding(t, got[0], "epic-open-closed", "board", "2 epics", "`furrow epic move e-1 e-2 "+l.Done+"`")
+		wantFinding(t, got[0], "epic-open-closed", "board", "2 epics have", "they read as open", "`furrow epic move e-1 e-2 "+l.Done+"`")
 	}
 }
