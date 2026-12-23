@@ -33,6 +33,7 @@ func TestInitWritesTheZoneOfThisMachine(t *testing.T) {
 		{"a zone", "Asia/Tokyo", "Asia/Tokyo"},
 		{"a zone in the : form", ":America/New_York", "America/New_York"},
 		{"UTC", "UTC", "UTC"},
+		{"UTC in the : form", ":UTC", "UTC"},
 		{"empty means UTC", "", "UTC"},
 		{"a rule Go does not read", "JST-9", ""},
 		{"a zone that does not exist", "Asia/Tokio", ""},
