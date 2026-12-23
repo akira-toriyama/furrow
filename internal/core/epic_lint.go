@@ -170,9 +170,9 @@ func OverActiveLimit(byRepo []RepoEpics, limit int) []RepoEpics {
 
 // SplitOverLimit parts the repos over limit after a write by what the write did
 // there: a repo in grown has more active epics than before it, one in kept has
-// as many or fewer and was over already. before and after are ActiveEpicsByRepo's answers. Only
-// grown is the write's doing, so only grown refuses a move or is told to the
-// writer of a task.
+// as many or fewer and was over already. before and after are
+// ActiveEpicsByRepo's answers. Only grown is the write's doing, so only grown
+// refuses a move or is told to the writer of a task.
 func SplitOverLimit(before, after []RepoEpics, limit int) (grown, kept []RepoEpics) {
 	had := make(map[string]int, len(before)) // folded repo -> its active epics
 	for _, u := range before {

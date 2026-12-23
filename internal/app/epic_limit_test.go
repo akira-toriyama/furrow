@@ -410,6 +410,7 @@ func TestTheOverLimitLineNamesOnlyTheTasksThatTookTheSlot(t *testing.T) {
 	a, _ := newAppWith(activeLimit(1))
 	fillRepo(t, a, 1, "o/r")
 	mine := mustEpic(t, a, "mine", EpicAddOpts{})
+	mustMember(t, a, mine, "done", "o/r") // holds no slot, so not one to refile
 	task := mustMember(t, a, mine, "icebox", "o/r")
 	placeEpic(t, a, mine, "active")
 	respellMembers(t, a, mine, "O/r")
