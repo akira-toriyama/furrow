@@ -16,9 +16,10 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 #
 # Edit this file by hand, or one key at a time with
 # ` + "`furrow config set <key> <value>`" + `, which keeps the comments and refuses a
-# value furrow cannot use. No other command writes it. Where the file does have
-# such a key or value, no command stops: the default applies, and ` + "`furrow lint`" + `
-# names it. So run ` + "`furrow lint`" + ` after an edit by hand.
+# value furrow cannot use. No other command writes it. A file that is not valid
+# TOML stops every command on this board. A key or value furrow cannot use does
+# not: furrow goes by a default, and ` + "`furrow lint`" + ` names the key. ([epic.lanes]
+# is stricter, and says how.) So run ` + "`furrow lint`" + ` after an edit by hand.
 #
 # "# key = value" is a key that is not set. Two keys belong to no section, and
 # TOML wants them here, above the first one.
@@ -64,7 +65,7 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 # closed is lost. Archived tasks are in the done lane too, and step 3 does not
 # reach them. So before you rename that lane, bring them back to the board:
 #      furrow unarchive $(furrow ls --archived --all-repos --ndjson | jq -r .id)
-# and archive them again after step 4:
+# and after step 4, archive again the ones that are old enough ([archive]):
 #      furrow archive --all-repos --yes
 order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"]
 # Where ` + "`furrow add`" + ` puts a task when --lane is left out.
@@ -113,11 +114,11 @@ ignore_lanes = ["icebox", "bin"]
 stale_days = 30
 # The parked lanes (in [lanes].terminal, and not the done lane) that revisit
 # watches too, for a wait that may be over. It lists a task there when a dep is
-# done (dep-done), and when it is stale, unless a start or due date that counts
-# in that lane is still ahead, or it waits for a dep that revisit reads. If the
-# wait goes on, say so with ` + "`furrow note <id> \"still waiting\"`" + `: that is an
-# update, so stale is quiet for stale_days more. ` + "`furrow lint`" + ` reads the same
-# lanes for reconcile-gap.
+# done (dep-done), and when it is stale. Stale stays quiet while a start or due
+# date that counts in that lane is still ahead, or while the task waits for a
+# dep that revisit reads. If the wait goes on, say so with
+# ` + "`furrow note <id> \"still waiting\"`" + `: that is an update, so stale is quiet for
+# stale_days more. ` + "`furrow lint`" + ` reads the same lanes for reconcile-gap.
 # Unset: no parked lane is watched.
 watch_lanes = ["waiting"]
 
