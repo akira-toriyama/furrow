@@ -91,7 +91,11 @@ func newConfigSetCmd() *cobra.Command {
 			"declared none that is this machine's zone, which the notes name: a series\n" +
 			"bound from a machine in another zone cannot be told from here, and a\n" +
 			"declaration that lists nothing says so. Dropping the declaration says the\n" +
-			"series are read per machine again.",
+			"series are read per machine again.\n\n" +
+			"Changing epic.max_active_per_repo says on stderr what the new limit lets\n" +
+			"happen, and names each repo already past it with its active epics. They\n" +
+			"stay active: a lowered limit moves no epic, and refuses only the next one\n" +
+			"(`furrow epic move --help`).",
 		Example: "  furrow config set lanes.default ready\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
 			"  furrow config set --user --board projects autocommit true",

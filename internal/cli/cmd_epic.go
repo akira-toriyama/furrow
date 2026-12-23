@@ -39,7 +39,8 @@ func newEpicCmd() *cobra.Command {
 			"                whatever their lane. -r, the scope of `brief` and\n" +
 			"                `revisit`, and the proposals of `epic done` read these.\n" +
 			"An epic with no task has neither: no repo-scoped read lists it\n" +
-			"(--all-repos does), and it enters the active lane without a slot.\n\n" +
+			"(--all-repos does), and it enters the active lane without a slot.\n" +
+			"`furrow lint` warns epic-empty while one is open and not standing.\n\n" +
 			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
 			"--follows, --activate, …), is an epic's id, else a unique id prefix, else a\n" +
 			"unique title substring, in any letter case. A task's id is never one, also\n" +

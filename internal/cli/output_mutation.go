@@ -237,17 +237,22 @@ func atoiArg(name, s string) (int, error) {
 	return n, nil
 }
 
-// noteNewLintErrors names, on stderr, each lint error this command's writes
-// created (App.NewLintErrors) — a state the board's pre-push lint would
-// otherwise be the first to mention. Best effort like the rest of the post-run
-// hook: the write already succeeded, so a failed re-read is a note, not an exit.
-func noteNewLintErrors(a *app.App) {
-	ps, err := a.NewLintErrors()
+// noteWriteFindings says, on stderr, what this command's writes did to the
+// board as a whole (App.WriteFindings): the repos they took past the limit of
+// active epics, and each lint error they created — states the board's lint
+// would otherwise be the first to mention. Best effort like the rest of the
+// post-run hook: the write already succeeded, so a failed re-read is a note, not
+// an exit.
+func noteWriteFindings(a *app.App) {
+	f, err := a.WriteFindings()
 	if err != nil {
-		fmt.Fprintf(errOut, "note: the write went through, but re-checking lint after it failed: %v — run `furrow lint`\n", err)
+		fmt.Fprintf(errOut, "note: the write went through, but re-checking the board after it failed: %v — run `furrow lint`\n", err)
 		return
 	}
-	for _, p := range ps {
+	if f.OverLimit != "" {
+		stderrNote(f.OverLimit)
+	}
+	for _, p := range f.LintErrors {
 		fmt.Fprintf(errOut, "note: this write raised lint error %s on %s: %s\n", p.Code, p.ID, p.Msg)
 	}
 }

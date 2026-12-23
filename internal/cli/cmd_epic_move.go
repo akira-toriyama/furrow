@@ -42,8 +42,9 @@ func newEpicMoveCmd() *cobra.Command {
 			"    `held`: {repo: [epic]}, `slot_tasks`: {repo: {epic: [task]}} in details). A\n" +
 			"    repo already past it refuses only a command that ADDS an epic there:\n" +
 			"    one that swaps an epic for another goes through, with a stderr note. A\n" +
-			"    write to a TASK is never refused, and lint warns epic-multi-active\n" +
-			"    while a repo is past the limit.\n" +
+			"    write to a TASK is never refused: one that takes a repo past the limit\n" +
+			"    says so in a stderr note, and lint warns epic-multi-active while the\n" +
+			"    repo is past it.\n" +
 			"  - An epic that declares a successor cannot enter the standing lane: one\n" +
 			"    there never closes. `epic set --clear-successor` first.\n" +
 			"An open dep never refuses: the ordering is advice, so entering the active\n" +

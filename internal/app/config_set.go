@@ -88,16 +88,57 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	}
 	// Read before the write, while this App still holds the calendar the board
 	// was read under.
-	var warns []string
+	var warns, limit []string
 	if next, _, err := config.LoadBytes([]byte(res.Doc), path); err == nil {
 		warns = a.calendarChangeWarnings(next)
+		limit = a.limitChangeNotes(next.EpicMaxActivePerRepo)
 	}
 	edit, err := finishConfigEdit(path, dotted, typed, res)
 	if err != nil {
 		return nil, err
 	}
 	edit.RepeatWarnings = warns
+	for _, n := range limit {
+		a.note("%s", n)
+	}
 	return edit, nil
+}
+
+// limitChangeNotes is what a config write that changes
+// [epic].max_active_per_repo to limit says it did: what the new number lets
+// happen, then the repos already past it. They are told because a lowered limit
+// moves no epic, so one opened under a limit raised for a while is easy to
+// leave there. Nothing when the number in force stays the same, a default
+// written out included.
+//
+// A board whose tasks or epics cannot be read still takes the write, as in
+// calendarChangeWarnings, and is told the list could not be made.
+func (a *App) limitChangeNotes(limit int) []string {
+	if limit == a.Cfg.EpicMaxActivePerRepo {
+		return nil
+	}
+	const unchecked = "furrow does not check whether they touch the same files"
+	var out []string
+	switch limit {
+	case 0:
+		return []string{"no limit any more: any number of active epics may now change the same repo at once; " + unchecked}
+	case 1:
+		out = append(out, "an active epic now has its repos to itself")
+	default:
+		out = append(out, fmt.Sprintf("up to %d active epics may now change the same repo at once; %s", limit, unchecked))
+	}
+	idx, err := a.load()
+	var epics []core.Epic
+	if err == nil {
+		epics, err = a.Store.LoadEpics()
+	}
+	if err != nil {
+		return append(out, fmt.Sprintf("the board could not be read (%v), so the repos over the new limit are not listed", err))
+	}
+	if over := core.OverActiveLimit(a.activeByRepo(boardState{idx, epics}), limit); len(over) > 0 {
+		out = append(out, "over the new limit: "+core.OverLimitList(over)+" — they stay active")
+	}
+	return out
 }
 
 // ConfigSetUser sets one key of the user-level config

@@ -70,6 +70,7 @@ var lintCodes = map[string]bool{
 	"epic-dep-missing":        true,
 	"epic-dep-open":           true,
 	"epic-duplicate-id":       true,
+	"epic-empty":              true,
 	"epic-id-pattern":         true,
 	"epic-missing":            true,
 	"epic-multi-active":       true,

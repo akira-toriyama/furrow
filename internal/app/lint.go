@@ -105,11 +105,17 @@ func (a *App) Lint() ([]core.Problem, error) {
 // lintIn is Lint over a snapshot the caller already holds.
 func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error) {
 	ps := a.lintIndex(idx, epics)
-	arcPs, err := a.lintArchive(idx)
+	arcPs, archived, err := a.lintArchive(idx)
 	if err != nil {
 		return nil, err
 	}
 	ps = append(ps, arcPs...)
+	// Under a mistake in [epic.lanes] every role is furrow's default, not the
+	// board's, so a standing epic may not read as one (lintIndex drops the lane
+	// rules for the same reason).
+	if a.EpicLanesMistake() == "" {
+		ps = append(ps, core.EmptyEpicProblems(epics, a.EpicLanes(), idx.Tasks, archived)...)
+	}
 
 	rps, err := a.lintRecordKeys()
 	if err != nil {
@@ -156,7 +162,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 
 // lintIndex is every rule Lint derives from the task shards, the epics and the
 // loaded config alone — no body, record or file read, and no config clamp
-// (those describe the config, not the board). It is split out so NewLintErrors
+// (those describe the config, not the board). It is split out so WriteFindings
 // can run exactly these rules over the board before and after a write: a new
 // rule over the tasks belongs here, or a write that trips it stays silent; a
 // rule that reads a body or a file belongs in Lint. idx is read RAW (pre-clamp)
@@ -346,7 +352,7 @@ func (a *App) lintRepoLabels(idx *core.Index) []core.Problem {
 }
 
 // applyLintPolicy is the board's lint policy: [lint.severity] re-levels, then
-// [lint].ignore_codes drops. Lint and NewLintErrors both go through it, so a
+// [lint].ignore_codes drops. Lint and WriteFindings both go through it, so a
 // write note can never call an error what `furrow lint` does not.
 func (a *App) applyLintPolicy(ps []core.Problem) []core.Problem {
 	ps = core.ApplySeverity(ps, a.lintSeverityOverrides())
@@ -959,13 +965,16 @@ func (a *App) archivedIDs() ([]string, error) {
 // refuses with the hand merge in the cases their help names (pickFinishedBody,
 // refuseAssetClash) — the help states that rule, so this finding points at it
 // rather than restating it.
-func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
+//
+// archived is the archive's tasks, for the one rule that counts them beside the
+// board's (epic-empty): this is Lint's only read of that store.
+func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Task, _ error) {
 	if a.Dir == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	arc, arcIdx, err := a.archiveLoad()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ps []core.Problem
 	parked := func(id, what string, keys, v13 []string) {
@@ -997,7 +1006,7 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 	}
 	stems, err := arc.ListTaskIDs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, stem := range stems {
 		if seen[stem] == 0 {
@@ -1006,17 +1015,17 @@ func (a *App) lintArchive(idx *core.Index) ([]core.Problem, error) {
 	}
 	epics, err := arc.LoadEpics()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for i := range epics {
 		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys(), epics[i].V13Keys())
 	}
 	meta, err := arc.LoadMeta()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	parked("archive", "archive/meta.json", meta.ExtraKeys(), nil)
-	return ps, nil
+	return ps, arcIdx.Tasks, nil
 }
 
 // crossStoreDuplicate is lint's duplicate-id for an id the hot store (h) and

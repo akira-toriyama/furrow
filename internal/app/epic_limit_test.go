@@ -140,6 +140,36 @@ func TestARepoOverTheLimitLetsASwapThrough(t *testing.T) {
 	}
 }
 
+// A swap counts a repo by its folded name on both sides: taking out the one epic
+// that spells it with a capital changes the name the repo goes by, not the
+// number of epics there.
+func TestASwapThatRespellsTheRepoAddsNoEpic(t *testing.T) {
+	a, _ := newAppWith(activeLimit(1))
+	ids := fillRepo(t, a, 2, "o/r")
+	next := mustEpicIn(t, a, "next", "o/r")
+	respellMembers(t, a, ids[0], "O/r")
+	if _, err := a.EpicMove(ids[:1], "someday", EpicMoveOpts{Activate: &next}); err != nil {
+		t.Fatalf("a swap that keeps the number: %v", err)
+	}
+	if n := a.TakeNotes(); len(n) != 1 || !strings.Contains(n[0], "o/r 2 (") {
+		t.Errorf("notes = %q, want the one about o/r", n)
+	}
+}
+
+// The note about a repo still over the limit is about the epic that entered: a
+// repo it does not use was over it for reasons of its own.
+func TestTheStillOverNoteLeavesOutReposTheEpicDoesNotUse(t *testing.T) {
+	a, _ := newAppWith(activeLimit(1))
+	fillRepo(t, a, 2, "o/far")
+	next := mustEpicIn(t, a, "next", "o/near")
+	if _, err := a.EpicMove([]string{next}, "active", EpicMoveOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := a.TakeNotes(); len(n) != 0 {
+		t.Errorf("notes = %q, want none: %s does not use o/far", n, next)
+	}
+}
+
 // One repo that gains an epic past the limit refuses the command, and is the
 // only one the refusal names: a repo as far over it as before is not its reason.
 func TestALimitRefusalNamesOnlyTheReposThatGain(t *testing.T) {
@@ -168,7 +198,8 @@ func TestTheCommandsOfALimitRefusalWork(t *testing.T) {
 	}{
 		{"at the limit", 2, map[string]int{"o/r": 2}},
 		{"over a limit of 1", 1, map[string]int{"o/r": 3}},
-		{"two repos", 2, map[string]int{"o/r": 2, "o/s": 4}},
+		{"two repos, the fuller one last", 2, map[string]int{"o/r": 2, "o/s": 4}},
+		{"two repos, the fuller one first", 2, map[string]int{"o/r": 4, "o/s": 2}},
 	} {
 		for _, way := range []string{"raise", "park"} {
 			t.Run(c.name+", "+way, func(t *testing.T) {
@@ -266,7 +297,7 @@ func TestARaisedMultiActiveIsNewPerRepo(t *testing.T) {
 	if _, err := b.EpicMove(y[:1], "someday", EpicMoveOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if ps, err := b.NewLintErrors(); err != nil || len(ps) != 0 {
+	if ps, err := lintErrorsOf(b); err != nil || len(ps) != 0 {
 		t.Errorf("leaving o/y at the limit, with o/x still over: new errors %v (%v), want none", ps, err)
 	}
 
@@ -274,7 +305,121 @@ func TestARaisedMultiActiveIsNewPerRepo(t *testing.T) {
 	mustMember(t, b, y[1], "ready", "o/z")
 	b = fresh()
 	mustMember(t, b, x[0], "ready", "o/z")
-	if ps, err := b.NewLintErrors(); err != nil || len(ps) != 1 || ps[0].Code != "epic-multi-active" {
+	if ps, err := lintErrorsOf(b); err != nil || len(ps) != 1 || ps[0].Code != "epic-multi-active" {
 		t.Errorf("a task that takes o/z over the limit: new errors %v (%v), want one epic-multi-active", ps, err)
+	}
+}
+
+// overLimit is what the App's writes say about the limit.
+func overLimit(t *testing.T, a *App) string {
+	t.Helper()
+	f, err := a.WriteFindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.OverLimit
+}
+
+// A task write is told of the limit when it brings one more active epic to a
+// repo past it, and of nothing else: not of a repo that was over already, one at
+// the limit, an epic that is not active, or a board without a limit.
+func TestATaskWriteIsToldOnlyOfTheRepoItTakesPastTheLimit(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		limit int
+		here  int    // epics active in o/r already
+		lane  string // the lane of the epic the task is filed under
+		told  bool
+	}{
+		{"one past it", 1, 1, "active", true},
+		{"past it, and it was over", 1, 2, "active", true},
+		{"at it", 2, 1, "active", false},
+		{"no limit", 0, 3, "active", false},
+		{"an epic not active", 1, 1, "someday", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newAppWith(activeLimit(c.limit))
+			here := fillRepo(t, a, c.here, "o/r")
+			fillRepo(t, a, 2, "o/far")
+			mine := mustEpicIn(t, a, "mine", "o/mine")
+			placeEpic(t, a, mine, c.lane)
+
+			b := NewWithStore(a.Store, a.Cfg, a.Clock)
+			task := mustMember(t, b, mine, "ready", "o/r")
+			got := overLimit(t, b)
+			if (got != "") != c.told {
+				t.Fatalf("told %q, want told = %v", got, c.told)
+			}
+			if c.told {
+				epics := append(slices.Clone(here), mine)
+				slices.Sort(epics)
+				for _, want := range []string{
+					fmt.Sprintf("the limit of %d active epic(s) per repo: o/r %d (%s) — ", c.limit, len(epics), strings.Join(epics, ", ")),
+					"`furrow set " + task.ID + " -e <epic>`",
+					fmt.Sprintf("`furrow config set epic.max_active_per_repo %d`", len(epics)),
+				} {
+					if !strings.Contains(got, want) {
+						t.Errorf("told %q, which lacks %q", got, want)
+					}
+				}
+			}
+
+			b = NewWithStore(a.Store, a.Cfg, a.Clock)
+			mustMember(t, b, mine, "ready", "o/r")
+			if got := overLimit(t, b); got != "" {
+				t.Errorf("a second task of the epic brings none, told %q", got)
+			}
+		})
+	}
+}
+
+// The repos of one write are one line, with the number that lets the fullest of
+// them in, and the tasks to refile are named only where all of them fit.
+func TestTheOverLimitLineNamesEveryRepoAndTaskOrNone(t *testing.T) {
+	a, _ := newAppWith(activeLimit(1))
+	fillRepo(t, a, 3, "o/a")
+	fillRepo(t, a, 1, "o/b")
+	mine := mustEpicIn(t, a, "mine", "o/mine")
+	placeEpic(t, a, mine, "active")
+	add := func(n int) (ids []string, told string) {
+		b := NewWithStore(a.Store, a.Cfg, a.Clock)
+		for range n {
+			ids = append(ids, mustMember(t, b, mine, "ready", "o/a", "o/b").ID)
+		}
+		slices.Sort(ids)
+		return ids, overLimit(t, b)
+	}
+
+	ids, got := add(3)
+	for _, want := range []string{"o/a 4 (", "o/b 2 (", "`furrow set " + strings.Join(ids, " ") + " -e <epic>`", "max_active_per_repo 4`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("told %q, which lacks %q", got, want)
+		}
+	}
+	if _, err := a.RemoveTasks(ids, RemoveOpts{Force: true, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, got = add(4); !strings.Contains(got, "`furrow set <id>... -e <epic>`") {
+		t.Errorf("four tasks: told %q, want no part of them named", got)
+	}
+}
+
+// The tasks to refile are the write's own, also when it changes the spelling the
+// repo is reported in: the epic that was there is not a newcomer.
+func TestTheOverLimitLineNamesOnlyTheTasksThatTookTheSlot(t *testing.T) {
+	a, _ := newAppWith(activeLimit(1))
+	fillRepo(t, a, 1, "o/r")
+	mine := mustEpic(t, a, "mine", EpicAddOpts{})
+	mustMember(t, a, mine, "done", "o/r") // holds no slot, so not one to refile
+	task := mustMember(t, a, mine, "icebox", "o/r")
+	placeEpic(t, a, mine, "active")
+	respellMembers(t, a, mine, "O/r")
+
+	b := NewWithStore(a.Store, a.Cfg, a.Clock)
+	if _, err := b.Move(task.ID, "ready"); err != nil {
+		t.Fatal(err)
+	}
+	if got := overLimit(t, b); !strings.Contains(got, "O/r 2 (") || !strings.Contains(got, "`furrow set "+task.ID+" -e <epic>`") {
+		t.Errorf("told %q, want O/r and the task %s alone", got, task.ID)
 	}
 }

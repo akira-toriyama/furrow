@@ -32,6 +32,9 @@ import (
 //     epic-successor-closed / epic-successor-standing (warn) — an open epic's
 //     declared successor (epic_successor.go)
 //
+// epic-empty is the one epic rule not here: it needs the archive's tasks too
+// (EmptyEpicProblems).
+//
 // terminal is the configured terminal-lane set: a done or parked task predating
 // the epic it would have belonged to is not a defect, so those are exempt from
 // epic-required. noSlot is the task lanes whose members take no repo slot for
@@ -165,6 +168,26 @@ func OverActiveLimit(byRepo []RepoEpics, limit int) []RepoEpics {
 	return out
 }
 
+// SplitOverLimit parts the repos over limit after a write by what the write did
+// there: a repo in grown has more active epics than before it, one in kept has
+// as many or fewer and was over already. before and after are
+// ActiveEpicsByRepo's answers. Only grown is the write's doing, so only grown
+// refuses a move or is told to the writer of a task.
+func SplitOverLimit(before, after []RepoEpics, limit int) (grown, kept []RepoEpics) {
+	had := make(map[string]int, len(before)) // folded repo -> its active epics
+	for _, u := range before {
+		had[strings.ToLower(u.Repo)] = len(u.Epics)
+	}
+	for _, u := range OverActiveLimit(after, limit) {
+		if len(u.Epics) > had[strings.ToLower(u.Repo)] {
+			grown = append(grown, u)
+		} else {
+			kept = append(kept, u)
+		}
+	}
+	return grown, kept
+}
+
 // OverLimitList renders repos over the limit for a message, one per repo:
 // `<repo> <count> (<id>, <id>, …)`.
 func OverLimitList(over []RepoEpics) string {
@@ -212,8 +235,9 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 	// A warn, because no write that reaches it is refused: app.EpicMove refuses
 	// the move that adds an epic past the limit, but a write to a TASK (a member
 	// of an active epic takes on a repo the others fill), a lowered limit and a
-	// merge all land. As an error it would stop the push of the whole board for
-	// one such task. A board that wants it red raises it in [lint.severity].
+	// merge all land; the first two say so in a note. As an error it would stop
+	// the push of the whole board for one such task. A board that wants it red
+	// raises it in [lint.severity].
 	//
 	// Several repos fold into one finding, as epic-no-active's do below and for
 	// the same reason.
@@ -276,6 +300,38 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 		out = append(out, Problem{SevWarn, "epic-no-active", "board", fmt.Sprintf(
 			"no active epic for %d repos with open work (%s) — pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`",
 			len(idle), strings.Join(idle, ", "), lanes.Active)})
+	}
+	return out
+}
+
+// EmptyEpicProblems is epic-empty (warn): an open epic no task is filed under.
+// Nothing else says so — with no task it uses no repo, so every repo-scoped read
+// leaves it out, and it can be neither all done nor stuck. stores is every task
+// list to look in, the archive's among them: an epic whose work is done and
+// archived is not empty.
+//
+// An epic in the standing lane is left out: it waits for tasks by design. So is
+// one whose lane is in doubt, which another finding reports first: a lane the
+// config does not name (epic-unknown-lane) may be the standing one renamed, and
+// an epic with a closed timestamp in an open lane (epic-open-closed) is one
+// somebody closed.
+func EmptyEpicProblems(epics []Epic, lanes EpicLanes, stores ...[]Task) []Problem {
+	filed := map[string]bool{}
+	for _, tasks := range stores {
+		for i := range tasks {
+			filed[tasks[i].Epic] = true
+		}
+	}
+	var out []Problem
+	for i := range epics {
+		e := &epics[i]
+		inDoubt := !slices.Contains(lanes.Order, e.Lane) || e.Closed != nil
+		if filed[e.ID] || inDoubt || !e.IsOpen(lanes) || e.IsStanding(lanes) {
+			continue
+		}
+		out = append(out, Problem{SevWarn, "epic-empty", e.ID, fmt.Sprintf(
+			"epic has no task, on the board or in the archive — file one under it (`furrow set <id> -e %s`), close it (`furrow epic done %s`) or delete it (`furrow epic rm %s`)",
+			e.ID, e.ID, e.ID)})
 	}
 	return out
 }

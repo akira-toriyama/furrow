@@ -237,8 +237,8 @@ func checkStandingEntry(target *core.Epic, lanes core.EpicLanes) error {
 // cross-repo epic really is worked on both sides. An epic that uses no repo —
 // no task yet, drafts alone, every member done, shelved or dropped — enters
 // freely: it takes no slot, and the task that gives it a repo later is a task
-// write, which nothing here judges (lint's epic-multi-active reports what it
-// can cause).
+// write, which is never refused (WriteFindings tells its writer, and lint's
+// epic-multi-active reports what it leaves).
 //
 // A repo refuses the command only when it ends over the limit AND gains an
 // epic. A repo that was over already and gains none does not: a task write and
@@ -250,24 +250,14 @@ func (a *App) checkActiveEntry(entering []*core.Epic, named map[string]string, b
 	if len(entering) == 0 {
 		return nil, nil
 	}
-	lanes, limit := a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo
-	had := map[string]int{} // folded repo -> its active epics before the command
-	for _, u := range core.ActiveEpicsByRepo(before, repos, lanes) {
-		had[strings.ToLower(u.Repo)] = len(u.Epics)
-	}
-	var grown []core.RepoEpics
-	for _, u := range core.OverActiveLimit(core.ActiveEpicsByRepo(after, repos, lanes), limit) {
-		switch {
-		case len(u.Epics) > had[strings.ToLower(u.Repo)]:
-			grown = append(grown, u)
-		case slices.ContainsFunc(entering, func(e *core.Epic) bool { return slices.Contains(u.Epics, e.ID) }):
-			still = append(still, u)
-		}
-	}
+	lanes := a.EpicLanes()
+	grown, kept := core.SplitOverLimit(core.ActiveEpicsByRepo(before, repos, lanes), core.ActiveEpicsByRepo(after, repos, lanes), a.Cfg.EpicMaxActivePerRepo)
 	if len(grown) > 0 {
 		return nil, a.activeLimitErr(entering, named, grown, idx)
 	}
-	return still, nil
+	return slices.DeleteFunc(kept, func(u core.RepoEpics) bool {
+		return !slices.ContainsFunc(entering, func(e *core.Epic) bool { return slices.Contains(u.Epics, e.ID) })
+	}), nil
 }
 
 // activeLimitErr is the refusal of checkActiveEntry: per repo the command would
