@@ -132,7 +132,7 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	var r raw
 	unknown, mistyped, err := decodeSalvaging(data, &r, path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("config.toml: %w", err)
+		return nil, nil, err
 	}
 	c, warn, err := fromRaw(r, mistyped)
 	if err != nil {
@@ -157,15 +157,24 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 // decode again. A document whose damage cannot be isolated that way — a type
 // error without a position, or one inside a multi-line value whose blanked
 // first line breaks the TOML syntax — falls back to the original hard error:
-// salvage must never guess. Malformed TOML stays fatal as before.
+// salvage must never guess. Malformed TOML stays fatal as before. Every error
+// is worded by atLine.
 func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, err error) {
 	work := append([]byte(nil), data...)
 	var typeWarn []string
 	// first is the error the ORIGINAL document raised: every bail-out below
 	// reports it, never the error a blanked copy raises — the operator never
 	// wrote that document, and its syntax error named a line they could not
-	// find.
+	// find. A syntax error of the original's own outranks it: a wrong-typed
+	// value above one is met first, but is not what stops the file.
 	var first error
+	fatal := func() error {
+		var doc map[string]any
+		if err := toml.Unmarshal(data, &doc); err != nil {
+			return atLine(path, err)
+		}
+		return atLine(path, first)
+	}
 	// One iteration per bad key; the bound only stops a pathological document.
 	for range 128 {
 		// From zero each time: a decode that fails keeps what it had already
@@ -181,13 +190,13 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		}
 		var de *toml.DecodeError
 		if !errors.As(err, &de) {
-			return nil, nil, first // malformed TOML, not a value of the wrong type
+			return nil, nil, fatal() // malformed TOML, not a value of the wrong type
 		}
 		row, _ := de.Position()
 		key := strings.Join(de.Key(), ".")
 		lines := bytes.Split(work, []byte("\n"))
 		if key == "" || row < 1 || row > len(lines) {
-			return nil, nil, first // cannot isolate the damage — fail honestly
+			return nil, nil, fatal() // cannot isolate the damage — fail honestly
 		}
 		blanked := append([]byte(nil), lines[row-1]...)
 		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
@@ -195,7 +204,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			// Blanking it would not drop the table: its keys would fall into
 			// whatever table stands above and be read as that table's (t-ge22).
 			// A document that says a table twice is malformed, and stays fatal.
-			return nil, nil, fmt.Errorf("%s:%d: %w — a table defined twice cannot be salvaged; merge the two %s sections", path, row, err, strings.TrimSpace(string(blanked)))
+			return nil, nil, fmt.Errorf("%w — a table defined twice cannot be salvaged; merge the two %s sections", atLine(path, err), strings.TrimSpace(string(blanked)))
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line
 		// array is the element's line, not the key's: blanking that one line
@@ -208,7 +217,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		}
 		next := bytes.Join(lines, []byte("\n"))
 		if bytes.Equal(next, work) {
-			return nil, nil, first // no progress (already-blank line) — fail, don't loop
+			return nil, nil, fatal() // no progress (already-blank line) — fail, don't loop
 		}
 		work = next
 		fallback := "using the default"
@@ -218,7 +227,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		mistyped = append(mistyped, key)
 		typeWarn = append(typeWarn, fmt.Sprintf("%s:%d: key %q has the wrong type (%s); %s", path, from+1, key, strings.TrimSpace(string(blanked)), fallback))
 	}
-	return nil, nil, fmt.Errorf("%s: too many wrong-typed values to salvage", path)
+	return nil, nil, atLine(path, errors.New("too many wrong-typed values to salvage"))
 }
 
 // valueSpan finds the line range [from, to] of the value whose decode failed
@@ -255,6 +264,18 @@ func valueSpan(lines [][]byte, row int, key []string) (from, to int) {
 		return row, row
 	}
 	return row, row
+}
+
+// atLine words an error that stops a document the way the warnings are worded,
+// "path:line: ...". Only a *toml.DecodeError knows its line, and its own text
+// leaves it out; any other error names the path alone.
+func atLine(path string, err error) error {
+	var de *toml.DecodeError
+	if !errors.As(err, &de) {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	row, _ := de.Position()
+	return fmt.Errorf("%s:%d: %w", path, row, err)
 }
 
 // decodeStrict decodes data into v with unknown keys DISALLOWED, then converts

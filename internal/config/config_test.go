@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -378,6 +379,31 @@ func TestMalformedIsError(t *testing.T) {
 	p := writeTOML(t, "this is = = not toml [[[")
 	if _, _, err := Load(p); err == nil {
 		t.Error("malformed TOML should error")
+	}
+}
+
+// go-toml keeps the line out of its own error text, and the config.toml that
+// `furrow init` writes runs to some two hundred lines (t-znx3).
+func TestMalformedErrorNamesItsLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"a syntax error": {"[lanes]\n\ndefault = = 3\n", 3},
+		// Alone, the wrong type on line 2 is a warning: line 4 stops the file.
+		"a syntax error below a wrong-typed value": {"[priority]\nstep = \"10\"\n\n[ids\nwidth = 7\n", 4},
+		"a table defined twice":                    {"[due]\n\n[lanes]\n\n[due]\n", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeTOML(t, c.doc)
+			_, _, err := Load(p)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error = %q, want it to start with %q", err, want)
+			}
+		})
 	}
 }
 

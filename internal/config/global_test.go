@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,6 +182,35 @@ func TestLoadGlobal_OldSingleBoardDegradesGracefully(t *testing.T) {
 func TestLoadGlobal_MalformedErrors(t *testing.T) {
 	if _, _, err := LoadGlobal(writeGlobal(t, "[[board]]\npath = broken = toml\n")); err == nil {
 		t.Fatal("expected error for malformed TOML, got nil")
+	}
+}
+
+// The user config words its error as config.toml does: path:line.
+func TestLoadGlobal_MalformedErrorNamesItsLine(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"a syntax error": {"[[board]]\npath = broken = toml\n", 2},
+		// Alone, the wrong type on line 2 drops one board: line 5 stops the file.
+		"a syntax error below a wrong-typed value": {"[[board]]\npath = 3\n\n[[board]]\npath = = 2\n", 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			_, _, err := LoadGlobal(p)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error = %q, want it to start with %q", err, want)
+			}
+		})
+	}
+
+	// The writer's strict read has no salvage: the first wrong type stops it.
+	_, err := UserBoardEntries([]byte("[[board]]\npath = 3\n"), "config.toml")
+	if err == nil || !strings.HasPrefix(err.Error(), "config.toml:2: toml: ") {
+		t.Errorf("UserBoardEntries error = %v, want it to start with config.toml:2:", err)
 	}
 }
 

@@ -76,7 +76,7 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	// The writer refuses a document the strict reader cannot fully parse: an
 	// edit on top of a syntax error would be guesswork.
 	if _, _, err := config.LoadBytes(data, path); err != nil && len(data) > 0 {
-		return nil, core.Validationf("config", "%s does not parse — fix it before writing through it: %v", path, err)
+		return nil, core.Validationf("config", "config.toml does not parse — fix it before writing through it: %v", err)
 	}
 	res, err := config.SetInSection(string(data), k.Section, name, config.RenderTOMLValue(typed))
 	if err != nil {
@@ -166,7 +166,7 @@ func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
 	}
 	entries, err := config.UserBoardEntries(data, path)
 	if err != nil {
-		return nil, core.Validationf("config", "%s does not parse strictly — fix it before writing through it: %v", path, err)
+		return nil, core.Validationf("config", "the user config does not parse strictly — fix it before writing through it: %v", err)
 	}
 	k, name, ok := config.ResolveKey(config.UserEntryKeys(), dotted)
 	if !ok {

@@ -216,7 +216,7 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	var ps []core.Problem
 	if err != nil {
 		return append(ps, core.Problem{Severity: core.SevError, Code: "global-config-unreadable", ID: "config",
-			Msg: fmt.Sprintf("cannot parse %s: %v — no central board resolves anywhere until it parses", cfgPath, err)})
+			Msg: fmt.Sprintf("cannot read the user config: %v — no central board resolves anywhere until it parses", err)})
 	}
 	entries := global.Boards
 	for _, w := range warn {

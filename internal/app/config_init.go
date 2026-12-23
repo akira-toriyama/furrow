@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -30,7 +29,7 @@ func GlobalConfigWarnings() []string {
 	}
 	_, warn, err := config.LoadGlobal(path)
 	if err != nil {
-		return []string{fmt.Sprintf("%s: %v", path, err)}
+		return []string{err.Error()}
 	}
 	return warn
 }
