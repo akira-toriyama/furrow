@@ -10,8 +10,25 @@
 # half of commit-lint and repo-policy have no local pass, and a linter that is
 # not installed is skipped with a note, not failed — read the "skipped" lines.
 # Use GOTOOLCHAIN=local on a Go 1.26+ host.
+#
+# Usage: sh scripts/check.sh [--skip-tests]
+#   --skip-tests  run everything but the go test step, for a tree whose tests
+#                 already ran on their own (scripts/test-parallel.sh). The step's
+#                 line and the last line both say that no test ran. No other step
+#                 can be left out.
 set -eu
 cd "$(dirname "$0")/.."
+
+skip_tests=""
+for arg in "$@"; do
+  case "$arg" in
+    --skip-tests) skip_tests=1 ;;
+    *)
+      echo "✖ unknown argument '$arg', nothing was run — usage: sh scripts/check.sh [--skip-tests]" >&2
+      exit 2
+      ;;
+  esac
+done
 export GOTOOLCHAIN=local
 
 echo "→ marshaller single-path guard"
@@ -63,8 +80,12 @@ go build ./...
 echo "→ go vet"
 go vet ./...
 
-echo "→ go test -race (all packages, side by side)"
-sh scripts/test-parallel.sh
+if [ -n "$skip_tests" ]; then
+  echo "→ go test -race (skipped by --skip-tests — NO TEST RAN; sh scripts/test-parallel.sh runs them)"
+else
+  echo "→ go test -race (all packages, side by side)"
+  sh scripts/test-parallel.sh
+fi
 
 # golangci-lint runs at exactly the version build.yml pins, installed into a
 # directory of its own. Not the PATH binary: that one tracks the fleet go-ci.yml
@@ -196,4 +217,9 @@ else
   glyph lint --range origin/main..HEAD
 fi
 
-echo "✓ all checks passed (CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy)"
+ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
+if [ -n "$skip_tests" ]; then
+  echo "✓ every check but the tests passed — NO TEST RAN (--skip-tests); sh scripts/test-parallel.sh runs them ($ci_only)"
+else
+  echo "✓ all checks passed ($ci_only)"
+fi
