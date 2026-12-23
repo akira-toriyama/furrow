@@ -157,7 +157,7 @@ type App struct {
 
 	// preWrite is the task index as it stood on disk before this process's
 	// first index write, postWrite the index it last wrote (see saveIndex);
-	// both nil until a write. NewLintErrors compares the two.
+	// both nil until a write. WriteFindings compares the two.
 	preWrite, postWrite *core.Index
 	// preEpics / postEpics are the epic twins (see saveEpic): the epics as they
 	// stood before this process's first epic write, and as it last left them.
@@ -257,7 +257,7 @@ func NewWithStore(st Store, cfg *config.Config, clk core.Clock) *App {
 // the same lane->priority->id order regardless of any hand-edit, and settles
 // its claims, so a task's Claim is the one that holds now. The FIRST
 // load in this App's life is also kept as a copy (preWrite): it is the board
-// as it stood before any write this process makes, which NewLintErrors
+// as it stood before any write this process makes, which WriteFindings
 // compares against — taken here, every write reads the board once, where
 // saveIndex used to read it a second time for the same snapshot.
 func (a *App) load() (*core.Index, error) {

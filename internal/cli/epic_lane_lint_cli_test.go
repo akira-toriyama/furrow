@@ -87,6 +87,9 @@ func TestLintNamesTheEpicsOfALaneTheConfigDropped(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
 			one, two := addEpic(t, "one"), addEpic(t, "two")
+			for _, id := range []string{one, two} {
+				addTask(t, "its work", "-e", id, "--draft") // an empty epic is a finding of its own
+			}
 			mustRun(t, "epic", "move", one, two, b.noRole)
 			if ps, _ := lintProblems(t); len(ps) != 0 {
 				t.Fatalf("lint before = %+v, want none", ps)
@@ -157,14 +160,15 @@ func TestReadsNameTheMistakeInTheEpicLaneTable(t *testing.T) {
 			epic := addEpic(t, "an epic")
 			addTask(t, "a task", "--lane", "ready", "-e", epic, "-r", "me/r1")
 			stampClosed(t, epic, "2026-12-01T00:00:00Z")
+			addEpic(t, "an epic with no task")
 
 			// The board reads fine: the usual advice, and lint's epic-no-active.
 			_, stderr, _ := runSplit(t, "next", "-r", "me/r1")
 			if !strings.Contains(stderr, "`furrow epic move <id> "+b.active+"`") || strings.Contains(stderr, key) {
 				t.Errorf("next on a good table:\n%s", stderr)
 			}
-			if ps, _ := lintProblems(t); len(withCode(ps, "epic-no-active")) != 1 || len(withCode(ps, "epic-open-closed")) != 1 {
-				t.Fatalf("lint on a good table = %+v, want epic-no-active and epic-open-closed", ps)
+			if ps, _ := lintProblems(t); len(withCode(ps, "epic-no-active")) != 1 || len(withCode(ps, "epic-open-closed")) != 1 || len(withCode(ps, "epic-empty")) != 1 {
+				t.Fatalf("lint on a good table = %+v, want epic-no-active, epic-open-closed and epic-empty", ps)
 			}
 
 			writeBoardConfig(t, b.with(t, `active = "`+b.active+`"`, `active = "nope"`))

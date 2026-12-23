@@ -50,8 +50,8 @@ terminal = ["done", "icebox", "waiting"]
 
 [epic]
 # How many epics of the active lane may use one repo at a time. A move into that
-# lane is refused when it would exceed this. A write to a task never is, and
-# ` + "`furrow lint`" + ` warns epic-multi-active. 0 = no limit.
+# lane is refused when it would exceed this. A write to a task never is: it says
+# so on stderr, and ` + "`furrow lint`" + ` warns epic-multi-active. 0 = no limit.
 max_active_per_repo = 2
 # The task lanes (from [lanes].order) whose tasks do not make an epic USE
 # their repos. An epic's repos are written nowhere: it uses the repos of its

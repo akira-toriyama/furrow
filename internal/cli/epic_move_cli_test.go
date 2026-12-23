@@ -429,6 +429,9 @@ func TestRenamingAnEpicLaneKeepsItsEpicsAsTheyWere(t *testing.T) {
 			}
 			ps, _ := lintProblems(t)
 			for _, p := range ps {
+				if p.Code == "epic-empty" && c.old != "active" {
+					continue // no task was filed under them, before the rename either
+				}
 				if p.Code != "epic-multi-active" || c.old != "active" {
 					t.Errorf("lint after the rename: %+v", p)
 				}

@@ -213,7 +213,7 @@ func classifyFailure(err error) *core.Error {
 		// A command can fail after one of its writes landed (an `apply` whose
 		// second directive names an unknown id); that write's error still
 		// deserves the note the success path would print.
-		noteNewLintErrors(a)
+		noteWriteFindings(a)
 		// A body it wrote is owed more: what a successful command's gets.
 		// Left out, that body was neither committed nor journaled — on an
 		// autocommit board it stayed modified with no warning, since a flush
@@ -488,7 +488,7 @@ func newRootCmd() *cobra.Command {
 			// envelope to annotate (add): a no-op when an envelope path
 			// already drained them.
 			printNotes(a)
-			noteNewLintErrors(a)
+			noteWriteFindings(a)
 			settleWrites(cmd, a, args)
 			return nil
 		},

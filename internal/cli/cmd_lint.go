@@ -26,7 +26,9 @@ func newLintCmd() *cobra.Command {
 			"(error), a dated task waiting on a dependency promised later than its own\n" +
 			"due (due-inversion, warn), the epic linkage — an open task filed under a\n" +
 			"missing epic (epic-missing, error) or under a closed one (epic-closed,\n" +
-			"warn: the epic closed with work left under it), and\n" +
+			"warn: the epic closed with work left under it), an open epic with no task\n" +
+			"on the board or in the archive (epic-empty, warn; the standing lane is\n" +
+			"exempt), and\n" +
 			"cycles in the epic dep graph (epic-dep-cycle, error), an epic in a lane\n" +
 			"[epic.lanes] does not name (epic-unknown-lane, warn: it reads as open, in\n" +
 			"no role) or in an open lane with a closed timestamp (epic-open-closed,\n" +
@@ -76,7 +78,10 @@ func newLintCmd() *cobra.Command {
 			"named in the same command, on stderr\n" +
 			"(`note: this write raised lint error <code> on <id>: <message>`), under the\n" +
 			"board's policy. It never refuses (the write landed), and a write to a task\n" +
-			"already in that error stays quiet.",
+			"already in that error stays quiet. A write to a task that brings one more\n" +
+			"active epic to a repo, past [epic].max_active_per_repo, gets a note as well\n" +
+			"(`note: this write goes over the limit of <n> …`), also on a board that\n" +
+			"ignores epic-multi-active.",
 		Example: "  furrow lint\n" +
 			"  furrow lint --severity error         # errors only (the CI gate)\n" +
 			"  furrow lint --exclude-code reconcile-gap,epic-no-active\n" +
