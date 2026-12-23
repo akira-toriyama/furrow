@@ -159,15 +159,20 @@ func newSyncCmd() *cobra.Command {
 			"     repo are never swept in)\n" +
 			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
 			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
-			"  3. git push (tried again when a co-writer got it refused, as below)\n" +
+			"  3. git push, when the branch has a commit the remote lacks, whoever made it\n" +
+			"     (tried again when a co-writer got it refused, as below)\n" +
+			"\n" +
+			"With nothing to send, step 3 is left out: no push, no pre-push hook, and no\n" +
+			"need of a key that may push. One case pushes all the same: git push goes\n" +
+			"somewhere else than the branch pulls from (a pushRemote, a push URL of its\n" +
+			"own), as that place can be behind.\n" +
 			"\n" +
 			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
-			"committed and git push is never run, so it is the sync of a clone that only\n" +
-			"reads the board — a plain sync pushes even with nothing to send, which a\n" +
-			"read-only key refuses, and runs the pre-push hook. Dirty files are autostashed\n" +
-			"around the rebase and local commits replayed onto upstream, as in a plain\n" +
-			"sync; what the checkout then holds that the remote lacks is counted in\n" +
-			"`unpublished` and keeps `complete` false — a plain `furrow sync` publishes it.\n" +
+			"committed and git push is never run, so it reads the board from a checkout\n" +
+			"whose own writes are not to go out yet. Dirty files are autostashed around the\n" +
+			"rebase and local commits replayed onto upstream, as in a plain sync; what the\n" +
+			"checkout then holds that the remote lacks is counted in `unpublished` and\n" +
+			"keeps `complete` false — a plain `furrow sync` publishes it.\n" +
 			"--message, --include-body and --all-bodies shape the commit, so each is exit 2\n" +
 			"beside --pull-only.\n" +
 			"\n" +
@@ -199,15 +204,16 @@ func newSyncCmd() *cobra.Command {
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
 			"foreign_files, switches, incoming, merged_shards, claims_lost, unpublished} on\n" +
-			"stdout, on failure too; `complete` is true only for a sync that succeeded with\n" +
-			"no body or stash left pending and nothing unpublished, so neither a\n" +
-			"pushed-but-incomplete sync nor a failed one reads as fully published. Without\n" +
-			"--json, stdout is one summary line in its place, `sync: committed=… pulled=…\n" +
-			"pushed=… conflict=…`. It has no `complete`: `pending_bodies=N`,\n" +
-			"`pending_stash=N`, `unpublished_commits=N` and `unpublished_files=N` end the\n" +
-			"line when the sync left any, so after exit 0 a line with none of them is the\n" +
-			"complete one (`foreign_files=N` is appended the same way and does not make a\n" +
-			"sync incomplete).\n" +
+			"stdout, on failure too. `pushed` is true when the remote has every commit sync\n" +
+			"found on the branch, also when it had them all before and no push was run.\n" +
+			"`complete` is true only for a sync that succeeded with no body or stash left\n" +
+			"pending and nothing unpublished, so neither a pushed-but-incomplete sync nor a\n" +
+			"failed one reads as fully published. Without --json, stdout is one summary\n" +
+			"line in its place, `sync: committed=… pulled=… pushed=… conflict=…`. It has no\n" +
+			"`complete`: `pending_bodies=N`, `pending_stash=N`, `unpublished_commits=N` and\n" +
+			"`unpublished_files=N` end the line when the sync left any, so after exit 0 a\n" +
+			"line with none of them is the complete one (`foreign_files=N` is appended the\n" +
+			"same way and does not make a sync incomplete).\n" +
 			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
 			"0): the branch's commits upstream lacks after the rebase, and the changed\n" +
 			"board files a plain sync would commit or list in pending_bodies.\n" +
@@ -369,7 +375,7 @@ func newSyncCmd() *cobra.Command {
 			"  furrow sync --include-body t-k3m9p   # also commit that task's edited body\n" +
 			"  furrow sync --include-body e-x7q2p   # an epic's edited body, the same way\n" +
 			"  furrow sync --all-bodies      # commit every dirty body (solo checkout)\n" +
-			"  furrow sync --pull-only       # fetch + rebase only (a clone that only reads)",
+			"  furrow sync --pull-only       # fetch + rebase only: publish nothing yet",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -470,7 +476,7 @@ func newSyncCmd() *cobra.Command {
 	// Not --body: on add / edit / epic add that flag IS the markdown (t-dv7h).
 	c.Flags().StringSliceVar(&bodies, "include-body", nil, "also commit the hand-edited bodies/<id>.md of these task or epic ids (repeatable; comma-separated)")
 	c.Flags().BoolVar(&allBodies, "all-bodies", false, "commit every dirty body (the pre-scoping sweep; only on a checkout that is yours alone)")
-	c.Flags().BoolVar(&pullOnly, "pull-only", false, "fetch and rebase only: commit nothing and never push (the sync of a clone that only reads the board)")
+	c.Flags().BoolVar(&pullOnly, "pull-only", false, "fetch and rebase only: commit nothing and never push, whatever this checkout holds")
 	// Each of the three shapes the commit a pull-only sync does not make.
 	for _, f := range []string{"message", "include-body", "all-bodies"} {
 		c.MarkFlagsMutuallyExclusive("pull-only", f)
