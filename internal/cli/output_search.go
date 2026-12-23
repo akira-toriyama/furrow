@@ -15,7 +15,7 @@ import (
 // searchHitView is one `search` result: the task plus which field carried the
 // match and a one-line snippet with the term in context (JSON/NDJSON only).
 type searchHitView struct {
-	core.Task
+	taskRow
 	MatchedField string `json:"matched_field"`
 	Snippet      string `json:"snippet"`
 }
@@ -56,7 +56,7 @@ func emitSearch(hits []app.SearchHit, all bool) error {
 	views := make([]searchHitView, 0, len(hits))
 	rows := make([]searchRow, 0, len(hits))
 	for _, h := range hits {
-		views = append(views, searchHitView{Task: h.Task, MatchedField: h.MatchedField, Snippet: h.Snippet})
+		views = append(views, searchHitView{taskRow: newTaskRow(h.Task), MatchedField: h.MatchedField, Snippet: h.Snippet})
 		rows = append(rows, searchRow{id: h.Task.ID, title: h.Task.Title, field: h.MatchedField, snippet: h.Snippet, matches: h.Matches})
 	}
 	if all {

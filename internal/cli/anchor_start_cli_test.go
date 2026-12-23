@@ -106,7 +106,13 @@ func TestFollowsTakesAStartAlone(t *testing.T) {
 		t.Errorf("set --follows --clear-due with a start left: follows %q", got)
 	}
 	out := mustRun(t, "--json", "set", both, "--clear-start")
-	if !strings.Contains(out, `"follows"`) || taskFollows(t, both) != "" {
+	var cleared []struct {
+		Changed []string `json:"changed"`
+	}
+	if err := json.Unmarshal([]byte(out), &cleared); err != nil || len(cleared) != 1 {
+		t.Fatalf("set --json: %v\n%s", err, out)
+	}
+	if !slices.Contains(cleared[0].Changed, "follows") || taskFollows(t, both) != "" {
 		t.Errorf("clearing the last date must drop the pointer and say so in changed:\n%s", out)
 	}
 	due := addTask(t, "due", "-e", epic, "--due", "2026-11-14")

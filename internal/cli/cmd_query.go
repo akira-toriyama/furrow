@@ -91,8 +91,9 @@ func newLsCmd() *cobra.Command {
 			"unfinished members and hands out none — `furrow revisit --help` has the\n" +
 			"rule). In --json a group is the epic's `epic ls` row with its `tasks` beside\n" +
 			"it — each an `ls` row, with `actionable` + `blocked_by` — and the unfiled\n" +
-			"group is {id: null, tasks}; --ndjson streams one whole group per line. A task\n" +
-			"whose epic does not exist (lint's epic-missing) is in the unfiled group.\n" +
+			"group has the same keys with nothing in them but `tasks` (`id` is null);\n" +
+			"--ndjson streams one whole group per line. A task whose epic does not exist\n" +
+			"(lint's epic-missing) is in the unfiled group.\n" +
 			"\n" +
 			"The query (-q) is one string of terms, and every command that takes it reads\n" +
 			"it the same way: ls, next, revisit, stats and search filter by it, and done,\n" +

@@ -1,14 +1,15 @@
 // `ls --tree`: groups by epic over what MATCHED, and the drawing of one
-// group. groupView embeds core.Task rows through listItemView, so the same
-// no-MarshalJSON rule as every embedded view applies.
+// group.
 
 package cli
 
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // groupView is one epic's group in `ls --tree --json`: the epic's `epic ls`
@@ -19,18 +20,34 @@ type groupView struct {
 	Tasks []listItemView `json:"tasks"`
 }
 
-// unfiledGroupView is the trailing group of tasks in no epic: `"id": null`
-// rather than a fabricated empty epic — a reader must be able to tell "no
-// epic" from "an epic with blank fields" — and none of an epic's other keys.
+// unfiledGroupView is the trailing group of tasks in no epic: every key of an
+// epic's group, holding nothing. `"id": null` is what tells "no epic" from "an
+// epic with blank fields". The keys an epic always has a value for are declared
+// again here, as taskRow does it, so that they can be null.
 type unfiledGroupView struct {
-	ID    *string        `json:"id"`
-	Tasks []listItemView `json:"tasks"`
+	groupView
+	ID       *string       `json:"id"`
+	Title    *string       `json:"title"`
+	Goal     *string       `json:"goal"`
+	Created  *time.Time    `json:"created"`
+	Updated  *time.Time    `json:"updated"`
+	Lane     *string       `json:"lane"`
+	Progress *app.Progress `json:"progress"`
+	Stuck    *bool         `json:"stuck"`
+}
+
+func newUnfiledGroupView(tasks []listItemView) unfiledGroupView {
+	none := core.Epic{Labels: []string{}, Deps: []string{}}
+	return unfiledGroupView{groupView: groupView{
+		epicView: newEpicView(&none, core.EpicRepos{}, app.Progress{}, false, nil, nil),
+		Tasks:    tasks,
+	}}
 }
 
 func toTreeViews(nodes []app.TreeNode) []listItemView {
 	out := make([]listItemView, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, listItemView{Task: n.Task, Actionable: n.Actionable, BlockedBy: n.BlockedBy})
+		out = append(out, listItemView{taskRow: newTaskRow(n.Task), Actionable: n.Actionable, BlockedBy: n.BlockedBy})
 	}
 	return out
 }
@@ -39,7 +56,7 @@ func toGroupViews(groups []app.TreeGroup) []any {
 	out := make([]any, 0, len(groups))
 	for _, g := range groups {
 		if g.Epic == nil {
-			out = append(out, unfiledGroupView{Tasks: toTreeViews(g.Tasks)})
+			out = append(out, newUnfiledGroupView(toTreeViews(g.Tasks)))
 			continue
 		}
 		out = append(out, groupView{

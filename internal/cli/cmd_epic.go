@@ -158,7 +158,7 @@ func newEpicAddCmd() *cobra.Command {
 				stderrNote(fmt.Sprintf("no list narrowed to a repo shows %s until it has a task: file its first with `furrow add \"<title>\" -e %s`; `furrow epic ls --all-repos` lists it now", e.ID, e.ID))
 			}
 			if jsonMode() {
-				emitObject(e)
+				emitObject(newEpicRow(*e))
 				return nil
 			}
 			fmt.Fprintf(out, "%s  %s\n", e.ID, e.Title)
@@ -360,14 +360,14 @@ func newEpicShowCmd() *cobra.Command {
 			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
 			"An epic is WAITING when nothing left in it can start before a date still\n" +
 			"ahead: it prints `⏳ waiting until <date> (<task>)` for the earliest such date\n" +
-			"(`waiting: {until, task}` in --json), and it is not stuck while it waits\n" +
-			"(`furrow revisit --help` has the stuck rule). Every unfinished member has to\n" +
-			"be parked, or held by its own start date, or waiting through its deps on a\n" +
-			"task that is one of the two, in this epic or another. The dates are those\n" +
-			"tasks' starts and the parked ones' dues, in lanes that read them\n" +
-			"([start].ignore_lanes, [due].ignore_lanes). So to hold an epic until a day,\n" +
-			"give its first task the start and make the others wait on it (`furrow set\n" +
-			"<id> --add-dep <first>`).",
+			"(`waiting: {until, task}` in --json, null when it is not), and it is not\n" +
+			"stuck while it waits (`furrow revisit --help` has the stuck rule). Every\n" +
+			"unfinished member has to be parked, or held by its own start date, or\n" +
+			"waiting through its deps on a task that is one of the two, in this epic or\n" +
+			"another. The dates are those tasks' starts and the parked ones' dues, in\n" +
+			"lanes that read them ([start].ignore_lanes, [due].ignore_lanes). So to hold\n" +
+			"an epic until a day, give its first task the start and make the others wait\n" +
+			"on it (`furrow set <id> --add-dep <first>`).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

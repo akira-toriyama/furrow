@@ -471,12 +471,12 @@ or in the README, whose table is generated from this tree:
 
 ### Output, errors, and exit codes
 
-- `--json` emits JSON to **stdout only**; logs and errors go to stderr. `--json`
+- `--json` writes to **stdout only**, logs and errors to stderr. `--json`
   and `--ndjson` are honored **wherever furrow emits JSON**: `jsonMode()`
   (`internal/cli/output.go`) is the single predicate, `emitObject`/`emitList`
   the single emitters (indented, or compact one-per-line). Which command emits
-  an array and which one object is read off its signature — the rule is
-  `furrow --help`'s. CLI JSON uses the shards' encoding.
+  an array and which one object is read off its signature (`furrow --help`).
+  CLI JSON uses the shards' encoding, null for each key they omit.
 - **Read filters resolve through one path.** Every filtering read (`ls`, `next`,
   `revisit`, `stats`, `search`) takes the same `-l`/`-r`/`-q`/`-e` (`--lane` all but
   `next`/`revisit`, `-n` all but `stats`), and the

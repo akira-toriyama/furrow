@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
-	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // epicRevisitCounts is the revisit summary's four epic-level keys, labeled as
@@ -100,19 +99,19 @@ type briefDueView struct {
 // briefDelegatedView is one delegated row: the ls row (the task with
 // actionable / blocked_by) plus epic_title, the title of the epic it is filed
 // under — another repo's epic, which no other section of this read names.
-// Omitted for an unfiled task.
+// Null for an unfiled task.
 type briefDelegatedView struct {
 	listItemView
-	EpicTitle string `json:"epic_title,omitempty"`
+	EpicTitle *string `json:"epic_title"`
 }
 
 // briefDueRowView is one row of due_now or start_passed: the ls row plus outside_next — why `next`
 // cannot hand this task out under the read's scope (`assignee-repo …`,
 // `repo …`, `draft`, `epic …`, `unfiled`; see app.BriefData.OutsideNext) — the fact the human
-// band's `outside next:` tag carried alone. Omitted when next can reach it.
+// band's `outside next:` tag carried alone. Null when next can reach it.
 type briefDueRowView struct {
 	listItemView
-	OutsideNext string `json:"outside_next,omitempty"`
+	OutsideNext *string `json:"outside_next"`
 }
 
 // toBriefDueView converts the app summary, or returns nil when nothing is due —
@@ -127,7 +126,7 @@ func toBriefDueView(d app.DueSummary, outside map[string]string) *briefDueView {
 func briefDueRows(items []app.ListItem, outside map[string]string) []briefDueRowView {
 	rows := make([]briefDueRowView, 0, len(items))
 	for _, it := range items {
-		rows = append(rows, briefDueRowView{listItemView: toListItemView(it), OutsideNext: outside[it.Task.ID]})
+		rows = append(rows, briefDueRowView{listItemView: toListItemView(it), OutsideNext: orNull(outside[it.Task.ID])})
 	}
 	return rows
 }
@@ -143,10 +142,9 @@ type hiddenLaneView struct {
 }
 
 // briefBlockedView is a brief blocked entry: the task plus what is in the way.
-// core.Task is embedded — the usual warning applies (it must never grow a
-// MarshalJSON, or blocked_by would silently vanish).
+// The row is embedded — listItemView's warning applies.
 type briefBlockedView struct {
-	core.Task
+	taskRow
 	BlockedBy []string `json:"blocked_by"`
 }
 
@@ -250,20 +248,20 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 		v.Revisit.Stale = []string{}
 	}
 	for _, it := range b.Next {
-		v.Next = append(v.Next, taskView{Task: it.Task, Body: it.Body})
+		v.Next = append(v.Next, taskView{taskRow: newTaskRow(it.Task), Body: it.Body})
 	}
 	for _, h := range b.NextHidden {
 		v.NextHidden = append(v.NextHidden, hiddenLaneView{Lane: h.Lane, Count: len(h.IDs), IDs: h.IDs})
 	}
 	for _, it := range b.Delegated {
-		v.Delegated = append(v.Delegated, briefDelegatedView{listItemView: toListItemView(it.ListItem), EpicTitle: it.EpicTitle})
+		v.Delegated = append(v.Delegated, briefDelegatedView{listItemView: toListItemView(it.ListItem), EpicTitle: orNull(it.EpicTitle)})
 	}
 	for _, it := range b.Blocked {
 		blockedBy := it.BlockedBy
 		if blockedBy == nil {
 			blockedBy = []string{}
 		}
-		v.Blocked = append(v.Blocked, briefBlockedView{Task: it.Task, BlockedBy: blockedBy})
+		v.Blocked = append(v.Blocked, briefBlockedView{taskRow: newTaskRow(it.Task), BlockedBy: blockedBy})
 	}
 	return v
 }

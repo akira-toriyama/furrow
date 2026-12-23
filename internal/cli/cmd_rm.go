@@ -62,7 +62,7 @@ func newRmCmd() *cobra.Command {
 			}
 			printNotes(a)
 			if jsonMode() {
-				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "tasks": rep.Tasks, "references": rep.References, "assets": rep.Assets})
+				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "tasks": taskRows(rep.Tasks), "references": rep.References, "assets": rep.Assets})
 				return nil
 			}
 			fmt.Fprintf(out, "%s %d task(s)\n", rmVerb(rep.DryRun), len(rep.Tasks))
@@ -110,7 +110,7 @@ func newEpicRmCmd() *cobra.Command {
 			}
 			printNotes(a)
 			if jsonMode() {
-				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epics": []*core.Epic{rep.Epic}, "references": rep.References, "assets": rep.Assets})
+				emitObject(map[string]any{"dry_run": rep.DryRun, "force": rep.Force, "epics": []epicRow{newEpicRow(*rep.Epic)}, "references": rep.References, "assets": rep.Assets})
 				return nil
 			}
 			fmt.Fprintf(out, "%s epic\n  %s  %s\n", rmVerb(rep.DryRun), rep.Epic.ID, rep.Epic.Title)

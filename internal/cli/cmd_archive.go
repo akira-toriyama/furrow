@@ -141,7 +141,7 @@ func newArchiveCmd() *cobra.Command {
 func emitArchive(rep *app.ArchiveReport, dry, byID bool, days int, repos []string) {
 	moved := rep.Tasks
 	if jsonMode() {
-		payload := map[string]any{"dry_run": dry, "tasks": moved, "assets": rep.Assets, "held_tasks": rep.Held}
+		payload := map[string]any{"dry_run": dry, "tasks": taskRows(moved), "assets": rep.Assets, "held_tasks": rep.Held}
 		if !byID {
 			if repos == nil {
 				repos = []string{}
