@@ -77,10 +77,11 @@ type AddOpts struct {
 	// this task's own Due, or to its Start when it has no Due — one of the two
 	// is therefore required alongside it (seriesDate).
 	Repeat string
-	// Follows is the raw `--follows` reference: the epic whose day this task's due
-	// follows, resolved by resolveAnchorRef (the epic exists and carries a day,
-	// the day judged after the spec's missing due and repeat rule). It needs a
-	// Due and refuses Repeat, exactly as `set --follows` does.
+	// Follows is the raw `--follows` reference: the epic whose day this task's
+	// start and due follow, resolved by resolveAnchorRef (the epic exists and
+	// carries a day, the day judged after the spec's missing date and repeat
+	// rule). It needs a Start or a Due and refuses Repeat, exactly as `set
+	// --follows` does.
 	Follows string
 	// Checklist seeds checklist items at creation: `--check` texts arrive
 	// unticked (UncheckedItems), and only a batch line may seed a ticked one

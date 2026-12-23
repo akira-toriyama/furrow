@@ -114,9 +114,9 @@ func newEpicAddCmd() *cobra.Command {
 			"interprets or indexes it. Read it back with `epic show --json | jq`.\n\n" +
 			"--anchor YYYY-MM-DD is the epic's own calendar day — the event, the\n" +
 			"release, the deadline its members' dates count back from. Tasks whose\n" +
-			"due follows it are marked with `set --follows <this epic>`; when the day\n" +
-			"moves (`epic set --anchor <new day>`) every follower's due moves with\n" +
-			"it. See `furrow epic set --help`.\n\n" +
+			"dates follow it are marked with `set --follows <this epic>`; when the day\n" +
+			"moves (`epic set --anchor <new day>`) every follower's start and due move\n" +
+			"with it. See `furrow epic set --help`.\n\n" +
 			"`epic add` only CREATES an epic. A task joins one with `furrow set <task>\n" +
 			"-e <epic>` (or `add -e` at creation); an `epic add <epic> <task>` is exit 2\n" +
 			"naming that call in candidates when both resolve on the board.",
@@ -169,7 +169,7 @@ func newEpicAddCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&meta, "meta", nil, "free-form key=value furrow never interprets (repeatable)")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
-	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dues are derived from")
+	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dates are derived from")
 	cmd.Flags().StringVar(&lane, "lane", "", "the lane it starts in, neither the active lane nor a closed one (default: the lane new epics enter)")
 	hintDashText(cmd, 0, "a title starting with '-' needs a `--` separator: furrow epic add -- \"<title>\"")
 	dashText := cmd.FlagErrorFunc()
@@ -542,27 +542,30 @@ func newEpicSetCmd() *cobra.Command {
 			"active epic still waiting on an open dep).\n\n" +
 			"--anchor YYYY-MM-DD sets or MOVES the epic's calendar day — the one date\n" +
 			"its derived dates count back from (an event, a release, a deadline).\n" +
-			"Tasks whose due follows it carry `follows: <this epic>` (`furrow set\n" +
+			"Tasks whose dates follow it carry `follows: <this epic>` (`furrow set\n" +
 			"--follows <epic>`; `-q follows:<epic>` lists them, `-q has:due no:follows`\n" +
-			"the dates the other side or the calendar fixed). A FIRST set moves\n" +
-			"nothing: the dues the followers already carry are their distances from\n" +
-			"the day being declared. A later set that changes the day is the\n" +
-			"reschedule: every open follower's due shifts by the calendar-day delta\n" +
-			"(--due-shift's rule, so a 13:20 stays 13:20 across a DST boundary), a\n" +
-			"done follower keeps its due (history) and is listed as kept, and the\n" +
-			"write is all-or-nothing — a follower with no due or with a repeat rule\n" +
-			"refuses the whole move, every such id in details.undated /\n" +
-			"details.repeating (lint names them first: anchor-undated,\n" +
-			"anchor-on-repeat). A move PREVIEWS until --yes, one row per follower\n" +
-			"with its due before and after ({dry_run: true, anchor_move: {epic, from,\n" +
-			"to, days, moves, kept}} in JSON); with --yes, or when no due moves, the\n" +
+			"and `-q has:start no:follows` the dates the other side or the calendar\n" +
+			"fixed). A FIRST set moves nothing: the dates the followers already carry\n" +
+			"are their distances from the day being declared. A later set that changes\n" +
+			"the day is the reschedule: every open follower's start and due, whichever\n" +
+			"it carries, shift by the calendar-day delta (--due-shift's rule, so a\n" +
+			"13:20 stays 13:20 across a DST boundary; a start that boundary would leave\n" +
+			"after its due takes the due's instant), a done follower keeps its dates\n" +
+			"(history) and is listed as kept, and the write is all-or-nothing — a\n" +
+			"follower with neither date or with a repeat rule refuses the whole move,\n" +
+			"every such id in details.undated / details.repeating (lint names them\n" +
+			"first: anchor-undated, anchor-on-repeat). A move PREVIEWS until --yes, one\n" +
+			"row per follower with its dates before and after ({dry_run: true,\n" +
+			"anchor_move: {epic, from, to, days, moves, kept}} in JSON, each of `moves`\n" +
+			"{id, title, lane, start_move, due_move}, the last two {from, to} or null\n" +
+			"where the task has no such date); with --yes, or when nothing moves, the\n" +
 			"write lands and the envelope carries the same object under `anchor_move`.\n" +
 			"The same day again is a no-op. --clear-anchor drops the day; followers keep\n" +
 			"their pointer, are named in the envelope's anchor_move.followers and warned by lint\n" +
 			"(anchor-unset) until they are re-pointed or cleared (`furrow set -q\n" +
 			"'follows:<epic>' --all-repos --clear-follows --yes`). The derivation itself is\n" +
-			"never stored: a due stays one absolute instant, and `show` prints a\n" +
-			"follower's D-N against the epic's day.\n\n" +
+			"never stored: a start or a due stays one absolute instant, and `show`\n" +
+			"prints a follower's D-N against the epic's day.\n\n" +
 			"--successor <epic> declares the epic to open AFTER this one closes — the\n" +
 			"plan written ahead, where --add-dep is the wait: a dep sits on the epic\n" +
 			"that waits (B opens after A closes is B's edge, and B may hold many), a\n" +
@@ -599,7 +602,7 @@ func newEpicSetCmd() *cobra.Command {
 			"a reference.",
 		Example: "  furrow epic add \"会場\" --anchor 2026-11-21             # the event day\n" +
 			"  furrow set -q 'epic:e-v0zdq has:due' --follows e-v0zdq --yes  # mark the dues that follow it\n" +
-			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new due\n" +
+			"  furrow epic set e-v0zdq --anchor 2026-11-28              # the day moved: preview every follower's old → new dates\n" +
 			"  furrow epic set e-v0zdq --anchor 2026-11-28 --yes        # apply, one write\n" +
 			"  furrow epic set e-v0zdq --clear-anchor                   # drop the day (followers keep their pointer, disclosed)\n" +
 			"  furrow epic set e-k3m9p --add-dep e-a1b2c --add-dep e-d4e5f   # open after both close, one write\n" +
@@ -628,7 +631,7 @@ func newEpicSetCmd() *cobra.Command {
 				return err
 			}
 			if yes && !cmd.Flags().Changed("anchor") {
-				return core.Validationf(args[0], "--yes confirms the follower dues an --anchor move shifts; without --anchor there is nothing to preview")
+				return core.Validationf(args[0], "--yes confirms the follower dates an --anchor move shifts; without --anchor there is nothing to preview")
 			}
 			o := app.EpicSetOpts{
 				SetMeta: m, RmMeta: rmMeta,
@@ -705,7 +708,7 @@ func newEpicSetCmd() *cobra.Command {
 	// carry a comma.
 	cmd.Flags().StringArrayVar(&addDeps, "add-dep", nil, "wait on this epic: open after it closes (an epic reference; repeatable)")
 	cmd.Flags().StringArrayVar(&rmDeps, "rm-dep", nil, "stop waiting on this epic (an epic reference, or a stored edge's literal id; repeatable)")
-	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's due by the day delta, previewed until --yes")
+	cmd.Flags().StringVar(&anchor, "anchor", "", "set or move the epic's calendar day (YYYY-MM-DD); a move shifts every follower's start and due by the day delta, previewed until --yes")
 	cmd.Flags().BoolVar(&clearAnchor, "clear-anchor", false, "drop the epic's day (followers keep their pointer and are disclosed)")
 	cmd.Flags().StringVar(&successor, "successor", "", "declare the epic to open after this one closes (an epic reference; epic done proposes it, and opens it only when --activate names it)")
 	cmd.Flags().BoolVar(&clearSuccessor, "clear-successor", false, "drop the declared successor")

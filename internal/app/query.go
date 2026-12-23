@@ -377,7 +377,7 @@ func (c *queryCompiler) resolveEpicRefs(term query.Term) ([]string, error) {
 				// kind and the candidates stay — a consumer branching on
 				// epic-not-found still lands here.
 				if _, perr := core.ParseAnchor(v.Text); perr == nil {
-					ce.Msg += fmt.Sprintf(" — follows: names the EPIC whose day the due follows, not the day itself: `due:%s` selects by date, and the day lives on the epic (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
+					ce.Msg += fmt.Sprintf(" — follows: names the EPIC whose day a task's dates follow, not the day itself: `due:%s` selects by date, and the day lives on the epic (`furrow epic set <epic> --anchor %s`)", v.Text, v.Text)
 				}
 			}
 		}
@@ -768,9 +768,10 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				// the rule, so has:repeat is "the recurring work on this board".
 				return t.Repeat != ""
 			case "follows":
-				// The dues that follow an epic's day — the reschedule's moving
-				// side; `has:due no:follows` is the other side, the dates the
-				// other side or the calendar fixed.
+				// The tasks whose dates follow an epic's day — the reschedule's
+				// moving side; `has:due no:follows` and `has:start no:follows`
+				// are the other side, the dates the other side or the calendar
+				// fixed.
 				return t.Follows != ""
 			case "assignee-repo":
 				// A named worker, delegated or not (is:delegated is the
@@ -838,9 +839,9 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		return neg(func(t *core.Task) bool { return slices.Contains(vals, t.Epic) }), nil
 
 	case "follows":
-		// The tasks whose due follows an epic's day. The ref resolves as -e does
+		// The tasks whose dates follow an epic's day. The ref resolves as -e does
 		// (resolveEpicRefs) — NOT as `set --follows` does: that write also
-		// demands the epic carry a day, because a due cannot follow a day never
+		// demands the epic carry a day, because a date cannot follow a day never
 		// declared; a read must still list the followers of an epic whose day
 		// was cleared, which is exactly the `set -q 'follows:<epic>'
 		// --clear-follows` the clear's own stderr note prescribes.

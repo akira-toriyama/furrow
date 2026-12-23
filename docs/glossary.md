@@ -25,7 +25,7 @@
 | **snooze** | Re-dating a due or start from now (`set --due +1d`). `--due-shift` moves the dues tasks already carry (`furrow set --help`). |
 | **repeat** | A task's recurrence rule (`repeat`, one RFC 5545 RRULE, plus the immutable `repeat_anchor`), counted from its **due** or, without one, its **start**. Only a **close** advances it, minting the next occurrence (`furrow done --help`); spellings: `furrow vocab repeat-spellings`; code: `internal/recur`. |
 | **anchor** | An epic's own **calendar day** (`anchor` on the epic). Moving the day re-dates every open follower by the calendar-day delta in one previewed write; no offset is stored (`furrow epic set --help`, [non-goals.md](non-goals.md#no-stored-offset-no-cascade)). Distinct from `repeat_anchor`. |
-| **follower** | A task whose due follows an epic's **anchor** day: its `follows` field names the epic (`set --follows <epic>`; `-q follows:<epic>` lists them). |
+| **follower** | A task whose dates follow an epic's **anchor** day: its `follows` field names the epic (`set --follows <epic>`; `-q follows:<epic>` lists them). |
 | **index** | The in-memory aggregate folded from the per-task **shards** — there is no `.furrow/index.json`. Query it with `ls`/`show`/`next --json` ([`architecture.md`](architecture.md#the-store)). |
 | **shard** | One task's metadata on disk, `.furrow/tasks/<id>.json`, written only by `core.MarshalTask`; `epics/` holds shards too. One file per task is why concurrent edits merge as a union ([`architecture.md`](architecture.md#the-store)). |
 | **meta** | `.furrow/meta.json` — `{"schema_version": 14}`, the board's layout version: an input to every read and write, never an output. An older or newer board is refused, and only `furrow upgrade` raises it (`furrow --help`). |
@@ -115,7 +115,7 @@ word the shipped `--help` and README avoid for that concept.
 | next epic, queue, "then", follow-up epic | **successor** (an epic's `successor` field) | The declared plan for what opens after an epic closes; a **dep** is the wait, not the schedule. |
 | reminder, start date, defer, scheduled | **start** (the `start` field) | When a task may begin. |
 | deadline, ETA, target date, due_date | **due** (the `due` field) | When a task is to be finished. |
-| milestone | **anchor** (an epic's `anchor` field) | An epic's reference day its followers' dues count from; nothing is due on it unless a task says so. |
+| milestone | **anchor** (an epic's `anchor` field) | An epic's reference day its followers' dates count from; nothing is due on it unless a task says so. |
 | closed lane, final lane, done-only | **terminal lane** | Done *and* parked; only done stamps `closed`. |
 | close out | **archive** | Moves aged done tasks to cold storage; it never deletes them. |
 | purge, trash | **rm** (`furrow rm` / `epic rm`) | The one real deletion, for a filing that should not have been made (`furrow rm --help`). |

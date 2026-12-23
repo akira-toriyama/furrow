@@ -255,19 +255,29 @@ func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 // the on-disk shape (UTC, whole seconds) is Store.Save's job, exactly as it is
 // for created/updated — which no write path pre-normalizes either.
 //
-// It refuses an instant the shard cannot hold: the RFC3339 stamp holds years
-// 1..9999 IN UTC, and a board-zone day near the edge (America/New_York's
-// 9999-12-31 ends in UTC's year 10000) used to surface from the marshaller as an
-// internal error (t-jty7). The caller's input is validation, exit 2.
+// It refuses an instant the shard cannot hold (storable).
 func (f dateField) parse(s string, now time.Time, loc *time.Location) (time.Time, error) {
 	t, err := f.parseInstant(s, now, loc)
 	if err != nil {
 		return t, err
 	}
-	if y := t.UTC().Year(); y < 1 || y > 9999 {
-		return time.Time{}, core.Validationf("", "%s %s lands in year %d (UTC), outside the 1..9999 a %s can hold", f.flag(), strconv.Quote(s), y, f.name)
+	if err := f.storable(t, "", f.flag()+" "+strconv.Quote(s)); err != nil {
+		return time.Time{}, err
 	}
 	return t, nil
+}
+
+// storable refuses an instant the shard cannot hold: the RFC3339 stamp holds
+// years 1..9999 IN UTC, and a board-zone day near the edge (America/New_York's
+// 9999-12-31 ends in UTC's year 10000) used to surface from the marshaller as an
+// internal error (t-jty7). The caller's input is validation, exit 2: id is the
+// task it is about ("" when no task is named yet) and what the write that asked
+// for the date, as the message opens.
+func (f dateField) storable(t time.Time, id, what string) error {
+	if y := t.UTC().Year(); y < 1 || y > 9999 {
+		return core.Validationf(id, "%s lands in year %d (UTC), outside the 1..9999 a %s can hold", what, y, f.name)
+	}
+	return nil
 }
 
 func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (time.Time, error) {
@@ -419,11 +429,8 @@ func ShiftDue(due time.Time, s string, loc *time.Location) (time.Time, error) {
 		return time.Time{}, err
 	}
 	shifted := sh.apply(due, loc)
-	// The shard's RFC3339 stamp holds years 1..9999; a shift past that is the
-	// caller's input, not a broken binary, so it is refused here as validation
-	// rather than surfacing from the marshaller as an internal error.
-	if y := shifted.UTC().Year(); y < 1 || y > 9999 {
-		return time.Time{}, core.Validationf("", "--due-shift %s lands in year %d (UTC), outside the 1..9999 a due can hold", strconv.Quote(s), y)
+	if err := dueField.storable(shifted, "", "--due-shift "+strconv.Quote(s)); err != nil {
+		return time.Time{}, err
 	}
 	return shifted, nil
 }

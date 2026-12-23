@@ -46,6 +46,8 @@ func (refusingEpicSave) SaveEpic(*core.Epic) error { return errors.New("epic ref
 func TestEpicSetAnchorRefusedBoxSaveRevertsTheFollowers(t *testing.T) {
 	a, _, epic, follower, _, _, _ := anchorFixture(t)
 	wasDue := dueOf(t, a, follower.ID)
+	begins := mustAdd(t, a, "begins", AddOpts{Epic: epic, Start: "2026-11-02T09:00", Follows: epic})
+	both := mustAdd(t, a, "both", AddOpts{Epic: epic, Start: "2026-11-02", Due: "2026-11-09", Follows: epic})
 	inner := a.Store
 	a.Store = refusingEpicSave{inner}
 	day := "2026-11-28"
@@ -55,6 +57,12 @@ func TestEpicSetAnchorRefusedBoxSaveRevertsTheFollowers(t *testing.T) {
 	a.Store = inner
 	if got := dueOf(t, a, follower.ID); !got.Equal(wasDue) {
 		t.Fatalf("follower left at %s after the epic save was refused (want %s back)", got, wasDue)
+	}
+	for _, was := range []*core.Task{begins, both} {
+		if got := stored(t, a, was.ID); !sameInstant(got.Start, was.Start) || !sameInstant(got.Due, was.Due) {
+			t.Errorf("%s left at start %s, due %s after the epic save was refused (want %s, %s back)",
+				was.Title, whenOf(got.Start), whenOf(got.Due), whenOf(was.Start), whenOf(was.Due))
+		}
 	}
 }
 

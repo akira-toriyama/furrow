@@ -118,7 +118,7 @@ type EpicSetOpts struct {
 	AddDeps []string
 	RmDeps  []string
 	// Anchor sets or MOVES the epic's day (core.AnchorLayout). A move — the epic
-	// already had a different day — shifts every open follower's due by the
+	// already had a different day — shifts every open follower's start and due by the
 	// calendar-day delta in the same call (planAnchorIn), which is the one
 	// write where an epic's field changes a task's; the CLI previews it until
 	// --yes. ClearAnchor drops the day and wins, leaving the followers'

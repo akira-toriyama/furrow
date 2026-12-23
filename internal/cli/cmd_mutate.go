@@ -313,8 +313,9 @@ func newDoneCmd() *cobra.Command {
 			"message>` line follows per refusal, and the count line reads `would <verb> 0\n" +
 			"of N task(s): K refused, and the write is all-or-nothing`. JSON is {dry_run:\n" +
 			"true, tasks}, plus on a refusal `refused` [ids] and `refusals` [{ids, kind,\n" +
-			"message}] and then no `moves` and no `series`; otherwise `moves` [{id, from,\n" +
-			"to}] holds every dated row whose due the write would move, and `series` is the\n" +
+			"message}] and then no `moves` and no `series`; otherwise `moves` [{id, title,\n" +
+			"lane, start_move, due_move}] holds every row whose start or due the write would\n" +
+			"move, each side {from, to} or null where that date stays, and `series` is the\n" +
 			"last paragraph's. A refusal that names no row — a bad option, an empty --note,\n" +
 			"a board that needs `furrow upgrade` — ends the preview with the write's own\n" +
 			"error envelope and exit code when the write raises it first; raised once the\n" +

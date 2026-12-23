@@ -49,8 +49,9 @@ import (
 //   - a task gains `start` (omitempty): the instant before which it is not to
 //     be started, and `due` is left with the deadline alone. `next` and
 //     `is:actionable` hold the task back until then, and `-q start:`,
-//     `has:start` and `--sort start` read it. A binary that preserved the key
-//     would refuse those words and hand the task out early.
+//     `has:start` and `--sort start` read it, and `epic set --anchor` moves a
+//     follower's with its due. A binary that preserved the key would refuse
+//     those words, hand the task out early, and move the due alone.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
@@ -414,15 +415,16 @@ type Task struct {
 	// occurrence. With the anchor held apart, a snooze moves this occurrence only.
 	RepeatAnchor *time.Time `json:"repeat_anchor,omitempty"`
 
-	// Follows is the epic whose anchor day this task's due FOLLOWS (schema v11):
-	// an epic id, or "" for a due that follows nothing — the default, and what
-	// every dated task on every board was before v11. It is the reschedule's
-	// one bit: when the epic's day moves (`epic set --anchor`), every follower's
-	// due moves by the same calendar-day delta and every other due stays where
-	// the other side, or the calendar, put it. The derivation itself (D-14) is
-	// NOT stored — Due stays the one absolute instant every reader already
-	// understands, and the offset is due − anchor whenever a renderer wants it —
-	// so a follower reads, sorts and lints exactly as a dated one does.
+	// Follows is the epic whose anchor day this task's dates FOLLOW (schema v11;
+	// the due alone until v14): an epic id, or "" for dates that follow nothing —
+	// the default, and what every dated task on every board was before v11. It is
+	// the reschedule's one bit: when the epic's day moves (`epic set --anchor`),
+	// every follower's start and due move by the same calendar-day delta and
+	// every other date stays where the other side, or the calendar, put it. The
+	// derivation itself (D-14) is NOT stored — Start and Due stay the absolute
+	// instants every reader already understands, and the offset is due − anchor
+	// whenever a renderer wants it — so a follower reads, sorts and lints exactly
+	// as a dated one does.
 	//
 	// The marker sits on the MOVING side on purpose: a follower forgotten is a
 	// stale date that `due-overdue` names, where a "fixed" marker forgotten
@@ -431,8 +433,8 @@ type Task struct {
 	// (a venue epic's event date, followed by the menu and prep epics' tasks).
 	//
 	// Write-path invariants (lint's anchor-* rules backstop a hand-edit): a
-	// follower carries a due (nothing else can move) and never a repeat rule (a
-	// series follows its own repeat_anchor), and the epic it names has an anchor
+	// follower carries a start or a due (nothing else can move) and never a
+	// repeat rule (a series follows its own repeat_anchor), and the epic it names has an anchor
 	// at the time the task is marked. It lives at the END of the struct per the
 	// shard-shape rule.
 	Follows string `json:"follows,omitempty"`
@@ -530,6 +532,10 @@ func (t *Task) Delegated() bool {
 // instant itself has arrived: a task that starts at 09:00 is not ahead at 09:00.
 // Which lanes the date counts in is the board's to say (app.heldByStart).
 func (t *Task) StartAhead(now time.Time) bool { return t.Start != nil && t.Start.After(now) }
+
+// Undated reports whether the task carries neither date: nothing a follower
+// could move with its epic's day.
+func (t *Task) Undated() bool { return t.Start == nil && t.Due == nil }
 
 // StartAfterDue reports whether the task may only begin once its deadline has
 // passed, the pair of dates no write may leave behind. The same instant for

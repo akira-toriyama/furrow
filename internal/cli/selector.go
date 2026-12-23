@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -217,8 +216,9 @@ const (
 // A refused write promises nothing: the count line says 0, each refusal is
 // the write's own message with the rows it names, and the JSON object carries
 // `refused` and `refusals` instead of `moves` and `series`. An accepted one
-// says what the result holds: a row whose due the write moves (`moves`, the
-// arrow) and what each close does to its series (`series`, the sentence).
+// says what the result holds: a row whose start or due the write moves
+// (`moves`, the arrow) and what each close does to its series (`series`, the
+// sentence).
 func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.WritePreview) {
 	if tasks == nil {
 		tasks = []core.Task{} // array shape, never null
@@ -297,11 +297,11 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 }
 
 // previewOutcome reads an accepted preview's result against the selection:
-// the human tag per row (the due it would land on, then the series sentence),
-// `moves` (a row whose due the write changes, both sides dated) and `series`
-// (each close of a repeating row, in selection order). Empty for a refused or
-// absent preview.
-func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[string]string, []map[string]string, []app.SeriesPreview) {
+// the human tag per row (each date it would land on, then the series sentence),
+// `moves` (a row the write moves a date of, app.MoveOf) and `series` (each close
+// of a repeating row, in selection order). Empty for a refused or absent
+// preview.
+func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[string]string, []app.TaskMove, []app.SeriesPreview) {
 	tags := map[string]string{}
 	if pv == nil || pv.Result == nil {
 		return tags, nil, nil
@@ -323,13 +323,20 @@ func previewOutcome(a *app.App, tasks []core.Task, pv *app.WritePreview) (map[st
 			said[t.ID] = tagWillComplete
 		}
 	}
-	var moves []map[string]string
+	var moves []app.TaskMove
 	for i := range tasks {
 		t := &tasks[i]
 		var parts []string
-		if rt := after[t.ID]; rt != nil && t.Due != nil && rt.Due != nil && !t.Due.Equal(*rt.Due) {
-			moves = append(moves, map[string]string{"id": t.ID, "from": t.Due.UTC().Format(time.RFC3339), "to": rt.Due.UTC().Format(time.RFC3339)})
-			parts = append(parts, "→ "+rt.Due.In(a.Calendar()).Format("2006-01-02 15:04"))
+		if rt := after[t.ID]; rt != nil {
+			if m := app.MoveOf(t, rt); m != nil {
+				moves = append(moves, *m)
+				if m.StartMove != nil {
+					parts = append(parts, "start → "+calendarMinute(a, m.StartMove.To))
+				}
+				if m.DueMove != nil {
+					parts = append(parts, "due → "+calendarMinute(a, m.DueMove.To))
+				}
+			}
 		}
 		if s := said[t.ID]; s != "" {
 			parts = append(parts, s)

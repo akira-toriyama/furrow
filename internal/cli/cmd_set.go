@@ -163,18 +163,20 @@ func newSetCmd() *cobra.Command {
 			"offset included: the two dates the next occurrence would get, since the days\n" +
 			"between them go on to it as a close finds them.\n" +
 			"\n" +
-			"Follows (--follows <epic>, --clear-follows): mark the due as FOLLOWING an\n" +
-			"epic's day. The epic must already carry one,\n" +
-			"`furrow epic set --anchor YYYY-MM-DD`; when that day moves, this due moves\n" +
-			"with it by the same calendar-day delta — the reschedule, one command instead\n" +
-			"of a --due-shift per guess. The pointer needs a due (a task with none is\n" +
-			"refused, every undated id in details.undated, nothing written — promise one in\n" +
-			"the same write with --due) and never sits beside a repeat rule (a series\n" +
-			"follows its own repeat_anchor; details.repeating); --clear-due drops it with\n" +
-			"the due; --clear-follows drops it alone, the due stays. `show` prints the due\n" +
-			"as D-N against the epic's day; `-q follows:<epic>` / `has:follows` select the\n" +
-			"followers, `has:due no:follows` the dates the other side or the calendar\n" +
-			"fixed.\n" +
+			"Follows (--follows <epic>, --clear-follows): mark the task's dates, its start\n" +
+			"and its due, as FOLLOWING an epic's day. The epic must already carry one,\n" +
+			"`furrow epic set --anchor YYYY-MM-DD`; when that day moves, both move with it\n" +
+			"by the same calendar-day delta — the reschedule, one command instead of a\n" +
+			"--due-shift per guess. The pointer needs a start or a due (a task this write\n" +
+			"leaves with neither is refused, every undated id in details.undated, nothing\n" +
+			"written — give it one in the same write with --start or --due) and never sits\n" +
+			"beside a repeat rule (a series follows its own repeat_anchor;\n" +
+			"details.repeating). --clear-start and --clear-due drop it only with the task's\n" +
+			"last date: while the other one stays, it goes on following. --clear-follows\n" +
+			"drops it alone, the dates stay. `show` prints the due as D-N against the\n" +
+			"epic's day, or the start of a task with no due; `-q follows:<epic>` /\n" +
+			"`has:follows` select the followers, `has:due no:follows` and `has:start\n" +
+			"no:follows` the dates the other side or the calendar fixed.\n" +
 			"\n" +
 			"Several ids apply the SAME edits to all of them in ONE all-or-nothing write\n" +
 			"(bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
@@ -199,16 +201,17 @@ func newSetCmd() *cobra.Command {
 			"own, like an epic or rule that does not resolve, is exit 2 before any preview\n" +
 			"— except a --follows epic with no day yet, which the apply judges after every\n" +
 			"row, so a row the preview marks refused shows first. The human preview prints\n" +
-			"each dated row the write would re-date with the due it would get (→); with\n" +
-			"--due-shift a row with no due is one --yes refuses. With --lane naming the\n" +
-			"done lane the preview also says what each close would do to its series (the\n" +
-			"row tag and JSON `series` of `furrow done --help`), answered from the task as\n" +
-			"THIS write would leave it: --clear-repeat ends the series and mints nothing\n" +
-			"(no tag, no entry), --repeat hands the new rule on — from a row that carried\n" +
-			"none, too — and a --due, --due-shift or --start moves the date the next\n" +
-			"occurrence is counted from. An explicit id list gets that preview through\n" +
-			"`-q 'id:<a>,<b>'` — under the board scope, so add --all-repos to see every id\n" +
-			"the id form would write; there is no dry-run flag on the id form.",
+			"each dated row the write would re-date with the start or the due it would get\n" +
+			"(`start →`, `due →`); with --due-shift a row with no due is one --yes refuses.\n" +
+			"With --lane naming the done lane the preview also says what each close would\n" +
+			"do to its series (the row tag and JSON `series` of `furrow done --help`),\n" +
+			"answered from the task as THIS write would leave it: --clear-repeat ends the\n" +
+			"series and mints nothing (no tag, no entry), --repeat hands the new rule on —\n" +
+			"from a row that carried none, too — and a --due, --due-shift or --start moves\n" +
+			"the date the next occurrence is counted from. An explicit id list gets that\n" +
+			"preview through `-q 'id:<a>,<b>'` — under the board scope, so add --all-repos\n" +
+			"to see every id the id form would write; there is no dry-run flag on the id\n" +
+			"form.",
 		Example: "  furrow set t-k3m9p --lane ready --value 4 --effort 2 --add-label bug\n" +
 			"  furrow set t-k3m9p --title \"a clearer, shorter title\"\n" +
 			"  furrow set t-k3m9p --lane ready --before t-x1y2z\n" +
@@ -227,7 +230,7 @@ func newSetCmd() *cobra.Command {
 			"  furrow set t-k3m9p --due-shift +7d      # a week later than it is now promised for\n" +
 			"  furrow set -q 'id:t-k3m9p,t-x1y2z' --all-repos --due-shift -1d   # ids, previewed via -q id: over the whole board\n" +
 			"  furrow set t-k3m9p --due 2026-11-07 --follows e-v0zdq   # promised for D-14 of the epic's day, and follows it\n" +
-			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dues that follow the epic's day\n" +
+			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dates that follow the epic's day\n" +
 			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +
 			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
@@ -254,13 +257,12 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.dueShift, "due-shift", "", "move the due each task already carries by a signed offset: +7d, -1w, +2h (m/h/d/w; days and weeks are calendar days in the board's zone, hours and minutes exact); refused on a task with no due")
 	cmd.Flags().StringVar(&f.repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (the task must carry a due or a start; a raw RRULE line also works, minus a DTSTART)")
 	cmd.Flags().BoolVar(&f.clearRepeat, "clear-repeat", false, "stop this task recurring (drops the rule and its anchor)")
-	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the due follow this epic's day (id, unique prefix, or unique title substring; the epic must carry one): when the day moves, so does the due; needs a due, refused beside --repeat")
-	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the due following an epic's day (the due stays)")
+	cmd.Flags().StringVar(&f.followsRef, "follows", "", "make the task's dates follow this epic's day (id, unique prefix, or unique title substring; the epic must carry one): when the day moves, so do they; needs a start or a due, refused beside --repeat")
+	cmd.Flags().BoolVar(&f.clearFollows, "clear-follows", false, "stop the task's dates following an epic's day (the dates stay)")
 	// Without this the rebind is silently discarded: applySetSeries's switch puts
 	// --clear-repeat first, so `--repeat X --clear-repeat` looked like it took.
 	cmd.MarkFlagsMutuallyExclusive("repeat", "clear-repeat")
 	cmd.MarkFlagsMutuallyExclusive("follows", "clear-follows")
-	cmd.MarkFlagsMutuallyExclusive("follows", "clear-due")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	// StringSlice, not StringArray: comma is how every label surface splits —
 	// `-l a,b` is OR on reads. As StringArray, `set --add-label "a,b"` stored the
@@ -442,7 +444,7 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 		flagRemedy{"start", "pass a date, or use --clear-start to remove it"},
 		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
 		flagRemedy{"due-shift", "pass a signed offset like +7d"},
-		flagRemedy{"follows", "pass the epic whose day the due follows, or use --clear-follows to remove it"},
+		flagRemedy{"follows", "pass the epic whose day the task's dates follow, or use --clear-follows to remove it"},
 		flagRemedy{"assignee-repo", "pass the repo that works the task, or use --clear-assignee-repo to remove it"},
 	); err != nil {
 		return err

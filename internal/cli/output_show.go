@@ -232,11 +232,12 @@ func epicDetailLine(id string, ref *app.EpicRef) string {
 	return line
 }
 
-// anchorDetailLine renders the `follows:` value: the epic the due follows, its
-// title, its day, and the due as a D-N count against that day — the
-// derivation furrow never stores, computed here from due − anchor in the
-// board's calendar. ref is nil when the pointer names no epic (the bare id,
-// lint's anchor-missing) and Date is "" when the epic has no day (anchor-unset).
+// anchorDetailLine renders the `follows:` value: the epic the dates follow, its
+// title, its day, and the due as a D-N count against that day, or the start of
+// a task with no due — the derivation furrow never stores, computed here from
+// the date and the anchor in the board's calendar. ref is nil when the pointer
+// names no epic (the bare id, lint's anchor-missing) and Date is "" when the
+// epic has no day (anchor-unset).
 func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 	if ref == nil {
 		return t.Follows
@@ -246,9 +247,13 @@ func anchorDetailLine(a *app.App, t *core.Task, ref *app.AnchorRef) string {
 		return line + "  (no day set on the epic)"
 	}
 	line += "  " + ref.Date
-	if t.Due != nil {
-		if days, err := core.AnchorOffsetDays(ref.Date, *t.Due, a.Calendar()); err == nil {
-			line += "  (due at " + core.FormatAnchorOffset(days) + ")"
+	word, date := "due", t.Due
+	if date == nil {
+		word, date = "start", t.Start
+	}
+	if date != nil {
+		if days, err := core.AnchorOffsetDays(ref.Date, *date, a.Calendar()); err == nil {
+			line += "  (" + word + " at " + core.FormatAnchorOffset(days) + ")"
 		}
 	}
 	return line

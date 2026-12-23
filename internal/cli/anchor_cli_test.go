@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -50,19 +51,45 @@ func addEpicWithAnchor(t *testing.T, title, day string) string {
 type anchorEnvelope struct {
 	Changed []string `json:"changed"`
 	Anchor  *struct {
-		Epic  string `json:"epic"`
-		From  string `json:"from"`
-		To    string `json:"to"`
-		Days  int    `json:"days"`
-		Moves []struct {
-			ID   string `json:"id"`
-			From string `json:"from"`
-			To   string `json:"to"`
-		} `json:"moves"`
-		Kept      []string `json:"kept"`
-		Followers []string `json:"followers"`
+		Epic      string     `json:"epic"`
+		From      string     `json:"from"`
+		To        string     `json:"to"`
+		Days      int        `json:"days"`
+		Moves     []moveJSON `json:"moves"`
+		Kept      []string   `json:"kept"`
+		Followers []string   `json:"followers"`
 	} `json:"anchor_move"`
 	DryRun bool `json:"dry_run"`
+}
+
+// moveJSON is one row of `moves`, in an anchor move and in the preview of a
+// selection alike. A side is nil on null and on an absent key; moveKeys tells
+// the two apart.
+type moveJSON struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Lane      string    `json:"lane"`
+	StartMove *fromToJS `json:"start_move"`
+	DueMove   *fromToJS `json:"due_move"`
+}
+
+type fromToJS struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// moveKeys is every row's keys, as the output spells them.
+func moveKeys(t *testing.T, moves json.RawMessage) [][]string {
+	t.Helper()
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(moves, &rows); err != nil {
+		t.Fatalf("moves: %v\n%s", err, moves)
+	}
+	out := make([][]string, len(rows))
+	for i, r := range rows {
+		out[i] = slices.Sorted(maps.Keys(r))
+	}
+	return out
 }
 
 // The reschedule: the day moves a week, every open follower's due moves with
@@ -73,10 +100,10 @@ func TestEpicSetAnchorMovesFollowersAfterPreview(t *testing.T) {
 
 	preview := mustRun(t, "epic", "set", epic, "--anchor", "2026-11-28")
 	for _, want := range []string{
-		"would move 2 due(s) that follow " + epic + ": anchor 2026-11-21 → 2026-11-28 (+7d)",
+		"would move 2 follower(s) of " + epic + ": anchor 2026-11-21 → 2026-11-28 (+7d)",
 		follower + "  [inbox] 申込書を出す  due 2026-11-07 13:20 → 2026-11-14 13:20",
 		cross + "  [inbox] 試食会  due 2026-11-14 23:59 → 2026-11-21 23:59",
-		"1 done follower(s) keep their due (history): " + done,
+		"1 done follower(s) keep their dates (history): " + done,
 		"re-run with --yes to apply",
 	} {
 		if !strings.Contains(preview, want) {
@@ -95,8 +122,8 @@ func TestEpicSetAnchorMovesFollowersAfterPreview(t *testing.T) {
 		t.Fatalf("preview object = %s", out)
 	}
 	for _, m := range dry.Anchor.Moves {
-		if !strings.HasSuffix(m.From, "Z") || !strings.HasSuffix(m.To, "Z") {
-			t.Errorf("a move's stamps must both be UTC instants: %+v", m)
+		if m.StartMove != nil || m.DueMove == nil || !strings.HasSuffix(m.DueMove.From, "Z") || !strings.HasSuffix(m.DueMove.To, "Z") {
+			t.Fatalf("a due alone moves its due alone, between two UTC instants: %+v", m)
 		}
 	}
 
@@ -108,8 +135,8 @@ func TestEpicSetAnchorMovesFollowersAfterPreview(t *testing.T) {
 	if env.DryRun || strings.Join(env.Changed, ",") != "anchor" || env.Anchor == nil || len(env.Anchor.Moves) != 2 {
 		t.Fatalf("apply envelope = %s", out)
 	}
-	if env.Anchor.Moves[0].To != "2026-11-14T04:20:00Z" {
-		t.Errorf("13:20 JST must stay 13:20 JST a week later: %s", env.Anchor.Moves[0].To)
+	if got := env.Anchor.Moves[0].DueMove; got == nil || got.To != "2026-11-14T04:20:00Z" {
+		t.Errorf("13:20 JST must stay 13:20 JST a week later: %+v", got)
 	}
 	show := mustRun(t, "show", follower, "--no-body")
 	for _, want := range []string{"due:      2026-11-14 13:20 +09:00", "follows:  " + epic + "  会場  2026-11-28  (due at D-14)"} {
@@ -176,8 +203,8 @@ func TestEpicClearAnchorDisclosesFollowers(t *testing.T) {
 	}
 }
 
-// The task side's refusals, each exit 2 with the ids a fix needs: no due
-// (unless the same write promises one), a repeat rule, a day where the epic
+// The task side's refusals, each exit 2 with the ids a fix needs: no date
+// (unless the same write gives one), a repeat rule, a day where the epic
 // was expected, and --yes / an empty value with nothing behind them.
 func TestSetAnchorRefusals(t *testing.T) {
 	freezeClock(t)
@@ -234,14 +261,14 @@ func TestSetAnchorRefusals(t *testing.T) {
 	preview := mustRun(t, "set", "-q", "epic:"+epic, "--all-repos", "--follows", epic)
 	if !strings.Contains(preview, "would set 0 of") || !strings.Contains(preview, fresh+"  [inbox] fresh  refused") ||
 		!strings.Contains(preview, repeating+"  [inbox] weekly  due 2026-10-05 23:59  refused  repeats") ||
-		!strings.Contains(preview, "refused "+fresh+": 1 of 6 task(s) carry no due to follow the anchor with") ||
+		!strings.Contains(preview, "refused "+fresh+": 1 of 6 task(s) would have no start and no due to follow the anchor with") ||
 		!strings.Contains(preview, "refused "+repeating+": 1 of 5 task(s) repeat") {
 		t.Errorf("preview must mark the rows --yes would refuse:\n%s", preview)
 	}
 }
 
-// --clear-due takes the pointer with it (nothing left to follow);
-// --clear-follows leaves the due; the envelope's changed names both.
+// --clear-due of a task's only date takes the pointer with it (nothing left to
+// follow with); --clear-follows leaves the due; the envelope's changed names both.
 func TestClearDueClearsAnchor(t *testing.T) {
 	epic, follower, cross, _, _ := anchorBoard(t)
 	out := mustRun(t, "--json", "set", follower, "--clear-due")

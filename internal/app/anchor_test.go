@@ -68,8 +68,11 @@ func TestEpicSetAnchorMove(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 	for _, m := range plan.Moves {
-		if m.From.Location() != time.UTC || m.To.Location() != time.UTC {
-			t.Errorf("plan stamps must be UTC: %+v", m)
+		if m.StartMove != nil || m.DueMove == nil {
+			t.Fatalf("a follower with a due alone moves its due alone: %+v", m)
+		}
+		if m.DueMove.From.Location() != time.UTC || m.DueMove.To.Location() != time.UTC {
+			t.Errorf("plan stamps must be UTC: %+v", m.DueMove)
 		}
 	}
 	if got, want := dueOf(t, a, follower.ID), time.Date(2026, 11, 14, 13, 20, 0, 0, jst); !got.Equal(want) {
@@ -172,9 +175,10 @@ func TestEpicSetAnchorClearAndRefusals(t *testing.T) {
 	}
 }
 
-// The task side: the pointer needs a due (this write's counts), refuses a
-// rule, resolves the epic strictly with the day-shaped hint, goes with the due
-// on --clear-due, and the batch names every offender before writing anything.
+// The task side: the pointer needs a date (this write's counts; a start alone
+// is anchor_start_test.go's), refuses a rule, resolves the epic strictly with
+// the day-shaped hint, goes with a task's only date on --clear-due, and the
+// batch names every offender before writing anything.
 func TestSetAnchorInvariants(t *testing.T) {
 	a, _, epic, follower, _, fixed, _ := anchorFixture(t)
 	undated := mustAdd(t, a, "undated", AddOpts{Epic: epic})
@@ -205,7 +209,10 @@ func TestSetAnchorInvariants(t *testing.T) {
 		t.Error("--anchor beside --repeat must be refused")
 	}
 	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic), ClearDue: true}); err == nil {
-		t.Error("--anchor beside --clear-due must be refused")
+		t.Error("--follows on a task whose only date --clear-due removes must be refused")
+	}
+	if _, _, _, err := a.Set(fixed.ID, SetOpts{Follows: ptr(epic), ClearDue: true, ClearStart: true}); err == nil || !strings.Contains(err.Error(), "which leave none") {
+		t.Errorf("--follows beside both clears must be refused for the flags alone: %v", err)
 	}
 	if _, _, _, err := a.Set(fixed.ID, SetOpts{Repeat: ptr("weekly")}); err != nil {
 		t.Fatal(err)
@@ -241,7 +248,7 @@ func TestSetAnchorInvariants(t *testing.T) {
 
 	// Add: the same two invariants, before anything is written.
 	if _, err := a.Add("no due", AddOpts{Epic: epic, Follows: epic}); err == nil {
-		t.Error("add --follows without --due must be refused")
+		t.Error("add --follows without a date must be refused")
 	}
 	if _, err := a.Add("rule", AddOpts{Epic: epic, Follows: epic, Due: "2026-11-01", Repeat: "weekly"}); err == nil {
 		t.Error("add --follows beside --repeat must be refused")
@@ -254,7 +261,7 @@ func TestSetAnchorInvariants(t *testing.T) {
 	}
 }
 
-// A follower with no due can only come from a hand-edit (every write path
+// A follower with no date can only come from a hand-edit (every write path
 // refuses it); the move still has to see it, and refuses the whole move with
 // details.undated — the preview the same way, before anything is written.
 func TestEpicSetAnchorRefusesAHandEditedUndatedFollower(t *testing.T) {
@@ -289,7 +296,7 @@ func TestEpicSetAnchorRefusesAHandEditedUndatedFollower(t *testing.T) {
 		if _, has := d["repeating"]; has {
 			t.Errorf("%s: details.repeating must be absent when no follower repeats: %v", name, d["repeating"])
 		}
-		if !strings.Contains(ce.Msg, "1 with no due ("+bare.ID+")") {
+		if !strings.Contains(ce.Msg, "1 with no start and no due ("+bare.ID+")") {
 			t.Errorf("%s: the message must count and name the undated follower: %s", name, ce.Msg)
 		}
 	}
@@ -300,8 +307,8 @@ func TestEpicSetAnchorRefusesAHandEditedUndatedFollower(t *testing.T) {
 }
 
 // A follower whose shifted due would leave the years a shard can hold: the
-// move refuses on that task (ShiftDue's own validation, surfaced with the
-// task as subject) and writes nothing — the last refusal in the plan walk.
+// move refuses on that task (dateField.storable, with the task as subject) and
+// writes nothing — the last refusal in the plan walk.
 func TestEpicSetAnchorRefusesAFollowerShiftedPastYear9999(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 9, 27, 3, 0, 0, 0, time.UTC)), zone(jst))
 	epic := mustEpic(t, a, "far", EpicAddOpts{Anchor: "9999-12-20"})
@@ -309,7 +316,7 @@ func TestEpicSetAnchorRefusesAFollowerShiftedPastYear9999(t *testing.T) {
 	dueBefore := dueOf(t, a, edge.ID)
 	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("9999-12-31")})
 	ce, ok := err.(*core.Error)
-	if !ok || ce.Code != core.CodeValidation || ce.Subject != edge.ID || !strings.Contains(ce.Msg, "year 10000") {
+	if !ok || ce.Code != core.CodeValidation || ce.Subject != edge.ID || !strings.Contains(ce.Msg, "moving "+edge.ID+"'s due by +11d lands in year 10000") {
 		t.Fatalf("a follower shifted past year 9999 must refuse on the task: %v", err)
 	}
 	e, _, _ := a.Store.LoadEpic(epic)
