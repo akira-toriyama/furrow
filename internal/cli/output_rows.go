@@ -1,11 +1,13 @@
 // A stored record as --json carries it: taskRow and epicRow, which every view
-// of a task or an epic is built on.
+// of a task or an epic is built on. successorRow is the one computed object
+// that holds to their rule: a key for every field, null for no value.
 
 package cli
 
 import (
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -70,6 +72,18 @@ type epicRow struct {
 
 func newEpicRow(e core.Epic) epicRow {
 	return epicRow{Epic: e, Anchor: orNull(e.Anchor), Successor: orNull(e.Successor), Activated: e.Activated}
+}
+
+// successorRow is `successor_resolved`, in `epic show`, `epic done`, `epic
+// move` and `brief`. Its reason is null when the epic can be opened as it is,
+// and its held when no slot is in the way.
+type successorRow struct {
+	app.ResolvedSuccessor
+	Reason *string `json:"reason"`
+}
+
+func newSuccessorRow(s app.ResolvedSuccessor) successorRow {
+	return successorRow{ResolvedSuccessor: s, Reason: orNull(s.Reason)}
 }
 
 // rowOrNull is row over a record that may not be there: the `before` of a task

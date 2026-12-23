@@ -162,9 +162,9 @@ type epicDetailView struct {
 	// declaration resolves to, the object `epic done` and `brief` carry under
 	// the same key — beside the raw id the embedded Epic carries as
 	// `successor`; null when none is declared.
-	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
-	Tasks             []epicMemberView       `json:"tasks"`
-	Body              string                 `json:"body"`
+	ResolvedSuccessor *successorRow    `json:"successor_resolved"`
+	Tasks             []epicMemberView `json:"tasks"`
+	Body              string           `json:"body"`
 }
 
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
@@ -184,15 +184,15 @@ type epicMemberView struct {
 // whether the key exists, never the content.
 type epicMetaView struct {
 	epicRow
-	Repos             []string               `json:"repos"`
-	MemberRepos       []string               `json:"member_repos"`
-	Progress          app.Progress           `json:"progress"`
-	Stuck             bool                   `json:"stuck"`
-	Waiting           *app.EpicWait          `json:"waiting"`
-	ResolvedDeps      []epicRefView          `json:"deps_resolved"`
-	Blocks            []string               `json:"blocks"`
-	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved"`
-	Tasks             []epicMemberView       `json:"tasks"`
+	Repos             []string         `json:"repos"`
+	MemberRepos       []string         `json:"member_repos"`
+	Progress          app.Progress     `json:"progress"`
+	Stuck             bool             `json:"stuck"`
+	Waiting           *app.EpicWait    `json:"waiting"`
+	ResolvedDeps      []epicRefView    `json:"deps_resolved"`
+	Blocks            []string         `json:"blocks"`
+	ResolvedSuccessor *successorRow    `json:"successor_resolved"`
+	Tasks             []epicMemberView `json:"tasks"`
 }
 
 func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
@@ -241,9 +241,7 @@ func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 	for _, r := range d.Blocks {
 		v.Blocks = append(v.Blocks, r.ID)
 	}
-	if d.Successor != nil {
-		v.ResolvedSuccessor = d.Successor
-	}
+	v.ResolvedSuccessor = rowOrNull(d.Successor, newSuccessorRow)
 	v.Tasks = make([]epicMemberView, 0, len(d.Tasks))
 	for _, it := range d.Tasks {
 		row := epicMemberView{listItemView: toListItemView(it)}
