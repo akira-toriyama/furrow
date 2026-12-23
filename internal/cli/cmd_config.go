@@ -73,8 +73,8 @@ func newConfigSetCmd() *cobra.Command {
 			"uncommitted, like every machine-written file, until `furrow sync` or a\n" +
 			"commit by hand.\n\n" +
 			"A write changes the config and never a task. Declaring or changing\n" +
-			"due.timezone therefore reads every stored due and repeat anchor in the new\n" +
-			"calendar from the next command on, and the write lists the live series\n" +
+			"due.timezone therefore reads every stored start, due and repeat anchor in the\n" +
+			"new calendar from the next command on, and the write lists the live series\n" +
 			"whose bare dates that moves: an anchor or a due that was a day's end and is\n" +
 			"now a clock, or the end of another day. A moved anchor makes the series a\n" +
 			"timed one (a close settles an instant, not a day) or counts it from another\n" +

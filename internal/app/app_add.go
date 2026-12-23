@@ -106,6 +106,10 @@ type AddOpts struct {
 	// stored value: resolution lives here so every front-end reads "+1d" the same
 	// way, against the app's clock. "" leaves the task dateless.
 	Due string
+	// Start is the raw `--start` spelling, Due's twin: the instant before which
+	// the task is not to be started. "" leaves it free to begin at any time. A
+	// start after the due is refused.
+	Start string
 }
 
 // requireNonBlankValues applies the blank rule to every list-valued creation

@@ -200,6 +200,19 @@ func dueDetail(a *app.App, t *core.Task) string {
 	return s
 }
 
+// startDetail is dueDetail for the start date: the board-calendar timestamp,
+// marked while it is what keeps the task out of `next`. "" when there is none.
+func startDetail(a *app.App, t *core.Task) string {
+	if t.Start == nil {
+		return ""
+	}
+	s := calendarTime(a, *t.Start)
+	if a.HeldByStart(t) {
+		s += "  (not yet)"
+	}
+	return s
+}
+
 // epicDetailLine renders the `epic:` value: the membership id followed by the
 // epic's title, so reading one task no longer means a second `epic show` to learn
 // which epic "e-k3m9" is (t-3acv; six drill runs and an independent refutation
@@ -344,6 +357,9 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 		// one drawing of a resolved task). Not an else: a closed task still
 		// carrying a rule is lint's repeat-on-closed, and both lines are true.
 		fmt.Fprintf(out, "repeat:   handed on to %s\n", strings.TrimLeft(taskRefRow(*it.HandedOnTo), " "))
+	}
+	if s := startDetail(a, t); s != "" {
+		fmt.Fprintf(out, "start:    %s\n", s)
 	}
 	if d := dueDetail(a, t); d != "" {
 		fmt.Fprintf(out, "due:      %s\n", d)

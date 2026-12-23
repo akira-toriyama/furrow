@@ -69,7 +69,7 @@ type TreeGroup struct {
 type TreeNode struct {
 	Task core.Task
 	// Actionable is `furrow next`'s task-level predicate: in a next lane, every
-	// dep done. It is deliberately NOT epic-scoped — the ★ means "ready to pick
+	// dep done, no start date ahead. It is deliberately NOT epic-scoped — the ★ means "ready to pick
 	// up", and a glyph whose meaning changed with which epic happens to be active
 	// would be unreadable. `next` narrows ★ further with its own scope filters
 	// (the epic scope, and the repo that works a task), so across the board ★
@@ -114,7 +114,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 		return nil, err
 	}
 
-	doneIDs := a.doneSet(idx)
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 
 	// members[epicID] preserves the incoming order, so tasks inside a group keep
 	// whatever order the query produced (canonical lane->priority->id, or --sort's).
@@ -134,7 +134,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// Roll-ups run over the FULL index, never the filtered set, so `--lane ready` can
 	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
-	stats := a.epicMemberStats(idx, doneIDs, a.Clock.Now())
+	stats := a.epicMemberStats(idx, doneIDs, now)
 	repos := a.epicRepos(idx)
 	lanes := a.EpicLanes()
 
@@ -157,7 +157,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 			Stuck:    st.stuck(e, lanes),
 			OpenDeps: openEpicDeps(e, epics, lanes),
 			Waiting:  st.waiting(),
-			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs),
+			Tasks:    a.treeNodes(idx, members[e.ID], doneIDs, now),
 		})
 	}
 	slices.SortStableFunc(groups, func(x, y TreeGroup) int { return compareEpics(x.Epic, y.Epic, lanes) })
@@ -166,7 +166,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// requested (`--tree -e <id>` asked about one epic, not about the backlog
 	// of unfiled work; -e already filtered the unfiled tasks out).
 	if rootID == "" && len(unfiled) > 0 {
-		groups = append(groups, TreeGroup{Tasks: a.treeNodes(idx, unfiled, doneIDs)})
+		groups = append(groups, TreeGroup{Tasks: a.treeNodes(idx, unfiled, doneIDs, now)})
 	}
 	if limit > 0 && len(groups) > limit {
 		groups = groups[:limit]
@@ -174,11 +174,11 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	return groups, nil
 }
 
-func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]bool) []TreeNode {
+func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]bool, now time.Time) []TreeNode {
 	out := make([]TreeNode, 0, len(tasks))
 	for i := range tasks {
 		t := tasks[i]
-		actionable, blockedBy := a.factsFor(idx, &t, doneIDs)
+		actionable, blockedBy := a.factsFor(idx, &t, doneIDs, now)
 		out = append(out, TreeNode{Task: t, Actionable: actionable, BlockedBy: blockedBy})
 	}
 	return out
@@ -188,14 +188,15 @@ func (a *App) treeNodes(idx *core.Index, tasks []core.Task, doneIDs map[string]b
 // surface, kept as ONE definition so the two views can never disagree about a
 // task's state:
 //
-//   - actionable: in a next lane and every dep done (App.actionable). The ★.
+//   - actionable: in a next lane, every dep done and no start date ahead
+//     (App.actionable). The ★.
 //   - blockedBy: the deps that are NOT done — what is actually in the way (a done
 //     dep is history and is left out; always [] not nil).
 //
 // It is deliberately cheap (no epic lookup): epic-level roll-ups need the member
 // index and are computed once per read by epicMemberStats.
-func (a *App) factsFor(idx *core.Index, t *core.Task, doneIDs map[string]bool) (actionable bool, blockedBy []string) {
-	return a.actionable(idx, t, doneIDs), blockedDeps(t, doneIDs)
+func (a *App) factsFor(idx *core.Index, t *core.Task, doneIDs map[string]bool, now time.Time) (actionable bool, blockedBy []string) {
+	return a.actionable(idx, t, doneIDs, now), blockedDeps(t, doneIDs)
 }
 
 // blockedDeps returns t's deps that are not yet done — the "what is in the way"
@@ -225,8 +226,9 @@ type epicStats struct {
 	// dropped (all done) from one that never had any (nothing to say): both have
 	// a Total of 0.
 	Dropped int
-	// laneHeld is the open members whose every dep is done and whose lane is
-	// not a next lane: moving the lane is all it takes to make one actionable.
+	// laneHeld is the open members whose every dep is done, whose start date is
+	// not ahead and whose lane is not a next lane: moving the lane is all it
+	// takes to make one actionable.
 	// Ids, in canonical order.
 	laneHeld []string
 	// wait is the earliest future due among members parked in a due-tracked
@@ -339,9 +341,9 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 		if !a.Cfg.IsTerminal(t.Lane) {
 			s.Open++
 			switch {
-			case a.actionable(idx, t, doneIDs):
+			case a.actionable(idx, t, doneIDs, now):
 				s.Actionable++
-			case idx.Actionable(t, a.Cfg.Terminal, doneIDs):
+			case idx.Actionable(t, a.Cfg.Terminal, doneIDs) && !a.heldByStart(t, now):
 				s.laneHeld = append(s.laneHeld, t.ID)
 			}
 		} else if !skip[t.Lane] && t.Due != nil && t.Due.After(now) {
@@ -354,8 +356,21 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 	return out
 }
 
-// actionable is the task-level readiness test: the task sits in a next lane and
-// every dep it names is done. It is `ls`'s ★ and
+// readiness is the ONE readiness test. ready: the task sits in a lane inLane
+// accepts, every dep it names is done, and no start date holds it back at now.
+// held: the start date alone is what makes it unready. `next`, its count of the
+// tasks held, ★ and `-q is:actionable` all ask it, so none of them can hand out
+// a task another says cannot be started; what they differ in is inLane, which
+// `next --lanes` replaces.
+func (a *App) readiness(idx *core.Index, t *core.Task, inLane func(string) bool, doneIDs map[string]bool, now time.Time) (ready, held bool) {
+	if !inLane(t.Lane) || !idx.Actionable(t, a.Cfg.Terminal, doneIDs) {
+		return false, false
+	}
+	held = a.heldByStart(t, now)
+	return !held, held
+}
+
+// actionable is readiness in the board's own next lanes. It is `ls`'s ★ and
 // `-q is:actionable`.
 //
 // It is deliberately NOT epic-aware, and that is a change from v5 worth stating:
@@ -363,6 +378,7 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 // who works a task), so across the board ★ is a superset of what next hands you. Making the glyph epic-aware was the alternative and it is
 // worse — a mark whose meaning shifts with which epic happens to be open cannot be
 // read at a glance, and `ls` is the board-wide view by design.
-func (a *App) actionable(idx *core.Index, t *core.Task, doneIDs map[string]bool) bool {
-	return a.Cfg.IsNextLane(t.Lane) && idx.Actionable(t, a.Cfg.Terminal, doneIDs)
+func (a *App) actionable(idx *core.Index, t *core.Task, doneIDs map[string]bool, now time.Time) bool {
+	ready, _ := a.readiness(idx, t, a.Cfg.IsNextLane, doneIDs, now)
+	return ready
 }

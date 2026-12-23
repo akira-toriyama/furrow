@@ -15,30 +15,34 @@ import (
 
 // qualifierVocab is the set of field qualifiers `-q` understands (the
 // candidates offered on an unknown field): the enum/text fields, the ordinals,
-// the four dates (three system stamps + the promised `due`), the direct-edge
+// the five dates (three system stamps + the `start` and `due` a human sets), the direct-edge
 // graph qualifiers, and their transitive twins (descendant-of/ancestor-of —
 // the deps DAG walked to a fixpoint; the v5 parent hierarchy they were first
 // sketched against is gone, and epic membership is the epic: qualifier).
 var qualifierVocab = []string{
 	"lane", "epic", "follows", "label", "repo", "assignee-repo", "claim", "id", "title", "body",
 	"value", "effort", "priority", "roi",
-	"created", "updated", "closed", "due",
+	"created", "updated", "closed", "start", "due",
 	"depends-on", "blocks", "descendant-of", "ancestor-of",
 }
 
 // presenceVocab is the field set has:/no: accept.
 var presenceVocab = []string{
-	"label", "repo", "assignee-repo", "claim", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "due", "repeat", "follows",
+	"label", "repo", "assignee-repo", "claim", "epic", "value", "effort", "deps", "refs", "checklist", "closed", "body", "start", "due", "repeat", "follows",
 }
 
 // stateVocab is the is: flag set.
 var stateVocab = []string{"actionable", "blocked", "stale", "open", "closed", "draft", "unfiled", "unlaned", "overdue", "delegated"}
 
 // isDateField reports whether f is one of the date qualifiers — the three system
-// timestamps plus `due`, the one date a human sets rather than furrow stamping.
+// timestamps plus the two a human sets rather than furrow stamping.
 func isDateField(f string) bool {
-	return f == "created" || f == "updated" || f == "closed" || f == "due"
+	return f == "created" || f == "updated" || f == "closed" || isCalendarField(f)
 }
+
+// isCalendarField reports whether f is a date a human types in the board's
+// calendar (`--start`, `--due`), where a bare day is that calendar's.
+func isCalendarField(f string) bool { return f == "start" || f == "due" }
 
 // taskPred is a compiled `-q` predicate over one task. Evaluation may load a
 // body on demand (free text, body:, has:body), so it can fail with a store
@@ -694,7 +698,7 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 		return neg(func(t *core.Task) bool {
 			switch f {
 			case "actionable":
-				return a.actionable(c.idx, t, c.doneIDs)
+				return a.actionable(c.idx, t, c.doneIDs, c.now)
 			case "blocked":
 				return len(blockedDeps(t, c.doneIDs)) > 0
 			case "stale":
@@ -755,6 +759,8 @@ func (c *queryCompiler) compileTerm(term query.Term) (func(*core.Task) bool, err
 				return len(t.Checklist) > 0
 			case "closed":
 				return t.Closed != nil
+			case "start":
+				return t.Start != nil
 			case "due":
 				return t.Due != nil
 			case "repeat":
@@ -808,7 +814,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 	ordinal := f == "value" || f == "effort" || f == "priority" || f == "roi"
 	if term.Op != query.Eq && !ordinal && !isDateField(f) {
 		return nil, termErr(
-			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/due are ordered)", nil),
+			unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" takes an equality value, not a comparison/range (only value/effort/priority/roi and created/updated/closed/start/due are ordered)", nil),
 			term, map[string]any{"allowed_operators": []string{"="}})
 	}
 
@@ -932,7 +938,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		vals := term.Values
 		return neg(func(t *core.Task) bool { return anyTextMatch(c.body(t), vals, false) }), nil
 
-	case "created", "updated", "closed", "due":
+	case "created", "updated", "closed", "start", "due":
 		return c.compileDate(term, neg)
 
 	case "value", "effort", "priority", "roi":

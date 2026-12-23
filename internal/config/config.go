@@ -82,6 +82,12 @@ type raw struct {
 		IgnoreLanes []string `toml:"ignore_lanes"`
 		Timezone    string   `toml:"timezone"`
 	} `toml:"due"`
+	// Start is the [start] section: which lanes a start date says nothing in, the
+	// done lane being skipped structurally as it is for [due]. The calendar a
+	// start is read in is [due].timezone: a board keeps one.
+	Start struct {
+		IgnoreLanes []string `toml:"ignore_lanes"`
+	} `toml:"start"`
 	// Mode is the board's MODE axis (ModeShared | ModeStandalone): does this
 	// board have a remote and co-writers? A string enum, not a bool, so BOTH
 	// poles have a name — the nameless half of the old `standalone` switch is
@@ -358,6 +364,9 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 
 	// [due].ignore_lanes: the lanes where a due date raises no signal.
 	c.DueIgnoreLanes = laneSet(r.Due.IgnoreLanes, defaultDueIgnoreLanes, c.Lanes, "due.ignore_lanes", &warn)
+
+	// [start].ignore_lanes: the lanes where a start date holds nothing back.
+	c.StartIgnoreLanes = laneSet(r.Start.IgnoreLanes, defaultStartIgnoreLanes, c.Lanes, "start.ignore_lanes", &warn)
 
 	// [due].timezone: the board's calendar. Unset keeps the process zone, which
 	// is what every board did before the key existed, so adding it rewrites no

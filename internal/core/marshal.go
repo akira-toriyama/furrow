@@ -214,6 +214,7 @@ func canonicalizeTask(t *Task) {
 	t.Updated = normTime(t.Updated)
 	t.Closed = normTimePtr(t.Closed)
 	t.Due = normTimePtr(t.Due)
+	t.Start = normTimePtr(t.Start)
 	t.RepeatAnchor = normTimePtr(t.RepeatAnchor)
 	t.Claim = normClaim(t.Claim)
 	t.lapsed = normClaim(t.lapsed)

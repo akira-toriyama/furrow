@@ -58,23 +58,23 @@ func newLsCmd() *cobra.Command {
 			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
 			"\n" +
 			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
-			"by updated|created|closed|value|effort (newest/highest first; --reverse flips\n" +
-			"it, and an unset value/effort stays last either way, as does a task with no\n" +
-			"`closed`: an open one, or one parked outside the done lane); with --sort, -n\n" +
-			"takes the top N of the sorted set. --sort only orders: `--sort closed` on its\n" +
-			"own still lists the open tasks, so name the closed ones with it (`--lane done`,\n" +
-			"or --all).\n" +
+			"by updated|created|closed|start|value|effort (newest/latest/highest first;\n" +
+			"--reverse flips it). An unset value/effort stays last either way, as does a\n" +
+			"task with no `start`, or with no `closed` (an open one, or one parked outside\n" +
+			"the done lane). With --sort, -n takes the top N of the sorted set. --sort only\n" +
+			"orders: `--sort closed` on its own still lists the open tasks, so name the\n" +
+			"closed ones with it (`--lane done`, or --all).\n" +
 			"\n" +
 			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
-			"lane, every dep done — ready to pick up; `furrow next` additionally scopes to\n" +
-			"the active epic and to the repo that works a task, so across the board ★ is a\n" +
-			"superset of what next hands you), ✓ done, ~ parked (a terminal lane that is\n" +
-			"not done), · open but not available. A dated row carries `due <when>` (or\n" +
-			"`overdue …`) in its title cell, and a repeating row a bare `repeats` beside it\n" +
-			"— every human view that renders a task as a task carries that tag, since\n" +
-			"closing such a row writes another task. A row somebody holds carries\n" +
-			"`claimed by <name>` the same way (`furrow claim --help`). --json/--ndjson add\n" +
-			"actionable and blocked_by to each row.\n" +
+			"lane, every dep done, no start date ahead — ready to pick up; `furrow next`\n" +
+			"additionally scopes to the active epic and to the repo that works a task, so\n" +
+			"across the board ★ is a superset of what next hands you), ✓ done, ~ parked (a\n" +
+			"terminal lane that is not done), · open but not available. A dated row carries\n" +
+			"`start <when>` and `due <when>` (or `overdue …`) in its title cell, and a\n" +
+			"repeating row a bare `repeats` beside it — every human view that renders a task\n" +
+			"as a task carries that tag, since closing such a row writes another task. A\n" +
+			"row somebody holds carries `claimed by <name>` the same way (`furrow claim\n" +
+			"--help`). --json/--ndjson add actionable and blocked_by to each row.\n" +
 			"\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s order:\n" +
 			"the board's epic lanes in order, by id inside a lane, then the unfiled\n" +
@@ -113,21 +113,21 @@ func newLsCmd() *cobra.Command {
 			"  value: effort: priority: roi:\n" +
 			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
 			"      value / effort. An unset estimate satisfies no comparison.\n" +
-			"  created: updated: closed: due:\n" +
+			"  created: updated: closed: start: due:\n" +
 			"      YYYY-MM-DD, an RFC3339 instant, or, inside a comparison or a range, an\n" +
 			"      offset from this moment (updated:>=-2w; m is minutes, then h, d, w). A\n" +
 			"      range includes both ends, and `*` leaves one open. A bare day is a UTC\n" +
-			"      day, except on due, where it is the board's calendar day\n" +
-			"      ([due].timezone), as --due reads it. A task without the stamp satisfies\n" +
-			"      no comparison: has: and no: ask whether it is there.\n" +
+			"      day, except on start and due, where it is the board's calendar day\n" +
+			"      ([due].timezone), as --start and --due read it. A task without the stamp\n" +
+			"      satisfies no comparison: has: and no: ask whether it is there.\n" +
 			"  depends-on: blocks: descendant-of: ancestor-of:\n" +
 			"      the tasks that wait on <id>, the tasks <id> waits on, and those two\n" +
 			"      followed through every further dep, <id> itself left out.\n" +
 			"  has:<field> no:<field>\n" +
 			"      label, repo (no:repo is a draft), assignee-repo, claim (held now), epic,\n" +
 			"      value, effort, deps, refs, checklist, closed, body (more than white\n" +
-			"      space; `add` seeds a heading), due, repeat (the one open task of a\n" +
-			"      series), follows.\n" +
+			"      space; `add` seeds a heading), start, due, repeat (the one open task of\n" +
+			"      a series), follows.\n" +
 			"  is:<state>\n" +
 			"      open, closed, draft (no repo), unfiled (no epic), actionable (★ above),\n" +
 			"      blocked (an open dep), delegated (the assignee repo is not one of the\n" +
@@ -180,6 +180,7 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls -q 'updated:>=2026-07-08'   # touched on/after a date\n" +
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (above)\n" +
 			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
+			"  furrow ls -q 'start:>+0d' --sort start --reverse   # not to be started yet, the soonest first\n" +
 			"  furrow ls --all           # closed tasks too\n" +
 			"  furrow ls --lane done --sort closed -n5   # the five most recently closed\n" +
 			"  furrow ls -e travel       # only that epic's members\n" +
@@ -259,8 +260,8 @@ func newLsCmd() *cobra.Command {
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
-	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no closed stay last)")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|start|value|effort (default: canonical lane->priority->id)")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
@@ -487,8 +488,14 @@ func newNextCmd() *cobra.Command {
 		Use:   "next",
 		Short: "Show actionable tasks (in the next-lanes, all deps done, in an active epic)",
 		Long: "List the tasks ready to pick up: lane in the configured next-lanes\n" +
-			"([next].lanes in config.toml, default ready + in-progress) and with every\n" +
-			"dependency already in the done lane, in canonical order.\n\n" +
+			"([next].lanes in config.toml, default ready + in-progress), with every\n" +
+			"dependency already in the done lane and no start date still ahead, in\n" +
+			"canonical order.\n\n" +
+			"A task whose `start` has not come is left out until it does (`furrow set\n" +
+			"--start`), and one stderr line counts those the read would list otherwise\n" +
+			"(`note: N task(s) held back by a start date …`). The date is not read in the\n" +
+			"lanes [start].ignore_lanes names, in-progress by default, so a task begun\n" +
+			"early stays here.\n\n" +
 			"On a board that has declared at least one epic, the result is ALSO scoped to\n" +
 			"the repo's ACTIVE epics, plus tasks filed under no epic — the active epics'\n" +
 			"first, then the tasks ASSIGNED to the repo (below; whatever epic they\n" +
@@ -528,7 +535,7 @@ func newNextCmd() *cobra.Command {
 			"--lanes <csv> overrides which lanes count as \"now\" for THIS call only,\n" +
 			"leaving [next].lanes in config untouched (non-destructive): `next --lanes\n" +
 			"backlog,ready` surfaces a no-dependency backlog task you could start now\n" +
-			"without first promoting it. The deps-done half is unchanged, so --lanes\n" +
+			"without first promoting it. The rest of the test is unchanged, so --lanes\n" +
 			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
 			"\"ready\" means; an unknown lane is exit\n" +
 			"2 with the configured lanes in candidates (like --lane). --json's why.in_next_lane\n" +
@@ -563,7 +570,7 @@ func newNextCmd() *cobra.Command {
 			if cmd.Flags().Changed("lanes") {
 				o.Lanes = append(o.Lanes, splitCSV(lanes)...)
 			}
-			tasks, err := a.Next(o)
+			tasks, held, err := a.NextAndHeld(o)
 			if err != nil {
 				return err
 			}
@@ -584,6 +591,7 @@ func newNextCmd() *cobra.Command {
 			})
 			hintEpicScope(a, o, tasks)
 			hintOutsideNextLanes(a, o, tasks)
+			noteHeldByStart(held)
 			hintWorkedElsewhere(a, o)
 			hintDue(a, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
@@ -657,7 +665,8 @@ func newBriefCmd() *cobra.Command {
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
 			"active, so next is deliberately empty\").\n" +
 			"\n" +
-			"`next` = the top -n actionable tasks (next's predicate) WITH their bodies\n" +
+			"`next` = the top -n actionable tasks (next's predicate; a task held back by its\n" +
+			"start date is counted on stderr, as next counts it) WITH their bodies\n" +
 			"(show's `body` — the follow-up read folded in), plus next_total, the uncapped\n" +
 			"count, so the cap never hides the queue size, and next_hidden, what the cap\n" +
 			"dropped per lane WITH the ids (omitted when nothing was; the human band prints\n" +
@@ -722,6 +731,7 @@ func newBriefCmd() *cobra.Command {
 				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
 			}
 			printBrief(a, b, scope)
+			noteHeldByStart(b.NextHeldByStart)
 			return nil
 		},
 	}
@@ -784,10 +794,11 @@ func newRevisitCmd() *cobra.Command {
 			"hands out none — open members with none actionable, or no open member while\n" +
 			"some sit parked outside the done lane. It is the `stuck` flag epic ls /\n" +
 			"epic show / ls --tree / brief print. With open\n" +
-			"members, epic-stuck's detail names the first three whose every dep is done\n" +
-			"and counts the rest (`only the lane holds t-a, t-b, t-c, +2 more`):\n" +
-			"`furrow move <id> ready` makes one actionable. A detail that names none means\n" +
-			"every open member waits on a dep. An epic that is neither all-done nor stuck\n" +
+			"members, epic-stuck's detail names the first three that wait on neither a\n" +
+			"dep nor a start date, and counts the rest (`only the lane holds t-a, t-b,\n" +
+			"t-c, +2 more`): `furrow move <id> ready` makes one actionable. A detail that\n" +
+			"names none means every open member waits on a dep or on its start date.\n" +
+			"An epic that is neither all-done nor stuck\n" +
 			"stays quiet: one waiting its turn (open, not active) is supposed to hold\n" +
 			"unstarted work, and for the same reason its open members are left out of\n" +
 			"the stale count `sync` and `brief` report\n" +

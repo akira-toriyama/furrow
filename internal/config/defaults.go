@@ -29,10 +29,15 @@ var (
 	// defaultDueIgnoreLanes are the lanes where a due date raises no due-today /
 	// due-overdue finding, ON TOP of the done lane (which is skipped structurally
 	// — a closed task's promise is settled). Only the parked-forever lane by
-	// default: `waiting` is terminal too, but a waiting task is the archetype of
-	// one whose whole remaining step is "look at this on that day", so skipping the
-	// terminal class as a whole would silence the very case due dates exist for.
+	// default: `waiting` is terminal too, but a task parked on somebody else still
+	// has its deadline, so skipping the terminal class as a whole would silence it.
 	defaultDueIgnoreLanes = []string{"icebox"}
+
+	// defaultStartIgnoreLanes are the lanes where a start date is not read, on top
+	// of the done lane: work already begun, and the parked lanes nobody is to
+	// begin from. The template writes the same three. "bin" is not a lane of the
+	// default board, and laneSet passes over a default the board does not have.
+	defaultStartIgnoreLanes = []string{"in-progress", "icebox", "bin"}
 
 	// defaultEpicMaxActivePerRepo is how many epics of the active lane may use one
 	// repo on a board that does not say. The template writes the same number, so a
@@ -115,8 +120,14 @@ type Config struct {
 	// lint finding and no brief section entry (the done lane is skipped on top of
 	// these, structurally). Empty = signal in every lane but done.
 	DueIgnoreLanes map[string]bool
-	// DueTimezone is the [due].timezone: the calendar a wall-clock `--due`
-	// spelling is read in and the "today" boundary is drawn at. nil = unset,
+
+	// StartIgnoreLanes are the [start].ignore_lanes: lanes where a start date
+	// still ahead does not keep a task out of `next` (the done lane is skipped on
+	// top of these, structurally). Empty = the date counts in every lane but done.
+	StartIgnoreLanes map[string]bool
+
+	// DueTimezone is the [due].timezone: the calendar a wall-clock `--due` or
+	// `--start` spelling is read in and the "today" boundary is drawn at. nil = unset,
 	// which keeps the process zone (time.Local).
 	//
 	// It is declared on the BOARD, not derived from the process, for the reason
@@ -243,6 +254,7 @@ func Default() *Config {
 		Mode:                 defaultMode,
 	}
 	c.EpicIgnoreTaskLanes = laneSet(nil, defaultEpicIgnoreTaskLanes, c.Lanes, "", nil)
+	c.StartIgnoreLanes = laneSet(nil, defaultStartIgnoreLanes, c.Lanes, "", nil)
 	c.EpicDroppedTaskLanes = defaultDroppedTaskLanes(c)
 	c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	c.compile()

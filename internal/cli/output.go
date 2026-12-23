@@ -142,10 +142,11 @@ func isTTY() bool {
 // --tree`, classified against the BOARD's lane vocabulary (which lane is done,
 // which are terminal — both configurable), never a hardcoded lane name:
 //
-//	★  ready to pick up — in a next lane, every dep done
+//	★  ready to pick up — in a next lane, every dep done, no start date ahead
 //	✓  done
 //	~  parked in a terminal lane that is not done (icebox, waiting)
-//	·  open, but not available: blocked by a dep, or not in a next lane
+//	·  open, but not available: blocked by a dep, held by its start date, or not
+//	   in a next lane
 //
 // NOTE the ★ no longer means "exactly what `furrow next` would hand you": next
 // ALSO scopes to the active epic and to the repo that works a task, so across
@@ -173,13 +174,13 @@ func stateGlyph(a *app.App, actionable bool, lane string) string {
 // presentation only, applied inline so the caller's *core.Task is never mutated.
 //
 // "When did this happen" is what belongs here: created, updated, closed,
-// activated, a commit time. A due and a repeat anchor are calendar-bound and go
+// activated, a commit time. A start, a due and a repeat anchor are calendar-bound and go
 // through calendarTime instead.
 func humanTime(t time.Time) string {
 	return t.Local().Format(core.TimeLayout)
 }
 
-// calendarTime renders a CALENDAR-BOUND stamp — a due, a repeat anchor — in the
+// calendarTime renders a CALENDAR-BOUND stamp — a start, a due, a repeat anchor — in the
 // BOARD's calendar (app.Calendar), with the same explicit offset humanTime
 // carries, which is what makes the two visibly different calendars rather than
 // one silently wrong one.
@@ -221,6 +222,17 @@ func dueTag(a *app.App, t *core.Task) string {
 		word = "overdue"
 	}
 	return word + " " + t.Due.In(a.Calendar()).Format("2006-01-02 15:04")
+}
+
+// startTag is dueTag for the start date: "start 2026-12-30 00:00", in the board's
+// calendar, printed before the due as the earlier of the two. One word whether
+// the day has come or not: a row that could begin now carries ★, and the one
+// this date holds back does not.
+func startTag(a *app.App, t *core.Task) string {
+	if t.Start == nil {
+		return ""
+	}
+	return "start " + t.Start.In(a.Calendar()).Format("2006-01-02 15:04")
 }
 
 // repeatTag marks a row whose close MINTS the next occurrence. A fixed word,

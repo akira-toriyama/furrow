@@ -70,11 +70,11 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 // two lines say the same thing is a reader's call this test cannot make.
 var sharedFlagWordings = map[string]int{
 	"add-dep": 2, "rm-dep": 2, // task ids / epic references
-	"all":       2,                                                                    // closed tasks / closed epics
-	"all-repos": 3,                                                                    // a read, a write selection, archive's sweep
-	"anchor":    2,                                                                    // epic add declares the day, epic set moves it
-	"body":      2,                                                                    // add / epic add seed it, edit replaces it
-	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "value": 2, // add declares, set changes
+	"all":       2,                                                                                // closed tasks / closed epics
+	"all-repos": 3,                                                                                // a read, a write selection, archive's sweep
+	"anchor":    2,                                                                                // epic add declares the day, epic set moves it
+	"body":      2,                                                                                // add / epic add seed it, edit replaces it
+	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
 	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter

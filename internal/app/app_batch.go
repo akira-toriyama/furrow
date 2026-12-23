@@ -199,6 +199,12 @@ type SetOpts struct {
 	// occurrence only, exactly as Due does; `--due-shift <off> --repeat <rule>`
 	// is the re-anchor, since the rule binds to the due as this write leaves it.
 	DueShift *string
+	// Start is the raw `--start` spelling (dateField.parse), Due's twin: the
+	// instant before which the task is not to be started. nil leaves it
+	// untouched; ClearStart removes it and wins. A write that touches either date
+	// and would leave the start after the due is refused (applySetDates).
+	Start      *string
+	ClearStart bool
 	// Repeat is the raw `--repeat` spelling (see recur.Compile). A non-nil
 	// pointer binds or rebinds the rule, anchoring it to the task's due AFTER
 	// this same call's `--due` is applied — so `set --due <d> --repeat <r>` is
@@ -279,6 +285,8 @@ func (o SetOpts) requested() []optFlag {
 		{"--due", o.Due != nil},
 		{"--clear-due", o.ClearDue},
 		{"--due-shift", o.DueShift != nil},
+		{"--start", o.Start != nil},
+		{"--clear-start", o.ClearStart},
 		{"--repeat", o.Repeat != nil},
 		{"--clear-repeat", o.ClearRepeat},
 		{"--follows", o.Follows != nil},
@@ -303,6 +311,14 @@ func (o SetOpts) movesSeries() bool {
 		o.Repeat != nil || o.ClearRepeat || o.Follows != nil || o.ClearFollows
 }
 
+// movesDates reports whether the write names a start or a due. Only such a
+// write is judged on the order of the two (movesSeries' rule): a merge can leave
+// a task whose start is after its due, and its title and its lane must still
+// take an edit.
+func (o SetOpts) movesDates() bool {
+	return o.Start != nil || o.ClearStart || o.Due != nil || o.ClearDue || o.DueShift != nil
+}
+
 // Set applies the edits to one task and returns the series report a
 // `set --lane done` produces when the task carries a recurrence rule (nil for
 // every other edit).
@@ -314,7 +330,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	due, err := a.resolveDue(o)
+	dates, err := a.resolveDates(o)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -342,7 +358,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	// not-found and every refusal of the task's own, the
 	// way SetMany refuses it after its loop (resolveAnchorRef).
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
-		renumbered, occurrence, report, err = a.applySet(idx, id, o, due, anchor, epic, now, nil, forks, prose)
+		renumbered, occurrence, report, err = a.applySet(idx, id, o, dates, anchor, epic, now, nil, forks, prose)
 		return err
 	}, func(idx *core.Index) error {
 		if anchor != "" && !dated {
@@ -391,13 +407,11 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 			return err
 		}
 	}
-	if o.Due != nil {
-		// Bind the spelling here, not only in applySet: a bulk SetMany must reject
-		// a malformed date before it writes ANY of its tasks (the all-or-nothing
-		// contract), and a single Set must fail before it loads.
-		if _, err := a.parseDue(*o.Due); err != nil {
-			return err
-		}
+	// Bind the date spellings here, not only in applySet: a bulk SetMany must
+	// reject a malformed date before it writes ANY of its tasks (the
+	// all-or-nothing contract), and a single Set must fail before it loads.
+	if _, err := a.resolveDates(o); err != nil {
+		return err
 	}
 	if o.DueShift != nil {
 		if o.Due != nil || o.ClearDue {
@@ -462,12 +476,13 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 }
 
 // VetSet judges what a SetOpts says apart from any row — the lane, the epic
-// and anchor refs, the due and shift spellings, the repeat rule, the flag
+// and anchor refs, the start, due and shift spellings, the repeat rule, the flag
 // combinations, and the --add-repo/--rm-repo pair and --assignee-repo, which
 // resolve against the board's repo universe (so it loads the index), not
 // against a row — so a selection's preview refuses up front, whatever the selection's size, what
 // --yes would refuse for the flags alone (SetWrite's vet). The row-bound
-// refusals (an undated row under --due-shift, a repeating row under --follows,
+// refusals (an undated row under --due-shift, a row whose start the write would
+// leave after its due, a repeating row under --follows,
 // a follower or a row whose series another task holds under --repeat) are the
 // previewed write's own, named per row by PreviewWrite. The anchor epic's
 // missing day is neither: the apply judges it after every row (Set's post
@@ -493,9 +508,6 @@ func (a *App) VetSet(o SetOpts) error {
 				return err
 			}
 		}
-	}
-	if _, err := a.resolveDue(o); err != nil {
-		return err
 	}
 	if _, _, err := a.resolveAnchor(o); err != nil {
 		return err
@@ -537,9 +549,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	if len(ids) > 1 && o.Title != nil {
 		return nil, nil, core.Validationf("", "--title names ONE task; set it in a separate single-id call")
 	}
-	// One instant for the whole batch (see resolveDue): a bulk snooze promises
+	// One instant for the whole batch (see resolveDates): a bulk snooze promises
 	// every id for the same moment.
-	due, err := a.resolveDue(o)
+	dates, err := a.resolveDates(o)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -573,6 +585,22 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 			return nil, nil, undatedShiftErr(undated, len(order))
 		}
 	}
+	if o.movesDates() && len(order) > 1 {
+		// The same up-front scan for the rows the write would leave to begin
+		// after their deadline, read off a copy: the write itself is the loop's.
+		// A row the dates cannot be applied to at all is the loop's to refuse.
+		var inverted []string
+		for _, id := range order {
+			t, _ := idx.Find(id)
+			c := core.CloneTask(*t)
+			if a.applySetDates(&c, o, dates) == nil && c.StartAfterDue() {
+				inverted = append(inverted, id)
+			}
+		}
+		if len(inverted) > 0 {
+			return nil, nil, startAfterDueBatchErr(inverted, len(order))
+		}
+	}
 	if anchor != "" {
 		// The same up-front, all-or-nothing scan for the two states a follower
 		// cannot be in: no due (unless this write promises one) and a repeat
@@ -580,7 +608,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 		var undated, repeating []string
 		for _, id := range order {
 			t, _ := idx.Find(id)
-			if t.Due == nil && due == nil {
+			if t.Due == nil && dates.due == nil {
 				undated = append(undated, id)
 			}
 			if t.Repeat != "" && !o.ClearRepeat {
@@ -615,7 +643,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	forks := a.forkGuardFor(idx, o, order) // before the first row closes anything
 	prose := map[string]string{}
 	for _, id := range order {
-		_, succ, rep, serr := a.applySet(idx, id, o, due, anchor, epic, now, reservedIDs, forks, prose)
+		_, succ, rep, serr := a.applySet(idx, id, o, dates, anchor, epic, now, reservedIDs, forks, prose)
 		if serr != nil {
 			return nil, nil, serr
 		}
@@ -654,7 +682,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 // heading a `--title` moves — keyed by id; the caller writes it with the
 // generated occurrences' bodies (flushSetProse), after every refusal, so a
 // refused set leaves the heading where the title still is.
-func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard, prose map[string]string) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
+func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, anchor string, epic *string, now time.Time, reserved map[string]bool, forks *forkGuard, prose map[string]string) ([]core.PriorityChange, *pendingOccurrence, *RepeatReport, error) {
 	t, _ := idx.Find(id)
 	before, err := core.MarshalTask(t)
 	if err != nil {
@@ -745,7 +773,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, due *time.Time, an
 	case o.Effort != nil:
 		t.Effort = cloneIntp(o.Effort)
 	}
-	if err := a.applySetSchedule(t, o, due, anchor); err != nil {
+	if err := a.applySetSchedule(t, o, dates, anchor); err != nil {
 		return nil, nil, nil, err
 	}
 	if epic != nil {
@@ -949,12 +977,15 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 	return nil, nil
 }
 
-// applySetSchedule is everything a set does to what a close reads — the due,
+// applySetSchedule is everything a set does to what a close reads — the dates,
 // then the rule and the pointer bound to it — in the one order the write uses;
 // an edit that can change what a close does to a series belongs in here.
-func (a *App) applySetSchedule(t *core.Task, o SetOpts, due *time.Time, anchor string) error {
-	if err := a.applySetDue(t, o, due); err != nil {
+func (a *App) applySetSchedule(t *core.Task, o SetOpts, dates setDates, anchor string) error {
+	if err := a.applySetDates(t, o, dates); err != nil {
 		return err
+	}
+	if o.movesDates() && t.StartAfterDue() {
+		return a.startAfterDueErr(t)
 	}
 	return a.applySetSeries(t, o, anchor)
 }
@@ -975,20 +1006,28 @@ func (a *App) closedRuleErr(t *core.Task) error {
 	return nil
 }
 
-// applySetDue is the due half of applySet: clear, the caller's one resolved
-// instant, or a per-task shift from the task's own stamp.
-func (a *App) applySetDue(t *core.Task, o SetOpts, due *time.Time) error {
+// applySetDates is the date half of applySet: clear, the caller's one resolved
+// instant, or, for the due, a per-task shift from the task's own stamp. The order
+// of the two dates is the caller's to judge, on the task as this leaves it.
+func (a *App) applySetDates(t *core.Task, o SetOpts, dates setDates) error {
+	switch {
+	case o.ClearStart:
+		t.Start = nil
+	case dates.start != nil:
+		d := *dates.start
+		t.Start = &d
+	}
 	switch {
 	case o.ClearDue:
 		// A due that is gone has nothing left to follow: the pointer goes with
 		// it rather than lingering as an anchor-undated warn.
 		t.Due = nil
 		t.Follows = ""
-	case due != nil:
-		// The instant the CALLER resolved (resolveDue), not a fresh parse: a bulk
+	case dates.due != nil:
+		// The instant the CALLER resolved (resolveDates), not a fresh parse: a bulk
 		// set must stamp every task with the same promise, and `--due +1d` snoozes
 		// from now rather than from a stamp that may already be days in the past.
-		d := *due
+		d := *dates.due
 		t.Due = &d
 	case o.DueShift != nil:
 		// Per task, from ITS stamp — the one place the two due flags part ways.

@@ -146,13 +146,13 @@ type addBatch struct {
 	idx      *core.Index
 	universe []string // the repo universe every -r resolves against
 	// now is the batch's one instant — it stamps created/updated AND binds
-	// every `--due` offset, so a bulk `--due +1d` is the same instant for
-	// every task in the write.
+	// every `--start` and `--due` offset, so a bulk `--due +1d` is the same
+	// instant for every task in the write.
 	now time.Time
 	// preminted is the ids AddBatch drew before the write (drawn through
 	// uniqueIDExcluding), which a dep may name before the task exists.
 	preminted map[string]bool
-	dues      []*time.Time // per spec, the bound --due (nil = none)
+	dates     []setDates // per spec, the bound --start and --due (nil = none)
 	// inherited is the scope's single active epic, computed once for the
 	// batch on the first spec that needs it (nil = not yet computed). Whether
 	// a spec is filed there is asked per spec, of its own repos.
@@ -164,7 +164,7 @@ type addBatch struct {
 
 func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 	b := &addBatch{idx: idx, universe: repoUniverse(idx, a.BoardRepos), now: a.Clock.Now(),
-		preminted: map[string]bool{}, dues: make([]*time.Time, len(specs))}
+		preminted: map[string]bool{}, dates: make([]setDates, len(specs))}
 	for _, s := range specs {
 		if s.ID != "" {
 			b.preminted[s.ID] = true
@@ -175,7 +175,7 @@ func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 
 // validateAddSpec is addMany's pre-flight on spec i, writing the resolved
 // forms (folded title, default label, resolved repos/epic/anchor) back into s
-// and the bound due into b.dues[i]. Every rule here mirrors single Add's, in
+// and the bound dates into b.dates[i]. Every rule here mirrors single Add's, in
 // single Add's error precedence — the bulk-vs-single divergence class
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y:
 // --type dropped) is structurally impossible because Add IS a one-spec call.
@@ -266,7 +266,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		}
 		s.Epic = b.inherited.of(s.Repos)
 	}
-	// Mirror single Add's due binding, for the same reason the epic ref is
+	// Mirror single Add's date binding, for the same reason the epic ref is
 	// resolved here: the bulk path must not be the one door a raw spelling —
 	// or a malformed one — reaches a shard through.
 	if s.Due != "" {
@@ -274,7 +274,17 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		if err != nil {
 			return specf(err)
 		}
-		b.dues[i] = &d
+		b.dates[i].due = &d
+	}
+	if s.Start != "" {
+		d, err := startField.parse(s.Start, b.now, a.loc())
+		if err != nil {
+			return specf(err)
+		}
+		b.dates[i].start = &d
+	}
+	if dated := (core.Task{Start: b.dates[i].start, Due: b.dates[i].due}); dated.StartAfterDue() {
+		return specf(a.startAfterDueErr(&dated))
 	}
 	// The anchor pointer resolves against the epic set read once for the
 	// batch, and its two invariants (a due to follow with, no repeat rule)
@@ -291,7 +301,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		if err != nil {
 			return specf(err)
 		}
-		if b.dues[i] == nil {
+		if b.dates[i].due == nil {
 			return specf(core.Validationf("", "--follows needs a --due: the pointer says what the due follows, and there is no due"))
 		}
 		if s.Repeat != "" {
@@ -333,7 +343,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Labels: s.Labels, Repos: s.Repos, Deps: s.Deps, Refs: s.Refs,
 		Checklist: seedChecklist(s.Checklist),
 		Created:   b.now, Updated: b.now,
-		Epic: s.Epic, Due: b.dues[i], Follows: s.Follows,
+		Epic: s.Epic, Start: b.dates[i].start, Due: b.dates[i].due, Follows: s.Follows,
 		AssigneeRepo: s.assigneeRepo,
 	}
 	if s.Priority != nil {

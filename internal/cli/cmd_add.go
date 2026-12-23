@@ -30,6 +30,7 @@ func newAddCmd() *cobra.Command {
 		stdin      bool
 		batch      string
 		epicRef    string
+		start      string
 		due        string
 		repeatSpec string
 		followsRef string
@@ -48,8 +49,8 @@ func newAddCmd() *cobra.Command {
 			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
 			"\n" +
 			"The paragraphs go in the order one add meets them — where the task belongs,\n" +
-			"its epic, its body, its estimates, its due and repeat — then the two bulk\n" +
-			"forms, --stdin and --batch.\n" +
+			"its epic, its body, its estimates, its start, due and repeat — then the two\n" +
+			"bulk forms, --stdin and --batch.\n" +
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
@@ -86,9 +87,19 @@ func newAddCmd() *cobra.Command {
 			"\n" +
 			"Estimates: an out-of-range --value/--effort clamps to 1..5 with a stderr note.\n" +
 			"\n" +
-			"Due: --due promises the task for an instant: `2026-08-04` (that WHOLE day — it\n" +
-			"binds 23:59:59 in the board's calendar, so the day never starts out overdue),\n" +
-			"`2026-08-04T10:30`, an RFC3339 instant, or a signed offset such as `+1d`.\n" +
+			"Due: --due is the deadline, the instant to finish by: `2026-08-04` (that WHOLE\n" +
+			"day — it binds 23:59:59 in the board's calendar, so the day never starts out\n" +
+			"overdue), `2026-08-04T10:30`, an RFC3339 instant, or a signed offset such as\n" +
+			"`+1d`.\n" +
+			"\n" +
+			"Start: --start is the instant before which the task is not to be started — a\n" +
+			"date you set, never a record of when work began — in the same spellings, a\n" +
+			"bare day binding the FIRST instant of that day. Until then `next` leaves the\n" +
+			"task out and it is not is:actionable, except in a lane [start].ignore_lanes\n" +
+			"names; nothing stops you starting it by hand. A --start later than --due is\n" +
+			"exit 2, the same instant for both is not. Use it for work a calendar day\n" +
+			"holds back; for work another task holds back use --dep, which needs no\n" +
+			"re-dating when that one ends early or late.\n" +
 			"\n" +
 			"Repeat: --repeat makes the task RECUR: a short spelling (daily, every <n>\n" +
 			"days, weekly, weekly on <days>, every <n> weeks on <days>, monthly, monthly on\n" +
@@ -113,7 +124,7 @@ func newAddCmd() *cobra.Command {
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
 			"and create them all in a single write with per-task fields: title (required),\n" +
 			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
-			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, due,\n" +
+			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
 			"repeat, follows (the epic whose day the due follows) and key. An unknown field\n" +
 			"is exit 2 with the vocabulary in candidates. The shared flags are the\n" +
 			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
@@ -134,7 +145,8 @@ func newAddCmd() *cobra.Command {
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
 			"  furrow add \"Expose the exit code\" -r owner/lib --assignee-repo owner/lib   # owner/lib works it\n" +
-			"  furrow add \"Check the nightly run landed\" --lane waiting --due 2026-08-04T10:30\n" +
+			"  furrow add \"File the report\" --due 2026-08-04T10:30\n" +
+			"  furrow add \"Post the New Year cards\" --lane ready --start 2026-12-30 --due 2026-12-31\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
 			"  git grep -l TODO | furrow add --stdin -l chore   # one task per line\n" +
 			"  furrow add --batch plan.ndjson -e travel --json   # per-task fields, keys for deps and [[links]]",
@@ -171,6 +183,7 @@ func newAddCmd() *cobra.Command {
 				flagRemedy{"lane", "pass a lane, or drop the flag for the default lane"},
 				flagRemedy{"label", "pass a label, or drop the flag"},
 				flagRemedy{"dep", "pass the id of a task this one waits on, or drop the flag"},
+				flagRemedy{"start", "pass a date, or drop the flag to create the task without one"},
 				flagRemedy{"due", "pass a date, or drop the flag to create the task without one"},
 				flagRemedy{"repeat", "pass a rule, or drop the flag to create the task without one"},
 				flagRemedy{"follows", "pass the epic whose day the due follows, or drop the flag"},
@@ -199,7 +212,7 @@ func newAddCmd() *cobra.Command {
 			opts := app.AddOpts{
 				Lane: lane, Labels: labels, Repos: repos, Draft: draft, AssigneeRepo: assignee,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
-				Epic: epicRef, Due: due, Repeat: repeatSpec, Follows: followsRef,
+				Epic: epicRef, Start: start, Due: due, Repeat: repeatSpec, Follows: followsRef,
 				// --unfiled means "no epic, on purpose" — it suppresses the
 				// active-epic inheritance a bare add gets.
 				NoEpic: unfiled,
@@ -254,7 +267,8 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&epicRef, "epic", "e", "", "epic to file this task under (id, unique id prefix, or unique title substring; default: the scope's single active epic)")
 	cmd.Flags().BoolVar(&unfiled, "unfiled", false, "create in no epic (suppresses the active-epic inheritance); conflicts with -e")
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
-	cmd.Flags().StringVar(&due, "due", "", "promise this for a date: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
+	cmd.Flags().StringVar(&start, "start", "", "do not start this before a date: 2026-12-30 (from the first instant of that day), 2026-12-30T10:30, an RFC3339 instant, or an offset like +1d; next leaves the task out until then")
+	cmd.Flags().StringVar(&due, "due", "", "the deadline, to finish this by: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
 	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due; a raw RRULE line also works, minus a DTSTART — --due is the series start)")
 	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the epic must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")

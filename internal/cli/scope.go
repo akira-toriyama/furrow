@@ -623,6 +623,15 @@ func (c *count) get() (int, error) {
 // wait waits for the count.
 func (c *count) wait() { <-c.done }
 
+// noteHeldByStart is the note `next` and `brief` print for the tasks a start
+// date still ahead keeps out of next (App.NextAndHeld), naming the read that
+// lists the tasks with such a date, whatever their lane.
+func noteHeldByStart(n int) {
+	if n > 0 {
+		fmt.Fprintf(errOut, "note: %d task(s) held back by a start date still ahead — furrow ls -q 'start:>+0d'\n", n)
+	}
+}
+
 // hintDue notes on STDERR what has come due, so a `furrow next` — the command a
 // session runs when it is deciding what to do — cannot silently skip a promise
 // whose day has arrived. It is a note, never a row: `next` hands out what is

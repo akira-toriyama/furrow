@@ -24,6 +24,7 @@ Task
   follows string (omitempty)
   assignee_repo string (omitempty)
   claim *core.Claim (omitempty)
+  start *time.Time (omitempty)
 
 Meta
   schema_version int

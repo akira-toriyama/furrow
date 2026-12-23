@@ -345,14 +345,14 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	if err != nil {
 		return nil, err
 	}
-	doneIDs := a.doneSet(idx)
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	body := ""
 	if withBody {
 		if body, err = a.Store.LoadBody(id); err != nil {
 			return nil, err
 		}
 	}
-	st := a.epicMemberStats(idx, doneIDs, a.Clock.Now())[id]
+	st := a.epicMemberStats(idx, doneIDs, now)[id]
 	var staged []core.Task
 	var missing map[string]bool
 	for i := range tasks {
@@ -379,7 +379,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		Deps:        deps,
 		Blocks:      blocks,
 		Successor:   successor,
-		Tasks:       a.listItemsIn(idx, tasks, doneIDs),
+		Tasks:       a.listItemsIn(idx, tasks, doneIDs, now),
 		Stages:      stages,
 		StageCycle:  !acyclic,
 		MissingDeps: missing,
