@@ -17,6 +17,12 @@ func newInitCmd() *cobra.Command {
 		Long: "Create a furrow store (config.toml + empty tasks/ + meta.json + bodies/).\n" +
 			"config.toml holds the settings furrow recommends, and the board works with\n" +
 			"them unedited; its comments say what each key does.\n\n" +
+			"init sets one key from the machine it runs on: [due].timezone, the calendar\n" +
+			"the board's dates are read in, to this machine's time zone. A stderr note\n" +
+			"names the zone, and `furrow config set due.timezone <IANA zone>` changes it.\n" +
+			"Where init cannot tell the zone's IANA name (TZ holds a file's path or a rule\n" +
+			"like JST-9; TZ is unset and /etc/localtime is no link, as on Windows), the\n" +
+			"note says that the key is unset, and init still exits 0.\n\n" +
 			"Where it lands follows the same precedence every other command reads by:\n" +
 			"FURROW_DIR (the store directory itself, created verbatim) wins, then\n" +
 			"FURROW_BOARD, then <dir>/.furrow for an explicit argument, then\n" +
@@ -61,21 +67,24 @@ func newInitCmd() *cobra.Command {
 				store = abs
 				break // FURROW_DIR outranks FURROW_BOARD, as in discovery
 			}
-			var (
-				a   *app.App
-				err error
-			)
-			if store != "" {
-				a, err = app.InitAt(store)
-			} else {
-				cwd, werr := os.Getwd()
-				if werr != nil {
-					return core.Internalf("", "getwd: %v", werr)
+			if store == "" {
+				cwd, err := os.Getwd()
+				if err != nil {
+					return core.Internalf("", "getwd: %v", err)
 				}
-				a, err = app.Init(cwd)
+				store = filepath.Join(cwd, app.DirName)
 			}
+			zone := app.MachineZone()
+			a, err := app.InitAt(store, zone)
 			if err != nil {
 				return err
+			}
+			// "on this board": `init <dir>` leaves the cwd elsewhere, where the
+			// command would change another board.
+			if zone != "" {
+				stderrNote(fmt.Sprintf("[due].timezone is set to this machine's time zone, %s — `furrow config set due.timezone <IANA zone>`, run on this board, changes it", zone))
+			} else {
+				stderrNote("[due].timezone is unset, because init cannot tell the IANA name of this machine's time zone: until `furrow config set due.timezone <IANA zone>`, run on this board, sets it, a date is a day in the zone of whichever machine runs furrow, and a repeating task is a lint error")
 			}
 			if jsonMode() {
 				emitObject(map[string]string{"dir": a.Dir})

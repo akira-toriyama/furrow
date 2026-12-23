@@ -44,13 +44,20 @@ echo "→ config template drift guard"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 # The same isolation as the smoke below: init reads the user config (a
 # [[board]] whose scope encloses $TMPDIR would redirect it), which does not
-# belong in a template diff.
+# belong in a template diff. TZ is fixed because init adds the machine's zone to
+# the template: that line, once, is the one difference allowed.
 ( cd "$tmp"
   export XDG_CONFIG_HOME="$tmp/xdg"
-  "$BIN" init >/dev/null
+  TZ=Asia/Tokyo "$BIN" init >/dev/null
 )
-diff -u config.toml "$tmp/.furrow/config.toml"
-echo "  config.toml matches init template"
+zone='timezone = "Asia/Tokyo"'
+if [ "$(grep -c -x -F "$zone" "$tmp/.furrow/config.toml")" != 1 ]; then
+  echo "✖ init under TZ=Asia/Tokyo must write the line '$zone' once" >&2
+  exit 1
+fi
+grep -v -x -F "$zone" "$tmp/.furrow/config.toml" > "$tmp/config.toml"
+diff -u config.toml "$tmp/config.toml"
+echo "  config.toml matches init template, the machine's timezone line apart"
 
 echo "→ global config template drift guard"
 gtmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"

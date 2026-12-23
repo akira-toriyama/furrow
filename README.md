@@ -163,7 +163,7 @@ The closed tasks stay in this repo's git history.
 
 ### Before the first due date
 
-Set the time zone that a day means: `furrow config set due.timezone <IANA name>`. Without it, `--due 2026-08-04` ends that day in the zone of whichever machine runs the command, and a repeating task is a lint error. A board without dates needs no zone, and every other setting has a default that works ([Configuration](#configuration)).
+Check the time zone that a day means. `furrow init` sets `[due].timezone` to the zone of the machine it runs on and names it on stderr; `furrow board` prints it. Change it with `furrow config set due.timezone <IANA name>`. Without the key, which init leaves out when it cannot tell the zone's name, `--due 2026-08-04` ends that day in the zone of whichever machine runs the command, and a repeating task is a lint error. A board without dates needs no zone, and every other setting has a default that works ([Configuration](#configuration)).
 
 ### Tell the repo's sessions
 
@@ -383,7 +383,7 @@ furrow alone writes `meta.json`, `tasks/` and `epics/`. Two people adding tasks 
 
 | File | Holds | Every key explained in |
 |---|---|---|
-| `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes |
+| `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes with one line more: the machine's `[due].timezone` |
 | `~/.config/furrow/config.toml` | this machine's central boards | [`config.global.toml`](config.global.toml), the file `furrow config init` writes |
 
 The board's file starts out with the settings furrow recommends, and works unedited. The names of the lanes are the board's to choose; the comments on `[lanes]` and `[epic.lanes]` give the steps to rename one.

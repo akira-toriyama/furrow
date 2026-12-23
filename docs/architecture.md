@@ -520,9 +520,9 @@ Sections and their defaults:
 `[lanes]`, `[epic]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
 `[due]`, `[start]`, `[revisit]`, and the top-level
 `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
-[`config.toml`](../config.toml), the exact file `furrow init` writes and
-check.sh diffs byte-for-byte; `scripts/check-docs-vocab.sh` holds this list to
-`config.TopLevelKeys()`.
+[`config.toml`](../config.toml), which `furrow init` writes with the machine's
+`[due].timezone` added and check.sh diffs; `scripts/check-docs-vocab.sh` holds
+this list to `config.TopLevelKeys()`.
 
 `lane` is just a name from `[lanes].order` — the lane enum and the sort
 rank at once. `mode` is presentation-only (no schema gate, no byte), so it lives

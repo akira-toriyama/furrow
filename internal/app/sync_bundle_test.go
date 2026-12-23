@@ -214,7 +214,7 @@ func TestSyncCommitsAStoreThatIsTheGitToplevel(t *testing.T) {
 	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
 		gittest.RunGit(t, git, store, "config", kv[0], kv[1])
 	}
-	if _, err := InitAt(store); err != nil {
+	if _, err := InitAt(store, ""); err != nil {
 		t.Fatal(err)
 	}
 	gittest.RunGit(t, git, store, "add", "-A")

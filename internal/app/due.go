@@ -48,22 +48,52 @@ func (a *App) loc() *time.Location {
 	return a.Loc
 }
 
-// machineZoneName names the zone an undeclared board is read in on this
-// machine, for a message another machine's operator may read. Go calls the
-// zone it loaded from /etc/localtime "Local", which names nothing; the link's
-// target under zoneinfo/ is its IANA name, and where there is no such link
-// (Windows, a copied file) the offset in force at now stands in. A zone taken
-// from TZ already carries its name.
-func machineZoneName(loc *time.Location, now time.Time) string {
+// localtimePath is the link that names this machine's zone. A var for the
+// tests: no test may move the real one.
+var localtimePath = "/etc/localtime"
+
+// zoneName is the name loc goes by. Go calls the zone it loaded from
+// /etc/localtime "Local", which names nothing; the link's target under
+// zoneinfo/ is its IANA name, and where there is no such link (Windows, a
+// copied file) it has none: "". A zone taken from TZ already carries its name.
+func zoneName(loc *time.Location) string {
 	if name := loc.String(); name != "Local" {
 		return name
 	}
-	if target, err := os.Readlink("/etc/localtime"); err == nil {
-		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok && name != "" {
+	if target, err := os.Readlink(localtimePath); err == nil {
+		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok {
 			return name
 		}
 	}
+	return ""
+}
+
+// machineZoneName names the zone an undeclared board is read in on this
+// machine, for a message another machine's operator may read: a zone with no
+// name goes by the offset in force at now.
+func machineZoneName(loc *time.Location, now time.Time) string {
+	if name := zoneName(loc); name != "" {
+		return name
+	}
 	return now.In(loc).Format("UTC-07:00")
+}
+
+// MachineZone is this machine's zone as a board can declare it in
+// [due].timezone, or "" where it has no name config.Load would keep (a TZ that
+// is a file's path is one). It never falls back to UTC or to an offset: a
+// calendar nobody chose would also silence repeat-no-timezone, the lint that
+// asks for one.
+func MachineZone() string {
+	name := zoneName(time.Local)
+	// Go reads a TZ it cannot load (JST-9) as UTC and names it so. An empty TZ
+	// does mean UTC.
+	if tz := strings.TrimPrefix(os.Getenv("TZ"), ":"); name == "UTC" && tz != "" && tz != "UTC" {
+		return ""
+	}
+	if loc, err := time.LoadLocation(name); err != nil || loc == time.Local {
+		return ""
+	}
+	return name
 }
 
 // dayStart is the first instant of a calendar day in loc — the lower bound of

@@ -989,16 +989,15 @@ func gitAttributes(path string) ([]byte, error) {
 	return []byte(merged), nil
 }
 
-// Init creates a fresh .furrow at dir/.furrow (config.toml template + an empty
-// tasks/ shard dir + meta.json + bodies/ + the union-merge .gitattributes). It
-// is an error if one already exists. The tasks/ dir and meta.json are
-// provisioned by the first Store.Save.
+// Init is InitAt for dir/.furrow with no timezone declared: the board most
+// tests start from, the same on every machine.
 func Init(dir string) (*App, error) {
-	return InitAt(filepath.Join(dir, DirName))
+	return InitAt(filepath.Join(dir, DirName), "")
 }
 
-// InitAt creates the store at EXACTLY storeDir — the .furrow directory itself,
-// not its parent. It exists for the env overrides: FURROW_DIR/FURROW_BOARD name
+// InitAt creates a fresh store (config.toml template + an empty tasks/ shard dir
+// + meta.json + bodies/ + the union-merge .gitattributes) at EXACTLY fdir — the
+// .furrow directory itself, not its parent: FURROW_DIR/FURROW_BOARD name
 // the store directory verbatim (it need not be called ".furrow"), and `furrow
 // init` under either must create the store the very next command will discover,
 // never a stray board in the cwd (which is how this repo once got a committed
@@ -1007,7 +1006,11 @@ func Init(dir string) (*App, error) {
 // board's remains apart: filling those is how a board comes back); a store
 // is refused as one, and anything else as what it is, never as ".furrow"
 // (t-tsds: init used to call a repo root ".furrow already exists").
-func InitAt(fdir string) (*App, error) {
+//
+// timezone goes into [due].timezone as it is, and "" leaves the template
+// untouched. The caller reads the machine's (MachineZone): read in here, it
+// would make every test's board depend on the machine that runs it.
+func InitAt(fdir, timezone string) (*App, error) {
 	if fi, err := os.Stat(fdir); err == nil && !fi.IsDir() {
 		return nil, core.Validationf("", "%q exists and is not a directory", fdir)
 	} else if err == nil {
@@ -1038,14 +1041,23 @@ func InitAt(fdir string) (*App, error) {
 	if parent := filepath.Dir(fdir); furrowMeta(parent) || (filepath.Base(parent) == DirName && hasStoreMarker(parent)) {
 		return nil, core.Validationf("", "%q would nest a store inside the store at %q — run init in a repo, not in a board", fdir, parent)
 	}
+	// Before any write: a failure must leave no marker behind.
 	attrs, err := gitAttributes(filepath.Join(fdir, ".gitattributes"))
-	if err != nil { // before any write: a failure must leave no marker behind
+	if err != nil {
 		return nil, err
+	}
+	cfg := config.Template
+	if timezone != "" {
+		res, err := config.SetInSection(cfg, "due", "timezone", config.RenderTOMLValue(timezone))
+		if err != nil {
+			return nil, err
+		}
+		cfg = res.Doc
 	}
 	if err := os.MkdirAll(filepath.Join(fdir, "bodies"), 0o755); err != nil {
 		return nil, core.Internalf("", "create %s: %v", fdir, err)
 	}
-	if err := fsstore.WriteFileAtomic(filepath.Join(fdir, "config.toml"), []byte(config.Template)); err != nil {
+	if err := fsstore.WriteFileAtomic(filepath.Join(fdir, "config.toml"), []byte(cfg)); err != nil {
 		return nil, err
 	}
 	if attrs != nil {

@@ -530,3 +530,41 @@ func TestABareDueKeepsItsDayWhereTheZoneSkipsItsLastSecond(t *testing.T) {
 		t.Errorf("-q due:2018-05-04 = %v, want [%s] — not %s, due ten past midnight on the 5th", ids, bare.ID, early.ID)
 	}
 }
+
+// With no TZ, the machine's zone is what /etc/localtime links to. Where that
+// names no zone, init must be told so, and not be handed the offset the
+// messages fall back to. (What a TZ gives is the CLI's
+// TestInitWritesTheZoneOfThisMachine: Go reads it once per process.)
+func TestMachineZoneIsTheNameLocaltimeLinksTo(t *testing.T) {
+	origLocal, origPath := time.Local, localtimePath
+	t.Cleanup(func() { time.Local, localtimePath = origLocal, origPath })
+	time.Local = time.FixedZone("Local", 9*60*60) // the name Go gives a zone it read from there
+
+	for _, c := range []struct{ name, target, want, message string }{
+		{"macOS", "/var/db/timezone/zoneinfo/Asia/Tokyo", "Asia/Tokyo", "Asia/Tokyo"},
+		{"a relative link", "../usr/share/zoneinfo/Etc/UTC", "Etc/UTC", "Etc/UTC"},
+		{"a zone the config cannot load", "/usr/share/zoneinfo/No/Such", "", "No/Such"},
+		{"the one name that declares nothing", "/usr/share/zoneinfo/Local", "", "Local"},
+		{"a link outside zoneinfo", "/etc/tz/home", "", "UTC+09:00"},
+		{"a copied file", "", "", "UTC+09:00"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			localtimePath = filepath.Join(t.TempDir(), "localtime")
+			if c.target == "" {
+				touch(t, localtimePath)
+			} else if err := os.Symlink(c.target, localtimePath); err != nil {
+				t.Fatal(err)
+			}
+			if got := MachineZone(); got != c.want {
+				t.Errorf("MachineZone() = %q, want %q", got, c.want)
+			}
+			if got := machineZoneName(time.Local, time.Now()); got != c.message {
+				t.Errorf("machineZoneName() = %q, want %q", got, c.message)
+			}
+		})
+	}
+	localtimePath = filepath.Join(t.TempDir(), "absent") // Windows
+	if got := MachineZone(); got != "" {
+		t.Errorf("MachineZone() with no localtime = %q, want none", got)
+	}
+}

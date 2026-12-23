@@ -96,6 +96,8 @@ ignore_lanes = ["icebox", "bin"]
 # A new value changes no task, but its dates are read in the new zone from then
 # on. `furrow config set due.timezone <zone>` lists the repeating tasks whose
 # dates that moves.
+# `furrow init` sets it below to the zone of the machine it runs on, if it can
+# tell the zone's name. Change it if the board keeps another calendar.
 # timezone = "Asia/Tokyo"
 
 [revisit]

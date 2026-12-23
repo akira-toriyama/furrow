@@ -1,11 +1,11 @@
 package config
 
-// Template is the canonical .furrow/config.toml shipped by `furrow init` and
-// mirrored at the repo root as config.toml. Reads clamp: unknown keys and
-// out-of-range values fall back to the defaults with a warning, so a typo can
-// never break the tool. The ONE writer is `furrow config set` — a surgical,
-// git-config-style edit that preserves every other byte and refuses what a
-// read would clamp.
+// Template is the canonical .furrow/config.toml, mirrored at the repo root as
+// config.toml. `furrow init` writes it with one line more: the machine's zone,
+// in [due].timezone. Reads clamp: unknown keys and out-of-range values fall back
+// to the defaults with a warning, so a typo can never break the tool. The ONE
+// writer is `furrow config set` — a surgical, git-config-style edit that
+// preserves every other byte and refuses what a read would clamp.
 //
 // Keep this in sync with the repo-root config.toml (a from-source reference).
 const Template = `# furrow — board configuration (.furrow/config.toml).
@@ -106,6 +106,8 @@ ignore_lanes = ["icebox", "bin"]
 # A new value changes no task, but its dates are read in the new zone from then
 # on. ` + "`furrow config set due.timezone <zone>`" + ` lists the repeating tasks whose
 # dates that moves.
+# ` + "`furrow init`" + ` sets it below to the zone of the machine it runs on, if it can
+# tell the zone's name. Change it if the board keeps another calendar.
 # timezone = "Asia/Tokyo"
 
 [revisit]
