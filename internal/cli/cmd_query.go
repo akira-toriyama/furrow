@@ -764,7 +764,8 @@ func newRevisitCmd() *cobra.Command {
 			"and refuses the task-shaped filters -q/-l/-e (exit 2).\n\n" +
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
-			"for the close. epic-stuck: an epic `next` reads (one in the active lane) holds\n" +
+			"for the close, or, for a permanent epic that was opened for work, move it\n" +
+			"back to the standing lane (the detail names both). epic-stuck: an epic `next` reads (one in the active lane) holds\n" +
 			"unfinished members and hands out none — open members with none actionable,\n" +
 			"or no open member while some sit parked outside the done lane. It is the\n" +
 			"`stuck` flag epic ls / epic show / ls --tree / brief print. With open\n" +

@@ -67,8 +67,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 		// deposits), so "consider closing" would be a permanent false nag — the
 		// exact failure mode a signal cannot recover from.
 		if !e.IsStanding(lanes) {
-			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone,
-				Detail: fmt.Sprintf("all %d members done — consider closing", st.Total)})
+			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone, Detail: allDoneDetail(e, st.Total, lanes)})
 		}
 	case st.stuck(e, lanes):
 		// epicStats.stuck carries every exemption (not read by next, waiting),
@@ -106,6 +105,20 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	}
 
 	return out
+}
+
+// allDoneDetail words the close and, for an epic in the active lane of a board
+// with a standing one, the move back there: a permanent epic opened for work
+// carries no mark of it, so to furrow a drained inbox and a finished epic look
+// the same, and naming the close alone would have the inbox closed. An epic
+// that declares a successor gets the close only — it is planned to end, and
+// the standing lane refuses it (checkEntry).
+func allDoneDetail(e *core.Epic, members int, lanes core.EpicLanes) string {
+	detail := fmt.Sprintf("all %d members done — consider closing it (`furrow epic done %s`)", members, e.ID)
+	if e.IsActive(lanes) && lanes.Standing != "" && e.Successor == "" {
+		detail += fmt.Sprintf(", or, if it is a permanent epic, moving it back (`furrow epic move %s %s`)", e.ID, lanes.Standing)
+	}
+	return detail
 }
 
 // stuckDetail words which of stuck's two shapes the epic is in. The open shape

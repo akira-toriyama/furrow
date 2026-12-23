@@ -78,12 +78,18 @@ func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) er
 // repoGuard is the board labelDidYouMean reads: *app.App or *app.SearchRun.
 type repoGuard interface{ DidYouMeanRepo(label string) error }
 
+// fixEpicLanes is the way out of a mistake in [epic.lanes], for the reads that
+// have to say they cannot name the active epic (app.EpicLanesMistake).
+const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `furrow config set <key> <value>` corrects it"
+
 // hintEpicScope explains `furrow next`'s active-epic scope on stderr, in the three
 // states where the data alone misleads:
 //
 //   - scope engaged, nothing active: the empty result is deliberate ("no epic
 //     open"), not "nothing to do" — name the fix, since this is the one state
-//     where next's contract differs from the classic board.
+//     where next's contract differs from the classic board. While [epic.lanes]
+//     has a mistake the note names that instead: an epic may well be active, in
+//     a lane furrow cannot read, and the move that picks one is refused.
 //   - an active epic has open members and none actionable: next structurally
 //     cannot show why it skipped the focus (it just returns rescue tasks or
 //     nothing), so it says so — unblocking the epic is the day's move.
@@ -112,6 +118,14 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		}
 		if where == "" {
 			where = "this board"
+		}
+		if mistake := a.EpicLanesMistake(); mistake != "" {
+			listed := "next is deliberately empty"
+			if len(tasks) > 0 {
+				listed = "these are only the tasks assigned to the repo"
+			}
+			fmt.Fprintf(errOut, "note: %s, so furrow cannot tell which epic is active for %s, and %s (%s) — %s (--all-epics reads the whole board)\n", mistake, where, listed, hidden, fixEpicLanes)
+			return
 		}
 		// A task assigned to the repo can populate the result even with nothing
 		// active, so the wording must not call a non-empty listing "empty".

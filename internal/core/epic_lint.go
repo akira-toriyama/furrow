@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,8 @@ import (
 //     repo with it; several under one epic fold into one finding on the epic
 //   - epic-multi-active (error) two epics in the active lane naming the same repo
 //   - epic-no-active  (warn)  a repo with open work but no epic in the active lane
+//   - epic-unknown-lane (warn) an epic in a lane the board does not name
+//   - epic-open-closed  (warn) an epic in an open lane with a closed timestamp
 //   - epic-id-pattern / epic-duplicate-id (error) the id-shape backstops
 //   - epic-dep-missing / epic-dep-cycle (error), epic-dep-open (warn) — the
 //     epic dep graph rules (epic_deps.go)
@@ -62,6 +65,7 @@ func EpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lanes Epic
 	// first epic: with none there is nothing to file a task under.
 	out = append(out, epicMembershipProblems(idx, byID, terminal, lanes, requireEpic && len(epics) > 0)...)
 	out = append(out, activeEpicProblems(idx, epics, terminal, lanes)...)
+	out = append(out, epicLaneProblems(epics, lanes)...)
 	out = append(out, epicDepProblems(epics, lanes)...)
 	out = append(out, epicSuccessorProblems(epics, lanes)...)
 
@@ -300,6 +304,69 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lane
 		out = append(out, Problem{SevWarn, "epic-no-active", "board", fmt.Sprintf(
 			"no active epic for %d repos with open work (%s) — pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`",
 			len(idle), strings.Join(idle, ", "), lanes.Active)})
+	}
+	return out
+}
+
+// epicLaneProblems covers an epic's lane against the board's [epic.lanes]. Both
+// findings are warns: every read has an answer for the state (Epic.Lane), and
+// an error would stop the push of a board that is half-way through renaming a
+// lane.
+//
+//   - epic-unknown-lane: the task rule's twin (unknown-lane in Validate). The
+//     lane left the config, or a hand edit wrote one that was never in it.
+//   - epic-open-closed: the lane says open and `closed` says when it closed.
+//     No write leaves the two apart (Epic.EnterLane); a merge can, when the
+//     other side closed the epic with a furrow from before layout v14, and the
+//     lane wins, so the close is lost without a word. A lane taken out of
+//     epic.lanes.closed does the same to every epic in it. Not reported in an
+//     unknown lane, whose own finding comes first, nor the other way round: a
+//     closed lane with no timestamp is what adding a lane to
+//     epic.lanes.closed leaves behind.
+//
+// Both fold to one finding per LANE, because the cause usually is the lane's
+// and not the epic's: a renamed done lane holds every epic the board ever
+// finished. One epic keeps the targeted form (id = the epic); several get the
+// synthetic id "board", as in epic-no-active, and the command that takes them
+// all.
+func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
+	unknown, reopened := map[string][]string{}, map[string][]string{} // lane -> its epics
+	for i := range epics {
+		e := &epics[i]
+		switch {
+		case !slices.Contains(lanes.Order, e.Lane):
+			unknown[e.Lane] = append(unknown[e.Lane], e.ID)
+		case e.IsOpen(lanes) && e.Closed != nil:
+			reopened[e.Lane] = append(reopened[e.Lane], e.ID)
+		}
+	}
+	var out []Problem
+	for lane, ids := range unknown {
+		sort.Strings(ids) // by id, not by board position: a reorder must not reword the finding
+		id, subject, put := ids[0], fmt.Sprintf("lane %q", lane), "the epic"
+		if len(ids) > 1 {
+			id, subject, put = "board", fmt.Sprintf("%d epics are in one lane: %q", len(ids), lane), "them"
+		}
+		msg := fmt.Sprintf("%s is not a configured epic lane (%s) — `furrow epic move %s <lane>` puts %s in one",
+			subject, strings.Join(lanes.Order, ", "), strings.Join(ids, " "), put)
+		if lane != "" { // no config can name the empty lane
+			msg += fmt.Sprintf(", or add %q to [epic.lanes].order in config.toml", lane)
+		}
+		out = append(out, Problem{SevWarn, "epic-unknown-lane", id, msg})
+	}
+	for lane, ids := range reopened {
+		sort.Strings(ids)
+		id, subject := ids[0], "epic has"
+		fix := fmt.Sprintf("`furrow epic done %s` closes it again", id)
+		if len(ids) > 1 {
+			id, subject = "board", fmt.Sprintf("%d epics have", len(ids))
+			fix = fmt.Sprintf("`furrow epic move %s %s` closes them again", strings.Join(ids, " "), lanes.Done)
+		}
+		msg := fmt.Sprintf("%s a closed timestamp but sits in %q, an open lane, so it reads as open — %s", subject, lane, fix)
+		if lane != lanes.Default && lane != lanes.Active && lane != lanes.Standing { // a role's lane cannot be closed
+			msg += fmt.Sprintf(", or add %q to [epic.lanes].closed in config.toml", lane)
+		}
+		out = append(out, Problem{SevWarn, "epic-open-closed", id, msg})
 	}
 	return out
 }

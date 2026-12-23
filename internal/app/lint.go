@@ -176,7 +176,16 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// The epic rules need a SECOND store read (the epics), which is why they are
 	// their own entry point rather than another Validate parameter — Validate's
 	// contract is "everything derivable from the Index alone".
-	ps = append(ps, core.EpicProblems(idx, epics, a.Cfg.Terminal, a.EpicLanes(), a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)...)
+	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.EpicLanes(), a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)
+	if a.EpicLanesMistake() != "" {
+		// The lanes in force are furrow's defaults, not this board's: on a board
+		// that renamed its lanes every epic sits in an unknown one and none is
+		// active. Those findings are about the config, whose own config-clamp
+		// says what is wrong, and the moves they name are refused until it is
+		// fixed.
+		epicPs = core.FilterProblems(epicPs, core.ProblemFilter{ExcludeCodes: []string{"epic-unknown-lane", "epic-open-closed", "epic-no-active"}})
+	}
+	ps = append(ps, epicPs...)
 	// The anchor pair's integrity (anchor-*): every state here is one the
 	// write paths refuse, so a finding is a hand-edit or a merge — and the two
 	// a move would refuse on (undated, repeating) are named here first.
