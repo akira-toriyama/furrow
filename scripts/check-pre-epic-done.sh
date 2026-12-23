@@ -95,8 +95,6 @@ epic() {
 
 ( cd "$work/board"
   "$BIN" init >/dev/null
-  "$BIN" config set lanes.order inbox,backlog,ready,in-progress,waiting,done,icebox,bin >/dev/null
-  "$BIN" config set lanes.terminal done,icebox,waiting,bin >/dev/null
 )
 cd "$work/board"
 

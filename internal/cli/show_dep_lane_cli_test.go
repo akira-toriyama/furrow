@@ -376,10 +376,10 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 	// the lane is renamed in the order that keeps every other key valid at each
 	// step: widen the order, move done, move terminal, then narrow the order.
 	for _, kv := range [][2]string{
-		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,done,shipped,icebox"},
+		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,done,shipped,icebox,bin"},
 		{"lanes.done", "shipped"},
-		{"lanes.terminal", "shipped,icebox,waiting"},
-		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,shipped,icebox"},
+		{"lanes.terminal", "shipped,icebox,waiting,bin"},
+		{"lanes.order", "inbox,backlog,ready,in-progress,waiting,shipped,icebox,bin"},
 	} {
 		if out, code := run(t, "config", "set", kv[0], kv[1]); code != 0 {
 			t.Fatalf("config set %s exit %d:\n%s", kv[0], code, out)

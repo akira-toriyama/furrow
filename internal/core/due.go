@@ -113,8 +113,8 @@ func formatDate(d *time.Time, loc *time.Location) string {
 // clear that works, ending the series in the same write.
 //
 // skipLanes are the lanes where a date raises nothing: the done lane (the promise
-// is settled) plus the configured parked lanes ([due].ignore_lanes, "icebox" by
-// default). Terminal lanes as a class are deliberately NOT skipped — a board may
+// is settled) plus the configured parked lanes ([due].ignore_lanes, by
+// default "icebox" and "bin"). Terminal lanes as a class are deliberately NOT skipped — a board may
 // mark `waiting` terminal, and a waiting task's deadline still runs.
 //
 // terminal is the caller's lane vocabulary (as in ReadyBlockedProblems) and only

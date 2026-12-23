@@ -14,7 +14,9 @@ func newInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [dir]",
 		Short: "Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory)",
-		Long: "Create a furrow store (config.toml + empty tasks/ + meta.json + bodies/).\n\n" +
+		Long: "Create a furrow store (config.toml + empty tasks/ + meta.json + bodies/).\n" +
+			"config.toml holds the settings furrow recommends, and the board works with\n" +
+			"them unedited; its comments say what each key does.\n\n" +
 			"Where it lands follows the same precedence every other command reads by:\n" +
 			"FURROW_DIR (the store directory itself, created verbatim) wins, then\n" +
 			"FURROW_BOARD, then <dir>/.furrow for an explicit argument, then\n" +

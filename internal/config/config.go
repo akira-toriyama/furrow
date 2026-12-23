@@ -77,7 +77,7 @@ type raw struct {
 	// Due is the [due] section: which lanes a due date says nothing in. A slice
 	// (not a *bool) because the answer is board vocabulary, not a switch — the
 	// done lane is skipped structurally, and this names the PARKED lanes on top of
-	// it (default: icebox).
+	// it (default: icebox and bin).
 	Due struct {
 		IgnoreLanes []string `toml:"ignore_lanes"`
 		Timezone    string   `toml:"timezone"`
@@ -317,7 +317,7 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 			if slices.Contains(c.Lanes, l) {
 				keep = append(keep, l)
 			} else {
-				warn = append(warn, fmt.Sprintf("lanes.terminal entry %q is not a lane; ignored", l))
+				warn = append(warn, fmt.Sprintf("lanes.terminal entry %q is not in lanes.order; ignored", l))
 			}
 		}
 		c.Terminal = setOf(keep)
@@ -400,7 +400,7 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 			if slices.Contains(c.Lanes, l) {
 				keep = append(keep, l)
 			} else {
-				warn = append(warn, fmt.Sprintf("next.lanes entry %q is not a lane; ignored", l))
+				warn = append(warn, fmt.Sprintf("next.lanes entry %q is not in lanes.order; ignored", l))
 			}
 		}
 		if len(keep) == 0 {
@@ -563,7 +563,7 @@ func laneSet(written, defaults, lanes []string, key string, warn *[]string) map[
 		if slices.Contains(lanes, l) {
 			keep = append(keep, l)
 		} else {
-			*warn = append(*warn, fmt.Sprintf("%s entry %q is not a lane; ignored", key, l))
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is not in lanes.order; ignored", key, l))
 		}
 	}
 	if written == nil {
@@ -585,7 +585,7 @@ func parkedLaneSet(written []string, c *Config, key, whyNotDone, whyNotOpen stri
 	for _, l := range written {
 		switch {
 		case !slices.Contains(c.Lanes, l):
-			*warn = append(*warn, fmt.Sprintf("%s entry %q is not a lane; ignored", key, l))
+			*warn = append(*warn, fmt.Sprintf("%s entry %q is not in lanes.order; ignored", key, l))
 		case l == c.DoneLane:
 			*warn = append(*warn, fmt.Sprintf("%s entry %q is the done lane (%s); ignored", key, l, whyNotDone))
 		case !c.Terminal[l]:

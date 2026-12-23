@@ -18,7 +18,7 @@ import (
 // with NO candidates while `add --lane ghots` had them (the bulk-vs-single
 // divergence class of t-adx9 / t-ek9y, this time in the error shape).
 func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
-	lanes := []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"}
+	lanes := []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"}
 
 	// The epic cases need an epic to suggest: candidates are the board's epic ids,
 	// not a compiled-in vocabulary, so a helper seeds one and reports its id.

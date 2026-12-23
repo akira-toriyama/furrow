@@ -199,10 +199,10 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	}
 }
 
-// A waiting task nobody touched reaches no routine read on a board that left
-// [revisit].watch_lanes unset; once the board names the lane, `revisit` lists
-// it as stale and `brief` counts it on its revisit line. One `furrow note`
-// answers it. (Aged via a past-clock app over the same store, as above.)
+// A waiting task nobody touched is stale on a new board, which watches the lane
+// ([revisit].watch_lanes): `revisit` lists it and `brief` counts it on its
+// revisit line. It reaches no routine read on a board that watches no lane. One
+// `furrow note` answers it. (Aged via a past-clock app over the same store, as above.)
 func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 	initStore(t)
 	fdir := os.Getenv(app.EnvDir)
@@ -264,14 +264,13 @@ func TestCLIRevisitReadsWatchLanesFromConfig(t *testing.T) {
 		return listed, briefLine
 	}
 
+	mustRun(t, "config", "set", "revisit.watch_lanes", "")
 	if listed, line := surfaces(); listed || !strings.HasPrefix(line, "revisit: 0 stale") {
-		t.Errorf("with watch_lanes unset the waiting task must stay out: listed=%v, brief %q", listed, line)
+		t.Errorf("with no lane watched the waiting task must stay out: listed=%v, brief %q", listed, line)
 	}
-	if out, code := run(t, "config", "set", "revisit.watch_lanes", "waiting"); code != 0 {
-		t.Fatalf("config set exit = %d:\n%s", code, out)
-	}
+	mustRun(t, "config", "set", "revisit.watch_lanes", "waiting")
 	if listed, line := surfaces(); !listed || !strings.HasPrefix(line, "revisit: 1 stale") {
-		t.Errorf("with the lane named the waiting task must surface: listed=%v, brief %q", listed, line)
+		t.Errorf("with the lane named, as init names it, the waiting task must surface: listed=%v, brief %q", listed, line)
 	}
 	if out, code := run(t, "note", old.ID, "still waiting — the fix is not out"); code != 0 {
 		t.Fatalf("note exit = %d:\n%s", code, out)

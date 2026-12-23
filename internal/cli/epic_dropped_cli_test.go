@@ -73,7 +73,7 @@ func TestEveryProgressLeavesOutTheDroppedMembers(t *testing.T) {
 // are finished or still to do cannot be a dropped one.
 func TestConfigSetRefusesADroppedLaneThatIsNotParked(t *testing.T) {
 	initStore(t)
-	for lane, why := range map[string]string{"done": "is the done lane", "ready": "is not a terminal lane", "nolane": "is not a lane"} {
+	for lane, why := range map[string]string{"done": "is the done lane", "ready": "is not a terminal lane", "nolane": "is not in lanes.order"} {
 		fe, _ := runErr(t, "config", "set", "epic.dropped_task_lanes", lane)
 		if exitOf(fe) != 2 || !strings.Contains(fe.Msg, why) {
 			t.Errorf("config set epic.dropped_task_lanes %s: %+v, want exit 2 saying %q", lane, fe, why)

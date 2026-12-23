@@ -14,29 +14,30 @@ import (
 	"time"
 )
 
-// Defaults mirror config.toml's shipped template and GitHub Projects #5's lanes.
-// Editing the template changes a user's config; editing these changes the
-// fallback when a key is absent or invalid.
+// Defaults mirror config.toml's shipped template, except [revisit].watch_lanes,
+// which has none (Config.RevisitWatchLanes). Editing the template changes a
+// user's config; editing these changes the fallback when a key is absent or
+// invalid. A default lane the board does not have is dropped without a word: the
+// file never named it.
 var (
-	defaultLanes    = []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox"}
+	defaultLanes    = []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"}
 	defaultLane     = "inbox" // lane assigned by `furrow add`
 	defaultDoneLane = "done"  // lane `furrow done` moves a task into
 	// defaultTerminal lanes are excluded from `furrow next`. "waiting" is the GTD
-	// Waiting-For lane (delegated / blocked on someone else): parked like icebox,
-	// not finished — so it never stamps `closed` and is never archived.
-	defaultTerminal = []string{"done", "icebox", "waiting"}
+	// Waiting-For lane (delegated / blocked on someone else): parked like icebox
+	// and bin, not finished — so it never stamps `closed` and is never archived.
+	defaultTerminal = []string{"done", "icebox", "waiting", "bin"}
 
 	// defaultDueIgnoreLanes are the lanes where a due date raises no due-today /
 	// due-overdue finding, ON TOP of the done lane (which is skipped structurally
-	// — a closed task's promise is settled). Only the parked-forever lane by
-	// default: `waiting` is terminal too, but a task parked on somebody else still
-	// has its deadline, so skipping the terminal class as a whole would silence it.
-	defaultDueIgnoreLanes = []string{"icebox"}
+	// — a closed task's promise is settled): the shelved and the dropped.
+	// `waiting` is terminal too, but a task parked on somebody else still has its
+	// deadline, so skipping the terminal class as a whole would silence it.
+	defaultDueIgnoreLanes = []string{"icebox", "bin"}
 
 	// defaultStartIgnoreLanes are the lanes where a start date is not read, on top
 	// of the done lane: work already begun, and the parked lanes nobody is to
-	// begin from. The template writes the same three. "bin" is not a lane of the
-	// default board, and laneSet passes over a default the board does not have.
+	// begin from.
 	defaultStartIgnoreLanes = []string{"in-progress", "icebox", "bin"}
 
 	// defaultEpicMaxActivePerRepo is how many epics of the active lane may use one
@@ -51,10 +52,8 @@ var (
 	defaultEpicIgnoreTaskLanes = []string{"icebox"}
 
 	// defaultEpicDroppedTaskLanes are the lanes whose tasks an epic does not
-	// count. `bin` is not a lane of the shipped board; it is here for the boards
-	// that have one, and is passed over silently on the others
-	// (defaultDroppedTaskLanes). `icebox` is absent on purpose: a shelved task
-	// may come back, so the epic holding it is not finished.
+	// count. `icebox` is absent on purpose: a shelved task may come back, so the
+	// epic holding it is not finished.
 	defaultEpicDroppedTaskLanes = []string{"bin"}
 
 	// defaultNextLanes is the "actionable now" set `furrow next` considers (in
@@ -251,11 +250,11 @@ func Default() *Config {
 		IDWidth:              defaultIDWidth,
 		ArchiveOlderThanDays: defaultArchiveOlderThanDays,
 		RevisitStaleDays:     defaultRevisitStaleDays,
-		DueIgnoreLanes:       setOf(defaultDueIgnoreLanes),
 		Mode:                 defaultMode,
 	}
 	c.EpicIgnoreTaskLanes = laneSet(nil, defaultEpicIgnoreTaskLanes, c.Lanes, "", nil)
 	c.StartIgnoreLanes = laneSet(nil, defaultStartIgnoreLanes, c.Lanes, "", nil)
+	c.DueIgnoreLanes = laneSet(nil, defaultDueIgnoreLanes, c.Lanes, "", nil)
 	c.EpicDroppedTaskLanes = defaultDroppedTaskLanes(c)
 	c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	c.compile()

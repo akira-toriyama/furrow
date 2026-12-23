@@ -64,8 +64,9 @@ func newConfigSetCmd() *cobra.Command {
 			"  - a value a read would clamp away with a warning\n" +
 			"  - a value that makes a read clamp ANOTHER key away: dropping a lane from\n" +
 			"    lanes.order or epic.lanes.order while a key still names it. The message\n" +
-			"    names that key. To rename a lane, add the new name to the order, move the\n" +
-			"    keys to it, then drop the old one\n" +
+			"    names that key. To rename a lane, add the new name to the order first\n" +
+			"    and drop the old one last. The steps between are in the comments on\n" +
+			"    [lanes] and [epic.lanes] in the config.toml `furrow init` writes\n" +
 			"A file that already has mistakes can be repaired one key at a time: only a\n" +
 			"warning the write ADDS refuses it.\n\n" +
 			"Where autocommit is on for the board (this machine's [[board]] entry), a\n" +
