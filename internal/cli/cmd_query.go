@@ -86,8 +86,9 @@ func newLsCmd() *cobra.Command {
 			"printed (never the tasks: truncating mid-group would amputate members from\n" +
 			"an epic it did show). Each group carries the epic's [lane], its\n" +
 			"member progress ({finished,total}, counted over the FULL board so a filter\n" +
-			"can't under-count the epic) and a stuck flag (the epic is one `next` reads,\n" +
-			"holds unfinished members and hands out none — `furrow revisit --help` has the\n" +
+			"can't under-count the epic; a member in [epic].dropped_task_lanes is in\n" +
+			"neither number) and a stuck flag (the epic is one `next` reads, holds\n" +
+			"unfinished members and hands out none — `furrow revisit --help` has the\n" +
 			"rule). In --json a group is the epic's `epic ls` row with its `tasks` beside\n" +
 			"it — each an `ls` row, with `actionable` + `blocked_by` — and the unfiled\n" +
 			"group is {id: null, tasks}; --ndjson streams one whole group per line. A task\n" +
@@ -775,7 +776,10 @@ func newRevisitCmd() *cobra.Command {
 			"The two member signals name a state someone can act on. epic-all-done:\n" +
 			"every member is in the done lane, whether or not the epic is active — ask\n" +
 			"for the close, or, for a permanent epic that was opened for work, move it\n" +
-			"back to the standing lane (the detail prints the commands). epic-stuck: an\n" +
+			"back to the standing lane (the detail prints the commands). A member in\n" +
+			"[epic].dropped_task_lanes does not count, in either signal, and an epic\n" +
+			"whose members were all dropped is all done too: its detail names every\n" +
+			"closed lane, since `epic done` files an epic as finished. epic-stuck: an\n" +
 			"epic `next` reads (one in the active lane) holds unfinished members and\n" +
 			"hands out none — open members with none actionable, or no open member while\n" +
 			"some sit parked outside the done lane. It is the `stuck` flag epic ls /\n" +

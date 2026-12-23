@@ -18,7 +18,7 @@ const (
 	// index, so RevisitReasons (pure, per-task) does not compute them — the app
 	// layer does (App.RevisitEpics, read as `furrow revisit --epics`). They live
 	// here so the `furrow revisit --json` reason vocabulary has one home.
-	RevisitEpicAllDone = "epic-all-done" // an open epic whose members are ALL in the done lane — consider closing it
+	RevisitEpicAllDone = "epic-all-done" // an open epic whose members are ALL in the done lane, the dropped ones left out — consider closing it
 	RevisitEpicStuck   = "epic-stuck"    // an epic `next` reads that holds unfinished members and hands out none (standing and waiting epics exempt)
 	// RevisitEpicStale is the ACTIVE-epic-untouched signal. It is measured in DAYS
 	// (the [revisit].stale_days clock every other signal uses), not in sessions:

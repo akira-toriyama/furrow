@@ -38,7 +38,7 @@ type EpicRepos struct {
 
 // DeriveEpicRepos computes every epic's repo sets in one pass over tasks.
 // noSlot is the task lanes whose members take no slot: the done lane and the
-// board's [epic].ignore_task_lanes.
+// board's [epic].ignore_task_lanes and [epic].dropped_task_lanes.
 //
 // An epic none of whose members names a repo is absent, and the zero
 // EpicRepos reads as "no repo". That is a legal answer, not a defect: an epic

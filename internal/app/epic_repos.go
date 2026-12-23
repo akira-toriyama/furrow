@@ -1,18 +1,20 @@
 package app
 
-import "github.com/akira-toriyama/furrow/v11/internal/core"
+import (
+	"maps"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+)
 
 // noSlotLanes is the task lanes whose members take no repo slot for their
 // epic: the done lane (structural — finished work uses no repo) plus the
-// board's [epic].ignore_task_lanes, the shelved and the dropped. Terminal
-// lanes as a CLASS are not passed over: `waiting` is terminal on the shipped
-// config, and a waiting task is work still in progress.
+// board's [epic].ignore_task_lanes, the shelved, and [epic].dropped_task_lanes,
+// the dropped. Terminal lanes as a CLASS are not passed over: `waiting` is
+// terminal on the shipped config, and a waiting task is work still in progress.
 func (a *App) noSlotLanes() map[string]bool {
-	skip := make(map[string]bool, len(a.Cfg.EpicIgnoreTaskLanes)+1)
-	for l := range a.Cfg.EpicIgnoreTaskLanes {
-		skip[l] = true
-	}
-	skip[a.Cfg.DoneLane] = true
+	skip := map[string]bool{a.Cfg.DoneLane: true}
+	maps.Copy(skip, a.Cfg.EpicIgnoreTaskLanes)
+	maps.Copy(skip, a.Cfg.EpicDroppedTaskLanes)
 	return skip
 }
 

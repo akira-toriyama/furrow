@@ -24,7 +24,8 @@ import (
 
 // Progress is an epic's rolled-up member completion — a DERIVED value, never
 // stored, so closing a task always yields a current count with no second number to
-// reconcile. Done/Total count members in the done lane vs all members.
+// reconcile. Done/Total count members in the done lane vs all members, those in
+// an [epic].dropped_task_lanes lane left out of both.
 //
 // There is no recursive variant any more, and none is missing: epics do not nest,
 // so "direct members" and "the whole subtree" are the same set. (v5's
@@ -215,10 +216,15 @@ func blockedDeps(t *core.Task, doneIDs map[string]bool) []string {
 // per epic each, O(epics × tasks), and epicWaiting allocated the due-skip lane
 // set on every call.
 type epicStats struct {
-	Total      int // every member
+	Total      int // every member outside the dropped lanes
 	Done       int // members in the done lane
 	Open       int // members in a non-terminal lane
 	Actionable int // open members `furrow next` would hand out
+	// Dropped is the members in an [epic].dropped_task_lanes lane, which every
+	// other field leaves out. It is what tells an epic whose members were all
+	// dropped (all done) from one that never had any (nothing to say): both have
+	// a Total of 0.
+	Dropped int
 	// laneHeld is the open members whose every dep is done and whose lane is
 	// not a next lane: moving the lane is all it takes to make one actionable.
 	// Ids, in canonical order.
@@ -250,13 +256,15 @@ func parkedBox(e *core.Epic, lanes core.EpicLanes) bool {
 // members and hands out none of them. It is the state next structurally cannot
 // show — next would simply return empty, and "empty" reads as "nothing to do".
 // Two shapes: open members with none actionable (org-mode's "stuck project"),
-// and no open member at all while some sit parked outside the done lane.
+// and no open member at all while some sit parked outside the done lane. A
+// member in a dropped lane is no unfinished member (epicStats.Dropped).
 //
 // Not stuck:
 //   - an epic next does not read (nextReads). Work nobody can start yet is what
 //     a parked epic is for, and the reader of the flag has no move to make.
 //   - an epic with NO members (declaring it before filling it is a legitimate
-//     first step) or with every member in the done lane (epic-all-done's).
+//     first step), or with every member in the done lane or a dropped one
+//     (epic-all-done's).
 //   - an epic in the STANDING lane, which is the first case again: open
 //     members with none actionable (deposits awaiting triage, an `upstream`
 //     epic whose members all wait) is its resting state. One moved to the
@@ -291,9 +299,10 @@ func (s epicStats) waiting() *EpicWait {
 
 // EpicWait is the "parked until" state of an epic: every non-terminal member is
 // done and at least one member sits in a due-tracked parked lane (a terminal
-// lane outside the done lane and [due].ignore_lanes — `waiting` on the shipped
-// config) with a due still ahead. It names the EARLIEST such due and the member
-// carrying it, so a row can say what the epic waits for without a second read.
+// lane outside the done lane, the dropped lanes and [due].ignore_lanes —
+// `waiting` on the shipped config) with a due still ahead. It names the EARLIEST
+// such due and the member carrying it, so a row can say what the epic waits for
+// without a second read.
 //
 // The lane test is dueSkipLanes, not the lane's name: furrow never binds a lane
 // name to a meaning, and the board's own due policy already says which parked
@@ -318,6 +327,11 @@ func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time
 			continue
 		}
 		s := out[t.Epic]
+		if a.Cfg.EpicDroppedTaskLanes[t.Lane] {
+			s.Dropped++
+			out[t.Epic] = s
+			continue
+		}
 		s.Total++
 		if t.Lane == a.Cfg.DoneLane {
 			s.Done++

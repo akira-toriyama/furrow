@@ -30,12 +30,13 @@ type EpicRevisitItem struct {
 // exactly the one you open and then fill.
 //
 // The member signals name a state the reader can act on, and nothing else:
-// all-done is every member in the done lane (ask for the close — whether the
-// epic is active or not), stuck is an epic `next` reads handing out nothing (ask
-// for a switch). An epic that is neither says nothing: members parked outside
-// the done lane are not "done", and an epic waiting its turn is not blocked. The
-// two were once read off "no open member" and "open members, none actionable"
-// alone, so a parked epic nagged in every session with no move to make.
+// all-done is every member in the done lane, the dropped ones left out (ask for
+// the close — whether the epic is active or not), stuck is an epic `next` reads
+// handing out nothing (ask for a switch). An epic that is neither says nothing:
+// members parked outside the done lane are not "done", and an epic waiting its
+// turn is not blocked. The two were once read off "no open member" and "open
+// members, none actionable" alone, so a parked epic nagged in every session with
+// no move to make.
 //
 // all-done and stuck are mutually exclusive by construction (all-done short
 // circuits), but stale is orthogonal and can accompany either — an active epic can
@@ -67,15 +68,18 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	lanesRead := a.EpicLanesMistake() == ""
 
 	switch {
-	case st.Total == 0:
+	case st.Total+st.Dropped == 0:
 		// A freshly declared epic. Nothing to say.
 	case st.Done == st.Total:
+		// Also an epic whose members were ALL dropped: work that will not be done
+		// leaves it as little to do as work that was.
+		//
 		// An epic in the standing lane is exempt: every deposit consumed is its
 		// healthy resting state (a drained inbox, a parking lot between
 		// deposits), so "consider closing" would be a permanent false nag — the
 		// exact failure mode a signal cannot recover from.
 		if lanesRead && !e.IsStanding(lanes) {
-			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone, Detail: allDoneDetail(e, st.Total, lanes)})
+			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone, Detail: allDoneDetail(e, st, lanes)})
 		}
 	case st.stuck(e, lanes):
 		// epicStats.stuck carries every exemption (not read by next, waiting),
@@ -121,8 +125,26 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 // the same, and naming the close alone would have the inbox closed. An epic
 // that declares a successor gets the close only — it is planned to end, and
 // the standing lane refuses it (checkEntry).
-func allDoneDetail(e *core.Epic, members int, lanes core.EpicLanes) string {
-	detail := fmt.Sprintf("all %d members done — consider closing it (`furrow epic done %s`)", members, e.ID)
+//
+// The members the count leaves out are named beside it, or "all 1 members done"
+// would stand over a longer list. When they are ALL there is, `epic done` alone
+// would file the epic as finished, so the other closed lanes are named too:
+// which of them means "dropped" is the board's to say.
+func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
+	what := fmt.Sprintf("all %d members done", st.Total)
+	closing := fmt.Sprintf("`furrow epic done %s`", e.ID)
+	switch {
+	case st.Total == 0:
+		what = fmt.Sprintf("no member done and none left to do (%d dropped)", st.Dropped)
+		for _, l := range lanes.Order {
+			if lanes.IsClosed(l) && l != lanes.Done {
+				closing += fmt.Sprintf(" or `furrow epic move %s %s`", e.ID, l)
+			}
+		}
+	case st.Dropped > 0:
+		what += fmt.Sprintf(" (%d more dropped)", st.Dropped)
+	}
+	detail := fmt.Sprintf("%s — consider closing it (%s)", what, closing)
 	if e.IsActive(lanes) && lanes.Standing != "" && e.Successor == "" {
 		detail += fmt.Sprintf(", or, if it is a permanent epic, moving it back (`furrow epic move %s %s`)", e.ID, lanes.Standing)
 	}

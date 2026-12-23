@@ -147,7 +147,7 @@ window — and a cancellation wants all three. The one bit a cancelled close wou
 add (achieved, or not) has no reader here: furrow keeps no velocity, burn-down
 or cycle-time figure for it to feed; `N/M` is how much of an epic is settled
 rather than how much was achieved, and the epic's own "all N members done" signal
-fires once every member is in the done lane, whatever each close meant. The bit's one
+fires once every member it counts is done, whatever each close meant. The bit's one
 behavioural question — whether a cancelled dependency releases what waits on it
 — is one we found no documented answer to: Jira, Linear, GitHub Issues and
 Azure Boards all carry the bit, and none of their docs said what it does to a
@@ -157,12 +157,13 @@ every pinned binary — or a `closed` stamp on a second lane, which an older
 binary (its config reader drops the key it does not know) would neither archive
 nor clear on the way out, with no lint to say so.*
 
-The other two ways a task leaves the working set stay separate verbs on purpose:
-the **icebox** lane parks it (still open, never archived, its dates silent) and
-**rm** withdraws a filing that should not have been made. What would reopen this
-is a measured case, not a preference: a session acting on a cancelled dependency
-as if it had landed. The shape then is GitHub's — a close reason the done task
-carries, read by `revisit`'s `dep-done` and by `N/M` — never a lane.
+The other ways a task leaves the working set stay separate on purpose: the
+**icebox** lane parks it (still open, never archived, its dates silent), a lane in
+`[epic].dropped_task_lanes` parks it and takes it out of `N/M`, and **rm**
+withdraws a mistaken filing. What would reopen this is a measured case, not a
+preference: a session acting on a cancelled dependency as if it had landed. The
+shape then is GitHub's — a close reason the done task carries, read by
+`revisit`'s `dep-done` and by `N/M` — never a lane that closes.
 
 ### No free-form meta on a task
 An epic takes `--meta key=value` that furrow never interprets; a task does not,
