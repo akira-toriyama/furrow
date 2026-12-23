@@ -5,16 +5,17 @@ import (
 	"time"
 )
 
-// PreviousActive is the "return here" candidate `epic done`/`epic deactivate`
-// attach to their output: among the open epics sharing a free repo with the
-// epic being left, the most recently activated one that can open — i.e. the
-// focus a session in that repo most likely stepped away from. At is that
+// PreviousActive is the "return here" candidate a move out of the active lane
+// (`epic move`, `epic done`) attaches to its output: among the open epics
+// sharing a free repo with the epic being left, the most recently activated one
+// that can open — i.e. the focus a session in that repo most likely stepped
+// away from. At is that
 // epic's `activated` (core.Epic.Activated), an instant like every other one
 // furrow emits: RFC3339 in --json.
 //
 // An epic named here can be activated as far as the slot rule goes: no repo it
-// spans is held by another active epic. So `epic activate <id>` is the command
-// the caller prints, and a JSON consumer can run it.
+// spans is held by another active epic. So `epic move <id>` to the active lane
+// is the command the caller prints, and a JSON consumer can run it.
 type PreviousActive struct {
 	ID    string    `json:"id"`
 	Title string    `json:"title"`
@@ -22,7 +23,7 @@ type PreviousActive struct {
 }
 
 // PreviousWaiting is why there is no previous epic although one was activated
-// before: the candidate activated last, which `epic activate` would refuse
+// before: the candidate activated last, whose move there would be refused
 // (epic-active-clash) because another active epic holds a repo it spans. Held
 // names those slots (repo -> epic). It is text for the human line only; the
 // JSON `previous` key stays null, as for every other "no suggestion".
@@ -34,14 +35,14 @@ type PreviousWaiting struct {
 }
 
 // PreviousActiveSuggest computes the previous-active suggestion for leaving
-// exceptID (the epic being closed/deactivated — the place being LEFT, so never
+// exceptID (the epic being closed or parked — the place being LEFT, so never
 // a candidate itself). held is set instead when there is nothing to return
 // to: every repo of the epic being left still has an active epic (the repo as
 // the left epic spells it -> that epic's id).
 //
 // furrow keeps no "previous" pointer to go stale: the answer is computed
 // fresh every time from each epic's `activated` (core.Epic.Activated, the
-// instant `epic activate` last opened it), per the operating rule "never
+// instant it last entered the active lane), per the operating rule "never
 // record where to return; compute it, and when it cannot be computed, ask the
 // human". Until v13 the record was a line in each epic's body, read back by a
 // regular expression; the body is not read any more. Consequently:
@@ -52,22 +53,23 @@ type PreviousWaiting struct {
 //     board-wide recency handed nearly every epic on a central board another
 //     repo's focus (t-b5q5). A repo still held already has its focus, so
 //     closing a parked epic beside it leaves nothing to return to (held), and
-//     an epic suggested there would be one `epic activate` refuses. An active
+//     an epic suggested there could not enter the active lane. An active
 //     epic never qualifies, since it holds its own repos. An epic with no repo
 //     shares none, so leaving it answers unknown.
 //   - A candidate may span MORE repos than the one it shares, and one of
-//     those may be held. Such an epic is passed over: `epic activate` refuses
-//     it, so the next-newest epic that can open is the answer (until t-aerf
+//     those may be held. Such an epic is passed over: its move is refused,
+//     so the next-newest epic that can open is the answer (until t-aerf
 //     the held epic was named with a command that was refused). When nothing
 //     can open, PreviousWaitingAmong names the newest epic passed over, so
 //     the caller can say why instead of "no record".
-//   - Only OPEN epics are candidates: a closed epic cannot be activated.
+//   - Only OPEN epics are candidates: a closed one is finished or dropped, not
+//     a focus someone stepped away from.
 //   - Best-effort, never an error: an unreadable epic set is a silent nil —
 //     a suggestion must not fail the mutation it rides on. nil means UNKNOWN
 //     (no epic there was ever activated), and the caller says so rather than
 //     guessing.
-//   - The answer is a suggestion only: the human confirms it by running
-//     `epic activate` (furrow never activates on its own).
+//   - The answer is a suggestion only: the human confirms it by running the
+//     move (furrow never activates on its own).
 //
 // A same-instant tie breaks to the smaller id, so the answer is deterministic
 // (every stamp `furrow upgrade` carried over from a v12 body is a whole

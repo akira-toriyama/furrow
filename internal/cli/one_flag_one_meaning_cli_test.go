@@ -27,8 +27,8 @@ func TestTheRenamedFlagsAreGone(t *testing.T) {
 		{"sync", "-b", "t-x"},
 		{"apply", "--on", "merge", "--body-file", "-"},
 		{"apply", "--on", "merge", "--ref", "x#1"},
-		{"epic", "activate", box, "--reason", "why"},
-		{"epic", "deactivate", box, "--reason", "why"},
+		{"epic", "move", box, "active", "--reason", "why"},
+		{"epic", "move", box, "someday", "--reason", "why"},
 		{"epic", "done", box, "--reason", "why"},
 	} {
 		if fe, _ := runErr(t, args...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown") {
@@ -52,7 +52,7 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	// fields each time. The reads register through addFilterFlags.
 	"label": {"stringArray stringSlice", "add / epic add attach labels (comma list); a read filters by them (repeatable, comma = OR)"},
 	"repo":  {"stringArray stringSlice", "add / epic add attach repos and archive sweeps several (comma list); a read scopes to one"},
-	"lane":  {"string stringArray", "add / set write one lane; a read filters by several"},
+	"lane":  {"string stringArray", "add / epic add / set write one lane; a read filters by several"},
 	"epic":  {"string stringArray", "add / set file under one epic; a read of tasks takes one epic (a list, so a repeat is refused by name) and epic search names several epics"},
 	// One meaning, two value grammars: a task dep is an id (no comma inside),
 	// an epic dep is a reference that may be a title substring holding one.
@@ -79,11 +79,11 @@ var sharedFlagWordings = map[string]int{
 	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
-	"lane":    3, // add, set, the filter
+	"lane":    4, // add, epic add, set, the filter
 	"limit":   3, // rows; ls's top N under --sort; brief's picks
 	"meta":    2, // epic add / epic set
 	"no-body": 2, // show / epic show
-	"note":    6, // what the note records: a close, a move, a set's lane move, and the three epic switches
+	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
 	"repo":    4, // add, epic add, the read scope, archive's sweep
 	"title":   2, // a task's / an epic's
 	"yes":     2, // every preview; epic set's is for an --anchor move alone
@@ -352,9 +352,9 @@ func TestSetNoteRidesTheOtherProse(t *testing.T) {
 func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "epic", "-r", "o/r")
-	for _, verb := range []string{"activate", "deactivate", "done"} {
+	for verb, args := range map[string][]string{"move": {"epic", "move", box, "active"}, "done": {"epic", "done", box}} {
 		for _, blank := range []string{"", "  ", "\n"} {
-			if fe, _ := runErr(t, "epic", verb, box, "--note", blank); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {
+			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {
 				t.Errorf("epic %s --note %q: want exit 2, got %+v", verb, blank, fe)
 			}
 		}
@@ -363,10 +363,10 @@ func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 		t.Errorf("a refused note switched the epic:\n%s", out)
 	}
 
-	if _, code := runIn(t, "user: epic is next\n", "epic", "activate", box, "--note", "-"); code != 0 {
-		t.Fatalf("epic activate --note -: exit %d", code)
+	if _, code := runIn(t, "user: epic is next\n", "epic", "move", box, "active", "--note", "-"); code != 0 {
+		t.Fatalf("epic move --note -: exit %d", code)
 	}
-	if body := readBody(t, box); !strings.HasSuffix(body, " activated — user: epic is next\n") {
-		t.Errorf("the note read from stdin must be on the activated line:\n%s", body)
+	if body := readBody(t, box); !strings.HasSuffix(body, " someday → active — user: epic is next\n") {
+		t.Errorf("the note read from stdin must end the line of the move:\n%s", body)
 	}
 }

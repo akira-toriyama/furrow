@@ -413,7 +413,7 @@ func TestEpicSetHasNoPinnedFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"--pinned"}, {"--pinned=false"}, {"--standing", "--pinned"}} {
+	for _, args := range [][]string{{"--pinned"}, {"--pinned=false"}, {"--title", "x", "--pinned"}} {
 		fe, _ := runErr(t, append([]string{"epic", "set", epic}, args...)...)
 		if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "unknown flag: --pinned") {
 			t.Errorf("epic set %v = %+v, want exit 2 for the unknown flag --pinned", args, fe)

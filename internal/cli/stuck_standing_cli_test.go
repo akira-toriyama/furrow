@@ -15,10 +15,10 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 	initStore(t)
 	plain := addEpic(t, "plain epic", "-r", "o/r")
 	addTask(t, "parked member", "--lane", "backlog", "-e", plain, "-r", "o/r")
-	mustRun(t, "epic", "activate", plain)
+	mustRun(t, "epic", "move", plain, "active")
 	standing := addEpic(t, "standing epic", "-r", "o/s")
 	addTask(t, "awaiting triage", "--lane", "backlog", "-e", standing, "-r", "o/s")
-	mustRun(t, "epic", "set", standing, "--standing")
+	mustRun(t, "epic", "move", standing, "standing")
 
 	type flagged struct {
 		ID    string `json:"id"`
@@ -149,9 +149,9 @@ func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
 		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s")
 		mustRun(t, "set", waiting, "--add-dep", dep)
 		if standing {
-			mustRun(t, "epic", "set", box, "--standing")
+			mustRun(t, "epic", "move", box, "standing")
 		}
-		mustRun(t, "epic", "activate", box)
+		mustRun(t, "epic", "move", box, "active")
 
 		_, stderr, code := runSplit(t, "next", "-r", "o/r")
 		if code != 0 {

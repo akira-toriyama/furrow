@@ -407,8 +407,8 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 
 // emitEpicMutationResult renders the epic {before,after,changed} envelope —
 // emitMutation's epic twin, so a front-end reads one shape whichever entity it
-// edited — with any extra top-level keys merged in: activate's `open_deps`
-// (its crossed-ordering warning made machine-readable), note's `appended`.
+// edited — with any extra top-level keys merged in: note's `appended`, set's
+// `anchor_move`.
 // Same escape hatch, and same reason, as the task side's mutationEnvelope: an
 // envelope key for the fact a stderr note narrates.
 func emitEpicMutationResult(a *app.App, before, after *core.Epic, extra map[string]any) error {

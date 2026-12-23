@@ -442,15 +442,17 @@ func TestSyncEpicMovedToTwoLanesIsAConflict(t *testing.T) {
 	if want := map[string][]string{DirName + "/" + core.EpicPath(box): {"lane"}}; !reflect.DeepEqual(fields, want) {
 		t.Errorf("details.fields = %v, want %v", fields, want)
 	}
-	if status := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "status", "--porcelain")); status != "" {
-		t.Errorf("the board must be clean after the abort:\n%s", status)
+	// The body B's close wrote is another process's edit to this sync, which
+	// leaves it alone: the one file still changed.
+	if status := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "status", "--porcelain")); status != "M "+DirName+"/"+core.BodyPath(box) {
+		t.Errorf("the board must be as it was before the sync:\n%s", status)
 	}
 	b := openBoard(t, cloneB)
 	if got, want := epicLane(t, b, box), b.EpicLanes().Done; got != want {
 		t.Errorf("after the refused sync the epic is in %q here, want its own %q", got, want)
 	}
 
-	if _, _, err := b.EpicReopen(box); err != nil {
+	if _, _, err := epicReopen(b, box); err != nil {
 		t.Fatal(err)
 	}
 	mustActivate(t, b, box)

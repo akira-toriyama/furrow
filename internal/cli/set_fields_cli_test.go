@@ -148,7 +148,7 @@ func TestAnEmptyValueNeverClears(t *testing.T) {
 func TestClearEpicClearGoalAndUnfiled(t *testing.T) {
 	initStore(t)
 	box := addBox(t, "focus", "--goal", "ship it")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	id := addTask(t, "inherits the active epic", "-r", "o/r")
 	if got := shown(t, id).Epic; got != box {
 		t.Fatalf("a bare add should inherit %s, got %q", box, got)
@@ -193,7 +193,7 @@ func TestClearEpicClearGoalAndUnfiled(t *testing.T) {
 func TestBatchLineUnfiled(t *testing.T) {
 	initStore(t)
 	box := addBox(t, "focus")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 
 	for _, line := range []string{
 		`{"title":"a","epic":""}`,

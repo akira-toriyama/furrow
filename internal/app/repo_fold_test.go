@@ -19,10 +19,10 @@ func TestEpicActivateFoldsRepoCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.EpicActivate(upper.ID, ""); err != nil {
+	if _, _, _, err := epicActivate(a, upper.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err = a.EpicActivate(lower.ID, "")
+	_, _, _, err = epicActivate(a, lower.ID, "")
 	fe := core.AsError(err)
 	if fe == nil || fe.Kind != core.KindEpicActiveClash {
 		t.Fatalf("activating o/r beside active O/R = %v; want epic-active-clash", err)

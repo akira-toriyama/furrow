@@ -278,8 +278,8 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "focus epic", "-r", "o/r")
-	if out, code := run(t, "epic", "activate", box); code != 0 {
-		t.Fatalf("epic activate exit %d:\n%s", code, out)
+	if out, code := run(t, "epic", "move", box, "active"); code != 0 {
+		t.Fatalf("epic move exit %d:\n%s", code, out)
 	}
 	addTask(t, "pick me", "-r", "o/r", "--lane", "ready", "-e", box)
 

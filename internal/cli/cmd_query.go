@@ -491,7 +491,7 @@ func newNextCmd() *cobra.Command {
 			"are filed under), then the unfiled pile. With no active epic the result is\n" +
 			"deliberately EMPTY apart from the assigned tasks (exit 0, and a stderr note\n" +
 			"that counts the actionable tasks it left out, unfiled ones apart from other\n" +
-			"epics' members): pick an epic with `furrow epic activate <id>`. The scope\n" +
+			"epics' members): move one into the active lane (`furrow epic move`). The scope\n" +
 			"is next's definition, not a silent filter: when it leaves actionable tasks\n" +
 			"out (members of other epics), one stderr line counts them (`note: N\n" +
 			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +

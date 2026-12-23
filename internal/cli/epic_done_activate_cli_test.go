@@ -26,13 +26,13 @@ func clockAt(t *testing.T, h int) {
 func TestEpicDoneActivateHumanLines(t *testing.T) {
 	initStore(t)
 	older := addEpic(t, "older", "-r", "me/r2")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	from := addEpic(t, "from", "-r", "me/r1,me/r2")
 	planned := addEpic(t, "planned", "-r", "me/r1")
 	to := addEpic(t, "to", "-r", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	got := mustRun(t, "epic", "done", from, "--activate", to, "--note", "user: from is finished")
 	if !strings.HasPrefix(got, from+"  from\n") {
@@ -75,7 +75,7 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	unplaced := addEpic(t, "unplaced")
 	to := addEpic(t, "to", "-r", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", unplaced)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 	if got := mustRun(t, "epic", "done", from, "--activate", to); strings.Contains(got, "successor") {
 		t.Errorf("a plan with no repo spans none of me/r2, so no successor line:\n%s", got)
 	}
@@ -85,7 +85,7 @@ func TestEpicDoneActivateGivesNoLineToAPlanSpanningNoneOfTheRest(t *testing.T) {
 	next := addEpic(t, "next", "-r", "me/r3")
 	mustRun(t, "epic", "set", again, "--successor", spent)
 	mustRun(t, "epic", "done", spent)
-	mustRun(t, "epic", "activate", again)
+	mustRun(t, "epic", "move", again, "active")
 	if got := mustRun(t, "epic", "done", again, "--activate", next); strings.Contains(got, "successor") {
 		t.Errorf("the spent plan's closed epic spans only me/r9, none of me/r4, so no successor line:\n%s", got)
 	}
@@ -98,18 +98,18 @@ func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
 	initStore(t)
 	clockAt(t, 1)
 	older := addEpic(t, "older", "-r", "me/r2")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	clockAt(t, 2)
 	recent := addEpic(t, "recent", "-r", "me/r1")
-	mustRun(t, "epic", "activate", recent)
-	mustRun(t, "epic", "deactivate", recent)
+	mustRun(t, "epic", "move", recent, "active")
+	mustRun(t, "epic", "move", recent, "someday")
 	clockAt(t, 3)
 	from := addEpic(t, "from", "-r", "me/r1,me/r2")
 	planned := addEpic(t, "planned", "-r", "me/r1")
 	elsewhere := addEpic(t, "elsewhere", "-r", "me/r9")
 	mustRun(t, "epic", "set", from, "--successor", planned)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	got := mustRun(t, "epic", "done", from, "--activate", elsewhere)
 	if !strings.Contains(got, "successor: "+planned+` "planned" — open with`) {
@@ -125,15 +125,15 @@ func TestEpicDoneActivateKeepsThePlanForTheReposItLeaves(t *testing.T) {
 func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
 	initStore(t)
 	older := addEpic(t, "older", "-r", "me/r2")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	holder := addEpic(t, "holder", "-r", "me/r3")
-	mustRun(t, "epic", "activate", holder)
+	mustRun(t, "epic", "move", holder, "active")
 	from := addEpic(t, "from", "-r", "me/r1,me/r2")
 	planned := addEpic(t, "planned", "-r", "me/r2,me/r3")
 	to := addEpic(t, "to", "-r", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	got := mustRun(t, "epic", "done", from, "--activate", to)
 	if !strings.Contains(got, "successor: "+planned+` "planned" cannot open yet — its slot is held (me/r3 by `+holder+")") {
@@ -150,13 +150,13 @@ func TestEpicDoneActivateNamesAPlanThatCannotOpenYet(t *testing.T) {
 func TestEpicDoneActivateLeavesNoPreviousLineWhenThePlanCoversTheRest(t *testing.T) {
 	initStore(t)
 	older := addEpic(t, "older", "-r", "me/r2")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	from := addEpic(t, "from", "-r", "me/r1,me/r2")
 	planned := addEpic(t, "planned", "-r", "me/r2")
 	to := addEpic(t, "to", "-r", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", planned)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	got := mustRun(t, "epic", "done", from, "--activate", to)
 	if !strings.Contains(got, "successor: "+planned+` "planned" — open with`) {
@@ -175,14 +175,14 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	initStore(t)
 	clockAt(t, 1)
 	older := addEpic(t, "older", "-r", "me/r2")
-	mustRun(t, "epic", "activate", older)
-	mustRun(t, "epic", "deactivate", older)
+	mustRun(t, "epic", "move", older, "active")
+	mustRun(t, "epic", "move", older, "someday")
 	// to's record is newer than older's, so a previous computed before the
 	// switch, while to was still open and idle, would name to.
 	clockAt(t, 2)
 	to := addEpic(t, "to", "-r", "me/r1")
-	mustRun(t, "epic", "activate", to)
-	mustRun(t, "epic", "deactivate", to)
+	mustRun(t, "epic", "move", to, "active")
+	mustRun(t, "epic", "move", to, "someday")
 	clockAt(t, 3)
 	from := addEpic(t, "from", "-r", "me/r1,me/r2")
 	planned := addEpic(t, "planned", "-r", "me/r1")
@@ -190,7 +190,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 	mustRun(t, "epic", "set", from, "--successor", planned)
 	mustRun(t, "epic", "set", to, "--add-dep", other)
 	member := addTask(t, "member", "-e", from)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	stdout, stderr, code := runSplit(t, "--json", "epic", "done", from, "--activate", to)
 	if code != 0 {
@@ -277,7 +277,7 @@ func TestEpicDoneActivateJSON(t *testing.T) {
 func TestEpicDoneActivateRefusesWithoutANextBox(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "epic", "-r", "me/r1")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	before := mustRun(t, "--json", "epic", "show", box)
 
 	for _, args := range [][]string{
@@ -308,7 +308,7 @@ func TestEpicDoneActivateAutoCommitNamesBothBoxes(t *testing.T) {
 	}
 	from := addEpic(t, "from", "-r", "o/r")
 	to := addEpic(t, "to", "-r", "o/r")
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	before := commitCount()
 	mustRun(t, "epic", "done", from, "--activate", to, "--note", "why")

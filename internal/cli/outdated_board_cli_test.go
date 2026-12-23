@@ -103,9 +103,9 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		"epic": {
 			{"", []string{"epic", "ls"}}, {"", []string{"epic", "show", epic}}, {"", []string{"epic", "search", "frozen"}},
 			{"", []string{"epic", "add", "epic"}},
-			{"", []string{"epic", "set", epic, "--title", "x"}}, {"", []string{"epic", "activate", epic}},
-			{"", []string{"epic", "deactivate", epic}}, {"", []string{"epic", "done", epic}},
-			{"", []string{"epic", "reopen", epic}}, {"", []string{"epic", "rm", epic}},
+			{"", []string{"epic", "set", epic, "--title", "x"}}, {"", []string{"epic", "move", epic, "active"}},
+			{"", []string{"epic", "move", epic, "someday"}}, {"", []string{"epic", "done", epic}},
+			{"", []string{"epic", "move", epic, "someday"}}, {"", []string{"epic", "rm", epic}},
 		},
 	}
 	for _, c := range newRootCmd().Commands() {

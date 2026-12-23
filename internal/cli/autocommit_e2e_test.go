@@ -58,21 +58,21 @@ func TestAutoCommit_EndToEndViaCLI(t *testing.T) {
 	}
 
 	// A NESTED mutator fires too: the gate is keyed by the top-level name, so
-	// `epic activate` — which also writes a line into the BODY — commits its
+	// `epic move` — which also writes a line into the BODY — commits its
 	// shard and prose in one autocommit named after the full command path.
 	box := addEpic(t, "epic", "-r", "o/r")
 	before = commitCount()
-	if out, code := run(t, "epic", "activate", box); code != 0 {
-		t.Fatalf("epic activate exit %d:\n%s", code, out)
+	if out, code := run(t, "epic", "move", box, "active"); code != 0 {
+		t.Fatalf("epic move exit %d:\n%s", code, out)
 	}
 	if got := commitCount(); got != before+1 {
-		t.Errorf("want one autocommit after `epic activate`, commit count %d -> %d", before, got)
+		t.Errorf("want one autocommit after `epic move`, commit count %d -> %d", before, got)
 	}
 	if s := strings.TrimSpace(gitAt("status", "--porcelain")); s != "" {
-		t.Errorf("board must be clean after `epic activate` (its body write was left behind):\n%s", s)
+		t.Errorf("board must be clean after `epic move` (its body write was left behind):\n%s", s)
 	}
-	if subj := strings.TrimSpace(gitAt("log", "-1", "--format=%s")); !strings.Contains(subj, "furrow epic activate") {
-		t.Errorf("commit subject = %q, want it to name `furrow epic activate`", subj)
+	if subj := strings.TrimSpace(gitAt("log", "-1", "--format=%s")); !strings.Contains(subj, "furrow epic move "+box) {
+		t.Errorf("commit subject = %q, want it to name `furrow epic move <id>`", subj)
 	}
 
 	// A deletion is a furrow-owned change: `rm --yes` commits the removed shard

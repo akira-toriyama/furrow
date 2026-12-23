@@ -26,7 +26,7 @@ func TestCLIAWrongArgumentCountNamesTheUsage(t *testing.T) {
 		{[]string{"move", "-q", "lane:ready"}, "requires at least 1 arg(s), only received 0", "furrow move [<id>...] <lane> [flags]"},
 		{[]string{"claim"}, "accepts 1 arg(s), received 0", "furrow claim <id> [flags]"},
 		{[]string{"release", id, id}, "accepts 1 arg(s), received 2", "furrow release <id> [flags]"},
-		{[]string{"epic", "activate"}, "accepts 1 arg(s), received 0", "furrow epic activate <epic> [flags]"},
+		{[]string{"epic", "done"}, "accepts 1 arg(s), received 0", "furrow epic done <epic> [flags]"},
 		{[]string{"brief", "extra"}, `unknown command "extra" for "furrow brief"`, "furrow brief [flags]"},
 	} {
 		fe, _ := runErr(t, c.args...)

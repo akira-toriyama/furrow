@@ -16,8 +16,8 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 	done := addTask(t, "ship it", "--lane", "ready", "-r", "o/r", "-e", "feather")
 	run(t, "done", done)
 	watch := addTask(t, "confirm zero incidents", "--lane", "waiting", "-r", "o/r", "-e", "feather", "--due", "2126-10-01")
-	if _, code := run(t, "epic", "activate", "feather"); code != 0 {
-		t.Fatal("activate")
+	if _, code := run(t, "epic", "move", "feather", "active"); code != 0 {
+		t.Fatal("epic move")
 	}
 
 	out, code := run(t, "--json", "epic", "ls")
@@ -88,7 +88,7 @@ func TestCLIStuckOnParkedLeftovers(t *testing.T) {
 		t.Errorf("an epic next does not read must not be marked stuck:\n%s", out)
 	}
 
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	out := mustRun(t, "revisit", "--epics")
 	if want := "← epic-stuck: no open members, and 1 of 2 parked rather than done"; !strings.Contains(out, want) {
 		t.Errorf("revisit --epics: want %q in:\n%s", want, out)

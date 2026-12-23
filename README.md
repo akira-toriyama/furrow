@@ -416,15 +416,13 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--note`, `-q/--query`, `--yes` |
 | `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--follows`, `--lane`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--title`, `--value`, `--yes` |
 | `check <id> [item-index]` | Check, uncheck, add, remove, or reword a checklist item | `--add`, `--off`, `--reword`, `--rm` |
-| `epic add <title>` | Create an epic (never active — open it with `epic activate`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--meta`, `-r/--repo` |
+| `epic add <title>` | Create an epic (never active — open it with `epic move`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--lane`, `--meta`, `-r/--repo` |
 | `epic ls` | List epics (open only by default), active first | `--all`, `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo` |
 | `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
-| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day or successor, or move it to the standing lane | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--standing`, `--successor`, `--title`, `--yes` |
-| `epic activate <epic>` | Make this the active epic for its repos (at most one each) | `--note` |
-| `epic deactivate <epic>` | Move an epic out of the active lane without closing it (suggests where to return) | `--note` |
-| `epic done <epic>` | Close an epic (it leaves the active lane; proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |
-| `epic reopen <epic>` | Reopen a closed epic (clears closed; never re-activates) | — |
+| `epic set <epic>` | Edit an epic's title, goal, meta, labels, repos, deps, anchor day or successor | `--add-dep`, `--add-label`, `--add-repo`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-repo`, `--splice`, `--successor`, `--title`, `--yes` |
+| `epic move <epic>... <lane>` | Move epics to a lane: open one for work, park it, close it, reopen it | `--activate`, `--note` |
+| `epic done <epic>` | Close an epic: move it to the done lane (proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |
 | `epic rm <epic>` | Delete an epic outright — withdraw an epic, never close one (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
 | `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |

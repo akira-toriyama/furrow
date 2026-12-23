@@ -307,7 +307,7 @@ func TestSyncBodyNamesAnEpic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.EpicDone(e.ID, ""); err != nil {
+	if _, _, err := epicDone(a, e.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	x, err := a.Add("x", AddOpts{})

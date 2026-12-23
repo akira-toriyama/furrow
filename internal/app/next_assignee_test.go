@@ -97,7 +97,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("no active epic here: the handed tasks alone, never the unfiled pile", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		if _, _, err := b.a.EpicDeactivate(b.workerBox, ""); err != nil {
+		if _, _, err := epicPark(b.a, b.workerBox, ""); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{b.handed, b.narrowed}
@@ -108,7 +108,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 
 	t.Run("the epic a handed task is filed under need not be active", func(t *testing.T) {
 		b := newAssigneeBoard(t)
-		if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
+		if _, _, err := epicPark(b.a, b.homeBox, ""); err != nil {
 			t.Fatal(err)
 		}
 		want := []string{b.workerFocus, b.handed, b.narrowed, b.unfiled}
@@ -194,7 +194,7 @@ func TestNextWorkedElsewhereCountsWhatTheAssigneeRuleLeftOut(t *testing.T) {
 		t.Errorf("worked elsewhere over the whole board = %d, want 0 (the rule narrows no such read)", got)
 	}
 	// With the epic closed to next, the epic scope is what keeps them out.
-	if _, _, err := b.a.EpicDeactivate(b.homeBox, ""); err != nil {
+	if _, _, err := epicPark(b.a, b.homeBox, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(QueryOpts{ScopeRepo: "o/home"}); got != 0 {

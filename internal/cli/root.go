@@ -241,7 +241,7 @@ func classifyFailure(err error) *core.Error {
 func settleWrites(cmd *cobra.Command, a *app.App, args []string) {
 	ctx := context.WithoutCancel(cmd.Context())
 	// The gate is keyed by the TOP-LEVEL name: cobra hands the hook the
-	// LEAF command, so `epic activate` used to arrive as "activate", miss
+	// LEAF command, so an epic's activation used to arrive as "activate", miss
 	// the set, and leave the activated line it wrote into the epic's
 	// body neither committed nor journaled (measured 2026-09-10: a plain
 	// sync reported it pending). The `epic` entry always meant the whole
@@ -578,7 +578,7 @@ func usageOnArity(cmd *cobra.Command) {
 
 // topLevel resolves the command the root registered for cmd (cmd itself, or
 // the ancestor just below the root) and cmd's path without the root name
-// (`epic activate`) — the gate key and the autocommit subject respectively.
+// (`epic move`) — the gate key and the autocommit subject respectively.
 func topLevel(cmd *cobra.Command) (name, path string) {
 	top := cmd
 	for top.HasParent() && top.Parent().HasParent() {

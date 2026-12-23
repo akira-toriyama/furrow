@@ -2,12 +2,11 @@ package app
 
 import "testing"
 
-// setStanding moves an epic to the standing lane via the same EpicSet path
-// the CLI drives.
+// setStanding moves an epic to the standing lane.
 func setStanding(t *testing.T, a *App, id string) {
 	t.Helper()
-	if _, _, _, err := a.EpicSet(id, EpicSetOpts{Standing: ptr(true)}); err != nil {
-		t.Fatalf("epic set %s: %v", id, err)
+	if _, err := epicMoveOne(a, id, a.EpicLanes().Standing, ""); err != nil {
+		t.Fatalf("epic move %s to the standing lane: %v", id, err)
 	}
 }
 

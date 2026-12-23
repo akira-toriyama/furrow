@@ -83,9 +83,9 @@ type Epic struct {
 	// the git-merge backstop).
 	//
 	// The edge is INFORMATION, not enforcement — deliberately weaker than a task
-	// dep, which gates `furrow next`. Nothing here is ever gated: `epic activate`
-	// WARNS about a still-open dependency and proceeds (furrow never chooses, and
-	// never refuses, which epic a human opens), a dep on an epic in ANY closed
+	// dep, which gates `furrow next`. Nothing here is ever gated: a move
+	// into the active lane WARNS about a still-open dependency and proceeds
+	// (furrow never chooses, and never refuses, which epic a human opens), a dep on an epic in ANY closed
 	// lane is simply a satisfied one, and revisit's epic-dep-done says "every
 	// epic this one waited on is closed — its turn" without acting on it. Parallelism needs no
 	// feature: two epics with the same dep are two branches of the graph.
@@ -123,9 +123,9 @@ type Epic struct {
 	Successor string `json:"successor,omitempty"`
 
 	// Activated is when this epic was last activated (schema v13): the instant
-	// it last entered the active lane (`epic activate`, `epic done --activate`),
+	// it last entered the active lane (`epic move`, `epic done --activate`),
 	// and nil for an epic that never did. It is the activation record furrow
-	// READS: `epic done` / `epic deactivate` name as `previous` the open epic
+	// READS: a move out of the active lane names as `previous` the open epic
 	// with the newest one, and `furrow sync` reports as a switch each epic whose
 	// stamp the commits it publishes moved. It stays through every later move —
 	// it says when the epic was last opened for work, not whether it is being

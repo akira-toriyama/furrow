@@ -216,8 +216,9 @@ func readTextArg(cmd *cobra.Command, s string) (string, error) {
 }
 
 // addNoteFlag registers --note: the word a transition carries into the body
-// it moves (a close, a lane move, an epic's switch). ONE name for it — `epic
-// activate` called it --reason (t-dv7h) — and one input rule, noteFlagText's.
+// it moves (a close, a lane move, an epic's switch). ONE name for it — the
+// epic switch once called it --reason (t-dv7h) — and one input rule,
+// noteFlagText's.
 // usage says what the note records on this command.
 func addNoteFlag(cmd *cobra.Command, p *string, usage string) {
 	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin)")

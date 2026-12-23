@@ -88,7 +88,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 
 	t.Run("no active epic: deliberately empty, never the unfiled pile", func(t *testing.T) {
 		a, eA, _, _, _, _ := setup(t)
-		if _, _, err := a.EpicDeactivate(eA, ""); err != nil {
+		if _, _, err := epicPark(a, eA, ""); err != nil {
 			t.Fatal(err)
 		}
 		got, err := a.Next(QueryOpts{})
@@ -125,7 +125,7 @@ func TestNextEpicScopeTable(t *testing.T) {
 	t.Run("a closed active epic frees the scope", func(t *testing.T) {
 		// EpicDone moves the epic to the done lane, and the scope reads the lane.
 		a, eA, _, _, _, _ := setup(t)
-		if _, _, err := a.EpicDone(eA, ""); err != nil {
+		if _, _, err := epicDone(a, eA, ""); err != nil {
 			t.Fatal(err)
 		}
 		got, err := a.Next(QueryOpts{})

@@ -11,7 +11,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
-// A sync publishing an `epic activate` reports the switch in its progress.
+// A sync publishing an activation reports the switch in its progress.
 // Real-git e2e (the setupClones harness), because the capture reads the epic
 // shards the unpushed commits moved (@{upstream}..HEAD), which no memstore
 // can fake. `at` is the epic's `activated`, the instant the clock gave — the
@@ -27,7 +27,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	a.Clock = clk
 	id := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
 	quiet := mustEpic(t, a, "never opened", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, _, err := a.EpicActivate(id, "session start"); err != nil {
+	if _, _, _, err := epicActivate(a, id, "session start"); err != nil {
 		t.Fatal(err)
 	}
 	// A line typed into a body in the shape furrow writes is prose: the
@@ -58,7 +58,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	if sws := sync("nothing new"); len(sws) != 0 {
 		t.Errorf("an already-published switch re-reported: %+v", sws)
 	}
-	if _, _, err := a.EpicDeactivate(id, "stepping away"); err != nil {
+	if _, _, err := epicPark(a, id, "stepping away"); err != nil {
 		t.Fatal(err)
 	}
 	if sws := sync("the deactivation"); len(sws) != 0 {
@@ -69,7 +69,7 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	// and left before the sync is named too: the switch happened.
 	clk.t = now.Add(time.Hour)
 	mustActivate(t, a, id)
-	if _, _, err := a.EpicDeactivate(id, ""); err != nil {
+	if _, _, err := epicPark(a, id, ""); err != nil {
 		t.Fatal(err)
 	}
 	if sws := sync("the second activation"); len(sws) != 1 || sws[0].Epic != id || !sws[0].At.Equal(clk.t) {
@@ -102,7 +102,7 @@ func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
 	if err != nil || !rep.Applied {
 		t.Fatalf("upgrade: %+v (%v)", rep, err)
 	}
-	if _, _, err := a.EpicDeactivate("e-frzn1", ""); err != nil {
+	if _, _, err := epicPark(a, "e-frzn1", ""); err != nil {
 		t.Fatal(err)
 	}
 	mustActivate(t, a, "e-frzn2")
@@ -117,7 +117,7 @@ func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
 		t.Errorf("the sync left the checkout dirty:\n%s", dirty)
 	}
 
-	if _, _, err := a.EpicDeactivate("e-frzn2", ""); err != nil {
+	if _, _, err := epicPark(a, "e-frzn2", ""); err != nil {
 		t.Fatal(err)
 	}
 	mustActivate(t, a, "e-frzn1")

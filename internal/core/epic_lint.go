@@ -100,8 +100,8 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			// and the data is intact. It clears when the task closes, moves to a
 			// terminal lane, is re-filed, or the epic is reopened.
 			out = append(out, Problem{SevWarn, "epic-closed", t.ID, fmt.Sprintf(
-				"epic %s is closed but this task is still open — re-file it (`furrow set %s -e <epic>`) or run `furrow epic reopen %s`",
-				t.Epic, t.ID, t.Epic)})
+				"epic %s is closed but this task is still open — re-file it (`furrow set %s -e <epic>`) or reopen the epic (`furrow epic move %s %s`)",
+				t.Epic, t.ID, t.Epic, lanes.Default)})
 			continue
 		}
 		if msg := epicOtherRepoMsg(t, e); msg != "" {
@@ -207,7 +207,7 @@ func hasRepoFold(repos []string, repo string) bool {
 // directions.
 //
 // The constraint is per REPO, not per board: reads are repo-scoped by default, so
-// forcing a deactivate/activate every time you change repo would cost more than it
+// forcing a switch every time you change repo would cost more than it
 // buys. An epic naming several repos consumes a slot in EVERY one of them — a
 // cross-repo epic really is "the current core" on both sides, and the arithmetic
 // stays a count per repo rather than a special case.
@@ -250,11 +250,11 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lane
 		}
 		sort.Strings(ids)
 		repo := spelling[k]
-		// Only reachable by a merge: EpicActivate refuses the second one — the
+		// Only reachable by a merge: app.EpicMove refuses the second one — the
 		// git-merge backstop against a state the write path cannot produce.
 		out = append(out, Problem{SevError, "epic-multi-active", repo, fmt.Sprintf(
-			"%d epics are active for %s (%s) — deactivate all but one (`furrow epic deactivate <id>`)",
-			len(ids), repo, strings.Join(ids, ", "))})
+			"%d epics are active for %s (%s) — move all but one out of the active lane (`furrow epic move <id>... %s`)",
+			len(ids), repo, strings.Join(ids, ", "), lanes.Default)})
 	}
 
 	// The other direction: a repo carrying open work with no epic open. furrow
@@ -295,11 +295,11 @@ func activeEpicProblems(idx *Index, epics []Epic, terminal map[string]bool, lane
 	// either way, so --code / --exclude-code / ignore_codes are unaffected.
 	if len(idle) == 1 {
 		out = append(out, Problem{SevWarn, "epic-no-active", idle[0],
-			"no active epic for " + idle[0] + " — pick one with `furrow epic ls -r " + idle[0] + "` + `furrow epic activate <id>`"})
+			"no active epic for " + idle[0] + " — pick one with `furrow epic ls -r " + idle[0] + "` + `furrow epic move <id> " + lanes.Active + "`"})
 	} else if len(idle) > 1 {
 		out = append(out, Problem{SevWarn, "epic-no-active", "board", fmt.Sprintf(
-			"no active epic for %d repos with open work (%s) — pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic activate <id>`",
-			len(idle), strings.Join(idle, ", "))})
+			"no active epic for %d repos with open work (%s) — pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`",
+			len(idle), strings.Join(idle, ", "), lanes.Active)})
 	}
 	return out
 }

@@ -41,7 +41,7 @@ func TestTreeGroupsAndOrder(t *testing.T) {
 		other, later = later, other
 	}
 	mustActivate(t, a, active)
-	if _, _, err := a.EpicDone(closed, ""); err != nil {
+	if _, _, err := epicDone(a, closed, ""); err != nil {
 		t.Fatal(err)
 	}
 

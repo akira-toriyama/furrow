@@ -69,7 +69,7 @@ func TestEpicNotFoundExitsTheSameEverywhere(t *testing.T) {
 func TestEpicUnknownSubcommandNamesTheKnownOnes(t *testing.T) {
 	initStore(t)
 	fe, _ := runErr(t, "epic", "foo")
-	if fe == nil || fe.Kind != core.KindUnknownSubcommand || fe.Code != core.CodeValidation || !slices.Contains(fe.Candidates, "add") || !slices.Contains(fe.Candidates, "activate") {
+	if fe == nil || fe.Kind != core.KindUnknownSubcommand || fe.Code != core.CodeValidation || !slices.Contains(fe.Candidates, "add") || !slices.Contains(fe.Candidates, "move") || slices.Contains(fe.Candidates, "activate") {
 		t.Errorf("epic foo = %+v; want unknown-subcommand with the subcommands as candidates", fe)
 	}
 	if out, code := run(t, "epic"); code != 0 || !strings.Contains(out, "Usage") {
@@ -224,11 +224,11 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 			{"epic", "show", ref},
 			{"epic", "set", ref, "--goal", "x"},
 			{"epic", "set", ref, "--anchor", "2027-02-05"},
-			{"epic", "activate", ref},
-			{"epic", "deactivate", ref},
+			{"epic", "move", ref, "active"},
+			{"epic", "move", ref, "someday"},
 			{"epic", "done", ref},
 			{"epic", "done", ref, "--activate", next},
-			{"epic", "reopen", ref},
+			{"epic", "move", ref, "someday"},
 			{"epic", "rm", ref},
 			{"epic", "rm", ref, "--yes"},
 		} {
@@ -324,11 +324,11 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"epic", "show", task},
 		{"epic", "set", task, "--title", "x"},
-		{"epic", "activate", task},
-		{"epic", "deactivate", task},
+		{"epic", "move", task, "active"},
+		{"epic", "move", task, "someday"},
 		{"epic", "done", task},
 		{"epic", "done", task, "--activate", boxOne},
-		{"epic", "reopen", task},
+		{"epic", "move", task, "someday"},
 		{"epic", "rm", task},
 	} {
 		fe, _ := runErr(t, args...)

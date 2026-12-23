@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/config"
@@ -38,4 +40,48 @@ func (a *App) epicLanesWritable(subject string) error {
 	return core.Validationf(subject,
 		"[epic.lanes] in the board's config.toml has a mistake (it involves %s), so the epic lanes in force are furrow's defaults and not this board's — writing one into an epic would leave it in a lane the board does not have. Nothing was written: fix the table first (`furrow config set <key> <value>`)%s",
 		strings.Join(a.Cfg.EpicLanesBroken, ", "), causes.String())
+}
+
+// unknownEpicLaneErr is unknownLaneErr's epic twin: a lane [epic.lanes].order
+// does not name, with the lanes it does name in Candidates.
+func (a *App) unknownEpicLaneErr(id, lane string) *core.Error {
+	order := a.EpicLanes().Order
+	return &core.Error{
+		Code:       core.CodeValidation,
+		Kind:       core.KindUnknownLane,
+		Subject:    id,
+		Msg:        fmt.Sprintf("unknown epic lane %q (configured: %s)", lane, strings.Join(order, ", ")),
+		Candidates: slices.Clone(order),
+	}
+}
+
+// newEpicLane is the lane a new epic starts in: asked, or the board's default
+// lane for "". The active lane and the closed ones are refused, naming the move
+// that puts the epic there once it exists: entering them is judged, recorded
+// and answered with suggestions (EpicMove), and a second door would do none of
+// it.
+func (a *App) newEpicLane(asked string) (string, error) {
+	lanes := a.EpicLanes()
+	if asked == "" {
+		return lanes.Default, nil
+	}
+	if !slices.Contains(lanes.Order, asked) {
+		return "", a.unknownEpicLaneErr("", asked)
+	}
+	if asked != lanes.Active && !lanes.IsClosed(asked) {
+		return asked, nil
+	}
+	role := "the active lane"
+	if lanes.IsClosed(asked) {
+		role = "a closed lane"
+	}
+	var allowed []string
+	for _, l := range lanes.Order {
+		if l != lanes.Active && !lanes.IsClosed(l) {
+			allowed = append(allowed, l)
+		}
+	}
+	err := core.Validationf("", "a new epic cannot start in %q, %s — add it without --lane, then `furrow epic move <epic> %s` (--lane takes: %s)", asked, role, asked, strings.Join(allowed, ", "))
+	err.Candidates = allowed
+	return "", err
 }

@@ -92,28 +92,26 @@ func TestEpicDoneOnATidyBoxSaysNothing(t *testing.T) {
 	}
 }
 
-// deactivate does not close the epic, so nothing is left BEHIND one: the
-// disclosure is `done`'s alone. Asserted as a contrast on ONE epic, so the two
+// Parking does not close the epic, so nothing is left BEHIND one: the
+// disclosure is a close's alone. Asserted as a contrast on ONE epic, so the two
 // halves can never drift apart.
-func TestOpenMembersRideDoneNotDeactivate(t *testing.T) {
+func TestOpenMembersRideACloseNotAPark(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "epic", "-r", "me/r1")
 	member := addTask(t, "member", "-e", box)
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 
-	stdout, stderr, code := runSplit(t, "--json", "epic", "deactivate", box)
+	stdout, stderr, code := runSplit(t, "--json", "epic", "move", box, "someday")
 	if code != 0 {
-		t.Fatalf("epic deactivate exit = %d:\n%s", code, stdout)
+		t.Fatalf("epic move exit = %d:\n%s", code, stdout)
 	}
 	var env map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, stdout)
-	}
+	onlyMove(t, stdout, &env)
 	if _, ok := env["open_members"]; ok {
-		t.Errorf("deactivate must not carry open_members:\n%s", stdout)
+		t.Errorf("parking must not carry open_members:\n%s", stdout)
 	}
 	if strings.Contains(stderr, "open member") {
-		t.Errorf("deactivate must not disclose open members:\n%s", stderr)
+		t.Errorf("parking must not disclose open members:\n%s", stderr)
 	}
 
 	stdout, stderr, code = runSplit(t, "--json", "epic", "done", box)
@@ -121,7 +119,7 @@ func TestOpenMembersRideDoneNotDeactivate(t *testing.T) {
 		t.Fatalf("epic done exit = %d:\n%s", code, stdout)
 	}
 	if !strings.Contains(stderr, "1 open member(s)") || !strings.Contains(stderr, member) {
-		t.Errorf("closing the same epic must disclose the member deactivate stayed quiet about:\n%s", stderr)
+		t.Errorf("closing the same epic must disclose the member parking stayed quiet about:\n%s", stderr)
 	}
 	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
 		t.Fatalf("parse envelope: %v\n%s", err, stdout)

@@ -30,7 +30,7 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
 	box := addEpic(t, "focus", "-r", "me/r1")
-	mustRun(t, "epic", "activate", box)
+	mustRun(t, "epic", "move", box, "active")
 	addTask(t, "overdue", "--lane", "ready", "-r", "me/r1", "-e", box, "--due", "2020-01-01")
 
 	brief := keysOf(t, mustRun(t, "--json", "brief"))
@@ -64,7 +64,7 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	from := addEpic(t, "from", "-r", "me/r1")
 	to := addEpic(t, "to", "-r", "me/r1")
 	mustRun(t, "epic", "set", from, "--successor", to)
-	mustRun(t, "epic", "activate", from)
+	mustRun(t, "epic", "move", from, "active")
 
 	show := keysOf(t, mustRun(t, "--json", "epic", "show", from))
 	if got := string(show["successor"]); got != `"`+to+`"` {
@@ -109,12 +109,12 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	if err := os.WriteFile(shard, regexp.MustCompile(`"closed": "[^"]*"`).ReplaceAll(raw, []byte(`"closed": null`)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if human := mustRun(t, "brief"); !strings.Contains(human, "to follow "+from+", closed: `furrow epic activate "+to+"`") {
+	if human := mustRun(t, "brief"); !strings.Contains(human, "to follow "+from+", closed: `furrow epic move "+to+" active`") {
 		t.Errorf("brief on a closed declarer with no stamp:\n%s", human)
 	}
 
 	// Taken: the plan leaves brief the moment an epic is active again.
-	mustRun(t, "epic", "activate", to)
+	mustRun(t, "epic", "move", to, "active")
 	if _, there := keysOf(t, mustRun(t, "--json", "brief"))["successor_resolved"]; there {
 		t.Errorf("an epic is active, so brief carries no successor_resolved")
 	}

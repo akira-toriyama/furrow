@@ -40,7 +40,7 @@ func newReconcileCmd() *cobra.Command {
 			"and an unknown id is exit 1 (details.missing) — either way nothing is\n" +
 			"written, on any task. So a second run on the same task is the refusal, never\n" +
 			"a second paragraph. Tasks only: an epic's deps closing is revisit's\n" +
-			"epic-dep-done, answered by `furrow epic activate`. revisit's dep-done on the\n" +
+			"epic-dep-done, answered by `furrow epic move`. revisit's dep-done on the\n" +
 			"task is not cleared — it stays until the task leaves the lane or the edge is\n" +
 			"pruned (`furrow tidy --done-deps`).\n" +
 			"\n" +

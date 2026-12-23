@@ -25,21 +25,21 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 	initStore(t)
 	ea := addEpic(t, "epic a", "-r", "me/r1")
 	eb := addEpic(t, "epic b", "-r", "me/r1")
-	mustRun(t, "epic", "activate", ea)
-	mustRun(t, "epic", "deactivate", ea)
-	mustRun(t, "epic", "activate", eb)
+	mustRun(t, "epic", "move", ea, "active")
+	mustRun(t, "epic", "move", ea, "someday")
+	mustRun(t, "epic", "move", eb, "active")
 
-	jgot, code := run(t, "--json", "epic", "deactivate", eb)
+	jgot, code := run(t, "--json", "epic", "move", eb, "someday")
 	if code != 0 {
-		t.Fatalf("epic deactivate --json exit = %d:\n%s", code, jgot)
+		t.Fatalf("epic move --json exit = %d:\n%s", code, jgot)
 	}
 	var env struct {
 		Previous *struct {
 			At string `json:"at"`
 		} `json:"previous"`
 	}
-	if err := json.Unmarshal([]byte(jgot), &env); err != nil || env.Previous == nil {
-		t.Fatalf("parse previous: %v\n%s", err, jgot)
+	if onlyMove(t, jgot, &env); env.Previous == nil {
+		t.Fatalf("no previous:\n%s", jgot)
 	}
 	if env.Previous.At != "2026-10-28T08:51:30Z" {
 		t.Errorf("--json at = %q, want epic a's activated in RFC3339, 2026-10-28T08:51:30Z", env.Previous.At)
@@ -54,32 +54,32 @@ func TestEpicPreviousLineShowsLocalTime(t *testing.T) {
 		t.Errorf("`epic show` should print the activated line in local time:\n%s", out)
 	}
 
-	mustRun(t, "epic", "activate", eb)
-	got, code := run(t, "epic", "deactivate", eb)
+	mustRun(t, "epic", "move", eb, "active")
+	got, code := run(t, "epic", "move", eb, "someday")
 	if code != 0 {
-		t.Fatalf("epic deactivate exit = %d:\n%s", code, got)
+		t.Fatalf("epic move exit = %d:\n%s", code, got)
 	}
 	if want := "(activated 2026-10-28 17:51 +09:00)"; !strings.Contains(got, want) {
 		t.Errorf("previous line should carry %q (local time with offset):\n%s", want, got)
 	}
 }
 
-// epic done/deactivate suggest the previous active epic: one human line and a
+// epic done/move suggest the previous active epic: one human line and a
 // `previous` key in --json — computed from each epic's `activated`, never executed.
 func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 	initStore(t)
 	ea := addEpic(t, "epic a", "-r", "me/r1")
 	eb := addEpic(t, "epic b", "-r", "me/r1")
-	mustRun(t, "epic", "activate", ea)
-	mustRun(t, "epic", "deactivate", ea)
-	mustRun(t, "epic", "activate", eb)
+	mustRun(t, "epic", "move", ea, "active")
+	mustRun(t, "epic", "move", ea, "someday")
+	mustRun(t, "epic", "move", eb, "active")
 
 	got, code := run(t, "epic", "done", eb)
 	if code != 0 {
 		t.Fatalf("epic done exit = %d:\n%s", code, got)
 	}
-	if !strings.Contains(got, "previous: "+ea) || !strings.Contains(got, "furrow epic activate "+ea) {
-		t.Errorf("done should suggest %s with the activate command:\n%s", ea, got)
+	if !strings.Contains(got, "previous: "+ea) || !strings.Contains(got, "furrow epic move "+ea+" active`") {
+		t.Errorf("done should suggest %s with the command that opens it:\n%s", ea, got)
 	}
 	st, _ := run(t, "--json", "epic", "show", ea)
 	if !strings.Contains(st, `"lane": "someday"`) {
@@ -87,17 +87,17 @@ func TestEpicDoneSuggestsPreviousActive(t *testing.T) {
 	}
 }
 
-func TestEpicDeactivateSuggestsPreviousActiveJSON(t *testing.T) {
+func TestEpicMoveSuggestsPreviousActiveJSON(t *testing.T) {
 	initStore(t)
 	ea := addEpic(t, "epic a", "-r", "me/r1")
 	eb := addEpic(t, "epic b", "-r", "me/r1")
-	mustRun(t, "epic", "activate", ea)
-	mustRun(t, "epic", "deactivate", ea)
-	mustRun(t, "epic", "activate", eb)
+	mustRun(t, "epic", "move", ea, "active")
+	mustRun(t, "epic", "move", ea, "someday")
+	mustRun(t, "epic", "move", eb, "active")
 
-	got, code := run(t, "--json", "epic", "deactivate", eb)
+	got, code := run(t, "--json", "epic", "move", eb, "someday")
 	if code != 0 {
-		t.Fatalf("epic deactivate exit = %d:\n%s", code, got)
+		t.Fatalf("epic move exit = %d:\n%s", code, got)
 	}
 	var env struct {
 		Previous *struct {
@@ -106,9 +106,7 @@ func TestEpicDeactivateSuggestsPreviousActiveJSON(t *testing.T) {
 			At    string `json:"at"`
 		} `json:"previous"`
 	}
-	if err := json.Unmarshal([]byte(got), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, got)
-	}
+	onlyMove(t, got, &env)
 	if env.Previous == nil || env.Previous.ID != ea || env.Previous.Title != "epic a" || env.Previous.At == "" {
 		t.Errorf("previous = %+v, want %s 'epic a' with a stamp", env.Previous, ea)
 	}
@@ -151,9 +149,9 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 	ea := addEpic(t, "epic a", "-r", "me/r1")
 	eb := addEpic(t, "epic b", "-r", "me/r1")
 	ec := addEpic(t, "epic c", "-r", "me/r1")
-	mustRun(t, "epic", "activate", ea)
-	mustRun(t, "epic", "deactivate", ea)
-	mustRun(t, "epic", "activate", eb)
+	mustRun(t, "epic", "move", ea, "active")
+	mustRun(t, "epic", "move", ea, "someday")
+	mustRun(t, "epic", "move", eb, "active")
 
 	got, code := run(t, "epic", "done", ec)
 	if code != 0 {
@@ -162,16 +160,14 @@ func TestEpicDonePreviousSaysWhyThereIsNone(t *testing.T) {
 	if want := "previous: none (still held: me/r1 by " + eb + " — nothing to return to)"; !strings.Contains(got, want) {
 		t.Errorf("done on a parked epic beside an active one should say %q:\n%s", want, got)
 	}
-	jgot, code := run(t, "--json", "epic", "deactivate", ea)
+	jgot, code := run(t, "--json", "epic", "move", ea, "someday")
 	if code != 0 {
-		t.Fatalf("epic deactivate exit = %d:\n%s", code, jgot)
+		t.Fatalf("epic move exit = %d:\n%s", code, jgot)
 	}
 	var env map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(jgot), &env); err != nil {
-		t.Fatalf("parse envelope: %v\n%s", err, jgot)
-	}
-	if raw, ok := env["previous"]; !ok || string(raw) != "null" {
-		t.Errorf("previous = %s (present %v), want null", raw, ok)
+	onlyMove(t, jgot, &env)
+	if raw, ok := env["previous"]; ok {
+		t.Errorf("a parked epic moved to where it is left nothing, so no previous key: %s", raw)
 	}
 
 	en := addEpic(t, "epic n")
@@ -201,18 +197,17 @@ func heldPreviousFixture(t *testing.T) (ec, eq, eold, eo string) {
 	eold = addEpic(t, "epic old", "-r", "me/r2")
 	eo = addEpic(t, "epic o", "-r", "me/r1")
 	clockAt(t, 8)
-	mustRun(t, "epic", "activate", eold)
-	mustRun(t, "epic", "deactivate", eold)
+	mustRun(t, "epic", "move", eold, "active")
+	mustRun(t, "epic", "move", eold, "someday")
 	clockAt(t, 9)
-	mustRun(t, "epic", "activate", eq)
-	mustRun(t, "epic", "deactivate", eq)
+	mustRun(t, "epic", "move", eq, "active")
+	mustRun(t, "epic", "move", eq, "someday")
 	clockAt(t, 10)
-	mustRun(t, "epic", "activate", ec)
+	mustRun(t, "epic", "move", ec, "active")
 	return ec, eq, eold, eo
 }
 
-// `epic done --activate` used to print `return with furrow epic activate <q>`
-// for an epic the opened one had just taken a slot from, and that command was
+// `epic done --activate` used to print the command that returns to <q>, an epic the opened one had just taken a slot from, and that command was
 // refused (t-aerf). The epic that cannot open is passed over: the line and the
 // JSON key name the newest epic that can, and the command they give works.
 func TestEpicDoneActivatePreviousPassesOverABoxThatCannotOpen(t *testing.T) {
@@ -220,19 +215,19 @@ func TestEpicDoneActivatePreviousPassesOverABoxThatCannotOpen(t *testing.T) {
 
 	got := mustRun(t, "epic", "done", ec, "--activate", eo)
 	if want := "previous: " + eold + ` "epic old" (activated `; !strings.Contains(got, want) ||
-		!strings.Contains(got, "return with `furrow epic activate "+eold+"`") {
+		!strings.Contains(got, "return with `furrow epic move "+eold+" active`") {
 		t.Errorf("the previous line should name %s, the newest epic that can open:\n%s", eold, got)
 	}
-	if strings.Contains(got, "furrow epic activate "+eq) {
+	if strings.Contains(got, "furrow epic move "+eq) {
 		t.Errorf("the line must not print a command that is refused:\n%s", got)
 	}
-	if fe, _ := runErr(t, "epic", "activate", eq); fe == nil || fe.Kind != "epic-active-clash" {
+	if fe, _ := runErr(t, "epic", "move", eq, "active"); fe == nil || fe.Kind != "epic-active-clash" {
 		t.Errorf("fixture: activating %s should be an epic-active-clash, got %+v", eq, fe)
 	}
-	mustRun(t, "epic", "activate", eold) // the command the line gave
+	mustRun(t, "epic", "move", eold, "active") // the command the line gave
 }
 
-// --json: a non-null `previous` is an epic `epic activate` accepts, in the
+// --json: a non-null `previous` is an epic the active lane accepts, in the
 // shape it always had ({id, title, at}).
 func TestEpicDoneActivatePreviousJSONIsABoxThatCanOpen(t *testing.T) {
 	ec, _, eold, eo := heldPreviousFixture(t)
@@ -247,7 +242,7 @@ func TestEpicDoneActivatePreviousJSONIsABoxThatCanOpen(t *testing.T) {
 	if env.Previous["id"] != eold || len(env.Previous) != 3 || env.Previous["title"] != "epic old" || env.Previous["at"] == nil {
 		t.Errorf("previous = %v, want {id: %s, title, at} and no other key\n%s", env.Previous, eold, jgot)
 	}
-	mustRun(t, "epic", "activate", eold)
+	mustRun(t, "epic", "move", eold, "active")
 }
 
 // When every recorded epic waits on a held slot, the standalone verbs say so
@@ -256,28 +251,24 @@ func TestEpicDoneActivatePreviousJSONIsABoxThatCanOpen(t *testing.T) {
 func TestEpicPreviousSaysWhenEveryRecordedBoxIsHeld(t *testing.T) {
 	ec, eq, eold, eo := heldPreviousFixture(t)
 	// c lets me/r1 go to o and keeps me/r2; the one epic that could open closes.
-	mustRun(t, "epic", "deactivate", ec)
+	mustRun(t, "epic", "move", ec, "someday")
 	mustRun(t, "epic", "set", ec, "--rm-repo", "me/r1")
-	mustRun(t, "epic", "activate", ec)
-	mustRun(t, "epic", "activate", eo)
+	mustRun(t, "epic", "move", ec, "active")
+	mustRun(t, "epic", "move", eo, "active")
 	mustRun(t, "epic", "done", eold)
 
 	want := "previous: none can open yet (the one activated last is " + eq + ` "epic q", which waits on a held slot: me/r1 by ` + eo + ") — pick one with `furrow epic ls`\n"
-	for _, verb := range []string{"deactivate", "done"} {
-		got := mustRun(t, "epic", verb, ec)
+	for verb, args := range map[string][]string{"move": {"epic", "move", ec, "someday"}, "done": {"epic", "done", ec}} {
+		got := mustRun(t, args...)
 		if !strings.Contains(got, want) {
 			t.Errorf("epic %s should say why nothing can open (%q):\n%s", verb, want, got)
 		}
-		if strings.Contains(got, "furrow epic activate "+eq) {
+		if strings.Contains(got, "furrow epic move "+eq) {
 			t.Errorf("epic %s must not print a command that is refused:\n%s", verb, got)
 		}
-		if verb == "deactivate" {
-			mustRun(t, "epic", "activate", ec)
-		}
+		mustRun(t, "epic", "move", ec, "active")
 	}
-	mustRun(t, "epic", "reopen", ec)
-	mustRun(t, "epic", "activate", ec)
-	if jgot := mustRun(t, "--json", "epic", "deactivate", ec); !strings.Contains(jgot, `"previous": null`) {
+	if jgot := mustRun(t, "--json", "epic", "move", ec, "someday"); !strings.Contains(jgot, `"previous": null`) {
 		t.Errorf("--json should answer previous: null when nothing can open:\n%s", jgot)
 	}
 }
@@ -290,9 +281,9 @@ func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
 	ec := addEpic(t, "epic c", "-r", "me/r1", "-r", "me/r2")
 	ep := addEpic(t, "epic p", "-r", "me/r1", "-r", "me/r2")
 	eo := addEpic(t, "epic o", "-r", "me/r1")
-	mustRun(t, "epic", "activate", ep)
-	mustRun(t, "epic", "deactivate", ep)
-	mustRun(t, "epic", "activate", ec)
+	mustRun(t, "epic", "move", ep, "active")
+	mustRun(t, "epic", "move", ep, "someday")
+	mustRun(t, "epic", "move", ec, "active")
 	mustRun(t, "epic", "set", ec, "--successor", ep)
 
 	got := mustRun(t, "epic", "done", ec, "--activate", eo)
@@ -302,7 +293,7 @@ func TestEpicDoneActivateHeldSuccessorStillGetsAPreviousLine(t *testing.T) {
 	if want := "previous: none can open yet (the one activated last is " + ep + ` "epic p"`; !strings.Contains(got, want) {
 		t.Errorf("the freed slot should get a previous line (%q):\n%s", want, got)
 	}
-	if strings.Contains(got, "furrow epic activate "+ep) {
+	if strings.Contains(got, "furrow epic move "+ep) {
 		t.Errorf("no line may print a command that is refused:\n%s", got)
 	}
 }

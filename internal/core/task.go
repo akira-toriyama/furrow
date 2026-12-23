@@ -50,7 +50,7 @@ import (
 //     longer share one word for two things). A binary that preserved `anchor`
 //     on a task would move an epic's day and leave every follower's due behind.
 //   - an epic gains `activated` (omitempty): the instant it was last
-//     activated, which `epic done` / `epic deactivate` read to name the
+//     activated, which leaving the active lane reads to name the
 //     previous epic and `sync` reads to name a switch. It was a line in the
 //     epic's body, and `upgrade` carries the newest one into the field. A
 //     binary that preserved the key would go on reading bodies, and name as

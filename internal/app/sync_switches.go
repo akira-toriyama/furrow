@@ -17,7 +17,7 @@ import (
 // EpicSwitch is one published activation: the epic, its title (resolved at
 // sync time so the summary is readable without a second command), and At, the
 // epic's `activated` (core.Epic.Activated) — RFC3339 in --json, like every
-// other instant. Why the epic was opened is prose in its body (`epic activate
+// other instant. Why the epic was opened is prose in its body (`epic move
 // --note`), and `epic show` prints it; sync reads shards only.
 type EpicSwitch struct {
 	Epic  string    `json:"epic"`
@@ -28,8 +28,8 @@ type EpicSwitch struct {
 // publishedSwitches names each epic whose `activated` the unpushed commits
 // (@{upstream}..HEAD) moved: the shard the push will publish carries a stamp
 // the upstream's copy does not. It is a tree diff, so several activations of
-// one epic between two syncs are one switch (the last), and an epic activated
-// and then deactivated again is still named — the switch happened.
+// one epic between two syncs are one switch (the last), and one activated
+// and then parked again is still named — the switch happened.
 //
 // A range that also carries the layout upgrade names none: the upstream's
 // shards pass the gate every other read passes (core.Meta.Readable), and a

@@ -275,7 +275,7 @@ func TestClearDueClearsAnchor(t *testing.T) {
 // rows of ls and brief.
 func TestAnchorSelectorsAndRows(t *testing.T) {
 	epic, follower, cross, fixed, done := anchorBoard(t)
-	mustRun(t, "epic", "activate", epic)
+	mustRun(t, "epic", "move", epic, "active")
 	following := mustRun(t, "ls", "--all", "-q", "follows:"+epic, "--all-repos", "-n", "0")
 	for _, id := range []string{follower, cross, done} {
 		if !strings.Contains(following, id) {

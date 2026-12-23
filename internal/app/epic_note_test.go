@@ -59,21 +59,21 @@ func TestEpicNoteAppendsParagraphAndBumpsUpdated(t *testing.T) {
 }
 
 // The activated lines and a note share one body, and neither clobbers the other:
-// `epic activate --reason` appends through the same helper.
+// `epic move --note` appends through the same helper.
 func TestEpicNoteCoexistsWithTheActivationLog(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)))
 	e, err := a.EpicAdd("an epic", EpicAddOpts{Repos: []string{"o/r"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := a.EpicActivate(e.ID, "the user asked"); err != nil {
+	if _, _, _, err := epicActivate(a, e.ID, "the user asked"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := a.EpicNote(e.ID, "止まった所: dispatch まで。"); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := a.Store.LoadBody(e.ID)
-	for _, want := range []string{"activated — the user asked", "止まった所: dispatch まで。"} {
+	for _, want := range []string{"someday → active — the user asked", "止まった所: dispatch まで。"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lost %q:\n%s", want, body)
 		}

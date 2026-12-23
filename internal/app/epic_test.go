@@ -26,7 +26,7 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 
 	// A second epic for the SAME repo is refused, and says which epic holds the slot
 	// — an agent has to be able to act on the answer without parsing prose.
-	_, _, _, err := a.EpicActivate(second, "")
+	_, _, _, err := epicActivate(a, second, "")
 	if err == nil {
 		t.Fatal("a second active epic for the same repo must be refused")
 	}
@@ -42,7 +42,7 @@ func TestEpicActivateEnforcesOnePerRepo(t *testing.T) {
 
 	// An epic for a DIFFERENT repo is unaffected: the limit is per repo, not per
 	// board, because reads are repo-scoped by default.
-	if _, _, _, err := a.EpicActivate(elsewhere, ""); err != nil {
+	if _, _, _, err := epicActivate(a, elsewhere, ""); err != nil {
 		t.Errorf("an epic for another repo must still be activatable: %v", err)
 	}
 }
@@ -56,7 +56,7 @@ func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 	justB := mustEpic(t, a, "b epic", EpicAddOpts{Repos: []string{"o/b"}})
 
 	mustActivate(t, a, fleet)
-	if _, _, _, err := a.EpicActivate(justB, ""); err == nil {
+	if _, _, _, err := epicActivate(a, justB, ""); err == nil {
 		t.Error("a multi-repo active epic must hold the slot in each of its repos")
 	}
 }
@@ -67,7 +67,7 @@ func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 func TestEpicActivateRefusesARepolessBox(t *testing.T) {
 	a := newApp()
 	draft := mustEpic(t, a, "draft epic", EpicAddOpts{})
-	if _, _, _, err := a.EpicActivate(draft, ""); err == nil {
+	if _, _, _, err := epicActivate(a, draft, ""); err == nil {
 		t.Error("an epic naming no repo must not be activatable")
 	}
 }
@@ -78,7 +78,7 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, box)
-	if _, _, _, err := a.EpicActivate(box, ""); err != nil {
+	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("re-activating the active epic must be a no-op, got %v", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	next := mustEpic(t, a, "next epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, first)
 
-	_, after, err := a.EpicDone(first, "")
+	_, after, err := epicDone(a, first, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,25 +103,12 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	if after.IsOpen(a.EpicLanes()) {
 		t.Error("closing an epic must stamp closed")
 	}
-	if _, _, _, err := a.EpicActivate(next, ""); err != nil {
+	if _, _, _, err := epicActivate(a, next, ""); err != nil {
 		t.Errorf("the closed epic must have released its repo's slot: %v", err)
 	}
 	// furrow does NOT open the next epic itself — that act is the human's.
 	// Between the close and the human's choice the repo has no active epic, which is
 	// what epic-no-active exists to nag about.
-}
-
-// A closed epic is not activatable: reopening is a deliberate act, and silently
-// re-opening one from `activate` would lose the record that it was ever finished.
-func TestEpicActivateRefusesAClosedBox(t *testing.T) {
-	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, err := a.EpicDone(box, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := a.EpicActivate(box, ""); err == nil {
-		t.Error("a closed epic must not be activatable")
-	}
 }
 
 // Activating records the switch in the epic's body. furrow cannot police WHO
@@ -130,14 +117,14 @@ func TestEpicActivateRefusesAClosedBox(t *testing.T) {
 func TestEpicActivateRecordsTheSwitch(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, _, err := a.EpicActivate(box, "asked for by the human at standup"); err != nil {
+	if _, _, _, err := epicActivate(a, box, "asked for by the human at standup"); err != nil {
 		t.Fatal(err)
 	}
 	body, err := a.Store.LoadBody(box)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, "activated") {
+	if !strings.Contains(body, " someday → active — ") {
 		t.Errorf("the switch must be recorded in the body, got:\n%s", body)
 	}
 	if !strings.Contains(body, "asked for by the human at standup") {
@@ -311,7 +298,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 		t.Errorf("no active epic, task must stay unfiled, got %q", t0.Epic)
 	}
 
-	if _, _, _, err := a.EpicActivate(box, ""); err != nil {
+	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Fatal(err)
 	}
 	t1, err := a.Add("during focus", AddOpts{})
@@ -342,7 +329,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 
 	// Two active epics: furrow never guesses between focuses.
 	box2 := mustEpic(t, a, "second focus", EpicAddOpts{Repos: []string{"o/r2"}})
-	if _, _, _, err := a.EpicActivate(box2, ""); err != nil {
+	if _, _, _, err := epicActivate(a, box2, ""); err != nil {
 		t.Fatal(err)
 	}
 	t4, err := a.Add("ambiguous focus", AddOpts{})
@@ -390,18 +377,17 @@ func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
 	}
 }
 
-// t-3z2k: `epic reopen` is the CLI way back for a mis-closed epic — before it,
-// two furrow messages instructed "reopen" while no such verb existed and the
-// only recovery was a forbidden hand-edit or a git revert.
+// t-3z2k: moving a mis-closed epic to an open lane is the way back — before there
+// was one, the only recovery was a forbidden hand-edit or a git revert.
 func TestEpicReopen(t *testing.T) {
 	a := newApp()
 	box := mustEpic(t, a, "oops epic", EpicAddOpts{Repos: []string{"o/r"}})
 	mustActivate(t, a, box)
-	if _, _, err := a.EpicDone(box, ""); err != nil {
+	if _, _, err := epicDone(a, box, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	before, after, err := a.EpicReopen(box)
+	before, after, err := epicReopen(a, box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,17 +395,11 @@ func TestEpicReopen(t *testing.T) {
 		t.Errorf("reopen must clear closed: before=%v after=%v", before.Closed, after.Closed)
 	}
 	if after.IsActive(a.EpicLanes()) {
-		t.Error("reopen must NOT re-activate — choosing again is the human's own activate")
+		t.Error("a reopen to the default lane must not activate")
 	}
 	// And the epic is activatable again (the message that used to dead-end).
-	if _, _, _, err := a.EpicActivate(box, ""); err != nil {
+	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("a reopened epic must be activatable: %v", err)
-	}
-
-	// Reopening an open epic is exit 2, mirroring done's already-closed.
-	_, _, err = a.EpicReopen(box)
-	if err == nil || core.ExitCode(err) != int(core.CodeValidation) {
-		t.Errorf("reopen on an open epic must be exit 2, got %v", err)
 	}
 }
 
