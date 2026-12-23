@@ -299,10 +299,10 @@ func TestStoreToBeAndInit(t *testing.T) {
 	}
 
 	empty := t.TempDir()
-	if _, err := InitAt(empty); err != nil {
+	if _, err := InitAt(empty, ""); err != nil {
 		t.Errorf("init must fill an existing empty directory: %v", err)
 	}
-	if _, err := InitAt(empty); err == nil || !strings.Contains(err.Error(), "a furrow store already exists") {
+	if _, err := InitAt(empty, ""); err == nil || !strings.Contains(err.Error(), "a furrow store already exists") {
 		t.Errorf("init on a store must say a store exists, got %v", err)
 	}
 	repo := t.TempDir()
@@ -310,7 +310,7 @@ func TestStoreToBeAndInit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "README.md"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = InitAt(repo)
+	_, err = InitAt(repo, "")
 	var fe *core.Error
 	if !errors.As(err, &fe) || strings.Contains(fe.Msg, ".furrow already exists") || !strings.Contains(fe.Msg, "is not a furrow store") || len(fe.Candidates) != 1 || fe.Candidates[0] != inner {
 		t.Errorf("init at a repo root must say what it is, with the store as did-you-mean: %#v", err)
@@ -377,7 +377,7 @@ func TestStoreRulesInOrder(t *testing.T) {
 	testutil.UserConfig(t, "")
 
 	named := filepath.Join(t.TempDir(), "boardstore") // not called .furrow
-	if _, err := InitAt(named); err != nil {
+	if _, err := InitAt(named, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(named, "tasks")); err != nil { // the cloned shape
@@ -475,7 +475,7 @@ func TestInitKeepsAndNeverNests(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(user), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(dir); err != nil {
+	if _, err := InitAt(dir, ""); err != nil {
 		t.Fatalf("a dot-only directory is filled: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, ".gitattributes"))
@@ -487,7 +487,7 @@ func TestInitKeepsAndNeverNests(t *testing.T) {
 	}
 
 	store := mustInitBoard(t, t.TempDir())
-	if _, err := InitAt(filepath.Join(store, DirName)); err == nil || !strings.Contains(err.Error(), "would nest a store") {
+	if _, err := InitAt(filepath.Join(store, DirName), ""); err == nil || !strings.Contains(err.Error(), "would nest a store") {
 		t.Errorf("init inside a store must refuse: %v", err)
 	}
 
@@ -495,7 +495,7 @@ func TestInitKeepsAndNeverNests(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(local, "notes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(local); err == nil || !strings.Contains(err.Error(), "the walk from its repo opens it") {
+	if _, err := InitAt(local, ""); err == nil || !strings.Contains(err.Error(), "the walk from its repo opens it") {
 		t.Errorf("a markerless local .furrow is an existing board to discovery: %v", err)
 	}
 }
@@ -538,7 +538,7 @@ func TestInitOrderAndGitAttributesEdges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(polluted, "meta.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(inner); err == nil || !strings.Contains(err.Error(), "a furrow store already exists") {
+	if _, err := InitAt(inner, ""); err == nil || !strings.Contains(err.Error(), "a furrow store already exists") {
 		t.Errorf("init at an existing store says so, before any nesting verdict: %v", err)
 	}
 
@@ -546,7 +546,7 @@ func TestInitOrderAndGitAttributesEdges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(crlf, ".gitattributes"), []byte("*.png binary\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(crlf); err != nil {
+	if _, err := InitAt(crlf, ""); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(crlf, ".gitattributes"))
@@ -566,7 +566,7 @@ func TestInitOrderAndGitAttributesEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(ga, 0o644) })
-	if _, err := InitAt(locked); err == nil {
+	if _, err := InitAt(locked, ""); err == nil {
 		t.Fatal("an unreadable .gitattributes must fail init")
 	}
 	if _, err := os.Stat(filepath.Join(locked, "config.toml")); err == nil {
@@ -581,14 +581,14 @@ func TestInitRefusesWorkTreeRootAndFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(clone, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(clone); err == nil || !strings.Contains(err.Error(), "root of a git work tree") || !strings.Contains(err.Error(), filepath.Join(clone, DirName)) {
+	if _, err := InitAt(clone, ""); err == nil || !strings.Contains(err.Error(), "root of a git work tree") || !strings.Contains(err.Error(), filepath.Join(clone, DirName)) {
 		t.Errorf("init at a work tree's root must point at its .furrow: %v", err)
 	}
 	file := filepath.Join(t.TempDir(), "afile")
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(file); err == nil || !strings.Contains(err.Error(), "is not a directory") {
+	if _, err := InitAt(file, ""); err == nil || !strings.Contains(err.Error(), "is not a directory") {
 		t.Errorf("init at a file must say so, not blame .gitattributes: %v", err)
 	}
 }
@@ -602,7 +602,7 @@ func TestFurrowDataSettlesRuleOne(t *testing.T) {
 	t.Setenv(EnvBoard, "")
 	testutil.UserConfig(t, "")
 	store := filepath.Join(t.TempDir(), "boardstore")
-	if _, err := InitAt(store); err != nil {
+	if _, err := InitAt(store, ""); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(EnvDir, store)
@@ -678,14 +678,14 @@ func TestInitGitRootEdges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(clone, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(clone); err != nil {
+	if _, err := InitAt(clone, ""); err != nil {
 		t.Errorf("a board repo cloned as .furrow is filled: %v", err)
 	}
 	wt := t.TempDir()
 	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: /elsewhere\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitAt(wt); err == nil || !strings.Contains(err.Error(), "root of a git work tree") {
+	if _, err := InitAt(wt, ""); err == nil || !strings.Contains(err.Error(), "root of a git work tree") {
 		t.Errorf("a .git file marks a work tree root too: %v", err)
 	}
 }

@@ -173,7 +173,7 @@ func TestConfiguredPathAtARemovedBoardIsRefused(t *testing.T) {
 		t.Setenv(EnvDir, tracker)
 		_, err := Open(repoX)
 		assertNotAStore(t, err, "root of a git work tree", tracker, store)
-		if _, err := InitAt(tracker); err == nil || !strings.Contains(err.Error(), "put the store at \""+store+"\"") {
+		if _, err := InitAt(tracker, ""); err == nil || !strings.Contains(err.Error(), "put the store at \""+store+"\"") {
 			t.Errorf("init at the root names the .furrow to fill: %v", err)
 		}
 	})
@@ -188,7 +188,7 @@ func TestConfiguredPathAtARemovedBoardIsRefused(t *testing.T) {
 		if _, err := Open(repoX); err == nil || !strings.Contains(err.Error(), "`FURROW_DIR="+named+" furrow init`") {
 			t.Errorf("`furrow init <dir>` cannot name this store, so the variable must: %v", err)
 		}
-		if _, err := InitAt(named); err != nil {
+		if _, err := InitAt(named, ""); err != nil {
 			t.Errorf("the init it names must work: %v", err)
 		}
 	})
