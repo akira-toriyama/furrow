@@ -550,6 +550,21 @@ func TestSetNotesForStartDates(t *testing.T) {
 		}
 	})
 
+	// The slot of the day a start is moved onto is the one the occurrence stands
+	// for there, at any clock of that day, as it is for a due.
+	t.Run("a clock on a slot's own day passes only the slots before that day", func(t *testing.T) {
+		for _, c := range []struct{ to, want string }{
+			{"2027-02-20T09:00", "THIS occurrence only — the series stands where it was: a close now mints the next one for 2027-03-20 00:00"},
+			{"2027-03-20T09:00", "THIS occurrence only — the occurrence between its old date and this one is never created; the series stands where it was: a close now mints the next one for 2027-04-20 00:00"},
+		} {
+			a := newRepeatApp(now)
+			id := mustAdd(t, a, "更新", AddOpts{Start: "2027-01-20", Repeat: "monthly"}).ID
+			if ws := set(t, a, id, SetOpts{Start: ptr(c.to)}); len(ws) != 1 || !strings.Contains(ws[0], c.want) {
+				t.Errorf("--start %s said %q, want %q", c.to, ws, c.want)
+			}
+		}
+	})
+
 	t.Run("either date of a task with both", func(t *testing.T) {
 		for _, c := range []struct {
 			name string

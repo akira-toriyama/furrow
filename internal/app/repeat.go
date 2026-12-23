@@ -762,7 +762,15 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 		before := *t
 		field.put(&before, was)
 		_, from, _, _ := a.repeatWindow(&before, now)
-		if passed, err = recur.CountBetween(t.Repeat, *t.RepeatAnchor, field.edge, from, *date, loc); err != nil {
+		to := *date
+		if field.edge.Bare(*t.RepeatAnchor, loc) {
+			// Up to the new date's own day, whose slot is the one it stands for
+			// now: that slot sits ahead of a clock on its day in a series of start
+			// dates, and past it in a series of dues.
+			d := date.In(loc)
+			to = dayStart(d.Year(), d.Month(), d.Day(), loc)
+		}
+		if passed, err = recur.CountBetween(t.Repeat, *t.RepeatAnchor, field.edge, from, to, loc); err != nil {
 			return ""
 		}
 	}

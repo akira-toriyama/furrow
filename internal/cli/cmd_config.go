@@ -75,18 +75,20 @@ func newConfigSetCmd() *cobra.Command {
 			"A write changes the config and never a task. Declaring or changing\n" +
 			"due.timezone therefore reads every stored start, due and repeat anchor in the\n" +
 			"new calendar from the next command on, and the write lists the live series\n" +
-			"whose bare dates that moves: an anchor or a due that was a day's end and is\n" +
-			"now a clock, or the end of another day. A moved anchor makes the series a\n" +
-			"timed one (a close settles an instant, not a day) or counts it from another\n" +
-			"day; a moved due makes a close settle the day it reads now. One stderr note\n" +
-			"per series, and the same messages in --json's `repeat_warnings` (absent\n" +
-			"when there are none). Where one write puts the date back the note prints\n" +
-			"it: `furrow set <id> --due <day>` when only the due moved, and with\n" +
-			"`--repeat '<rule>'` when the anchor did (a COUNT starts over). A rule that\n" +
-			"names its own days and does not land on that day gets the command with a\n" +
-			"`--repeat <rule>` placeholder to fill. It prints none, and says why, where\n" +
-			"the rule cannot be bound from that day or the board's layout needs\n" +
-			"`furrow upgrade` before this furrow may write a task.\n" +
+			"whose bare dates that moves: an anchor, or the date the series counts from\n" +
+			"(its due, or its start when it has no due), that was a day's end — a day's\n" +
+			"first instant, for a start — and is now a clock, or falls on another day. A\n" +
+			"moved anchor makes the series a timed one (a close settles an instant, not a\n" +
+			"day) or counts it from another day; a moved date makes a close settle the day\n" +
+			"it reads now. One stderr note per series, and the same messages in --json's\n" +
+			"`repeat_warnings` (absent when there are none). Where one write puts the date\n" +
+			"back the note prints it: `furrow set <id> --due <day>` (`--start <day>` on a\n" +
+			"series of start dates) when only the date moved, and with `--repeat '<rule>'`\n" +
+			"when the anchor did (a COUNT starts over). A rule that names its own days and\n" +
+			"does not land on that day gets the command with a `--repeat <rule>`\n" +
+			"placeholder to fill. It prints none, and says why, where the rule cannot be\n" +
+			"bound from that day or the board's layout needs `furrow upgrade` before this\n" +
+			"furrow may write a task.\n" +
 			"The list is read from the calendar the change replaces. On a board that\n" +
 			"declared none that is this machine's zone, which the notes name: a series\n" +
 			"bound from a machine in another zone cannot be told from here, and a\n" +
