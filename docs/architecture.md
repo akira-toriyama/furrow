@@ -419,7 +419,7 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   for the push: a write landing under the rebase was lost, and one landing
   during the fetch could leave conflict markers in a shard.
 - **A wait that runs out** (30s) is the retryable `board-busy`, with nothing
-  read or written.
+  done that turn.
 
 It spans one process, not a session's read and its later write — across that
 gap only the replacement of a whole body loses another writer's change, and
