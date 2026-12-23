@@ -107,16 +107,18 @@ func newAddCmd() *cobra.Command {
 			"<weekday>, every <n> months on <day-of-month>, yearly, every <n> years),\n" +
 			"optionally ending in `until <date>` or `for <n> times` (never both), or a raw\n" +
 			"RFC 5545 RRULE line — minus a DTSTART, which is exit 2 in either spelling: the\n" +
-			"series starts at --due, which --repeat therefore requires, and that first date\n" +
-			"becomes the immovable series anchor. The anchor need not land on the rule: an\n" +
-			"off-lattice one is a live occurrence OUTSIDE the series (`--due <a Friday>\n" +
-			"--repeat 'weekly on mon for 3 times'` is four tasks), and a stderr note names\n" +
-			"the rule's own first date. A day past 28 SKIPS the months that lack it\n" +
-			"(`monthly on last` always lands), as does a 5th weekday (`monthly on last fri`\n" +
-			"always lands), and February 29 skips the years that lack one; each says so at\n" +
-			"bind time, and --json carries the same messages in `repeat_warnings` beside\n" +
-			"the created task (absent when there are none). Only a close advances a series\n" +
-			"— see `furrow done --help`.\n" +
+			"series counts from --due, or from --start when the task has no due, so\n" +
+			"--repeat requires one of them, and that first date becomes the immovable\n" +
+			"series anchor. With both, each next occurrence keeps the days between the two\n" +
+			"(`furrow done --help`). The anchor need not land on the rule: an off-lattice\n" +
+			"one is a live occurrence OUTSIDE the series (`--due <a Friday> --repeat\n" +
+			"'weekly on mon for 3 times'` is four tasks), and a stderr note names the\n" +
+			"rule's own first date. A day past 28 SKIPS the months that lack it (`monthly\n" +
+			"on last` always lands), as does a 5th weekday (`monthly on last fri` always\n" +
+			"lands), and February 29 skips the years that lack one; each says so at bind\n" +
+			"time, and --json carries the same messages in `repeat_warnings` beside the\n" +
+			"created task (absent when there are none). Only a close advances a series —\n" +
+			"see `furrow done --help`.\n" +
 			"\n" +
 			"With --stdin, read one title per line from stdin and create them all in a\n" +
 			"single write (blank lines skipped); the shared flags apply to every task.\n" +
@@ -269,7 +271,7 @@ func newAddCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("epic", "unfiled")
 	cmd.Flags().StringVar(&start, "start", "", "do not start this before a date: 2026-12-30 (from the first instant of that day), 2026-12-30T10:30, an RFC3339 instant, or an offset like +1d; next leaves the task out until then")
 	cmd.Flags().StringVar(&due, "due", "", "the deadline, to finish this by: 2026-08-04 (that whole day), 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d")
-	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due; a raw RRULE line also works, minus a DTSTART — --due is the series start)")
+	cmd.Flags().StringVar(&repeatSpec, "repeat", "", "recur when closed: daily | every 2 weeks on mon,thu | monthly on last fri | ... (needs --due or --start; a raw RRULE line also works, minus a DTSTART — the series counts from --due, or from --start when there is no due)")
 	cmd.Flags().StringVar(&followsRef, "follows", "", "make the due follow this epic's day (the epic must carry one; needs --due, refused beside --repeat): when the day moves, so does the due")
 	cmd.MarkFlagsMutuallyExclusive("follows", "repeat")
 	cmd.Flags().StringSliceVar(&deps, "dep", nil, "dependency task id (repeatable; comma-separated)")

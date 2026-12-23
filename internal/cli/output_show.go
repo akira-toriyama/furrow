@@ -166,9 +166,9 @@ func emitShowTask(a *app.App, it *app.ShowItem, mentions []core.Task, noBody, ba
 	printTaskDetail(a, it, it.Body)
 }
 
-// repeatAnchorNote names the series start beside the rule. Without it the rule
-// alone cannot be read: FREQ=MONTHLY says nothing about WHICH day, which lives
-// in the anchor the rule is expanded from.
+// repeatAnchorNote names the date the series counts from beside the rule.
+// Without it the rule alone cannot be read: FREQ=MONTHLY says nothing about
+// WHICH day, which lives in the anchor the rule is expanded from.
 func repeatAnchorNote(a *app.App, t *core.Task) string {
 	if t.RepeatAnchor == nil {
 		return ""

@@ -300,19 +300,19 @@ func (a *App) lintTaskShard(t *core.Task) []core.Problem {
 		}
 	}
 	// A rule furrow cannot expand stalls the series: every close path refuses
-	// the task (no due, no anchor, or a rule the expander turns away) while the
+	// the task (no date, no anchor, or a rule the expander turns away) while the
 	// shard still claims it recurs. Only a shard that bypassed the bind door can
 	// carry one — a hand-edit, a merge, another furrow version (a newer one's
 	// spelling, v6's uncapped INTERVAL) — which is exactly why nothing but this
 	// check names it before a close does.
 	if t.Repeat != "" {
-		if t.Due == nil {
+		if date, field := seriesDate(t); date == nil {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-invalid", ID: t.ID,
-				Msg: "carries a repeat rule with no due, so a close has no occurrence to advance from — rebind with `furrow set " + t.ID + " --repeat <rule> --due <date>` or drop it with `--clear-repeat`"})
+				Msg: "carries a repeat rule with no due and no start, so a close has no occurrence to advance from — rebind with `furrow set " + t.ID + " --repeat <rule> --due <date>` (or `--start <date>`, to count from start dates) or drop it with `--clear-repeat`"})
 		} else if t.RepeatAnchor == nil {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-invalid", ID: t.ID,
-				Msg: "carries a repeat rule with no repeat_anchor, so the series has no start to expand from — rebind with `furrow set " + t.ID + " --repeat <rule> --due <date>` or drop it with `--clear-repeat`"})
-		} else if err := recur.Valid(t.Repeat, *t.RepeatAnchor, a.loc()); err != nil {
+				Msg: "carries a repeat rule with no repeat_anchor, so the series has no first date to expand from — rebind with `furrow set " + t.ID + " --repeat <rule>` or drop it with `--clear-repeat`"})
+		} else if err := recur.Valid(t.Repeat, *t.RepeatAnchor, field.edge, a.loc()); err != nil {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "repeat-invalid", ID: t.ID,
 				Msg: err.Error() + " — a close refuses this task until the rule is rebound or dropped; rebind with `furrow set " + t.ID + " --repeat <rule>` or drop it with `--clear-repeat`"})
 		}
@@ -320,7 +320,7 @@ func (a *App) lintTaskShard(t *core.Task) []core.Problem {
 		// The published shard schema says the anchor is "Present iff repeat is",
 		// and an external reader (ridge) is entitled to believe it. Inside furrow
 		// the stray anchor is INERT — every reader short-circuits on an empty
-		// rule and bindRepeat re-derives the anchor from the due — so this is a
+		// rule and bindRepeat re-derives the anchor from the task's date — so this is a
 		// broken promise, not a broken series: warn, not error.
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "repeat-orphan-anchor", ID: t.ID,
 			Msg: "carries a repeat_anchor with no repeat rule, which the shard schema says cannot happen (the anchor is present iff the rule is) — furrow ignores it and a rebind overwrites it, so clear it with `furrow set " + t.ID + " --clear-repeat`"})

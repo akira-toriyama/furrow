@@ -157,10 +157,15 @@ func printSeriesEnd(a *app.App, tasks []core.Task, dry bool) {
 			continue
 		}
 		when := ""
-		// A rule with no due is only reachable from a shard furrow did not write
-		// (`lint` names it repeat-invalid); the disclosure still stands without it.
-		if t.Due != nil {
+		// The date the series counts from: its due, or its start when it has no
+		// due. A rule with neither is only reachable from a shard furrow did not
+		// write (`lint` names it repeat-invalid); the disclosure still stands
+		// without it.
+		switch {
+		case t.Due != nil:
 			when = ", due " + calendarTime(a, *t.Due)
+		case t.Start != nil:
+			when = ", start " + calendarTime(a, *t.Start)
 		}
 		if dry {
 			fmt.Fprintf(out, "repeat: %s carries a series (%s%s) — removing it ends the series; no next occurrence is minted\n", t.ID, t.Repeat, when)

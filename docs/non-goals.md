@@ -99,7 +99,7 @@ an agent says this one is finished, and a late close says how many cycles it
 skipped rather than quietly minting one task per lapsed month.*
 
 So a repeating task you never close NEVER piles up (one occurrence is open at a
-time). The next-due rule is
+time). The next-date rule is
 `furrow done --help`'s.
 
 ### No stored offset, no cascade

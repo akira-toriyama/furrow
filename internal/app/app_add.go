@@ -74,7 +74,8 @@ type AddOpts struct {
 	Refs   []string
 	Body   string // initial body markdown; "" seeds a heading from the title
 	// Repeat is the raw `--repeat` spelling (see recur.Compile), anchored to
-	// this task's own Due — which is therefore required alongside it.
+	// this task's own Due, or to its Start when it has no Due — one of the two
+	// is therefore required alongside it (seriesDate).
 	Repeat string
 	// Follows is the raw `--follows` reference: the epic whose day this task's due
 	// follows, resolved by resolveAnchorRef (the epic exists and carries a day,

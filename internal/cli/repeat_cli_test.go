@@ -1093,16 +1093,16 @@ func TestAnUntilBeforeTheDueIsNamedAsTheCause(t *testing.T) {
 	initStore(t)
 	mustRun(t, "config", "set", "due.timezone", "Asia/Tokyo")
 	for _, c := range []struct{ rule, want, not string }{
-		{"daily until 2026-01-01", "the rule ends (until 2026-01-01 23:59 +09:00) before the series starts (its due, 2027-01-04 23:59 +09:00)", "no occurrence after the first one"},
+		{"daily until 2026-01-01", "the rule ends (until 2026-01-01 23:59 +09:00) before the series begins (its due, 2027-01-04 23:59 +09:00)", "no occurrence after the first one"},
 		{"daily until 2026-12-31", "the rule ends (until 2026-12-31 23:59 +09:00)", "no occurrence after the first one"},
 		{"FREQ=DAILY;UNTIL=20260101T000000Z", "the rule ends (until 2026-01-01 09:00 +09:00)", "no occurrence after the first one"},
-		{"daily until 2027-01-04", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T23:59", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T12:00", "no occurrence after the first one", "before the series starts"},
-		{"daily until 2027-01-04T08:00", "no occurrence after the first one", "before the series starts"}, // 2027-01-03 in UTC
-		{"FREQ=DAILY;UNTIL=20270104", "no occurrence after the first one", "before the series starts"},
-		{"weekly until 2027-01-08", "no occurrence after the first one", "before the series starts"},
-		{"FREQ=DAILY;INTERVAL=20000;UNTIL=20260101T000000Z", "interval", "before the series starts"},
+		{"daily until 2027-01-04", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T23:59", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T12:00", "no occurrence after the first one", "before the series begins"},
+		{"daily until 2027-01-04T08:00", "no occurrence after the first one", "before the series begins"}, // 2027-01-03 in UTC
+		{"FREQ=DAILY;UNTIL=20270104", "no occurrence after the first one", "before the series begins"},
+		{"weekly until 2027-01-08", "no occurrence after the first one", "before the series begins"},
+		{"FREQ=DAILY;INTERVAL=20000;UNTIL=20260101T000000Z", "interval", "before the series begins"},
 	} {
 		fe, _ := runErr(t, "add", "x", "--due", "2027-01-04", "--repeat", c.rule)
 		if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, c.want) || strings.Contains(fe.Msg, c.not) {
@@ -1111,13 +1111,13 @@ func TestAnUntilBeforeTheDueIsNamedAsTheCause(t *testing.T) {
 	}
 	id := addTask(t, "y", "--due", "2027-01-04")
 	fe, _ := runErr(t, "set", id, "--repeat", "daily until 2026-01-01")
-	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "before the series starts (its due, 2027-01-04 23:59 +09:00)") {
+	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "before the series begins (its due, 2027-01-04 23:59 +09:00)") {
 		t.Errorf("set --repeat with an until before the due = %+v, want exit 2 naming both dates", fe)
 	}
 
 	mustRun(t, "config", "set", "due.timezone", "America/New_York")
 	fe, _ = runErr(t, "add", "z", "--due", "2027-01-04", "--repeat", "FREQ=DAILY;UNTIL=20270104")
-	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "the rule ends (until 2027-01-03 19:00 -05:00) before the series starts (its due, 2027-01-04 23:59 -05:00)") {
+	if fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "the rule ends (until 2027-01-03 19:00 -05:00) before the series begins (its due, 2027-01-04 23:59 -05:00)") {
 		t.Errorf("a raw DATE until in New York = %+v, want it named at the UTC midnight the expander reads", fe)
 	}
 }

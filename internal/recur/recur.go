@@ -90,7 +90,7 @@ var (
 //
 // Two forms are accepted, deliberately: a short spelling (Spellings) and a raw
 // RRULE line for anything the short grammar cannot say — except a DTSTART,
-// which is refused: the series start is the task's repeat_anchor. Either way the
+// which is refused: a series counts from the task's repeat_anchor. Either way the
 // result is re-rendered by the library, so what lands on disk is always a rule
 // the expander can read back.
 //
@@ -178,13 +178,13 @@ func refuseSubDaily(opt *rrule.ROption) error {
 // the `;`-list, or a leading `DTSTART:`/`DTSTART;TZID=…` line) — the parsed
 // ROption carries both the same way.
 //
-// furrow's series start is repeat_anchor, the first due, and nothing else: the
-// stored line is rendered without a DTSTART and the expander assigns the anchor
-// over whatever one was parsed. So a DTSTART can only ever be a value furrow
+// A series counts from repeat_anchor, the first occurrence's own date, and from
+// nothing else: the stored line is rendered without a DTSTART and the expander
+// assigns the anchor over whatever one was parsed. So a DTSTART can only ever be a value furrow
 // took and then ignored, which is the one outcome worse than a refusal.
 func refuseDtstart(opt *rrule.ROption) error {
 	if !opt.Dtstart.IsZero() {
-		return fmt.Errorf("a DTSTART is not accepted in a rule — the series starts at the task's due date, which furrow stores as its repeat_anchor; drop the DTSTART")
+		return fmt.Errorf("a DTSTART is not accepted in a rule — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART")
 	}
 	return nil
 }
@@ -406,7 +406,8 @@ func applyMonthlyOn(opt *rrule.ROption, on string) error {
 }
 
 // Next returns the first occurrence strictly after `after`, expanding the rule
-// from `anchor` in the calendar loc.
+// from `anchor` in the calendar loc. edge says which of a task's dates the
+// series counts from (Edge), as it does for every expansion below.
 //
 // ok=false means the series is over — an UNTIL that has passed, a COUNT spent,
 // or a rule that can never match again. That is the case the library reports
@@ -418,9 +419,9 @@ func applyMonthlyOn(opt *rrule.ROption, on string) error {
 // hour. loc is the calendar that clock is read in, and it is a parameter rather
 // than the zone `anchor` happens to carry: the answer must not depend on whether
 // a caller remembered to hand the stored (UTC) anchor over in board time.
-func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, bool, error) {
+func Next(line string, anchor time.Time, edge Edge, after time.Time, loc *time.Location) (time.Time, bool, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -468,9 +469,9 @@ func Next(line string, anchor, after time.Time, loc *time.Location) (time.Time, 
 // It is what makes a late close honest: closing a monthly task two months after
 // its due skips two occurrences, and `furrow done` says so rather than quietly
 // pretending the series never lapsed.
-func CountBetween(line string, anchor, lo, hi time.Time, loc *time.Location) (int, error) {
+func CountBetween(line string, anchor time.Time, edge Edge, lo, hi time.Time, loc *time.Location) (int, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return 0, err
 	}
@@ -509,8 +510,8 @@ var ErrNothingLeft = errors.New("that rule has no occurrence after the first one
 // that parses, is accepted, and then produces NOTHING is the worst of both — the
 // shard says the task recurs and the first close ends the series without anyone
 // having asked for that.
-func Bindable(line string, anchor time.Time, loc *time.Location) error {
-	_, ok, err := Next(line, anchor, anchor, loc)
+func Bindable(line string, anchor time.Time, edge Edge, loc *time.Location) error {
+	_, ok, err := Next(line, anchor, edge, anchor, loc)
 	if err != nil {
 		return err
 	}
@@ -526,8 +527,8 @@ func Bindable(line string, anchor time.Time, loc *time.Location) error {
 // library cannot use, and the four shapes the bind door turns away. `furrow
 // lint` uses it to name, before anyone closes it, the task every close path
 // refuses.
-func Valid(line string, anchor time.Time, loc *time.Location) error {
-	_, err := build(line, anchor, loc)
+func Valid(line string, anchor time.Time, edge Edge, loc *time.Location) error {
+	_, err := build(line, anchor, edge, loc)
 	return err
 }
 
@@ -556,7 +557,7 @@ func parseStored(line string) (*rrule.ROption, error) {
 // expanded one anyway handed the rule on to a new occurrence: a sub-daily one
 // after one hour, a SECONDLY one after counting millions of skipped
 // occurrences (t-4qy8).
-func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, error) {
+func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule.RRule, error) {
 	loc = calendar(loc)
 	opt, err := parseStored(line)
 	if err != nil {
@@ -578,11 +579,11 @@ func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, err
 	if n, ok := namedCount(storedRaw(line)); ok && n < 1 {
 		return nil, fmt.Errorf("stored recurrence rule %q: a count must be a positive whole number, got %d", line, n)
 	}
-	// The anchor IS the series start: a DTSTART the line carries is overwritten,
-	// never honoured, which is why Compile and the refusal above turn one away.
-	// It enters the library in the gap-free frame, so every occurrence comes back
-	// in that frame too.
-	opt.Dtstart = anchorFrame(anchor, loc)
+	// The anchor is what the series counts from: a DTSTART the line carries is
+	// overwritten, never honoured, which is why Compile and the refusal above
+	// turn one away. It enters the library in the gap-free frame, so every
+	// occurrence comes back in that frame too.
+	opt.Dtstart = anchorFrame(anchor, edge, loc)
 	if !opt.Until.IsZero() {
 		// UNTIL is stored as a true instant and the library compares it against
 		// the occurrences it builds, so it is read in the same frame as they are —
@@ -592,9 +593,11 @@ func build(line string, anchor time.Time, loc *time.Location) (*rrule.RRule, err
 		// second its clock (22:59:59 on America/Nuuk's 2027-03-27) is below the
 		// frame's 23:59:59 that day's occurrence is built at — read naked, the
 		// series ended a day short, and one bound the day before was refused as
-		// having nothing left. The line on disk is untouched: it is rendered
-		// from OrigOptions in Compile, never from a built rule.
-		opt.Until = anchorFrame(opt.Until, loc)
+		// having nothing left. DayEnds whatever the series counts from: an until
+		// is a last day, and a series of start dates has that day's occurrence at
+		// its first instant, inside it. The line on disk is untouched: it is
+		// rendered from OrigOptions in Compile, never from a built rule.
+		opt.Until = anchorFrame(opt.Until, DayEnds, loc)
 	}
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
@@ -632,7 +635,9 @@ func naked(t time.Time, loc *time.Location) time.Time {
 // A wall clock the zone SKIPS has no instant of its own, and Wall's two rules
 // say where its lattice point comes back: a timed clock the gap's width LATER,
 // at a clock the rule never named; 23:59:59, the end of day a bare-date series
-// sits on, EARLIER, on the last second that day has.
+// sits on, EARLIER, on the last second that day has. The 00:00:00 a series of
+// bare start dates sits on is a timed clock here, and later is right for it:
+// where the gap opens at midnight, that is the day's first instant.
 func zoned(t time.Time, loc *time.Location) time.Time {
 	y, mo, d := t.Date()
 	h, mi, s := t.Clock()
@@ -737,18 +742,67 @@ func DayEnd(t time.Time, loc *time.Location) bool {
 	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 23, 59, 59, 0, loc))
 }
 
-// anchorFrame is the anchor in the frame: naked, except that a bare date's end
-// of day (DayEnd) is the frame's 23:59:59 whatever clock the zone left that
-// day. A series bound on the day its last second is skipped then sits on the
-// lattice of one bound the day before, not on a 22:59:59 of its own. build
-// reads a rule's UNTIL through it too, so a bare `until <day>` is the frame
-// point that day's own occurrence is built at.
-func anchorFrame(anchor time.Time, loc *time.Location) time.Time {
-	if !DayEnd(anchor, loc) {
+// DayStart reports whether t is the START of its calendar day in loc: the
+// instant a bare start date binds, Wall of that day's 00:00:00, read at the
+// whole second. It is DayEnd's twin, and the clock alone does not say here
+// either: on the day a zone skips its own midnight (America/Santiago's
+// 2026-09-06 begins at 01:00) the day starts at a later clock. A clock of
+// 00:00:00 starts its day at either pass of a repeated hour, as 23:59:59 ends
+// one.
+func DayStart(t time.Time, loc *time.Location) bool {
+	loc = calendar(loc)
+	w := t.In(loc)
+	if h, m, s := w.Clock(); h == 0 && m == 0 && s == 0 {
+		return true
+	}
+	y, mo, d := w.Date()
+	return t.Truncate(time.Second).Equal(Wall(y, mo, d, 0, 0, 0, 0, loc))
+}
+
+// Edge is the end of a calendar day a series' bare dates sit on, which follows
+// from the date the series counts from: a deadline given as a bare date is the
+// END of that day, a start date given as one is its first instant. The caller
+// passes it, because an anchor alone does not say: a timed due may stand at
+// 00:00, and a timed start at 23:59:59.
+type Edge int
+
+const (
+	DayEnds   Edge = iota // counted from a due: a bare date is DayEnd
+	DayStarts             // counted from a start: a bare date is DayStart
+)
+
+// Bare reports whether t is a bare date of a series counted on this edge: the
+// test that tells a series promising DAYS from one promising instants.
+func (e Edge) Bare(t time.Time, loc *time.Location) bool {
+	if e == DayStarts {
+		return DayStart(t, loc)
+	}
+	return DayEnd(t, loc)
+}
+
+// Clock is the wall clock a bare date of this edge is asked for: Wall of it is
+// the instant the date binds, on a day whose zone skips that clock too.
+func (e Edge) Clock() (hour, minute, sec int) {
+	if e == DayStarts {
+		return 0, 0, 0
+	}
+	return 23, 59, 59
+}
+
+// anchorFrame is the anchor in the frame: naked, except that a bare date
+// (Edge.Bare) is the frame's 23:59:59 or 00:00:00 of its day, whatever clock
+// the zone left that day. A series bound on the day its last second is skipped
+// then sits on the lattice of one bound the day before, not on a 22:59:59 of
+// its own, and one bound on a day with no midnight not on a 01:00. build reads
+// a rule's UNTIL through it too, so a bare `until <day>` is the frame point
+// that day's own occurrence is built at.
+func anchorFrame(anchor time.Time, edge Edge, loc *time.Location) time.Time {
+	if !edge.Bare(anchor, loc) {
 		return naked(anchor, loc)
 	}
 	y, mo, d := anchor.In(loc).Date()
-	return time.Date(y, mo, d, 23, 59, 59, 0, time.UTC)
+	h, m, s := edge.Clock()
+	return time.Date(y, mo, d, h, m, s, 0, time.UTC)
 }
 
 // calendar is the zone an expansion is read in. A nil one is UTC, never the
@@ -939,14 +993,14 @@ func namedDay(opt *rrule.ROption, anchor time.Time) (int, bool) {
 // It EXPANDS the rule, so it runs in the same naked frame Next and CountBetween
 // do: asked in the zone's own instants, a zone whose local midnight does not
 // exist would answer off by a day and report a lattice date as off-lattice.
-func OffLattice(line string, anchor time.Time, loc *time.Location) (first time.Time, off bool) {
+func OffLattice(line string, anchor time.Time, edge Edge, loc *time.Location) (first time.Time, off bool) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return time.Time{}, false
 	}
 	// Inclusive: an anchor ON the lattice is the rule's own first occurrence.
-	bare := anchorFrame(anchor, loc)
+	bare := anchorFrame(anchor, edge, loc)
 	next := r.After(bare, true)
 	if next.IsZero() || next.Equal(bare) {
 		return time.Time{}, false
@@ -975,9 +1029,9 @@ func OffLattice(line string, anchor time.Time, loc *time.Location) (first time.T
 // the second one off the series would send an operator to re-bind a rule at
 // the clock it already names. t is read at the whole second, the resolution a
 // shard holds.
-func Lands(line string, anchor, t time.Time, loc *time.Location) (bool, error) {
+func Lands(line string, anchor time.Time, edge Edge, t time.Time, loc *time.Location) (bool, error) {
 	loc = calendar(loc)
-	r, err := build(line, anchor, loc)
+	r, err := build(line, anchor, edge, loc)
 	if err != nil {
 		return false, err
 	}

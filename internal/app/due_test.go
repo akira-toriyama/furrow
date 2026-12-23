@@ -665,7 +665,7 @@ func TestAShiftedDueAndAnOccurrenceAgreeOnASkippedClock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ShiftDue(%s %s): %v", c.zone, c.due, err)
 		}
-		next, ok, err := recur.Next("FREQ=DAILY", due, due, loc)
+		next, ok, err := recur.Next("FREQ=DAILY", due, recur.DayEnds, due, loc)
 		if err != nil || !ok {
 			t.Fatalf("recur.Next(%s %s): ok=%v err=%v", c.zone, c.due, ok, err)
 		}

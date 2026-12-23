@@ -330,23 +330,31 @@ func newDoneCmd() *cobra.Command {
 			"occurrence it was handed on to. The occurrence is born in the default lane\n" +
 			"with the body and checklist copied (items unticked, the body as it stood\n" +
 			"before this close's --note) under a `previous: [[id]]` line, inheriting\n" +
-			"everything but what the close settled (closed), what the rule computes (due),\n" +
-			"this run's deps and its position — the epic included, whatever state that epic\n" +
-			"is in. Its due is the first occurrence after what the close SETTLES: for a\n" +
-			"bare-date series the whole board-calendar day of the later of now and the due,\n" +
-			"for a timed one the later of the two as instants — so an on-time or early\n" +
-			"close advances one step, a snoozed one never hands the same day back, and a\n" +
-			"late one jumps the lapsed cycles and says so: `<closed-id> repeat: next due\n" +
-			"<when> (<new-id>) — N occurrence(s) skipped`, or `repeat: series complete`\n" +
-			"when the rule is spent. A bare-date close on a later day than its due's\n" +
-			"settles that day too, so an occurrence on it is neither created nor counted,\n" +
-			"and the line then ends `— settled through <day>`. A close just past midnight\n" +
-			"settles the NEW day. --json carries `repeat_report` {occurrence, due, lapsed,\n" +
-			"completed, settled} on the envelope — `occurrence` the id it created, `lapsed`\n" +
-			"the count it skipped: `settled` is set ONLY when a bare-date series settled a\n" +
-			"day later than the due's day, as that day's 23:59:59 in RFC 3339 UTC, and is\n" +
-			"null otherwise. The calendar is the board's [due].timezone — undeclared, the\n" +
-			"zone of the machine that closes, which `furrow lint` errors on, whatever the\n" +
+			"everything but what the close settled (closed), what the rule computes (its\n" +
+			"dates), this run's deps and its position — the epic included, whatever state\n" +
+			"that epic is in. A series counts from the task's due, or from its start when\n" +
+			"the task has no due, and that date of the occurrence is the first one the rule\n" +
+			"hands out after what the close SETTLES: for a bare-date series the whole\n" +
+			"board-calendar day of the later of now and the date, for a timed one the later\n" +
+			"of the two as instants — so an on-time or early close advances one step, a\n" +
+			"snoozed one never hands the same day back, and a late one jumps the lapsed\n" +
+			"cycles and says so: `<closed-id> repeat: next due <when> (<new-id>) — N\n" +
+			"occurrence(s) skipped`, or `repeat: series complete` when the rule is spent. A\n" +
+			"series of start dates prints `next start <when>`. A task with both dates hands\n" +
+			"on both, `next start <when>, due <when>`: the start moves by as many calendar\n" +
+			"days as the due did, at its own clock, so the days between the two are the\n" +
+			"ones the closed task had — a due pushed on for one occurrence widens them for\n" +
+			"the rest — and a start that would land after the due takes the due's instant.\n" +
+			"A bare-date close on a later day than its date's settles that day too, so an\n" +
+			"occurrence on it is neither created nor counted, and the line then ends `—\n" +
+			"settled through <day>`. A close just past midnight settles the NEW day. --json\n" +
+			"carries `repeat_report` {occurrence, start, due, lapsed, completed, settled}\n" +
+			"on the envelope — `occurrence` the id it created (null when the series ended),\n" +
+			"`start` and `due` its dates (null for one it does not carry), `lapsed` the\n" +
+			"count it skipped: `settled` is set ONLY when a bare-date series settled a day\n" +
+			"later than its date's day, as that day's 23:59:59 in RFC 3339 UTC, and is null\n" +
+			"otherwise. The calendar is the board's [due].timezone — undeclared, the zone\n" +
+			"of the machine that closes, which `furrow lint` errors on, whatever the\n" +
 			"board's mode (repeat-no-timezone).\n" +
 			"\n" +
 			"A repeating task in a selection: the preview says which of the two a close\n" +
@@ -904,10 +912,10 @@ func newSeriesReports() *seriesReports {
 
 // warn records what this write did to a series that was almost certainly not
 // asked for — a rule it bound that skips a month or stands off its own anchor,
-// a due it moved to where the series never lands or past occurrences that are
-// then never created — keyed by the RETURNED task's id, as befores (the tasks
-// as they stood before the write; nil when not read) is. Call it after
-// collect. WHICH writes owe a note is the app's to say
+// a date it moved to where the series never lands or past occurrences that are
+// then never created, a start or a due it moved apart from the other — keyed by
+// the RETURNED task's id, as befores (the tasks as they stood before the write;
+// nil when not read) is. Call it after collect. WHICH writes owe a note is the app's to say
 // (SetRepeatWarnings reads the edit): re-printing one on every unrelated edit
 // of a repeating task taught the reader to ignore it.
 func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
@@ -928,11 +936,7 @@ func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befo
 				}
 			}
 		}
-		var was *time.Time
-		if b := befores[t.ID]; b != nil {
-			was = b.Due
-		}
-		if ws := a.SetRepeatWarnings(subject, o, was); len(ws) > 0 {
+		if ws := a.SetRepeatWarnings(subject, o, befores[t.ID]); len(ws) > 0 {
 			s.warns[t.ID] = ws
 		}
 	}
@@ -995,7 +999,8 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 
 // seriesLine is the one human line a close's series report renders — shared
 // with `apply`, so the two closes that mint an occurrence say the same thing.
-// A spent series still names what lapsed: a late close is exactly what runs a
+// The occurrence is named by the dates it carries, in the order they come. A
+// spent series still names what lapsed: a late close is exactly what runs a
 // bounded one out. The settled day closes the line exactly when the report
 // carries one (RepeatReport.Settled has the rule), as a date in the board's
 // calendar: the day it stands for, where the instant read in the viewer's zone
@@ -1003,7 +1008,14 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 func seriesLine(a *app.App, r *app.RepeatReport) string {
 	line := "repeat: series complete — no further occurrences"
 	if !r.Completed {
-		line = fmt.Sprintf("repeat: next due %s (%s)", calendarTime(a, *r.Due), *r.Created)
+		var dates []string
+		if r.Start != nil {
+			dates = append(dates, "start "+calendarTime(a, *r.Start))
+		}
+		if r.Due != nil {
+			dates = append(dates, "due "+calendarTime(a, *r.Due))
+		}
+		line = fmt.Sprintf("repeat: next %s (%s)", strings.Join(dates, ", "), *r.Created)
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)

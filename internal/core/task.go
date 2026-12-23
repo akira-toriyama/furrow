@@ -385,9 +385,9 @@ type Task struct {
 	Due *time.Time `json:"due,omitempty"`
 
 	// Repeat is the recurrence RULE this task runs on: one RFC 5545 RRULE line
-	// (no DTSTART line — RepeatAnchor carries the series start), stored exactly as
-	// the CLI compiled the operator's spelling, so the shard never disagrees with
-	// what was typed.
+	// (no DTSTART line — RepeatAnchor is what the series counts from), stored
+	// exactly as the CLI compiled the operator's spelling, so the shard never
+	// disagrees with what was typed.
 	//
 	// The rule lives on exactly ONE task at a time: closing a repeating task moves
 	// it, with RepeatAnchor, to the occurrence the close generates. That invariant
@@ -399,9 +399,12 @@ type Task struct {
 	// for one. It lives at the END of the struct per the shard-shape rule.
 	Repeat string `json:"repeat,omitempty"`
 
-	// RepeatAnchor is the series start: the FIRST occurrence's due, the DTSTART
-	// the rule is expanded from. Immutable for the life of the series — the
-	// occurrence inherits it unchanged.
+	// RepeatAnchor is the date the series counts from, as the FIRST occurrence
+	// carried it — its due, or its start when the series runs on start dates
+	// alone — and the DTSTART the rule is expanded from. Immutable for the life
+	// of the series: the occurrence inherits it unchanged. Which of the two dates
+	// it was is not stored. It is the due while the task carries one, and a
+	// write that changes that has to bind the rule again.
 	//
 	// It is a separate field rather than a reuse of Due because the two answer
 	// different questions, and conflating them breaks both: COUNT would restart
