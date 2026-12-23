@@ -15,10 +15,10 @@ cd "$(dirname "$0")/.."
 
 BIN="${FURROW_BIN:?set FURROW_BIN to the built furrow binary}"
 
-# Every mktemp dir below is removed on exit, whichever guard ends the run; the
-# four used to pile up under $TMPDIR, one set per run.
-tmp="" gtmp="" ctmp="" sb=""
-trap 'rm -rf "$tmp" "$gtmp" "$ctmp" "$sb"' EXIT
+# Every mktemp dir below is removed on exit, whichever guard ends the run; they
+# used to pile up under $TMPDIR, one set per run.
+schemas="" tmp="" gtmp="" ctmp="" sb=""
+trap 'rm -rf "$schemas" "$tmp" "$gtmp" "$ctmp" "$sb"' EXIT
 
 # NB: run each `diff` as a bare command (not `diff … && echo`). Under `set -e`,
 # a command on the LEFT of `&&` is exempt from errexit, so `diff … && echo`
@@ -26,15 +26,22 @@ trap 'rm -rf "$tmp" "$gtmp" "$ctmp" "$sb"' EXIT
 # and prints the offending diff; the confirmation echo only runs when it
 # matched.
 echo "→ schema drift guard"
-"$BIN" schema task | diff -u docs/schema/furrow.task.v2.json -
+# Through files, not a pipe into `diff … -`: Apple's diff copies a piped operand
+# to a temp file in /tmp whatever $TMPDIR says, which a sandboxed session may
+# not write.
+schemas="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
+"$BIN" schema task > "$schemas/task.json"
+diff -u docs/schema/furrow.task.v2.json "$schemas/task.json"
 echo "  task schema matches docs/schema/furrow.task.v2.json"
-"$BIN" schema meta | diff -u docs/schema/furrow.meta.v2.json -
+"$BIN" schema meta > "$schemas/meta.json"
+diff -u docs/schema/furrow.meta.v2.json "$schemas/meta.json"
 echo "  meta schema matches docs/schema/furrow.meta.v2.json"
-"$BIN" schema epic | diff -u docs/schema/furrow.epic.v2.json -
+"$BIN" schema epic > "$schemas/epic.json"
+diff -u docs/schema/furrow.epic.v2.json "$schemas/epic.json"
 echo "  epic schema matches docs/schema/furrow.epic.v2.json"
 
 echo "→ config template drift guard"
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 # The same isolation as the smoke below: init reads the user config (a
 # [[board]] whose scope encloses $TMPDIR would redirect it), which does not
 # belong in a template diff.
@@ -46,7 +53,7 @@ diff -u config.toml "$tmp/.furrow/config.toml"
 echo "  config.toml matches init template"
 
 echo "→ global config template drift guard"
-gtmp="$(mktemp -d)"
+gtmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 # Run from a dir with no enclosing .furrow so `config init` derives nothing and
 # writes the placeholder template; XDG_CONFIG_HOME isolates where it lands.
 ( cd "$gtmp"
@@ -64,7 +71,7 @@ sh scripts/check-readme-parity.sh
 # scripts/gen-command-table.sh). Hand-kept lists kept losing commands (the
 # audit found four missing), so the block must equal a fresh run byte-for-byte.
 echo "→ README command-table drift guard"
-ctmp="$(mktemp -d)"
+ctmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 "$BIN" commands > "$ctmp/want.md"
 awk '/<!-- commands:begin/{f=1;next} /<!-- commands:end/{f=0} f' README.md > "$ctmp/got.md"
 diff -u "$ctmp/want.md" "$ctmp/got.md"
@@ -97,7 +104,7 @@ FURROW_BIN="$BIN" sh scripts/check-pre-epic-done.sh
 
 echo "→ smoke: version / init / add / ls --json / next / done / lint / board / upgrade / config init|path"
 "$BIN" version >/dev/null
-sb="$(mktemp -d)"
+sb="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 ( cd "$sb"
   export XDG_CONFIG_HOME="$sb/xdg"   # isolate from the dev's real ~/.config/furrow
   "$BIN" init >/dev/null

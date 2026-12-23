@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 BIN="${FURROW_BIN:?set FURROW_BIN to the built furrow binary}"
 wf=.github/workflows/sync-task-lane.yml
 
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/check-apply-step.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin" "$work/board" "$work/empty" "$work/rt"
 case "$BIN" in
