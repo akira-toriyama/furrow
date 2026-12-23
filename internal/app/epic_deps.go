@@ -48,7 +48,7 @@ func epicRefOf(id string, e *core.Epic, lanes core.EpicLanes) EpicRef {
 }
 
 // AnchorRef is EpicRef plus the epic's day — what `show` needs to render a
-// follower's due as D-N: the epic it follows, and the day it counts from ("" when
+// follower's date as D-N: the epic it follows, and the day it counts from ("" when
 // the epic has no anchor, which lint's anchor-unset owns calling a defect).
 type AnchorRef struct {
 	EpicRef

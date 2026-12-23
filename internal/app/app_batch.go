@@ -213,12 +213,12 @@ type SetOpts struct {
 	Repeat      *string
 	ClearRepeat bool
 	// Follows is the raw `--follows` reference: the epic whose day this task's
-	// due follows (resolveAnchorRef — the epic must exist and carry a day, the
-	// day judged after every refusal of the task's own, right before the
-	// write). It needs a due on the task (in this write or already there) and
-	// refuses a repeat rule; ClearAnchor drops the pointer and wins.
-	// ClearDue drops the pointer too: a due that is gone has nothing left to
-	// follow.
+	// start and due follow (resolveAnchorRef — the epic must exist and carry a
+	// day, the day judged after every refusal of the task's own, right before
+	// the write). It needs one of the two on the task as the write leaves it and
+	// refuses a repeat rule; ClearFollows drops the pointer. So does a ClearStart
+	// or a ClearDue that takes the task's last date: nothing is left to follow
+	// with.
 	Follows      *string
 	ClearFollows bool
 	// AssigneeRepo is the raw `--assignee-repo` value: the one repo that works
@@ -307,8 +307,10 @@ func (o SetOpts) empty() bool { return !anyRequested(o.requested()) }
 // or an older binary left in a state lint flags — closed with a rule, a rule
 // with no date — must still take the edits that have nothing to do with it:
 // `set` is the only field editor, and lint's own remedies are `set` lines.
-// The start is not in the list: of those invariants only a series' own date
-// reads it, and applySetSeries judges that one on movesDates too.
+// The start is not in the list, though two of the invariants read it: a series'
+// own date, which applySetSeries judges on movesDates too, and a follower's need
+// for a date, which a write that clears the last one settles by dropping the
+// pointer (applySetDates).
 func (o SetOpts) movesSeries() bool {
 	return o.Lane != nil || o.Due != nil || o.ClearDue || o.DueShift != nil ||
 		o.Repeat != nil || o.ClearRepeat || o.Follows != nil || o.ClearFollows
@@ -428,13 +430,13 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	if o.Follows != nil {
 		switch {
 		case o.ClearFollows:
-			return core.Validationf(id, "--follows and --clear-follows say two different things about what the due follows; pass one")
-		case o.ClearDue:
-			return core.Validationf(id, "--follows names what the due follows; it cannot ride with --clear-due, which removes the due")
+			return core.Validationf(id, "--follows and --clear-follows say two different things about what the task's dates follow; pass one")
+		case o.ClearStart && o.ClearDue:
+			return core.Validationf(id, "--follows names what the task's dates follow; it cannot ride with --clear-start and --clear-due together, which leave none")
 		case o.Repeat != nil:
 			return core.Validationf(id, "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together")
 		case strings.TrimSpace(*o.Follows) == "":
-			return core.Validationf(id, "--follows needs an epic (the epic whose day this due follows); use --clear-follows to remove one")
+			return core.Validationf(id, "--follows needs an epic (the epic whose day this task's dates follow); use --clear-follows to remove one")
 		}
 	}
 	if o.AssigneeRepo != nil {
@@ -606,12 +608,14 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	if anchor != "" {
 		// The same up-front, all-or-nothing scan for the two states a follower
-		// cannot be in: no due (unless this write promises one) and a repeat
-		// rule (unless this write drops it).
+		// cannot be in: no date, read off a copy as this write leaves it, and a
+		// repeat rule (unless this write drops it). A row the dates cannot be
+		// applied to at all is the loop's to refuse.
 		var undated, repeating []string
 		for _, id := range order {
 			t, _ := idx.Find(id)
-			if t.Due == nil && dates.due == nil {
+			c := core.CloneTask(*t)
+			if a.applySetDates(&c, o, dates) == nil && c.Undated() {
 				undated = append(undated, id)
 			}
 			if t.Repeat != "" && !o.ClearRepeat {
@@ -1024,10 +1028,7 @@ func (a *App) applySetDates(t *core.Task, o SetOpts, dates setDates) error {
 	}
 	switch {
 	case o.ClearDue:
-		// A due that is gone has nothing left to follow: the pointer goes with
-		// it rather than lingering as an anchor-undated warn.
 		t.Due = nil
-		t.Follows = ""
 	case dates.due != nil:
 		// The instant the CALLER resolved (resolveDates), not a fresh parse: a bulk
 		// set must stamp every task with the same promise, and `--due +1d` snoozes
@@ -1052,6 +1053,11 @@ func (a *App) applySetDates(t *core.Task, o SetOpts, dates setDates) error {
 			return err
 		}
 		t.Due = &shifted
+	}
+	if (o.ClearStart || o.ClearDue) && t.Undated() {
+		// A task whose last date is gone has nothing left to follow with: the
+		// pointer goes too rather than lingering as an anchor-undated warn.
+		t.Follows = ""
 	}
 	return nil
 }
@@ -1100,7 +1106,7 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string, counted dat
 		}
 	}
 	if !o.movesSeries() {
-		// The pointer's invariants read no start (movesSeries).
+		// A start cannot leave a follower without a date (movesSeries).
 		return nil
 	}
 	switch {
@@ -1110,11 +1116,12 @@ func (a *App) applySetSeries(t *core.Task, o SetOpts, anchor string, counted dat
 		t.Follows = anchor
 	}
 	// The follower invariants, checked on the END state so every ordering of
-	// the flags in one write is judged the same: a pointer needs a due to move
-	// and cannot sit beside a rule (a series follows its own repeat_anchor).
+	// the flags in one write is judged the same: a pointer needs a start or a due
+	// to move and cannot sit beside a rule (a series follows its own
+	// repeat_anchor).
 	// The batch path names every offender up front (SetMany); this is the
 	// single-id refusal and the batch's per-task backstop.
-	if t.Follows != "" && t.Due == nil {
+	if t.Follows != "" && t.Undated() {
 		return undatedAnchorErr([]string{id}, 1)
 	}
 	if t.Follows != "" && t.Repeat != "" {

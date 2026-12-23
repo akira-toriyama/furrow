@@ -287,7 +287,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		return specf(a.startAfterDueErr(&dated))
 	}
 	// The anchor pointer resolves against the epic set read once for the
-	// batch, and its two invariants (a due to follow with, no repeat rule)
+	// batch, and its two invariants (a date to follow with, no repeat rule)
 	// are judged here so a bad spec fails before the first body hits disk —
 	// both before the epic's missing day, which this write cannot cure
 	// (resolveAnchorRef).
@@ -301,8 +301,8 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 		if err != nil {
 			return specf(err)
 		}
-		if b.dates[i].due == nil {
-			return specf(core.Validationf("", "--follows needs a --due: the pointer says what the due follows, and there is no due"))
+		if b.dates[i].start == nil && b.dates[i].due == nil {
+			return specf(core.Validationf("", "--follows needs a --due or a --start: the pointer says what the task's dates follow, and there are none"))
 		}
 		if s.Repeat != "" {
 			return specf(core.Validationf("", "a repeating task follows its own repeat_anchor, not an epic's day; --follows and --repeat cannot ride together"))

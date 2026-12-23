@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -535,11 +536,25 @@ func successorTag(e *core.Epic) string {
 }
 
 // anchorMoveRow is one follower's line in a move's preview and report: the
-// task as a task (id, lane, title) and its due before → after, in the board's
-// calendar, the shape a `set -q --due-shift` preview row has.
-func anchorMoveRow(a *app.App, m app.DueMove) string {
-	return fmt.Sprintf("  %s  [%s] %s  due %s → %s", m.ID, m.Lane, m.Title,
-		m.From.In(a.Calendar()).Format("2006-01-02 15:04"), m.To.In(a.Calendar()).Format("2006-01-02 15:04"))
+// task as a task (id, lane, title) and each date it moves before → after, the
+// start first, in the board's calendar.
+func anchorMoveRow(a *app.App, m app.TaskMove) string {
+	row := fmt.Sprintf("  %s  [%s] %s", m.ID, m.Lane, m.Title)
+	for _, d := range []struct {
+		word string
+		move *app.DateMove
+	}{{"start", m.StartMove}, {"due", m.DueMove}} {
+		if d.move != nil {
+			row += fmt.Sprintf("  %s %s → %s", d.word, calendarMinute(a, d.move.From), calendarMinute(a, d.move.To))
+		}
+	}
+	return row
+}
+
+// calendarMinute is a date as a row prints it: to the minute, in the board's
+// calendar.
+func calendarMinute(a *app.App, t time.Time) string {
+	return t.In(a.Calendar()).Format("2006-01-02 15:04")
 }
 
 // anchorDelta renders the day change: `2026-11-21 → 2026-11-28 (+7d)`.
@@ -550,7 +565,7 @@ func anchorDelta(p *app.AnchorPlan) string {
 // emitAnchorPreview renders an `epic set --anchor` move without performing it
 // — the selection-preview contract: JSON is {dry_run: true, anchor_move: <plan>}
 // (an OBJECT, told from the applied envelope by dry_run), human mode lists
-// every follower's old → new due, the done ones kept, and names the re-run.
+// every follower's old → new dates, the done ones kept, and names the re-run.
 func emitAnchorPreview(a *app.App, p *app.AnchorPlan, pending []string) {
 	if jsonMode() {
 		o := map[string]any{"dry_run": true, "anchor_move": p}
@@ -560,7 +575,7 @@ func emitAnchorPreview(a *app.App, p *app.AnchorPlan, pending []string) {
 		emitObject(o)
 		return
 	}
-	fmt.Fprintf(out, "would move %d due(s) that follow %s: anchor %s\n", len(p.Moves), p.Epic, anchorDelta(p))
+	fmt.Fprintf(out, "would move %d follower(s) of %s: anchor %s\n", len(p.Moves), p.Epic, anchorDelta(p))
 	for _, m := range p.Moves {
 		fmt.Fprintln(out, anchorMoveRow(a, m))
 	}
@@ -593,7 +608,7 @@ func printAnchorReport(a *app.App, p *app.AnchorPlan) {
 	case p.From == p.To:
 		fmt.Fprintf(out, "anchor %s (unchanged)\n", p.To)
 	default:
-		fmt.Fprintf(out, "anchor %s: moved %d due(s)\n", anchorDelta(p), len(p.Moves))
+		fmt.Fprintf(out, "anchor %s: moved %d follower(s)\n", anchorDelta(p), len(p.Moves))
 		for _, m := range p.Moves {
 			fmt.Fprintln(out, anchorMoveRow(a, m))
 		}
@@ -605,7 +620,7 @@ func printAnchorReport(a *app.App, p *app.AnchorPlan) {
 // narrows silently, and "kept" is a narrowing the reader must be able to see.
 func printAnchorKept(p *app.AnchorPlan) {
 	if n := len(p.Kept); n > 0 {
-		fmt.Fprintf(out, "  %d done follower(s) keep their due (history): %s\n", n, strings.Join(p.Kept, ", "))
+		fmt.Fprintf(out, "  %d done follower(s) keep their dates (history): %s\n", n, strings.Join(p.Kept, ", "))
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 )
 
 // The anchor pair (schema v11): an epic's calendar day and the tasks whose
-// dues follow it. This file holds what is derivable from the two fields alone
+// dates follow it. This file holds what is derivable from the two fields alone
 // — the day's spelling, the arithmetic between days, and the lint rules — so
 // the app layer owns only WHEN a move happens (an `epic set --anchor` write)
 // and the CLI only how it is shown.
@@ -16,11 +16,11 @@ import (
 // Two rules shape everything here:
 //   - The day is a DAY. AnchorLayout is the one spelling, parsed in UTC because
 //     no zone can change which day "2026-11-21" is; the board's calendar enters
-//     only when a due (an instant) is measured against it.
-//   - Nothing is recomputed from an offset. A follower keeps its absolute due;
-//     a move applies the day delta once (app.ShiftDue's calendar-day rule, so
-//     the wall clock survives a DST boundary), and D-N is derived for display
-//     from due − anchor, never stored.
+//     only when a date (an instant) is measured against it.
+//   - Nothing is recomputed from an offset. A follower keeps its absolute start
+//     and due; a move applies the day delta to each once (app's calendar-day
+//     rule, so the wall clock survives a DST boundary), and D-N is derived for
+//     display from the date and the anchor, never stored.
 
 // AnchorLayout is the one spelling an epic's anchor takes: a calendar day.
 // AnchorSpelling is the same layout as prose says it, for messages.
@@ -30,7 +30,7 @@ const (
 )
 
 // ParseAnchor binds an anchor spelling to its day (midnight UTC — a carrier for
-// the date, never an instant a due is compared to). Whitespace-trimmed; any
+// the date, never an instant a due or a start is compared to). Whitespace-trimmed; any
 // other shape is a validation error naming the layout, since the value came
 // from an operator's flag or a hand-edited shard.
 func ParseAnchor(s string) (time.Time, error) {
@@ -73,11 +73,12 @@ func floorDiv(x, y int64) int64 {
 }
 
 // AnchorOffsetDays is a follower's D-N: the calendar days from the anchor's
-// day to the day the due falls on in loc — the board's calendar, because a due
-// is bound there (a bare `--due 2026-11-07` is the END of the 7th in that
-// zone, and reading it elsewhere would put it on the 8th). Negative before
-// the anchor (D-14 is -14), zero on the day. A nil loc means UTC.
-func AnchorOffsetDays(anchor string, due time.Time, loc *time.Location) (int, error) {
+// day to the day x, its due or its start, falls on in loc — the board's
+// calendar, because both are bound there (a bare `--due 2026-11-07` is the END
+// of the 7th in that zone, and reading it elsewhere would put it on the 8th).
+// Negative before the anchor (D-14 is -14), zero on the day. A nil loc means
+// UTC.
+func AnchorOffsetDays(anchor string, x time.Time, loc *time.Location) (int, error) {
 	a, err := ParseAnchor(anchor)
 	if err != nil {
 		return 0, err
@@ -85,7 +86,7 @@ func AnchorOffsetDays(anchor string, due time.Time, loc *time.Location) (int, er
 	if loc == nil {
 		loc = time.UTC
 	}
-	y, m, d := due.In(loc).Date()
+	y, m, d := x.In(loc).Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	return civilDaysBetween(a, day), nil
 }
@@ -112,13 +113,13 @@ func FormatAnchorOffset(days int) string {
 //   - anchor-unset     (warn)  a task follows an epic that has no anchor — the
 //     pointer has nothing to move with (an `epic set --clear-anchor` leaves
 //     this state on purpose, disclosed)
-//   - anchor-undated   (warn)  a follower with no due — nothing to move
+//   - anchor-undated   (warn)  a follower with no start and no due — nothing to move
 //   - anchor-on-repeat (warn)  a follower that repeats — a series follows its
 //     own repeat_anchor, and a move would advance this occurrence and leave
 //     the series behind
 //
-// A task in the done lane is exempt from the task-side rules: its due is
-// history, a move never touches it, and the pointer it keeps is a record of
+// A task in the done lane is exempt from the task-side rules: its dates are
+// history, a move never touches them, and the pointer it keeps is a record of
 // what it followed.
 func AnchorProblems(idx *Index, epics []Epic, doneLane string) []Problem {
 	var out []Problem
@@ -149,9 +150,9 @@ func AnchorProblems(idx *Index, epics []Epic, doneLane string) []Problem {
 			out = append(out, Problem{SevWarn, "anchor-unset", t.ID, fmt.Sprintf(
 				"follows epic %s, which has no anchor — give the epic its day (`furrow epic set %s --anchor <%s>`) or drop the pointer (`furrow set %s --clear-follows`)", t.Follows, t.Follows, AnchorSpelling, t.ID)})
 		}
-		if t.Due == nil {
+		if t.Undated() {
 			out = append(out, Problem{SevWarn, "anchor-undated", t.ID, fmt.Sprintf(
-				"follows an anchor but carries no due, so a move has nothing to shift — promise a date (`furrow set %s --due <date>`) or drop the pointer (`--clear-follows`)", t.ID)})
+				"follows an anchor but carries no start and no due, so a move has nothing to shift — give it a date (`furrow set %s --start <date>` or `--due <date>`) or drop the pointer (`--clear-follows`)", t.ID)})
 		}
 		if t.Repeat != "" {
 			out = append(out, Problem{SevWarn, "anchor-on-repeat", t.ID, fmt.Sprintf(

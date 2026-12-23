@@ -104,8 +104,8 @@ time). The next-date rule is
 
 ### No stored offset, no cascade
 An epic can carry a calendar day (`epic set --anchor`, layout v11) and a task's
-due can **follow** it (`set --follows <epic>`); the reschedule is
-`furrow epic set --help`'s. A due stays one absolute instant; no
+start and due can **follow** it (`set --follows <epic>`); the reschedule is
+`furrow epic set --help`'s. Each date stays one absolute instant; no
 task stores "D-14" and no read recomputes a date from an offset; nothing
 propagates along a dependency edge; an epic's day is never rolled up from its
 members' dates, and an epic has no start or due, which those dates already say.

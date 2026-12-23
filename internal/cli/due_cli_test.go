@@ -621,8 +621,8 @@ func TestCLISetDueShiftPreview(t *testing.T) {
 	stdout, stderr := mustSplit(t, "set", "-q", "id:"+a+","+b, "--due-shift", "+7d")
 	for _, want := range []string{
 		"would set 2 task(s)",
-		"due 2126-11-21 21:30  → 2126-11-28 21:30",
-		"due 2126-11-20 23:59  → 2126-11-27 23:59",
+		"due 2126-11-21 21:30  due → 2126-11-28 21:30",
+		"due 2126-11-20 23:59  due → 2126-11-27 23:59",
 		"re-run with --yes to apply",
 	} {
 		if !strings.Contains(stdout, want) {

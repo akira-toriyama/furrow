@@ -70,9 +70,9 @@ type References struct {
 	Links    []LinkRef   `json:"links"`     // live [[id]] links in any body
 	Members  []MemberRef `json:"members"`   // tasks filed under a target epic
 	EpicDeps []DepEdge   `json:"epic_deps"` // epic dep edges naming a target epic
-	// Followers are the tasks whose due follows a target epic's day (their
-	// `anchor` names it) — a second pointer from task to epic, severed like
-	// membership: the pointer is dropped, the due stays where it is.
+	// Followers are the tasks whose dates follow a target epic's day (their
+	// `follows` names it) — a second pointer from task to epic, severed like
+	// membership: the pointer is dropped, the dates stay where they are.
 	Followers []MemberRef `json:"followers"`
 	// Successors are the epics declaring a target epic as what opens after
 	// them (their `successor` field, v12) — From the declarer, To the target.
@@ -434,7 +434,7 @@ func referencedErr(subject string, refs References) *core.Error {
 		Kind:    core.KindReferenced,
 		Subject: subject,
 		Msg: fmt.Sprintf("still referenced — %s; drop the references first, or pass --force to sever them "+
-			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dues stay)", refs.summary()),
+			"(dep edges dropped, [[links]] de-linked to the bare id, members unfiled, followers unpointed — their dates stay)", refs.summary()),
 		Details: map[string]any{"references": refs},
 	}
 }

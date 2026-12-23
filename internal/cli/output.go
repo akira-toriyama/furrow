@@ -221,7 +221,7 @@ func dueTag(a *app.App, t *core.Task) string {
 	if a.DueDisplayState(t) == core.DueOverdue {
 		word = "overdue"
 	}
-	return word + " " + t.Due.In(a.Calendar()).Format("2006-01-02 15:04")
+	return word + " " + calendarMinute(a, *t.Due)
 }
 
 // startTag is dueTag for the start date: "start 2026-12-30 00:00", in the board's
@@ -232,7 +232,7 @@ func startTag(a *app.App, t *core.Task) string {
 	if t.Start == nil {
 		return ""
 	}
-	return "start " + t.Start.In(a.Calendar()).Format("2006-01-02 15:04")
+	return "start " + calendarMinute(a, *t.Start)
 }
 
 // repeatTag marks a row whose close MINTS the next occurrence. A fixed word,

@@ -108,7 +108,7 @@ func newLsCmd() *cobra.Command {
 			"      an unknown label matches nothing. id is a prefix. claim is the holder's\n" +
 			"      name as written. title and body are case-insensitive substrings.\n" +
 			"  epic: follows:\n" +
-			"      an epic's members, and the tasks whose due follows its day. The epic\n" +
+			"      an epic's members, and the tasks whose dates follow its day. The epic\n" +
 			"      resolves as -e does.\n" +
 			"  value: effort: priority: roi:\n" +
 			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
