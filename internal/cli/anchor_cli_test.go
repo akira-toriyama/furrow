@@ -29,7 +29,7 @@ func anchorBoard(t *testing.T) (epic string, follower, crossFollower, fixed, don
 
 func addEpicWithAnchor(t *testing.T, title, day string) string {
 	t.Helper()
-	args := []string{"--json", "epic", "add", title, "-r", "o/r"}
+	args := []string{"--json", "epic", "add", title}
 	if day != "" {
 		args = append(args, "--anchor", day)
 	}

@@ -21,7 +21,7 @@ import (
 // spellings are gone, with no alias.
 func TestTheRenamedFlagsAreGone(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	for _, args := range [][]string{
 		{"sync", "--body", "t-x"},
 		{"sync", "-b", "t-x"},
@@ -352,7 +352,7 @@ func TestSetNoteRidesTheOtherProse(t *testing.T) {
 // plain switch while the flag was --reason.
 func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	for verb, args := range map[string][]string{"move": {"epic", "move", box, "active"}, "done": {"epic", "done", box}} {
 		for _, blank := range []string{"", "  ", "\n"} {
 			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {

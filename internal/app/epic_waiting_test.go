@@ -46,7 +46,7 @@ func rowOf(t *testing.T, a *App, id string) EpicItem {
 // epic ls/show say until when and on whose account.
 func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "feather sku", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "feather sku", EpicAddOpts{})
 	work := mustAddReady(t, a, "ship it", box)
 	watch := mustAddReady(t, a, "confirm zero incidents", box)
 	later := mustAddReady(t, a, "the later check", box)
@@ -97,16 +97,16 @@ func TestWaitingBoxSilencesStuckAndSurfacesUntil(t *testing.T) {
 func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 	a := newApp()
 
-	dateless := mustEpic(t, a, "dateless", EpicAddOpts{Repos: []string{"o/a"}})
+	dateless := mustEpic(t, a, "dateless", EpicAddOpts{})
 	park(t, a, mustAddReady(t, a, "waits for nothing named", dateless), "")
 
-	iced := mustEpic(t, a, "iced", EpicAddOpts{Repos: []string{"o/b"}})
+	iced := mustEpic(t, a, "iced", EpicAddOpts{})
 	ice := mustAddReady(t, a, "someday", iced)
 	if _, _, _, err := a.Set(ice, SetOpts{Lane: ptr("icebox"), Due: ptr("2026-10-01")}); err != nil {
 		t.Fatal(err)
 	}
 
-	busy := mustEpic(t, a, "busy", EpicAddOpts{Repos: []string{"o/c"}})
+	busy := mustEpic(t, a, "busy", EpicAddOpts{})
 	park(t, a, mustAddReady(t, a, "the watch", busy), "2026-10-01")
 	mustAdd(t, a, "untriaged gate", AddOpts{Epic: busy}) // inbox: open, not actionable
 
@@ -136,7 +136,7 @@ func TestWaitingBoxNeedsAFutureDueOnATrackedLaneAndNoOpenWork(t *testing.T) {
 // for both reasons, and reports its wait like any other epic.
 func TestWaitingStandingBoxStaysQuiet(t *testing.T) {
 	a := newApp()
-	inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: []string{"o/r"}})
+	inbox := mustEpic(t, a, "inbox", EpicAddOpts{})
 	setStanding(t, a, inbox)
 	park(t, a, mustAddReady(t, a, "check back", inbox), "2026-10-01")
 	mustActivate(t, a, inbox)

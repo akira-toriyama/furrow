@@ -20,7 +20,7 @@ import (
 // from either end.
 func TestCLIShowResolvesDepsAndEpicToLaneAndTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "demo epic", "-r", "o/r")
+	box := addEpic(t, "demo epic")
 	upstream := addTask(t, "upstream A", "-r", "o/r", "--lane", "icebox")
 	settled := addTask(t, "settled B", "-r", "o/r")
 	subject := addTask(t, "downstream C", "-r", "o/r", "-e", box)
@@ -84,7 +84,7 @@ func TestCLIShowOmitsDepsAndEpicWhenThereAreNone(t *testing.T) {
 // supposed to have, so saying so on every read would be noise.
 func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "retired epic", "-r", "o/r")
+	box := addEpic(t, "retired epic")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
 	human, _ := run(t, "show", filed)
@@ -277,7 +277,7 @@ func TestCLIShowArchivedAgreesWithLsArchived(t *testing.T) {
 // `show` owns showTaskView; taskView stays the shared two-field shape.
 func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "focus epic", "-r", "o/r")
+	box := addEpic(t, "focus epic")
 	if out, code := run(t, "epic", "move", box, "active"); code != 0 {
 		t.Fatalf("epic move exit %d:\n%s", code, out)
 	}
@@ -312,7 +312,7 @@ func TestCLIBriefNextRowsDidNotInheritShowsDerivedFacts(t *testing.T) {
 // two-shapes-of-one-command split this change exists to remove.
 func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "shipped epic", "-r", "o/r")
+	box := addEpic(t, "shipped epic")
 	retired := addTask(t, "retired member", "-r", "o/r", "-e", box)
 	if out, code := run(t, "set", retired, "--lane", "done"); code != 0 {
 		t.Fatalf("set done exit %d:\n%s", code, out)
@@ -337,7 +337,7 @@ func TestCLIShowArchivedResolvesTheEpicTitle(t *testing.T) {
 // still fail: `epic ls`, and `show` given an epic ref.
 func TestCLIShowDegradesToABareEpicIdWhenTheBoxStoreIsUnreadable(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "readable epic", "-r", "o/r")
+	box := addEpic(t, "readable epic")
 	filed := addTask(t, "member", "-r", "o/r", "-e", box)
 
 	if human, _ := run(t, "show", filed); !strings.Contains(human, "epic:     "+box+"  readable epic\n") {

@@ -15,7 +15,7 @@ func TestEpicReadsPrintTheLane(t *testing.T) {
 			writeBoardConfig(t, b.config)
 			epics := map[string]string{} // lane -> epic
 			for _, lane := range []string{b.active, b.noRole, b.def, b.standing, b.done} {
-				id := addEpic(t, "an epic", "-r", "me/r1")
+				id := addEpic(t, "an epic")
 				addTask(t, "a task", "--lane", "backlog", "-e", id, "-r", "me/r1")
 				mustRun(t, "epic", "move", id, lane)
 				epics[lane] = id

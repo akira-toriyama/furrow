@@ -16,8 +16,8 @@ import (
 func anchorFixture(t *testing.T) (a *App, clk *fixedClock, epic string, follower, cross, fixed, done *core.Task) {
 	t.Helper()
 	a, clk = newAppWith(at(time.Date(2026, 9, 27, 3, 0, 0, 0, time.UTC)), zone(jst))
-	epic = mustEpic(t, a, "会場", EpicAddOpts{Repos: []string{"o/r"}, Anchor: "2026-11-21"})
-	other := mustEpic(t, a, "献立", EpicAddOpts{Repos: []string{"o/r"}})
+	epic = mustEpic(t, a, "会場", EpicAddOpts{Anchor: "2026-11-21"})
+	other := mustEpic(t, a, "献立", EpicAddOpts{})
 	follower = mustAdd(t, a, "申込書を出す", AddOpts{Epic: epic, Due: "2026-11-07T13:20", Follows: epic})
 	cross = mustAdd(t, a, "試食会", AddOpts{Epic: other, Due: "2026-11-14", Follows: epic})
 	fixed = mustAdd(t, a, "入金期限", AddOpts{Epic: epic, Due: "2026-10-12"})
@@ -304,7 +304,7 @@ func TestEpicSetAnchorRefusesAHandEditedUndatedFollower(t *testing.T) {
 // task as subject) and writes nothing — the last refusal in the plan walk.
 func TestEpicSetAnchorRefusesAFollowerShiftedPastYear9999(t *testing.T) {
 	a, _ := newAppWith(at(time.Date(2026, 9, 27, 3, 0, 0, 0, time.UTC)), zone(jst))
-	epic := mustEpic(t, a, "far", EpicAddOpts{Repos: []string{"o/r"}, Anchor: "9999-12-20"})
+	epic := mustEpic(t, a, "far", EpicAddOpts{Anchor: "9999-12-20"})
 	edge := mustAdd(t, a, "edge", AddOpts{Epic: epic, Due: "9999-12-31", Follows: epic})
 	dueBefore := dueOf(t, a, edge.ID)
 	_, _, _, err := a.EpicSet(epic, EpicSetOpts{Anchor: ptr("9999-12-31")})

@@ -117,11 +117,6 @@ func TestAnEpicWithNoRepoEntersTheActiveLane(t *testing.T) {
 			t.Errorf("activate %s: %v", id, err)
 		}
 	}
-	// The repo list `epic add -r` keeps on the epic is not what is counted.
-	stored := mustEpic(t, a, "stored list", EpicAddOpts{Repos: []string{"o/r"}})
-	if _, _, _, err := epicActivate(a, stored, ""); err != nil {
-		t.Errorf("an epic that only LISTS o/r uses no repo: %v", err)
-	}
 }
 
 // next's scope is the active epics USING the read's repo. An active epic

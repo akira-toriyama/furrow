@@ -152,7 +152,7 @@ func TestNextReadsTheAssigneeRepo(t *testing.T) {
 		// A handed task in an epic nobody opened: its assignee's read passes it
 		// through the epic scope; a read of the whole board is nobody's
 		// checkout, so the scope holds.
-		idle := mustEpic(t, b.a, "not started", EpicAddOpts{Repos: []string{"o/home"}})
+		idle := mustEpic(t, b.a, "not started", EpicAddOpts{})
 		waitingForGo := mustAdd(t, b.a, "handed, epic not open", AddOpts{Lane: "ready", Repos: []string{"o/home"}, Epic: idle}).ID
 		if _, _, _, err := b.a.Set(waitingForGo, SetOpts{AssigneeRepo: strp("o/worker")}); err != nil {
 			t.Fatal(err)

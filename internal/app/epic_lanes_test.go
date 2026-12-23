@@ -41,11 +41,11 @@ func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 			a, _ := newAppWith(opts...)
 			l := a.EpicLanes()
 			noRole, otherClosed := l.Order[1], l.Order[5]
-			queued := mustEpic(t, a, "queued", EpicAddOpts{Repos: []string{"o/q"}})
+			queued := mustEpic(t, a, "queued", EpicAddOpts{})
 			placeEpic(t, a, queued, noRole)
-			finished := mustEpic(t, a, "finished", EpicAddOpts{Repos: []string{"o/f"}})
+			finished := mustEpic(t, a, "finished", EpicAddOpts{})
 			mustEpicDone(t, a, finished)
-			dropped := mustEpic(t, a, "dropped", EpicAddOpts{Repos: []string{"o/d"}})
+			dropped := mustEpic(t, a, "dropped", EpicAddOpts{})
 			placeEpic(t, a, dropped, otherClosed)
 			if e := mustLoadEpic(t, a, dropped); e.Closed == nil {
 				t.Error("an epic moved into a closed lane carries no closed stamp")
@@ -70,7 +70,7 @@ func TestEpicOpenAndClosedAreTheLanes(t *testing.T) {
 				}
 			}
 			// A dep on an epic in either closed lane is satisfied.
-			waiting := mustEpic(t, a, "waits on both", EpicAddOpts{Repos: []string{"o/w"}})
+			waiting := mustEpic(t, a, "waits on both", EpicAddOpts{})
 			if _, _, err := a.EpicAddDeps(waiting, []string{finished, dropped}); err != nil {
 				t.Fatal(err)
 			}
@@ -111,14 +111,14 @@ func TestNextReadsTheActiveLane(t *testing.T) {
 			ready := func(title, epic string) string {
 				return mustAdd(t, a, title, AddOpts{Lane: "ready", Epic: epic, Repos: repo}).ID
 			}
-			focus := mustEpic(t, a, "focus", EpicAddOpts{Repos: repo})
+			focus := mustEpic(t, a, "focus", EpicAddOpts{})
 			inFocus := ready("in the focus", focus)
-			waiting := mustEpic(t, a, "waiting", EpicAddOpts{Repos: repo})
+			waiting := mustEpic(t, a, "waiting", EpicAddOpts{})
 			ready("in the default lane", waiting)
-			queued := mustEpic(t, a, "queued", EpicAddOpts{Repos: repo})
+			queued := mustEpic(t, a, "queued", EpicAddOpts{})
 			placeEpic(t, a, queued, l.Order[1])
 			ready("in a lane with no role", queued)
-			inbox := mustEpic(t, a, "inbox", EpicAddOpts{Repos: repo})
+			inbox := mustEpic(t, a, "inbox", EpicAddOpts{})
 			setStanding(t, a, inbox)
 			inInbox := ready("in the standing lane", inbox)
 
@@ -180,7 +180,7 @@ func TestEpicInALaneTheConfigDoesNotName(t *testing.T) {
 			t.Run(name+"/"+lane, func(t *testing.T) {
 				a, _ := newAppWith(opts...)
 				repo := []string{"o/r"}
-				stray := mustEpic(t, a, "stray", EpicAddOpts{Repos: repo})
+				stray := mustEpic(t, a, "stray", EpicAddOpts{})
 				placeEpic(t, a, stray, lane)
 				task := mustAdd(t, a, "in the stray epic", AddOpts{Lane: "ready", Epic: stray, Repos: repo}).ID
 
@@ -200,7 +200,7 @@ func TestEpicInALaneTheConfigDoesNotName(t *testing.T) {
 				}
 
 				// It holds no slot: another epic of the repo activates.
-				focus := mustEpic(t, a, "focus", EpicAddOpts{Repos: repo})
+				focus := mustEpic(t, a, "focus", EpicAddOpts{})
 				mustActivate(t, a, focus)
 				if ps := problemsWithCode(mustLint(t, a), "epic-multi-active"); len(ps) != 0 {
 					t.Errorf("epic-multi-active = %v, want none", ps)
@@ -245,18 +245,18 @@ func TestEpicSignalsByLane(t *testing.T) {
 			}
 
 			// epic-all-done.
-			finished := mustEpic(t, a, "all done, default lane", EpicAddOpts{Repos: []string{"o/1"}})
+			finished := mustEpic(t, a, "all done, default lane", EpicAddOpts{})
 			done(finished)
-			queued := mustEpic(t, a, "all done, a lane with no role", EpicAddOpts{Repos: []string{"o/2"}})
+			queued := mustEpic(t, a, "all done, a lane with no role", EpicAddOpts{})
 			done(queued)
 			placeEpic(t, a, queued, l.Order[1])
-			working := mustEpic(t, a, "all done, active lane", EpicAddOpts{Repos: []string{"o/3"}})
+			working := mustEpic(t, a, "all done, active lane", EpicAddOpts{})
 			done(working)
 			mustActivate(t, a, working)
-			inbox := mustEpic(t, a, "all done, standing lane", EpicAddOpts{Repos: []string{"o/4"}})
+			inbox := mustEpic(t, a, "all done, standing lane", EpicAddOpts{})
 			done(inbox)
 			setStanding(t, a, inbox)
-			closed := mustEpic(t, a, "all done, closed", EpicAddOpts{Repos: []string{"o/5"}})
+			closed := mustEpic(t, a, "all done, closed", EpicAddOpts{})
 			done(closed)
 			placeEpic(t, a, closed, l.Order[5])
 			got := sum(0).EpicAllDone
@@ -276,12 +276,12 @@ func TestEpicSignalsByLane(t *testing.T) {
 			}
 
 			// epic-stuck.
-			stuck := mustEpic(t, a, "stuck, active lane", EpicAddOpts{Repos: []string{"o/6"}})
+			stuck := mustEpic(t, a, "stuck, active lane", EpicAddOpts{})
 			held(stuck)
 			mustActivate(t, a, stuck)
-			parked := mustEpic(t, a, "nothing handed out, default lane", EpicAddOpts{Repos: []string{"o/7"}})
+			parked := mustEpic(t, a, "nothing handed out, default lane", EpicAddOpts{})
 			held(parked)
-			channel := mustEpic(t, a, "nothing handed out, standing lane", EpicAddOpts{Repos: []string{"o/8"}})
+			channel := mustEpic(t, a, "nothing handed out, standing lane", EpicAddOpts{})
 			held(channel)
 			setStanding(t, a, channel)
 			if got := sum(0).EpicStuck; !slices.Equal(got, []string{stuck}) {
@@ -307,20 +307,20 @@ func TestEpicSignalsByLane(t *testing.T) {
 
 			// epic-dep-done: the dep sits in a closed lane that is not the
 			// done lane, which satisfies it all the same.
-			gate := mustEpic(t, a, "the dep", EpicAddOpts{Repos: []string{"o/9"}})
-			waits := func(title, repo string) string {
-				id := mustEpic(t, a, title, EpicAddOpts{Repos: []string{repo}})
+			gate := mustEpic(t, a, "the dep", EpicAddOpts{})
+			waits := func(title string) string {
+				id := mustEpic(t, a, title, EpicAddOpts{})
 				if _, _, err := a.EpicAddDeps(id, []string{gate}); err != nil {
 					t.Fatal(err)
 				}
 				return id
 			}
-			turn := waits("its turn, default lane", "o/10")
-			turnQueued := waits("its turn, a lane with no role", "o/11")
+			turn := waits("its turn, default lane")
+			turnQueued := waits("its turn, a lane with no role")
 			placeEpic(t, a, turnQueued, l.Order[1])
-			turnActive := waits("already being worked", "o/12")
+			turnActive := waits("already being worked")
 			mustActivate(t, a, turnActive)
-			turnStanding := waits("has no turn", "o/13")
+			turnStanding := waits("has no turn")
 			setStanding(t, a, turnStanding)
 			if got := sum(0).EpicDepDone; len(got) != 0 {
 				t.Errorf("epic-dep-done = %v, want none while the dep is open", got)
@@ -353,10 +353,10 @@ func TestEpicSignalsByLane(t *testing.T) {
 // lane lands.
 func TestEpicLaneWritesAreRefusedWhileTheTableIsBroken(t *testing.T) {
 	a := newApp()
-	id := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-	active := mustEpic(t, a, "active", EpicAddOpts{Repos: []string{"o/a"}})
+	id := mustEpic(t, a, "epic", EpicAddOpts{})
+	active := mustEpic(t, a, "active", EpicAddOpts{})
 	mustActivate(t, a, active)
-	closed := mustEpic(t, a, "closed", EpicAddOpts{Repos: []string{"o/c"}})
+	closed := mustEpic(t, a, "closed", EpicAddOpts{})
 	mustEpicDone(t, a, closed)
 	a.Cfg.EpicLanesBroken = []string{"epic.lanes.active", "epic.lanes.done"}
 	before := epicBoardBytes(t, a)

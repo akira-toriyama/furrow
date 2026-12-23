@@ -124,14 +124,14 @@ func TestCLIAddBatchInheritedEpicNoteCountsOnlyBareLines(t *testing.T) {
 	var box struct {
 		ID string `json:"id"`
 	}
-	out, code := run(t, "--json", "epic", "add", "focus epic", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "focus epic")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}
 	if err := json.Unmarshal([]byte(out), &box); err != nil {
 		t.Fatal(err)
 	}
-	out, code = run(t, "--json", "epic", "add", "other epic", "--repo", "o/r")
+	out, code = run(t, "--json", "epic", "add", "other epic")
 	if code != 0 {
 		t.Fatalf("epic add exit %d:\n%s", code, out)
 	}

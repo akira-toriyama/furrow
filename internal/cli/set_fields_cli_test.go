@@ -36,10 +36,10 @@ func setOne(t *testing.T, id string, flags ...string) setEnvelope {
 	return envs[0]
 }
 
-// addBox creates an epic with one repo and returns its id.
+// addBox creates an epic and returns its id.
 func addBox(t *testing.T, title string, flags ...string) string {
 	t.Helper()
-	out := mustRun(t, append([]string{"--json", "epic", "add", title, "--repo", "o/r"}, flags...)...)
+	out := mustRun(t, append([]string{"--json", "epic", "add", title}, flags...)...)
 	var box struct {
 		ID string `json:"id"`
 	}
@@ -112,7 +112,7 @@ func TestAnEmptyValueNeverClears(t *testing.T) {
 		{[]string{"set", id, "--title", ""}, "--title"},
 		{[]string{"set", id, "--add-ref", ""}, "--add-ref"},
 		{[]string{"epic", "set", box, "--goal", ""}, "--clear-goal"},
-		{[]string{"epic", "add", "another", "--repo", "o/r", "--goal", ""}, "--goal"},
+		{[]string{"epic", "add", "another", "--goal", ""}, "--goal"},
 		{[]string{"add", "t", "-r", "o/r", "-e", ""}, "--unfiled"},
 		{[]string{"add", "t", "-r", ""}, "--draft"},
 		{[]string{"add", "t", "-r", "o/r", "--lane", ""}, "--lane"},

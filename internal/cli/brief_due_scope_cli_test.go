@@ -19,8 +19,8 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 		t.Fatalf("no epics: the plain header (exit %d):\n%s", code, out)
 	}
 
-	focus := addEpic(t, "focus", "--repo", "o/r")
-	other := addEpic(t, "elsewhere", "--repo", "o/r")
+	focus := addEpic(t, "focus")
+	other := addEpic(t, "elsewhere")
 	mustRun(t, "epic", "move", focus, "active")
 	outside := addTask(t, "due today, outside the focus", "--lane", "ready", "-e", other, "--due", today)
 	out, code = run(t, "brief")
@@ -44,8 +44,8 @@ func TestCLIBriefDueBandNamesItsScopeOnABoardWithBoxes(t *testing.T) {
 func TestCLIBriefDueRowNamesTheBoxNextLeavesOut(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	focus := addEpic(t, "focus", "--repo", "o/r")
-	other := addEpic(t, "elsewhere", "--repo", "o/r")
+	focus := addEpic(t, "focus")
+	other := addEpic(t, "elsewhere")
 	mustRun(t, "epic", "move", focus, "active")
 	late := dayOffset(t, -2)
 	inFocus := addTask(t, "in the focus", "--lane", "ready", "-r", "o/r", "-e", focus, "--due", late)

@@ -421,7 +421,7 @@ func TestSyncEpicMovedToTwoLanesIsAConflict(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	box := mustEpic(t, boardAt(t, cloneA, t1.Add(-time.Hour)), "shared", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, boardAt(t, cloneA, t1.Add(-time.Hour)), "shared", EpicAddOpts{})
 	mustSync(cloneA)
 	mustSync(cloneB)
 

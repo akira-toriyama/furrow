@@ -18,8 +18,8 @@ import (
 // JSON carries them as deps_resolved beside the raw deps ids.
 func TestEpicShowJSONCarriesResolvedDeps(t *testing.T) {
 	initStore(t)
-	gate := addEpic(t, "gate", "-r", "o/r")
-	box := addEpic(t, "epic", "-r", "o/r")
+	gate := addEpic(t, "gate")
+	box := addEpic(t, "epic")
 	mustRun(t, "epic", "set", box, "--add-dep", gate)
 	for _, args := range [][]string{{"--json", "epic", "show", box}, {"--json", "epic", "show", box, "--no-body"}, {"--json", "show", box}, {"--json", "show", box, "--no-body"}} {
 		out := mustRun(t, args...)
@@ -54,8 +54,8 @@ func TestEpicShowJSONCarriesResolvedDeps(t *testing.T) {
 func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	freezeClock(t)
 	initStore(t)
-	focus := addEpic(t, "focus", "-r", "o/r")
-	other := addEpic(t, "other", "-r", "o/r")
+	focus := addEpic(t, "focus")
+	other := addEpic(t, "other")
 	mustRun(t, "epic", "move", focus, "active")
 	in := addTask(t, "in focus", "-e", focus, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))
 	outside := addTask(t, "outside", "-e", other, "-r", "o/r", "--lane", "ready", "--due", dayOffset(t, -1))

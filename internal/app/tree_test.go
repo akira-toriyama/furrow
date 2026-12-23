@@ -34,7 +34,7 @@ func findGroup(gs []TreeGroup, id string) *TreeGroup {
 // board printed in two orders (t-bt89).
 func TestTreeGroupsAndOrder(t *testing.T) {
 	a := newApp()
-	active := mustEpic(t, a, "active epic", EpicAddOpts{Repos: []string{"o/r"}})
+	active := mustEpic(t, a, "active epic", EpicAddOpts{})
 	other := mustEpic(t, a, "other epic", EpicAddOpts{})
 	later := mustEpic(t, a, "later epic", EpicAddOpts{})
 	closed := mustEpic(t, a, "closed epic", EpicAddOpts{})
@@ -152,15 +152,15 @@ func TestTreeProgressIgnoresTheReadFilter(t *testing.T) {
 func TestTreeStuck(t *testing.T) {
 	a := newApp()
 	gate := mustAdd(t, a, "gate", AddOpts{Lane: "backlog"}) // backlog is not a next lane
-	stuck := mustEpic(t, a, "stuck epic", EpicAddOpts{Repos: []string{"o/s"}})
+	stuck := mustEpic(t, a, "stuck epic", EpicAddOpts{})
 	mustAdd(t, a, "blocked member", AddOpts{Epic: stuck, Lane: "ready", Deps: []string{gate.ID}})
 	mustActivate(t, a, stuck)
-	parked := mustEpic(t, a, "parked epic", EpicAddOpts{Repos: []string{"o/p"}})
+	parked := mustEpic(t, a, "parked epic", EpicAddOpts{})
 	mustAdd(t, a, "blocked member", AddOpts{Epic: parked, Lane: "ready", Deps: []string{gate.ID}})
 
 	// Active too: without that, "not read by next" alone would explain the
 	// missing flag and the actionable member would be untested.
-	live := mustEpic(t, a, "live epic", EpicAddOpts{Repos: []string{"o/l"}})
+	live := mustEpic(t, a, "live epic", EpicAddOpts{})
 	mustAdd(t, a, "ready member", AddOpts{Epic: live, Lane: "ready"})
 	mustActivate(t, a, live)
 
@@ -196,7 +196,7 @@ func TestTreeLeavesOutEpicsWithNoMatch(t *testing.T) {
 	a := newApp()
 	// Active, so its lane sorts first: a cap that still counted it would spend
 	// its one group on a heading.
-	empty := mustEpic(t, a, "empty", EpicAddOpts{Repos: []string{"o/e"}})
+	empty := mustEpic(t, a, "empty", EpicAddOpts{})
 	mustActivate(t, a, empty)
 	parked := mustEpic(t, a, "holds a backlog task", EpicAddOpts{})
 	mustAdd(t, a, "later", AddOpts{Epic: parked, Lane: "backlog"})
@@ -293,7 +293,7 @@ func TestTreeLimitCapsGroups(t *testing.T) {
 // whichever epic happens to be open could not be read at a glance.
 func TestTreeStarIsNotEpicScoped(t *testing.T) {
 	a := newApp()
-	active := mustEpic(t, a, "active epic", EpicAddOpts{Repos: []string{"o/r"}})
+	active := mustEpic(t, a, "active epic", EpicAddOpts{})
 	other := mustEpic(t, a, "other epic", EpicAddOpts{})
 	mustActivate(t, a, active)
 	mustAdd(t, a, "in active", AddOpts{Epic: active, Lane: "ready"})

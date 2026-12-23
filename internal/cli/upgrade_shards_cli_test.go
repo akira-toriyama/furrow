@@ -296,7 +296,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 	initStore(t)
 	root := os.Getenv(app.EnvDir)
 	addTask(t, "made after the upgrade")
-	late := addEpic(t, "pinned on a clone before it pulled the upgrade", "-r", "o/r")
+	late := addEpic(t, "pinned on a clone before it pulled the upgrade")
 	work := addTask(t, "its work", "--lane", "ready", "-e", late, "-r", "o/r")
 	shard := filepath.Join(root, "epics", late+".json")
 	planted := plantV13(t, shard, true, true)
@@ -407,7 +407,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 // unknown flag (exit 2), with a value or without, and writes nothing.
 func TestEpicSetHasNoPinnedFlag(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 	shard := filepath.Join(os.Getenv(app.EnvDir), "epics", epic+".json")
 	before, err := os.ReadFile(shard)
 	if err != nil {

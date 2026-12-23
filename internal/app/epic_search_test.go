@@ -67,7 +67,7 @@ func TestEpicSearchOrderIsEpicLsAll(t *testing.T) {
 	a := newApp()
 	var ids []string
 	for _, title := range []string{"otter one", "otter two", "otter three"} {
-		ids = append(ids, mustEpic(t, a, title, EpicAddOpts{Repos: []string{"me/a"}}))
+		ids = append(ids, mustEpic(t, a, title, EpicAddOpts{}))
 	}
 	if _, _, err := epicDone(a, ids[0], ""); err != nil {
 		t.Fatal(err)

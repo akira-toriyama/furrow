@@ -89,7 +89,7 @@ func TestDoneManyNoteFailedProseLeavesEveryBodyAndLaneAlone(t *testing.T) {
 // so an epic open without one has lost its "previous" for good.
 func TestEpicActivateFailedRecordLeavesTheBoxInactive(t *testing.T) {
 	a, st := newProseFailApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	st.failBody = true
 	if _, _, _, err := epicActivate(a, box, "go"); err == nil {
 		t.Fatal("a failed activation record must fail the activation")

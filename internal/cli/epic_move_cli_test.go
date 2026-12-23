@@ -251,7 +251,7 @@ func errMsg(t *testing.T, args ...string) string {
 // The lane an epic is created in, through the flag.
 func TestEpicAddLaneFlag(t *testing.T) {
 	initStore(t)
-	id := strings.Fields(mustRun(t, "epic", "add", "inbox", "-r", "me/r1", "--lane", "standing"))[0]
+	id := strings.Fields(mustRun(t, "epic", "add", "inbox", "--lane", "standing"))[0]
 	if got := readEpicState(t, id); got.Lane != "standing" {
 		t.Errorf("--lane standing put the epic in %q", got.Lane)
 	}

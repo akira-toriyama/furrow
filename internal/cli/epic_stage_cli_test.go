@@ -79,8 +79,8 @@ func fmtStage(s *int) string {
 // inside it counts too; the row names both, since no stage above shows them.
 func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
-	other := addEpic(t, "another epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
+	other := addEpic(t, "another epic")
 
 	// The outside task has a chain of its own: it still counts as ONE stage
 	// here, so another epic's shape never renumbers this one.
@@ -206,7 +206,7 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	initStore(t)
 
-	flat := addEpic(t, "no deps", "-r", "o/r")
+	flat := addEpic(t, "no deps")
 	a := addTask(t, "a", "-e", flat, "--lane", "ready")
 	b := addTask(t, "b", "-e", flat, "--lane", "backlog")
 	_, stage := stagesOf(t, flat)
@@ -216,7 +216,7 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 		t.Errorf("an epic with no deps should be one stage 0 group:\n%s", strings.Join(block, "\n"))
 	}
 
-	finished := addEpic(t, "all done", "-r", "o/r")
+	finished := addEpic(t, "all done")
 	c := addTask(t, "c", "-e", finished, "--lane", "ready")
 	d := addTask(t, "d", "-e", finished, "--lane", "ready", "--dep", c)
 	mustRun(t, "done", c)
@@ -228,7 +228,7 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 		t.Errorf("a finished epic should be one done group:\n%s", strings.Join(block, "\n"))
 	}
 
-	empty := addEpic(t, "empty", "-r", "o/r")
+	empty := addEpic(t, "empty")
 	if text := mustRun(t, "epic", "show", empty, "--no-body"); !strings.HasSuffix(text, "tasks (0):\n") {
 		t.Errorf("an empty epic should print only the header:\n%s", text)
 	}
@@ -239,7 +239,7 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 // code. The read still succeeds — `lint` is where a cycle fails.
 func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 	a := addTask(t, "a", "-e", epic, "--lane", "backlog")
 	b := addTask(t, "b", "-e", epic, "--lane", "backlog", "--dep", a)
 	// A member that only WAITS on the cycle has no stage either.
@@ -313,7 +313,7 @@ func rowIn(t *testing.T, block []string, id string) string {
 // lane in lane order, and carry no `waits on` tag.
 func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
 	p1 := addTask(t, "parked root", "-e", epic, "--lane", "icebox")
 	p2 := addTask(t, "parked behind the root", "-e", epic, "--lane", "icebox", "--dep", p1)
 	held := addTask(t, "parked in another lane", "-e", epic, "--lane", "waiting")
@@ -368,8 +368,8 @@ func TestEpicShowStagesDoNotCountParkedMembers(t *testing.T) {
 // not hold is called missing, not a task outside the epic.
 func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "an epic", "-r", "o/r")
-	other := addEpic(t, "another epic", "-r", "o/r")
+	epic := addEpic(t, "an epic")
+	other := addEpic(t, "another epic")
 	outside := addTask(t, "outside", "-e", other, "--lane", "ready")
 	m := addTask(t, "waits outside", "-e", epic, "--lane", "backlog", "--dep", outside)
 	lost := addTask(t, "waits on nothing the board holds", "-e", epic, "--lane", "backlog")
@@ -394,7 +394,7 @@ func TestEpicShowStagesBeginAtOneWhenNothingCanStart(t *testing.T) {
 // stage 10 comes after stage 9.
 func TestEpicShowStagesPastNineStayInOrder(t *testing.T) {
 	initStore(t)
-	epic := addEpic(t, "a long chain", "-r", "o/r")
+	epic := addEpic(t, "a long chain")
 	prev := addTask(t, "link 0", "-e", epic, "--lane", "ready")
 	var want []string
 	for i := 1; i <= 11; i++ {

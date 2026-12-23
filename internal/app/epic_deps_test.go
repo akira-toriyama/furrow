@@ -20,9 +20,9 @@ func mustEpicDone(t *testing.T, a *App, id string) {
 // the task-side AddDeps contract carried over to epics.
 func TestEpicAddDeps(t *testing.T) {
 	a := newApp()
-	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
-	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/r"}})
-	walk := mustEpic(t, a, "walk the new neighborhood", EpicAddOpts{Repos: []string{"o/r"}})
+	moving := mustEpic(t, a, "moving", EpicAddOpts{})
+	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{})
+	walk := mustEpic(t, a, "walk the new neighborhood", EpicAddOpts{})
 
 	if _, after, err := a.EpicAddDeps(walk, []string{moving, furniture}); err != nil {
 		t.Fatalf("add deps: %v", err)
@@ -43,7 +43,7 @@ func TestEpicAddDeps(t *testing.T) {
 		t.Error("the closing edge of a cycle must be refused")
 	}
 	// The in-batch half: an edge added earlier in the SAME call counts.
-	third := mustEpic(t, a, "third", EpicAddOpts{Repos: []string{"o/r"}})
+	third := mustEpic(t, a, "third", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(third, []string{walk, moving}); err != nil {
 		t.Fatalf("legit batch: %v", err)
 	}
@@ -64,8 +64,8 @@ func TestEpicAddDeps(t *testing.T) {
 
 func TestEpicRemoveDeps(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	second := mustEpic(t, a, "second", EpicAddOpts{Repos: []string{"o/r"}})
+	first := mustEpic(t, a, "first", EpicAddOpts{})
+	second := mustEpic(t, a, "second", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(second, []string{first}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +89,8 @@ func TestEpicRemoveDeps(t *testing.T) {
 // epic-dep-missing unfixable from the CLI.
 func TestEpicRemoveDepsAcceptsDanglingLiteral(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-	dep := mustEpic(t, a, "doomed dep", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
+	dep := mustEpic(t, a, "doomed dep", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(box, []string{dep}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,9 +114,9 @@ func TestEpicRemoveDepsAcceptsDanglingLiteral(t *testing.T) {
 
 func TestEpicShowResolvesDepsBothDirections(t *testing.T) {
 	a := newApp()
-	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
-	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/r"}})
-	appliances := mustEpic(t, a, "buy appliances", EpicAddOpts{Repos: []string{"o/r"}})
+	moving := mustEpic(t, a, "moving", EpicAddOpts{})
+	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{})
+	appliances := mustEpic(t, a, "buy appliances", EpicAddOpts{})
 	for _, id := range []string{furniture, appliances} {
 		if _, _, err := a.EpicAddDeps(id, []string{moving}); err != nil {
 			t.Fatal(err)
@@ -154,9 +154,9 @@ func TestEpicShowResolvesDepsBothDirections(t *testing.T) {
 // choice of epic.
 func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 	a := newApp()
-	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
-	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/other"}})
-	closedDep := mustEpic(t, a, "done epic", EpicAddOpts{Repos: []string{"o/r2"}})
+	moving := mustEpic(t, a, "moving", EpicAddOpts{})
+	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{})
+	closedDep := mustEpic(t, a, "done epic", EpicAddOpts{})
 	mustEpicDone(t, a, closedDep)
 	if _, _, err := a.EpicAddDeps(furniture, []string{moving, closedDep}); err != nil {
 		t.Fatal(err)
@@ -178,9 +178,9 @@ func TestEpicActivateWarnsOnOpenDeps(t *testing.T) {
 // epic-dep-done; the active epic and an epic with an open dep stay silent.
 func TestRevisitEpicDepDone(t *testing.T) {
 	a := newApp()
-	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
-	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/r"}})
-	walk := mustEpic(t, a, "walk", EpicAddOpts{Repos: []string{"o/r"}})
+	moving := mustEpic(t, a, "moving", EpicAddOpts{})
+	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{})
+	walk := mustEpic(t, a, "walk", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(furniture, []string{moving}); err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +220,8 @@ func TestRevisitEpicDepDone(t *testing.T) {
 // the dep set to titles+states.
 func TestEpicListAndShowSurfaceDeps(t *testing.T) {
 	a := newApp()
-	moving := mustEpic(t, a, "moving", EpicAddOpts{Repos: []string{"o/r"}})
-	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{Repos: []string{"o/r"}})
+	moving := mustEpic(t, a, "moving", EpicAddOpts{})
+	furniture := mustEpic(t, a, "buy furniture", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(furniture, []string{moving}); err != nil {
 		t.Fatal(err)
 	}

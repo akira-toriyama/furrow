@@ -29,7 +29,7 @@ func keysOf(t *testing.T, raw string) map[string]json.RawMessage {
 // date.
 func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "focus", "-r", "me/r1")
+	box := addEpic(t, "focus")
 	mustRun(t, "epic", "move", box, "active")
 	addTask(t, "overdue", "--lane", "ready", "-r", "me/r1", "-e", box, "--due", "2020-01-01")
 
@@ -61,8 +61,8 @@ func TestBriefKeysDoNotReuseARecordsKeys(t *testing.T) {
 // `brief` after it. `successor` stays the declared id.
 func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 	initStore(t)
-	from := addEpic(t, "from", "-r", "me/r1")
-	to := addEpic(t, "to", "-r", "me/r1")
+	from := addEpic(t, "from")
+	to := addEpic(t, "to")
 	mustRun(t, "epic", "set", from, "--successor", to)
 	mustRun(t, "epic", "move", from, "active")
 

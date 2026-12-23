@@ -25,8 +25,8 @@ func TestSyncReportsPublishedEpicSwitches(t *testing.T) {
 	now := time.Date(2026, 10, 28, 8, 51, 7, 0, time.UTC)
 	clk := &fixedClock{t: now}
 	a.Clock = clk
-	id := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
-	quiet := mustEpic(t, a, "never opened", EpicAddOpts{Repos: []string{"o/r"}})
+	id := mustEpic(t, a, "focus epic", EpicAddOpts{})
+	quiet := mustEpic(t, a, "never opened", EpicAddOpts{})
 	if _, _, _, err := epicActivate(a, id, "session start"); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestSyncPublishingAnUpgradeReportsNoSwitches(t *testing.T) {
 func TestLintErrorCountsCountsErrorsByCode(t *testing.T) {
 	a := newApp()
 	a.Cfg.LintEpicRequired = true
-	mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	mustEpic(t, a, "epic", EpicAddOpts{})
 	if _, err := a.Add("open and unfiled", AddOpts{}); err != nil {
 		t.Fatal(err)
 	}

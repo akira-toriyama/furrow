@@ -101,14 +101,14 @@ func TestLintDueRespectsConfiguredIgnoreLanes(t *testing.T) {
 // activated — the case the field exists for — must still be found.
 func TestLintDueIgnoresEpicScope(t *testing.T) {
 	a := newDueApp(time.Date(2026, 8, 4, 3, 0, 0, 0, time.UTC))
-	active, err := a.EpicAdd("the focus", EpicAddOpts{Repos: []string{"akira-toriyama/furrow"}})
+	active, err := a.EpicAdd("the focus", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := epicActivate(a, active.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	other, err := a.EpicAdd("operations", EpicAddOpts{Repos: []string{"akira-toriyama/furrow"}})
+	other, err := a.EpicAdd("operations", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

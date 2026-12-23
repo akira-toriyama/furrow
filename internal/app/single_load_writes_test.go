@@ -53,7 +53,7 @@ func TestWritesLoadTheBoardOnce(t *testing.T) {
 // reads used to put the slot check and the write on different snapshots).
 func TestBoxWritesReadTheBoxesOnce(t *testing.T) {
 	a, spy := spyApp(t)
-	box, err := a.EpicAdd("epic", EpicAddOpts{Repos: []string{"me/x"}})
+	box, err := a.EpicAdd("epic", EpicAddOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

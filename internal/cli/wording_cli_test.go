@@ -63,7 +63,7 @@ func TestCLISchemaModes(t *testing.T) {
 
 func TestCLIEpicShowNoBody(t *testing.T) {
 	initStore(t)
-	out, code := run(t, "--json", "epic", "add", "epic", "--repo", "o/r")
+	out, code := run(t, "--json", "epic", "add", "epic")
 	if code != 0 {
 		t.Fatalf("epic add: %s", out)
 	}

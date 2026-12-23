@@ -86,7 +86,7 @@ func TestLintNamesTheEpicsOfALaneTheConfigDropped(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
-			one, two := addEpic(t, "one", "-r", "me/r1"), addEpic(t, "two", "-r", "me/r2")
+			one, two := addEpic(t, "one"), addEpic(t, "two")
 			mustRun(t, "epic", "move", one, two, b.noRole)
 			if ps, _ := lintProblems(t); len(ps) != 0 {
 				t.Fatalf("lint before = %+v, want none", ps)
@@ -118,8 +118,8 @@ func TestLintNamesAnEpicWhoseCloseTheMergeLost(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
-			epic := addEpic(t, "closed elsewhere", "-r", "me/r1")
-			unstamped := addEpic(t, "in a lane closed later", "-r", "me/r1")
+			epic := addEpic(t, "closed elsewhere")
+			unstamped := addEpic(t, "in a lane closed later")
 			mustRun(t, "epic", "move", unstamped, b.noRole)
 			writeBoardConfig(t, b.with(t, `closed = [`, `closed = ["`+b.noRole+`", `))
 			if got := readEpicState(t, unstamped); got.Lane != b.noRole || got.Closed != nil {
@@ -154,7 +154,7 @@ func TestReadsNameTheMistakeInTheEpicLaneTable(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
-			epic := addEpic(t, "an epic", "-r", "me/r1")
+			epic := addEpic(t, "an epic")
 			addTask(t, "a task", "--lane", "ready", "-e", epic, "-r", "me/r1")
 			stampClosed(t, epic, "2026-12-01T00:00:00Z")
 
@@ -245,7 +245,7 @@ func TestAllDoneOffersTheStandingLaneToAnActiveEpic(t *testing.T) {
 			initStore(t)
 			writeBoardConfig(t, b.config)
 			allDone := func(title, repo string) string {
-				id := addEpic(t, title, "-r", repo)
+				id := addEpic(t, title)
 				mustRun(t, "done", addTask(t, "a member", "-e", id, "-r", repo))
 				return id
 			}

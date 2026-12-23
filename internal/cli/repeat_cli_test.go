@@ -562,7 +562,7 @@ func TestCLILsShowsRepeat(t *testing.T) {
 // where a series disappears.
 func TestCLITreeShowsRepeat(t *testing.T) {
 	initStore(t)
-	epic, code := run(t, "--json", "epic", "add", "ops", "-r", "o/r")
+	epic, code := run(t, "--json", "epic", "add", "ops")
 	if code != 0 {
 		t.Fatalf("epic add exit = %d:\n%s", code, epic)
 	}

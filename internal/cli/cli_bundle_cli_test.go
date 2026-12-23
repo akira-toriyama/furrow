@@ -79,7 +79,7 @@ func TestStderrLinesCarryAPrefix(t *testing.T) {
 func TestBlankListValuesAreRefusedEverywhere(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "x")
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	// "" is dropped by the flag parser (the CLI names the empty flag), " " reaches
 	// the app (which names the blank value); both are exit 2 naming the flag.
 	for _, args := range [][]string{

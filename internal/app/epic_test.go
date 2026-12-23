@@ -65,7 +65,7 @@ func TestEpicActivateConsumesEveryNamedRepo(t *testing.T) {
 // idempotent verb is safe to run from a script that cannot see current state.
 func TestEpicActivateIsIdempotent(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	mustActivate(t, a, box)
 	if _, _, _, err := epicActivate(a, box, ""); err != nil {
 		t.Errorf("re-activating the active epic must be a no-op, got %v", err)
@@ -78,8 +78,8 @@ func TestEpicActivateIsIdempotent(t *testing.T) {
 // refusal on an unrelated command.
 func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 	a := newApp()
-	first := mustEpic(t, a, "first epic", EpicAddOpts{Repos: []string{"o/r"}})
-	next := mustEpic(t, a, "next epic", EpicAddOpts{Repos: []string{"o/r"}})
+	first := mustEpic(t, a, "first epic", EpicAddOpts{})
+	next := mustEpic(t, a, "next epic", EpicAddOpts{})
 	mustActivate(t, a, first)
 
 	_, after, err := epicDone(a, first, "")
@@ -105,7 +105,7 @@ func TestEpicDoneClearsActiveAndFreesTheSlot(t *testing.T) {
 // misread instruction visible in the same session instead of weeks later.
 func TestEpicActivateRecordsTheSwitch(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	if _, _, _, err := epicActivate(a, box, "asked for by the human at standup"); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
 // out — opening is a separate, deliberate act.
 func TestEpicAddNeverActivates(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
 	e, ok, err := a.Store.LoadEpic(box)
 	if err != nil || !ok {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestEpicAddNeverActivates(t *testing.T) {
 // (NoEpic, the CLI's `--unfiled`) all inherit nothing.
 func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "focus epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "focus epic", EpicAddOpts{})
 
 	t0, err := a.Add("before activate", AddOpts{})
 	if err != nil {
@@ -317,7 +317,7 @@ func TestAddInheritsSingleActiveEpic(t *testing.T) {
 	}
 
 	// Two active epics: furrow never guesses between focuses.
-	box2 := mustEpic(t, a, "second focus", EpicAddOpts{Repos: []string{"o/r2"}})
+	box2 := mustEpic(t, a, "second focus", EpicAddOpts{})
 	if _, _, _, err := epicActivate(a, box2, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestEpicAddFallsBackToBoardScopeRepo(t *testing.T) {
 // was one, the only recovery was a forbidden hand-edit or a git revert.
 func TestEpicReopen(t *testing.T) {
 	a := newApp()
-	box := mustEpic(t, a, "oops epic", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "oops epic", EpicAddOpts{})
 	mustActivate(t, a, box)
 	if _, _, err := epicDone(a, box, ""); err != nil {
 		t.Fatal(err)

@@ -104,7 +104,7 @@ func TestRmArchivedIdSaysSo(t *testing.T) {
 // body; the report carries the epic as it was.
 func TestEpicRmForce(t *testing.T) {
 	initStore(t)
-	box := addEpic(t, "epic", "-r", "o/r")
+	box := addEpic(t, "epic")
 	member := addTask(t, "member", "-e", box)
 	dir := os.Getenv(app.EnvDir)
 

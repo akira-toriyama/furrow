@@ -14,9 +14,9 @@ func TestRemovingADepNotHeldIsANoOp(t *testing.T) {
 	gate, _ := a.Add("gate", AddOpts{})
 	other, _ := a.Add("other", AddOpts{})
 	waits, _ := a.Add("waits", AddOpts{Deps: []string{gate.ID}})
-	box := mustEpic(t, a, "epic", EpicAddOpts{Repos: []string{"o/r"}})
-	first := mustEpic(t, a, "first", EpicAddOpts{Repos: []string{"o/r"}})
-	unrelated := mustEpic(t, a, "unrelated", EpicAddOpts{Repos: []string{"o/r"}})
+	box := mustEpic(t, a, "epic", EpicAddOpts{})
+	first := mustEpic(t, a, "first", EpicAddOpts{})
+	unrelated := mustEpic(t, a, "unrelated", EpicAddOpts{})
 	if _, _, err := a.EpicAddDeps(box, []string{first}); err != nil {
 		t.Fatal(err)
 	}
