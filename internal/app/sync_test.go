@@ -540,7 +540,9 @@ func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
 	gittest.RunGit(t, git, cloneA, "rm", "-q", "--cached", "--", name)
 
 	for _, run := range []string{"first", "second"} {
-		p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+		a := openBoard(t, cloneA)
+		a.sleep = func(time.Duration) {}
+		p, err := a.Sync(context.Background(), SyncOpts{})
 		fe := core.AsError(err)
 		if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "git rebase:") || strings.Contains(fe.Msg, "abort") {
 			t.Errorf("%s run: want git-failed in git's own words, got %+v", run, err)

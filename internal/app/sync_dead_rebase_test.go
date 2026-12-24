@@ -200,6 +200,16 @@ func TestSyncLeavesALookalikeOfADeadRebaseAlone(t *testing.T) {
 			writeFiles(t, dir, map[string]string{"pre-rebase": "#!/bin/sh\n"})
 			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
 		}, says: "rebase --quit"},
+		{name: "a post-index-change hook", before: func(t *testing.T, git, clone string) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"post-index-change": "#!/bin/sh\n"})
+			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+		}, says: "a post-index-change hook"},
+		{name: "a reference-transaction hook", before: func(t *testing.T, git, clone string) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"reference-transaction": "#!/bin/sh\n"})
+			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+		}, says: "a reference-transaction hook"},
 		{name: "a pre-rebase hook in the configuration", before: func(t *testing.T, git, clone string) {
 			gittest.RunGit(t, git, clone, "config", "hook.slow.event", "pre-rebase")
 			gittest.RunGit(t, git, clone, "config", "hook.slow.command", "true")
@@ -243,6 +253,74 @@ func TestSyncLeavesALookalikeOfADeadRebaseAlone(t *testing.T) {
 			}
 			if readFile(t, clone, ".git/rebase-merge/autostash") == "" {
 				t.Error("the autostash must still be in rebase-merge")
+			}
+			if out := gittest.RunGit(t, git, clone, "stash", "list"); out != "" {
+				t.Errorf("stash = %q; want it untouched", out)
+			}
+		})
+	}
+}
+
+// Sync's own rebase ends in the same state when another git holds index.lock at
+// its reset. That git may be a `git status`, or a rebase that began a moment
+// ago and has the same rebase-merge, so sync gives it the wait it gives one it
+// meets at the pre-flight. Cleared at once, a rebase that was still running
+// ended without putting its autostash back (measured).
+func TestSyncWhoseOwnRebaseLosesTheLockAtItsReset(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		released bool // the lock is let go during the wait
+	}{
+		{name: "the lock is let go", released: true},
+		{name: "the lock stays"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, clone, _ := deadRebaseClone(t)
+			if err := os.RemoveAll(filepath.Join(clone, ".git", "rebase-merge")); err != nil {
+				t.Fatal(err)
+			}
+			// The rebase runs a clean filter on the dirty notes.md to stash it, the
+			// first git to do so after the fetch: there the filter takes the lock.
+			filter := filepath.Join(t.TempDir(), "clean")
+			gitDir := filepath.ToSlash(filepath.Join(clone, ".git"))
+			script := "#!/bin/sh\n[ -f '" + gitDir + "/FETCH_HEAD' ] && [ ! -f '" + gitDir + "/taken' ] && : > '" + gitDir + "/taken' && : > '" + gitDir + "/index.lock'\nexec cat\n"
+			if err := os.WriteFile(filter, []byte(script), 0o755); err != nil { //nolint:gosec // a filter must be executable
+				t.Fatal(err)
+			}
+			writeFiles(t, clone, map[string]string{".git/info/attributes": "notes.md filter=lock\n"})
+			gittest.RunGit(t, git, clone, "config", "filter.lock.clean", "'"+filepath.ToSlash(filter)+"'")
+
+			a := openBoard(t, clone)
+			a.sleep = func(time.Duration) {
+				if tc.released {
+					_ = os.Remove(filepath.Join(clone, ".git", "index.lock"))
+				}
+			}
+			p, err := a.Sync(context.Background(), SyncOpts{})
+			if _, serr := os.Stat(filepath.Join(clone, ".git", "taken")); serr != nil {
+				t.Fatalf("the filter never took the lock: %v", serr)
+			}
+			_, serr := os.Stat(filepath.Join(clone, ".git", "rebase-merge", "autostash"))
+			if tc.released {
+				if err != nil || !p.Complete || p.ClearedRebase == nil || p.ClearedRebase.Stashed {
+					t.Errorf("Sync = %+v, %v; want a whole sync that cleared its rebase and stashed nothing", p, err)
+				}
+				if serr == nil {
+					t.Error("rebase-merge is still there: every later sync would meet it")
+				}
+			} else {
+				assertRebaseBusy(t, p, err)
+				if err != nil && !strings.Contains(err.Error(), "index.lock") {
+					t.Errorf("the message must name index.lock: %v", err)
+				}
+				if serr != nil || p.ClearedRebase != nil {
+					t.Errorf("autostash: %v, cleared_rebase: %+v; want the state left as it was", serr, p.ClearedRebase)
+				}
+			}
+			if got := readFile(t, clone, "notes.md") + readFile(t, clone, "plan.md"); got != "notes\nwip\nplan\nwip\n" {
+				t.Errorf("dirty files = %q; want them as they were", got)
 			}
 			if out := gittest.RunGit(t, git, clone, "stash", "list"); out != "" {
 				t.Errorf("stash = %q; want it untouched", out)

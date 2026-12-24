@@ -29,7 +29,8 @@ const autostashFile = "autostash"
 // are the same directory, not one that a newer rebase wrote in between.
 //
 // A rebase that is still running looks exactly like this until it writes its
-// state: a caller that did not start it must first rule that out.
+// state, so a caller must first rule that out. That its own rebase has just
+// failed does not: another git's may have begun meanwhile, and be what failed it.
 type RebaseLeftover struct {
 	Autostash string // the stash commit it took; "" when it ended before writing one
 	dir       string

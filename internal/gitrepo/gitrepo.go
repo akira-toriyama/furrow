@@ -446,9 +446,9 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // call's, so the caller settles or aborts a rebase only when this call
 // started it. app.Sync probes RebaseInProgress before calling this, so the
 // sentinel covers only one begun between that probe and git's own check.
-// A rebase that DIED before it wrote its state (rebase_leftover.go) is cleared
-// here, so it is reported as the failure it is and never as one in progress;
-// what it stashed is in the stash if the working tree no longer has it.
+// A rebase that DIED before it wrote its state is returned as the failure it is,
+// with what it left still there: only the caller can wait long enough to tell
+// that from another git's rebase that is just starting (RebaseLeftover).
 //
 // A THIRD shape hides inside SUCCESS, and it is why the caller must probe the
 // stash afterwards (see app.Sync / StashEntries). git re-applies the autostash at
@@ -472,19 +472,8 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
 			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, firstLine(stderr))
 		}
-		// The git that wrote a leftover seen here has ended, so nothing is to be
-		// waited out. Detached from ctx because a cancelled sync kills git, and
-		// that is one way to get here. A leftover that cannot be cleared stays,
-		// and reads as a rebase in progress just below.
-		detached := context.WithoutCancel(ctx)
-		if left, ok := r.RebaseLeftover(detached); ok {
-			if stashed, cerr := r.ClearRebaseLeftover(detached, left); cerr == nil && stashed {
-				// Files are missing from the working tree: a retry would go on
-				// without them, as if nothing had happened.
-				return gitFailed("git rebase: %s", firstLine(stderr))
-			}
-		}
-		if !r.RebaseInProgress(ctx) && isTransientRace(stderr) {
+		_, unbegun := r.RebaseLeftover(ctx)
+		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
 		return gitFailed("git rebase: %s", firstLine(stderr))

@@ -94,19 +94,43 @@ type ClearedRebase struct {
 	Stashed   bool   `json:"stashed"`
 }
 
+// rebaseStartHooks are the hooks git runs while rebase-merge holds the
+// autostash alone and index.lock is free (measured on git 2.54): once the reset
+// has written the index, before the rebase begins, and at the ref updates of a
+// rebase that finds the branch up to date.
+var rebaseStartHooks = []string{"post-index-change", "pre-rebase", "reference-transaction"}
+
+// waitOutRebase gives a rebase that sync is not running the bounded backoff to
+// end, and clears one that proves dead. It returns what the repository is then
+// in the middle of, if anything; an error is the whole sync's answer.
+func (s *syncRun) waitOutRebase() (op string, cleared bool, err error) {
+	probe := func() (string, bool) { return s.r.MidOperation(s.ctx) }
+	before, dead := s.r.RebaseLeftover(s.ctx)
+	op, cleared = waitForRebaseToClear(probe, s.sleep, defaultConcurrentWait)
+	if cleared || op != "rebase" || !dead {
+		return op, cleared, nil
+	}
+	if err := s.clearDeadRebase(before); err != nil {
+		return op, false, err
+	}
+	// The rebase was the first thing the probe found, not all it looks for.
+	op, busy := probe()
+	return op, !busy, nil
+}
+
 // clearDeadRebase clears what a rebase left when it ended before it wrote any
 // state (gitrepo.RebaseLeftover). Until this, one such rebase stopped every
 // sync in the checkout until somebody repaired .git by hand (t-z0q8). before is
-// the leftover as it was when the pre-flight began to wait.
+// the leftover as it was when waitOutRebase began to wait.
 //
 // A rebase that is still running can look the same, and two things tell it
 // apart. Time: with no hook, git is past this point in the instant it takes to
 // reset the tree, and before has outlasted the whole backoff unchanged. And
 // what else can hold it there longer: a reset that is still writing keeps
-// index.lock, and a pre-rebase hook may take as long as it likes, so with either
-// one there the answer stays sync-busy. No other furrow sync can be the one
-// running: the caller holds the board lock. The processes are not asked,
-// because a sandbox hides everybody else's.
+// index.lock, and a hook may take as long as it likes, so with the lock or one
+// of rebaseStartHooks there the answer stays sync-busy. No other furrow sync
+// can be the one running: the caller holds the board lock. The processes are
+// not asked, because a sandbox hides everybody else's.
 //
 // A nil error says only that the caller should look again, not that anything
 // was cleared.
@@ -123,9 +147,11 @@ func (s *syncRun) clearDeadRebase(before gitrepo.RebaseLeftover) error {
 		return leftoverBusy(r.Toplevel(), "its .git/index.lock says that a git is still at work there",
 			"remove that lock and re-run: sync then clears the rebase itself")
 	}
-	if r.HasHook(ctx, "pre-rebase") {
-		return leftoverBusy(r.Toplevel(), "the repository has a pre-rebase hook, which may still be running",
-			fmt.Sprintf("clear it with 'git -C %s rebase --quit', which keeps those changes in the stash, then re-run", r.Toplevel()))
+	for _, hook := range rebaseStartHooks {
+		if r.HasHook(ctx, hook) {
+			return leftoverBusy(r.Toplevel(), fmt.Sprintf("the repository has a %s hook, which may still be running", hook),
+				fmt.Sprintf("clear it with 'git -C %s rebase --quit', which keeps those changes in the stash, then re-run", r.Toplevel()))
+		}
 	}
 	stashed, err := r.ClearRebaseLeftover(ctx, left)
 	if err != nil {

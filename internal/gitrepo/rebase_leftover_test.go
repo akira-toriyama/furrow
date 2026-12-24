@@ -2,78 +2,14 @@ package gitrepo
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
-
-// Another git that takes .git/index.lock between a rebase's autostash and its
-// reset ends that rebase, and git leaves rebase-merge behind holding the
-// autostash alone. A `git status` in the same checkout is enough. It was
-// reported as git-failed with a rebase in progress, whose abort then failed
-// too, and every later sync met it as sync-busy (t-z0q8). It is the lock race
-// it looks like: retried, with nothing left behind.
-func TestRebaseUpstreamThatLosesTheLockAtItsResetLeavesNothing(t *testing.T) {
-	git := gittest.GitOrSkip(t)
-	ctx := context.Background()
-
-	// git fires post-index-change after every index write. run rebases a dirty
-	// clone under such a hook, which counts the writes made before the
-	// autostash file is there, and takes the lock at write number lockAt.
-	run := func(lockAt int) (clone string, writes int, err error) {
-		clone = behindClone(t, git)
-		dir := t.TempDir()
-		count := filepath.ToSlash(filepath.Join(dir, "count"))
-		hook := "#!/bin/sh\n[ -f .git/rebase-merge/autostash ] && exit 0\n" +
-			"n=$(($(cat '" + count + "' 2>/dev/null || echo 0) + 1)); echo $n > '" + count + "'\n" +
-			"[ $n -eq " + strconv.Itoa(lockAt) + " ] && : > .git/index.lock\nexit 0\n"
-		if err := os.WriteFile(filepath.Join(dir, "post-index-change"), []byte(hook), 0o755); err != nil { //nolint:gosec // a hook must be executable
-			t.Fatal(err)
-		}
-		r, oerr := Open(ctx, clone)
-		if oerr != nil {
-			t.Fatal(oerr)
-		}
-		if err := r.Fetch(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(clone, "README"), []byte("dirty\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
-		err = r.RebaseUpstream(ctx)
-		data, rerr := os.ReadFile(filepath.Join(dir, "count"))
-		if rerr != nil {
-			t.Fatalf("the hook never ran: %v", rerr)
-		}
-		writes, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-		return clone, writes, err
-	}
-	_, last, err := run(-1)
-	if err != nil {
-		t.Fatalf("the rebase nobody disturbs must succeed: %v", err)
-	}
-
-	clone, _, err := run(last)
-	if !errors.Is(err, ErrTransientRace) || !strings.Contains(err.Error(), "index.lock") {
-		t.Errorf("RebaseUpstream = %v; want ErrTransientRace naming index.lock", err)
-	}
-	if _, serr := os.Stat(filepath.Join(clone, ".git", "rebase-merge")); serr == nil {
-		t.Error("rebase-merge is still there: every later rebase would be refused")
-	}
-	if b, rerr := os.ReadFile(filepath.Join(clone, "README")); rerr != nil || string(b) != "dirty\n" {
-		t.Errorf("README = %q (%v); want the dirty file as it was", b, rerr)
-	}
-	if out := gittest.RunGit(t, git, clone, "stash", "list"); out != "" {
-		t.Errorf("stash = %q; want no entry for what the working tree still has", out)
-	}
-}
 
 // Should the rebase be alive after all, ClearRebaseLeftover may at worst move
 // its autostash to the stash; and an autostash it cannot store stays where it is.
