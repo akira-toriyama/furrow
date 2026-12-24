@@ -174,7 +174,14 @@ func checkRunsAgain(t *testing.T, base string, files int, write func(*App) error
 
 	for n := 1; n <= files; n++ {
 		dir := copyBoard(t, base)
-		_, _, err := asProcess(t, dir, beforeFile(n, func() error { return errors.New("disk full") }), write)
+		_, _, err := asProcess(t, dir, beforeFile(n, func() error { return errors.New("disk full") }), func(a *App) error {
+			err := write(a)
+			// The CLI asks this of a failed command (noteWriteFindings).
+			if f, ferr := a.WriteFindings(); ferr != nil || f.OverLimit != "" || len(f.LintErrors) > 0 {
+				t.Errorf("file %d fails: the write was put back, and yet it reports on a board it left: %+v (err %v)", n, f, ferr)
+			}
+			return err
+		})
 		if err == nil || !strings.Contains(err.Error(), "disk full") {
 			t.Fatalf("file %d fails: the write returned %v, want its failure", n, err)
 		}
@@ -299,6 +306,9 @@ func TestEpicDoneActivateStoppedPartWayRunsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A member: a write that forgot the epics it had put back would report
+	// this task's epic as missing.
+	mustAdd(t, a, "member", AddOpts{Repos: []string{"o/r"}, Epic: next.ID})
 	for _, note := range []string{"", "shipped"} {
 		checkRunsAgain(t, dir, 4, func(a *App) error {
 			_, err := a.EpicDone(cur.ID, EpicMoveOpts{Note: note, Activate: &next.ID})

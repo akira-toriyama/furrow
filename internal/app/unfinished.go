@@ -122,12 +122,12 @@ func (a *App) whole(write func() error) error {
 	}
 	st := a.Store.(*fsstore.Store)
 	touched := maps.Clone(a.bodiesTouched)
-	postWrite, postEpics := a.postWrite, slices.Clone(a.postEpics)
+	postWrite, postEpics, epicsWritten := a.postWrite, slices.Clone(a.postEpics), a.epicsWritten
 	notes := len(a.notes)
 	err := st.Whole(write)
 	if err != nil {
 		a.bodiesTouched = touched
-		a.postWrite, a.postEpics = postWrite, postEpics
+		a.postWrite, a.postEpics, a.epicsWritten = postWrite, postEpics, epicsWritten
 		a.notes = a.notes[:min(notes, len(a.notes))]
 	}
 	return err
