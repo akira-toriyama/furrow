@@ -141,7 +141,7 @@ func TestSyncStopsBeforeAnEditOfARemovedBodyGoesElsewhere(t *testing.T) {
 				if !p.Conflict || p.Committed || p.Pulled || p.Pushed || len(p.PendingBodies) != 0 {
 					t.Errorf("progress = %+v; want a conflict and nothing else, the body not listed as one --include-body commits", p)
 				}
-				for _, want := range []string{path, "checkout -- " + path, "nothing is stashed"} {
+				for _, want := range []string{path, "checkout HEAD -- " + path, "nothing is stashed"} {
 					if !strings.Contains(fe.Msg, want) {
 						t.Errorf("the message must carry %q: %s", want, fe.Msg)
 					}
@@ -158,8 +158,9 @@ func TestSyncStopsBeforeAnEditOfARemovedBodyGoesElsewhere(t *testing.T) {
 				}
 			}
 
-			// The way out the message names.
-			gittest.RunGit(t, git, cloneA, "checkout", "--", path)
+			// The way out the message names, which drops an edit that is staged too.
+			gittest.RunGit(t, git, cloneA, "add", "--", path)
+			gittest.RunGit(t, git, cloneA, "checkout", "HEAD", "--", path)
 			p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{PullOnly: tc.pullOnly})
 			if err != nil || !p.Pulled {
 				t.Fatalf("Sync after the edit was dropped = %+v, %v; want it pulled", p, err)

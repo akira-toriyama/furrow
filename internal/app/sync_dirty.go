@@ -116,7 +116,7 @@ func (s *syncRun) refuseEditOfRemoved(removed []string) error {
 	}
 	msg := fmt.Sprintf("upstream removed %s, and this checkout holds an uncommitted edit of %s, which a rebase cannot put "+
 		"back; sync stopped before the rebase: no rebase is in progress, nothing is stashed%s. Copy the file elsewhere if "+
-		"the text is still wanted, drop the edit with `git -C %s checkout -- %s`, then re-run furrow sync",
+		"the text is still wanted, drop the edit with `git -C %s checkout HEAD -- %s`, then re-run furrow sync",
 		strings.Join(removed, ", "), itOrEach(len(removed)), left, top, strings.Join(removed, " "))
 	if len(archived) > 0 {
 		msg += fmt.Sprintf("; upstream archived %s, and `furrow unarchive %s` after that sync brings %s back to take the text",
