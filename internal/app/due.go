@@ -279,7 +279,8 @@ func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 //
 // A wall clock the zone SKIPS or repeats is read by recur.Wall, as the bare day
 // and an occurrence are: a skipped one lands the gap's width later, never before
-// the clock that was typed.
+// the clock that was typed — except 23:59:59, which Wall reads as the end of
+// its day for a start too: 22:59:59 where America/Nuuk skips it.
 //
 // The offset spelling is deliberately the same ±N{m,h,d,w} the `-q` date
 // qualifiers take (parseOffset), so `--due +1d` and `-q due:<=+1d` cannot
@@ -319,7 +320,7 @@ func (f dateField) storable(t time.Time, id, what string) error {
 // farErr is storable's refusal of an offset that reaches no year to name
 // (relOffset.tooFar).
 func (f dateField) farErr(what string) error {
-	return core.Validationf("", "%s lands far outside the 1..9999 a %s can hold", what, f.name)
+	return core.Validationf("", "%s lands in a year far outside the 1..9999 a %s can hold", what, f.name)
 }
 
 func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (time.Time, error) {

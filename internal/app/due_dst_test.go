@@ -62,6 +62,7 @@ func TestATypedClockTheZoneSkipsLandsLater(t *testing.T) {
 		{"America/Santiago", "2027-09-05T00:30", "2027-09-05T01:30:00-03:00"},
 		{"America/Santiago", "2027-09-05T00:00", "2027-09-05T01:00:00-03:00"},
 		{"Europe/London", "2027-03-28T01:30", "2027-03-28T02:30:00+01:00"},
+		{"America/Nuuk", "2027-03-27T23:59:59", "2027-03-27T22:59:59-02:00"}, // the end of a day keeps its day
 		// The clocks either side of the gap, and an hour shown twice, are the
 		// zone's own.
 		{"America/New_York", "2027-03-14T01:59", "2027-03-14T01:59:00-05:00"},
@@ -210,8 +211,8 @@ func TestAnOffsetPastADurationIsReadAndRefusedForItsYear(t *testing.T) {
 			"+3000000d":              "lands in year 10240 (UTC), outside the 1..9999 a " + field + " can hold",
 			"-3000000d":              "lands in year -6187 (UTC), outside the 1..9999 a " + field + " can hold",
 			"+80000000h":             "lands in year 11153 (UTC), outside the 1..9999 a " + field + " can hold",
-			"+99999999999999999999d": "lands far outside the 1..9999 a " + field + " can hold",
-			"-99999999999999999w":    "lands far outside the 1..9999 a " + field + " can hold",
+			"+99999999999999999999d": "lands in a year far outside the 1..9999 a " + field + " can hold",
+			"-99999999999999999w":    "lands in a year far outside the 1..9999 a " + field + " can hold",
 		} {
 			fresh := mustAdd(t, a, "t", AddOpts{Due: "2026-12-31"})
 			_, _, _, err := a.Set(fresh.ID, f.opts(in))
