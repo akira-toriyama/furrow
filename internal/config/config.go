@@ -157,24 +157,17 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 // decode again. A document whose damage cannot be isolated that way — a type
 // error without a position, or one inside a multi-line value whose blanked
 // first line breaks the TOML syntax — falls back to the original hard error:
-// salvage must never guess. Malformed TOML stays fatal as before. Every error
-// is worded by atLine.
+// salvage must never guess. Malformed TOML stays fatal, a key or table defined
+// twice included: which of the two values was meant is not furrow's to guess
+// either. Every error is worded by atLine.
 func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, err error) {
 	work := append([]byte(nil), data...)
 	var typeWarn []string
 	// first is the error the ORIGINAL document raised: every bail-out below
 	// reports it, never the error a blanked copy raises — the operator never
 	// wrote that document, and its syntax error named a line they could not
-	// find. A syntax error of the original's own outranks it: a wrong-typed
-	// value above one is met first, but is not what stops the file.
+	// find.
 	var first error
-	fatal := func() error {
-		var doc map[string]any
-		if err := toml.Unmarshal(data, &doc); err != nil {
-			return atLine(path, err)
-		}
-		return atLine(path, first)
-	}
 	// One iteration per bad key; the bound only stops a pathological document.
 	for range 128 {
 		// From zero each time: a decode that fails keeps what it had already
@@ -187,24 +180,33 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		}
 		if first == nil {
 			first = err
+			// Malformed TOML outranks a wrong-typed value, which may stand above
+			// it and be met first. go-toml's error does not say which of the two it
+			// is. An empty struct stores no value, so none can be of the wrong type
+			// for it: what fails here is the document. A map would not do — it
+			// refuses a number past int64, which is only a bad value.
+			if err := toml.Unmarshal(data, &struct{}{}); err != nil {
+				return nil, nil, malformed(data, path, err)
+			}
 		}
 		var de *toml.DecodeError
 		if !errors.As(err, &de) {
-			return nil, nil, fatal() // malformed TOML, not a value of the wrong type
+			return nil, nil, atLine(path, first)
 		}
 		row, _ := de.Position()
 		key := strings.Join(de.Key(), ".")
 		lines := bytes.Split(work, []byte("\n"))
 		if key == "" || row < 1 || row > len(lines) {
-			return nil, nil, fatal() // cannot isolate the damage — fail honestly
+			return nil, nil, atLine(path, first) // cannot isolate the damage — fail honestly
 		}
 		blanked := append([]byte(nil), lines[row-1]...)
 		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
-			// The offending line is a TABLE HEADER — a `[lanes]` defined twice.
-			// Blanking it would not drop the table: its keys would fall into
-			// whatever table stands above and be read as that table's (t-ge22).
-			// A document that says a table twice is malformed, and stays fatal.
-			return nil, nil, fmt.Errorf("%w — a table defined twice cannot be salvaged; merge the two %s sections", atLine(path, err), strings.TrimSpace(string(blanked)))
+			// The offending line is a TABLE HEADER. Blanking it would not drop the
+			// table: its keys would fall into whatever table stands above and be
+			// read as that table's (t-ge22). A second header for one table was
+			// refused above. What gets here is `[[epic]]` written for `[epic]`,
+			// which tableTwice describes wrongly (t-t95p).
+			return nil, nil, tableTwice(path, err, string(blanked))
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line
 		// array is the element's line, not the key's: blanking that one line
@@ -217,7 +219,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		}
 		next := bytes.Join(lines, []byte("\n"))
 		if bytes.Equal(next, work) {
-			return nil, nil, fatal() // no progress (already-blank line) — fail, don't loop
+			return nil, nil, atLine(path, first) // no progress (already-blank line) — fail, don't loop
 		}
 		work = next
 		fallback := "using the default"
@@ -264,6 +266,40 @@ func valueSpan(lines [][]byte, row int, key []string) (from, to int) {
 		return row, row
 	}
 	return row, row
+}
+
+// malformed words the error of a document that is not TOML. A syntax error from
+// go-toml carries no key. An error that carries one is about a key or table
+// defined twice, and the operator has to choose between the two.
+func malformed(data []byte, path string, err error) error {
+	var de *toml.DecodeError
+	if !errors.As(err, &de) || len(de.Key()) == 0 {
+		return atLine(path, err)
+	}
+	row, _ := de.Position()
+	lines := strings.Split(string(data), "\n")
+	at := row - 1
+	if name, _, ok := headerName(lines[at]); ok {
+		if start, _, found := sectionSpan(lines, name); found && start < at {
+			return tableTwice(path, err, lines[at])
+		}
+		return fmt.Errorf("%w; keep one of the two", atLine(path, err))
+	}
+	// The first of the two is looked for in the block the second stands in. One
+	// written elsewhere or inside an inline table goes unnamed.
+	start := at
+	for start >= 0 && !strings.HasPrefix(strings.TrimSpace(lines[start]), "[") {
+		start--
+	}
+	if first, ok := findKeyLine(lines, start, at, strings.Join(de.Key(), ".")); ok {
+		return fmt.Errorf("%w on line %d; keep one of the two", atLine(path, err), first+1)
+	}
+	return fmt.Errorf("%w; keep one of the two", atLine(path, err))
+}
+
+// tableTwice words the error of a second header for one table.
+func tableTwice(path string, err error, header string) error {
+	return fmt.Errorf("%w — a table defined twice cannot be salvaged; merge the two %s sections", atLine(path, err), strings.TrimSpace(header))
 }
 
 // atLine words an error that stops a document the way the warnings are worded,
