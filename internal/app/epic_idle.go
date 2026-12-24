@@ -102,7 +102,8 @@ func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]c
 // there, advice what changes it. `next` and lint's epic-no-active both print it.
 // Every command in it takes the repo up, or closes the epic that has finished
 // with it: an epic is offered for opening only when one that would use the repo
-// exists, and otherwise the tasks no epic holds are named to be filed.
+// exists. Otherwise the tasks no epic holds are named to be filed, and a repo
+// with no work left (lint never asks about one) needs a task before an epic.
 func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason) (subject, advice string) {
 	subject = "no active epic for " + r.Repo
 	if len(r.Active) > 0 {
@@ -132,6 +133,7 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 	advice = strings.Join(says, "; ")
 
 	pick := fmt.Sprintf("with `furrow epic ls -r %s` + `furrow epic move <id> %s`", r.Repo, a.EpicLanes().Active)
+	add := " (`" + addTo("<epic>", []string{r.Repo}) + "`)"
 	switch {
 	case closable && len(r.Openable) > 0:
 		advice += "; then pick the next epic " + pick
@@ -146,8 +148,12 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 		default:
 			advice = "no open epic has work there, so file its open tasks under one" + file
 		}
+	case stuck && len(r.Openable) == 0:
+		advice += ", or add the repo's next task under another epic" + add
 	case stuck:
 		advice += ", or pick another epic " + pick
+	case len(r.Openable) == 0:
+		advice = "no task there is left to work on, so add the next one under an epic" + add
 	default:
 		advice = "pick one " + pick
 	}
@@ -195,11 +201,14 @@ func fileUnder(tasks []string, epic string) string {
 // the synthetic id "board" (the archive-backlog precedent: a finding about no
 // single entity gets a synthetic id). The code is the same either way, so
 // --code / --exclude-code / ignore_codes are unaffected.
-func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic) []core.Problem {
+//
+// members is what the wording counts, and no more: whether a repo is idle is a
+// question about Slot, which no archived task takes. So lint hands in membersIn
+// and a write, which wants the errors alone, boardMembers.
+func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic, members epicMembers) []core.Problem {
 	if len(epics) == 0 || a.EpicLanesMistake() != "" {
 		return nil
 	}
-	members := a.membersIn(idx, epics, a.Clock.Now())
 	idle := core.IdleRepos(idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
 	if len(idle) == 0 {
 		return nil

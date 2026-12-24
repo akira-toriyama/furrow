@@ -16,21 +16,28 @@ type epicMembers struct {
 	repos map[string]core.EpicRepos
 }
 
-// membersIn computes epicMembers over the caller's snapshot.
+// boardMembers is epicMembers of the tasks on the board alone.
+func (a *App) boardMembers(idx *core.Index, now time.Time) epicMembers {
+	return epicMembers{stats: a.epicMemberStats(idx, a.doneSet(idx), now), repos: a.epicRepos(idx)}
+}
+
+// membersIn computes epicMembers over the caller's snapshot, the archived
+// members that count included.
 func (a *App) membersIn(idx *core.Index, epics []core.Epic, now time.Time) epicMembers {
-	tasks := idx.Tasks
-	stats := a.epicMemberStats(idx, a.doneSet(idx), now)
-	if archived := a.archivedMembers(idx, epics); len(archived) > 0 {
-		tasks = slices.Concat(tasks, archived)
-		for i := range archived {
-			s := stats[archived[i].Epic]
-			s.Total++
-			s.Done++
-			s.Archived++
-			stats[archived[i].Epic] = s
-		}
+	in := a.boardMembers(idx, now)
+	archived := a.archivedMembers(idx, epics)
+	if len(archived) == 0 {
+		return in
 	}
-	return epicMembers{stats: stats, repos: core.DeriveEpicRepos(tasks, a.noSlotLanes())}
+	for i := range archived {
+		s := in.stats[archived[i].Epic]
+		s.Total++
+		s.Done++
+		s.Archived++
+		in.stats[archived[i].Epic] = s
+	}
+	in.repos = core.DeriveEpicRepos(slices.Concat(idx.Tasks, archived), a.noSlotLanes())
+	return in
 }
 
 // archivedMembers is the archived tasks that count as members beside the

@@ -235,7 +235,7 @@ func TestNextSaysOfAnActiveEpicWhatRevisitSays(t *testing.T) {
 			if got := strings.Contains(stderr, "furrow epic done"); got != allDone {
 				t.Errorf("next names the close: %v, want %v:\n%s", got, allDone, stderr)
 			}
-			if got := strings.Contains(stderr, "pick another epic"); got == allDone {
+			if got := strings.Contains(stderr, "under another epic"); got == allDone {
 				t.Errorf("next asks for another epic: %v, want %v:\n%s", got, !allDone, stderr)
 			}
 		})
@@ -281,7 +281,8 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 	})
 
 	// With work left in another repo the epic is not finished, and this repo's
-	// slot is free: next asks for a second epic, which the active lane takes.
+	// slot is free: next asks for work under a second epic, which the active lane
+	// takes.
 	t.Run("not while it is at work in another repo", func(t *testing.T) {
 		initExclusiveStore(t)
 		e := finished(t, "finished in me/r1")
@@ -289,10 +290,14 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, "pick another epic with `furrow epic ls -r me/r1`") || strings.Contains(stderr, "furrow epic done") {
+			!strings.Contains(stderr, "or add the repo's next task under another epic (`furrow add \"<title>\" -e <epic> -r me/r1`)") || strings.Contains(stderr, "furrow epic done") {
 			t.Errorf("next must ask for an epic for me/r1, and not for the close of %s:\n%s", e, stderr)
 		}
-		mustRun(t, "epic", "move", addEpicIn(t, "second", "me/r1"), "active")
+		second := addEpicIn(t, "second", "me/r1")
+		if _, stderr := mustSplit(t, "next", "-r", "me/r1"); !strings.Contains(stderr, "or pick another epic with `furrow epic ls -r me/r1`") {
+			t.Errorf("next must offer %s, which has work in me/r1:\n%s", second, stderr)
+		}
+		mustRun(t, "epic", "move", second, "active")
 	})
 
 	t.Run("the declared successor", func(t *testing.T) {

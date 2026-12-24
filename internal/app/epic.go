@@ -1050,24 +1050,7 @@ func (s EpicScope) admits(epic string) bool {
 	return epic == "" || s.Active[epic]
 }
 
-// NextScope computes the active-epic scope Next will apply to o. A repo-scoped
-// read sees the active epics using the repo, as many as the board lets in
-// ([epic].max_active_per_repo) or more where a task write or a merge went past
-// that (lint's epic-multi-active); a board-wide read (`--all-repos`) sees every repo's active
-// epic — their union, not an error, since a cross-repo listing has no single
-// focus to pick.
-func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
-	if o.Epic != "" || o.AllEpics {
-		return EpicScope{}, nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return EpicScope{}, err
-	}
-	return a.nextScopeOn(idx, o)
-}
-
-// nextScopeOn is NextScope over an index the caller already holds.
+// nextScopeOn is nextScopeIn over an index the caller already holds.
 func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
 	if o.Epic != "" || o.AllEpics {
 		return EpicScope{}, nil
@@ -1079,12 +1062,16 @@ func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
 	return a.nextScopeIn(epics, a.epicRepos(idx), o), nil
 }
 
-// nextScopeIn is NextScope over the epics, and their derived repos, the caller
-// already holds.
+// nextScopeIn computes the active-epic scope Next applies to o, over the epics,
+// and their derived repos, the caller already holds. A board-wide read
+// (`--all-repos`) sees every repo's active epic — their union, not an error,
+// since a cross-repo listing has no single focus to pick.
 //
 // A repo-scoped read takes the active epics USING the repo — the slot
-// (core.EpicRepos.Slot), the same set the active lane's limit counts. An
-// active epic whose work in the repo is over is not the repo's focus any more.
+// (core.EpicRepos.Slot), the same set the active lane's limit counts: as many
+// as the board lets in ([epic].max_active_per_repo), or more where a task write
+// or a merge went past that (lint's epic-multi-active). An active epic whose
+// work in the repo is over is not the repo's focus any more.
 func (a *App) nextScopeIn(epics []core.Epic, repos map[string]core.EpicRepos, o QueryOpts) EpicScope {
 	if o.Epic != "" || o.AllEpics || len(epics) == 0 {
 		return EpicScope{}

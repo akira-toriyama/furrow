@@ -126,6 +126,46 @@ func TestNoActiveEpicNamesTheTasksNoEpicHolds(t *testing.T) {
 	}
 }
 
+// Nothing is left to do in the repo, and lint is quiet. `epic ls -r` has no epic
+// that would use the repo from the active lane, so next and brief name the task
+// that is missing, and after it the epic to open.
+func TestARepoWithNoWorkLeftIsAskedForATask(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		shape func(e string)
+	}{
+		{"its epic closed", func(e string) { mustRun(t, "epic", "done", e) }},
+		{"its epic finished and never opened", func(string) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			initStore(t)
+			e := addEpic(t, "Alpha")
+			mustRun(t, "done", addTask(t, "x", "-e", e, "-r", "o/r"))
+			c.shape(e)
+			planned := addEpic(t, "Planned")
+
+			const advice = "no task there is left to work on, so add the next one under an epic (`furrow add \"<title>\" -e <epic> -r o/r`)"
+			notes := nextNotes(t, "-r", "o/r")
+			if !strings.Contains(notes, advice) || strings.Contains(notes, "epic ls") {
+				t.Fatalf("next must ask for a task, and for no epic to pick:\n%s", notes)
+			}
+			if brief := mustRun(t, "brief", "-r", "o/r"); !strings.Contains(brief, "epic: (none active — "+advice+")") {
+				t.Errorf("brief must ask for the same:\n%s", brief)
+			}
+			if msg := noActive(t); msg != "" {
+				t.Errorf("no work waits for an epic, and lint says %q", msg)
+			}
+			add := onlyPrinted(t, notes, "add")
+			add[3] = planned
+			mustRun(t, add...)
+			notes = nextNotes(t, "-r", "o/r")
+			if ls := mustRun(t, onlyPrinted(t, notes, "epic", "ls")...); !strings.Contains(ls, planned) {
+				t.Errorf("then the listing next names must hold %s:\n%s", planned, ls)
+			}
+		})
+	}
+}
+
 // With an epic that has work in the repo, opening it is still the answer, beside
 // a finished one too.
 func TestNoActiveEpicPicksAnEpicThatHasWorkThere(t *testing.T) {

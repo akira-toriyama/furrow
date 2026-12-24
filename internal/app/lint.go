@@ -105,6 +105,7 @@ func (a *App) Lint() ([]core.Problem, error) {
 // lintIn is Lint over a snapshot the caller already holds.
 func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error) {
 	ps := a.lintIndex(idx, epics)
+	ps = append(ps, a.idleRepoProblems(idx, epics, a.membersIn(idx, epics, a.Clock.Now()))...)
 	arcPs, archived, err := a.lintArchive(idx)
 	if err != nil {
 		return nil, err
@@ -165,8 +166,10 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 // (those describe the config, not the board). It is split out so WriteFindings
 // can run exactly these rules over the board before and after a write: a new
 // rule over the tasks belongs here, or a write that trips it stays silent; a
-// rule that reads a body or a file belongs in Lint. idx is read RAW (pre-clamp)
-// and canonicalized in place.
+// rule that reads a body or a file belongs in Lint. epic-no-active is the one
+// rule both callers add themselves: its wording counts archived tasks, which is
+// a second store to read (idleRepoProblems). idx is read RAW (pre-clamp) and
+// canonicalized in place.
 func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// The estimate range check runs on the RAW (pre-clamp) index: Canonicalize
 	// would otherwise round a hand-edited out-of-range value/effort away before
@@ -191,7 +194,6 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 		epicPs = core.FilterProblems(epicPs, core.ProblemFilter{ExcludeCodes: []string{"epic-unknown-lane", "epic-open-closed"}})
 	}
 	ps = append(ps, epicPs...)
-	ps = append(ps, a.idleRepoProblems(idx, epics)...)
 	// The anchor pair's integrity (anchor-*): every state here is one the
 	// write paths refuse, so a finding is a hand-edit or a merge — and the two
 	// a move would refuse on (undated, repeating) are named here first.

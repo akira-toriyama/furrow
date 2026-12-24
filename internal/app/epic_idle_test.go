@@ -98,3 +98,32 @@ func TestEpicNoActiveCountsNoShelvedTask(t *testing.T) {
 		t.Errorf("work no epic holds beside a stuck epic: got %+v", got)
 	}
 }
+
+// A board can raise epic-no-active to an error, and the write that causes one is
+// told of it. Lint runs over both sides of every write, so the finding there is
+// worded from the board alone: an epic whose tasks are all archived would have
+// each write read the archive twice.
+func TestAWriteIsToldOfARaisedEpicNoActive(t *testing.T) {
+	a := newFSApp(t)
+	a.Cfg.LintSeverity = map[string]string{"epic-no-active": "error"}
+	focus := mustEpic(t, a, "finished", EpicAddOpts{})
+	did := mustMember(t, a, focus, "done", "o/r")
+	mustActivate(t, a, focus)
+	if _, err := a.ArchiveIDs([]string{did.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	b := NewWithStore(a.Store, a.Cfg, a.Clock)
+	b.Dir = a.Dir
+	loose := mustAdd(t, b, "loose", AddOpts{Lane: "ready", Repos: []string{"o/r"}, NoEpic: true})
+	ps, err := lintErrorsOf(b)
+	if err != nil || len(ps) != 1 || ps[0].Code != "epic-no-active" || ps[0].ID != "o/r" || !strings.Contains(ps[0].Msg, "`furrow set "+loose.ID+" -e ") {
+		t.Fatalf("new errors = %+v (%v), want epic-no-active for o/r, naming %s", ps, err, loose.ID)
+	}
+	if strings.Contains(ps[0].Msg, "archived") {
+		t.Errorf("the write read the archive: %s", ps[0].Msg)
+	}
+	if ps := problemsWithCode(mustLint(t, b), "epic-no-active"); len(ps) != 1 || !strings.Contains(ps[0].Msg, focus+" is active: all 1 members done and archived") {
+		t.Errorf("lint must name the finished epic: %+v", ps)
+	}
+}

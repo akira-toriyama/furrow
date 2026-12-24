@@ -241,7 +241,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	if len(active) == 0 {
 		if repoScope != "" {
 			idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
-			if len(idle.Openable) == 0 && len(idle.Unfiled) > 0 {
+			if len(idle.Openable) == 0 {
 				_, unheld = a.idleAdvice(idle, nil)
 			}
 		}

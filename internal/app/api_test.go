@@ -72,6 +72,12 @@ func (a *App) Backlinks(id string) ([]core.Task, error) {
 	return links, nil
 }
 
+// NextScope is the scope NextFocus explains, on its own.
+func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
+	f, err := a.NextFocus(o)
+	return f.Scope, err
+}
+
 // The suggestions a move prints, each asked of a read of its own: a test asks
 // one at a time, between writes.
 func (a *App) SuccessorSuggest(id string) *ResolvedSuccessor {

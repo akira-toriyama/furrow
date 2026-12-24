@@ -416,7 +416,7 @@ type QueryOpts struct {
 	// and read the whole board. Stepping outside the epic is allowed — it just has
 	// to leave a trace in the shell history, which is what makes the scope a
 	// mechanism rather than a convention. Only Next reads it (the scope itself is
-	// computed inside Next — see NextScope).
+	// computed inside Next — see nextScopeIn).
 	AllEpics bool
 	// Blocked keeps only tasks with an unsatisfied dep (a non-empty
 	// blocked_by), ANDing with the lane/label/repo scope: brief's blocked
@@ -743,7 +743,7 @@ func validateSortField(field string) error {
 //
 // On a board that has declared at least one epic, the result is ALSO scoped to
 // the active epic(s) for the read's repo scope, plus the unfiled pile (see
-// NextScope) — the mechanism that keeps a session on the declared focus. The
+// nextScopeIn) — the mechanism that keeps a session on the declared focus. The
 // active epics' tasks come first (they ARE the focus), then the tasks ASSIGNED
 // to the read's repo (QueryOpts.AssignedHere — they pass the scope, since the
 // hand-off names this checkout whatever epic they are filed under, and they

@@ -379,7 +379,7 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
 - **Actionable has one definition** (`App.readiness`: in a `[next].lanes` lane,
   every dep done, no start ahead — NOT epic-aware), shared by `-q
   is:actionable`, `ls`'s ★ and `next`, which narrows it further
-  with the active-epic scope (`App.NextScope`) and by who works a task
+  with the active-epic scope (`App.nextScopeIn`) and by who works a task
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
 - **An epic's state is its lane**, read by role (`core.EpicLanes`), never by name.
