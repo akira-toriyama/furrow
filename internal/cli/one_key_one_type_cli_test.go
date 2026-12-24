@@ -71,6 +71,11 @@ func TestSuccessorResolvedIsTheSameObjectInShowDoneAndBrief(t *testing.T) {
 		t.Errorf("epic show: successor = %s, want the declared id", got)
 	}
 	ahead := string(show["successor_resolved"])
+	for k, v := range map[string]string{"reason": "null", "held": "null"} {
+		if got := string(keysOf(t, ahead)[k]); got != v {
+			t.Errorf("epic show: successor_resolved.%s = %q, want %s: the key is there whether it has a value or not", k, got, v)
+		}
+	}
 	var s struct {
 		ID, Title, State, Declared string
 		DeclaredBy                 string   `json:"declared_by"`

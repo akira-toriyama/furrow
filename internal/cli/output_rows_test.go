@@ -123,18 +123,18 @@ func (s *seenRows) collect(t *testing.T, command, place string, v any) int {
 	return n
 }
 
-// Every row one command prints has the same keys, whatever the record holds:
-// a board with a task and an epic that hold everything they can beside ones
-// that hold nothing, read and written by every command that prints a row.
-func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
+// rowsBoard is a board with a task and an epic that hold everything they can
+// beside ones that hold nothing.
+type rowsBoard struct {
+	bare, full                       string // tasks
+	bareEpic, fullEpic, dep, itsTurn string // epics; dep is what fullEpic waits on
+}
+
+func newRowsBoard(t *testing.T) rowsBoard {
+	t.Helper()
 	freezeClock(t)
 	initStore(t)
 	t.Setenv(app.EnvAs, "rows")
-	file := filepath.Join(t.TempDir(), "shot.png")
-	if err := os.WriteFile(file, []byte("png"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	bareEpic := addEpic(t, "row: a bare epic")
 	dep := addEpic(t, "row: an epic to wait on")
 	fullEpic := addEpic(t, "row: a full epic", "--goal", "g", "--anchor", dayOffset(t, 30), "-l", "x", "--meta", "k=v")
@@ -150,6 +150,18 @@ func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
 	mustRun(t, "claim", full)
 	mustRun(t, "add", "row: a follower", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--due", dayOffset(t, 20), "--follows", fullEpic)
 	mustRun(t, "add", "row: a blocked task", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--dep", blocker)
+	return rowsBoard{bare: bare, full: full, bareEpic: bareEpic, fullEpic: fullEpic, dep: dep, itsTurn: itsTurn}
+}
+
+// Every row one command prints has the same keys, whatever the record holds:
+// each command that prints a row reads or writes a rowsBoard.
+func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
+	b := newRowsBoard(t)
+	bare, full, bareEpic, fullEpic, dep, itsTurn := b.bare, b.full, b.bareEpic, b.fullEpic, b.dep, b.itsTurn
+	file := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(file, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	seen := map[string]*seenRows{}
 	all := &seenRows{null: map[string]bool{}, value: map[string]bool{}}

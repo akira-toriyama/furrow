@@ -21,10 +21,10 @@ func vocabLines(t *testing.T, args ...string) []string {
 }
 
 // With no argument, vocab lists every registered vocabulary name — the app
-// registry's names plus the cli-owned `commands`.
+// registry's names plus the cli-owned `commands` and `schemas`.
 func TestVocabListsNames(t *testing.T) {
 	got := vocabLines(t)
-	want := map[string]bool{"commands": true}
+	want := map[string]bool{"commands": true, "schemas": true}
 	for name := range app.Vocabularies() {
 		want[name] = true
 	}

@@ -49,7 +49,7 @@ type briefView struct {
 	// — the declared successor that can simply be activated now, the object
 	// `epic show` and `epic done` carry under the same key; omitted when an epic
 	// is active or no declaration resolves (app.BriefData.Successor).
-	ResolvedSuccessor *app.ResolvedSuccessor `json:"successor_resolved,omitempty"`
+	ResolvedSuccessor *successorRow `json:"successor_resolved,omitempty"`
 	// due_now is what has come due — {overdue, today}, each an ls row (task +
 	// actionable/blocked_by). It leads the object because it leads the printed
 	// dashboard, and struct order IS key order; omitted entirely when nothing
@@ -226,7 +226,7 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 		Repo:              scope,
 		Active:            make([]epicView, 0, len(b.Active)),
 		EpicsDeclared:     b.EpicsDeclared,
-		ResolvedSuccessor: b.Successor,
+		ResolvedSuccessor: rowOrNull(b.Successor, newSuccessorRow),
 		Next:              make([]taskView, 0, len(b.Next)),
 		NextTotal:         b.NextTotal,
 		BlockedTotal:      b.BlockedTotal,

@@ -1,7 +1,8 @@
 // Package schema is the single source of the JSON Schema for furrow's on-disk
 // store. `furrow schema [task|meta|epic]` prints TaskV2 / MetaV2 / EpicV2;
 // docs/schema/*.json are committed copies of the same bytes, and CI diffs them
-// so they can never drift.
+// so they can never drift. Of (of.go) derives a schema from a Go type, for what
+// the reads print; internal/cli, which has those types, writes the documents.
 //
 // The store is per-task shards (tasks/<id>.json, described by TaskV2), per-epic
 // shards (epics/<id>.json, described by EpicV2), plus one

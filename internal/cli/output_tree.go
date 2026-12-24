@@ -26,14 +26,15 @@ type groupView struct {
 // again here, as taskRow does it, so that they can be null.
 type unfiledGroupView struct {
 	groupView
-	ID       *string       `json:"id"`
-	Title    *string       `json:"title"`
-	Goal     *string       `json:"goal"`
-	Created  *time.Time    `json:"created"`
-	Updated  *time.Time    `json:"updated"`
-	Lane     *string       `json:"lane"`
-	Progress *app.Progress `json:"progress"`
-	Stuck    *bool         `json:"stuck"`
+	ID       *string            `json:"id"`
+	Title    *string            `json:"title"`
+	Goal     *string            `json:"goal"`
+	Meta     *map[string]string `json:"meta"`
+	Created  *time.Time         `json:"created"`
+	Updated  *time.Time         `json:"updated"`
+	Lane     *string            `json:"lane"`
+	Progress *app.Progress      `json:"progress"`
+	Stuck    *bool              `json:"stuck"`
 }
 
 func newUnfiledGroupView(tasks []listItemView) unfiledGroupView {

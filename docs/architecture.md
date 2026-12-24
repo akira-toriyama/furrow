@@ -77,7 +77,7 @@ same `--json`/`--ndjson` contract an agent does.
 | `internal/store/memstore` | In-memory `core.Store` twin for tests (a normal package, not a test helper). |
 | `internal/gitrepo` | git subprocess adapter behind `sync`, `doctor`'s freshness probe and autocommit (command assembly + error classification). Driven only through `internal/app`. |
 | `internal/core` | Pure domain: the entity structs, the `Marshal*`/`Unmarshal*` single path (incl. the unknown-key passthrough), the `Store`/`Clock` ports, `Validate`, the two-sided version gate, and in-memory index ops. |
-| `internal/schema` | The three JSON Schemas as Go constants; emitted by `furrow schema [task\|meta\|epic]`. |
+| `internal/schema` | The stored files' JSON Schemas; `Of` derives the reads' from Go types. |
 | `internal/recur` | Recurrence, a leaf beside `query`: the short `--repeat` spelling to one RFC 5545 RRULE line, a stored rule to its next occurrence. The only importer of the RRULE library and the only package that knows the grammar; `internal/app` owns WHEN a rule advances (a close). The library traps it contains are the doc comments on `Next`, `Skips`, `refuseDtstart`, `OffLattice` and `naked`. |
 | `internal/query` | Pure parser (stdlib only) for the `-q` typed-query DSL, producing an AST. It knows the GRAMMAR, not furrow's fields; `internal/app`'s `compileQuery` binds it to the one task predicate every filtering read uses. |
 | `internal/gittest` | Test-only: isolates real-git tests from ambient git config at the process-env level, from `TestMain`. Imported only by `_test.go` files. |
@@ -175,9 +175,9 @@ against an old binary's re-emitted extras.
 
 - **Golden round-trip tests.** `internal/core`'s shard goldens freeze each shard
   marshaller's bytes, and write → read → write must stay byte-identical.
-- **Schema drift test.** `furrow schema [task|meta|epic]` prints
-  `internal/schema`'s three schemas; [`docs/schema/`](schema/) holds committed
-  copies of the same bytes, and CI diffs all three.
+- **Schema drift test.** [`docs/schema/`](schema/) holds a copy of every schema
+  `furrow schema` prints, the reads' (`read/`) on `furrow init`'s lanes; CI diffs
+  all.
 - **Struct-fingerprint golden.** `TestShardFieldsGolden`
   (`internal/core/schema_fields_test.go`) fails on any change to a persisted
   type's json keys or their order, naming the version to bump; its doc comment

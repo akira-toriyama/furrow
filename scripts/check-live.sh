@@ -1,7 +1,7 @@
 #!/bin/sh
-# check-live.sh — every guard that interrogates a BUILT furrow binary: the four
-# schema drift diffs, the two config-template drift diffs, README parity, the
-# generated command table, the docs command-list and vocabulary guards, the
+# check-live.sh — every guard that interrogates a BUILT furrow binary: the
+# schema drift diffs (task, meta, epic, and one per read), the two
+# config-template drift diffs, README parity, the generated command table, the docs command-list and vocabulary guards, the
 # sync-task-lane Apply and publish steps, scripts/pre-epic-done.sh, and the CLI smoke. ONE list, called
 # by BOTH scripts/check.sh and CI (build.yml), so the two can never disagree about what
 # "the guard set" is — they used to be hand-copied twins, and the copies had
@@ -39,6 +39,29 @@ echo "  meta schema matches docs/schema/furrow.meta.v2.json"
 "$BIN" schema epic > "$schemas/epic.json"
 diff -u docs/schema/furrow.epic.v2.json "$schemas/epic.json"
 echo "  epic schema matches docs/schema/furrow.epic.v2.json"
+
+# The reads' schemas hold the lanes of the board they are printed on, so they are
+# printed on a new one: this repo has no board, and what is found from here is
+# another board on every machine. The directory is compared whole, so a file that
+# no read has any more is drift too.
+( cd "$schemas"
+  export XDG_CONFIG_HOME="$schemas/xdg"
+  "$BIN" init board >/dev/null
+  mkdir read
+  "$BIN" vocab schemas > names
+  while read -r name; do
+    case "$name" in task | meta | epic) continue ;; esac
+    file="$(printf '%s\n' "$name" | sed 's/ --/-/g; s/ /-/g').json"
+    # $name is a command line: `epic ls`, `ls --tree`.
+    # shellcheck disable=SC2086
+    FURROW_DIR="$schemas/board/.furrow" "$BIN" schema $name > "read/$file"
+  done < names
+)
+if ! diff -ru docs/schema/read "$schemas/read"; then
+  echo "✖ docs/schema/read/ is not what the reads print: go test ./internal/cli -run TestReadSchemasMatchTheCommittedCopies -update-schemas" >&2
+  exit 1
+fi
+echo "  the $(ls docs/schema/read | wc -l | tr -d ' ') read schemas match docs/schema/read/"
 
 echo "→ config template drift guard"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"

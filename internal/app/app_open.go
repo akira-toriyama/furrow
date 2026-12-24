@@ -157,39 +157,46 @@ func defaultRepoWarning(repo string) string {
 // from startDir. At each directory a local .furrow wins; failing that, a
 // .furrow-pointer.toml redirects to a central board and supplies its repo.
 func discover(startDir string) (resolution, error) {
+	res, found, err := findStore(startDir)
+	if err == nil && !found {
+		err = discoveryUnresolvedErr(startDir)
+	}
+	return res, err
+}
+
+// findStore is discover for a caller that can do without a board: found is
+// false where nothing names one. A board that is named and is not there stays
+// an error.
+func findStore(startDir string) (res resolution, found bool, err error) {
 	if env := os.Getenv(EnvDir); env != "" {
 		abs, err := filepath.Abs(env)
 		if err != nil {
-			return resolution{}, core.Validationf("", "%s=%q is not a valid path: %v", EnvDir, env, err)
+			return resolution{}, false, core.Validationf("", "%s=%q is not a valid path: %v", EnvDir, env, err)
 		}
 		// An explicit FURROW_DIR must point at an existing store directory;
 		// a typo'd path should fail loudly, not act as an empty store.
 		if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
-			return resolution{}, missingStoreErr(fmt.Sprintf("%s=%q", EnvDir, abs), abs)
+			return resolution{}, false, missingStoreErr(fmt.Sprintf("%s=%q", EnvDir, abs), abs)
 		}
 		if err := notStoreErr(fmt.Sprintf("%s=%q", EnvDir, abs), abs); err != nil {
-			return resolution{}, err
+			return resolution{}, false, err
 		}
-		return resolution{Dir: abs, Source: SourceEnv}, nil
+		return resolution{Dir: abs, Source: SourceEnv}, true, nil
 	}
 	if _, err := filepath.Abs(startDir); err != nil {
-		return resolution{}, core.Internalf("", "resolve %q: %v", startDir, err)
+		return resolution{}, false, core.Internalf("", "resolve %q: %v", startDir, err)
 	}
 	// A local .furrow wins at each level, then a pointer; the nearest of
 	// either ends the walk.
 	dir, ok := walkUp(startDir, holdsStoreOrPointer)
-	if !ok { // reached the root: try the user-level default board, else give up
-		if res, ok, err := resolveGlobalBoard(startDir); err != nil {
-			return resolution{}, err
-		} else if ok {
-			return res, nil
-		}
-		return resolution{}, discoveryUnresolvedErr(startDir)
+	if !ok { // reached the root: try the user-level default board
+		return resolveGlobalBoard(startDir)
 	}
 	if holdsBoard(dir) {
-		return resolution{Dir: filepath.Join(dir, DirName), Source: SourceLocal}, nil
+		return resolution{Dir: filepath.Join(dir, DirName), Source: SourceLocal}, true, nil
 	}
-	return resolvePointer(dir, filepath.Join(dir, PointerName))
+	res, err = resolvePointer(dir, filepath.Join(dir, PointerName))
+	return res, err == nil, err
 }
 
 // walkUp climbs from start to the filesystem root and returns the first

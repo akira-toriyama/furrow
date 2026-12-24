@@ -14,7 +14,7 @@ import (
 // written by EpicSet (checkSuccessor).
 
 // The reasons a declared successor is proposed with a caveat, or not at all.
-// "" (Reason omitted) is the plain proposal: open it. The CLI prints the
+// "" (null in --json) is the plain proposal: open it. The CLI prints the
 // human line per reason; a consumer branches on the field, never the text.
 const (
 	SuccessorActive   = "active"    // the epic is already active: no switch to make
@@ -37,10 +37,10 @@ type ResolvedSuccessor struct {
 	State      string              `json:"state"` // open | closed | missing
 	Declared   string              `json:"declared"`
 	DeclaredBy string              `json:"declared_by"`
-	Reason     string              `json:"reason,omitempty"`
+	Reason     string              `json:"reason"`
 	Skipped    []string            `json:"skipped"`
 	OpenDeps   []string            `json:"open_deps"`
-	Held       map[string][]string `json:"held,omitempty"`
+	Held       map[string][]string `json:"held"`
 }
 
 // SuccessorSuggest resolves the declared successor of the epic id. nil when

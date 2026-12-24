@@ -106,7 +106,7 @@ jobs:
       - name: build the binary (for drift + smoke checks)
         run: go build -o /tmp/furrow ./cmd/furrow
 
-      # Every guard that interrogates the built binary — the four schema drift
+      # Every guard that interrogates the built binary — the schema drift
       # diffs, both config-template diffs, README parity, the generated command
       # table, the docs command-list/vocabulary guards, the sync-task-lane
       # Apply and publish steps, and the full CLI smoke —

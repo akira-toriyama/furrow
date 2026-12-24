@@ -239,6 +239,17 @@ func Open(startDir string) (*App, error) {
 	return a, nil
 }
 
+// OpenOrDefault is Open where there is a board to open. Where there is none, it
+// returns an App on the default config with no store, and found is false: enough
+// for a read that asks about the config alone (`furrow schema`).
+func OpenOrDefault(startDir string) (a *App, found bool, err error) {
+	if _, found, err := findStore(startDir); err != nil || !found {
+		return NewWithStore(nil, config.Default(), core.SystemClock()), false, err
+	}
+	a, err = Open(startDir)
+	return a, true, err
+}
+
 func openAt(dir string) (*App, error) {
 	cfg, warn, err := config.Load(filepath.Join(dir, "config.toml"))
 	if err != nil {

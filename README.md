@@ -439,7 +439,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
 | `config path` | Print the resolved path to the user-level furrow config | — |
 | `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
-| `schema [task\|meta\|epic]` | Print the JSON Schema for a task shard, meta.json, or an epic shard | — |
+| `schema [task\|meta\|epic\|<read>]` | Print the JSON Schema of a stored file, or of what a read prints with --json | `--epics`, `--tree` |
 | `version` | Print the furrow version (with build commit/date when stamped) | — |
 | `vocab [name]` | Print a closed vocabulary (error kinds, lint codes, …), one member per line | — |
 <!-- commands:end -->

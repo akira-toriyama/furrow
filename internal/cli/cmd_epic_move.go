@@ -144,10 +144,10 @@ func newEpicDoneCmd() *cobra.Command {
 			"held} — the object `epic show` and `brief` carry under the same key, where\n" +
 			"`successor` stays the declared id). A declared\n" +
 			"epic that already closed is walked past along its own chain (`skipped`) to\n" +
-			"the first open one; `reason` is absent when the epic can simply be\n" +
+			"the first open one; `reason` is null when the epic can simply be\n" +
 			"activated and otherwise says why not: `active` (no switch to make),\n" +
 			"`slot-held` (a repo it needs is at its limit of active epics, named in\n" +
-			"`held`: {repo: [epic]}),\n" +
+			"`held`: {repo: [epic]}, null for any other reason),\n" +
 			"`closed` (the whole chain is closed) or `missing` (the id names no\n" +
 			"epic). `open_deps` lists the deps it would still cross,\n" +
 			"computed after this close — and `epic show` on an epic still open answers\n" +
@@ -283,7 +283,7 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 				}
 			}
 			succ = board.SuccessorSuggest(m.After.ID)
-			keys["successor_resolved"], keys["open_members"] = succ, members
+			keys["successor_resolved"], keys["open_members"] = rowOrNull(succ, newSuccessorRow), members
 		}
 		if m.Closed(lanes) || m.LeftActive(lanes) || done {
 			prev, _ := board.PreviousActiveSuggest(m.After.ID)
