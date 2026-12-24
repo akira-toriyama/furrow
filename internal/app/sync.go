@@ -529,7 +529,8 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
 // preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
 // am keeps its state in rebase-apply), and pullOnce's, for one begun after the
-// pre-flight (its probe before RebaseUpstream, or git refusing to start). One
+// pre-flight (its probe before RebaseUpstream, git refusing to start, or one
+// midway afterwards that is not this sync's). One
 // constructor, so the two cannot drift; the wording must stay true at both —
 // neither has touched it.
 func rebaseBusy(top string) *core.Error {
@@ -811,7 +812,8 @@ func (s *syncRun) pull() error {
 // start) covers only one begun between that probe and git's own check, and
 // answers the same. Both detectors stay: the text rule alone would fall back
 // to aborting the other writer's rebase whenever git printed a warning first,
-// and the probe alone leaves that window open.
+// and the probe alone leaves that window open. A third covers a rebase that
+// begins in that window and is what fails sync's own (rebase).
 // A transient race bubbles up as ErrTransientRace for pull to retry; success
 // sets Pulled. The rebase's stop and its success both probe the stash
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
@@ -850,8 +852,17 @@ func (s *syncRun) pullOnce() error {
 
 // rebase is pullOnce's last step, and settles whatever it stops on. before is
 // the stash set the pull started from (strandedStash).
+//
+// A rebase that is midway after the call failed is this call's only when it
+// has this call's ends. Another writer's can begin after the probe in pullOnce
+// and before git's own check: git then fails over what that rebase is doing,
+// with a message of any kind, and leaves no state of its own. Taken for
+// sync's, that rebase was aborted under its writer (measured with two gits,
+// t-b8c8). One begun in that window with the very same ends is not told
+// apart: it does what this call set out to do.
 func (s *syncRun) rebase(before map[string]bool) error {
 	ctx, r := s.ctx, s.r
+	mine := r.UpstreamRebaseEnds(ctx)
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
@@ -868,6 +879,9 @@ func (s *syncRun) rebase(before map[string]bool) error {
 			return err
 		}
 		if r.RebaseInProgress(ctx) {
+			if midway, ok := r.MidwayRebaseEnds(ctx); !ok || midway != mine {
+				return rebaseBusy(r.Toplevel())
+			}
 			return s.resolveRebaseStop(before, err)
 		}
 		return err

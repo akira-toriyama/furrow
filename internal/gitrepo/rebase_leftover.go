@@ -147,6 +147,40 @@ func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
 	return err == nil
 }
 
+// RebaseEnds is what a rebase is begun with: Tip, the commit whose history it
+// replays, and Onto, the commit it replays that onto. Two rebases with the same
+// ends do the same work.
+type RebaseEnds struct{ Tip, Onto string }
+
+// UpstreamRebaseEnds is what a RebaseUpstream called now would begin with:
+// HEAD and @{u}. The zero value when either does not resolve.
+func (r *Repo) UpstreamRebaseEnds(ctx context.Context) RebaseEnds {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "HEAD", "@{u}")
+	revs := strings.Fields(out)
+	if err != nil || len(revs) != 2 {
+		return RebaseEnds{}
+	}
+	return RebaseEnds{Tip: revs[0], Onto: revs[1]}
+}
+
+// MidwayRebaseEnds reads the ends of the rebase that is midway from its state
+// (rebase-merge/orig-head and onto). ok is false when there is none, or it has
+// not written both.
+func (r *Repo) MidwayRebaseEnds(ctx context.Context) (ends RebaseEnds, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "rebase-merge")
+	if err != nil {
+		return RebaseEnds{}, false
+	}
+	dir := r.absGitPath(out)
+	tip, terr := os.ReadFile(filepath.Join(dir, "orig-head")) // #nosec G304 -- a fixed name in the directory git names
+	onto, oerr := os.ReadFile(filepath.Join(dir, "onto"))     // #nosec G304 -- as above
+	if terr != nil || oerr != nil {
+		return RebaseEnds{}, false
+	}
+	ends = RebaseEnds{Tip: strings.TrimSpace(string(tip)), Onto: strings.TrimSpace(string(onto))}
+	return ends, ends.Tip != "" && ends.Onto != ""
+}
+
 // IndexLocked reports whether .git/index.lock is there: a git is writing the
 // index or the working tree, or one that was killed left it.
 func (r *Repo) IndexLocked(ctx context.Context) bool {
