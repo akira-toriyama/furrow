@@ -178,6 +178,9 @@ func Compile(spec string, resolveDate func(string) (time.Time, error)) (string, 
 	if err := refuseDtstart(opt); err != nil {
 		return "", err
 	}
+	if err := refuseOutOfReach(opt); err != nil {
+		return "", err
+	}
 	// Round-trip through the library: it both validates the combination and
 	// gives the canonical spelling that goes on disk.
 	r, err := rrule.NewRRule(*opt)
@@ -219,6 +222,40 @@ func refuseSubDaily(opt *rrule.ROption) error {
 func refuseDtstart(opt *rrule.ROption) error {
 	if !opt.Dtstart.IsZero() {
 		return fmt.Errorf("a DTSTART is not accepted in a rule — the series counts from the task's own date (its due, or its start when it has no due), which furrow stores as its repeat_anchor; drop the DTSTART")
+	}
+	return nil
+}
+
+// Easter falls on March 22 to April 25, so these are the offsets that stay
+// inside Easter's own year whichever day it is: January 1 at the earliest,
+// December 31 at the latest.
+const (
+	minEaster = -80
+	maxEaster = 250
+)
+
+// refuseOutOfReach rejects a number that counts past the period it counts in: a
+// weekday past the 5th of a month, and a day from Easter that leaves Easter's
+// year. The library bounds neither (it holds every BYDAY number to the year's
+// 53, and a BYEASTER to nothing) and indexes its day tables with the result
+// unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so expanding
+// `FREQ=MONTHLY;BYDAY=+20FR` or `FREQ=YEARLY;BYEASTER=300` was a panic.
+//
+// A BYDAY number counts within a month under MONTHLY, and under YEARLY when a
+// BYMONTH narrows it (RFC 5545 §3.3.10); under YEARLY alone it counts within the
+// year, where a 20th Friday is a date like any other.
+func refuseOutOfReach(opt *rrule.ROption) error {
+	if opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0 {
+		for _, w := range opt.Byweekday {
+			if n := w.N(); n > 5 || n < -5 {
+				return fmt.Errorf("BYDAY=%s counts within a month, and no month has more than 5 of one weekday, so it has no occurrence — use +1 to +5, or -1 to -5", w)
+			}
+		}
+	}
+	for _, n := range opt.Byeaster {
+		if n < minEaster || n > maxEaster {
+			return fmt.Errorf("BYEASTER=%d can fall outside Easter's own year, where it has no occurrence — use %d to %d", n, minEaster, maxEaster)
+		}
 	}
 	return nil
 }
@@ -608,8 +645,8 @@ func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
 
 // build is the one door every expansion of a STORED rule passes, so it refuses
 // the shapes the bind door (Compile, then Bindable) turns away: a sub-daily
-// rule, a DTSTART, a part written twice, an INTERVAL below one or past
-// maxInterval, and a COUNT below one.
+// rule, a DTSTART, a number that counts past its period, a part written twice,
+// an INTERVAL below one or past maxInterval, and a COUNT below one.
 // A shard can carry any of them without passing that door — a hand-edit, a
 // merge, another furrow version (v6 capped no INTERVAL) — and a close that
 // expanded one anyway handed the rule on to a new occurrence: a sub-daily one
@@ -627,6 +664,9 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule
 		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	if err := refuseDtstart(opt); err != nil {
+		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
+	}
+	if err := refuseOutOfReach(opt); err != nil {
 		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	parts := ruleParts(line)
