@@ -204,8 +204,9 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			// The offending line is a TABLE HEADER. Blanking it would not drop the
 			// table: its keys would fall into whatever table stands above and be
 			// read as that table's (t-ge22). A second header for one table was
-			// refused above. What gets here is `[[epic]]` written for `[epic]`,
-			// which tableTwice describes wrongly (t-t95p).
+			// refused above. What gets here is a table of the wrong shape (`[[epic]]`,
+			// `[lanes.order]`) or an array inside `order`, which go-toml places on
+			// line 1. tableTwice describes each of them wrongly (t-t95p).
 			return nil, nil, tableTwice(path, err, string(blanked))
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line

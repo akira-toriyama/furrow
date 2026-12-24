@@ -403,6 +403,10 @@ func TestMalformedErrorNamesItsLine(t *testing.T) {
 			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
 				t.Errorf("error = %q, want it to start with %q", err, want)
 			}
+			// None of these offers two values to choose between.
+			if strings.Contains(err.Error(), "keep one") {
+				t.Errorf("error = %q asks for a choice that is not there", err)
+			}
 		})
 	}
 }
