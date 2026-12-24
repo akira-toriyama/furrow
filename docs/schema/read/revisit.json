@@ -56,7 +56,7 @@
           "additionalProperties": false,
           "required": ["code","detail"],
           "properties": {
-            "code": { "type": "string", "enum": ["no-repo","value-unset","effort-unset","stale","dep-done","epic-all-done","epic-stuck","epic-stale","epic-dep-done"] },
+            "code": { "type": "string", "enum": ["no-repo","value-unset","effort-unset","stale","dep-done"] },
             "detail": { "type": "string" }
           }
         }

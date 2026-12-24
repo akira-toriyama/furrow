@@ -46,7 +46,7 @@ echo "  epic schema matches docs/schema/furrow.epic.v2.json"
 # no read has any more is drift too.
 ( cd "$schemas"
   export XDG_CONFIG_HOME="$schemas/xdg"
-  "$BIN" init board >/dev/null 2>&1
+  "$BIN" init board >/dev/null
   mkdir read
   "$BIN" vocab schemas > names
   while read -r name; do

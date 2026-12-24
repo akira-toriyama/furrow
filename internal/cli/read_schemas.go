@@ -7,6 +7,7 @@ package cli
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -49,7 +50,7 @@ var readSchemas = []readSchema{
 	{name: "brief", views: []any{briefView{}}, when: map[string]string{
 		"successor_resolved":    "there only when no epic is active and the successor that a closed epic declared can be opened",
 		"due_now":               "there only when a task is due today or overdue",
-		"next_hidden":           "there only when -n left tasks out of next",
+		"next_hidden":           "there only when the limit (-n, or its default) left tasks out of next",
 		"lint":                  "there only when furrow lint has an error to report",
 		"revisit.stale":         whenSome,
 		"revisit.epic-all-done": whenSome,
@@ -83,8 +84,9 @@ func schemaNames() []string {
 
 // refineRead adds to the derived keys what holds on the board of a: the lanes a
 // lane can be. A new struct with a `lane` panics here until it is listed, so
-// that no lane is printed without its values.
-func refineRead(a *app.App) func(owner reflect.Type, key string, n *schema.Node) {
+// that no lane is printed without its values. epics says that the read's signals
+// are an epic's: a task never has one of those, nor an epic a task's.
+func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *schema.Node) {
 	return func(owner reflect.Type, key string, n *schema.Node) {
 		switch key {
 		case "lane":
@@ -99,7 +101,9 @@ func refineRead(a *app.App) func(owner reflect.Type, key string, n *schema.Node)
 		case "in_next_lane":
 			n.Enum = a.Cfg.Lanes
 		case "code":
-			n.Enum = core.RevisitCodeList()
+			n.Enum = slices.DeleteFunc(core.RevisitCodeList(), func(code string) bool {
+				return strings.HasPrefix(code, "epic-") != epics
+			})
 		case "anchor":
 			n.Format = "date"
 		}
@@ -110,7 +114,7 @@ func refineRead(a *app.App) func(owner reflect.Type, key string, n *schema.Node)
 func readSchemaText(a *app.App, r readSchema) string {
 	shapes := make([]*schema.Node, 0, len(r.views))
 	for _, v := range r.views {
-		shapes = append(shapes, schema.Of(reflect.TypeOf(v), refineRead(a)))
+		shapes = append(shapes, schema.Of(reflect.TypeOf(v), refineRead(a, r.name == "revisit --epics")))
 	}
 	n := schema.Union(shapes...)
 	noted := noteOptional(n, "", r.when)

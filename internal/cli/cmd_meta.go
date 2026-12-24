@@ -41,8 +41,8 @@ func newSchemaCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schema [task|meta|epic|<read>]",
 		Short: "Print the JSON Schema of a stored file, or of what a read prints with --json",
-		Long: "Print a JSON Schema (draft 2020-12): the keys, their types, and the values\n" +
-			"of a closed vocabulary.\n\n" +
+		Long: "Print a JSON Schema (draft 2020-12): the keys, their types and, for a read,\n" +
+			"the lanes and the `revisit` codes that a value can be.\n\n" +
 			"A stored file: `task` (the default) is one .furrow/tasks/<id>.json shard,\n" +
 			"`epic` one .furrow/epics/<id>.json, `meta` .furrow/meta.json.\n\n" +
 			"What a read prints with --json: write the read as you run it, without its\n" +

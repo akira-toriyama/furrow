@@ -295,7 +295,7 @@
     "next_total": { "type": "integer" },
     "next_hidden": {
       "type": "array",
-      "description": "there only when -n left tasks out of next",
+      "description": "there only when the limit (-n, or its default) left tasks out of next",
       "items": {
         "type": "object",
         "additionalProperties": false,
