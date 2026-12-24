@@ -2,7 +2,7 @@ package app
 
 import (
 	"errors"
-	"math"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -46,8 +46,12 @@ type dateBound struct {
 // relative offset ±N{m,h,d,w} from now — JQL's units, where m is MINUTES, not
 // months ("-2w" = two weeks ago). Anything else is exit 2 (query-type).
 func (c *queryCompiler) parseDateScalar(field, s string) (dateBound, error) {
-	if d, ok := parseRelativeOffset(s); ok {
-		i := c.now.Add(d)
+	if off, ok := parseOffset(s); ok {
+		if off.secs > maxQueryOffsetDays*secsPerDay || off.secs < -maxQueryOffsetDays*secsPerDay {
+			return dateBound{}, unknownQueryErr(core.KindQueryType,
+				fmt.Sprintf("field %q: the offset %q is past the %d days (about 292 years) an offset reaches in a query; write the date itself (YYYY-MM-DD)", field, s, maxQueryOffsetDays), nil)
+		}
+		i := off.from(c.now)
 		return dateBound{lo: i, hi: i, rel: true}, nil
 	}
 	if d, err := time.Parse("2006-01-02", s); err == nil {
@@ -78,6 +82,12 @@ func (c *queryCompiler) parseDateScalar(field, s string) (dateBound, error) {
 		"field "+strconv.Quote(field)+" needs a date (YYYY-MM-DD, RFC3339, or a relative offset like -2w), got "+strconv.Quote(s), nil)
 }
 
+const secsPerDay = 24 * 60 * 60
+
+// maxQueryOffsetDays bounds an offset in a -q date, far past any stamp a board
+// holds. It is the reach of a time.Duration, which these offsets once were.
+const maxQueryOffsetDays = 106751
+
 // maxOffsetSecs is where a relOffset stops counting: some 36 billion years, past
 // every year a date can hold and short of what an int64 of seconds can add.
 const maxOffsetSecs = 1 << 60
@@ -102,19 +112,7 @@ func (o relOffset) from(t time.Time) time.Time {
 }
 
 // days is a calendar offset's count of days.
-func (o relOffset) days() int { return int(o.secs / (24 * 60 * 60)) }
-
-// parseRelativeOffset is parseOffset for the `-q` date bounds, as a duration
-// ("-2w" → minus two weeks). An offset a Duration cannot hold — it would wrap
-// NEGATIVE and invert the comparison at exit 0 — is ok=false: the value falls
-// through to the absolute parsers and surfaces as the ordinary query-type exit 2.
-func parseRelativeOffset(s string) (time.Duration, bool) {
-	o, ok := parseOffset(s)
-	if limit := int64(math.MaxInt64 / time.Second); !ok || o.secs > limit || o.secs < -limit {
-		return 0, false
-	}
-	return time.Duration(o.secs) * time.Second, true
-}
+func (o relOffset) days() int { return int(o.secs / secsPerDay) }
 
 // parseOffset reads the ±N{m,h,d,w} spelling. The sign is required — an unsigned
 // "2w" is not a date. ok=false means "not an offset" (the caller tries the
@@ -131,9 +129,9 @@ func parseOffset(s string) (relOffset, bool) {
 	case 'h':
 		unit = 60 * 60
 	case 'd':
-		unit, calendar = 24*60*60, true
+		unit, calendar = secsPerDay, true
 	case 'w':
-		unit, calendar = 7*24*60*60, true
+		unit, calendar = 7*secsPerDay, true
 	default:
 		return relOffset{}, false
 	}
@@ -193,28 +191,36 @@ func (c *queryCompiler) compileDate(term query.Term, neg func(func(*core.Task) b
 	switch term.Op {
 	case query.Between:
 		// A..B inclusive: the interval spans A's start to B's end; * = open.
-		var lo, hi time.Time
+		if err := rangeDotsErr(term); err != nil {
+			return nil, err
+		}
+		var lo, hi dateBound
 		haveLo, haveHi := term.Values[0].Text != "*", term.Values[1].Text != "*"
 		if haveLo {
 			b, err := c.parseDateScalar(f, term.Values[0].Text)
 			if err != nil {
 				return nil, withTerm(err, term)
 			}
-			lo = b.lo
+			lo = b
 		}
 		if haveHi {
 			b, err := c.parseDateScalar(f, term.Values[1].Text)
 			if err != nil {
 				return nil, withTerm(err, term)
 			}
-			hi = b.hi
+			hi = b
+		}
+		// Which of a date and an offset comes first changes with the day, so a
+		// range of the two that holds nothing today is no mistake in the query.
+		if haveLo && haveHi && lo.rel == hi.rel && lo.lo.After(hi.hi) {
+			return nil, backwardRangeErr(term)
 		}
 		return neg(func(t *core.Task) bool {
 			v, ok := getTime(t)
 			if !ok {
 				return false
 			}
-			return (!haveLo || !v.Before(lo)) && (!haveHi || !v.After(hi))
+			return (!haveLo || !v.Before(lo.lo)) && (!haveHi || !v.After(hi.hi))
 		}), nil
 
 	case query.Eq:

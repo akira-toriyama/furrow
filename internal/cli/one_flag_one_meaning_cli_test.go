@@ -84,6 +84,7 @@ var sharedFlagWordings = map[string]int{
 	"meta":    2, // epic add / epic set
 	"no-body": 2, // show / epic show
 	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
+	"query":   2, // narrows a read / names what a write writes
 	"repo":    3, // add, the read scope, archive's sweep
 	"title":   2, // a task's / an epic's
 	"tree":    2, // ls's groups / their schema

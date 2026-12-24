@@ -67,20 +67,6 @@ func singleFlag(cmd *cobra.Command, name, short string, vals []string, qualifier
 	return core.Validationf("", "-%s given %d times — a read scopes to one %s%s", short, len(vals), name, remedy)
 }
 
-// joinQuery ANDs repeated -q values: the grammar ANDs terms by juxtaposition,
-// so the queries are joined with a space. A lone `-q ""` stays the deliberate
-// match-everything query. (A second -q used to replace the first in silence,
-// which widened a write selector's target set.)
-func joinQuery(qs []string) string {
-	parts := make([]string, 0, len(qs))
-	for _, q := range qs {
-		if strings.TrimSpace(q) != "" {
-			parts = append(parts, q)
-		}
-	}
-	return strings.Join(parts, " ")
-}
-
 // filterFlag selects one shared flag, optionally overriding the canonical
 // usage line. An override is for a command where the flag's MEANING differs
 // (next's -e reads one epic explicitly instead of filtering members; brief's
