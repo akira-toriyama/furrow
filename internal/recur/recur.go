@@ -1330,8 +1330,9 @@ func firingMonths(opt *rrule.ROption, anchor time.Time) []int {
 //
 // A YEARLY rule reaches all twelve, exactly like a MONTHLY one: measured
 // against the library, `FREQ=YEARLY;BYMONTHDAY=29` anchored in January fires
-// next in March, so it skips the Februarys, not the years. One that names no
-// day fires in the anchor's month alone, which takeAnchorsDay writes out.
+// next in March, so it skips the Februarys, not the years. One that names
+// neither a day nor a month fires in the anchor's month alone, which
+// takeAnchorsDay writes out.
 //
 // A MONTHLY rule's INTERVAL is the one narrowing, and it was missed once:
 // `every 6 months on 31` reaches January and July, both of which have a 31st,
