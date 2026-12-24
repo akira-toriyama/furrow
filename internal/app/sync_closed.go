@@ -28,7 +28,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -416,7 +415,7 @@ func occurrencesDetail(ds []closeDispute) map[string]map[string][]string {
 // closeRemedy words the way out of ds, for either stop (seriesForks,
 // closeDisputes). A backtick in its output opens a command and nothing else:
 // every backticked span is printed to be run as it stands — the real toplevel,
-// paths and ids, each one shell word (ShellQuote) — so field names and
+// paths and ids, each one shell word (core.ShellQuote) — so field names and
 // patterns are written bare. The steps are in the only order that works:
 // upstream's shard first, for the tasks that need it (Take: the resolver
 // settles a dispute once the local tip agrees with upstream on it,
@@ -430,7 +429,7 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 	for i, d := range ds {
 		ids[i] = d.ID
 		if d.Take {
-			paths = append(paths, ShellQuote(d.Path))
+			paths = append(paths, core.ShellQuote(d.Path))
 			taken = append(taken, d.ID)
 		}
 		if d.Apart {
@@ -438,7 +437,7 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		}
 	}
 	named := strings.Join(ids, ", ")
-	checkout := fmt.Sprintf("`git -C %s checkout @{u} -- %s`", ShellQuote(top), strings.Join(paths, " "))
+	checkout := fmt.Sprintf("`git -C %s checkout @{u} -- %s`", core.ShellQuote(top), strings.Join(paths, " "))
 	intro := "Settle " + named + " on upstream's side"
 	if len(taken) > 0 {
 		intro = "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"
@@ -528,17 +527,4 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		steps[i] = fmt.Sprintf("(%d) %s", i+1, steps[i])
 	}
 	return intro + ". " + unit + "In this order: " + strings.Join(steps, "; ")
-}
-
-// ShellQuote renders s as one POSIX shell word, so a command printed for the
-// operator still names the same path after it is pasted (a space, a `$`, a
-// leading `~`).
-func ShellQuote(s string) string {
-	plain := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_@%+=:,./-", r)
-	}
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !plain(r) }) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
