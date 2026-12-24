@@ -594,7 +594,7 @@ func (a *App) checkEpicShardNames(t storeVersion, view core.Store) error {
 		return nil
 	}
 	return core.Validationf(subject,
-		"epic shard not named for the id it holds: %s — the upgrade writes each epic to epics/<id>.json, over any shard already there, so nothing was written; repair each file by hand: correct its `id`, rename it to <id>.json, or remove it if it is an extra copy",
+		"epic shard not named for the id it holds: %s — the upgrade writes each epic to epics/<id>.json, over any shard already there, so nothing was written; repair each file by hand: correct its `id`, rename it to <id>.json if no shard has that name, or remove it if it is an extra copy",
 		strings.Join(bad, ", "))
 }
 
