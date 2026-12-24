@@ -543,6 +543,78 @@ func TestDuplicateKeyIsFatal(t *testing.T) {
 	}
 }
 
+// What the salvage cannot blank stops the file, and the error has to do what the
+// warning would: name the line and the key, and say what to write. These read "a
+// table defined twice" about a table written once, or go-toml's text with the Go
+// struct in it, an array inside an array always on line 1 (t-dzja).
+func TestWrongShapeSaysWhatToWrite(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"an array of tables for a table": {
+			"[ids]\nwidth = 7\n\n[[epic]] # one\nmax_active_per_repo = 2\n",
+			"config.toml:4: [[epic]] is an array of tables, but epic is one table; write [epic]",
+		},
+		"an array of tables for a table inside a table": {
+			"[[lint.severity]]\nepic-stuck = \"warn\"\n",
+			"config.toml:1: [[lint.severity]] is an array of tables, but lint.severity is one table; write [lint.severity]",
+		},
+		"a header for a list": {
+			"[ids]\n\n[lanes.order]\n",
+			`config.toml:3: [lanes.order] is a table header, but lanes.order takes a flat list of strings; write order = ["...", "..."] under [lanes]`,
+		},
+		"a header for an integer": {
+			"[[priority.step]]\n",
+			"config.toml:1: [[priority.step]] is a table header, but priority.step takes an integer; write step = N under [priority]",
+		},
+		"a header for a switch": {
+			"[lint.epic_required]\n",
+			"config.toml:1: [lint.epic_required] is a table header, but lint.epic_required takes true or false; write epic_required = true|false under [lint]",
+		},
+		"a header for a top-level key": {
+			"[ids]\n\n[mode]\n",
+			`config.toml:3: [mode] is a table header, but mode takes a string; write mode = "..." above the first table header`,
+		},
+		"a header for a key the board names": {
+			"[lint.severity.epic-stuck]\n",
+			`config.toml:1: [lint.severity.epic-stuck] is a table header, but lint.severity.epic-stuck takes a string; write epic-stuck = "..." under [lint.severity]`,
+		},
+		"a header that runs through a key": {
+			"[priority.step.x]\ny = 1\n",
+			"config.toml:1: [priority.step.x] is a table header, but priority.step takes an integer; write step = N under [priority]",
+		},
+		"a list in a list, a header on line 1": {
+			"[priority]\nstep = 10\n\n[lanes]\norder = [[\"inbox\"], \"done\"]\n",
+			`config.toml:5: key "lanes.order" has the wrong type (order = [["inbox"], "done"]); write a flat list of strings`,
+		},
+		"a list in a list, a comment on line 1": {
+			"# lanes\n[next]\nlanes = [[\"ready\"]]",
+			`config.toml:3: key "next.lanes" has the wrong type (lanes = [["ready"]]); write a flat list of strings`,
+		},
+		"a list in a list, in lines of their own": {
+			"[lanes]\r\norder = [\r\n  \"inbox\",\r\n  [\"done\"],\r\n]\r\n\r\n[[epic]]\r\n",
+			`config.toml:2: key "lanes.order" has the wrong type (order = [); write a flat list of strings`,
+		},
+		// Line 2 is a warning, not what stops the file.
+		"a list in a list, below a wrong-typed value": {
+			"[priority]\nstep = \"10\"\n\n[lanes]\norder = [[\"inbox\"]]\n",
+			`config.toml:5: key "lanes.order" has the wrong type (order = [["inbox"]]); write a flat list of strings`,
+		},
+		"a value whose first line cannot go alone": {
+			"[priority]\nstep = \"10\"\ndefault = \"\"\"\n300\n\"\"\"\n",
+			`config.toml:3: key "priority.default" has the wrong type (default = """); write an integer`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err == nil {
+				t.Fatalf("want an error, got config %+v warnings %q", got, warn)
+			}
+			if err.Error() != c.want {
+				t.Errorf("error = %q\nwant    %q", err, c.want)
+			}
+		})
+	}
+}
+
 // An id prefix is a filename stem: one carrying a path separator (or anything
 // outside the id alphabet) is clamped to the default with a warning, and the
 // equal-prefix fallback lands on a prefix that actually differs (t-9e0x).

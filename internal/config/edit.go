@@ -37,6 +37,20 @@ const (
 	KindStringSlice
 )
 
+// words names what a key of this kind takes, and spells an example of it.
+func (k KeyKind) words() (takes, example string) {
+	switch k {
+	case KindInt:
+		return "an integer", "N"
+	case KindBool:
+		return "true or false", "true|false"
+	case KindStringSlice:
+		return "a flat list of strings", `["...", "..."]`
+	default:
+		return "a string", `"..."`
+	}
+}
+
 // Key is one settable config key: Section "" means a top-level key, and a table
 // inside a section is its dotted header ("epic.lanes"); Dynamic marks a table
 // whose key names are operator-chosen ([lint.severity]), where Name is the
