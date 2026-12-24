@@ -17,7 +17,9 @@
 #     in its body;
 #   - two closes of one repeating task leave one next occurrence;
 #   - a directive that fails only in the second round is handed to the
-#     comment steps, beside the directives that round did publish;
+#     comment steps, beside the directives that round did publish, and the
+#     report, which can quote the PR body, is neither printed in the log nor
+#     handed on as an output, which the `env:` of a later step would print;
 #   - a second round that cannot report, a conflict that returns every round
 #     (three rounds), and a failure that is not a conflict (one attempt) each
 #     end as a lost write.
@@ -151,8 +153,9 @@ checkout() {
 # $1 = job, $2 = step script, $3 = the step's GITHUB_OUTPUT, $4 = PR body,
 # $5 = ref. The step's exit code.
 step() {
+  printf '%s' "$4" | jq -Rs '{pull_request: {body: .}}' > "$t/$1.event.json"
   ( cd "$t/$1"
-    PATH="$work/bin:$PATH" PR_BODY="$4" REF="$5" MODE=merge OPEN_LANE=in-progress \
+    PATH="$work/bin:$PATH" GITHUB_EVENT_PATH="$t/$1.event.json" REF="$5" MODE=merge OPEN_LANE=in-progress \
       RUNNER_TEMP="$t/$1.rt" GITHUB_OUTPUT="$3" bash -e "$2"
   ) >> "$t/$1.log" 2>&1
 }
@@ -189,6 +192,8 @@ die() {
     cat "$t/$j.applied" >&2
     echo "--- job $j publish step outputs ---" >&2
     cat "$t/$j.published" >&2
+    echo "--- job $j report ---" >&2
+    cat "$t/$j.rt/apply.json" >&2 || true
   done
   exit 1
 }
@@ -292,7 +297,10 @@ publish A "guard-a#1" || rc=$?
 [ "$rc" -eq 0 ] || die "a directive failing in the second round: the publish step exited $rc — the valid directive beside it must still be published"
 grep -q 'kind=sync-conflict' "$t/A.log" || die "a task removed by another writer met no sync-conflict — this guard no longer builds the race it holds"
 grep -qx 'code=1' "$t/A.published" || die "a directive that failed in the second round was not handed on as code=1 — only this step's log would say so"
-grep -q "\"id\": \"$gone\"" "$t/A.published" || die "the second round's report output does not carry the failed directive"
+jq -e --arg id "$gone" '.outcomes[] | select(.id == $id and .action == "error")' "$t/A.rt/apply.json" >/dev/null || die "the report the comment step reads does not carry the directive that failed in the second round"
+if grep -q '"outcomes"' "$t/A.log" "$t/A.applied" "$t/A.published"; then
+  die "a step printed the report in the job's log, or handed it on as an output for a later step's \`env:\` to print — it can quote lines of the PR body, and a public repo's log is public"
+fi
 final
 [ "$(lane "$id")" = "in-progress" ] || die "a directive failing in the second round: the valid directive beside it was not published (the task is in $(lane "$id"))"
 
