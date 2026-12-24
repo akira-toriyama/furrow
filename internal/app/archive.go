@@ -252,7 +252,12 @@ type UnarchiveReport struct {
 // re-run overwrites them); the task in BOTH indexes (stopped between the two
 // saves — lint's duplicate-id, finished by the re-run); or hot bodies and
 // assets the hot index no longer names (stopped after the hot save — lint's
-// orphan-body warns on the bodies).
+// orphan-body warns on the bodies). The third is left only by a store that is
+// not guarded: the hot half is one write (whole), so a stop inside it is
+// undone into the second state, which the re-run finishes. Unrecorded, the
+// tasks were in neither index's way and no re-run named them again. archive/
+// is another store, which no record covers; the order above is what covers
+// it, here and in Unarchive.
 //
 // An id archive/ already holds is that middle state only when it is the same
 // task (core.SameTask). The re-run then writes the hot copy over archive/'s,
@@ -353,15 +358,20 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err := arc.Save(arcIdx); err != nil {
 		return nil, err
 	}
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	for _, t := range moved { // both indexes are durable now — safe to delete the source
-		if err := a.deleteBody(t.ID); err != nil {
-			return nil, err
+	var deleted []string
+	var kept []KeptAsset
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-	}
-	deleted, kept, err := reapAssets(a.Store, plan)
+		for _, t := range moved { // both indexes are durable now — safe to delete the source
+			if err := a.deleteBody(t.ID); err != nil {
+				return err
+			}
+		}
+		deleted, kept, err = reapAssets(a.Store, plan)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

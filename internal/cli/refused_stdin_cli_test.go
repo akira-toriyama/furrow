@@ -150,17 +150,25 @@ func TestAFailureThatKeepsNoStdin(t *testing.T) {
 		quiet(t, fe)
 	})
 	t.Run("the text is in a body already", func(t *testing.T) {
-		if os.Geteuid() == 0 {
-			t.Skip("root writes a read-only directory")
-		}
+		// A command's write is put back when it fails (the test below), so a
+		// failure with the text in a body is left to a board that undoes
+		// nothing: one whose lock cannot be had. An App that holds no lock
+		// writes as that board is written.
 		initStore(t)
-		mustRun(t, "epic", "add", "first") // epics/ is there from here on
-		epics := filepath.Join(os.Getenv(app.EnvDir), "epics")
-		if err := os.Chmod(epics, 0o555); err != nil {
+		id := addTask(t, "target")
+		a, err := app.Open(".")
+		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(epics, 0o755) })
-		fe, _ := runErrIn(t, "landed", "epic", "add", "second", "--body", "-") // the body, then the shard
+		if _, err := a.AddNote(id, "landed"); err != nil {
+			t.Fatal(err)
+		}
+		stdinRead = []byte("landed")
+		t.Cleanup(func() { stdinRead = nil })
+		fe := core.Internalf(id, "the write after the note failed")
+		if got := keepRefusedStdin(a, fe); got != fe {
+			t.Errorf("the failure was rewritten: %q", got.Msg)
+		}
 		quiet(t, fe)
 		if !strings.Contains(allBodies(t), "landed") {
 			t.Error("the text is in no body; the case proves nothing")
@@ -169,28 +177,39 @@ func TestAFailureThatKeepsNoStdin(t *testing.T) {
 }
 
 // A write of several files that failed part-way was put back, so its text is in
-// no body and is kept: `done --note -` lands the note and the shard as one
-// write, where `epic add --body -` above lands the body and then the shard.
+// no body and is kept: the note, or the body of what the command adds, lands
+// with the shard as one write.
 func TestAWriteThatWasPutBackKeepsItsStdin(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes a read-only directory")
 	}
-	initStore(t)
-	id := addTask(t, "target")
-	tasks := filepath.Join(os.Getenv(app.EnvDir), "tasks")
-	if err := os.Chmod(tasks, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(tasks, 0o755) })
-	fe, _ := runErrIn(t, "landed", "done", id, "--note", "-")
-	if fe == nil {
-		t.Fatal("the command succeeded; the case proves nothing")
-	}
-	if strings.Contains(allBodies(t), "landed") {
-		t.Error("the note stayed in a body after the write that put it there failed")
-	}
-	if kept := keptStdin(t); len(kept) != 1 || !strings.Contains(fe.Msg, kept[0]) {
-		t.Errorf("kept %v, error %q", kept, fe.Msg)
+	for name, c := range map[string]struct {
+		readOnly string
+		args     func(id string) []string
+	}{
+		"done --note":     {"tasks", func(id string) []string { return []string{"done", id, "--note", "-"} }},
+		"epic add --body": {"epics", func(string) []string { return []string{"epic", "add", "second", "--body", "-"} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			initStore(t)
+			id := addTask(t, "target")
+			mustRun(t, "epic", "add", "first") // epics/ is there from here on
+			dir := filepath.Join(os.Getenv(app.EnvDir), c.readOnly)
+			if err := os.Chmod(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+			fe, _ := runErrIn(t, "landed", c.args(id)...)
+			if fe == nil {
+				t.Fatal("the command succeeded; the case proves nothing")
+			}
+			if strings.Contains(allBodies(t), "landed") {
+				t.Error("the text stayed in a body after the write that put it there failed")
+			}
+			if kept := keptStdin(t); len(kept) != 1 || !strings.Contains(fe.Msg, kept[0]) {
+				t.Errorf("kept %v, error %q", kept, fe.Msg)
+			}
+		})
 	}
 }
 
