@@ -24,13 +24,17 @@ func v13Board(t *testing.T) string {
 	return dir
 }
 
-// boardBytes is every file of the store, for "nothing was written".
+// boardBytes is every file of the store, for "nothing was written". The stdin
+// a refused command kept is the checkout's own, not the board's.
 func boardBytes(t *testing.T, dir string) string {
 	t.Helper()
 	var b strings.Builder
 	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.Contains(p, string(filepath.Separator)+".git"+string(filepath.Separator)) {
 			return err
+		}
+		if kept, _ := filepath.Match(filepath.Join(dir, ".local", "stdin-*"), p); kept || p == filepath.Join(dir, ".local", ".gitignore") {
+			return nil
 		}
 		data, err := os.ReadFile(p)
 		b.WriteString(p + "\n" + string(data) + "\n")
