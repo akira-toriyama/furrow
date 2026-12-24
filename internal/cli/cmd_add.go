@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -297,8 +298,12 @@ func newAddCmd() *cobra.Command {
 // addFromStdin bulk-creates one task per non-blank stdin line via a single
 // atomic write (app.AddMany). The command's shared flags apply to every task.
 func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.AddOpts) error {
+	data, err := readStdin(cmd)
+	if err != nil {
+		return err
+	}
 	var specs []app.AddSpec
-	sc := bufio.NewScanner(stdinOf(cmd))
+	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024) // tolerate long title lines
 	// Physical lines, blank ones counted: the line a validation error names.
 	lineNo := 0

@@ -301,11 +301,11 @@ func isStoreDir(p string) bool {
 // directory holding furrow's own .local/ and otherwise dot-entries at most.
 // git ignores .local/, so `git rm -r .furrow`, and a pull of that commit in
 // another clone, leave it there (the CLI's TestRemovedBoardLeavesTheCentralOne).
-// Discovery does not take it for a store-to-be: furrow makes .local/ when it
-// writes a body, so there was a board here and it was taken away. Opened, the
-// remains read as an empty board at exit 0 and hid the central board that had
-// replaced the local one, and no read said so (t-29dn). `furrow init` still
-// fills them.
+// Discovery does not take it for a store-to-be: furrow makes .local/ only
+// beside a board's own files (KeepStdin refuses a store-to-be), so there was a
+// board here and it was taken away. Opened, the remains read as an empty board
+// at exit 0 and hid the central board that had replaced the local one, and no
+// read said so (t-29dn). `furrow init` still fills them.
 func boardRemoved(p string) bool {
 	return isDir(filepath.Join(p, localDir)) && storeToBe(p)
 }
