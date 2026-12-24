@@ -528,10 +528,11 @@ func runPrinted(t *testing.T, git, msg, part string) {
 // directory or not at all (t-2jj5). Each is run here as printed.
 func TestSyncPrintsGitCommandsThatRunInAPathWithASpace(t *testing.T) {
 	t.Parallel()
-	git, cloneA, _ := setupClones(t)
 
+	// A remote of its own for each: the printed commands push to it.
 	t.Run("a file the index no longer has", func(t *testing.T) {
 		t.Parallel()
+		git, cloneA, _ := setupClones(t)
 		clone := spacedClone(t, git, cloneA)
 		writeFiles(t, clone, map[string]string{"my notes.md": "notes\n"})
 		gittest.RunGit(t, git, clone, "add", "-A")
@@ -553,6 +554,7 @@ func TestSyncPrintsGitCommandsThatRunInAPathWithASpace(t *testing.T) {
 
 	t.Run("a detached HEAD, and a branch with no upstream", func(t *testing.T) {
 		t.Parallel()
+		git, cloneA, _ := setupClones(t)
 		clone := spacedClone(t, git, cloneA)
 		quoted := "`git -C '" + toplevel(t, clone) + "' "
 		gittest.RunGit(t, git, clone, "branch", "--unset-upstream")
@@ -571,6 +573,7 @@ func TestSyncPrintsGitCommandsThatRunInAPathWithASpace(t *testing.T) {
 
 	t.Run("an edit of a body upstream removed", func(t *testing.T) {
 		t.Parallel()
+		git, cloneA, _ := setupClones(t)
 		a := openBoard(t, cloneA)
 		tk, err := a.Add("one", AddOpts{})
 		if err != nil {
