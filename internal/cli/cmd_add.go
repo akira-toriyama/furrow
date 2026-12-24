@@ -109,16 +109,19 @@ func newAddCmd() *cobra.Command {
 			"RFC 5545 RRULE line — minus a DTSTART, which is exit 2 in either spelling: the\n" +
 			"series counts from --due, or from --start when the task has no due, so\n" +
 			"--repeat requires one of them, and that first date becomes the immovable\n" +
-			"series anchor. With both, each next occurrence keeps the days between the two\n" +
-			"(`furrow done --help`). The anchor need not land on the rule: an off-lattice\n" +
-			"one is a live occurrence OUTSIDE the series (`--due <a Friday> --repeat\n" +
-			"'weekly on mon for 3 times'` is four tasks), and a stderr note names the\n" +
-			"rule's own first date. A day past 28 SKIPS the months that lack it (`monthly\n" +
-			"on last` always lands), as does a 5th weekday (`monthly on last fri` always\n" +
-			"lands), and February 29 skips the years that lack one; each says so at bind\n" +
-			"time, and --json carries the same messages in `repeat_warnings` beside the\n" +
-			"created task ([] when there are none). Only a close advances a series —\n" +
-			"see `furrow done --help`.\n" +
+			"series anchor. In a raw line an UNTIL that is a bare date (`UNTIL=20270108`)\n" +
+			"takes in that whole day, as `until 2027-01-08` does; one with a clock is UTC,\n" +
+			"Z or not; and a part written twice is exit 2. With a due and a start both,\n" +
+			"each next occurrence keeps the days between the two (`furrow done --help`).\n" +
+			"The anchor need not land on the rule: an off-lattice one is a live occurrence\n" +
+			"OUTSIDE the series (`--due <a Friday> --repeat 'weekly on mon for 3 times'` is\n" +
+			"four tasks), and a stderr note names the rule's own first date. A day past 28\n" +
+			"SKIPS the months that lack it (`monthly on last` always lands), as does a 5th\n" +
+			"weekday (`monthly on last fri` always lands), and February 29 skips the years\n" +
+			"that lack one, as day 366 and week 53 do in a raw line. Each, counted from\n" +
+			"either end, says so at bind time, and --json carries the same messages in\n" +
+			"`repeat_warnings` beside the created task ([] when there are none). Only a\n" +
+			"close advances a series — see `furrow done --help`.\n" +
 			"\n" +
 			"With --stdin, read one title per line from stdin and create them all in a\n" +
 			"single write (blank lines skipped); the shared flags apply to every task.\n" +
