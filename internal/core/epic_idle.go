@@ -29,20 +29,17 @@ type IdleRepo struct {
 // is using it. repos is every epic's repos; terminal and noSlot are the task
 // lanes EpicProblems describes.
 func IdleRepoOf(repo string, tasks []Task, epics []Epic, repos map[string]EpicRepos, terminal, noSlot map[string]bool, lanes EpicLanes) (IdleRepo, bool) {
-	names := func(rs []string) bool {
-		return slices.ContainsFunc(rs, func(r string) bool { return strings.EqualFold(r, repo) })
-	}
 	out := IdleRepo{Repo: repo}
 	open := map[string]bool{}
 	for i := range epics {
 		e := &epics[i]
 		open[e.ID] = e.IsOpen(lanes)
 		r := repos[e.ID]
-		switch uses := names(r.Slot); {
+		switch uses := HasRepo(r.Slot, repo); {
 		case !open[e.ID]:
 		case e.IsActive(lanes) && uses:
 			return IdleRepo{}, false
-		case e.IsActive(lanes) && names(r.Member):
+		case e.IsActive(lanes) && HasRepo(r.Member, repo):
 			out.Active = append(out.Active, e.ID)
 		case uses:
 			out.Openable = append(out.Openable, e.ID)
@@ -50,7 +47,7 @@ func IdleRepoOf(repo string, tasks []Task, epics []Epic, repos map[string]EpicRe
 	}
 	for i := range tasks {
 		t := &tasks[i]
-		if hasWork(t, terminal, noSlot) && names(t.Repos) && !open[t.Epic] {
+		if hasWork(t, terminal, noSlot) && HasRepo(t.Repos, repo) && !open[t.Epic] {
 			out.Unfiled = append(out.Unfiled, t.ID)
 		}
 	}
