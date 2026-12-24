@@ -326,7 +326,8 @@ func joinOrFilter(vals []string) string {
 }
 
 func newShowCmd() *cobra.Command {
-	var backlinks, noBody bool
+	var backlinks bool
+	var read bodyRead
 	var f filterFlags
 	cmd := &cobra.Command{
 		Use:   "show <id>",
@@ -336,11 +337,13 @@ func newShowCmd() *cobra.Command {
 			"  furrow show <id>\n" +
 			"  furrow show <id> --json       # one OBJECT, the body under `body`\n" +
 			"  furrow show <id> --no-body    # the lean metadata-only read\n" +
+			"  furrow show <id> --outline    # the headings of a long body, with their sizes\n" +
+			"  furrow show <id> --section \"<heading>\"    # one section of it\n" +
 			"\n" +
 			"The paragraphs go in the order a read meets them: one id and a miss, what the\n" +
 			"human output prints (checklist, deps, blocks, epic), what --json carries,\n" +
-			"--no-body — then an epic's id, --backlinks, a closed occurrence of a repeating\n" +
-			"series, and --archived.\n" +
+			"--no-body, --section and --outline — then an epic's id, --backlinks, a closed\n" +
+			"occurrence of a repeating series, and --archived.\n" +
 			"\n" +
 			"One id: --json is an OBJECT and --ndjson the same object on one line: a\n" +
 			"command that handles one thing answers with one thing. A second id is bad\n" +
@@ -384,6 +387,25 @@ func newShowCmd() *cobra.Command {
 			"read. --no-body trims the PROSE and, with it, handed_on_to (below), never the\n" +
 			"facts the index holds.\n" +
 			"\n" +
+			"--section <heading> prints one section of the body and nothing else: from the\n" +
+			"heading's line to the next heading of its level or above, so the sections\n" +
+			"below it are included. Write the heading's text, or `## text` for a heading of\n" +
+			"that level alone. A heading that says exactly that is the one read; when there\n" +
+			"is none, the text may be how just one heading begins. No such heading, or\n" +
+			"several, is exit 2 with nothing on stdout and the headings in candidates.\n" +
+			"Repeat the flag to read several sections, printed in the order you wrote them\n" +
+			"with a blank line between two. Under --json the object is the usual one and\n" +
+			"`body` holds the sections.\n" +
+			"\n" +
+			"--outline prints the headings to choose from, one per line, and nothing else:\n" +
+			"the bytes of the heading's section, then the heading as `## text`. --json\n" +
+			"leaves out what --no-body leaves out and adds `outline`, an array of {level,\n" +
+			"heading, bytes} ([] for a body with no heading). For both flags a `## ` line\n" +
+			"in a code fence is not a heading, and neither is the body's title, the `# `\n" +
+			"line it opens with; text above the first heading is in no section. --no-body,\n" +
+			"--section and --outline exclude each other (exit 2). Each works with\n" +
+			"--archived, and with --backlinks, whose list then follows what they print.\n" +
+			"\n" +
 			"An epic's id: the id may name an EPIC: store membership routes it (never the\n" +
 			"id's prefix), and the answer is `furrow epic show`'s own, byte for byte — the\n" +
 			"same view, the same --json object, and on a miss the same error: an id shaped\n" +
@@ -404,7 +426,7 @@ func newShowCmd() *cobra.Command {
 			"nothing took over. Nothing stores it: the close creates the next occurrence at\n" +
 			"the instant it stamps `closed` and opens its body with `previous: [[id]]`, and\n" +
 			"show reads that back from the tasks created at that instant, one body each.\n" +
-			"--no-body omits the line and the key along with `body`, in every form of it;\n" +
+			"--no-body and --outline omit the line and the key along with `body`;\n" +
 			"and there is no pointer once the closed task is reopened (or closed again: a\n" +
 			"re-close creates nothing), the successor is removed or loses its first line,\n" +
 			"or for a close an older furrow wrote across a second boundary — --backlinks\n" +
@@ -420,6 +442,8 @@ func newShowCmd() *cobra.Command {
 		Example: "  furrow show t-4fq1v\n" +
 			"  furrow show t-4fq1v --json | jq -r .title        # one id, one object\n" +
 			"  furrow show t-4fq1v --no-body --json              # the lean metadata read\n" +
+			"  furrow show t-4fq1v --outline                     # what is in a long body\n" +
+			"  furrow show t-4fq1v --section Findings --section Result   # two sections of it\n" +
 			"  furrow ls --all-repos -q 'id:t-4fq1v,t-x2x9r' --json   # several at once (rows)\n" +
 			"  furrow show t-4fq1v --backlinks\n" +
 			"  furrow show t-4fq1v --archived                    # read a retired task",
@@ -432,14 +456,13 @@ func newShowCmd() *cobra.Command {
 			if f.archived {
 				// The archive holds tasks only, so this read never routes to an
 				// epic; --backlinks is excluded with it (the flag pair below).
-				it, err := a.ShowArchived(args[0], !noBody)
+				it, err := a.ShowArchived(args[0], !read.none)
 				if err != nil {
 					return err
 				}
-				emitShowTask(a, &it, nil, noBody, false)
-				return nil
+				return emitShowTask(a, &it, nil, read, false)
 			}
-			e, err := a.Show(args[0], !noBody)
+			e, err := a.Show(args[0], !read.none)
 			if err != nil {
 				return err
 			}
@@ -447,7 +470,7 @@ func newShowCmd() *cobra.Command {
 				// `epic show`'s own emitter, so the two entrances to an epic
 				// cannot drift. --backlinks adds nothing: [[id]] links name
 				// tasks (core.LinkPattern is built from [ids].prefix).
-				return emitEpicDetail(a, e.Epic, noBody)
+				return emitEpicDetail(a, e.Epic, read)
 			}
 			var mentions []core.Task
 			if backlinks {
@@ -457,12 +480,11 @@ func newShowCmd() *cobra.Command {
 				}
 				mentions = bl[e.Task.Task.ID]
 			}
-			emitShowTask(a, e.Task, mentions, noBody, backlinks)
-			return nil
+			return emitShowTask(a, e.Task, mentions, read, backlinks)
 		},
 	}
 	cmd.Flags().BoolVar(&backlinks, "backlinks", false, "also list tasks whose body mentions this one via [[id]]")
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key in JSON): the lean metadata-only read")
+	addBodyReadFlags(cmd, &read)
 	addFilterFlags(cmd, &f, want("archived"))
 	cmd.MarkFlagsMutuallyExclusive("archived", "backlinks")
 	return cmd

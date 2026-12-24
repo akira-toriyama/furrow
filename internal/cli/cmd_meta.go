@@ -53,7 +53,7 @@ func newSchemaCmd() *cobra.Command {
 			"before you trust its answer: jq reads a key that does not exist as null and\n" +
 			"exits 0. A key in `required` is always there, null where it has no value;\n" +
 			"the `description` of any other says when it is there (`body` in `show` is\n" +
-			"left out by --no-body).\n\n" +
+			"left out by --no-body and --outline).\n\n" +
 			"The `enum` of a `lane` holds the lanes of THIS board, the ones `furrow board\n" +
 			"--json` lists as `lanes` and `epic_lanes`, so print the schema where you run\n" +
 			"the read. Where no board is found it holds the lanes `furrow init` writes,\n" +

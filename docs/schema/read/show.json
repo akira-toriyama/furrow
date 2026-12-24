@@ -47,13 +47,13 @@
       }
     },
     "start": { "type": ["string","null"], "format": "date-time" },
-    "body": { "type": "string", "description": "left out by --no-body" },
+    "body": { "type": "string", "description": "left out by --no-body and --outline" },
     "actionable": { "type": "boolean" },
     "blocked_by": { "type": "array", "items": { "type": "string" } },
     "blocks": { "type": "array", "items": { "type": "string" } },
     "handed_on_to": {
       "type": ["object","null"],
-      "description": "left out by --no-body",
+      "description": "left out by --no-body and --outline",
       "additionalProperties": false,
       "required": ["id","title","lane"],
       "properties": {
@@ -73,6 +73,20 @@
           "id": { "type": "string" },
           "title": { "type": "string" },
           "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] }
+        }
+      }
+    },
+    "outline": {
+      "type": "array",
+      "description": "there only with --outline",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["level","heading","bytes"],
+        "properties": {
+          "level": { "type": "integer" },
+          "heading": { "type": "string" },
+          "bytes": { "type": "integer" }
         }
       }
     }

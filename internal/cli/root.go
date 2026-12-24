@@ -371,7 +371,8 @@ func newRootCmd() *cobra.Command {
 			"A session on a shared board (one with a git remote):\n" +
 			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
 			"                                 # next picks, blocked, revisit\n" +
-			"  furrow show <id>               # one task, with its body\n" +
+			"  furrow show <id>               # one task, with its body (a long one:\n" +
+			"                                 # --outline, then --section <heading>)\n" +
 			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
 			"  furrow move <id> in-progress\n" +
 			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin)\n" +
