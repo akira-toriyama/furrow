@@ -403,6 +403,10 @@ func TestMalformedErrorNamesItsLine(t *testing.T) {
 			if want := fmt.Sprintf("%s:%d: toml: ", p, c.line); !strings.HasPrefix(err.Error(), want) {
 				t.Errorf("error = %q, want it to start with %q", err, want)
 			}
+			// None of these offers two values to choose between.
+			if strings.Contains(err.Error(), "keep one") {
+				t.Errorf("error = %q asks for a choice that is not there", err)
+			}
 		})
 	}
 }
@@ -487,6 +491,55 @@ func TestDuplicateTableIsFatal(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), ":7:") || !strings.Contains(err.Error(), "[lanes]") || !strings.Contains(err.Error(), "twice") {
 		t.Errorf("the error must name the line and the table: %v", err)
+	}
+}
+
+// A key defined twice is malformed TOML too. The salvaging decoder used to blank
+// the second line and warn that a well-typed value had the wrong type, "using
+// the default", while the first line's value was the one in force (t-bq6n).
+func TestDuplicateKeyIsFatal(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"in a table": {
+			"[priority]\nstep = 3\ndefault = 300\nstep = 5\n",
+			"config.toml:4: toml: key step is already defined on line 2; keep one of the two",
+		},
+		"at the top level": {
+			"mode = \"shared\"\n\"mode\" = \"standalone\"\n",
+			"config.toml:2: toml: key mode is already defined on line 1; keep one of the two",
+		},
+		// The first line alone is a warning, and blanking it hid the second.
+		"the first of the wrong type": {
+			"[priority]\nstep = \"3\"\nstep = 5\n",
+			"config.toml:3: toml: key step is already defined on line 2; keep one of the two",
+		},
+		// Line 2 is a warning, not what stops the file.
+		"below a number past int64": {
+			"[priority]\nstep = 99999999999999999999\n\n[ids]\nwidth = 7\nwidth = 8\n",
+			"config.toml:6: toml: key width is already defined on line 5; keep one of the two",
+		},
+		// The step of another table is another key.
+		"beside the same name in another table": {
+			"[zzz]\nstep = 1\n\n[priority]\nstep = 3\nstep = 5\n",
+			"config.toml:6: toml: key step is already defined on line 5; keep one of the two",
+		},
+		"inside an inline table": {
+			"[epic]\nlanes = { inbox = \"open\", inbox = \"done\" }\n",
+			"config.toml:2: toml: key inbox is already defined; keep one of the two",
+		},
+		"as a value and as a table": {
+			"[epic]\nlanes = 3\n\n[epic.lanes]\n",
+			"config.toml:4: toml: key lanes should be a table, not a value; keep one of the two",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err == nil {
+				t.Fatalf("want an error, got config %+v warnings %q", got, warn)
+			}
+			if err.Error() != c.want {
+				t.Errorf("error = %q\nwant    %q", err, c.want)
+			}
+		})
 	}
 }
 
