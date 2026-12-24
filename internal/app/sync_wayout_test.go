@@ -1,0 +1,493 @@
+package app
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+)
+
+// The stops below are the ones t-0b42 found no furrow command got a checkout
+// out of: the message said "resolve the paths by hand (pull, fix, commit)",
+// and doing on this side what upstream had done changed nothing, as the rebase
+// replays the local commits one at a time and kept stopping at the first. Each
+// test follows the printed step to the letter and syncs again.
+
+// syncStops runs a sync that has to stop as a sync-conflict, and checks what
+// every such stop promises: the board as it was, and a message whose
+// backticked spans are commands to run as they stand.
+func syncStops(t *testing.T, git, clone string) *core.Error {
+	t.Helper()
+	p, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict || !p.Conflict || p.Pushed {
+		t.Fatalf("Sync = %+v, %v; want it stopped as a sync-conflict", p, err)
+	}
+	if out := gittest.RunGit(t, git, clone, "status", "--porcelain"); out != "" {
+		t.Errorf("status after the stop = %q; want the checkout as the local commit left it", out)
+	}
+	for _, span := range backticked.FindAllString(fe.Msg, -1) {
+		cmd := strings.Trim(span, "`")
+		if !(strings.HasPrefix(cmd, "git -C ") || strings.HasPrefix(cmd, "furrow ")) || strings.ContainsAny(cmd, "<>") {
+			t.Errorf("%s is backticked and is no command to run as it stands:\n%s", span, fe.Msg)
+		}
+	}
+	if strings.Contains(fe.Msg, "by hand") {
+		t.Errorf("the message leaves the way out to the reader:\n%s", fe.Msg)
+	}
+	return fe
+}
+
+// syncGoesOn runs a sync that has to publish everything this checkout holds.
+func syncGoesOn(t *testing.T, git, clone string) *App {
+	t.Helper()
+	a := openBoard(t, clone)
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if err != nil || !p.Pushed || p.Conflict {
+		t.Fatalf("Sync = %+v, %v; want it pulled and pushed", p, err)
+	}
+	if out := gittest.RunGit(t, git, clone, "log", "--oneline", "@{u}..HEAD"); out != "" {
+		t.Errorf("unpushed commits remain:\n%s", out)
+	}
+	if out := gittest.RunGit(t, git, clone, "status", "--porcelain"); out != "" {
+		t.Errorf("status after the sync = %q; want a clean checkout", out)
+	}
+	return a
+}
+
+// sharedTask adds one task on A, done when asked, and brings it to B.
+func sharedTask(t *testing.T, git, cloneA, cloneB string, done bool) string {
+	t.Helper()
+	a := openBoard(t, cloneA)
+	tk, err := a.Add("one", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done {
+		if _, err := a.Done(tk.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncGoesOn(t, git, cloneA)
+	syncGoesOn(t, git, cloneB)
+	return tk.ID
+}
+
+// noteOn writes a note as `furrow note` does: the body, and the record that
+// has the next plain sync publish it.
+func noteOn(t *testing.T, clone, id, text string) {
+	t.Helper()
+	a := openBoard(t, clone)
+	if _, err := a.AddNote(id, text); err != nil {
+		t.Fatal(err)
+	}
+	a.JournalTouchedBodies(context.Background())
+}
+
+// attachTo attaches a file as `furrow attach` does, the body line recorded for
+// the next plain sync.
+func attachTo(t *testing.T, clone, id, name, data string) string {
+	t.Helper()
+	a := openBoard(t, clone)
+	res, err := a.Attach(id, name, []byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.JournalTouchedBodies(context.Background())
+	return res.Name
+}
+
+// toplevel is the clone as git names it, and as a message prints it.
+func toplevel(t *testing.T, clone string) string {
+	t.Helper()
+	top, err := filepath.EvalSymlinks(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return top
+}
+
+func noLintErrors(t *testing.T, clone string) {
+	t.Helper()
+	ps, err := openBoard(t, clone).Lint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Severity == core.SevError {
+			t.Errorf("%s: lint error %s on %s: %s", filepath.Base(clone), p.Code, p.ID, p.Msg)
+		}
+	}
+}
+
+// Upstream removed (or archived) a task this checkout wrote to. The stop is by
+// design; the same removal here then has to end it, and it did not: the commit
+// that wrote to the task is replayed first, and met upstream's deletion every
+// time (t-0b42 finding 4).
+func TestSyncGoesOnOnceThisCheckoutRemovedWhatUpstreamRemoved(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		done    bool
+		drop    func(a *App, id string) error
+		command string
+	}{
+		{"rm", false, func(a *App, id string) error {
+			_, err := a.RemoveTasks([]string{id}, RemoveOpts{Apply: true})
+			return err
+		}, "`furrow rm %s --yes`"},
+		{"archive", true, func(a *App, id string) error {
+			_, err := a.ArchiveIDs([]string{id}, false)
+			return err
+		}, "`furrow archive %s --yes`"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			id := sharedTask(t, git, cloneA, cloneB, tc.done)
+			if err := tc.drop(openBoard(t, cloneA), id); err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneA)
+			noteOn(t, cloneB, id, "written on B")
+
+			fe := syncStops(t, git, cloneB)
+			if want := strings.ReplaceAll(tc.command, "%s", id); !strings.Contains(fe.Msg, want) {
+				t.Errorf("the message lacks the step %s:\n%s", want, fe.Msg)
+			}
+			if paths := conflictDetail[[]string](fe, "paths"); !strings.Contains(strings.Join(paths, " "), ".furrow/tasks/"+id+".json") {
+				t.Errorf("details.paths = %v; want the task's shard in it", paths)
+			}
+
+			if err := tc.drop(openBoard(t, cloneB), id); err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneB)
+			// What is written afterwards goes out too: the stop held every later
+			// write of the checkout back.
+			later, err := openBoard(t, cloneB).Add("later", AddOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneB)
+			a := syncGoesOn(t, git, cloneA)
+			if _, _, err := a.Get(later.ID); err != nil {
+				t.Errorf("A lacks the task B added after the stop: %v", err)
+			}
+			if _, _, err := a.Get(id); err == nil {
+				t.Errorf("%s is on A's board again; both sides had dropped it", id)
+			}
+			if tc.done {
+				// Nothing B wrote is lost to the step: the two archived copies merge.
+				if body := readFile(t, cloneA, ".furrow/archive/bodies/"+id+".md"); !strings.Contains(body, "written on B") {
+					t.Errorf("the archived body lacks B's note:\n%s", body)
+				}
+			}
+			noLintErrors(t, cloneA)
+		})
+	}
+}
+
+// The other way round, for an archive: this checkout archived what upstream
+// wrote to. `furrow unarchive` takes the archiving back, and the commit that
+// archived is then passed over where it meets upstream's write.
+func TestSyncGoesOnOnceThisCheckoutUnarchivedWhatUpstreamWrote(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	id := sharedTask(t, git, cloneA, cloneB, true)
+	noteOn(t, cloneA, id, "written on A")
+	syncGoesOn(t, git, cloneA)
+	if _, err := openBoard(t, cloneB).ArchiveIDs([]string{id}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	fe := syncStops(t, git, cloneB)
+	if want := "`furrow unarchive " + id + "`"; !strings.Contains(fe.Msg, want) {
+		t.Errorf("the message lacks the step %s:\n%s", want, fe.Msg)
+	}
+
+	if _, err := openBoard(t, cloneB).Unarchive([]string{id}); err != nil {
+		t.Fatal(err)
+	}
+	b := syncGoesOn(t, git, cloneB)
+	if _, body, err := b.Get(id); err != nil || !strings.Contains(body, "written on A") {
+		t.Errorf("Get(%s) = %q, %v; want the task on the board with A's note", id, body, err)
+	}
+	if _, err := os.Stat(filepath.Join(cloneB, ".furrow", "archive", "tasks", id+".json")); err == nil {
+		t.Error("the task is in archive/ as well as on the board")
+	}
+	noLintErrors(t, cloneB)
+}
+
+// This checkout removed what upstream wrote to, and no furrow command brings a
+// removed task back: the step is a git restore of upstream's files, printed
+// whole — the body and the attached file too, which the removal took and the
+// stop does not name (upstream changed neither).
+func TestSyncGoesOnOnceThisCheckoutTookBackARemovalUpstreamWrote(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	a := openBoard(t, cloneA)
+	tk, err := a.Add("one", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attachTo(t, cloneA, tk.ID, "shot.txt", "the file\n")
+	syncGoesOn(t, git, cloneA)
+	syncGoesOn(t, git, cloneB)
+	two := 2
+	if _, err := edit(openBoard(t, cloneA), tk.ID, SetOpts{Value: &two}); err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneA)
+	if _, err := openBoard(t, cloneB).RemoveTasks([]string{tk.ID}, RemoveOpts{Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	fe := syncStops(t, git, cloneB)
+	var checkout string
+	for _, span := range backticked.FindAllString(fe.Msg, -1) {
+		if strings.Contains(span, " restore --source=@{u} --worktree -- ") {
+			checkout = strings.Trim(span, "`")
+		}
+	}
+	for _, file := range []string{"tasks/" + tk.ID + ".json", "bodies/" + tk.ID + ".md", "bodies/assets/" + tk.ID + "-shot.txt"} {
+		if !strings.Contains(checkout, " .furrow/"+file) {
+			t.Errorf("the step %q lacks %s:\n%s", checkout, file, fe.Msg)
+		}
+	}
+	if paths := conflictDetail[[]string](fe, "paths"); len(paths) != 1 {
+		t.Errorf("details.paths = %v; want the shard alone, the one file upstream changed", paths)
+	}
+
+	cmd := exec.Command("sh", "-c", checkout)
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(git)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", checkout, err, out)
+	}
+	b := syncGoesOn(t, git, cloneB)
+	got, body, err := b.Get(tk.ID)
+	if err != nil || got.Value == nil || *got.Value != 2 || !strings.Contains(body, "shot.txt") {
+		t.Errorf("Get(%s) = %+v, %q, %v; want the task back as upstream has it, body and all", tk.ID, got, body, err)
+	}
+	if data := readFile(t, cloneB, ".furrow/bodies/assets/"+tk.ID+"-shot.txt"); data != "the file\n" {
+		t.Errorf("the attached file = %q; want it back", data)
+	}
+	noLintErrors(t, cloneB)
+	syncGoesOn(t, git, cloneA)
+	if _, _, err := openBoard(t, cloneA).Get(tk.ID); err != nil {
+		t.Errorf("A lost the task to B's sync: %v", err)
+	}
+}
+
+// A body alone can meet a removal: `sync --include-body` commits a hand edit of
+// the body of a task upstream removed. The task's own step ends that stop too.
+func TestSyncGoesOnOnceThisCheckoutRemovedATaskWhoseBodyItEdited(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	a := openBoard(t, cloneA)
+	tk, err := a.Add("one", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteOn(t, cloneA, tk.ID, "a body")
+	syncGoesOn(t, git, cloneA)
+	syncGoesOn(t, git, cloneB)
+	if _, err := openBoard(t, cloneA).RemoveTasks([]string{tk.ID}, RemoveOpts{Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneA)
+	appendToBody(t, cloneB, tk.ID, "\nedited by hand on B\n")
+
+	_, err = openBoard(t, cloneB).Sync(context.Background(), SyncOpts{Bodies: []string{tk.ID}})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("Sync = %v; want a sync-conflict", err)
+	}
+	if paths := conflictDetail[[]string](fe, "paths"); len(paths) != 1 || paths[0] != ".furrow/bodies/"+tk.ID+".md" {
+		t.Errorf("details.paths = %v; want the body alone", paths)
+	}
+	if want := "`furrow rm " + tk.ID + " --yes`"; !strings.Contains(fe.Msg, want) {
+		t.Errorf("the message lacks the step %s:\n%s", want, fe.Msg)
+	}
+	if _, err := openBoard(t, cloneB).RemoveTasks([]string{tk.ID}, RemoveOpts{Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneB)
+}
+
+// config.toml is no shard, and two sides that set one key differently stop on
+// it. Setting the key to upstream's value ends the stop (t-0b42 finding 4).
+func TestSyncGoesOnOnceAConfigKeyIsSetToUpstreamsValue(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	if _, err := openBoard(t, cloneA).ConfigSetBoard("priority.step", "20"); err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneA)
+	if _, err := openBoard(t, cloneB).ConfigSetBoard("priority.step", "30"); err != nil {
+		t.Fatal(err)
+	}
+
+	fe := syncStops(t, git, cloneB)
+	for _, want := range []string{"furrow config set", "`git -C " + toplevel(t, cloneB) + " diff HEAD @{u} -- .furrow/config.toml`"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the message lacks %q:\n%s", want, fe.Msg)
+		}
+	}
+
+	if _, err := openBoard(t, cloneB).ConfigSetBoard("priority.step", "20"); err != nil {
+		t.Fatal(err)
+	}
+	b := syncGoesOn(t, git, cloneB)
+	if b.Cfg.PriorityStep != 20 {
+		t.Errorf("priority.step = %d; want upstream's 20", b.Cfg.PriorityStep)
+	}
+}
+
+// A file that is not the board's is not furrow's to settle: the message names
+// the git rebase that stops on it, and no furrow command.
+func TestSyncConflictOutsideTheBoardNamesTheGitRebase(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	for clone, text := range map[string]string{cloneA: "from A\n", cloneB: "from B\n"} {
+		if err := os.WriteFile(filepath.Join(clone, "NOTES.md"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gittest.RunGit(t, git, clone, "add", "NOTES.md")
+		gittest.RunGit(t, git, clone, "commit", "-q", "-m", "notes")
+		if clone == cloneA {
+			gittest.RunGit(t, git, clone, "push", "-q")
+		}
+	}
+	fe := syncStops(t, git, cloneB)
+	if want := "No furrow command settles NOTES.md: `git -C " + toplevel(t, cloneB) + " pull --rebase` stops on "; !strings.Contains(fe.Msg, want) {
+		t.Errorf("the message lacks %q:\n%s", want, fe.Msg)
+	}
+}
+
+// Two clones attached a file under one name to one task: the two commits add
+// different bytes at one path, and no command renames an attached file, so the
+// stop had no way out (t-0b42 finding 10). Both files stay, as after two
+// `attach` in one checkout: upstream's under the name, this checkout's under
+// the next free one, each linked from the body once.
+func TestSyncKeepsBothFilesAttachedUnderOneName(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	id := sharedTask(t, git, cloneA, cloneB, false)
+	for clone, data := range map[string]string{cloneA: "A's bytes\n", cloneB: "B's bytes\n"} {
+		if name := attachTo(t, clone, id, "shot.txt", data); name != id+"-shot.txt" {
+			t.Fatalf("attached as %s; want both sides to name the file alike", name)
+		}
+	}
+	syncGoesOn(t, git, cloneA)
+
+	b := syncGoesOn(t, git, cloneB)
+	first, second := ".furrow/bodies/assets/"+id+"-shot.txt", ".furrow/bodies/assets/"+id+"-shot-2.txt"
+	notes := strings.Join(b.TakeNotes(), "\n")
+	for _, want := range []string{first, second, ".furrow/bodies/" + id + ".md"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the sync's note lacks %s: %q", want, notes)
+		}
+	}
+	syncGoesOn(t, git, cloneA)
+	for _, clone := range []string{cloneA, cloneB} {
+		if got := readFile(t, clone, first); got != "A's bytes\n" {
+			t.Errorf("%s = %q; want upstream's file under the name both chose", first, got)
+		}
+		if got := readFile(t, clone, second); got != "B's bytes\n" {
+			t.Errorf("%s = %q; want B's file under the next name", second, got)
+		}
+		body := readFile(t, clone, ".furrow/bodies/"+id+".md")
+		for _, link := range []string{"[shot.txt](assets/" + id + "-shot.txt)", "[shot.txt](assets/" + id + "-shot-2.txt)"} {
+			if strings.Count(body, link) != 1 {
+				t.Errorf("the body has %d of %s, want 1:\n%s", strings.Count(body, link), link, body)
+			}
+		}
+		noLintErrors(t, clone)
+		ps, err := openBoard(t, clone).Lint()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range ps {
+			if strings.Contains(p.Code, "asset") {
+				t.Errorf("lint names an asset after the merge: %s %s", p.Code, p.Msg)
+			}
+		}
+	}
+}
+
+func TestSettledWhole(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		st        gitrepo.Stages
+		tip, onto string
+		known     bool
+		want      settlement
+		settled   bool
+	}{
+		{name: "upstream removed it, and the branch ends without it",
+			st: gitrepo.Stages{Base: "b", Theirs: "t"}, known: true,
+			want: settlement{"p", "HEAD", false}, settled: true},
+		{name: "upstream removed it, and the branch still has it",
+			st: gitrepo.Stages{Base: "b", Theirs: "t"}, tip: "t2", known: true},
+		{name: "the branch ends on what the rebase has built",
+			st: gitrepo.Stages{Base: "b", Ours: "o", Theirs: "t"}, tip: "o", onto: "u", known: true,
+			want: settlement{"p", "HEAD", true}, settled: true},
+		{name: "the branch ends on upstream's file, under an earlier commit's change",
+			st: gitrepo.Stages{Base: "b", Ours: "o", Theirs: "t"}, tip: "u", onto: "u", known: true,
+			want: settlement{"p", "tip", true}, settled: true},
+		{name: "upstream's file unread is no agreement",
+			st: gitrepo.Stages{Base: "b", Ours: "o", Theirs: "t"}},
+		{name: "the branch removed it and has it again",
+			st: gitrepo.Stages{Base: "b", Ours: "o"}, tip: "t2", onto: "o2", known: true,
+			want: settlement{"p", "HEAD", true}, settled: true},
+		{name: "the branch removed what upstream wrote to",
+			st: gitrepo.Stages{Base: "b", Ours: "o"}, onto: "o", known: true},
+		{name: "both sides changed it, and the branch still differs",
+			st: gitrepo.Stages{Base: "b", Ours: "o", Theirs: "t"}, tip: "t", onto: "o", known: true},
+	} {
+		got, settled := settledWhole("p", "tip", tc.st, tc.tip, tc.onto, tc.known)
+		if settled != tc.settled || got != tc.want {
+			t.Errorf("%s: settledWhole = %+v, %v; want %+v, %v", tc.name, got, settled, tc.want, tc.settled)
+		}
+	}
+}
+
+func TestRelinkAsset(t *testing.T) {
+	t.Parallel()
+	const link, moved = "[shot.png](assets/t-x-shot.png)", "[shot.png](assets/t-x-shot-2.png)"
+	for _, tc := range []struct{ name, merged, upstream, own, want string }{
+		{"both sides wrote the same line, and git kept one",
+			"# t\n" + link + "\n", "# t\n" + link + "\n", "# t\n" + link + "\n",
+			"# t\n" + link + "\n" + moved + "\n"},
+		{"both sides wrote the same line, and git kept both",
+			"# t\nA\n" + link + "\n" + link + "\n", "# t\nA\n" + link + "\n", "# t\n" + link + "\n",
+			"# t\nA\n" + link + "\n" + moved + "\n"},
+		{"the two sides' lines differ",
+			"# t\n[a.png](assets/t-x-shot.png)\n" + link + "\n", "# t\n[a.png](assets/t-x-shot.png)\n", "# t\n" + link + "\n",
+			"# t\n[a.png](assets/t-x-shot.png)\n" + moved + "\n"},
+		{"the line is already rewritten",
+			"# t\n" + link + "\n" + moved + "\n", "# t\n" + link + "\n" + moved + "\n", "# t\n" + link + "\n",
+			"# t\n" + link + "\n" + moved + "\n"},
+		{"the merge lost the line",
+			"# t\n", "# t\n", "# t\n" + link + "\n",
+			"# t\n" + moved + "\n"},
+		{"no final newline",
+			"# t", "# t", "# t\n" + link,
+			"# t\n" + moved},
+		{"another file's link is left alone",
+			"# t\n[b](assets/t-x-b.png)\n", "# t\n", "# t\n[b](assets/t-x-b.png)\n",
+			"# t\n[b](assets/t-x-b.png)\n"},
+	} {
+		if got := relinkAsset(tc.merged, tc.upstream, tc.own, "t-x-shot.png", "t-x-shot-2.png"); got != tc.want {
+			t.Errorf("%s: relinkAsset = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

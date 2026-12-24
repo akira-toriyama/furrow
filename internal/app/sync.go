@@ -1042,8 +1042,16 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// stranded, the most dangerous moment is the one where the old wording
 	// was the most reassuring — the working tree is missing the very edits
 	// the operator was in the middle of writing.
+	// The steps for what is no dispute over a field. With nothing the resolver
+	// refused, it did not run: this binary does not write the board, and the
+	// way on is a furrow that does (upgradeArrived, below, is the one case in
+	// which that is `furrow upgrade` here; elsewhere it would start a flag day).
+	rest := s.wayOut(unresolved)
+	if len(unresolved) == 0 {
+		rest = "This furrow does not write the board's layout and merges nothing on it: run the sync with the furrow release that does"
+	}
 	msg := "pull --rebase hit conflicts; the rebase was aborted and the board restored " +
-		"(" + s.intact() + "). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
+		"(" + s.intact() + "). " + rest
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictValues(fields, conflictValues(unresolved)) +
 			"); the rebase was aborted and the board restored (" + s.intact() + "). "
@@ -1068,6 +1076,9 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		default:
 			msg += decideFirst(r.Toplevel(), settable) + closeRemedy(r.Toplevel(), disputes, read)
 		}
+		if rest != "" {
+			msg += ". The other paths: " + rest
+		}
 	}
 	// On a board the arriving upgrade left behind, every step above is one
 	// this binary refuses here (schema-upgrade-required), so the way out is
@@ -1084,11 +1095,13 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			"still set one field differently"
 	}
 	if s.stranded {
+		// The steps for the conflict come from the sync run after the pop, on a
+		// working tree that has its files back.
 		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but git could NOT put "+
 			"your stashed working-tree changes back — they are in the stash, "+
-			"NOT in your working tree: %s. Recover them with 'git -C %s stash pop', resolve the conflicted "+
-			"paths by hand (pull, fix, commit), then re-run furrow sync",
-			s.intact(), stashSummary(p.PendingStash), r.Toplevel())
+			"NOT in your working tree: %s. Recover them with `git -C %s stash pop`, then re-run furrow sync: "+
+			"it stops on the conflicts again and names the steps for them",
+			s.intact(), stashSummary(p.PendingStash), core.ShellQuote(r.Toplevel()))
 	}
 	return &core.Error{
 		Code:    core.CodeInternal,
