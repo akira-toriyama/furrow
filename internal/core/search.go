@@ -24,29 +24,6 @@ func ContainsFold(text, term string) bool {
 	return strings.Contains(strings.ToLower(text), strings.ToLower(term))
 }
 
-// snippet returns a one-line excerpt of text around the first case-insensitive
-// occurrence of term. Whitespace (including newlines) is collapsed to single
-// spaces so a multi-line body yields a single readable line; at most radius
-// runes of context are kept on each side, boundary whitespace is trimmed, and
-// an ellipsis (…) marks each truncated end. The original casing is preserved in
-// the excerpt. It returns "" when term does not occur in text — callers gate on
-// ContainsFold first, so "" is only the defensive path.
-func snippet(text, term string, radius int) string {
-	collapsed := strings.Join(strings.Fields(text), " ")
-	if term == "" {
-		return collapsed
-	}
-	lower := strings.ToLower(collapsed)
-	i := strings.Index(lower, strings.ToLower(term))
-	if i < 0 {
-		return ""
-	}
-	// strings.ToLower maps rune-for-rune, so rune offsets are preserved between
-	// collapsed and lower; count runes up to the byte match to get a rune index.
-	start := utf8.RuneCountInString(lower[:i])
-	return window([]rune(collapsed), start, start+utf8.RuneCountInString(term), radius)
-}
-
 // window renders runes[start:end] with at most radius runes of context on each
 // side as one line: whitespace runs collapse to one space, boundary whitespace
 // is trimmed, and an ellipsis marks each truncated end.
@@ -122,22 +99,19 @@ func (n Needle) In(text string) bool {
 }
 
 // Snippet is the one-line excerpt around the needle's first occurrence in text,
-// shaped as the package-level snippet shapes a substring hit: context is counted in
-// the whitespace-collapsed text, so a regex hit and a substring hit on the same
-// body read alike. A regex match is located on the RAW text (a line anchor
-// needs the newlines), mapped into the collapsed runes, and a match longer than
-// the two context windows is cut at that length so `.*` cannot turn the
-// excerpt into the whole body (at radius 0 the match is shown whole). "" when
-// the needle does not occur.
+// in text's own casing. The match is located on the RAW text, as In finds it (a
+// line anchor, and a term that holds a newline or a run of spaces, need the
+// white space as written), and only then mapped into the whitespace-collapsed
+// text, where context is counted: a regex hit and a substring hit on the same
+// body read alike. A regex match longer than the two context windows is cut at
+// that length so `.*` cannot turn the excerpt into the whole body (at radius 0
+// the match is shown whole). "" when the needle does not occur.
 func (n Needle) Snippet(text string, radius int) string {
-	if n.re == nil {
-		return snippet(text, n.term, radius)
-	}
-	loc := n.re.FindStringIndex(text)
-	if loc == nil {
+	locs := n.locate(text, 1)
+	if len(locs) == 0 {
 		return ""
 	}
-	return excerpt(text, loc[0], loc[1], radius, true)
+	return excerpt(text, locs[0][0], locs[0][1], radius, n.re != nil)
 }
 
 // excerpt is the window Snippet draws around text[start:end] (byte offsets at
@@ -152,15 +126,15 @@ func excerpt(text string, start, end, radius int, capLong bool) string {
 	return window(runes, s, e, radius)
 }
 
-// locate returns the [start, end) byte offsets in text of the needle's
-// matches, leftmost first and non-overlapping, under In's own matching: the
-// regex on the raw text, the substring under ContainsFold's strings.ToLower on
-// both sides. ToLower maps rune for rune, so an offset found in the lowered
-// text names the same rune of text even where a rune's lowered form has
-// another byte length.
-func (n Needle) locate(text string) [][2]int {
+// locate returns the [start, end) byte offsets in text of the needle's first
+// limit matches (every match when limit < 0), leftmost first and
+// non-overlapping, under In's own matching: the regex on the raw text, the
+// substring under ContainsFold's strings.ToLower on both sides. ToLower maps
+// rune for rune, so an offset found in the lowered text names the same rune of
+// text even where a rune's lowered form has another byte length.
+func (n Needle) locate(text string, limit int) [][2]int {
 	if n.re != nil {
-		locs := n.re.FindAllStringIndex(text, -1)
+		locs := n.re.FindAllStringIndex(text, limit)
 		out := make([][2]int, len(locs))
 		for i, l := range locs {
 			out[i] = [2]int{l[0], l[1]}
@@ -180,15 +154,16 @@ func (n Needle) locate(text string) [][2]int {
 	}
 	orig[len(lower)] = len(text)
 	var out [][2]int
-	for i := 0; ; {
+	for i := 0; limit < 0 || len(out) < limit; {
 		j := strings.Index(lower[i:], term)
 		if j < 0 {
-			return out
+			break
 		}
 		s, e := i+j, i+j+len(term)
 		out = append(out, [2]int{orig[s], orig[e]})
 		i = e
 	}
+	return out
 }
 
 // collapseIndexed is strings.Join(strings.Fields(text), " ") as runes, plus,
@@ -363,7 +338,7 @@ func findAll(texts iter.Seq2[string, string], n Needle, body func() (string, err
 // text runs on past the line: the title Match does not show what it covers
 // there.
 func bodyMatches(body string, n Needle, radius int, echo string) []Match {
-	locs := n.locate(body)
+	locs := n.locate(body, -1)
 	if len(locs) == 0 {
 		return nil
 	}
