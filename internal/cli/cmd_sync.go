@@ -169,10 +169,14 @@ func newSyncCmd() *cobra.Command {
 			"\n" +
 			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
 			"committed and git push is never run, so it reads the board from a checkout\n" +
-			"whose own writes are not to go out yet. Dirty files are autostashed around the\n" +
-			"rebase and local commits replayed onto upstream, as in a plain sync; what the\n" +
-			"checkout then holds that the remote lacks is counted in `unpublished` and\n" +
-			"keeps `complete` false — a plain `furrow sync` publishes it.\n" +
+			"whose own writes are not to go out yet. Local commits are replayed onto\n" +
+			"upstream and dirty files autostashed around the rebase, as in a plain sync.\n" +
+			"The uncommitted machine-written files upstream changed too are the exception:\n" +
+			"they meet upstream's as a plain sync's commit would (merged field by field and\n" +
+			"listed in merged_shards, or a sync-conflict that leaves them as they were),\n" +
+			"and are uncommitted afterwards, staged in the index. What the checkout then\n" +
+			"holds that the remote lacks is counted in `unpublished` and keeps `complete`\n" +
+			"false — a plain `furrow sync` publishes it.\n" +
 			"--message, --include-body and --all-bodies shape the commit, so each is exit 2\n" +
 			"beside --pull-only.\n" +
 			"\n" +
@@ -321,6 +325,13 @@ func newSyncCmd() *cobra.Command {
 			"conflict markers is never auto-committed (kind \"body-conflict-marker\", exit\n" +
 			"2): a commit cannot be un-published, and `furrow lint` flags any that got in\n" +
 			"already.\n" +
+			"\n" +
+			"One dirty file stops sync before that: an uncommitted edit of a file upstream\n" +
+			"removed (its task removed or archived there). git's re-apply would put the\n" +
+			"edit into another file — a body like it that upstream added, or the task's\n" +
+			"own copy under archive/ — so sync stops between the fetch and the rebase with\n" +
+			"kind \"sync-conflict\" and the file in details.paths: nothing is rebased or\n" +
+			"stashed, the edit is where you left it, and the message names the way on.\n" +
 			"\n" +
 			"The merge: a rebase stop on machine-written shards (tasks/ and epics/ *.json,\n" +
 			"hot or archived) that both sides wrote in DIFFERENT fields is merged field by\n" +

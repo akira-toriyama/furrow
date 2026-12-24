@@ -203,9 +203,12 @@ func interruptError(err error, ctxErr error) error {
 // opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
 // the rebase run as above (dirty files autostashed around it, local commits
 // replayed), and the sync ends there — nothing is committed and `git push` is
-// never run. It is for a checkout that holds writes and is not to publish them
-// yet; one that holds none gets the same from a plain sync, which has nothing to
-// push. What the checkout then still holds is counted in Unpublished.
+// never run. The machine-written files it would have committed, where upstream
+// changed them too, go through the rebase in a commit it takes back afterwards
+// (hold, in sync_dirty.go). It is for a checkout that holds writes and is not
+// to publish them yet; one that holds none gets the same from a plain sync,
+// which has nothing to push. What the checkout then still holds is counted in
+// Unpublished.
 //
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
@@ -258,7 +261,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err != nil {
 		return p, err // non-git board = validation (exit 2), from the adapter
 	}
-	s := &syncRun{a: a, ctx: ctx, r: r, p: p,
+	s := &syncRun{a: a, ctx: ctx, r: r, p: p, pullOnly: opts.PullOnly,
 		// sleep is the cancellable backoff the retry loops share: it waits out
 		// a transient concurrent-writer condition but returns early if ctx is
 		// cancelled, so a Ctrl-C during a backoff doesn't have to ride out the
@@ -356,6 +359,11 @@ type syncRun struct {
 	spec  string
 	p     *SyncProgress
 	sleep func(time.Duration) error
+	// pullOnly is SyncOpts.PullOnly: this sync commits nothing to keep. holding
+	// says that its rebase is replaying the commit hold made, of held files.
+	pullOnly bool
+	holding  bool
+	held     int
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
 	// pull() because sync can pull again (pushAgain).
@@ -789,7 +797,9 @@ func (s *syncRun) pull() error {
 }
 
 // pullOnce is a single pull --rebase attempt: fetch, the series-fork check
-// (refuseSeriesFork: sync-conflict before anything is rebased), rebase. A stop
+// (refuseSeriesFork: sync-conflict before anything is rebased), the look at
+// this checkout's uncommitted files (sync_dirty.go: a second such
+// sync-conflict, and the commit a pull-only sync holds for the rebase), rebase. A stop
 // inside the rebase is settled definitively by resolveRebaseStop (merged and
 // finished, or aborted with sync-conflict). Sync settles or aborts only a
 // rebase its own RebaseUpstream call started — settling another writer's
@@ -823,6 +833,25 @@ func (s *syncRun) pullOnce() error {
 	if r.RebaseInProgress(ctx) {
 		return rebaseBusy(r.Toplevel())
 	}
+	machine, removed, err := s.dirtyMeetsUpstream()
+	if err != nil {
+		return err
+	}
+	if err := s.refuseEditOfRemoved(removed); err != nil {
+		return err
+	}
+	mark, err := s.hold(machine)
+	if err != nil {
+		return err
+	}
+	defer s.letGo(mark)
+	return s.rebase(before)
+}
+
+// rebase is pullOnce's last step, and settles whatever it stops on. before is
+// the stash set the pull started from (strandedStash).
+func (s *syncRun) rebase(before map[string]bool) error {
+	ctx, r := s.ctx, s.r
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
@@ -1000,10 +1029,10 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// was the most reassuring — the working tree is missing the very edits
 	// the operator was in the middle of writing.
 	msg := "pull --rebase hit conflicts; the rebase was aborted and the board restored " +
-		"(your local sync commit is intact). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
+		"(" + s.intact() + "). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictValues(fields, conflictValues(unresolved)) +
-			"); the rebase was aborted and the board restored (your local sync commit is intact). "
+			"); the rebase was aborted and the board restored (" + s.intact() + "). "
 		// A task both sides closed is settled whole, by closeRemedy (no command
 		// sets `closed`); every other shard gets the field-wise sentence — and
 		// with no such task in the stop, the message is that sentence alone.
@@ -1034,18 +1063,18 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		if fields != nil {
 			msg += " (" + describeConflictFields(fields) + ")"
 		}
-		msg += "; the rebase was aborted and the board restored (your local sync commit is intact). " +
+		msg += "; the rebase was aborted and the board restored (" + s.intact() + "). " +
 			"Upstream's board has been upgraded to this furrow's layout and this checkout's has not, so no furrow " +
 			"command can write here yet: run `furrow upgrade --yes` on this checkout, then `furrow sync` again. " +
 			"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
 			"still set one field differently"
 	}
 	if s.stranded {
-		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (your local sync commit is "+
-			"intact), but git could NOT put your stashed working-tree changes back — they are in the stash, "+
+		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but git could NOT put "+
+			"your stashed working-tree changes back — they are in the stash, "+
 			"NOT in your working tree: %s. Recover them with 'git -C %s stash pop', resolve the conflicted "+
 			"paths by hand (pull, fix, commit), then re-run furrow sync",
-			stashSummary(p.PendingStash), r.Toplevel())
+			s.intact(), stashSummary(p.PendingStash), r.Toplevel())
 	}
 	return &core.Error{
 		Code:    core.CodeInternal,

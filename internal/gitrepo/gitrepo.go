@@ -453,6 +453,30 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	return nil
 }
 
+// HeadMessage returns HEAD's sha and its whole commit message, both "" when
+// HEAD cannot be read.
+func (r *Repo) HeadMessage(ctx context.Context) (sha, message string) {
+	out, _, err := runGit(ctx, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%H%n%B")
+	if err != nil {
+		return "", ""
+	}
+	sha, message, _ = strings.Cut(out, "\n")
+	return sha, message
+}
+
+// Uncommit takes the commit head off the checked-out branch and leaves what it
+// changed staged: the branch goes to head's first parent, and neither the
+// index nor the working tree is written. `git reset --soft` does the same, and
+// refuses while the index has an unmerged path, which is what an autostash
+// that could not be put back leaves. It fails when the branch is no longer at
+// head.
+func (r *Repo) Uncommit(ctx context.Context, head string) error {
+	if _, stderr, err := runGit(ctx, r.git, r.top, "update-ref", "-m", "furrow sync: take back a held commit", "HEAD", head+"^", head); err != nil {
+		return gitFailed("git update-ref: %s", firstLine(stderr))
+	}
+	return nil
+}
+
 // cleanAgainstHead reports whether the pathspecs carry no difference from HEAD
 // in the index or the work tree — the state a lost commit race leaves behind.
 func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
