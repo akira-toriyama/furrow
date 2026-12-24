@@ -106,6 +106,38 @@ func TestCheckUniqueIDsRefusesATaskWithNoID(t *testing.T) {
 	}
 }
 
+// An id that names a path is refused: Save joins the id into the shard's path,
+// so `../x` was filed outside tasks/, where no load reads it.
+func TestCheckUniqueIDsRefusesAnIDThatNamesAPath(t *testing.T) {
+	for _, id := range []string{"../escaped", "a/b", `a\b`} {
+		tk := Task{ID: id, Title: "odd"}
+		b, err := MarshalTask(&tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx := &Index{Tasks: []Task{{ID: "t-a"}, tk}}
+		idx.MarkSeen("t-b", b)
+		err = CheckUniqueIDs(idx)
+		var fe *Error
+		if !errors.As(err, &fe) || fe.Code != CodeValidation || fe.Kind != KindValidation || fe.Subject != "t-b" {
+			t.Fatalf("%q: want a validation error about the shard t-b, got %v", id, err)
+		}
+		for _, want := range []string{"tasks/t-b.json (id " + id + ")", "nothing was written", "furrow lint"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("%q: message %q should say %q", id, fe.Msg, want)
+			}
+		}
+		// Never loaded: the id is all there is to name.
+		err = CheckUniqueIDs(&Index{Tasks: []Task{tk}})
+		if !errors.As(err, &fe) || fe.Subject != id || !strings.Contains(fe.Msg, "nothing was written") {
+			t.Errorf("%q, never loaded: got %v", id, err)
+		}
+	}
+	if err := CheckSaveEpic(&Epic{ID: "../escaped", Title: "odd"}, func() error { return nil }); err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Errorf("an epic id that names a path: got %v, want a refusal", err)
+	}
+}
+
 // SameTask is the identity a move and lint use for an id found in both
 // stores: the creation instant, whatever else differs (an edit or a reopen
 // after an interruption reaches one copy only). A copy without the stamp proves

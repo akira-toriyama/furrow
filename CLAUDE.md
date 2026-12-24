@@ -105,7 +105,7 @@ id（`t-k3m9p`）は**凍結**されている: 決して再利用せず、決し
 （prefix + ランダムな Crockford-base32 の suffix、`[ids].width` 文字）、共有のカウンタ無しに手元で生成する。そのため、
 別々の worktree から同時に `furrow add` しても衝突しない（使用中の id か archive 済みの id とまれにぶつかったときは、
 アプリがやり直す。`lint` は、board と `archive/` をまたいで、重複をすべて指摘する。store の 2 つの実装はどちらも、
-重複か空の id を含む index の Save を**拒否する**）。古い数字の id（`t-0042`）は有効なままである。lane の中の順序は、
+重複した id、空の id、path を名指す id を含む index の Save を**拒否する**）。古い数字の id（`t-0042`）は有効なままである。lane の中の順序は、
 疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは隙間が尽きたときだけで、それは envelope の
 `renumbered` で報告し、隣の task の `updated` は進めない。
 

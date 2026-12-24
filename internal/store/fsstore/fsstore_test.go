@@ -564,6 +564,47 @@ func TestSaveRefusesATaskShardWithNoID(t *testing.T) {
 	}
 }
 
+// A shard whose id names a path is not "repaired" under that id: Save joined
+// the id into the path, so a shard holding `../escaped` was written to
+// <store>/escaped.json and removed from tasks/ by the next write of any task,
+// at exit 0, and no load read it again (t-ayx8).
+func TestSaveRefusesATaskShardWhoseIDNamesAPath(t *testing.T) {
+	s := newStore(t)
+	if err := s.Save(&core.Index{Tasks: []core.Task{mkTask("t-odd00", "odd id", "inbox", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	shard, err := os.ReadFile(s.taskPath("t-odd00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd := bytes.Replace(shard, []byte(`"id": "t-odd00"`), []byte(`"id": "../escaped"`), 1)
+	if bytes.Equal(odd, shard) {
+		t.Fatalf("the shard has no id to replace:\n%s", shard)
+	}
+	if err := os.WriteFile(s.taskPath("t-odd00"), odd, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Tasks = append(idx.Tasks, mkTask("t-newer", "another", "inbox", 110))
+	saveErr := s.Save(idx)
+	var fe *core.Error
+	if !errors.As(saveErr, &fe) || fe.Kind != core.KindValidation || fe.Subject != "t-odd00" ||
+		!strings.Contains(fe.Msg, "tasks/t-odd00.json (id ../escaped)") || !strings.Contains(fe.Msg, "nothing was written") {
+		t.Fatalf("Save = %v, want a validation refusal naming tasks/t-odd00.json and its id", saveErr)
+	}
+	if got, err := os.ReadFile(s.taskPath("t-odd00")); err != nil || !bytes.Equal(got, odd) {
+		t.Errorf("the shard did not survive the refused write as it was (err %v)", err)
+	}
+	for _, path := range []string{filepath.Join(s.root, "escaped.json"), s.taskPath("t-newer")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("the refused write left %s behind", path)
+		}
+	}
+}
+
 // The refusal's boundary: a misnamed shard whose id is UNIQUE keeps getting
 // repaired — Save writes the task under its canonical tasks/<id>.json and the
 // sweep drops the stray filename. shard-misnamed alone is restoration, not
