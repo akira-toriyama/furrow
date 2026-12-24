@@ -85,7 +85,7 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"stats --lane":        "stringArray",
 
 		// -q is free text (a query may carry commas and quotes), verbatim per
-		// occurrence and ANDed by joinQuery; -r and -e hold ONE identifier
+		// occurrence and ANDed by app.JoinQueries; -r and -e hold ONE identifier
 		// and are arrays only so that a second occurrence can be refused
 		// (singleFlag) instead of silently replacing the first (t-mp2t). A
 		// comma never splits them: `-r a,b` is one (unknown) repo, and the OR

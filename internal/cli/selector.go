@@ -42,7 +42,7 @@ type writeSelector struct {
 // and --all-repos registrars are the read side's, so the help text and the
 // grammar pointer can never fork from ls/next's.
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
-	addQueryFlag(cmd, &s.query)
+	addQueryFlagAs(cmd, &s.query, "names the tasks to write, instead of ids")
 	// Worded for a write: here the flag widens a selection, and alone it
 	// names no target (guard).
 	addAllReposFlag(cmd, "widen a -q selection from the board's repo scope to the whole board (needs -q)")
@@ -152,7 +152,9 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
-	o.Query = joinQuery(s.query)
+	if o.Query, err = app.JoinQueries(s.query); err != nil {
+		return nil, err
+	}
 	tasks, err := a.List(o)
 	if err != nil {
 		return nil, err
