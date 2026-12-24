@@ -956,3 +956,50 @@ func TestUntrackedUnder(t *testing.T) {
 		t.Errorf("untrackedUnder(another failure) = %q, want none", got)
 	}
 }
+
+// PushSplit is what makes a refused push final (sync-push-rejected with
+// `retryable` false), so it answers only for a branch that is sure to push
+// elsewhere: each of git's three ways to send a push to another place, and
+// "no" for the clone that pushes where it pulls from.
+func TestPushSplit(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	origin, elsewhere := t.TempDir(), t.TempDir()
+	for _, bare := range []string{origin, elsewhere} {
+		gittest.RunGit(t, git, bare, "init", "-q", "--bare", "-b", "main")
+	}
+	dir := initRepo(t, git)
+	gittest.RunGit(t, git, dir, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, dir, "push", "-q", "-u", "origin", "main")
+	ctx := context.Background()
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(when string, want PushSplit, wantOK bool) {
+		t.Helper()
+		if got, ok := r.PushSplit(ctx, "main"); ok != wantOK || got != want {
+			t.Errorf("%s: PushSplit = %+v, %v; want %+v, %v", when, got, ok, want, wantOK)
+		}
+	}
+	expect("a clone that pushes where it pulls from", PushSplit{}, false)
+
+	gittest.RunGit(t, git, dir, "remote", "set-url", "--push", "origin", elsewhere)
+	expect("a push URL", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "origin", To: elsewhere, PushRef: "main"}, true)
+	gittest.RunGit(t, git, dir, "remote", "set-url", "--push", "origin", origin)
+	expect("a push URL that is the fetch URL", PushSplit{}, false)
+	gittest.RunGit(t, git, dir, "config", "--unset", "remote.origin.pushurl")
+
+	gittest.RunGit(t, git, dir, "remote", "add", "fork", elsewhere)
+	gittest.RunGit(t, git, dir, "config", "branch.main.pushRemote", "fork")
+	// git resolves no single destination under push.default=simple, and
+	// pushes the branch to the other remote all the same.
+	expect("a pushRemote", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "fork", To: elsewhere}, true)
+	gittest.RunGit(t, git, dir, "config", "--unset", "branch.main.pushRemote")
+
+	gittest.RunGit(t, git, dir, "config", "remote.origin.push", "refs/heads/main:refs/heads/other")
+	expect("a push refspec", PushSplit{Remote: "origin", From: origin, Ref: "main", PushRemote: "origin", To: origin, PushRef: "other"}, true)
+	gittest.RunGit(t, git, dir, "config", "--unset", "remote.origin.push")
+
+	gittest.RunGit(t, git, dir, "branch", "--unset-upstream")
+	expect("a branch with no upstream", PushSplit{}, false)
+}

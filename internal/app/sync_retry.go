@@ -273,8 +273,8 @@ func pushExhausted(err error, pushes int, unexplained bool, split string) error 
 		return &core.Error{
 			Code: core.CodeInternal,
 			Kind: core.KindSyncPushRejected,
-			Msg: fmt.Sprintf("%s (%d pushes refused, and nobody else is pushing): a re-run alone fails the same way, as sync "+
-				"fetches only from where the branch pulls. This sync's commit is intact here (last error: %v)", split, pushes, err),
+			Msg: fmt.Sprintf("the remote refused %d pushes while nobody else is pushing to it, and a re-run alone is refused the "+
+				"same way: %s. This sync's commit is intact here (last error: %v)", pushes, split, err),
 		}
 	}
 	if errors.Is(err, gitrepo.ErrNonFastForward) {
@@ -304,14 +304,24 @@ func pushExhausted(err error, pushes int, unexplained bool, split string) error 
 // pushesElsewhere words a gitrepo.PushSplit for the reader of a refused push:
 // the two places, why the push cannot land, and the two ways on. The command
 // is printed where one command is the whole change: a push URL of the remote's
-// own. A pushRemote or a remote.pushDefault is somebody's set-up for more than
-// this branch, and is named, not unset.
+// own. A pushRemote, a remote.pushDefault or a push refspec is somebody's
+// set-up for more than this branch, and is named, not unset.
 func pushesElsewhere(top string, split gitrepo.PushSplit) string {
-	s := fmt.Sprintf("git push goes to %s, and this branch pulls from %s, which lacks commits the other place has", split.To, split.From)
-	if split.PushRemote == split.Remote {
-		return s + fmt.Sprintf("; push where the branch pulls from with `git -C %s remote set-url --push %s %s`, or bring those "+
-			"commits to it first, then re-run furrow sync", core.ShellQuote(top), core.ShellQuote(split.Remote), core.ShellQuote(split.From))
+	s := fmt.Sprintf("git push goes to %s, and this branch pulls from %s", split.To, split.From)
+	otherBranch := split.PushRef != "" && split.PushRef != split.Ref
+	if otherBranch {
+		s = fmt.Sprintf("git push writes %s at %s, and this branch pulls %s from %s", split.PushRef, split.To, split.Ref, split.From)
 	}
-	return s + fmt.Sprintf("; push where the branch pulls from (git config names the remote %s for the push: branch.<name>.pushRemote "+
-		"or remote.pushDefault), or bring those commits to it first, then re-run furrow sync", split.PushRemote)
+	s += " — the only place sync fetches from — which lacks commits the other has. "
+	const orBring = ", or bring those commits to it first, then re-run furrow sync"
+	switch {
+	case split.PushRemote != split.Remote:
+		return s + fmt.Sprintf("Push where the branch pulls from (git config names the remote %s for the push: "+
+			"branch.<name>.pushRemote or remote.pushDefault)", split.PushRemote) + orBring
+	case split.To != split.From:
+		return s + fmt.Sprintf("Push where the branch pulls from with `git -C %s remote set-url --push %s %s`",
+			core.ShellQuote(top), core.ShellQuote(split.Remote), core.ShellQuote(split.From)) + orBring
+	}
+	return s + "Push where the branch pulls from (git config sends the push to another branch: push.default, or a push " +
+		"refspec of the remote's)" + orBring
 }

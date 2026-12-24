@@ -103,6 +103,11 @@ func TestSyncFailsWhenAnotherPlaceRefusesThePush(t *testing.T) {
 		"a push URL": func(git, clone, elsewhere string) {
 			gittest.RunGit(t, git, clone, "remote", "set-url", "--push", "origin", elsewhere)
 		},
+		"a push refspec": func(git, clone, elsewhere string) {
+			gittest.RunGit(t, git, clone, "fetch", "-q", elsewhere, "main")
+			gittest.RunGit(t, git, clone, "push", "-q", "origin", "FETCH_HEAD:refs/heads/other")
+			gittest.RunGit(t, git, clone, "config", "remote.origin.push", "refs/heads/main:refs/heads/other")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -125,8 +130,12 @@ func TestSyncFailsWhenAnotherPlaceRefusesThePush(t *testing.T) {
 			if fe.Retryable {
 				t.Errorf("the refusal is retryable, and no re-run gets past it: %s", fe.Msg)
 			}
-			if !strings.Contains(fe.Msg, "git push goes to "+elsewhere) || !strings.Contains(fe.Msg, "intact here") {
-				t.Errorf("the message does not name the place the push goes to, or where the commit is: %s", fe.Msg)
+			to := "git push goes to " + elsewhere + ", and this branch pulls from " + originOf(t, git, clone)
+			if name == "a push refspec" {
+				to = "git push writes other at " + originOf(t, git, clone) + ", and this branch pulls main from " + originOf(t, git, clone)
+			}
+			if !strings.Contains(fe.Msg, to) || !strings.Contains(fe.Msg, "intact here") {
+				t.Errorf("the message does not name the place the push goes to (%s), or where the commit is: %s", to, fe.Msg)
 			}
 			if name == "a push URL" {
 				cmd := "`git -C " + toplevel(t, clone) + " remote set-url --push origin " + originOf(t, git, clone) + "`"

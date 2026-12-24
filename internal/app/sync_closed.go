@@ -216,7 +216,7 @@ type closeDispute struct {
 	Take bool
 	// Apart says a side archived or removed the task since the two diverged.
 	// Its shard then meets the other side's as delete-against-change, a path
-	// conflict no step printed here settles.
+	// conflict no step printed here settles (syncRun.wayOut words that stop).
 	Apart bool
 	// Fields are EVERY key the two tips dispute on the shard (MergeShard's
 	// verdict, sorted), set by seriesForks: the envelope's details.fields,
@@ -469,7 +469,7 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 	sync := "`furrow sync`"
 	if len(apart) > 0 {
 		sync += " — which can still stop on " + strings.Join(apart, ", ") + ": a side archived or removed it, and its " +
-			"shard then conflicts as a path no step here settles, to resolve by hand"
+			"shard then conflicts as a path no step here settles; that stop's message names the command for it"
 	}
 	if !read {
 		msg := intro + ". Do all of this before the next sync — a run in between can publish both sides' occurrences " +

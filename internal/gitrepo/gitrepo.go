@@ -1064,40 +1064,55 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 }
 
 // PushSplit is a branch whose `git push` goes to another place than the branch
-// pulls from: Remote and From are the remote it pulls from and that remote's
-// fetch URL, PushRemote and To the remote git pushes to and its push URLs
-// (several, joined with ", ", when it has several). The two remotes are one
-// when only the push URL differs.
-type PushSplit struct{ Remote, From, PushRemote, To string }
+// pulls from. Remote, From and Ref are the remote it pulls from, that remote's
+// fetch URL and the branch there; PushRemote, To and PushRef the remote git
+// pushes to, its push URLs (joined with ", " when it has several) and the
+// branch the push writes — "" when git does not resolve it, as under
+// push.default=simple with a pushRemote. Any of the three may be what differs:
+// the remotes are one when only a push URL or the branch does.
+type PushSplit struct{ Remote, From, Ref, PushRemote, To, PushRef string }
 
 // PushSplit reports the split when it is sure of one: a pushRemote or a
-// remote.pushDefault that names another remote, or a remote whose push URLs
-// are not its fetch URL. ok is false for a branch that pushes where it pulls
-// from, and for one git cannot answer about — PushTargetFetched's "no" covers
-// both, and more (a FETCH_HEAD somebody else's fetch rewrote), which is why a
-// caller that must be sure asks here.
+// remote.pushDefault that names another remote, a remote whose push URLs are
+// not its fetch URL, or a push that writes another branch than the upstream
+// one (push.default, a push refspec). ok is false for a branch that pushes
+// where it pulls from, and for one git cannot answer about —
+// PushTargetFetched's "no" covers both, and more (a FETCH_HEAD somebody else's
+// fetch rewrote), which is why a caller that must be sure asks here.
 func (r *Repo) PushSplit(ctx context.Context, branch string) (split PushSplit, ok bool) {
-	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream:remotename)%00%(push:remotename)", "refs/heads/"+branch)
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref",
+		"--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00%(push:remotename)%00%(push:remoteref)%00%(push)",
+		"refs/heads/"+branch)
 	if err != nil {
 		return PushSplit{}, false
 	}
-	remotes := strings.Split(strings.TrimSpace(out), "\x00")
-	if len(remotes) != 2 || remotes[0] == "" || remotes[1] == "" {
+	f := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(f) != 6 || f[0] == "" || f[1] == "" || f[3] == "" {
 		return PushSplit{}, false
 	}
-	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", remotes[0])
+	split = PushSplit{Remote: f[0], Ref: strings.TrimPrefix(f[1], "refs/heads/"), PushRemote: f[3]}
+	// The branch the push writes: by the push refspec that names it, else by
+	// the tracking ref git resolves the push to.
+	switch tracking := "refs/remotes/" + split.PushRemote + "/"; {
+	case f[4] != "":
+		split.PushRef = strings.TrimPrefix(f[4], "refs/heads/")
+	case strings.HasPrefix(f[5], tracking):
+		split.PushRef = strings.TrimPrefix(f[5], tracking)
+	}
+	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", split.Remote)
 	if err != nil {
 		return PushSplit{}, false
 	}
-	to, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", "--push", "--all", remotes[1])
+	to, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", "--push", "--all", split.PushRemote)
 	if err != nil {
 		return PushSplit{}, false
 	}
-	from, to = strings.TrimSpace(from), strings.Join(strings.Fields(to), ", ")
-	if from == "" || to == "" || to == from {
+	split.From, split.To = strings.TrimSpace(from), strings.Join(strings.Fields(to), ", ")
+	sameBranch := split.PushRef == "" || split.PushRef == split.Ref
+	if split.From == "" || split.To == "" || split.To == split.From && sameBranch {
 		return PushSplit{}, false
 	}
-	return PushSplit{Remote: remotes[0], From: from, PushRemote: remotes[1], To: to}, true
+	return split, true
 }
 
 // pushVerdict is what classifyPush makes of a failed push.
