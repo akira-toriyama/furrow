@@ -134,8 +134,7 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 	// Roll-ups run over the FULL index, never the filtered set, so `--lane ready` can
 	// not make an epic look 1/1 when it is 1/7. The filtered `members` map drives
 	// only what the tree DRAWS.
-	stats := a.epicMemberStats(idx, doneIDs, now)
-	repos := a.epicRepos(idx)
+	in := a.membersIn(idx, epics, now)
 	lanes := a.EpicLanes()
 
 	groups := make([]TreeGroup, 0, len(members)+1)
@@ -147,11 +146,11 @@ func (a *App) Tree(o QueryOpts) ([]TreeGroup, error) {
 		if rootID == "" && len(members[e.ID]) == 0 {
 			continue
 		}
-		st := stats[e.ID]
+		st := in.stats[e.ID]
 		p := st.progress()
 		groups = append(groups, TreeGroup{
 			Epic:     e,
-			Repos:    repos[e.ID],
+			Repos:    in.repos[e.ID],
 			Active:   e.IsActive(lanes),
 			Progress: &p,
 			Stuck:    st.stuck(e, lanes),
@@ -225,6 +224,9 @@ type epicStats struct {
 	// dropped (all done) from one that never had any (nothing to say): both have
 	// a Total of 0.
 	Dropped int
+	// Archived is how many of Total and Done are archived tasks (archivedMembers):
+	// all of them, or none.
+	Archived int
 	// laneHeld is the open members whose every dep is done, whose start date
 	// holds them back neither here nor in the queue lane, and whose lane is not a
 	// next lane: moving the lane is all it takes to make one actionable.
@@ -242,6 +244,11 @@ type epicStats struct {
 // cycle to defend against — the flattening is the point of making an epic an
 // entity instead of a task.
 func (s epicStats) progress() Progress { return Progress{Done: s.Done, Total: s.Total} }
+
+// finished is an epic with nothing left to do: it holds members, and every one is
+// done or dropped. It is what epic-all-done asks, and an epic there has no turn to
+// open either (epic-dep-done).
+func (s epicStats) finished() bool { return s.Total+s.Dropped > 0 && s.Done == s.Total }
 
 // nextReads reports whether `furrow next` reads the epic: it is in the active
 // lane — nextScopeIn's set, without its repo filter.
@@ -283,12 +290,6 @@ func (s epicStats) stuck(e *core.Epic, lanes core.EpicLanes) bool {
 	}
 	return s.Actionable == 0 && s.waiting() == nil
 }
-
-// noneActionable is open members with not one of them actionable. `next`
-// explains its empty focus from this, not from stuck: its note says open tasks
-// are in the way, and stuck is also true of an epic whose unfinished members
-// all sit in a terminal lane.
-func (s epicStats) noneActionable() bool { return s.Open > 0 && s.Actionable == 0 }
 
 // waiting is the EpicWait for an epic; nil when an open member waits for no date
 // — then the epic is not merely waiting — or no date is ahead.
@@ -383,7 +384,9 @@ func (w dateWaits) of(t *core.Task) (holds bool, until *EpicWait) {
 	return holds, until
 }
 
-// epicMemberStats tallies every epic's members in one pass over the full index.
+// epicMemberStats tallies every epic's members ON THE BOARD in one pass over the
+// full index. A read of an epic asks membersIn, which adds the archived ones that
+// count.
 // An epic with no members is absent from the map; the zero epicStats reads as
 // empty, which every consumer treats as "nothing to say".
 func (a *App) epicMemberStats(idx *core.Index, doneIDs map[string]bool, now time.Time) map[string]epicStats {

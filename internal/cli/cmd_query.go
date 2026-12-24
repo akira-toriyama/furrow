@@ -504,9 +504,13 @@ func newNextCmd() *cobra.Command {
 			"it has unfinished work there (its `repos`, `furrow epic --help`). With no\n" +
 			"such epic the result is deliberately EMPTY apart from the assigned tasks\n" +
 			"(exit 0, and a stderr note that counts the actionable tasks it left out,\n" +
-			"unfiled ones apart from other epics' members): move one into the active lane\n" +
-			"(`furrow epic move`) — or, when the note names an active epic that is all done\n" +
-			"(epic-all-done), close that one or file its next task under it. The scope\n" +
+			"unfiled ones apart from other epics' members). The note says what changes\n" +
+			"that, as lint's epic-no-active does: an epic to move into the active lane\n" +
+			"(`furrow epic move`), an active one that is all done, to close or to give its\n" +
+			"next task, tasks no open epic holds, to file under one, or, with no work left,\n" +
+			"a task to add. While an active epic hands out nothing, a note says why in the\n" +
+			"words of `furrow revisit --epics`: it is stuck, waits for a date, or is all\n" +
+			"done. The scope\n" +
 			"is next's definition, not a silent filter: when it leaves actionable tasks\n" +
 			"out (members of other epics), one stderr line counts them (`note: N\n" +
 			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +
@@ -520,7 +524,8 @@ func newNextCmd() *cobra.Command {
 			"filter on top. An empty result is healthy (nothing to pick up right now) and\n" +
 			"exits 0 — the same contract as ls/revisit. When it is empty while tasks with\n" +
 			"every dep done wait in an open lane next does not read (inbox, backlog), one\n" +
-			"stderr line counts them by lane and names `furrow move <id> ready`.\n\n" +
+			"stderr line counts them by lane and names `furrow move <id> ready`. A terminal\n" +
+			"lane in [next].lanes is never read, and that line never names it.\n\n" +
 			"The repo scope of next asks which checkout WORKS a task, not where it\n" +
 			"belongs. A task with an assignee repo (`assignee_repo`; `furrow set\n" +
 			"--assignee-repo`) is in that repo's next and in no other, whatever its\n" +
@@ -798,7 +803,8 @@ func newRevisitCmd() *cobra.Command {
 			"back to the standing lane (the detail prints the commands). A member in\n" +
 			"[epic].dropped_task_lanes does not count, in either signal, and an epic\n" +
 			"whose members were all dropped is all done too: its detail names every\n" +
-			"closed lane, since `epic done` files an epic as finished. epic-stuck: an\n" +
+			"closed lane, since `epic done` files an epic as finished. Archived tasks\n" +
+			"count as members where `furrow epic --help` says. epic-stuck: an\n" +
 			"epic `next` reads (one in the active lane) holds unfinished members and\n" +
 			"hands out none — open members with none actionable, or no open member while\n" +
 			"some sit parked outside the done lane. It is the `stuck` flag epic ls /\n" +
@@ -816,7 +822,7 @@ func newRevisitCmd() *cobra.Command {
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
 			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
 			"signal, nor does an epic that waits for a date (`furrow epic show --help`).\n" +
-			"epic-dep-done names each dep with\n" +
+			"epic-dep-done, which an all-done epic never has, names each dep with\n" +
 			"its lane (`e-a [achieved], e-b [dropped]`): what comes next depends on\n" +
 			"whether that work was finished or dropped. While [epic.lanes] has a mistake,\n" +
 			"epic-all-done and epic-dep-done are left out, here and in the counts, and a\n" +

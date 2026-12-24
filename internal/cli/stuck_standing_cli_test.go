@@ -139,7 +139,7 @@ func TestCLIStandingBoxIsStuckInNoRead(t *testing.T) {
 // names runs, and lists every member with its reason: a lane is one as much as
 // a dep, and a member can be in a repo the default scope hides.
 func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
-	hint := regexp.MustCompile("none are actionable; `furrow ([^`]+)`")
+	hint := regexp.MustCompile("; `furrow ([^`]+)` shows what is in the way")
 	for _, standing := range []bool{false, true} {
 		initStore(t)
 		mustRun(t, "config", "set", "default_repo", "o/r")
@@ -157,7 +157,7 @@ func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("standing=%v: next exit %d:\n%s", standing, code, stderr)
 		}
-		want := "note: focus " + box + ` "the focus" is stuck — it has open tasks but none are actionable`
+		want := "note: focus " + box + ` "the focus" is stuck — 2 open members but none actionable — only the lane holds ` + parked
 		if !strings.Contains(stderr, want) {
 			t.Errorf("standing=%v: next must say why the focus is empty; want %q in:\n%s", standing, want, stderr)
 		}

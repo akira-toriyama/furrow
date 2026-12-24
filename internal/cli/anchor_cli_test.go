@@ -330,7 +330,7 @@ func TestAnchorSelectorsAndRows(t *testing.T) {
 	if fe, _ := runErr(t, "ls", "-q", "follows:>=2026"); fe == nil || fe.Code != 2 {
 		t.Errorf("follows: is equality-only: %v", fe)
 	}
-	if brief := mustRun(t, "brief"); !strings.Contains(brief, "epic: ▶ "+epic+"  1/3  会場  anchor 2026-11-21") {
+	if brief := mustRun(t, "brief"); !strings.Contains(brief, "epic: ▶ "+epic+"  1/3  会場  ⚠ stuck  anchor 2026-11-21") {
 		t.Errorf("brief's epic row should carry the day:\n%s", brief)
 	}
 	if ls := mustRun(t, "epic", "ls"); !strings.Contains(ls, "会場  [active]  ⚠ stuck  anchor 2026-11-21") && !strings.Contains(ls, "会場  [active]  anchor 2026-11-21") {
