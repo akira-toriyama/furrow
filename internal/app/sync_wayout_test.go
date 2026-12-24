@@ -163,8 +163,11 @@ func TestSyncGoesOnOnceThisCheckoutRemovedWhatUpstreamRemoved(t *testing.T) {
 			if want := strings.ReplaceAll(tc.command, "%s", id); !strings.Contains(fe.Msg, want) {
 				t.Errorf("the message lacks the step %s:\n%s", want, fe.Msg)
 			}
-			if paths := conflictDetail[[]string](fe, "paths"); !strings.Contains(strings.Join(paths, " "), ".furrow/tasks/"+id+".json") {
-				t.Errorf("details.paths = %v; want the task's shard in it", paths)
+			// The body, which a note always changes. Its shard is in the stop
+			// only when the note fell in a later second than the shard's
+			// `updated`: within one second the note leaves the shard as it was.
+			if paths := conflictDetail[[]string](fe, "paths"); !slices.Contains(paths, ".furrow/bodies/"+id+".md") {
+				t.Errorf("details.paths = %v; want the task's body in it", paths)
 			}
 
 			if err := tc.drop(openBoard(t, cloneB), id); err != nil {
