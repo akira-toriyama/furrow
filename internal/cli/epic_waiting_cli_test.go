@@ -59,13 +59,13 @@ func TestCLIEpicWaitingUntil(t *testing.T) {
 
 	out, _ = run(t, "--json", "brief")
 	var b struct {
-		Revisit map[string]any `json:"revisit"`
+		Revisit map[string][]string `json:"revisit"`
 	}
 	if err := json.Unmarshal([]byte(out), &b); err != nil {
 		t.Fatalf("parse brief --json: %v\n%s", err, out)
 	}
 	for _, key := range []string{"epic-all-done", "epic-stuck"} {
-		if _, ok := b.Revisit[key]; ok {
+		if len(b.Revisit[key]) != 0 {
 			t.Errorf("a waiting epic must not raise %s:\n%s", key, out)
 		}
 	}

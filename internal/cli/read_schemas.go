@@ -31,8 +31,6 @@ type readSchema struct {
 	when map[string]string
 }
 
-const whenSome = "there only when the list is not empty"
-
 var readSchemas = []readSchema{
 	{name: "ls", list: true, views: []any{listItemView{}}},
 	{name: "ls --tree", list: true, views: []any{groupView{}, unfiledGroupView{}}},
@@ -48,15 +46,10 @@ var readSchemas = []readSchema{
 	{name: "revisit", list: true, views: []any{revisitView{}}},
 	{name: "revisit --epics", list: true, views: []any{epicRevisitView{}}},
 	{name: "brief", views: []any{briefView{}}, when: map[string]string{
-		"successor_resolved":    "there only when no epic is active and the successor that a closed epic declared can be opened",
-		"due_now":               "there only when a task is due today or overdue",
-		"next_hidden":           "there only when the limit (-n, or its default) left tasks out of next",
-		"lint":                  "there only when furrow lint has an error to report",
-		"revisit.stale":         whenSome,
-		"revisit.epic-all-done": whenSome,
-		"revisit.epic-stuck":    whenSome,
-		"revisit.epic-stale":    whenSome,
-		"revisit.epic-dep-done": whenSome,
+		"successor_resolved": "there only when no epic is active and the successor that a closed epic declared can be opened",
+		"due_now":            "there only when a task is due today or overdue",
+		"next_hidden":        "there only when the limit (-n, or its default) left tasks out of next",
+		"lint":               "there only when furrow lint has an error to report",
 	}},
 	{name: "stats", views: []any{statsView{}}, when: map[string]string{
 		"window":       "there only with --since or --until",

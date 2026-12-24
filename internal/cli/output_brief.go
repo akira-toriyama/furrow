@@ -33,9 +33,10 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 // briefView is the JSON shape for `furrow brief` — the one-shot session-orient
 // read. Each section keeps the shape of the command it summarizes: next
 // entries are show's taskView (task + `body`), blocked entries carry ls's
-// blocked_by, revisit is sync's RevisitSummary. next_total is the uncapped
-// actionable count and blocked_total the all-open-lanes blocked count, so
-// neither the -n cap nor the next-lane band silently hides its own size.
+// blocked_by, revisit is sync's summary with every list there. next_total is
+// the uncapped actionable count and blocked_total the all-open-lanes blocked
+// count, so neither the -n cap nor the next-lane band silently hides its own
+// size.
 type briefView struct {
 	Repo string `json:"repo"`
 	// active_epics is the epic(s) in the active lane, which next scopes to ([], never
@@ -80,12 +81,36 @@ type briefView struct {
 	// blocked_total is the blocked count across every OPEN lane in the same
 	// scope — the next_total pattern applied to a lane filter rather than a cap,
 	// so `blocked: []` can never read as "nothing on this board is stuck".
-	BlockedTotal int                `json:"blocked_total"`
-	Revisit      app.RevisitSummary `json:"revisit"`
-	Drafts       int                `json:"drafts"`
+	BlockedTotal int              `json:"blocked_total"`
+	Revisit      briefRevisitView `json:"revisit"`
+	Drafts       int              `json:"drafts"`
 	// lint mirrors sync's ride-along: omitted when clean, error counts by code
 	// otherwise.
 	Lint *app.LintErrorSummary `json:"lint,omitempty"`
+}
+
+// briefRevisitView is app.RevisitSummary with every list there, [] when nothing
+// has the signal: sync reports only the signals that fired, while brief always
+// shows the section, so a reader can index any list without a nil check (the
+// rule of briefDueView). The fields are RevisitSummary's, tags apart — the
+// conversion in toBriefRevisitView stops compiling when one is added there alone.
+type briefRevisitView struct {
+	Stale        []string `json:"stale"`
+	EpicAllDone  []string `json:"epic-all-done"`
+	EpicStuck    []string `json:"epic-stuck"`
+	EpicStale    []string `json:"epic-stale"`
+	EpicDepDone  []string `json:"epic-dep-done"`
+	StaleWaiting int      `json:"-"`
+}
+
+func toBriefRevisitView(sum app.RevisitSummary) briefRevisitView {
+	v := briefRevisitView(sum)
+	for _, ids := range []*[]string{&v.Stale, &v.EpicAllDone, &v.EpicStuck, &v.EpicStale, &v.EpicDepDone} {
+		if *ids == nil {
+			*ids = []string{}
+		}
+	}
+	return v
 }
 
 // briefDueView is brief's due section: the promises that have arrived. Both
@@ -234,18 +259,12 @@ func briefJSON(b *app.BriefData, scope string) briefView {
 		StartPassed:       briefDueRows(b.Due.StartPassed, b.OutsideNext),
 		Delegated:         make([]briefDelegatedView, 0, len(b.Delegated)),
 		Blocked:           make([]briefBlockedView, 0, len(b.Blocked)),
-		Revisit:           b.Revisit,
+		Revisit:           toBriefRevisitView(b.Revisit),
 		Drafts:            b.Drafts,
 		Lint:              lintPtr(b.Lint),
 	}
 	for _, it := range b.Active {
 		v.Active = append(v.Active, toEpicView(it))
-	}
-	// sync hides an empty summary behind omitempty; brief always shows it,
-	// so its `stale` array must come out [] never null (an agent indexes it
-	// unconditionally — the house nil-slice rule).
-	if v.Revisit.Stale == nil {
-		v.Revisit.Stale = []string{}
 	}
 	for _, it := range b.Next {
 		v.Next = append(v.Next, taskView{taskRow: newTaskRow(it.Task), Body: it.Body})

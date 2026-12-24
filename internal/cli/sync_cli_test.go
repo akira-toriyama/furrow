@@ -117,6 +117,10 @@ func TestSyncOutputJSONShape(t *testing.T) {
 			t.Errorf("json missing %s:\n%s", want, withSum)
 		}
 	}
+	// Only the signals that fired: brief prints every list, sync does not.
+	if strings.Contains(string(withSum), "epic-") {
+		t.Errorf("sync must leave out the lists that hold nothing:\n%s", withSum)
+	}
 	// Without a summary: no revisit key at all (omitempty via nil pointer).
 	noSum := mustJSON(syncOutput{prog, nil, nil})
 	if strings.Contains(string(noSum), "revisit") {
