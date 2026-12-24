@@ -238,9 +238,9 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	// Two entries declaring one store: the first wins at discovery and
 	// `config set --board <path>` cannot tell them apart — say so once.
 	seenPath := map[string][]int{}
-	for i, b := range entries {
+	for _, b := range entries {
 		if p, err := resolvePathRelTo(cfgDir, b.Path); err == nil {
-			seenPath[canonicalPath(p)] = append(seenPath[canonicalPath(p)], i+1)
+			seenPath[canonicalPath(p)] = append(seenPath[canonicalPath(p)], b.Entry)
 		}
 	}
 	for _, store := range slices.Sorted(maps.Keys(seenPath)) {

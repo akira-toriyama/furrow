@@ -16,6 +16,7 @@ import (
 // The config is read from ${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml (the
 // path is the app layer's job to compute, like Load and LoadPointer take a path).
 type GlobalBoard struct {
+	Entry  int      // the entry's place in the file, from 1 — what a message calls "[[board]] #N"
 	Path   string   // path to the central .furrow (~, relative to the config file, or absolute)
 	Scopes []string // activate only when cwd is under one of these dirs (at least one, post-clamp)
 	// Repo is the board's scope repo: "auto" (derive owner/repo from the
@@ -63,6 +64,23 @@ type rawBoard struct {
 	// default) — unlike AutoFilter, no omitted-vs-explicit-false distinction is
 	// needed.
 	AutoCommit bool `toml:"autocommit"`
+}
+
+// fileBoard is a decoded entry with its place in the file, from 1. The number
+// travels with the entry because entries are dropped on the way: counted again
+// from what is left, "[[board]] #1" named two different tables (t-mh2d).
+type fileBoard struct {
+	rawBoard
+	entry int
+}
+
+// inFileOrder numbers entries nothing has been dropped from.
+func inFileOrder(boards []rawBoard) []fileBoard {
+	out := make([]fileBoard, 0, len(boards))
+	for i, b := range boards {
+		out = append(out, fileBoard{rawBoard: b, entry: i + 1})
+	}
+	return out
 }
 
 // LoadGlobal parses the user-level furrow config at path: its [[board]]
@@ -127,8 +145,9 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 		boards, clampWarn := clampGlobalBoards(entries, path)
 		return &Global{Boards: boards, Entries: userEntries(entries)}, append(warn, clampWarn...), nil
 	}
-	boards, warn := clampGlobalBoards(r.Boards, path)
-	return &Global{Boards: boards, Entries: userEntries(r.Boards)}, append(unknown, warn...), nil
+	entries := inFileOrder(r.Boards)
+	boards, warn := clampGlobalBoards(entries, path)
+	return &Global{Boards: boards, Entries: userEntries(entries)}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
@@ -139,7 +158,7 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 // Positions are gone on this path — go-toml reports them only while decoding
 // into the typed struct, which is what just failed — so the warnings name the
 // entry by index instead of by line.
-func salvageGlobal(data []byte, path string) ([]rawBoard, []string, error) {
+func salvageGlobal(data []byte, path string) ([]fileBoard, []string, error) {
 	var doc map[string]any
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		return nil, nil, err
@@ -155,7 +174,7 @@ func salvageGlobal(data []byte, path string) ([]rawBoard, []string, error) {
 }
 
 // salvageBoards coerces the untyped `board` value of a salvaged document.
-func salvageBoards(v any, path string) ([]rawBoard, []string) {
+func salvageBoards(v any, path string) ([]fileBoard, []string) {
 	var items []any
 	switch v := v.(type) {
 	case nil:
@@ -171,7 +190,7 @@ func salvageBoards(v any, path string) ([]rawBoard, []string) {
 	default:
 		return nil, []string{fmt.Sprintf("%s: `board` is not a [[board]] table; ignoring it", path)}
 	}
-	var entries []rawBoard
+	var entries []fileBoard
 	var warn []string
 	for i, item := range items {
 		m, ok := item.(map[string]any)
@@ -182,7 +201,7 @@ func salvageBoards(v any, path string) ([]rawBoard, []string) {
 		b, w := coerceBoard(m, path, i+1)
 		warn = append(warn, w...)
 		if b != nil {
-			entries = append(entries, *b)
+			entries = append(entries, fileBoard{rawBoard: *b, entry: i + 1})
 		}
 	}
 	return entries, warn
@@ -247,12 +266,12 @@ func coerceBoard(m map[string]any, path string, n int) (*rawBoard, []string) {
 // clampGlobalBoards applies the per-entry clamp rules shared by the strict and
 // salvage decode paths: no path or no scopes drops the entry with a warning,
 // and an omitted auto_filter defaults to true.
-func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string) {
+func clampGlobalBoards(entries []fileBoard, path string) ([]GlobalBoard, []string) {
 	var boards []GlobalBoard
 	var warn []string
-	for i, b := range entries {
+	for _, b := range entries {
 		if b.Path == "" {
-			warn = append(warn, fmt.Sprintf("%s: [[board]] #%d has no path; ignoring it", path, i+1))
+			warn = append(warn, fmt.Sprintf("%s: [[board]] #%d has no path; ignoring it", path, b.entry))
 			continue
 		}
 		scopes := nonBlank(b.Scopes)
@@ -261,7 +280,7 @@ func clampGlobalBoards(entries []rawBoard, path string) ([]GlobalBoard, []string
 			continue
 		}
 		autoFilter := b.AutoFilter == nil || *b.AutoFilter
-		boards = append(boards, GlobalBoard{Path: b.Path, Scopes: scopes, Repo: b.Repo, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
+		boards = append(boards, GlobalBoard{Entry: b.entry, Path: b.Path, Scopes: scopes, Repo: b.Repo, AutoFilter: autoFilter, AutoCommit: b.AutoCommit})
 	}
 	return boards, warn
 }
@@ -299,10 +318,10 @@ func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	if _, err := decodeWhole(data, &r, path); err != nil {
 		return nil, err
 	}
-	return userEntries(r.Boards), nil
+	return userEntries(inFileOrder(r.Boards)), nil
 }
 
-func userEntries(boards []rawBoard) []UserBoardEntry {
+func userEntries(boards []fileBoard) []UserBoardEntry {
 	out := make([]UserBoardEntry, 0, len(boards))
 	for _, b := range boards {
 		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo})

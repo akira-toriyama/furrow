@@ -241,6 +241,20 @@ func TestDoctorAssertedDirMustResolve(t *testing.T) {
 	}
 }
 
+// Every message that calls an entry `[[board]] #N` counts the entries of the
+// file, not the ones that are left after a mistake drops one (t-mh2d).
+func TestDoctorNumbersBoardEntriesAsTheFileDoes(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	entry := testutil.BoardEntry(board, "", scope)
+	testutil.UserConfig(t, "[[board]]\nscopes = [\"/x\"]\n\n"+entry+entry)
+
+	r := mustDoctor(t, "")
+	if n := findProblems(r, "board-duplicate-path"); len(n) != 1 || !strings.Contains(r.Problems[n[0]].Msg, "entries #2, #3 all") {
+		t.Errorf("want board-duplicate-path naming #2 and #3, got %+v", r.Problems)
+	}
+}
+
 func TestDoctorShadowOptOutCheckout(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
