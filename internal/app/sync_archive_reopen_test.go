@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -74,36 +75,21 @@ func TestLintFlagsAnOpenTaskInTheArchive(t *testing.T) {
 	if _, err := a.ArchiveIDs([]string{x.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	shard := filepath.Join(a.Dir, "archive", "tasks", x.ID+".json")
-	raw, err := os.ReadFile(shard)
+	arc, err := a.archiveStore()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(shard, []byte(replaceOnce(string(raw), `"lane": "done"`, `"lane": "ready"`)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ps, err := a.Lint()
+	arcIdx, err := arc.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range ps {
-		if p.Code == "archived-not-done" && p.ID == x.ID && p.Severity == core.SevError {
-			return
-		}
+	open, _ := arcIdx.Find(x.ID)
+	a.enterLane(open, "ready", a.Clock.Now()) // the reopen's own edit, as git applied it to the copy
+	if err := arc.Save(arcIdx); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("no archived-not-done for %s in %+v", x.ID, ps)
-}
-
-func replaceOnce(s, old, new string) string {
-	i := -1
-	for j := 0; j+len(old) <= len(s); j++ {
-		if s[j:j+len(old)] == old {
-			i = j
-			break
-		}
+	ps := problemsWithCode(mustLint(t, a), "archived-not-done")
+	if len(ps) != 1 || ps[0].ID != x.ID || ps[0].Severity != core.SevError || !strings.Contains(ps[0].Msg, "an archive and a reopen crossed") {
+		t.Fatalf("archived-not-done = %+v; want one error for %s that names the crossed sync", ps, x.ID)
 	}
-	if i < 0 {
-		return s
-	}
-	return s[:i] + new + s[i+len(old):]
 }

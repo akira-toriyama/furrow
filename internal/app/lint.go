@@ -957,10 +957,14 @@ func (a *App) archivedIDs() ([]string, error) {
 // sync that crossed an archive with a reopen (git's rename detection used to
 // pair the archive's delete+add with the other side's edit and apply the
 // reopen onto the ARCHIVE copy — t-pmz8), and no read shows it until it is
-// brought back. The keys get the hot store's unknown-shard-key, file named
-// under archive/: upgrade raises this store and carries its unknown keys
-// through, so a lint blind to it left the one tool that prunes them unpointed
-// (t-c6nn).
+// brought back. A finished one outside the done lane is what a rename of
+// [lanes].done leaves behind (archivedUnderOldName). `closed` tells the two
+// apart, and the lane does not: a reopen always clears the stamp, while the
+// old name may still be in [lanes].order, half-way through the rename or as a
+// lane with another meaning.
+// The keys get the hot store's unknown-shard-key, file named under archive/:
+// upgrade raises this store and carries its unknown keys through, so a lint
+// blind to it left the one tool that prunes them unpointed (t-c6nn).
 // Shard integrity gets the hot store's duplicate-id and shard-misnamed, file
 // named under archive/: every move between the stores refuses a duplicate in
 // either (raiseMoveRefusals), and that refusal sends the operator here to
@@ -993,6 +997,8 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	for i := range idx.Tasks {
 		hot[idx.Tasks[i].ID] = &idx.Tasks[i]
 	}
+	var oldName []*core.Task // finished, and not in the done lane
+	idClash := false         // ... and unarchive refuses one of them for its id
 	seen := map[string]int{}
 	for i := range arcIdx.Tasks {
 		t := &arcIdx.Tasks[i]
@@ -1000,18 +1006,28 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 		if seen[t.ID] == 2 { // report each duplicate id once, as the hot rule does
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "duplicate-id", ID: t.ID, Msg: fmt.Sprintf("duplicate id in archive/: %s", t.ID)})
 		}
-		if h := hot[t.ID]; h != nil && seen[t.ID] == 1 {
+		h := hot[t.ID]
+		if h != nil && seen[t.ID] == 1 {
 			ps = append(ps, crossStoreDuplicate(h, t))
 		}
 		parked(t.ID, "task shard archive/"+core.TaskPath(t.ID), t.ExtraKeys(), t.V13Keys())
 		if t.Lane == a.Cfg.DoneLane {
 			continue
 		}
+		clash := h != nil && !core.SameTask(h, t) // unarchive refuses it until then (refuseIDClash)
+		if t.Closed != nil {
+			oldName = append(oldName, t)
+			idClash = idClash || clash || seen[t.ID] > 1
+			continue
+		}
 		msg := fmt.Sprintf("is in archive/ but in lane %q — an archive and a reopen crossed in a sync; `furrow unarchive %s` brings it back to the board, or `furrow unarchive %s` then `furrow done %s` if it is finished", t.Lane, t.ID, t.ID, t.ID)
-		if h := hot[t.ID]; h != nil && !core.SameTask(h, t) { // unarchive refuses it until then (refuseIDClash)
+		if clash {
 			msg = fmt.Sprintf("is in archive/ but in lane %q, and the board holds a different task under the id — repair the duplicate-id first, then unarchive the open task under the id it keeps", t.Lane)
 		}
 		ps = append(ps, core.Problem{Severity: core.SevError, Code: "archived-not-done", ID: t.ID, Msg: msg})
+	}
+	if len(oldName) > 0 {
+		ps = append(ps, archivedUnderOldName(oldName, a.Cfg.DoneLane, idClash))
 	}
 	stems, err := arc.ListTaskIDs()
 	if err != nil {
@@ -1035,6 +1051,35 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	}
 	parked("archive", "archive/meta.json", meta.ExtraKeys(), nil)
 	return ps, arcIdx.Tasks, nil
+}
+
+// archivedUnderOldName is archived-not-done for the finished tasks archive/
+// holds outside the done lane. An archived task keeps its lane, so a rename of
+// [lanes].done leaves every one of them under the old name. They are one finding,
+// since the config is the cause and not a task, and they have to come back in one
+// call: unarchive refuses a task without the archived deps it has.
+//
+// The commands for several find the tasks by query, and so do those for one whose
+// id clashes, because the repair may give it another id.
+func archivedUnderOldName(tasks []*core.Task, done string, idClash bool) core.Problem {
+	names := map[string]bool{}
+	for _, t := range tasks {
+		names[strconv.Quote(t.Lane)] = true
+	}
+	in := fmt.Sprintf("%s instead of the done lane %q", strings.Join(slices.Sorted(maps.Keys(names)), ", "), done)
+	id := tasks[0].ID
+	if len(tasks) == 1 && !idClash {
+		return core.Problem{Severity: core.SevError, Code: "archived-not-done", ID: id, Msg: fmt.Sprintf("is finished and in archive/, but in lane %s — [lanes].done was renamed after it was archived; `furrow unarchive %s` brings it back to the board, `furrow done %s` puts it in the done lane, and `furrow archive %s --yes` archives it again", in, id, id, id)}
+	}
+	if len(tasks) > 1 {
+		id = "board"
+	}
+	first := ""
+	if idClash {
+		first = "repair the duplicate-id first; then "
+	}
+	q := core.ShellQuote(`is:closed -lane:"` + done + `"`)
+	return core.Problem{Severity: core.SevError, Code: "archived-not-done", ID: id, Msg: fmt.Sprintf("%d finished task(s) in archive/ are in lane %s — [lanes].done was renamed after they were archived; %s`furrow unarchive $(furrow ls --archived --all-repos -q %s --ndjson | jq -r .id)` brings them back to the board, `furrow done -q %s --all-repos --yes` puts them in the done lane, and `furrow archive --all-repos --yes` archives again the ones that are old enough", len(tasks), in, first, q, q)}
 }
 
 // crossStoreDuplicate is lint's duplicate-id for an id the hot store (h) and

@@ -90,7 +90,7 @@ func (a *App) enterLane(t *core.Task, lane string, now time.Time) {
 		// updated could differ by seconds on one write.
 		closed := now
 		t.Closed = &closed
-	case lane != a.Cfg.DoneLane && was == a.Cfg.DoneLane:
+	case lane != a.Cfg.DoneLane && lane != was: // `was` may be the done lane before a rename
 		t.Closed = nil
 	}
 }
