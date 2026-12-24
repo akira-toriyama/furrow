@@ -215,7 +215,8 @@ func (a *App) newLintErrors(before, after boardState) []core.Problem {
 // shrinks or splits a region (moving its smallest id) is not a new error,
 // while a task newly drawn into one is. epic-multi-active is a warn a board may
 // raise to an error, and is about every repo over the limit: several are one
-// finding, so its ID changes with their number.
+// finding, so its ID changes with their number. epic-no-active is the other such
+// warn, about every idle repo.
 func (a *App) errorMembers(b boardState) func(core.Problem) []string {
 	var over []string
 	for _, u := range core.OverActiveLimit(a.activeByRepo(b), a.Cfg.EpicMaxActivePerRepo) {
@@ -238,6 +239,12 @@ func (a *App) errorMembers(b boardState) func(core.Problem) []string {
 			}
 		case "epic-multi-active":
 			return over
+		case "epic-no-active":
+			var idle []string
+			for _, r := range a.idleRepos(b.idx, b.epics, a.epicRepos(b.idx)) {
+				idle = append(idle, strings.ToLower(r.Repo))
+			}
+			return idle
 		}
 		return []string{p.ID}
 	}

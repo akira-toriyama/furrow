@@ -108,7 +108,7 @@ func epicMembershipProblems(idx *Index, byID map[string]*Epic, terminal map[stri
 			// terminal lane, is re-filed, or the epic is reopened.
 			out = append(out, Problem{SevWarn, "epic-closed", t.ID, fmt.Sprintf(
 				"epic %s is closed but this task is still open — re-file it (`furrow set %s -e <epic>`) or reopen the epic (`furrow epic move %s %s`)",
-				t.Epic, t.ID, t.Epic, lanes.Default)})
+				t.Epic, t.ID, t.Epic, ShellQuote(lanes.Default))})
 		}
 	}
 	return out
@@ -232,7 +232,7 @@ func activeEpicProblems(epics []Epic, repos map[string]EpicRepos, lanes EpicLane
 		}
 		out = append(out, Problem{SevWarn, "epic-multi-active", id, fmt.Sprintf(
 			"%s — move one or more out of the active lane (`furrow epic move <id>... %s`), or raise the limit (`furrow config set epic.max_active_per_repo %d`)",
-			subject, lanes.Default, most)})
+			subject, ShellQuote(lanes.Default), most)})
 	}
 
 	return out
@@ -249,11 +249,22 @@ func activeEpicProblems(epics []Epic, repos map[string]EpicRepos, lanes EpicLane
 // config does not name (epic-unknown-lane) may be the standing one renamed, and
 // an epic with a closed timestamp in an open lane (epic-open-closed) is one
 // somebody closed.
-func EmptyEpicProblems(epics []Epic, lanes EpicLanes, stores ...[]Task) []Problem {
-	filed := map[string]bool{}
+//
+// linked is the ids a body links to. `epic rm` refuses an epic that a body, a
+// dep, a successor or a follower names, and a plan written ahead of its tasks is
+// named by most of them, so there the way out is a closed lane instead.
+func EmptyEpicProblems(epics []Epic, lanes EpicLanes, linked map[string]bool, stores ...[]Task) []Problem {
+	filed, named := map[string]bool{}, map[string]bool{}
 	for _, tasks := range stores {
 		for i := range tasks {
 			filed[tasks[i].Epic] = true
+			named[tasks[i].Follows] = true
+		}
+	}
+	for i := range epics {
+		named[epics[i].Successor] = true
+		for _, d := range epics[i].Deps {
+			named[d] = true
 		}
 	}
 	var out []Problem
@@ -263,9 +274,18 @@ func EmptyEpicProblems(epics []Epic, lanes EpicLanes, stores ...[]Task) []Proble
 		if filed[e.ID] || inDoubt || !e.IsOpen(lanes) || e.IsStanding(lanes) {
 			continue
 		}
-		out = append(out, Problem{SevWarn, "epic-empty", e.ID, fmt.Sprintf(
-			"epic has no task, on the board or in the archive — file one under it (`furrow set <id> -e %s`), close it (`furrow epic done %s`) or delete it (`furrow epic rm %s`)",
-			e.ID, e.ID, e.ID)})
+		ways := []string{
+			fmt.Sprintf("file one under it (`furrow set <id> -e %s`)", e.ID),
+			fmt.Sprintf("close it (`furrow epic done %s`)", e.ID),
+		}
+		if !named[e.ID] && !linked[e.ID] {
+			ways = append(ways, fmt.Sprintf("delete it (`furrow epic rm %s`)", e.ID))
+		} else if other := lanes.OtherCloses(e.ID); len(other) > 0 {
+			ways = append(ways, fmt.Sprintf("close it as work not done (%s)", strings.Join(other, " or ")))
+		}
+		last := len(ways) - 1
+		out = append(out, Problem{SevWarn, "epic-empty", e.ID,
+			"epic has no task, on the board or in the archive — " + strings.Join(ways[:last], ", ") + " or " + ways[last]})
 	}
 	return out
 }
@@ -323,7 +343,7 @@ func epicLaneProblems(epics []Epic, lanes EpicLanes) []Problem {
 		if len(ids) > 1 {
 			id = "board"
 			msg = fmt.Sprintf("%d epics have a closed timestamp but sit in %q, an open lane, so they read as open — `furrow epic move %s %s` closes them again",
-				len(ids), lane, strings.Join(ids, " "), lanes.Done)
+				len(ids), lane, strings.Join(ids, " "), ShellQuote(lanes.Done))
 		}
 		if lane != lanes.Default && lane != lanes.Active && lane != lanes.Standing { // a role's lane cannot be closed
 			msg += fmt.Sprintf(", or add %q to [epic.lanes].closed in config.toml", lane)

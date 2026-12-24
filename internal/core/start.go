@@ -98,7 +98,7 @@ func startRemedy(t *Task, now time.Time, loc *time.Location, lanes StartLanes, d
 	}
 	begin := "begin it"
 	if lanes.Begun != "" {
-		begin += " (`furrow move " + t.ID + " " + lanes.Begun + "`)"
+		begin += " (`furrow move " + t.ID + " " + ShellQuote(lanes.Begun) + "`)"
 	}
 	remedy := fmt.Sprintf(" — %s, %s, or %s", begin, push, drop)
 	if lanes.Next[t.Lane] {

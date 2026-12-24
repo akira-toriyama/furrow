@@ -92,7 +92,7 @@ func epicSuccessorProblems(epics []Epic, lanes EpicLanes) []Problem {
 		}
 		if e.IsStanding(lanes) {
 			out = append(out, Problem{SevWarn, "epic-successor-standing", e.ID, fmt.Sprintf(
-				"is standing (never closes) but declares successor %s — the plan never fires; clear it (`furrow epic set %s --clear-successor`) or move the epic out of the standing lane (`furrow epic move %s %s`)", e.Successor, e.ID, e.ID, lanes.Default)})
+				"is standing (never closes) but declares successor %s — the plan never fires; clear it (`furrow epic set %s --clear-successor`) or move the epic out of the standing lane (`furrow epic move %s %s`)", e.Successor, e.ID, e.ID, ShellQuote(lanes.Default))})
 		}
 	}
 	return out

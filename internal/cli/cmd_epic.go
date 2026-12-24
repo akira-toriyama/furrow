@@ -586,7 +586,8 @@ func newEpicSetCmd() *cobra.Command {
 			"epic reference. Nothing is opened by it: `epic done` PROPOSES the\n" +
 			"declared epic, walking past one that already closed along its own chain,\n" +
 			"and says why when it cannot simply be activated (already active, its\n" +
-			"slot held); `furrow brief` names it while nothing is active,\n" +
+			"slot held, its members all done); `furrow brief` names it while\n" +
+			"nothing is active (under a repo scope, once it has a task of that repo),\n" +
 			"and `epic show` gives the same answer ahead of the close — all three\n" +
 			"as one object, `successor_resolved` (`furrow epic done --help`).\n" +
 			"Refused (exit 2): the epic itself, a closed target (reopen it or\n" +

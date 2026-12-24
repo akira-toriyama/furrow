@@ -23,14 +23,15 @@ type BriefData struct {
 	// epic into the active lane.
 	Active        []EpicItem
 	EpicsDeclared bool
-	// Unheld is what makes the first focus of a repo no open epic has work in,
+	// Unheld is what makes the first focus of a scope no open epic has work in,
 	// in `next`'s words (idleAdvice), "" when there is an epic to pick.
 	Unheld string
 	// Successor is the plan a closed epic left for the scope when nothing is
-	// active (plannedSuccessorIn): the declared successor that can simply be
-	// activated. nil when an epic is active (the plan was taken, or the human
-	// chose otherwise) or when no declaration resolves to an open, inactive
-	// epic with a free slot. The one line that lets a fresh session read "B
+	// active (plannedSuccessor): the declared successor that can simply be
+	// activated, or, where there is none, one that is all done and waits for its
+	// close (Reason, SuccessorAllDone). nil when an epic is active (the plan was
+	// taken, or the human chose otherwise) or when no declaration resolves to an
+	// open, inactive epic with a free slot. The one line that lets a fresh session read "B
 	// opens after A" off the board after A closed, since `epic done`'s
 	// proposal is printed once and the closed epic leaves the default
 	// `epic ls`. SuccessorPlanned is when its declarer closed, the zero time
@@ -239,13 +240,11 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	var planned time.Time
 	unheld := ""
 	if len(active) == 0 {
-		if repoScope != "" {
-			idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
-			if len(idle.Openable) == 0 {
-				_, unheld = a.idleAdvice(idle, nil)
-			}
+		idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
+		if len(idle.Openable) == 0 {
+			_, unheld = a.idleAdvice(idle, nil)
 		}
-		successor, planned = plannedSuccessorIn(all, repos, repoScope, lanes, a.Cfg.EpicMaxActivePerRepo)
+		successor, planned = a.plannedSuccessor(all, members, repoScope)
 	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail

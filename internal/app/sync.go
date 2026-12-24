@@ -1213,7 +1213,7 @@ func showUpstream(top string, fields map[string][]string) string {
 	}
 	sort.Strings(paths)
 	for i, p := range paths {
-		paths[i] = fmt.Sprintf("`git -C %s show @{u}:%s`", ShellQuote(top), ShellQuote(p))
+		paths[i] = fmt.Sprintf("`git -C %s show @{u}:%s`", core.ShellQuote(top), core.ShellQuote(p))
 	}
 	return strings.Join(paths, ", ")
 }

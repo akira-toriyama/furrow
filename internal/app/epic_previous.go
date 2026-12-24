@@ -19,16 +19,19 @@ type PreviousActive struct {
 	At    time.Time `json:"at"`
 }
 
-// PreviousWaiting is why there is no previous epic although one was activated
-// before: the candidate activated last, whose move there would be refused
-// (epic-active-clash) because active epics fill a repo it would use. Held
-// names those slots (repo -> epics). It is text for the human line only; the
-// JSON `previous` key stays null, as for every other "no suggestion".
-type PreviousWaiting struct {
-	ID    string
-	Title string
-	At    time.Time
-	Held  map[string][]string
+// PreviousPassed is why there is no previous epic although one was activated
+// before: the candidate activated last, and what is against opening it. Either
+// its move would be refused (epic-active-clash) because active epics fill a repo
+// it would use, and Held names those slots (repo -> epics), or its members are
+// all done, and Finished is what `revisit --epics` says of it. It is text for
+// the human line only; the JSON `previous` key stays null, as for every other
+// "no suggestion".
+type PreviousPassed struct {
+	ID       string
+	Title    string
+	At       time.Time
+	Held     map[string][]string
+	Finished string
 }
 
 // PreviousActiveSuggest computes the previous-active suggestion for leaving
@@ -66,8 +69,10 @@ type PreviousWaiting struct {
 //     those may be held. Such an epic is passed over: its move is refused,
 //     so the next-newest epic that can open is the answer (until t-aerf
 //     the held epic was named with a command that was refused). When nothing
-//     can open, PreviousWaitingAmong names the newest epic passed over, so
+//     can open, PreviousPassedAmong names the newest epic passed over, so
 //     the caller can say why instead of "no record".
+//   - An epic whose members are all done is passed over too: there is no work
+//     in it to return to, and `revisit --epics` asks for its close.
 //   - Only OPEN epics are candidates: a closed one is finished or dropped, not
 //     a focus someone stepped away from.
 //   - Best-effort, never an error: an unreadable board is a silent nil —
@@ -93,20 +98,20 @@ func (r *EpicsRead) PreviousActiveAmong(exceptID string, only []string) (prev *P
 	return prev, held
 }
 
-// PreviousWaitingAmong answers for the same question as PreviousActiveAmong
+// PreviousPassedAmong answers for the same question as PreviousActiveAmong
 // when that one found no epic: the candidate activated last, passed over
-// because a slot it needs is held, or nil when there was none. It is nil
-// whenever PreviousActiveAmong names an epic.
-func (r *EpicsRead) PreviousWaitingAmong(exceptID string, only []string) *PreviousWaiting {
-	_, _, waiting := r.previousAmong(exceptID, only)
-	return waiting
+// because it cannot open or has nothing left to do, or nil when there was none.
+// It is nil whenever PreviousActiveAmong names an epic.
+func (r *EpicsRead) PreviousPassedAmong(exceptID string, only []string) *PreviousPassed {
+	_, _, passed := r.previousAmong(exceptID, only)
+	return passed
 }
 
-func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *PreviousActive, held map[string][]string, waiting *PreviousWaiting) {
+func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *PreviousActive, held map[string][]string, passed *PreviousPassed) {
 	if !r.ok {
 		return nil, nil, nil
 	}
-	epics, repos, lanes := r.epics, r.repos, r.lanes
+	epics, repos, lanes := r.epics, r.members.repos, r.lanes
 	// The left epic holds nothing here, whether or not its write has landed yet.
 	full := fullRepos(epics, repos, lanes, r.limit, exceptID)
 	leaving := repos[exceptID].Member
@@ -132,18 +137,21 @@ func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *Previou
 			continue
 		}
 		at := *e.Activated
-		blocked := heldRepos(repos[e.ID].Slot, full)
+		over := PreviousPassed{ID: e.ID, Title: e.Title, At: at, Held: heldRepos(repos[e.ID].Slot, full)}
+		if st := r.members.stats[e.ID]; st.allDone(e, lanes) {
+			over.Finished = allDoneDetail(e, st, lanes)
+		}
 		switch {
-		case blocked != nil:
-			if waiting == nil || newer(at, e.ID, waiting.At, waiting.ID) {
-				waiting = &PreviousWaiting{ID: e.ID, Title: e.Title, At: at, Held: blocked}
+		case over.Held != nil || over.Finished != "":
+			if passed == nil || newer(at, e.ID, passed.At, passed.ID) {
+				passed = &over
 			}
 		case prev == nil || newer(at, e.ID, prev.At, prev.ID):
 			prev = &PreviousActive{ID: e.ID, Title: e.Title, At: at}
 		}
 	}
 	if prev != nil {
-		waiting = nil
+		passed = nil
 	}
-	return prev, nil, waiting
+	return prev, nil, passed
 }

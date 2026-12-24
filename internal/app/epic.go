@@ -340,7 +340,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	members := a.membersIn(idx, epics, now)
 	repos := members.repos
-	successor := successorSuggestIn(epics, id, repos, lanes, a.Cfg.EpicMaxActivePerRepo)
+	successor := successorSuggestIn(epics, id, members, lanes, a.Cfg.EpicMaxActivePerRepo)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err
@@ -881,14 +881,14 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes cor
 		return core.Validationf(e.ID, "an epic cannot be its own successor")
 	}
 	if e.IsStanding(lanes) {
-		return core.Validationf(e.ID, "epic %s is in %q, the standing lane, and an epic there never closes, so nothing can be declared to open after it — move it out first (`furrow epic move %s %s`)", e.ID, e.Lane, e.ID, lanes.Default)
+		return core.Validationf(e.ID, "epic %s is in %q, the standing lane, and an epic there never closes, so nothing can be declared to open after it — move it out first (`furrow epic move %s %s`)", e.ID, e.Lane, e.ID, core.ShellQuote(lanes.Default))
 	}
 	target := core.EpicsByID(epics)[successor]
 	if target == nil {
 		return core.NotFound(successor)
 	}
 	if !target.IsOpen(lanes) {
-		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic move %s %s`) or name another", successor, successor, lanes.Default)
+		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic move %s %s`) or name another", successor, successor, core.ShellQuote(lanes.Default))
 	}
 	if core.EpicSuccessorReaches(epics, successor, e.ID) {
 		return core.Validationf(e.ID, "declaring %s as the successor would close a loop: its own chain already leads back to %s", successor, e.ID)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -113,8 +114,8 @@ type Epic struct {
 	// sits on the epic that closes ("after A, open B" is A's declaration, and
 	// A has at most one) — a chain A→B→C is a queue. Nothing is ever opened by
 	// it: `epic done` PROPOSES the declared epic, resolved at the close (a
-	// closed target is walked past along its own chain; an active or
-	// slot-held one is reported as such), and falls back to the computed
+	// closed target is walked past along its own chain; an active, all-done
+	// or slot-held one is reported as such), and falls back to the computed
 	// previous only for a freed slot no declaration covers. An epic in the
 	// standing lane never closes, so it carries none (the write path refuses
 	// both directions). lint keeps an OPEN declarer honest afterwards
@@ -204,6 +205,19 @@ func EpicsByID(epics []Epic) map[string]*Epic {
 
 // IsClosed reports whether lane is one of the board's closed lanes.
 func (l EpicLanes) IsClosed(lane string) bool { return l.Closed[lane] }
+
+// OtherCloses is the printed commands that move epic id to each closed lane but
+// Done, for a message about an epic that may not be finished work: which of the
+// lanes means "dropped" is the board's to say.
+func (l EpicLanes) OtherCloses(id string) []string {
+	var out []string
+	for _, lane := range l.Order {
+		if l.IsClosed(lane) && lane != l.Done {
+			out = append(out, fmt.Sprintf("`furrow epic move %s %s`", id, ShellQuote(lane)))
+		}
+	}
+	return out
+}
 
 // Rank is lane's place in the board's order, the order every listing of epics
 // goes in. A lane the board does not name ranks after all of them, as an
