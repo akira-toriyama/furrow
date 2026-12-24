@@ -53,10 +53,11 @@ func newBoardCmd() *cobra.Command {
 			"schema_state give the worse of the two; writable is about .furrow/ alone. So\n" +
 			"writable true beside a schema_state that is not current means that archive/\n" +
 			"alone is at fault: what opens it (`ls --archived`, `lint`, `archive`) is\n" +
-			"refused, and the rest works. This command NEVER fails on a version mismatch — it reports it, so\n" +
-			"it is the one thing that still answers when nothing else can. Read it as a\n" +
-			"pre-flight (`writable != true` -> stop) instead of watching every task read\n" +
-			"fail with \"task not found\".",
+			"refused, and the rest works.\n\n" +
+			"This command NEVER fails on a version mismatch — it reports it, so it is the\n" +
+			"one thing that still answers when nothing else can. Read it as a pre-flight\n" +
+			"(`writable != true` -> stop) instead of watching every task read fail with\n" +
+			"\"task not found\".",
 		Example: "  furrow board            # human summary\n" +
 			"  furrow board --json     # {store, copy_of, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
 			"  furrow board --json | jq -e '.writable'   # CI pre-flight: is this board writable?",

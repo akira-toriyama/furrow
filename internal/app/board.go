@@ -109,12 +109,11 @@ type BoardVocab struct {
 }
 
 // SchemaTriple is the write-gate answer: what the BOARD declares, what this
-// BINARY writes, and whether a write is allowed. This
-// is the one shape an agent reads to ask "can I write here, and if not, which
-// side is stale?" WITHOUT provoking an error — `board` answers even on a board
-// no other command can open, which is what makes it usable as a CI pre-flight.
-// Embedded by BoardInfo and BoardEntry for the same no-drift reason as
-// BoardVocab.
+// BINARY writes, and whether a write is allowed. This is the one shape an agent
+// reads to ask "can I write here, and if not, which side is stale?" WITHOUT
+// provoking an error — `board` answers even on a board no other command can
+// open, which is what makes it usable as a CI pre-flight. Embedded by BoardInfo
+// and BoardEntry for the same no-drift reason as BoardVocab.
 //
 // Writable is the pre-flight's one key: false means a write to this store
 // from here is refused, whoever retries it. The layout is one reason
