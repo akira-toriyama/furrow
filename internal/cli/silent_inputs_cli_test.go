@@ -74,3 +74,94 @@ func TestNextLanesRefusesATerminalLane(t *testing.T) {
 	}
 	mustRun(t, "next", "--lanes", "backlog,ready")
 }
+
+// An empty --body wrote the default heading at exit 0, where every other flag
+// of the two adds refuses an empty value: `--body "$X"` with X unset dropped
+// the body in silence.
+func TestAnEmptyBodyFlagIsRefused(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "kept")
+	for _, args := range [][]string{
+		{"add", "x", "--body", ""},
+		{"add", "x", "--body", " \n"},
+		{"epic", "add", "x", "--body", ""},
+		{"edit", id, "--body", ""},
+	} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "--body was given an empty value") {
+			t.Errorf("%q: want exit 2 for the empty --body, got %+v", args, fe)
+		}
+	}
+	for _, args := range [][]string{{"add", "--stdin", "--body", ""}, {"add", "--batch", "-", "--body", ""}} {
+		if fe, _ := runErrIn(t, `{"title":"y"}`, args...); fe == nil || !strings.Contains(fe.Msg, "--body was given an empty value") {
+			t.Errorf("%q: want exit 2 for the empty --body, got %+v", args, fe)
+		}
+	}
+	if ids := qIDs2(t, "ls", "--all"); !slices.Equal(ids, []string{id}) {
+		t.Errorf("a refused add must write nothing: %v", ids)
+	}
+}
+
+// A batch line that furrow would have to guess about is refused with its line
+// number, before anything is written.
+func TestBatchLineRefusals(t *testing.T) {
+	initStore(t)
+	const good = `{"title":"first"}` + "\n"
+	for _, c := range []struct{ name, line, want string }{
+		{"a key written twice", `{"title":"a","title":"b"}`, `--batch line 2: the key "title" is written twice; keep one`},
+		{"twice with one value", `{"title":"a","deps":["x"],"lane":"ready","deps":["x"]}`, `--batch line 2: the key "deps" is written twice`},
+		{"twice by an escape", `{"title":"a","\u0074itle":"b"}`, `--batch line 2: the key "title" is written twice`},
+		{"twice in a checklist entry", `{"title":"a","checklist":[{"text":"x","text":"y"}]}`, `--batch line 2: checklist entry {"text":"x","text":"y"}: the key "text" is written twice; keep one`},
+		{"an empty body", `{"title":"a","body":""}`, `--batch line 2: "body" is empty; give it a value or leave the key out`},
+		{"a blank body", `{"title":"a","body":" \n"}`, `--batch line 2: "body" is empty`},
+		{"an empty key", `{"title":"a","key":""}`, `--batch line 2: "key" is empty; give it a value or leave the key out`},
+		{"a fraction", `{"title":"a","priority":1.5}`, `--batch line 2: "priority" must be an integer, got 1.5`},
+		{"past an int", `{"title":"a","priority":99999999999999999999}`, `--batch line 2: "priority" must be an integer`},
+		{"a list where text goes", `{"title":["a"]}`, `--batch line 2: "title" must be a string, got ["a"]`},
+		{"an entry that is not text", `{"title":"a","labels":["x",1]}`, `--batch line 2: "labels" must be a list of strings, got ["x",1]`},
+		{"a checklist that is not a list", `{"title":"a","checklist":"x"}`, `--batch line 2: "checklist" must be a list of strings`},
+		{"a checklist entry that is neither", `{"title":"a","checklist":[1]}`, `--batch line 2: checklist entry 1: want a string or {"text": ..., "done": true|false}`},
+		{"a tick that is not a bool", `{"title":"a","checklist":[{"text":"x","done":"yes"}]}`, `--batch line 2: checklist entry {"text":"x","done":"yes"}: want a string or`},
+		{"not an object", `["a"]`, `--batch line 2: not a JSON object, one task per line: got ["a"]`},
+	} {
+		fe, _ := runErrIn(t, good+c.line+"\n", "add", "--batch", "-")
+		if fe == nil || fe.Code != core.CodeValidation || !strings.HasPrefix(fe.Msg, c.want) {
+			t.Errorf("%s: want exit 2 starting %q, got %+v", c.name, c.want, fe)
+		}
+	}
+	if ids := qIDs2(t, "ls", "--all"); len(ids) != 0 {
+		t.Errorf("a refused batch must write nothing: %v", ids)
+	}
+	// null is no value: the key was left out, in every field.
+	if out, code := runIn(t, `{"title":"a","body":null,"key":null,"priority":null,"labels":null}`, "add", "--batch", "-"); code != 0 {
+		t.Errorf("a null field reads as absent, got exit %d:\n%s", code, out)
+	}
+}
+
+// Every batch field answers a value of the wrong JSON type with its own name
+// and what to write, never with a Go type.
+func TestBatchFieldTypeErrorsNameNoGoType(t *testing.T) {
+	initStore(t)
+	const text, list, whole, flag = "a string", "a list of strings", "an integer", "true or false"
+	want := map[string]string{
+		"key": text, "title": text, "lane": text, "assignee_repo": text, "epic": text, "body": text,
+		"start": text, "due": text, "repeat": text, "follows": text,
+		"priority": whole, "value": whole, "effort": whole,
+		"draft": flag, "unfiled": flag,
+		"labels": list, "repos": list, "deps": list, "refs": list, "checklist": list,
+	}
+	for _, f := range batchFields {
+		if want[f] == "" {
+			t.Errorf("batch field %q has no type in this test: add it, and check what batchWants says", f)
+			continue
+		}
+		line := `{"title":"a","` + f + `":{"x":1}}`
+		if f == "title" {
+			line = `{"title":{"x":1}}`
+		}
+		fe, _ := runErrIn(t, line, "add", "--batch", "-")
+		if fe == nil || fe.Code != core.CodeValidation || !strings.HasPrefix(fe.Msg, `--batch line 1: "`+f+`" must be `+want[f]) || strings.Contains(fe.Msg, "Go ") {
+			t.Errorf("%s: want %q, got %+v", f, "must be "+want[f], fe)
+		}
+	}
+}

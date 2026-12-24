@@ -23,7 +23,7 @@ import (
 // an empty `"epic": ""` is refused, as `-e ”` is), and a list field unions
 // with the flag's values.
 type batchLine struct {
-	Key       string       `json:"key"`
+	Key       *string      `json:"key"`
 	Title     string       `json:"title"`
 	Lane      *string      `json:"lane"`
 	Priority  *int         `json:"priority"`
@@ -69,7 +69,10 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 	// refused; the keys are checked by their exact spelling first (t-xm83).
 	var keys map[string]json.RawMessage
 	if err := json.Unmarshal(data, &keys); err != nil {
-		return fmt.Errorf("checklist entry %s: want a string or {\"text\": ..., \"done\": true|false}: %v", strings.TrimSpace(string(data)), err)
+		return fmt.Errorf("checklist entry %s: want a string or {\"text\": ..., \"done\": true|false}", strings.TrimSpace(string(data)))
+	}
+	if k := repeatedKey(data); k != "" {
+		return fmt.Errorf("checklist entry %s: the key %q is written twice; keep one", strings.TrimSpace(string(data)), k)
 	}
 	for k := range keys {
 		if k != "text" && k != "done" {
@@ -79,7 +82,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&obj); err != nil {
-		return fmt.Errorf("checklist entry %s: want a string or {\"text\": ..., \"done\": true|false}: %v", strings.TrimSpace(string(data)), err)
+		return fmt.Errorf("checklist entry %s: want a string or {\"text\": ..., \"done\": true|false}", strings.TrimSpace(string(data)))
 	}
 	if obj.Text == nil {
 		return fmt.Errorf("checklist entry %s: the item object needs \"text\"", strings.TrimSpace(string(data)))
@@ -92,6 +95,83 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
 var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "start", "due", "repeat", "follows"}
+
+// batchWants is what the value of a batch field must be, in JSON's words.
+func batchWants(field string) string {
+	switch field {
+	case "priority", "value", "effort":
+		return "an integer"
+	case "draft", "unfiled":
+		return "true or false"
+	case "labels", "repos", "deps", "refs":
+		return "a list of strings"
+	case "checklist":
+		return "a list of strings and {\"text\": ..., \"done\": true|false} objects"
+	}
+	return "a string"
+}
+
+// batchTypeErr says which field of a line that did not decode holds a value of
+// the wrong type, and what to write there. The decoder's own message names Go
+// types. A checklist entry's message is batchCheck's and passes through.
+func batchTypeErr(lineNo int, fields map[string]json.RawMessage, err error) error {
+	for _, name := range batchFields {
+		value, ok := fields[name]
+		if !ok {
+			continue
+		}
+		one, merr := json.Marshal(map[string]json.RawMessage{name: value})
+		if merr != nil {
+			continue
+		}
+		var l batchLine
+		ferr := json.Unmarshal(one, &l)
+		if ferr == nil {
+			continue
+		}
+		if name == "checklist" && value[0] == '[' {
+			return core.Validationf("", "--batch line %d: %v", lineNo, ferr)
+		}
+		return core.Validationf("", "--batch line %d: %q must be %s, got %s", lineNo, name, batchWants(name), clipValue(string(value)))
+	}
+	return core.Validationf("", "--batch line %d: %v", lineNo, err)
+}
+
+// clipValue shortens a JSON value a refusal quotes: a line may carry a body.
+func clipValue(s string) string {
+	const most = 60
+	if r := []rune(s); len(r) > most {
+		return string(r[:most]) + "…"
+	}
+	return s
+}
+
+// repeatedKey is the first key a JSON object writes twice, "" when it writes
+// none. The decoder keeps the last of the two and says nothing, and which one
+// was meant is not furrow's to guess.
+func repeatedKey(object []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(object))
+	if _, err := dec.Token(); err != nil { // the opening brace
+		return ""
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return ""
+		}
+		if seen[key] {
+			return key
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return ""
+		}
+	}
+	return ""
+}
 
 // addFromBatch reads NDJSON from src ("-" = stdin, else a path), merges each
 // line over the shared flags, and creates every task in one write through
@@ -199,6 +279,9 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		}
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+			if json.Valid([]byte(raw)) {
+				return nil, core.Validationf("", "--batch line %d: not a JSON object, one task per line: got %s", lineNo, clipValue(raw))
+			}
 			return nil, core.Validationf("", "--batch line %d: not a JSON object: %v", lineNo, err)
 		}
 		var unknown []string
@@ -216,9 +299,12 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 				Candidates: append([]string(nil), batchFields...),
 			}
 		}
+		if k := repeatedKey([]byte(raw)); k != "" {
+			return nil, core.Validationf("", "--batch line %d: the key %q is written twice; keep one", lineNo, k)
+		}
 		var l batchLine
 		if err := json.Unmarshal([]byte(raw), &l); err != nil {
-			return nil, core.Validationf("", "--batch line %d: %v", lineNo, err)
+			return nil, batchTypeErr(lineNo, fields, err)
 		}
 		if strings.TrimSpace(l.Title) == "" {
 			return nil, core.Validationf("", "--batch line %d: title is required", lineNo)
@@ -233,16 +319,20 @@ func parseBatch(r io.Reader, shared app.AddOpts) ([]app.BatchSpec, error) {
 		}
 		// A scalar the line names replaces the shared flag's, so an empty one
 		// would be a clear by another spelling: the flags refuse it, and so
-		// does the line.
+		// does the line. An empty `key`, which has no flag, names nothing.
 		for _, f := range []struct {
 			name  string
 			value *string
-		}{{"lane", l.Lane}, {"assignee_repo", l.Assignee}, {"start", l.Start}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
+		}{{"key", l.Key}, {"lane", l.Lane}, {"body", l.Body}, {"assignee_repo", l.Assignee}, {"start", l.Start}, {"due", l.Due}, {"repeat", l.Repeat}, {"follows", l.Follows}} {
 			if f.value != nil && strings.TrimSpace(*f.value) == "" {
 				return nil, core.Validationf("", "--batch line %d: %q is empty; give it a value or leave the key out", lineNo, f.name)
 			}
 		}
-		specs = append(specs, app.BatchSpec{Key: l.Key, AddSpec: app.AddSpec{Title: l.Title, AddOpts: l.merge(shared), Line: lineNo}})
+		key := ""
+		if l.Key != nil {
+			key = *l.Key
+		}
+		specs = append(specs, app.BatchSpec{Key: key, AddSpec: app.AddSpec{Title: l.Title, AddOpts: l.merge(shared), Line: lineNo}})
 	}
 	if err := sc.Err(); err != nil {
 		if errors.Is(err, bufio.ErrTooLong) {
