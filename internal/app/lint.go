@@ -111,12 +111,6 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 		return nil, err
 	}
 	ps = append(ps, arcPs...)
-	// Under a mistake in [epic.lanes] every role is furrow's default, not the
-	// board's, so a standing epic may not read as one (lintIndex drops the lane
-	// rules for the same reason).
-	if a.EpicLanesMistake() == "" {
-		ps = append(ps, core.EmptyEpicProblems(epics, a.EpicLanes(), idx.Tasks, archived)...)
-	}
 
 	rps, err := a.lintRecordKeys()
 	if err != nil {
@@ -135,6 +129,13 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 		return nil, err
 	}
 	ps = append(ps, bodyPs...)
+
+	// Under a mistake in [epic.lanes] every role is furrow's default, not the
+	// board's, so a standing epic may not read as one (lintIndex drops the lane
+	// rules for the same reason).
+	if a.EpicLanesMistake() == "" {
+		ps = append(ps, core.EmptyEpicProblems(epics, a.EpicLanes(), links.linked, idx.Tasks, archived)...)
+	}
 
 	forkPs, err := a.lintRepeatForks(idx, links)
 	if err != nil {
@@ -548,6 +549,9 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 			}
 		}
 		for _, ref := range core.ExtractLinks(body, epicLinkRe) {
+			if ref != bid {
+				links.linked[ref] = true
+			}
 			if !known[ref] {
 				ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "dangling-link", ID: bid, Msg: fmt.Sprintf("body links to %s via [[%s]] but no such epic exists", ref, ref)})
 			}
@@ -584,7 +588,7 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 // bodyLinks is what lintBodyContent's one pass over the hot bodies read off
 // their links: previous is the id each body's first line names as its
 // predecessor (core.PreviousLink), linked the ids some OTHER body links to —
-// what `rm` refuses a target for (References.Links).
+// what `rm` and `epic rm` refuse a target for (References.Links).
 type bodyLinks struct {
 	previous map[string]string
 	linked   map[string]bool

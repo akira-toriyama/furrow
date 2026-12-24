@@ -518,3 +518,60 @@ func TestAPlanOutlivesTheTasksOfItsEpic(t *testing.T) {
 		t.Errorf("archived, and the plan is still o/r's: o/r %v, o/q %v", plan("o/r"), plan("o/q"))
 	}
 }
+
+// `epic rm` refuses an epic something names, so epic-empty offers it for no such
+// epic. Every command it prints runs as printed.
+func TestAnEmptyEpicIsOfferedOnlyWhatWorks(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		names func(t *testing.T, e, other string)
+		rm    bool
+	}{
+		{"nothing names it", func(*testing.T, string, string) {}, true},
+		{"a dep", func(t *testing.T, e, other string) { mustRun(t, "epic", "set", other, "--add-dep", e) }, false},
+		{"a successor", func(t *testing.T, e, other string) { mustRun(t, "epic", "set", other, "--successor", e) }, false},
+		{"a follower", func(t *testing.T, e, other string) {
+			mustRun(t, "epic", "set", e, "--anchor", "2126-06-01")
+			addTask(t, "y", "-e", other, "--follows", e, "--due", "2126-05-01")
+		}, false},
+		{"a link", func(t *testing.T, e, other string) { mustRun(t, "note", other, "after [["+e+"]]") }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			verbs := []string{"set", "epic done", "epic move"}
+			if c.rm {
+				verbs[2] = "epic rm"
+			}
+			for _, verb := range verbs {
+				initStore(t)
+				e, other := addEpic(t, "Empty"), addEpicIn(t, "Other", "o/r")
+				c.names(t, e, other)
+				msg := oneFinding(t, "epic-empty")
+				if n := len(printed(msg)); n != 3 {
+					t.Fatalf("%d commands, want 3: %s", n, msg)
+				}
+				cmd := onlyPrinted(t, msg, strings.Fields(verb)...)
+				for i := range cmd {
+					cmd[i] = strings.Replace(cmd[i], "<id>", addTask(t, "x"), 1)
+				}
+				if verb == "epic rm" {
+					cmd = append(cmd, "--yes") // what its preview asks for
+				}
+				mustRun(t, cmd...)
+				if ps, _ := lintProblems(t, "--code", "epic-empty"); len(ps) != 0 {
+					t.Errorf("%q as printed, and lint still says %+v", cmd, ps)
+				}
+			}
+		})
+	}
+}
+
+// oneFinding is what lint says of the one entity it finds code on.
+func oneFinding(t *testing.T, code string) string {
+	t.Helper()
+	ps, _ := lintProblems(t)
+	got := withCode(ps, code)
+	if len(got) != 1 {
+		t.Fatalf("want one %s, got %+v", code, ps)
+	}
+	return got[0].Msg
+}
