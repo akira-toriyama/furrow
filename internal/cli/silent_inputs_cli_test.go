@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,4 +33,44 @@ func TestEachQueryFlagIsReadAlone(t *testing.T) {
 			t.Errorf("-q is:open -q %q: details = %+v, want offset %d", second, fe.Details, len("is:open "))
 		}
 	}
+}
+
+// --reverse flips a --sort order and did nothing at all without one.
+func TestLsReverseNeedsASort(t *testing.T) {
+	initStore(t)
+	addTask(t, "a")
+	for _, args := range [][]string{{"ls", "--reverse"}, {"ls", "--tree", "--reverse"}, {"ls", "--archived", "--reverse"}} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "furrow ls --sort updated --reverse") {
+			t.Errorf("%v: want exit 2 with an example that names a sort, got %+v", args, fe)
+		}
+	}
+	mustRun(t, "ls", "--sort", "updated", "--reverse")
+	mustRun(t, "ls", "--reverse=false")
+}
+
+// next hands out nothing from a terminal lane, so --lanes with one answered
+// "(nothing actionable)" about a lane that held tasks.
+func TestNextLanesRefusesATerminalLane(t *testing.T) {
+	initStore(t)
+	addTask(t, "parked", "--lane", "waiting")
+	addTask(t, "ready", "--lane", "ready")
+	for _, c := range []struct{ lanes, list string }{
+		{"waiting", "`furrow ls --lane waiting`"},
+		{"waiting,ready", "`furrow ls --lane waiting`"},
+		{"ready,waiting,done", "`furrow ls --lane waiting,done`"},
+	} {
+		fe, _ := runErr(t, "next", "--lanes", c.lanes)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "terminal") || !strings.Contains(fe.Msg, c.list) {
+			t.Errorf("next --lanes %s: want exit 2 naming %s, got %+v", c.lanes, c.list, fe)
+			continue
+		}
+		if slices.Contains(fe.Candidates, "waiting") || !slices.Contains(fe.Candidates, "backlog") {
+			t.Errorf("next --lanes %s: candidates = %v, want the lanes next can read", c.lanes, fe.Candidates)
+		}
+	}
+	if fe, _ := runErr(t, "next", "--lanes", "waiting,nosuch"); fe == nil || fe.Kind != core.KindUnknownLane {
+		t.Errorf("an unknown lane is still named first, got %+v", fe)
+	}
+	mustRun(t, "next", "--lanes", "backlog,ready")
 }

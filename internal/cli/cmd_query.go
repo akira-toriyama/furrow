@@ -59,11 +59,11 @@ func newLsCmd() *cobra.Command {
 			"\n" +
 			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
 			"by updated|created|closed|start|value|effort (newest/latest/highest first;\n" +
-			"--reverse flips it). An unset value/effort stays last either way, as does a\n" +
-			"task with no `start`, or with no `closed` (an open one, or one parked outside\n" +
-			"the done lane). With --sort, -n takes the top N of the sorted set. --sort only\n" +
-			"orders: `--sort closed` on its own still lists the open tasks, so name the\n" +
-			"closed ones with it (`--lane done`, or --all).\n" +
+			"--reverse flips it, and is exit 2 without --sort). An unset value/effort stays\n" +
+			"last either way, as does a task with no `start`, or with no `closed` (an open\n" +
+			"one, or one parked outside the done lane). With --sort, -n takes the top N of\n" +
+			"the sorted set. --sort only orders: `--sort closed` on its own still lists the\n" +
+			"open tasks, so name the closed ones with it (`--lane done`, or --all).\n" +
 			"\n" +
 			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
 			"lane, every dep done, no start date ahead — ready to pick up; `furrow next`\n" +
@@ -197,6 +197,9 @@ func newLsCmd() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if reverse && sortBy == "" {
+				return core.Validationf("", "--reverse flips the order --sort gives, and there is no --sort; name the field: `furrow ls --sort updated --reverse`")
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
@@ -265,7 +268,7 @@ func newLsCmd() *cobra.Command {
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
 	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|start|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction, and exit 2 without --sort (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
@@ -549,8 +552,10 @@ func newNextCmd() *cobra.Command {
 			"without first promoting it. The rest of the test is unchanged, so --lanes\n" +
 			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
 			"\"ready\" means; an unknown lane is exit\n" +
-			"2 with the configured lanes in candidates (like --lane). --json's why.in_next_lane\n" +
-			"names the lane each task matched, so a --lanes-included one is distinguishable.\n\n" +
+			"2 with the configured lanes in candidates (like --lane), and so is a terminal\n" +
+			"one, which next never reads (`furrow ls --lane <lane>` lists it). --json's\n" +
+			"why.in_next_lane names the lane each task matched, so a --lanes-included one is\n" +
+			"distinguishable.\n\n" +
 			"-q ANDs a typed query onto the actionable set — the same language as `ls -q`\n" +
 			"(qualifiers, dates, has:/no:, is:, graph edges, free text over a task's text) —\n" +
 			"so `next -q 'value:>=4'` is \"what can I pick up now that is worth a lot\".",
@@ -582,6 +587,9 @@ func newNextCmd() *cobra.Command {
 			// typo is exit 2 + candidates (never a silent empty result).
 			if cmd.Flags().Changed("lanes") {
 				o.Lanes = append(o.Lanes, splitCSV(lanes)...)
+				if err := terminalNextLanes(a, o.Lanes); err != nil {
+					return err
+				}
 			}
 			tasks, held, err := a.NextAndHeld(o)
 			if err != nil {
@@ -620,9 +628,37 @@ func newNextCmd() *cobra.Command {
 		wantUsage("epic", "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"),
 		want("limit"))
 	cmd.Flags().BoolVar(&allEpics, "all-epics", false, "ignore the active-epic scope and consider the whole board")
-	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; unknown lane = exit 2 + candidates); config untouched")
+	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; an unknown or a terminal lane = exit 2 + candidates); config untouched")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
+}
+
+// terminalNextLanes refuses a --lanes that names a terminal lane. `next` hands
+// out nothing from one whatever [next].lanes says, so the read would be empty
+// about a lane that may hold tasks. An unknown lane is left to app.Next, whose
+// refusal names it.
+func terminalNextLanes(a *app.App, lanes []string) error {
+	var closed, open []string
+	for _, l := range lanes {
+		if !a.Cfg.IsLane(l) {
+			return nil
+		}
+		if a.Cfg.IsTerminal(l) && !slices.Contains(closed, l) {
+			closed = append(closed, l)
+		}
+	}
+	if len(closed) == 0 {
+		return nil
+	}
+	for _, l := range a.Cfg.Lanes {
+		if !a.Cfg.IsTerminal(l) {
+			open = append(open, l)
+		}
+	}
+	named := strings.Join(closed, ",")
+	err := core.Validationf("", "--lanes names a terminal lane (%s), and next hands out no task from one; list what it holds with `furrow ls --lane %s`", named, core.ShellQuote(named))
+	err.Candidates = open
+	return err
 }
 
 // addStaleDaysFlag registers --stale-days, the per-call override of
