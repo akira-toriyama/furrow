@@ -62,6 +62,9 @@ func derivedRepos(r core.EpicRepos) (repos, memberRepos []string) {
 // push the columns behind it out of line.
 func epicLaneTag(e *core.Epic) string { return "  [" + e.Lane + "]" }
 
+// stuckMark is epicStats.stuck on an epic's row, the same on every read.
+const stuckMark = "  ⚠ stuck"
+
 func emitEpicList(a *app.App, items []app.EpicItem) error {
 	views := make([]epicView, 0, len(items))
 	for _, it := range items {
@@ -81,7 +84,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 			line := fmt.Sprintf("%s %s  %d/%d  %s", mark, v.ID, v.Progress.Done, v.Progress.Total, v.Title)
 			line += epicLaneTag(&v.Epic)
 			if v.Stuck {
-				line += "  ⚠ stuck"
+				line += stuckMark
 			}
 			if len(v.OpenDeps) > 0 {
 				line += "  ⏳ waits: " + strings.Join(v.OpenDeps, ", ")
@@ -292,7 +295,11 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 	if d.Epic.Anchor != "" {
 		fmt.Fprintf(out, "anchor:   %s\n", d.Epic.Anchor)
 	}
-	fmt.Fprintf(out, "progress: %d/%d\n", d.Progress.Done, d.Progress.Total)
+	fmt.Fprintf(out, "progress: %d/%d", d.Progress.Done, d.Progress.Total)
+	if d.Archived > 0 {
+		fmt.Fprint(out, " (every one archived: `furrow ls --archived --all-repos -e "+d.Epic.ID+"`)")
+	}
+	fmt.Fprintln(out)
 	if d.Stuck {
 		if d.Open > 0 {
 			fmt.Fprintln(out, "          ⚠ stuck — open members but none actionable")

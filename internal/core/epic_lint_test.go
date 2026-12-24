@@ -7,11 +7,17 @@ import (
 	"time"
 )
 
-// activeProblems runs the two active-lane rules over a board whose every lane
-// but done takes a slot.
+// activeProblems is epic-multi-active over a board whose every lane but done
+// takes a slot.
 func activeProblems(tasks []Task, epics []Epic) []Problem {
 	noSlot := map[string]bool{"done": true}
-	return activeEpicProblems(&Index{Tasks: tasks}, epics, DeriveEpicRepos(tasks, noSlot), map[string]bool{"done": true}, recLanes, 1)
+	return activeEpicProblems(epics, DeriveEpicRepos(tasks, noSlot), recLanes, 1)
+}
+
+// idleRepos is the idle repos of the same board.
+func idleRepos(tasks []Task, epics []Epic) []IdleRepo {
+	done := map[string]bool{"done": true}
+	return IdleRepos(tasks, epics, DeriveEpicRepos(tasks, done), done, done, recLanes)
 }
 
 func problemsOf(ps []Problem, code string) []Problem {
@@ -58,13 +64,13 @@ func TestActiveEpicProblemsFoldRepoCase(t *testing.T) {
 // is keyed folded since #489, and the lookup compared the task's raw spelling
 // against it — t-5h94), and open work in two spellings of one repo with no
 // epic is ONE idle repo, reported in the spelling its tasks carry.
-func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
+func TestIdleReposFoldCase(t *testing.T) {
 	epics := []Epic{{ID: "e-epic", Title: "epic", Lane: "active"}}
 	tasks := []Task{
 		{ID: "t-0", Lane: "ready", Epic: "e-epic", Repos: []string{"foo-bar/BAZ"}},
 		{ID: "t-1", Lane: "ready", Repos: []string{"Foo-Bar/baz"}},
 	}
-	if got := problemsOf(activeProblems(tasks, epics), "epic-no-active"); len(got) != 0 {
+	if got := idleRepos(tasks, epics); len(got) != 0 {
 		t.Errorf("active epic with a member in foo-bar/BAZ, open task Foo-Bar/baz: got %+v", got)
 	}
 
@@ -74,9 +80,9 @@ func TestActiveEpicProblemsIdleRepoFoldsCase(t *testing.T) {
 	}
 	closed := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	epics = []Epic{{ID: "e-closed", Title: "closed", Lane: "achieved", Closed: &closed}}
-	got := problemsOf(activeProblems(tasks, epics), "epic-no-active")
-	if len(got) != 1 || got[0].ID != "Foo-Bar/baz" {
-		t.Errorf("two spellings of one idle repo: want one epic-no-active with id Foo-Bar/baz, got %+v", got)
+	got := idleRepos(tasks, epics)
+	if len(got) != 1 || got[0].Repo != "Foo-Bar/baz" || !slices.Equal(got[0].Unfiled, []string{"t-1", "t-2"}) {
+		t.Errorf("two spellings of one idle repo: want Foo-Bar/baz alone, with both tasks, got %+v", got)
 	}
 }
 
@@ -103,9 +109,9 @@ func TestActiveEpicRulesCountTheSlotNotTheMembers(t *testing.T) {
 	// open task there has no active epic.
 	tasks[0].Lane = "done"
 	tasks = append(tasks, Task{ID: "t-4", Lane: "ready", Repos: []string{"o/r"}})
-	got := problemsOf(activeProblems(tasks, epics), "epic-no-active")
-	if len(got) != 1 || got[0].ID != "o/r" {
-		t.Errorf("open work in o/r, and every active epic finished with it: want one epic-no-active for o/r, got %+v", got)
+	got := idleRepos(tasks, epics)
+	if len(got) != 1 || got[0].Repo != "o/r" || !slices.Equal(got[0].Active, []string{"e-work", "e-over"}) {
+		t.Errorf("open work in o/r, and every active epic finished with it: want o/r idle beside both, got %+v", got)
 	}
 }
 
@@ -166,7 +172,7 @@ func TestEpicMultiActiveCountsByTheLimit(t *testing.T) {
 		{2, "o/x", []string{"3 epics are active for o/x (e-a, e-b, e-c), over the limit of 2", "`furrow config set epic.max_active_per_repo 3`", "`furrow epic move <id>... someday`"}},
 		{1, "board", []string{"2 repos have more active epics than the limit of 1: o/x 3 (e-a, e-b, e-c), o/y 2 (e-a, e-b)", "`furrow config set epic.max_active_per_repo 3`"}},
 	} {
-		got := problemsOf(activeEpicProblems(&Index{Tasks: tasks}, epics, repos, nil, recLanes, c.limit), "epic-multi-active")
+		got := problemsOf(activeEpicProblems(epics, repos, recLanes, c.limit), "epic-multi-active")
 		if c.id == "" {
 			if len(got) != 0 {
 				t.Errorf("limit %d: %+v, want no finding", c.limit, got)
