@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -158,10 +159,11 @@ func (p pendingUpgrade) epicsRewritten() int {
 //
 // The run is three steps so that what can be refused is refused before the
 // first byte moves: gate every store, then load and convert every outdated one
-// in memory (a shard that does not parse, an id held twice, or an epic that
-// needs a lane on a board whose [epic.lanes] cannot be read stops here), then
-// write them. A write that fails part-way puts that store's version back
-// (upgradeStopped), so the next run converts what this one did not reach.
+// in memory (a shard that does not parse, a task id held twice, an epic shard
+// not named for its id, or an epic that needs a lane on a board whose
+// [epic.lanes] cannot be read stops here), then write them. A write that fails
+// part-way puts that store's version back (upgradeStopped), so the next run
+// converts what this one did not reach.
 //
 // Outdated is asked of the SHARDS as well as of meta.json. A store that
 // already declares this layout can still hold shards in the older shape: the
@@ -242,7 +244,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		l := loadedStore{sv: t, view: t.Store.ForUpgrade(), leftover: t.Version == core.SchemaVersion}
 		idx, err := l.view.Load()
 		if err != nil {
-			return nil, err
+			return nil, a.inStore(t, err)
 		}
 		l.idx, l.tasks = idx, len(idx.Tasks)
 		if l.leftover {
@@ -258,7 +260,10 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		// store's version is raised. A store that takes no Save (writeUpgrade)
 		// is not asked: a duplicate id there is lint's to report.
 		if err := core.CheckUniqueIDs(idx); err != nil && (!l.leftover || l.tasks > 0) {
-			return nil, a.inStore(t, err)
+			if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
+				return nil, ce.WithPrefixf("archive store: ")
+			}
+			return nil, err
 		}
 		if !l.leftover {
 			if l.staleEpics, err = t.Store.StaleEpicShards(); err != nil {
@@ -293,6 +298,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		conv, err := convertEpicsV14(l.view, l.leftover, a.EpicLanes(), hasDone, named)
 		if err != nil {
 			return nil, a.inStore(l.sv, err)
+		}
+		// The epics' half of the duplicate-id refusal above, and like it asked
+		// only of a store whose epics are about to be written.
+		if !l.leftover || len(conv.changed) > 0 {
+			if err := a.checkEpicShardNames(l.sv, l.view); err != nil {
+				return nil, err
+			}
 		}
 		if l.sv.Path == a.Dir {
 			overLimit = activeOverLimit(conv.all, a.epicRepos(l.idx), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo)
@@ -532,13 +544,58 @@ func (a *App) laneCounts(placed map[string]int) []UpgradeLaneCount {
 	return out
 }
 
-// inStore completes a store-relative shard path in err for the archive store
-// (`archive/epics/…`, lint's spelling); the hot store's is already whole.
+// inStore names the archive store in an error one of its loads returned
+// (inArchive); the hot store's is already whole.
 func (a *App) inStore(t storeVersion, err error) error {
-	if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
-		return ce.WithPrefixf("archive/")
+	if t.Path == a.Dir {
+		return err
 	}
-	return err
+	return inArchive(err)
+}
+
+// checkEpicShardNames refuses a store with an epic shard whose filename is not
+// the id it holds: a hand copy that kept its id, or a shard with none. SaveEpic
+// writes an epic under its id, so the upgrade would write the copy over the
+// epic it was made from, or leave the misnamed file behind, unconverted, beside
+// a new one. One comparison finds every duplicate too: of two shards holding
+// one id, at most one has its name.
+//
+// The tasks need only core.CheckUniqueIDs: a Save drops the misnamed file it
+// read, and SaveEpic does not.
+func (a *App) checkEpicShardNames(t storeVersion, view core.Store) error {
+	stems, err := view.ListEpicIDs()
+	if err != nil {
+		return a.inStore(t, err)
+	}
+	dir := ""
+	if t.Path != a.Dir {
+		dir = "archive/"
+	}
+	var subject string
+	var bad []string
+	for _, stem := range stems {
+		e, ok, err := view.LoadEpic(stem)
+		if err != nil {
+			return a.inStore(t, err)
+		}
+		if !ok || (e.ID == stem && e.ID != "") {
+			continue
+		}
+		if len(bad) == 0 {
+			subject = stem
+		}
+		holds := "no id"
+		if e.ID != "" {
+			holds = "id " + e.ID
+		}
+		bad = append(bad, fmt.Sprintf("%s%s (%s)", dir, core.EpicPath(stem), holds))
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return core.Validationf(subject,
+		"epic shard not named for the id it holds: %s — the upgrade writes each epic to epics/<id>.json, over any shard already there, so nothing was written; repair each file by hand: correct its `id`, rename it to <id>.json if no shard has that name, or remove it if it is an extra copy",
+		strings.Join(bad, ", "))
 }
 
 // resaveStaleShards puts every listed epic shard through today's marshaller.
