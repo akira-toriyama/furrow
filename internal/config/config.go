@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -154,20 +155,20 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 //
 // Mechanics: on a type error, blank out exactly the offending LINE (keeping the
 // newline, so every later warning still carries the ORIGINAL line number) and
-// decode again. A document whose damage cannot be isolated that way — a type
-// error without a position, or one inside a multi-line value whose blanked
-// first line breaks the TOML syntax — falls back to the original hard error:
-// salvage must never guess. Malformed TOML stays fatal, a key or table defined
+// decode again. A document whose damage cannot be isolated that way — a table
+// header of the wrong shape, or a value inside a multi-line one whose blanked
+// first line breaks the TOML syntax — stops with an error: salvage must never
+// guess. Malformed TOML stays fatal, a key or table defined
 // twice included: which of the two values was meant is not furrow's to guess
-// either. Every error is worded by atLine.
+// either. An error about a type is worded here, never by go-toml, whose text
+// spells out the Go struct.
 func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, err error) {
 	work := append([]byte(nil), data...)
 	var typeWarn []string
-	// first is the error the ORIGINAL document raised: every bail-out below
-	// reports it, never the error a blanked copy raises — the operator never
-	// wrote that document, and its syntax error named a line they could not
-	// find.
-	var first error
+	// stop is the error for the value blanked last. A bail-out reports it, never
+	// the error a blanked copy raises — the operator never wrote that document,
+	// and its syntax error named a line they could not find.
+	var stop error
 	// One iteration per bad key; the bound only stops a pathological document.
 	for range 128 {
 		// From zero each time: a decode that fails keeps what it had already
@@ -178,8 +179,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		if err == nil {
 			return append(typeWarn, unknown...), mistyped, nil
 		}
-		if first == nil {
-			first = err
+		if stop == nil {
 			// Malformed TOML outranks a wrong-typed value, which may stand above
 			// it and be met first. go-toml's error does not say which of the two it
 			// is. An empty struct stores no value, so none can be of the wrong type
@@ -190,24 +190,31 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			}
 		}
 		var de *toml.DecodeError
-		if !errors.As(err, &de) {
-			return nil, nil, atLine(path, first)
+		if !errors.As(err, &de) || len(de.Key()) == 0 {
+			if stop == nil {
+				stop = atLine(path, err)
+			}
+			return nil, nil, stop // cannot isolate the damage — fail honestly
 		}
-		row, _ := de.Position()
 		key := strings.Join(de.Key(), ".")
 		lines := bytes.Split(work, []byte("\n"))
-		if key == "" || row < 1 || row > len(lines) {
-			return nil, nil, atLine(path, first) // cannot isolate the damage — fail honestly
+		row, col := de.Position()
+		if row == 1 && col == 1 {
+			// No value starts there: it is what go-toml answers for an array
+			// inside an array, which it does not place. One that is on line 1 is
+			// blanked below like any other value, and one further down stops the
+			// file.
+			if row = nestedArrayRow(lines, de.Key()); row > 1 {
+				return nil, nil, fmt.Errorf("%s; write %s", wrongType(path, row, lines[row-1], key), wanted(de.Key()))
+			}
 		}
 		blanked := append([]byte(nil), lines[row-1]...)
 		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
 			// The offending line is a TABLE HEADER. Blanking it would not drop the
 			// table: its keys would fall into whatever table stands above and be
 			// read as that table's (t-ge22). A second header for one table was
-			// refused above. What gets here is a table of the wrong shape (`[[epic]]`,
-			// `[lanes.order]`) or an array inside `order`, which go-toml places on
-			// line 1. tableTwice describes each of them wrongly (t-t95p).
-			return nil, nil, tableTwice(path, err, string(blanked))
+			// refused above, so this one has the wrong shape.
+			return nil, nil, wrongHeader(path, row, string(blanked), de.Key())
 		}
 		// go-toml points at the VALUE that failed, which for a multi-line
 		// array is the element's line, not the key's: blanking that one line
@@ -218,9 +225,11 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		for i := from; i <= to; i++ {
 			lines[i] = nil
 		}
+		wrong := wrongType(path, from+1, blanked, key)
+		stop = fmt.Errorf("%s; write %s", wrong, wanted(de.Key()))
 		next := bytes.Join(lines, []byte("\n"))
-		if bytes.Equal(next, work) {
-			return nil, nil, atLine(path, first) // no progress (already-blank line) — fail, don't loop
+		if bytes.Equal(next, work) || toml.Unmarshal(next, &struct{}{}) != nil {
+			return nil, nil, stop // no progress, or what is left is not TOML — fail, don't loop
 		}
 		work = next
 		fallback := "using the default"
@@ -228,9 +237,69 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			fallback = epicLanesFallback
 		}
 		mistyped = append(mistyped, key)
-		typeWarn = append(typeWarn, fmt.Sprintf("%s:%d: key %q has the wrong type (%s); %s", path, from+1, key, strings.TrimSpace(string(blanked)), fallback))
+		typeWarn = append(typeWarn, wrong+"; "+fallback)
 	}
 	return nil, nil, atLine(path, errors.New("too many wrong-typed values to salvage"))
+}
+
+// nestedArrayRow finds the line (1-based) of the key whose array holds an array,
+// the first wrong type in lines. go-toml decodes from the top, so the error
+// appears with the line that ends the value, and every longer document has it.
+func nestedArrayRow(lines [][]byte, key []string) int {
+	end := sort.Search(len(lines)-1, func(i int) bool {
+		// The line break belongs to the line: a CRLF cut in two is not TOML.
+		head := append(bytes.Join(lines[:i+1], []byte("\n")), '\n')
+		var de *toml.DecodeError
+		return errors.As(toml.Unmarshal(head, new(raw)), &de) && len(de.Key()) > 0
+	})
+	from, _ := valueSpan(lines, end, key)
+	return from + 1
+}
+
+// wrongType words a value of the wrong type, up to what follows from it.
+func wrongType(path string, row int, line []byte, key string) string {
+	return fmt.Sprintf("%s:%d: key %q has the wrong type (%s)", path, row, key, strings.TrimSpace(string(line)))
+}
+
+// wrongHeader words the error of a table header where the config has something
+// else: a key that takes a value (`[lanes.order]`), or one table where the
+// header starts an array of them (`[[epic]]`).
+func wrongHeader(path string, row int, header string, key []string) error {
+	at := fmt.Sprintf("%s:%d: %s", path, row, trimComment(strings.TrimSpace(header)))
+	k, name, dotted, ok := valueKey(key)
+	if !ok {
+		return fmt.Errorf("%s is an array of tables, but %s is one table; write [%s]", at, dotted, dotted)
+	}
+	under := "above the first table header"
+	if k.Section != "" {
+		under = "under [" + k.Section + "]"
+	}
+	takes, example := k.Kind.words()
+	return fmt.Errorf("%s is a table header, but %s takes %s; write %s = %s %s", at, dotted, takes, renderKey(name), example, under)
+}
+
+// wanted says what belongs at key.
+func wanted(key []string) string {
+	k, _, dotted, ok := valueKey(key)
+	if !ok {
+		return "the table [" + dotted + "]"
+	}
+	takes, _ := k.Kind.words()
+	return takes
+}
+
+// valueKey finds the config key that key names or runs through: go-toml reports
+// `[lanes.order.x]` whole, and what is wrong there is lanes.order. ok is false
+// for a table, and dotted is then the whole of key.
+func valueKey(key []string) (k Key, name, dotted string, ok bool) {
+	keys := BoardKeys()
+	for i := range key {
+		dotted = strings.Join(key[:i+1], ".")
+		if k, name, ok = ResolveKey(keys, dotted); ok {
+			break
+		}
+	}
+	return k, name, dotted, ok
 }
 
 // valueSpan finds the line range [from, to] of the value whose decode failed
