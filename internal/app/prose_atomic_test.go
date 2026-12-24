@@ -19,9 +19,11 @@ type proseFailStore struct {
 	// fail — the third-of-three failure a per-id loop cannot survive.
 	bodyBudget int
 	bodyCalls  int
+	batchCalls int // SaveBodies calls
 }
 
 func (s *proseFailStore) SaveBodies(bodies map[string]string) error {
+	s.batchCalls++
 	if s.failBodies {
 		return errors.New("disk full")
 	}

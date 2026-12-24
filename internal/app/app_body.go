@@ -1,7 +1,8 @@
 // Prose: bodies are written FIRST and every body write stamps `updated` (the
 // shard cannot see a body), and every write goes through saveBody/saveBodies so
 // it rides the per-checkout body journal. A replacement byte-identical to the
-// stored body is not a write: it stamps nothing and journals nothing.
+// stored body is not a write: it stamps nothing and journals nothing. A body
+// and the shard that stamps it are one write (mutateProse).
 
 package app
 
@@ -62,12 +63,12 @@ func (a *App) EditPath(ref string) (string, error) {
 }
 
 // AddNote appends text as a new paragraph to a task's body AND stamps Updated,
-// in one call — the body is written first, then the shard. It is the in-band way
-// to record progress / stop-points / next steps across sessions. The two writes
-// are NOT transactional (this per-file-rename store has no cross-file txn), but
-// the ordering is the safe one: if the shard write fails after the body was
-// written, the note is saved without Updated advancing — a partial failure costs
-// a timestamp, never content, and a re-run re-appends and fixes Updated.
+// in one write (mutateProse) — the body first, then the shard. It is the
+// in-band way to record progress / stop-points / next steps across sessions.
+// Where nothing undoes a write that stops between the two (an unguarded
+// store), the order is the safe one: the note is saved without Updated
+// advancing — it costs a timestamp, never content — and a re-run appends the
+// note a second time.
 //
 // It differs from appendBodyOnce (the `apply` annotation helper) on one count,
 // deliberately: appendBodyOnce dedupes an identical line, and only a line that lands
@@ -91,23 +92,44 @@ func (a *App) AddNote(id, text string) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Prose: the body goes first (a partial failure costs a timestamp, never
-	// content), and the stamp is unconditional — the shard cannot see a body.
-	return a.mutateInErr(idx, id, func(t *core.Task) error {
-		if err := a.appendBody(id, text); err != nil {
+	task, _, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
+		next, err := a.appendedBody(id, text)
+		return next, err == nil, err
+	})
+	return task, err
+}
+
+// mutateProse is mutateInErr for the edit that writes the task's BODY. compose
+// returns the body to write, or write=false when there is none to write (a
+// replacement equal to the stored body, a line the body already holds); it
+// runs inside the mutation, so an id that names no task is refused before its
+// body is read. A body that is written stamps Updated, unconditionally: the
+// shard cannot see a body. wrote reports whether one was.
+//
+// The body and the shard land as one write (saveProseAndIndex). In two, a
+// stop between them left the note in the body for the re-run to write a
+// second time, and a replacement or an `apply` line in place with a stamp the
+// re-run, finding nothing to write, never made (t-h8wm).
+func (a *App) mutateProse(idx *core.Index, id string, compose func(*core.Task) (body string, write bool, err error)) (task *core.Task, wrote bool, err error) {
+	var prose map[string]string
+	task, err = a.mutateInPost(idx, id, func(t *core.Task) error {
+		body, write, err := compose(t)
+		if err != nil || !write {
 			return err
 		}
+		prose = map[string]string{id: body}
 		t.Updated = a.Clock.Now()
 		return nil
-	})
+	}, func(*core.Index) (map[string]string, error) { return prose, nil })
+	return task, err == nil && prose != nil, err
 }
 
 // PrependNote is AddNote with the paragraph placed FIRST: right after the
 // body's H1 heading (the `# <title>` line add seeds and `set --title` maintains; a
 // occurrence's `previous: [[id]]` back-link stays above it), or at the very top
 // of a body that has no heading. Everything else is AddNote's contract — the
-// body lands before the shard stamps Updated, the note is never deduped, an
-// empty note is exit 2 — so `furrow note --prepend` differs from `furrow note`
+// body and the shard that stamps Updated are one write, the note is never
+// deduped, an empty note is exit 2 — so `furrow note --prepend` differs from `furrow note`
 // in placement alone. It exists because "the latest decision goes at the top"
 // is a real habit on long-lived tasks (a reader should not have to reach the
 // end of a long record to find the current plan), and the only way to do it
@@ -122,13 +144,11 @@ func (a *App) PrependNote(id, text string) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.mutateInErr(idx, id, func(t *core.Task) error { // AddNote's order and stamp
-		if err := a.prependBody(id, text); err != nil {
-			return err
-		}
-		t.Updated = a.Clock.Now()
-		return nil
+	task, _, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
+		body, err := a.Store.LoadBody(id)
+		return prependedBody(body, text), err == nil, err
 	})
+	return task, err
 }
 
 // normalizeNote trims a note's trailing newlines and rejects an
@@ -147,10 +167,8 @@ func normalizeNote(id, text string) (string, error) {
 // non-interactive replacement path (`furrow edit <id> --body`). AddNote covers
 // the append case; this is the substitute for hand-editing the file EditPath
 // hands out, which leaves `updated` stale and makes the staleness signals
-// (revisit/lint reconcile-gap) blind to real progress. The write order matches
-// AddNote's for the same reason: body first, shard second, so a partial
-// failure costs a timestamp, never content, and a re-run replaces again and
-// fixes Updated.
+// (revisit/lint reconcile-gap) blind to real progress. It is one write, in
+// AddNote's order: body first, shard second.
 //
 // replaced is false when the normalized text equals the stored body byte for
 // byte: then nothing is written, journaled or stamped (t-3zyn) — a front-end
@@ -176,20 +194,13 @@ func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bo
 	if err != nil {
 		return nil, false, err
 	}
-	replaced := false
-	t, err := a.mutateInErr(idx, id, func(t *core.Task) error { // AddNote's order and stamp
+	return a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
 		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
-			return err
+			return "", false, err
 		}
-		wrote, err := a.replaceBody(id, text)
-		if err != nil || !wrote {
-			return err
-		}
-		replaced = true
-		t.Updated = a.Clock.Now()
-		return nil
+		differs, err := a.bodyDiffers(id, text)
+		return text, differs, err
 	})
-	return t, replaced, err
 }
 
 // staleRead is the one refusal behind `edit --expect-updated`: the caller
@@ -230,22 +241,16 @@ func staleRead(id string, actual time.Time, expect *time.Time) error {
 	}
 }
 
-// replaceBody writes text as id's body unless the stored body already is text,
-// reporting whether it wrote. Call it inside the mutate closure, so a missing id
-// is refused before the body is compared. Shared by SetBody and
-// EpicSetBody so the two cannot diverge on what counts as unchanged.
-func (a *App) replaceBody(id, text string) (bool, error) {
+// bodyDiffers reports whether text is anything but the body id has stored: a
+// replacement equal to it is not a write. Call it inside the mutate closure,
+// so a missing id is refused before the body is compared. Shared by SetBody
+// and EpicSetBody so the two cannot diverge on what counts as unchanged.
+func (a *App) bodyDiffers(id, text string) (bool, error) {
 	cur, err := a.Store.LoadBody(id)
 	if err != nil {
 		return false, err
 	}
-	if cur == text {
-		return false, nil
-	}
-	if err := a.saveBody(id, text); err != nil {
-		return false, err
-	}
-	return true, nil
+	return cur != text, nil
 }
 
 // normalizeBody normalizes a REPLACEMENT body: trailing newlines collapse to
