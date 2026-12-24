@@ -364,3 +364,36 @@ func TestEpicSetDepIgnoresAClosedDeclarer(t *testing.T) {
 	mustRun(t, "epic", "done", a)
 	mustRun(t, "epic", "set", c, "--add-dep", s)
 }
+
+// A goal is one line in every listing, so a newline in it is folded as a
+// title's is; and a meta key both removed and set ends with its new value.
+func TestEpicGoalStaysOneLineAndMetaSetWins(t *testing.T) {
+	initStore(t)
+	added := addEpic(t, "added", "--goal", "first\nsecond\tthird")
+	set := addEpic(t, "set", "--meta", "k=old")
+	mustRun(t, "epic", "set", set, "--goal", "first\r\nsecond", "--rm-meta", "k", "--meta", "k=new")
+	type row struct {
+		Goal string            `json:"goal"`
+		Meta map[string]string `json:"meta"`
+	}
+	show := func(id string) (r row) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "show", id)), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if got := show(added).Goal; got != "first second third" {
+		t.Errorf("epic add --goal = %q", got)
+	}
+	got := show(set)
+	if got.Goal != "first second" {
+		t.Errorf("epic set --goal = %q", got.Goal)
+	}
+	if got.Meta["k"] != "new" {
+		t.Errorf("--rm-meta k --meta k=new left %v", got.Meta)
+	}
+	if fe, _ := runErr(t, "epic", "set", set, "--goal", "\x01"); fe == nil || fe.Code != core.CodeValidation {
+		t.Errorf("a goal of control characters alone want exit 2, got %+v", fe)
+	}
+}

@@ -96,8 +96,8 @@ type EpicAddOpts struct {
 }
 
 // EpicSetOpts are the edits `furrow epic set` applies. A nil pointer leaves the
-// field alone; SetMeta/RmMeta are applied in that order so `--meta k=v --rm-meta k`
-// is a delete, not an ordering puzzle.
+// field alone; the removals of a pair land before its additions (labelDelta), so
+// a key in both SetMeta and RmMeta ends with the value it was given.
 type EpicSetOpts struct {
 	Title *string
 	// Goal sets the closing condition; a blank one is refused, since
@@ -210,7 +210,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	}
 	now := a.Clock.Now()
 	e := core.Epic{
-		ID: id, Title: title, Goal: strings.TrimSpace(o.Goal),
+		ID: id, Title: title, Goal: core.NormalizeTitle(o.Goal),
 		Labels: o.Labels, Meta: o.Meta, Anchor: anchor,
 		Created: now, Updated: now, Lane: lane,
 	}
@@ -431,7 +431,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		switch {
 		case o.ClearGoal:
 			return nil, nil, nil, nil, core.Validationf(ref, "--goal and --clear-goal say two different things about the epic's closing condition; pass one")
-		case strings.TrimSpace(*o.Goal) == "":
+		case core.NormalizeTitle(*o.Goal) == "":
 			return nil, nil, nil, nil, core.Validationf(ref, "--goal needs the closing condition, in one line; use --clear-goal to remove it")
 		}
 	}
@@ -709,7 +709,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	case o.ClearGoal:
 		e.Goal = ""
 	case o.Goal != nil:
-		e.Goal = strings.TrimSpace(*o.Goal)
+		e.Goal = core.NormalizeTitle(*o.Goal)
 	}
 	// The dep removals land before the successor is judged, on the set as
 	// this write has left the epic so far: `--rm-dep X --successor X` is one
@@ -740,14 +740,14 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if len(o.SetMeta) > 0 && e.Meta == nil {
 		e.Meta = map[string]string{}
 	}
+	for _, k := range o.RmMeta {
+		delete(e.Meta, k)
+	}
 	for k, v := range o.SetMeta {
 		if strings.TrimSpace(k) == "" {
 			return core.Validationf(e.ID, "--meta key must not be empty")
 		}
 		e.Meta[k] = v
-	}
-	for _, k := range o.RmMeta {
-		delete(e.Meta, k)
 	}
 	// labelDelta is the task-side set editor; reusing it keeps add/remove
 	// semantics (and their edge cases) identical across the two entities.

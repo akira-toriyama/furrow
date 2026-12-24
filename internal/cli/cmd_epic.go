@@ -525,8 +525,9 @@ func newEpicSetCmd() *cobra.Command {
 			"behind; furrow cannot tell them apart, so fix a stale one in the body\n" +
 			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
 			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
-			"--goal sets the closing condition and --clear-goal removes it; an empty\n" +
-			"--goal '' is exit 2, never a clear.\n\n" +
+			"--goal sets the closing condition, kept on one line (a newline becomes a\n" +
+			"space), and --clear-goal removes it; an empty --goal '' is exit 2, never a\n" +
+			"clear. A key in both --rm-meta and --meta ends with the new value.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
 			"all-or-nothing, and each argument resolves like any epic reference\n" +
