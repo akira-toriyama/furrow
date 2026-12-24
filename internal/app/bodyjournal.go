@@ -6,9 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
@@ -21,7 +23,8 @@ import (
 // recorded fact, never an inference from file content or mtime.
 //
 // The journal is the file .local/touched-bodies inside the store directory,
-// one id per line, sorted. It is per-checkout local state, and its place has
+// one body per line, sorted: its id and the blob git makes of the text furrow
+// wrote (bodyWrite). It is per-checkout local state, and its place has
 // to keep three things true: the file never appears in `git status`, it never
 // syncs to the shared board, and no other checkout of the board reads it —
 // the ids are the same in every clone, and another checkout's hand edit of
@@ -45,9 +48,10 @@ import (
 // cannot be WRITTEN leaves the body pending — what happened before there was
 // a journal, and sync discloses it — and the writing command names the ids
 // and the sync that publishes them (journalNotWritten). A journal that cannot
-// be CLEARED still lists ids whose bodies are published, and a later plain
-// sync commits such a body again once it is modified, a hand edit included;
-// the sync that could not clear it says so (journalNotCleared). The
+// be CLEARED still lists bodies that are published. A later sync tells that
+// from the record's blob (written); a record without one commits its body
+// again once it is modified, a hand edit included, and the sync that could not
+// clear it says so (journalNotCleared). The
 // read-modify-write runs inside the board lock (the CLI holds it through the
 // post-run journal, Sync through its commit stage); where no lock can be had
 // the worst case is a dropped id, i.e. a pending body.
@@ -70,30 +74,51 @@ func journalPath(dir string) string {
 	return filepath.Join(dir, localDir, touchedBodiesJournal)
 }
 
-// readBodyJournal returns the journaled ids, sorted (empty on any failure: an
-// id that is not read is a pending body, which sync discloses).
-func readBodyJournal(dir string) []string {
+// bodyWrite is one line of the journal: furrow wrote the body of ID, and Blob
+// is the id of the blob git makes of the file as that write left it.
+//
+// The blob is what ends the record without a sync. A commit made by hand
+// publishes furrow's text as well as a sync does, and the journal never hears
+// of it: the id stayed, and the next plain sync committed whatever had been
+// typed into the body since, under no name (t-b8c8). With the blob, sync can
+// see that the text it was to publish is in the history already (written).
+//
+// Blob is "" in a line an older furrow wrote, which had the id alone, and for
+// a body git could not hash. Such a record stands until a sync settles it, as
+// every record did.
+type bodyWrite struct {
+	ID   string
+	Blob string
+}
+
+// readBodyJournal returns the journal, sorted by id (empty on any failure: a
+// body that is not read is a pending body, which sync discloses).
+func readBodyJournal(dir string) []bodyWrite {
 	data, err := os.ReadFile(journalPath(dir)) // #nosec G304 -- a fixed name inside the store directory
 	if err != nil {
 		return nil
 	}
-	var ids []string
+	var journal []bodyWrite
 	for _, line := range strings.Split(string(data), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			ids = append(ids, line)
+		fields := strings.Fields(line)
+		switch len(fields) {
+		case 1:
+			journal = append(journal, bodyWrite{ID: fields[0]})
+		case 2:
+			journal = append(journal, bodyWrite{ID: fields[0], Blob: fields[1]})
 		}
 	}
-	sort.Strings(ids)
-	return ids
+	sort.Slice(journal, func(i, j int) bool { return journal[i].ID < journal[j].ID })
+	return journal
 }
 
-// writeBodyJournal replaces the journal with ids, and removes the file when
-// there are none. The error is the caller's to report (journalNotWritten,
+// writeBodyJournal replaces the journal, and removes the file when it is
+// empty. The error is the caller's to report (journalNotWritten,
 // journalNotCleared): a journal failure never fails the command, and is never
 // dropped.
-func writeBodyJournal(dir string, ids []string) error {
+func writeBodyJournal(dir string, journal []bodyWrite) error {
 	p := journalPath(dir)
-	if len(ids) == 0 {
+	if len(journal) == 0 {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -102,9 +127,12 @@ func writeBodyJournal(dir string, ids []string) error {
 	if err := ensureLocalDir(filepath.Dir(p)); err != nil {
 		return err
 	}
-	sorted := append([]string(nil), ids...)
-	sort.Strings(sorted)
-	return fsstore.WriteFileAtomic(p, []byte(strings.Join(sorted, "\n")+"\n"))
+	lines := make([]string, len(journal))
+	for i, w := range journal {
+		lines[i] = strings.TrimSpace(w.ID + " " + w.Blob)
+	}
+	sort.Strings(lines)
+	return fsstore.WriteFileAtomic(p, []byte(strings.Join(lines, "\n")+"\n"))
 }
 
 // ensureLocalDir creates the local directory and the .gitignore that hides
@@ -131,18 +159,27 @@ func (a *App) journalNotWritten(ids []string, err error) {
 }
 
 // journalNotCleared queues the note for a journal that could not be rewritten
-// after a sync: ids are published and still listed.
-func (a *App) journalNotCleared(ids []string, err error) {
-	a.note("could not drop %d published id(s) (%s) from the record of the bodies furrow wrote: %v — until it is cleared, a "+
-		"plain `furrow sync` commits a recorded body whenever it is modified, a hand edit included; furrow keeps this "+
+// after a sync: drop is published and still listed. The warning is for the
+// records that name no text, the only ones sync cannot tell are over.
+func (a *App) journalNotCleared(drop []bodyWrite, err error) {
+	ids := make([]string, len(drop))
+	risk := ""
+	for i, w := range drop {
+		ids[i] = w.ID
+		if w.Blob == "" && risk == "" {
+			risk = "until it is cleared, a plain `furrow sync` commits a recorded body whenever it is modified, a hand edit included; "
+		}
+	}
+	a.note("could not drop %d published id(s) (%s) from the record of the bodies furrow wrote: %v — %sfurrow keeps this "+
 		"record in the board directory's %s/ and has to be able to write there",
-		len(ids), strings.Join(ids, ", "), err, localDir)
+		len(ids), strings.Join(ids, ", "), err, risk, localDir)
 }
 
-// JournalTouchedBodies persists the ids of bodies THIS process wrote (and that
+// JournalTouchedBodies persists the bodies THIS process wrote (and that
 // nothing has committed yet — AutoCommitFlush removes what it commits from
-// bodiesTouched first) into the checkout's journal, unioned with what earlier
-// processes left there. The CLI calls it after every successful mutating
+// bodiesTouched first) into the checkout's journal, beside what earlier
+// processes left there; a body written again gets the blob of this write. The
+// CLI calls it after every successful mutating
 // command, and after a failed one that changed a body (settleWrites), and
 // prints the note this queues when the journal could not be written; on
 // a board outside git it is a silent no-op, since there is no sync
@@ -151,43 +188,105 @@ func (a *App) JournalTouchedBodies(ctx context.Context) {
 	if len(a.bodiesTouched) == 0 {
 		return
 	}
-	if _, err := gitrepo.Open(ctx, a.Dir); err != nil {
+	r, err := gitrepo.Open(ctx, a.Dir)
+	if err != nil {
 		return
 	}
 	mine := make([]string, 0, len(a.bodiesTouched))
-	set := map[string]bool{}
 	for id := range a.bodiesTouched {
 		mine = append(mine, id)
-		set[id] = true
 	}
 	sort.Strings(mine)
-	for _, id := range readBodyJournal(a.Dir) {
-		set[id] = true
+	blobs := map[string]string{}
+	if spec, err := r.RelPath(a.Dir); err == nil {
+		paths := make([]string, len(mine))
+		for i, id := range mine {
+			paths[i] = specJoin(spec, core.BodyPath(id))
+		}
+		found := r.WorktreeBlobs(ctx, paths...)
+		for i, id := range mine {
+			blobs[id] = found[paths[i]]
+		}
 	}
-	ids := make([]string, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
+	journal := make([]bodyWrite, 0, len(mine))
+	for _, id := range mine {
+		journal = append(journal, bodyWrite{ID: id, Blob: blobs[id]})
 	}
-	if err := writeBodyJournal(a.Dir, ids); err != nil {
+	for _, w := range readBodyJournal(a.Dir) {
+		if !a.bodiesTouched[w.ID] {
+			journal = append(journal, w)
+		}
+	}
+	if err := writeBodyJournal(a.Dir, journal); err != nil {
 		a.journalNotWritten(mine, err)
 	}
 }
 
-// settleBodyJournal is a sync's half of the journal: of the ids the sync read
-// (journal), the ones whose bodies are still pending stay and the rest —
-// committed just now, or already clean — are dropped. A journal that drops
-// nothing is left as it is.
-func (a *App) settleBodyJournal(journal, pending []string) {
+// written names the bodies of the journal that are still furrow's to publish:
+// the ids a plain sync commits as if they were named with --include-body.
+// changes is the board's dirty paths.
+//
+// A record ends when the text furrow wrote has been committed, by whoever:
+// what the file holds beyond it was typed by hand afterwards, and is its
+// author's to publish. HEAD holding that text says so. So does an earlier
+// commit, when the file is no longer as furrow left it: without that, a second
+// commit made by hand would bring the record back. A file that is still as
+// furrow left it is furrow's whatever the history holds, since an edit can
+// write a text the body had before.
+//
+// A hand edit over a write that nothing has committed goes out with it, as it
+// always did: the two are one file, and furrow's half is not to be held back.
+func (s *syncRun) written(journal []bodyWrite, changes []gitrepo.Change) []string {
+	modified := make(map[string]bool, len(changes))
+	for _, ch := range changes {
+		modified[ch.Path] = !ch.Untracked && !ch.Deleted
+	}
+	ids := make([]string, 0, len(journal))
+	var ask []bodyWrite
+	var paths []string
+	for _, w := range journal {
+		path := specJoin(s.spec, core.BodyPath(w.ID))
+		if w.Blob == "" || !modified[path] {
+			ids = append(ids, w.ID)
+			continue
+		}
+		ask = append(ask, w)
+		paths = append(paths, path)
+	}
+	if len(ask) == 0 {
+		return ids // in the journal's order, which is sorted
+	}
+	head := s.r.TreeBlobs(s.ctx, "HEAD", paths...)
+	now := s.r.WorktreeBlobs(s.ctx, paths...)
+	for i, w := range ask {
+		switch path := paths[i]; {
+		case head[path] == w.Blob:
+		case now[path] == w.Blob:
+			ids = append(ids, w.ID)
+		case s.r.HadBlob(s.ctx, path, w.Blob):
+		default:
+			ids = append(ids, w.ID)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// settleBodyJournal is a sync's half of the journal: of the records the sync
+// read (journal), the ones that still stand (written) and whose bodies are
+// still pending stay, and the rest — committed just now, by hand before, or
+// already clean — are dropped. A journal that drops nothing is left as it is.
+func (a *App) settleBodyJournal(journal []bodyWrite, written, pending []string) {
 	still := make(map[string]bool, len(pending))
 	for _, id := range pending {
-		still[id] = true
+		still[id] = slices.Contains(written, id)
 	}
-	var keep, drop []string
-	for _, id := range journal {
-		if still[id] {
-			keep = append(keep, id)
+	var keep, drop []bodyWrite
+	for _, w := range journal {
+		if still[w.ID] {
+			keep = append(keep, w)
 		} else {
-			drop = append(drop, id)
+			drop = append(drop, w)
 		}
 	}
 	if len(drop) == 0 {

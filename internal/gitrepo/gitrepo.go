@@ -340,6 +340,62 @@ func (r *Repo) Blobs(ctx context.Context, names []string) map[string][]byte {
 	return blobs
 }
 
+// WorktreeBlobs returns, for each file that is there, the id of the blob a
+// commit of it would hold (`git hash-object`, which runs the path's clean
+// filter and end-of-line conversion, as `git add` does), keyed by the path as
+// given, relative to the work-tree toplevel. Hashing the bytes here would name
+// another blob than git under core.autocrlf or in a sha256 repository. Same
+// best-effort contract as ChangedFiles.
+func (r *Repo) WorktreeBlobs(ctx context.Context, paths ...string) map[string]string {
+	var present []string
+	for _, p := range paths {
+		if info, err := os.Stat(filepath.Join(r.top, filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
+			present = append(present, p)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	out, _, err := runGit(ctx, r.git, r.top, append([]string{"hash-object", "--"}, present...)...)
+	ids := strings.Fields(out)
+	if err != nil || len(ids) != len(present) {
+		return nil
+	}
+	blobs := make(map[string]string, len(present))
+	for i, p := range present {
+		blobs[p] = ids[i]
+	}
+	return blobs
+}
+
+// TreeBlobs returns the id of the blob rev holds at each path it has one at
+// (`git ls-tree`), keyed like WorktreeBlobs. Same best-effort contract.
+func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[string]string {
+	if len(paths) == 0 {
+		return nil
+	}
+	out, _, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "ls-tree", "-z", rev, "--"}, paths...)...)
+	if err != nil {
+		return nil
+	}
+	blobs := map[string]string{}
+	for _, l := range strings.Split(out, "\x00") {
+		// "<mode> <type> <oid>", a tab, the path.
+		meta, path, found := strings.Cut(l, "\t")
+		if fields := strings.Fields(meta); found && len(fields) == 3 && fields[1] == "blob" {
+			blobs[filepath.ToSlash(path)] = fields[2]
+		}
+	}
+	return blobs
+}
+
+// HadBlob reports whether a commit HEAD reaches put blob at path (`git log
+// --find-object`). A failure to tell is a no.
+func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "-1", "--format=%H", "--find-object="+blob, "HEAD", "--", path)
+	return err == nil && strings.TrimSpace(out) != ""
+}
+
 // MergeBase returns the full sha of the two revs' best common ancestor (`git
 // merge-base a b`) — the point two sides of a diverged branch last agreed on,
 // and so the `from` that makes ChangedFiles answer "what did THIS side do" —
@@ -393,6 +449,30 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 			return ErrNothingToCommit
 		}
 		return gitFailed("git commit: %s", firstLine(stderr))
+	}
+	return nil
+}
+
+// HeadMessage returns HEAD's sha and its whole commit message, both "" when
+// HEAD cannot be read.
+func (r *Repo) HeadMessage(ctx context.Context) (sha, message string) {
+	out, _, err := runGit(ctx, r.git, r.top, "log", "-1", "--no-show-signature", "--format=%H%n%B")
+	if err != nil {
+		return "", ""
+	}
+	sha, message, _ = strings.Cut(out, "\n")
+	return sha, message
+}
+
+// Uncommit takes the commit head off the checked-out branch and leaves what it
+// changed staged: the branch goes to head's first parent, and neither the
+// index nor the working tree is written. `git reset --soft` does the same, and
+// refuses while the index has an unmerged path, which is what an autostash
+// that could not be put back leaves. It fails when the branch is no longer at
+// head.
+func (r *Repo) Uncommit(ctx context.Context, head string) error {
+	if _, stderr, err := runGit(ctx, r.git, r.top, "update-ref", "-m", "furrow sync: take back a held commit", "HEAD", head+"^", head); err != nil {
+		return gitFailed("git update-ref: %s", firstLine(stderr))
 	}
 	return nil
 }
@@ -476,9 +556,38 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
+		if files := untrackedUnderReset(stderr); len(files) > 0 {
+			// Committing the removal is no way out while the file is there: the
+			// rebase then refuses to check out an upstream that still has it.
+			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
+				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
+				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
+				"tree, then re-run furrow sync", strings.Join(files, ", "), r.top, strings.Join(files, " "))
+		}
 		return gitFailed("git rebase: %s", firstLine(stderr))
 	}
 	return nil
+}
+
+// untrackedUnderReset lists the files git named when the reset behind
+// --autostash refused to overwrite them (git 2.54, under the LC_ALL=C that
+// gitEnv pins): the lines, each behind a tab, that follow "error: The following
+// untracked working tree files would be overwritten by reset:". nil for any
+// other failure.
+func untrackedUnderReset(stderr string) []string {
+	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by reset:\n")
+	if !found {
+		return nil
+	}
+	var files []string
+	for _, l := range strings.Split(list, "\n") {
+		file, ok := strings.CutPrefix(l, "\t")
+		if !ok {
+			break
+		}
+		files = append(files, file)
+	}
+	return files
 }
 
 // isTransientRace classifies a fetch/rebase stderr as a concurrent-writer race

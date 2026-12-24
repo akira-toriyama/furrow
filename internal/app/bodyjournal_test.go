@@ -63,8 +63,9 @@ func TestPlainSyncPublishesABodyWrittenWhileTheGitDirWasReadOnly(t *testing.T) {
 	if err := os.Chmod(gitDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(journalOf(cloneA)); err != nil || strings.TrimSpace(string(got)) != t1.ID {
-		t.Errorf("the journal in the store must list the body: %q, %v", got, err)
+	blob := strings.TrimSpace(gittest.RunGit(t, git, cloneA, "hash-object", ".furrow/bodies/"+t1.ID+".md"))
+	if got, err := os.ReadFile(journalOf(cloneA)); err != nil || string(got) != t1.ID+" "+blob+"\n" {
+		t.Errorf("the journal in the store must list the body and the blob of what was written (%s): %q, %v", blob, got, err)
 	}
 	if status := gittest.RunGit(t, git, cloneA, "status", "--porcelain", "-uall"); strings.Contains(status, ".local") {
 		t.Errorf("git must report no file of the journal, got:\n%s", status)
@@ -147,9 +148,8 @@ func TestBodyWriteThatCannotBeRecordedSaysSo(t *testing.T) {
 }
 
 // A sync that commits a journaled body and then cannot rewrite the journal
-// leaves the id recorded, and a recorded id is what makes a later plain sync
-// commit that body again — a hand edit of it included. The sync says so, and
-// the next one that can write the journal clears it.
+// leaves the id recorded. The sync says so, and the next one that can write
+// the journal clears it.
 func TestSyncSaysWhenItCannotClearAPublishedBodyFromTheJournal(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
@@ -201,5 +201,110 @@ func TestSyncSaysWhenItCannotClearAPublishedBodyFromTheJournal(t *testing.T) {
 	}
 	if _, err := os.Stat(journalOf(cloneA)); !os.IsNotExist(err) {
 		t.Errorf("the published id must leave the journal: %v", err)
+	}
+}
+
+// A body furrow wrote stayed in the journal when somebody committed it by
+// hand, since only a sync cleared the journal: the next plain sync then
+// committed and pushed whatever had been typed into that body since, a
+// co-located operator's unfinished text included (t-b8c8). The record names the
+// text furrow wrote, and is over once a commit holds that text.
+func TestPlainSyncLeavesAHandEditOfABodyThatWasCommittedByHand(t *testing.T) {
+	t.Parallel()
+	const wip = "HAND WIP\n"
+	appendWIP := func(t *testing.T, clone, id string) {
+		t.Helper()
+		f, err := os.OpenFile(filepath.Join(clone, ".furrow", "bodies", id+".md"), os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(wip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		// write is what happens between furrow's write of the body and the sync.
+		write     func(t *testing.T, git, clone, id string)
+		published bool // the sync commits the body
+		remote    int  // the hand edits the other clone then reads
+	}{
+		{name: "a hand commit, then a hand edit", write: func(t *testing.T, git, clone, id string) {
+			noteBody(t, clone, id, "from furrow")
+			gittest.RunGit(t, git, clone, "commit", "-qam", "by hand")
+			appendWIP(t, clone, id)
+		}},
+		{name: "two hand commits, then a hand edit", write: func(t *testing.T, git, clone, id string) {
+			noteBody(t, clone, id, "from furrow")
+			gittest.RunGit(t, git, clone, "commit", "-qam", "by hand")
+			appendWIP(t, clone, id)
+			gittest.RunGit(t, git, clone, "commit", "-qam", "by hand again")
+			appendWIP(t, clone, id)
+		}, remote: 1},
+		{name: "a hand edit over a write nothing has committed", write: func(t *testing.T, _, clone, id string) {
+			noteBody(t, clone, id, "from furrow")
+			appendWIP(t, clone, id)
+		}, published: true, remote: 1},
+		{name: "a write of a text the body had before", write: func(t *testing.T, git, clone, id string) {
+			before, err := os.ReadFile(filepath.Join(clone, ".furrow", "bodies", id+".md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			appendWIP(t, clone, id)
+			gittest.RunGit(t, git, clone, "commit", "-qam", "by hand")
+			a := openBoard(t, clone)
+			if _, _, err := a.SetBody(id, string(before), nil); err != nil {
+				t.Fatal(err)
+			}
+			a.JournalTouchedBodies(context.Background())
+		}, published: true},
+		{name: "a record an older furrow wrote", write: func(t *testing.T, git, clone, id string) {
+			noteBody(t, clone, id, "from furrow")
+			if err := os.WriteFile(journalOf(clone), []byte(id+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			appendWIP(t, clone, id)
+		}, published: true, remote: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			a := openBoard(t, cloneA)
+			t1, err := a.Add("one", AddOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
+				t.Fatalf("initial sync: %v", err)
+			}
+			tc.write(t, git, cloneA, t1.ID)
+
+			p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+			if err != nil {
+				t.Fatalf("plain sync: %v", err)
+			}
+			if slices.Contains(p.CommittedBodies, t1.ID) != tc.published || slices.Contains(p.PendingBodies, t1.ID) == tc.published {
+				t.Errorf("committed=%v pending=%v; want the body published: %v", p.CommittedBodies, p.PendingBodies, tc.published)
+			}
+			gittest.RunGit(t, git, cloneB, "pull", "-q")
+			remote, err := os.ReadFile(filepath.Join(cloneB, ".furrow", "bodies", t1.ID+".md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(string(remote), wip); got != tc.remote {
+				t.Errorf("the other clone reads %d hand edit(s), want %d:\n%s", got, tc.remote, remote)
+			}
+			if _, err := os.Stat(journalOf(cloneA)); !os.IsNotExist(err) {
+				t.Errorf("the record is over either way, and an empty journal is no file: %v", err)
+			}
+			// The edit left behind is a hand edit like any other from here on.
+			if !tc.published {
+				again, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+				if err != nil || !slices.Contains(again.PendingBodies, t1.ID) || again.Committed {
+					t.Errorf("a second sync = %+v, %v; want the edit still pending and nothing committed", again, err)
+				}
+			}
+		})
 	}
 }
