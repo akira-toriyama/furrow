@@ -127,3 +127,42 @@ func TestAWriteIsToldOfARaisedEpicNoActive(t *testing.T) {
 		t.Errorf("lint must name the finished epic: %+v", ps)
 	}
 }
+
+// Several idle repos are one finding about the board, so its id says nothing of
+// which: a write that adds one more is told of, and a write that takes one away
+// is not, whether one or several are left.
+func TestAWriteIsToldOfOneMoreIdleRepo(t *testing.T) {
+	a, _ := newAppWith()
+	a.Cfg.LintSeverity = map[string]string{"epic-no-active": "error"}
+	mustEpic(t, a, "any", EpicAddOpts{})
+	var ids []string
+	loose := func(repo string) func(*App) {
+		return func(b *App) {
+			ids = append(ids, mustAdd(t, b, "loose", AddOpts{Lane: "ready", Repos: []string{repo}, NoEpic: true}).ID)
+		}
+	}
+	finish := func(b *App) {
+		if _, err := b.Move(ids[0], "done"); err != nil {
+			t.Fatal(err)
+		}
+		ids = ids[1:]
+	}
+	for i, c := range []struct {
+		write func(*App)
+		told  bool
+	}{
+		{loose("o/a"), true},
+		{loose("o/b"), true},
+		{loose("o/c"), true},
+		{loose("O/C"), false}, // the same repo
+		{finish, false},
+		{finish, false},
+	} {
+		b := NewWithStore(a.Store, a.Cfg, a.Clock)
+		c.write(b)
+		ps, err := lintErrorsOf(b)
+		if err != nil || (len(problemsWithCode(ps, "epic-no-active")) == 1) != c.told {
+			t.Errorf("write %d: new errors = %+v (%v), want one: %v", i, ps, err, c.told)
+		}
+	}
+}

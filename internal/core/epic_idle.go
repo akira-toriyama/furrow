@@ -11,7 +11,8 @@ import (
 // epic to open where the second said that the active one was finished (t-s9w3).
 type IdleRepo struct {
 	// Repo is as the caller asked for it, and from IdleRepos in the smallest
-	// spelling the tasks with work to do carry.
+	// spelling the tasks with work to do carry. "" is the whole board: every
+	// task and every epic stands in it, one that uses no repo too.
 	Repo string
 	// Active is the epics in the active lane that BELONG to the repo
 	// (EpicRepos.Member): their work there is over, shelved or dropped.
@@ -23,23 +24,29 @@ type IdleRepo struct {
 	// holds: in none, in a closed one, or in one that does not exist. No move
 	// of an epic takes these up; filing them under one does.
 	Unfiled []string
+	// NoneOpen is that the board has no open epic, in this repo or another: one
+	// has to be added before a task can be filed.
+	NoneOpen bool
 }
 
 // IdleRepoOf is what stands in repo, and false when an epic in the active lane
 // is using it. repos is every epic's repos; terminal and noSlot are the task
 // lanes EpicProblems describes.
 func IdleRepoOf(repo string, tasks []Task, epics []Epic, repos map[string]EpicRepos, terminal, noSlot map[string]bool, lanes EpicLanes) (IdleRepo, bool) {
-	out := IdleRepo{Repo: repo}
+	out := IdleRepo{Repo: repo, NoneOpen: true}
+	in := func(repos []string) bool { return repo == "" || HasRepo(repos, repo) }
 	open := map[string]bool{}
 	for i := range epics {
 		e := &epics[i]
-		open[e.ID] = e.IsOpen(lanes)
+		if open[e.ID] = e.IsOpen(lanes); open[e.ID] {
+			out.NoneOpen = false
+		}
 		r := repos[e.ID]
-		switch uses := HasRepo(r.Slot, repo); {
+		switch uses := in(r.Slot); {
 		case !open[e.ID]:
 		case e.IsActive(lanes) && uses:
 			return IdleRepo{}, false
-		case e.IsActive(lanes) && HasRepo(r.Member, repo):
+		case e.IsActive(lanes) && in(r.Member):
 			out.Active = append(out.Active, e.ID)
 		case uses:
 			out.Openable = append(out.Openable, e.ID)
@@ -47,7 +54,7 @@ func IdleRepoOf(repo string, tasks []Task, epics []Epic, repos map[string]EpicRe
 	}
 	for i := range tasks {
 		t := &tasks[i]
-		if hasWork(t, terminal, noSlot) && HasRepo(t.Repos, repo) && !open[t.Epic] {
+		if hasWork(t, terminal, noSlot) && in(t.Repos) && !open[t.Epic] {
 			out.Unfiled = append(out.Unfiled, t.ID)
 		}
 	}

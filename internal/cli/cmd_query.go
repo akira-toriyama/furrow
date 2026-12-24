@@ -508,9 +508,10 @@ func newNextCmd() *cobra.Command {
 			"that, as lint's epic-no-active does: an epic to move into the active lane\n" +
 			"(`furrow epic move`), an active one that is all done, to close or to give its\n" +
 			"next task, tasks no open epic holds, to file under one, or, with no work left,\n" +
-			"a task to add. While an active epic hands out nothing, a note says why in the\n" +
-			"words of `furrow revisit --epics`: it is stuck, waits for a date, or is all\n" +
-			"done. The scope\n" +
+			"a task to add — and first an epic to add, where none is open. While an active\n" +
+			"epic hands out nothing, a note says why in the words of `furrow revisit\n" +
+			"--epics`: it is stuck, waits for a date, or is all done; or it is empty, with\n" +
+			"no task filed under it. The scope\n" +
 			"is next's definition, not a silent filter: when it leaves actionable tasks\n" +
 			"out (members of other epics), one stderr line counts them (`note: N\n" +
 			"actionable task(s) in other epic(s) hidden …`) and names --all-epics as the\n" +

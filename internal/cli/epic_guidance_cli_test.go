@@ -519,6 +519,78 @@ func TestAPlanOutlivesTheTasksOfItsEpic(t *testing.T) {
 	}
 }
 
+// A board with no open epic has none to list and none to file a task under, so
+// every read asks for the epic first, and the commands lead to a focus.
+func TestWithNoOpenEpicOneIsAddedFirst(t *testing.T) {
+	const add = "`furrow epic add \"<title>\"`"
+	for _, args := range [][]string{nil, {"-r", "o/r"}} {
+		for _, loose := range []bool{true, false} {
+			initStore(t)
+			mustRun(t, "epic", "done", addEpic(t, "Closed"))
+			want := "no epic is open and no task is left to work on, so add an epic (" + add + ") and its first task (`furrow add \"<title>\" -e <epic>"
+			if args != nil {
+				want += " -r o/r"
+			}
+			want += "`)"
+			if loose {
+				id := addTask(t, "x", "--unfiled", "-r", "o/r", "--lane", "ready")
+				want = "no epic is open, so add one (" + add + ") and file the open tasks under it (`furrow set " + id + " -e <epic>`)"
+			}
+			notes := nextNotes(t, args...)
+			if !strings.Contains(notes, want) || strings.Contains(notes, "epic ls") {
+				t.Fatalf("next %v = %q, want %q", args, notes, want)
+			}
+			if brief := mustRun(t, append([]string{"brief"}, args...)...); !strings.Contains(brief, "epic: (none active — "+want+")\n") {
+				t.Errorf("brief %v must ask for the same:\n%s", args, brief)
+			}
+			if msg := noActive(t); loose != (msg == "no active epic for o/r — "+want) {
+				t.Errorf("lint = %q, with a task to file: %v", msg, loose)
+			}
+
+			mustRun(t, onlyPrinted(t, notes, "epic", "add")...)
+			verb := "add"
+			if loose {
+				verb = "set"
+			}
+			file := onlyPrinted(t, notes, verb)
+			for i := range file {
+				file[i] = strings.Replace(file[i], "<epic>", "<title>", 1) // the epic's title is the one it was given
+			}
+			mustRun(t, file...)
+			if notes := nextNotes(t, args...); !strings.Contains(notes, "pick one with `furrow epic ls") {
+				t.Errorf("done as printed, next %v must have an epic to pick:\n%s", args, notes)
+			}
+		}
+	}
+
+	initStore(t)
+	mustRun(t, "epic", "done", addEpic(t, "Closed"))
+	for _, r := range []string{"o/a", "o/b"} {
+		addTask(t, "x", "--unfiled", "-r", r, "--lane", "ready")
+	}
+	if msg, want := noActive(t), "no active epic for 2 repos with open work (o/a, o/b) — no epic is open, so add one ("+add+") and file the open tasks under it (`furrow set <id>... -e <epic>`)"; msg != want {
+		t.Errorf("lint = %q, want %q", msg, want)
+	}
+}
+
+// An active epic with no task has no repo, so a read of the whole board is the
+// one that meets it: the empty result has a reason, and the task to add.
+func TestNextSaysThatTheFocusIsEmpty(t *testing.T) {
+	initStore(t)
+	e := addEpic(t, "Alpha")
+	mustRun(t, "epic", "move", e, "active")
+	notes := nextNotes(t)
+	if want := "note: focus " + e + ` "Alpha" is empty — file its first task (` + "`furrow add \"<title>\" -e " + e + " -r <repo>`)\n"; notes != want {
+		t.Fatalf("next = %q, want %q", notes, want)
+	}
+	add := onlyPrinted(t, notes, "add")
+	add[len(add)-1] = "o/r"
+	mustRun(t, append(add, "--lane", "ready")...)
+	if notes := nextNotes(t); notes != "" {
+		t.Errorf("filed as printed, and next still says %q", notes)
+	}
+}
+
 // `epic rm` refuses an epic something names, so epic-empty offers it for no such
 // epic. Every command it prints runs as printed.
 func TestAnEmptyEpicIsOfferedOnlyWhatWorks(t *testing.T) {

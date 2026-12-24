@@ -23,7 +23,7 @@ type BriefData struct {
 	// epic into the active lane.
 	Active        []EpicItem
 	EpicsDeclared bool
-	// Unheld is what makes the first focus of a repo no open epic has work in,
+	// Unheld is what makes the first focus of a scope no open epic has work in,
 	// in `next`'s words (idleAdvice), "" when there is an epic to pick.
 	Unheld string
 	// Successor is the plan a closed epic left for the scope when nothing is
@@ -240,11 +240,9 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	var planned time.Time
 	unheld := ""
 	if len(active) == 0 {
-		if repoScope != "" {
-			idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
-			if len(idle.Openable) == 0 {
-				_, unheld = a.idleAdvice(idle, nil)
-			}
+		idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
+		if len(idle.Openable) == 0 {
+			_, unheld = a.idleAdvice(idle, nil)
 		}
 		successor, planned = a.plannedSuccessor(all, members, repoScope)
 	}
