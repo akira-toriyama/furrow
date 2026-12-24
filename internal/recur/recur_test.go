@@ -976,6 +976,54 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29", leap, Skip{}, true},
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,29", leap, Skip{Day: 29, Period: Years}, true},
 
+		// A BYSETPOS lands only where the list has that many days. MONTHLY
+		// counts them in the month, from either end.
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=2", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=-2", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=2,1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-1,-30;BYSETPOS=2", jan1, Skip{Day: -30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=2", jan1, Skip{Day: 29, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-3", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31;BYSETPOS=-1", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=15;BYSETPOS=1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=1,29;BYSETPOS=2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=1,29;BYSETPOS=1", leap, Skip{}, true},
+		// The 30th IS the last day of a 30-day month, so only 31 days hold two.
+		{"FREQ=MONTHLY;BYMONTHDAY=30,-1;BYSETPOS=2", jan1, Skip{Day: 31, Period: Months}, false},
+		// YEARLY counts them across the year: seven 31sts in every year, and a
+		// twelfth 29th only where February has one.
+		{"FREQ=YEARLY;BYMONTHDAY=31;BYSETPOS=-1", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=31;BYSETPOS=7", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=29;BYSETPOS=11", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=29;BYSETPOS=12", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=-29;BYSETPOS=-12", leap, Skip{Day: -29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYSETPOS=1", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29;BYSETPOS=1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29;BYSETPOS=-2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1,366;BYSETPOS=-1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1,366;BYSETPOS=2", leap, Skip{YearDay: 366, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=366;BYSETPOS=1", leap, Skip{YearDay: 366, Period: Years}, true},
+		// DAILY counts them in the day, which says nothing about the month.
+		{"FREQ=DAILY;BYMONTHDAY=31;BYSETPOS=1", jan1, Skip{Day: 31, Period: Months}, false},
+
+		// A rule that names no day takes the anchor's in every month its BYMONTH
+		// names, or in the anchor's own month when it names none.
+		{"FREQ=YEARLY;BYSETPOS=1", at(2028, 2, 29), Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3;BYSETPOS=2", at(2027, 1, 31), Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3;BYSETPOS=3", at(2028, 1, 29), Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3", at(2027, 1, 31), Skip{Day: 31, Period: Months}, false},
+		{"FREQ=YEARLY;BYMONTH=2", at(2028, 1, 29), Skip{Day: 29, Period: Years}, true},
+		// Ascension Day, 39 days after Easter: the rule names it, not the anchor.
+		{"FREQ=MONTHLY;BYEASTER=39;BYSETPOS=1", at(2025, 5, 29), Skip{}, true},
+
+		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=5,-5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
+		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=4,5", jan1, Skip{}, false},
+		// One 5th Friday a year, out of the four or five that every year has.
+		{"FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=+5FR;BYSETPOS=1", jan1, Skip{}, true},
+
 		{"FREQ=YEARLY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
 		{"FREQ=YEARLY;BYYEARDAY=-366", leap, Skip{YearDay: -366, Period: Years}, true},
 		{"FREQ=DAILY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
@@ -1006,6 +1054,27 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 		}
 		if got := leavesAPeriodEmpty(t, c.line, c.anchor, c.years); got != ok {
 			t.Errorf("%q leaves a period empty = %v, and Skips said %v", c.line, got, ok)
+		}
+	}
+}
+
+// Two shapes skip in silence, by choice: no one day names the periods they skip.
+// `2,-30` is two days in a month of 30 and one in a month of 31, and the first
+// 5th Friday out of January and April is missing in the years neither has one.
+func TestSkipsIsSilentWhereNoOneDayIsMissing(t *testing.T) {
+	jan1 := time.Date(2027, 1, 1, 23, 59, 59, 0, jst)
+	for _, c := range []struct {
+		line  string
+		years bool
+	}{
+		{"FREQ=MONTHLY;BYMONTHDAY=2,-30;BYSETPOS=2", false},
+		{"FREQ=YEARLY;BYMONTH=1,4;BYDAY=+5FR;BYSETPOS=1", true},
+	} {
+		if skip, ok := Skips(c.line, jan1, jst); ok {
+			t.Errorf("Skips(%q) = %+v, want silence", c.line, skip)
+		}
+		if !leavesAPeriodEmpty(t, c.line, jan1, c.years) {
+			t.Errorf("%q leaves no period empty, so it belongs in the table above", c.line)
 		}
 	}
 }

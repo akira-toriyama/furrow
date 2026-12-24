@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -943,6 +944,11 @@ type Skip struct {
 // on February 29 and skips years like any other leap-day rule. A frequency test
 // would get both backwards.
 //
+// The answer is read off the shape too, not off an expansion: each shape has
+// its own remedy, and a calendar year is the wrong bin for a week number, whose
+// first Monday can fall in December. A shape whose skipped periods no one day
+// names stays silent.
+//
 // loc is the board's calendar, as for Next/Valid/OffLattice: the day a rule
 // lands on is a wall-clock fact, and an anchor handed over in UTC — how the
 // shard stores it — reads as the NEXT day east of Greenwich after 23:59:59,
@@ -954,45 +960,168 @@ func Skips(line string, anchor time.Time, loc *time.Location) (Skip, bool) {
 	if err != nil {
 		return Skip{}, false
 	}
+	anchor = anchor.In(calendar(loc))
+	takeAnchorsDay(opt, anchor)
 	if skip, ok := yearSkip(opt); ok {
 		return skip, true
 	}
-	anchor = anchor.In(calendar(loc))
-	day, ok := namedDay(opt, anchor)
-	if !ok {
-		return weekdaySkip(opt, anchor)
+	if skip, ok := daySkip(opt, anchor); ok {
+		return skip, true
 	}
-	var lacking, landing int
-	for _, m := range firingMonths(opt, anchor) {
-		if monthLacks(m, max(day, -day)) {
-			lacking++
-		} else {
-			landing++
+	return weekdaySkip(opt, anchor)
+}
+
+// takeAnchorsDay writes out the day a rule that selects none takes from its
+// ANCHOR, as the library does when it expands one: `monthly` anchored on the
+// 31st skips exactly the months `monthly on 31` does while naming no day at
+// all. That is the spelling an operator reaches for first, so it is the one
+// that most needs the note. A YEARLY rule takes the anchor's month as well,
+// unless a BYMONTH names its own. Only a monthly or yearly period can miss a
+// day: a daily or weekly rule lands on whatever day comes next.
+func takeAnchorsDay(opt *rrule.ROption, anchor time.Time) {
+	if len(opt.Bymonthday) > 0 || len(opt.Byweekday) > 0 || len(opt.Byyearday) > 0 ||
+		len(opt.Byweekno) > 0 || len(opt.Byeaster) > 0 {
+		return
+	}
+	switch opt.Freq {
+	case rrule.YEARLY:
+		if len(opt.Bymonth) == 0 {
+			opt.Bymonth = []int{int(anchor.Month())}
+		}
+		opt.Bymonthday = []int{anchor.Day()}
+	case rrule.MONTHLY:
+		opt.Bymonthday = []int{anchor.Day()}
+	}
+}
+
+// position is the BYSETPOS entry nearest an end of the set it picks from, and 0
+// for a rule without one. The entry nearest an end needs the fewest days, so it
+// alone decides whether the rule lands in a period.
+func position(opt *rrule.ROption) int {
+	nearest := 0
+	for _, p := range opt.Bysetpos {
+		if nearest == 0 || max(p, -p) < max(nearest, -nearest) {
+			nearest = p
 		}
 	}
-	switch {
-	case lacking == 0:
-		return Skip{}, false
-	case (day == 29 || day == -29) && landing == 0:
-		// February is the only month this rule fires in, and a 29th day is the
-		// only one its month can have in some YEARS and lack in others.
-		return Skip{Day: day, Period: Years}, true
-	default:
-		return Skip{Day: day, Period: Months}, true
+	return nearest
+}
+
+// daysNeeded is how many of the days a rule names its period must have for the
+// rule to land there: one, unless a BYSETPOS asks for a later one. The set a
+// BYSETPOS picks from is the FREQ's own period, so it says nothing about a
+// month or a year unless that is the FREQ.
+func daysNeeded(opt *rrule.ROption, period rrule.Frequency) int {
+	if opt.Freq != period {
+		return 1
 	}
+	p := position(opt)
+	return max(1, p, -p)
+}
+
+// held is how many different days a list names in a period of that length.
+// `30,-1` names two in a month of 31 days and one in a month of 30.
+func held(days []int, length int) int {
+	on := make(map[int]bool, len(days))
+	for _, d := range days {
+		if d < 0 {
+			d += length + 1
+		}
+		if d >= 1 && d <= length {
+			on[d] = true
+		}
+	}
+	return len(on)
+}
+
+// firstLacking is the day whose absence makes a rule skip: of periods of these
+// lengths, shortest first, the ones that hold fewer than need of the days are
+// exactly the ones that lack it. False when every length holds enough, when none
+// does, or when a longer one holds fewer than a shorter one (`2,-30` is two days
+// in a month of 30 and one in a month of 31), which no one day explains.
+func firstLacking(days []int, need int, lengths []int) (int, bool) {
+	lands := func(length int) bool { return held(days, length) >= need }
+	i := slices.IndexFunc(lengths, lands)
+	if i < 1 {
+		return 0, false
+	}
+	for _, length := range lengths[i:] {
+		if !lands(length) {
+			return 0, false
+		}
+	}
+	return dayBetween(days, lengths[i-1], lengths[i]), true
+}
+
+// dayBetween is the first day a period of short days lacks and one of long days
+// has, as the list writes it — from the start or from the end — and the longer
+// period's last day when the list names none of them: `30,-1;BYSETPOS=2` is the
+// 31st.
+func dayBetween(days []int, short, long int) int {
+	day := 0
+	for _, d := range days {
+		n := max(d, -d)
+		if n > short && n <= long && (day == 0 || n < max(day, -day)) {
+			day = d
+		}
+	}
+	if day == 0 {
+		return long
+	}
+	return day
+}
+
+// daySkip is Skips' answer for a rule that lands on days of the month. A list
+// lands in every month that has ANY of its days (`15,31` and `30,-1` never
+// skip, and `30,31` misses February alone), and under a BYSETPOS in every
+// period that has ENOUGH of them: `1,31;BYSETPOS=2` misses each month without a
+// 31st.
+func daySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
+	months := firingMonths(opt, anchor)
+	if opt.Freq == rrule.YEARLY && len(opt.Bysetpos) > 0 {
+		// The set is the whole year's, so a month that lacks the day costs
+		// nothing while the others hold enough: `BYMONTHDAY=31;BYSETPOS=-1` is
+		// every December 31. Only February's length tells two years apart.
+		var common, leap int
+		for _, m := range months {
+			n := monthDays(m)
+			leap += held(opt.Bymonthday, n)
+			if m == int(time.February) {
+				n--
+			}
+			common += held(opt.Bymonthday, n)
+		}
+		if need := daysNeeded(opt, rrule.YEARLY); common >= need || leap < need {
+			return Skip{}, false
+		}
+		return Skip{Day: dayBetween(opt.Bymonthday, 28, 29), Period: Years}, true
+	}
+	day, ok := firstLacking(opt.Bymonthday, daysNeeded(opt, rrule.MONTHLY), monthLengths(months))
+	if !ok {
+		return Skip{}, false
+	}
+	if len(months) == 1 {
+		// The one month that has the day in some YEARS and lacks it in others is
+		// February.
+		return Skip{Day: day, Period: Years}, true
+	}
+	return Skip{Day: day, Period: Months}, true
 }
 
 // yearSkip is Skips' answer for a rule that names a day only some YEARS have:
 // the 366th day, a day of week 53, or the 53rd of one weekday, from either end.
 // It is asked first, because such a rule lands in no other year whatever else
-// it names. A list skips a year only when every entry does: `BYYEARDAY=1,366`
-// lands each January 1.
+// it names. A list skips a year only when it has too few days there:
+// `BYYEARDAY=1,366` lands each January 1, and with `BYSETPOS=2` in leap years
+// alone.
 func yearSkip(opt *rrule.ROption) (Skip, bool) {
-	if all(opt.Byyearday, 366) {
-		return Skip{Period: Years, YearDay: opt.Byyearday[0]}, true
+	if day, ok := firstLacking(opt.Byyearday, daysNeeded(opt, rrule.YEARLY), []int{365, 366}); ok {
+		return Skip{Period: Years, YearDay: day}, true
 	}
-	if all(opt.Byweekno, 53) {
-		return Skip{Period: Years, Week: opt.Byweekno[0]}, true
+	// A BYSETPOS counts the days of the weeks, not the weeks, so any one week is
+	// enough to land.
+	if week, ok := firstLacking(opt.Byweekno, 1, []int{52, 53}); ok {
+		return Skip{Period: Years, Week: week}, true
 	}
 	// A BYMONTH makes the number count within the month, which has no 53rd.
 	nth, weekday, ok := numberedWeekday(opt)
@@ -1002,32 +1131,15 @@ func yearSkip(opt *rrule.ROption) (Skip, bool) {
 	return Skip{}, false
 }
 
-// all reports a list that names n, from either end, and nothing else.
-func all(list []int, n int) bool {
-	for _, v := range list {
-		if v != n && v != -n {
-			return false
-		}
-	}
-	return len(list) > 0
-}
-
-// weekdaySkip is Skips' answer for a rule that names no day past 28: a ±5th
-// weekday (fifthWeekday) always skips, the years when the rule fires in one
-// month of the year and the months otherwise.
-//
-// A YEARLY rule's months are its BYMONTH, not firingMonths: freqMonths narrows a
-// YEARLY rule without a BYMONTHDAY to the ANCHOR's month, which for `BYMONTH=1`
-// anchored in March is a month the rule never fires in.
+// weekdaySkip is Skips' answer for a rule that lands on a ±5th weekday
+// (fifthWeekday), which always skips: the years when the rule fires in one month
+// of the year, and the months otherwise.
 func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 	nth, weekday, ok := fifthWeekday(opt)
 	if !ok {
 		return Skip{}, false
 	}
-	months := opt.Bymonth
-	if opt.Freq == rrule.MONTHLY {
-		months = firingMonths(opt, anchor)
-	}
+	months := firingMonths(opt, anchor)
 	switch len(months) {
 	case 0:
 		return Skip{}, false
@@ -1043,18 +1155,20 @@ func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 // has a fifth of one every year, so such a rule always skips.
 //
 // Only the shapes that mean exactly that qualify, under MONTHLY or a YEARLY
-// rule narrowed by BYMONTH: one BYDAY entry numbered ±5, or BYSETPOS [5] or
-// [-5] over one un-numbered BYDAY entry — every 5th-weekday short spelling is
-// one of them. A longer list stays silent by choice, though only some land
-// every month: one that pairs the ±5 entry with a weekday every month has
-// does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the last), while
-// ±5 entries alone (`+5MO,+5FR`) or a ±5 entry beside its own un-numbered
-// weekday (`+5FR,FR`, which the library reads as the 5th Friday) skip — raw
-// lines only, and telling them apart would take expanding the rule. A YEARLY
-// rule without BYMONTH counts the weekday across the year, which always has a
-// 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
+// rule narrowed by BYMONTH: one BYDAY entry numbered ±5, or a BYSETPOS no
+// nearer an end than ±5 over one un-numbered BYDAY entry — every 5th-weekday
+// short spelling is one of them. A longer BYDAY list stays silent by choice,
+// though only some land every month: one that pairs the ±5 entry with a weekday
+// every month has does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the
+// last), while ±5 entries alone (`+5MO,+5FR`) or a ±5 entry beside its own
+// un-numbered weekday (`+5FR,FR`, which the library reads as the 5th Friday)
+// skip — raw lines only, and telling them apart would take expanding the rule.
+// A YEARLY rule without BYMONTH counts the weekday across the year, which always
+// has a 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
 // month's 5th only when BYMONTH names one month:
-// `FREQ=YEARLY;BYMONTH=1,4;BYDAY=FR;BYSETPOS=5` lands every year.
+// `FREQ=YEARLY;BYMONTH=1,4;BYDAY=FR;BYSETPOS=5` lands every year. Over several
+// months' ±5th weekdays it picks one of the few a year has, and whether every
+// year has that many depends on the months, so that shape is silent too.
 func fifthWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool) {
 	nth, weekday, ok = numberedWeekday(opt)
 	if !ok || (nth != 5 && nth != -5) {
@@ -1064,8 +1178,8 @@ func fifthWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool) {
 	case opt.Freq == rrule.MONTHLY:
 		return nth, weekday, true
 	case opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0:
-		w := opt.Byweekday[0]
-		return nth, weekday, w.N() != 0 || len(opt.Bymonth) == 1
+		numbered := opt.Byweekday[0].N() != 0
+		return nth, weekday, len(opt.Bymonth) == 1 || numbered && len(opt.Bysetpos) == 0
 	}
 	return 0, 0, false
 }
@@ -1079,48 +1193,11 @@ func numberedWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool
 	}
 	w := opt.Byweekday[0]
 	nth = w.N()
-	if nth == 0 && len(opt.Bysetpos) == 1 {
-		nth = opt.Bysetpos[0]
+	if nth == 0 {
+		nth = position(opt)
 	}
 	// rrule-go numbers the weekdays from Monday (0) to Sunday (6).
 	return nth, time.Weekday((w.Day() + 1) % 7), nth != 0
-}
-
-// namedDay is the day of the month a rule lands on, reported only when it is
-// past the 28th from either end — the days between exist everywhere and have
-// nothing to say.
-//
-// A BYMONTHDAY list lands in every month that has ANY of its days, and a month
-// has a day, counted from either end, when it is at least that many days long.
-// So the list answers for its entry nearest an end: `15,31` and `30,-1` land
-// every month, and `30,31` misses February alone. Reading the first entry past
-// the 28th instead put the note on `28,29,30,31;BYSETPOS=-1`, the raw spelling
-// of a month's last day. A BYSETPOS is not counted: one that asks the list for
-// more days than a short month has (`1,31;BYSETPOS=2`) skips in silence, the
-// choice fifthWeekday makes for its longer lists.
-//
-// A rule that selects no day of its own takes the ANCHOR's, so `monthly`
-// anchored on the 31st skips exactly the months `monthly on 31` does while
-// naming no day at all. That is the spelling an operator reaches for first, so
-// it is the one that most needs the note. Only a monthly or yearly period can
-// miss a day: a daily or weekly rule lands on whatever day comes next.
-func namedDay(opt *rrule.ROption, anchor time.Time) (int, bool) {
-	if len(opt.Bymonthday) > 0 {
-		day := opt.Bymonthday[0]
-		for _, d := range opt.Bymonthday[1:] {
-			if max(d, -d) < max(day, -day) {
-				day = d
-			}
-		}
-		if day >= 29 || day <= -29 {
-			return day, true
-		}
-		return 0, false
-	}
-	if selectsNoDay(opt) && (opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY) && anchor.Day() >= 29 {
-		return anchor.Day(), true
-	}
-	return 0, false
 }
 
 // OffLattice reports whether the anchor is NOT itself an occurrence of the
@@ -1226,13 +1303,6 @@ func Until(line string, loc *time.Location) (time.Time, bool) {
 	return opt.Until, true
 }
 
-// selectsNoDay reports a rule that picks no day for itself in any spelling, so
-// the anchor's day stands in for it.
-func selectsNoDay(opt *rrule.ROption) bool {
-	return len(opt.Bymonthday) == 0 && len(opt.Byweekday) == 0 &&
-		len(opt.Byyearday) == 0 && len(opt.Byweekno) == 0
-}
-
 // firingMonths is the months a rule can fire in: the months its FREQUENCY
 // reaches, narrowed by BYMONTH where it names any.
 //
@@ -1246,13 +1316,9 @@ func firingMonths(opt *rrule.ROption, anchor time.Time) []int {
 	if len(opt.Bymonth) == 0 {
 		return months
 	}
-	reached := make(map[int]bool, len(months))
-	for _, m := range months {
-		reached[m] = true
-	}
 	var out []int
-	for _, m := range opt.Bymonth {
-		if reached[m] {
+	for _, m := range months {
+		if slices.Contains(opt.Bymonth, m) {
 			out = append(out, m)
 		}
 	}
@@ -1262,20 +1328,17 @@ func firingMonths(opt *rrule.ROption, anchor time.Time) []int {
 // freqMonths is the months the frequency alone reaches, before BYMONTH narrows
 // them.
 //
-// A YEARLY rule that names no day narrows to the anchor's month — measured
-// against the library, a YEARLY rule WITH a BYMONTHDAY expands across all
-// twelve months exactly like a MONTHLY one (`FREQ=YEARLY;BYMONTHDAY=29`
-// anchored in January fires next in March), so it skips the Februarys, not the
-// years.
+// A YEARLY rule reaches all twelve, exactly like a MONTHLY one: measured
+// against the library, `FREQ=YEARLY;BYMONTHDAY=29` anchored in January fires
+// next in March, so it skips the Februarys, not the years. One that names
+// neither a day nor a month fires in the anchor's month alone, which
+// takeAnchorsDay writes out.
 //
-// A MONTHLY rule's INTERVAL is the other narrowing, and the one that was
-// missed: `every 6 months on 31` reaches January and July, both of which have a
-// 31st, so it never skips a month — yet the note said it did, and prescribed
-// `on last` for a rule that always lands.
+// A MONTHLY rule's INTERVAL is the one narrowing, and it was missed once:
+// `every 6 months on 31` reaches January and July, both of which have a 31st,
+// so it never skips a month — yet the note said it did, and prescribed `on last`
+// for a rule that always lands.
 func freqMonths(opt *rrule.ROption, anchor time.Time) []int {
-	if opt.Freq == rrule.YEARLY && len(opt.Bymonthday) == 0 {
-		return []int{int(anchor.Month())}
-	}
 	if opt.Freq == rrule.MONTHLY && opt.Interval > 1 {
 		return intervalMonths(int(anchor.Month()), opt.Interval)
 	}
@@ -1298,16 +1361,27 @@ func intervalMonths(start, interval int) []int {
 
 var everyMonth = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 
-// monthLacks reports a month that does not have that day of the month, which it
-// lacks from one end exactly when it lacks it from the other.
-// February counts for 29 even though three years in four it has one: the rule
-// still misses every year it does not.
-func monthLacks(month, day int) bool {
+// monthLengths is how many days long the months can be, each length once and
+// the shortest first. February has two.
+func monthLengths(months []int) []int {
+	var out []int
+	for _, m := range months {
+		if m == int(time.February) {
+			out = append(out, 28)
+		}
+		out = append(out, monthDays(m))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// monthDays is the length of a month in the longest year it has.
+func monthDays(month int) int {
 	switch time.Month(month) {
 	case time.February:
-		return day >= 29
+		return 29
 	case time.April, time.June, time.September, time.November:
-		return day > 30
+		return 30
 	}
-	return false
+	return 31
 }
