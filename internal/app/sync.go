@@ -919,7 +919,7 @@ func (s *syncRun) rebase(before map[string]bool) error {
 // for — but the message claims that as a STATE, not a history: on a push
 // retry an earlier pull of the same run has already rebased.
 func (s *syncRun) refuseSeriesFork() error {
-	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec)
+	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec, s.pullOnly)
 	if err != nil || len(ds) == 0 {
 		return err
 	}
@@ -955,7 +955,7 @@ func (s *syncRun) refuseSeriesFork() error {
 	if read {
 		details["occurrences"] = occurrencesDetail(ds)
 	}
-	msg += "; no rebase is in progress and nothing is stashed, and your local sync commit is intact. The steps settle " +
+	msg += "; no rebase is in progress and nothing is stashed, and " + s.intactBeforeRebase() + ". The steps settle " +
 		"the fork: a field the two sides set differently on another task is found only by the rebase, and stops the " +
 		"next sync with its own message. "
 	if len(settable) > 0 {
@@ -1043,7 +1043,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	}
 	// Read only now: the lineage is HEAD against @{u}, and until the abort
 	// HEAD was detached mid-rebase (no upstream to name, not the local tip).
-	disputes, read := closeDisputes(ctx, r, s.spec, unresolved)
+	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), unresolved)
 	if read {
 		details["occurrences"] = occurrencesDetail(disputes)
 	}

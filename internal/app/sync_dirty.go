@@ -187,6 +187,15 @@ func (s *syncRun) intact() string {
 	return "your local sync commit is intact"
 }
 
+// intactBeforeRebase is intact for a stop before hold: a --pull-only sync has
+// committed nothing by then, and may have nothing but uncommitted writes.
+func (s *syncRun) intactBeforeRebase() string {
+	if s.pullOnly {
+		return "what this checkout wrote is as it was"
+	}
+	return "your local sync commit is intact"
+}
+
 // letGo takes back the commit hold made, wherever the rebase left it: on top
 // of what was pulled, merged or not, or where it was when the rebase was
 // aborted. Its files are then uncommitted again, staged, and the branch has

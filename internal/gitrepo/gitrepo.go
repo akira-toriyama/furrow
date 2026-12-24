@@ -396,6 +396,48 @@ func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
+// WorktreeTree names, as a tree object, what the working tree holds under
+// pathspec on top of the index: its changes, removals and the untracked files
+// no ignore rule covers, as `git add -A -- pathspec` would stage them. The
+// adding is done in a scratch copy of the index, so neither the index nor the
+// working tree is touched; the objects of the changed files are written, as
+// the commit of them would have.
+//
+// The tree reads like a rev wherever one is only read (FileAt, ChangedBlobs,
+// Blobs): it is how a caller that compares "this checkout" with another side
+// sees writes no commit holds. "" when git cannot build it (an index with
+// unmerged entries, no index to copy), which a caller takes as "ask HEAD".
+func (r *Repo) WorktreeTree(ctx context.Context, pathspec string) string {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return ""
+	}
+	index := r.absGitPath(out)
+	current, err := os.ReadFile(index) // #nosec G304 -- the repository's own index
+	if err != nil {
+		return ""
+	}
+	// Beside the index: a split index names its shared file relative to it.
+	scratch, err := os.CreateTemp(filepath.Dir(index), "furrow-index-*")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = os.Remove(scratch.Name()) }()
+	_, werr := scratch.Write(current)
+	if cerr := scratch.Close(); werr != nil || cerr != nil {
+		return ""
+	}
+	env := []string{"GIT_INDEX_FILE=" + scratch.Name()}
+	if _, _, err := runGitEnv(ctx, r.git, r.top, env, "add", "-A", "--", pathspec); err != nil {
+		return ""
+	}
+	tree, _, err := runGitEnv(ctx, r.git, r.top, env, "write-tree")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(tree)
+}
+
 // MergeBase returns the full sha of the two revs' best common ancestor (`git
 // merge-base a b`) — the point two sides of a diverged branch last agreed on,
 // and so the `from` that makes ChangedFiles answer "what did THIS side do" —

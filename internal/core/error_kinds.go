@@ -61,7 +61,7 @@ const (
 	KindSyncLockStale         = "sync-lock-stale"         // a git lock/fetch race outlived the retry budget; remove the stale .git/*.lock
 	KindSyncNoUpstream        = "sync-no-upstream"        // the branch tracks no upstream: nothing to pull from or push to
 	KindSyncOpInProgress      = "sync-op-in-progress"     // a non-rebase git operation (your own merge, say) blocks sync
-	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed)
+	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed); not retryable when git push goes to another place than the branch pulls from, whose commits no re-run fetches
 	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it

@@ -146,7 +146,7 @@ func TestCloseDisputesTakesOnlyADoubleCloseAndGuessesNothing(t *testing.T) {
 		{Path: ".furrow/archive/tasks/t-old.json", Fields: []string{"closed"}},
 		{Path: ".furrow/bodies/t-k3m9p.md"},
 	}
-	ds, read := closeDisputes(context.Background(), r, ".furrow", cs)
+	ds, read := closeDisputes(context.Background(), r, ".furrow", "HEAD", cs)
 	if len(ds) != 1 || ds[0].ID != "t-k3m9p" {
 		t.Fatalf("disputes = %+v, want only the hot task closed on both sides", ds)
 	}

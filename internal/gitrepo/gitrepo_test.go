@@ -882,3 +882,77 @@ func TestCommitNamesNamesACommitAlikeAcrossARebase(t *testing.T) {
 		t.Errorf("after the push, CommitNames(HEAD) = %q, %v; want none", left, err)
 	}
 }
+
+// WorktreeTree is how a caller reads writes no commit holds, and it runs
+// inside a sync that promised to write nothing: the tree must hold what the
+// working tree does under the pathspec — an edit, a removal, an untracked file
+// — and leave the index and the working tree as they were.
+func TestWorktreeTreeHoldsTheWorkingTreeAndLeavesTheIndexAlone(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("board/kept.json", "kept\n")
+	write("board/edited.json", "old\n")
+	write("board/removed.json", "gone\n")
+	write("elsewhere.txt", "old\n")
+	gittest.RunGit(t, git, dir, "add", "-A")
+	gittest.RunGit(t, git, dir, "commit", "-qm", "base")
+	write("board/edited.json", "new\n")
+	write("board/added.json", "added\n")
+	write("elsewhere.txt", "new\n")
+	if err := os.Remove(filepath.Join(dir, "board", "removed.json")); err != nil {
+		t.Fatal(err)
+	}
+	status := gittest.RunGit(t, git, dir, "status", "--porcelain")
+
+	ctx := context.Background()
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := r.WorktreeTree(ctx, "board")
+	if tree == "" {
+		t.Fatal("WorktreeTree = \"\"; want a tree")
+	}
+	for path, want := range map[string]string{
+		"board/kept.json": "kept\n", "board/edited.json": "new\n", "board/added.json": "added\n",
+		"board/removed.json": "", "elsewhere.txt": "old\n", // outside the pathspec: as the index has it
+	} {
+		if got := string(r.FileAt(ctx, tree, path)); got != want {
+			t.Errorf("%s in the tree = %q, want %q", path, got, want)
+		}
+	}
+	if after := gittest.RunGit(t, git, dir, "status", "--porcelain"); after != status {
+		t.Errorf("status after WorktreeTree:\n%s\nwas:\n%s", after, status)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".git", "furrow-index-*")); len(left) > 0 {
+		t.Errorf("the scratch index was left behind: %v", left)
+	}
+}
+
+// git prints the files it refused to overwrite on the lines after the one
+// that says so, each behind a tab, and names the step that met them.
+func TestUntrackedUnder(t *testing.T) {
+	t.Parallel()
+	const checkout = "error: The following untracked working tree files would be overwritten by checkout:\n" +
+		"\tN2.md\n\tNOTES one.md\nPlease move or remove them before you switch branches.\nAborting\nerror: could not detach HEAD\n"
+	if got, want := untrackedUnder(checkout, "checkout"), []string{"N2.md", "NOTES one.md"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedUnder(checkout) = %q, want %q", got, want)
+	}
+	if got := untrackedUnder(checkout, "reset"); got != nil {
+		t.Errorf("untrackedUnder(a checkout's refusal, reset) = %q, want none", got)
+	}
+	if got := untrackedUnder("fatal: invalid upstream '@{u}'\n", "checkout"); got != nil {
+		t.Errorf("untrackedUnder(another failure) = %q, want none", got)
+	}
+}

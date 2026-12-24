@@ -408,7 +408,8 @@ func newSyncCmd() *cobra.Command {
 			"instead of publishing both. The steps settle the FORK: a field disputed on\n" +
 			"another task is found only by the rebase, and stops the next sync with its own\n" +
 			"message. The check reads the `previous:` line furrow writes atop each minted\n" +
-			"body, since the two sides' merge base: it cannot see a chain cut by\n" +
+			"body, since the two sides' merge base — under --pull-only in the working tree\n" +
+			"too, where a close nothing committed sits: it cannot see a chain cut by\n" +
 			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +
 			"later (lint is the net behind it). With no merge base it does not run and the\n" +
 			"pull goes on as before; an occurrence shard upstream that does not decode\n" +

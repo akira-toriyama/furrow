@@ -15,10 +15,10 @@
 //     it) is a different race whose answer is not "upstream's shard", and
 //     keeps the field-wise sentence.
 //
-// Everything here READS — both sides as git has them committed, never the
-// working tree or the store — and words the result. Nothing is removed for the
-// operator: an unpublished occurrence may hold edits and notes no diff of
-// shards shows, so deleting it stays their own `furrow rm`.
+// Everything here READS — upstream as git has it committed, and this checkout
+// as localSide names it, never the store — and words the result. Nothing is
+// removed for the operator: an unpublished occurrence may hold edits and notes
+// no diff of shards shows, so deleting it stays their own `furrow rm`.
 
 package app
 
@@ -187,6 +187,20 @@ func ownMints(ctx context.Context, r *gitrepo.Repo, spec, rev string, minted map
 	return own
 }
 
+// localSide names what this checkout holds, for the reads that set it against
+// upstream's: HEAD, or — worktree — the board in the working tree as a tree
+// object (gitrepo.WorktreeTree), which holds the writes no commit does. HEAD
+// too when that tree cannot be built: the reads are then the ones a sync that
+// commits makes, and miss only what is uncommitted.
+func localSide(ctx context.Context, r *gitrepo.Repo, spec string, worktree bool) string {
+	if worktree {
+		if tree := r.WorktreeTree(ctx, spec); tree != "" {
+			return tree
+		}
+	}
+	return "HEAD"
+}
+
 // closeDispute is one task both sides closed, read as what each side did with
 // it since the two diverged. ID, Path, Take, Apart and Fields are the stop's
 // own finding; everything below them is set only when readDisputes could read
@@ -226,16 +240,16 @@ type closeDispute struct {
 }
 
 // closeDisputes picks out of cs the hot tasks refused over `closed` that hold
-// a stamp on BOTH sides, and reads each side's lineage for them: local = HEAD
-// (the rebase has been aborted, so HEAD is the local tip again) against
-// upstream = @{u}. A shard that does not decode on a side is not known to be
-// closed there and is left to the field-wise sentence.
+// a stamp on BOTH sides, and reads each side's lineage for them: local
+// (localSide: the rebase has been aborted, so HEAD is the local tip again)
+// against upstream = @{u}. A shard that does not decode on a side is not known
+// to be closed there and is left to the field-wise sentence.
 //
 // read is false when the lineage would be a guess (readDisputes), and with no
 // merge base at all. The caller words the remedy without ids and omits
 // details.occurrences.
-func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shardConflict) (ds []closeDispute, read bool) {
-	const local, upstream = "HEAD", "@{u}"
+func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local string, cs []shardConflict) (ds []closeDispute, read bool) {
+	const upstream = "@{u}"
 	taskAt := func(rev, path string) *core.Task {
 		data := r.FileAt(ctx, rev, path)
 		if data == nil {
@@ -264,11 +278,11 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 	}
 	sort.Slice(ds, func(i, j int) bool { return ds[i].Path < ds[j].Path })
 
-	base := r.MergeBase(ctx, local, upstream)
+	base := r.MergeBase(ctx, "HEAD", upstream)
 	if base == "" {
 		return ds, false
 	}
-	read, _ = readDisputes(ctx, r, spec, base, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
+	read, _ = readDisputes(ctx, r, spec, base, local, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
 	return ds, read
 }
 
@@ -283,6 +297,12 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 // rev-list when either side has nothing new: a fork takes a mint on each, so
 // with no commit ahead, or none behind, neither tree is read.
 //
+// worktree says this checkout's side is more than its commits (localSide): a
+// --pull-only sync commits nothing, so a close typed there, and the occurrence
+// it minted, are in the working tree alone. Read from HEAD, two such closes in
+// one second were pulled together and the next sync published both carriers
+// (t-b8c8). The working tree is then read whenever upstream has something new.
+//
 // What it does when it cannot read, case by case. An ahead/behind count or a
 // merge base git cannot give returns no dispute, and the pull goes on as it
 // did before the check existed (the rebase reports what is wrong in its own
@@ -295,13 +315,17 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec string, cs []shard
 // an occurrence whose body opens with no `previous:` line) and anything a
 // third clone publishes after this fetch — the next sync from any clone sees
 // that one, already published.
-func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeDispute, read bool, undecoded []string, err error) {
-	const local, upstream = "HEAD", "@{u}"
+func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string, worktree bool) (ds []closeDispute, read bool, undecoded []string, err error) {
+	const upstream = "@{u}"
 	ahead, behind, tracked, aerr := r.AheadBehind(ctx)
-	if aerr != nil || !tracked || ahead == 0 || behind == 0 {
+	if aerr != nil || !tracked || behind == 0 || ahead == 0 && !worktree {
 		return nil, false, nil, nil
 	}
-	base := r.MergeBase(ctx, local, upstream)
+	local := localSide(ctx, r, spec, worktree)
+	if ahead == 0 && local == "HEAD" {
+		return nil, false, nil, nil
+	}
+	base := r.MergeBase(ctx, "HEAD", upstream)
 	if base == "" {
 		return nil, false, nil, nil
 	}
@@ -329,7 +353,7 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeD
 		ds = append(ds, d)
 	}
 	if len(ds) > 0 {
-		read, undecoded = readDisputes(ctx, r, spec, base, mintedLocal, mintedUpstream, ds)
+		read, undecoded = readDisputes(ctx, r, spec, base, local, mintedLocal, mintedUpstream, ds)
 	}
 	if ctx.Err() != nil {
 		return nil, false, nil, ctx.Err()
@@ -338,15 +362,15 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string) (ds []closeD
 }
 
 // readDisputes fills in, for each dispute, what the two sides minted from the
-// task since base and what taking upstream's shard would undo: local = HEAD
-// against upstream = @{u}, both as git has them committed.
+// task since base and what taking upstream's shard would undo: local
+// (localSide) against upstream = @{u}.
 //
 // read is false when the lineage would be a guess, and every field it sets is
 // then left empty: a cancelled ctx, or an upstream occurrence whose shard does
 // not decode (who carries the rule is unknown) — undecoded lists those shards,
 // repo-relative, for the stop to name.
-func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool, undecoded []string) {
-	const local, upstream = "HEAD", "@{u}"
+func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base, local string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool, undecoded []string) {
+	const upstream = "@{u}"
 	mintedLocal = ownMints(ctx, r, spec, upstream, mintedLocal)
 	read = true
 	for i := range ds {
