@@ -1,0 +1,138 @@
+// What a rebase leaves when it ends before it wrote any state of its own. git
+// writes rebase-merge/autostash first; it then resets the working tree, runs
+// the pre-rebase hook, and only after that writes head-name, onto and the todo
+// list. A git that ends in between leaves a directory holding the autostash
+// and nothing else. Two ways, on git 2.54: it is killed there, or another git
+// takes .git/index.lock between the stash and the reset ("could not reset
+// --hard", exit 128). Nothing is midway, so `git rebase --abort`,
+// `--continue` and `--skip` all fail, the last after it has reset the working
+// tree, and yet every later rebase is refused for the directory.
+//
+// Only rebase-merge is looked at. The apply backend has the same window under
+// rebase-apply, but the --strategy-option RebaseUpstream passes rules that
+// backend out, whatever rebase.backend says.
+
+package gitrepo
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const autostashFile = "autostash"
+
+// RebaseLeftover is one such directory, as seen at one moment. Two equal values
+// are the same directory, not one that a newer rebase wrote in between.
+//
+// A rebase that is still running looks exactly like this until it writes its
+// state, so a caller must first rule that out. That its own rebase has just
+// failed does not: another git's may have begun meanwhile, and be what failed it.
+type RebaseLeftover struct {
+	Autostash string // the stash commit it took; "" when it ended before writing one
+	dir       string
+	changed   int64 // the directory's mtime, which moves with every file added or removed
+}
+
+// RebaseLeftover reports the leftover in this repository, if there is one.
+func (r *Repo) RebaseLeftover(ctx context.Context) (RebaseLeftover, bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "rebase-merge")
+	if err != nil {
+		return RebaseLeftover{}, false
+	}
+	left := RebaseLeftover{dir: r.absGitPath(out)}
+	info, err := os.Stat(left.dir)
+	if err != nil {
+		return RebaseLeftover{}, false
+	}
+	left.changed = info.ModTime().UnixNano()
+	entries, err := os.ReadDir(left.dir)
+	if err != nil || len(entries) > 1 {
+		return RebaseLeftover{}, false
+	}
+	if len(entries) == 1 {
+		if entries[0].Name() != autostashFile {
+			return RebaseLeftover{}, false
+		}
+		data, err := os.ReadFile(filepath.Join(left.dir, autostashFile))
+		if err != nil {
+			return RebaseLeftover{}, false
+		}
+		left.Autostash = strings.TrimSpace(string(data))
+	}
+	return left, true
+}
+
+// ClearRebaseLeftover removes the leftover without losing what it stashed:
+// stashed is true when the autostash became an entry of `git stash list`, and
+// false when the working tree and the index already hold all of it. That is the
+// common case, because the reset is what usually failed, and an entry for it
+// would be a trap: popped later, it merges old text over what was written since.
+//
+// `git rebase --quit` clears it too, but it deletes the directory whatever is
+// in it by then, and ignores a stash it could not store. Here the store comes
+// first, and os.Remove refuses a directory that is not empty: should the rebase
+// be alive after all, its state stays.
+func (r *Repo) ClearRebaseLeftover(ctx context.Context, left RebaseLeftover) (stashed bool, err error) {
+	if left.Autostash != "" && !r.holdsStash(ctx, left.Autostash) {
+		if _, stderr, err := runGit(ctx, r.git, r.top, "stash", "store", "-q", "-m", AutostashSubject, left.Autostash); err != nil {
+			return false, gitFailed("git stash store: %s", firstLine(stderr))
+		}
+		stashed = true
+	}
+	for _, p := range []string{filepath.Join(left.dir, autostashFile), left.dir} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return stashed, gitFailed("%v", err)
+		}
+	}
+	return stashed, nil
+}
+
+// holdsStash reports whether dropping stash would lose nothing: the index is
+// the one it recorded, and each file it changed has the stashed content in the
+// working tree. Any failure to tell is a no.
+func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
+	if _, _, err := runGit(ctx, r.git, r.top, "diff", "--cached", "--quiet", "--no-ext-diff", stash+"^2"); err != nil {
+		return false
+	}
+	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "--no-renames", "-z", stash+"^1", stash)
+	if err != nil {
+		return false
+	}
+	if out == "" {
+		return true // only the index differed from HEAD, and that is still there
+	}
+	args := append([]string{"--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", stash, "--"},
+		strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")...)
+	_, _, err = runGit(ctx, r.git, r.top, args...)
+	return err == nil
+}
+
+// IndexLocked reports whether .git/index.lock is there: a git is writing the
+// index or the working tree, or one that was killed left it.
+func (r *Repo) IndexLocked(ctx context.Context) bool {
+	return r.gitPathExists(ctx, "index.lock")
+}
+
+// HasHook reports whether the repository has a hook of that name, as a file or
+// from the configuration (`git hook list`, whose failure on a git that does not
+// know it reads as "none configured").
+func (r *Repo) HasHook(ctx context.Context, name string) bool {
+	if r.gitPathExists(ctx, "hooks/"+name) {
+		return true
+	}
+	_, _, err := runGit(ctx, r.git, r.top, "hook", "list", name)
+	return err == nil
+}
+
+func (r *Repo) gitPathExists(ctx context.Context, name string) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", name)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(r.absGitPath(out))
+	return err == nil
+}
