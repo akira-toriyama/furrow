@@ -234,6 +234,8 @@ func TestEveryReadFitsItsSchema(t *testing.T) {
 		r.see("show", "show", id, "--backlinks")
 		r.see("show", "show", id, "--no-body")
 		r.see("show", "show", id, "--no-body", "--backlinks")
+		r.see("show", "show", id, "--outline")
+		r.see("show", "show", id, "--outline", "--backlinks")
 	}
 	r.see("epic ls", "epic", "ls", "--all", "--all-repos")
 	r.see("epic search", "epic", "search", "row")
@@ -241,6 +243,7 @@ func TestEveryReadFitsItsSchema(t *testing.T) {
 	for _, e := range []string{b.bareEpic, b.fullEpic, b.dep, plan} {
 		r.see("epic show", "epic", "show", e)
 		r.see("epic show", "show", e, "--no-body")
+		r.see("epic show", "show", e, "--outline")
 	}
 	r.see("brief", "brief", "--all-repos", "-n", "1")
 	// Months later, with nothing touched and an epic whose tasks are all done.

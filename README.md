@@ -402,7 +402,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `init [dir]` | Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory) | — |
 | `add <title>...` | Add a task (or many with --stdin / --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--stdin`, `--unfiled`, `--value` |
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
-| `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body` |
+| `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
 | `brief` | One-shot session-orient read: due and start-passed bands, active epics, next picks (bodies with --json), blocked, revisit, drafts | `--all-repos`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
 | `revisit` | List tasks (or, with --epics, epics) due a second look, each with the signal that says why | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
@@ -423,7 +423,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `check <id> [item-index]` | Check, uncheck, add, remove, or reword a checklist item | `--add`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic move`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--lane`, `--meta` |
 | `epic ls` | List epics (open only by default), in the board's epic lane order | `--all`, `--all-repos`, `-l/--label`, `--lane`, `-n/--limit`, `-r/--repo` |
-| `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body` |
+| `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body`, `--outline`, `--section` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `--regex`, `-r/--repo` |
 | `epic set <epic>` | Edit an epic's title, goal, meta, labels, deps, anchor day or successor | `--add-dep`, `--add-label`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--splice`, `--successor`, `--title`, `--yes` |
 | `epic move <epic>... <lane>` | Move epics to a lane: open one for work, park it, close it, reopen it | `--activate`, `--note` |
