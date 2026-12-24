@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow epic ls --json",
+  "description": "What `furrow epic ls --json` prints; --ndjson prints each element of the array on a line of its own. It describes this version of furrow, on the board it was printed for: the values of a lane are the lanes in that board's config.toml. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow epic ls --help`, and `furrow schema task` and `furrow schema epic` for the stored ones.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated","repos","member_repos","progress","stuck","open_deps","waiting"],
+    "properties": {
+      "id": { "type": "string" },
+      "title": { "type": "string" },
+      "goal": { "type": "string" },
+      "labels": { "type": "array", "items": { "type": "string" } },
+      "meta": { "type": "object", "additionalProperties": { "type": "string" } },
+      "created": { "type": "string", "format": "date-time" },
+      "updated": { "type": "string", "format": "date-time" },
+      "closed": { "type": ["string","null"], "format": "date-time" },
+      "deps": { "type": "array", "items": { "type": "string" } },
+      "lane": { "type": "string", "enum": ["active","shortlist","someday","standing","achieved","dropped"] },
+      "anchor": { "type": ["string","null"], "format": "date" },
+      "successor": { "type": ["string","null"] },
+      "activated": { "type": ["string","null"], "format": "date-time" },
+      "repos": { "type": "array", "items": { "type": "string" } },
+      "member_repos": { "type": "array", "items": { "type": "string" } },
+      "progress": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["finished","total"],
+        "properties": {
+          "finished": { "type": "integer" },
+          "total": { "type": "integer" }
+        }
+      },
+      "stuck": { "type": "boolean" },
+      "open_deps": { "type": "array", "items": { "type": "string" } },
+      "waiting": {
+        "type": ["object","null"],
+        "additionalProperties": false,
+        "required": ["until","task"],
+        "properties": {
+          "until": { "type": "string", "format": "date-time" },
+          "task": { "type": "string" }
+        }
+      }
+    }
+  }
+}

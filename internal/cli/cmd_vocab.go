@@ -14,8 +14,8 @@ import (
 // prose-vs-code vocabulary drift guard. `furrow vocab` lists the vocabulary
 // names; `furrow vocab <name>` prints that vocabulary's members one per line,
 // straight from the registry that owns it (app.Vocabularies, plus the cobra
-// tree for `commands`), so a documented enumeration can be diffed against the
-// code without a second hand-kept list. Sibling of `furrow commands` (the
+// tree for `commands` and readSchemas for `schemas`), so a documented
+// enumeration can be diffed against the code without a second hand-kept list. Sibling of `furrow commands` (the
 // README table generator): both exist because every hand-kept copy of a closed
 // vocabulary eventually loses members — the 2026-07 audit found five.
 //
@@ -33,7 +33,7 @@ func newVocabCmd() *cobra.Command {
 			for n := range vocabs {
 				names = append(names, n)
 			}
-			names = append(names, "commands")
+			names = append(names, "commands", "schemas")
 			sort.Strings(names)
 
 			if len(args) == 0 {
@@ -45,6 +45,8 @@ func newVocabCmd() *cobra.Command {
 			switch name {
 			case "commands":
 				members = topLevelCommandNames(cmd.Root())
+			case "schemas":
+				members = schemaNames()
 			default:
 				m, ok := vocabs[name]
 				if !ok {

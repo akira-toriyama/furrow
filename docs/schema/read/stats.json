@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow stats --json",
+  "description": "What `furrow stats --json` prints; --ndjson prints it on one line. It describes this version of furrow, on the board it was printed for: the values of a lane are the lanes in that board's config.toml. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow stats --help`, and `furrow schema task` and `furrow schema epic` for the stored ones.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["total","drafts","unlabeled","by_lane","by_repo","by_label"],
+  "properties": {
+    "total": { "type": "integer" },
+    "drafts": { "type": "integer" },
+    "unlabeled": { "type": "integer" },
+    "by_lane": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["lane","count"],
+        "properties": {
+          "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] },
+          "count": { "type": "integer" }
+        }
+      }
+    },
+    "by_repo": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repo","count"],
+        "properties": {
+          "repo": { "type": "string" },
+          "count": { "type": "integer" }
+        }
+      }
+    },
+    "by_label": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label","count"],
+        "properties": {
+          "label": { "type": "string" },
+          "count": { "type": "integer" }
+        }
+      }
+    },
+    "window": {
+      "type": "object",
+      "description": "there only with --since or --until",
+      "additionalProperties": false,
+      "required": ["created_ids","closed_ids"],
+      "properties": {
+        "since": { "type": "string", "format": "date-time", "description": "there only with --since" },
+        "until": { "type": "string", "format": "date-time", "description": "there only with --until" },
+        "created_ids": { "type": "array", "items": { "type": "string" } },
+        "closed_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

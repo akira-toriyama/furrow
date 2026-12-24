@@ -47,13 +47,16 @@ func printJSON(v any) {
 	fmt.Fprintln(out, string(mustJSON(v)))
 }
 
-// printNDJSONValue writes one value as a compact JSON line (Encode adds the \n).
-func printNDJSONValue(v any) {
+// printNDJSONValue writes one value as a compact JSON line.
+func printNDJSONValue(v any) { fmt.Fprintln(out, jsonLine(v)) }
+
+// jsonLine is v as compact JSON, on one line.
+func jsonLine(v any) string {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	_ = e.Encode(v)
-	fmt.Fprint(out, b.String())
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // stderrNote and stderrWarn print one human stderr line under the convention

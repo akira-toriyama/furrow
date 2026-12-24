@@ -76,6 +76,7 @@ var sharedFlagWordings = map[string]int{
 	"body":      2,                                                                                // add / epic add seed it, edit replaces it
 	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
 	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
+	"epics":   2, // revisit's epics / their schema
 	"goal":    2, // epic add / epic set
 	"label":   2, // attach / filter
 	"lane":    5, // add, epic add, set, the filter, the filter over epic lanes
@@ -85,6 +86,7 @@ var sharedFlagWordings = map[string]int{
 	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
 	"repo":    3, // add, the read scope, archive's sweep
 	"title":   2, // a task's / an epic's
+	"tree":    2, // ls's groups / their schema
 	"yes":     2, // every preview; epic set's is for an --anchor move alone
 }
 

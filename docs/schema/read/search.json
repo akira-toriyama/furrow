@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow search --json",
+  "description": "What `furrow search --json` prints; --ndjson prints each element of the array on a line of its own. It describes this version of furrow, on the board it was printed for: the values of a lane are the lanes in that board's config.toml. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow search --help`, and `furrow schema task` and `furrow schema epic` for the stored ones.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","claim","start","matched_field","snippet"],
+    "properties": {
+      "id": { "type": "string" },
+      "title": { "type": "string" },
+      "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] },
+      "priority": { "type": "integer" },
+      "labels": { "type": "array", "items": { "type": "string" } },
+      "repos": { "type": "array", "items": { "type": "string" } },
+      "deps": { "type": "array", "items": { "type": "string" } },
+      "refs": { "type": "array", "items": { "type": "string" } },
+      "checklist": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["text","done"],
+          "properties": {
+            "text": { "type": "string" },
+            "done": { "type": "boolean" }
+          }
+        }
+      },
+      "created": { "type": "string", "format": "date-time" },
+      "updated": { "type": "string", "format": "date-time" },
+      "closed": { "type": ["string","null"], "format": "date-time" },
+      "value": { "type": ["integer","null"] },
+      "effort": { "type": ["integer","null"] },
+      "epic": { "type": ["string","null"] },
+      "due": { "type": ["string","null"], "format": "date-time" },
+      "repeat": { "type": ["string","null"] },
+      "repeat_anchor": { "type": ["string","null"], "format": "date-time" },
+      "follows": { "type": ["string","null"] },
+      "assignee_repo": { "type": ["string","null"] },
+      "claim": {
+        "type": ["object","null"],
+        "additionalProperties": false,
+        "required": ["by","until"],
+        "properties": {
+          "by": { "type": "string" },
+          "until": { "type": "string", "format": "date-time" }
+        }
+      },
+      "start": { "type": ["string","null"], "format": "date-time" },
+      "matched_field": { "type": "string" },
+      "snippet": { "type": "string" },
+      "matches": {
+        "type": "array",
+        "description": "there only with --all-matches",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["field","headings","snippet"],
+          "properties": {
+            "field": { "type": "string" },
+            "headings": { "type": "array", "items": { "type": "string" } },
+            "snippet": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

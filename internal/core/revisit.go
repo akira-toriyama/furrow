@@ -61,7 +61,7 @@ func RevisitCodeList() []string {
 // from the cli layer (the agent maps a code to the setter to run).
 type RevisitReason struct {
 	Code   string `json:"code"`
-	Detail string `json:"detail,omitempty"`
+	Detail string `json:"detail"`
 }
 
 // RevisitReasons computes the re-evaluation signals for t at time now, given the

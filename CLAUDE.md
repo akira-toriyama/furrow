@@ -128,6 +128,8 @@ JSON Schema の源は `internal/schema.TaskV2` / `MetaV2` / `EpicV2` である�
 `docs/schema/` と diff する）。struct を変えたら、schema の const、コミットしたファイル、golden を一緒に変える。
 トップレベルの object は `additionalProperties: true` を宣言する（passthrough が未知のキーを書くため）。
 `$defs.checklistItem` は `false` のままにする。
+read の `--json` の schema（`furrow schema <read>`）は、view の struct から導く。view を変えたら、
+`go test ./internal/cli -run TestReadSchemas -update-schemas` で `docs/schema/read/` を作り直す。
 
 **shard の field を足すなら、既定の答えは BUMP である。** passthrough によって、古い binary は知らない field を
 **保持する**が、それに**従う**わけではない（将来の `"blocked": true` は忠実に運ばれ、それでも task は `next` に

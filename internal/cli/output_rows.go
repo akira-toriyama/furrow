@@ -79,11 +79,16 @@ func newEpicRow(e core.Epic) epicRow {
 // and its held when no slot is in the way.
 type successorRow struct {
 	app.ResolvedSuccessor
-	Reason *string `json:"reason"`
+	Reason *string              `json:"reason"`
+	Held   *map[string][]string `json:"held"`
 }
 
 func newSuccessorRow(s app.ResolvedSuccessor) successorRow {
-	return successorRow{ResolvedSuccessor: s, Reason: orNull(s.Reason)}
+	row := successorRow{ResolvedSuccessor: s, Reason: orNull(s.Reason)}
+	if len(s.Held) > 0 {
+		row.Held = &s.Held
+	}
+	return row
 }
 
 // rowOrNull is row over a record that may not be there: the `before` of a task

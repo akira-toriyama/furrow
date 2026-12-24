@@ -401,7 +401,9 @@ func newRootCmd() *cobra.Command {
 			"row). A task's or an epic's row, `before` and `after` included, has every\n" +
 			"key on every row: null where there is no value, [] for an empty list (an\n" +
 			"empty `goal` or `body` stays \"\"). Beside a row, a key that reports an event\n" +
-			"(`appended`, `previous`) is there only when the event happened. Keys are\n" +
+			"(`appended`, `previous`) is there only when the event happened. `furrow\n" +
+			"schema <read>` prints a read's keys and the board's lanes as a JSON Schema,\n" +
+			"which tells a misspelled key from an empty one. Keys are\n" +
 			"snake_case; the values of a closed vocabulary (kinds, codes) are\n" +
 			"kebab-case, and so is an object keyed by them. An instant is RFC 3339 in\n" +
 			"UTC, a calendar day YYYY-MM-DD.\n" +
