@@ -122,6 +122,7 @@ func TestBatchLineRefusals(t *testing.T) {
 		{"a checklist that is not a list", `{"title":"a","checklist":"x"}`, `--batch line 2: "checklist" must be a list of strings`},
 		{"a checklist entry that is neither", `{"title":"a","checklist":[1]}`, `--batch line 2: checklist entry 1: want a string or {"text": ..., "done": true|false}`},
 		{"a tick that is not a bool", `{"title":"a","checklist":[{"text":"x","done":"yes"}]}`, `--batch line 2: checklist entry {"text":"x","done":"yes"}: want a string or`},
+		{"an entry quoted as typed", `{"title":"a","checklist":[{"text": "<b> & c", "done": 1}]}`, `--batch line 2: checklist entry {"text": "<b> & c", "done": 1}: want a string or`},
 		{"not an object", `["a"]`, `--batch line 2: not a JSON object, one task per line: got ["a"]`},
 	} {
 		fe, _ := runErrIn(t, good+c.line+"\n", "add", "--batch", "-")

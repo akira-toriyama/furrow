@@ -120,12 +120,10 @@ func batchTypeErr(lineNo int, fields map[string]json.RawMessage, err error) erro
 		if !ok {
 			continue
 		}
-		one, merr := json.Marshal(map[string]json.RawMessage{name: value})
-		if merr != nil {
-			continue
-		}
+		// Not json.Marshal, which writes `<` as \u003c: batchCheck quotes the
+		// entry it refuses, and that must read as the caller typed it.
 		var l batchLine
-		ferr := json.Unmarshal(one, &l)
+		ferr := json.Unmarshal([]byte(`{"`+name+`":`+string(value)+`}`), &l)
 		if ferr == nil {
 			continue
 		}
