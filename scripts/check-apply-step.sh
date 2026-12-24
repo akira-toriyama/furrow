@@ -1,7 +1,8 @@
 #!/bin/sh
 # check-apply-step.sh — runs sync-task-lane.yml's "Apply SetLane-task
-# directives" step script, byte for byte, the way the runner starts it
-# (`bash -e`), against a BUILT furrow and a scratch board.
+# directives" step script, and the pre-flight step's before it, byte for byte,
+# the way the runner starts them (`bash -e`), against a BUILT furrow and a
+# scratch board.
 #
 # The step and the binary ship in one release and meet only on a runner: the
 # step shipped for four months ending at `furrow apply`'s first non-zero exit,
@@ -18,6 +19,11 @@
 # It also holds that nothing written in the PR body reaches the job's log,
 # which a public repo keeps public after the author has edited the body: no
 # `env:` of the workflow takes the body, and the step's log quotes none of it.
+#
+# Of the pre-flight it holds that a board this furrow cannot write fails the
+# job with the advice for that board: raise the pin for a newer one, raise the
+# board for an older one, restore the file for an unreadable one. One message
+# for all three sent the reader of an older board to lower the pin.
 #
 # Usage: FURROW_BIN=/path/to/furrow sh scripts/check-apply-step.sh
 set -eu
@@ -39,32 +45,37 @@ ln -s "$BIN" "$work/bin/furrow"
 # the scratch board.
 export XDG_CONFIG_HOME="$work/xdg"
 
-# The step's `run: |` block scalar: every line under it, down to the first
-# non-blank line indented less than the block. Exit 3 when the step names a
-# `shell:` — run_step below starts the script as the runner's DEFAULT shell,
-# which a workflow- or job-level `defaults:` block would replace as well.
-rc=0
-awk '
-  /^      - name: Apply SetLane-task directives$/ { step = 1; next }
-  step && /^      - / { exit }
-  step && /^        shell:/ { shell = 1 }
-  step && /^        run: \|$/ { run = 1; next }
-  run && !/^          / && !/^[[:space:]]*$/ { run = 0 }
-  run { sub(/^          /, ""); print }
-  END { exit shell ? 3 : 0 }
-' "$wf" > "$work/step.sh" || rc=$?
-if [ "$rc" -eq 3 ]; then
-  echo "✖ the Apply step in $wf now sets shell: — this guard runs its script as \`bash -e\`, the runner's default; run it the way the step declares" >&2
-  exit 1
-fi
-if grep -qE '^(    )?defaults:' "$wf"; then
-  echo "✖ $wf now carries a defaults: block, which can replace the shell the Apply step starts in — this guard assumes the runner's default, \`bash -e\`; read the block, and run the script the way it declares" >&2
-  exit 1
-fi
-grep -q 'furrow apply' "$work/step.sh" || {
-  echo "✖ could not extract the Apply step's run block from $wf — the step was renamed or reshaped; update the awk above" >&2
-  exit 1
+# $1 = step name, $2 = a command the step's script runs, $3 = file. The step's
+# `run: |` block scalar: every line under it, down to the first non-blank line
+# indented less than the block. Exit 3 when the step names a `shell:` — the
+# scripts are started below as the runner's DEFAULT shell, which a workflow- or
+# job-level `defaults:` block would replace as well.
+extract_step() {
+  rc=0
+  awk -v name="$1" '
+    $0 == "      - name: " name { step = 1; next }
+    step && /^      - / { exit }
+    step && /^        shell:/ { shell = 1 }
+    step && /^        run: \|$/ { run = 1; next }
+    run && !/^          / && !/^[[:space:]]*$/ { run = 0 }
+    run { sub(/^          /, ""); print }
+    END { exit shell ? 3 : 0 }
+  ' "$wf" > "$3" || rc=$?
+  if [ "$rc" -eq 3 ]; then
+    echo "✖ the \"$1\" step in $wf now sets shell: — this guard runs its script as \`bash -e\`, the runner's default; run it the way the step declares" >&2
+    exit 1
+  fi
+  grep -q "$2" "$3" || {
+    echo "✖ could not extract the \"$1\" step's run block from $wf — the step was renamed or reshaped; update this guard" >&2
+    exit 1
+  }
 }
+extract_step "Pre-flight — the pinned furrow must speak the board's schema" 'furrow board' "$work/preflight.sh"
+extract_step "Apply SetLane-task directives" 'furrow apply' "$work/step.sh"
+if grep -qE '^(    )?defaults:' "$wf"; then
+  echo "✖ $wf now carries a defaults: block, which can replace the shell the steps start in — this guard assumes the runner's default, \`bash -e\`; read the block, and run the scripts the way it declares" >&2
+  exit 1
+fi
 
 # The script below cannot show what the runner prints of the YAML around it.
 if grep -nE '\$\{\{[^}]*pull_request\.body' "$wf" >&2; then
@@ -108,6 +119,23 @@ die() {
 )
 id="$(sed -n 's/.*"id": "\([^"]*\)".*/\1/p' "$work/add.json" | head -1)"
 [ -n "$id" ] || { echo "✖ could not read the scratch task's id" >&2; cat "$work/add.json" >&2; exit 1; }
+
+# $1 = the board's meta.json, $2 = the exit code the pre-flight must end with,
+# $3 = text its log must hold.
+preflight() {
+  printf '%s\n' "$1" > "$work/board/.furrow/meta.json"
+  : > "$work/out"
+  rc=0
+  ( cd "$work/board" && PATH="$work/bin:$PATH" bash -e "$work/preflight.sh" ) > "$work/log" 2>&1 || rc=$?
+  [ "$rc" -eq "$2" ] || die "the pre-flight exited $rc, not $2, on a board whose meta.json is $1"
+  grep -qF "$3" "$work/log" || die "the pre-flight's log does not say \"$3\" on a board whose meta.json is $1"
+}
+meta="$(cat "$work/board/.furrow/meta.json")"
+schema="$(printf '%s' "$meta" | jq .schema_version)"
+preflight "{\"schema_version\": $((schema + 1))}" 1 "raise this repo's sync-task-lane.yml@vX.Y.Z pin"
+preflight "{\"schema_version\": $((schema - 1))}" 1 "leave the pin as it is"
+preflight '{"schema_' 1 "title=furrow board unreadable::"
+preflight "$meta" 0 "board schema v$schema — writable"
 
 run_step "$work/board" "SetLane-task: $id in-progress
 SetLane-task: t-nosuchtask done"
@@ -162,4 +190,5 @@ want=0
 run_step "$work/empty" "SetLane-task: $id in-progress"
 [ "$rc" -eq "$want" ] || die "furrow apply failed without a report (no board here, exit $want) and the Apply step exited $rc"
 
+echo "  the pre-flight tells a newer, an older and an unreadable board apart"
 echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, and fails on a report-less apply"

@@ -264,6 +264,10 @@ jobs:
       #
       # `furrow board --json` is the right probe precisely because it answers even
       # when nothing else can: it never fails on a version mismatch, it reports it.
+      # `schema_state` says which side is behind, and the two need opposite
+      # advice: between the pin bumps and `furrow upgrade`, a flag day leaves
+      # every caller on an outdated board, and lowering the pin there would undo
+      # it. scripts/check-apply-step.sh runs this block.
       - name: Pre-flight — the pinned furrow must speak the board's schema
         if: steps.gate.outputs.proceed == 'true'
         working-directory: tracker
@@ -274,7 +278,17 @@ jobs:
           if [ "$writable" != "true" ]; then
             b="$(printf '%s' "$board" | jq -r '.schema_version')"
             m="$(printf '%s' "$board" | jq -r '.binary_schema_version')"
-            echo "::error title=furrow schema mismatch::board is schema v$b, this pinned furrow writes v$m — bump this repo's sync-task-lane.yml@vX.Y.Z pin (or its furrow-version override, if it passes one) to a release that speaks v$b"
+            state="$(printf '%s' "$board" | jq -r '.schema_state')"
+            case "$state" in
+              too-new)
+                echo "::error title=furrow schema mismatch::the board is schema v$b, newer than the v$m this pinned furrow writes — raise this repo's sync-task-lane.yml@vX.Y.Z pin (or its furrow-version override, if it passes one) to a release that writes v$b" ;;
+              outdated)
+                echo "::error title=furrow schema mismatch::the board is schema v$b, older than the v$m this pinned furrow writes — leave the pin as it is. When every repo's pin writes v$m, raise the board (\`furrow upgrade --yes\`, then \`furrow sync\`) and re-run this job" ;;
+              unreadable)
+                echo "::error title=furrow board unreadable::the tracker's .furrow/meta.json, or .furrow/archive/meta.json, cannot be read — restore it from the tracker's git history and re-run this job. No change to the pin is needed" ;;
+              *)
+                echo "::error title=furrow board not writable::\`furrow board --json\` says writable=false with schema_state=$state (board v$b, this pinned furrow v$m) — run \`furrow doctor\` on the tracker" ;;
+            esac
             exit 1
           fi
           echo "board schema v$(printf '%s' "$board" | jq -r '.schema_version') — writable"
