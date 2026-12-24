@@ -26,7 +26,7 @@ func archivable(idx *core.Index, doneLane string, cutoff time.Time, repos ...str
 		if t.Lane != doneLane || t.Closed == nil || !t.Closed.Before(cutoff) {
 			continue
 		}
-		if len(repos) > 0 && !containsAny(t.Repos, repos) {
+		if len(repos) > 0 && !anyRepoMatch(t.Repos, repos) {
 			continue
 		}
 		ids = append(ids, t.ID)

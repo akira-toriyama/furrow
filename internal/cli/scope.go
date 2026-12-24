@@ -410,7 +410,7 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 			if !isClosed {
 				drafts++
 			}
-		case repo != "" && !slices.Contains(t.Repos, repo):
+		case repo != "" && !core.HasRepo(t.Repos, repo):
 			if !isClosed {
 				outside++
 			}

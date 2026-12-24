@@ -222,7 +222,7 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if err != nil {
 		return specf(err)
 	}
-	s.Repos, s.assigneeRepo = a.placeAdd(repos, s.Draft)
+	s.Repos, s.assigneeRepo = a.placeAdd(joinRepos(nil, repos), s.Draft)
 	if s.AssigneeRepo != "" {
 		// A short name may name one of the task's own repos even when this add
 		// is that repo's first mention on the board (`-r o/new --assignee-repo

@@ -497,7 +497,7 @@ func (o QueryOpts) inRepo(t *core.Task, repo string) bool {
 	if o.ByAssignee && t.AssigneeRepo != "" {
 		return strings.EqualFold(t.AssigneeRepo, repo)
 	}
-	return slices.Contains(t.Repos, repo)
+	return core.HasRepo(t.Repos, repo)
 }
 
 // here is the one repo the read is scoped to (an explicit -r, else the board

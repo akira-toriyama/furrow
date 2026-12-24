@@ -92,8 +92,7 @@ func SlotTasks(tasks []Task, noSlot map[string]bool, epic, repo string) []string
 	var out []string
 	for i := range tasks {
 		t := &tasks[i]
-		if t.Epic == epic && !noSlot[t.Lane] &&
-			slices.ContainsFunc(t.Repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+		if t.Epic == epic && !noSlot[t.Lane] && HasRepo(t.Repos, repo) {
 			out = append(out, t.ID)
 		}
 	}

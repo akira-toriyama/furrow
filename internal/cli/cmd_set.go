@@ -73,7 +73,9 @@ func newSetCmd() *cobra.Command {
 			"\n" +
 			"Repos (--add-repo, --rm-repo): attach/detach repos. Strict resolution: a full\n" +
 			"owner/repo, or a short name that must match exactly one known repo, else exit\n" +
-			"2 with candidates; removing the last repo leaves a first-class DRAFT.\n" +
+			"2 with candidates; removing the last repo leaves a first-class DRAFT. Names\n" +
+			"that differ only in case are one repo. A task that already holds both gives\n" +
+			"up only the one --rm-repo spells exactly.\n" +
 			"\n" +
 			"Assignee repo (--assignee-repo, --clear-assignee-repo): name the one repo that\n" +
 			"WORKS the task, resolved the same way; `repos` says where the change lands,\n" +

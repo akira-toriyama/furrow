@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"encoding/json"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,4 +57,72 @@ func TestSetRepoGuards(t *testing.T) {
 	if fe, _ := runErr(t, "set", id, "--add-repo", "nosuchshortname"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("unresolvable short name = %+v, want exit 2", fe)
 	}
+}
+
+// Two spellings of one repo are one repo: an add or a set that names both keeps
+// one, whether or not the board already knows it.
+func TestTwoSpellingsOfARepoLandOnce(t *testing.T) {
+	initStore(t)
+	repos := func(id string) []string { return showRepos(t, id) }
+	fresh := addTask(t, "fresh", "-r", "o/a", "-r", "O/A")
+	if got := repos(fresh); !slices.Equal(got, []string{"o/a"}) {
+		t.Errorf("add -r o/a -r O/A = %v, want [o/a]", got)
+	}
+	set := addTask(t, "set", "--draft")
+	mustRun(t, "set", set, "--add-repo", "p/b", "--add-repo", "P/B")
+	if got := repos(set); !slices.Equal(got, []string{"p/b"}) {
+		t.Errorf("set --add-repo p/b --add-repo P/B = %v, want [p/b]", got)
+	}
+}
+
+// A board that already holds a repo in two spellings (a hand edit, a merge)
+// reads as one repo and can be mended: every argument that names it was
+// repo-ambiguous, the full name included, and so was the --rm-repo that would
+// have fixed it.
+func TestARepoInTwoSpellingsStaysUsable(t *testing.T) {
+	initStore(t)
+	both := addTask(t, "both", "-r", "o/a")
+	other := addTask(t, "other", "-r", "o/a")
+	respell := func() {
+		editShard(t, filepath.Join("tasks", both+".json"), func(m map[string]any) { m["repos"] = []any{"O/A", "o/a"} })
+	}
+	respell()
+
+	for _, arg := range []string{"O/A", "o/a", "o/A", "a"} {
+		if out := mustRun(t, "ls", "-r", arg); !strings.Contains(out, both) || !strings.Contains(out, other) {
+			t.Errorf("ls -r %s must list the tasks of either spelling:\n%s", arg, out)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--rm-repo", "O/A"}, []string{"o/a"}}, // the spelling named goes, the other stays
+		{[]string{"--rm-repo", "o/a"}, []string{"O/A"}},
+		{[]string{"--rm-repo", "a"}, []string{}}, // the repo named goes
+		{[]string{"--add-repo", "o/A"}, []string{"O/A", "o/a"}},
+	} {
+		respell()
+		mustRun(t, append([]string{"set", both}, c.args...)...)
+		if got := showRepos(t, both); !slices.Equal(got, c.want) {
+			t.Errorf("set %v on [O/A o/a] = %v, want %v", c.args, got, c.want)
+		}
+	}
+	// A task that holds the other spelling holds the repo.
+	respell()
+	mustRun(t, "set", other, "--rm-repo", "O/A")
+	if got := showRepos(t, other); len(got) != 0 {
+		t.Errorf("set --rm-repo O/A on [o/a] = %v, want none", got)
+	}
+}
+
+func showRepos(t *testing.T, id string) []string {
+	t.Helper()
+	var row struct {
+		Repos []string `json:"repos"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "show", id, "--json", "--no-body")), &row); err != nil {
+		t.Fatal(err)
+	}
+	return row.Repos
 }
