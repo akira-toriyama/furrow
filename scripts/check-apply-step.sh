@@ -13,8 +13,8 @@
 #     and the report on, with the valid directive applied;
 #   - no report at all → the step fails with apply's exit code.
 # And two inputs a PR can send that are neither: a PR with no description is an
-# empty report, code 0, and a body may be longer than the 128 KiB Linux allows
-# in one environment variable.
+# empty report, code 0, and a body can be longer than Linux allows in one
+# environment variable.
 #
 # It also holds that nothing written in the PR body reaches the job's log,
 # which a public repo keeps public after the author has edited the body: no
@@ -174,8 +174,9 @@ for pr in '{"body": null}' '{"body": ""}'; do
   grep -qx 'code=0' "$work/out" || die "the Apply step did not hand on code=0 for a PR with no description ($pr)"
 done
 
-# GitHub's limit for a body is 65,536 characters, which is up to 192 KiB in
-# Japanese.
+# 157 KB. GitHub takes a body of 206 KB, and with one of 157 KB in the step's
+# `env:` the runner could not start the script: "Argument list too long"
+# (glyph-livefire#260, 2026-12-24).
 long="$(awk 'BEGIN { for (i = 0; i < 1300; i++) print "長い本文の一行。長い本文の一行。長い本文の一行。長い本文の一行。長い本文の一行。" }')"
 run_step "$work/board" "$long
 SetLane-task: $id in-progress"
