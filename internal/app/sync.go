@@ -341,6 +341,13 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		moved:  s.moved,
 		again:  s.pushAgain,
 		raced:  func() bool { return s.raced },
+		elsewhere: func() string {
+			split, ok := r.PushSplit(ctx, s.branch)
+			if !ok {
+				return ""
+			}
+			return pushesElsewhere(r.Toplevel(), split)
+		},
 	}, s.sleep, defaultPushRetry); err != nil {
 		return p, err
 	}

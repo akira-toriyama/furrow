@@ -998,6 +998,43 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 	})
 }
 
+// PushSplit is a branch whose `git push` goes to another place than the branch
+// pulls from: Remote and From are the remote it pulls from and that remote's
+// fetch URL, PushRemote and To the remote git pushes to and its push URLs
+// (several, joined with ", ", when it has several). The two remotes are one
+// when only the push URL differs.
+type PushSplit struct{ Remote, From, PushRemote, To string }
+
+// PushSplit reports the split when it is sure of one: a pushRemote or a
+// remote.pushDefault that names another remote, or a remote whose push URLs
+// are not its fetch URL. ok is false for a branch that pushes where it pulls
+// from, and for one git cannot answer about — PushTargetFetched's "no" covers
+// both, and more (a FETCH_HEAD somebody else's fetch rewrote), which is why a
+// caller that must be sure asks here.
+func (r *Repo) PushSplit(ctx context.Context, branch string) (split PushSplit, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream:remotename)%00%(push:remotename)", "refs/heads/"+branch)
+	if err != nil {
+		return PushSplit{}, false
+	}
+	remotes := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(remotes) != 2 || remotes[0] == "" || remotes[1] == "" {
+		return PushSplit{}, false
+	}
+	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", remotes[0])
+	if err != nil {
+		return PushSplit{}, false
+	}
+	to, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", "--push", "--all", remotes[1])
+	if err != nil {
+		return PushSplit{}, false
+	}
+	from, to = strings.TrimSpace(from), strings.Join(strings.Fields(to), ", ")
+	if from == "" || to == "" || to == from {
+		return PushSplit{}, false
+	}
+	return PushSplit{Remote: remotes[0], From: from, PushRemote: remotes[1], To: to}, true
+}
+
 // pushVerdict is what classifyPush makes of a failed push.
 type pushVerdict int
 
