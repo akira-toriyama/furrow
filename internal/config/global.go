@@ -34,6 +34,10 @@ type GlobalBoard struct {
 	AutoCommit bool
 }
 
+// boardTable is the user config's one table, and the only array of tables in
+// any of furrow's files.
+const boardTable = "board"
+
 // Global is the user-level config as read: the [[board]] entries, clamped,
 // never rejected — the file is ambient to every repo on the machine.
 type Global struct {
@@ -107,10 +111,11 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 	var r rawGlobal
 	unknown, err := decodeStrict(data, &r, path)
 	if err != nil {
+		if err := wellFormed(data, path); err != nil {
+			return nil, nil, err
+		}
 		// A type error somewhere in the file. Salvage what still reads: the
-		// lenient pass below drops only the broken entries and keys. A syntax
-		// error stops that pass too, and is the one to report: err may be a
-		// wrong-typed value above it, which alone would only warn.
+		// lenient pass below drops only the broken entries and keys.
 		entries, warn, salvageErr := salvageGlobal(data, path)
 		if salvageErr != nil {
 			return nil, nil, atLine(path, salvageErr)
@@ -286,8 +291,8 @@ type UserBoardEntry struct {
 // edit is the caller's message to give.
 func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	var r rawGlobal
-	if _, err := decodeStrict(data, &r, path); err != nil {
-		return nil, atLine(path, err)
+	if _, err := decodeWhole(data, &r, path); err != nil {
+		return nil, err
 	}
 	out := make([]UserBoardEntry, 0, len(r.Boards))
 	for _, b := range r.Boards {

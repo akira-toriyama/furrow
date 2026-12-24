@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -546,7 +547,7 @@ func TestDuplicateKeyIsFatal(t *testing.T) {
 // What the salvage cannot blank stops the file, and the error has to do what the
 // warning would: name the line and the key, and say what to write. These read "a
 // table defined twice" about a table written once, or go-toml's text with the Go
-// struct in it, an array inside an array always on line 1 (t-dzja).
+// struct in it (t-dzja).
 func TestWrongShapeSaysWhatToWrite(t *testing.T) {
 	for name, c := range map[string]struct{ doc, want string }{
 		"an array of tables for a table": {
@@ -581,23 +582,6 @@ func TestWrongShapeSaysWhatToWrite(t *testing.T) {
 			"[priority.step.x]\ny = 1\n",
 			"config.toml:1: [priority.step.x] is a table header, but priority.step takes an integer; write step = N under [priority]",
 		},
-		"a list in a list, a header on line 1": {
-			"[priority]\nstep = 10\n\n[lanes]\norder = [[\"inbox\"], \"done\"]\n",
-			`config.toml:5: key "lanes.order" has the wrong type (order = [["inbox"], "done"]); write a flat list of strings`,
-		},
-		"a list in a list, a comment on line 1": {
-			"# lanes\n[next]\nlanes = [[\"ready\"]]",
-			`config.toml:3: key "next.lanes" has the wrong type (lanes = [["ready"]]); write a flat list of strings`,
-		},
-		"a list in a list, in lines of their own": {
-			"[lanes]\r\norder = [\r\n  \"inbox\",\r\n  [\"done\"],\r\n]\r\n\r\n[[epic]]\r\n",
-			`config.toml:2: key "lanes.order" has the wrong type (order = [); write a flat list of strings`,
-		},
-		// Line 2 is a warning, not what stops the file.
-		"a list in a list, below a wrong-typed value": {
-			"[priority]\nstep = \"10\"\n\n[lanes]\norder = [[\"inbox\"]]\n",
-			`config.toml:5: key "lanes.order" has the wrong type (order = [["inbox"]]); write a flat list of strings`,
-		},
 		"a value whose first line cannot go alone": {
 			"[priority]\nstep = \"10\"\ndefault = \"\"\"\nstep = \"x\"\n\"\"\"\n",
 			`config.toml:3: key "priority.default" has the wrong type (default = """); write an integer`,
@@ -612,6 +596,62 @@ func TestWrongShapeSaysWhatToWrite(t *testing.T) {
 				t.Errorf("error = %q\nwant    %q", err, c.want)
 			}
 		})
+	}
+}
+
+// An array inside an array is a wrong type like any other: its key falls back
+// and the rest of the file is read. go-toml places it on line 1 wherever it
+// stands, so one below line 1 used to stop the file while `[{a = 1}]` in its
+// place only warned (t-v66x).
+func TestArrayInAnArrayFallsBackLikeAnyWrongType(t *testing.T) {
+	for name, c := range map[string]struct{ doc, warn string }{
+		"on line 1": {
+			"lanes.order = [[\"inbox\"], \"done\"]\n[priority]\nstep = 7\n",
+			`config.toml:1: key "lanes.order" has the wrong type (lanes.order = [["inbox"], "done"]); using the default`,
+		},
+		"below a header on line 1": {
+			"[lanes]\norder = [[\"inbox\"], \"done\"]\n\n[priority]\nstep = 7\n",
+			`config.toml:2: key "lanes.order" has the wrong type (order = [["inbox"], "done"]); using the default`,
+		},
+		"above it, a comment and no newline at the end": {
+			"# lanes\n[priority]\nstep = 7\n[next]\nlanes = [[\"ready\"]]",
+			`config.toml:5: key "next.lanes" has the wrong type (lanes = [["ready"]]); using the default`,
+		},
+		"in lines of their own, with CRLF": {
+			"[lanes]\r\norder = [\r\n  \"inbox\",\r\n  [\"done\"],\r\n]\r\n\r\n[priority]\r\nstep = 7\r\n",
+			`config.toml:2: key "lanes.order" has the wrong type (order = [); using the default`,
+		},
+		"in the epic lanes": {
+			"[priority]\nstep = 7\n\n[epic.lanes]\norder = [[\"active\"]]\n",
+			`config.toml:5: key "epic.lanes.order" has the wrong type (order = [["active"]]); ` + epicLanesFallback,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(warn) == 0 || warn[0] != c.warn {
+				t.Errorf("warnings = %q\nwant      %q", warn, c.warn)
+			}
+			want := Default()
+			want.PriorityStep = 7
+			want.EpicLanesBroken = got.EpicLanesBroken
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("config = %+v\nwant the defaults and step 7: %+v", got, want)
+			}
+		})
+	}
+
+	// Each wrong type is its own warning, wherever the array stands among them.
+	_, warn, err := LoadBytes([]byte("[priority]\nstep = \"10\"\n\n[lanes]\norder = [[\"inbox\"]]\n\n[ids]\nwidth = \"5\"\n"), "config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range []string{":2: ", ":5: ", ":8: "} {
+		if len(warn) != 3 || !strings.HasPrefix(warn[i], "config.toml"+line) {
+			t.Fatalf("warnings = %q, want lines 2, 5 and 8", warn)
+		}
 	}
 }
 

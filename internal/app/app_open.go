@@ -690,7 +690,7 @@ func orJoin(items []string) string {
 func resolvePointer(pointerDir, pointerPath string) (resolution, error) {
 	p, pwarn, err := config.LoadPointer(pointerPath)
 	if err != nil {
-		return resolution{}, core.Validationf("", "%s: %v", pointerPath, err)
+		return resolution{}, core.Validationf("", "%v", err)
 	}
 	board, err := resolvePathRelTo(pointerDir, p.Board)
 	if err != nil {

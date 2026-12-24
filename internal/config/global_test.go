@@ -206,11 +206,43 @@ func TestLoadGlobal_MalformedErrorNamesItsLine(t *testing.T) {
 			}
 		})
 	}
+}
 
-	// The writer's strict read has no salvage: the first wrong type stops it.
-	_, err := UserBoardEntries([]byte("[[board]]\npath = 3\n"), "config.toml")
-	if err == nil || !strings.HasPrefix(err.Error(), "config.toml:2: toml: ") {
-		t.Errorf("UserBoardEntries error = %v, want it to start with config.toml:2:", err)
+// The writer's strict read has no salvage: the first mistake stops it, in the
+// words config.toml has for the same one. They were go-toml's, which name the Go
+// struct (t-v66x).
+func TestUserBoardEntriesErrorSaysWhatToWrite(t *testing.T) {
+	for name, c := range map[string]struct{ doc, want string }{
+		"a wrong type": {
+			"[[board]]\npath = 3\n",
+			`config.toml:2: key "board.path" has the wrong type (path = 3); write a string`,
+		},
+		"a wrong type in the second entry": {
+			"[[board]]\npath = \"/a\"\n\n[[board]]\npath = \"/b\"\nscopes = \"/b\"\n",
+			`config.toml:6: key "board.scopes" has the wrong type (scopes = "/b"); write a flat list of strings`,
+		},
+		"a list in a list": {
+			"[[board]]\npath = \"/a\"\nscopes = [[\"/a\"]]\n",
+			`config.toml:3: key "board.scopes" has the wrong type (scopes = [["/a"]]); write a flat list of strings`,
+		},
+		"a value for the table": {
+			"board = 3\n",
+			`config.toml:1: key "board" has the wrong type (board = 3); write the table [[board]]`,
+		},
+		"a header for a key": {
+			"[[board]]\npath = \"/a\"\n\n[board.scopes]\n",
+			`config.toml:4: [board.scopes] is a table header, but board.scopes takes a flat list of strings; write scopes = ["...", "..."] under [[board]]`,
+		},
+		"a key twice": {
+			"[[board]]\npath = \"/a\"\npath = \"/b\"\n",
+			"config.toml:3: toml: key path is already defined on line 2; keep one of the two",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := UserBoardEntries([]byte(c.doc), "config.toml"); err == nil || err.Error() != c.want {
+				t.Errorf("error = %v\nwant    %s", err, c.want)
+			}
+		})
 	}
 }
 

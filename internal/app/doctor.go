@@ -421,8 +421,10 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 	boardV, binaryV := schemaVersions(db.SchemaTriple)
 	switch db.SchemaState {
 	case SchemaUnreadable:
-		ps = append(ps, core.Problem{Severity: core.SevError, Code: "board-unreadable", ID: db.Store,
-			Msg: fmt.Sprintf("board %q exists but cannot be read (config.toml or meta.json unparseable) — restore it from the board repo's git history", db.Store)})
+		if cause := unreadableCause(db.Store); cause != nil {
+			ps = append(ps, core.Problem{Severity: core.SevError, Code: "board-unreadable", ID: db.Store,
+				Msg: fmt.Sprintf("board %q exists but cannot be read — %v", db.Store, cause)})
+		}
 	case SchemaOutdated:
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "schema-outdated", ID: db.Store,
 			Msg: fmt.Sprintf("board is schema v%d; this furrow reads and writes only v%d — every other command refuses it until `furrow upgrade` runs (a flag day: bump every pinned caller FIRST)", boardV, binaryV)})
@@ -445,6 +447,22 @@ func doctorBoardProblems(ctx context.Context, db *DoctorBoard, cfgPath string) [
 	}
 	ps = append(ps, scanShadows(db.Store, db.Scopes)...)
 	return ps
+}
+
+// unreadableCause is why the board at store is SchemaUnreadable: its config.toml
+// does not load (the error names the line and the fix), or a meta.json does not,
+// its own or the archive's. nil means it reads after all, mended since the probe.
+func unreadableCause(store string) error {
+	a, err := openAt(store)
+	if err != nil {
+		return err
+	}
+	for _, s := range a.boardStores() {
+		if s.Err != nil {
+			return fmt.Errorf("%s: %w", s.Path, s.Err)
+		}
+	}
+	return nil
 }
 
 // doctorGitProblems probes the board's enclosing git repo and fills db.Git.
