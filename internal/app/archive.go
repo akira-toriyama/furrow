@@ -370,7 +370,7 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 }
 
 // raiseMoveRefusals raises, before a move between the hot store and archive/
-// writes anything, every refusal its two Saves would raise: each store's
+// (or an `epic rm` that severs in both) writes anything, every refusal its two Saves would raise: each store's
 // write gate and each index's duplicate-id check. Both directions commit the
 // destination first, so a refusal Save raised itself came after bodies,
 // assets, or a whole index had landed, leaving the task in both stores behind
