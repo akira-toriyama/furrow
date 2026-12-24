@@ -19,6 +19,16 @@ const otherCase = "\uE000"
 // does not know. It is renamed and not removed, because no line may move:
 // warnings carry line numbers.
 //
+// Where a key stands in the text comes from go-toml's own parser. Its package is
+// named unstable: the API may change in any release, and the build of the pull
+// request that brings that release then fails here. Nothing else says where a
+// key stands. The decoder gives a line only for a key it refuses. A
+// map[string]any tells the spellings apart, and on 37,811 generated documents
+// it named the keys this function renames, but it has no line for the warning.
+// The scanner behind `config set` reads no dotted key and no inline table. With
+// go-toml v2.2.2, v2.2.4, v2.3.1, v2.4.2 and v2.4.3 this file builds and
+// renames the same keys (measured 2026-12-24).
+//
 // A document that is not TOML is returned with the keys above the mistake
 // renamed. go-toml then stops at the same mistake.
 func exactKeys(data []byte, t reflect.Type) []byte {
