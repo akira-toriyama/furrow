@@ -422,7 +422,29 @@ type EpicSplice struct {
 // EpicSet allows — and the same command re-run finishes the splice (B already
 // leading to S is not a refusal). The other order would leave A→B with S
 // declared by nobody, the broken chain --splice exists to avoid.
-func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
+//
+// Where the store is guarded, the saves of one set are one write (whole): a
+// failure or a stop between two of them is undone, and what the order leaves
+// behind is what an unguarded store still gets.
+func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (before, after *core.Epic, plan *AnchorPlan, spliced *EpicSplice, err error) {
+	write := func() error {
+		before, after, plan, spliced, err = a.epicSetSpliced(ref, o)
+		return err
+	}
+	// More than the epic's own shard: the followers an anchor moves, the
+	// heading a rename moves, the epic a splice hands over to.
+	if o.Anchor != nil || o.Title != nil || o.Splice {
+		err = a.whole(write)
+	} else {
+		err = write()
+	}
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return before, after, plan, spliced, nil
+}
+
+func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
 	if o.empty() {
 		return nil, nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
 	}

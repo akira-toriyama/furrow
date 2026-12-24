@@ -127,7 +127,11 @@ if ! lint_ok; then
   fi
 fi
 echo "→ golangci-lint (v$ci_lint, the CI pin)"
-GOLANGCI_LINT_CACHE="${GOLANGCI_LINT_CACHE:-$lint_dir/cache}" "$lint_dir/golangci-lint" run ./...
+# golangci-lint locks one file in $TMPDIR, whichever repo it lints, and exits 3
+# when another run holds it for 5 seconds, so --allow-parallel-runners turns the
+# lock off: the result cache is safe to share without it, being the go command's
+# own cache code, which reads an entry another run is still writing as a miss.
+GOLANGCI_LINT_CACHE="${GOLANGCI_LINT_CACHE:-$lint_dir/cache}" "$lint_dir/golangci-lint" run --allow-parallel-runners ./...
 
 
 # The release pipeline only ever runs on a tag, so a defect in .goreleaser.yaml /

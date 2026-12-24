@@ -149,23 +149,49 @@ func TestAFailureThatKeepsNoStdin(t *testing.T) {
 		fe, _ := runErrIn(t, "SetLane-task: t-nope done\n", "apply", "--on", "merge")
 		quiet(t, fe)
 	})
-	t.Run("the text is in the body already", func(t *testing.T) {
+	t.Run("the text is in a body already", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes a read-only directory")
 		}
 		initStore(t)
-		id := addTask(t, "target")
-		tasks := filepath.Join(os.Getenv(app.EnvDir), "tasks")
-		if err := os.Chmod(tasks, 0o555); err != nil {
+		mustRun(t, "epic", "add", "first") // epics/ is there from here on
+		epics := filepath.Join(os.Getenv(app.EnvDir), "epics")
+		if err := os.Chmod(epics, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(tasks, 0o755) })
-		fe, _ := runErrIn(t, "landed", "done", id, "--note", "-") // the body, then the shard
+		t.Cleanup(func() { _ = os.Chmod(epics, 0o755) })
+		fe, _ := runErrIn(t, "landed", "epic", "add", "second", "--body", "-") // the body, then the shard
 		quiet(t, fe)
 		if !strings.Contains(allBodies(t), "landed") {
-			t.Error("the note is in no body; the case proves nothing")
+			t.Error("the text is in no body; the case proves nothing")
 		}
 	})
+}
+
+// A write of several files that failed part-way was put back, so its text is in
+// no body and is kept: `done --note -` lands the note and the shard as one
+// write, where `epic add --body -` above lands the body and then the shard.
+func TestAWriteThatWasPutBackKeepsItsStdin(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only directory")
+	}
+	initStore(t)
+	id := addTask(t, "target")
+	tasks := filepath.Join(os.Getenv(app.EnvDir), "tasks")
+	if err := os.Chmod(tasks, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(tasks, 0o755) })
+	fe, _ := runErrIn(t, "landed", "done", id, "--note", "-")
+	if fe == nil {
+		t.Fatal("the command succeeded; the case proves nothing")
+	}
+	if strings.Contains(allBodies(t), "landed") {
+		t.Error("the note stayed in a body after the write that put it there failed")
+	}
+	if kept := keptStdin(t); len(kept) != 1 || !strings.Contains(fe.Msg, kept[0]) {
+		t.Errorf("kept %v, error %q", kept, fe.Msg)
+	}
 }
 
 // Where the text cannot be kept the refusal still stands, and says the text is
