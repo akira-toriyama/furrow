@@ -323,7 +323,7 @@ task, and long markdown never collapses into an escaped JSON string.
 mint the same id, and the mint skips an id retired to `archive/`
 (`App.uniqueIDExcluding`). Both stores **refuse to `Save`** an index carrying
 a duplicate or empty id (`core.CheckUniqueIDs`, whose doc says why reads stay
-open); archive and unarchive refuse an id the board and `archive/` hold as two
+open). Archive and unarchive refuse an id the board and `archive/` hold as two
 tasks, and finish the move when it is one task an interruption left
 in both (`core.SameTask`), refusing instead where that would drop a line of
 `archive/`'s body, its title heading aside; while an id sits in both, any move
