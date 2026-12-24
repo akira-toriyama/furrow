@@ -21,12 +21,17 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	reports := map[string]*RepeatReport{}
 	var occurrences []*pendingOccurrence
 	reservedIDs := map[string]bool{}
-	if !a.Cfg.IsLane(lane) {
-		return nil, nil, a.unknownLaneErr("", lane)
-	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, nil, err
+	}
+	// Before the lane: an epic's lanes are not the tasks', so `move <epic>
+	// active` was refused as a mistyped lane and never told of `epic move`.
+	if err := a.epicMovedErr(idx, ids, lane); err != nil {
+		return nil, nil, err
+	}
+	if !a.Cfg.IsLane(lane) {
+		return nil, nil, a.unknownLaneErr("", lane)
 	}
 	order, err := a.resolveBatch(idx, ids, "moved")
 	if err != nil {
@@ -721,8 +726,8 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 	if len(o.AddLabels) > 0 || len(o.RmLabels) > 0 {
 		nextLabels = labelDelta(t.Labels, o.AddLabels, o.RmLabels)
 	}
-	// The repos pair rides the same set algebra as labels (labelDelta), behind
-	// strict resolution — a bare name resolves against the board's
+	// The repos pair is labelDelta's add and remove, compared as repos are
+	// (dropRepos, joinRepos), behind strict resolution — a bare name resolves against the board's
 	// repo universe or fails, never a silent new repo. Removing every repo
 	// leaves a first-class DRAFT.
 	nextRepos := t.Repos
@@ -736,7 +741,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		nextRepos = labelDelta(t.Repos, addR, rmR)
+		nextRepos = joinRepos(dropRepos(t.Repos, o.RmRepos, rmR), addR)
 	}
 	if len(o.AddRefs) > 0 || len(o.RmRefs) > 0 {
 		t.Refs = labelDelta(t.Refs, o.AddRefs, o.RmRefs)

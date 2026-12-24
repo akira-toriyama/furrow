@@ -6,9 +6,9 @@ import (
 	"unicode"
 )
 
-// NormalizeTitle folds a task title to a single clean line: every control
-// character (CR / LF / TAB and other C0/C1 controls) becomes a space, then
-// whitespace runs are collapsed and the ends trimmed. A title is spliced into
+// NormalizeTitle folds a title, or an epic's goal, to a single clean line:
+// every control character (CR / LF / TAB and other C0/C1 controls) becomes a
+// space, then whitespace runs are collapsed and the ends trimmed. A title is spliced into
 // the body's "# " heading and printed in `ls`/`ls --tree`, so an interior
 // newline would fabricate a heading/section in the body markdown and split a
 // table row, and an escape sequence would reach the reader's terminal.

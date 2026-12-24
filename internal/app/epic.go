@@ -96,8 +96,8 @@ type EpicAddOpts struct {
 }
 
 // EpicSetOpts are the edits `furrow epic set` applies. A nil pointer leaves the
-// field alone; SetMeta/RmMeta are applied in that order so `--meta k=v --rm-meta k`
-// is a delete, not an ordering puzzle.
+// field alone; the removals of a pair land before its additions (labelDelta), so
+// a key in both SetMeta and RmMeta ends with the value it was given.
 type EpicSetOpts struct {
 	Title *string
 	// Goal sets the closing condition; a blank one is refused, since
@@ -113,8 +113,9 @@ type EpicSetOpts struct {
 	// like any epic reference; a removal that exactly names a stored edge is
 	// taken verbatim first, so a dangling edge (lint's epic-dep-missing) can
 	// still be dropped. An added dep must not be the epic itself, close a
-	// cycle, or be the epic declared to open after this one; one already held,
-	// and a removed one not held, are no-ops.
+	// cycle, or leave an epic (this one or another) waiting on the epic it
+	// declares to open after it; one already held, and a removed one not held,
+	// are no-ops.
 	AddDeps []string
 	RmDeps  []string
 	// Anchor sets or MOVES the epic's day (core.AnchorLayout). A move — the epic
@@ -209,7 +210,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	}
 	now := a.Clock.Now()
 	e := core.Epic{
-		ID: id, Title: title, Goal: strings.TrimSpace(o.Goal),
+		ID: id, Title: title, Goal: core.NormalizeTitle(o.Goal),
 		Labels: o.Labels, Meta: o.Meta, Anchor: anchor,
 		Created: now, Updated: now, Lane: lane,
 	}
@@ -430,7 +431,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 		switch {
 		case o.ClearGoal:
 			return nil, nil, nil, nil, core.Validationf(ref, "--goal and --clear-goal say two different things about the epic's closing condition; pass one")
-		case strings.TrimSpace(*o.Goal) == "":
+		case core.NormalizeTitle(*o.Goal) == "":
 			return nil, nil, nil, nil, core.Validationf(ref, "--goal needs the closing condition, in one line; use --clear-goal to remove it")
 		}
 	}
@@ -465,12 +466,14 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	// the chain walk, the dep graph), which the single-shard mutate below
 	// never loads.
 	var epics []core.Epic
+	var waiting map[string]bool // the contradictions the board already had
 	successor := ""
 	depEdit := len(o.AddDeps) > 0 || len(o.RmDeps) > 0
 	if o.Successor != nil || depEdit {
 		if epics, err = a.Store.LoadEpics(); err != nil {
 			return nil, nil, nil, nil, err
 		}
+		waiting = core.EpicsWaitingOnSuccessor(epics, a.EpicLanes())
 	}
 	if o.Successor != nil {
 		if successor, err = a.resolveEpicIn(*o.Successor, epics); err != nil {
@@ -530,7 +533,7 @@ func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 					n.Successor = spliceTo
 				}
 			}
-			if err := addEpicDeps(e, refs.addDeps, epics); err != nil {
+			if err := addEpicDeps(e, refs.addDeps, epics, refs.lanes, waiting); err != nil {
 				return err
 			}
 		}
@@ -706,7 +709,7 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	case o.ClearGoal:
 		e.Goal = ""
 	case o.Goal != nil:
-		e.Goal = strings.TrimSpace(*o.Goal)
+		e.Goal = core.NormalizeTitle(*o.Goal)
 	}
 	// The dep removals land before the successor is judged, on the set as
 	// this write has left the epic so far: `--rm-dep X --successor X` is one
@@ -737,14 +740,14 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 	if len(o.SetMeta) > 0 && e.Meta == nil {
 		e.Meta = map[string]string{}
 	}
+	for _, k := range o.RmMeta {
+		delete(e.Meta, k)
+	}
 	for k, v := range o.SetMeta {
 		if strings.TrimSpace(k) == "" {
 			return core.Validationf(e.ID, "--meta key must not be empty")
 		}
 		e.Meta[k] = v
-	}
-	for _, k := range o.RmMeta {
-		delete(e.Meta, k)
 	}
 	// labelDelta is the task-side set editor; reusing it keeps add/remove
 	// semantics (and their edge cases) identical across the two entities.
@@ -781,7 +784,14 @@ func (a *App) resolveEpicDepArgs(e *core.Epic, o EpicSetOpts, epics []core.Epic)
 // must not be the epic declared to open after this one. A CLOSED dep is legal —
 // it is simply a satisfied one (filing "this epic waited on that finished work"
 // is a legitimate record). One already held is a no-op.
-func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
+//
+// Nor may a dep leave ANOTHER open epic waiting on its own successor, a step of
+// whose wait is the edge added here: that is a lint error (epic-successor-dep)
+// on an epic this write does not name, and the board's pre-push lint would stop
+// everyone for it. waiting is the epics already in that state before the write,
+// which it did not put there.
+func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic, lanes core.EpicLanes, waiting map[string]bool) error {
+	me := findEpic(epics, e.ID)
 	for _, dep := range deps {
 		if dep == e.ID {
 			return core.Validationf(e.ID, "an epic cannot depend on itself")
@@ -801,6 +811,19 @@ func addEpicDeps(e *core.Epic, deps []string, epics []core.Epic) error {
 		}
 		if !slices.Contains(e.Deps, dep) {
 			e.Deps = append(e.Deps, dep)
+		}
+		if me == nil {
+			continue
+		}
+		me.Deps = slices.Clone(e.Deps)
+		now := core.EpicsWaitingOnSuccessor(epics, lanes)
+		for i := range epics {
+			w := &epics[i]
+			if !now[w.ID] || waiting[w.ID] {
+				continue
+			}
+			return core.Validationf(e.ID, "adding dep %s would make %s wait on %s, the epic declared to open after it: %s waits on %s — an epic cannot wait, through any chain, on its own successor; clear that declaration (`furrow epic set %s --clear-successor`), drop the dep that leads here (`%s`), or name another dep",
+				dep, w.ID, w.Successor, w.ID, e.ID, w.ID, core.EpicRmDepsRemedy(epics, w.ID, e.ID))
 		}
 	}
 	return nil

@@ -525,15 +525,17 @@ func newEpicSetCmd() *cobra.Command {
 			"behind; furrow cannot tell them apart, so fix a stale one in the body\n" +
 			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
 			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
-			"--goal sets the closing condition and --clear-goal removes it; an empty\n" +
-			"--goal '' is exit 2, never a clear.\n\n" +
+			"--goal sets the closing condition, kept on one line (a newline becomes a\n" +
+			"space), and --clear-goal removes it; an empty --goal '' is exit 2, never a\n" +
+			"clear. A key in both --rm-meta and --meta ends with the new value.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
 			"all-or-nothing, and each argument resolves like any epic reference\n" +
 			"(`furrow epic --help` says in what order; --rm-dep also takes\n" +
 			"a dangling edge's literal id). An added dep must not be the epic itself,\n" +
-			"close a cycle, or be the epic declared to open after this one; one already\n" +
-			"held, and a removed one not held, are no-ops. The edge is INFORMATION, not\n" +
+			"close a cycle, or leave an open epic, this one or any other, waiting on the\n" +
+			"epic it declares to open after it; one already held, and a removed one not\n" +
+			"held, are no-ops. The edge is INFORMATION, not\n" +
 			"enforcement — deliberately weaker than a task dep: opening the epic warns\n" +
 			"about a still-open dep and proceeds, a dep on a closed epic is simply\n" +
 			"satisfied, and `furrow brief`/`sync` raise epic-dep-done when every epic\n" +

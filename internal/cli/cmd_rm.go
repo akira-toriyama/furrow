@@ -90,7 +90,9 @@ func newEpicRmCmd() *cobra.Command {
 		Long: "Delete an epic — the record itself, not `epic done`. Its references are its\n" +
 			"members (each task's `epic` field), the followers of its day (each task's\n" +
 			"`follows` field), the epics whose deps name it, and the live [[e-…]] links in\n" +
-			"any body but its own.\n\n" + rmLongTail + "\n\n" +
+			"any body but its own. Archived members and followers count as the board's do:\n" +
+			"`references` marks them `in_archive: true`, and --force severs them in\n" +
+			"archive/, so an `unarchive` never brings back a task naming a deleted epic.\n\n" + rmLongTail + "\n\n" +
 			"--json prints one report: {dry_run, force, epics, references, assets} —\n" +
 			"`epics` holds the one epic, as `rm` lists its `tasks`. On a\n" +
 			"board that sets [lint].epic_required, an unfiled member is what `lint`'s\n" +
@@ -129,6 +131,14 @@ func newEpicRmCmd() *cobra.Command {
 func addRmFlags(cmd *cobra.Command, force, yes *bool) {
 	cmd.Flags().BoolVar(force, "force", false, "sever what still references the target (dep edges, [[links]], members, epic deps, follows) instead of refusing")
 	addYesFlag(cmd, yes)
+}
+
+// archivedMark tells a reference in archive/ from one on the board.
+func archivedMark(m app.MemberRef) string {
+	if m.InArchive {
+		return ", archived"
+	}
+	return ""
 }
 
 func rmVerb(dry bool) string {
@@ -190,14 +200,17 @@ func printReferences(r app.References, dry bool) {
 	for _, d := range r.Deps {
 		fmt.Fprintf(out, "  dep      %s -> %s\n", d.From, d.To)
 	}
+	if hot, archived := app.SplitArchived(r.Members); len(archived) > 0 {
+		fmt.Fprintf(out, "  members: %d on the board, %d in archive/\n", len(hot), len(archived))
+	}
 	for _, m := range r.Members {
-		fmt.Fprintf(out, "  member   %s in %s (unfiled)\n", m.Task, m.Epic)
+		fmt.Fprintf(out, "  member   %s in %s (unfiled%s)\n", m.Task, m.Epic, archivedMark(m))
 	}
 	for _, d := range r.EpicDeps {
 		fmt.Fprintf(out, "  epic dep %s -> %s\n", d.From, d.To)
 	}
 	for _, f := range r.Followers {
-		fmt.Fprintf(out, "  follower %s of %s (follows dropped)\n", f.Task, f.Epic)
+		fmt.Fprintf(out, "  follower %s of %s (follows dropped%s)\n", f.Task, f.Epic, archivedMark(f))
 	}
 	for _, d := range r.Successors {
 		fmt.Fprintf(out, "  successor %s -> %s (declaration dropped)\n", d.From, d.To)

@@ -28,6 +28,22 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 	return false
 }
 
+// EpicsWaitingOnSuccessor is the open epics that wait (epic dep, through any
+// chain) on the epic they declare to open after them: what lint's
+// epic-successor-dep reports, and what `epic set --add-dep` refuses to add an
+// epic to. A successor that does not exist is epic-successor-missing's.
+func EpicsWaitingOnSuccessor(epics []Epic, lanes EpicLanes) map[string]bool {
+	out := map[string]bool{}
+	byID := EpicsByID(epics)
+	for i := range epics {
+		e := &epics[i]
+		if byID[e.Successor] != nil && e.IsOpen(lanes) && EpicDependsOn(epics, e.ID, e.Successor) {
+			out[e.ID] = true
+		}
+	}
+	return out
+}
+
 // epicSuccessorProblems runs the rules over the declarations alone. Called
 // from EpicProblems so every lint caller gets them for free.
 //
@@ -42,8 +58,8 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 //     re-point or clear it while it can still be judged.
 //   - epic-successor-dep     (error) an OPEN epic that waits (epic dep, through
 //     any chain) on the epic it declares to open after it — the contradiction
-//     both flags refuse (`epic set --successor`, `--add-dep`), landed by
-//     a merge of two consistent halves.
+//     both flags refuse (`epic set --successor`, `--add-dep`), whichever epic
+//     of the chain is edited; landed by a merge of two consistent halves.
 //   - epic-successor-standing (warn) an epic in the standing lane carrying a
 //     declaration: it never closes, so the plan never fires. `epic set
 //     --successor` and `epic move` each refuse the write that would make one.
@@ -54,7 +70,7 @@ func EpicSuccessorReaches(epics []Epic, from, to string) bool {
 // through a merge is walked with a visited set everywhere it is read.
 func epicSuccessorProblems(epics []Epic, lanes EpicLanes) []Problem {
 	var out []Problem
-	byID := EpicsByID(epics)
+	byID, waiting := EpicsByID(epics), EpicsWaitingOnSuccessor(epics, lanes)
 	for i := range epics {
 		e := &epics[i]
 		if e.Successor == "" || !e.IsOpen(lanes) {
@@ -70,7 +86,7 @@ func epicSuccessorProblems(epics []Epic, lanes EpicLanes) []Problem {
 			out = append(out, Problem{SevWarn, "epic-successor-closed", e.ID, fmt.Sprintf(
 				"declared successor %s is already closed — `epic done %s` would walk past it; re-point it (`furrow epic set %s --successor <epic>`) or clear it (`--clear-successor`)", e.Successor, e.ID, e.ID)})
 		}
-		if EpicDependsOn(epics, e.ID, e.Successor) {
+		if waiting[e.ID] {
 			out = append(out, Problem{SevError, "epic-successor-dep", e.ID, fmt.Sprintf(
 				"waits on %s and declares it as the successor — an epic cannot open after one that opens after it; drop the dep that leads there (`%s`) or the declaration (`furrow epic set %s --clear-successor`)", e.Successor, EpicRmDepsRemedy(epics, e.ID, e.Successor), e.ID)})
 		}
