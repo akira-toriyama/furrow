@@ -340,6 +340,62 @@ func (r *Repo) Blobs(ctx context.Context, names []string) map[string][]byte {
 	return blobs
 }
 
+// WorktreeBlobs returns, for each file that is there, the id of the blob a
+// commit of it would hold (`git hash-object`, which runs the path's clean
+// filter and end-of-line conversion, as `git add` does), keyed by the path as
+// given, relative to the work-tree toplevel. Hashing the bytes here would name
+// another blob than git under core.autocrlf or in a sha256 repository. Same
+// best-effort contract as ChangedFiles.
+func (r *Repo) WorktreeBlobs(ctx context.Context, paths ...string) map[string]string {
+	var present []string
+	for _, p := range paths {
+		if info, err := os.Stat(filepath.Join(r.top, filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
+			present = append(present, p)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	out, _, err := runGit(ctx, r.git, r.top, append([]string{"hash-object", "--"}, present...)...)
+	ids := strings.Fields(out)
+	if err != nil || len(ids) != len(present) {
+		return nil
+	}
+	blobs := make(map[string]string, len(present))
+	for i, p := range present {
+		blobs[p] = ids[i]
+	}
+	return blobs
+}
+
+// TreeBlobs returns the id of the blob rev holds at each path it has one at
+// (`git ls-tree`), keyed like WorktreeBlobs. Same best-effort contract.
+func (r *Repo) TreeBlobs(ctx context.Context, rev string, paths ...string) map[string]string {
+	if len(paths) == 0 {
+		return nil
+	}
+	out, _, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "ls-tree", "-z", rev, "--"}, paths...)...)
+	if err != nil {
+		return nil
+	}
+	blobs := map[string]string{}
+	for _, l := range strings.Split(out, "\x00") {
+		// "<mode> <type> <oid>", a tab, the path.
+		meta, path, found := strings.Cut(l, "\t")
+		if fields := strings.Fields(meta); found && len(fields) == 3 && fields[1] == "blob" {
+			blobs[filepath.ToSlash(path)] = fields[2]
+		}
+	}
+	return blobs
+}
+
+// HadBlob reports whether a commit HEAD reaches put blob at path (`git log
+// --find-object`). A failure to tell is a no.
+func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "log", "-1", "--format=%H", "--find-object="+blob, "HEAD", "--", path)
+	return err == nil && strings.TrimSpace(out) != ""
+}
+
 // MergeBase returns the full sha of the two revs' best common ancestor (`git
 // merge-base a b`) — the point two sides of a diverged branch last agreed on,
 // and so the `from` that makes ChangedFiles answer "what did THIS side do" —

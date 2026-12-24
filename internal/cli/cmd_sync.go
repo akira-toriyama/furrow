@@ -190,8 +190,11 @@ func newSyncCmd() *cobra.Command {
 			"a merely modified body is left for its author (listed in pending_bodies) so a\n" +
 			"co-located checkout never commits another operator's WIP — except a body\n" +
 			"furrow ITSELF wrote (note / edit --body / a --note / apply): the writing\n" +
-			"command records the id for this checkout and a plain sync publishes it as if\n" +
-			"named with --include-body. The record is .furrow/.local/touched-bodies, in a\n" +
+			"command records the id for this checkout, with a hash of the text it wrote,\n" +
+			"and a plain sync publishes the body as if named with --include-body, a hand\n" +
+			"edit made over that write included. The record ends once a commit holds the\n" +
+			"text furrow wrote, a sync's or one made by hand: an edit made after it is left\n" +
+			"for its author again. The record is .furrow/.local/touched-bodies, in a\n" +
 			"directory git ignores and no sync commits; a command that cannot write it says\n" +
 			"so on stderr and names the --include-body that publishes the body.\n" +
 			"--all-bodies restores the old sweep for a checkout you know is yours alone. A\n" +

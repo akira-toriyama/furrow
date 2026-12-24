@@ -427,7 +427,7 @@ func (s *syncRun) moved() bool {
 	if err != nil {
 		return false
 	}
-	written := SyncOpts{Bodies: readBodyJournal(s.a.Dir)}
+	written := SyncOpts{Bodies: s.written(readBodyJournal(s.a.Dir), changes)}
 	if commitPaths, _, _, _ := partitionSync(s.spec, changes, written); len(commitPaths) > 0 {
 		return true
 	}
@@ -679,20 +679,22 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 		}
 	}
 	// The touched-bodies journal is the cross-process half of bodiesTouched:
-	// ids whose bodies furrow ITSELF wrote (note / edit --body / done --note /
-	// apply) in an earlier process of this checkout. They ride as if named with
+	// the bodies furrow ITSELF wrote (note / edit --body / done --note /
+	// apply) in an earlier process of this checkout. Those whose text nothing
+	// has committed yet (written) ride as if named with
 	// --include-body — furrow's own writes are machine-mediated prose, not a co-located
 	// operator's WIP — and the journal is rewritten below to only what is
 	// still dirty and uncommitted, so a stale id never lingers.
 	journal := readBodyJournal(a.Dir)
-	if len(journal) > 0 {
-		opts.Bodies = append(append([]string(nil), opts.Bodies...), journal...)
-	}
 	if len(changes) == 0 {
 		// A clean tree: every journaled body is already published.
 		p.PendingBodies, p.ForeignFiles = nil, nil
-		a.settleBodyJournal(journal, nil)
+		a.settleBodyJournal(journal, nil, nil)
 		return nil
+	}
+	written := s.written(journal, changes)
+	if len(written) > 0 {
+		opts.Bodies = append(append([]string(nil), opts.Bodies...), written...)
 	}
 	commitPaths, committedBodies, pendingBodies, foreign := partitionSync(s.spec, changes, opts)
 	p.PendingBodies = pendingBodies // reported even when there is nothing else to commit
@@ -735,7 +737,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	}
 	// Keep only what is STILL pending (dirty and uncommitted): a journaled id
 	// that was just committed — or was already clean — leaves the journal.
-	a.settleBodyJournal(journal, pendingBodies)
+	a.settleBodyJournal(journal, written, pendingBodies)
 	return nil
 }
 
