@@ -26,10 +26,6 @@ type EpicItem struct {
 	Repos    core.EpicRepos
 	Progress Progress
 	Stuck    bool
-	// NoneActionable is open members with none actionable, whatever the epic
-	// declares (epicStats.noneActionable). Not rendered as a flag; `next`'s
-	// focus note reads it.
-	NoneActionable bool
 	// OpenDeps are the epic's deps still open (openEpicDeps) — the unsatisfied
 	// "open after" edges, resolved here so a row can say what it waits on
 	// without a second read. Empty for an epic whose deps are all closed.
@@ -51,8 +47,11 @@ type EpicDetail struct {
 	Stuck    bool
 	// Open counts the members in a non-terminal lane. It tells stuck's two
 	// shapes apart for the text render; no JSON view carries it.
-	Open    int
-	Waiting *EpicWait
+	Open int
+	// Archived is how many of Progress's members are archived tasks, which Tasks
+	// does not hold (archivedMembers). For the text render, as Open is.
+	Archived int
+	Waiting  *EpicWait
 	// Deps are the epic's dep edges resolved to id+title+state (EpicRef), so
 	// `epic show` can print what this epic waits on without a second read; the
 	// raw id set rides in Epic.Deps.
@@ -258,14 +257,13 @@ func (a *App) EpicList(o EpicQueryOpts) ([]EpicItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.epicListIn(epics, idx, o), nil
+	return a.epicListIn(epics, a.membersIn(idx, epics, a.Clock.Now()), o), nil
 }
 
 // epicListIn is EpicList over a snapshot the caller already holds, its Lane
 // filter already validated.
-func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []EpicItem {
-	stats := a.epicMemberStats(idx, a.doneSet(idx), a.Clock.Now())
-	repos := a.epicRepos(idx)
+func (a *App) epicListIn(epics []core.Epic, members epicMembers, o EpicQueryOpts) []EpicItem {
+	stats, repos := members.stats, members.repos
 	lanes := a.EpicLanes()
 
 	out := make([]EpicItem, 0, len(epics))
@@ -288,8 +286,7 @@ func (a *App) epicListIn(epics []core.Epic, idx *core.Index, o EpicQueryOpts) []
 		}
 		st := stats[e.ID]
 		out = append(out, EpicItem{Epic: e, Repos: repos[e.ID], Progress: st.progress(), Stuck: st.stuck(&e, lanes),
-			NoneActionable: st.noneActionable(),
-			OpenDeps:       openEpicDeps(&e, epics, lanes), Waiting: st.waiting()})
+			OpenDeps: openEpicDeps(&e, epics, lanes), Waiting: st.waiting()})
 	}
 	slices.SortStableFunc(out, func(x, y EpicItem) int { return compareEpics(&x.Epic, &y.Epic, lanes) })
 	return out
@@ -340,20 +337,21 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		}
 	}
 	sort.Slice(blocks, func(i, j int) bool { return blocks[i].ID < blocks[j].ID })
-	repos := a.epicRepos(idx)
+	doneIDs, now := a.doneSet(idx), a.Clock.Now()
+	members := a.membersIn(idx, epics, now)
+	repos := members.repos
 	successor := successorSuggestIn(epics, id, repos, lanes, a.Cfg.EpicMaxActivePerRepo)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err
 	}
-	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	body := ""
 	if withBody {
 		if body, err = a.Store.LoadBody(id); err != nil {
 			return nil, err
 		}
 	}
-	st := a.epicMemberStats(idx, doneIDs, now)[id]
+	st := members.stats[id]
 	var staged []core.Task
 	var missing map[string]bool
 	for i := range tasks {
@@ -376,6 +374,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		Progress:    st.progress(),
 		Stuck:       st.stuck(e, lanes),
 		Open:        st.Open,
+		Archived:    st.Archived,
 		Waiting:     st.waiting(),
 		Deps:        deps,
 		Blocks:      blocks,
@@ -1096,24 +1095,7 @@ func (s EpicScope) admits(epic string) bool {
 	return epic == "" || s.Active[epic]
 }
 
-// NextScope computes the active-epic scope Next will apply to o. A repo-scoped
-// read sees the active epics using the repo, as many as the board lets in
-// ([epic].max_active_per_repo) or more where a task write or a merge went past
-// that (lint's epic-multi-active); a board-wide read (`--all-repos`) sees every repo's active
-// epic — their union, not an error, since a cross-repo listing has no single
-// focus to pick.
-func (a *App) NextScope(o QueryOpts) (EpicScope, error) {
-	if o.Epic != "" || o.AllEpics {
-		return EpicScope{}, nil
-	}
-	idx, err := a.load()
-	if err != nil {
-		return EpicScope{}, err
-	}
-	return a.nextScopeOn(idx, o)
-}
-
-// nextScopeOn is NextScope over an index the caller already holds.
+// nextScopeOn is nextScopeIn over an index the caller already holds.
 func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
 	if o.Epic != "" || o.AllEpics {
 		return EpicScope{}, nil
@@ -1125,12 +1107,16 @@ func (a *App) nextScopeOn(idx *core.Index, o QueryOpts) (EpicScope, error) {
 	return a.nextScopeIn(epics, a.epicRepos(idx), o), nil
 }
 
-// nextScopeIn is NextScope over the epics, and their derived repos, the caller
-// already holds.
+// nextScopeIn computes the active-epic scope Next applies to o, over the epics,
+// and their derived repos, the caller already holds. A board-wide read
+// (`--all-repos`) sees every repo's active epic — their union, not an error,
+// since a cross-repo listing has no single focus to pick.
 //
 // A repo-scoped read takes the active epics USING the repo — the slot
-// (core.EpicRepos.Slot), the same set the active lane's limit counts. An
-// active epic whose work in the repo is over is not the repo's focus any more.
+// (core.EpicRepos.Slot), the same set the active lane's limit counts: as many
+// as the board lets in ([epic].max_active_per_repo), or more where a task write
+// or a merge went past that (lint's epic-multi-active). An active epic whose
+// work in the repo is over is not the repo's focus any more.
 func (a *App) nextScopeIn(epics []core.Epic, repos map[string]core.EpicRepos, o QueryOpts) EpicScope {
 	if o.Epic != "" || o.AllEpics || len(epics) == 0 {
 		return EpicScope{}

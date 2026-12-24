@@ -104,7 +104,7 @@ func printTreeGroup(a *app.App, g app.TreeGroup) {
 		}
 		head += epicLaneTag(g.Epic)
 		if g.Stuck {
-			head += "  ⚠ stuck"
+			head += stuckMark
 		}
 		fmt.Fprintln(out, head)
 		if g.Epic.Goal != "" {

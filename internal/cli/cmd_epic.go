@@ -40,7 +40,10 @@ func newEpicCmd() *cobra.Command {
 			"                `revisit`, and the proposals of `epic done` read these.\n" +
 			"An epic with no task has neither: no repo-scoped read lists it\n" +
 			"(--all-repos does), and it enters the active lane without a slot.\n" +
-			"`furrow lint` warns epic-empty while one is open and not standing.\n\n" +
+			"`furrow lint` warns epic-empty while one is open and not standing.\n" +
+			"Archived tasks count, in member_repos and in the progress, once an open\n" +
+			"epic that is or was active (and is not standing) has no other task left,\n" +
+			"the dropped ones aside: it is all done, and stays its repos' to close.\n\n" +
 			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
 			"--follows, --activate, …), is an epic's id, else a unique id prefix, else a\n" +
 			"unique title substring, in any letter case. A task's id is never one, also\n" +
@@ -61,7 +64,8 @@ func newEpicCmd() *cobra.Command {
 			"furrow's defaults, and one written into an epic would outlast the fix.\n\n" +
 			"furrow never opens an epic on its own: `epic done` takes the epic out of\n" +
 			"the active lane and activates nothing unless --activate names an epic, and\n" +
-			"`furrow lint` warns (epic-no-active) until one is activated. It does\n" +
+			"`furrow lint` warns (epic-no-active) while a repo has work to do and no\n" +
+			"active epic is using it. It does\n" +
 			"PROPOSE — `epic done` names the successor the epic DECLARED\n" +
 			"(`epic set --successor`, the plan written ahead), and for what no\n" +
 			"declaration covers, done/move name the previous active epic in the\n" +

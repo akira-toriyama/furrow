@@ -99,9 +99,10 @@ var (
 	// commandLine is the argument list the root parses. cobra hands a
 	// flag-error hook the error and the command, never the arguments.
 	commandLine []string
-	// stdinRead is what the running command has read on stdin (stdinOf), for
-	// the lock that never comes: LockBoardAfterStdin keeps it.
-	stdinRead   bytes.Buffer
+	// stdinRead is what the running command has read on stdin (readStdin), for
+	// the failure that comes after it: LockBoardAfterStdin and
+	// keepRefusedStdin keep it.
+	stdinRead   []byte
 	boardUnlock func()
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
@@ -213,6 +214,7 @@ func classifyFailure(err error) *core.Error {
 	}
 	if a := autoCommitApp; a != nil {
 		autoCommitApp = nil
+		fe = keepRefusedStdin(a, fe) // before settleWrites, which forgets the touched bodies
 		printNotes(a)
 		// A command can fail after one of its writes landed (an `apply` whose
 		// second directive names an unknown id); that write's error still
@@ -231,6 +233,34 @@ func classifyFailure(err error) *core.Error {
 		}
 	}
 	return fe
+}
+
+// keepRefusedStdin keeps what a failed command read on stdin (app.KeepStdin)
+// and says where, in the returned copy of fe: a heredoc is gone once read, so
+// without this a mistyped id lost the text (t-tfs0). It is here and not in each
+// command, so an arm that starts to read stdin has it too. The message alone
+// carries the path: candidates are the refusal's own (the lanes there are).
+//
+// Three failures leave no file:
+//   - board-busy: LockBoardAfterStdin kept the text, and names the whole re-run.
+//   - a command that changed a body: the text can be in that body already, and
+//     passing it again would put it there twice.
+//   - apply: its text is a pull request's, which still has it, and a CI job
+//     deletes its checkout, the kept file included.
+func keepRefusedStdin(a *app.App, fe *core.Error) *core.Error {
+	if len(bytes.TrimSpace(stdinRead)) == 0 || fe.Kind == core.KindBoardBusy || a.TouchedBodies() {
+		return fe
+	}
+	if top, _ := topLevel(runningCmd); top == "apply" {
+		return fe
+	}
+	kept := *fe
+	if path, err := a.KeepStdin(stdinRead); err != nil {
+		kept.Msg += fmt.Sprintf(". What this command read on stdin could not be kept (%v)", err)
+	} else {
+		kept.Msg += fmt.Sprintf(". What this command read on stdin is kept — pass it to the corrected command with `< %s`, after editing that file if the fix belongs in it", app.ShellQuote(path))
+	}
+	return &kept
 }
 
 // settleWrites gives a mutating command's writes their place in git: the
@@ -389,7 +419,9 @@ func newRootCmd() *cobra.Command {
 			"stdout to jq is always clean. Branch on `kind` (a closed kebab-case\n" +
 			"vocabulary — `furrow vocab error-kinds` prints it) and on `retryable` (true\n" +
 			"= re-running the same command is the documented recovery), never on the\n" +
-			"message prose.\n" +
+			"message prose. A command that fails before it writes keeps what it read on\n" +
+			"stdin in a file under .furrow/.local/, yours to delete, and the message\n" +
+			"names it (`apply` does so only on board-busy: a pull request holds its text).\n" +
 			"\n" +
 			"JSON shapes are read off the signature: a command that takes ONE id (show,\n" +
 			"epic show) emits an OBJECT, a command whose Use says <id>... (done, move,\n" +
@@ -434,9 +466,8 @@ func newRootCmd() *cobra.Command {
 			"                 it. `furrow claim --help`.\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
 			"                 machine. One that waited 30s gave up with nothing written —\n" +
-			"                 re-run it. What it read on stdin is kept in a file under\n" +
-			"                 .furrow/.local/, yours to delete, and candidates holds the\n" +
-			"                 command that reads it from there. Reads never wait. (A\n" +
+			"                 re-run it. If it had read stdin, candidates holds the\n" +
+			"                 command that reads the kept file. Reads never wait. (A\n" +
 			"                 `sync` that waits after a refused push has committed:\n" +
 			"                 `furrow sync --help`.)\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
@@ -489,7 +520,7 @@ func newRootCmd() *cobra.Command {
 		// this one for every command.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			runningCmd, runningArgs = cmd, args
-			stdinRead.Reset()
+			stdinRead = nil
 			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
@@ -690,7 +721,7 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 		if !lockingCommand(cmd) || boardUnlock != nil {
 			return nil
 		}
-		unlock, err := a.LockBoardAfterStdin(cmd.Context(), stdinRead.Bytes(), rerunFrom)
+		unlock, err := a.LockBoardAfterStdin(cmd.Context(), stdinRead, rerunFrom)
 		if err != nil {
 			return err
 		}

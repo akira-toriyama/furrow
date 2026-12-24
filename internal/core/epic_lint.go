@@ -21,8 +21,6 @@ import (
 //   - epic-closed     (warn)  an open task under a closed epic
 //   - epic-multi-active (warn) more epics of the active lane using one repo than
 //     the board's limit lets in
-//   - epic-no-active  (warn)  a repo with open work that no epic in the active
-//     lane is using
 //   - epic-unknown-lane (warn) an epic in a lane the board does not name
 //   - epic-open-closed  (warn) an epic in an open lane with a closed timestamp
 //   - epic-id-pattern / epic-duplicate-id (error) the id-shape backstops
@@ -32,14 +30,15 @@ import (
 //     epic-successor-closed / epic-successor-standing (warn) — an open epic's
 //     declared successor (epic_successor.go)
 //
-// epic-empty is the one epic rule not here: it needs the archive's tasks too
-// (EmptyEpicProblems).
+// Two epic rules are not here, because they read more than the two: epic-empty
+// needs the archive's tasks (EmptyEpicProblems), and epic-no-active says what
+// `revisit` does of the active epics (IdleRepos; worded in internal/app).
 //
 // terminal is the configured terminal-lane set: a done or parked task predating
 // the epic it would have belonged to is not a defect, so those are exempt from
 // epic-required. noSlot is the task lanes whose members take no repo slot for
-// their epic (DeriveEpicRepos): the two active-lane rules read which repos an
-// epic is using from its tasks. lanes is the board's epic lane roles: every rule that asks
+// their epic (DeriveEpicRepos): epic-multi-active reads which repos an epic is
+// using from its tasks. lanes is the board's epic lane roles: every rule that asks
 // whether an epic is open, active or standing reads them, never a lane's name.
 // maxActive is the board's [epic].max_active_per_repo (0 = no limit).
 // epicIDPattern may be nil (skip the shape check). requireEpic is the board's
@@ -70,7 +69,7 @@ func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, la
 	// internal/app) contradicts. Switched on, it still waits for the board's
 	// first epic: with none there is nothing to file a task under.
 	out = append(out, epicMembershipProblems(idx, byID, terminal, lanes, requireEpic && len(epics) > 0)...)
-	out = append(out, activeEpicProblems(idx, epics, DeriveEpicRepos(idx.Tasks, noSlot), terminal, lanes, maxActive)...)
+	out = append(out, activeEpicProblems(epics, DeriveEpicRepos(idx.Tasks, noSlot), lanes, maxActive)...)
 	out = append(out, epicLaneProblems(epics, lanes)...)
 	out = append(out, epicDepProblems(epics, lanes)...)
 	out = append(out, epicSuccessorProblems(epics, lanes)...)
@@ -198,40 +197,19 @@ func OverLimitList(over []RepoEpics) string {
 	return strings.Join(parts, ", ")
 }
 
-// activeEpicProblems covers the active lane per repo, in both directions: more
-// epics using a repo than the board lets in, and none.
+// activeEpicProblems is epic-multi-active: more epics of the active lane using a
+// repo than the board lets in. The other direction, a repo none of them is
+// using, is IdleRepos'.
 //
 // The limit is per REPO, not per board: reads are repo-scoped by default, so
 // forcing a switch every time you change repo would cost more than it
 // buys. An epic takes a slot in EVERY repo its unfinished members name
 // (EpicRepos.Slot, from repos) — a cross-repo epic really is "the current
 // core" on both sides, and the arithmetic stays a count per repo rather than a
-// special case. Both directions ask which epic is USING a repo, so neither
-// reads EpicRepos.Member: an active epic whose work in a repo is over leaves
-// that repo idle.
-func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, terminal map[string]bool, lanes EpicLanes, maxActive int) []Problem {
+// special case.
+func activeEpicProblems(epics []Epic, repos map[string]EpicRepos, lanes EpicLanes, maxActive int) []Problem {
 	var out []Problem
 
-	// A repo name compares case-insensitively, as every match of one does
-	// (anyRepoMatch), so both maps below are keyed by fold(r). #489 folded the
-	// slot map alone and the idle lookup joined it by the task's raw spelling,
-	// so an epic spelled Foo-Bar/baz covered no open work spelled the same way
-	// (t-5h94). A problem names the repo in the smallest spelling the live
-	// entities carry, never the fold's: the fold is a key, not a name.
-	spelling := map[string]string{} // fold(r) -> the spelling to report
-	fold := func(r string) string {
-		k := strings.ToLower(r)
-		if cur, ok := spelling[k]; !ok || r < cur {
-			spelling[k] = r
-		}
-		return k
-	}
-
-	byRepo := ActiveEpicsByRepo(epics, repos, lanes)
-	taken := map[string]bool{} // fold(repo) -> an epic in the active lane is using it
-	for i := range byRepo {
-		taken[fold(byRepo[i].Repo)] = true
-	}
 	// A warn, because no write that reaches it is refused: app.EpicMove refuses
 	// the move that adds an epic past the limit, but a write to a TASK (a member
 	// of an active epic takes on a repo the others fill), a lowered limit and a
@@ -239,9 +217,9 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 	// the push of the whole board for one such task. A board that wants it red
 	// raises it in [lint.severity].
 	//
-	// Several repos fold into one finding, as epic-no-active's do below and for
-	// the same reason.
-	if over := OverActiveLimit(byRepo, maxActive); len(over) > 0 {
+	// Several repos fold into one finding, as epic-no-active's do and for the
+	// same reason (internal/app's idleRepoProblems).
+	if over := OverActiveLimit(ActiveEpicsByRepo(epics, repos, lanes), maxActive); len(over) > 0 {
 		id, most := over[0].Repo, 0
 		for _, u := range over {
 			most = max(most, len(u.Epics))
@@ -257,50 +235,6 @@ func activeEpicProblems(idx *Index, epics []Epic, repos map[string]EpicRepos, te
 			subject, lanes.Default, most)})
 	}
 
-	// The other direction: a repo carrying open work with no epic open. furrow
-	// deliberately does not pick the next epic when one is closed — choosing is the
-	// judgement call — so this warning is what does the nagging until a human does.
-	//
-	// It stays quiet on a board that has declared no epics at all: nagging a
-	// board to activate one of the zero epics it has is noise, and a warning
-	// that fires on every clean board is one the reader stops reading.
-	if len(epics) == 0 {
-		return out
-	}
-	openRepos := map[string]bool{}
-	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		if terminal[t.Lane] {
-			continue
-		}
-		for _, r := range t.Repos {
-			openRepos[fold(r)] = true
-		}
-	}
-	var idle []string
-	for k := range openRepos {
-		if !taken[k] {
-			idle = append(idle, spelling[k])
-		}
-	}
-	sort.Strings(idle)
-	// One idle repo keeps the targeted per-repo line (id = the repo, the fix
-	// spelled for it). Several fold into ONE problem: on a board with many
-	// dormant repos this warn used to print one line per repo on every
-	// lint/sync/hook run, and a wall the reader scrolls past is a warn that
-	// no longer warns. The fold keeps every repo NAME in the
-	// message — information intact, only the line count collapses — with the
-	// synthetic id "board" (the archive-backlog precedent: a finding about no
-	// single entity gets a synthetic id). The code stays `epic-no-active`
-	// either way, so --code / --exclude-code / ignore_codes are unaffected.
-	if len(idle) == 1 {
-		out = append(out, Problem{SevWarn, "epic-no-active", idle[0],
-			"no active epic for " + idle[0] + " — pick one with `furrow epic ls -r " + idle[0] + "` + `furrow epic move <id> " + lanes.Active + "`"})
-	} else if len(idle) > 1 {
-		out = append(out, Problem{SevWarn, "epic-no-active", "board", fmt.Sprintf(
-			"no active epic for %d repos with open work (%s) — pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`",
-			len(idle), strings.Join(idle, ", "), lanes.Active)})
-	}
 	return out
 }
 

@@ -483,7 +483,7 @@ func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, erro
 		return nil, err
 	}
 	var cands []EpicItem
-	for _, it := range r.a.epicListIn(src.epics, hot.idx, EpicQueryOpts{All: true, Label: o.Label, Repo: o.Repo}) {
+	for _, it := range r.a.epicListIn(src.epics, r.a.membersIn(hot.idx, src.epics, r.a.Clock.Now()), EpicQueryOpts{All: true, Label: o.Label, Repo: o.Repo}) {
 		if only == nil || only[it.Epic.ID] {
 			cands = append(cands, it)
 		}

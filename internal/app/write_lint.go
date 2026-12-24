@@ -243,10 +243,13 @@ func (a *App) errorMembers(b boardState) func(core.Problem) []string {
 	}
 }
 
-// indexErrors is lintIndex under the board's lint policy, errors only.
+// indexErrors is lintIndex and epic-no-active under the board's lint policy,
+// errors only. It runs twice in every write, so it reads no archive.
 func (a *App) indexErrors(idx *core.Index, epics []core.Epic) []core.Problem {
 	var out []core.Problem
-	for _, p := range a.applyLintPolicy(a.lintIndex(idx, epics)) {
+	ps := a.lintIndex(idx, epics)
+	ps = append(ps, a.idleRepoProblems(idx, epics, a.boardMembers(idx, a.Clock.Now()))...)
+	for _, p := range a.applyLintPolicy(ps) {
 		if p.Severity == core.SevError {
 			out = append(out, p)
 		}
