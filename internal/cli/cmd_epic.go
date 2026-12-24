@@ -327,13 +327,15 @@ func newEpicLsCmd() *cobra.Command {
 }
 
 func newEpicShowCmd() *cobra.Command {
-	var noBody bool
+	var read bodyRead
 	cmd := &cobra.Command{
 		Use:   "show <epic>",
 		Short: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body",
 		Long: "Show one epic: goal, meta, progress, member tasks by dep stage, and its body.\n\n" +
 			"--no-body omits the body (`body` under --json) — the lean metadata read,\n" +
-			"the same switch `furrow show <epic-id> --no-body` honors.\n\n" +
+			"the same switch `furrow show <epic-id> --no-body` honors. --outline prints\n" +
+			"the body's headings with the size of each section, and --section <heading>\n" +
+			"prints one section, both without the metadata: `furrow show --help`.\n\n" +
 			"`repos:` is the repos the epic is using and `member repos:` every repo it\n" +
 			"belongs to, both computed from its tasks (`furrow epic --help`). The\n" +
 			"second line is printed only when it differs from the first.\n\n" +
@@ -382,10 +384,10 @@ func newEpicShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return emitEpicDetail(a, d, noBody)
+			return emitEpicDetail(a, d, read)
 		},
 	}
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key under --json)")
+	addBodyReadFlags(cmd, &read)
 	return cmd
 }
 

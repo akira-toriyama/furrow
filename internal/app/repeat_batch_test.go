@@ -214,6 +214,9 @@ func TestACloseRefusesTheBindDoorsShapes(t *testing.T) {
 		"FREQ=DAILY;COUNT=2;COUNT=0",
 		"FREQ=DAILY;INTERVAL=0",
 		"FREQ=DAILY;INTERVAL=20000",
+		"FREQ=MONTHLY;BYDAY=+20FR",
+		"FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR",
+		"FREQ=YEARLY;BYEASTER=300",
 	} {
 		t.Run(rule, func(t *testing.T) {
 			a := newRepeatApp(time.Date(2026, 3, 2, 3, 0, 0, 0, time.UTC))

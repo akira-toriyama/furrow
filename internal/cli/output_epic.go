@@ -198,37 +198,56 @@ type epicMetaView struct {
 	Tasks             []epicMemberView `json:"tasks"`
 }
 
-func emitEpicDetail(a *app.App, d *app.EpicDetail, noBody bool) error {
-	stageCycleNote(d)
-	if jsonMode() {
-		if noBody {
-			emitObject(toEpicDetailView(a, d).meta())
-			return nil
-		}
-		emitObject(toEpicDetailView(a, d))
+// epicOutlineView is `epic show --outline`, as outlineView is a task's.
+type epicOutlineView struct {
+	epicMetaView
+	Outline []headingView `json:"outline"`
+}
+
+func emitEpicDetail(a *app.App, full *app.EpicDetail, read bodyRead) error {
+	body, err := read.of(full.Epic.ID, full.Body)
+	if err != nil {
+		return err
+	}
+	if read.bodyOnly() && !jsonMode() {
+		printBodyPart(read, body)
 		return nil
 	}
-	if noBody {
-		lean := *d
-		lean.Body = ""
-		d = &lean
+	d := *full
+	d.Body = body
+	if read.none {
+		d.Body = ""
 	}
-	printEpicDetail(a, d)
+	stageCycleNote(&d)
+	if !jsonMode() {
+		printEpicDetail(a, &d)
+		return nil
+	}
+	v := toEpicDetailView(a, &d)
+	switch {
+	case read.outline:
+		emitObject(epicOutlineView{v.meta(), outlineOf(body)})
+	case read.none:
+		emitObject(v.meta())
+	default:
+		emitObject(v)
+	}
 	return nil
 }
 
-// toEpicDetailView is the epic detail's JSON value, split out so `furrow show
-// <epic-id>` emits the SAME object `epic show` does — one shape per entity, no
-// second epic view to keep in step.
-// meta is the detail view without its body — what --no-body emits, for `epic
-// show` and `show <epic>` alike: every resolved fact the full view carries,
-// minus the prose. One projection, so the two commands cannot drop different
-// keys (they did: `show` lost deps_resolved, both lost successor_resolved).
+// meta is the detail view without its body — what --no-body emits, and what
+// --outline adds the headings to, for `epic show` and `show <epic>` alike:
+// every resolved fact the full view carries, minus the prose. One projection,
+// so the two commands cannot drop different keys (they did: `show` lost
+// deps_resolved, both lost successor_resolved).
 func (v epicDetailView) meta() epicMetaView {
 	return epicMetaView{epicRow: v.epicRow, Repos: v.Repos, MemberRepos: v.MemberRepos, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
 		ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
 }
 
+// toEpicDetailView is the epic detail's JSON value, split out so `furrow show
+// <epic-id>` emits the SAME object `epic show` does — one shape per entity, no
+// second epic view to keep in step.
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
 	v := epicDetailView{epicRow: newEpicRow(d.Epic), Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
 	v.Repos, v.MemberRepos = derivedRepos(d.Repos)
