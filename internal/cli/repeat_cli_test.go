@@ -1221,6 +1221,10 @@ func TestARawRuleTheLibraryWouldRewriteIsExitTwo(t *testing.T) {
 // A day counted from the end is missing from the same months and years as its
 // twin counted from the start, and so are the year's own 366th day, 53rd week
 // and 53rd weekday. Each bound with no note.
+//
+// A list of days is missing only where all of them are. The note read the
+// first one past the 28th, so `BYMONTHDAY=15,31` and the raw spelling of a
+// month's last day (`28,29,30,31;BYSETPOS=-1`) were told they skip months.
 func TestAddWarnsAboutEveryDaySomePeriodsLack(t *testing.T) {
 	initStore(t)
 	for _, c := range []struct{ due, rule, says, remedy string }{
@@ -1233,13 +1237,17 @@ func TestAddWarnsAboutEveryDaySomePeriodsLack(t *testing.T) {
 		{"2026-01-02", "FREQ=YEARLY;BYWEEKNO=-53;BYDAY=FR", "week -53, counted from the end of the year, exists only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-01-02", "(`BYWEEKNO=1`) lands every year"},
 		{"2029-12-31", "FREQ=YEARLY;BYDAY=53MO", "a year has a 53rd Monday only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2035-12-31", "(`BYDAY=-1MO`) lands every year"},
 		{"2027-01-01", "FREQ=YEARLY;BYDAY=-53FR", "a year has a 53rd-to-last Friday only in some years, so the rule skips the years without one (RFC 5545) — the next occurrence is 2032-01-02", "(`BYDAY=+1FR`) lands every year"},
+		{"2027-01-30", "FREQ=MONTHLY;BYMONTHDAY=31,30", "day 30 does not exist in every month, so the rule skips those months", "(`… on last`) always lands"},
 	} {
 		_, stderr := mustSplit(t, "add", c.rule, "--due", c.due, "--repeat", c.rule)
 		if !strings.Contains(stderr, "note: "+c.says) || !strings.Contains(stderr, c.remedy+"\n") {
 			t.Errorf("add --repeat %q said:\n%swant a note saying %q and ending in %q", c.rule, stderr, c.says, c.remedy)
 		}
 	}
-	for _, rule := range []string{"FREQ=MONTHLY;BYMONTHDAY=-28", "FREQ=YEARLY;BYYEARDAY=-365", "FREQ=YEARLY;BYYEARDAY=1,366", "FREQ=YEARLY;BYWEEKNO=52", "FREQ=YEARLY;BYDAY=52MO"} {
+	for _, rule := range []string{
+		"FREQ=MONTHLY;BYMONTHDAY=-28", "FREQ=YEARLY;BYYEARDAY=-365", "FREQ=YEARLY;BYYEARDAY=1,366", "FREQ=YEARLY;BYWEEKNO=52", "FREQ=YEARLY;BYDAY=52MO",
+		"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", "FREQ=MONTHLY;BYMONTHDAY=30,-1", "FREQ=MONTHLY;BYMONTHDAY=15,31", "FREQ=MONTHLY;BYMONTHDAY=1,-31",
+	} {
 		if _, stderr := mustSplit(t, "add", rule, "--due", "2027-01-05", "--repeat", rule); strings.Contains(stderr, "RFC 5545") {
 			t.Errorf("%q lands in every month or year, and add said:\n%s", rule, stderr)
 		}

@@ -963,6 +963,19 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=-29", leap, Skip{Day: -29, Period: Years}, true},
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=1", leap, Skip{}, true},
 
+		// A list lands wherever any of its days does, so it answers for the
+		// entry nearest an end, whichever comes first in the line.
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=30,-1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=15,31", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,-31", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=30,31", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31,30", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-31,-30", jan1, Skip{Day: -30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31,-29", jan1, Skip{Day: -29, Period: Months}, false},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,29", leap, Skip{Day: 29, Period: Years}, true},
+
 		{"FREQ=YEARLY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
 		{"FREQ=YEARLY;BYYEARDAY=-366", leap, Skip{YearDay: -366, Period: Years}, true},
 		{"FREQ=DAILY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},

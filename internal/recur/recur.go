@@ -1064,16 +1064,32 @@ func numberedWeekday(opt *rrule.ROption) (nth int, weekday time.Weekday, ok bool
 // past the 28th from either end — the days between exist everywhere and have
 // nothing to say.
 //
+// A BYMONTHDAY list lands in every month that has ANY of its days, and a month
+// has a day, counted from either end, when it is at least that many days long.
+// So the list answers for its entry nearest an end: `15,31` and `30,-1` land
+// every month, and `30,31` misses February alone. Reading the first entry past
+// the 28th instead put the note on `28,29,30,31;BYSETPOS=-1`, the raw spelling
+// of a month's last day. A BYSETPOS is not counted: one that asks the list for
+// more days than a short month has (`1,31;BYSETPOS=2`) skips in silence, the
+// choice fifthWeekday makes for its longer lists.
+//
 // A rule that selects no day of its own takes the ANCHOR's, so `monthly`
 // anchored on the 31st skips exactly the months `monthly on 31` does while
 // naming no day at all. That is the spelling an operator reaches for first, so
 // it is the one that most needs the note. Only a monthly or yearly period can
 // miss a day: a daily or weekly rule lands on whatever day comes next.
 func namedDay(opt *rrule.ROption, anchor time.Time) (int, bool) {
-	for _, d := range opt.Bymonthday {
-		if d >= 29 || d <= -29 {
-			return d, true
+	if len(opt.Bymonthday) > 0 {
+		day := opt.Bymonthday[0]
+		for _, d := range opt.Bymonthday[1:] {
+			if max(d, -d) < max(day, -day) {
+				day = d
+			}
 		}
+		if day >= 29 || day <= -29 {
+			return day, true
+		}
+		return 0, false
 	}
 	if selectsNoDay(opt) && (opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY) && anchor.Day() >= 29 {
 		return anchor.Day(), true
