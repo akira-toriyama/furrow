@@ -398,13 +398,15 @@ func (s *syncRun) readyToPush() {
 
 // moved reports whether a co-writer changed the board in this checkout since
 // the push was prepared: a file a plain sync commits is dirty, or HEAD is
-// another commit.
+// another commit. A body furrow wrote is such a file, and the journal is what
+// tells it from a hand edit (autocommit). It can be the only one: a note in the
+// second of its task's last stamp leaves the shard as it was.
 //
 // It takes its turn at the board first, so that a write in progress is finished
-// before it is judged. A hook that ran during that write saw its temporary file
-// or its body, and neither is a file a plain sync commits: read before the shard
-// is in place, the board would seem to have stood still. A turn that never came
-// is a co-writer's doing too.
+// before it is judged. A hook that ran during that write saw its temporary file,
+// or its body before the journal named it, and neither is a file a plain sync
+// commits: read that early, the board would seem to have stood still. A turn
+// that never came is a co-writer's doing too.
 //
 // The files are read before HEAD: a commit made by git itself, which takes no
 // turn, has then moved HEAD if it is not in the files, and in the other order
@@ -420,7 +422,8 @@ func (s *syncRun) moved() bool {
 	if err != nil {
 		return false
 	}
-	if commitPaths, _, _, _ := partitionSync(s.spec, changes, SyncOpts{}); len(commitPaths) > 0 {
+	written := SyncOpts{Bodies: readBodyJournal(s.a.Dir)}
+	if commitPaths, _, _, _ := partitionSync(s.spec, changes, written); len(commitPaths) > 0 {
 		return true
 	}
 	return s.r.Head(s.ctx) != s.head
