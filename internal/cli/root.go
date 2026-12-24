@@ -695,11 +695,11 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 }
 
 // rerunFrom is the running command as one shell line that takes its stdin from
-// path. The environment variables that chose the board go in front: set as a
+// path. The variables for the board and the writer's name go in front: set as a
 // prefix of the first run, they are not in the shell that runs this line.
 func rerunFrom(path string) string {
 	var words []string
-	for _, name := range []string{app.EnvDir, app.EnvBoard} {
+	for _, name := range []string{app.EnvDir, app.EnvBoard, app.EnvAs} {
 		if v := os.Getenv(name); v != "" {
 			words = append(words, name+"="+app.ShellQuote(v))
 		}

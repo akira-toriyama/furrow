@@ -264,6 +264,7 @@ func TestEditReleasesTheBoardLockBeforeTheEditor(t *testing.T) {
 func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 	initStore(t)
 	dir := os.Getenv(app.EnvDir)
+	t.Setenv(app.EnvAs, "me")
 	id := addTask(t, "target", "--lane", "ready")
 	ref := addTask(t, "referenced", "--lane", "ready")
 	epic := addEpic(t, "epic")
@@ -298,13 +299,13 @@ func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 			continue
 		}
 		// The shell reads the line; the function shows what furrow would get.
-		show := `furrow() { printf '%s\0' "$FURROW_DIR" "$@"; cat; }` + "\n" + fe.Candidates[0]
+		show := `unset FURROW_DIR FURROW_AS; furrow() { printf '%s\0' "$FURROW_DIR" "$FURROW_AS" "$@"; cat; }` + "\n" + fe.Candidates[0]
 		got, err := exec.Command("sh", "-c", show).Output()
 		if err != nil {
 			t.Errorf("%v: sh cannot run %q: %v", c.args, fe.Candidates[0], err)
 			continue
 		}
-		want := strings.Join(append([]string{dir}, c.args...), "\x00") + "\x00" + c.stdin
+		want := strings.Join(append([]string{dir, "me"}, c.args...), "\x00") + "\x00" + c.stdin
 		if string(got) != want {
 			t.Errorf("%v: the re-run gets\n%q, want\n%q", c.args, got, want)
 			continue
