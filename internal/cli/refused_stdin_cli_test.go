@@ -180,3 +180,29 @@ func TestARefusalSaysWhenStdinCouldNotBeKept(t *testing.T) {
 		t.Errorf("note on an unknown id = %+v, want not-found that says stdin is lost", fe)
 	}
 }
+
+// A directory that waits for its first write stays one when that write is
+// refused: a .local/ made there would read as what a removed board leaves, and
+// the corrected command would be refused too.
+func TestARefusedFirstWriteLeavesTheStoreToBe(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(app.EnvDir, dir)
+	refused := func(kind string, args ...string) {
+		t.Helper()
+		fe, _ := runErrIn(t, "text", args...)
+		if fe == nil || fe.Kind != kind || !strings.Contains(fe.Msg, "could not be kept") {
+			t.Errorf("%v = %+v, want %s that says stdin is lost", args, fe, kind)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+			t.Errorf("%v left %v in the directory (%v)", args, left, err)
+		}
+	}
+	refused(core.KindUnknownLane, "add", "T", "--lane", "nolane", "--body", "-")
+	shortBoardLockWait(t)
+	held := holdBoard(t)
+	refused(core.KindBoardBusy, "add", "T", "--body", "-")
+	held.Release()
+	if _, code := runIn(t, "text", "add", "T", "--body", "-"); code != 0 || !strings.Contains(allBodies(t), "text") {
+		t.Errorf("the corrected command = exit %d, want the first write to stamp the directory", code)
+	}
+}

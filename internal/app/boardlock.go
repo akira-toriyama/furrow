@@ -83,7 +83,14 @@ func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(
 // commands never write over each other's text and a retry that fails again
 // adds no second copy. Nothing removes the file: furrow does not know
 // when its text has landed.
+//
+// A store-to-be keeps nothing: a .local/ alone is what a removed board leaves
+// (boardRemoved), so making it there would have every later command refuse the
+// directory, or pass it over for the central board.
 func (a *App) KeepStdin(data []byte) (string, error) {
+	if storeToBe(a.Dir) {
+		return "", fmt.Errorf("%s holds no board yet", a.Dir)
+	}
 	path := filepath.Join(a.Dir, localDir, fmt.Sprintf("stdin-%.6x", sha256.Sum256(data)))
 	if err := ensureLocalDir(filepath.Dir(path)); err != nil {
 		return "", err
