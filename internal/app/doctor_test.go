@@ -4,9 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 	"github.com/akira-toriyama/furrow/v11/internal/testutil"
@@ -101,6 +103,13 @@ func TestDoctorNoBoardsIsTheDiagnosis(t *testing.T) {
 	}
 }
 
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDoctorBoardAndScopeExistence(t *testing.T) {
 	root := t.TempDir()
 	missingBoard := filepath.Join(root, "nowhere", DirName)
@@ -137,8 +146,8 @@ func TestDoctorBoardAndScopeExistence(t *testing.T) {
 func TestDoctorUnreadableBoardNamesTheCause(t *testing.T) {
 	for name, c := range map[string]struct{ file, text, want, not string }{
 		"config.toml":          {"config.toml", "[lanes]\n\n[[epic]]\n", "config.toml:3: [[epic]] is an array of tables, but epic is one table; write [epic]", "meta.json"},
-		"meta.json":            {"meta.json", "{", ": meta.json is unreadable: ", "config.toml"},
-		"meta.json, archive's": {"archive/meta.json", "{", "/archive: meta.json is unreadable: ", "config.toml"},
+		"meta.json":            {"meta.json", "{", "— meta.json is unreadable: ", "config.toml"},
+		"meta.json, archive's": {"archive/meta.json", "{", "archive store: meta.json is unreadable: ", "config.toml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			scope := t.TempDir()
@@ -161,6 +170,72 @@ func TestDoctorUnreadableBoardNamesTheCause(t *testing.T) {
 				t.Errorf("message = %q\nwant it to say %q and nothing of %s", msg, c.want, c.not)
 			}
 		})
+	}
+}
+
+// The finding is the probe's own answer, not a second look at the board: a file
+// mended between the two left a row that said unreadable with no problem beside
+// it (t-mh2d).
+func TestDoctorKeepsTheCauseTheProbeSaw(t *testing.T) {
+	board := mustInitBoard(t, t.TempDir())
+	meta := filepath.Join(board, "meta.json")
+	good, err := os.ReadFile(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, meta, "{")
+	db := DoctorBoard{BoardEntry: probeBoardEntry(board, []string{}, config.GlobalBoard{}, isDir)}
+	writeFile(t, meta, string(good))
+
+	ps := doctorBoardProblems(context.Background(), &db, "config.toml")
+	if n := findProblems(&DoctorReport{Problems: ps}, "board-unreadable"); len(n) != 1 || !strings.Contains(ps[n[0]].Msg, "meta.json is unreadable") {
+		t.Errorf("state %q with problems %+v, want one board-unreadable with the cause", db.SchemaState, ps)
+	}
+}
+
+// One shard that does not parse fails every read that loads it, and doctor
+// looked at meta.json alone and called the board healthy (t-mh2d). The finding
+// carries the read's own error, so it names the file.
+func TestDoctorReportsAShardThatDoesNotLoad(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	a, err := openAt(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epic, err := a.EpicAdd("epic", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := a.Add("live", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aged, err := a.Add("aged", AddOpts{Lane: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ArchiveIDs([]string{aged.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
+	if r := mustDoctor(t, ""); !r.Healthy {
+		t.Fatalf("precondition: a board whose shards load is healthy: %+v", r.Problems)
+	}
+
+	for _, file := range []string{"tasks/" + live.ID + ".json", "epics/" + epic.ID + ".json", "archive/tasks/" + aged.ID + ".json"} {
+		path := filepath.Join(board, file)
+		good, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, "<<<<<<< HEAD\n"+string(good))
+		r := mustDoctor(t, "")
+		n := findProblems(r, "board-unreadable")
+		if r.Healthy || len(n) != 1 || r.Problems[n[0]].Severity != "error" || r.Problems[n[0]].ID != board || !strings.Contains(r.Problems[n[0]].Msg, "— "+file+": ") {
+			t.Errorf("%s broken: healthy = %t, problems = %+v; want one board-unreadable error naming the file", file, r.Healthy, r.Problems)
+		}
+		writeFile(t, path, string(good))
 	}
 }
 
@@ -238,6 +313,54 @@ func TestDoctorAssertedDirMustResolve(t *testing.T) {
 	}
 	if !r.Resolutions[1].Asserted || !r.Resolutions[1].Resolved {
 		t.Errorf("the in-scope asserted dir must resolve: %+v", r.Resolutions[1])
+	}
+}
+
+// A pointer that leads to no board fails every command below it, so it is a
+// problem at cwd too, where "no board" is otherwise a fact: doctor printed `ok`
+// there, and called the pointer one "redirecting elsewhere" (t-mh2d). It is one
+// finding where the cwd probe and the scope scan meet the same directory, and
+// none while FURROW_DIR answers for every directory.
+func TestDoctorReportsAPointerThatLeadsNowhere(t *testing.T) {
+	root := t.TempDir()
+	scope := filepath.Join(root, "org")
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	broken := filepath.Join(scope, "repo1")
+	sub := filepath.Join(broken, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pointer := filepath.Join(broken, PointerName)
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
+
+	for text, want := range map[string]string{
+		"board = \"../projects/.furrow\"\nboard = 1\n": PointerName + ":2: ",
+		"board = \"../gone/.furrow\"\n":                filepath.Join(scope, "gone", DirName),
+	} {
+		writeFile(t, pointer, text)
+		for cwd, ids := range map[string][]string{broken: {broken}, sub: {broken, sub}, root: {broken}} {
+			r := mustDoctor(t, cwd)
+			n := findProblems(r, "dir-unresolved")
+			var got []string
+			for _, i := range n {
+				got = append(got, r.Problems[i].ID)
+				if r.Problems[i].Severity != "error" || !strings.Contains(r.Problems[i].Msg, want) {
+					t.Errorf("cwd %s, pointer %q: %+v, want an error saying %q", cwd, text, r.Problems[i], want)
+				}
+			}
+			if r.Healthy || !slices.Equal(got, ids) {
+				t.Errorf("cwd %s, pointer %q: healthy = %t, dir-unresolved on %v, want it on %v", cwd, text, r.Healthy, got, ids)
+			}
+			for _, i := range findProblems(r, "scope-shadowed") {
+				if r.Problems[i].ID == broken {
+					t.Errorf("a pointer that leads nowhere redirects nowhere: %+v", r.Problems[i])
+				}
+			}
+		}
+	}
+	t.Setenv(EnvDir, board)
+	if r := mustDoctor(t, broken); !r.Healthy {
+		t.Errorf("FURROW_DIR answers there, so nothing is broken: %+v", r.Problems)
 	}
 }
 

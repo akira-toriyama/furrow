@@ -256,10 +256,10 @@ states that order. `sync-task-lane.yml` pre-flights
 `App.Board` reads the version **ungated** (`Store.BoardVersion`) and
 **reports** the schema fields (`SchemaTriple`, `internal/app/board.go`)
 instead of raising: `board` is the last command that works when board and
-binary disagree, which is what makes it the CI pre-flight; a stale board, or
-a stale archive store, refuses `furrow lint` like every read.
-`writable` is also false in a worktree copy, where `copy_of` names the board
-and `schema_state` stays what the layout says (`App.Board`).
+binary disagree, which is what makes it the CI pre-flight. A stale board
+refuses every read, a stale `archive/` only what opens it (`furrow lint`),
+and `writable` stays true. In a worktree copy it is false, `copy_of` names
+the board and `schema_state` stays the layout's (`App.Board`).
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 

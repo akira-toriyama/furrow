@@ -285,7 +285,7 @@ jobs:
               outdated)
                 echo "::error title=furrow schema mismatch::the board is schema v$b, older than the v$m this pinned furrow writes — leave the pin as it is. When every repo's pin writes v$m, raise the board (\`furrow upgrade --yes\`, then \`furrow sync\`) and re-run this job" ;;
               unreadable)
-                echo "::error title=furrow board unreadable::the tracker's .furrow/meta.json, or .furrow/archive/meta.json, cannot be read — restore it from the tracker's git history and re-run this job. No change to the pin is needed" ;;
+                echo "::error title=furrow board unreadable::the tracker's .furrow/meta.json cannot be read — restore it from the tracker's git history and re-run this job. No change to the pin is needed" ;;
               *)
                 echo "::error title=furrow board not writable::\`furrow board --json\` says writable=false with schema_state=$state (board v$b, this pinned furrow v$m) — run \`furrow doctor\` on the tracker" ;;
             esac
