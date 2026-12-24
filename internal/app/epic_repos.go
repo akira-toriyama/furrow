@@ -29,21 +29,21 @@ func (a *App) epicRepos(idx *core.Index) map[string]core.EpicRepos {
 	return core.DeriveEpicRepos(idx.Tasks, a.noSlotLanes())
 }
 
-// epicsAndRepos reads the epics and derives their repos: the pair every
-// answer about which epic can open needs.
-func (a *App) epicsAndRepos() ([]core.Epic, map[string]core.EpicRepos, error) {
+// epicsAndMembers reads the epics and what their members add up to: the pair
+// every answer about which epic can open needs.
+func (a *App) epicsAndMembers() ([]core.Epic, epicMembers, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
-		return nil, nil, err
+		return nil, epicMembers{}, err
 	}
 	idx, err := a.load()
 	if err != nil {
-		return nil, nil, err
+		return nil, epicMembers{}, err
 	}
-	return epics, a.membersIn(idx, epics, a.Clock.Now()).repos, nil
+	return epics, a.membersIn(idx, epics, a.Clock.Now()), nil
 }
 
-// EpicsRead is the board's epics and their repos as ONE read found them, for
+// EpicsRead is the board's epics and their members as ONE read found them, for
 // the questions a move's output asks one after another: the declared
 // successor, the previous epic, what a plan leaves uncovered. They are
 // questions about one state, and an epic's repos take the whole index to
@@ -54,11 +54,11 @@ func (a *App) epicsAndRepos() ([]core.Epic, map[string]core.EpicRepos, error) {
 // "nothing to suggest", because a suggestion must not fail the move it rides
 // on.
 type EpicsRead struct {
-	lanes core.EpicLanes
-	epics []core.Epic
-	repos map[string]core.EpicRepos
-	limit int // [epic].max_active_per_repo
-	ok    bool
+	lanes   core.EpicLanes
+	epics   []core.Epic
+	members epicMembers
+	limit   int // [epic].max_active_per_repo
+	ok      bool
 }
 
 // ReadEpics reads the board for the suggestion queries. Take it AFTER the
@@ -66,11 +66,11 @@ type EpicsRead struct {
 // repos an epic belonged to as it left are EpicMoved.MemberRepos, and a read of
 // the board it closed on no longer counts its archived tasks.
 func (a *App) ReadEpics(moved ...EpicMoved) *EpicsRead {
-	epics, repos, err := a.epicsAndRepos()
+	epics, members, err := a.epicsAndMembers()
 	for _, m := range moved {
 		if err == nil && len(m.MemberRepos) > 0 {
-			repos[m.After.ID] = core.EpicRepos{Slot: repos[m.After.ID].Slot, Member: m.MemberRepos}
+			members.repos[m.After.ID] = core.EpicRepos{Slot: members.repos[m.After.ID].Slot, Member: m.MemberRepos}
 		}
 	}
-	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, repos: repos, limit: a.Cfg.EpicMaxActivePerRepo, ok: err == nil}
+	return &EpicsRead{lanes: a.EpicLanes(), epics: epics, members: members, limit: a.Cfg.EpicMaxActivePerRepo, ok: err == nil}
 }

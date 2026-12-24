@@ -340,7 +340,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	members := a.membersIn(idx, epics, now)
 	repos := members.repos
-	successor := successorSuggestIn(epics, id, repos, lanes, a.Cfg.EpicMaxActivePerRepo)
+	successor := successorSuggestIn(epics, id, members, lanes, a.Cfg.EpicMaxActivePerRepo)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err

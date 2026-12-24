@@ -70,15 +70,11 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	switch {
 	case st.Total+st.Dropped == 0:
 		// A freshly declared epic. Nothing to say.
-	case st.finished():
+	case st.allDone(e, lanes):
 		// Also an epic whose members were ALL dropped: work that will not be done
 		// leaves it as little to do as work that was.
 		//
-		// An epic in the standing lane is exempt: every deposit consumed is its
-		// healthy resting state (a drained inbox, a parking lot between
-		// deposits), so "consider closing" would be a permanent false nag — the
-		// exact failure mode a signal cannot recover from.
-		if lanesRead && !e.IsStanding(lanes) {
+		if lanesRead {
 			out = append(out, core.RevisitReason{Code: core.RevisitEpicAllDone, Detail: allDoneDetail(e, st, lanes)})
 		}
 	case st.stuck(e, lanes):
@@ -136,19 +132,15 @@ func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
 	if st.Archived > 0 {
 		what += " and archived" // no list of the board shows them
 	}
-	closing := fmt.Sprintf("`furrow epic done %s`", e.ID)
+	closing := []string{fmt.Sprintf("`furrow epic done %s`", e.ID)}
 	switch {
 	case st.Total == 0:
 		what = fmt.Sprintf("no member done and none left to do (%d dropped)", st.Dropped)
-		for _, l := range lanes.Order {
-			if lanes.IsClosed(l) && l != lanes.Done {
-				closing += fmt.Sprintf(" or `furrow epic move %s %s`", e.ID, l)
-			}
-		}
+		closing = append(closing, lanes.OtherCloses(e.ID)...)
 	case st.Dropped > 0:
 		what += fmt.Sprintf(" (%d more dropped)", st.Dropped)
 	}
-	detail := fmt.Sprintf("%s — consider closing it (%s)", what, closing)
+	detail := fmt.Sprintf("%s — consider closing it (%s)", what, strings.Join(closing, " or "))
 	if e.IsActive(lanes) && lanes.Standing != "" && e.Successor == "" {
 		detail += fmt.Sprintf(", or, if it is a permanent epic, moving it back (`furrow epic move %s %s`)", e.ID, lanes.Standing)
 	}

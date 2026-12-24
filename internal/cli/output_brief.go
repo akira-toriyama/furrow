@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // epicRevisitCounts is the revisit summary's four epic-level keys, labeled as
@@ -247,11 +248,15 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 // dashboard, with the nil-slice rule applied where the human arm prints
 // nothing.
 func briefJSON(b *app.BriefData, scope string) briefView {
+	plan := b.Successor
+	if plan != nil && plan.Reason != "" {
+		plan = nil // the key promises an epic that can be opened; revisit.epic_all_done lists this one
+	}
 	v := briefView{
 		Repo:              scope,
 		Active:            make([]epicView, 0, len(b.Active)),
 		EpicsDeclared:     b.EpicsDeclared,
-		ResolvedSuccessor: rowOrNull(b.Successor, newSuccessorRow),
+		ResolvedSuccessor: rowOrNull(plan, newSuccessorRow),
 		Next:              make([]taskView, 0, len(b.Next)),
 		NextTotal:         b.NextTotal,
 		BlockedTotal:      b.BlockedTotal,
@@ -366,8 +371,12 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			if !b.SuccessorPlanned.IsZero() {
 				closed += " " + calendarTime(a, b.SuccessorPlanned)
 			}
-			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic move %s %s`)\n",
-				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID, a.EpicLanes().Active)
+			then := fmt.Sprintf(": `furrow epic move %s %s`", b.Successor.ID, core.ShellQuote(a.EpicLanes().Active))
+			if b.Successor.Reason == app.SuccessorAllDone {
+				then = ", and is finished — " + b.Successor.Finished
+			}
+			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s%s)\n",
+				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, then)
 		case b.Unheld != "":
 			fmt.Fprintf(out, "epic: (none active — %s)\n", b.Unheld)
 		default:

@@ -18,11 +18,7 @@ import (
 func printed(msg string) [][]string {
 	var out [][]string
 	for _, m := range regexp.MustCompile("`furrow ([^`]+)`").FindAllStringSubmatch(msg, -1) {
-		var words []string
-		for _, w := range regexp.MustCompile(`"[^"]*"|\S+`).FindAllString(m[1], -1) {
-			words = append(words, strings.Trim(w, `"`))
-		}
-		out = append(out, words)
+		out = append(out, shellWords(m[1]))
 	}
 	return out
 }
@@ -402,5 +398,123 @@ func TestNextOffersNoMoveToALaneItDoesNotRead(t *testing.T) {
 	notes = nextNotes(t)
 	if !strings.Contains(notes, "next reads no lane, since [next].lanes names only terminal ones (waiting): 1 task(s)") || strings.Contains(notes, "furrow move") {
 		t.Errorf("no move makes a task actionable there:\n%s", notes)
+	}
+}
+
+// revisit --epics asks for the close of an epic with nothing left to do, so no
+// read may ask for it to be opened: not the close of the epic that declared it,
+// nor brief after it.
+func TestAFinishedEpicIsNotProposedAsTheSuccessor(t *testing.T) {
+	initStore(t)
+	first, second, third := addEpicIn(t, "Alpha", "o/r"), addEpic(t, "Beta"), addEpicIn(t, "Gamma", "o/r")
+	mustRun(t, "done", addTask(t, "y", "-e", second, "-r", "o/r"))
+	mustRun(t, "epic", "set", first, "--successor", second)
+	mustRun(t, "epic", "set", second, "--successor", third)
+	mustRun(t, "epic", "move", first, "active")
+
+	says := "all 1 members done — consider closing it (`furrow epic done " + second + "`)"
+	done := mustRun(t, "epic", "done", first)
+	if want := "successor: " + second + ` "Beta" is finished — ` + says + "\n"; !strings.Contains(done, want) || strings.Contains(done, "furrow epic move "+second) {
+		t.Fatalf("epic done must ask for the close of %s:\n%s", second, done)
+	}
+	if env := parseDone(t, mustRun(t, "--json", "epic", "done", first)); env.Successor == nil || env.Successor.ID != second || env.Successor.Reason != "all-done" || env.Successor.State != "open" {
+		t.Errorf("successor_resolved = %+v, want %s and all-done", env.Successor, second)
+	}
+	for _, args := range [][]string{{"brief"}, {"brief", "-r", "o/r"}} {
+		brief := mustRun(t, args...)
+		if !strings.Contains(brief, second+` "Beta" was declared to follow `+first+", closed ") || !strings.Contains(brief, ", and is finished — "+says+")\n") || strings.Contains(brief, "furrow epic move") {
+			t.Errorf("%v must ask for the close of %s:\n%s", args, second, brief)
+		}
+		if out := mustRun(t, append(args, "--json")...); strings.Contains(out, "successor_resolved") {
+			t.Errorf("%v --json holds a successor that cannot be opened:\n%s", args, out)
+		}
+	}
+
+	mustRun(t, onlyPrinted(t, done, "epic", "done")...)
+	if brief := mustRun(t, "brief", "-r", "o/r"); !strings.Contains(brief, third+` "Gamma" was declared to follow `) || !strings.Contains(brief, "`furrow epic move "+third+" active`") {
+		t.Errorf("closed as printed, and brief must name the next plan:\n%s", brief)
+	}
+}
+
+// The plan that can be taken is the answer, though an epic that is only waiting
+// for its close was declared later.
+func TestBriefPrefersAPlanThatCanBeTaken(t *testing.T) {
+	initStore(t)
+	a, open, b, finished := addEpicIn(t, "A", "o/r"), addEpicIn(t, "Open", "o/r"), addEpicIn(t, "B", "o/r"), addEpic(t, "Finished")
+	mustRun(t, "done", addTask(t, "x", "-e", finished, "-r", "o/r"))
+	mustRun(t, "epic", "set", a, "--successor", open)
+	mustRun(t, "epic", "set", b, "--successor", finished)
+	mustRun(t, "epic", "done", a)
+	mustRun(t, "epic", "done", b)
+	stampClosedAt(t, a, "2026-01-01T00:00:00Z")
+	if brief := mustRun(t, "brief", "-r", "o/r"); !strings.Contains(brief, "`furrow epic move "+open+" active`") {
+		t.Errorf("brief must name %s:\n%s", open, brief)
+	}
+}
+
+// stampClosedAt backdates the close of an epic.
+func stampClosedAt(t *testing.T, epic, at string) {
+	t.Helper()
+	editShard(t, "epics/"+epic+".json", func(m map[string]any) { m["closed"] = at })
+}
+
+// The epic the focus came from is finished meanwhile: there is nothing to return
+// to in it, and an older one with work left is the answer where there is one.
+func TestAFinishedEpicIsNotThePreviousOne(t *testing.T) {
+	initExclusiveStore(t)
+	older, before, e := addEpicIn(t, "Older", "o/q"), addEpic(t, "Before"), addEpicIn(t, "Now", "o/r")
+	work := addTask(t, "x", "-e", before, "-r", "o/r")
+	for _, id := range []string{older, before} {
+		mustRun(t, "epic", "move", id, "active")
+		mustRun(t, "epic", "move", id, "someday")
+	}
+	mustRun(t, "done", work)
+	mustRun(t, "epic", "move", e, "active")
+
+	left := mustRun(t, "epic", "move", e, "someday")
+	want := "previous: none (the one activated last is finished: " + before + ` "Before", all 1 members done — consider closing it (` + "`furrow epic done " + before + "`)) — pick one with `furrow epic ls`\n"
+	if !strings.Contains(left, want) {
+		t.Fatalf("epic move = %q, want %q", left, want)
+	}
+	if env := parseMoved(t, mustRun(t, "--json", "epic", "move", e, "active"), mustRun(t, "--json", "epic", "move", e, "someday")); env.Previous != nil {
+		t.Errorf("previous = %+v, want null", env.Previous)
+	}
+
+	addTask(t, "y", "-e", older, "-r", "o/r")
+	mustRun(t, "epic", "move", e, "active")
+	if left := mustRun(t, "epic", "move", e, "someday"); !strings.Contains(left, "previous: "+older) {
+		t.Errorf("the older epic has work in o/r:\n%s", left)
+	}
+}
+
+// parseMoved is the one envelope of the last output.
+func parseMoved(t *testing.T, outs ...string) doneEnvelope {
+	t.Helper()
+	var envs []doneEnvelope
+	if err := json.Unmarshal([]byte(outs[len(outs)-1]), &envs); err != nil || len(envs) != 1 {
+		t.Fatalf("want one envelope (%v):\n%s", err, outs[len(outs)-1])
+	}
+	return envs[0]
+}
+
+// `furrow archive` takes the tasks of a closed epic, and with them its repos on
+// the board: the plan it left is still its repo's.
+func TestAPlanOutlivesTheTasksOfItsEpic(t *testing.T) {
+	initStore(t)
+	first, next := addEpic(t, "Alpha"), addEpicIn(t, "Beta", "o/r", "o/q")
+	did := addTask(t, "x", "-e", first, "-r", "o/r")
+	mustRun(t, "epic", "set", first, "--successor", next)
+	mustRun(t, "done", did)
+	mustRun(t, "epic", "done", first)
+	plan := func(repo string) bool {
+		t.Helper()
+		return strings.Contains(mustRun(t, "brief", "-r", repo), "`furrow epic move "+next+" active`")
+	}
+	if !plan("o/r") || plan("o/q") {
+		t.Fatalf("the plan is o/r's: o/r %v, o/q %v", plan("o/r"), plan("o/q"))
+	}
+	mustRun(t, "archive", did, "--yes")
+	if !plan("o/r") || plan("o/q") {
+		t.Errorf("archived, and the plan is still o/r's: o/r %v, o/q %v", plan("o/r"), plan("o/q"))
 	}
 }

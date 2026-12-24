@@ -323,7 +323,7 @@ func TestPreviousActiveSuggestPassesOverAHeldSlot(t *testing.T) {
 	eu := epicIn(t, a, "epic u", "me/r3")
 	respellMembers(t, a, eq.ID, "ME/R1", "me/r2", "me/r3")
 	respellMembers(t, a, eu.ID, "Me/R3")
-	waitingFor := func() *PreviousWaiting { return a.PreviousWaitingAmong(ec.ID, nil) }
+	waitingFor := func() *PreviousPassed { return a.PreviousPassedAmong(ec.ID, nil) }
 
 	activateAndLeave(t, a, eold.ID)
 	clk.t = clk.t.Add(5 * time.Minute)
