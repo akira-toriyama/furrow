@@ -35,6 +35,11 @@ type Store struct {
 	refuse error
 	// upgrading turns the older-board read refusal off (ForUpgrade).
 	upgrading bool
+	// guard records a write of several files while it runs (GuardWrites). A
+	// pointer, so the ForUpgrade twin records in the same one.
+	guard *writeGuard
+	// cut is asked before each file changes (CutWrites); nil outside tests.
+	cut func(path string) error
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -42,7 +47,7 @@ var _ core.Store = (*Store)(nil)
 
 // New builds a Store rooted at the given .furrow directory.
 func New(root string, laneOrder []string, idPrefix, epicPrefix string, idLen int) *Store {
-	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen}
+	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen, guard: &writeGuard{}}
 }
 
 func (s *Store) tasksDir() string          { return filepath.Join(s.root, "tasks") }
@@ -338,9 +343,18 @@ func (s *Store) PruneMetaExtras() ([]string, error) {
 //     task this process never touched. A shard this index has not met belongs
 //     to someone else and is left exactly as found.
 //   - Atomicity: every file is written tmp+rename, so a crash never leaves a
-//     half-written shard. A single-task change (the common case) is one shard =
-//     fully atomic; a bulk change is per-shard atomic (each shard independently
-//     valid and the operation is safely re-runnable).
+//     half-written shard. A change of one shard (the common case) is therefore
+//     whole. A change of several is whole on a guarded store, which is every
+//     store whose writer holds the board lock: the write is recorded, and one
+//     that stops part-way — a kill, a failed disk — is undone, here or by the
+//     next writer, so the same command can be run again (unfinished.go). On
+//     an unguarded store it is whole per shard only.
+//   - Order: a shard this index never met — a task the write creates — is
+//     written before a shard it changes. A write that makes one task out of
+//     another (a close hands its repeat rule to the occurrence it mints) then
+//     stops, where nothing undoes it, with the rule on both tasks, which lint
+//     reports (repeat-fork), and never on neither: the other order closed the
+//     task, lost the occurrence and ended the series at exit 0 (t-0b42).
 //
 // Afterward the index has met exactly what it wrote, so a second Save of the
 // same index (drop a task, Save again) still deletes — a literal Index that was
@@ -360,6 +374,13 @@ func (s *Store) Save(idx *core.Index) error {
 		return core.Internalf("index", "create tasks/: %v", err)
 	}
 
+	// Decide the whole change before any of it is written: a write that is
+	// recorded names every file ahead of the first one.
+	type shard struct {
+		id   string
+		data []byte
+	}
+	var created, changed []shard
 	want := make(map[string]bool, len(idx.Tasks))
 	for i := range idx.Tasks {
 		t := &idx.Tasks[i]
@@ -368,41 +389,93 @@ func (s *Store) Save(idx *core.Index) error {
 		if err != nil {
 			return err
 		}
-		if prev, ok := idx.Seen(t.ID); ok && bytes.Equal(prev, data) {
+		prev, met := idx.Seen(t.ID)
+		if met && bytes.Equal(prev, data) {
 			continue // untouched by this index: whatever is on disk now stands
 		}
-		if err := s.writeIfChanged(s.taskPath(t.ID), data); err != nil {
-			return err
+		// Comparing with the disk first is what makes a no-op Save produce
+		// zero git churn: an unchanged shard keeps its contents and mtime.
+		// #nosec G304 -- a store path built from a validated id.
+		if cur, err := os.ReadFile(s.taskPath(t.ID)); err == nil && bytes.Equal(cur, data) {
+			idx.MarkSeen(t.ID, data)
+			continue
 		}
-		idx.MarkSeen(t.ID, data)
+		if met {
+			changed = append(changed, shard{t.ID, data})
+		} else {
+			created = append(created, shard{t.ID, data})
+		}
+	}
+	writes := append(created, changed...)
+
+	// The shards this index met and let go of (done->archive, rm, a misnamed
+	// shard now living under its id's own path) — and only those.
+	//
+	// A stem that differs from a wanted id only by letter case is, on a
+	// case-insensitive filesystem (macOS's default), the SAME file the id's
+	// path resolves to, so unlinking the stem would unlink the only copy. Its
+	// spelling is fixed instead — a rename through a temporary name, because a
+	// direct rename between two spellings of one entry is a no-op on such
+	// filesystems.
+	type stale struct{ stem, alias string }
+	var dropped []stale
+	for _, stem := range idx.SeenStems() {
+		if !want[stem] {
+			dropped = append(dropped, stale{stem, s.caseAliasOf(stem, want)})
+		}
 	}
 
-	// Drop the shards this index met and let go of (done->archive, rm, a
-	// misnamed shard now living under its id's own path) — and only those.
-	for _, stem := range idx.SeenStems() {
-		if want[stem] {
-			continue
+	write := func() error {
+		noted := make([]change, 0, len(writes)+len(dropped))
+		for _, w := range writes {
+			noted = append(noted, change{path: s.taskPath(w.id), data: w.data})
 		}
-		// A stem that differs from a wanted id only by letter case is, on a
-		// case-insensitive filesystem (macOS's default), the SAME file the id's
-		// path resolves to: writeIfChanged read the shard through that alias,
-		// found the bytes equal and wrote nothing, so unlinking the stem here
-		// would unlink the only copy. Fix the spelling instead — a rename through
-		// a temporary name, because a direct rename between two spellings of one
-		// entry is a no-op on such filesystems.
-		if id := s.caseAliasOf(stem, want); id != "" {
-			if err := s.respellShard(stem, id); err != nil {
+		for _, d := range dropped {
+			// A respelled shard keeps its bytes: there is nothing to put back.
+			if d.alias == "" {
+				noted = append(noted, change{path: s.taskPath(d.stem), gone: true})
+			}
+		}
+		if err := s.recordBefore(noted...); err != nil {
+			return err
+		}
+		for _, w := range writes {
+			if err := s.reach(s.taskPath(w.id)); err != nil {
 				return err
 			}
-			idx.Forget(stem)
-			continue
+			if err := WriteFileAtomic(s.taskPath(w.id), w.data); err != nil {
+				return err
+			}
+			s.remark(idx, w.id, w.data)
 		}
-		if err := os.Remove(s.taskPath(stem)); err != nil && !os.IsNotExist(err) {
-			return core.Internalf(stem, "delete stale shard: %v", err)
+		for _, d := range dropped {
+			if err := s.reach(s.taskPath(d.stem)); err != nil {
+				return err
+			}
+			if d.alias != "" {
+				if err := s.respellShard(d.stem, d.alias); err != nil {
+					return err
+				}
+				idx.Forget(d.stem)
+				continue
+			}
+			if err := os.Remove(s.taskPath(d.stem)); err != nil && !os.IsNotExist(err) {
+				return core.Internalf(d.stem, "delete stale shard: %v", err)
+			}
+			s.remark(idx, d.stem, nil)
 		}
-		idx.Forget(stem)
+		return nil
 	}
-	return nil
+	return s.several(len(writes)+len(dropped), write)
+}
+
+// several runs a store call that changes n files: as one recorded write when
+// there is more than one (Whole), since a single file is whole by its rename.
+func (s *Store) several(n int, write func() error) error {
+	if n < 2 {
+		return write()
+	}
+	return s.Whole(write)
 }
 
 // caseAliasOf returns the wanted id whose shard path is the same file as stem's
@@ -534,8 +607,7 @@ func (s *Store) DeleteEpic(id string) error {
 	if err := s.gateWrite(); err != nil {
 		return err
 	}
-	err := os.Remove(s.epicPath(id))
-	if err != nil && !os.IsNotExist(err) {
+	if err := s.remove(s.epicPath(id)); err != nil {
 		return core.Internalf(id, "delete epic shard: %v", err)
 	}
 	return nil
@@ -653,7 +725,8 @@ func (s *Store) SaveBody(id, content string) error {
 // (the part that can fail: space, permissions), then rename them all — so a
 // staging failure leaves no body changed and no temp behind. See the port doc
 // for why a loop of SaveBody was not that. Keys are written in sorted order,
-// which is only for determinism of which failure is reported first.
+// which is only for determinism of which failure is reported first. A process
+// that dies between two renames is what the record is for (several).
 func (s *Store) SaveBodies(bodies map[string]string) error {
 	if len(bodies) == 0 {
 		return nil
@@ -669,29 +742,41 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	staged := make([]stagedFile, 0, len(ids))
-	committed := false
-	defer func() {
-		if !committed {
-			for _, f := range staged {
-				_ = os.Remove(f.tmp)
-			}
+	return s.several(len(ids), func() error {
+		noted := make([]change, 0, len(ids))
+		for _, id := range ids {
+			noted = append(noted, change{path: s.bodyPath(id), data: []byte(bodies[id])})
 		}
-	}()
-	for _, id := range ids {
-		f, err := stage(s.bodyPath(id), []byte(bodies[id]))
-		if err != nil {
+		if err := s.recordBefore(noted...); err != nil {
 			return err
 		}
-		staged = append(staged, f)
-	}
-	for _, f := range staged {
-		if err := os.Rename(f.tmp, f.path); err != nil {
-			return core.Internalf("", "rename temp -> %s: %v", f.path, err)
+		staged := make([]stagedFile, 0, len(ids))
+		committed := false
+		defer func() {
+			if !committed {
+				for _, f := range staged {
+					_ = os.Remove(f.tmp)
+				}
+			}
+		}()
+		for _, id := range ids {
+			f, err := stage(s.bodyPath(id), []byte(bodies[id]))
+			if err != nil {
+				return err
+			}
+			staged = append(staged, f)
 		}
-	}
-	committed = true
-	return nil
+		for _, f := range staged {
+			if err := s.reach(f.path); err != nil {
+				return err
+			}
+			if err := os.Rename(f.tmp, f.path); err != nil {
+				return core.Internalf("", "rename temp -> %s: %v", f.path, err)
+			}
+		}
+		committed = true
+		return nil
+	})
 }
 
 // BodyExists reports whether bodies/<id>.md is present.
@@ -778,8 +863,7 @@ func (s *Store) DeleteAsset(name string) error {
 		return err
 	}
 
-	err := os.Remove(filepath.Join(s.assetsDir(), name))
-	if err != nil && !os.IsNotExist(err) {
+	if err := s.remove(filepath.Join(s.assetsDir(), name)); err != nil {
 		return core.Internalf(name, "delete asset: %v", err)
 	}
 	return nil
@@ -791,8 +875,7 @@ func (s *Store) DeleteBody(id string) error {
 		return err
 	}
 
-	err := os.Remove(s.bodyPath(id))
-	if err != nil && !os.IsNotExist(err) {
+	if err := s.remove(s.bodyPath(id)); err != nil {
 		return core.Internalf(id, "delete body: %v", err)
 	}
 	return nil
@@ -871,8 +954,15 @@ func (s *Store) NextID() (string, error) {
 }
 
 // atomicWrite writes data to a temp file in the destination directory, fsyncs,
-// and renames over the target — atomic on a single filesystem.
+// and renames over the target — atomic on a single filesystem. Inside a
+// recorded write it first records what path holds (recordBefore).
 func (s *Store) atomicWrite(path string, data []byte) error {
+	if err := s.recordBefore(change{path: path, data: data}); err != nil {
+		return err
+	}
+	if err := s.reach(path); err != nil {
+		return err
+	}
 	return WriteFileAtomic(path, data)
 }
 

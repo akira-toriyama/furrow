@@ -305,10 +305,10 @@ same-task race it leaves — the later `Save` wins — is closed one layer up, b
 
 Every write is a temp file in the **destination directory**, `fsync`, then
 rename over the target (`atomicWrite`): a crash never leaves a half-written
-shard, and a bulk change is atomic **per shard**. A batch of bodies lands in
-two phases — all staged, then all renamed (`SaveBodies`) — because a note is
-not idempotent (t-5n2x); the why is the `SaveBodies` port doc in
-`internal/core/ports.go`.
+file. A write of several files is recorded in `.local/unfinished-write` while
+it runs, and the next holder of the board lock undoes one that stopped
+part-way; the reasons and limits are in `fsstore/unfinished.go`. Bodies are
+all staged, then all renamed (`SaveBodies`).
 
 ### Lazy body load
 

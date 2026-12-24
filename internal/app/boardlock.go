@@ -41,6 +41,10 @@ var BoardLockWait = 30 * time.Second
 // has rebased, and lets go for the push. It nests: a holder that asks again
 // gets a no-op release, so the outermost caller decides how long it is held.
 //
+// Holding it is also what makes a write of several files whole: the write an
+// earlier holder left unfinished is undone before this one reads anything, and
+// this holder's own are recorded (guardWrites).
+//
 // Failure is board-busy (exit 3, retryable) and says that nothing was read or
 // written, so a caller that can already have written uses lockBoard, and one
 // that has read its stdin uses LockBoardAfterStdin. A store that is not a
@@ -126,10 +130,18 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 		return func() {}, nil
 	}
 	a.boardLock = l
-	return func() {
+	unlock = func() {
 		if a.boardLock == l {
 			a.boardLock = nil
+			a.unguardWrites()
 		}
 		l.Release()
-	}, nil
+	}
+	// Before the first read: a write an earlier process left unfinished is
+	// undone here, and this process's own are recorded from here on.
+	if err := a.guardWrites(outcome); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }

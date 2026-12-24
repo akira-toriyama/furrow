@@ -38,8 +38,8 @@ func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
 		rep, succ = r, s
 		a.applyLane(idx, t, lane, now)
 		return nil
-	}, func(ix *core.Index) error {
-		return a.flushOccurrences(ix, []*pendingOccurrence{succ})
+	}, func(ix *core.Index) (map[string]string, error) {
+		return a.stageOccurrences(ix, []*pendingOccurrence{succ}), nil
 	})
 	if err != nil {
 		return nil, nil, err
@@ -214,14 +214,18 @@ func (a *App) mutateInErr(idx *core.Index, id string, fn func(*core.Task) error)
 // a close that mints the next occurrence — because core.Index holds tasks by
 // value: appending can move the backing array, so the insert has to happen once
 // every *core.Task pointer this function holds is done being used.
-func (a *App) mutateInPost(idx *core.Index, id string, fn func(*core.Task) error, post func(*core.Index) error) (*core.Task, error) {
+//
+// post writes nothing. It returns the bodies the edit lands with (the
+// occurrence's prose, a heading a rename moved), and the skeleton writes them
+// and the index as one write (saveProseAndIndex).
+func (a *App) mutateInPost(idx *core.Index, id string, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	return a.mutateInPostAt(idx, id, a.Clock.Now(), fn, post)
 }
 
 // mutateInPostAt is mutateInPost with the write's instant chosen by the
 // caller — so an edit that stamps another clock field inside fn (a close's
 // `closed`) and the `updated` stamp here carry ONE instant.
-func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) error) (*core.Task, error) {
+func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(*core.Task) error, post func(*core.Index) (map[string]string, error)) (*core.Task, error) {
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)
@@ -236,12 +240,13 @@ func (a *App) mutateInPostAt(idx *core.Index, id string, now time.Time, fn func(
 	if err := a.stampIfChangedAt(t, before, now); err != nil {
 		return nil, err
 	}
+	var prose map[string]string
 	if post != nil {
-		if err := post(idx); err != nil {
+		if prose, err = post(idx); err != nil {
 			return nil, err
 		}
 	}
-	if err := a.saveIndex(idx); err != nil {
+	if err := a.saveProseAndIndex(idx, prose); err != nil {
 		return nil, err
 	}
 	saved, _ := idx.Find(id)

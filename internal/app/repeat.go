@@ -71,8 +71,8 @@ func isPreviousLine(ln string) bool {
 // every *core.Task the caller is holding, including the one being closed; and a
 // body written here would outlive a later refusal, leaving a file on disk for a
 // task that never existed, which only a human could find and remove. The
-// occurrence and its prose therefore come back PENDING, for the caller to flush
-// once the whole write is known to succeed.
+// occurrence and its prose therefore come back PENDING, for the caller to land
+// with the closed task in one write (stageOccurrences).
 func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now time.Time, reserved map[string]bool) (*RepeatReport, *pendingOccurrence, error) {
 	step, err := a.planSeriesStep(t, was, lane, now)
 	if step == nil || err != nil {
@@ -343,26 +343,16 @@ type pendingOccurrence struct {
 	body string
 }
 
-// flushOccurrences inserts the generated occurrences and writes their bodies. It
-// must run after the LAST thing that can refuse and immediately before the index
-// is saved: every *core.Task pointer the caller held is dead by then (the insert
-// can move the index's backing array), and nothing is left on disk if an earlier
-// step refused.
-func (a *App) flushOccurrences(idx *core.Index, pending []*pendingOccurrence) error {
-	if err := a.writeOccurrenceFiles(pending); err != nil {
-		return err
-	}
+// stageOccurrences inserts the generated occurrences into the index and returns
+// their bodies for the caller to write WITH the index (saveProseAndIndex): an
+// occurrence's shard and its prose are one write, and so is the closing note a
+// caller composes into the same batch (moveMany's note argument) — a note is
+// not idempotent. It must run after the LAST thing that can refuse and right
+// before that write: every *core.Task pointer the caller held is dead by then
+// (the insert can move the index's backing array).
+func (a *App) stageOccurrences(idx *core.Index, pending []*pendingOccurrence) map[string]string {
 	a.insertOccurrences(idx, pending)
-	return nil
-}
-
-// writeOccurrenceFiles puts the generated prose on disk, all of it in one store
-// write. It is the only half that can FAIL; a caller that also appends a
-// closing note composes the note into the same batch instead (moveMany's note
-// argument), since a note is not idempotent and a failure after one had landed
-// would leave it on the body and duplicate it on every retry.
-func (a *App) writeOccurrenceFiles(pending []*pendingOccurrence) error {
-	return a.saveBodies(occurrenceBodies(pending))
+	return occurrenceBodies(pending)
 }
 
 // occurrenceBodies is the id -> body map of the generated occurrences, the

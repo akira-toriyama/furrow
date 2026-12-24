@@ -418,6 +418,13 @@ func newRootCmd() *cobra.Command {
 			"done/move/set. rm refuses a target something still references (kind\n" +
 			"referenced, details.references) unless --force; archive has no force.\n" +
 			"\n" +
+			"A write of several files lands whole in done, move, set, `epic set`,\n" +
+			"`epic move` and `epic done`. When one fails part-way, the command puts the\n" +
+			"files back before it exits. When one is killed part-way, the next command\n" +
+			"that writes the board puts them back first, `sync` included, and says so\n" +
+			"on stderr: run the killed command again. Until then, a read shows the\n" +
+			"half-written board.\n" +
+			"\n" +
 			"Several writers on one board:\n" +
 			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
 			"                 name in FURROW_AS (one word, yours to choose); `furrow\n" +
