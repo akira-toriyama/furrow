@@ -114,6 +114,11 @@ func TestARepoInTwoSpellingsStaysUsable(t *testing.T) {
 	if got := showRepos(t, other); len(got) != 0 {
 		t.Errorf("set --rm-repo O/A on [o/a] = %v, want none", got)
 	}
+	// So does a scope in a third spelling: the task it selects is not also counted as left out.
+	mustRun(t, "config", "set", "default_repo", "o/A")
+	if so, se := mustSplit(t, "done", "-q", "both"); !strings.Contains(so, both) || strings.Contains(se, "outside") {
+		t.Errorf("done -q both under o/A: want %s selected and nothing left out, got:\n%s%s", both, se, so)
+	}
 }
 
 func showRepos(t *testing.T, id string) []string {

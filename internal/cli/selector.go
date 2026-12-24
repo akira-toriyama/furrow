@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -181,7 +180,7 @@ func hintOutsideScope(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, er
 	}
 	outside := 0
 	for i := range whole {
-		if r := whole[i].Repos; len(r) > 0 && !slices.Contains(r, o.ScopeRepo) {
+		if r := whole[i].Repos; len(r) > 0 && !core.HasRepo(r, o.ScopeRepo) {
 			outside++
 		}
 	}
