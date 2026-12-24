@@ -107,6 +107,49 @@ func settledWhole(path, tipRev string, st gitrepo.Stages, tip, onto string, know
 	return settlement{}, false
 }
 
+// ancestorShard returns the shard the two sides of a stop diverged from, for a
+// path the stop shows as ADDED on both: the replayed commit's parent has no
+// file there, so git names no ancestor, and the two sides still have one — the
+// shard as fork, the commit the two branches share, holds it, at p or in the
+// other half of the board (archive/ for a path on the board, and the reverse).
+// The steps wayOut prints end in such a stop: both sides archived the task, or
+// this checkout took an archiving or a removal back.
+//
+// core.MergeShard's base for a shard with no ancestor is the empty shard, the
+// right one for a shard both sides CREATED. For these it read a field upstream
+// had cleared as one upstream never wrote, so this checkout's stale value went
+// back in and out to everybody, and a field upstream alone had changed as a
+// dispute with a value this checkout never set.
+//
+// nil when fork is "" or holds no such shard. A read that failed is an error,
+// not that answer: it is the one that merges against the empty shard.
+func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) ([]byte, error) {
+	rel, board := underSpec(spec, p)
+	if fork == "" || !board {
+		return nil, nil
+	}
+	twin, archived := strings.CutPrefix(rel, "archive/")
+	if !archived {
+		twin = "archive/" + rel
+	}
+	twin = specJoin(spec, twin)
+	held, err := r.BlobsAt(ctx, fork, p, twin)
+	if err != nil {
+		return nil, err
+	}
+	for _, at := range []string{p, twin} {
+		if held[at] == "" {
+			continue
+		}
+		data := r.FileAt(ctx, fork, at)
+		if len(data) == 0 {
+			return nil, core.Internalf("", "git show %s:%s: the shard both sides diverged from could not be read", fork, at)
+		}
+		return data, nil
+	}
+	return nil, nil
+}
+
 // resolveShardConflicts drives a rebase that RebaseUpstream left stopped on
 // conflicts to completion, one stop at a time: every conflicted path must be a
 // board file this file's rules settle — a shard whose two sides merge cleanly,
@@ -165,6 +208,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 	if ends, ok := r.MidwayRebaseEnds(ctx); ok {
 		tipRev, ontoRev = ends.Tip, ends.Onto
 	}
+	// The commit the two branches share (ancestorShard), read at the first
+	// stop that needs it.
+	fork, forkRead := "", false
 	for first := true; r.RebaseInProgress(ctx); first = false {
 		if ctx.Err() != nil {
 			return merged, nil, nil, ctx.Err()
@@ -227,6 +273,15 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			if len(ours) == 0 || len(theirs) == 0 { // unread (or emptied): nothing to merge field by field
 				unresolved = append(unresolved, shardConflict{Path: p})
 				continue
+			}
+			if len(base) == 0 {
+				if !forkRead && ontoRev != "" {
+					fork = r.MergeBase(ctx, tipRev, ontoRev)
+				}
+				forkRead = true
+				if base, rerr = ancestorShard(ctx, r, fork, spec, p); rerr != nil {
+					return merged, nil, nil, rerr
+				}
 			}
 			data, fields, merr := core.MergeShard(kind, base, ours, theirs)
 			local := theirs

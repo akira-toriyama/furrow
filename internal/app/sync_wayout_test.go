@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -284,6 +285,117 @@ func TestSyncGoesOnOnceThisCheckoutTookBackARemovalUpstreamWrote(t *testing.T) {
 	if _, _, err := openBoard(t, cloneA).Get(tk.ID); err != nil {
 		t.Errorf("A lost the task to B's sync: %v", err)
 	}
+}
+
+// The steps above end in a shard both sides ADD: the archived copy each side
+// made, or the task `furrow unarchive` put back where upstream's is. git has no
+// ancestor for that stop, and the merge then ran against the empty shard. A
+// field upstream had cleared read there as one it never wrote, so this
+// checkout's stale value went back in and out to everybody; a field upstream
+// alone had changed read as a dispute, with a value this checkout never set.
+// The ancestor is the shard the two sides diverged from (ancestorShard).
+func TestSyncMergesAShardBothSidesAddedAgainstTheOneTheyDivergedFrom(t *testing.T) {
+	t.Parallel()
+	labelled := func(t *testing.T, git, cloneA, cloneB string) string {
+		t.Helper()
+		a := openBoard(t, cloneA)
+		tk, err := a.Add("one", AddOpts{Labels: []string{"bar", "foo"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Done(tk.ID); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		syncGoesOn(t, git, cloneB)
+		return tk.ID
+	}
+
+	t.Run("both sides archived it, and upstream had cleared a field", func(t *testing.T) {
+		t.Parallel()
+		git, cloneA, cloneB := setupClones(t)
+		id := labelled(t, git, cloneA, cloneB)
+		a := openBoard(t, cloneA)
+		if _, err := edit(a, id, SetOpts{RmLabels: []string{"bar", "foo"}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ArchiveIDs([]string{id}, false); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		noteOn(t, cloneB, id, "written on B")
+
+		syncStops(t, git, cloneB)
+		if _, err := openBoard(t, cloneB).ArchiveIDs([]string{id}, false); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneB)
+		syncGoesOn(t, git, cloneA)
+		for _, clone := range []string{cloneA, cloneB} {
+			tk, err := core.UnmarshalTask([]byte(readFile(t, clone, ".furrow/archive/tasks/"+id+".json")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tk.Labels) != 0 {
+				t.Errorf("%s: labels = %v; upstream removed them, and this checkout never wrote the field", filepath.Base(clone), tk.Labels)
+			}
+		}
+		if body := readFile(t, cloneA, ".furrow/archive/bodies/"+id+".md"); !strings.Contains(body, "written on B") {
+			t.Errorf("the archived body lacks B's note:\n%s", body)
+		}
+	})
+
+	t.Run("this checkout brought it back, and upstream had changed a field", func(t *testing.T) {
+		t.Parallel()
+		git, cloneA, cloneB := setupClones(t)
+		id := labelled(t, git, cloneA, cloneB)
+		if _, err := edit(openBoard(t, cloneA), id, SetOpts{RmLabels: []string{"foo"}}); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		if _, err := openBoard(t, cloneB).ArchiveIDs([]string{id}, false); err != nil {
+			t.Fatal(err)
+		}
+
+		syncStops(t, git, cloneB)
+		if _, err := openBoard(t, cloneB).Unarchive([]string{id}); err != nil {
+			t.Fatal(err)
+		}
+		// One sync: the step's message says it goes on from where upstream is.
+		b := syncGoesOn(t, git, cloneB)
+		if tk, _, err := b.Get(id); err != nil || !slices.Equal(tk.Labels, []string{"bar"}) {
+			t.Errorf("Get(%s) = %+v, %v; want upstream's labels, [bar]", id, tk, err)
+		}
+	})
+
+	// No step is involved here, and the ancestor is in the board's other half:
+	// the shard both sides add on the board is the one the fork has in archive/.
+	t.Run("both sides unarchived it, and upstream then changed a field", func(t *testing.T) {
+		t.Parallel()
+		git, cloneA, cloneB := setupClones(t)
+		id := labelled(t, git, cloneA, cloneB)
+		a := openBoard(t, cloneA)
+		if _, err := a.ArchiveIDs([]string{id}, false); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		syncGoesOn(t, git, cloneB)
+		if _, err := openBoard(t, cloneA).Unarchive([]string{id}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := edit(openBoard(t, cloneA), id, SetOpts{RmLabels: []string{"foo"}}); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		if _, err := openBoard(t, cloneB).Unarchive([]string{id}); err != nil {
+			t.Fatal(err)
+		}
+
+		b := syncGoesOn(t, git, cloneB)
+		if tk, _, err := b.Get(id); err != nil || !slices.Equal(tk.Labels, []string{"bar"}) {
+			t.Errorf("Get(%s) = %+v, %v; want upstream's labels, [bar]", id, tk, err)
+		}
+	})
 }
 
 // A body alone can meet a removal: `sync --include-body` commits a hand edit of
