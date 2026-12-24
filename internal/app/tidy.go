@@ -142,7 +142,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		}
 		if s.reindex {
 			if err := core.CheckUniqueIDs(s.idx); err != nil {
-				return nil, err
+				return nil, inArchiveStore(err)
 			}
 		}
 	}

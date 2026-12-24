@@ -259,8 +259,8 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		// store's version is raised. A store that takes no Save (writeUpgrade)
 		// is not asked: a duplicate id there is lint's to report.
 		if err := core.CheckUniqueIDs(idx); err != nil && (!l.leftover || l.tasks > 0) {
-			if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
-				return nil, ce.WithPrefixf("archive store: ")
+			if t.Path != a.Dir {
+				err = inArchiveStore(err)
 			}
 			return nil, err
 		}

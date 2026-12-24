@@ -149,7 +149,7 @@ func checkNoEmptyID(idx *Index) error {
 		hint = ""
 	}
 	return Validationf(stems[0],
-		"task shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it — `furrow lint` reports it as empty-id",
+		"task shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it — `furrow lint` reports each one",
 		strings.Join(files, ", "), why, hint)
 }
 
@@ -178,7 +178,7 @@ func checkNoPathID(idx *Index) error {
 		files[i] = fmt.Sprintf("%s (id %s)", TaskPath(stem), t.ID)
 	}
 	return Validationf(stems[0],
-		"task shard whose id names a path: %s — %s; repair each file by hand: correct its `id`, or remove it — `furrow lint` reports it as id-pattern",
+		"task shard whose id names a path: %s — %s; repair each file by hand: correct its `id`, or remove it — `furrow lint` reports each one",
 		strings.Join(files, ", "), why)
 }
 

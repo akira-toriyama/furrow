@@ -198,7 +198,9 @@ func TestEpicWritesRefuseAnEpicShardNotNamedForItsID(t *testing.T) {
 // left the body under a name no task had (t-ayx8). The write is refused as a
 // duplicate id is: every Save, of this task or another, until the shard is
 // repaired. The upgrade refuses it too, in its preview as with --yes, and
-// names the archive where the shard is there.
+// names the archive where the shard is there. So does every other write of
+// archive/'s index: the path in the refusal is from that store's root, and
+// read as the board's it named a file that is not there.
 func TestAWriteRefusesATaskShardWithNoID(t *testing.T) {
 	dropID := func(m map[string]any) { delete(m, "id") }
 	noHiddenShard := func(t *testing.T, store string) {
@@ -245,6 +247,27 @@ func TestAWriteRefusesATaskShardWithNoID(t *testing.T) {
 					noHiddenShard(t, store)
 				}
 			})
+		}
+	})
+
+	t.Run("a write of the archive's index", func(t *testing.T) {
+		b := newMoveBoard(t)
+		arc := filepath.Join(b.a.Dir, "archive")
+		rewriteShard(t, arc, core.TaskPath(b.stayArchived), "", dropID)
+		plantExtra(t, arc, core.TaskPath(b.archived), "parent", "t-gone")
+		before := storeFiles(t, b.a.Dir)
+		for _, verb := range []struct {
+			name string
+			run  func(a *App) error
+		}{
+			{"archive", func(a *App) error { _, err := a.ArchiveIDs([]string{b.live}, false); return err }},
+			{"unarchive", func(a *App) error { _, err := a.Unarchive([]string{b.archived}); return err }},
+			{"tidy --unknown-keys", func(a *App) error { _, err := a.Tidy(TidyOpts{UnknownKeys: true, Apply: true}); return err }},
+		} {
+			err := verb.run(openBoard(t, b.a.Dir))
+			wantShardRefusal(t, verb.name, err, b.stayArchived, "archive store: task shard with no id: "+core.TaskPath(b.stayArchived))
+			wantSameStore(t, "after the refused "+verb.name, storeFiles(t, b.a.Dir), before)
+			noHiddenShard(t, arc)
 		}
 	})
 }
