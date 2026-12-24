@@ -350,9 +350,8 @@ against a real `fsstore`.
 
 `internal/app` is the **only mutation funnel**: the CLI (and any front-end,
 through the CLI/JSON contract) calls `App` methods, one per verb; the
-authoritative list is the exported method set of [`internal/app`](../internal/app)
-itself (a hand copy here rotted). One place for every edit is what
-keeps the invariants from being re-implemented. `App.load()` canonicalizes on
+authoritative list is the exported method set of [`internal/app`](../internal/app).
+One place for every edit is what keeps the invariants from being re-implemented. `App.load()` canonicalizes on
 every read, so reads see lane→priority→id order regardless of any hand-edit.
 
 **Every verb reads the board once** — writes through `App.mutate`/`mutateIn`
@@ -376,7 +375,7 @@ it; a replacement equal to the stored body writes nothing.
 The invariants the funnel keeps, beyond what each verb's `--help` promises:
 
 - **`Move` / `Done`**: moving INTO the done lane stamps `Closed`, moving OUT
-  clears it; the parked lanes leave it alone — *parked is not closed*.
+  clears it; the parked lanes leave it alone.
 - **Actionable has one definition** (`App.readiness`: in a `[next].lanes` lane,
   every dep done, no start ahead — NOT epic-aware), shared by `-q
   is:actionable`, `ls`'s ★ and `next`, which narrows it further
@@ -384,10 +383,10 @@ The invariants the funnel keeps, beyond what each verb's `--help` promises:
   (`QueryOpts.ByAssignee`), so across the board ★ is a superset of what `next`
   hands out. Lane semantics live in config, never in core.
 - **An epic's state is its lane**, read by role (`core.EpicLanes`), never by name.
-- **Epic roll-ups and an epic's repos are derived, never stored**: each is
-  ONE pass over the full index (`epicMemberStats`, `core.DeriveEpicRepos`), so
-  a read filter cannot under-count an epic; `epic` is the GROUPING and `deps`
-  the GATE (a DAG across epics), so they never nest.
+- **Epic roll-ups and an epic's repos are derived, never stored**: ONE pass
+  over the full index (`App.membersIn`), so a read filter cannot under-count an
+  epic, plus the archive for an epic that ran and has no task left; `epic` is
+  the GROUPING and `deps` the GATE (a DAG across epics), so they never nest.
 - **Assets move by one rule** (`asset_hold.go`, shared by archive / unarchive /
   rm): a store loses a file only when nothing remaining there holds it — no
   remaining body shows it, no remaining entity owns it — and a move never

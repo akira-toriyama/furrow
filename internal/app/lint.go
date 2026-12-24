@@ -185,13 +185,13 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo, a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)
 	if a.EpicLanesMistake() != "" {
 		// The lanes in force are furrow's defaults, not this board's: on a board
-		// that renamed its lanes every epic sits in an unknown one and none is
-		// active. Those findings are about the config, whose own config-clamp
-		// says what is wrong, and the moves they name are refused until it is
-		// fixed.
-		epicPs = core.FilterProblems(epicPs, core.ProblemFilter{ExcludeCodes: []string{"epic-unknown-lane", "epic-open-closed", "epic-no-active"}})
+		// that renamed its lanes every epic sits in an unknown one. Those findings
+		// are about the config, whose own config-clamp says what is wrong, and the
+		// moves they name are refused until it is fixed.
+		epicPs = core.FilterProblems(epicPs, core.ProblemFilter{ExcludeCodes: []string{"epic-unknown-lane", "epic-open-closed"}})
 	}
 	ps = append(ps, epicPs...)
+	ps = append(ps, a.idleRepoProblems(idx, epics)...)
 	// The anchor pair's integrity (anchor-*): every state here is one the
 	// write paths refuse, so a finding is a hand-edit or a merge — and the two
 	// a move would refuse on (undated, repeating) are named here first.

@@ -270,7 +270,7 @@ func epicMoveEnvelopes(a *app.App, res *app.EpicMoveResult, done bool) []any {
 	envs := make([]any, 0, len(res.Moved))
 	for _, m := range res.Moved {
 		if board == nil && (m.Closed(lanes) || m.LeftActive(lanes) || done) {
-			board = a.ReadEpics()
+			board = a.ReadEpics(res.Moved...)
 		}
 		keys := map[string]any{}
 		openDepsKey(m, keys)

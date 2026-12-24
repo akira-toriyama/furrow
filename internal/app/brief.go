@@ -23,6 +23,9 @@ type BriefData struct {
 	// epic into the active lane.
 	Active        []EpicItem
 	EpicsDeclared bool
+	// Unheld is what makes the first focus of a repo no open epic has work in,
+	// in `next`'s words (idleAdvice), "" when there is an epic to pick.
+	Unheld string
 	// Successor is the plan a closed epic left for the scope when nothing is
 	// active (plannedSuccessorIn): the declared successor that can simply be
 	// activated. nil when an epic is active (the plan was taken, or the human
@@ -120,7 +123,8 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	no := o
 	no.ByAssignee = true
 	no.Limit = 0
-	repos := a.epicRepos(idx)
+	members := a.membersIn(idx, all, a.Clock.Now())
+	repos := members.repos
 	scope := a.nextScopeIn(all, repos, no)
 	nextTasks, held, err := a.nextIn(idx, scope, no)
 	if err != nil {
@@ -193,7 +197,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 
 	ro := o
 	ro.Limit = 0
-	sum, err := a.revisitSummaryIn(idx, all, ro, staleDays)
+	sum, err := a.revisitSummaryIn(idx, all, members, ro, staleDays)
 	if err != nil {
 		return nil, err
 	}
@@ -226,14 +230,21 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 	lanes := a.EpicLanes()
 	var active []EpicItem
-	for _, it := range a.epicListIn(all, idx, EpicQueryOpts{Repo: repoScope}) {
+	for _, it := range a.epicListIn(all, members, EpicQueryOpts{Repo: repoScope}) {
 		if it.Epic.IsActive(lanes) {
 			active = append(active, it)
 		}
 	}
 	var successor *ResolvedSuccessor
 	var planned time.Time
+	unheld := ""
 	if len(active) == 0 {
+		if repoScope != "" {
+			idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
+			if len(idle.Openable) == 0 && len(idle.Unfiled) > 0 {
+				_, unheld = a.idleAdvice(idle, nil)
+			}
+		}
 		successor, planned = plannedSuccessorIn(all, repos, repoScope, lanes, a.Cfg.EpicMaxActivePerRepo)
 	}
 
@@ -256,6 +267,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		OutsideNext:      outside,
 		Active:           active,
 		EpicsDeclared:    len(all) > 0,
+		Unheld:           unheld,
 		Successor:        successor,
 		SuccessorPlanned: planned,
 		Due:              due,

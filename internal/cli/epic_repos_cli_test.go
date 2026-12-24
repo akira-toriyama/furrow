@@ -289,7 +289,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, "pick another epic with `furrow epic ls`") || strings.Contains(stderr, "furrow epic done") {
+			!strings.Contains(stderr, "pick another epic with `furrow epic ls -r me/r1`") || strings.Contains(stderr, "furrow epic done") {
 			t.Errorf("next must ask for an epic for me/r1, and not for the close of %s:\n%s", e, stderr)
 		}
 		mustRun(t, "epic", "move", addEpicIn(t, "second", "me/r1"), "active")

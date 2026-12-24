@@ -368,11 +368,16 @@ func printBriefEpics(a *app.App, b *app.BriefData) {
 			}
 			fmt.Fprintf(out, "epic: (none active — %s %q was declared to follow %s, %s: `furrow epic move %s %s`)\n",
 				b.Successor.ID, b.Successor.Title, b.Successor.DeclaredBy, closed, b.Successor.ID, a.EpicLanes().Active)
+		case b.Unheld != "":
+			fmt.Fprintf(out, "epic: (none active — %s)\n", b.Unheld)
 		default:
 			fmt.Fprintf(out, "epic: (none active — next has no focus until `furrow epic move <id> %s`; pick with `furrow epic ls`)\n", a.EpicLanes().Active)
 		}
 		for _, it := range b.Active {
 			line := fmt.Sprintf("epic: ▶ %s  %d/%d  %s", it.Epic.ID, it.Progress.Done, it.Progress.Total, it.Epic.Title)
+			if it.Stuck {
+				line += stuckMark
+			}
 			if len(it.OpenDeps) > 0 {
 				line += "  ⏳ waits: " + strings.Join(it.OpenDeps, ", ")
 			}

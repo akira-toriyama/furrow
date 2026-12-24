@@ -815,18 +815,30 @@ type LaneCount struct {
 	N    int
 }
 
+// ReadNextLanes is the lanes of [next].lanes `next` can hand a task out of: the
+// ones that are not terminal. A board may list a terminal lane there, and lint
+// lets it (a task in it is parked, whatever that key says).
+func (a *App) ReadNextLanes() []string {
+	return slices.DeleteFunc(slices.Clone(a.Cfg.NextLanes), a.Cfg.IsTerminal)
+}
+
 // QueueLane is the lane a printed `furrow move <id> <lane>` names to make a
-// task actionable. It is ONE lane so the command can be typed as printed:
+// task actionable, "" when no lane does (ReadNextLanes is empty). It is ONE lane
+// so the command can be typed as printed:
 // `ready` wherever next reads it — the queue of a default board, whatever order
 // [next].lanes lists it in (the worked example's is "in-progress, ready", and
 // "move it to in-progress" is not the advice) — and a board that named its lanes
 // otherwise gets the first one next reads.
 func (a *App) QueueLane() string {
 	const queue = "ready"
-	if a.Cfg.IsNextLane(queue) {
+	lanes := a.ReadNextLanes()
+	switch {
+	case slices.Contains(lanes, queue):
 		return queue
+	case len(lanes) == 0:
+		return ""
 	}
-	return a.Cfg.NextLanes[0]
+	return lanes[0]
 }
 
 // NextOutsideLanes counts, lane by lane, the tasks a Next read with o leaves
