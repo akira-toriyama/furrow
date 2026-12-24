@@ -42,6 +42,10 @@ const boardTable = "board"
 // never rejected — the file is ambient to every repo on the machine.
 type Global struct {
 	Boards []GlobalBoard
+	// Entries are the same entries before the clamp drops any, for a check this
+	// package cannot make (repo's shape): a mistake in an entry that is dropped
+	// for another one must not surface only once that other one is fixed.
+	Entries []UserBoardEntry
 }
 
 type rawGlobal struct {
@@ -121,10 +125,10 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 			return nil, nil, atLine(path, salvageErr)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
-		return &Global{Boards: boards}, append(warn, clampWarn...), nil
+		return &Global{Boards: boards, Entries: userEntries(entries)}, append(warn, clampWarn...), nil
 	}
 	boards, warn := clampGlobalBoards(r.Boards, path)
-	return &Global{Boards: boards}, append(unknown, warn...), nil
+	return &Global{Boards: boards, Entries: userEntries(r.Boards)}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
@@ -284,6 +288,7 @@ func nonBlank(ss []string) []string {
 type UserBoardEntry struct {
 	Path   string
 	Scopes []string
+	Repo   string
 }
 
 // UserBoardEntries parses the user config's [[board]] entries for the writer:
@@ -294,9 +299,13 @@ func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	if _, err := decodeWhole(data, &r, path); err != nil {
 		return nil, err
 	}
-	out := make([]UserBoardEntry, 0, len(r.Boards))
-	for _, b := range r.Boards {
-		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes})
+	return userEntries(r.Boards), nil
+}
+
+func userEntries(boards []rawBoard) []UserBoardEntry {
+	out := make([]UserBoardEntry, 0, len(boards))
+	for _, b := range boards {
+		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo})
 	}
-	return out, nil
+	return out
 }

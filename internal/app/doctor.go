@@ -219,7 +219,7 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 			Msg: fmt.Sprintf("cannot read the user config: %v — no central board resolves anywhere until it parses", err)})
 	}
 	entries := global.Boards
-	for _, w := range warn {
+	for _, w := range append(warn, userRepoWarnings(global, cfgPath)...) {
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "global-config-clamp", ID: "config", Msg: w})
 	}
 

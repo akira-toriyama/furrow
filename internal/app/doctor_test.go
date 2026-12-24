@@ -164,6 +164,25 @@ func TestDoctorUnreadableBoardNamesTheCause(t *testing.T) {
 	}
 }
 
+// A [[board]] repo that every command ignores with a warning is a problem here
+// too. doctor called the machine healthy (t-v66x).
+func TestDoctorFlagsABoardRepoThatIsIgnored(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	for repo, bad := range map[string]bool{"nope": true, "a/b/c": true, "AUTO": true, "auto": false, "": false, "o/r": false} {
+		testutil.UserConfig(t, testutil.BoardEntry(board, repo, scope))
+		r := mustDoctor(t, "")
+		n := findProblems(r, "global-config-clamp")
+		if (len(n) == 1) != bad || r.Healthy == bad {
+			t.Errorf("repo %q: healthy = %t, problems = %+v; want a finding: %t", repo, r.Healthy, r.Problems, bad)
+			continue
+		}
+		if bad && !strings.Contains(r.Problems[n[0]].Msg, "repo \""+repo+"\"") {
+			t.Errorf("the finding must quote the repo %q: %q", repo, r.Problems[n[0]].Msg)
+		}
+	}
+}
+
 func TestDoctorSchemaOutdatedWarns(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")

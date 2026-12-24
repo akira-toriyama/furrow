@@ -227,8 +227,11 @@ func boardWarnings(data []byte, path string) ([]string, error) {
 }
 
 func userWarnings(data []byte, path string) ([]string, error) {
-	_, warn, err := config.LoadGlobalBytes(data, path)
-	return warn, err
+	global, warn, err := config.LoadGlobalBytes(data, path)
+	if err != nil {
+		return warn, err
+	}
+	return append(warn, userRepoWarnings(global, path)...), nil
 }
 
 // guardConfigRegression re-parses the edited document with the REAL loader and

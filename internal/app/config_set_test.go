@@ -201,3 +201,40 @@ func TestConfigSetUserRefusesToDropTheEntry(t *testing.T) {
 		t.Errorf("a refused set wrote the file:\n%s", after)
 	}
 }
+
+// The user-level twin of default_repo's check: a repo every command ignores was
+// written with exit 0 (t-v66x).
+func TestConfigSetUserRefusesARepoTheReaderWouldIgnore(t *testing.T) {
+	testutil.UserConfig(t, testutil.BoardEntry("/b/.furrow", "auto", "/b"))
+	before, _ := os.ReadFile(userConfigPath(t))
+	for _, bad := range []string{"nope", "nope b", "owner/", "a/b/c", "https://github.com/o/r", "AUTO"} {
+		_, err := ConfigSetUser("", "repo", bad)
+		if fe := core.AsError(err); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "owner/repo") {
+			t.Errorf("config set --user repo %q = %v, want exit 2 saying what a repo is", bad, err)
+		}
+	}
+	if after, _ := os.ReadFile(userConfigPath(t)); string(after) != string(before) {
+		t.Errorf("a refused set wrote the file:\n%s", after)
+	}
+	for _, good := range []string{"o/r", "", "auto"} {
+		if _, err := ConfigSetUser("", "repo", good); err != nil {
+			t.Errorf("config set --user repo %q: %v", good, err)
+		}
+	}
+}
+
+// An entry with two mistakes is repaired in either order: the repo of an entry
+// that has no scopes is a mistake before the scopes are written too.
+func TestConfigSetUserRepairsOneMistakeAtATime(t *testing.T) {
+	for _, order := range [][]string{{"scopes", "repo"}, {"repo", "scopes"}} {
+		testutil.UserConfig(t, "[[board]]\npath = \"/b/.furrow\"\nrepo = \"nope\"\n")
+		for _, key := range order {
+			if _, err := ConfigSetUser("", key, map[string]string{"scopes": "/b", "repo": "o/r"}[key]); err != nil {
+				t.Errorf("%v: config set --user %s: %v", order, key, err)
+			}
+		}
+		if warn := GlobalConfigWarnings(); len(warn) != 0 {
+			t.Errorf("%v: after both sets the file still warns: %q", order, warn)
+		}
+	}
+}
