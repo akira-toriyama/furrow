@@ -256,7 +256,8 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | What the job shows | What to do |
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
-| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. When it is older, [raise the board](#raise-a-boards-layout-furrow-upgrade). Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync` |
+| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
+| red, `furrow board unreadable` | `.furrow/meta.json` or `.furrow/archive/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
 ## Work on a board

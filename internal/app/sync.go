@@ -70,6 +70,11 @@ type SyncProgress struct {
 	// back (see strandedStash). The stash twin of PendingBodies: a leftover is
 	// always reported machine-readably, never left to be noticed. Omitted when empty.
 	PendingStash []StashEntry `json:"pending_stash,omitempty"`
+	// ClearedRebase is the dead rebase this sync cleared out of the way, found at
+	// its pre-flight or left by its own pull (see clearDeadRebase): a repair
+	// nobody asked for in a shared checkout, so it is disclosed. Omitted when
+	// there was none.
+	ClearedRebase *ClearedRebase `json:"cleared_rebase,omitempty"`
 	// ForeignFiles lists dirty paths inside .furrow/ that furrow does not own —
 	// an editor swap file, a backup ~, a crashed write's .tmp-* — deliberately
 	// NEVER committed (a commit cannot be un-published; the pre-allowlist sync
@@ -542,7 +547,11 @@ func (s *syncRun) preflight() error {
 	// A rebase in progress is usually a concurrent writer (the board's bot / a
 	// second operator) momentarily holding `pull --rebase`; wait it out with a
 	// bounded backoff so agents don't fail spuriously in that sub-second window.
-	if op, cleared := waitForRebaseToClear(func() (string, bool) { return r.MidOperation(ctx) }, s.sleep, defaultConcurrentWait); !cleared {
+	op, cleared, err := s.waitOutRebase()
+	if err != nil {
+		return err
+	}
+	if !cleared {
 		if op == "rebase" {
 			// Still rebasing after the budget: transient in the common case, so
 			// classify as retryable (exit 3, not the do-not-retry exit 2) and say
@@ -815,6 +824,17 @@ func (s *syncRun) pullOnce() error {
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
+		}
+		if _, unbegun := r.RebaseLeftover(ctx); unbegun {
+			// Sync's own rebase, dead before it began, or another git's that is
+			// just starting and holds the lock this one lost. There is nothing to
+			// settle or abort in either, and only the wait tells them apart.
+			if _, cleared, werr := s.waitOutRebase(); werr != nil {
+				return werr
+			} else if !cleared {
+				return rebaseBusy(r.Toplevel())
+			}
+			return err
 		}
 		if r.RebaseInProgress(ctx) {
 			return s.resolveRebaseStop(before, err)

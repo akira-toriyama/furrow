@@ -79,3 +79,20 @@ func TestMergedLineRendering(t *testing.T) {
 		t.Errorf("mergedLine(five) = %q; want the exact count and at most three names", five)
 	}
 }
+
+// Sync repaired .git without being asked, so the note must answer the one
+// question that leaves: where are the changes the dead rebase had stashed.
+func TestClearedRebaseNoteSaysWhereTheChangesAre(t *testing.T) {
+	for _, tc := range []struct {
+		c    app.ClearedRebase
+		want string
+	}{
+		{app.ClearedRebase{}, "it had stashed nothing"},
+		{app.ClearedRebase{Autostash: "abc123"}, "the working tree still has every change it had stashed, so nothing was added to the stash (commit abc123)"},
+		{app.ClearedRebase{Autostash: "abc123", Stashed: true}, "they are now in the stash"},
+	} {
+		if got := clearedRebaseNote(tc.c); !strings.HasPrefix(got, "cleared a git rebase") || !strings.Contains(got, tc.want) {
+			t.Errorf("clearedRebaseNote(%+v) = %q; want it to say %q", tc.c, got, tc.want)
+		}
+	}
+}

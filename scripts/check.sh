@@ -94,7 +94,9 @@ fi
 # worktree's findings without their //nolint — t-fnzr). It must also be built
 # by the Go that runs here, since it typechecks the stdlib with the go/types it
 # was built with: a build from before a Go upgrade fails on the new stdlib. So
-# it is reinstalled whenever its version line does not name both, which also
+# the directory is named for both versions; with one directory for every Go, two
+# sessions on different Go versions each deleted the build the other was using
+# (t-nf2d). It is reinstalled whenever its version line does not name both, which
 # catches a file that no longer runs, and its result cache goes with it. An
 # install that cannot reach the proxy retries from the module cache; one that
 # still fails stops here, since CI cannot install a pin with no release either.
@@ -103,8 +105,8 @@ if [ -z "$ci_lint" ]; then
   echo "✖ no exact golangci-lint-version vX.Y.Z pin in .github/workflows/build.yml — check.sh reads only a plain or quoted vX.Y.Z on the key's own line, and lints at that pin" >&2
   exit 1
 fi
-lint_dir="${XDG_CACHE_HOME:-$HOME/.cache}/furrow-check/golangci-lint-v$ci_lint"
 go_ver="$(go env GOVERSION)"
+lint_dir="${XDG_CACHE_HOME:-$HOME/.cache}/furrow-check/golangci-lint-v$ci_lint-$go_ver"
 # A build made under a GOEXPERIMENT reports its Go as go1.N.M-X:<experiment>.
 lint_ok() {
   "$lint_dir/golangci-lint" version 2>/dev/null |

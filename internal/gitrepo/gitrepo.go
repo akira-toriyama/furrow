@@ -144,10 +144,8 @@ func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
 		{"REVERT_HEAD", "revert"},
 		{"BISECT_LOG", "bisect"},
 	} {
-		if p, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", probe.marker); err == nil {
-			if _, statErr := os.Stat(r.absGitPath(p)); statErr == nil {
-				return probe.op, true
-			}
+		if r.gitPathExists(ctx, probe.marker) {
+			return probe.op, true
 		}
 	}
 	return "", false
@@ -155,16 +153,7 @@ func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
 
 // RebaseInProgress reports whether a rebase (merge- or apply-backed) is midway.
 func (r *Repo) RebaseInProgress(ctx context.Context) bool {
-	for _, dir := range []string{"rebase-merge", "rebase-apply"} {
-		p, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", dir)
-		if err != nil {
-			continue
-		}
-		if _, statErr := os.Stat(r.absGitPath(p)); statErr == nil {
-			return true
-		}
-	}
-	return false
+	return r.gitPathExists(ctx, "rebase-merge") || r.gitPathExists(ctx, "rebase-apply")
 }
 
 // Change is one dirty path under a pathspec (from git status --porcelain): its
@@ -457,6 +446,9 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // call's, so the caller settles or aborts a rebase only when this call
 // started it. app.Sync probes RebaseInProgress before calling this, so the
 // sentinel covers only one begun between that probe and git's own check.
+// A rebase that DIED before it wrote its state is returned as the failure it is,
+// with what it left still there: only the caller can wait long enough to tell
+// that from another git's rebase that is just starting (RebaseLeftover).
 //
 // A THIRD shape hides inside SUCCESS, and it is why the caller must probe the
 // stash afterwards (see app.Sync / StashEntries). git re-applies the autostash at
@@ -480,7 +472,8 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
 			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, firstLine(stderr))
 		}
-		if !r.RebaseInProgress(ctx) && isTransientRace(stderr) {
+		_, unbegun := r.RebaseLeftover(ctx)
+		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
 		return gitFailed("git rebase: %s", firstLine(stderr))
