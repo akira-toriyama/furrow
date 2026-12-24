@@ -2,9 +2,11 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/recur"
 )
 
@@ -175,5 +177,59 @@ func TestADueStoredAtTheFirstPassKeepsItsDay(t *testing.T) {
 	next, ok, err := recur.Next("FREQ=DAILY", first, recur.DayEnds, first, scl)
 	if want := "2027-04-04T23:59:59-04:00"; err != nil || !ok || next.In(scl).Format(time.RFC3339) != want {
 		t.Errorf("after the first pass a daily series hands out %s (ok=%v err=%v), want %s", next.In(scl).Format(time.RFC3339), ok, err, want)
+	}
+}
+
+// An offset is counted in seconds, not in a Duration's nanoseconds, which end at
+// ~292 years: a longer one whose date the shard can hold is bound, and one past
+// the year 9999 is refused for its year, never as a spelling furrow cannot read
+// (t-bc99).
+func TestAnOffsetPastADurationIsReadAndRefusedForItsYear(t *testing.T) {
+	now := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
+	a, _ := newAppWith(at(now), zone(time.UTC))
+	tk := mustAdd(t, a, "t", AddOpts{Due: "2026-12-31"})
+
+	type flag struct {
+		name string
+		opts func(s string) SetOpts
+		date func(t *core.Task) *time.Time
+		base time.Time
+	}
+	due := func(t *core.Task) *time.Time { return t.Due }
+	flags := []flag{
+		{"--due", func(s string) SetOpts { return SetOpts{Due: &s} }, due, now},
+		{"--start", func(s string) SetOpts { return SetOpts{Start: &s, ClearDue: true} }, func(t *core.Task) *time.Time { return t.Start }, now},
+		{"--due-shift", func(s string) SetOpts { return SetOpts{DueShift: &s} }, due, *tk.Due},
+	}
+	for _, f := range flags {
+		field := "due"
+		if f.name == "--start" {
+			field = "start"
+		}
+		for in, want := range map[string]string{
+			"+3000000d":              "lands in year 10240 (UTC), outside the 1..9999 a " + field + " can hold",
+			"-3000000d":              "lands in year -6187 (UTC), outside the 1..9999 a " + field + " can hold",
+			"+80000000h":             "lands in year 11153 (UTC), outside the 1..9999 a " + field + " can hold",
+			"+99999999999999999999d": "lands far outside the 1..9999 a " + field + " can hold",
+			"-99999999999999999w":    "lands far outside the 1..9999 a " + field + " can hold",
+		} {
+			fresh := mustAdd(t, a, "t", AddOpts{Due: "2026-12-31"})
+			_, _, _, err := a.Set(fresh.ID, f.opts(in))
+			ce := core.AsError(err)
+			if ce == nil || ce.Code != core.CodeValidation || !strings.Contains(ce.Msg, f.name+` "`+in+`" `+want) {
+				t.Errorf("%s %s: got %v, want a validation refusal that says it %s", f.name, in, err, want)
+			}
+		}
+		for in, days := range map[string]int{"+200000d": 200000, "+30000w": 210000, "+4800000h": 200000} {
+			fresh := mustAdd(t, a, "t", AddOpts{Due: "2026-12-31"})
+			got, _, _, err := a.Set(fresh.ID, f.opts(in))
+			if err != nil {
+				t.Errorf("%s %s: %v", f.name, in, err)
+				continue
+			}
+			if want := f.base.AddDate(0, 0, days); f.date(got) == nil || !f.date(got).Equal(want) {
+				t.Errorf("%s %s = %v, want %s", f.name, in, f.date(got), want)
+			}
+		}
 	}
 }
