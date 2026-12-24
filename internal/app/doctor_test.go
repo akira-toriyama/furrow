@@ -131,6 +131,58 @@ func TestDoctorBoardAndScopeExistence(t *testing.T) {
 	}
 }
 
+// A board that cannot be read says which file stopped it. Whichever of the two
+// it was, doctor blamed "config.toml or meta.json" and sent the operator to the
+// git history, over a line that every other command names (t-v66x).
+func TestDoctorUnreadableBoardNamesTheCause(t *testing.T) {
+	for name, c := range map[string]struct{ file, text, want, not string }{
+		"config.toml":          {"config.toml", "[lanes]\n\n[[epic]]\n", "config.toml:3: [[epic]] is an array of tables, but epic is one table; write [epic]", "meta.json"},
+		"meta.json":            {"meta.json", "{", ": meta.json is unreadable: ", "config.toml"},
+		"meta.json, archive's": {"archive/meta.json", "{", "/archive: meta.json is unreadable: ", "config.toml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			scope := t.TempDir()
+			board := mustInitBoard(t, filepath.Join(scope, "projects"))
+			path := filepath.Join(board, c.file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
+
+			r := mustDoctor(t, "")
+			n := findProblems(r, "board-unreadable")
+			if len(n) != 1 || r.Problems[n[0]].Severity != "error" || r.Problems[n[0]].ID != board {
+				t.Fatalf("want one board-unreadable error on %s, got %+v", board, r.Problems)
+			}
+			if msg := r.Problems[n[0]].Msg; !strings.Contains(msg, c.want) || strings.Contains(msg, c.not) {
+				t.Errorf("message = %q\nwant it to say %q and nothing of %s", msg, c.want, c.not)
+			}
+		})
+	}
+}
+
+// A [[board]] repo that every command ignores with a warning is a problem here
+// too. doctor called the machine healthy (t-v66x).
+func TestDoctorFlagsABoardRepoThatIsIgnored(t *testing.T) {
+	scope := t.TempDir()
+	board := mustInitBoard(t, filepath.Join(scope, "projects"))
+	for repo, bad := range map[string]bool{"nope": true, "a/b/c": true, "AUTO": true, "auto": false, "": false, "o/r": false} {
+		testutil.UserConfig(t, testutil.BoardEntry(board, repo, scope))
+		r := mustDoctor(t, "")
+		n := findProblems(r, "global-config-clamp")
+		if (len(n) == 1) != bad || r.Healthy == bad {
+			t.Errorf("repo %q: healthy = %t, problems = %+v; want a finding: %t", repo, r.Healthy, r.Problems, bad)
+			continue
+		}
+		if bad && !strings.Contains(r.Problems[n[0]].Msg, "repo \""+repo+"\"") {
+			t.Errorf("the finding must quote the repo %q: %q", repo, r.Problems[n[0]].Msg)
+		}
+	}
+}
+
 func TestDoctorSchemaOutdatedWarns(t *testing.T) {
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")

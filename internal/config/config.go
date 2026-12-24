@@ -180,13 +180,8 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			return append(typeWarn, unknown...), mistyped, nil
 		}
 		if stop == nil {
-			// Malformed TOML outranks a wrong-typed value, which may stand above
-			// it and be met first. go-toml's error does not say which of the two it
-			// is. An empty struct stores no value, so none can be of the wrong type
-			// for it: what fails here is the document. A map would not do — it
-			// refuses a number past int64, which is only a bad value.
-			if err := toml.Unmarshal(data, &struct{}{}); err != nil {
-				return nil, nil, malformed(data, path, err)
+			if err := wellFormed(data, path); err != nil {
+				return nil, nil, err
 			}
 		}
 		var de *toml.DecodeError
@@ -196,103 +191,164 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 			}
 			return nil, nil, stop // cannot isolate the damage — fail honestly
 		}
-		key := strings.Join(de.Key(), ".")
 		lines := bytes.Split(work, []byte("\n"))
-		row, col := de.Position()
-		if row == 1 && col == 1 {
-			// No value starts there: it is what go-toml answers for an array
-			// inside an array, which it does not place. One that is on line 1 is
-			// blanked below like any other value, and one further down stops the
-			// file.
-			if row = nestedArrayRow(lines, de.Key()); row > 1 {
-				return nil, nil, fmt.Errorf("%s; write %s", wrongType(path, row, lines[row-1], key), wanted(de.Key()))
-			}
+		m := findMisfit(lines, v, path, de)
+		stop = m.err()
+		if m.header {
+			// Blanking a table header would not drop the table: its keys would fall
+			// into whatever table stands above and be read as that table's
+			// (t-ge22). A second header for one table was refused above, so this one
+			// has the wrong shape.
+			return nil, nil, stop
 		}
-		blanked := append([]byte(nil), lines[row-1]...)
-		if bytes.HasPrefix(bytes.TrimSpace(blanked), []byte("[")) {
-			// The offending line is a TABLE HEADER. Blanking it would not drop the
-			// table: its keys would fall into whatever table stands above and be
-			// read as that table's (t-ge22). A second header for one table was
-			// refused above, so this one has the wrong shape.
-			return nil, nil, wrongHeader(path, row, string(blanked), de.Key())
-		}
-		// go-toml points at the VALUE that failed, which for a multi-line
-		// array is the element's line, not the key's: blanking that one line
-		// kept the rest of the array — `order = [inbox, 1, done]` read as
-		// [inbox, done] while the warning said "using the default". Blank the
-		// key's whole value span instead, so the warning is true.
-		from, to := valueSpan(lines, row-1, de.Key())
-		for i := from; i <= to; i++ {
+		for i := m.from; i <= m.to; i++ {
 			lines[i] = nil
 		}
-		wrong := wrongType(path, from+1, blanked, key)
-		stop = fmt.Errorf("%s; write %s", wrong, wanted(de.Key()))
 		next := bytes.Join(lines, []byte("\n"))
 		if bytes.Equal(next, work) || toml.Unmarshal(next, &struct{}{}) != nil {
 			return nil, nil, stop // no progress, or what is left is not TOML — fail, don't loop
 		}
 		work = next
+		key := strings.Join(de.Key(), ".")
 		fallback := "using the default"
 		if isEpicLanesKey(key) {
 			fallback = epicLanesFallback
 		}
 		mistyped = append(mistyped, key)
-		typeWarn = append(typeWarn, wrong+"; "+fallback)
+		typeWarn = append(typeWarn, m.wrong+"; "+fallback)
 	}
 	return nil, nil, atLine(path, errors.New("too many wrong-typed values to salvage"))
+}
+
+// decodeWhole is decodeStrict for a document read whole or not at all: a value
+// of the wrong type is an error, in the words decodeSalvaging has for it.
+func decodeWhole(data []byte, v any, path string) ([]string, error) {
+	warn, err := decodeStrict(data, v, path)
+	if err == nil {
+		return warn, nil
+	}
+	if err := wellFormed(data, path); err != nil {
+		return nil, err
+	}
+	var de *toml.DecodeError
+	if !errors.As(err, &de) || len(de.Key()) == 0 {
+		return nil, atLine(path, err)
+	}
+	return nil, findMisfit(bytes.Split(data, []byte("\n")), v, path, de).err()
+}
+
+// wellFormed is the error of a document that is not TOML, nil for one that is.
+// It outranks a value of the wrong type, which may stand above it and be met
+// first, and go-toml's error does not say which of the two it is. An empty
+// struct stores no value, so none can be of the wrong type for it: what fails
+// here is the document. A map would not do — it refuses a number past int64,
+// which is only a bad value.
+func wellFormed(data []byte, path string) error {
+	if err := toml.Unmarshal(data, &struct{}{}); err != nil {
+		return malformed(data, path, err)
+	}
+	return nil
+}
+
+// misfit is a value go-toml refused for its type.
+type misfit struct {
+	from, to int    // the lines the value stands on (0-based)
+	header   bool   // what stands there is a table header
+	wrong    string // the finding, "path:line: ..."
+	write    string // what belongs there instead
+}
+
+func (m misfit) err() error { return fmt.Errorf("%s; write %s", m.wrong, m.write) }
+
+// findMisfit places the value of lines that de is about and words it. v is what
+// the document was decoded into.
+func findMisfit(lines [][]byte, v any, path string, de *toml.DecodeError) misfit {
+	keys := documentKeys(v)
+	row, col := de.Position()
+	if row == 1 && col == 1 {
+		// No value starts there: it is what go-toml answers for an array inside
+		// an array, which it does not place.
+		row = nestedArrayRow(lines, v, de.Key())
+	}
+	line := lines[row-1]
+	if bytes.HasPrefix(bytes.TrimSpace(line), []byte("[")) {
+		wrong, write := wrongHeader(keys, string(line), de.Key())
+		return misfit{from: row - 1, to: row - 1, header: true, wrong: fmt.Sprintf("%s:%d: %s", path, row, wrong), write: write}
+	}
+	// go-toml points at the VALUE that failed, which for a multi-line array is
+	// the element's line, not the key's: blanking that one line kept the rest of
+	// the array — `order = [inbox, 1, done]` read as [inbox, done] while the
+	// warning said "using the default". The key's whole value span goes, so the
+	// warning is true.
+	from, to := valueSpan(lines, row-1, de.Key())
+	return misfit{from: from, to: to,
+		wrong: fmt.Sprintf("%s:%d: key %q has the wrong type (%s)", path, from+1, strings.Join(de.Key(), "."), strings.TrimSpace(string(line))),
+		write: wanted(keys, de.Key())}
+}
+
+// documentKeys is the vocabulary of the document v decodes.
+func documentKeys(v any) []Key {
+	if _, ok := v.(*rawGlobal); ok {
+		return tableKeys(reflect.TypeOf(rawBoard{}), boardTable)
+	}
+	return structKeys(reflect.TypeOf(v).Elem())
 }
 
 // nestedArrayRow finds the line (1-based) of the key whose array holds an array,
 // the first wrong type in lines. go-toml decodes from the top, so the error
 // appears with the line that ends the value, and every longer document has it.
-func nestedArrayRow(lines [][]byte, key []string) int {
+func nestedArrayRow(lines [][]byte, v any, key []string) int {
+	t := reflect.TypeOf(v).Elem()
 	end := sort.Search(len(lines)-1, func(i int) bool {
 		// The line break belongs to the line: a CRLF cut in two is not TOML.
 		head := append(bytes.Join(lines[:i+1], []byte("\n")), '\n')
 		var de *toml.DecodeError
-		return errors.As(toml.Unmarshal(head, new(raw)), &de) && len(de.Key()) > 0
+		return errors.As(toml.Unmarshal(exactKeys(head, t), reflect.New(t).Interface()), &de) && len(de.Key()) > 0
 	})
 	from, _ := valueSpan(lines, end, key)
 	return from + 1
 }
 
-// wrongType words a value of the wrong type, up to what follows from it.
-func wrongType(path string, row int, line []byte, key string) string {
-	return fmt.Sprintf("%s:%d: key %q has the wrong type (%s)", path, row, key, strings.TrimSpace(string(line)))
-}
-
-// wrongHeader words the error of a table header where the config has something
-// else: a key that takes a value (`[lanes.order]`), or one table where the
-// header starts an array of them (`[[epic]]`).
-func wrongHeader(path string, row int, header string, key []string) error {
-	at := fmt.Sprintf("%s:%d: %s", path, row, trimComment(strings.TrimSpace(header)))
-	k, name, dotted, ok := valueKey(key)
+// wrongHeader words a table header where the config has something else, and what
+// to write there: a key that takes a value (`[lanes.order]`), or one table where
+// the header starts an array of them (`[[epic]]`).
+func wrongHeader(keys []Key, header string, key []string) (wrong, write string) {
+	header = trimComment(strings.TrimSpace(header))
+	k, name, dotted, ok := valueKey(keys, key)
 	if !ok {
-		return fmt.Errorf("%s is an array of tables, but %s is one table; write [%s]", at, dotted, dotted)
+		return fmt.Sprintf("%s is an array of tables, but %s is one table", header, dotted), tableHeader(dotted)
 	}
 	under := "above the first table header"
 	if k.Section != "" {
-		under = "under [" + k.Section + "]"
+		under = "under " + tableHeader(k.Section)
 	}
 	takes, example := k.Kind.words()
-	return fmt.Errorf("%s is a table header, but %s takes %s; write %s = %s %s", at, dotted, takes, renderKey(name), example, under)
+	return fmt.Sprintf("%s is a table header, but %s takes %s", header, dotted, takes), fmt.Sprintf("%s = %s %s", renderKey(name), example, under)
 }
 
 // wanted says what belongs at key.
-func wanted(key []string) string {
-	k, _, dotted, ok := valueKey(key)
+func wanted(keys []Key, key []string) string {
+	k, _, dotted, ok := valueKey(keys, key)
 	if !ok {
-		return "the table [" + dotted + "]"
+		return "the table " + tableHeader(dotted)
 	}
 	takes, _ := k.Kind.words()
 	return takes
 }
 
+// tableHeader spells the header of a table: every one is written once but the
+// user config's [[board]].
+func tableHeader(name string) string {
+	if name == boardTable {
+		return "[[" + name + "]]"
+	}
+	return "[" + name + "]"
+}
+
 // valueKey finds the config key that key names or runs through: go-toml reports
 // `[lanes.order.x]` whole, and what is wrong there is lanes.order. ok is false
 // for a table, and dotted is then the whole of key.
-func valueKey(key []string) (k Key, name, dotted string, ok bool) {
-	keys := BoardKeys()
+func valueKey(keys []Key, key []string) (k Key, name, dotted string, ok bool) {
 	for i := range key {
 		dotted = strings.Join(key[:i+1], ".")
 		if k, name, ok = ResolveKey(keys, dotted); ok {
@@ -391,7 +447,7 @@ func atLine(path string, err error) error {
 // finishes the decode — so the caller can proceed exactly as if the keys were
 // absent, which is what clamp-don't-reject promises.
 func decodeStrict(data []byte, v any, path string) ([]string, error) {
-	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec := toml.NewDecoder(bytes.NewReader(exactKeys(data, reflect.TypeOf(v).Elem())))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {
@@ -405,7 +461,12 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 	for i := range missing.Errors {
 		e := &missing.Errors[i]
 		row, _ := e.Position()
-		warn = append(warn, fmt.Sprintf("%s:%d: unknown key %q; ignored", path, row, strings.Join(e.Key(), ".")))
+		key, exact := asWritten(e.Key())
+		w := fmt.Sprintf("%s:%d: unknown key %q; ignored", path, row, key)
+		if exact != key {
+			w += fmt.Sprintf(" (keys are case-sensitive: write %s)", exact)
+		}
+		warn = append(warn, w)
 	}
 	return warn, nil
 }
