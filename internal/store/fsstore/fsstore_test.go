@@ -499,6 +499,71 @@ func TestSaveRefusesDuplicateIDs(t *testing.T) {
 	}
 }
 
+// A shard with no id loads, so that lint can name it, and no Save writes while
+// the index holds it. Save files a task under its id: this one went to
+// tasks/.json on the next write of ANY task and its own shard was swept, which
+// left its body under a name no task had — one `furrow add` of another task,
+// exit 0 (t-ayx8). The refusal names the shard to repair.
+func TestSaveRefusesATaskShardWithNoID(t *testing.T) {
+	s := newStore(t)
+	if err := s.Save(&core.Index{Tasks: []core.Task{
+		mkTask("t-keeps", "keeps its id", "inbox", 100),
+		mkTask("t-loses", "loses its id", "inbox", 110),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	shard, err := os.ReadFile(s.taskPath("t-loses"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noID := bytes.Replace(shard, []byte("  \"id\": \"t-loses\",\n"), nil, 1)
+	if bytes.Equal(noID, shard) {
+		t.Fatalf("the shard has no id line to drop:\n%s", shard)
+	}
+	if err := os.WriteFile(s.taskPath("t-loses"), noID, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(s.taskPath("t-keeps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatalf("a board with an id-less shard must stay READABLE (lint/show diagnose it): %v", err)
+	}
+	if len(idx.Tasks) != 2 {
+		t.Fatalf("loaded %d tasks, want both shards", len(idx.Tasks))
+	}
+
+	idx.Tasks = append(idx.Tasks, mkTask("t-newer", "another", "inbox", 120))
+	saveErr := s.Save(idx)
+	var fe *core.Error
+	if !errors.As(saveErr, &fe) || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || fe.Subject != "t-loses" {
+		t.Fatalf("Save = %v, want a validation refusal about t-loses", saveErr)
+	}
+	for _, want := range []string{"task shard with no id: tasks/t-loses.json", "nothing was written", "furrow lint"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the refusal does not say %q: %s", want, fe.Msg)
+		}
+	}
+
+	for path, want := range map[string][]byte{s.taskPath("t-keeps"): kept, s.taskPath("t-loses"): noID} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s must survive the refused write: %v", path, err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s changed across a refused write", path)
+		}
+	}
+	for _, id := range []string{"", "t-newer"} {
+		if _, err := os.Stat(s.taskPath(id)); !os.IsNotExist(err) {
+			t.Errorf("the refused write left %s behind", s.taskPath(id))
+		}
+	}
+}
+
 // The refusal's boundary: a misnamed shard whose id is UNIQUE keeps getting
 // repaired — Save writes the task under its canonical tasks/<id>.json and the
 // sweep drops the stray filename. shard-misnamed alone is restoration, not

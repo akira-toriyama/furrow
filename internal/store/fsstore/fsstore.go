@@ -587,8 +587,10 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 // outdated board takes no write of ANY shard kind. A gate that covered
 // tasks but not epics would let a stale board be mutated through its newest
 // entity — the exact shape of the 2026-07-13 outage, one door further along.
+//
+// An epic with no id is refused with it (core.CheckSaveEpic).
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := s.gateWrite(); err != nil {
+	if err := core.CheckSaveEpic(e, s.gateWrite); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(s.epicsDir(), 0o755); err != nil {

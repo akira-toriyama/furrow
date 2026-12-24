@@ -290,6 +290,12 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	if err != nil {
 		return nil, a.epicSubjectMiss(ref, err)
 	}
+	// The removal deletes epics/<id>.json and rewrites the epics that point at
+	// it under their ids: with a shard under another name, that is the wrong
+	// file or the wrong epic.
+	if err := a.checkEpicShardNames(); err != nil {
+		return nil, err
+	}
 	e, ok, err := a.Store.LoadEpic(id)
 	if err != nil {
 		return nil, err

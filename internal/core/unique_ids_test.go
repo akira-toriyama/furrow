@@ -57,6 +57,55 @@ func TestCheckUniqueIDs(t *testing.T) {
 	}
 }
 
+// A task with no id is refused too: Save would file it as tasks/.json. The
+// refusal names the shards the index read that hold no id — the files to
+// repair — and where the index met none, the task by its title.
+func TestCheckUniqueIDsRefusesATaskWithNoID(t *testing.T) {
+	shard := func(t *testing.T, tk Task) []byte {
+		t.Helper()
+		b, err := MarshalTask(&tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	idx := &Index{Tasks: []Task{{ID: "t-a", Title: "has one"}, {Title: "has none"}, {Title: "nor this"}}}
+	idx.MarkSeen("t-a", shard(t, idx.Tasks[0]))
+	idx.MarkSeen("t-zz", shard(t, idx.Tasks[2]))
+	idx.MarkSeen("t-b", shard(t, idx.Tasks[1]))
+
+	err := CheckUniqueIDs(idx)
+	var fe *Error
+	if !errors.As(err, &fe) || fe.Code != CodeValidation || fe.Kind != KindValidation {
+		t.Fatalf("want validation error, got %v", err)
+	}
+	if fe.Subject != "t-b" {
+		t.Errorf("subject = %q, want the first id-less shard's name t-b", fe.Subject)
+	}
+	for _, want := range []string{"task shard with no id: tasks/t-b.json, tasks/t-zz.json ", "nothing was written", "(the file's name without .json)", "furrow lint"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("message %q should say %q", fe.Msg, want)
+		}
+	}
+	if strings.Contains(fe.Msg, "t-a") {
+		t.Errorf("message %q must not name the shard that has its id", fe.Msg)
+	}
+
+	// A shard an earlier write already moved to tasks/.json: its name is not
+	// the id it lost.
+	moved := &Index{Tasks: []Task{{Title: "has none"}}}
+	moved.MarkSeen("", shard(t, moved.Tasks[0]))
+	if err := CheckUniqueIDs(moved); !errors.As(err, &fe) || !strings.Contains(fe.Msg, "tasks/.json") || strings.Contains(fe.Msg, "the file's name") {
+		t.Errorf("tasks/.json: got %v, want it named without the filename hint", err)
+	}
+
+	// An index that was never loaded has met no shard.
+	err = CheckUniqueIDs(&Index{Tasks: []Task{{Title: "has none"}}})
+	if !errors.As(err, &fe) || fe.Kind != KindValidation || !strings.Contains(fe.Msg, `"has none"`) || !strings.Contains(fe.Msg, "nothing was written") {
+		t.Errorf("never loaded: got %v, want a validation error naming the task by title", err)
+	}
+}
+
 // SameTask is the identity a move and lint use for an id found in both
 // stores: the creation instant, whatever else differs (an edit or a reopen
 // after an interruption reaches one copy only). A copy without the stamp proves

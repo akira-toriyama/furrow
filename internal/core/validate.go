@@ -42,9 +42,10 @@ const (
 var repoShapeRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
 
 // CheckSave is the prelude every Store.Save runs before it touches anything:
-// the write gate (writable, the store's own Writable) and then the duplicate-id
-// refusal. One function so the stores — and the app's preview store, which
-// must refuse exactly what the real Save would — cannot drift apart.
+// the write gate (writable, the store's own Writable) and then the refusals
+// about the ids (CheckUniqueIDs). One function so the stores — and the app's
+// preview store, which must refuse exactly what the real Save would — cannot
+// drift apart.
 func CheckSave(idx *Index, writable func() error) error {
 	if err := writable(); err != nil {
 		return err
@@ -52,17 +53,37 @@ func CheckSave(idx *Index, writable func() error) error {
 	return CheckUniqueIDs(idx)
 }
 
-// CheckUniqueIDs is the write-side twin of lint's duplicate-id error. Save keys
-// shards by id, so an index carrying one id twice would collapse the two into
-// one file — and the stale-shard sweep then DELETES the loser's file: measured
-// on such a board (a hand-copied shard, same inner id under another filename),
-// a single ordinary `furrow add` destroyed one task and removed its shard at
-// exit 0. Both stores call this before touching anything, so the destruction
-// becomes a refusal. Reads stay open on purpose — show/lint must keep working
-// to diagnose the board — and a misnamed shard whose id is UNIQUE is
-// deliberately not caught here: Save rewriting it under its canonical filename
-// is repair, not loss.
+// CheckSaveEpic is CheckSave for Store.SaveEpic: the write gate, then the
+// refusal of an epic with no id. A store files an epic under its id, so that
+// one would be written to epics/.json — a hidden shard under no id, beside the
+// shard it was read from (t-ayx8).
+func CheckSaveEpic(e *Epic, writable func() error) error {
+	if err := writable(); err != nil {
+		return err
+	}
+	if e.ID == "" {
+		return Validationf("", "epic %q has no id — a save files each epic under epics/<id>.json, so nothing was written", e.Title)
+	}
+	return nil
+}
+
+// CheckUniqueIDs is what Save asks of an index's ids: every task has one, and
+// no two tasks share one — the write-side twin of lint's empty-id and
+// duplicate-id errors. Save keys shards by id, so an index carrying one id
+// twice would collapse the two into one file — and the stale-shard sweep then
+// DELETES the loser's file: measured on such a board (a hand-copied shard,
+// same inner id under another filename), a single ordinary `furrow add`
+// destroyed one task and removed its shard at exit 0. A task with no id it
+// would file as tasks/.json and sweep the shard it read: measured, an `add` of
+// another task moved it there at exit 0, away from its body (t-ayx8). Both
+// stores call this before touching anything, so each becomes a refusal. Reads
+// stay open on purpose — show/lint must keep working to diagnose the board —
+// and a misnamed shard whose id is UNIQUE is deliberately not caught here:
+// Save rewriting it under its canonical filename is repair, not loss.
 func CheckUniqueIDs(idx *Index) error {
+	if err := checkNoEmptyID(idx); err != nil {
+		return err
+	}
 	count := make(map[string]int, len(idx.Tasks))
 	for i := range idx.Tasks {
 		count[idx.Tasks[i].ID]++
@@ -84,6 +105,45 @@ func CheckUniqueIDs(idx *Index) error {
 	return Validationf(dups[0],
 		"duplicate task id%s %s — a save keeps one shard per id and DELETES the rest, so nothing was written; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
 		plural, strings.Join(dups, ", "))
+}
+
+// checkNoEmptyID is CheckUniqueIDs' refusal of a task with no id. It names
+// the shards to repair: the ones the index met (Index.Seen) that hold no id.
+// An index that met none — one never loaded — is named by the task's title.
+func checkNoEmptyID(idx *Index) error {
+	var titles []string
+	for i := range idx.Tasks {
+		if idx.Tasks[i].ID == "" {
+			titles = append(titles, fmt.Sprintf("%q", idx.Tasks[i].Title))
+		}
+	}
+	if len(titles) == 0 {
+		return nil
+	}
+	const why = "a save files each task under tasks/<id>.json, so nothing was written"
+	var stems []string
+	for _, stem := range idx.SeenStems() {
+		data, _ := idx.Seen(stem)
+		if t, err := UnmarshalTask(data); err == nil && t.ID == "" {
+			stems = append(stems, stem)
+		}
+	}
+	if len(stems) == 0 {
+		return Validationf("", "task with no id (%s) — %s", strings.Join(titles, ", "), why)
+	}
+	files := make([]string, len(stems))
+	for i, stem := range stems {
+		files[i] = TaskPath(stem)
+	}
+	// The name is the id the shard lost, except where an earlier write already
+	// moved it to tasks/.json.
+	hint := " (the file's name without .json)"
+	if slices.Contains(stems, "") {
+		hint = ""
+	}
+	return Validationf(stems[0],
+		"task shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it — `furrow lint` reports it as empty-id",
+		strings.Join(files, ", "), why, hint)
 }
 
 // SameTask reports whether a and b, found under one id in the hot store and in

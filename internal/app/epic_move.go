@@ -106,6 +106,11 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	if err != nil {
 		return nil, err
 	}
+	// The rules below judge by id and the writes land by id, which is one epic
+	// only while every shard is named for its own.
+	if err := a.checkEpicShardNames(); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err
