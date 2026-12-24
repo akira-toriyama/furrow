@@ -182,6 +182,32 @@ func TestSyncKeepsAStagedVersionOnlyTheDeadRebaseHas(t *testing.T) {
 	}
 }
 
+// So does a deletion: the reset has put the file back, and that it was deleted
+// is nowhere but in the autostash.
+func TestSyncKeepsADeletionOnlyTheDeadRebaseHas(t *testing.T) {
+	t.Parallel()
+	git, clone, _ := deadRebaseClone(t)
+	writeFiles(t, clone, map[string]string{"plan.md": "plan\n"})
+	if err := os.Remove(filepath.Join(clone, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	autostash := plantDeadRebase(t, git, clone)
+	gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+
+	a := openBoard(t, clone)
+	a.sleep = func(time.Duration) {}
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.PendingStash) != 1 || p.PendingStash[0].Commit != autostash {
+		t.Fatalf("pending_stash = %+v; want the autostash kept", p.PendingStash)
+	}
+	if got := gittest.RunGit(t, git, clone, "diff", "--name-status", "stash@{0}^1", "stash@{0}"); got != "D\tnotes.md\n" {
+		t.Errorf("the stash holds %q, want the deletion of notes.md", got)
+	}
+}
+
 // A rebase that may still be running is somebody else's, also while it looks
 // like a dead one: sync answers sync-busy and changes nothing.
 func TestSyncLeavesALookalikeOfADeadRebaseAlone(t *testing.T) {
@@ -421,5 +447,58 @@ func TestDoctorSendsADeadRebaseToSync(t *testing.T) {
 	}
 	if !strings.Contains(got, "run `furrow sync`") || strings.Contains(got, "finish or abort") {
 		t.Errorf("board-mid-operation = %q; want it to name `furrow sync` as the way out", got)
+	}
+}
+
+// A file removed from the index and still in the working tree (`git rm
+// --cached`) is one no rebase begins over: the reset behind --autostash
+// refuses to overwrite it, and git ends with the autostash taken. Sync clears
+// that, and it used to call the autostash unheld, since the index it compared
+// the file through no longer had it: every sync added one more entry of the
+// same changes to the stash (t-b8c8, measured: 3 syncs, 3 entries). The file
+// holds every stashed byte, so nothing is added, and the error names the
+// state and the way out of it.
+func TestSyncStashesNothingForAFileTheIndexNoLongerHas(t *testing.T) {
+	t.Parallel()
+	git, clone, _ := setupClones(t)
+	writeFiles(t, clone, map[string]string{"notes.md": "notes\n"})
+	gittest.RunGit(t, git, clone, "add", "-A")
+	gittest.RunGit(t, git, clone, "commit", "-qm", "prose")
+	gittest.RunGit(t, git, clone, "push", "-q")
+	gittest.RunGit(t, git, clone, "rm", "-q", "--cached", "notes.md")
+	writeFiles(t, clone, map[string]string{"notes.md": "notes\nwip\n"})
+
+	for range 3 {
+		a := openBoard(t, clone)
+		a.sleep = func(time.Duration) {}
+		p, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed {
+			t.Fatalf("Sync = %+v, %v; want git-failed", p, err)
+		}
+		for _, want := range []string{"the index has no notes.md", "`git rm --cached`", "add -- notes.md`"} {
+			if !strings.Contains(fe.Msg, want) {
+				t.Errorf("the message must carry %q: %s", want, fe.Msg)
+			}
+		}
+		if c := p.ClearedRebase; c == nil || c.Stashed || len(p.PendingStash) != 0 {
+			t.Errorf("cleared_rebase = %+v, pending_stash = %+v; want the rebase cleared and nothing stashed", c, p.PendingStash)
+		}
+		if out := gittest.RunGit(t, git, clone, "stash", "list"); out != "" {
+			t.Errorf("stash = %q; want no entry for what the working tree still has", out)
+		}
+		if got := readFile(t, clone, "notes.md"); got != "notes\nwip\n" {
+			t.Errorf("notes.md = %q; want it as it was", got)
+		}
+		if _, err := os.Stat(filepath.Join(clone, ".git", "rebase-merge")); err == nil {
+			t.Error("rebase-merge is still there: every later sync would meet it")
+		}
+	}
+
+	// The way out the message names.
+	gittest.RunGit(t, git, clone, "add", "--", "notes.md")
+	a := openBoard(t, clone)
+	if p, err := a.Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
+		t.Fatalf("Sync after the file was tracked again = %+v, %v; want it pulled", p, err)
 	}
 }
