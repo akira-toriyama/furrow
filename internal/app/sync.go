@@ -548,7 +548,7 @@ func rebaseBusy(top string) *core.Error {
 		Msg: fmt.Sprintf("a git rebase or git am that this sync did not start is in progress in %s, and sync left "+
 			"it untouched — this is usually a concurrent writer that clears within a second, so re-running "+
 			"'furrow sync' typically succeeds. If it persists it may be stuck: check "+
-			"'git -C %s status' and finish or abort it, then re-run", top, top),
+			"`git -C %s status` and finish or abort it, then re-run", top, core.ShellQuote(top)),
 	}
 }
 
@@ -621,7 +621,7 @@ func (s *syncRun) preflight() error {
 			Code: core.CodeValidation,
 			Kind: core.KindSyncDetachedHead,
 			Msg: fmt.Sprintf("HEAD is detached in %s — a sync commit made here would be left behind the moment a branch "+
-				"is checked out. Check out the board's branch (`git -C %s switch <branch>`), then re-run furrow sync", r.Toplevel(), r.Toplevel()),
+				"is checked out. Check out the board's branch (`git -C %s switch <branch>`), then re-run furrow sync", r.Toplevel(), core.ShellQuote(r.Toplevel())),
 		}
 	}
 	s.branch = branch
@@ -646,7 +646,7 @@ func (s *syncRun) preflight() error {
 		if remotes, rerr := r.Remotes(ctx); rerr == nil {
 			switch {
 			case len(remotes) == 0:
-				addRemote = fmt.Sprintf("give this repository a remote, which it does not have (`git -C %s remote add origin <url>`), then ", r.Toplevel())
+				addRemote = fmt.Sprintf("give this repository a remote, which it does not have (`git -C %s remote add origin <url>`), then ", core.ShellQuote(r.Toplevel()))
 			case !slices.Contains(remotes, remote):
 				remote = remotes[0]
 			}
@@ -658,7 +658,8 @@ func (s *syncRun) preflight() error {
 				Msg: fmt.Sprintf("branch %s in %s has no commits yet — nothing to pull from or push to, so nothing was committed. "+
 					"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, "+
 					"%smake the first commit and track a remote branch (`git -C %s commit --allow-empty -m 'first commit'`, then `git -C %s push -u %s %s`), "+
-					"then re-run furrow sync", branch, r.Toplevel(), addRemote, r.Toplevel(), r.Toplevel(), remote, branch),
+					"then re-run furrow sync", branch, r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()), core.ShellQuote(r.Toplevel()),
+					core.ShellQuote(remote), core.ShellQuote(branch)),
 			}
 		}
 		return &core.Error{
@@ -666,7 +667,8 @@ func (s *syncRun) preflight() error {
 			Kind: core.KindSyncNoUpstream,
 			Msg: fmt.Sprintf("branch %s in %s tracks no upstream — nothing to pull from or push to, so nothing was committed. "+
 				"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, "+
-				"%strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync", branch, r.Toplevel(), addRemote, r.Toplevel(), remote, branch),
+				"%strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync", branch, r.Toplevel(), addRemote,
+				core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch)),
 		}
 	}
 	return nil
@@ -795,9 +797,9 @@ func (s *syncRun) pull() error {
 			Kind: core.KindSyncStashStranded,
 			Msg: fmt.Sprintf("the pull rebased cleanly, but git could NOT put your stashed working-tree "+
 				"changes back — they are in the stash, NOT in your working tree: %s. Recover them with "+
-				"'git -C %s stash pop' (resolve any conflict it reports, then re-run furrow sync). The board's "+
+				"`git -C %s stash pop` (resolve any conflict it reports, then re-run furrow sync). The board's "+
 				"own commit is safe; nothing was pushed",
-				stashSummary(s.p.PendingStash), s.r.Toplevel()),
+				stashSummary(s.p.PendingStash), core.ShellQuote(s.r.Toplevel())),
 			Details: map[string]any{"pending_stash": s.p.PendingStash},
 		}
 	}
@@ -1031,7 +1033,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			Code: core.CodeInternal,
 			Kind: core.KindSyncConflict,
 			Msg: fmt.Sprintf("pull --rebase hit conflicts AND the automatic abort failed (%v) — "+
-				"run 'git rebase --abort' in %s by hand, then re-run furrow sync", aerr, r.Toplevel()),
+				"run `git -C %s rebase --abort`, then re-run furrow sync", aerr, core.ShellQuote(r.Toplevel())),
 			Details: details,
 		}
 	}
@@ -1288,7 +1290,7 @@ func gitAbortFailed(stop, abort error, paths []string, top string) error {
 		Code: core.CodeInternal,
 		Kind: core.KindGitFailed,
 		Msg: fmt.Sprintf("pull --rebase stopped (%v) AND the automatic abort failed (%v) — "+
-			"run 'git rebase --abort' in %s by hand, then re-run furrow sync", stop, abort, top),
+			"run `git -C %s rebase --abort`, then re-run furrow sync", stop, abort, core.ShellQuote(top)),
 		Details: map[string]any{"paths": paths},
 	}
 }

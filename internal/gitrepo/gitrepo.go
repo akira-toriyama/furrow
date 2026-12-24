@@ -556,26 +556,33 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
-		if files := untrackedUnderReset(stderr); len(files) > 0 {
+		if files := untrackedUnder(stderr, "reset"); len(files) > 0 {
 			// Committing the removal is no way out while the file is there: the
 			// rebase then refuses to check out an upstream that still has it.
 			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
 				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
-				"tree, then re-run furrow sync", strings.Join(files, ", "), r.top, strings.Join(files, " "))
+				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
+		}
+		if files := untrackedUnder(stderr, "checkout"); len(files) > 0 {
+			// git's first line ends at the colon, and the names are on the next.
+			return gitFailed("git rebase: upstream added %s, and this checkout has an untracked file there, which git "+
+				"refuses to overwrite: nothing was rebased. Move %s out of the working tree (or delete %s), then re-run "+
+				"furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))
 		}
 		return gitFailed("git rebase: %s", firstLine(stderr))
 	}
 	return nil
 }
 
-// untrackedUnderReset lists the files git named when the reset behind
-// --autostash refused to overwrite them (git 2.54, under the LC_ALL=C that
-// gitEnv pins): the lines, each behind a tab, that follow "error: The following
-// untracked working tree files would be overwritten by reset:". nil for any
-// other failure.
-func untrackedUnderReset(stderr string) []string {
-	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by reset:\n")
+// untrackedUnder lists the files git named when it refused to overwrite
+// untracked ones (git 2.54, under the LC_ALL=C that gitEnv pins): the lines,
+// each behind a tab, that follow "error: The following untracked working tree
+// files would be overwritten by <by>:". by is "reset" for the reset behind
+// --autostash, and "checkout" for the checkout of upstream's tip a rebase
+// begins with. nil for any other failure.
+func untrackedUnder(stderr, by string) []string {
+	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by "+by+":\n")
 	if !found {
 		return nil
 	}
@@ -588,6 +595,22 @@ func untrackedUnderReset(stderr string) []string {
 		files = append(files, file)
 	}
 	return files
+}
+
+// shellWords joins file names as words of one command line (core.ShellQuote).
+func shellWords(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = core.ShellQuote(n)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func itOrThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
 }
 
 // isTransientRace classifies a fetch/rebase stderr as a concurrent-writer race

@@ -182,14 +182,14 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		for _, ch := range s.r.ChangedFiles(s.ctx, "HEAD", "@{upstream}", s.spec) {
 			for _, id := range restore {
 				if ch.Status == 'A' && ownedBy(s.spec, ch.Path, id) {
-					files = append(files, core.ShellQuote(ch.Path))
+					files = append(files, ch.Path)
 					break
 				}
 			}
 		}
 		sort.Strings(files)
 		steps = append(steps, fmt.Sprintf("This checkout removed %s, which upstream wrote to, and no furrow command brings a removed one back: "+
-			"take upstream's with `git -C %s restore --source=@{u} --worktree -- %s`.", strings.Join(restore, ", "), top, strings.Join(files, " ")))
+			"take upstream's with `git -C %s restore --source=@{u} --worktree -- %s`.", strings.Join(restore, ", "), top, shellWords(files)))
 	}
 	if len(steps) > 0 {
 		again := "Then re-run furrow sync."
@@ -209,4 +209,14 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 			"with that rebase finished, re-run furrow sync.", strings.Join(other, ", "), top, itOrThem(len(other))))
 	}
 	return strings.Join(steps, " ")
+}
+
+// shellWords joins paths as words of one printed command (core.ShellQuote): a
+// board can sit in a directory whose name holds a space.
+func shellWords(paths []string) string {
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = core.ShellQuote(p)
+	}
+	return strings.Join(quoted, " ")
 }

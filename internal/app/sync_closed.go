@@ -437,7 +437,7 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		}
 	}
 	named := strings.Join(ids, ", ")
-	checkout := fmt.Sprintf("`git -C %s checkout @{u} -- %s`", core.ShellQuote(top), strings.Join(paths, " "))
+	checkout := fmt.Sprintf("`git -C %s checkout @{u} -- %s`", core.ShellQuote(top), shellWords(paths))
 	intro := "Settle " + named + " on upstream's side"
 	if len(taken) > 0 {
 		intro = "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"

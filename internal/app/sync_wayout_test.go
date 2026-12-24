@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -489,5 +490,148 @@ func TestRelinkAsset(t *testing.T) {
 		if got := relinkAsset(tc.merged, tc.upstream, tc.own, "t-x-shot.png", "t-x-shot-2.png"); got != tc.want {
 			t.Errorf("%s: relinkAsset = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// spacedClone clones the board's remote into a directory whose name holds a
+// space, where a command printed with the bare path does not run as pasted.
+func spacedClone(t *testing.T, git, from string) string {
+	t.Helper()
+	clone := filepath.Join(t.TempDir(), "my board")
+	gittest.RunGit(t, git, filepath.Dir(clone), "clone", "-q", originOf(t, git, from), clone)
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, clone, "config", kv[0], kv[1])
+	}
+	return clone
+}
+
+// runPrinted runs the one backticked command of msg that holds part, as a
+// reader pastes it.
+func runPrinted(t *testing.T, git, msg, part string) {
+	t.Helper()
+	for _, span := range backticked.FindAllString(msg, -1) {
+		if !strings.Contains(span, part) {
+			continue
+		}
+		cmd := exec.Command("sh", "-c", strings.Trim(span, "`"))
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(git)+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", span, err, out)
+		}
+		return
+	}
+	t.Fatalf("no backticked command holds %q:\n%s", part, msg)
+}
+
+// sync's messages print `git -C <checkout> …` to be pasted, and the path went
+// in bare: in a checkout whose path holds a space, the command ran in another
+// directory or not at all (t-2jj5). Each is run here as printed.
+func TestSyncPrintsGitCommandsThatRunInAPathWithASpace(t *testing.T) {
+	t.Parallel()
+	git, cloneA, _ := setupClones(t)
+
+	t.Run("a file the index no longer has", func(t *testing.T) {
+		t.Parallel()
+		clone := spacedClone(t, git, cloneA)
+		writeFiles(t, clone, map[string]string{"my notes.md": "notes\n"})
+		gittest.RunGit(t, git, clone, "add", "-A")
+		gittest.RunGit(t, git, clone, "commit", "-qm", "prose")
+		gittest.RunGit(t, git, clone, "push", "-q")
+		gittest.RunGit(t, git, clone, "rm", "-q", "--cached", "my notes.md")
+		a := openBoard(t, clone)
+		a.sleep = func(time.Duration) {}
+		_, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed {
+			t.Fatalf("Sync = %v; want git-failed", err)
+		}
+		runPrinted(t, git, fe.Msg, " add -- 'my notes.md'")
+		if p, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
+			t.Fatalf("Sync after the printed command = %+v, %v; want it pulled", p, err)
+		}
+	})
+
+	t.Run("a detached HEAD, and a branch with no upstream", func(t *testing.T) {
+		t.Parallel()
+		clone := spacedClone(t, git, cloneA)
+		quoted := "`git -C '" + toplevel(t, clone) + "' "
+		gittest.RunGit(t, git, clone, "branch", "--unset-upstream")
+		_, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{})
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncNoUpstream || !strings.Contains(fe.Msg, quoted+"push -u origin main`") {
+			t.Errorf("Sync on a branch with no upstream = %v; want the push printed with the path quoted", err)
+		} else {
+			runPrinted(t, git, fe.Msg, " push -u origin main")
+		}
+		gittest.RunGit(t, git, clone, "checkout", "-q", "--detach")
+		_, err = openBoard(t, clone).Sync(context.Background(), SyncOpts{})
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncDetachedHead || !strings.Contains(fe.Msg, quoted+"switch <branch>`") {
+			t.Errorf("Sync on a detached HEAD = %v; want the switch printed with the path quoted", err)
+		}
+	})
+
+	t.Run("an edit of a body upstream removed", func(t *testing.T) {
+		t.Parallel()
+		a := openBoard(t, cloneA)
+		tk, err := a.Add("one", AddOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		clone := spacedClone(t, git, cloneA)
+		if _, err := openBoard(t, cloneA).RemoveTasks([]string{tk.ID}, RemoveOpts{Apply: true}); err != nil {
+			t.Fatal(err)
+		}
+		syncGoesOn(t, git, cloneA)
+		appendToBody(t, clone, tk.ID, "\nan edit\n")
+		_, err = openBoard(t, clone).Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindSyncConflict {
+			t.Fatalf("Sync = %v; want the stop before the rebase", err)
+		}
+		runPrinted(t, git, fe.Msg, " checkout HEAD -- ")
+		if p, err := openBoard(t, clone).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
+			t.Fatalf("Sync after the printed command = %+v, %v; want it pulled", p, err)
+		}
+	})
+
+	for name, msg := range map[string]string{
+		"a foreign rebase":     rebaseBusy("/boards/my board").Msg,
+		"an abort that failed": gitAbortFailed(os.ErrInvalid, os.ErrInvalid, nil, "/boards/my board").Error(),
+	} {
+		if !strings.Contains(msg, "`git -C '/boards/my board' ") {
+			t.Errorf("%s: the command is printed with the path bare: %s", name, msg)
+		}
+	}
+}
+
+// An untracked file where upstream added one stops the rebase before it
+// begins, and git names the file on the line after the one sync quoted: the
+// message ended in "would be overwritten by checkout:" (t-b8c8).
+func TestSyncNamesTheUntrackedFileUpstreamAddedAFileOver(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	writeFiles(t, cloneA, map[string]string{"my notes.md": "A's\n"})
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "prose")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"my notes.md": "B's\n"})
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled {
+		t.Fatalf("Sync = %+v, %v; want git-failed", p, err)
+	}
+	if !strings.Contains(fe.Msg, "upstream added my notes.md") || strings.HasSuffix(fe.Msg, ":") {
+		t.Errorf("the message does not name the file in the way: %s", fe.Msg)
+	}
+	if got := readFile(t, cloneB, "my notes.md"); got != "B's\n" {
+		t.Errorf("the untracked file = %q; want it as it was", got)
+	}
+	// The way out the message names.
+	if err := os.Rename(filepath.Join(cloneB, "my notes.md"), filepath.Join(t.TempDir(), "kept.md")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); err != nil || !p.Pulled {
+		t.Fatalf("Sync with the file moved away = %+v, %v; want it pulled", p, err)
 	}
 }
