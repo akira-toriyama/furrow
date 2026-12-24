@@ -295,7 +295,7 @@ func newAddCmd() *cobra.Command {
 // atomic write (app.AddMany). The command's shared flags apply to every task.
 func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.AddOpts) error {
 	var specs []app.AddSpec
-	sc := bufio.NewScanner(cmd.InOrStdin())
+	sc := bufio.NewScanner(stdinOf(cmd))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024) // tolerate long title lines
 	// Physical lines, blank ones counted: the line a validation error names.
 	lineNo := 0

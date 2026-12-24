@@ -208,11 +208,18 @@ func readTextArg(cmd *cobra.Command, s string) (string, error) {
 	if s != "-" {
 		return s, nil
 	}
-	data, err := io.ReadAll(cmd.InOrStdin())
+	data, err := io.ReadAll(stdinOf(cmd))
 	if err != nil {
 		return "", core.Internalf("", "read stdin: %v", err)
 	}
 	return string(data), nil
+}
+
+// stdinOf is the command's stdin, and the only way a command reads it: what
+// passes through is remembered (stdinRead), so a board-busy that comes after
+// the read can keep the text for the re-run.
+func stdinOf(cmd *cobra.Command) io.Reader {
+	return io.TeeReader(cmd.InOrStdin(), &stdinRead)
 }
 
 // addNoteFlag registers --note: the word a transition carries into the body

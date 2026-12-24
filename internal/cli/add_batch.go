@@ -98,7 +98,7 @@ var batchFields = []string{"key", "title", "lane", "priority", "value", "effort"
 // app.AddBatch. stdout is the created tasks (each with its key in JSON);
 // the stderr notes are the same ones every add path prints.
 func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string, shared app.AddOpts) error {
-	r := cmd.InOrStdin()
+	r := stdinOf(cmd)
 	if src != "-" {
 		data, err := os.ReadFile(src) // #nosec G304 -- the path is the caller's own --batch argument, read once and never written
 		if err != nil {

@@ -36,6 +36,65 @@ func holdBoard(t *testing.T, a *App) *dirlock.Lock {
 	return l
 }
 
+// What a refused command read on stdin is kept once per text, out of git's
+// sight, whether the wait ran out or was interrupted. Where it cannot be kept
+// the message says so and names no file.
+func TestLockBoardAfterStdinKeepsStdin(t *testing.T) {
+	shortBoardLockWait(t)
+	a := newFSApp(t)
+	holdBoard(t, a)
+	local := filepath.Join(a.Dir, localDir)
+	interrupted, cancel := context.WithCancel(context.Background())
+	cancel()
+	refuse := func(ctx context.Context, stdin string) *core.Error {
+		t.Helper()
+		_, err := a.LockBoardAfterStdin(ctx, []byte(stdin), func(path string) string { return "rerun < " + path })
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindBoardBusy || !fe.Retryable || fe.Code != core.CodeInternal {
+			t.Fatalf("LockBoardAfterStdin behind a holder = %+v, want retryable board-busy (exit 3)", err)
+		}
+		return fe
+	}
+
+	if fe := refuse(context.Background(), ""); len(fe.Candidates) != 0 || !strings.Contains(fe.Msg, "read and wrote nothing") {
+		t.Errorf("with no stdin there is nothing to keep: %+v", fe)
+	}
+	for _, c := range []struct {
+		ctx   context.Context
+		stdin string
+		files int
+	}{
+		{context.Background(), "one", 1},
+		{context.Background(), "one", 1},
+		{interrupted, "two", 2},
+	} {
+		fe := refuse(c.ctx, c.stdin)
+		if len(fe.Candidates) != 1 || !strings.Contains(fe.Msg, "`"+fe.Candidates[0]+"`") {
+			t.Fatalf("the re-run must be in the message and in candidates: %+v", fe)
+		}
+		path := strings.TrimPrefix(fe.Candidates[0], "rerun < ")
+		if got, err := os.ReadFile(path); err != nil || string(got) != c.stdin {
+			t.Errorf("%s holds %q (%v), want %q", path, got, err, c.stdin)
+		}
+		if kept, _ := filepath.Glob(filepath.Join(local, "stdin-*")); len(kept) != c.files {
+			t.Errorf("after %q: %v, want %d file(s)", c.stdin, kept, c.files)
+		}
+	}
+	if ignore, err := os.ReadFile(filepath.Join(local, ".gitignore")); err != nil || string(ignore) != localIgnore {
+		t.Errorf("git must not see the kept files: .gitignore = %q, %v", ignore, err)
+	}
+
+	if err := os.RemoveAll(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, nil, 0o600); err != nil { // no directory can be made here
+		t.Fatal(err)
+	}
+	if fe := refuse(context.Background(), "three"); len(fe.Candidates) != 0 || !strings.Contains(fe.Msg, "could not be kept") {
+		t.Errorf("the message must say that stdin is lost: %+v", fe)
+	}
+}
+
 func TestLockBoardIsBoardBusyBehindAnotherHolder(t *testing.T) {
 	shortBoardLockWait(t)
 	a := newFSApp(t)

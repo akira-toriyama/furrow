@@ -11,12 +11,15 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // BoardLockWait is how long a writer waits for the board lock before giving
@@ -39,17 +42,59 @@ var BoardLockWait = 30 * time.Second
 // gets a no-op release, so the outermost caller decides how long it is held.
 //
 // Failure is board-busy (exit 3, retryable) and says that nothing was read or
-// written, so a caller that can already have written uses lockBoard. A store
-// that is not a directory on disk (tests' memstore) takes no lock; a filesystem
-// that cannot lock is a stderr note and an unserialized write, which is what
-// every write was before the lock existed.
+// written, so a caller that can already have written uses lockBoard, and one
+// that has read its stdin uses LockBoardAfterStdin. A store that is not a
+// directory on disk (tests' memstore) takes no lock; a filesystem that cannot
+// lock is a stderr note and an unserialized write, which is what every write
+// was before the lock existed.
 func (a *App) LockBoard(ctx context.Context) (unlock func(), err error) {
-	return a.lockBoard(ctx, "this command read and wrote nothing — re-run it")
+	return a.lockBoard(ctx, func() string { return "this command read and wrote nothing — re-run it" })
+}
+
+// LockBoardAfterStdin is LockBoard for a command that has already read stdin,
+// which "re-run it" cannot bring back: a heredoc or a pipe is gone once read
+// (t-p7hk). A failed wait keeps stdin in a file (keepStdin) and names the
+// command that takes it from there, in the message and in candidates; rerun
+// spells that command for a path. Waiting longer instead was rejected: any
+// wait runs out behind a stuck process.
+func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(path string) string) (unlock func(), err error) {
+	if len(stdin) == 0 {
+		return a.LockBoard(ctx)
+	}
+	var candidates []string
+	unlock, err = a.lockBoard(ctx, func() string {
+		path, kerr := a.keepStdin(stdin)
+		if kerr != nil {
+			return fmt.Sprintf("this command wrote nothing, and what it read on stdin could not be kept (%v) — re-run it with the same stdin", kerr)
+		}
+		candidates = []string{rerun(path)}
+		return fmt.Sprintf("this command wrote nothing, and what it read on stdin is kept in a file — re-run it as `%s`", candidates[0])
+	})
+	if fe := core.AsError(err); fe != nil {
+		fe.Candidates = candidates
+	}
+	return unlock, err
+}
+
+// keepStdin writes data to a file in the store's local directory and returns
+// its path. That directory is one the command can write whenever it could have
+// written the board, a sandbox included, and git ignores it; $TMPDIR is shared
+// by every session on the machine. The name is the content's hash, so two
+// commands never write over each other's text and a retry that waits in vain
+// again adds no second copy. Nothing removes the file: furrow does not know
+// when its text has landed.
+func (a *App) keepStdin(data []byte) (string, error) {
+	path := filepath.Join(a.Dir, localDir, fmt.Sprintf("stdin-%.6x", sha256.Sum256(data)))
+	if err := ensureLocalDir(filepath.Dir(path)); err != nil {
+		return "", err
+	}
+	return path, fsstore.WriteFileAtomic(path, data)
 }
 
 // lockBoard is LockBoard for a caller that says itself what a failed wait
-// leaves behind and what to run next: outcome is that clause of the message.
-func (a *App) lockBoard(ctx context.Context, outcome string) (unlock func(), err error) {
+// leaves behind and what to run next: outcome returns that clause of the
+// message, and is called only when the wait failed.
+func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func(), err error) {
 	if a.Dir == "" {
 		return func() {}, nil
 	}
@@ -67,14 +112,14 @@ func (a *App) lockBoard(ctx context.Context, outcome string) (unlock func(), err
 			Msg: fmt.Sprintf("another furrow process held the write lock on %s for more than %s, so %s. "+
 				"Writes to one board take turns and each takes milliseconds; "+
 				"if this persists a furrow process is stuck (`pgrep -fl furrow`), and the lock goes with that process",
-				a.Dir, BoardLockWait, outcome),
+				a.Dir, BoardLockWait, outcome()),
 		}
 	case ctx.Err() != nil:
 		return nil, &core.Error{
 			Code:      core.CodeInternal,
 			Kind:      core.KindBoardBusy,
 			Retryable: true,
-			Msg:       fmt.Sprintf("interrupted while waiting for the write lock on %s, so %s", a.Dir, outcome),
+			Msg:       fmt.Sprintf("interrupted while waiting for the write lock on %s, so %s", a.Dir, outcome()),
 		}
 	default:
 		a.note("the board's write lock is unavailable (%v) — this write is not serialized against other furrow processes on this machine", err)

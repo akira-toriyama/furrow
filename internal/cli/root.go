@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -98,6 +99,9 @@ var (
 	// commandLine is the argument list the root parses. cobra hands a
 	// flag-error hook the error and the command, never the arguments.
 	commandLine []string
+	// stdinRead is what the running command has read on stdin (stdinOf), for
+	// the lock that never comes: LockBoardAfterStdin keeps it.
+	stdinRead   bytes.Buffer
 	boardUnlock func()
 	// boardLockCmd is the command that took boardUnlock's lock — how openApp
 	// tells a lock a finished command left behind from the running one's own.
@@ -422,9 +426,12 @@ func newRootCmd() *cobra.Command {
 			"                 claimed task goes through and says on stderr who holds\n" +
 			"                 it. `furrow claim --help`.\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
-			"                 machine. One that waited 30s gave up with nothing read or\n" +
-			"                 written — re-run it. Reads never wait. (A `sync` that waits\n" +
-			"                 after a refused push has committed: `furrow sync --help`.)\n" +
+			"                 machine. One that waited 30s gave up with nothing written —\n" +
+			"                 re-run it. What it read on stdin is kept in a file under\n" +
+			"                 .furrow/.local/, yours to delete, and candidates holds the\n" +
+			"                 command that reads it from there. Reads never wait. (A\n" +
+			"                 `sync` that waits after a refused push has committed:\n" +
+			"                 `furrow sync --help`.)\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
 			"                 you read: the replacement of a whole body (`edit --body` /\n" +
 			"                 `--body-file`). Pass that read's `updated` as\n" +
@@ -475,6 +482,7 @@ func newRootCmd() *cobra.Command {
 		// this one for every command.
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			runningCmd, runningArgs = cmd, args
+			stdinRead.Reset()
 			return nil
 		},
 		// After a SUCCESSFUL mutating command, autocommit the board when it opted
@@ -628,7 +636,7 @@ var testClock core.Clock
 // A writing command (lockingCommand) also takes the board lock here, before
 // anything of the store is read, and holds it until the process ends: the
 // write, the autocommit and the body journal all happen inside it. A wait
-// that runs out is board-busy, with nothing read or written.
+// that runs out is board-busy, with nothing written and stdin kept.
 func openApp() (*app.App, error) {
 	a, lock, err := openAppLockLater()
 	if err != nil {
@@ -675,7 +683,7 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 		if !lockingCommand(cmd) || boardUnlock != nil {
 			return nil
 		}
-		unlock, err := a.LockBoard(cmd.Context())
+		unlock, err := a.LockBoardAfterStdin(cmd.Context(), stdinRead.Bytes(), rerunFrom)
 		if err != nil {
 			return err
 		}
@@ -684,6 +692,23 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 		return nil
 	}
 	return a, lock, nil
+}
+
+// rerunFrom is the running command as one shell line that takes its stdin from
+// path. The environment variables that chose the board go in front: set as a
+// prefix of the first run, they are not in the shell that runs this line.
+func rerunFrom(path string) string {
+	var words []string
+	for _, name := range []string{app.EnvDir, app.EnvBoard} {
+		if v := os.Getenv(name); v != "" {
+			words = append(words, name+"="+app.ShellQuote(v))
+		}
+	}
+	words = append(words, "furrow")
+	for _, arg := range commandLine {
+		words = append(words, app.ShellQuote(arg))
+	}
+	return strings.Join(words, " ") + " < " + app.ShellQuote(path)
 }
 
 // renderError prints a structured error object to stderr (never stdout, so a
