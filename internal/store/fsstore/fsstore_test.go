@@ -646,6 +646,59 @@ func TestSaveRespellsCaseAliasedShardInsteadOfDeletingIt(t *testing.T) {
 	}
 }
 
+// A respelling is two renames. A run that stopped between them left the shard
+// under a name no read looks at (.tmp-respell-<id>): the task was gone from
+// the board, and nothing said so. It stops under a shard's name now, so every
+// read still finds the task and the next Save files it under its id (t-ayx8).
+//
+// bite-exempt: bites only on a case-folding filesystem (bitten by hand on
+// macOS, recorded in t-ayx8); the Linux bite runner skips it, the macOS test
+// job runs it for real.
+func TestSaveStoppedInsideARespellingKeepsTheTask(t *testing.T) {
+	s := newStore(t)
+	if !caseFoldingFS(t, s.tasksDir()) {
+		t.Skip("filesystem distinguishes case; a case alias cannot exist here")
+	}
+	if err := s.Save(&core.Index{Tasks: []core.Task{mkTask("t-alone", "alone", "inbox", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(s.taskPath("t-alone"), filepath.Join(s.tasksDir(), "T-ALONE.json")); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second file the respelling reaches is the id's own path, which the
+	// second rename is about to fill.
+	stopped, err := killAt(s, 2, func() error { return s.Save(idx) })
+	if !stopped {
+		t.Fatalf("the save did not stop between the two renames of the respelling (err %v)", err)
+	}
+
+	next, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Tasks) != 1 || next.Tasks[0].ID != "t-alone" {
+		t.Fatalf("after the stop the board reads %+v, want the one task t-alone", next.Tasks)
+	}
+	if err := s.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(s.tasksDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "t-alone.json" {
+		t.Fatalf("tasks/ after the next Save = %v, want exactly [t-alone.json]", names)
+	}
+}
+
 // caseFoldingFS reports whether dir's filesystem resolves two spellings of a
 // name to one file (the only way a case alias of a shard can exist).
 func caseFoldingFS(t *testing.T, dir string) bool {

@@ -414,27 +414,41 @@ func (s *Store) Save(idx *core.Index) error {
 	// A stem that differs from a wanted id only by letter case is, on a
 	// case-insensitive filesystem (macOS's default), the SAME file the id's
 	// path resolves to, so unlinking the stem would unlink the only copy. Its
-	// spelling is fixed instead — a rename through a temporary name, because a
-	// direct rename between two spellings of one entry is a no-op on such
-	// filesystems.
-	type stale struct{ stem, alias string }
-	var dropped []stale
+	// spelling is fixed instead (respellShard).
+	type alias struct{ stem, id string }
+	var respelled []alias
+	var dropped []string
 	for _, stem := range idx.SeenStems() {
-		if !want[stem] {
-			dropped = append(dropped, stale{stem, s.caseAliasOf(stem, want)})
+		if want[stem] {
+			continue
+		}
+		if id := s.caseAliasOf(stem, want); id != "" {
+			respelled = append(respelled, alias{stem, id})
+		} else {
+			dropped = append(dropped, stem)
 		}
 	}
 
 	write := func() error {
+		// Respell first, outside the record. A respelling changes no byte, so
+		// there is nothing to put back; and ahead of the first change, a stop
+		// inside one leaves the board as the write found it, that shard under
+		// another name aside (respellShard).
+		for _, a := range respelled {
+			if err := s.reach(s.taskPath(a.stem)); err != nil {
+				return err
+			}
+			if err := s.respellShard(a.stem, a.id); err != nil {
+				return err
+			}
+			idx.Forget(a.stem)
+		}
 		noted := make([]change, 0, len(writes)+len(dropped))
 		for _, w := range writes {
 			noted = append(noted, change{path: s.taskPath(w.id), data: w.data})
 		}
-		for _, d := range dropped {
-			// A respelled shard keeps its bytes: there is nothing to put back.
-			if d.alias == "" {
-				noted = append(noted, change{path: s.taskPath(d.stem), gone: true})
-			}
+		for _, stem := range dropped {
+			noted = append(noted, change{path: s.taskPath(stem), gone: true})
 		}
 		if err := s.recordBefore(noted...); err != nil {
 			return err
@@ -448,25 +462,18 @@ func (s *Store) Save(idx *core.Index) error {
 			}
 			s.remark(idx, w.id, w.data)
 		}
-		for _, d := range dropped {
-			if err := s.reach(s.taskPath(d.stem)); err != nil {
+		for _, stem := range dropped {
+			if err := s.reach(s.taskPath(stem)); err != nil {
 				return err
 			}
-			if d.alias != "" {
-				if err := s.respellShard(d.stem, d.alias); err != nil {
-					return err
-				}
-				idx.Forget(d.stem)
-				continue
+			if err := os.Remove(s.taskPath(stem)); err != nil && !os.IsNotExist(err) {
+				return core.Internalf(stem, "delete stale shard: %v", err)
 			}
-			if err := os.Remove(s.taskPath(d.stem)); err != nil && !os.IsNotExist(err) {
-				return core.Internalf(d.stem, "delete stale shard: %v", err)
-			}
-			s.remark(idx, d.stem, nil)
+			s.remark(idx, stem, nil)
 		}
 		return nil
 	}
-	return s.several(len(writes)+len(dropped), write)
+	return s.several(len(writes)+len(dropped)+len(respelled), write)
 }
 
 // several runs a store call that changes n files: as one recorded write when
@@ -498,15 +505,24 @@ func (s *Store) caseAliasOf(stem string, want map[string]bool) string {
 	return ""
 }
 
-// respellShard renames the directory entry stem to id's canonical spelling via
-// a temporary name. The temporary name must not end in ".json" (Load would read
-// it as a shard) and uses the .tmp- prefix every sweep already ignores.
+// respellShard renames the directory entry stem to id's canonical spelling
+// through a third name: POSIX lets a rename between two spellings of one
+// entry do nothing. (APFS performs it, measured 2026-12-24; no other
+// case-folding filesystem was measured.) The third name is a shard's own: it
+// ends in ".json", so a run that stops between the two renames leaves the
+// task where every read finds it, in a shard not named for its id, which the
+// next Save files under tasks/<id>.json as it does any such shard. The name
+// used to be one no read looks at (.tmp-respell-<id>), and a stop there left
+// a board without the task and nothing to say so (t-ayx8).
 func (s *Store) respellShard(stem, id string) error {
-	tmp := filepath.Join(s.tasksDir(), ".tmp-respell-"+id)
-	if err := os.Rename(s.taskPath(stem), tmp); err != nil {
+	via := s.taskPath(id + ".respell")
+	if err := os.Rename(s.taskPath(stem), via); err != nil {
 		return core.Internalf(stem, "respell shard: %v", err)
 	}
-	if err := os.Rename(tmp, s.taskPath(id)); err != nil {
+	if err := s.reach(s.taskPath(id)); err != nil {
+		return err
+	}
+	if err := os.Rename(via, s.taskPath(id)); err != nil {
 		return core.Internalf(id, "respell shard: %v", err)
 	}
 	return nil
