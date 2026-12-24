@@ -143,64 +143,105 @@ func TestSyncCommitsWhatACoWriterWroteDuringThePush(t *testing.T) {
 }
 
 // The hook runs while a co-writer is in the middle of a write: a temporary file
-// is there, and the shard is not. Neither is anything a plain sync commits, so
-// the board counts as changed only once that write is finished.
+// is there, and what it becomes is not. A plain sync commits no temporary file,
+// so the board counts as changed only once that write is finished.
 func TestSyncWaitsOutAWriteTheHookSawHalfDone(t *testing.T) {
 	t.Parallel()
-	git, clone, a, ids := openPushBoard(t, 2)
-	signals := t.TempDir()
-	pushing, writing := filepath.Join(signals, "pushing"), filepath.Join(signals, "writing")
-	pushes := writePrePush(t, clone, "if [ $n = 1 ]; then : >'"+filepath.ToSlash(pushing)+"'; i=0; while [ ! -e '"+filepath.ToSlash(writing)+"' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; fi\n"+dirtyBoardGate)
-
-	done := make(chan error, 1)
-	go func() {
-		done <- func() error {
-			for range 600 {
-				if _, err := os.Stat(pushing); err == nil {
-					break
+	for name, tc := range map[string]struct {
+		write func(b *App, id string) error
+		// changed is the one file the finished write leaves changed.
+		changed func(id string) string
+	}{
+		"of a shard": {
+			write:   func(b *App, id string) error { return label(b, id, "half-done") },
+			changed: core.TaskPath,
+		},
+		// Stamps are in whole seconds, so a note in the second of the task's
+		// last one leaves the shard as it was.
+		"of a body alone": {
+			write: func(b *App, id string) error {
+				x, _, err := b.Get(id)
+				if err != nil {
+					return err
 				}
-				time.Sleep(50 * time.Millisecond)
-			}
-			b, err := Open(clone)
-			if err != nil {
-				return err
-			}
-			unlock, err := b.LockBoard(context.Background())
-			if err != nil {
-				return err
-			}
-			defer unlock()
-			tmp := filepath.Join(clone, DirName, "bodies", ".tmp-1")
-			if err := os.WriteFile(tmp, nil, 0o644); err != nil {
-				return err
-			}
-			if err := os.WriteFile(writing, nil, 0o644); err != nil {
-				return err
-			}
-			// Long enough for the hook to refuse and for sync to ask. A machine
-			// too slow for that makes this test pass without proving anything.
-			time.Sleep(time.Second)
-			if err := os.Remove(tmp); err != nil {
-				return err
-			}
-			return label(b, ids[1], "half-done")
-		}()
-	}()
+				b.Clock = &fixedClock{t: x.Updated}
+				if _, err := b.AddNote(id, "half-done"); err != nil {
+					return err
+				}
+				b.JournalTouchedBodies(context.Background())
+				return nil
+			},
+			changed: core.BodyPath,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, clone, a, ids := openPushBoard(t, 2)
+			signals := t.TempDir()
+			pushing, writing := filepath.Join(signals, "pushing"), filepath.Join(signals, "writing")
+			pushes := writePrePush(t, clone, "if [ $n = 1 ]; then : >'"+filepath.ToSlash(pushing)+"'; i=0; while [ ! -e '"+filepath.ToSlash(writing)+"' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; fi\n"+dirtyBoardGate)
 
-	if err := label(a, ids[0], "the-callers-own"); err != nil {
-		t.Fatal(err)
-	}
-	p, err := a.Sync(context.Background(), SyncOpts{})
-	if werr := <-done; werr != nil {
-		t.Fatal(werr)
-	}
-	if err != nil || !p.Pushed || pushes() != 2 {
-		t.Fatalf("sync = %v after %d pushes (progress %+v); want the second push through", err, pushes(), p)
-	}
-	for i, name := range []string{"the-callers-own", "half-done"} {
-		if shard := onRemote(t, git, clone, core.TaskPath(ids[i])); !strings.Contains(shard, name) {
-			t.Errorf("%q is not on the remote:\n%s", name, shard)
-		}
+			done := make(chan error, 1)
+			go func() {
+				done <- func() error {
+					for range 600 {
+						if _, err := os.Stat(pushing); err == nil {
+							break
+						}
+						time.Sleep(50 * time.Millisecond)
+					}
+					b, err := Open(clone)
+					if err != nil {
+						return err
+					}
+					unlock, err := b.LockBoard(context.Background())
+					if err != nil {
+						return err
+					}
+					defer unlock()
+					tmp := filepath.Join(clone, DirName, "bodies", ".tmp-1")
+					if err := os.WriteFile(tmp, nil, 0o644); err != nil {
+						return err
+					}
+					if err := os.WriteFile(writing, nil, 0o644); err != nil {
+						return err
+					}
+					// Long enough for the hook to refuse and for sync to ask. A machine
+					// too slow for that makes this test pass without proving anything.
+					time.Sleep(time.Second)
+					if err := os.Remove(tmp); err != nil {
+						return err
+					}
+					if err := tc.write(b, ids[1]); err != nil {
+						return err
+					}
+					status := exec.Command(git, "status", "--porcelain", "--", DirName) //nolint:gosec // test helper: git is GitOrSkip's LookPath result
+					status.Dir = clone
+					left, err := status.Output()
+					if want := " M " + DirName + "/" + tc.changed(ids[1]) + "\n"; err != nil || string(left) != want {
+						return fmt.Errorf("the write left %q (%v); want %q, or this test proves nothing", left, err, want)
+					}
+					return nil
+				}()
+			}()
+
+			if err := label(a, ids[0], "the-callers-own"); err != nil {
+				t.Fatal(err)
+			}
+			p, err := a.Sync(context.Background(), SyncOpts{})
+			if werr := <-done; werr != nil {
+				t.Fatal(werr)
+			}
+			if err != nil || !p.Pushed || pushes() != 2 {
+				t.Fatalf("sync = %v after %d pushes (progress %+v); want the second push through", err, pushes(), p)
+			}
+			if shard := onRemote(t, git, clone, core.TaskPath(ids[0])); !strings.Contains(shard, "the-callers-own") {
+				t.Errorf("the caller's own write is not on the remote:\n%s", shard)
+			}
+			if file := onRemote(t, git, clone, tc.changed(ids[1])); !strings.Contains(file, "half-done") {
+				t.Errorf("the co-writer's write is not on the remote:\n%s", file)
+			}
+		})
 	}
 }
 
@@ -422,9 +463,9 @@ func syncAtOnce(t *testing.T, git string, clones, ids []string, rounds int) (fai
 				case err == nil && !landed(w, r):
 					t.Errorf("%q: sync succeeded, and the remote lacks it", text(w, r))
 				case err != nil && landed(w, r):
-					t.Errorf("%q is on the remote, and sync failed: %v", text(w, r), err)
+					t.Errorf("%q is on the remote, and sync failed: %v\n%v", text(w, r), err, core.AsError(err).Details)
 				case err != nil && !core.AsError(err).Retryable:
-					t.Errorf("%q: %v; want a failure a re-run settles", text(w, r), err)
+					t.Errorf("%q: %v; want a failure a re-run settles\n%v", text(w, r), err, core.AsError(err).Details)
 				}
 				if err != nil {
 					mu.Lock()
