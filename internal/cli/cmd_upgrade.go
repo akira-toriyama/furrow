@@ -74,7 +74,10 @@ func newUpgradeCmd() *cobra.Command {
 			"`epics_by_lane`: [{lane, count}]). On a board whose [epic.lanes] has a\n" +
 			"mistake, an upgrade with an epic to place is refused, preview and --yes\n" +
 			"alike (validation, exit 2, naming the keys involved): the lanes in force\n" +
-			"there are furrow's defaults, not the board's.\n\n" +
+			"there are furrow's defaults, not the board's. An epic shard whose filename\n" +
+			"is not the id it holds (a hand copy that kept its id, a shard with no id)\n" +
+			"is refused the same way: each epic is written to epics/<id>.json, over any\n" +
+			"shard already there.\n\n" +
 			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
 			"raises it, so a flag day can never again happen as the side effect of a\n" +
 			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
