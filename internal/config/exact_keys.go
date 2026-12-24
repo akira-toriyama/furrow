@@ -1,0 +1,105 @@
+package config
+
+import (
+	"reflect"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2/unstable"
+)
+
+// otherCase ends the name exactKeys gives a key. It is a private-use character,
+// so no key the config has ends with it.
+const otherCase = "\uE000"
+
+// exactKeys returns data with every key renamed that matches a key of t only
+// when case is ignored. go-toml ignores case and TOML does not, nor does the
+// editor behind `config set`: with `Step = 20` below `step = 10`, every read
+// used 20, and a write to priority.step changed the 10 and reported success.
+// Under its new name such a key is to go-toml what it is to TOML, a key furrow
+// does not know. It is renamed and not removed, because no line may move:
+// warnings carry line numbers.
+//
+// A document that is not TOML is returned with the keys above the mistake
+// renamed. go-toml then stops at the same mistake.
+func exactKeys(data []byte, t reflect.Type) []byte {
+	var out []byte
+	done := 0 // data[:done] is in out
+	rename := func(k *unstable.Node) {
+		at := int(k.Raw.Offset)
+		out = append(append(out, data[done:at]...), renderTOMLString(string(k.Data)+otherCase)...)
+		done = at + int(k.Raw.Length)
+	}
+	// follow walks a dotted key down from t and returns the type of its value,
+	// nil when the key is not one of t's.
+	follow := func(t reflect.Type, key unstable.Iterator) reflect.Type {
+		for key.Next() {
+			f, exact, ok := fieldFor(t, string(key.Node().Data))
+			if !ok {
+				return nil
+			}
+			if !exact {
+				rename(key.Node())
+				return nil
+			}
+			t = f
+		}
+		return t
+	}
+	var visit func(t reflect.Type, n *unstable.Node)
+	visit = func(t reflect.Type, n *unstable.Node) {
+		switch n.Kind {
+		case unstable.KeyValue:
+			visit(follow(t, n.Key()), n.Value())
+		case unstable.InlineTable, unstable.Array:
+			for c := n.Children(); c.Next(); {
+				visit(t, c.Node())
+			}
+		}
+	}
+
+	var p unstable.Parser
+	p.Reset(data)
+	table := t
+	for p.NextExpression() {
+		switch e := p.Expression(); e.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			table = follow(t, e.Key())
+		default:
+			visit(table, e)
+		}
+	}
+	return append(out, data[done:]...)
+}
+
+// fieldFor finds the field of t that go-toml decodes the key name into, and
+// says whether name is its exact spelling. ok is false when t has none: name is
+// unknown, or t is no table with fixed keys ([lint.severity] is a map).
+func fieldFor(t reflect.Type, name string) (field reflect.Type, exact, ok bool) {
+	for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice) {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		return nil, false, false
+	}
+	for i := range t.NumField() {
+		if tag, tagged := tomlName(t.Field(i)); tagged && tag == strings.ToLower(name) {
+			return t.Field(i).Type, tag == name, true
+		}
+	}
+	return nil, false, false
+}
+
+// asWritten joins a key that go-toml reports from an exactKeys document: as the
+// operator wrote it, and in the spelling the config knows. The two differ only
+// for a key exactKeys renamed.
+func asWritten(key []string) (written, exact string) {
+	w, e := make([]string, len(key)), make([]string, len(key))
+	for i, k := range key {
+		name, renamed := strings.CutSuffix(k, otherCase)
+		w[i], e[i] = name, name
+		if renamed {
+			e[i] = strings.ToLower(name)
+		}
+	}
+	return strings.Join(w, "."), strings.Join(e, ".")
+}

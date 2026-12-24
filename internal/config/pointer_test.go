@@ -62,7 +62,7 @@ func TestLoadPointer_BoardOnly(t *testing.T) {
 func TestLoadPointer_ErrorSaysWhereAndWhatToWrite(t *testing.T) {
 	for name, c := range map[string]struct{ doc, want string }{
 		"no board":           {"default_repo = \"me/chord\"\n", ": pointer is missing required key `board`"},
-		"a misspelled board": {"\nbaord = \"x\"\n", ":2: unknown key \"baord\"; ignored"},
+		"a misspelled board": {"\nBoard = \"x\"\n", ":2: unknown key \"Board\"; ignored (keys are case-sensitive: write board)"},
 		"a syntax error":     {"board = \"x\"\ndefault_repo = = \"y\"\n", ":2: toml: "},
 		"a wrong type":       {"# central\nboard = 3\n", ":2: key \"board\" has the wrong type (board = 3); write a string"},
 		"an array in one":    {"# central\nboard = [[\"x\"]]\n", ":2: key \"board\" has the wrong type (board = [[\"x\"]]); write a string"},

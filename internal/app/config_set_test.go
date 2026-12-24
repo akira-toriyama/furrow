@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
@@ -236,5 +237,24 @@ func TestConfigSetUserRepairsOneMistakeAtATime(t *testing.T) {
 		if warn := GlobalConfigWarnings(); len(warn) != 0 {
 			t.Errorf("%v: after both sets the file still warns: %q", order, warn)
 		}
+	}
+}
+
+// The key `config set` writes is the key a read uses. With the same key below it
+// in another case, a read used that one and the write reported success (t-v66x).
+func TestConfigSetBoardWritesTheKeyAReadUses(t *testing.T) {
+	a, path := boardWithConfig(t, "[priority]\nstep = 10\nStep = 20\n")
+	if _, err := a.ConfigSetBoard("priority.step", "30"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, warn, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PriorityStep != 30 {
+		t.Errorf("priority.step = %d after it was set to 30", cfg.PriorityStep)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], `unknown key "priority.Step"`) {
+		t.Errorf("warnings = %q, want the other key named", warn)
 	}
 }

@@ -303,7 +303,7 @@ func nestedArrayRow(lines [][]byte, v any, key []string) int {
 		// The line break belongs to the line: a CRLF cut in two is not TOML.
 		head := append(bytes.Join(lines[:i+1], []byte("\n")), '\n')
 		var de *toml.DecodeError
-		return errors.As(toml.Unmarshal(head, reflect.New(t).Interface()), &de) && len(de.Key()) > 0
+		return errors.As(toml.Unmarshal(exactKeys(head, t), reflect.New(t).Interface()), &de) && len(de.Key()) > 0
 	})
 	from, _ := valueSpan(lines, end, key)
 	return from + 1
@@ -447,7 +447,7 @@ func atLine(path string, err error) error {
 // finishes the decode — so the caller can proceed exactly as if the keys were
 // absent, which is what clamp-don't-reject promises.
 func decodeStrict(data []byte, v any, path string) ([]string, error) {
-	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec := toml.NewDecoder(bytes.NewReader(exactKeys(data, reflect.TypeOf(v).Elem())))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {
@@ -461,7 +461,12 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 	for i := range missing.Errors {
 		e := &missing.Errors[i]
 		row, _ := e.Position()
-		warn = append(warn, fmt.Sprintf("%s:%d: unknown key %q; ignored", path, row, strings.Join(e.Key(), ".")))
+		key, exact := asWritten(e.Key())
+		w := fmt.Sprintf("%s:%d: unknown key %q; ignored", path, row, key)
+		if exact != key {
+			w += fmt.Sprintf(" (keys are case-sensitive: write %s)", exact)
+		}
+		warn = append(warn, w)
 	}
 	return warn, nil
 }

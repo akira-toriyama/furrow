@@ -625,6 +625,10 @@ func TestArrayInAnArrayFallsBackLikeAnyWrongType(t *testing.T) {
 			"[priority]\nstep = 7\n\n[epic.lanes]\norder = [[\"active\"]]\n",
 			`config.toml:5: key "epic.lanes.order" has the wrong type (order = [["active"]]); ` + epicLanesFallback,
 		},
+		"beside the same key in the other case": {
+			"[lanes]\nOrder = [[\"x\"]]\norder = [[\"inbox\"]]\n[priority]\nstep = 7\n",
+			`config.toml:3: key "lanes.order" has the wrong type (order = [["inbox"]]); using the default`,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, warn, err := LoadBytes([]byte(c.doc), "config.toml")
