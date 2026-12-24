@@ -179,12 +179,12 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		names[i] = l.Lane
 		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
 	}
-	list := "furrow next --lanes " + strings.Join(names, ",")
+	list := "furrow next --lanes " + core.ShellQuote(strings.Join(names, ","))
 	if startAhead > 0 {
 		list += " -q '-start:>+0d'"
 	}
 	reads := "next reads only the lanes " + strings.Join(a.ReadNextLanes(), ", ")
-	makes := fmt.Sprintf("`furrow move <id> %s` makes one actionable; ", a.QueueLane())
+	makes := fmt.Sprintf("`furrow move <id> %s` makes one actionable; ", core.ShellQuote(a.QueueLane()))
 	if a.QueueLane() == "" {
 		reads, makes = "next reads no lane, since [next].lanes names only terminal ones ("+strings.Join(a.Cfg.NextLanes, ", ")+")", ""
 	}

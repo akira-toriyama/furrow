@@ -419,7 +419,7 @@ func notStoreFinding(subject, dir string) *core.Error {
 	if inner := filepath.Join(dir, DirName); workTreeRoot(dir) && noBoardIn(dir) {
 		// The order is the one that works on every arm: an env override naming
 		// the root contradicts `furrow init <root>` until it names the .furrow.
-		e.Msg = fmt.Sprintf("%s is the root of a git work tree, not a furrow store — its store belongs in %q: name that path instead, then create the store with `furrow init %s`", subject, inner, dir)
+		e.Msg = fmt.Sprintf("%s is the root of a git work tree, not a furrow store — its store belongs in %q: name that path instead, then create the store with `furrow init %s`", subject, inner, core.ShellQuote(dir))
 		e.Candidates = []string{inner}
 		return e
 	}
@@ -468,16 +468,16 @@ func boardNeverCreated(store string) (remedy, cmd string) {
 	if filepath.Base(store) != DirName || exists(store) || !workTreeRoot(repo) {
 		return "", ""
 	}
-	cmd = "furrow init " + repo
+	cmd = "furrow init " + core.ShellQuote(repo)
 	return fmt.Sprintf("%q is a git work tree with no board in it yet: create one with `%s`", repo, cmd), cmd
 }
 
 // removedBoardExits words the two ways a configured path gets its removed
 // board back. doctor's board-missing says the same for the same state.
 func removedBoardExits(store string) string {
-	cmd := "furrow init " + filepath.Dir(store)
+	cmd := "furrow init " + core.ShellQuote(filepath.Dir(store))
 	if filepath.Base(store) != DirName { // [dir] names a .furrow's parent only
-		cmd = fmt.Sprintf("%s=%s furrow init", EnvDir, store)
+		cmd = fmt.Sprintf("%s=%s furrow init", EnvDir, core.ShellQuote(store))
 	}
 	return fmt.Sprintf("restore the board's files there, or start a new board there with `%s`", cmd)
 }
@@ -777,7 +777,7 @@ func resolveGlobalBoard(startDir string) (resolution, bool, error) {
 	// A literal repo on a [[board]] entry scopes EVERY checkout under its
 	// scopes, so the config exit carries its condition (measured: followed on
 	// an entry backing two repos, the second repo's adds took the first's name).
-	declare := fmt.Sprintf("where this [[board]] entry serves this repo alone, `furrow config set --user --board %s repo <owner/repo>`", winner.Path)
+	declare := fmt.Sprintf("where this [[board]] entry serves this repo alone, `furrow config set --user --board %s repo <owner/repo>`", core.ShellQuote(winner.Path))
 	if os.Getenv(EnvBoard) != "" {
 		source, declare = SourceEnv, ""
 	}

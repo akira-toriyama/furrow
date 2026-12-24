@@ -142,7 +142,7 @@ func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
 	}
 	detail := fmt.Sprintf("%s — consider closing it (%s)", what, strings.Join(closing, " or "))
 	if e.IsActive(lanes) && lanes.Standing != "" && e.Successor == "" {
-		detail += fmt.Sprintf(", or, if it is a permanent epic, moving it back (`furrow epic move %s %s`)", e.ID, lanes.Standing)
+		detail += fmt.Sprintf(", or, if it is a permanent epic, moving it back (`furrow epic move %s %s`)", e.ID, core.ShellQuote(lanes.Standing))
 	}
 	return detail
 }

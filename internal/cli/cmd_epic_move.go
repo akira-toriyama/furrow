@@ -378,7 +378,7 @@ func printEpicNext(board *app.EpicsRead, lanes core.EpicLanes, m app.EpicMoved, 
 func printSuccessorLines(s *app.ResolvedSuccessor, lanes core.EpicLanes) {
 	switch s.Reason {
 	case "":
-		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic move %s %s`\n", s.ID, s.Title, s.ID, lanes.Active)
+		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic move %s %s`\n", s.ID, s.Title, s.ID, core.ShellQuote(lanes.Active))
 	case app.SuccessorActive:
 		fmt.Fprintf(out, "successor: %s %q is already active — no switch to make\n", s.ID, s.Title)
 	case app.SuccessorAllDone:
@@ -458,7 +458,7 @@ func heldList(held map[string][]string) string {
 func printPreviousLine(prev *app.PreviousActive, held map[string][]string, passed *app.PreviousPassed, repos []string, lanes core.EpicLanes) {
 	switch {
 	case prev != nil:
-		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic move %s %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID, lanes.Active)
+		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic move %s %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID, core.ShellQuote(lanes.Active))
 	case len(held) > 0:
 		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
 	case passed != nil && passed.Finished != "":
@@ -486,7 +486,7 @@ func newRetiredEpicCmd(name string, lane func(core.EpicLanes) string) *cobra.Com
 		RunE: func(_ *cobra.Command, args []string) error {
 			epic, to := "<epic>", "<lane>"
 			if a, _, err := openAppLockLater(); err == nil {
-				to = lane(a.EpicLanes())
+				to = core.ShellQuote(lane(a.EpicLanes()))
 				if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 					if id, err := a.ResolveEpic(args[0]); err == nil {
 						epic = id
@@ -522,7 +522,7 @@ func retiredStandingErr(_ *cobra.Command, err error) error {
 	}
 	standing := "<standing lane>"
 	if a, _, oerr := openAppLockLater(); oerr == nil && a.EpicLanes().Standing != "" {
-		standing = a.EpicLanes().Standing
+		standing = core.ShellQuote(a.EpicLanes().Standing)
 	}
 	return core.Validationf("", "%s — it was removed: `furrow epic move <epic> %s` puts an epic in the standing lane, and a move to another lane takes it out", err, standing)
 }

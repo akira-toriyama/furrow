@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,5 +51,35 @@ func TestDiscoveryErrorRemedyMatchesMachineState(t *testing.T) {
 	fe, _ = runErr(t, "ls")
 	if fe == nil || !strings.Contains(fe.Msg, "furrow init") {
 		t.Errorf("a board-less machine keeps the init remedy, got %+v", fe)
+	}
+}
+
+// The init an error names is run by pasting it, or taken from candidates, so a
+// directory whose path holds a space is one word of it.
+func TestTheInitAnErrorNamesTakesAPathWithASpace(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "my work")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(repo, app.DirName)
+	for name, refused := range map[string]func() *core.Error{
+		"the store given to init": func() *core.Error {
+			t.Setenv(app.EnvDir, "")
+			fe, _ := runErr(t, "init", store)
+			return fe
+		},
+		"a store not made yet": func() *core.Error {
+			t.Setenv(app.EnvDir, store)
+			fe, _ := runErr(t, "ls")
+			return fe
+		},
+	} {
+		fe := refused()
+		if fe == nil || len(fe.Candidates) != 1 || !strings.Contains(fe.Msg, "`"+fe.Candidates[0]+"`") {
+			t.Fatalf("%s: want a refusal that names one command, got %+v", name, fe)
+		}
+		if got, want := shellWords(fe.Candidates[0]), []string{"furrow", "init", repo}; !slices.Equal(got, want) {
+			t.Errorf("%s: the command is %q, want %q", name, got, want)
+		}
 	}
 }

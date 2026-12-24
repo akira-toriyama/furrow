@@ -150,7 +150,7 @@ func TestSetRepeatRefusesARuleAboveTheLiveCarrier(t *testing.T) {
 				return pred, next
 			},
 			set:      func(pred string) []string { return []string{"set", pred, "--repeat", "every 2 weeks"} },
-			rule:     `"every 2 weeks"`,
+			rule:     `'every 2 weeks'`,
 			offersRm: true,
 		},
 		{
@@ -635,7 +635,7 @@ func TestSetRepeatForkRefusalPrintsOnlyCommandsThatWork(t *testing.T) {
 	t.Run("a rule the holder's due can start", func(t *testing.T) {
 		pred, next := forked(t)
 		fe, _ := runErr(t, "set", pred, "--repeat", "every 2 weeks")
-		wantForkRefusal(t, fe, next, `"every 2 weeks"`, true)
+		wantForkRefusal(t, fe, next, `'every 2 weeks'`, true)
 		cmds := printedFurrow(fe.Msg)
 		want := [][]string{{"set", next, "--repeat", "every 2 weeks"}, {"rm", next, "--yes"}}
 		if len(cmds) != 2 || !slices.Equal(cmds[0], want[0]) || !slices.Equal(cmds[1], want[1]) {

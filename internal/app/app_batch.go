@@ -1015,7 +1015,7 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, dates setDates, anchor s
 // occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
 	if t.Repeat != "" && t.Lane == a.Cfg.DoneLane {
-		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, a.Cfg.DefaultLane)
+		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, core.ShellQuote(a.Cfg.DefaultLane))
 	}
 	return nil
 }

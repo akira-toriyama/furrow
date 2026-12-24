@@ -259,7 +259,7 @@ func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic, members epicM
 	}
 	var advice []string
 	if len(unheld) < len(all) {
-		advice = append(advice, fmt.Sprintf("pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`", a.EpicLanes().Active))
+		advice = append(advice, fmt.Sprintf("pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`", core.ShellQuote(a.EpicLanes().Active)))
 	}
 	switch {
 	case len(unheld) == 0:

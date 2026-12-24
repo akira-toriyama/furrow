@@ -197,7 +197,7 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 		return "", nil
 	}
 	if len(ids) != 1 {
-		return "", core.Validationf("", "--activate opens the epic that takes the place of ONE other, and this command moves %d — move them first, then open the next one on its own (`furrow epic move <epic> %s`)", len(ids), a.EpicLanes().Active)
+		return "", core.Validationf("", "--activate opens the epic that takes the place of ONE other, and this command moves %d — move them first, then open the next one on its own (`furrow epic move <epic> %s`)", len(ids), core.ShellQuote(a.EpicLanes().Active))
 	}
 	id := ids[0]
 	if lane == a.EpicLanes().Active {
@@ -329,7 +329,7 @@ func (a *App) activeLimitErr(entering []*core.Epic, named map[string]string, gro
 		}
 	}
 	slices.Sort(park)
-	room := fmt.Sprintf("`furrow epic move %s %s`", strings.Join(park, " "), a.EpicLanes().Default)
+	room := fmt.Sprintf("`furrow epic move %s %s`", strings.Join(park, " "), core.ShellQuote(a.EpicLanes().Default))
 	switch {
 	case crowded:
 		room = "name fewer epics in one command"
