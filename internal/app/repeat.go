@@ -728,7 +728,7 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 		return ""
 	}
 	spelling = strings.TrimSpace(spelling)
-	if _, relative := parseRelativeOffset(spelling); relative {
+	if _, relative := parseOffset(spelling); relative {
 		return ""
 	}
 	// The anchor is where a bind starts the series, on the rule's lattice or
