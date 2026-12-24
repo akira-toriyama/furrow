@@ -136,6 +136,10 @@ func TestARepoWithNoWorkLeftIsAskedForATask(t *testing.T) {
 	}{
 		{"its epic closed", func(e string) { mustRun(t, "epic", "done", e) }},
 		{"its epic finished and never opened", func(string) {}},
+		{"but for a task another repo handed over", func(string) {
+			addTask(t, "handed over", "-e", addEpic(t, "Other"), "-r", "o/z", "--assignee-repo", "o/r", "--lane", "ready")
+			mustRun(t, "epic", "move", "Other", "active")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initStore(t)
@@ -144,7 +148,7 @@ func TestARepoWithNoWorkLeftIsAskedForATask(t *testing.T) {
 			c.shape(e)
 			planned := addEpic(t, "Planned")
 
-			const advice = "no task there is left to work on, so add the next one under an epic (`furrow add \"<title>\" -e <epic> -r o/r`)"
+			const advice = "no task that belongs there is left to work on, so add the next one under an epic (`furrow add \"<title>\" -e <epic> -r o/r`)"
 			notes := nextNotes(t, "-r", "o/r")
 			if !strings.Contains(notes, advice) || strings.Contains(notes, "epic ls") {
 				t.Fatalf("next must ask for a task, and for no epic to pick:\n%s", notes)

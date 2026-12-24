@@ -153,7 +153,8 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 	case stuck:
 		advice += ", or pick another epic " + pick
 	case len(r.Openable) == 0:
-		advice = "no task there is left to work on, so add the next one under an epic" + add
+		// Belongs: the tasks another repo handed over are still listed beside this.
+		advice = "no task that belongs there is left to work on, so add the next one under an epic" + add
 	default:
 		advice = "pick one " + pick
 	}
