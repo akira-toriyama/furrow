@@ -152,7 +152,9 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
-	o.Query = joinQuery(s.query)
+	if o.Query, err = app.JoinQueries(s.query); err != nil {
+		return nil, err
+	}
 	tasks, err := a.List(o)
 	if err != nil {
 		return nil, err

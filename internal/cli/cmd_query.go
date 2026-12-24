@@ -113,7 +113,8 @@ func newLsCmd() *cobra.Command {
 			"      resolves as -e does.\n" +
 			"  value: effort: priority: roi:\n" +
 			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
-			"      value / effort. An unset estimate satisfies no comparison.\n" +
+			"      value / effort. An unset estimate satisfies no comparison. A range\n" +
+			"      written backwards (4..2), of numbers or of dates, is exit 2.\n" +
 			"  created: updated: closed: start: due:\n" +
 			"      YYYY-MM-DD, an RFC3339 instant, or, inside a comparison or a range, an\n" +
 			"      offset from this moment (updated:>=-2w; m is minutes, then h, d, w). A\n" +
@@ -206,7 +207,9 @@ func newLsCmd() *cobra.Command {
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			o.Sort, o.Reverse, o.Archived = sortBy, reverse, f.archived
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// Open only, unless the read asks for closed tasks: --all, or a
 			// filter that names them.
 			o.OpenOnly = !all && !a.NamesClosed(o)
@@ -570,7 +573,9 @@ func newNextCmd() *cobra.Command {
 			}
 			o.Limit = f.limit
 			o.AllEpics = allEpics
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// --lanes is a one-shot override of [next].lanes: the same comma-OR /
 			// repeated union as --lane (a StringArray split on ",", trimmed, empties
 			// dropped). Next validates the tokens against the configured lanes, so a
@@ -857,7 +862,9 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			o.Limit = f.limit
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if epics {
 				all, err := a.RevisitEpics(o, days)
 				if err != nil {
@@ -949,7 +956,9 @@ func newStatsCmd() *cobra.Command {
 				return err
 			}
 			o.Lane = joinOrFilter(f.lane)
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if err := f.window(cmd, &o); err != nil {
 				return err
 			}
@@ -1063,7 +1072,9 @@ func newSearchCmd() *cobra.Command {
 				return err
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			o.Archived = f.archived
 			o.AllMatches = allMatches
 			// One run answers the read and every note's count, so they load
