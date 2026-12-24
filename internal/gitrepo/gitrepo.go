@@ -556,9 +556,38 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
+		if files := untrackedUnderReset(stderr); len(files) > 0 {
+			// Committing the removal is no way out while the file is there: the
+			// rebase then refuses to check out an upstream that still has it.
+			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
+				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
+				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
+				"tree, then re-run furrow sync", strings.Join(files, ", "), r.top, strings.Join(files, " "))
+		}
 		return gitFailed("git rebase: %s", firstLine(stderr))
 	}
 	return nil
+}
+
+// untrackedUnderReset lists the files git named when the reset behind
+// --autostash refused to overwrite them (git 2.54, under the LC_ALL=C that
+// gitEnv pins): the lines, each behind a tab, that follow "error: The following
+// untracked working tree files would be overwritten by reset:". nil for any
+// other failure.
+func untrackedUnderReset(stderr string) []string {
+	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by reset:\n")
+	if !found {
+		return nil
+	}
+	var files []string
+	for _, l := range strings.Split(list, "\n") {
+		file, ok := strings.CutPrefix(l, "\t")
+		if !ok {
+			break
+		}
+		files = append(files, file)
+	}
+	return files
 }
 
 // isTransientRace classifies a fetch/rebase stderr as a concurrent-writer race

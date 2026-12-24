@@ -94,20 +94,56 @@ func (r *Repo) ClearRebaseLeftover(ctx context.Context, left RebaseLeftover) (st
 // holdsStash reports whether dropping stash would lose nothing: the index is
 // the one it recorded, and each file it changed has the stashed content in the
 // working tree. Any failure to tell is a no.
+//
+// The files are compared through an index of their own, read from the stash.
+// Through the repository's, a file the index no longer has (`git rm --cached`)
+// reads as deleted while it is there with every stashed byte, and a rebase
+// cannot begin over such a file: each sync met the same dead rebase, called
+// its autostash unheld, and added one more entry to the stash (t-b8c8).
 func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
 	if _, _, err := runGit(ctx, r.git, r.top, "diff", "--cached", "--quiet", "--no-ext-diff", stash+"^2"); err != nil {
 		return false
 	}
-	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "--no-renames", "-z", stash+"^1", stash)
+	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-status", "--no-renames", "-z", stash+"^1", stash)
 	if err != nil {
 		return false
 	}
 	if out == "" {
 		return true // only the index differed from HEAD, and that is still there
 	}
-	args := append([]string{"--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", stash, "--"},
-		strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")...)
-	_, _, err = runGit(ctx, r.git, r.top, args...)
+	// "<status>", NUL, "<path>", NUL, for each file.
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	if len(fields)%2 != 0 {
+		return false
+	}
+	var there []string
+	for i := 0; i < len(fields); i += 2 {
+		if fields[i] != "D" {
+			there = append(there, fields[i+1])
+			continue
+		}
+		// A file the stash deleted is not in its index, so the comparison below
+		// passes over one that is back.
+		if _, err := os.Lstat(filepath.Join(r.top, filepath.FromSlash(fields[i+1]))); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	if len(there) == 0 {
+		return true
+	}
+	dir, err := os.MkdirTemp("", "furrow-stash-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
+	if _, _, err := runGitEnv(ctx, r.git, r.top, index, "read-tree", stash); err != nil {
+		return false
+	}
+	// `git diff` and not `diff-files`: read-tree leaves no stat data, and only
+	// the former then reads the files.
+	_, _, err = runGitEnv(ctx, r.git, r.top, index,
+		append([]string{"--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--"}, there...)...)
 	return err == nil
 }
 
