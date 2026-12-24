@@ -35,7 +35,7 @@ func syncStops(t *testing.T, git, clone string) *core.Error {
 	}
 	for _, span := range backticked.FindAllString(fe.Msg, -1) {
 		cmd := strings.Trim(span, "`")
-		if !(strings.HasPrefix(cmd, "git -C ") || strings.HasPrefix(cmd, "furrow ")) || strings.ContainsAny(cmd, "<>") {
+		if !strings.HasPrefix(cmd, "git -C ") && !strings.HasPrefix(cmd, "furrow ") || strings.ContainsAny(cmd, "<>") {
 			t.Errorf("%s is backticked and is no command to run as it stands:\n%s", span, fe.Msg)
 		}
 	}
