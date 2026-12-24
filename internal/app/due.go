@@ -254,10 +254,11 @@ func calendarDays(from, to time.Time, loc *time.Location) int {
 // A WALL-CLOCK 23:59:59, not midnight + 24h - 1s: a DST day is 23 or 25 hours
 // long, so the arithmetic form lands at 00:59:59 the next day (spring forward)
 // or 22:59:59 the same day (fall back). And through recur.Wall, not time.Date:
-// where the zone skips 23:59:59 itself the end of the day is the last second
-// that day has, the reading a bare-date series' occurrences get. time.Date picks
-// a side by the zone's offset, and from UTC east it is the NEXT day
-// (Asia/Pyongyang's 2018-05-04 bound 00:29:59 on the 5th).
+// where the zone skips 23:59:59, or shows it twice, the end of the day is the
+// last second that day has, the reading a bare-date series' occurrences get.
+// time.Date picks a side by the zone's offset: of a skipped one, from UTC east,
+// the NEXT day (Asia/Pyongyang's 2018-05-04 bound 00:29:59 on the 5th), and of a
+// repeated one, west of UTC, the first pass, an hour before the day is over.
 func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 	return recur.Wall(y, mo, d, 23, 59, 59, 0, loc)
 }
@@ -276,8 +277,13 @@ func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 // early, every time, and the operator would learn to ignore it. A start read as
 // the day's END would hold the task back for the whole day it was to begin on.
 //
+// A wall clock the zone SKIPS or repeats is read by recur.Wall, as the bare day
+// and an occurrence are: a skipped one lands the gap's width later, never before
+// the clock that was typed — except 23:59:59, which Wall reads as the end of
+// its day for a start too: 22:59:59 where America/Nuuk skips it.
+//
 // The offset spelling is deliberately the same ±N{m,h,d,w} the `-q` date
-// qualifiers take (parseRelativeOffset), so `--due +1d` and `-q due:<=+1d` cannot
+// qualifiers take (parseOffset), so `--due +1d` and `-q due:<=+1d` cannot
 // drift apart. It is measured from NOW, not from the date the task has:
 // snoozing an already-overdue task by +1d must land in the future, which a
 // due-relative offset would not.
@@ -311,6 +317,12 @@ func (f dateField) storable(t time.Time, id, what string) error {
 	return nil
 }
 
+// farErr is storable's refusal of an offset that reaches no year to name
+// (relOffset.tooFar).
+func (f dateField) farErr(what string) error {
+	return core.Validationf("", "%s lands in a year far outside the 1..9999 a %s can hold", what, f.name)
+}
+
 func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (time.Time, error) {
 	if loc == nil {
 		loc = time.UTC
@@ -319,14 +331,17 @@ func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (ti
 	if s == "" {
 		return time.Time{}, core.Validationf("", "%s needs a date (2026-08-04, 2026-08-04T10:30, an RFC3339 instant, or an offset like +1d); to remove one use --clear-%s", f.flag(), f.name)
 	}
-	if d, ok := parseRelativeOffset(s); ok {
-		if d == 0 {
+	if off, ok := parseOffset(s); ok {
+		if off.secs == 0 {
 			// `+0d` is "now" — a deadline already overdue as it is written, a
 			// start already past: the degenerate case of "an offset always lands
 			// ahead" (t-qps2).
 			return time.Time{}, core.Validationf("", "%s %s is a zero offset, which %s; spell today as its date (%s) or push it ahead (+1d)", f.flag(), strconv.Quote(s), f.zero, now.In(loc).Format(dueDateLayout))
 		}
-		return now.Add(d), nil
+		if off.tooFar() {
+			return time.Time{}, f.farErr(f.flag() + " " + strconv.Quote(s))
+		}
+		return off.from(now), nil
 	}
 	if t, err := time.Parse(dueDateLayout, s); err == nil {
 		// The y/m/d come from parsing in UTC — the LITERAL the operator typed —
@@ -338,15 +353,18 @@ func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (ti
 		return f.day(y, mo, d, loc), nil
 	}
 	for _, l := range dueLayouts {
-		if l.zoned {
-			if t, err := time.Parse(l.layout, s); err == nil {
-				return t, nil
-			}
+		t, err := time.Parse(l.layout, s)
+		if err != nil {
 			continue
 		}
-		if t, err := time.ParseInLocation(l.layout, s, loc); err == nil {
+		if l.zoned {
 			return t, nil
 		}
+		// The literal again, for the same reason: ParseInLocation reads a clock
+		// the zone skips an hour EARLY west of UTC (New York's 02:30 as 01:30).
+		y, mo, d := t.Date()
+		h, m, sec := t.Clock()
+		return recur.Wall(y, mo, d, h, m, sec, t.Nanosecond(), loc), nil
 	}
 	if why := calendarComplaint(s); why != "" {
 		return time.Time{}, core.Validationf("", "%s %s: %s", f.flag(), strconv.Quote(s), why)
@@ -387,18 +405,18 @@ func parseDueAt(s string, now time.Time, loc *time.Location) (time.Time, error) 
 }
 
 // dueShift is a parsed `--due-shift`: a calendar day count (the d/w units,
-// applied in the board's calendar) or an exact duration (m/h). Exactly one is
+// applied in the board's calendar) or an exact offset (m/h). Exactly one is
 // non-zero — the unit decides which, and the two are not interchangeable: a day
 // is 23 or 25 hours long twice a year, and a due shifted "+1d" across that has
 // to keep its wall clock, not its hour count (the same reason dayEnd is a
 // wall-clock 23:59:59 rather than midnight + 24h - 1s).
 type dueShift struct {
-	days int
-	dur  time.Duration
+	days  int
+	exact relOffset
 }
 
 // parseDueShift reads a `--due-shift` spelling: the signed ±N{m,h,d,w} the
-// snooze and the `-q` date bounds already take (parseRelativeOffset), so the
+// snooze and the `-q` date bounds already take (parseOffset), so the
 // three cannot drift apart — only the BASE differs, and that difference is the
 // flag. A zero shift is refused like `--due +0d`: it moves nothing and would
 // only stamp `updated`.
@@ -407,18 +425,20 @@ func parseDueShift(s string) (dueShift, error) {
 	if s == "" {
 		return dueShift{}, core.Validationf("", "--due-shift needs a signed offset like +7d, -1w or +2h (units m/h/d/w)")
 	}
-	d, ok := parseRelativeOffset(s)
+	off, ok := parseOffset(s)
 	if !ok {
 		return dueShift{}, core.Validationf("", "--due-shift %s is not an offset: use a signed ±N with a unit m/h/d/w (+7d, -1w, +2h) — an absolute date is --due's job", strconv.Quote(s))
 	}
-	if d == 0 {
+	if off.secs == 0 {
 		return dueShift{}, core.Validationf("", "--due-shift %s is a zero offset, which moves nothing", strconv.Quote(s))
 	}
-	switch s[len(s)-1] {
-	case 'd', 'w':
-		return dueShift{days: int(d / (24 * time.Hour))}, nil
+	if off.tooFar() {
+		return dueShift{}, dueField.farErr("--due-shift " + strconv.Quote(s))
 	}
-	return dueShift{dur: d}, nil
+	if off.calendar {
+		return dueShift{days: off.days()}, nil
+	}
+	return dueShift{exact: off}, nil
 }
 
 // apply moves due by the shift: calendar days keep the wall clock in loc (a
@@ -426,7 +446,7 @@ func parseDueShift(s string) (dueShift, error) {
 // dateField.shiftDays); a duration is exact arithmetic.
 func (sh dueShift) apply(due time.Time, loc *time.Location) time.Time {
 	if sh.days == 0 {
-		return due.Add(sh.dur)
+		return sh.exact.from(due)
 	}
 	return dueField.shiftDays(due, sh.days, loc)
 }
