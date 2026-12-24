@@ -53,7 +53,7 @@ func (a *App) LockBoard(ctx context.Context) (unlock func(), err error) {
 
 // LockBoardAfterStdin is LockBoard for a command that has already read stdin,
 // which "re-run it" cannot bring back: a heredoc or a pipe is gone once read
-// (t-p7hk). A failed wait keeps stdin in a file (keepStdin) and names the
+// (t-p7hk). A failed wait keeps stdin in a file (KeepStdin) and names the
 // command that takes it from there, in the message and in candidates; rerun
 // spells that command for a path. Waiting longer instead was rejected: any
 // wait runs out behind a stuck process.
@@ -63,7 +63,7 @@ func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(
 	}
 	var candidates []string
 	unlock, err = a.lockBoard(ctx, func() string {
-		path, kerr := a.keepStdin(stdin)
+		path, kerr := a.KeepStdin(stdin)
 		if kerr != nil {
 			return fmt.Sprintf("this command wrote nothing, and what it read on stdin could not be kept (%v) — re-run it with the same stdin", kerr)
 		}
@@ -76,14 +76,14 @@ func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(
 	return unlock, err
 }
 
-// keepStdin writes data to a file in the store's local directory and returns
+// KeepStdin writes data to a file in the store's local directory and returns
 // its path. That directory is one the command can write whenever it could have
 // written the board, a sandbox included, and git ignores it; $TMPDIR is shared
 // by every session on the machine. The name is the content's hash, so two
-// commands never write over each other's text and a retry that waits in vain
-// again adds no second copy. Nothing removes the file: furrow does not know
+// commands never write over each other's text and a retry that fails again
+// adds no second copy. Nothing removes the file: furrow does not know
 // when its text has landed.
-func (a *App) keepStdin(data []byte) (string, error) {
+func (a *App) KeepStdin(data []byte) (string, error) {
 	path := filepath.Join(a.Dir, localDir, fmt.Sprintf("stdin-%.6x", sha256.Sum256(data)))
 	if err := ensureLocalDir(filepath.Dir(path)); err != nil {
 		return "", err

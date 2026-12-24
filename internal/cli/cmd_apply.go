@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -138,11 +137,7 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 		// description (t-264j).
 		return readFileArg("--text-file", path)
 	}
-	b, err := io.ReadAll(stdinOf(cmd))
-	if err != nil {
-		return "", core.Internalf("", "read stdin: %v", err)
-	}
-	return string(b), nil
+	return readTextArg(cmd, "-")
 }
 
 // printApplyResult renders the apply report: the whole ApplyResult object in
