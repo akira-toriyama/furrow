@@ -369,8 +369,8 @@ func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 type RevisitSummary struct {
 	Stale []string `json:"stale,omitempty"` // task ids not updated within staleDays, a parked epic's open members and tasks waiting for a date left out
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
-	// and so are their id spaces. omitempty so a board with no epics keeps a
-	// minimal JSON shape.
+	// and so are their id spaces. omitempty because sync reports only the
+	// signals that fired; brief prints every list (cli's briefRevisitView).
 	EpicAllDone []string `json:"epic-all-done,omitempty"` // open epic ids whose members are all in the done lane
 	EpicStuck   []string `json:"epic-stuck,omitempty"`    // epic ids `next` reads that hold unfinished members and hand out none
 	EpicStale   []string `json:"epic-stale,omitempty"`    // ACTIVE epic ids untouched for [revisit].stale_days

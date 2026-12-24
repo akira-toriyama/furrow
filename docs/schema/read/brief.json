@@ -417,13 +417,13 @@
     "revisit": {
       "type": "object",
       "additionalProperties": false,
-      "required": [],
+      "required": ["stale","epic-all-done","epic-stuck","epic-stale","epic-dep-done"],
       "properties": {
-        "stale": { "type": "array", "description": "there only when the list is not empty", "items": { "type": "string" } },
-        "epic-all-done": { "type": "array", "description": "there only when the list is not empty", "items": { "type": "string" } },
-        "epic-stuck": { "type": "array", "description": "there only when the list is not empty", "items": { "type": "string" } },
-        "epic-stale": { "type": "array", "description": "there only when the list is not empty", "items": { "type": "string" } },
-        "epic-dep-done": { "type": "array", "description": "there only when the list is not empty", "items": { "type": "string" } }
+        "stale": { "type": "array", "items": { "type": "string" } },
+        "epic-all-done": { "type": "array", "items": { "type": "string" } },
+        "epic-stuck": { "type": "array", "items": { "type": "string" } },
+        "epic-stale": { "type": "array", "items": { "type": "string" } },
+        "epic-dep-done": { "type": "array", "items": { "type": "string" } }
       }
     },
     "drafts": { "type": "integer" },

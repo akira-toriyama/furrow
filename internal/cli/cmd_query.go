@@ -700,7 +700,7 @@ func newBriefCmd() *cobra.Command {
 			"as \"nothing on this board is stuck\".\n" +
 			"\n" +
 			"`revisit` = the summary sync reports ({stale, epic-stuck, …} id arrays, what\n" +
-			"the human line counts).\n" +
+			"the human line counts), with every array there ([] when none).\n" +
 			"\n" +
 			"`drafts` = the repo-less count, board-wide by definition (a draft has no repo,\n" +
 			"so no scope can own it).\n" +
