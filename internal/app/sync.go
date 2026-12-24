@@ -492,8 +492,10 @@ func (s *syncRun) nothingToPush() bool {
 // change, and a body named with --include-body went with the first commit, so
 // an edit to it since then is one the caller has not seen.
 func (s *syncRun) pushAgain() (landed bool, err error) {
-	unlock, err := s.a.lockBoard(s.ctx, "this sync could not try its refused push again; the commits it set out "+
-		"to push are intact in this checkout — re-run 'furrow sync' to send them")
+	unlock, err := s.a.lockBoard(s.ctx, func() string {
+		return "this sync could not try its refused push again; the commits it set out " +
+			"to push are intact in this checkout — re-run 'furrow sync' to send them"
+	})
 	if err != nil {
 		return false, err
 	}
