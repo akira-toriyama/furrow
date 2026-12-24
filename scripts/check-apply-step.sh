@@ -11,8 +11,13 @@
 #   - a report with a failed directive → the step succeeds and hands the code
 #     and the report on, with the valid directive applied;
 #   - no report at all → the step fails with apply's exit code.
-# And the one input every PR can send that is neither: a PR with no
-# description is an empty report, code 0.
+# And two inputs a PR can send that are neither: a PR with no description is an
+# empty report, code 0, and a body may be longer than the 128 KiB Linux allows
+# in one environment variable.
+#
+# It also holds that nothing written in the PR body reaches the job's log,
+# which a public repo keeps public after the author has edited the body: no
+# `env:` of the workflow takes the body, and the step's log quotes none of it.
 #
 # Usage: FURROW_BIN=/path/to/furrow sh scripts/check-apply-step.sh
 set -eu
@@ -61,15 +66,29 @@ grep -q 'furrow apply' "$work/step.sh" || {
   exit 1
 }
 
-# $1 = directory to run in, $2 = PR body. Leaves the step's exit code in $rc,
-# its GITHUB_OUTPUT in $work/out and its log in $work/log.
-run_step() {
+# The script below cannot show what the runner prints of the YAML around it.
+if grep -nE '\$\{\{[^}]*pull_request\.body' "$wf" >&2; then
+  echo "✖ $wf expands the PR body in an expression (above): the runner prints it in the job's log, and a public repo's log is public — read the body from \$GITHUB_EVENT_PATH" >&2
+  exit 1
+fi
+
+# $1 = directory to run in, stdin = the event's `pull_request`. Leaves the
+# step's exit code in $rc, its GITHUB_OUTPUT in $work/out, its report in
+# $work/rt/apply.json and its log in $work/log.
+run_step_on() {
   : > "$work/out"
+  rm -f "$work/rt/apply.json"
+  jq '{pull_request: .}' > "$work/event.json"
   rc=0
   ( cd "$1"
-    PATH="$work/bin:$PATH" PR_BODY="$2" REF="guard#1" MODE=open OPEN_LANE=in-progress \
+    PATH="$work/bin:$PATH" GITHUB_EVENT_PATH="$work/event.json" REF="guard#1" MODE=open OPEN_LANE=in-progress \
       RUNNER_TEMP="$work/rt" GITHUB_OUTPUT="$work/out" bash -e "$work/step.sh"
   ) > "$work/log" 2>&1 || rc=$?
+}
+# $1 = directory to run in, $2 = PR body.
+run_step() {
+  printf '%s' "$2" | jq -Rs '{body: .}' > "$work/pr.json"
+  run_step_on "$1" < "$work/pr.json"
 }
 
 die() {
@@ -78,6 +97,8 @@ die() {
   cat "$work/log" >&2
   echo "--- GITHUB_OUTPUT ---" >&2
   cat "$work/out" >&2
+  echo "--- report ---" >&2
+  cat "$work/rt/apply.json" >&2 || true
   exit 1
 }
 
@@ -92,7 +113,7 @@ run_step "$work/board" "SetLane-task: $id in-progress
 SetLane-task: t-nosuchtask done"
 [ "$rc" -eq 0 ] || die "a failed directive ended the Apply step with exit $rc — it must succeed so the publish and comment steps run"
 grep -qx 'code=1' "$work/out" || die "the Apply step did not hand on code=1 for an unknown task id"
-grep -q '"id": "t-nosuchtask"' "$work/out" || die "the Apply step's report output does not carry the failed directive"
+grep -q '"id": "t-nosuchtask"' "$work/rt/apply.json" || die "the Apply step's report does not carry the failed directive"
 grep -qF 'guard#1' "$work/board/.furrow/bodies/$id.md" || die "the valid directive beside a failed one was not applied"
 
 # A line that starts with another `Set…-task…:` word is a failed directive
@@ -101,11 +122,37 @@ grep -qF 'guard#1' "$work/board/.furrow/bodies/$id.md" || die "the valid directi
 run_step "$work/board" "SetLanes-task: $id done"
 [ "$rc" -eq 0 ] || die "a line that is not a directive ended the Apply step with exit $rc — it must succeed so the comment step runs"
 grep -qx 'code=1' "$work/out" || die "the Apply step did not hand on code=1 for a line that is not a directive"
-grep -q '"kind": "validation"' "$work/out" || die "the Apply step's report output does not carry the line that is not a directive"
+grep -q '"kind": "validation"' "$work/rt/apply.json" || die "the Apply step's report does not carry the line that is not a directive"
 
-run_step "$work/board" ""
-[ "$rc" -eq 0 ] || die "a PR with no description ended the Apply step with exit $rc"
-grep -qx 'code=0' "$work/out" || die "the Apply step did not hand on code=0 for a PR with no description"
+# Words of the body: in prose, in a line that is not a directive (the report
+# quotes it), and as the task and the lane of a directive that fails.
+run_step "$work/board" "A private-word in prose.
+Setup-tasks: private-word
+SetLane-task: private-word
+SetLane-task: $id private-word
+SetLane-task: $id in-progress"
+[ "$rc" -eq 0 ] || die "three failed directives beside a valid one ended the Apply step with exit $rc"
+jq -e '.outcomes[] | select(.id == null) | .message | contains("private-word")' "$work/rt/apply.json" >/dev/null || die "the report no longer quotes a line that is not a directive — this guard needs another way for the body to reach the report"
+if grep -q 'private-word' "$work/log" "$work/out"; then
+  die "text from the PR body reached the Apply step's log or outputs — a public repo's log keeps it public after the body is edited"
+fi
+grep -q "$id" "$work/log" || die "the Apply step's log does not name the task the valid directive found"
+
+# A PR with no description, as null and as an empty string.
+for pr in '{"body": null}' '{"body": ""}'; do
+  printf '%s' "$pr" > "$work/pr.json"
+  run_step_on "$work/board" < "$work/pr.json"
+  [ "$rc" -eq 0 ] || die "a PR with no description ($pr) ended the Apply step with exit $rc"
+  grep -qx 'code=0' "$work/out" || die "the Apply step did not hand on code=0 for a PR with no description ($pr)"
+done
+
+# GitHub's limit for a body is 65,536 characters, which is up to 192 KiB in
+# Japanese.
+long="$(awk 'BEGIN { for (i = 0; i < 1300; i++) print "長い本文の一行。長い本文の一行。長い本文の一行。長い本文の一行。長い本文の一行。" }')"
+run_step "$work/board" "$long
+SetLane-task: $id in-progress"
+[ "$rc" -eq 0 ] || die "a PR body of $(printf '%s' "$long" | wc -c | tr -d ' ') bytes ended the Apply step with exit $rc"
+grep -q "\"id\": \"$id\"" "$work/rt/apply.json" || die "the directive at the end of a long PR body was not read"
 
 # The report-less fixture is a directory with no board; what apply itself
 # exits with there is the code the step must fail with.
@@ -115,4 +162,4 @@ want=0
 run_step "$work/empty" "SetLane-task: $id in-progress"
 [ "$rc" -eq "$want" ] || die "furrow apply failed without a report (no board here, exit $want) and the Apply step exited $rc"
 
-echo "  the Apply step keeps a failed directive non-blocking, takes an empty PR body, and fails on a report-less apply"
+echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, and fails on a report-less apply"

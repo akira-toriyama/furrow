@@ -283,8 +283,14 @@ jobs:
         if: steps.gate.outputs.proceed == 'true'
         id: apply
         working-directory: tracker
+        # Nothing the author wrote in the PR body goes into an `env:` or the log.
+        # The runner prints a step's `env:` in the log, and the log of a public
+        # repo stays public for its whole retention: text the author had removed
+        # from the body was still readable there (t-nf2d). The report is under
+        # the same rule, because it quotes a line that is not a directive. So the
+        # steps below read it from $RUNNER_TEMP/apply.json, not from an output,
+        # and the log names no more than the tasks that were found.
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
           REF: ${{ github.event.repository.name }}#${{ github.event.pull_request.number }}
           MODE: ${{ steps.gate.outputs.mode }}
           OPEN_LANE: ${{ inputs.open-lane }}
@@ -296,12 +302,10 @@ jobs:
           # dropped the valid directives beside it (t-264j). The `||` is what
           # exempts the call. scripts/check-apply-step.sh runs this block.
           set -uo pipefail
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr-body.txt"
           code=0
           furrow apply --on "$MODE" --source "$REF" --open-lane "$OPEN_LANE" \
             --text-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/apply.json" || code=$?
-          echo '--- furrow apply report ---'
-          cat "$RUNNER_TEMP/apply.json"
           # The report, not the exit code, says which failure this is: a
           # failed directive is exit 1 (kind apply-failed; 1 or 2 from a v10
           # binary), and 2 is also an apply that was refused before it
@@ -315,12 +319,9 @@ jobs:
             echo "::error title=furrow apply failed::furrow apply exited ${code} without a per-directive report, so this is not a footer problem: nothing was published to the board. Its error envelope is in this step's log."
             exit "$code"
           fi
-          {
-            echo "code=$code"
-            echo 'report<<FURROW_EOF'
-            cat "$RUNNER_TEMP/apply.json"
-            echo 'FURROW_EOF'
-          } >> "$GITHUB_OUTPUT"
+          echo '--- furrow apply report (a failed line is quoted in the PR comment only) ---'
+          jq -r '.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")' "$RUNNER_TEMP/apply.json"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Commit and push lane changes
         id: publish
@@ -428,7 +429,6 @@ jobs:
             code=0
             furrow apply --on "$MODE" --source "$REF" --open-lane "$OPEN_LANE" \
               --text-file "$RUNNER_TEMP/pr-body.txt" --json > "$RUNNER_TEMP/reapply.json" 2>"$err" || code=$?
-            cat "$RUNNER_TEMP/reapply.json"
             if [ "$code" -ne 0 ] && ! jq -e '.outcomes | type == "array"' "$RUNNER_TEMP/reapply.json" >/dev/null 2>&1; then
               sync_kind="$(envelope | jq -r '.error.kind // "unknown"' 2>/dev/null || echo unknown)"
               echo "furrow apply failed on the other writer's board (round $round, kind=${sync_kind})" >&2
@@ -439,14 +439,12 @@ jobs:
             # this step has dropped. The other writer can have changed what a
             # directive meets (removed its task), so a directive can fail here
             # that did not fail there, and with nothing left to commit the next
-            # round exits 0. The comment and warning steps below read these
-            # two outputs first, or that failure would be in this log only.
-            {
-              echo "code=$code"
-              echo 'report<<FURROW_EOF'
-              cat "$RUNNER_TEMP/reapply.json"
-              echo 'FURROW_EOF'
-            } >> "$GITHUB_OUTPUT"
+            # round exits 0. The comment and warning steps below read this
+            # `code` first and this report, or that failure would be in this
+            # log only.
+            mv "$RUNNER_TEMP/reapply.json" "$RUNNER_TEMP/apply.json"
+            jq -r '.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")' "$RUNNER_TEMP/apply.json"
+            echo "code=$code" >> "$GITHUB_OUTPUT"
           done
 
           # The lane was computed and applied correctly and then could not be
@@ -518,16 +516,15 @@ jobs:
         run: |
           echo "::error title=furrow tracker write lost::the lane was applied but not published (${ERROR_KIND}); the board is behind. Paths: ${PATHS:-none}. Re-run this job — furrow apply is idempotent."
 
-      # The report is the publish step's when it applied the directives again
-      # (its `code` is then set, "0" included), else the Apply step's.
+      # `code` is the publish step's when it applied the directives again (it is
+      # then set, "0" included), else the Apply step's. apply.json is the report
+      # of that same step.
       - name: Comment validation failures on the PR
         if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          REPORT: ${{ steps.publish.outputs.report || steps.apply.outputs.report }}
         with:
           script: |
-            const report = (process.env.REPORT || '{}').trim();
+            const report = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/apply.json`, 'utf8').trim();
             const body = [
               '⚠️ **furrow: one or more `SetLane-task:` directives were invalid.**',
               'The merge is **not** blocked; the affected task was left in its lane.',
