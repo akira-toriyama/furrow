@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 // pointerLayout builds tmp/central/.furrow (a real store) and a sibling repo dir
@@ -235,5 +238,19 @@ func TestAddMany_PointerUnionsDefaultRepo(t *testing.T) {
 		if !slices.Contains(task.Repos, "me/chord") {
 			t.Errorf("%s repos = %v, want to contain me/chord", task.ID, task.Repos)
 		}
+	}
+}
+
+// The error of a pointer that cannot be read names the pointer once, with the
+// line.
+func TestDiscover_BrokenPointerNamesItsLine(t *testing.T) {
+	repoDir, _ := pointerLayout(t, "")
+	path := filepath.Join(repoDir, PointerName)
+	if err := os.WriteFile(path, []byte("# central\nboard = 3\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Open(repoDir)
+	if fe := core.AsError(err); fe == nil || fe.Code != core.CodeValidation || !strings.HasPrefix(fe.Msg, path+":2: key \"board\"") || strings.Count(fe.Msg, path) != 1 {
+		t.Errorf("Open = %v, want exit 2 that starts with %s:2:", err, path)
 	}
 }

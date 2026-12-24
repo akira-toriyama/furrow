@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -48,11 +49,32 @@ func deriveScopeRepo(mode, startDir, declare string) (repo string, warn []string
 	case "":
 		return "", nil
 	default:
-		if core.IsRepoShaped(mode) {
+		if usableRepoMode(mode) {
 			return mode, nil
 		}
 		return "", []string{fmt.Sprintf("furrow: board repo %q is not owner/repo-shaped; ignoring it (use \"auto\", \"\", or owner/repo)", mode)}
 	}
+}
+
+// usableRepoMode reports whether mode is one of the three deriveScopeRepo takes.
+func usableRepoMode(mode string) bool {
+	return mode == "auto" || mode == "" || core.IsRepoShaped(mode)
+}
+
+// userRepoWarnings names every [[board]] of the user config at path whose repo
+// deriveScopeRepo would ignore. It is the user config's defaultRepoWarning: the
+// check needs core.IsRepoShaped, so config.LoadGlobal cannot make it, and
+// `config set --user repo nope` was exit 0 while `doctor` called the machine
+// healthy. The value comes first because `config set` tells one warning from
+// another by the first thing it quotes (warningSubject).
+func userRepoWarnings(global *config.Global, path string) []string {
+	var warn []string
+	for _, e := range global.Entries {
+		if !usableRepoMode(e.Repo) {
+			warn = append(warn, fmt.Sprintf("%s: repo %q of [[board]] %q is not owner/repo-shaped; ignored (write \"auto\", \"\", or owner/repo)", path, e.Repo, e.Path))
+		}
+	}
+	return warn
 }
 
 // repoOfGitDir derives owner/repo for a directory that IS a checkout root:

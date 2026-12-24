@@ -27,11 +27,11 @@ func GlobalConfigWarnings() []string {
 	if err != nil {
 		return nil
 	}
-	_, warn, err := config.LoadGlobal(path)
+	global, warn, err := config.LoadGlobal(path)
 	if err != nil {
 		return []string{err.Error()}
 	}
-	return warn
+	return append(warn, userRepoWarnings(global, path)...)
 }
 
 // GlobalConfigInit is what `furrow config init` wrote: the file, and the one

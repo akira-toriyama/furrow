@@ -70,7 +70,7 @@ func isEpicLanesKey(key string) bool {
 	return key == "epic" || key == epicLanesTable || strings.HasPrefix(key, epicLanesTable+".")
 }
 
-// epicRole is one single-lane key as read: the lane it means, and whether the
+// epicRole is one key as read for one lane: the lane it means, and whether the
 // file says so or the recommended name fills in.
 type epicRole struct {
 	key, lane string
@@ -92,7 +92,7 @@ func (r epicRole) subject() string {
 	return fmt.Sprintf("%s is unset, and its default %q", r.key, r.lane)
 }
 
-// name is the key alone, for a warning about two of them.
+// name is the key alone, for a warning about more than one of them.
 func (r epicRole) name() string {
 	if r.set {
 		return r.key
@@ -171,13 +171,13 @@ func resolveEpicLanes(r rawEpicLanes, mistyped []string) (lanes EpicLanes, warn,
 			}
 		}
 	}
-	closedBy := map[string][]string{} // lane -> the keys that close it
+	closedBy := map[string][]epicRole{} // lane -> the keys that close it
 	for l := range closed {
-		closedBy[l] = []string{epicLanesClosedKey}
+		closedBy[l] = []epicRole{{key: epicLanesClosedKey, lane: l, set: r.Closed != nil}}
 	}
 	if !unread(epicLanesDoneKey) {
 		closed[done.lane] = true
-		closedBy[done.lane] = append(closedBy[done.lane], epicLanesDoneKey)
+		closedBy[done.lane] = append(closedBy[done.lane], done)
 	}
 
 	// The open roles are different lanes, and none of them is closed. The key
@@ -185,7 +185,11 @@ func resolveEpicLanes(r rawEpicLanes, mistyped []string) (lanes EpicLanes, warn,
 	// in a file that does not have epic.lanes.active.
 	for i, ro := range open {
 		if by := closedBy[ro.lane]; len(by) > 0 {
-			fail(fmt.Sprintf("%s is a closed lane (named by %s)", ro.subject(), strings.Join(by, " and ")), append([]string{ro.key}, by...)...)
+			keys, names := []string{ro.key}, []string{}
+			for _, c := range by {
+				keys, names = append(keys, c.key), append(names, c.name())
+			}
+			fail(fmt.Sprintf("%s is a closed lane, named by %s", ro.subject(), strings.Join(names, " and ")), keys...)
 		}
 		for _, other := range open[i+1:] {
 			if ro.lane == other.lane {
