@@ -362,6 +362,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // writeUpgrade writes one store's conversion. The version is raised first: it
 // is what unblocks this binary's writes to the store. Then the tasks, the
 // epics a step changed, and the epics/ shards that are only re-spelled.
+//
+// The calls are not one write. Where the store is guarded, a Save of several
+// task shards is recorded by itself (fsstore's unfinished.go): a run killed
+// inside it has those shards put back by the board's next writer, and the
+// version stays raised. No task key moves in v14, so nothing is lost by that.
+// The step that first moves one decides whether these calls become one write
+// (fsstore.Store.Whole), which puts the version back with the shards.
 func writeUpgrade(p pendingUpgrade) error {
 	s := p.sv.Store
 	if err := s.SetBoardVersion(core.SchemaVersion); err != nil {
@@ -444,7 +451,8 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 // Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` and `repos`
 // dropped; `active`, `standing` and the open/closed reading of `closed` turned
 // into the epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
-// goes in core.Task.ConvertV14.
+// goes in core.Task.ConvertV14, and the first one settles what writeUpgrade
+// leaves open about a run killed part-way.
 func convertV14(idx *core.Index) {
 	for i := range idx.Tasks {
 		idx.Tasks[i].ConvertV14()
