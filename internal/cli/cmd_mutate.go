@@ -442,7 +442,8 @@ func newMoveCmd() *cobra.Command {
 		Short: "Move tasks to a lane",
 		Long: "Move one or more tasks to <lane> (the LAST argument) in a single index\n" +
 			"write, all-or-nothing: a batch with an unknown id moves NOTHING and exits 1\n" +
-			"with every miss in details.missing; an unknown lane is exit 2 with the\n" +
+			"with every miss in details.missing (an epic among them is named as one:\n" +
+			"`furrow epic move` takes it); an unknown lane is exit 2 with the\n" +
 			"configured lanes in candidates. --json is ALWAYS an array of\n" +
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
 			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +

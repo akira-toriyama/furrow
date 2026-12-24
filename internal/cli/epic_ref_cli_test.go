@@ -306,7 +306,7 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		verb string
 	}{
 		{[]string{"done", boxOne}, "moved"},
-		{[]string{"move", boxOne, "ready"}, "moved"},
+		{[]string{"move", boxOne, "done"}, "moved"},
 		{[]string{"rm", boxOne, "--yes"}, "removed"},
 	} {
 		fe, _ := runErr(t, c.args...)
@@ -350,6 +350,33 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	} {
 		if fe, _ := runErr(t, c.args...); fe == nil || fe.Msg != c.want {
 			t.Errorf("%q = %+v; want the plain miss %q", c.args, fe, c.want)
+		}
+	}
+}
+
+// `furrow move` handed an epic says so before it judges the lane: an epic's
+// lanes are not the tasks', so `move <epic> active` answered with the task
+// lanes and never named `furrow epic move`. The epic may be named by its title,
+// as `epic move` takes it; a miss that is no epic still hears about the lane.
+func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
+	boxOne, _, task := epicRefBoard(t)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"move", boxOne, "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"move", boxOne, "ready"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"move", "Epic One", "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move`)"},
+		{[]string{"move", task, boxOne, "active"}, "1 of 2 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != c.want {
+			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, c.want)
+		}
+	}
+	for _, args := range [][]string{{"move", task, "active"}, {"move", "t-nope0", "active"}} {
+		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindUnknownLane {
+			t.Errorf("%q = %+v; want unknown-lane", args, fe)
 		}
 	}
 }

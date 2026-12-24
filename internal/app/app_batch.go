@@ -21,12 +21,17 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	reports := map[string]*RepeatReport{}
 	var occurrences []*pendingOccurrence
 	reservedIDs := map[string]bool{}
-	if !a.Cfg.IsLane(lane) {
-		return nil, nil, a.unknownLaneErr("", lane)
-	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, nil, err
+	}
+	// Before the lane: an epic's lanes are not the tasks', so `move <epic>
+	// active` was refused as a mistyped lane and never told of `epic move`.
+	if err := a.epicMovedErr(idx, ids, lane); err != nil {
+		return nil, nil, err
+	}
+	if !a.Cfg.IsLane(lane) {
+		return nil, nil, a.unknownLaneErr("", lane)
 	}
 	order, err := a.resolveBatch(idx, ids, "moved")
 	if err != nil {

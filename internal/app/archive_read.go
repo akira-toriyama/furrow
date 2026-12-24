@@ -251,18 +251,65 @@ func (a *App) notFoundTask(id string) *core.Error {
 // the message counts it. total is the whole (deduped) batch size; verb is the
 // past participle the message reports ("moved", "set").
 func (a *App) batchMissingErr(missing []string, total int, verb string) *core.Error {
+	return a.batchMissErr(missing, total, verb, a.otherKind(missing, true), "set|done|…")
+}
+
+// epicMovedErr is batchMissingErr for a task move that was handed an epic, by
+// id, prefix or title (resolveEpicIn); nil when no id of the batch is one. The
+// close shares the move, so the done lane keeps the wording of `done`. Best
+// effort, as otherKind is: epics that cannot be read name nothing.
+func (a *App) epicMovedErr(idx *core.Index, ids []string, lane string) error {
+	var uniq, missing, named []string
+	for _, id := range ids {
+		if slices.Contains(uniq, id) {
+			continue
+		}
+		if uniq = append(uniq, id); !idx.Has(id) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return nil
+	}
+	for _, ref := range missing {
+		id, err := a.resolveEpicIn(ref, epics)
+		if err != nil {
+			continue
+		}
+		if id != ref {
+			id = fmt.Sprintf("%s %q", id, ref)
+		}
+		named = append(named, id)
+	}
+	if len(named) == 0 {
+		return nil
+	}
+	use := "move"
+	if lane == a.Cfg.DoneLane {
+		use = "set|done|…"
+	}
+	return a.batchMissErr(missing, len(uniq), "moved", named, use)
+}
+
+// batchMissErr is the one shape of both: epics names the misses that are epics,
+// and use the `furrow epic` command that takes them.
+func (a *App) batchMissErr(missing []string, total int, verb string, epics []string, use string) *core.Error {
 	details := map[string]any{"missing": missing}
 	msg := fmt.Sprintf("%d of %d ids not found — nothing was %s", len(missing), total, verb)
 	if arch := a.ArchivedContains(missing); len(arch) > 0 {
 		details["archived"] = arch
 		msg += fmt.Sprintf(" (%d archived — restore with `furrow unarchive`, or read with `furrow show --archived`)", len(arch))
 	}
-	if epics := a.otherKind(missing, true); len(epics) > 0 {
+	if len(epics) > 0 {
 		is := "is an epic"
 		if len(epics) > 1 {
 			is = "are epics"
 		}
-		msg += fmt.Sprintf(" (%s %s — use `furrow epic set|done|…`)", strings.Join(epics, ", "), is)
+		msg += fmt.Sprintf(" (%s %s — use `furrow epic %s`)", strings.Join(epics, ", "), is, use)
 	}
 	return &core.Error{Code: core.CodeNotFound, Kind: core.KindNotFound, Msg: msg, Details: details}
 }
