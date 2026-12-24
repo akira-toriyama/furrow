@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -301,4 +302,65 @@ func TestEpicDepSurfacesInLsShowAndLint(t *testing.T) {
 	if !strings.Contains(out, "epic-dep-open") {
 		t.Errorf("lint must warn epic-dep-open for the active waiting epic:\n%s", out)
 	}
+}
+
+// A dep that would leave ANOTHER epic waiting on its own successor is refused
+// before it lands, as the same contradiction written from that epic is: it
+// landed with a note, and lint's epic-successor-dep then stopped every push.
+func TestEpicSetRefusesADepThatContradictsAnotherEpic(t *testing.T) {
+	initStore(t)
+	a, s, c, m := addEpic(t, "alpha"), addEpic(t, "sigma"), addEpic(t, "gamma"), addEpic(t, "middle")
+	mustRun(t, "epic", "set", a, "--successor", s, "--add-dep", c) // s opens after a, and a waits on c
+	refused := func(args ...string) *core.Error {
+		t.Helper()
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, a) || !strings.Contains(fe.Msg, "successor") {
+			t.Fatalf("%q = %+v; want exit 2 about the successor of %s", args, fe, a)
+		}
+		return fe
+	}
+	lintClean := func() {
+		t.Helper()
+		if out, _ := run(t, "lint"); strings.Contains(out, "epic-successor-dep") {
+			t.Errorf("a refused write reached the board:\n%s", out)
+		}
+	}
+
+	fe := refused("epic", "set", c, "--add-dep", s)
+	for _, want := range []string{"furrow epic set " + a + " --clear-successor", "furrow epic set " + a + " --rm-dep " + c} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the refusal must offer `%s`:\n%s", want, fe.Msg)
+		}
+	}
+	lintClean()
+
+	// Through a chain on either side of the new edge: a → c → m → s.
+	mustRun(t, "epic", "set", m, "--add-dep", s)
+	refused("epic", "set", c, "--add-dep", m)
+	mustRun(t, "epic", "set", m, "--rm-dep", s)
+	mustRun(t, "epic", "set", c, "--add-dep", m)
+	refused("epic", "set", m, "--add-dep", s)
+	lintClean()
+
+	// Each remedy the refusal names clears the way.
+	mustRun(t, "epic", "set", a, "--clear-successor")
+	mustRun(t, "epic", "set", m, "--add-dep", s)
+
+	// A board already in that state (a merge) takes every other write.
+	editShard(t, filepath.Join("epics", a+".json"), func(shard map[string]any) { shard["successor"] = s })
+	if out, _ := run(t, "lint"); !strings.Contains(out, "epic-successor-dep") {
+		t.Fatalf("fixture: want epic-successor-dep:\n%s", out)
+	}
+	other := addEpic(t, "other")
+	mustRun(t, "epic", "set", c, "--add-dep", other)
+	mustRun(t, "epic", "set", other, "--add-dep", s)
+}
+
+// A closed epic's declaration is history, and so contradicts nothing.
+func TestEpicSetDepIgnoresAClosedDeclarer(t *testing.T) {
+	initStore(t)
+	a, s, c := addEpic(t, "alpha"), addEpic(t, "sigma"), addEpic(t, "gamma")
+	mustRun(t, "epic", "set", a, "--successor", s, "--add-dep", c)
+	mustRun(t, "epic", "done", a)
+	mustRun(t, "epic", "set", c, "--add-dep", s)
 }
