@@ -167,8 +167,7 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 	var typeWarn []string
 	// stop is the error for the value blanked last. A bail-out reports it, never
 	// the error a blanked copy raises — the operator never wrote that document,
-	// and its syntax error named a line they could not find. The last one, since
-	// a blanked value that breaks the syntax is met by the very next pass.
+	// and its syntax error named a line they could not find.
 	var stop error
 	// One iteration per bad key; the bound only stops a pathological document.
 	for range 128 {
@@ -229,8 +228,8 @@ func decodeSalvaging(data []byte, v any, path string) (warn, mistyped []string, 
 		wrong := wrongType(path, from+1, blanked, key)
 		stop = fmt.Errorf("%s; write %s", wrong, wanted(de.Key()))
 		next := bytes.Join(lines, []byte("\n"))
-		if bytes.Equal(next, work) {
-			return nil, nil, stop // no progress (already-blank line) — fail, don't loop
+		if bytes.Equal(next, work) || toml.Unmarshal(next, &struct{}{}) != nil {
+			return nil, nil, stop // no progress, or what is left is not TOML — fail, don't loop
 		}
 		work = next
 		fallback := "using the default"

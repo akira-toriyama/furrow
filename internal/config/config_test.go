@@ -599,7 +599,7 @@ func TestWrongShapeSaysWhatToWrite(t *testing.T) {
 			`config.toml:5: key "lanes.order" has the wrong type (order = [["inbox"]]); write a flat list of strings`,
 		},
 		"a value whose first line cannot go alone": {
-			"[priority]\nstep = \"10\"\ndefault = \"\"\"\n300\n\"\"\"\n",
+			"[priority]\nstep = \"10\"\ndefault = \"\"\"\nstep = \"x\"\n\"\"\"\n",
 			`config.toml:3: key "priority.default" has the wrong type (default = """); write an integer`,
 		},
 	} {
