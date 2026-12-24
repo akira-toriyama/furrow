@@ -1,8 +1,11 @@
 package app
 
 import (
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/recur"
 )
 
 // A board whose calendar observes DST: a --due-shift that crosses the change
@@ -42,5 +45,135 @@ func TestDueShiftAndAnchorMoveKeepTheWallClockAcrossDST(t *testing.T) {
 	}
 	if got, want := dueOf(t, a, follower.ID), time.Date(2026, 11, 8, 13, 20, 0, 0, ny); !got.Equal(want) {
 		t.Errorf("anchor move across the DST change: follower due = %s, want %s", got.In(ny), want)
+	}
+}
+
+// A clock the zone SKIPS, typed at `--due` or `--start`, lands the gap's width
+// later, where a series' occurrence at that clock does. Read by ParseInLocation
+// it was an hour EARLY west of UTC, before the clock that was typed, and in
+// Santiago on the day before (t-bc99).
+func TestATypedClockTheZoneSkipsLandsLater(t *testing.T) {
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct{ zone, typed, want string }{
+		{"America/New_York", "2027-03-14T02:30", "2027-03-14T03:30:00-04:00"},
+		{"America/New_York", "2027-03-14 02:30:15", "2027-03-14T03:30:15-04:00"},
+		{"America/Santiago", "2027-09-05T00:30", "2027-09-05T01:30:00-03:00"},
+		{"America/Santiago", "2027-09-05T00:00", "2027-09-05T01:00:00-03:00"},
+		{"Europe/London", "2027-03-28T01:30", "2027-03-28T02:30:00+01:00"},
+		// The clocks either side of the gap, and an hour shown twice, are the
+		// zone's own.
+		{"America/New_York", "2027-03-14T01:59", "2027-03-14T01:59:00-05:00"},
+		{"America/New_York", "2027-03-14T03:00", "2027-03-14T03:00:00-04:00"},
+		{"America/New_York", "2027-11-07T01:30", "2027-11-07T01:30:00-04:00"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", c.zone, err)
+		}
+		a, _ := newAppWith(at(now), zone(loc))
+		due := mustAdd(t, a, "due", AddOpts{Due: c.typed})
+		start := mustAdd(t, a, "start", AddOpts{Start: c.typed})
+		if got := due.Due.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: --due %s binds %s, want %s", c.zone, c.typed, got, c.want)
+		}
+		if got := start.Start.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: --start %s binds %s, want %s", c.zone, c.typed, got, c.want)
+		}
+	}
+}
+
+// Where the clocks fall back from midnight to 23:00 the day shows 23:59:59
+// twice, and a bare `--due` is the SECOND: at the first, west of UTC, the task
+// was overdue for the last hour of the day it was promised for. The day has one
+// end, whoever asks: a shift onto it, an occurrence, an `until`, the window of a
+// late close and the `-q` bounds (t-bc99).
+func TestABareDueOnARepeatedEveningIsTheEndOfThatDay(t *testing.T) {
+	for _, c := range []struct{ zone, before, day, want string }{
+		{"America/Santiago", "2027-04-02", "2027-04-03", "2027-04-03T23:59:59-04:00"},
+		{"America/Nuuk", "2027-10-29", "2027-10-30", "2027-10-30T23:59:59-02:00"},
+		{"America/Scoresbysund", "2027-10-29", "2027-10-30", "2027-10-30T23:59:59-02:00"},
+		{"Africa/Cairo", "2027-10-27", "2027-10-28", "2027-10-28T23:59:59+02:00"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", c.zone, err)
+		}
+		end, err := time.Parse(time.RFC3339, c.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := end.Add(-time.Hour); first.In(loc).Format("2006-01-02T15:04:05") != c.day+"T23:59:59" {
+			t.Fatalf("%s shows 23:59:59 once on %s — the fixture is wrong", c.zone, c.day)
+		}
+		a, clk := newAppWith(at(end.AddDate(0, -1, 0)), zone(loc))
+		check := func(what string, got *time.Time) {
+			t.Helper()
+			if got == nil || !got.Equal(end) {
+				t.Errorf("%s: %s = %v, want %s", c.zone, what, got, c.want)
+			}
+		}
+		bare := mustAdd(t, a, "bare", AddOpts{Due: c.day})
+		check("--due "+c.day, bare.Due)
+
+		shift := "+1d"
+		shifted, _, _, err := a.Set(mustAdd(t, a, "shifted", AddOpts{Due: c.before}).ID, SetOpts{DueShift: &shift})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(c.before+" shifted +1d", shifted.Due)
+
+		// Closed inside the day's second 23:00 hour, a task due that day is not
+		// late, and its `until` still holds that day's occurrence.
+		series := mustAddRepeating(t, a, "series", c.before, "daily until "+c.day, AddOpts{})
+		_, rep, err := a.moveOne(series.ID, a.Cfg.DoneLane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep == nil || rep.Created == nil {
+			t.Fatalf("%s: the close on %s minted nothing: %+v", c.zone, c.before, rep)
+		}
+		check("the occurrence of a daily series", rep.Due)
+		clk.t = end.Add(-30 * time.Minute)
+		_, rep, err = a.moveOne(*rep.Created, a.Cfg.DoneLane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep == nil || !rep.Completed || rep.Settled != nil {
+			t.Errorf("%s: a close in the second 23:00 hour of the last day = %+v, want the series complete and no later day settled", c.zone, rep)
+		}
+
+		if got := qTitles(t, a, "due:"+c.day); !slices.Contains(got, "bare") || !slices.Contains(got, "shifted") {
+			t.Errorf("%s: -q due:%s = %v, want the tasks due that day", c.zone, c.day, got)
+		}
+		if got := qTitles(t, a, "due:>"+c.day); len(got) != 0 {
+			t.Errorf("%s: -q 'due:>%s' = %v, want none — both are due ON that day", c.zone, c.day, got)
+		}
+		if got := qTitles(t, a, "is:open is:overdue"); len(got) != 0 {
+			t.Errorf("%s: half an hour before %s ends, overdue = %v, want none", c.zone, c.day, got)
+		}
+	}
+}
+
+// A due furrow stored at the FIRST pass, before a bare date bound the second, is
+// still that day's end: found by it, and the anchor of a whole-day series.
+func TestADueStoredAtTheFirstPassKeepsItsDay(t *testing.T) {
+	scl, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skipf("no tzdata for America/Santiago: %v", err)
+	}
+	first := time.Date(2027, 4, 4, 2, 59, 59, 0, time.UTC)
+	for _, c := range []struct {
+		day  string
+		want bool
+	}{{"2027-04-03", true}, {"2027-04-04", false}} {
+		a, _ := newAppWith(at(time.Date(2027, 4, 1, 12, 0, 0, 0, scl)), zone(scl))
+		mustAdd(t, a, "old", AddOpts{Due: first.Format(time.RFC3339)})
+		if got := qTitles(t, a, "due:"+c.day); slices.Contains(got, "old") != c.want {
+			t.Errorf("-q due:%s = %v, want the due stored at the first pass in it: %v", c.day, got, c.want)
+		}
+	}
+	next, ok, err := recur.Next("FREQ=DAILY", first, recur.DayEnds, first, scl)
+	if want := "2027-04-04T23:59:59-04:00"; err != nil || !ok || next.In(scl).Format(time.RFC3339) != want {
+		t.Errorf("after the first pass a daily series hands out %s (ok=%v err=%v), want %s", next.In(scl).Format(time.RFC3339), ok, err, want)
 	}
 }

@@ -103,15 +103,16 @@ func newSetCmd() *cobra.Command {
 			"\n" +
 			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
 			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +
-			"datetime is read in the board's [due].timezone — an RFC3339 instant carries\n" +
-			"its own zone, and `ls --json` prints stored dues as UTC instants. On a\n" +
-			"repeating task --due moves THIS occurrence only — the series anchor never\n" +
-			"moves. An empty --due '' is exit 2, never a silent clear (--clear-due is the\n" +
-			"clear). A `set` that wrote a start or a due echoes it on the human line, in\n" +
-			"the board's calendar. A due is a promise, so a task wanted only if time allows\n" +
-			"(a release's stretch work) gets none: leave it undated, placed after the\n" +
-			"promised tasks (--after <id>) — nothing then turns overdue, and what is still\n" +
-			"open when the day passes carries over as it is.\n" +
+			"datetime is read in the board's [due].timezone (a clock the day skips lands\n" +
+			"later, as under Due shift) — an RFC3339 instant carries its own zone, and\n" +
+			"`ls --json` prints stored dues as UTC instants. On a repeating task --due moves\n" +
+			"THIS occurrence only — the series anchor never moves. An empty --due '' is exit\n" +
+			"2, never a silent clear (--clear-due is the clear). A `set` that wrote a start\n" +
+			"or a due echoes it on the human line, in the board's calendar. A due is a\n" +
+			"promise, so a task wanted only if time allows (a release's stretch work) gets\n" +
+			"none: leave it undated, placed after the promised tasks (--after <id>) —\n" +
+			"nothing then turns overdue, and what is still open when the day passes carries\n" +
+			"over as it is.\n" +
 			"\n" +
 			"Due shift (--due-shift +7d): moves the due each task ALREADY carries by that\n" +
 			"offset — the reschedule, when the date the promises were derived from moved:\n" +

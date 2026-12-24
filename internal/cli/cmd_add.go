@@ -89,7 +89,8 @@ func newAddCmd() *cobra.Command {
 			"\n" +
 			"Due: --due is the deadline, the instant to finish by: `2026-08-04` (that WHOLE\n" +
 			"day — it binds 23:59:59 in the board's calendar, so the day never starts out\n" +
-			"overdue), `2026-08-04T10:30`, an RFC3339 instant, or a signed offset such as\n" +
+			"overdue), `2026-08-04T10:30` in that calendar (a clock a DST change skips\n" +
+			"lands the gap's width later), an RFC3339 instant, or a signed offset such as\n" +
 			"`+1d`.\n" +
 			"\n" +
 			"Start: --start is the instant before which the task is not to be started — a\n" +

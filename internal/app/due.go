@@ -254,10 +254,11 @@ func calendarDays(from, to time.Time, loc *time.Location) int {
 // A WALL-CLOCK 23:59:59, not midnight + 24h - 1s: a DST day is 23 or 25 hours
 // long, so the arithmetic form lands at 00:59:59 the next day (spring forward)
 // or 22:59:59 the same day (fall back). And through recur.Wall, not time.Date:
-// where the zone skips 23:59:59 itself the end of the day is the last second
-// that day has, the reading a bare-date series' occurrences get. time.Date picks
-// a side by the zone's offset, and from UTC east it is the NEXT day
-// (Asia/Pyongyang's 2018-05-04 bound 00:29:59 on the 5th).
+// where the zone skips 23:59:59, or shows it twice, the end of the day is the
+// last second that day has, the reading a bare-date series' occurrences get.
+// time.Date picks a side by the zone's offset: of a skipped one, from UTC east,
+// the NEXT day (Asia/Pyongyang's 2018-05-04 bound 00:29:59 on the 5th), and of a
+// repeated one, west of UTC, the first pass, an hour before the day is over.
 func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 	return recur.Wall(y, mo, d, 23, 59, 59, 0, loc)
 }
@@ -275,6 +276,10 @@ func dayEnd(y int, mo time.Month, d int, loc *time.Location) time.Time {
 // the 4th would be overdue from 00:01 ON the 4th — the check would fire a day
 // early, every time, and the operator would learn to ignore it. A start read as
 // the day's END would hold the task back for the whole day it was to begin on.
+//
+// A wall clock the zone SKIPS or repeats is read by recur.Wall, as the bare day
+// and an occurrence are: a skipped one lands the gap's width later, never before
+// the clock that was typed.
 //
 // The offset spelling is deliberately the same ±N{m,h,d,w} the `-q` date
 // qualifiers take (parseRelativeOffset), so `--due +1d` and `-q due:<=+1d` cannot
@@ -338,15 +343,18 @@ func (f dateField) parseInstant(s string, now time.Time, loc *time.Location) (ti
 		return f.day(y, mo, d, loc), nil
 	}
 	for _, l := range dueLayouts {
-		if l.zoned {
-			if t, err := time.Parse(l.layout, s); err == nil {
-				return t, nil
-			}
+		t, err := time.Parse(l.layout, s)
+		if err != nil {
 			continue
 		}
-		if t, err := time.ParseInLocation(l.layout, s, loc); err == nil {
+		if l.zoned {
 			return t, nil
 		}
+		// The literal again, for the same reason: ParseInLocation reads a clock
+		// the zone skips an hour EARLY west of UTC (New York's 02:30 as 01:30).
+		y, mo, d := t.Date()
+		h, m, sec := t.Clock()
+		return recur.Wall(y, mo, d, h, m, sec, t.Nanosecond(), loc), nil
 	}
 	if why := calendarComplaint(s); why != "" {
 		return time.Time{}, core.Validationf("", "%s %s: %s", f.flag(), strconv.Quote(s), why)
