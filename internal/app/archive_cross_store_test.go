@@ -655,8 +655,8 @@ func TestARenamedDoneLaneAdvisesTheRepairFirst(t *testing.T) {
 	advice := func() string {
 		t.Helper()
 		nd := problemsWithCode(mustLint(t, b.a), "archived-not-done")
-		if len(nd) != 1 || nd[0].ID != b.archived {
-			t.Fatalf("archived-not-done = %+v; want one finding for %s", nd, b.archived)
+		if len(nd) != 1 || nd[0].ID != b.archived || !strings.Contains(nd[0].Msg, "[lanes].done was renamed") {
+			t.Fatalf("archived-not-done = %+v; want one finding for %s that names the rename", nd, b.archived)
 		}
 		return nd[0].Msg
 	}
