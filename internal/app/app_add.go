@@ -4,9 +4,6 @@
 package app
 
 import (
-	"slices"
-	"strings"
-
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -277,7 +274,7 @@ func (a *App) placeAdd(repos []string, draft bool) (placed []string, assigneeRep
 		return repos, ""
 	case len(repos) == 0:
 		return []string{a.DefaultRepo}, ""
-	case slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, a.DefaultRepo) }):
+	case core.HasRepo(repos, a.DefaultRepo):
 		return repos, ""
 	}
 	return repos, a.DefaultRepo

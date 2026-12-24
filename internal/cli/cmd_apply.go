@@ -138,7 +138,7 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 		// description (t-264j).
 		return readFileArg("--text-file", path)
 	}
-	b, err := io.ReadAll(cmd.InOrStdin())
+	b, err := io.ReadAll(stdinOf(cmd))
 	if err != nil {
 		return "", core.Internalf("", "read stdin: %v", err)
 	}

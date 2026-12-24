@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,6 +89,9 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 	snapshot := func() string {
 		var b strings.Builder
 		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+			if d != nil && d.Name() == ".local" {
+				return filepath.SkipDir // the checkout's own: a refused writer keeps its stdin there
+			}
 			if err == nil && !d.IsDir() {
 				data, _ := os.ReadFile(p)
 				b.WriteString(p + "\n" + string(data) + "\n")
@@ -251,6 +255,65 @@ func TestEditReleasesTheBoardLockBeforeTheEditor(t *testing.T) {
 	}
 	l.Release()
 	releaseBoardLock()
+}
+
+// A command refused at the lock has already read its stdin, which "re-run it"
+// cannot bring back. The line in candidates is all a caller needs: a shell runs
+// it as it stands, and the same arguments get the same bytes, on every arm that
+// reads stdin.
+func TestARefusedWriterKeepsItsStdin(t *testing.T) {
+	initStore(t)
+	dir := os.Getenv(app.EnvDir)
+	t.Setenv(app.EnvAs, "me")
+	id := addTask(t, "target", "--lane", "ready")
+	ref := addTask(t, "referenced", "--lane", "ready")
+	epic := addEpic(t, "epic")
+	shortBoardLockWait(t)
+
+	const text = "it's `$HOME`\n\n  \"two\" lines, no newline at the end"
+	cases := []struct {
+		stdin string
+		args  []string
+	}{
+		{text, []string{"note", id, "-"}},
+		{text, []string{"note", id, "--file", "-"}},
+		{text, []string{"add", "it's a $title", "--body", "-"}},
+		{text, []string{"add", "x", "--body-file", "-"}},
+		{"a\n\nb", []string{"add", "--stdin"}},
+		{`{"title":"a","body":"b"}`, []string{"add", "--batch", "-"}},
+		{text, []string{"edit", id, "--body", "-"}},
+		{text, []string{"edit", id, "--body-file", "-"}},
+		{text, []string{"set", id, "--lane", "backlog", "--note", "-"}},
+		{text, []string{"move", id, "ready", "--note", "-"}},
+		{text, []string{"done", id, "--note", "-"}},
+		{"SetLane-task: " + ref + " done", []string{"apply", "--on", "merge"}},
+		{text, []string{"epic", "add", "another", "--body", "-"}},
+		{text, []string{"epic", "done", epic, "--note", "-"}},
+	}
+	for _, c := range cases {
+		held := holdBoard(t)
+		fe, _, _ := execCLI(t, c.stdin, c.args...)
+		held.Release()
+		if fe == nil || fe.Kind != core.KindBoardBusy || len(fe.Candidates) != 1 || !strings.Contains(fe.Msg, fe.Candidates[0]) {
+			t.Errorf("%v behind a held lock = %+v, want board-busy with the re-run in the message and in candidates", c.args, fe)
+			continue
+		}
+		// The shell reads the line; the function shows what furrow would get.
+		show := `unset FURROW_DIR FURROW_AS; furrow() { printf '%s\0' "$FURROW_DIR" "$FURROW_AS" "$@"; cat; }` + "\n" + fe.Candidates[0]
+		got, err := exec.Command("sh", "-c", show).Output()
+		if err != nil {
+			t.Errorf("%v: sh cannot run %q: %v", c.args, fe.Candidates[0], err)
+			continue
+		}
+		want := strings.Join(append([]string{dir, "me"}, c.args...), "\x00") + "\x00" + c.stdin
+		if string(got) != want {
+			t.Errorf("%v: the re-run gets\n%q, want\n%q", c.args, got, want)
+			continue
+		}
+		if fe, _, _ := execCLI(t, c.stdin, c.args...); fe != nil {
+			t.Errorf("%v on the free board = %+v; the case proves nothing", c.args, fe)
+		}
+	}
 }
 
 // The envelope an agent branches on: kind board-busy, retryable, exit 3.

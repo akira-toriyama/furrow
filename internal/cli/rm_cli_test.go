@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -292,4 +293,68 @@ func TestEpicRmNamesSeveredFollowers(t *testing.T) {
 	if !endOfLocalDay(t, row.Due, 2026, 11, 14) {
 		t.Errorf("severing moved the due:\n%s", shown)
 	}
+}
+
+// An archived task still names its epic, so `epic rm` counts it: the epic was
+// deleted without a word, and `unarchive` then brought back a task filed under
+// nothing, which `lint` passed too. --force severs it where it lies.
+func TestEpicRmCountsArchivedMembers(t *testing.T) {
+	initStore(t)
+	box := addEpicWithAnchor(t, "epic", "2026-11-21")
+	gone := addTask(t, "gone", "-e", box, "--due", "2026-11-14", "--follows", box)
+	mustRun(t, "done", gone)
+	mustRun(t, "archive", gone, "--yes")
+
+	fe, _ := runErr(t, "epic", "rm", box, "--yes")
+	if fe == nil || fe.Kind != core.KindReferenced || !strings.Contains(fe.Msg, "1 archived member(s): "+gone) {
+		t.Fatalf("epic rm over an archived member = %+v; want referenced, naming %s", fe, gone)
+	}
+	live := addTask(t, "live", "-e", box)
+	fe, _ = runErr(t, "epic", "rm", box)
+	if fe == nil || !strings.Contains(fe.Msg, "1 member(s): "+live) || !strings.Contains(fe.Msg, "1 archived member(s): "+gone) {
+		t.Fatalf("the refusal must count the two stores apart: %+v", fe)
+	}
+
+	prev := mustRun(t, "epic", "rm", box, "--force")
+	for _, want := range []string{"members: 1 on the board, 1 in archive/", live + " in " + box + " (unfiled)", gone + " in " + box + " (unfiled, archived)", gone + " of " + box + " (follows dropped, archived)"} {
+		if !strings.Contains(prev, want) {
+			t.Errorf("the preview must say %q:\n%s", want, prev)
+		}
+	}
+	if out := mustRun(t, "show", gone, "--archived", "--json", "--no-body"); !strings.Contains(out, box) {
+		t.Fatalf("a preview wrote to archive/:\n%s", out)
+	}
+
+	was := updatedOf(t, mustRun(t, "show", gone, "--archived", "--json", "--no-body"))
+	var rep struct {
+		References struct {
+			Members []app.MemberRef `json:"members"`
+		} `json:"references"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "epic", "rm", box, "--force", "--yes", "--json")), &rep); err != nil {
+		t.Fatal(err)
+	}
+	want := []app.MemberRef{{Task: live, Epic: box}, {Task: gone, Epic: box, InArchive: true}}
+	if !slices.Equal(rep.References.Members, want) {
+		t.Errorf("members = %+v, want %+v", rep.References.Members, want)
+	}
+	mustRun(t, "unarchive", gone)
+	back := mustRun(t, "show", gone, "--json", "--no-body")
+	if strings.Contains(back, box) {
+		t.Errorf("the restored task still names the deleted epic:\n%s", back)
+	}
+	if now := updatedOf(t, back); now != was {
+		t.Errorf("severing advanced updated: %s -> %s", was, now)
+	}
+}
+
+func updatedOf(t *testing.T, row string) string {
+	t.Helper()
+	var r struct {
+		Updated string `json:"updated"`
+	}
+	if err := json.Unmarshal([]byte(row), &r); err != nil {
+		t.Fatalf("%v\n%s", err, row)
+	}
+	return r.Updated
 }

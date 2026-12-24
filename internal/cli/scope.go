@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -346,7 +345,7 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 			if !isClosed {
 				drafts++
 			}
-		case repo != "" && !slices.Contains(t.Repos, repo):
+		case repo != "" && !core.HasRepo(t.Repos, repo):
 			if !isClosed {
 				outside++
 			}

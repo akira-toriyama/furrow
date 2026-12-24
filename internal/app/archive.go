@@ -26,7 +26,7 @@ func archivable(idx *core.Index, doneLane string, cutoff time.Time, repos ...str
 		if t.Lane != doneLane || t.Closed == nil || !t.Closed.Before(cutoff) {
 			continue
 		}
-		if len(repos) > 0 && !containsAny(t.Repos, repos) {
+		if len(repos) > 0 && !anyRepoMatch(t.Repos, repos) {
 			continue
 		}
 		ids = append(ids, t.ID)
@@ -370,7 +370,7 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 }
 
 // raiseMoveRefusals raises, before a move between the hot store and archive/
-// writes anything, every refusal its two Saves would raise: each store's
+// (or an `epic rm` that severs in both) writes anything, every refusal its two Saves would raise: each store's
 // write gate and each index's duplicate-id check. Both directions commit the
 // destination first, so a refusal Save raised itself came after bodies,
 // assets, or a whole index had landed, leaving the task in both stores behind

@@ -91,6 +91,33 @@ func resolveRepoArgs(args []string, id string, universe []string) ([]string, err
 	return out, nil
 }
 
+// joinRepos adds to cur every repo of add it does not name yet, in any letter
+// case: a task that held one repo in two spellings would list it twice.
+func joinRepos(cur, add []string) []string {
+	out := slices.Clone(cur)
+	for _, r := range add {
+		if !core.HasRepo(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// dropRepos takes repos off cur; resolved holds args as resolveRepoArgs
+// resolved them. An argument that spells an entry exactly drops that entry
+// alone, which is how a task already holding two spellings of one repo is
+// mended. Any other names the repo, and drops every spelling of it.
+func dropRepos(cur, args, resolved []string) []string {
+	out := slices.Clone(cur)
+	for i, arg := range args {
+		exact := slices.Contains(cur, arg)
+		out = slices.DeleteFunc(out, func(r string) bool {
+			return r == arg || !exact && strings.EqualFold(r, resolved[i])
+		})
+	}
+	return out
+}
+
 // ResolveRepo resolves a single -r/--repo argument against the board's repo
 // universe: full owner/repo passes (canonicalized against the universe's
 // casing when known), a short name must match exactly one known repo. See
@@ -145,7 +172,7 @@ func (a *App) didYouMeanRepoIn(idx *core.Index, label string) error {
 	}
 	n := 0
 	for i := range idx.Tasks {
-		if slices.Contains(idx.Tasks[i].Repos, m[0]) {
+		if core.HasRepo(idx.Tasks[i].Repos, m[0]) {
 			n++
 		}
 	}

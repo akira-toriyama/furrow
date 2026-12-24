@@ -373,7 +373,7 @@ On a standalone board only step 3 applies, without the `sync`. What the conversi
 ├── bodies/assets/   # files added with `furrow attach`
 ├── archive/         # done tasks moved out by `furrow archive`, in the same shape
 ├── .gitattributes   # merges two appends to one body instead of stopping the sync
-└── .local/          # this checkout's own record. git ignores it
+└── .local/          # files of this checkout alone. git ignores it
 ```
 
 `furrow init` makes the files a new board needs. The other directories appear with their first file.
