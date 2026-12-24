@@ -1342,7 +1342,7 @@ func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
 }
 
 // On the day a zone REPEATS its last hour two instants show 23:59:59, and Wall
-// names one of them. Both end the day: America/Santiago falls back at midnight
+// names the second. Both end the day: America/Santiago falls back at midnight
 // on 2026-04-05, so Saturday's 23:00 hour runs twice, and held to Wall's
 // instant a due written at the other pass was a timed one (t-qfbx).
 func TestBothPassesOfARepeatedLastSecondEndTheDay(t *testing.T) {
@@ -1452,7 +1452,9 @@ func zoneNames() []string {
 // A skipped 23:59:59, a bare date's end of day, keeps its calendar day: it is
 // the last second before the change, and it is never lost — the days either
 // side of it end strictly before and after it. Only a day the zone skipped
-// whole has no second to keep, and reads later.
+// whole has no second to keep, and reads later. A 23:59:59 the zone shows twice
+// is the second one, in every zone: time.Date alone ends the day an hour early
+// west of UTC (t-bc99).
 //
 // Each minute of each gap, its last second and every 23:59:59 in it are
 // walked, with the clocks either side of the gap and each minute of each
@@ -1466,8 +1468,9 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	// The skipped ends of day: kept on their day, and of those the ones
 	// time.Date alone would have left on it.
 	daysKept, daysKeptByDate, daysGone := 0, 0, 0
-	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd).
-	endPasses := 0
+	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd),
+	// and the days whose first pass time.Date alone names.
+	endPasses, firstByDate := 0, 0
 	fail := func(format string, args ...any) {
 		if wrong++; wrong <= 10 {
 			t.Errorf(format, args...)
@@ -1532,6 +1535,21 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 						if !DayEnd(pass, loc) {
 							fail("%s: DayEnd(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
 								name, pass.In(loc).Format(time.RFC3339))
+						}
+						if off != after {
+							continue
+						}
+						if !time.Date(end.Year(), end.Month(), end.Day(), 23, 59, 59, 0, loc).Equal(pass) {
+							firstByDate++
+						}
+						got := wall(end)
+						if z := zoned(end, loc); !got.Equal(pass) || !z.Equal(got) {
+							fail("%s: Wall(%s) = %s, zoned %s, want both %s — the day ends at the second pass",
+								name, end.Format(clock), got.Format(time.RFC3339), z.Format(time.RFC3339), pass.In(loc).Format(time.RFC3339))
+						}
+						if prev, next := wall(end.AddDate(0, 0, -1)), wall(end.AddDate(0, 0, 1)); !prev.Before(got) || !got.Before(next) {
+							fail("%s: the end of %s is %s, not strictly between the ends of the days either side (%s, %s)",
+								name, end.Format("2006-01-02"), got.Format(time.RFC3339), prev.Format(time.RFC3339), next.Format(time.RFC3339))
 						}
 					}
 				}
@@ -1599,8 +1617,8 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	if wrong > 10 {
 		t.Errorf("and %d more", wrong-10)
 	}
-	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day",
-		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses)
+	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day (time.Date alone takes the first on %d days)",
+		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses, firstByDate)
 }
 
 // In the hour a zone repeats, both passes of 01:30 are the series' 01:30 — the

@@ -644,10 +644,11 @@ func zoned(t time.Time, loc *time.Location) time.Time {
 	return Wall(y, mo, d, h, mi, s, 0, loc)
 }
 
-// Wall is time.Date for a wall clock the calendar may not have. A clock loc has
-// is time.Date's own answer untouched, the hour a zone REPEATS included — which
-// of its two passes that is stays time.Date's choice. A clock loc SKIPS is read
-// by one of two rules, the same in every zone. A nil loc is UTC (calendar).
+// Wall is time.Date for a wall clock the calendar may not have, or have twice. A
+// timed clock loc has is time.Date's own answer untouched, the hour a zone
+// REPEATS included — which of its two passes that is stays time.Date's choice. A
+// clock loc SKIPS, and the end of a day, are read by one of two rules, the same
+// in every zone. A nil loc is UTC (calendar).
 //
 //   - A timed clock lands the gap's width LATER, never earlier:
 //     America/New_York's 02:30 on a spring-forward day is 03:30 EDT,
@@ -661,7 +662,10 @@ func zoned(t time.Time, loc *time.Location) time.Time {
 //     chore out on a Sunday (t-1x3s A) and puts two points of a daily series
 //     on one calendar day, where a close that settles the day takes both. A
 //     day the zone skips whole (Pacific/Apia's 2011-12-30) has no second to
-//     keep and reads later, as a timed clock does.
+//     keep and reads later, as a timed clock does. Where the zone shows
+//     23:59:59 TWICE (America/Santiago falls back from midnight to 23:00), the
+//     day ends at the second pass: time.Date names the first one west of UTC,
+//     and a due bound there was overdue for the day's whole last hour (t-bc99).
 //
 // time.Date cannot be left to either. It promises an instant "correct in one
 // of the two zones involved in the transition" and not which, and the side it
@@ -695,14 +699,19 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 	shown := got.Add(time.Duration(off) * time.Second)
 	asked := time.Date(year, month, day, hour, minute, sec, nsec, time.UTC)
 	short := asked.Sub(shown)
+	h, m, s := asked.Clock()
+	dayEnds := h == 23 && m == 59 && s == 59
 	if short == 0 {
+		if dayEnds {
+			return lastPass(got)
+		}
 		return got
 	}
 	later := got
 	if short > 0 {
 		later = got.Add(short)
 	}
-	if h, m, s := asked.Clock(); h != 23 || m != 59 || s != 59 {
+	if !dayEnds {
 		return later
 	}
 	// later sits under the offset the gap opened, which took force at the
@@ -717,6 +726,22 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 	return last.Add(time.Duration(asked.Nanosecond()))
 }
 
+// lastPass is the last instant that shows t's wall clock: the second pass when t
+// is the first one of an hour its zone repeats, t itself otherwise.
+func lastPass(t time.Time) time.Time {
+	_, change := t.ZoneBounds()
+	if change.IsZero() {
+		return t
+	}
+	_, before := t.Zone()
+	_, after := change.Zone()
+	again := t.Add(time.Duration(before-after) * time.Second)
+	if after >= before || again.Before(change) {
+		return t
+	}
+	return again
+}
+
 // DayEnd reports whether t is the END of its calendar day in loc: the instant a
 // bare date binds, Wall of that day's 23:59:59, read at the whole second. It is
 // how a bare date is told from a timed one, and the clock alone does not say.
@@ -727,11 +752,12 @@ func Wall(year int, month time.Month, day, hour, minute, sec, nsec int, loc *tim
 //
 // Wall's instant alone does not say either. On the day a zone REPEATS its last
 // hour (America/Santiago's 2026-04-04 runs 23:00 twice) two instants show
-// 23:59:59 and Wall names one of them, time.Date's choice. Both end that day —
-// the two passes of a repeated hour are one occurrence (naked) — so a clock of
-// 23:59:59 is an end of day at either pass, and Wall is asked only about the
-// clocks that are not: held to its instant, a due written at the other pass
-// (`--due 2026-04-04T23:59:59-04:00`) ran as a timed series.
+// 23:59:59 and Wall names the second. Both end that day — the two passes of a
+// repeated hour are one occurrence (naked) — so a clock of 23:59:59 is an end of
+// day at either pass, and Wall is asked only about the clocks that are not: held
+// to its instant, a due written at the other pass
+// (`--due 2026-04-04T23:59:59-03:00`, or a bare date stored before Wall named
+// the second) would run as a timed series.
 func DayEnd(t time.Time, loc *time.Location) bool {
 	loc = calendar(loc)
 	w := t.In(loc)
