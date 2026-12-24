@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"math"
 	"strconv"
 	"time"
@@ -77,49 +78,85 @@ func (c *queryCompiler) parseDateScalar(field, s string) (dateBound, error) {
 		"field "+strconv.Quote(field)+" needs a date (YYYY-MM-DD, RFC3339, or a relative offset like -2w), got "+strconv.Quote(s), nil)
 }
 
-// parseRelativeOffset parses a signed relative offset ±N{m,h,d,w} into a
-// duration ("-2w" → minus two weeks). The sign is required — an unsigned "2w"
-// is not a date. ok=false means "not an offset" (the caller tries the absolute
-// forms next), never an error.
+// maxOffsetSecs is where a relOffset stops counting: some 36 billion years, past
+// every year a date can hold and short of what an int64 of seconds can add.
+const maxOffsetSecs = 1 << 60
+
+// relOffset is a signed relative offset ±N{m,h,d,w}. In whole seconds, not a
+// time.Duration, whose nanoseconds end at ~292 years: a longer offset is still
+// one, and the date it reaches may be one a shard can hold.
+type relOffset struct {
+	secs int64
+	// calendar marks the d and w units, which `--due-shift` counts in calendar
+	// days; every other reader takes a day as 24 hours.
+	calendar bool
+}
+
+// tooFar reports an offset past maxOffsetSecs, held there: it reaches no year
+// that can be named.
+func (o relOffset) tooFar() bool { return o.secs >= maxOffsetSecs || o.secs <= -maxOffsetSecs }
+
+// from is t moved by the offset, a day being 24 hours.
+func (o relOffset) from(t time.Time) time.Time {
+	return time.Unix(t.Unix()+o.secs, int64(t.Nanosecond())).In(t.Location())
+}
+
+// days is a calendar offset's count of days.
+func (o relOffset) days() int { return int(o.secs / (24 * 60 * 60)) }
+
+// parseRelativeOffset is parseOffset for the `-q` date bounds, as a duration
+// ("-2w" → minus two weeks). An offset a Duration cannot hold — it would wrap
+// NEGATIVE and invert the comparison at exit 0 — is ok=false: the value falls
+// through to the absolute parsers and surfaces as the ordinary query-type exit 2.
 func parseRelativeOffset(s string) (time.Duration, bool) {
-	if len(s) < 3 || (s[0] != '-' && s[0] != '+') {
+	o, ok := parseOffset(s)
+	if limit := int64(math.MaxInt64 / time.Second); !ok || o.secs > limit || o.secs < -limit {
 		return 0, false
 	}
-	var unit time.Duration
+	return time.Duration(o.secs) * time.Second, true
+}
+
+// parseOffset reads the ±N{m,h,d,w} spelling. The sign is required — an unsigned
+// "2w" is not a date. ok=false means "not an offset" (the caller tries the
+// absolute forms next), never an error.
+func parseOffset(s string) (relOffset, bool) {
+	if len(s) < 3 || (s[0] != '-' && s[0] != '+') {
+		return relOffset{}, false
+	}
+	var unit int64
+	calendar := false
 	switch s[len(s)-1] {
 	case 'm':
-		unit = time.Minute
+		unit = 60
 	case 'h':
-		unit = time.Hour
+		unit = 60 * 60
 	case 'd':
-		unit = 24 * time.Hour
+		unit, calendar = 24*60*60, true
 	case 'w':
-		unit = 7 * 24 * time.Hour
+		unit, calendar = 7*24*60*60, true
 	default:
-		return 0, false
+		return relOffset{}, false
 	}
 	// Digits only between the sign and the unit: strconv.Atoi takes a sign of
 	// its own, so `++7d` read as +7d and `-+7d` as -7d — a typo that silently
 	// inverted the direction of a write, first seen as a bulk `--due-shift`.
 	if s[1] < '0' || s[1] > '9' {
-		return 0, false
+		return relOffset{}, false
 	}
-	n, err := strconv.Atoi(s[1 : len(s)-1])
-	if err != nil || n < 0 {
-		return 0, false
+	// A count past int64 comes back as its maximum, which is tooFar like any
+	// other the unit would carry past the limit.
+	n, err := strconv.ParseInt(s[1:len(s)-1], 10, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return relOffset{}, false
 	}
-	// A Duration is int64 nanoseconds, so ~292 years' worth of any unit overflows
-	// and wraps NEGATIVE — which the sign flip below then turns into +292 years,
-	// inverting the comparison at exit 0. Refuse instead; the value falls through
-	// to the absolute parsers and surfaces as the ordinary query-type exit 2.
-	if int64(n) > int64(math.MaxInt64)/int64(unit) {
-		return 0, false
+	secs := int64(maxOffsetSecs)
+	if n < maxOffsetSecs/unit {
+		secs = n * unit
 	}
-	d := time.Duration(n) * unit
 	if s[0] == '-' {
-		d = -d
+		secs = -secs
 	}
-	return d, true
+	return relOffset{secs, calendar}, true
 }
 
 // compileDate binds a date qualifier (created/updated/closed/start/due) with an

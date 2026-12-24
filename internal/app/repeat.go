@@ -553,15 +553,15 @@ func (a *App) bindRepeat(subject string, t *core.Task, spec string) error {
 		// that day has, or the very stamp furrow prints for the date — is a series
 		// of one, and an instant compare there named an until "before" a due
 		// printed at the same minute. The day is the one the expander reads: a raw
-		// DATE or floating UNTIL parses as UTC midnight (rrule-go), which west of
-		// UTC is the previous evening, and the stamp says so. Any other refusal
-		// keeps its own text.
+		// UNTIL with a clock and no Z parses as UTC (rrule-go), so its midnight is
+		// the previous evening west of UTC, and the stamp says so. Any other
+		// refusal keeps its own text.
 		loc := a.loc()
 		day := func(x time.Time) time.Time {
 			y, m, d := x.In(loc).Date()
 			return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 		}
-		if until, ok := recur.Until(line); ok && errors.Is(err, recur.ErrNothingLeft) && day(until).Before(day(*date)) {
+		if until, ok := recur.Until(line, loc); ok && errors.Is(err, recur.ErrNothingLeft) && day(until).Before(day(*date)) {
 			return core.Validationf(subject, "the rule ends (until %s) before the series begins (its %s, %s), so it has nothing to repeat — the until has to fall after the %s",
 				until.In(loc).Format(core.TimeLayout), field.name, date.In(loc).Format(core.TimeLayout), field.name)
 		}
@@ -738,7 +738,7 @@ func (a *App) reDatedNote(t *core.Task, spelling string, was *time.Time) string 
 		return ""
 	}
 	spelling = strings.TrimSpace(spelling)
-	if _, relative := parseRelativeOffset(spelling); relative {
+	if _, relative := parseOffset(spelling); relative {
 		return ""
 	}
 	// The anchor is where a bind starts the series, on the rule's lattice or
@@ -1174,13 +1174,18 @@ func (a *App) startBesideDue(start, at time.Time, c calendarChange) (string, err
 // skipNote words the skip by the PERIOD that lacks the day, because the remedy
 // differs: a month that lacks day 31 is answered by `on last`, a year that
 // lacks February 29 is not — `on last` is a monthly spelling, and the rule that
-// lands every year is February's last day, which any frequency can name.
+// lands every year is February's last day, which any frequency can name. A day
+// counted from the END is answered at the other end: where -31 exists it is the
+// 1st, so its remedy is the first day, not the last.
 func skipNote(line string, anchor time.Time, edge recur.Edge, skip recur.Skip, loc *time.Location) string {
 	if skip.Nth != 0 {
 		return weekdaySkipNote(line, anchor, edge, skip, loc)
 	}
 	if skip.Period == recur.Years {
-		return fmt.Sprintf("February 29 exists only in leap years, so the rule skips the years without one (RFC 5545)%s; anchoring on February 28, or naming February's last day (`BYMONTH=2;BYMONTHDAY=-1`), lands every year", nextOccurrenceClause(line, anchor, edge, loc))
+		return yearSkipNote(skip, nextOccurrenceClause(line, anchor, edge, loc))
+	}
+	if skip.Day < 0 {
+		return fmt.Sprintf("day %d, counted from the end of the month, does not exist in every month, so the rule skips those months (RFC 5545); naming the first day instead (`… on 1`, or `BYMONTHDAY=1` in a raw line) always lands", skip.Day)
 	}
 	// The remedy is `on last`, spelled against whatever rule they typed — naming
 	// a full `monthly on last` prescribed a different FREQUENCY to anyone who
@@ -1188,14 +1193,43 @@ func skipNote(line string, anchor time.Time, edge recur.Edge, skip recur.Skip, l
 	return fmt.Sprintf("day %d does not exist in every month, so the rule skips those months (RFC 5545); anchoring on the last day instead (`… on last`) always lands", skip.Day)
 }
 
-// weekdaySkipNote is skipNote for a ±5th weekday. The remedy is the weekday
-// every month has at the same end: the last one for a 5th, and the first for a
-// fifth-to-last, which in a month that has five IS the first.
+// yearSkipNote is skipNote for a day only some years have: a 29th day of
+// February, a 366th day of the year, or week 53. next is the clause naming the
+// next occurrence.
+func yearSkipNote(skip recur.Skip, next string) string {
+	const skips = "so the rule skips the years without one (RFC 5545)"
+	switch {
+	case skip.YearDay > 0:
+		return fmt.Sprintf("day 366 of the year exists only in leap years, %s%s; naming the last day of the year instead (`BYYEARDAY=-1`) lands every year", skips, next)
+	case skip.YearDay < 0:
+		return fmt.Sprintf("day -366, counted from the end of the year, exists only in leap years, %s%s; naming the first day of the year instead (`BYYEARDAY=1`) lands every year", skips, next)
+	case skip.Week > 0:
+		return fmt.Sprintf("week 53 exists only in some years, %s%s; naming the last week instead (`BYWEEKNO=-1`) lands every year", skips, next)
+	case skip.Week < 0:
+		return fmt.Sprintf("week -53, counted from the end of the year, exists only in some years, %s%s; naming the first week instead (`BYWEEKNO=1`) lands every year", skips, next)
+	case skip.Day < 0:
+		return fmt.Sprintf("day -29 of February, counted from its end, exists only in leap years, %s%s; naming February 1 instead (`BYMONTH=2;BYMONTHDAY=1`) lands every year", skips, next)
+	}
+	return fmt.Sprintf("February 29 exists only in leap years, %s%s; anchoring on February 28, or naming February's last day (`BYMONTH=2;BYMONTHDAY=-1`), lands every year", skips, next)
+}
+
+// weekdaySkipNote is skipNote for a ±5th weekday of the month, or a ±53rd of
+// the year. The remedy is the weekday every month has at the same end: the last
+// one for a 5th, and the first for a fifth-to-last, which in a month that has
+// five IS the first. A year's 53rd is answered the same way.
 func weekdaySkipNote(line string, anchor time.Time, edge recur.Edge, skip recur.Skip, loc *time.Location) string {
 	day := skip.Weekday.String()
 	// The short grammar's weekday names (`fri`) and RRULE's codes (`FR`) are the
 	// English name's first three and first two letters.
 	short, code := strings.ToLower(day[:3]), strings.ToUpper(day[:2])
+	if skip.Nth == 53 || skip.Nth == -53 {
+		ordinal, remedy, n := "53rd", "last", "-1"
+		if skip.Nth < 0 {
+			ordinal, remedy, n = "53rd-to-last", "first", "+1"
+		}
+		return fmt.Sprintf("a year has a %s %s only in some years, so the rule skips the years without one (RFC 5545)%s; naming its %s %s instead (`BYDAY=%s%s`) lands every year",
+			ordinal, day, nextOccurrenceClause(line, anchor, edge, loc), remedy, day, n, code)
+	}
 	if skip.Period == recur.Years {
 		month := skip.Month.String()
 		if skip.Nth > 0 {

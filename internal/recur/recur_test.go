@@ -74,6 +74,42 @@ func TestCompileUntil(t *testing.T) {
 	}
 }
 
+// A raw UNTIL that is a bare DATE goes through the caller's resolver, as the
+// short spelling's does, so the two compile to one line. An UNTIL with a clock
+// is an instant and never reaches it.
+func TestCompileReadsARawDateUntilAsTheShortSpelling(t *testing.T) {
+	for _, zone := range []string{"America/New_York", "Asia/Tokyo", "UTC"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", zone, err)
+		}
+		endOfDay := func(day string) (time.Time, error) {
+			d, err := time.Parse("2006-01-02", day)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return Wall(d.Year(), d.Month(), d.Day(), 23, 59, 59, 0, loc), nil
+		}
+		short, err := Compile("daily until 2027-01-08", endOfDay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range []string{"FREQ=DAILY;UNTIL=20270108", "RRULE:UNTIL=20270108;FREQ=DAILY", "rrule:freq=daily;until=20270108"} {
+			if got, err := Compile(spec, endOfDay); err != nil || got != short {
+				t.Errorf("%s: Compile(%q) = %q, %v; want %q, as the short spelling", zone, spec, got, err, short)
+			}
+		}
+		for _, spec := range []string{"FREQ=DAILY;UNTIL=20270108T000000Z", "FREQ=DAILY;UNTIL=20270108T000000"} {
+			if got, err := Compile(spec, nil); err != nil || got != "FREQ=DAILY;UNTIL=20270108T000000Z" {
+				t.Errorf("Compile(%q) = %q, %v; want the instant it names", spec, got, err)
+			}
+		}
+	}
+	if got, err := Compile("FREQ=DAILY;UNTIL=20270108", nil); err == nil {
+		t.Errorf("Compile with no resolver = %q, want a refusal: nothing says whose day it is", got)
+	}
+}
+
 func TestCompileRefusals(t *testing.T) {
 	cases := []struct {
 		name string
@@ -91,6 +127,10 @@ func TestCompileRefusals(t *testing.T) {
 		{"count not a number", "daily for many times", "positive whole number"},
 		{"count spelled wrong", "daily for 3", "`for <n> times`"},
 		{"on with a daily rule", "daily on mon", "only meaningful with a weekly or monthly"},
+		{"a raw zero interval", "FREQ=DAILY;INTERVAL=0", "positive whole number"},
+		{"a raw negative interval", "FREQ=DAILY;INTERVAL=-1", "positive whole number"},
+		{"a part written twice", "FREQ=DAILY;COUNT=2;COUNT=0", "COUNT is written twice"},
+		{"a part written twice alike", "FREQ=DAILY;FREQ=DAILY", "FREQ is written twice"},
 		{"raw rule that does not parse", "FREQ=NEVER", "not a usable RRULE line"},
 		{"DTSTART as a term of the rule", "FREQ=DAILY;DTSTART=20200101T000000Z", "DTSTART"},
 		{"DTSTART on its own line", "DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY", "DTSTART"},
@@ -477,11 +517,12 @@ func TestUntilReadsTheStoredTerminator(t *testing.T) {
 	}{
 		{compiled, true},
 		{"FREQ=WEEKLY;UNTIL=20260101T145959Z", true},
+		{"FREQ=WEEKLY;UNTIL=20260101", true}, // a hand-edited bare DATE
 		{"FREQ=DAILY", false},
 		{"FREQ=DAILY;COUNT=3", false},
 		{"FREQ=BOGUS", false},
 	} {
-		got, ok := Until(c.line)
+		got, ok := Until(c.line, jst)
 		if ok != c.ok || (ok && !got.Equal(want)) {
 			t.Errorf("Until(%q) = (%s, %v), want (%s, %v)", c.line, got, ok, want, c.ok)
 		}
@@ -897,6 +938,102 @@ func assertLandsEveryPeriod(t *testing.T, line string, anchor time.Time, years b
 	}
 }
 
+// A day counted from the end of its period is missing from the same periods as
+// the day counted from the start, and a year has three days of its own that not
+// every year has: the 366th, a day of week 53, and the 53rd of a weekday. Each
+// answer is held to the series itself: a rule Skips reports leaves a period
+// empty, and one it is silent about never does.
+func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
+	at := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 23, 59, 59, 0, jst) }
+	jan1, leap := at(2027, 1, 1), at(2028, 1, 1)
+	for _, c := range []struct {
+		line   string
+		anchor time.Time
+		want   Skip // the zero Skip means: say nothing
+		years  bool // the period that must, or must not, stand empty
+	}{
+		{"FREQ=MONTHLY;BYMONTHDAY=-31", jan1, Skip{Day: -31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-30", jan1, Skip{Day: -30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-29", jan1, Skip{Day: -29, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-28", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1", jan1, Skip{}, false},
+		// January and July, where a 31st-to-last day exists; and February alone.
+		{"FREQ=YEARLY;BYMONTH=1,7;BYMONTHDAY=-31", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-29", leap, Skip{Day: -29, Period: Years}, true},
+		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=-29", leap, Skip{Day: -29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=1", leap, Skip{}, true},
+
+		// A list lands wherever any of its days does, so it answers for the
+		// entry nearest an end, whichever comes first in the line.
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=30,-1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=15,31", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,-31", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=30,31", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31,30", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-31,-30", jan1, Skip{Day: -30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31,-29", jan1, Skip{Day: -29, Period: Months}, false},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,29", leap, Skip{Day: 29, Period: Years}, true},
+
+		{"FREQ=YEARLY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=-366", leap, Skip{YearDay: -366, Period: Years}, true},
+		{"FREQ=DAILY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=366,-366", leap, Skip{YearDay: 366, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1,366", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYYEARDAY=365", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYYEARDAY=-1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1", leap, Skip{}, true},
+
+		// A week belongs to the year its Thursday is in.
+		{"FREQ=YEARLY;BYWEEKNO=53;BYDAY=TH", jan1, Skip{Week: 53, Period: Years}, true},
+		{"FREQ=YEARLY;BYWEEKNO=-53;BYDAY=TH", jan1, Skip{Week: -53, Period: Years}, true},
+		{"FREQ=YEARLY;BYWEEKNO=52,53;BYDAY=TH", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYWEEKNO=52;BYDAY=TH", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYWEEKNO=-1;BYDAY=TH", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYWEEKNO=1;BYDAY=TH", jan1, Skip{}, true},
+
+		{"FREQ=YEARLY;BYDAY=53MO", jan1, Skip{Nth: 53, Weekday: time.Monday, Period: Years}, true},
+		{"FREQ=YEARLY;BYDAY=-53SU", jan1, Skip{Nth: -53, Weekday: time.Sunday, Period: Years}, true},
+		{"FREQ=YEARLY;BYDAY=MO;BYSETPOS=53", jan1, Skip{Nth: 53, Weekday: time.Monday, Period: Years}, true},
+		{"FREQ=YEARLY;BYDAY=52MO", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYDAY=-1MO", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYDAY=+1MO", jan1, Skip{}, true},
+	} {
+		skip, ok := Skips(c.line, c.anchor, jst)
+		if ok != (c.want != Skip{}) || skip != c.want {
+			t.Errorf("Skips(%q) = (%+v, %v), want %+v", c.line, skip, ok, c.want)
+		}
+		if got := leavesAPeriodEmpty(t, c.line, c.anchor, c.years); got != ok {
+			t.Errorf("%q leaves a period empty = %v, and Skips said %v", c.line, got, ok)
+		}
+	}
+}
+
+// leavesAPeriodEmpty walks 60 occurrences and reports whether two in a row are
+// more than one month, or one year, apart.
+func leavesAPeriodEmpty(t *testing.T, line string, anchor time.Time, years bool) bool {
+	t.Helper()
+	period := func(d time.Time) int {
+		if years {
+			return d.Year()
+		}
+		return d.Year()*12 + int(d.Month())
+	}
+	cur, ok, err := Next(line, anchor, DayEnds, anchor.Add(-time.Second), jst)
+	for i := 0; i < 60; i++ {
+		if err != nil || !ok {
+			t.Fatalf("Next(%q), occurrence %d: ok=%v err=%v", line, i, ok, err)
+		}
+		var next time.Time
+		if next, ok, err = Next(line, anchor, DayEnds, cur, jst); ok && period(next)-period(cur) > 1 {
+			return true
+		}
+		cur = next
+	}
+	return false
+}
+
 // COUNT=0 is the one count the parsed option cannot hold: it is spelled with
 // the same zero as "no terminator", so it passed every check and the term was
 // dropped on the way to disk — a bounded rule stored as an endless one, at exit
@@ -906,6 +1043,7 @@ func TestZeroCountIsRefusedRatherThanDropped(t *testing.T) {
 		"FREQ=DAILY;COUNT=0",
 		"RRULE:FREQ=WEEKLY;COUNT=0",
 		"FREQ=MONTHLY;COUNT=00;BYMONTHDAY=15",
+		"rrule:COUNT=0;FREQ=DAILY",
 	} {
 		line, err := Compile(spec, nil)
 		if err == nil {
@@ -999,10 +1137,11 @@ func TestValidRefusesAZeroCount(t *testing.T) {
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the
-// four shapes the bind door turns away now (sub-daily, DTSTART, an INTERVAL
-// past the cap, a COUNT below one), whitespace around the line included: the
-// library trims it, and a COUNT=0 behind it was read as no COUNT at all.
-func TestEveryExpansionRefusesTheBindDoorsFourShapes(t *testing.T) {
+// shapes the bind door turns away now (sub-daily, DTSTART, a part written
+// twice, an INTERVAL below one or past the cap, a COUNT below one), whitespace
+// around the line included: the library trims it, and a COUNT=0 behind it was
+// read as no COUNT at all.
+func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
 	after := anchor.Add(time.Hour)
 	for _, line := range []string{
@@ -1013,16 +1152,19 @@ func TestEveryExpansionRefusesTheBindDoorsFourShapes(t *testing.T) {
 		"FREQ=DAILY;COUNT=0 ",
 		"FREQ=DAILY;COUNT=0\n",
 		" RRULE:COUNT=0;FREQ=DAILY",
+		"FREQ=DAILY;COUNT=2;COUNT=0",
+		"RRULE:FREQ=DAILY;FREQ=WEEKLY",
+		"FREQ=DAILY;INTERVAL=0",
 		"FREQ=DAILY;INTERVAL=20000",
 	} {
 		if _, _, err := Next(line, anchor, DayEnds, after, jst); err == nil {
-			t.Errorf("Next(%q) expanded one of the bind door's four shapes", line)
+			t.Errorf("Next(%q) expanded one of the bind door's shapes", line)
 		}
 		if _, err := CountBetween(line, anchor, DayEnds, anchor, after.AddDate(0, 1, 0), jst); err == nil {
-			t.Errorf("CountBetween(%q) expanded one of the bind door's four shapes", line)
+			t.Errorf("CountBetween(%q) expanded one of the bind door's shapes", line)
 		}
 		if _, err := Lands(line, anchor, DayEnds, after, jst); err == nil {
-			t.Errorf("Lands(%q) expanded one of the bind door's four shapes", line)
+			t.Errorf("Lands(%q) expanded one of the bind door's shapes", line)
 		}
 		if err := Valid(line, anchor, DayEnds, jst); err == nil {
 			t.Errorf("Valid(%q) = nil, want the refusal lint reports", line)
@@ -1342,7 +1484,7 @@ func TestABareDateBoundOnASkippedEveningIsStillABareDate(t *testing.T) {
 }
 
 // On the day a zone REPEATS its last hour two instants show 23:59:59, and Wall
-// names one of them. Both end the day: America/Santiago falls back at midnight
+// names the second. Both end the day: America/Santiago falls back at midnight
 // on 2026-04-05, so Saturday's 23:00 hour runs twice, and held to Wall's
 // instant a due written at the other pass was a timed one (t-qfbx).
 func TestBothPassesOfARepeatedLastSecondEndTheDay(t *testing.T) {
@@ -1391,6 +1533,30 @@ func TestAnUntilOnASkippedEveningKeepsThatDaysOccurrence(t *testing.T) {
 	}
 	if next, ok, err := Next(line, fri, DayEnds, sat, nuuk); err != nil || ok {
 		t.Errorf("after 2027-03-27 the series hands out %s (ok=%v err=%v), want it complete", next.Format(time.RFC3339), ok, err)
+	}
+}
+
+// A shard hand-edited to hold a bare-DATE UNTIL runs as the same line does when
+// it is typed: through that day, in the board's calendar. A rebind command
+// prints the line as it stands, so another reading here would let the rebind
+// move the end of the series.
+func TestAStoredDateUntilEndsWithItsDay(t *testing.T) {
+	for _, zone := range []string{"America/New_York", "Asia/Tokyo", "UTC", "America/Nuuk"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", zone, err)
+		}
+		anchor := Wall(2027, 3, 25, 23, 59, 59, 0, loc)
+		var got []string
+		for cur, ok := anchor, true; ok; {
+			got = append(got, cur.Format("01-02"))
+			if cur, ok, err = Next("FREQ=DAILY;UNTIL=20270327", anchor, DayEnds, cur, loc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if s := strings.Join(got, " "); s != "03-25 03-26 03-27" {
+			t.Errorf("%s: the series runs %s, want it through 03-27", zone, s)
+		}
 	}
 }
 
@@ -1452,7 +1618,9 @@ func zoneNames() []string {
 // A skipped 23:59:59, a bare date's end of day, keeps its calendar day: it is
 // the last second before the change, and it is never lost — the days either
 // side of it end strictly before and after it. Only a day the zone skipped
-// whole has no second to keep, and reads later.
+// whole has no second to keep, and reads later. A 23:59:59 the zone shows twice
+// is the second one, in every zone: time.Date alone ends the day an hour early
+// west of UTC (t-bc99).
 //
 // Each minute of each gap, its last second and every 23:59:59 in it are
 // walked, with the clocks either side of the gap and each minute of each
@@ -1466,8 +1634,9 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	// The skipped ends of day: kept on their day, and of those the ones
 	// time.Date alone would have left on it.
 	daysKept, daysKeptByDate, daysGone := 0, 0, 0
-	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd).
-	endPasses := 0
+	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd),
+	// and the days whose first pass time.Date alone names.
+	endPasses, firstByDate := 0, 0
 	fail := func(format string, args ...any) {
 		if wrong++; wrong <= 10 {
 			t.Errorf(format, args...)
@@ -1532,6 +1701,21 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 						if !DayEnd(pass, loc) {
 							fail("%s: DayEnd(%s) = false — a 23:59:59 the zone repeats ends its day at both passes",
 								name, pass.In(loc).Format(time.RFC3339))
+						}
+						if off != after {
+							continue
+						}
+						if !time.Date(end.Year(), end.Month(), end.Day(), 23, 59, 59, 0, loc).Equal(pass) {
+							firstByDate++
+						}
+						got := wall(end)
+						if z := zoned(end, loc); !got.Equal(pass) || !z.Equal(got) {
+							fail("%s: Wall(%s) = %s, zoned %s, want both %s — the day ends at the second pass",
+								name, end.Format(clock), got.Format(time.RFC3339), z.Format(time.RFC3339), pass.In(loc).Format(time.RFC3339))
+						}
+						if prev, next := wall(end.AddDate(0, 0, -1)), wall(end.AddDate(0, 0, 1)); !prev.Before(got) || !got.Before(next) {
+							fail("%s: the end of %s is %s, not strictly between the ends of the days either side (%s, %s)",
+								name, end.Format("2006-01-02"), got.Format(time.RFC3339), prev.Format(time.RFC3339), next.Format(time.RFC3339))
 						}
 					}
 				}
@@ -1599,8 +1783,8 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	if wrong > 10 {
 		t.Errorf("and %d more", wrong-10)
 	}
-	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day",
-		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses)
+	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day (time.Date alone takes the first on %d days)",
+		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses, firstByDate)
 }
 
 // In the hour a zone repeats, both passes of 01:30 are the series' 01:30 — the

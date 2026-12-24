@@ -1,0 +1,222 @@
+// What the pull does about this checkout's own uncommitted board files before
+// its rebase. git's autostash puts them back as text, with its rename
+// detection on, and two things that does are wrong for a board: a file upstream
+// removed gets its edit put into another file, and a machine-written file
+// upstream changed too is left holding conflict markers, which no command can
+// read. Both are met here, between the fetch and the rebase.
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+)
+
+// heldTrailer starts the line that marks the commit a pull-only sync holds
+// this checkout's files in (hold), followed by a value no other commit has.
+const heldTrailer = "Furrow-held: "
+
+// dirtyMeetsUpstream lists the dirty tracked files under the board that
+// upstream changed too since the two sides parted: machine, the ones furrow
+// writes (machineSyncPath), and removed, every other one that upstream
+// deleted while this checkout still has it. Both sorted. An untracked file is
+// in neither, as the autostash leaves it where it is.
+//
+// That is all the autostash can get wrong. It re-applies each dirty file onto
+// what the rebase made of it, and the rebase changes a file only where upstream
+// did: a file upstream left alone gets its edit back as it was.
+//
+// With no merge base there is no "since", and the pull goes on as before.
+func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
+	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	dirty, gone := map[string]bool{}, map[string]bool{}
+	for _, ch := range changes {
+		if !ch.Untracked {
+			dirty[ch.Path], gone[ch.Path] = true, ch.Deleted
+		}
+	}
+	if len(dirty) == 0 {
+		return nil, nil, nil
+	}
+	base := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
+	if base == "" {
+		return nil, nil, nil
+	}
+	for _, up := range s.r.ChangedFiles(s.ctx, base, "@{upstream}", s.spec) {
+		switch {
+		case !dirty[up.Path]:
+		case machineSyncPath(s.spec, up.Path):
+			machine = append(machine, up.Path)
+		case up.Status == 'D' && !gone[up.Path]:
+			removed = append(removed, up.Path)
+		}
+	}
+	sort.Strings(machine)
+	sort.Strings(removed)
+	return machine, removed, nil
+}
+
+// refuseEditOfRemoved stops the pull before its rebase when this checkout
+// holds an uncommitted edit of a file upstream removed (removed, from
+// dirtyMeetsUpstream): sync-conflict, with the paths in Details.
+//
+// Left to the rebase, the edit ended up in another file. git's autostash
+// re-applies with rename detection, whatever --strategy-option says, and a
+// removed body is much like the one a task was re-added with, or like its own
+// copy under archive/: the text went there, with exit 0, and the next plain
+// sync published an archived one unasked (t-b8c8). `-c merge.renames=false`
+// stops that pairing (measured on git 2.54), but what it leaves is worse to
+// get out of than this stop: the file unmerged in the index, its text in the
+// stash as well, and a `git stash pop` that fails on the unmerged index.
+//
+// Nothing has been written when this returns: the edit is where its author
+// left it. Its body is no longer listed as pending, since the remedy of a
+// pending body, --include-body, would commit the edit against the removal.
+func (s *syncRun) refuseEditOfRemoved(removed []string) error {
+	if len(removed) == 0 {
+		return nil
+	}
+	s.p.Conflict = true
+	top := s.r.Toplevel()
+	// An archived task's body is under archive/ upstream; a removed one's is
+	// nowhere. The way back to the text differs.
+	archive := make([]string, 0, len(removed))
+	ids := map[string]string{}
+	bodies := specJoin(s.spec, "bodies/")
+	for _, p := range removed {
+		if name, ok := strings.CutPrefix(p, bodies); ok && strings.HasSuffix(name, ".md") && !strings.Contains(name, "/") {
+			id := strings.TrimSuffix(name, ".md")
+			at := specJoin(s.spec, "archive/"+core.BodyPath(id))
+			archive = append(archive, at)
+			ids[at] = id
+			s.p.PendingBodies = slices.DeleteFunc(s.p.PendingBodies, func(pending string) bool { return pending == id })
+		}
+	}
+	var archived []string
+	for at := range s.r.TreeBlobs(s.ctx, "@{upstream}", archive...) {
+		archived = append(archived, ids[at])
+	}
+	sort.Strings(archived)
+
+	left := ", and the edit is where you left it"
+	if !s.pullOnly {
+		left = ", the edit is where you left it, and your local sync commit is intact"
+	}
+	msg := fmt.Sprintf("upstream removed %s, and this checkout holds an uncommitted edit of %s, which a rebase cannot put "+
+		"back; sync stopped before the rebase: no rebase is in progress, nothing is stashed%s. Copy the file elsewhere if "+
+		"the text is still wanted, drop the edit with `git -C %s checkout HEAD -- %s`, then re-run furrow sync",
+		strings.Join(removed, ", "), itOrEach(len(removed)), left, top, strings.Join(removed, " "))
+	if len(archived) > 0 {
+		msg += fmt.Sprintf("; upstream archived %s, and `furrow unarchive %s` after that sync brings %s back to take the text",
+			strings.Join(archived, ", "), strings.Join(archived, " "), itOrThem(len(archived)))
+	}
+	return &core.Error{
+		Code:    core.CodeInternal,
+		Kind:    core.KindSyncConflict,
+		Msg:     msg,
+		Details: map[string]any{"paths": removed},
+	}
+}
+
+func itOrEach(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "each"
+}
+
+func itOrThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+// hold commits the machine-written files a pull-only sync would otherwise
+// leave to the autostash (machine, from dirtyMeetsUpstream), so that the
+// rebase replays them as it replays the commit of a plain sync: shards merge
+// field by field, and what does not merge aborts the rebase and is reported.
+// letGo takes the commit back afterwards. The result is the mark that tells
+// the commit from every other, "" when nothing was committed.
+//
+// As text, such a file never comes back: every write advances `updated`, so
+// the autostash conflicts on any shard both sides wrote, and git leaves the
+// markers in the file. The board was then unreadable by every command, and the
+// `git stash pop` the error named failed on the unmerged index (t-b8c8).
+//
+// A commit is where git keeps a change through a rebase, and it is the safe
+// place here: a sync killed after this has left a commit of files a plain sync
+// would have committed anyway, under a plain sync's message. That is why only
+// machine-written files are held. A body is not: left behind, a commit of one
+// would publish prose its author has not finished.
+func (s *syncRun) hold(machine []string) (mark string, err error) {
+	if !s.pullOnly || len(machine) == 0 {
+		return "", nil
+	}
+	mark = fmt.Sprintf("%s%d-%d", heldTrailer, os.Getpid(), time.Now().UnixNano())
+	message := DefaultSyncMessage + "\n\n" + syncTrailer(s.ctx, s.a.As, s.r.Toplevel()) + "\n" + mark
+	switch err := s.r.Commit(s.ctx, message, machine...); {
+	case errors.Is(err, gitrepo.ErrNothingToCommit):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	s.held, s.holding = len(machine), true
+	return mark, nil
+}
+
+// intact is the clause a conflict's message has for what this checkout had
+// written before the pull: the auto-commit, or the files a pull-only sync held
+// in a commit of its own and has uncommitted again (letGo).
+func (s *syncRun) intact() string {
+	if s.holding {
+		return "this checkout's uncommitted writes are as they were"
+	}
+	return "your local sync commit is intact"
+}
+
+// letGo takes back the commit hold made, wherever the rebase left it: on top
+// of what was pulled, merged or not, or where it was when the rebase was
+// aborted. Its files are then uncommitted again, staged, and the branch has
+// only the commits it had. A rebase that found upstream holding every one of
+// its changes has dropped the commit, and there is nothing to take back.
+//
+// It runs when the sync was cancelled too: the commit is this sync's own, and
+// nobody else knows to remove it.
+//
+// What it cannot take back stays a local commit, and says so: nothing is lost,
+// and a plain sync publishes it.
+func (s *syncRun) letGo(mark string) {
+	if mark == "" {
+		return
+	}
+	s.holding = false
+	ctx := context.WithoutCancel(s.ctx)
+	kept := func(why string) {
+		s.a.note("--pull-only committed %d board file(s) to merge them with upstream's, and could not take that commit back "+
+			"(%s): it stays in this checkout as a local commit, which a plain `furrow sync` publishes", s.held, why)
+	}
+	if s.r.RebaseInProgress(ctx) {
+		kept("a git rebase is in progress")
+		return
+	}
+	head, message := s.r.HeadMessage(ctx)
+	if !strings.Contains(message, mark) {
+		return
+	}
+	if err := s.r.Uncommit(ctx, head); err != nil {
+		kept(err.Error())
+	}
+}

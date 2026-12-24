@@ -203,9 +203,12 @@ func interruptError(err error, ctxErr error) error {
 // opts.PullOnly keeps the middle step alone: the pre-flights, the fetch and
 // the rebase run as above (dirty files autostashed around it, local commits
 // replayed), and the sync ends there — nothing is committed and `git push` is
-// never run. It is for a checkout that holds writes and is not to publish them
-// yet; one that holds none gets the same from a plain sync, which has nothing to
-// push. What the checkout then still holds is counted in Unpublished.
+// never run. The machine-written files it would have committed, where upstream
+// changed them too, go through the rebase in a commit it takes back afterwards
+// (hold, in sync_dirty.go). It is for a checkout that holds writes and is not
+// to publish them yet; one that holds none gets the same from a plain sync,
+// which has nothing to push. What the checkout then still holds is counted in
+// Unpublished.
 //
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
@@ -258,7 +261,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err != nil {
 		return p, err // non-git board = validation (exit 2), from the adapter
 	}
-	s := &syncRun{a: a, ctx: ctx, r: r, p: p,
+	s := &syncRun{a: a, ctx: ctx, r: r, p: p, pullOnly: opts.PullOnly,
 		// sleep is the cancellable backoff the retry loops share: it waits out
 		// a transient concurrent-writer condition but returns early if ctx is
 		// cancelled, so a Ctrl-C during a backoff doesn't have to ride out the
@@ -356,6 +359,11 @@ type syncRun struct {
 	spec  string
 	p     *SyncProgress
 	sleep func(time.Duration) error
+	// pullOnly is SyncOpts.PullOnly: this sync commits nothing to keep. holding
+	// says that its rebase is replaying the commit hold made, of held files.
+	pullOnly bool
+	holding  bool
+	held     int
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
 	// pull() because sync can pull again (pushAgain).
@@ -427,7 +435,7 @@ func (s *syncRun) moved() bool {
 	if err != nil {
 		return false
 	}
-	written := SyncOpts{Bodies: readBodyJournal(s.a.Dir)}
+	written := SyncOpts{Bodies: s.written(readBodyJournal(s.a.Dir), changes)}
 	if commitPaths, _, _, _ := partitionSync(s.spec, changes, written); len(commitPaths) > 0 {
 		return true
 	}
@@ -521,7 +529,8 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
 // preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
 // am keeps its state in rebase-apply), and pullOnce's, for one begun after the
-// pre-flight (its probe before RebaseUpstream, or git refusing to start). One
+// pre-flight (its probe before RebaseUpstream, git refusing to start, or one
+// midway afterwards that is not this sync's). One
 // constructor, so the two cannot drift; the wording must stay true at both —
 // neither has touched it.
 func rebaseBusy(top string) *core.Error {
@@ -679,20 +688,22 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 		}
 	}
 	// The touched-bodies journal is the cross-process half of bodiesTouched:
-	// ids whose bodies furrow ITSELF wrote (note / edit --body / done --note /
-	// apply) in an earlier process of this checkout. They ride as if named with
+	// the bodies furrow ITSELF wrote (note / edit --body / done --note /
+	// apply) in an earlier process of this checkout. Those whose text nothing
+	// has committed yet (written) ride as if named with
 	// --include-body — furrow's own writes are machine-mediated prose, not a co-located
 	// operator's WIP — and the journal is rewritten below to only what is
 	// still dirty and uncommitted, so a stale id never lingers.
 	journal := readBodyJournal(a.Dir)
-	if len(journal) > 0 {
-		opts.Bodies = append(append([]string(nil), opts.Bodies...), journal...)
-	}
 	if len(changes) == 0 {
 		// A clean tree: every journaled body is already published.
 		p.PendingBodies, p.ForeignFiles = nil, nil
-		a.settleBodyJournal(journal, nil)
+		a.settleBodyJournal(journal, nil, nil)
 		return nil
+	}
+	written := s.written(journal, changes)
+	if len(written) > 0 {
+		opts.Bodies = append(append([]string(nil), opts.Bodies...), written...)
 	}
 	commitPaths, committedBodies, pendingBodies, foreign := partitionSync(s.spec, changes, opts)
 	p.PendingBodies = pendingBodies // reported even when there is nothing else to commit
@@ -735,7 +746,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	}
 	// Keep only what is STILL pending (dirty and uncommitted): a journaled id
 	// that was just committed — or was already clean — leaves the journal.
-	a.settleBodyJournal(journal, pendingBodies)
+	a.settleBodyJournal(journal, written, pendingBodies)
 	return nil
 }
 
@@ -787,7 +798,9 @@ func (s *syncRun) pull() error {
 }
 
 // pullOnce is a single pull --rebase attempt: fetch, the series-fork check
-// (refuseSeriesFork: sync-conflict before anything is rebased), rebase. A stop
+// (refuseSeriesFork: sync-conflict before anything is rebased), the look at
+// this checkout's uncommitted files (sync_dirty.go: a second such
+// sync-conflict, and the commit a pull-only sync holds for the rebase), rebase. A stop
 // inside the rebase is settled definitively by resolveRebaseStop (merged and
 // finished, or aborted with sync-conflict). Sync settles or aborts only a
 // rebase its own RebaseUpstream call started — settling another writer's
@@ -799,7 +812,8 @@ func (s *syncRun) pull() error {
 // start) covers only one begun between that probe and git's own check, and
 // answers the same. Both detectors stay: the text rule alone would fall back
 // to aborting the other writer's rebase whenever git printed a warning first,
-// and the probe alone leaves that window open.
+// and the probe alone leaves that window open. A third covers a rebase that
+// begins in that window and is what fails sync's own (rebase).
 // A transient race bubbles up as ErrTransientRace for pull to retry; success
 // sets Pulled. The rebase's stop and its success both probe the stash
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
@@ -821,6 +835,34 @@ func (s *syncRun) pullOnce() error {
 	if r.RebaseInProgress(ctx) {
 		return rebaseBusy(r.Toplevel())
 	}
+	machine, removed, err := s.dirtyMeetsUpstream()
+	if err != nil {
+		return err
+	}
+	if err := s.refuseEditOfRemoved(removed); err != nil {
+		return err
+	}
+	mark, err := s.hold(machine)
+	if err != nil {
+		return err
+	}
+	defer s.letGo(mark)
+	return s.rebase(before)
+}
+
+// rebase is pullOnce's last step, and settles whatever it stops on. before is
+// the stash set the pull started from (strandedStash).
+//
+// A rebase that is midway after the call failed is this call's only when it
+// has this call's ends. Another writer's can begin after the probe in pullOnce
+// and before git's own check: git then fails over what that rebase is doing,
+// with a message of any kind, and leaves no state of its own. Taken for
+// sync's, that rebase was aborted under its writer (measured with two gits,
+// t-b8c8). One begun in that window with the very same ends is not told
+// apart: it does what this call set out to do.
+func (s *syncRun) rebase(before map[string]bool) error {
+	ctx, r := s.ctx, s.r
+	mine := r.UpstreamRebaseEnds(ctx)
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
@@ -837,6 +879,9 @@ func (s *syncRun) pullOnce() error {
 			return err
 		}
 		if r.RebaseInProgress(ctx) {
+			if midway, ok := r.MidwayRebaseEnds(ctx); !ok || midway != mine {
+				return rebaseBusy(r.Toplevel())
+			}
 			return s.resolveRebaseStop(before, err)
 		}
 		return err
@@ -998,10 +1043,10 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// was the most reassuring — the working tree is missing the very edits
 	// the operator was in the middle of writing.
 	msg := "pull --rebase hit conflicts; the rebase was aborted and the board restored " +
-		"(your local sync commit is intact). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
+		"(" + s.intact() + "). Resolve the paths by hand (pull, fix, commit), then re-run furrow sync"
 	if fields != nil {
 		msg = "pull --rebase hit conflicts that no field-wise merge resolves (" + describeConflictValues(fields, conflictValues(unresolved)) +
-			"); the rebase was aborted and the board restored (your local sync commit is intact). "
+			"); the rebase was aborted and the board restored (" + s.intact() + "). "
 		// A task both sides closed is settled whole, by closeRemedy (no command
 		// sets `closed`); every other shard gets the field-wise sentence — and
 		// with no such task in the stop, the message is that sentence alone.
@@ -1032,18 +1077,18 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		if fields != nil {
 			msg += " (" + describeConflictFields(fields) + ")"
 		}
-		msg += "; the rebase was aborted and the board restored (your local sync commit is intact). " +
+		msg += "; the rebase was aborted and the board restored (" + s.intact() + "). " +
 			"Upstream's board has been upgraded to this furrow's layout and this checkout's has not, so no furrow " +
 			"command can write here yet: run `furrow upgrade --yes` on this checkout, then `furrow sync` again. " +
 			"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
 			"still set one field differently"
 	}
 	if s.stranded {
-		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (your local sync commit is "+
-			"intact), but git could NOT put your stashed working-tree changes back — they are in the stash, "+
+		msg = fmt.Sprintf("pull --rebase hit conflicts; the rebase was aborted (%s), but git could NOT put "+
+			"your stashed working-tree changes back — they are in the stash, "+
 			"NOT in your working tree: %s. Recover them with 'git -C %s stash pop', resolve the conflicted "+
 			"paths by hand (pull, fix, commit), then re-run furrow sync",
-			stashSummary(p.PendingStash), r.Toplevel())
+			s.intact(), stashSummary(p.PendingStash), r.Toplevel())
 	}
 	return &core.Error{
 		Code:    core.CodeInternal,
