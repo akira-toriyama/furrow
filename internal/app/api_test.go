@@ -100,6 +100,6 @@ func (a *App) PreviousActiveAmong(id string, only []string) (*PreviousActive, ma
 	return a.ReadEpics().PreviousActiveAmong(id, only)
 }
 
-func (a *App) PreviousWaitingAmong(id string, only []string) *PreviousWaiting {
-	return a.ReadEpics().PreviousWaitingAmong(id, only)
+func (a *App) PreviousPassedAmong(id string, only []string) *PreviousPassed {
+	return a.ReadEpics().PreviousPassedAmong(id, only)
 }

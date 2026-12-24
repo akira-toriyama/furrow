@@ -340,7 +340,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	members := a.membersIn(idx, epics, now)
 	repos := members.repos
-	successor := successorSuggestIn(epics, id, repos, lanes, a.Cfg.EpicMaxActivePerRepo)
+	successor := successorSuggestIn(epics, id, members, lanes, a.Cfg.EpicMaxActivePerRepo)
 	tasks, err := a.matchIn(idx, QueryOpts{Epic: id})
 	if err != nil {
 		return nil, err
@@ -422,7 +422,29 @@ type EpicSplice struct {
 // EpicSet allows — and the same command re-run finishes the splice (B already
 // leading to S is not a refusal). The other order would leave A→B with S
 // declared by nobody, the broken chain --splice exists to avoid.
-func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
+//
+// Where the store is guarded, the saves of one set are one write (whole): a
+// failure or a stop between two of them is undone, and what the order leaves
+// behind is what an unguarded store still gets.
+func (a *App) EpicSetSpliced(ref string, o EpicSetOpts) (before, after *core.Epic, plan *AnchorPlan, spliced *EpicSplice, err error) {
+	write := func() error {
+		before, after, plan, spliced, err = a.epicSetSpliced(ref, o)
+		return err
+	}
+	// More than the epic's own shard: the followers an anchor moves, the
+	// heading a rename moves, the epic a splice hands over to.
+	if o.Anchor != nil || o.Title != nil || o.Splice {
+		err = a.whole(write)
+	} else {
+		err = write()
+	}
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return before, after, plan, spliced, nil
+}
+
+func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic, *AnchorPlan, *EpicSplice, error) {
 	if o.empty() {
 		return nil, nil, nil, nil, core.Validationf(ref, "epic set needs at least one change (%s)", flagNames(o.requested()))
 	}
@@ -859,14 +881,14 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes cor
 		return core.Validationf(e.ID, "an epic cannot be its own successor")
 	}
 	if e.IsStanding(lanes) {
-		return core.Validationf(e.ID, "epic %s is in %q, the standing lane, and an epic there never closes, so nothing can be declared to open after it — move it out first (`furrow epic move %s %s`)", e.ID, e.Lane, e.ID, lanes.Default)
+		return core.Validationf(e.ID, "epic %s is in %q, the standing lane, and an epic there never closes, so nothing can be declared to open after it — move it out first (`furrow epic move %s %s`)", e.ID, e.Lane, e.ID, core.ShellQuote(lanes.Default))
 	}
 	target := core.EpicsByID(epics)[successor]
 	if target == nil {
 		return core.NotFound(successor)
 	}
 	if !target.IsOpen(lanes) {
-		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic move %s %s`) or name another", successor, successor, lanes.Default)
+		return core.Validationf(e.ID, "epic %s is closed — a closed epic cannot be opened after this one; reopen it first (`furrow epic move %s %s`) or name another", successor, successor, core.ShellQuote(lanes.Default))
 	}
 	if core.EpicSuccessorReaches(epics, successor, e.ID) {
 		return core.Validationf(e.ID, "declaring %s as the successor would close a loop: its own chain already leads back to %s", successor, e.ID)

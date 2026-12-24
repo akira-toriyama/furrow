@@ -115,7 +115,7 @@ func (a *App) newEpicLane(asked string) (string, error) {
 			allowed = append(allowed, l)
 		}
 	}
-	err := core.Validationf("", "a new epic cannot start in %q, %s — add it without --lane, then `furrow epic move <epic> %s` (--lane takes: %s)", asked, role, asked, strings.Join(allowed, ", "))
+	err := core.Validationf("", "a new epic cannot start in %q, %s — add it without --lane, then `furrow epic move <epic> %s` (--lane takes: %s)", asked, role, core.ShellQuote(asked), strings.Join(allowed, ", "))
 	err.Candidates = allowed
 	return "", err
 }

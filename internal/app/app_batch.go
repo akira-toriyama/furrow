@@ -57,8 +57,9 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	// each closed task — is composed first and lands in ONE store write: a note
 	// is not idempotent, so a per-id loop that failed on the third body left the
 	// first two annotated, closed nothing, and duplicated them on the retry
-	// (t-5n2x). The prose is the only step left that can fail; after it, the
-	// index write is all-or-nothing on its own.
+	// (t-5n2x). That write and the index's are one (saveProseAndIndex), for the
+	// same reason: a close that stopped between the two left every note on a
+	// task still open, and the retry added it again (t-0b42).
 	bodies := occurrenceBodies(occurrences)
 	if note != "" {
 		for _, id := range order {
@@ -68,9 +69,6 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 			}
 			bodies[id] = next
 		}
-	}
-	if err := a.saveBodies(bodies); err != nil {
-		return nil, nil, err
 	}
 	for _, id := range order {
 		t, _ := idx.Find(id)
@@ -99,10 +97,9 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 		}
 	}
 	// After the loop: every *core.Task above is dead, so inserting cannot
-	// invalidate a pointer still in use (core.Index holds tasks by value). The
-	// files are already written; this half cannot fail.
+	// invalidate a pointer still in use (core.Index holds tasks by value).
 	a.insertOccurrences(idx, occurrences)
-	if err := a.saveIndex(idx); err != nil {
+	if err := a.saveProseAndIndex(idx, bodies); err != nil {
 		return nil, nil, err
 	}
 	out, reps := collectBatch(idx, order, reports)
@@ -370,11 +367,11 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	saved, err := a.mutateInPostAt(idx, id, now, func(*core.Task) error {
 		renumbered, occurrence, report, err = a.applySet(idx, id, o, dates, anchor, epic, now, nil, forks, prose)
 		return err
-	}, func(idx *core.Index) error {
+	}, func(idx *core.Index) (map[string]string, error) {
 		if anchor != "" && !dated {
-			return undatedBoxErr(anchor)
+			return nil, undatedBoxErr(anchor)
 		}
-		return a.flushSetProse(idx, []*pendingOccurrence{occurrence}, prose)
+		return a.stageSetProse(idx, []*pendingOccurrence{occurrence}, prose)
 	})
 	if err != nil {
 		return nil, nil, nil, err
@@ -670,10 +667,11 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	// Held to the end: inserting moves core.Index's backing array, and the loop
 	// above is holding task pointers into it.
-	if err := a.flushSetProse(idx, occurrences, prose); err != nil {
+	bodies, err := a.stageSetProse(idx, occurrences, prose)
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := a.saveIndex(idx); err != nil {
+	if err := a.saveProseAndIndex(idx, bodies); err != nil {
 		return nil, nil, err
 	}
 	out, reps := collectBatch(idx, order, reports)
@@ -909,27 +907,25 @@ func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 	return nil
 }
 
-// flushSetProse lands every body a set writes — the generated occurrences'
-// and the heading a `--title` rewrote — in ONE store write, then inserts the
-// occurrences (flushOccurrences' order: the prose is the half that can fail).
-func (a *App) flushSetProse(idx *core.Index, pending []*pendingOccurrence, prose map[string]string) error {
+// stageSetProse gathers every body a set writes — the generated occurrences'
+// and the heading a `--title` rewrote — and inserts the occurrences. It writes
+// nothing: the caller lands the bodies with the index (saveProseAndIndex).
+func (a *App) stageSetProse(idx *core.Index, pending []*pendingOccurrence, prose map[string]string) (map[string]string, error) {
 	bodies := occurrenceBodies(pending)
 	for id, body := range prose {
 		bodies[id] = body
 	}
 	if len(bodies) > 0 {
 		// The save that follows refuses a board carrying a duplicate id
-		// (core.CheckUniqueIDs). Ask first: a body written ahead of a refused
-		// shard is a heading its title does not match.
+		// (core.CheckUniqueIDs). Ask first: on a store that undoes nothing, a
+		// body written ahead of a refused shard is a heading its title does
+		// not match.
 		if err := core.CheckUniqueIDs(idx); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if err := a.saveBodies(bodies); err != nil {
-		return err
-	}
 	a.insertOccurrences(idx, pending)
-	return nil
+	return bodies, nil
 }
 
 // relativeRef is the one `--before`/`--after` a set names: the ref and which
@@ -1015,7 +1011,7 @@ func (a *App) applySetSchedule(t *core.Task, o SetOpts, dates setDates, anchor s
 // occurrence is still running: there the reopen is what forks the series.
 func (a *App) closedRuleErr(t *core.Task) error {
 	if t.Repeat != "" && t.Lane == a.Cfg.DoneLane {
-		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, a.Cfg.DefaultLane)
+		return core.Validationf(t.ID, "task %s is closed, so a repeat rule on it could never fire — reopen it first (`furrow move %s %s`), or drop the rule", t.ID, t.ID, core.ShellQuote(a.Cfg.DefaultLane))
 	}
 	return nil
 }

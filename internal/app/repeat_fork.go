@@ -8,10 +8,8 @@ package app
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -284,7 +282,7 @@ func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
 	msg := fmt.Sprintf("task %s's series already runs on %s, an open task further %s it that holds the repeat rule, so a rule here would fork the series — two tasks, each minting its own next occurrence; ", t.ID, holder, where)
 	scratch := *g.live[holder]
 	if err := a.bindRepeat(holder, &scratch, spec); err == nil {
-		msg += fmt.Sprintf("change the rule where the series lives: `furrow set %s --repeat %s`", holder, shellWord(spec))
+		msg += fmt.Sprintf("change the rule where the series lives: `furrow set %s --repeat %s`", holder, core.ShellQuote(spec))
 	} else {
 		why := err.Error()
 		var ce *core.Error
@@ -300,16 +298,4 @@ func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
 		msg += fmt.Sprintf(" — or, if the series should run from %s again, remove that occurrence first: `furrow rm %s --yes` (refused while another body links to %s)", t.ID, holder, holder)
 	}
 	return core.Validationf(t.ID, "%s", msg)
-}
-
-// shellWord spells a value as one shell word for a command a message prints:
-// bare when it is plainly one already, double-quoted otherwise.
-func shellWord(s string) string {
-	plain := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("-_,.:+", r)
-	}
-	if s != "" && !strings.ContainsFunc(s, func(r rune) bool { return !plain(r) }) {
-		return s
-	}
-	return strconv.Quote(s)
 }

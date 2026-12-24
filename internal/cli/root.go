@@ -258,7 +258,7 @@ func keepRefusedStdin(a *app.App, fe *core.Error) *core.Error {
 	if path, err := a.KeepStdin(stdinRead); err != nil {
 		kept.Msg += fmt.Sprintf(". What this command read on stdin could not be kept (%v)", err)
 	} else {
-		kept.Msg += fmt.Sprintf(". What this command read on stdin is kept — pass it to the corrected command with `< %s`, after editing that file if the fix belongs in it", app.ShellQuote(path))
+		kept.Msg += fmt.Sprintf(". What this command read on stdin is kept — pass it to the corrected command with `< %s`, after editing that file if the fix belongs in it", core.ShellQuote(path))
 	}
 	return &kept
 }
@@ -449,6 +449,13 @@ func newRootCmd() *cobra.Command {
 			"follower (with no follower it writes at once), and a -q selection on\n" +
 			"done/move/set. rm refuses a target something still references (kind\n" +
 			"referenced, details.references) unless --force; archive has no force.\n" +
+			"\n" +
+			"A write of several files lands whole in done, move, set, `epic set`,\n" +
+			"`epic move` and `epic done`. When one fails part-way, the command puts the\n" +
+			"files back before it exits. When one is killed part-way, the next command\n" +
+			"that writes the board puts them back first, `sync` included, and says so\n" +
+			"on stderr: run the killed command again. Until then, a read shows the\n" +
+			"half-written board.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
 			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
@@ -732,14 +739,14 @@ func rerunFrom(path string) string {
 	var words []string
 	for _, name := range []string{app.EnvDir, app.EnvBoard, app.EnvAs} {
 		if v := os.Getenv(name); v != "" {
-			words = append(words, name+"="+app.ShellQuote(v))
+			words = append(words, name+"="+core.ShellQuote(v))
 		}
 	}
 	words = append(words, "furrow")
 	for _, arg := range commandLine {
-		words = append(words, app.ShellQuote(arg))
+		words = append(words, core.ShellQuote(arg))
 	}
-	return strings.Join(words, " ") + " < " + app.ShellQuote(path)
+	return strings.Join(words, " ") + " < " + core.ShellQuote(path)
 }
 
 // renderError prints a structured error object to stderr (never stdout, so a

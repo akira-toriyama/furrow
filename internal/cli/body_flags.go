@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/spf13/cobra"
 )
@@ -71,7 +70,7 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if !namesFile(b.body) {
 		return b.body, nil
 	}
-	word := app.ShellQuote(b.body)
+	word := core.ShellQuote(b.body)
 	msg := fmt.Sprintf("--body takes the markdown itself, and %q is an existing file — pass --body-file to read it", b.body)
 	candidates := []string{"--body-file " + word}
 	if stdinFree {

@@ -146,6 +146,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"epic that already closed is walked past along its own chain (`skipped`) to\n" +
 			"the first open one; `reason` is null when the epic can simply be\n" +
 			"activated and otherwise says why not: `active` (no switch to make),\n" +
+			"`all-done` (nothing is left to do in it, so close it instead),\n" +
 			"`slot-held` (a repo it needs is at its limit of active epics, named in\n" +
 			"`held`: {repo: [epic]}, null for any other reason),\n" +
 			"`closed` (the whole chain is closed) or `missing` (the id names no\n" +
@@ -365,11 +366,11 @@ func printEpicNext(board *app.EpicsRead, lanes core.EpicLanes, m app.EpicMoved, 
 		}
 	default:
 		prev, held := board.PreviousActiveSuggest(id)
-		printPreviousLine(prev, held, board.PreviousWaitingAmong(id, nil), repos, lanes)
+		printPreviousLine(prev, held, board.PreviousPassedAmong(id, nil), repos, lanes)
 		return
 	}
 	prev, held := board.PreviousActiveAmong(id, repos)
-	printPreviousLine(prev, held, board.PreviousWaitingAmong(id, repos), repos, lanes)
+	printPreviousLine(prev, held, board.PreviousPassedAmong(id, repos), repos, lanes)
 }
 
 // printSuccessorLines renders the proposal, one line per fact a human acts on:
@@ -377,9 +378,11 @@ func printEpicNext(board *app.EpicsRead, lanes core.EpicLanes, m app.EpicMoved, 
 func printSuccessorLines(s *app.ResolvedSuccessor, lanes core.EpicLanes) {
 	switch s.Reason {
 	case "":
-		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic move %s %s`\n", s.ID, s.Title, s.ID, lanes.Active)
+		fmt.Fprintf(out, "successor: %s %q — open with `furrow epic move %s %s`\n", s.ID, s.Title, s.ID, core.ShellQuote(lanes.Active))
 	case app.SuccessorActive:
 		fmt.Fprintf(out, "successor: %s %q is already active — no switch to make\n", s.ID, s.Title)
+	case app.SuccessorAllDone:
+		fmt.Fprintf(out, "successor: %s %q is finished — %s\n", s.ID, s.Title, s.Finished)
 	case app.SuccessorSlotHeld:
 		fmt.Fprintf(out, "successor: %s %q cannot open yet — its slot is held (%s); the declaration stays\n", s.ID, s.Title, heldList(s.Held))
 	case app.SuccessorClosed:
@@ -449,16 +452,19 @@ func heldList(held map[string][]string) string {
 
 // printPreviousLine is the one human line of the previous-active suggestion,
 // which alone says WHY there is none: the repos' focus never left, every epic
-// activated before waits on a held slot (waiting names the newest), no repo, or no epic there was ever activated. repos are the ones the
-// answer was computed over.
-func printPreviousLine(prev *app.PreviousActive, held map[string][]string, waiting *app.PreviousWaiting, repos []string, lanes core.EpicLanes) {
+// activated before is finished or waits on a held slot (passed is the newest),
+// no repo, or no epic there was ever activated. repos are the ones the answer
+// was computed over.
+func printPreviousLine(prev *app.PreviousActive, held map[string][]string, passed *app.PreviousPassed, repos []string, lanes core.EpicLanes) {
 	switch {
 	case prev != nil:
-		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic move %s %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID, lanes.Active)
+		fmt.Fprintf(out, "previous: %s %q (activated %s) — return with `furrow epic move %s %s`\n", prev.ID, prev.Title, humanTime(prev.At), prev.ID, core.ShellQuote(lanes.Active))
 	case len(held) > 0:
 		fmt.Fprintf(out, "previous: none (still held: %s — nothing to return to)\n", heldList(held))
-	case waiting != nil:
-		fmt.Fprintf(out, "previous: none can open yet (the one activated last is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", waiting.ID, waiting.Title, heldList(waiting.Held))
+	case passed != nil && passed.Finished != "":
+		fmt.Fprintf(out, "previous: none (the one activated last is finished: %s %q, %s) — pick one with `furrow epic ls`\n", passed.ID, passed.Title, passed.Finished)
+	case passed != nil:
+		fmt.Fprintf(out, "previous: none can open yet (the one activated last is %s %q, which waits on a held slot: %s) — pick one with `furrow epic ls`\n", passed.ID, passed.Title, heldList(passed.Held))
 	case len(repos) == 0:
 		fmt.Fprintln(out, "previous: unknown (no task of this epic names a repo, so no epic shares one — pick one with `furrow epic ls`)")
 	default:
@@ -480,7 +486,7 @@ func newRetiredEpicCmd(name string, lane func(core.EpicLanes) string) *cobra.Com
 		RunE: func(_ *cobra.Command, args []string) error {
 			epic, to := "<epic>", "<lane>"
 			if a, _, err := openAppLockLater(); err == nil {
-				to = lane(a.EpicLanes())
+				to = core.ShellQuote(lane(a.EpicLanes()))
 				if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 					if id, err := a.ResolveEpic(args[0]); err == nil {
 						epic = id
@@ -516,7 +522,7 @@ func retiredStandingErr(_ *cobra.Command, err error) error {
 	}
 	standing := "<standing lane>"
 	if a, _, oerr := openAppLockLater(); oerr == nil && a.EpicLanes().Standing != "" {
-		standing = a.EpicLanes().Standing
+		standing = core.ShellQuote(a.EpicLanes().Standing)
 	}
 	return core.Validationf("", "%s — it was removed: `furrow epic move <epic> %s` puts an epic in the standing lane, and a move to another lane takes it out", err, standing)
 }

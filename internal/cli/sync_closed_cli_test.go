@@ -128,7 +128,7 @@ func (c *closeBoards) checkout(ids ...string) string {
 func (c *closeBoards) showUpstream(id string) string {
 	c.t.Helper()
 	top := strings.TrimSpace(gittest.RunGit(c.t, c.git, c.b, "rev-parse", "--show-toplevel"))
-	return "`git -C " + app.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
+	return "`git -C " + core.ShellQuote(top) + " show @{u}:" + closedShard(id) + "`"
 }
 
 // bothSides renders id's disputed fields as the stop prints them: each with

@@ -26,7 +26,9 @@ func TestContainsFold(t *testing.T) {
 	}
 }
 
-func TestSnippet(t *testing.T) {
+// The term is found in the raw text, as In finds it, and only the window
+// around it is collapsed to one line.
+func TestNeedleSnippetSubstring(t *testing.T) {
 	cases := []struct {
 		name       string
 		text, term string
@@ -89,10 +91,45 @@ func TestSnippet(t *testing.T) {
 			radius: 2,
 			want:   "…お teatest か…",
 		},
+		{
+			name:   "a term with a run of spaces",
+			text:   "one two a  b three four",
+			term:   "a  b",
+			radius: 4,
+			want:   "…two a b thr…",
+		},
+		{
+			name:   "a term with a tab",
+			text:   "one two a\tb three four",
+			term:   "a\tb",
+			radius: 4,
+			want:   "…two a b thr…",
+		},
+		{
+			name:   "a term that spans lines",
+			text:   "# t\n\nintro\n## Plan\n\nmore",
+			term:   "\n## ",
+			radius: 5,
+			want:   "…intro ## Plan…",
+		},
+		{
+			name:   "a place that reads like the term only once collapsed is no match",
+			text:   "first a\nb, then a b at last",
+			term:   "a b",
+			radius: 5,
+			want:   "…then a b at l…",
+		},
+		{
+			name:   "a long term is shown whole, not cut to the context",
+			text:   "see the quick brown fox jump",
+			term:   "the quick brown fox",
+			radius: 2,
+			want:   "…e the quick brown fox j…",
+		},
 	}
 	for _, c := range cases {
-		if got := snippet(c.text, c.term, c.radius); got != c.want {
-			t.Errorf("%s: Snippet(%q, %q, %d) = %q, want %q", c.name, c.text, c.term, c.radius, got, c.want)
+		if got := SubstringNeedle(c.term).Snippet(c.text, c.radius); got != c.want {
+			t.Errorf("%s: SubstringNeedle(%q).Snippet(%q, %d) = %q, want %q", c.name, c.term, c.text, c.radius, got, c.want)
 		}
 	}
 }
@@ -151,7 +188,7 @@ func TestNeedleSnippetRegex(t *testing.T) {
 	// so a whitespace run neither eats the radius nor earns an ellipsis.
 	body := "alpha\n\n\n\n\n\nfoo\n\n\n\n\n\nomega"
 	foo, _ := RegexNeedle(`fo+`)
-	if got, want := foo.Snippet(body, 4), snippet(body, "foo", 4); got != want {
+	if got, want := foo.Snippet(body, 4), SubstringNeedle("foo").Snippet(body, 4); got != want {
 		t.Errorf("regex Snippet = %q, want the substring shape %q", got, want)
 	}
 	if got := foo.Snippet("\n\n\n\nfoo bar", 2); got != "foo b…" {
@@ -163,13 +200,8 @@ func TestNeedleSnippetRegex(t *testing.T) {
 		t.Errorf("a long match must stay bounded, got %d runes", len(got))
 	}
 	// Radius 0 shows the match itself, as the substring snippet does.
-	if got, want := foo.Snippet("a foo b", 0), snippet("a foo b", "foo", 0); got != want {
+	if got, want := foo.Snippet("a foo b", 0), SubstringNeedle("foo").Snippet("a foo b", 0); got != want {
 		t.Errorf("radius 0: regex Snippet = %q, want %q", got, want)
-	}
-	// The substring needle keeps the package-level snippet's output exactly.
-	s := SubstringNeedle("fox")
-	if got, want := s.Snippet("the quick brown fox jumps over", 4), snippet("the quick brown fox jumps over", "fox", 4); got != want {
-		t.Errorf("substring Needle.Snippet = %q, want snippet's %q", got, want)
 	}
 }
 
@@ -422,17 +454,17 @@ func TestBodyMatchesExcerptIsSnippet(t *testing.T) {
 func TestLocateMapsFoldedOffsets(t *testing.T) {
 	text := "\u212A-\xff then Fox, fox"
 	var spans []string
-	for _, l := range SubstringNeedle("FOX").locate(text) {
+	for _, l := range SubstringNeedle("FOX").locate(text, -1) {
 		spans = append(spans, text[l[0]:l[1]])
 	}
 	if want := []string{"Fox", "fox"}; !slices.Equal(spans, want) {
 		t.Errorf("located %q, want %q", spans, want)
 	}
-	if got := SubstringNeedle("k").locate(text); len(got) != 1 || text[got[0][0]:got[0][1]] != "\u212A" {
+	if got := SubstringNeedle("k").locate(text, -1); len(got) != 1 || text[got[0][0]:got[0][1]] != "\u212A" {
 		t.Errorf("k must locate the Kelvin sign, as ContainsFold matches it: %v", got)
 	}
 	// Matches do not overlap, as the regex needle's FindAll's do not.
-	if got := SubstringNeedle("aa").locate("aaa"); len(got) != 1 || got[0] != [2]int{0, 2} {
+	if got := SubstringNeedle("aa").locate("aaa", -1); len(got) != 1 || got[0] != [2]int{0, 2} {
 		t.Errorf("located %v, want the one leftmost match [0 2]", got)
 	}
 }

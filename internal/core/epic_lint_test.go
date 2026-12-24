@@ -258,7 +258,7 @@ func TestEpicEmpty(t *testing.T) {
 	board := []Task{{ID: "t-1", Epic: "e-board", Lane: "icebox"}, {ID: "t-2"}}
 	archive := []Task{{ID: "t-3", Epic: "e-archived", Lane: "done"}}
 	var got []string
-	for _, p := range EmptyEpicProblems(epics, recLanes, board, archive) {
+	for _, p := range EmptyEpicProblems(epics, recLanes, nil, board, archive) {
 		if p.Code != "epic-empty" || p.Severity != SevWarn || !strings.Contains(p.Msg, "`furrow epic done "+p.ID+"`") {
 			t.Errorf("finding = %+v, want an epic-empty warn that says how to close it", p)
 		}

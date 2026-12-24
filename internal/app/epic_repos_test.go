@@ -296,7 +296,7 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 			left := mustEpicIn(t, a, "left", "o/r")
 
 			prev, held := a.PreviousActiveSuggest(left)
-			if waiting := a.PreviousWaitingAmong(left, nil); prev != nil || held != nil || waiting != nil {
+			if waiting := a.PreviousPassedAmong(left, nil); prev != nil || held != nil || waiting != nil {
 				t.Errorf("its work in o/x is %s: previous = %+v, held = %v, waiting = %+v; want none", elsewhere, prev, held, waiting)
 			}
 		}
@@ -330,8 +330,8 @@ func TestPreviousReadsPlaceByMembersAndUseBySlot(t *testing.T) {
 		left := mustEpicIn(t, a, "left", "o/r")
 
 		prev, _ := a.PreviousActiveSuggest(left)
-		if prev == nil || prev.ID != cand || a.PreviousWaitingAmong(left, nil) != nil {
-			t.Fatalf("previous = %+v, waiting = %+v; want %s and nothing waiting", prev, a.PreviousWaitingAmong(left, nil), cand)
+		if prev == nil || prev.ID != cand || a.PreviousPassedAmong(left, nil) != nil {
+			t.Fatalf("previous = %+v, waiting = %+v; want %s and nothing waiting", prev, a.PreviousPassedAmong(left, nil), cand)
 		}
 		if _, _, _, err := epicActivate(a, cand, ""); err != nil {
 			t.Errorf("the epic named must be one the active lane takes: %v", err)

@@ -89,12 +89,13 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //     where next's contract differs from the classic board. While [epic.lanes]
 //     has a mistake the note names that instead: an epic may well be active, in
 //     a lane furrow cannot read, and the move that picks one is refused. The fix
-//     is lint's too (app.NextFocus): an epic to pick, an active one that is all
-//     done, or tasks no epic holds.
+//     is lint's too (app.NextFocus): an epic to pick or to add, an active one
+//     that is all done, or tasks no epic holds.
 //   - an active epic hands out nothing: next structurally cannot show why it
 //     skipped the focus (it just returns rescue tasks or nothing), so it says
 //     what `epic ls` and `revisit --epics` say of the epic, whatever lane its
-//     unfinished members sit in — unblocking it, or closing it, is the day's move.
+//     unfinished members sit in — unblocking it, closing it, or filing its first
+//     task is the day's move.
 //   - the scope left actionable tasks out: one line with the count and the
 //     escape (--all-epics). The focus is next's definition, not a filter, but
 //     the root contract — a read never narrows silently — holds for it too:
@@ -145,6 +146,8 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 			is = waitingUntil(a, h.Waiting) + " — nothing in it can start before that date"
 		case h.AllDone:
 			is = "finished — " + h.Says
+		case h.Empty:
+			is = "empty — " + h.Says
 		default:
 			is = "stuck — " + h.Says + "; `furrow ls -e " + h.Epic.ID + " --tree --all-repos` shows what is in the way"
 		}
@@ -176,12 +179,12 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		names[i] = l.Lane
 		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
 	}
-	list := "furrow next --lanes " + strings.Join(names, ",")
+	list := "furrow next --lanes " + core.ShellQuote(strings.Join(names, ","))
 	if startAhead > 0 {
 		list += " -q '-start:>+0d'"
 	}
 	reads := "next reads only the lanes " + strings.Join(a.ReadNextLanes(), ", ")
-	makes := fmt.Sprintf("`furrow move <id> %s` makes one actionable; ", a.QueueLane())
+	makes := fmt.Sprintf("`furrow move <id> %s` makes one actionable; ", core.ShellQuote(a.QueueLane()))
 	if a.QueueLane() == "" {
 		reads, makes = "next reads no lane, since [next].lanes names only terminal ones ("+strings.Join(a.Cfg.NextLanes, ", ")+")", ""
 	}

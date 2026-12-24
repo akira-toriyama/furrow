@@ -70,7 +70,8 @@ type EpicMoveResult struct {
 // An epic already in the lane is left alone (exit 0, as a task's move): no
 // write, no stamp. With a Note its body still gets the line, because a note
 // asked for must not vanish. That is also what makes a command that failed
-// half-way finish when it is run again.
+// half-way finish when it is run again, on a store that is not guarded; on a
+// guarded one the writes are one write (whole) and none of it stays.
 //
 // It deliberately does NOT pick the next epic. Choosing what to work on is the
 // one judgement here that is genuinely the human's; furrow does the
@@ -166,17 +167,29 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	}
 
 	res := &EpicMoveResult{}
-	for i, id := range order {
-		m, err := a.moveEpic(findEpic(epics, id), to[id], o.Note, now)
-		if err != nil {
-			return nil, unfinishedMove(err, id, order[:i])
+	// One write where the store is guarded (whole): each epic is a body line
+	// and then a shard, and a stop between any two of those files left a
+	// re-run to write a line, or a note, a second time.
+	err = a.whole(func() error {
+		for i, id := range order {
+			m, err := a.moveEpic(findEpic(epics, id), to[id], o.Note, now)
+			if err != nil {
+				if a.landsWhole() {
+					return err // whole puts the epics written so far back
+				}
+				return unfinishedMove(err, id, order[:i])
+			}
+			m.OpenDeps, m.MemberRepos = openDeps[id], repos[id].Member
+			if id == next {
+				res.Opened = &m
+			} else {
+				res.Moved = append(res.Moved, m)
+			}
 		}
-		m.OpenDeps, m.MemberRepos = openDeps[id], repos[id].Member
-		if id == next {
-			res.Opened = &m
-		} else {
-			res.Moved = append(res.Moved, m)
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(still) > 0 {
 		a.note("still over the limit of %d active epic(s) per repo, as before this move: %s", a.Cfg.EpicMaxActivePerRepo, core.OverLimitList(still))
@@ -197,7 +210,7 @@ func (a *App) resolveActivate(ids []string, lane string, activate *string, epics
 		return "", nil
 	}
 	if len(ids) != 1 {
-		return "", core.Validationf("", "--activate opens the epic that takes the place of ONE other, and this command moves %d — move them first, then open the next one on its own (`furrow epic move <epic> %s`)", len(ids), a.EpicLanes().Active)
+		return "", core.Validationf("", "--activate opens the epic that takes the place of ONE other, and this command moves %d — move them first, then open the next one on its own (`furrow epic move <epic> %s`)", len(ids), core.ShellQuote(a.EpicLanes().Active))
 	}
 	id := ids[0]
 	if lane == a.EpicLanes().Active {
@@ -329,7 +342,7 @@ func (a *App) activeLimitErr(entering []*core.Epic, named map[string]string, gro
 		}
 	}
 	slices.Sort(park)
-	room := fmt.Sprintf("`furrow epic move %s %s`", strings.Join(park, " "), a.EpicLanes().Default)
+	room := fmt.Sprintf("`furrow epic move %s %s`", strings.Join(park, " "), core.ShellQuote(a.EpicLanes().Default))
 	switch {
 	case crowded:
 		room = "name fewer epics in one command"
@@ -406,10 +419,10 @@ func (a *App) moveEpic(e *core.Epic, lane, note string, at time.Time) (EpicMoved
 	return EpicMoved{Before: before, After: after}, err
 }
 
-// unfinishedMove names the state a failed write left. Every refusal was judged
-// before the first write, so this is an I/O failure; written epics stay
-// written, and the same command run again passes over them (a note lands in
-// their bodies a second time).
+// unfinishedMove names the state a failed write left on a store that does not
+// undo it (landsWhole). Every refusal was judged before the first write, so
+// this is an I/O failure; written epics stay written, and the same command
+// run again passes over them (a note lands in their bodies a second time).
 func unfinishedMove(err error, id string, written []string) error {
 	if len(written) == 0 {
 		return err

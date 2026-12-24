@@ -28,11 +28,12 @@ type HaltedEpic struct {
 	Epic core.Epic
 	// Waiting is EpicItem.Waiting. With it Says is "".
 	Waiting *EpicWait
-	// AllDone is epic-all-done; without it, and without Waiting, the epic is
+	// AllDone is epic-all-done, and Empty that no task was ever filed under the
+	// epic (lint's epic-empty); without either, and without Waiting, the epic is
 	// stuck.
-	AllDone bool
-	// Says is the signal's detail, and for an epic that is all done the write
-	// that gives it a next task.
+	AllDone, Empty bool
+	// Says is the signal's detail, and for an epic with nothing to do the write
+	// that gives it a task.
 	Says string
 }
 
@@ -61,20 +62,24 @@ func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
 				continue
 			}
 			h := HaltedEpic{Epic: it.Epic, Waiting: it.Waiting}
-			if r, ok := signals[it.Epic.ID]; ok {
-				if h.AllDone = r.Code == core.RevisitEpicAllDone; h.AllDone {
-					h.Says = r.Detail + "; or file its next task (`" + addTo(it.Epic.ID, it.Repos.Member) + "`)"
-				} else {
-					h.Says = r.Detail
-				}
-			} else if it.Waiting == nil {
+			st := members.stats[it.Epic.ID]
+			r, signaled := signals[it.Epic.ID]
+			switch {
+			case signaled && r.Code == core.RevisitEpicAllDone:
+				h.AllDone = true
+				h.Says = r.Detail + "; or file its next task (`" + addTo(it.Epic.ID, it.Repos.Member) + "`)"
+			case signaled:
+				h.Says = r.Detail
+			case it.Waiting != nil:
+			case st.Total+st.Dropped == 0:
+				h.Empty = true
+				h.Says = "file its first task (`" + addTo(it.Epic.ID, []string{"<repo>"}) + "`)"
+			default:
 				continue
 			}
 			f.Halted = append(f.Halted, h)
 		}
 	case a.EpicLanesMistake() != "":
-	case f.Repo == "":
-		f.Subject, f.Advice = "no active epic for this board", "pick one with `furrow epic ls` + `furrow epic move <id> "+a.EpicLanes().Active+"`"
 	default:
 		idle, _ := core.IdleRepoOf(f.Repo, idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
 		f.Subject, f.Advice = a.idleAdvice(idle, a.activeSignals(epics, members))
@@ -103,9 +108,24 @@ func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]c
 // Every command in it takes the repo up, or closes the epic that has finished
 // with it: an epic is offered for opening only when one that would use the repo
 // exists. Otherwise the tasks no epic holds are named to be filed, and a repo
-// with no work left (lint never asks about one) needs a task before an epic.
+// with no work left (lint never asks about one) needs a task before an epic. A
+// board with no open epic needs the epic first of all: -e takes a closed one, and
+// lint then warns of the task it took (epic-closed).
+//
+// For the whole board (r.Repo "") one of the last two is the answer, or an epic
+// to pick: every open epic is one there.
 func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason) (subject, advice string) {
-	subject = "no active epic for " + r.Repo
+	where, list, repos := r.Repo, "furrow epic ls -r "+r.Repo, []string{r.Repo}
+	if r.Repo == "" {
+		where, list, repos = "this board", "furrow epic ls", nil
+	}
+	subject = "no active epic for " + where
+	if r.NoneOpen {
+		if len(r.Unfiled) > 0 {
+			return subject, "no epic is open, so add one (`" + addEpic + "`) and file the open tasks under it (`" + fileUnder(r.Unfiled, "<epic>") + "`)"
+		}
+		return subject, "no epic is open and no task is left to work on, so add an epic (`" + addEpic + "`) and its first task (`" + addTo("<epic>", repos) + "`)"
+	}
 	if len(r.Active) > 0 {
 		subject = "no active epic has open work in " + r.Repo
 	}
@@ -132,8 +152,8 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 	}
 	advice = strings.Join(says, "; ")
 
-	pick := fmt.Sprintf("with `furrow epic ls -r %s` + `furrow epic move <id> %s`", r.Repo, a.EpicLanes().Active)
-	add := " (`" + addTo("<epic>", []string{r.Repo}) + "`)"
+	pick := fmt.Sprintf("with `%s` + `furrow epic move <id> %s`", list, core.ShellQuote(a.EpicLanes().Active))
+	add := " (`" + addTo("<epic>", repos) + "`)"
 	switch {
 	case closable && len(r.Openable) > 0:
 		advice += "; then pick the next epic " + pick
@@ -161,6 +181,9 @@ func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason)
 	return subject, advice
 }
 
+// addEpic is the `furrow epic add` for a board with no epic to name.
+const addEpic = "furrow epic add \"<title>\""
+
 // addTo is the `furrow add` that files a new task under epic. It names the repo
 // when there is one to name, since a checkout outside every repo gives a task
 // none, and a task with none does not make its epic use any.
@@ -183,6 +206,11 @@ func fileUnder(tasks []string, epic string) string {
 		ids = "<id>..."
 	}
 	return "furrow set " + ids + " -e " + epic
+}
+
+// idleRepos is core.IdleRepos under the board's lanes.
+func (a *App) idleRepos(idx *core.Index, epics []core.Epic, repos map[string]core.EpicRepos) []core.IdleRepo {
+	return core.IdleRepos(idx.Tasks, epics, repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
 }
 
 // idleRepoProblems is epic-no-active (warn): a repo with work to do that no epic
@@ -210,7 +238,7 @@ func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic, members epicM
 	if len(epics) == 0 || a.EpicLanesMistake() != "" {
 		return nil
 	}
-	idle := core.IdleRepos(idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
+	idle := a.idleRepos(idx, epics, members.repos)
 	if len(idle) == 0 {
 		return nil
 	}
@@ -231,9 +259,13 @@ func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic, members epicM
 	}
 	var advice []string
 	if len(unheld) < len(all) {
-		advice = append(advice, fmt.Sprintf("pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`", a.EpicLanes().Active))
+		advice = append(advice, fmt.Sprintf("pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`", core.ShellQuote(a.EpicLanes().Active)))
 	}
-	if len(unheld) > 0 {
+	switch {
+	case len(unheld) == 0:
+	case idle[0].NoneOpen: // a fact of the board, the same for every repo
+		advice = append(advice, "no epic is open, so add one (`"+addEpic+"`) and file the open tasks under it (`furrow set <id>... -e <epic>`)")
+	default:
 		where := "them"
 		if len(advice) > 0 {
 			where = strings.Join(unheld, ", ")

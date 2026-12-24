@@ -103,7 +103,7 @@ func newInitCmd() *cobra.Command {
 // command that was meant, in the form that runs from the cwd.
 func storeAsInitDirErr(arg, abs string) error {
 	holder := filepath.Dir(abs)
-	meant := "furrow init " + holder
+	meant := "furrow init " + core.ShellQuote(holder)
 	if cwd, err := os.Getwd(); err == nil && cwd == holder {
 		meant = "furrow init"
 	}

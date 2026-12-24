@@ -210,7 +210,7 @@ func keptNote(mode app.ApplyMode, o app.ApplyOutcome, openLane string) string {
 		if mode == app.OnOpen {
 			return fmt.Sprintf("%s stays in %s: opening a PR does not reopen a task in a terminal lane", o.ID, o.To)
 		}
-		return fmt.Sprintf("%s stays in %s: a merge does not reopen a task in a terminal lane, so the footer's %s is not applied (`furrow move %s %s` if the work really reopens)", o.ID, o.To, o.Lane, o.ID, o.Lane)
+		return fmt.Sprintf("%s stays in %s: a merge does not reopen a task in a terminal lane, so the footer's %s is not applied (`furrow move %s %s` if the work really reopens)", o.ID, o.To, o.Lane, o.ID, core.ShellQuote(o.Lane))
 	case app.KeptTargetBeforeOpenLane:
 		return fmt.Sprintf("%s stays in %s: the footer's %s comes before --open-lane %s in [lanes].order, so this PR is not the task's work; the lane applies at merge", o.ID, o.To, o.Lane, openLane)
 	case app.KeptTargetParked:

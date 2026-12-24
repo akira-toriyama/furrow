@@ -246,9 +246,17 @@ type epicStats struct {
 func (s epicStats) progress() Progress { return Progress{Done: s.Done, Total: s.Total} }
 
 // finished is an epic with nothing left to do: it holds members, and every one is
-// done or dropped. It is what epic-all-done asks, and an epic there has no turn to
-// open either (epic-dep-done).
+// done or dropped. An epic there has no turn to open (epic-dep-done).
 func (s epicStats) finished() bool { return s.Total+s.Dropped > 0 && s.Done == s.Total }
+
+// allDone is epic-all-done's rule, for an open epic e: finished, and not in the
+// standing lane, where every deposit consumed is the healthy resting state (a
+// drained inbox, a parking lot between deposits) and "consider closing" would be
+// a permanent false nag. What proposes an epic to open asks it too, so that no
+// epic is proposed for opening and reported for closing at once (t-s9w3).
+func (s epicStats) allDone(e *core.Epic, lanes core.EpicLanes) bool {
+	return s.finished() && !e.IsStanding(lanes)
+}
 
 // nextReads reports whether `furrow next` reads the epic: it is in the active
 // lane — nextScopeIn's set, without its repo filter.
