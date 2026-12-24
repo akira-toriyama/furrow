@@ -22,7 +22,8 @@
 #                 tests failed on their lock timeouts (t-xgca).
 #
 # A failure prints the output of the tests that failed, and where the full logs
-# are. The logs are removed only when everything passed.
+# are. The logs are removed only when everything passed. A pass names the tests
+# that were skipped, each with its reason: a sandboxed session skips some.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -145,4 +146,12 @@ if [ -n "$keep" ]; then
   echo "✖ go test failed; full logs: $work" >&2
   exit 1
 fi
+# t.Skip prints its reason on the line before the result.
+awk -F '\t' '
+  /^=== / { why = ""; next }
+  match($0, /--- SKIP: [^ \/]+ \([0-9.]+s\)$/) {
+    split(substr($0, RSTART, RLENGTH), word, " "); skip[++n] = word[3] ": " why; next
+  }
+  /^(ok|FAIL) *\t/ { for (i = 1; i <= n; i++) print "  skipped: " $2 " " skip[i]; n = 0; next }
+  { why = $0; sub(/^ +/, "", why) }' "$work"/*.log
 echo "  $(wc -l <"$work/reported" | tr -d ' ') tests passed or skipped, all that go test -list names"

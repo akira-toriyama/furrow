@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -59,6 +62,13 @@ func TestParentChainWalks(t *testing.T) {
 	// environment.
 	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 		if len(chain) == 0 {
+			// Claude Code's Bash sandbox refuses to start ps. That refusal is
+			// the one thing that excuses an empty chain: a ps that starts,
+			// whatever it answers, leaves the walk to blame.
+			err := exec.Command("ps", "-p", strconv.Itoa(os.Getppid())).Run()
+			if errors.Is(err, fs.ErrPermission) {
+				t.Skipf("this environment refuses to start ps: %v", err)
+			}
 			t.Fatal("empty ancestry on a platform where /proc or ps works")
 		}
 	}

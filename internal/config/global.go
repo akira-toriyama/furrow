@@ -65,8 +65,8 @@ type rawBoard struct {
 // Load: it is ambient and affects every repo, so a half-written file must never
 // break furrow in an unrelated directory. Specifically:
 //   - a missing/empty file (no [[board]]) yields no board, with no warning.
-//   - TOML that does not PARSE (a syntax error) is an error — nothing can be
-//     salvaged from a file with no readable structure.
+//   - TOML that does not PARSE (a syntax error) is an error naming the file and
+//     the line — nothing can be salvaged from a file with no readable structure.
 //   - an unknown key is ignored with a warning naming the file, line, and key
 //     (strict decode, same as Load).
 //   - a TYPE error is NOT a file-wide error: the file is re-read leniently and
@@ -109,10 +109,11 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 	if err != nil {
 		// A type error somewhere in the file. Salvage what still reads: the
 		// lenient pass below drops only the broken entries and keys. A syntax
-		// error falls through it unchanged (nothing decodes at all).
+		// error stops that pass too, and is the one to report: err may be a
+		// wrong-typed value above it, which alone would only warn.
 		entries, warn, salvageErr := salvageGlobal(data, path)
 		if salvageErr != nil {
-			return nil, nil, fmt.Errorf("furrow config.toml: %w", err)
+			return nil, nil, atLine(path, salvageErr)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
 		return &Global{Boards: boards}, append(warn, clampWarn...), nil
@@ -286,7 +287,7 @@ type UserBoardEntry struct {
 func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	var r rawGlobal
 	if _, err := decodeStrict(data, &r, path); err != nil {
-		return nil, fmt.Errorf("furrow config.toml: %w", err)
+		return nil, atLine(path, err)
 	}
 	out := make([]UserBoardEntry, 0, len(r.Boards))
 	for _, b := range r.Boards {
