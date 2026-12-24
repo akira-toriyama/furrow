@@ -50,8 +50,8 @@ type EpicRevisitItem struct {
 // other active epic until it is moved back. dep-done is
 // dep-done's epic twin and needs the EPIC set (the edges point at epics, not
 // members), which is why epics rides in: it fires only for an open epic in
-// neither the active nor the standing lane with >=1 dep, every one of them
-// existing and in a closed lane — never on a broken graph (a dangling dep is
+// neither the active nor the standing lane, not all done, with >=1 dep, every one
+// of them existing and in a closed lane — never on a broken graph (a dangling dep is
 // lint's epic-dep-missing) and never for an active epic (already open, nothing
 // to nudge).
 //
@@ -70,7 +70,7 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	switch {
 	case st.Total+st.Dropped == 0:
 		// A freshly declared epic. Nothing to say.
-	case st.Done == st.Total:
+	case st.finished():
 		// Also an epic whose members were ALL dropped: work that will not be done
 		// leaves it as little to do as work that was.
 		//
@@ -89,8 +89,9 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 	}
 
 	// A standing epic also has no "turn to open" — it is always on — so the
-	// dep-done nudge below skips it too.
-	if lanesRead && !e.IsActive(lanes) && !e.IsStanding(lanes) && len(e.Deps) > 0 {
+	// dep-done nudge below skips it too, and so does a finished one: the two
+	// signals side by side asked for the close and for the opening of one epic.
+	if lanesRead && !e.IsActive(lanes) && !e.IsStanding(lanes) && !st.finished() && len(e.Deps) > 0 {
 		// Each dep is named with its lane: a board can have several closed
 		// lanes, and what comes next depends on whether the work this epic
 		// waited for was finished or dropped.
@@ -132,6 +133,9 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 // which of them means "dropped" is the board's to say.
 func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
 	what := fmt.Sprintf("all %d members done", st.Total)
+	if st.Archived > 0 {
+		what += " and archived" // no list of the board shows them
+	}
 	closing := fmt.Sprintf("`furrow epic done %s`", e.ID)
 	switch {
 	case st.Total == 0:
@@ -200,29 +204,28 @@ func (a *App) revisitEpicsIn(idx *core.Index, o QueryOpts, staleDays int) ([]Epi
 	if err != nil {
 		return nil, err
 	}
-	return a.revisitEpicsFrom(idx, epics, o, staleDays), nil
+	return a.revisitEpicsFrom(epics, a.membersIn(idx, epics, a.Clock.Now()), o, staleDays), nil
 }
 
-// revisitEpicsFrom is revisitEpicsIn over epics the caller already holds.
-func (a *App) revisitEpicsFrom(idx *core.Index, epics []core.Epic, o QueryOpts, staleDays int) []EpicRevisitItem {
+// revisitEpicsFrom is revisitEpicsIn over epics, and their members, the caller
+// already holds.
+func (a *App) revisitEpicsFrom(epics []core.Epic, members epicMembers, o QueryOpts, staleDays int) []EpicRevisitItem {
 	now := a.Clock.Now()
-	stats := a.epicMemberStats(idx, a.doneSet(idx), now)
-	repos := a.epicRepos(idx)
 	var out []EpicRevisitItem
 	for i := range epics {
 		e := &epics[i]
 		// The scope asks which epics BELONG to the repo (core.EpicRepos.Member),
 		// as `epic ls -r` does: epic-all-done is about an epic whose every
 		// member is done, and such an epic uses no repo.
-		member := repos[e.ID].Member
+		member := members.repos[e.ID].Member
 		if o.Repo != "" && !anyRepoMatch(member, []string{o.Repo}) {
 			continue
 		}
 		if o.ScopeRepo != "" && o.Repo == "" && !anyRepoMatch(member, []string{o.ScopeRepo}) {
 			continue
 		}
-		if rs := a.epicReasons(e, stats[e.ID], epics, now, staleDays); len(rs) > 0 {
-			out = append(out, EpicRevisitItem{Epic: *e, Repos: repos[e.ID], Reasons: rs})
+		if rs := a.epicReasons(e, members.stats[e.ID], epics, now, staleDays); len(rs) > 0 {
+			out = append(out, EpicRevisitItem{Epic: *e, Repos: members.repos[e.ID], Reasons: rs})
 		}
 	}
 	lanes := a.EpicLanes()
@@ -410,11 +413,11 @@ func (a *App) RevisitSummary(o QueryOpts, staleDays int) (RevisitSummary, error)
 	if err != nil {
 		return RevisitSummary{}, err
 	}
-	return a.revisitSummaryIn(idx, epics, o, staleDays)
+	return a.revisitSummaryIn(idx, epics, a.membersIn(idx, epics, a.Clock.Now()), o, staleDays)
 }
 
 // revisitSummaryIn is RevisitSummary over a snapshot the caller already holds.
-func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, staleDays int) (RevisitSummary, error) {
+func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, members epicMembers, o QueryOpts, staleDays int) (RevisitSummary, error) {
 	doneIDs := a.doneSet(idx)
 	now := a.Clock.Now()
 	byID := core.EpicsByID(epics)
@@ -453,7 +456,7 @@ func (a *App) revisitSummaryIn(idx *core.Index, epics []core.Epic, o QueryOpts, 
 	// The epic signals ride the same pass so `sync` reports epics and tasks from
 	// one read. RevisitEpics owns the scope rules for epics (an epic's repos, not a
 	// task's), so it is called rather than re-implemented here.
-	eps := a.revisitEpicsFrom(idx, epics, o, staleDays)
+	eps := a.revisitEpicsFrom(epics, members, o, staleDays)
 	for _, it := range eps {
 		for _, r := range it.Reasons {
 			switch r.Code {

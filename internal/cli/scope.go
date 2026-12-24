@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -89,14 +88,13 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //     open"), not "nothing to do" — name the fix, since this is the one state
 //     where next's contract differs from the classic board. While [epic.lanes]
 //     has a mistake the note names that instead: an epic may well be active, in
-//     a lane furrow cannot read, and the move that picks one is refused. And
-//     when an active epic of the repo has a member signal, the note says what
-//     `revisit --epics` says of it: all done, the fix is to close it or file
-//     under it, not to open another; stuck, it is not to be closed, and this
-//     repo's slot is free, so the fix is still to pick one.
-//   - an active epic has open members and none actionable: next structurally
-//     cannot show why it skipped the focus (it just returns rescue tasks or
-//     nothing), so it says so — unblocking the epic is the day's move.
+//     a lane furrow cannot read, and the move that picks one is refused. The fix
+//     is lint's too (app.NextFocus): an epic to pick, an active one that is all
+//     done, or tasks no epic holds.
+//   - an active epic hands out nothing: next structurally cannot show why it
+//     skipped the focus (it just returns rescue tasks or nothing), so it says
+//     what `epic ls` and `revisit --epics` say of the epic, whatever lane its
+//     unfinished members sit in — unblocking it, or closing it, is the day's move.
 //   - the scope left actionable tasks out: one line with the count and the
 //     escape (--all-epics). The focus is next's definition, not a filter, but
 //     the root contract — a read never narrows silently — holds for it too:
@@ -110,20 +108,17 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 // It is quiet whenever the scope did not engage (-e, --all-epics, an epic-less
 // board), so the classic read stays byte-identical.
 func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
-	scope, err := a.NextScope(o)
-	if err != nil || !scope.Engaged {
+	focus, err := a.NextFocus(o)
+	if err != nil || !focus.Scope.Engaged {
 		return
 	}
 	hidden := hiddenByFocus(a, o)
-	if len(scope.Active) == 0 {
-		where := o.Repo
-		if where == "" {
-			where = o.ScopeRepo
-		}
-		if where == "" {
-			where = "this board"
-		}
+	if len(focus.Scope.Active) == 0 {
 		if mistake := a.EpicLanesMistake(); mistake != "" {
+			where := focus.Repo
+			if where == "" {
+				where = "this board"
+			}
 			listed := "next is deliberately empty"
 			if len(tasks) > 0 {
 				listed = "these are only the tasks assigned to the repo"
@@ -131,103 +126,38 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 			fmt.Fprintf(errOut, "note: %s, so furrow cannot tell which epic is active for %s, and %s (%s) — %s (--all-epics reads the whole board)\n", mistake, where, listed, hidden, fixEpicLanes)
 			return
 		}
-		pick := fmt.Sprintf("with `furrow epic ls` + `furrow epic move <id> %s`", a.EpicLanes().Active)
-		none, fixRows, fixEmpty := "no active epic for "+where, "pick a focus "+pick, "pick one "+pick
-		// An epic can be active and belong to the repo while it uses none of
-		// it: every task it holds there is done, shelved or dropped.
-		if belongs, signaled := activeWithoutWork(a, o); belongs {
-			none = "no active epic has open work in " + where
-			if says, closable := sayEpicSignals(signaled); closable {
-				fixRows, fixEmpty = says, says
-			} else if says != "" {
-				fixRows = says + ", or pick another epic " + pick
-				fixEmpty = fixRows
-			}
-		}
 		// A task assigned to the repo can populate the result even with nothing
 		// active, so the wording must not call a non-empty listing "empty".
 		if len(tasks) > 0 {
-			fmt.Fprintf(errOut, "note: %s — these are only the tasks assigned to the repo (%s); %s\n", none, hidden, fixRows)
+			fmt.Fprintf(errOut, "note: %s — these are only the tasks assigned to the repo (%s); %s\n", focus.Subject, hidden, focus.Advice)
 		} else {
-			fmt.Fprintf(errOut, "note: %s, so next is deliberately empty (%s) — %s (--all-epics reads the whole board)\n", none, hidden, fixEmpty)
+			fmt.Fprintf(errOut, "note: %s, so next is deliberately empty (%s) — %s (--all-epics reads the whole board)\n", focus.Subject, hidden, focus.Advice)
 		}
 		return
 	}
 	if hidden.total() > 0 {
 		fmt.Fprintf(errOut, "note: %s by the active-epic scope — furrow next --all-epics\n", hidden.tasks())
 	}
-	items, err := a.EpicList(app.EpicQueryOpts{})
-	if err != nil {
-		return
-	}
-	for _, it := range items {
-		if !scope.Active[it.Epic.ID] || !it.NoneActionable {
-			continue
+	for _, h := range focus.Halted {
+		var is string
+		switch {
+		case h.Waiting != nil:
+			is = waitingUntil(a, h.Waiting) + " — nothing in it can start before that date"
+		case h.AllDone:
+			is = "finished — " + h.Says
+		default:
+			is = "stuck — " + h.Says + "; `furrow ls -e " + h.Epic.ID + " --tree --all-repos` shows what is in the way"
 		}
-		if it.Waiting != nil {
-			fmt.Fprintf(errOut, "note: focus %s %q is %s — nothing in it can start before that date\n",
-				it.Epic.ID, it.Epic.Title, waitingUntil(a, it.Waiting))
-			continue
-		}
-		fmt.Fprintf(errOut, "note: focus %s %q is stuck — it has open tasks but none are actionable; `furrow ls -e %s --tree --all-repos` shows what is in the way\n",
-			it.Epic.ID, it.Epic.Title, it.Epic.ID)
+		stderrNote(fmt.Sprintf("focus %s %q is %s", h.Epic.ID, h.Epic.Title, is))
 	}
-}
-
-// activeWithoutWork looks at the active epics that belong to the read's repo
-// while next's scope for it is empty: none of them uses the repo, because
-// every task they hold there is done, shelved ([epic].ignore_task_lanes) or
-// dropped ([epic].dropped_task_lanes). belongs is whether there is one.
-// signaled is those `revisit --epics` has a member signal for. Whether an epic
-// is ready to close is that read's answer, never a count made here: the two
-// once disagreed about an epic with only shelved members (t-3x8f). A read of
-// the whole board has neither: its scope takes every active epic.
-func activeWithoutWork(a *app.App, o app.QueryOpts) (belongs bool, signaled []app.EpicRevisitItem) {
-	repo := o.Repo
-	if repo == "" {
-		repo = o.ScopeRepo
-	}
-	if repo == "" {
-		return false, nil
-	}
-	items, err := a.EpicList(app.EpicQueryOpts{Repo: repo, Lane: a.EpicLanes().Active})
-	if err != nil || len(items) == 0 {
-		return false, nil
-	}
-	// A window of 0 leaves epic-stale out: an epic's age is not next's question.
-	signaled, err = a.RevisitEpics(app.QueryOpts{Repo: repo}, 0)
-	if err != nil {
-		return true, nil
-	}
-	lanes := a.EpicLanes()
-	return true, slices.DeleteFunc(signaled, func(it app.EpicRevisitItem) bool { return !it.Epic.IsActive(lanes) })
-}
-
-// sayEpicSignals words the active epics' signals for next's note, each in
-// revisit's own detail. closable is whether one of them is all done.
-func sayEpicSignals(signaled []app.EpicRevisitItem) (says string, closable bool) {
-	var each []string
-	for _, it := range signaled {
-		id := it.Epic.ID
-		for _, r := range it.Reasons {
-			say := fmt.Sprintf("%s is active: %s", id, r.Detail)
-			if r.Code == core.RevisitEpicAllDone {
-				closable = true
-				say += fmt.Sprintf("; or file its next task (`furrow add -e %s`)", id)
-			} else {
-				say += fmt.Sprintf("; unstick it (`furrow epic show %s` lists its members)", id)
-			}
-			each = append(each, say)
-		}
-	}
-	return strings.Join(each, "; "), closable
 }
 
 // hintOutsideNextLanes is next's note for an EMPTY result that the lanes
 // explain: tasks that would be listed if they sat in one of [next].lanes.
 // `(nothing actionable)` over an inbox of ready work read as "nothing to do",
 // and nothing said that inbox is not a lane next reads or which write moves a
-// task into one (t-gwqf). It speaks only when next printed no row — beside
+// task into one (t-gwqf). A terminal lane in [next].lanes is no lane next reads,
+// so it is neither named as one nor offered for the move. It speaks only when next printed no row — beside
 // rows the lanes are the listing's plain meaning — and names the read that
 // lists exactly the tasks it counted.
 func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
@@ -250,8 +180,13 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	if startAhead > 0 {
 		list += " -q '-start:>+0d'"
 	}
-	stderrNote(fmt.Sprintf("next reads only the lanes %s: %d task(s) with every dep done wait outside them (%s) — `furrow move <id> %s` makes one actionable; `%s` lists them",
-		strings.Join(a.Cfg.NextLanes, ", "), total, strings.Join(counts, ", "), a.QueueLane(), list))
+	reads := "next reads only the lanes " + strings.Join(a.ReadNextLanes(), ", ")
+	makes := fmt.Sprintf("`furrow move <id> %s` makes one actionable; ", a.QueueLane())
+	if a.QueueLane() == "" {
+		reads, makes = "next reads no lane, since [next].lanes names only terminal ones ("+strings.Join(a.Cfg.NextLanes, ", ")+")", ""
+	}
+	stderrNote(fmt.Sprintf("%s: %d task(s) with every dep done wait outside them (%s) — %s`%s` lists them",
+		reads, total, strings.Join(counts, ", "), makes, list))
 }
 
 // hintWorkedElsewhere is next's note for its other scope rule: a task that

@@ -210,7 +210,7 @@ func (a *App) inheritableEpic(idx *core.Index) inheritedEpic {
 	if err != nil {
 		return inheritedEpic{}
 	}
-	repos := a.epicRepos(idx)
+	repos := a.membersIn(idx, epics, a.Clock.Now()).repos
 	lanes := a.EpicLanes()
 	var active, using []string
 	for i := range epics {

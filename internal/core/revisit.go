@@ -27,9 +27,10 @@ const (
 	RevisitEpicStale = "epic-stale"
 	// RevisitEpicDepDone is dep-done's epic-level twin (v7): a parked epic whose
 	// Deps are ALL closed — every epic it waited on is done, so it is this one's
-	// turn to be opened. It never fires for the active epic (already open) and
-	// stays quiet while any dep is open or dangling: a broken edge is lint's
-	// epic-dep-missing, and "time to open" must not be said on a broken graph.
+	// turn to be opened. It never fires for the active epic (already open), nor
+	// for one that is all done (epic-all-done asks for the close), and stays quiet
+	// while any dep is open or dangling: a broken edge is lint's epic-dep-missing,
+	// and "time to open" must not be said on a broken graph.
 	RevisitEpicDepDone = "epic-dep-done"
 )
 

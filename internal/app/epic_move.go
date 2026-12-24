@@ -109,7 +109,7 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	if err != nil {
 		return nil, err
 	}
-	repos := a.epicRepos(idx)
+	repos := a.membersIn(idx, epics, a.Clock.Now()).repos
 	var ids []string
 	for _, ref := range refs {
 		id, err := a.resolveEpicIn(ref, epics)

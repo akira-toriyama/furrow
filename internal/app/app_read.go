@@ -416,7 +416,7 @@ type QueryOpts struct {
 	// and read the whole board. Stepping outside the epic is allowed — it just has
 	// to leave a trace in the shell history, which is what makes the scope a
 	// mechanism rather than a convention. Only Next reads it (the scope itself is
-	// computed inside Next — see NextScope).
+	// computed inside Next — see nextScopeIn).
 	AllEpics bool
 	// Blocked keeps only tasks with an unsatisfied dep (a non-empty
 	// blocked_by), ANDing with the lane/label/repo scope: brief's blocked
@@ -743,7 +743,7 @@ func validateSortField(field string) error {
 //
 // On a board that has declared at least one epic, the result is ALSO scoped to
 // the active epic(s) for the read's repo scope, plus the unfiled pile (see
-// NextScope) — the mechanism that keeps a session on the declared focus. The
+// nextScopeIn) — the mechanism that keeps a session on the declared focus. The
 // active epics' tasks come first (they ARE the focus), then the tasks ASSIGNED
 // to the read's repo (QueryOpts.AssignedHere — they pass the scope, since the
 // hand-off names this checkout whatever epic they are filed under, and they
@@ -815,18 +815,30 @@ type LaneCount struct {
 	N    int
 }
 
+// ReadNextLanes is the lanes of [next].lanes `next` can hand a task out of: the
+// ones that are not terminal. A board may list a terminal lane there, and lint
+// lets it (a task in it is parked, whatever that key says).
+func (a *App) ReadNextLanes() []string {
+	return slices.DeleteFunc(slices.Clone(a.Cfg.NextLanes), a.Cfg.IsTerminal)
+}
+
 // QueueLane is the lane a printed `furrow move <id> <lane>` names to make a
-// task actionable. It is ONE lane so the command can be typed as printed:
+// task actionable, "" when no lane does (ReadNextLanes is empty). It is ONE lane
+// so the command can be typed as printed:
 // `ready` wherever next reads it — the queue of a default board, whatever order
 // [next].lanes lists it in (the worked example's is "in-progress, ready", and
 // "move it to in-progress" is not the advice) — and a board that named its lanes
 // otherwise gets the first one next reads.
 func (a *App) QueueLane() string {
 	const queue = "ready"
-	if a.Cfg.IsNextLane(queue) {
+	lanes := a.ReadNextLanes()
+	switch {
+	case slices.Contains(lanes, queue):
 		return queue
+	case len(lanes) == 0:
+		return ""
 	}
-	return a.Cfg.NextLanes[0]
+	return lanes[0]
 }
 
 // NextOutsideLanes counts, lane by lane, the tasks a Next read with o leaves

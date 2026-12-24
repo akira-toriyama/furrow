@@ -159,7 +159,7 @@ func TestCLICorruptShardNamesItsFile(t *testing.T) {
 		mustRun(t, "done", sick)
 		mustRun(t, "archive", sick, "--yes")
 		corrupt(t, "archive/tasks/"+sick+".json")
-		for _, args := range [][]string{{"ls", "--archived"}, {"unarchive", sick}} {
+		for _, args := range [][]string{{"ls", "--archived"}, {"unarchive", sick}, {"upgrade"}} {
 			want(t, "archive/tasks/"+sick+".json", sick, "task", args...)
 		}
 	})

@@ -1,0 +1,248 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+)
+
+// NextFocus is what the epics say about one `next` read: the scope it ran under
+// and, where the rows cannot show it, why the focus hands out nothing.
+type NextFocus struct {
+	Scope EpicScope
+	// Repo is the repo the read is scoped to, "" for the whole board.
+	Repo string
+	// Halted is the scope's epics that hand out nothing, each with what
+	// `epic ls` and `revisit --epics` say of it, in EpicList's order.
+	Halted []HaltedEpic
+	// Subject and Advice are the note on an empty scope: that no active epic is
+	// at work, and what changes it. "" while the scope holds an epic, and on a
+	// board whose [epic.lanes] cannot be read.
+	Subject, Advice string
+}
+
+// HaltedEpic is one epic of the focus that hands out nothing.
+type HaltedEpic struct {
+	Epic core.Epic
+	// Waiting is EpicItem.Waiting. With it Says is "".
+	Waiting *EpicWait
+	// AllDone is epic-all-done; without it, and without Waiting, the epic is
+	// stuck.
+	AllDone bool
+	// Says is the signal's detail, and for an epic that is all done the write
+	// that gives it a next task.
+	Says string
+}
+
+// NextFocus explains a Next read with o, over one snapshot.
+func (a *App) NextFocus(o QueryOpts) (NextFocus, error) {
+	f := NextFocus{Repo: o.here()}
+	if o.Epic != "" || o.AllEpics {
+		return f, nil
+	}
+	idx, err := a.load()
+	if err != nil {
+		return f, err
+	}
+	epics, err := a.Store.LoadEpics()
+	if err != nil {
+		return f, err
+	}
+	members := a.membersIn(idx, epics, a.Clock.Now())
+	f.Scope = a.nextScopeIn(epics, members.repos, o)
+	switch {
+	case !f.Scope.Engaged:
+	case len(f.Scope.Active) > 0:
+		signals := a.activeSignals(epics, members)
+		for _, it := range a.epicListIn(epics, members, EpicQueryOpts{}) {
+			if !f.Scope.Active[it.Epic.ID] {
+				continue
+			}
+			h := HaltedEpic{Epic: it.Epic, Waiting: it.Waiting}
+			if r, ok := signals[it.Epic.ID]; ok {
+				if h.AllDone = r.Code == core.RevisitEpicAllDone; h.AllDone {
+					h.Says = r.Detail + "; or file its next task (`" + addTo(it.Epic.ID, it.Repos.Member) + "`)"
+				} else {
+					h.Says = r.Detail
+				}
+			} else if it.Waiting == nil {
+				continue
+			}
+			f.Halted = append(f.Halted, h)
+		}
+	case a.EpicLanesMistake() != "":
+	case f.Repo == "":
+		f.Subject, f.Advice = "no active epic for this board", "pick one with `furrow epic ls` + `furrow epic move <id> "+a.EpicLanes().Active+"`"
+	default:
+		idle, _ := core.IdleRepoOf(f.Repo, idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
+		f.Subject, f.Advice = a.idleAdvice(idle, a.activeSignals(epics, members))
+	}
+	return f, nil
+}
+
+// activeSignals is the member signal of each active epic that has one, as
+// `revisit --epics` gives it. Whether an epic is ready to close is that read's
+// answer and never a count made beside it: `next` once made its own, and the two
+// disagreed about an epic with only shelved members (t-3x8f). A window of 0
+// leaves epic-stale out: an epic's age is not the question here.
+func (a *App) activeSignals(epics []core.Epic, members epicMembers) map[string]core.RevisitReason {
+	lanes := a.EpicLanes()
+	out := map[string]core.RevisitReason{}
+	for _, it := range a.revisitEpicsFrom(epics, members, QueryOpts{}, 0) {
+		if it.Epic.IsActive(lanes) {
+			out[it.Epic.ID] = it.Reasons[0] // all-done and stuck exclude each other, and an active epic has no dep-done
+		}
+	}
+	return out
+}
+
+// idleAdvice words an idle repo: subject says that no active epic is at work
+// there, advice what changes it. `next` and lint's epic-no-active both print it.
+// Every command in it takes the repo up, or closes the epic that has finished
+// with it: an epic is offered for opening only when one that would use the repo
+// exists. Otherwise the tasks no epic holds are named to be filed, and a repo
+// with no work left (lint never asks about one) needs a task before an epic.
+func (a *App) idleAdvice(r core.IdleRepo, signals map[string]core.RevisitReason) (subject, advice string) {
+	subject = "no active epic for " + r.Repo
+	if len(r.Active) > 0 {
+		subject = "no active epic has open work in " + r.Repo
+	}
+	var says []string
+	closable, stuck := false, false
+	for _, id := range r.Active {
+		s, ok := signals[id]
+		if !ok {
+			continue // at work in another repo, or waiting for a date
+		}
+		say := fmt.Sprintf("%s is active: %s", id, s.Detail)
+		if s.Code == core.RevisitEpicAllDone {
+			closable = true
+			next := addTo(id, []string{r.Repo})
+			if len(r.Unfiled) > 0 {
+				next = fileUnder(r.Unfiled, id)
+			}
+			say += "; or file its next task (`" + next + "`)"
+		} else {
+			stuck = true
+			say += fmt.Sprintf("; unstick it (`furrow epic show %s` lists its members)", id)
+		}
+		says = append(says, say)
+	}
+	advice = strings.Join(says, "; ")
+
+	pick := fmt.Sprintf("with `furrow epic ls -r %s` + `furrow epic move <id> %s`", r.Repo, a.EpicLanes().Active)
+	add := " (`" + addTo("<epic>", []string{r.Repo}) + "`)"
+	switch {
+	case closable && len(r.Openable) > 0:
+		advice += "; then pick the next epic " + pick
+	case closable:
+	case len(r.Openable) == 0 && len(r.Unfiled) > 0:
+		file := " (`" + fileUnder(r.Unfiled, "<epic>") + "`)"
+		switch {
+		case stuck:
+			advice += ", or file the repo's open tasks under another epic" + file
+		case len(r.Active) > 0:
+			advice = "no other open epic has work there, so file its open tasks under one" + file
+		default:
+			advice = "no open epic has work there, so file its open tasks under one" + file
+		}
+	case stuck && len(r.Openable) == 0:
+		advice += ", or add the repo's next task under another epic" + add
+	case stuck:
+		advice += ", or pick another epic " + pick
+	case len(r.Openable) == 0:
+		// Belongs: the tasks another repo handed over are still listed beside this.
+		advice = "no task that belongs there is left to work on, so add the next one under an epic" + add
+	default:
+		advice = "pick one " + pick
+	}
+	return subject, advice
+}
+
+// addTo is the `furrow add` that files a new task under epic. It names the repo
+// when there is one to name, since a checkout outside every repo gives a task
+// none, and a task with none does not make its epic use any.
+func addTo(epic string, repos []string) string {
+	cmd := "furrow add \"<title>\" -e " + epic
+	switch len(repos) {
+	case 0:
+		return cmd
+	case 1:
+		return cmd + " -r " + repos[0]
+	}
+	return cmd + " -r <repo>"
+}
+
+// fileUnder is the `furrow set` that files tasks under epic, naming them while
+// they are few enough to name (CapNames).
+func fileUnder(tasks []string, epic string) string {
+	ids := strings.Join(tasks, " ")
+	if _, more := CapNames(len(tasks)); more != "" {
+		ids = "<id>..."
+	}
+	return "furrow set " + ids + " -e " + epic
+}
+
+// idleRepoProblems is epic-no-active (warn): a repo with work to do that no epic
+// in the active lane is using. furrow deliberately does not pick the next epic
+// when one is closed — choosing is the judgement call — so this warning is what
+// does the nagging until a human does.
+//
+// It stays quiet on a board that has declared no epics at all: nagging a board to
+// activate one of the zero epics it has is noise, and a warning that fires on
+// every clean board is one the reader stops reading. And under a mistake in
+// [epic.lanes] no epic can be told to be active (EpicLanesMistake).
+//
+// One idle repo gets the targeted line (id = the repo). Several fold into ONE
+// problem: on a board with many dormant repos this warn used to print one line
+// per repo on every lint/sync/hook run, and a wall the reader scrolls past is a
+// warn that no longer warns. The fold keeps every repo NAME in the message, with
+// the synthetic id "board" (the archive-backlog precedent: a finding about no
+// single entity gets a synthetic id). The code is the same either way, so
+// --code / --exclude-code / ignore_codes are unaffected.
+//
+// members is what the wording counts, and no more: whether a repo is idle is a
+// question about Slot, which no archived task takes. So lint hands in membersIn
+// and a write, which wants the errors alone, boardMembers.
+func (a *App) idleRepoProblems(idx *core.Index, epics []core.Epic, members epicMembers) []core.Problem {
+	if len(epics) == 0 || a.EpicLanesMistake() != "" {
+		return nil
+	}
+	idle := core.IdleRepos(idx.Tasks, epics, members.repos, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes())
+	if len(idle) == 0 {
+		return nil
+	}
+	signals := a.activeSignals(epics, members)
+	if len(idle) == 1 {
+		subject, advice := a.idleAdvice(idle[0], signals)
+		return []core.Problem{{Severity: core.SevWarn, Code: "epic-no-active", ID: idle[0].Repo, Msg: subject + " — " + advice}}
+	}
+	var all, unheld, spent []string
+	for _, r := range idle {
+		all = append(all, r.Repo)
+		if slices.ContainsFunc(r.Active, func(id string) bool { _, ok := signals[id]; return ok }) {
+			spent = append(spent, r.Repo)
+		}
+		if len(r.Openable) == 0 {
+			unheld = append(unheld, r.Repo)
+		}
+	}
+	var advice []string
+	if len(unheld) < len(all) {
+		advice = append(advice, fmt.Sprintf("pick one per repo you are working in: `furrow epic ls -r <repo>` + `furrow epic move <id> %s`", a.EpicLanes().Active))
+	}
+	if len(unheld) > 0 {
+		where := "them"
+		if len(advice) > 0 {
+			where = strings.Join(unheld, ", ")
+		}
+		advice = append(advice, fmt.Sprintf("no epic to open has work in %s, so file the open tasks there under one (`furrow set <id>... -e <epic>`)", where))
+	}
+	if len(spent) > 0 {
+		advice = append(advice, fmt.Sprintf("an active epic hands out nothing in %s, and `furrow next -r <repo>` says what to do with it", strings.Join(spent, ", ")))
+	}
+	return []core.Problem{{Severity: core.SevWarn, Code: "epic-no-active", ID: "board", Msg: fmt.Sprintf(
+		"no active epic for %d repos with open work (%s) — %s", len(all), strings.Join(all, ", "), strings.Join(advice, "; "))}}
+}
