@@ -18,7 +18,8 @@
 #   - two closes of one repeating task leave one next occurrence;
 #   - a directive that fails only in the second round is handed to the
 #     comment steps, beside the directives that round did publish, and the
-#     report, which can quote the PR body, is not printed in the log;
+#     report, which can quote the PR body, is neither printed in the log nor
+#     handed on as an output, which the `env:` of a later step would print;
 #   - a second round that cannot report, a conflict that returns every round
 #     (three rounds), and a failure that is not a conflict (one attempt) each
 #     end as a lost write.
@@ -297,8 +298,8 @@ publish A "guard-a#1" || rc=$?
 grep -q 'kind=sync-conflict' "$t/A.log" || die "a task removed by another writer met no sync-conflict — this guard no longer builds the race it holds"
 grep -qx 'code=1' "$t/A.published" || die "a directive that failed in the second round was not handed on as code=1 — only this step's log would say so"
 jq -e --arg id "$gone" '.outcomes[] | select(.id == $id and .action == "error")' "$t/A.rt/apply.json" >/dev/null || die "the report the comment step reads does not carry the directive that failed in the second round"
-if grep -q '"outcomes"' "$t/A.log"; then
-  die "a step printed the report in the job's log — it can quote lines of the PR body, and a public repo's log is public"
+if grep -q '"outcomes"' "$t/A.log" "$t/A.applied" "$t/A.published"; then
+  die "a step printed the report in the job's log, or handed it on as an output for a later step's \`env:\` to print — it can quote lines of the PR body, and a public repo's log is public"
 fi
 final
 [ "$(lane "$id")" = "in-progress" ] || die "a directive failing in the second round: the valid directive beside it was not published (the task is in $(lane "$id"))"
