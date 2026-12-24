@@ -279,12 +279,18 @@ func newLsCmd() *cobra.Command {
 // is equally shared (app.queryPred), so wiring a new command is exactly this
 // call plus setting QueryOpts.Query.
 func addQueryFlag(cmd *cobra.Command, p *[]string) {
+	addQueryFlagAs(cmd, p, "ANDs with the other filters")
+}
+
+// addQueryFlagAs is addQueryFlag for a command where the query does something
+// else than narrow a read: role says what, and the grammar stays the one text.
+func addQueryFlagAs(cmd *cobra.Command, p *[]string, role string) {
 	cmd.Flags().StringArrayVarP(p, "query", "q", nil,
 		"typed query (GH-Projects style): field:value, comma=OR, -=NOT, has:/no:, "+
 			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
 			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
 			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
-			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
+			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); "+role+"; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
 }
 
 // parseDateBound parses a --since/--until value: a bare YYYY-MM-DD (interpreted

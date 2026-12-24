@@ -165,3 +165,22 @@ func TestBatchFieldTypeErrorsNameNoGoType(t *testing.T) {
 		}
 	}
 }
+
+// The -q of a write names the targets, and no other flag of done, move or set
+// narrows them: its usage must not speak of filters it ANDs with.
+func TestWriteQueryUsageNamesNoOtherFilter(t *testing.T) {
+	root := newRootCmd()
+	for name, other := range map[string]bool{"done": false, "move": false, "set": false, "ls": true, "next": true} {
+		c, _, err := root.Find([]string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		usage := c.Flags().Lookup("query").Usage
+		if got := strings.Contains(usage, "ANDs with the other filters"); got != other {
+			t.Errorf("%s -q: speaks of other filters = %v, want %v:\n%s", name, got, other, usage)
+		}
+		if !strings.Contains(usage, "repeated -q ANDs the queries") {
+			t.Errorf("%s -q: usage no longer says what a repeated -q does:\n%s", name, usage)
+		}
+	}
+}
