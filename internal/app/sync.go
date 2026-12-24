@@ -70,6 +70,10 @@ type SyncProgress struct {
 	// back (see strandedStash). The stash twin of PendingBodies: a leftover is
 	// always reported machine-readably, never left to be noticed. Omitted when empty.
 	PendingStash []StashEntry `json:"pending_stash,omitempty"`
+	// ClearedRebase is the dead rebase this sync's pre-flight cleared out of the
+	// way (see clearDeadRebase): a repair nobody asked for in a shared checkout,
+	// so it is disclosed. Omitted when there was none.
+	ClearedRebase *ClearedRebase `json:"cleared_rebase,omitempty"`
 	// ForeignFiles lists dirty paths inside .furrow/ that furrow does not own —
 	// an editor swap file, a backup ~, a crashed write's .tmp-* — deliberately
 	// NEVER committed (a commit cannot be un-published; the pre-allowlist sync
@@ -540,7 +544,18 @@ func (s *syncRun) preflight() error {
 	// A rebase in progress is usually a concurrent writer (the board's bot / a
 	// second operator) momentarily holding `pull --rebase`; wait it out with a
 	// bounded backoff so agents don't fail spuriously in that sub-second window.
-	if op, cleared := waitForRebaseToClear(func() (string, bool) { return r.MidOperation(ctx) }, s.sleep, defaultConcurrentWait); !cleared {
+	before, dead := r.RebaseLeftover(ctx)
+	op, cleared := waitForRebaseToClear(func() (string, bool) { return r.MidOperation(ctx) }, s.sleep, defaultConcurrentWait)
+	if !cleared && op == "rebase" && dead {
+		if err := s.clearDeadRebase(before); err != nil {
+			return err
+		}
+		// The rebase was the first thing the probe found, not all it looks for.
+		var busy bool
+		op, busy = r.MidOperation(ctx)
+		cleared = !busy
+	}
+	if !cleared {
 		if op == "rebase" {
 			// Still rebasing after the budget: transient in the common case, so
 			// classify as retryable (exit 3, not the do-not-retry exit 2) and say
@@ -817,6 +832,9 @@ func (s *syncRun) pullOnce() error {
 		if r.RebaseInProgress(ctx) {
 			return s.resolveRebaseStop(before, err)
 		}
+		// A rebase that died early may have left its autostash in the stash
+		// (RebaseUpstream).
+		s.p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 		return err
 	}
 	// The rebase succeeded — and this is the path where a failed autostash

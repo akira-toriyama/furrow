@@ -1,13 +1,16 @@
 // The autostash probe: git can strand an operator's working-tree edits in
 // the stash and exit 0, so every sync reads the stash back and reports what
-// is held there. Reporting only, on the failure path's contract.
+// is held there. Reporting only, on the failure path's contract. And the one
+// repair: a rebase that died holding nothing but its autostash.
 
 package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
 
@@ -80,4 +83,71 @@ func stashSummary(entries []StashEntry) string {
 		}
 	}
 	return strings.Join(parts, "; ")
+}
+
+// ClearedRebase is SyncProgress.ClearedRebase: the commit the dead rebase had
+// stashed the working tree into (absent when it died before that), and whether
+// it is now an entry of the stash, listed in PendingStash too. Stashed is false
+// when the working tree still held all of it.
+type ClearedRebase struct {
+	Autostash string `json:"autostash,omitempty"`
+	Stashed   bool   `json:"stashed"`
+}
+
+// clearDeadRebase clears what a rebase left when it ended before it wrote any
+// state (gitrepo.RebaseLeftover). Until this, one such rebase stopped every
+// sync in the checkout until somebody repaired .git by hand (t-z0q8). before is
+// the leftover as it was when the pre-flight began to wait.
+//
+// A rebase that is still running can look the same, and two things tell it
+// apart. Time: with no hook, git is past this point in the instant it takes to
+// reset the tree, and before has outlasted the whole backoff unchanged. And
+// what else can hold it there longer: a reset that is still writing keeps
+// index.lock, and a pre-rebase hook may take as long as it likes, so with either
+// one there the answer stays sync-busy. No other furrow sync can be the one
+// running: the caller holds the board lock. The processes are not asked,
+// because a sandbox hides everybody else's.
+//
+// A nil error says only that the caller should look again, not that anything
+// was cleared.
+func (s *syncRun) clearDeadRebase(before gitrepo.RebaseLeftover) error {
+	ctx, r := s.ctx, s.r
+	if ctx.Err() != nil {
+		return ctx.Err() // the wait was cut short, so it proves nothing
+	}
+	left, ok := r.RebaseLeftover(ctx)
+	if !ok || left != before {
+		return nil
+	}
+	if r.IndexLocked(ctx) {
+		return leftoverBusy(r.Toplevel(), "its .git/index.lock says that a git is still at work there",
+			"remove that lock and re-run: sync then clears the rebase itself")
+	}
+	if r.HasHook(ctx, "pre-rebase") {
+		return leftoverBusy(r.Toplevel(), "the repository has a pre-rebase hook, which may still be running",
+			fmt.Sprintf("clear it with 'git -C %s rebase --quit', which keeps those changes in the stash, then re-run", r.Toplevel()))
+	}
+	stashed, err := r.ClearRebaseLeftover(ctx, left)
+	if err != nil {
+		if fe := core.AsError(err); fe != nil {
+			return fe.WithPrefixf("a git rebase that is no longer running left its autostash in %s, and sync could not clear it — ", r.Toplevel())
+		}
+		return err
+	}
+	s.p.ClearedRebase = &ClearedRebase{Autostash: left.Autostash, Stashed: stashed}
+	s.p.PendingStash = autostashEntries(ctx, r)
+	return nil
+}
+
+// leftoverBusy is rebaseBusy for a rebase that looks dead and may not be: why
+// is what speaks for a running one, and remedy the way out if none is.
+func leftoverBusy(top, why, remedy string) *core.Error {
+	return &core.Error{
+		Code:      core.CodeInternal,
+		Kind:      core.KindSyncBusy,
+		Retryable: true,
+		Msg: fmt.Sprintf("a git rebase in %s has stashed the working tree's changes and got no further, and sync left it "+
+			"untouched because %s. If so, re-run 'furrow sync' once it is done. If no git is running there, %s",
+			top, why, remedy),
+	}
 }

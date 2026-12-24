@@ -203,17 +203,18 @@ func newSyncCmd() *cobra.Command {
 			"\n" +
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
-			"foreign_files, switches, incoming, merged_shards, claims_lost, unpublished} on\n" +
-			"stdout, on failure too. `pushed` is true when the remote has every commit sync\n" +
-			"found on the branch, also when it had them all before and no push was run.\n" +
-			"`complete` is true only for a sync that succeeded with no body or stash left\n" +
-			"pending and nothing unpublished, so neither a pushed-but-incomplete sync nor a\n" +
-			"failed one reads as fully published. Without --json, stdout is one summary\n" +
-			"line in its place, `sync: committed=… pulled=… pushed=… conflict=…`. It has no\n" +
-			"`complete`: `pending_bodies=N`, `pending_stash=N`, `unpublished_commits=N` and\n" +
-			"`unpublished_files=N` end the line when the sync left any, so after exit 0 a\n" +
-			"line with none of them is the complete one (`foreign_files=N` is appended the\n" +
-			"same way and does not make a sync incomplete).\n" +
+			"cleared_rebase, foreign_files, switches, incoming, merged_shards, claims_lost,\n" +
+			"unpublished} on stdout, on failure too. `pushed` is true when the remote has\n" +
+			"every commit sync found on the branch, also when it had them all before and no\n" +
+			"push was run. `complete` is true only for a sync that succeeded with no body\n" +
+			"or stash left pending and nothing unpublished, so neither a\n" +
+			"pushed-but-incomplete sync nor a failed one reads as fully published. Without\n" +
+			"--json, stdout is one summary line in its place, `sync: committed=… pulled=…\n" +
+			"pushed=… conflict=…`. It has no `complete`: `pending_bodies=N`,\n" +
+			"`pending_stash=N`, `unpublished_commits=N` and `unpublished_files=N` end the\n" +
+			"line when the sync left any, so after exit 0 a line with none of them is the\n" +
+			"complete one (`foreign_files=N` is appended the same way and does not make a\n" +
+			"sync incomplete).\n" +
 			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
 			"0): the branch's commits upstream lacks after the rebase, and the changed\n" +
 			"board files a plain sync would commit or list in pending_bodies.\n" +
@@ -278,6 +279,14 @@ func newSyncCmd() *cobra.Command {
 			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
 			"only a rebase it started, and leaves another as it stopped).\n" +
+			"\n" +
+			"One foreign rebase sync does clear: one that stashed the dirty files and died\n" +
+			"before it did anything else, so that it can be neither continued nor aborted.\n" +
+			"What it stashed goes to `git stash list`, unless the working tree still has all\n" +
+			"of it; `cleared_rebase` ({autostash, stashed}) and a stderr note say which. A\n" +
+			"running rebase looks the same for a moment, so sync first waits out the\n" +
+			"backoff, and answers \"sync-busy\" if .git/index.lock is there or the repository\n" +
+			"has a pre-rebase hook (the message names the way out).\n" +
 			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +
@@ -445,6 +454,9 @@ func newSyncCmd() *cobra.Command {
 			// while every other command pairs --json stdout with its stderr notes
 			// (the -n cap note, the clamp note, the hidden-drafts hint). stderr
 			// only, so `sync --json`'s stdout stays pure JSON.
+			if c := prog.ClearedRebase; c != nil {
+				stderrNote(clearedRebaseNote(*c))
+			}
 			if len(prog.PendingBodies) > 0 {
 				stderrNote(pendingBodiesNote(prog.PendingBodies))
 			}
@@ -579,6 +591,19 @@ func mergedLine(paths []string) string {
 	n, more := app.CapNames(len(paths))
 	return fmt.Sprintf("merged: %d shard(s) both sides had written (%s%s)",
 		len(paths), strings.Join(paths[:n], ", "), more)
+}
+
+// clearedRebaseNote says what sync cleared out of its way, and where the dead
+// rebase's stashed changes are now.
+func clearedRebaseNote(c app.ClearedRebase) string {
+	where := "it had stashed nothing"
+	switch {
+	case c.Stashed:
+		where = "the changes it had stashed are not all in the working tree, so they are now in the stash (see the warning below)"
+	case c.Autostash != "":
+		where = "the working tree still has every change it had stashed, so nothing was added to the stash (commit " + c.Autostash + ")"
+	}
+	return "cleared a git rebase that had died before it began, and that would have stopped every sync here — " + where
 }
 
 // stashNote renders the stranded autostash entries for the human warning:

@@ -508,11 +508,11 @@ func TestSyncRebaseMeetingAForeignAmIsBusy(t *testing.T) {
 // Sync's OWN rebase dying with exit 128 after it took the autostash is not a
 // refusal to start, even when git prints a path that forges the refusal on a
 // later stderr line: a tracked file whose name holds a newline, removed from
-// the index with `git rm --cached`, makes the rebase's reset --hard fail. The
-// first-line rule took it for sync-busy and walked away; the outcome pinned is
-// origin/main's from before t-z704 — git-failed naming the failed automatic
-// abort (git's own abort cannot read the half-written state), with the
-// staged removal still in the index and no stash entry.
+// the index with `git rm --cached`, makes the rebase's reset --hard fail. A
+// match on any line took it for sync-busy and walked away, and until t-z0q8
+// sync tried an abort that git refuses in this state, and left the state for
+// every later sync to stop at. The answer is git's own failure, on every run,
+// with the staged removal still in the index and no stash entry.
 func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a file name cannot hold a newline on Windows")
@@ -539,13 +539,18 @@ func TestSyncOwnDieQuotingTheRefusalOnALaterLineIsNotBusy(t *testing.T) {
 	gittest.RunGit(t, git, cloneA, "commit", "-qm", "local")
 	gittest.RunGit(t, git, cloneA, "rm", "-q", "--cached", "--", name)
 
-	p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
-	fe := core.AsError(err)
-	if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "the automatic abort failed") {
-		t.Errorf("want origin/main's git-failed naming the failed automatic abort, got %+v", err)
-	}
-	if p.Conflict || p.Pulled || p.Pushed {
-		t.Errorf("progress = %+v; want no conflict, nothing pulled or pushed", p)
+	for _, run := range []string{"first", "second"} {
+		p, err := openBoard(t, cloneA).Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable || !strings.Contains(fe.Msg, "git rebase:") || strings.Contains(fe.Msg, "abort") {
+			t.Errorf("%s run: want git-failed in git's own words, got %+v", run, err)
+		}
+		if p.Conflict || p.Pulled || p.Pushed {
+			t.Errorf("%s run: progress = %+v; want no conflict, nothing pulled or pushed", run, p)
+		}
+		if _, serr := os.Stat(filepath.Join(cloneA, ".git", "rebase-merge")); serr == nil {
+			t.Errorf("%s run: the dead rebase's directory is still there", run)
+		}
 	}
 	if got := gittest.RunGit(t, git, cloneA, "diff", "--cached", "--name-only", "-z", "--diff-filter=D"); got != name+"\x00" {
 		t.Errorf("staged removals = %q; want the operator's removal of %q still in the index", got, name)

@@ -464,8 +464,12 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 	}
 	var ps []core.Problem
 	if op, mid := repo.MidOperation(ctx); mid {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "board-mid-operation", ID: db.Store,
-			Msg: fmt.Sprintf("the board's repo has a %s in progress — finish or abort it (`furrow sync` refuses to start on top of one)", op)})
+		msg := fmt.Sprintf("the board's repo has a %s in progress — finish or abort it (`furrow sync` refuses to start on top of one)", op)
+		if _, dead := repo.RebaseLeftover(ctx); dead {
+			msg = "the board's repo has a rebase that is just starting, or that died before it began and can be neither finished " +
+				"nor aborted — run `furrow sync`: it clears a dead one, or says why it cannot tell"
+		}
+		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "board-mid-operation", ID: db.Store, Msg: msg})
 	}
 	ps = append(ps, unionAttrProblems(db.Store)...)
 	ahead, behind, hasUpstream, err := repo.AheadBehind(ctx)

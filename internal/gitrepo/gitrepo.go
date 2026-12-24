@@ -144,10 +144,8 @@ func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
 		{"REVERT_HEAD", "revert"},
 		{"BISECT_LOG", "bisect"},
 	} {
-		if p, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", probe.marker); err == nil {
-			if _, statErr := os.Stat(r.absGitPath(p)); statErr == nil {
-				return probe.op, true
-			}
+		if r.gitPathExists(ctx, probe.marker) {
+			return probe.op, true
 		}
 	}
 	return "", false
@@ -155,16 +153,7 @@ func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
 
 // RebaseInProgress reports whether a rebase (merge- or apply-backed) is midway.
 func (r *Repo) RebaseInProgress(ctx context.Context) bool {
-	for _, dir := range []string{"rebase-merge", "rebase-apply"} {
-		p, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", dir)
-		if err != nil {
-			continue
-		}
-		if _, statErr := os.Stat(r.absGitPath(p)); statErr == nil {
-			return true
-		}
-	}
-	return false
+	return r.gitPathExists(ctx, "rebase-merge") || r.gitPathExists(ctx, "rebase-apply")
 }
 
 // Change is one dirty path under a pathspec (from git status --porcelain): its
@@ -457,6 +446,9 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // call's, so the caller settles or aborts a rebase only when this call
 // started it. app.Sync probes RebaseInProgress before calling this, so the
 // sentinel covers only one begun between that probe and git's own check.
+// A rebase that DIED before it wrote its state (rebase_leftover.go) is cleared
+// here, so it is reported as the failure it is and never as one in progress;
+// what it stashed is in the stash if the working tree no longer has it.
 //
 // A THIRD shape hides inside SUCCESS, and it is why the caller must probe the
 // stash afterwards (see app.Sync / StashEntries). git re-applies the autostash at
@@ -479,6 +471,18 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
 			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, firstLine(stderr))
+		}
+		// The git that wrote a leftover seen here has ended, so nothing is to be
+		// waited out. Detached from ctx because a cancelled sync kills git, and
+		// that is one way to get here. A leftover that cannot be cleared stays,
+		// and reads as a rebase in progress just below.
+		detached := context.WithoutCancel(ctx)
+		if left, ok := r.RebaseLeftover(detached); ok {
+			if stashed, cerr := r.ClearRebaseLeftover(detached, left); cerr == nil && stashed {
+				// Files are missing from the working tree: a retry would go on
+				// without them, as if nothing had happened.
+				return gitFailed("git rebase: %s", firstLine(stderr))
+			}
 		}
 		if !r.RebaseInProgress(ctx) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
