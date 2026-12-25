@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -182,5 +183,84 @@ func TestMintedSinceSpawnsNoGitPerAddedTask(t *testing.T) {
 	}
 	if n := strings.Count(string(log), "\n"); n != 2 {
 		t.Errorf("mintedSince over %d added tasks ran git %d times, want 2 (one diff, one batched read):\n%s", added, n, log)
+	}
+}
+
+// A --pull-only sync commits nothing, so a close typed in its checkout is in
+// the working tree alone, with the occurrence it minted. The reads that set
+// this checkout against upstream asked HEAD. Closed in one second on both
+// sides, the two occurrences were pulled together, and the next sync published
+// both as open carriers of one series; closed a second apart, the stop's steps
+// left out the occurrence minted here, and following them published it
+// (t-b8c8). The steps are followed here as printed.
+func TestPullOnlySyncReadsTheCloseNoCommitHolds(t *testing.T) {
+	t.Parallel()
+	for name, apart := range map[string]time.Duration{"closed in one second": 0, "closed a second apart": time.Second} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
+			chore, err := boardAt(t, cloneA, t1).Add("weekly chore", AddOpts{Due: "2026-10-06", Repeat: "weekly"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneA)
+			syncGoesOn(t, git, cloneB)
+			if _, err := boardAt(t, cloneA, t1).Done(chore.ID); err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneA)
+			if _, err := boardAt(t, cloneB, t1.Add(apart)).Done(chore.ID); err != nil {
+				t.Fatal(err)
+			}
+			idx, err := openBoard(t, cloneB).load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mine string
+			for _, tk := range idx.Tasks {
+				if tk.ID != chore.ID {
+					mine = tk.ID
+				}
+			}
+			before := gittest.RunGit(t, git, cloneB, "status", "--porcelain")
+
+			p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindSyncConflict || p.Pulled {
+				t.Fatalf("pull-only sync = %+v, %v; want sync-conflict before anything is pulled", p, err)
+			}
+			if !strings.Contains(fe.Msg, "`furrow rm "+mine+" --yes`") {
+				t.Fatalf("the steps leave out the occurrence this checkout's close minted (%s): %s", mine, fe.Msg)
+			}
+			details, _ := fe.Details.(map[string]any)
+			occ, _ := details["occurrences"].(map[string]map[string][]string)
+			if got := occ[chore.ID]["local"]; !slices.Equal(got, []string{mine}) {
+				t.Errorf("details.occurrences[%s].local = %v; want [%s]", chore.ID, got, mine)
+			}
+			if apart == 0 {
+				if after := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); after != before {
+					t.Errorf("the stop before the rebase changed the checkout:\n%s\nwas:\n%s", after, before)
+				}
+			} else {
+				runPrinted(t, git, fe.Msg, " checkout @{u} -- ")
+			}
+			if _, err := openBoard(t, cloneB).RemoveTasks([]string{mine}, RemoveOpts{Apply: true}); err != nil {
+				t.Fatal(err)
+			}
+			if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true}); err != nil || !p.Pulled {
+				t.Fatalf("pull-only sync after the steps = %+v, %v; want it pulled", p, err)
+			}
+			syncGoesOn(t, git, cloneB)
+			ps, err := openBoard(t, cloneB).Lint()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pr := range ps {
+				if pr.Code == "repeat-fork" {
+					t.Errorf("the series runs twice over after the steps: %s", pr.Msg)
+				}
+			}
+		})
 	}
 }

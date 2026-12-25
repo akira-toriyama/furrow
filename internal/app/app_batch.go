@@ -27,7 +27,7 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	}
 	// Before the lane: an epic's lanes are not the tasks', so `move <epic>
 	// active` was refused as a mistyped lane and never told of `epic move`.
-	if err := a.epicMovedErr(idx, ids, lane); err != nil {
+	if err := a.epicMovedErr(idx, ids, lane, "moved"); err != nil {
 		return nil, nil, err
 	}
 	if !a.Cfg.IsLane(lane) {
@@ -330,11 +330,14 @@ func (o SetOpts) movesDates() bool {
 // `set --lane done` produces when the task carries a recurrence rule (nil for
 // every other edit).
 func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *RepeatReport, error) {
-	if err := a.validateSetOpts(id, o); err != nil {
+	if err := a.vetSet(id, []string{id}, o); err != nil {
 		return nil, nil, nil, err
 	}
 	idx, err := a.load()
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := a.epicSetLaneErr(idx, []string{id}, o); err != nil {
 		return nil, nil, nil, err
 	}
 	dates, err := a.resolveDates(o)
@@ -547,7 +550,7 @@ func (a *App) VetAnchorDay(o SetOpts) error {
 // of Set, so a bulk `set --lane done` owes the same receipt a single one does. A
 // close is a close whatever the arity.
 func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, error) {
-	if err := a.validateSetOpts("", o); err != nil {
+	if err := a.vetSet("", ids, o); err != nil {
 		return nil, nil, err
 	}
 	if len(ids) > 1 && (o.Priority != nil || o.Before != "" || o.After != "") {
@@ -572,6 +575,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	idx, err := a.load()
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
 		return nil, nil, err
 	}
 	order, err := a.resolveBatch(idx, ids, "set")

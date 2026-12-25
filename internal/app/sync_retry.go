@@ -166,6 +166,10 @@ type pushSteps struct {
 	again func() (landed bool, err error)
 	// raced reports whether the remote's tip moved between the last two turns.
 	raced func() bool
+	// elsewhere says where git push goes and how to change that, when it is
+	// known to be another place than the branch pulls from ("" otherwise; nil
+	// is never asked).
+	elsewhere func() string
 }
 
 // pushWithRetry pushes until the remote has this sync's commits, or until pol
@@ -232,7 +236,11 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 			unexplained = 0
 		}
 		if last || unexplained == maxUnexplained {
-			return pushExhausted(err, retries+1, unexplained == maxUnexplained)
+			split := ""
+			if unexplained == maxUnexplained && st.elsewhere != nil {
+				split = st.elsewhere()
+			}
+			return pushExhausted(err, retries+1, unexplained == maxUnexplained, split)
 		}
 	}
 }
@@ -248,10 +256,27 @@ func pushRefused(err error) error {
 		"so a re-run alone fails the same way; this sync's commit is not on the remote, and is intact here — ")
 }
 
-// pushExhausted is the retryable error for the last of pushes refused pushes;
-// unexplained says that nobody else pushed meanwhile (maxUnexplained).
-func pushExhausted(err error, pushes int, unexplained bool) error {
+// pushExhausted is the error for the last of pushes refused pushes;
+// unexplained says that nobody else pushed meanwhile (maxUnexplained), and
+// split, when it does, where git push goes instead of where the branch pulls
+// from (pushSteps.elsewhere).
+//
+// It is retryable, with one exception. `retryable` promises that the same
+// command run again is the fix, and with a split it is not: sync fetches only
+// what the branch pulls from, so the commits the other place holds never
+// arrive, and every re-run is refused for them again (t-gf4y). A race that a
+// co-writer wins is never that case — the remote's tip moved — and stays
+// retryable: sync-task-lane.yml drops a write on a kind that is not.
+func pushExhausted(err error, pushes int, unexplained bool, split string) error {
 	const wayOut = "so this sync's commit is not on the remote yet; it is intact here — re-run 'furrow sync'"
+	if errors.Is(err, gitrepo.ErrNonFastForward) && unexplained && split != "" {
+		return &core.Error{
+			Code: core.CodeInternal,
+			Kind: core.KindSyncPushRejected,
+			Msg: fmt.Sprintf("the remote refused %d pushes while nobody else is pushing to it, and a re-run alone is refused the "+
+				"same way: %s. This sync's commit is intact here (last error: %v)", pushes, split, err),
+		}
+	}
 	if errors.Is(err, gitrepo.ErrNonFastForward) {
 		why := "co-writers kept winning the push race"
 		if unexplained {
@@ -274,4 +299,29 @@ func pushExhausted(err error, pushes int, unexplained bool) error {
 		e.Details = fe.Details
 	}
 	return e
+}
+
+// pushesElsewhere words a gitrepo.PushSplit for the reader of a refused push:
+// the two places, why the push cannot land, and the two ways on. The command
+// is printed where one command is the whole change: a push URL of the remote's
+// own. A pushRemote, a remote.pushDefault or a push refspec is somebody's
+// set-up for more than this branch, and is named, not unset.
+func pushesElsewhere(top string, split gitrepo.PushSplit) string {
+	s := fmt.Sprintf("git push goes to %s, and this branch pulls from %s", split.To, split.From)
+	otherBranch := split.PushRef != "" && split.PushRef != split.Ref
+	if otherBranch {
+		s = fmt.Sprintf("git push writes %s at %s, and this branch pulls %s from %s", split.PushRef, split.To, split.Ref, split.From)
+	}
+	s += " — the only place sync fetches from — which lacks commits the other has. "
+	const orBring = ", or bring those commits to it first, then re-run furrow sync"
+	switch {
+	case split.PushRemote != split.Remote:
+		return s + fmt.Sprintf("Push where the branch pulls from (git config names the remote %s for the push: "+
+			"branch.<name>.pushRemote or remote.pushDefault)", split.PushRemote) + orBring
+	case split.To != split.From:
+		return s + fmt.Sprintf("Push where the branch pulls from with `git -C %s remote set-url --push %s %s`",
+			core.ShellQuote(top), core.ShellQuote(split.Remote), core.ShellQuote(split.From)) + orBring
+	}
+	return s + "Push where the branch pulls from (git config sends the push to another branch: push.default, or a push " +
+		"refspec of the remote's)" + orBring
 }

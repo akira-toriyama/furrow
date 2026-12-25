@@ -46,8 +46,8 @@ func TestCheckSchemaVersion(t *testing.T) {
 
 // The WRITE gate is stricter than the read gate, and that asymmetry is the fix
 // for the 2026-07-13 outage: a binary writes ONLY a board that already declares
-// its exact layout. An older board (or one with no meta at all) is readable but
-// read-only until `furrow upgrade` deliberately raises it.
+// its exact layout. An older board is read-only until `furrow upgrade`
+// deliberately raises it.
 func TestCheckWritable(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -57,7 +57,6 @@ func TestCheckWritable(t *testing.T) {
 	}{
 		{"current board writes", SchemaVersion, "", CodeOK},
 		{"older board is read-only", SchemaVersion - 1, "schema-upgrade-required", CodeValidation},
-		{"unstamped board is read-only", 0, "schema-upgrade-required", CodeValidation},
 		{"newer board refuses, and says so differently", SchemaVersion + 1, "schema-too-new", CodeInternal},
 	}
 	for _, tt := range tests {
@@ -98,7 +97,7 @@ func TestCheckUpgradableIsTheFloor(t *testing.T) {
 			t.Errorf("CheckUpgradable(%d) = %v, want nil", v, err)
 		}
 	}
-	for _, v := range []int{0, 1, UpgradeFloor - 1} {
+	for _, v := range []int{1, UpgradeFloor - 1} {
 		fe := AsError(CheckUpgradable(v))
 		if fe == nil || fe.Kind != KindSchemaTooOld || fe.Code != CodeValidation {
 			t.Errorf("CheckUpgradable(%d) = %+v, want kind %s at exit %d", v, fe, KindSchemaTooOld, CodeValidation)
@@ -106,5 +105,17 @@ func TestCheckUpgradableIsTheFloor(t *testing.T) {
 	}
 	if UpgradeFloor >= SchemaVersion {
 		t.Errorf("UpgradeFloor %d must be below SchemaVersion %d, or upgrade has nowhere to start from", UpgradeFloor, SchemaVersion)
+	}
+}
+
+// Shards beside no version (meta.json gone, or without the key) are not an old
+// board: no furrow, older or newer, can say what they are. Every gate answers as
+// for a meta.json that does not parse, and none names another furrow release.
+func TestNoGateCallsAnUndeclaredLayoutOld(t *testing.T) {
+	for name, gate := range map[string]func(int) error{"CheckReadable": CheckReadable, "CheckWritable": CheckWritable, "CheckUpgradable": CheckUpgradable} {
+		fe := AsError(gate(0))
+		if fe == nil || fe.Kind != KindInternal || !strings.Contains(fe.Msg, "restore it from git") || strings.Contains(fe.Msg, "release") {
+			t.Errorf("%s(0) = %+v, want kind %s asking for meta.json back from git", name, fe, KindInternal)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // archivable returns the ids of done-lane tasks closed strictly before cutoff —
@@ -167,7 +168,7 @@ func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
 		refs := newReferences()
 		for _, t := range moved {
 			for _, by := range holds[t.ID] {
-				refs.Deps = append(refs.Deps, DepEdge{From: by, To: t.ID})
+				refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: by, To: t.ID}})
 			}
 		}
 		return nil, &core.Error{
@@ -192,7 +193,7 @@ func archivedDepsOf(moved []core.Task, arcIdx, hot *core.Index, leaving map[stri
 			if leaving[dep] || hot.Has(dep) || !arcIdx.Has(dep) {
 				continue
 			}
-			refs.Deps = append(refs.Deps, DepEdge{From: t.ID, To: dep})
+			refs.Deps = append(refs.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: true})
 		}
 	}
 	return refs
@@ -240,16 +241,18 @@ type UnarchiveReport struct {
 // archiveMove commits `moved` (tasks currently in the loaded hot index idx) to
 // the sibling .furrow/archive/ store and removes them from the hot store — the
 // shared engine behind the age sweep (Archive) and by-id retire (ArchiveIDs).
-// With dryRun (or nothing to move) it just reports — the asset outcome
-// included, read from the hot store as it stands. It commits the destination
-// BEFORE destroying the source: copy every body and in-play asset into the
-// archive and update both in-memory indexes, persist both, and only after BOTH
-// succeed delete the hot bodies and reap the hot assets nothing remaining
-// holds (asset_hold.go). It never deletes a hot file while the hot index or a
-// hot body still references it. An interrupted run leaves one of three
-// states: archive/ copies of bodies and assets that no archive/ shard names
-// (stopped before archive/'s index was saved — no lint sees them, and the
-// re-run overwrites them); the task in BOTH indexes (stopped between the two
+// With nothing to move it just reports. With dryRun it reports too — the asset
+// outcome included, read from the hot store as it stands — but after every
+// refusal of the move: a preview that passed over one promised a --yes that
+// exits 2 (t-mh2d). It commits the destination BEFORE destroying the source:
+// copy every body and in-play asset into the archive and update both in-memory
+// indexes, persist both, and only after BOTH succeed delete the hot bodies and
+// reap the hot assets nothing remaining holds (asset_hold.go). It never deletes
+// a hot file while the hot index or a hot body still references it. An
+// interrupted run leaves one of three states: archive/ copies of bodies and
+// assets that no archive/ shard names (stopped before archive/'s index was
+// saved — no lint sees them, and the re-run overwrites them); the task in BOTH
+// indexes (stopped between the two
 // saves — lint's duplicate-id, finished by the re-run); or hot bodies and
 // assets the hot index no longer names (stopped after the hot save — lint's
 // orphan-body warns on the bodies). The third is left only by a store that is
@@ -288,11 +291,6 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err != nil {
 		return nil, err
 	}
-	if dryRun {
-		rep.Assets.Copied = plan.inPlay
-		rep.Assets.Deleted, rep.Assets.Kept = plan.outcome()
-		return rep, nil
-	}
 	if a.Dir == "" {
 		return nil, core.Internalf("", "archive requires a file-backed store")
 	}
@@ -300,21 +298,23 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err != nil {
 		return nil, err
 	}
-	if err := raiseMoveRefusals(a.Store, idx, arc, arcIdx); err != nil {
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
 		return nil, err
 	}
 	if err := refuseIDClash(moved, arcIdx, "in archive/", "archived"); err != nil {
 		return nil, err
 	}
-	keepArchived := map[string]bool{} // finished moves whose blank hot body leaves archive/ its own
+	bodies := make(map[string]string, len(moved)) // the hot ones, all read before the first is written
+	keepArchived := map[string]bool{}             // finished moves whose blank hot body leaves archive/ its own
 	var lossy []string
 	for _, t := range moved {
-		if !arcIdx.Has(t.ID) { // a fresh move; an id archive/ holds is the same task (refuseIDClash)
-			continue
-		}
 		board, err := a.Store.LoadBody(t.ID)
 		if err != nil {
 			return nil, err
+		}
+		bodies[t.ID] = board
+		if !arcIdx.Has(t.ID) { // a fresh move; an id archive/ holds is the same task (refuseIDClash)
+			continue
 		}
 		archived, err := arc.LoadBody(t.ID)
 		if err != nil {
@@ -334,13 +334,14 @@ func (a *App) archiveMove(idx *core.Index, moved []core.Task, dryRun bool) (*Arc
 	if err := refuseAssetClash(a.Store, arc, plan, sharedIDs(idx, arcIdx), "archived"); err != nil {
 		return nil, err
 	}
+	if dryRun {
+		rep.Assets.Copied = plan.inPlay
+		rep.Assets.Deleted, rep.Assets.Kept = plan.outcome()
+		return rep, nil
+	}
 	for _, t := range moved {
 		if !keepArchived[t.ID] {
-			body, err := a.Store.LoadBody(t.ID)
-			if err != nil {
-				return nil, err
-			}
-			if err := arc.SaveBody(t.ID, body); err != nil {
+			if err := arc.SaveBody(t.ID, bodies[t.ID]); err != nil {
 				return nil, err
 			}
 		}
@@ -406,6 +407,24 @@ func raiseMoveRefusals(hot core.Store, hotIdx *core.Index, arc core.Store, arcId
 		return err
 	}
 	return inArchiveStore(core.CheckUniqueIDs(arcIdx))
+}
+
+// refuseUnwritable raises, before a write that also has a preview, every
+// refusal the save of idx would raise: the worktree copy's, the write gate's and
+// the duplicate-id check's. The preview asks it as well as the apply, so neither
+// answers for a write that the other refuses. arc is nil when the write leaves
+// archive/ alone.
+func (a *App) refuseUnwritable(idx *core.Index, arc *fsstore.Store, arcIdx *core.Index) error {
+	if err := a.refuseInCopy("write"); err != nil {
+		return err
+	}
+	if arc != nil {
+		return raiseMoveRefusals(a.Store, idx, arc, arcIdx)
+	}
+	if err := a.Store.Writable(); err != nil {
+		return err
+	}
+	return core.CheckUniqueIDs(idx)
 }
 
 // reIDRepair is the one hand repair for two tasks under one id, which the

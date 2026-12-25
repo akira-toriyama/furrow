@@ -117,7 +117,7 @@ func (s *syncRun) refuseEditOfRemoved(removed []string) error {
 	msg := fmt.Sprintf("upstream removed %s, and this checkout holds an uncommitted edit of %s, which a rebase cannot put "+
 		"back; sync stopped before the rebase: no rebase is in progress, nothing is stashed%s. Copy the file elsewhere if "+
 		"the text is still wanted, drop the edit with `git -C %s checkout HEAD -- %s`, then re-run furrow sync",
-		strings.Join(removed, ", "), itOrEach(len(removed)), left, top, strings.Join(removed, " "))
+		strings.Join(removed, ", "), itOrEach(len(removed)), left, core.ShellQuote(top), shellWords(removed))
 	if len(archived) > 0 {
 		msg += fmt.Sprintf("; upstream archived %s, and `furrow unarchive %s` after that sync brings %s back to take the text",
 			strings.Join(archived, ", "), strings.Join(archived, " "), itOrThem(len(archived)))
@@ -183,6 +183,15 @@ func (s *syncRun) hold(machine []string) (mark string, err error) {
 func (s *syncRun) intact() string {
 	if s.holding {
 		return "this checkout's uncommitted writes are as they were"
+	}
+	return "your local sync commit is intact"
+}
+
+// intactBeforeRebase is intact for a stop before hold: a --pull-only sync has
+// committed nothing by then, and may have nothing but uncommitted writes.
+func (s *syncRun) intactBeforeRebase() string {
+	if s.pullOnly {
+		return "what this checkout wrote is as it was"
 	}
 	return "your local sync commit is intact"
 }

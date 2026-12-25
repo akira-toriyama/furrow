@@ -49,6 +49,13 @@ type DepEdge struct {
 	To   string `json:"to"`
 }
 
+// TaskDep is a DepEdge between two tasks. InArchive says that archive/ holds
+// From.
+type TaskDep struct {
+	DepEdge
+	InArchive bool `json:"in_archive"`
+}
+
 // LinkRef is one live [[To]] link inside bodies/<From>.md. From is an id, as
 // DepEdge's is: `body` is the word for the prose itself (--body, show's
 // `body`), so the id of the body that holds a link does not take it.
@@ -68,7 +75,7 @@ type MemberRef struct {
 // must refuse on, or with --force sever. Every slice is [] not null in JSON,
 // so a consumer indexes without a nil check.
 type References struct {
-	Deps     []DepEdge   `json:"deps"`      // task dep edges naming a target task
+	Deps     []TaskDep   `json:"deps"`      // task dep edges naming a target task, archived tasks' included
 	Links    []LinkRef   `json:"links"`     // live [[id]] links in any body
 	Members  []MemberRef `json:"members"`   // tasks filed under a target epic, archived ones included
 	EpicDeps []DepEdge   `json:"epic_deps"` // epic dep edges naming a target epic
@@ -82,7 +89,7 @@ type References struct {
 }
 
 func newReferences() References {
-	return References{Deps: []DepEdge{}, Links: []LinkRef{}, Members: []MemberRef{}, EpicDeps: []DepEdge{}, Followers: []MemberRef{}, Successors: []DepEdge{}}
+	return References{Deps: []TaskDep{}, Links: []LinkRef{}, Members: []MemberRef{}, EpicDeps: []DepEdge{}, Followers: []MemberRef{}, Successors: []DepEdge{}}
 }
 
 // Empty reports whether nothing references the targets.
@@ -93,8 +100,21 @@ func (r References) Empty() bool {
 // summary is the one-line human rendering the refusal message carries.
 func (r References) summary() string {
 	var parts []string
-	if n := len(r.Deps); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d dep edge(s) from %s", n, strings.Join(uniqueFrom(r.Deps), ", ")))
+	var hot, archived []DepEdge
+	for _, d := range r.Deps {
+		if d.InArchive {
+			archived = append(archived, d.DepEdge)
+		} else {
+			hot = append(hot, d.DepEdge)
+		}
+	}
+	if n := len(hot); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d dep edge(s) from %s", n, strings.Join(uniqueFrom(hot), ", ")))
+	}
+	if n := len(archived); n > 0 {
+		from := uniqueFrom(archived)
+		named, more := CapNames(len(from))
+		parts = append(parts, fmt.Sprintf("%d archived dep edge(s) from %s%s", n, strings.Join(from[:named], ", "), more))
 	}
 	if n := len(r.Links); n > 0 {
 		bodies := make([]string, 0, n)
@@ -184,9 +204,15 @@ type RemoveEpicReport struct {
 // first). Duplicates collapse. References among the targets themselves do not
 // count (removing a chain in one call is fine).
 //
+// The deps of the tasks in archive/ count beside the board's, for RemoveEpic's
+// reason: an `unarchive` would bring back a task waiting on one that is gone,
+// which lint calls dep-missing. So an archive/ that cannot be read refuses the
+// removal here too.
+//
 // The removal is one write (whole). The shards go first, so a removal that
 // stopped after them had no task left for the same command to name: the
-// re-run was refused, and the bodies and assets stayed for good.
+// re-run was refused, and the bodies and assets stayed for good. What it severs
+// in archive/ is RemoveEpic's exception to that.
 func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error) {
 	idx, err := a.load()
 	if err != nil {
@@ -217,10 +243,20 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 		if targetSet[t.ID] {
 			continue
 		}
-		for _, dep := range t.Deps {
-			if targetSet[dep] {
-				refs.Deps = append(refs.Deps, DepEdge{From: t.ID, To: dep})
-			}
+		refs.addDepsOf(t, targetSet, false)
+	}
+	var arc *fsstore.Store // nil when there is nothing in archive/ to sever
+	var arcIdx *core.Index
+	if a.Dir != "" {
+		if arc, arcIdx, err = a.archiveLoad(); err != nil {
+			return nil, err
+		}
+		onBoard := len(refs.Deps)
+		for i := range arcIdx.Tasks {
+			refs.addDepsOf(&arcIdx.Tasks[i], targetSet, true)
+		}
+		if len(refs.Deps) == onBoard {
+			arc = nil
 		}
 	}
 	linkRe := core.LinkPattern(a.Cfg.IDPrefix)
@@ -243,11 +279,11 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	if !refs.Empty() && !o.Force {
 		return nil, referencedErr(strings.Join(ids, ","), refs)
 	}
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
+		return nil, err
+	}
 	if !o.Apply {
 		return rep, nil
-	}
-	if err := a.Store.Writable(); err != nil {
-		return nil, err
 	}
 
 	for i := range idx.Tasks {
@@ -263,6 +299,14 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	err = a.whole(func() (err error) {
 		if err := a.saveIndex(idx); err != nil {
 			return err
+		}
+		if arc != nil {
+			for i := range arcIdx.Tasks {
+				arcIdx.Tasks[i].Deps = without(arcIdx.Tasks[i].Deps, targetSet)
+			}
+			if err := arc.Save(arcIdx); err != nil {
+				return err
+			}
 		}
 		if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
 			return err
@@ -286,8 +330,9 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 // epic command (exact id, unique prefix, unique title substring). Its
 // references are its members (the `epic` field of each), the followers of its
 // day (the `follows` field of each), the epics whose deps name it, the epics
-// declaring it as their successor, and the live [[e-id]] links in any body but
-// its own.
+// declaring it as their successor, and the live [[e-id]] links in the board's
+// other bodies. A link in an archived body does not count: `lint` reports it
+// (dangling-link) once an `unarchive` brings the body back.
 //
 // Members and followers count in archive/ too: that finished work is what the
 // epic's goal and body are the record of, and an `unarchive` would bring back a
@@ -365,16 +410,11 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	if !refs.Empty() && !o.Force {
 		return nil, referencedErr(id, refs)
 	}
-	if !o.Apply {
-		return rep, nil
-	}
-	if err := a.Store.Writable(); err != nil {
+	if err := a.refuseUnwritable(idx, arc, arcIdx); err != nil {
 		return nil, err
 	}
-	if arc != nil {
-		if err := raiseMoveRefusals(a.Store, idx, arc, arcIdx); err != nil {
-			return nil, err
-		}
+	if !o.Apply {
+		return rep, nil
 	}
 
 	severTasksOf(id, idx)
@@ -417,6 +457,16 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 		return nil, err
 	}
 	return rep, nil
+}
+
+// addDepsOf records the deps of t that name a target. archived says which store
+// t is in.
+func (r *References) addDepsOf(t *core.Task, targets map[string]bool, archived bool) {
+	for _, dep := range t.Deps {
+		if targets[dep] {
+			r.Deps = append(r.Deps, TaskDep{DepEdge: DepEdge{From: t.ID, To: dep}, InArchive: archived})
+		}
+	}
 }
 
 // addTasksOf records the tasks of idx that point at epic id, and reports

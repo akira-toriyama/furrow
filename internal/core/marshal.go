@@ -113,6 +113,12 @@ func canonicalizeEpic(e *Epic) {
 // UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin of
 // UnmarshalTask. A parse failure is a validation error (malformed input), not an
 // internal fault.
+//
+// What it returns is canonical, so a shard that lacks a key (a hand edit) reads
+// as the bytes its next write puts there: `labels` came out of every epic read
+// as null, where the schema promises an array (t-mh2d). A task is canonicalized
+// after its load instead (Canonicalize), because lint reads its estimates first,
+// as they are on disk. No rule asks that of an epic.
 func UnmarshalEpic(data []byte) (*Epic, error) {
 	var e Epic
 	if err := json.Unmarshal(data, &e); err != nil {
@@ -123,6 +129,7 @@ func UnmarshalEpic(data []byte) (*Epic, error) {
 		return nil, Validationf("epic", "epic shard is not valid JSON: %v", err)
 	}
 	e.extras = extra
+	canonicalizeEpic(&e)
 	return &e, nil
 }
 

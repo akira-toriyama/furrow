@@ -63,33 +63,49 @@ func (a *App) archiveLoad() (*fsstore.Store, *core.Index, error) {
 	}
 	idx, err := arc.Load()
 	if err != nil {
-		return nil, nil, inArchive(err)
+		board, _ := a.Store.BoardVersion() // unreadable reads as 0: the plain wording stands
+		return nil, nil, inArchive(archiveFloor(err, filepath.Join(a.Dir, "archive"), board))
 	}
 	core.Canonicalize(idx, a.Cfg.Lanes)
 	a.settleClaims(idx)
 	return arc, idx, nil
 }
 
-// inArchive names the archive store in a layout refusal. The store's own
-// message says "board is schema vN" for either store, and an archive that fell
-// behind a current board read as the whole board being refused (t-rns9).
-// `furrow upgrade` raises both, so the remedy the message names is right as
-// it stands. A shard that does not parse — the load's one validation error —
+// inArchive names the archive store in an error one of its loads returned. The
+// store's own message speaks of "the board" or of `meta.json` for either store,
+// so an archive that fell behind read as the whole board being refused (t-rns9),
+// and one whose meta.json does not parse sent the operator to the file next door
+// (t-mh2d). A shard that does not parse — the load's one validation error —
 // arrives under its store-relative path (`tasks/<id>.json: …`), which names a
-// file of the hot store until `archive/` leads it. Any other error is
-// returned as it is.
+// file of the hot store until `archive/` leads it.
 func inArchive(err error) error {
 	ce := core.AsError(err)
-	if ce == nil {
+	switch {
+	case ce == nil:
 		return err
-	}
-	switch ce.Kind {
-	case core.KindSchemaUpgradeRequired, core.KindSchemaTooOld, core.KindSchemaTooNew:
-		return ce.WithPrefixf("archive store: ")
-	case core.KindValidation:
+	case ce.Kind == core.KindValidation:
 		return ce.WithPrefixf("archive/")
 	}
-	return err
+	return ce.WithPrefixf("archive store: ")
+}
+
+// archiveFloor gives the floor's refusal (core.CheckUpgradable) of the archive
+// store in dir a remedy that works when only archive/ is below the floor and
+// board, the hot store's version, is above it. The refusal names an older
+// furrow, and that one refuses the board first: `.furrow/` is on a layout it
+// does not know. Pointed at archive/ as a board of its own, it raises it
+// (measured with v11 on a v12 archive/). No ordinary write makes this state: an
+// upgrade raises both stores. Any other error is returned as it is.
+func archiveFloor(err error, dir string, board int) error {
+	ce := core.AsError(err)
+	if ce == nil || ce.Kind != core.KindSchemaTooOld || board <= core.UpgradeFloor {
+		return err
+	}
+	c := *ce
+	what, _, _ := strings.Cut(ce.Msg, " — ")
+	c.Msg = fmt.Sprintf("%s — archive/ alone is behind, so raise it by itself first: run `FURROW_DIR=%s furrow upgrade --yes` with a furrow %s release, then `furrow upgrade --yes` with this one",
+		what, core.ShellQuote(dir), core.UpgradeFloorRelease)
+	return &c
 }
 
 // inArchiveStore names the archive store in a refusal about the ids of its
@@ -249,11 +265,21 @@ func (a *App) notFoundTask(id string) *core.Error {
 		e.Msg += " (it is an epic — use `furrow epic set|done|…`)"
 		return e
 	}
-	if arch := a.ArchivedContains([]string{id}); len(arch) > 0 {
-		e.Msg += fmt.Sprintf(" (it is archived — restore it with `furrow unarchive %s`, or read it with `furrow show %s --archived`)", id, id)
+	if arch, unread := a.ArchivedContains([]string{id}); len(arch) > 0 {
+		e.Msg += " (it is archived" + archivedWay(unread, fmt.Sprintf(" — restore it with `furrow unarchive %s`, or read it with `furrow show %s --archived`", id, id)) + ")"
 		e.Details = map[string]any{"archived": arch}
 	}
 	return e
+}
+
+// archivedWay ends the sentence that says an id is archived: with way, the
+// commands that reach it there, or, while archive/ cannot be read (unread, from
+// ArchivedContains), with what stops them all.
+func archivedWay(unread error, way string) string {
+	if unread != nil {
+		return fmt.Sprintf(", and archive/ cannot be read now — %v", unread)
+	}
+	return way
 }
 
 // batchMissingErr is the batch mutators' all-or-nothing not-found shape
@@ -262,14 +288,18 @@ func (a *App) notFoundTask(id string) *core.Error {
 // the message counts it. total is the whole (deduped) batch size; verb is the
 // past participle the message reports ("moved", "set").
 func (a *App) batchMissingErr(missing []string, total int, verb string) *core.Error {
-	return a.batchMissErr(missing, total, verb, a.otherKind(missing, true), "set|done|…")
+	use := "set|done|…"
+	if verb == "removed" {
+		use = "rm"
+	}
+	return a.batchMissErr(missing, total, verb, a.otherKind(missing, true), use)
 }
 
 // epicMovedErr is batchMissingErr for a task move that was handed an epic, by
 // id, prefix or title (resolveEpicIn); nil when no id of the batch is one. The
 // close shares the move, so the done lane keeps the wording of `done`. Best
 // effort, as otherKind is: epics that cannot be read name nothing.
-func (a *App) epicMovedErr(idx *core.Index, ids []string, lane string) error {
+func (a *App) epicMovedErr(idx *core.Index, ids []string, lane, verb string) *core.Error {
 	var uniq, missing, named []string
 	for _, id := range ids {
 		if slices.Contains(uniq, id) {
@@ -303,7 +333,41 @@ func (a *App) epicMovedErr(idx *core.Index, ids []string, lane string) error {
 	if lane == a.Cfg.DoneLane {
 		use = "set|done|…"
 	}
-	return a.batchMissErr(missing, len(uniq), "moved", named, use)
+	return a.batchMissErr(missing, len(uniq), verb, named, use)
+}
+
+// epicSetLaneErr is epicMovedErr for `set <ids> --lane`: nil when o moves no
+// lane. A write of one id keeps that id as the subject, as every other miss of
+// it does.
+func (a *App) epicSetLaneErr(idx *core.Index, ids []string, o SetOpts) error {
+	if o.Lane == nil {
+		return nil
+	}
+	e := a.epicMovedErr(idx, ids, *o.Lane, "set")
+	if e == nil {
+		return nil
+	}
+	if len(ids) == 1 {
+		e.Subject = ids[0]
+	}
+	return e
+}
+
+// vetSet is validateSetOpts for a write that knows its ids. An epic's lanes are
+// not the tasks', so a lane no task has is asked of the ids before it is called
+// unknown: `set <epic> --lane active` was refused as a mistyped lane and never
+// told of `epic move`, as `move <epic> active` had been.
+func (a *App) vetSet(subject string, ids []string, o SetOpts) error {
+	err := a.validateSetOpts(subject, o)
+	if ce := core.AsError(err); ce == nil || ce.Kind != core.KindUnknownLane {
+		return err
+	}
+	if idx, lerr := a.load(); lerr == nil {
+		if eerr := a.epicSetLaneErr(idx, ids, o); eerr != nil {
+			return eerr
+		}
+	}
+	return err
 }
 
 // batchMissErr is the one shape of both: epics names the misses that are epics,
@@ -311,9 +375,10 @@ func (a *App) epicMovedErr(idx *core.Index, ids []string, lane string) error {
 func (a *App) batchMissErr(missing []string, total int, verb string, epics []string, use string) *core.Error {
 	details := map[string]any{"missing": missing}
 	msg := fmt.Sprintf("%d of %d ids not found — nothing was %s", len(missing), total, verb)
-	if arch := a.ArchivedContains(missing); len(arch) > 0 {
+	if arch, unread := a.ArchivedContains(missing); len(arch) > 0 {
 		details["archived"] = arch
-		msg += fmt.Sprintf(" (%d archived — restore with `furrow unarchive`, or read with `furrow show --archived`)", len(arch))
+		ids := strings.Join(arch, " ")
+		msg += fmt.Sprintf(" (%d archived%s)", len(arch), archivedWay(unread, fmt.Sprintf(" — restore with `furrow unarchive %s`, or read with `furrow show %s --archived`", ids, ids)))
 	}
 	if len(epics) > 0 {
 		is := "is an epic"
@@ -358,22 +423,51 @@ func (a *App) epicSubjectMiss(ref string, err error) error {
 		return err
 	}
 	c := *ce
-	switch {
-	case len(a.otherKind([]string{ref}, false)) > 0:
+	if len(a.otherKind([]string{ref}, false)) > 0 {
 		c.Msg += " (it is a task — use `furrow set|done|…`)"
-	case len(a.ArchivedContains([]string{ref})) > 0:
-		c.Msg += fmt.Sprintf(" (it is an archived task — read it with `furrow show %s --archived`)", ref)
-	default:
+		return &c
+	}
+	arch, unread := a.ArchivedContains([]string{ref})
+	if len(arch) == 0 {
 		return err
 	}
+	c.Msg += " (it is an archived task" + archivedWay(unread, fmt.Sprintf(" — read it with `furrow show %s --archived`", ref)) + ")"
 	return &c
+}
+
+// archiveLookup is the index behind "is this id in archive/?": the loaded one,
+// or, while archive/ does not load, one that holds its ids alone, read off the
+// shard filenames, beside the error that says why. An index that was nil then
+// had every miss say that an archived task exists nowhere (t-mh2d): a failure to
+// look must not turn a miss into a failure of another kind, and must not turn it
+// into a false one either. nil, nil for a store that has no archive.
+func (a *App) archiveLookup() (idx *core.Index, unread error) {
+	if a.Dir == "" {
+		return nil, nil
+	}
+	_, idx, unread = a.archiveLoad()
+	if unread == nil {
+		return idx, nil
+	}
+	arc, err := a.archiveStore()
+	if err != nil {
+		return nil, unread
+	}
+	ids, err := arc.ListTaskIDs()
+	if err != nil {
+		return nil, unread
+	}
+	idx = &core.Index{Tasks: make([]core.Task, len(ids))}
+	for i, id := range ids {
+		idx.Tasks[i].ID = id
+	}
+	return idx, unread
 }
 
 // archiveIndex loads the archive store's index, best-effort: a non-file-backed
 // store, a missing archive dir or an unreadable one all read as nil, never an
-// error — it backs the "is this retired?" checks (ArchivedContains, a query's
-// ref miss), where a failure to look must not turn a plain miss into a failure
-// of a different kind.
+// error — for a read that counts archived work beside the board's and is still
+// an answer without it.
 func (a *App) archiveIndex() *core.Index {
 	if a.Dir == "" {
 		return nil
@@ -386,11 +480,13 @@ func (a *App) archiveIndex() *core.Index {
 }
 
 // otherIndex is the snapshot a read of one task store does not scan: the hot
-// board under an archived read, else the archive; nil when it cannot be
-// loaded or there is none (an in-memory store has no archive).
+// board under an archived read, else the archive (its ids alone while it does
+// not load, archiveLookup); nil when it cannot be loaded or there is none (an
+// in-memory store has no archive).
 func (a *App) otherIndex(archived bool) *core.Index {
 	if !archived {
-		return a.archiveIndex()
+		idx, _ := a.archiveLookup()
+		return idx
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -415,22 +511,21 @@ func (a *App) archiveSnapshot() (*core.Index, func(string) (string, error), erro
 }
 
 // ArchivedContains returns the subset of ids present in the archive store, in
-// input order — used to enrich a hot-store not-found error with a "retry with
-// --archived" hint (archiveIndex's best-effort contract: nothing archived on
-// any failure to look).
-func (a *App) ArchivedContains(ids []string) []string {
+// input order — what turns a hot-store miss into "it is archived" — and, while
+// archive/ cannot be read, the error that says why (archiveLookup): its ids are
+// known then, and no command reaches the tasks.
+func (a *App) ArchivedContains(ids []string) (held []string, unread error) {
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
-	idx := a.archiveIndex()
+	idx, unread := a.archiveLookup()
 	if idx == nil {
-		return nil
+		return nil, unread
 	}
-	var out []string
 	for _, id := range ids {
 		if idx.Has(id) {
-			out = append(out, id)
+			held = append(held, id)
 		}
 	}
-	return out
+	return held, unread
 }

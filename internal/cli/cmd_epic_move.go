@@ -514,15 +514,24 @@ func retiredEpicRepoErr(err error) error {
 	return nil
 }
 
-// retiredStandingErr is `epic set`'s answer to --standing, the flag a move to
-// the standing lane replaced (v12). Any other flag error passes through.
+// retiredStandingErr is `epic set`'s answer to the two flags that kept an epic
+// outside the rotation, both removed in v12: --standing, which a move to the
+// standing lane replaced, and --pinned, whose nearest thing is the active lane.
+// Any other flag error passes through.
 func retiredStandingErr(_ *cobra.Command, err error) error {
-	if err.Error() != "unknown flag: --standing" {
+	flag := err.Error()
+	if flag != "unknown flag: --standing" && flag != "unknown flag: --pinned" {
 		return err
 	}
-	standing := "<standing lane>"
-	if a, _, oerr := openAppLockLater(); oerr == nil && a.EpicLanes().Standing != "" {
-		standing = core.ShellQuote(a.EpicLanes().Standing)
+	standing, active := "<standing lane>", "<active lane>"
+	if a, _, oerr := openAppLockLater(); oerr == nil {
+		active = core.ShellQuote(a.EpicLanes().Active)
+		if s := a.EpicLanes().Standing; s != "" {
+			standing = core.ShellQuote(s)
+		}
+	}
+	if flag == "unknown flag: --pinned" {
+		return core.Validationf("", "%s — it was removed: `furrow next` leads with the tasks of the active epics alone, and `furrow epic move <epic> %s` makes an epic active", err, active)
 	}
 	return core.Validationf("", "%s — it was removed: `furrow epic move <epic> %s` puts an epic in the standing lane, and a move to another lane takes it out", err, standing)
 }

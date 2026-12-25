@@ -208,6 +208,34 @@ func SameTask(a, b *Task) bool {
 	return !a.Created.IsZero() && a.Created.Equal(b.Created)
 }
 
+// IDProblems is the shape of every id in idx: a task without one (empty-id) and
+// an id that idPattern does not match (id-pattern; nil skips it). It is apart
+// from Validate because archive/ is asked it too, whose other rules are its own.
+//
+// An empty-id finding names the shards, where idx met them: the finding's id is
+// blank, and a shard called tasks/.json is not even misnamed.
+func IDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
+	var out []Problem
+	for i := range idx.Tasks {
+		id := idx.Tasks[i].ID
+		switch {
+		case id == "" && !slices.ContainsFunc(out, func(p Problem) bool { return p.Code == "empty-id" }):
+			msg := "task has an empty id"
+			if stems := seenStemsHolding(idx, func(id string) bool { return id == "" }); len(stems) > 0 {
+				files := make([]string, len(stems))
+				for i, stem := range stems {
+					files[i] = TaskPath(stem)
+				}
+				msg += " (" + strings.Join(files, ", ") + ")"
+			}
+			out = append(out, Problem{SevError, "empty-id", id, msg})
+		case id != "" && idPattern != nil && !idPattern.MatchString(id):
+			out = append(out, Problem{SevError, "id-pattern", id, fmt.Sprintf("id %q does not match the configured id pattern", id)})
+		}
+	}
+	return out
+}
+
 // Validate runs the in-memory consistency rules that need only the Index plus
 // the configured lane order and id pattern. The filesystem-level check (the
 // index<->body 1:1 mapping) lives in the app layer, which has the store; it
@@ -220,7 +248,7 @@ func SameTask(a, b *Task) bool {
 // second store read, so they live in EpicProblems (epic_lint.go) beside the rest
 // of the epic vocabulary rather than being smuggled in through another parameter.
 func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Problem {
-	var out []Problem
+	out := IDProblems(idx, idPattern)
 	seen := map[string]int{}
 	ids := map[string]bool{}
 	for _, t := range idx.Tasks {
@@ -228,13 +256,6 @@ func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Proble
 	}
 
 	for _, t := range idx.Tasks {
-		switch {
-		case t.ID == "":
-			out = append(out, Problem{SevError, "empty-id", t.ID, "task has an empty id"})
-		case idPattern != nil && !idPattern.MatchString(t.ID):
-			out = append(out, Problem{SevError, "id-pattern", t.ID, fmt.Sprintf("id %q does not match the configured id pattern", t.ID)})
-		}
-
 		seen[t.ID]++
 		if seen[t.ID] == 2 { // report each duplicate id once
 			out = append(out, Problem{SevError, "duplicate-id", t.ID, fmt.Sprintf("duplicate id: %s", t.ID)})

@@ -137,7 +137,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 		ps = append(ps, core.EmptyEpicProblems(epics, a.EpicLanes(), links.linked, idx.Tasks, archived)...)
 	}
 
-	forkPs, err := a.lintRepeatForks(idx, links)
+	forkPs, err := a.lintRepeatForks(idx, archived, links)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +466,15 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-misnamed", ID: id, Msg: fmt.Sprintf("task shard %s's filename does not match the id it carries", core.TaskPath(id))})
 		}
 	}
+	// An epic's finding asks each shard, not the id set: a write files an epic
+	// under its id and leaves the misnamed file, so two shards that hold each
+	// other's id are as broken as a copy, and the set would pass them. A task's
+	// Save puts both right.
+	epicPs, err := lintEpicShardNames(a.Store, false)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	ps = append(ps, epicPs...)
 	return ps, hasTask, hasEpic, bodyIDs, nil
 }
 
@@ -627,8 +636,8 @@ type bodyLinks struct {
 // without ranking them — which carrier is "the" series is the operator's
 // knowledge, not the board's — and the exits that work: `--clear-repeat` on
 // any, `rm` only on a carrier `rm` would not refuse as referenced (no other
-// body links to it, no task depends on it).
-func (a *App) lintRepeatForks(idx *core.Index, links *bodyLinks) ([]core.Problem, error) {
+// body links to it, no task depends on it, one of archive/'s, retired, included).
+func (a *App) lintRepeatForks(idx *core.Index, retired []core.Task, links *bodyLinks) ([]core.Problem, error) {
 	previous := links.previous
 	var carriers []string
 	for i := range idx.Tasks {
@@ -710,8 +719,8 @@ func (a *App) lintRepeatForks(idx *core.Index, links *bodyLinks) ([]core.Problem
 		return nil, readErr
 	}
 	depended := map[string]bool{}
-	for i := range idx.Tasks {
-		for _, dep := range idx.Tasks[i].Deps {
+	for _, t := range slices.Concat(idx.Tasks, retired) {
+		for _, dep := range t.Deps {
 			depended[dep] = true
 		}
 	}
@@ -965,13 +974,13 @@ func (a *App) archivedIDs() ([]string, error) {
 // The keys get the hot store's unknown-shard-key, file named under archive/:
 // upgrade raises this store and carries its unknown keys through, so a lint
 // blind to it left the one tool that prunes them unpointed (t-c6nn).
-// Shard integrity gets the hot store's duplicate-id and shard-misnamed, file
-// named under archive/: every move between the stores refuses a duplicate in
-// either (raiseMoveRefusals), and that refusal sends the operator here to
-// find the extra shard (t-paax). duplicate-id also spans the two stores
-// against the hot index idx: each index alone is unique there, so no Save
-// refuses it, and before the mint consulted archive/ a new task could take a
-// retired id unseen (t-erd6). The message tells the two states apart, since
+// Shard integrity gets the hot store's empty-id, id-pattern, duplicate-id and
+// shard-misnamed, file named under archive/: every move between the stores
+// refuses a duplicate in either (raiseMoveRefusals), and that refusal sends the
+// operator here to find the extra shard (t-paax). duplicate-id also spans the
+// two stores against the hot index idx: each index alone is unique there, so no
+// Save refuses it, and before the mint consulted archive/ a new task could take
+// a retired id unseen (t-erd6). The message tells the two states apart, since
 // their ways out differ: two tasks under one id need a hand repair, which
 // archive and unarchive refuse until it is made (refuseIDClash); one task in
 // both is an interrupted move, which re-running either command finishes, or
@@ -1000,6 +1009,10 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	var oldName []*core.Task // finished, and not in the done lane
 	idClash := false         // ... and unarchive refuses one of them for its id
 	seen := map[string]int{}
+	for _, p := range core.IDProblems(arcIdx, a.Cfg.IDPattern()) {
+		p.Msg = "archive/: " + p.Msg
+		ps = append(ps, p)
+	}
 	for i := range arcIdx.Tasks {
 		t := &arcIdx.Tasks[i]
 		seen[t.ID]++
@@ -1040,8 +1053,13 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	}
 	epics, err := arc.LoadEpics()
 	if err != nil {
+		return nil, nil, inArchive(err)
+	}
+	epicPs, err := lintEpicShardNames(arc, true)
+	if err != nil {
 		return nil, nil, err
 	}
+	ps = append(ps, epicPs...)
 	for i := range epics {
 		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys(), epics[i].V13Keys())
 	}

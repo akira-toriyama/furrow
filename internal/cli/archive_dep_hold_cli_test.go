@@ -27,7 +27,7 @@ func TestCLIArchiveByIDRefusesALiveDep(t *testing.T) {
 		t.Fatalf("archiving a live dep should be exit 2 kind referenced, got %+v", fe)
 	}
 	refs, _ := json.Marshal(fe.Details)
-	if want := `"deps":[{"from":"` + waiter + `","to":"` + dep + `"}]`; !strings.Contains(string(refs), want) {
+	if want := `"deps":[{"from":"` + waiter + `","to":"` + dep + `","in_archive":false}]`; !strings.Contains(string(refs), want) {
 		t.Errorf("details.references should carry the edge %s:\n%s", want, refs)
 	}
 	if out, code := run(t, "show", dep); code != 0 {

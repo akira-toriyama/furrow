@@ -175,6 +175,54 @@ func TestWorktreeCopy_PreviewRaisesTheRefusal(t *testing.T) {
 	}
 }
 
+// So does every preview that waits for --yes. `rm`, `epic rm`, `archive`, `tidy`
+// and `epic set --anchor` listed what they would do and asked for a --yes that the
+// copy then refused.
+func TestWorktreeCopy_EveryPreviewRaisesTheRefusal(t *testing.T) {
+	_, board, wt, live := copyLayout(t)
+	testutil.UserConfig(t, testutil.BoardEntry(board, "", filepath.Dir(filepath.Dir(board))))
+
+	t.Setenv(EnvDir, filepath.Join(wt, DirName)) // the one way a copy takes a write
+	seeded, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := seeded.EpicAdd("day", EpicAddOpts{Anchor: "2027-01-10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seeded.Add("follower", AddOpts{Due: "2027-01-05", Follows: e.ID}); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := seeded.Add("closed", AddOpts{Lane: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := seeded.Add("done", AddOpts{Lane: "done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seeded.Add("waits", AddOpts{Deps: []string{done.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(EnvDir, "")
+
+	a, err := Open(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.RemoveTasks([]string{live}, RemoveOpts{})
+	wantCopyRefusal(t, "rm", err, board)
+	_, err = a.RemoveEpic(e.ID, RemoveOpts{Force: true})
+	wantCopyRefusal(t, "epic rm", err, board)
+	_, err = a.ArchiveIDs([]string{closed.ID}, true)
+	wantCopyRefusal(t, "archive", err, board)
+	_, err = a.Tidy(TidyOpts{DoneDeps: true})
+	wantCopyRefusal(t, "tidy", err, board)
+	_, err = a.PlanAnchor(e.ID, "2027-02-01")
+	wantCopyRefusal(t, "epic set --anchor", err, board)
+}
+
 // The guard keys on the machine's own declaration. With no [[board]] naming
 // the main worktree's store, the board is repo-local and carried by its
 // branches, so a worktree writes its own checkout as it always has.
