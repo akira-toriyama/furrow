@@ -166,6 +166,29 @@ if grep -q 'private-word' "$work/log" "$work/out"; then
 fi
 grep -q "$id" "$work/log" || die "the Apply step's log does not name the task the valid directive found"
 
+# A directive in a closed code block or an HTML comment is an example: it fails
+# nothing, moves nothing, and the log says that it was not read, without its text.
+# Below a fence that never closes it is a failed directive, or a PR whose real
+# footer lost its place would merge with neither a comment nor a move.
+before="$(cat "$work/board/.furrow/tasks/$id.json")"
+run_step "$work/board" "\`\`\`
+SetLane-task: $id private-word
+\`\`\`
+<!--
+SetLane-task: $id private-word
+-->"
+[ "$rc" -eq 0 ] || die "a directive in a code block and one in a comment ended the Apply step with exit $rc"
+grep -qx 'code=0' "$work/out" || die "the Apply step did not hand on code=0 for directives that are examples"
+grep -qx 'not read: line 2, code-block' "$work/log" && grep -qx 'not read: line 5, html-comment' "$work/log" || die "the Apply step's log does not name the lines that were not read"
+if grep -q 'private-word' "$work/log" "$work/out"; then
+  die "text of a line that was not read reached the Apply step's log or outputs"
+fi
+run_step "$work/board" "\`\`\`
+SetLane-task: $id done"
+[ "$rc" -eq 0 ] || die "a directive below an unclosed code block ended the Apply step with exit $rc"
+grep -qx 'code=1' "$work/out" || die "the Apply step did not hand on code=1 for a directive below an unclosed code block"
+[ "$(cat "$work/board/.furrow/tasks/$id.json")" = "$before" ] || die "a directive in a code block or a comment changed its task"
+
 # A PR with no description, as null and as an empty string.
 for pr in '{"body": null}' '{"body": ""}'; do
   printf '%s' "$pr" > "$work/pr.json"
@@ -192,4 +215,4 @@ run_step "$work/empty" "SetLane-task: $id in-progress"
 [ "$rc" -eq "$want" ] || die "furrow apply failed without a report (no board here, exit $want) and the Apply step exited $rc"
 
 echo "  the pre-flight tells a newer, an older and an unreadable board apart"
-echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, and fails on a report-less apply"
+echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, reads no directive in a code block or a comment, and fails on a report-less apply"

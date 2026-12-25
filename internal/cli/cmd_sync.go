@@ -261,7 +261,11 @@ func newSyncCmd() *cobra.Command {
 			"Otherwise it commits what was written meanwhile, pulls and pushes again:\n" +
 			pushRetryBounds() + ". `incoming` and\n" +
 			"`switches` count what those rounds took in. It gives up sooner on a remote that\n" +
-			"keeps refusing while nobody else pushes to it.\n" +
+			"keeps refusing while nobody else pushes to it. When git push then goes to\n" +
+			"another repository or branch than this one pulls from (a push URL, a\n" +
+			"pushRemote, a push refspec), that refusal is \"sync-push-rejected\" with\n" +
+			"`retryable` false: the other place has commits a re-run never fetches, and\n" +
+			"the message names both places and the way on.\n" +
 			"\n" +
 			"Any other refusal is git-failed at once, not retryable, with your commits\n" +
 			"intact in this checkout and the refuser's words in details.stderr. A pre-push\n" +
@@ -341,6 +345,14 @@ func newSyncCmd() *cobra.Command {
 			"unset there) — and the rebase continues; the shards are listed in\n" +
 			"merged_shards and one \"merged:\" line.\n" +
 			"\n" +
+			"Two more stops go on without a merge. A board file that this checkout's\n" +
+			"branch and upstream END UP holding alike — a task both removed or archived,\n" +
+			"config.toml with one text — is taken as both hold it, whatever the commits in\n" +
+			"between did. And a file both sides attached to one task under one name is\n" +
+			"kept twice, as after two attach in one checkout: upstream's under that name,\n" +
+			"this checkout's under the next free one (-2), linked from the body, with one\n" +
+			"stderr note that says so.\n" +
+			"\n" +
 			"A claim: a task's `claim` both sides wrote merges too, by a rule that depends\n" +
 			"on the two claims alone: two names — the earlier `until` stays (the claim\n" +
 			"taken first, every claim running 24 hours); one name on both sides — its later\n" +
@@ -353,15 +365,25 @@ func newSyncCmd() *cobra.Command {
 			"`claimed by <name>`.\n" +
 			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
-			"`closed` change on a task that repeats on either side, meta.json, a deleted\n" +
-			"shard) aborts the rebase automatically (the board is never left with conflict\n" +
-			"markers; your local sync commit survives) and the error envelope carries kind\n" +
-			"\"sync-conflict\" plus the paths that need a decision and, per shard refused\n" +
-			"over a field, those fields (details.fields): to take the other side's value,\n" +
-			"set it on this checkout with a furrow command (the message prints both values\n" +
-			"beside each field, upstream's and yours; `git show @{u}:<path>` in the board\n" +
-			"shows the whole shard) and re-run — the merge then keeps your other fields; to\n" +
-			"keep yours, take theirs that way, then set yours again and sync once more.\n" +
+			"`closed` change on a task that repeats on either side, a file one side removed\n" +
+			"and the other wrote to, config.toml set differently) aborts the rebase\n" +
+			"automatically (the board is never left with conflict markers; your local sync\n" +
+			"commit survives) and the error envelope carries kind \"sync-conflict\" plus the\n" +
+			"paths that need a decision and, per shard refused over a field, those fields\n" +
+			"(details.fields): to take the other side's value, set it on this checkout\n" +
+			"with a furrow command (the message prints both values beside each field,\n" +
+			"upstream's and yours; `git show @{u}:<path>` in the board shows the whole\n" +
+			"shard) and re-run — the merge then keeps your other fields; to keep yours,\n" +
+			"take theirs that way, then set yours again and sync once more.\n" +
+			"\n" +
+			"For a task or an epic one side removed or archived and the other wrote to,\n" +
+			"the message prints the command that puts THIS checkout where upstream is —\n" +
+			"`furrow rm`, `furrow epic rm`, `furrow archive` or `furrow unarchive`, with\n" +
+			"the ids — and the sync after it goes on; what this checkout meant to do is\n" +
+			"done again after that sync. One case has no furrow command: a task removed\n" +
+			"here that upstream wrote to comes back by the `git restore` the message\n" +
+			"prints. A conflict in a file outside the board is git's to resolve, and the\n" +
+			"message names the rebase that stops on it.\n" +
 			"\n" +
 			"A repeating task BOTH sides closed is the one exception (a task that does not\n" +
 			"repeat merges, as above): no command sets `closed`, so it is settled on\n" +
@@ -387,7 +409,8 @@ func newSyncCmd() *cobra.Command {
 			"instead of publishing both. The steps settle the FORK: a field disputed on\n" +
 			"another task is found only by the rebase, and stops the next sync with its own\n" +
 			"message. The check reads the `previous:` line furrow writes atop each minted\n" +
-			"body, since the two sides' merge base: it cannot see a chain cut by\n" +
+			"body, since the two sides' merge base — under --pull-only in the working tree\n" +
+			"too, where a close nothing committed sits: it cannot see a chain cut by\n" +
 			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +
 			"later (lint is the net behind it). With no merge base it does not run and the\n" +
 			"pull goes on as before; an occurrence shard upstream that does not decode\n" +
