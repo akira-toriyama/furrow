@@ -261,3 +261,56 @@ func TestUpgradeCLIRefusesABoardBelowTheFloor(t *testing.T) {
 		t.Errorf("board on a board below the floor: exit %d, want 0", code)
 	}
 }
+
+// `board` and `doctor` say what every refused command says, word for word. Their
+// own sentence told a board below the floor to run the `furrow upgrade` that
+// refuses it, and called a board whose archive/ alone was behind unreadable
+// while `ls` and `add` answered (t-mh2d).
+func TestBoardAndDoctorSayWhatTheRefusalSays(t *testing.T) {
+	for name, c := range map[string]struct {
+		version  string
+		archive  bool
+		refused  []string
+		writable bool
+	}{
+		"behind":              {"13", false, []string{"ls"}, false},
+		"below the floor":     {"12", false, []string{"ls"}, false},
+		"newer":               {"99", false, []string{"ls"}, false},
+		"the archive, behind": {"13", true, []string{"ls", "--archived"}, true},
+		"the archive, below":  {"12", true, []string{"ls", "--archived"}, true},
+		"the archive, newer":  {"99", true, []string{"ls", "--archived"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			initStore(t)
+			mustRun(t, "archive", addTask(t, "aged", "--lane", "done"), "--yes")
+			if c.archive {
+				meta := filepath.Join(os.Getenv(app.EnvDir), "archive", "meta.json")
+				if err := os.WriteFile(meta, []byte("{\n  \"schema_version\": "+c.version+"\n}\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				setBoardSchema(t, c.version)
+			}
+
+			refusal, _ := runErr(t, c.refused...)
+			if refusal == nil {
+				t.Fatalf("precondition: %v is refused", c.refused)
+			}
+			if out := mustRun(t, "board"); !strings.Contains(out, refusal.Msg) || strings.Contains(out, "the board itself is writable") != c.writable {
+				t.Errorf("board must say %q, and that the board itself is writable: %t\n%s", refusal.Msg, c.writable, out)
+			}
+			if _, out := runErr(t, "doctor"); !strings.Contains(out, refusal.Msg) || strings.Contains(out, "the board itself reads and writes") != c.writable {
+				t.Errorf("doctor must say %q, and that the board itself reads and writes: %t\n%s", refusal.Msg, c.writable, out)
+			}
+			var b struct {
+				Writable bool `json:"writable"`
+			}
+			if err := json.Unmarshal([]byte(mustRun(t, "board", "--json")), &b); err != nil {
+				t.Fatal(err)
+			}
+			if _, code := run(t, "add", "a write"); b.Writable != c.writable || (code == 0) != c.writable {
+				t.Errorf("writable = %t and `add` exits %d, want writable %t and the write to agree", b.Writable, code, c.writable)
+			}
+		})
+	}
+}
