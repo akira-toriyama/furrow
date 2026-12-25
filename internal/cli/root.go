@@ -240,13 +240,15 @@ func classifyFailure(err error) *core.Error {
 // carries the path: candidates are the refusal's own (the lanes there are).
 //
 // Three failures leave no file:
-//   - board-busy: LockBoardAfterStdin kept the text, and names the whole re-run.
+//   - a refusal at the board lock, board-busy and every other kind
+//     (app.StdinKept): LockBoardAfterStdin kept the text, and names the whole
+//     re-run. A second file and a second command said it twice (t-7hj5).
 //   - a command that changed a body: the text can be in that body already, and
 //     passing it again would put it there twice.
 //   - apply: its text is a pull request's, which still has it, and a CI job
 //     deletes its checkout, the kept file included.
 func keepRefusedStdin(a *app.App, fe *core.Error) *core.Error {
-	if len(bytes.TrimSpace(stdinRead)) == 0 || fe.Kind == core.KindBoardBusy || a.TouchedBodies() {
+	if len(bytes.TrimSpace(stdinRead)) == 0 || fe.Kind == core.KindBoardBusy || a.StdinKept() || a.TouchedBodies() {
 		return fe
 	}
 	if top, _ := topLevel(runningCmd); top == "apply" {

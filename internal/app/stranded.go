@@ -13,12 +13,14 @@
 //     was in the stash — and so took it for published, and dropped it from the
 //     record of the bodies furrow wrote. After the pop it was a hand edit.
 //
-// So the sync that stops writes the commits of those entries to
+// So the sync that stops writes the commit of that entry to
 // .local/stranded-stash, and the next holder of the board lock, a sync
-// included, is refused while the stash still has one of them. An autostash
-// that was there before the pull is not recorded: the stash is the
-// repository's, so it may be another worktree's, and a pop on this record's
-// word would bring its files here. Nothing is
+// included, is refused while the stash still has it. The entry is the one
+// with the tree of the pull's snapshot (beginPull), which is what git's
+// autostash took: the stash is the repository's, and an entry another
+// worktree stored meanwhile, or had stored before, is not this checkout's — a
+// pop on this record's word would bring its files here. Without a snapshot
+// that tells, every entry new since the pull began is recorded. Nothing is
 // recorded when the failed apply left its conflict in the working tree: the
 // files are then there, the stash holds a copy, and the sync after it is
 // sync-unmerged. A writer with no record costs one failed open.
@@ -57,13 +59,18 @@ func strandedPath(dir string) string { return filepath.Join(dir, localDir, stran
 // stranded autostash. A record that cannot be written stops nothing more than
 // that sync already does: the next write is then as unguarded as it was.
 func (s *syncRun) recordStranded() {
+	ctx := context.WithoutCancel(s.ctx)
+	mine := func(e StashEntry) bool { return !s.stashBefore[e.Commit] }
+	holding := s.r.StashCommitHolding(ctx, s.snapshot)
+	if holding != "" && slices.ContainsFunc(s.p.PendingStash, func(e StashEntry) bool { return e.Commit == holding }) {
+		mine = func(e StashEntry) bool { return e.Commit == holding }
+	}
 	var b strings.Builder
 	for _, e := range s.p.PendingStash {
-		if !s.stashBefore[e.Commit] {
+		if mine(e) {
 			b.WriteString(e.Commit + "\n")
 		}
 	}
-	ctx := context.WithoutCancel(s.ctx)
 	if b.Len() == 0 || len(s.r.ConflictedPaths(ctx)) > 0 {
 		return
 	}

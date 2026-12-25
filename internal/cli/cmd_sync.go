@@ -276,8 +276,9 @@ func newSyncCmd() *cobra.Command {
 			"SIGTERM mid-run is the retryable \"sync-interrupted\" (exit 130 / 143; the\n" +
 			"pre-flight of the re-run waits out or reports what it left). A furrow write in\n" +
 			"this checkout and a sync take turns: sync holds the board lock from its\n" +
-			"pre-flight until its pull has rebased (not while it pushes), so a write never\n" +
-			"lands under the rebase, and a sync that cannot get its turn in 30s is the\n" +
+			"pre-flight until its pull has rebased (not while it fetches or pushes), so a\n" +
+			"write never waits for the network or lands under the rebase. The syncs of a\n" +
+			"checkout fetch in turn. One that cannot get its turn at either in 30s is the\n" +
 			"retryable \"board-busy\" with nothing committed in that turn. When that is the\n" +
 			"turn after a refused push, what sync committed before it is intact in this\n" +
 			"checkout, and the re-run sends it. A co-writer's fetch racing a ref/index lock\n" +
@@ -322,6 +323,10 @@ func newSyncCmd() *cobra.Command {
 			"                                up by autocommit, not sync) — `git push -u`,\n" +
 			"                                after a first commit when the branch has none\n" +
 			"                                (the message names each command)\n" +
+			"  internal (exit 3)             subject \"meta\": meta.json, or the archive's, is\n" +
+			"                                deleted here, and the commit would publish\n" +
+			"                                that — restore it from git (the message names\n" +
+			"                                the command)\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
 			"                                board; candidates lists the modified bodies\n" +

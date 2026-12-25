@@ -15,6 +15,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
 // shortBoardLockWait makes a command behind a held board lock fail fast.
@@ -343,5 +344,41 @@ func TestBoardBusyEnvelope(t *testing.T) {
 	}
 	if env.Error.Kind != "board-busy" || !env.Error.Retryable || env.Error.Exit != 3 {
 		t.Errorf("envelope = %s, want kind board-busy, retryable true, exit 3", buf.String())
+	}
+}
+
+// A command that read stdin and is refused at the lock for another reason than
+// the wait (here: the stash holds what a sync could not put back) names the
+// file that keeps its stdin once, in the re-run that reads it. The refusal used
+// to name it a second time, telling the caller to pass it to "the corrected
+// command" as well (t-7hj5).
+func TestARefusalAtTheLockNamesTheKeptStdinOnce(t *testing.T) {
+	clone := initGitBoard(t)
+	git := gittest.GitOrSkip(t)
+	id := addTask(t, "target", "--lane", "ready")
+	if err := os.WriteFile(filepath.Join(clone, "notes.md"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.RunGit(t, git, clone, "add", "notes.md")
+	entry := strings.TrimSpace(gittest.RunGit(t, git, clone, "stash", "create"))
+	gittest.RunGit(t, git, clone, "stash", "store", "-m", "autostash", entry)
+	local := filepath.Join(os.Getenv(app.EnvDir), ".local")
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(local, "stranded-stash"), []byte("furrow stranded stash v1\n"+entry+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fe, _, _ := execCLI(t, "a note\n", "note", id, "-")
+	if fe == nil || fe.Kind != core.KindSyncStashStranded || len(fe.Candidates) != 1 {
+		t.Fatalf("note = %+v; want sync-stash-stranded with the re-run in candidates", fe)
+	}
+	kept := keptStdin(t)
+	if len(kept) != 1 {
+		t.Fatalf("kept %v; want one file", kept)
+	}
+	if n := strings.Count(fe.Msg, filepath.Base(kept[0])); n != 1 || strings.Contains(fe.Msg, "corrected command") {
+		t.Errorf("the message names the kept file %d times:\n%s", n, fe.Msg)
 	}
 }

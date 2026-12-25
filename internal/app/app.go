@@ -165,8 +165,9 @@ type App struct {
 	epicsWritten        bool
 
 	// boardLock is the board lock while this process holds it (LockBoard);
-	// nil otherwise.
+	// nil otherwise. stdinKept is StdinKept.
 	boardLock *dirlock.Lock
+	stdinKept bool
 	// syncing is true while Sync runs: its pre-flight deals with a rebase in
 	// progress itself, where every other holder of the lock refuses to write
 	// into one that a sync left (settlePullOf).

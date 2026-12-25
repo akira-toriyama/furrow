@@ -75,24 +75,36 @@ func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 // files exactly as snapshot does, "" when none does: git stored its autostash,
 // which is that content under another commit. A failure to tell is a no.
 func (r *Repo) StashHolding(ctx context.Context, snapshot string) string {
+	ref, _ := r.stashHolding(ctx, snapshot)
+	return ref
+}
+
+// StashCommitHolding is StashHolding's entry by its commit, the name that
+// stays when a `git stash` in another worktree renumbers the stash.
+func (r *Repo) StashCommitHolding(ctx context.Context, snapshot string) string {
+	_, commit := r.stashHolding(ctx, snapshot)
+	return commit
+}
+
+func (r *Repo) stashHolding(ctx context.Context, snapshot string) (ref, commit string) {
 	if snapshot == "" {
-		return ""
+		return "", ""
 	}
 	tree, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", snapshot+"^{tree}")
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd %T")
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd %H %T")
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	want := strings.TrimSpace(tree)
 	for _, line := range strings.Split(out, "\n") {
-		if ref, t, _ := strings.Cut(strings.TrimSpace(line), " "); t == want {
-			return ref
+		if f := strings.Fields(line); len(f) == 3 && f[2] == want {
+			return f[0], f[1]
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // SnapshotMissing lists the files whose uncommitted change, which start's

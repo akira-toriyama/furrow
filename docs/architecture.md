@@ -421,9 +421,11 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   marks its pull in `.local/pulling`; a read waits while the mark is up and
   the lock is held, and the CLI holds its output and runs the command again
   when the mark changed under it (`app/steady.go`, `cli/steadyread.go`).
-- **`sync`** holds it from its pre-flight until the pull has rebased, and not
-  for the push: a write landing under the rebase was lost, and one landing
-  during the fetch could leave conflict markers in a shard.
+- **`sync`** holds it from its pre-flight until the pull has rebased: a write
+  landing under the rebase was lost, and one between the commit and the
+  rebase could leave conflict markers in a shard. The fetch comes before and
+  the push after, so no write waits for the network. The fetches of one
+  checkout take turns on `.local/`: a running fetch empties `FETCH_HEAD`.
 - **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
   that turn, stdin kept. So is a write while a rebase is in progress in the
   checkout — `git rebase --abort` would take it — and a read no pull left
