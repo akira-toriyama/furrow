@@ -44,7 +44,7 @@ func newEpicCmd() *cobra.Command {
 			"An epic with no task has neither: no repo-scoped read lists it\n" +
 			"(--all-repos does), and it enters the active lane without a slot.\n" +
 			"`furrow lint` warns epic-empty while one is open and not standing.\n" +
-			"Archived tasks count, in repos and in the progress, once an open\n" +
+			"Archived tasks count, in `repos` and in the progress, once an open\n" +
 			"epic that is or was active (and is not standing) has no other task left,\n" +
 			"the dropped ones aside: it is all done, and stays its repos' to close.\n\n" +
 			"An epic reference, as an argument here or in a flag of any command (-e,\n" +

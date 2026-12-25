@@ -78,9 +78,10 @@ func schemaNames() []string {
 }
 
 // refineRead adds to the derived keys what holds on the board of a, the lanes a
-// lane can be, and tells an epic's two sets of repos apart. A new struct with a `lane` panics here until it is listed, so
-// that no lane is printed without its values. epics says that the read's signals
-// are an epic's: a task never has one of those, nor an epic a task's.
+// lane can be, and tells an epic's two sets of repos apart. A new struct with a
+// `lane` panics here until it is listed, so that no lane is printed without its
+// values. epics says that the read's signals are an epic's: a task never has one
+// of those, nor an epic a task's.
 func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *schema.Node) {
 	return func(owner reflect.Type, key string, n *schema.Node) {
 		switch key {
