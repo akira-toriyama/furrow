@@ -299,8 +299,8 @@ func TestBoardAndDoctorSayWhatTheRefusalSays(t *testing.T) {
 			if out := mustRun(t, "board"); !strings.Contains(out, refusal.Msg) || strings.Contains(out, "the board itself is writable") != c.writable {
 				t.Errorf("board must say %q, and that the board itself is writable: %t\n%s", refusal.Msg, c.writable, out)
 			}
-			if _, out := runErr(t, "doctor"); !strings.Contains(out, refusal.Msg) {
-				t.Errorf("doctor must say %q:\n%s", refusal.Msg, out)
+			if _, out := runErr(t, "doctor"); !strings.Contains(out, refusal.Msg) || strings.Contains(out, "the board itself reads and writes") != c.writable {
+				t.Errorf("doctor must say %q, and that the board itself reads and writes: %t\n%s", refusal.Msg, c.writable, out)
 			}
 			var b struct {
 				Writable bool `json:"writable"`
