@@ -391,8 +391,10 @@ func newShowCmd() *cobra.Command {
 			"heading's line to the next heading of its level or above, so the sections\n" +
 			"below it are included. Write the heading's text, or `## text` for a heading of\n" +
 			"that level alone. A heading that says exactly that is the one read; when there\n" +
-			"is none, the text may be how just one heading begins. No such heading, or\n" +
-			"several, is exit 2 with nothing on stdout and the headings in candidates.\n" +
+			"is none, the text may be how just one heading begins. No such heading (kind\n" +
+			"section-not-found), or several (section-ambiguous), is exit 2 with nothing on\n" +
+			"stdout and the headings in candidates. `furrow note --section` and `furrow\n" +
+			"edit --section` write to a section named the same way.\n" +
 			"Repeat the flag to read several sections, printed in the order you wrote them\n" +
 			"with a blank line between two. Under --json the object is the usual one and\n" +
 			"`body` holds the sections.\n" +

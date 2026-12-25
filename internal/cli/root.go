@@ -375,7 +375,8 @@ func newRootCmd() *cobra.Command {
 			"                                 # --outline, then --section <heading>)\n" +
 			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
 			"  furrow move <id> in-progress\n" +
-			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin)\n" +
+			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin;\n" +
+			"                                 # --section <heading>: to that section)\n" +
 			"  furrow done <id>\n" +
 			"  furrow sync                    # publish what was written\n" +
 			"`furrow sync` before reading a shared board and after writing to it. A\n" +
@@ -390,7 +391,9 @@ func newRootCmd() *cobra.Command {
 			"annotation, `reconcile` — change the body AND advance `updated` whenever\n" +
 			"they write; a hand edit of bodies/<id>.md never advances it, which is what\n" +
 			"lint's reconcile-gap reads (`furrow reconcile <id>` answers that warning\n" +
-			"when the re-read changed nothing).\n" +
+			"when the re-read changed nothing). `note --section <heading>` and `edit\n" +
+			"--section <heading>` write to one section of a body and leave the rest of\n" +
+			"it byte for byte, the section named as `show --section` reads it.\n" +
 			"\n" +
 			"Reads: a listing read answers for the board's repo scope — in a checkout\n" +
 			"the board scopes to a repo, that repo's tasks — and `ls` and `epic ls` list\n" +
@@ -474,10 +477,11 @@ func newRootCmd() *cobra.Command {
 			"                 `sync` that waits after a refused push has committed:\n" +
 			"                 `furrow sync --help`.)\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
-			"                 you read: the replacement of a whole body (`edit --body` /\n" +
-			"                 `--body-file`). Pass that read's `updated` as\n" +
-			"                 --expect-updated and a task or epic written since is\n" +
-			"                 refused with nothing written. `furrow edit --help`.\n" +
+			"                 you read: the replacement of a body, or of one --section\n" +
+			"                 of it (`edit --body` / `--body-file`). Pass that read's\n" +
+			"                 `updated` as --expect-updated and a task or epic written\n" +
+			"                 since is refused with nothing written. `furrow edit\n" +
+			"                 --help`.\n" +
 			"  worktree-copy  (exit 2) the .furrow in a linked git worktree of a repo\n" +
 			"                 that holds a configured board is a copy of it. Reads\n" +
 			"                 answer from the copy and warn on stderr; writes and sync\n" +

@@ -413,8 +413,8 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `claim <id>` | Say you are working a task: hold it under your name for 24 hours | — |
 | `release <id>` | End the claim on a task, whoever holds it | — |
-| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it with --body | `--body`, `--body-file`, `--expect-updated` |
-| `note <id> [<text>]` | Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time | `--file`, `--prepend` |
+| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body | `--body`, `--body-file`, `--expect-updated`, `--section` |
+| `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--note`, `-q/--query`, `--yes` |
