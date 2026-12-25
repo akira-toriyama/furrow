@@ -132,9 +132,10 @@ func depHolds(idx *core.Index, leaving map[string]bool) map[string][]string {
 
 // ArchiveIDs archives exactly the named tasks — retiring specific done tasks by
 // id, the targeted counterpart to the age sweep (so folding one finished task no
-// longer needs a board-wide `--older-than 0`). Every id must exist AND be in the
-// done lane; a non-done id is a validation error naming it (archiving an
-// in-progress task would strand live work in archive/). A named task that a
+// longer needs a board-wide `--older-than 0`). Every id must exist (the batch
+// not-found shape, details.missing) AND be in the done lane; a non-done id is a
+// validation error naming it (archiving an in-progress task would strand live
+// work in archive/). A named task that a
 // task staying in the hot store depends on is refused (kind `referenced`, the
 // edges in details.references.deps) — the sweep holds such a task back, but a
 // named id that silently stayed would be a write that did not do what it was
@@ -148,23 +149,21 @@ func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
 	if err != nil {
 		return nil, err
 	}
-	var moved []core.Task
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		t, i := idx.Find(id)
-		if i < 0 {
-			return nil, a.notFoundTask(id)
-		}
+	order, err := a.resolveBatch(idx, ids, "archived")
+	if err != nil {
+		return nil, err
+	}
+	moved := make([]core.Task, 0, len(order))
+	leaving := map[string]bool{}
+	for _, id := range order {
+		t, _ := idx.Find(id)
 		if t.Lane != a.Cfg.DoneLane {
 			return nil, core.Validationf(id, "only done-lane tasks can be archived by id; %s is in %q (move it to %s first)", id, t.Lane, a.Cfg.DoneLane)
 		}
+		leaving[id] = true
 		moved = append(moved, *t)
 	}
-	if holds := depHolds(idx, seen); len(holds) > 0 {
+	if holds := depHolds(idx, leaving); len(holds) > 0 {
 		refs := newReferences()
 		for _, t := range moved {
 			for _, by := range holds[t.ID] {

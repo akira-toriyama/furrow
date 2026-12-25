@@ -291,7 +291,6 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		{"set", boxOne, "--add-label", "q"},
 		{"check", boxOne, "0"},
 		{"attach", boxOne, file},
-		{"archive", boxOne, "--yes"},
 	} {
 		fe, _ := runErr(t, args...)
 		if want := "task not found: " + boxOne + " (it is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
@@ -304,6 +303,7 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	}{
 		{[]string{"done", boxOne}, "moved"},
 		{[]string{"move", boxOne, "done"}, "moved"},
+		{[]string{"archive", boxOne, "--yes"}, "archived"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if want := "1 of 1 ids not found — nothing was " + c.verb + " (" + boxOne + " is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
