@@ -85,12 +85,19 @@ type BoardGit struct {
 // by both introspection views (`board`'s BoardInfo, `boards`' BoardEntry) so
 // the key names are shared structurally and cannot drift.
 type BoardVocab struct {
-	Lanes        []string `json:"lanes"`          // the closed lane vocabulary, in order
-	NextLanes    []string `json:"next_lanes"`     // lanes `furrow next` considers
-	DefaultLane  string   `json:"default_lane"`   // lane `add` assigns
-	DoneLane     string   `json:"done_lane"`      // lane `done` moves into
-	Terminal     []string `json:"terminal"`       // lanes excluded from `next`, in lane order
-	EpicIDPrefix string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
+	Lanes       []string `json:"lanes"`        // the closed lane vocabulary, in order
+	NextLanes   []string `json:"next_lanes"`   // lanes `furrow next` considers
+	DefaultLane string   `json:"default_lane"` // lane `add` assigns
+	DoneLane    string   `json:"done_lane"`    // lane `done` moves into
+	Terminal    []string `json:"terminal"`     // lanes excluded from `next`, in lane order
+	// StartIgnoreLanes and DueIgnoreLanes are the lanes where that date says
+	// nothing, in lane order: the config key's, plus the done lane, which every
+	// read adds to it (startSkipLanes, dueSkipLanes). A front-end had to infer
+	// them from rows whose start was ahead and yet actionable, and guessed wrong
+	// in a lane with no such row (t-yp8r).
+	StartIgnoreLanes []string `json:"start_ignore_lanes"`
+	DueIgnoreLanes   []string `json:"due_ignore_lanes"`
+	EpicIDPrefix     string   `json:"epic_id_prefix"` // prefix a new epic id gets ([ids].epic_prefix)
 	// The epic lanes and their roles ([epic.lanes]). A reader tells an epic's
 	// state by these, never by a lane's name: the names are the board's own.
 	EpicLanes            []string `json:"epic_lanes"`               // every epic lane, in listing order
@@ -297,6 +304,8 @@ func (a *App) boardVocab() BoardVocab {
 		DefaultLane:          a.Cfg.DefaultLane,
 		DoneLane:             a.Cfg.DoneLane,
 		Terminal:             inLaneOrder(a.Cfg.Lanes, a.Cfg.Terminal),
+		StartIgnoreLanes:     inLaneOrder(a.Cfg.Lanes, a.startSkipLanes()),
+		DueIgnoreLanes:       inLaneOrder(a.Cfg.Lanes, a.dueSkipLanes()),
 		EpicIDPrefix:         a.Cfg.EpicIDPrefix,
 		EpicLanes:            slices.Clone(epics.Order),
 		EpicDefaultLane:      epics.Default,

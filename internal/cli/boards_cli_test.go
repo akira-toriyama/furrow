@@ -48,7 +48,7 @@ func TestBoardsCLIListsAndSharesBoardKeys(t *testing.T) {
 	}
 	// The vocabulary and schema keys are `board --json`'s own — flat, same
 	// names — so one parser reads both views.
-	for _, k := range []string{"lanes", "next_lanes", "default_lane", "done_lane", "terminal", "epic_id_prefix",
+	for _, k := range []string{"lanes", "next_lanes", "default_lane", "done_lane", "terminal", "start_ignore_lanes", "due_ignore_lanes", "epic_id_prefix",
 		"epic_lanes", "epic_default_lane", "epic_active_lane", "epic_standing_lane", "epic_done_lane", "epic_closed_lanes", "epic_max_active_per_repo", "schema_version", "binary_schema_version", "schema_state", "writable"} {
 		if _, ok := live[k]; !ok {
 			t.Errorf("boards entry missing shared board key %q", k)
@@ -58,7 +58,7 @@ func TestBoardsCLIListsAndSharesBoardKeys(t *testing.T) {
 	if dead["exists"] != false || dead["schema_state"] != app.SchemaUnreadable {
 		t.Errorf("missing board must read exists=false + unreadable: %v", dead)
 	}
-	for _, k := range []string{"epic_lanes", "epic_closed_lanes"} {
+	for _, k := range []string{"start_ignore_lanes", "due_ignore_lanes", "epic_lanes", "epic_closed_lanes"} {
 		if l, ok := dead[k].([]any); !ok || len(l) != 0 {
 			t.Errorf("a missing board's %s must be [], got %v", k, dead[k])
 		}

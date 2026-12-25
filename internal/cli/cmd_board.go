@@ -26,6 +26,8 @@ func newBoardCmd() *cobra.Command {
 			"introspection call for \"what lanes exist and what scope is active\" — so a\n" +
 			"typo'd `--lane`/`move` need not be provoked to learn the lanes. --json emits the\n" +
 			"object; --ndjson emits it as one compact line.\n\n" +
+			"start_ignore_lanes and due_ignore_lanes are the lanes where that date says\n" +
+			"nothing: [start].ignore_lanes and [due].ignore_lanes, and always the done lane.\n\n" +
 			"The lanes of EPICS are a second vocabulary, [epic.lanes] in config.toml. Each\n" +
 			"board picks the names, so read an epic lane by its ROLE here, never by its name:\n" +
 			"  epic_lanes          every epic lane, in listing order\n" +
@@ -190,6 +192,8 @@ func printBoardHuman(b app.BoardInfo) {
 	fmt.Fprintf(out, "default:  %s\n", b.DefaultLane)
 	fmt.Fprintf(out, "done:     %s\n", b.DoneLane)
 	fmt.Fprintf(out, "terminal: %s\n", strings.Join(b.Terminal, ", "))
+	fmt.Fprintf(out, "start ignored in: %s\n", strings.Join(b.StartIgnoreLanes, ", "))
+	fmt.Fprintf(out, "due ignored in:   %s\n", strings.Join(b.DueIgnoreLanes, ", "))
 	fmt.Fprintf(out, "epic id:  %s\n", b.EpicIDPrefix)
 	standing := b.EpicStandingLane
 	if standing == "" {

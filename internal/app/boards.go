@@ -162,10 +162,12 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 // guess dressed as a fact.
 func emptyVocab() BoardVocab {
 	return BoardVocab{
-		Lanes:           []string{},
-		NextLanes:       []string{},
-		Terminal:        []string{},
-		EpicLanes:       []string{},
-		EpicClosedLanes: []string{},
+		Lanes:            []string{},
+		NextLanes:        []string{},
+		Terminal:         []string{},
+		StartIgnoreLanes: []string{},
+		DueIgnoreLanes:   []string{},
+		EpicLanes:        []string{},
+		EpicClosedLanes:  []string{},
 	}
 }
