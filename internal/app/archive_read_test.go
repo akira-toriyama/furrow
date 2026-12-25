@@ -16,7 +16,7 @@ func TestArchivedReadGuardsNonFileBackedStore(t *testing.T) {
 		t.Fatalf("ls --archived on a non-file-backed store should be a validation error, got %v", err)
 	}
 	// ArchivedContains is best-effort: never errors, just reports nothing archived.
-	if got := a.ArchivedContains([]string{"t-x"}); got != nil {
+	if got, unread := a.ArchivedContains([]string{"t-x"}); got != nil || unread != nil {
 		t.Errorf("ArchivedContains should be nil on a non-file-backed store, got %v", got)
 	}
 }

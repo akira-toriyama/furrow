@@ -307,12 +307,14 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	}{
 		{[]string{"done", boxOne}, "moved"},
 		{[]string{"move", boxOne, "done"}, "moved"},
-		{[]string{"rm", boxOne, "--yes"}, "removed"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if want := "1 of 1 ids not found — nothing was " + c.verb + " (" + boxOne + " is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
 			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, want)
 		}
+	}
+	if fe, _ := runErr(t, "rm", boxOne, "--yes"); fe == nil || fe.Kind != core.KindNotFound || fe.Msg != "1 of 1 ids not found — nothing was removed ("+boxOne+" is an epic — use `furrow epic rm`)" {
+		t.Errorf("rm <epic> = %+v; want not-found naming `furrow epic rm`", fe)
 	}
 	both := []string{boxOne, boxTwo}
 	slices.Sort(both)
@@ -354,10 +356,11 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	}
 }
 
-// `furrow move` handed an epic says so before it judges the lane: an epic's
-// lanes are not the tasks', so `move <epic> active` answered with the task
-// lanes and never named `furrow epic move`. The epic may be named by its title,
-// as `epic move` takes it; a miss that is no epic still hears about the lane.
+// `furrow move` and `set --lane` handed an epic say so before they judge the
+// lane: an epic's lanes are not the tasks', so `move <epic> active` answered with
+// the task lanes and never named `furrow epic move`. The epic may be named by its
+// title, as `epic move` takes it; a miss that is no epic still hears about the
+// lane.
 func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 	boxOne, _, task := epicRefBoard(t)
 	for _, c := range []struct {
@@ -368,13 +371,18 @@ func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 		{[]string{"move", boxOne, "ready"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
 		{[]string{"move", "Epic One", "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move`)"},
 		{[]string{"move", task, boxOne, "active"}, "1 of 2 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"set", boxOne, "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"set", boxOne, "--lane", "ready"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"set", "Epic One", "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move`)"},
+		{[]string{"set", task, boxOne, "--lane", "active"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"set", task, boxOne, "--lane", "ready"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != c.want {
 			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, c.want)
 		}
 	}
-	for _, args := range [][]string{{"move", task, "active"}, {"move", "t-nope0", "active"}} {
+	for _, args := range [][]string{{"move", task, "active"}, {"move", "t-nope0", "active"}, {"set", task, "--lane", "active"}, {"set", "t-nope0", "--lane", "active"}} {
 		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindUnknownLane {
 			t.Errorf("%q = %+v; want unknown-lane", args, fe)
 		}

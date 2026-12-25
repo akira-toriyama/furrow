@@ -312,8 +312,8 @@ func (a *App) Show(ref string, withBody bool) (ShowEntry, error) {
 		// notFoundTask's two cases in show's own words: the ref may have been
 		// meant as an epic's title, so "task not found" would say too little.
 		e := core.NotFound(ref)
-		if arch := a.ArchivedContains([]string{ref}); len(arch) > 0 {
-			e.Msg = fmt.Sprintf("%s is archived — read it with `furrow show %s --archived`, or restore it with `furrow unarchive %s`", ref, ref, ref)
+		if arch, unread := a.ArchivedContains([]string{ref}); len(arch) > 0 {
+			e.Msg = ref + " is archived" + archivedWay(unread, fmt.Sprintf(" — read it with `furrow show %s --archived`, or restore it with `furrow unarchive %s`", ref, ref))
 			e.Details = map[string]any{"archived": arch}
 		} else {
 			e.Msg = fmt.Sprintf("%s names no task and no epic", ref)
