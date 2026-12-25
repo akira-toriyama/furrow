@@ -117,6 +117,9 @@ func TestBodyWriteThatCannotBeRecordedSaysSo(t *testing.T) {
 	// A file where the journal's directory belongs: nothing can be created
 	// under it, whoever runs the test.
 	local := filepath.Join(cloneA, ".furrow", ".local")
+	if err := os.RemoveAll(local); err != nil { // the sync left its pull mark there
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(local, []byte("not a directory\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +185,12 @@ func TestSyncSaysWhenItCannotClearAPublishedBodyFromTheJournal(t *testing.T) {
 		t.Fatalf("the journaled body must be committed: %+v", p)
 	}
 	notes := s.TakeNotes()
-	if len(notes) != 1 || !strings.Contains(notes[0], "could not drop 1 published id(s) ("+t1.ID+")") || !strings.Contains(notes[0], local) {
+	if len(notes) != 2 || !strings.Contains(notes[0], "could not drop 1 published id(s) ("+t1.ID+")") || !strings.Contains(notes[0], local) {
 		t.Errorf("the sync must say which id stays recorded and where, got %q", notes)
+	}
+	// The pull's mark for this checkout's reads is kept in that directory too.
+	if len(notes) == 2 && !strings.Contains(notes[1], "could not mark this sync's pull") {
+		t.Errorf("the second note must be the pull mark's, got %q", notes[1])
 	}
 	if _, err := os.Stat(journalOf(cloneA)); err != nil {
 		t.Errorf("the journal could not be rewritten, so it is still there: %v", err)

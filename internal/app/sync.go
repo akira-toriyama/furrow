@@ -344,9 +344,13 @@ type syncRun struct {
 	sleep func(time.Duration) error
 	// pullOnly is SyncOpts.PullOnly: this sync commits nothing to keep. holding
 	// says that its rebase is replaying the commit hold made, of held files.
-	pullOnly bool
-	holding  bool
-	held     int
+	pullOnly  bool
+	holding   bool
+	held      int
+	heldPaths []string
+	// start is the pull whose rebase is running (beginPull), nil outside one
+	// and for a rebase that writes no file.
+	start *gitrepo.PullStart
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
 	// pull() because sync can pull again (pushAgain).
@@ -770,7 +774,11 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
 	s.stranded = false
-	if err := retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel()); err != nil {
+	err := retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	if s.stranded {
+		s.recordStranded()
+	}
+	if err != nil {
 		return err
 	}
 	if s.stranded {
@@ -842,6 +850,17 @@ func (s *syncRun) pullOnce() error {
 	if err := s.refuseEditOfRemoved(removed); err != nil {
 		return err
 	}
+	// From here git rewrites the checkout's files, and a read waits (steady.go).
+	// A mark that cannot be written stops no sync: the reads are then what
+	// they were before there was one, and a pull with anything of upstream's
+	// to write is refused for its record all the same (beginPull).
+	steady, err := s.a.markPulling()
+	if err != nil {
+		s.a.note("could not mark this sync's pull for the reads of this checkout (%v): one that ran meanwhile may have answered "+
+			"from files git had half written", err)
+		steady = func() {}
+	}
+	defer steady()
 	mark, err := s.hold(machine)
 	if err != nil {
 		return err
@@ -871,6 +890,8 @@ func (s *syncRun) rebase(before map[string]bool) error {
 	if err != nil {
 		return err
 	}
+	s.start = start
+	defer func() { s.start = nil }()
 	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
 		return err
 	}
@@ -967,9 +988,9 @@ func (s *syncRun) refuseSeriesFork() error {
 		"the fork: a field the two sides set differently on another task is found only by the rebase, and stops the " +
 		"next sync with its own message. "
 	if len(settable) > 0 {
-		msg += decideFirst(s.r.Toplevel(), settable)
+		msg += decideFirst(s.r.Toplevel(), s.spec, settable)
 	}
-	msg += closeRemedy(s.r.Toplevel(), ds, read)
+	msg += closeRemedy(s.r.Toplevel(), ds, read, s.pullOnly)
 	if len(undecoded) > 0 {
 		msg += ": upstream's " + strings.Join(undecoded, ", ") + " does not decode as a task"
 	}
@@ -1047,6 +1068,9 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	if len(p.PendingStash) > 0 {
 		details["pending_stash"] = p.PendingStash
 	}
+	// Before the message: what it says of the stash depends on where the
+	// uncommitted changes are once sync has done what it can.
+	copied := s.bringBackStranded()
 	// Read only now: the lineage is HEAD against @{u}, and until the abort
 	// HEAD was detached mid-rebase (no upstream to name, not the local tip).
 	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), unresolved)
@@ -1084,12 +1108,12 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		case len(disputes) == 0:
 			msg += "Decide those fields: to take the other side's value, set it with a furrow command on this checkout " +
 				"(" + showUpstream(r.Toplevel(), fields) + " prints it) and re-run furrow sync — the merge then keeps your " +
-				"other fields; to keep yours, take theirs that way, then set yours again and sync once more. Shards that " +
-				"differ in other fields merge on their own"
+				"other fields; to keep yours, take theirs that way, then set yours again and sync once more. " +
+				unarchiveFirst(s.spec, fields) + "Shards that differ in other fields merge on their own"
 		case len(settable) == 0:
-			msg += closeRemedy(r.Toplevel(), disputes, read)
+			msg += closeRemedy(r.Toplevel(), disputes, read, s.pullOnly)
 		default:
-			msg += decideFirst(r.Toplevel(), settable) + closeRemedy(r.Toplevel(), disputes, read)
+			msg += decideFirst(r.Toplevel(), s.spec, settable) + closeRemedy(r.Toplevel(), disputes, read, s.pullOnly)
 		}
 		if rest != "" {
 			msg += ". The other paths: " + rest
@@ -1117,6 +1141,11 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			"NOT in your working tree: %s. Recover them with `git -C %s stash pop`, then re-run furrow sync: "+
 			"it stops on the conflicts again and names the steps for them",
 			s.intact(), stashSummary(p.PendingStash), core.ShellQuote(r.Toplevel()))
+	}
+	if copied != "" {
+		msg += fmt.Sprintf(". git could not put this checkout's uncommitted changes back after the abort, so sync did, from "+
+			"the copy it took before the pull: they are in the working tree again, and git's own copy is still in the stash "+
+			"(%s) — `git -C %s stash drop %s` removes that entry, which is not one to pop", copied, core.ShellQuote(r.Toplevel()), core.ShellQuote(copied))
 	}
 	return &core.Error{
 		Code:    core.CodeInternal,
@@ -1225,10 +1254,33 @@ func (p *SyncProgress) SyncSummary() string {
 // decideFirst is the field-wise instruction said in front of closeRemedy when
 // a stop also disputes fields the steps do not take from upstream. One
 // sentence for both stops (the rebase's mixed one, the fork check's).
-func decideFirst(top string, settable map[string][]string) string {
+func decideFirst(top, spec string, settable map[string][]string) string {
 	return "Decide " + describeConflictFields(settable) + " first: to take the other side's value, set it with " +
 		"a furrow command on this checkout (" + showUpstream(top, settable) + " prints it); to keep yours, take " +
-		"theirs now and set yours again after the sync. "
+		"theirs now and set yours again after the sync. " + unarchiveFirst(spec, settable)
+}
+
+// unarchiveFirst is the sentence for the shards of fields that are in the
+// archive, "" with none. Both sides had archived the task, and no furrow
+// command sets a field there (not-found), so "set it" alone was a dead end
+// (t-h455).
+func unarchiveFirst(spec string, fields map[string][]string) string {
+	var ids []string
+	for p := range fields {
+		if rel, ok := underSpec(spec, p); ok && strings.HasPrefix(rel, "archive/") && ownerOf(spec, p) != "" {
+			ids = append(ids, ownerOf(spec, p))
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	sort.Strings(ids)
+	is := " is"
+	if len(ids) > 1 {
+		is = " are"
+	}
+	return fmt.Sprintf("%s%s in the archive, where no furrow command sets a field: run `furrow unarchive %s` before you set "+
+		"it, and `furrow archive %s --yes` before the sync. ", strings.Join(ids, ", "), is, strings.Join(ids, " "), strings.Join(ids, " "))
 }
 
 // showUpstream is the command that prints upstream's copy of each refused

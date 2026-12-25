@@ -75,3 +75,16 @@ func Acquire(ctx context.Context, dir string, wait time.Duration) (*Lock, error)
 		}
 	}
 }
+
+// Held reports whether another open of dir holds the lock right now, without
+// waiting and without keeping anything: the question of a reader, which takes
+// no turn at the board. An error is ErrUnsupported, or dir not opening.
+func Held(dir string) (bool, error) {
+	f, err := open(dir)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	free, err := tryShared(f)
+	return err == nil && !free, err
+}

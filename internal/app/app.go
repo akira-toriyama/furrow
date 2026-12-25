@@ -171,6 +171,10 @@ type App struct {
 	// progress itself, where every other holder of the lock refuses to write
 	// into one that a sync left (settlePullOf).
 	syncing bool
+	// reading and readMark are the read BeginRead opened, and the pull mark
+	// as it found it (steady.go).
+	reading  bool
+	readMark string
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with

@@ -11,6 +11,7 @@ import (
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/spf13/cobra"
 )
 
 // execCLI is the one in-process furrow runner every test harness below is
@@ -33,13 +34,15 @@ func execCLI(t *testing.T, stdin string, args ...string) (fe *core.Error, stdout
 	out, errOut = &outBuf, &errBuf
 	defer func() { out, errOut = prevOut, prevErr }()
 
-	root := newRootCmd()
-	root.SetArgs(args)
 	commandLine = args // as Execute records os.Args
-	root.SetOut(&outBuf)
-	root.SetErr(&errBuf)
-	root.SetIn(strings.NewReader(stdin))
-	err := runRoot(context.Background(), root)
+	err := runSteady(context.Background(), func() *cobra.Command {
+		root := newRootCmd()
+		root.SetArgs(args)
+		root.SetOut(&outBuf)
+		root.SetErr(&errBuf)
+		root.SetIn(strings.NewReader(stdin))
+		return root
+	})
 	defer releaseBoardLock() // as Execute does: after classifyFailure's reads
 	if err != nil {
 		// classifyFailure writes the queued notes to errOut, so it must

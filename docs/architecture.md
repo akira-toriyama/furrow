@@ -308,8 +308,9 @@ rename over the target (`atomicWrite`): a crash never leaves a half-written
 file. A write of several files is recorded in `.local/unfinished-write` while
 it runs, a pull's rebase in `.local/unfinished-pull`, and the next holder of
 the board lock undoes one that stopped part-way (`fsstore/unfinished.go`,
-`app/sync_unfinished.go`). Bodies are all staged, then all renamed
-(`SaveBodies`).
+`app/sync_unfinished.go`), and is refused while `.local/stranded-stash` names
+an entry still in `git stash` (`app/stranded.go`). Bodies are all staged, then
+all renamed (`SaveBodies`).
 
 ### Lazy body load
 
@@ -415,11 +416,18 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   autocommit and the body journal are inside it. An arm that reads stdin reads
   it first (`openAppLockLater`); `edit` lets go before the editor opens. Reads
   never take it.
+- **A read and a pull**: git rewrites the checkout's files one by one, and a
+  read between two of them answered "not found" or "corrupt" at random. `sync`
+  marks its pull in `.local/pulling`; a read waits while the mark is up and
+  the lock is held, and the CLI holds its output and runs the command again
+  when the mark changed under it (`app/steady.go`, `cli/steadyread.go`).
 - **`sync`** holds it from its pre-flight until the pull has rebased, and not
   for the push: a write landing under the rebase was lost, and one landing
   during the fetch could leave conflict markers in a shard.
 - **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
-  that turn, stdin kept.
+  that turn, stdin kept. So is a write while a rebase is in progress in the
+  checkout — `git rebase --abort` would take it — and a read no pull left
+  alone.
 
 It spans one process, not a session's read and its later write — across that
 gap only a body or section replacement loses another writer's change, and

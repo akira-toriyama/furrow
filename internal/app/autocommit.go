@@ -104,7 +104,14 @@ func (a *App) AutoCommitFlush(ctx context.Context, cmd string, args []string, op
 	// contract makes the damage silent. The mutation is safely on disk; the
 	// next mutation or `furrow sync` picks it up once the operation is done.
 	if op, busy := r.MidOperation(ctx); busy {
-		warn("a git %s is in progress in %s — nothing committed; %s", op, r.Toplevel(), opRemedy(op))
+		remedy := opRemedy(op)
+		// What doctor says of the same directory: neither `--continue` nor
+		// `--abort` ends a rebase that died before it began (t-pfkj).
+		if _, dead := r.RebaseLeftover(ctx); dead {
+			remedy = "it is just starting, or died before it began and can be neither finished nor aborted: run `furrow sync`, " +
+				"which clears a dead one or says why it cannot tell"
+		}
+		warn("a git %s is in progress in %s — nothing committed; %s", op, r.Toplevel(), remedy)
 		return res
 	}
 

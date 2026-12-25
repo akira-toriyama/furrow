@@ -53,7 +53,7 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 		ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json",
 		Local: []string{"t-own"}, Upstream: []string{"t-up"}, Carriers: []string{"t-up"},
 	}
-	msg := closeRemedy("/b", []closeDispute{agree}, true)
+	msg := closeRemedy("/b", []closeDispute{agree}, true, false)
 	if want := "Settle t-k3m9p on upstream's side. In this order: (1) `furrow rm t-own --yes` deletes"; !strings.HasPrefix(msg, want) {
 		t.Errorf("remedy for shards that agree opens\n  %s\nwant it to open\n  %s", msg, want)
 	}
@@ -66,7 +66,15 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 	disputed := agree
 	disputed.ID, disputed.Path, disputed.Take, disputed.RevertsRead = "t-taken", ".furrow/tasks/t-taken.json", true, true
 	disputed.Local = []string{"t-own2"}
-	msg = closeRemedy("/b", []closeDispute{agree, disputed}, true)
+	// A --pull-only sync that stopped is named with its flag: the plain one
+	// would publish what the operator kept back (t-h455).
+	if msg := closeRemedy("/b", []closeDispute{agree}, true, true); !strings.Contains(msg, "`furrow sync --pull-only`") || strings.Contains(msg, "`furrow sync`") {
+		t.Errorf("the remedy of a pull-only stop must name `furrow sync --pull-only`, and no other sync:\n%s", msg)
+	}
+	if strings.Contains(msg, "--pull-only") {
+		t.Errorf("the remedy of a plain sync's stop must not name --pull-only:\n%s", msg)
+	}
+	msg = closeRemedy("/b", []closeDispute{agree, disputed}, true, false)
 	for _, want := range []string{
 		"No furrow command sets the closed stamp, so settle t-k3m9p, t-taken on upstream's side",
 		"sync holds to it: run after the checkout alone it stops again before rebasing",
@@ -81,7 +89,7 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 	// warning must not promise a stop.
 	alone := disputed
 	alone.Upstream, alone.Carriers = nil, nil
-	msg = closeRemedy("/b", []closeDispute{alone}, true)
+	msg = closeRemedy("/b", []closeDispute{alone}, true, false)
 	if want := "a sync run after the checkout alone publishes the occurrences your own close minted, still open, and nothing stops it"; !strings.Contains(msg, want) {
 		t.Errorf("remedy with nothing minted upstream lacks %q:\n%s", want, msg)
 	}
@@ -89,7 +97,7 @@ func TestCloseRemedyTakesUpstreamsShardOnlyWhereClosedIsDisputed(t *testing.T) {
 	apart := agree
 	apart.Path, apart.Apart = ".furrow/archive/tasks/t-k3m9p.json", true
 	for _, read := range []bool{true, false} {
-		msg = closeRemedy("/b", []closeDispute{apart}, read)
+		msg = closeRemedy("/b", []closeDispute{apart}, read, false)
 		if want := "`furrow sync` — which can still stop on t-k3m9p: a side archived or removed it"; !strings.Contains(msg, want) {
 			t.Errorf("read=%v: remedy for an archived task lacks %q:\n%s", read, want, msg)
 		}

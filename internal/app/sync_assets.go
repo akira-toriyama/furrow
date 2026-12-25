@@ -37,10 +37,21 @@ func bothAddedAsset(spec, p string, st gitrepo.Stages) bool {
 // where both sides added a file and upstream's stays; As, where this
 // checkout's now is; Body, the body its link was rewritten in ("" when no
 // body of this checkout's commit linked the file).
-type keptTwice struct{ Path, As, Body string }
+//
+// Own says that the file at Path is not upstream's: an earlier commit of the
+// same pull was moved to that name, out of upstream's way, and a later commit
+// of this checkout's had a file there already.
+type keptTwice struct {
+	Path, As, Body string
+	Own            bool
+}
 
 func (k keptTwice) disclosure() string {
 	s := fmt.Sprintf("both sides attached a file as %s: upstream's keeps that name, and this checkout's is %s", k.Path, k.As)
+	if k.Own {
+		s = fmt.Sprintf("the pull had moved a file this checkout attached to %s, where a later commit of this checkout's has "+
+			"one too: this checkout's earlier file keeps that name, and the later one is %s", k.Path, k.As)
+	}
 	if k.Body != "" {
 		s += ", linked from " + k.Body
 	}
@@ -74,6 +85,11 @@ func keepAssetTwice(ctx context.Context, r *gitrepo.Repo, p string, st gitrepo.S
 		return nil, err
 	}
 	kept := &keptTwice{Path: p, As: dir + as}
+	// Upstream's tip is the rebase's onto: HEAD is detached, and names no
+	// upstream. Ends that cannot be read leave the file upstream's.
+	if ends, ok := r.MidwayRebaseEnds(ctx); ok && r.FileAt(ctx, ends.Onto, p) == nil {
+		kept.Own = true
+	}
 
 	// The body that links the file is the one of the id its name begins with;
 	// an id may hold a dash of its own, so every cut of the name is asked, the

@@ -137,9 +137,11 @@ func TestSyncPreflightExplainsUnmergedIndex(t *testing.T) {
 	}
 }
 
-// A pre-existing autostash (stranded by an EARLIER sync, or another machine) is
-// reported on every sync — it sits there silently until someone pops it — but it
-// does not fail a sync that did nothing wrong.
+// A pre-existing autostash that no sync of this checkout recorded (another
+// tool's, or one from a furrow before stranded.go) is reported on every sync —
+// it sits there silently until someone pops it — but it does not fail a sync
+// that did nothing wrong. One a sync here recorded refuses the next
+// (TestNothingIsWrittenWhileTheStashHoldsWhatSyncCouldNotPutBack).
 func TestSyncReportsPreExistingAutostashWithoutFailing(t *testing.T) {
 	t.Parallel()
 	git, cloneA, cloneB := setupClones(t)

@@ -9,4 +9,5 @@ import "os"
 // furrow before the lock did. furrow ships for linux and darwin only.
 func open(string) (*os.File, error) { return nil, ErrUnsupported }
 
-func tryLock(*os.File) (bool, error) { return false, ErrUnsupported }
+func tryLock(*os.File) (bool, error)   { return false, ErrUnsupported }
+func tryShared(*os.File) (bool, error) { return false, ErrUnsupported }

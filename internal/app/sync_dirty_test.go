@@ -252,8 +252,8 @@ func TestSyncPullOnlyMergesAnUncommittedShardWithUpstreams(t *testing.T) {
 	if got := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD")); got != upstream {
 		t.Errorf("HEAD = %s, want upstream's %s and no commit of this sync", got, upstream)
 	}
-	if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); strings.TrimSpace(out) != "M  "+shardPath {
-		t.Errorf("status = %q; want the shard alone, changed", out)
+	if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); out != " M "+shardPath+"\n" {
+		t.Errorf("status = %q; want the shard alone, changed and not staged, as the write left it", out)
 	}
 	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" {
 		t.Errorf("stash = %q; want nothing stashed", out)
@@ -360,8 +360,8 @@ func TestSyncPullOnlyLeavesWhatItCannotMergeAsItWas(t *testing.T) {
 			if got := readFile(t, cloneB, path); got != written {
 				t.Errorf("%s = %q, want it as it was written, %q", path, got, written)
 			}
-			if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); strings.TrimSpace(out) != "M  "+path {
-				t.Errorf("status = %q; want the one file, changed", out)
+			if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); out != " M "+path+"\n" {
+				t.Errorf("status = %q; want the one file, changed and not staged, as it was", out)
 			}
 			if _, _, err := openBoard(t, cloneB).Get(id); err != nil {
 				t.Errorf("the board must be readable after the stop: %v", err)
@@ -398,8 +398,8 @@ func TestSyncPullOnlyMergesAnUncommittedConfigKeyWithUpstreams(t *testing.T) {
 			t.Errorf("config.toml lacks %q after the pull", want)
 		}
 	}
-	if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); strings.TrimSpace(out) != "M  .furrow/config.toml" {
-		t.Errorf("status = %q; want config.toml alone, changed", out)
+	if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); out != " M .furrow/config.toml\n" {
+		t.Errorf("status = %q; want config.toml alone, changed and not staged", out)
 	}
 	if got, want := gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"), gittest.RunGit(t, git, cloneA, "rev-parse", "HEAD"); got != want {
 		t.Errorf("HEAD = %s, want upstream's %s and no commit of this sync", got, want)
