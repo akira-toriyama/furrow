@@ -161,7 +161,7 @@ func (a *App) readyBlockedErr(rows []blockedRow, idx *core.Index) *core.Error {
 		if i < named {
 			clauses = append(clauses, fmt.Sprintf("%s in %q while it waits on %s", r.ID, r.Lane, strings.Join(names, ", ")))
 		}
-		adding, reopening = adding || r.adds, reopening || len(r.reopens) > 0
+		adding, reopening = adding || r.adds, reopening || !r.moved && len(r.reopens) > 0
 	}
 	err := &core.Error{
 		Code: core.CodeValidation, Kind: core.KindReadyBlocked,
@@ -177,7 +177,7 @@ func (a *App) readyBlockedErr(rows []blockedRow, idx *core.Index) *core.Error {
 		deps, are, them = "the deps", "are", "them"
 	}
 	wait := a.waitLane(rows[0].Lane)
-	drop := fmt.Sprintf("drop %s (`furrow set %s --rm-dep %s`)", them, id, dep)
+	drop := fmt.Sprintf("drop %s if the work no longer needs %[1]s (`furrow set %s --rm-dep %s`)", them, id, dep)
 	var next string
 	switch {
 	case reopening:

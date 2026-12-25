@@ -75,7 +75,7 @@ func TestWriteThatWouldBlockAReadyTaskIsRefused(t *testing.T) {
 	if got, want := blockedDetails(t, fe), `{"blocked":[{"id":"`+waiter+`","lane":"in-progress","deps":[{"id":"`+dep+`","lane":"backlog"}]}]}`; got != want {
 		t.Errorf("details = %s\nwant      %s", got, want)
 	}
-	if !strings.Contains(fe.Msg, "nothing was written") || !strings.Contains(fe.Msg, "wait until the dep is done, or drop it") {
+	if !strings.Contains(fe.Msg, "nothing was written") || !strings.Contains(fe.Msg, "wait until the dep is done, or drop it if the work no longer needs it") {
 		t.Errorf("message = %q", fe.Msg)
 	}
 
@@ -154,6 +154,10 @@ func TestReadyBlockedRefusalsPrintAWayOn(t *testing.T) {
 		dep := addTask(t, "dep")
 		mustRun(t, "done", dep)
 		waiter := addTask(t, "waiter", "--lane", "ready", "--dep", dep)
+		// Moved by the same write, the waiting task is not in the lane to leave.
+		if both := refusedReadyBlocked(t, "move", dep, waiter, "in-progress").Msg; strings.Contains(both, "furrow move") {
+			t.Errorf("a move that would not let the write pass: %q", both)
+		}
 		furrow(printedCommands(refusedReadyBlocked(t, "move", dep, "backlog").Msg)[0])
 		mustRun(t, "move", dep, "backlog")
 		if task := taskByID(t, waiter); task.Lane != "backlog" {
