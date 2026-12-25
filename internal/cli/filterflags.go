@@ -195,28 +195,10 @@ func repoFlagGiven(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed("repo") || allRepos(cmd)
 }
 
-// repoFlagsErr refuses the two -r spellings that name no one repo. An empty
-// -r used to mean the whole board, and a shell that drops the quotes drops
-// the argument with them, so the next word became the repo (t-kr1g):
-// --all-repos is the one spelling of that. And -r beside --all-repos asks for
-// one repo and for every repo.
+// repoFlagsErr refuses -r beside --all-repos: they ask for one repo and for
+// every repo.
 func repoFlagsErr(cmd *cobra.Command) error {
-	f := cmd.Flags().Lookup("repo")
-	if f == nil || !f.Changed {
-		return nil
-	}
-	vals := []string{f.Value.String()}
-	if s, ok := f.Value.(interface{ GetSlice() []string }); ok {
-		vals = s.GetSlice()
-	}
-	named := false
-	for _, v := range vals {
-		named = named || strings.TrimSpace(v) != ""
-	}
-	if !named {
-		return core.Validationf("", "-r was given an empty value; name a repo (owner/repo or a unique short name), or pass --all-repos for the whole board")
-	}
-	if allRepos(cmd) {
+	if cmd.Flags().Changed("repo") && allRepos(cmd) {
 		return core.Validationf("", "-r and --all-repos cannot be combined — -r reads one repo, --all-repos the whole board")
 	}
 	return nil

@@ -407,6 +407,10 @@ func newRootCmd() *cobra.Command {
 			"unknown repo short name, a label uniquely naming a repo — is exit 2 with\n" +
 			"candidates, never a confident empty result.\n" +
 			"\n" +
+			"A flag given an empty value is exit 2 on every command, with nothing read or\n" +
+			"written: `-e \"$EPIC\"` with EPIC unset is not a call without -e. Pass a value,\n" +
+			"or drop the flag.\n" +
+			"\n" +
 			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
 			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
 			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +
@@ -597,6 +601,7 @@ func newRootCmd() *cobra.Command {
 		newVocabCmd(),
 	)
 	usageOnArity(root)
+	refuseEmptyFlags(root)
 	return root
 }
 

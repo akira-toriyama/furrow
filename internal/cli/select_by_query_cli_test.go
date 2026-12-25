@@ -166,10 +166,10 @@ func TestAllReposOnAWriteNeedsASelection(t *testing.T) {
 				t.Errorf("%v: want exit 2 naming %q, got %+v", c.args, c.want, fe)
 			}
 		}
-		// The whole board is still one flag away: an empty query matches
-		// every task, and --all-repos lifts the scope it would read under.
-		if got, want := previewIDs(t, append(slices.Clone(w), "-q", "", "--all-repos")...), listedIDs(t, "--all-repos"); !slices.Equal(got, want) {
-			t.Errorf("%s -q '' --all-repos previews %v, want the whole board %v", w[0], got, want)
+		// The query the refusals offer for "every task" leaves none out, a
+		// closed one included, and --all-repos lifts the scope it reads under.
+		if got, want := previewIDs(t, append(slices.Clone(w), "-q", everyTaskQuery, "--all-repos")...), listedIDs(t, "--all", "--all-repos"); !slices.Equal(got, want) {
+			t.Errorf("%s -q %s --all-repos previews %v, want the whole board %v", w[0], everyTaskQuery, got, want)
 		}
 	}
 	if got := listedIDs(t, "--all-repos", "-q", "lane:done,icebox"); len(got) != 0 {

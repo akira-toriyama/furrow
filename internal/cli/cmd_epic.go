@@ -129,22 +129,12 @@ func newEpicAddCmd() *cobra.Command {
 			"naming that call in candidates when both resolve on the board.",
 		Args: epicAddArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, "", "label", "meta"); err != nil {
-				return err
-			}
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			m, err := parseMetaPairs(meta)
 			if err != nil {
-				return err
-			}
-			if err := emptyFlagRemedyErr(cmd, "",
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or drop the flag to create the epic without one"},
-				flagRemedy{"goal", "pass the closing condition, or drop the flag to create the epic without one"},
-				flagRemedy{"lane", "pass a lane, or drop the flag for the lane new epics enter"},
-			); err != nil {
 				return err
 			}
 			bodyText, err := body.text(cmd, true)
@@ -634,22 +624,12 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, args[0], "add-label", "rm-label", "meta", "rm-meta"); err != nil {
-				return err
-			}
 			a, err := openApp()
 			if err != nil {
 				return err
 			}
 			m, err := parseMetaPairs(meta)
 			if err != nil {
-				return err
-			}
-			if err := emptyFlagRemedyErr(cmd, args[0],
-				flagRemedy{"goal", "pass the closing condition, or use --clear-goal to remove it"},
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or use --clear-anchor to remove it"},
-				flagRemedy{"successor", "pass the epic to open after this one, or use --clear-successor to drop the plan"},
-			); err != nil {
 				return err
 			}
 			if yes && !cmd.Flags().Changed("anchor") {

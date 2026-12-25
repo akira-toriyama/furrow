@@ -105,9 +105,6 @@ func newApplyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if openLane == "" {
-				openLane = app.DefaultOpenLane
-			}
 			printApplyResult(a, res, openLane)
 			if res.WorstCode() != int(core.CodeOK) {
 				// Non-blocking by contract: stdout already carries the full report.
@@ -134,7 +131,7 @@ func newApplyCmd() *cobra.Command {
 }
 
 // readBodyText returns the directive text from --text-file, or stdin when the
-// flag is empty or "-" (the `-`=stdin convention every file flag shares).
+// flag is not given or "-" (the `-`=stdin convention every file flag shares).
 func readBodyText(cmd *cobra.Command, path string) (string, error) {
 	if path != "" && path != "-" {
 		// Not readBodyFile: that one refuses a file with no text, because add

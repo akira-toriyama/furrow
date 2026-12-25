@@ -436,30 +436,6 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	}
 	o := f.opts(cmd)
 	o.Note = notePtr
-	// subject names the task in a flag-validation error; a -q
-	// selection has no single task to blame, so it stays "".
-	subject := ""
-	if len(args) > 0 {
-		subject = args[0]
-	}
-	// An empty --due is exit 2, never a silent clear: a caller building
-	// `--due "$WHEN"` with an unset $WHEN has a bug, and --clear-due already
-	// spells the clear. Checked before the generic guard so the message can
-	// name the flag that DOES mean "remove it".
-	if err := emptyFlagRemedyErr(cmd, subject,
-		flagRemedy{"title", "pass the new title"},
-		flagRemedy{"epic", "pass the epic to file the task under, or use --clear-epic to unfile it"},
-		flagRemedy{"start", "pass a date, or use --clear-start to remove it"},
-		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
-		flagRemedy{"due-shift", "pass a signed offset like +7d"},
-		flagRemedy{"follows", "pass the epic whose day the task's dates follow, or use --clear-follows to remove it"},
-		flagRemedy{"assignee-repo", "pass the repo that works the task, or use --clear-assignee-repo to remove it"},
-	); err != nil {
-		return err
-	}
-	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "add-ref", "rm-ref", "add-dep", "rm-dep", "lane"); err != nil {
-		return err
-	}
 	if err := f.sel.guard(cmd, args); err != nil {
 		return err
 	}

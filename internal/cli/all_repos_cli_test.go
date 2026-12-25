@@ -30,7 +30,7 @@ func TestAllReposIsTheOneSpellingOfTheWholeBoard(t *testing.T) {
 		}
 		for _, empty := range []string{"", " "} {
 			fe, _ := runErr(t, append(slices.Clone(c), "-r", empty)...)
-			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "-r was given an empty value") || !strings.Contains(fe.Msg, "--all-repos") {
+			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "--repo was given an empty value") || !strings.Contains(fe.Msg, "--all-repos") {
 				t.Errorf("%s -r %q: want exit 2 naming --all-repos, got %+v", name, empty, fe)
 			}
 		}

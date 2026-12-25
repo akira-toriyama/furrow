@@ -63,9 +63,6 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if cmd.Flags().Changed("body-file") {
 		return readBodyFile(b.file)
 	}
-	if cmd.Flags().Changed("body") && strings.TrimSpace(b.body) == "" {
-		return "", core.Validationf("", "--body was given an empty value; pass the markdown, or drop the flag")
-	}
 	src := textSource{takes: "--body takes the markdown", noun: "body", file: "--body-file"}
 	if stdinFree {
 		src.stdin = "--body -"
@@ -134,9 +131,6 @@ func readBodyFile(path string) (string, error) {
 // internal failure (t-xypx). Whether an empty file is an answer is the
 // caller's rule.
 func readFileArg(flag, path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		return "", core.Validationf("", "%s was given an empty value; pass a path, or drop the flag", flag)
-	}
 	data, err := os.ReadFile(path) // #nosec G304 -- the path is the caller's own file-flag argument, read once and never written
 	if err != nil {
 		return "", core.Validationf("", "%s: %v", flag, err)

@@ -281,17 +281,17 @@ func TestALaneMoveCarriesANote(t *testing.T) {
 		args []string
 		want string
 	}{
-		"move, empty":         {[]string{"move", held, "waiting", "--note", ""}, "note text is empty"},
-		"move, blank":         {[]string{"move", held, "waiting", "--note", " \n"}, "note text is empty"},
-		"set, empty":          {[]string{"set", held, "--lane", "waiting", "--note", ""}, "note text is empty"},
+		"move, empty":         {[]string{"move", held, "waiting", "--note", ""}, "--note was given an empty value"},
+		"move, blank":         {[]string{"move", held, "waiting", "--note", " \n"}, "--note was given an empty value"},
+		"set, empty":          {[]string{"set", held, "--lane", "waiting", "--note", ""}, "--note was given an empty value"},
 		"set, no lane":        {[]string{"set", held, "--value", "3", "--note", "why"}, "rides with --lane"},
 		"set, the note alone": {[]string{"set", held, "--note", "why"}, "rides with --lane"},
 		// A selection is refused as an id is: the note is judged before a row
 		// is read, so one that matches nothing is not a way past it, and the
 		// note alone names its own rule instead of "no edit flag".
-		"move -q, empty, no row": {[]string{"move", "-q", "label:nobody", "waiting", "--note", ""}, "note text is empty"},
-		"done -q, empty, no row": {[]string{"done", "-q", "label:nobody", "--note", ""}, "note text is empty"},
-		"set -q, empty, no row":  {[]string{"set", "-q", "label:nobody", "--lane", "waiting", "--note", ""}, "note text is empty"},
+		"move -q, empty, no row": {[]string{"move", "-q", "label:nobody", "waiting", "--note", ""}, "--note was given an empty value"},
+		"done -q, empty, no row": {[]string{"done", "-q", "label:nobody", "--note", ""}, "--note was given an empty value"},
+		"set -q, empty, no row":  {[]string{"set", "-q", "label:nobody", "--lane", "waiting", "--note", ""}, "--note was given an empty value"},
 		"set -q, the note alone": {[]string{"set", "-q", "label:nobody", "--note", "why"}, "rides with --lane"},
 	} {
 		if fe, _ := runErr(t, c.args...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, c.want) {
@@ -359,7 +359,7 @@ func TestEpicNoteReadsLikeEveryNote(t *testing.T) {
 	box := addEpic(t, "epic")
 	for verb, args := range map[string][]string{"move": {"epic", "move", box, "active"}, "done": {"epic", "done", box}} {
 		for _, blank := range []string{"", "  ", "\n"} {
-			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "note text is empty") {
+			if fe, _ := runErr(t, append(slices.Clone(args), "--note", blank)...); fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "--note was given an empty value") {
 				t.Errorf("epic %s --note %q: want exit 2, got %+v", verb, blank, fe)
 			}
 		}

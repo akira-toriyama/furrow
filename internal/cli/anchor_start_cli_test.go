@@ -130,7 +130,7 @@ func TestSetPreviewShowsAMovedStart(t *testing.T) {
 	begins := addTask(t, "begins", "--start", "2026-11-07")
 	both := addTask(t, "both", "--start", "2026-11-07", "--due", "2026-11-14")
 	addTask(t, "undated") // gets a start: set, not moved
-	args := []string{"set", "-q", "", "--all-repos", "--start", "2026-11-09"}
+	args := []string{"set", "-q", everyTaskQuery, "--all-repos", "--start", "2026-11-09"}
 	human := mustRun(t, args...)
 	for _, want := range []string{
 		begins + "  [inbox] begins  start 2026-11-07 00:00  start → 2026-11-09 00:00\n",

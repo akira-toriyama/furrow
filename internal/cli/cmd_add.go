@@ -185,24 +185,6 @@ func newAddCmd() *cobra.Command {
 			if batch == "-" && bodyStdin != "" {
 				return core.Validationf("", "cannot combine --batch - with %s - (stdin has a single stream)", bodyStdin)
 			}
-			// An empty --due is exit 2 here for the same reason it is on `set`: a
-			// caller interpolating an unset variable (`--due "$WHEN"`) means a bug,
-			// and silently creating a DATELESS task would drop the promise where
-			// nothing — not brief, not lint — could ever report it again.
-			if err := emptyFlagRemedyErr(cmd, "",
-				flagRemedy{"epic", "pass the epic to file the task under, or use --unfiled to create it in none"},
-				flagRemedy{"repo", "pass a repo (owner/repo or a unique short name), or use --draft to create the task with none"},
-				flagRemedy{"assignee-repo", "pass the repo that works the task, or drop the flag"},
-				flagRemedy{"lane", "pass a lane, or drop the flag for the default lane"},
-				flagRemedy{"label", "pass a label, or drop the flag"},
-				flagRemedy{"dep", "pass the id of a task this one waits on, or drop the flag"},
-				flagRemedy{"start", "pass a date, or drop the flag to create the task without one"},
-				flagRemedy{"due", "pass a date, or drop the flag to create the task without one"},
-				flagRemedy{"repeat", "pass a rule, or drop the flag to create the task without one"},
-				flagRemedy{"follows", "pass the epic whose day the task's dates follow, or drop the flag"},
-			); err != nil {
-				return err
-			}
 			// Every argument-shape refusal comes BEFORE the body is resolved:
 			// resolving may read stdin to EOF, and a call that was never going to
 			// run must fail without waiting on a stream that may not close.
@@ -569,10 +551,7 @@ func newEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in, err := section.arg(cmd, args[0]) // before stdin is read
-			if err != nil {
-				return err
-			}
+			in := section.heading
 			if cmd.Flags().Changed("replace") {
 				if body.given(cmd) || in != "" {
 					return core.Validationf(args[0], "--replace changes the strings it names wherever they are in the body, so it goes with none of --body, --body-file and --section; pass it alone")

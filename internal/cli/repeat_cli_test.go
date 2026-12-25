@@ -315,7 +315,7 @@ func TestHasRepeatFindsOnlyTheLiveOccurrence(t *testing.T) {
 		t.Fatalf("done: %s", out)
 	}
 
-	out, code = run(t, "ls", "-q", "has:repeat", "--lane", "", "--json")
+	out, code = run(t, "ls", "-q", "has:repeat", "--json")
 	if code != 0 {
 		t.Fatalf("ls exit %d: %s", code, out)
 	}

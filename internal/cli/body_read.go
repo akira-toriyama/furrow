@@ -41,9 +41,6 @@ func (r bodyRead) of(id, body string) (string, error) {
 	}
 	parts := make([]string, 0, len(r.sections))
 	for _, ref := range r.sections {
-		if strings.TrimSpace(ref) == "" {
-			return "", emptySection(id)
-		}
 		s, err := core.FindSection(id, body, ref)
 		if err != nil {
 			return "", err
@@ -56,27 +53,13 @@ func (r bodyRead) of(id, body string) (string, error) {
 	return strings.Join(parts, "\n\n"), nil
 }
 
-func emptySection(id string) error {
-	return core.Validationf(id, "--section was given an empty value; pass a heading (`furrow show %s --outline` lists them) or drop the flag", id)
-}
-
 // sectionWrite is the --section of a write (`note`, `edit --body`): the
-// heading of the one section the write goes to, named as a read names it.
+// heading of the one section the write goes to, named as a read names it, ""
+// when the write is to the whole body.
 type sectionWrite struct{ heading string }
 
 func (w *sectionWrite) register(cmd *cobra.Command, usage string) {
 	cmd.Flags().StringVar(&w.heading, "section", "", usage)
-}
-
-// arg is the heading the flag named, "" when the write is to the whole body.
-func (w *sectionWrite) arg(cmd *cobra.Command, id string) (string, error) {
-	if !cmd.Flags().Changed("section") {
-		return "", nil
-	}
-	if strings.TrimSpace(w.heading) == "" {
-		return "", emptySection(id)
-	}
-	return w.heading, nil
 }
 
 // sectionEffect is the envelope key a write to one section adds: the heading
