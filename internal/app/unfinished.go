@@ -45,7 +45,16 @@ func (a *App) guardWrites(outcome func() string) error {
 		return core.Internalf("", "an earlier furrow write to this board stopped before it finished, and it could not be undone (%s) — that has to be put right first, so %s", why, outcome())
 	}
 	a.noteUndone(undone)
-	st.GuardWrites(record, func() error { return ensureLocalDir(filepath.Join(a.Dir, localDir)) })
+	st.GuardWrites(record, func() error {
+		// KeepStdin's rule: a .local/ alone in a directory is what a removed
+		// board leaves. The writes that can be a board's first stamp it
+		// before they are recorded (makeBoard), so this refuses only one that
+		// did not.
+		if storeToBe(a.Dir) {
+			return fmt.Errorf("%s holds no board yet", a.Dir)
+		}
+		return ensureLocalDir(filepath.Join(a.Dir, localDir))
+	})
 	return nil
 }
 
@@ -114,23 +123,51 @@ func nameSome(names []string) string {
 // What this process remembers of an undone write goes with it: the bodies it
 // counts as its own (the autocommit and the journal would publish a body that
 // is back to what an operator left there), the board it believes it wrote
-// (WriteFindings would report on it), and the notes that said what the write
-// did.
+// (WriteFindings would report on it), the notes that said what the write did,
+// and the tasks it said were written under someone else's claim (the write
+// that lands in its place is the one to say so).
+//
+// A write that can be a board's first calls makeBoard before this.
 func (a *App) whole(write func() error) error {
 	if !a.landsWhole() {
 		return write()
 	}
 	st := a.Store.(*fsstore.Store)
-	touched := maps.Clone(a.bodiesTouched)
+	touched, claimNoted := maps.Clone(a.bodiesTouched), maps.Clone(a.claimNoted)
 	postWrite, postEpics, epicsWritten := a.postWrite, slices.Clone(a.postEpics), a.epicsWritten
 	notes := len(a.notes)
 	err := st.Whole(write)
 	if err != nil {
-		a.bodiesTouched = touched
+		a.bodiesTouched, a.claimNoted = touched, claimNoted
 		a.postWrite, a.postEpics, a.epicsWritten = postWrite, postEpics, epicsWritten
 		a.notes = a.notes[:min(notes, len(a.notes))]
 	}
 	return err
+}
+
+// makeBoard stamps a directory that is not a board yet, ahead of the recorded
+// write that makes its first task or epic. Left to that write, the stamp is
+// its first file, and the record is made before it: in .local/, which alone in
+// a directory is what a removed board leaves (boardRemoved). A kill before
+// meta.json, or the undo of a write that failed, then left a directory that
+// discovery passes over, and the same command run again wrote to the central
+// board instead. Stamped first, the directory is a board whatever becomes of
+// the write.
+//
+// Only `add` and `epic add` call it: every other write is of a task or an
+// epic that is there already. It is not part of whole, which also wraps
+// writes that can still be refused, and a refused command stamps nothing.
+func (a *App) makeBoard() error {
+	st, ok := a.Store.(*fsstore.Store)
+	if !ok || !st.Guarded() {
+		return nil
+	}
+	if v, err := st.BoardVersion(); err != nil || v != 0 {
+		return err
+	}
+	// Init's stamp: the store stamps a fresh board at its first write, and
+	// refuses one that holds shards and no meta.json as that write would.
+	return st.Save(&core.Index{Tasks: []core.Task{}})
 }
 
 // landsWhole reports whether whole undoes a write that fails or stops.

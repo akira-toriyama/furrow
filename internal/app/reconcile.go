@@ -35,8 +35,8 @@ type ReconciledDep struct {
 // that stamped any task would reset the clock `stale` reads with nothing
 // behind it. All-or-nothing like the other batch writes — an unknown id (exit
 // 1, details.missing) or a task with no gap (exit 2, details.no_gap) writes
-// nothing — with the bodies landing first, in one store write, then the index
-// (moveMany's order, for moveMany's reason).
+// nothing — and one write: the bodies first, then the index (moveMany's order,
+// for moveMany's reason).
 //
 // The result is one Reconciliation per returned task, keyed by id.
 func (a *App) Reconcile(ids []string) ([]*core.Task, map[string]Reconciliation, error) {
@@ -73,14 +73,11 @@ func (a *App) Reconcile(ids []string) ([]*core.Task, map[string]Reconciliation, 
 		}
 		bodies[id], recs[id] = next, rec
 	}
-	if err := a.saveBodies(bodies); err != nil {
-		return nil, nil, err
-	}
 	for _, id := range order {
 		t, _ := idx.Find(id)
 		t.Updated = now // prose: the shard cannot see a body, so the stamp is unconditional
 	}
-	if err := a.saveIndex(idx); err != nil {
+	if err := a.saveProseAndIndex(idx, bodies); err != nil {
 		return nil, nil, err
 	}
 	out, _ := collectBatch(idx, order, nil)
