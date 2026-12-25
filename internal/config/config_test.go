@@ -762,6 +762,26 @@ func TestUserConfigUnknownTableWarnsOnBothPaths(t *testing.T) {
 	}
 }
 
+// A warning numbers a [[board]] by its place in the file. The clamp counted
+// what the salvage had left, so two mistakes were both "[[board]] #1" (t-mh2d).
+func TestUserConfigNumbersEntriesAsTheFileDoes(t *testing.T) {
+	doc := "[[board]]\npath = 1\nscopes = [\"/s\"]\n\n[[board]]\nscopes = [\"/s\"]\n\n[[board]]\npath = \"p\"\nscopes = [\"/s\"]\n"
+	g, warn, err := LoadGlobalBytes([]byte(doc), "user.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`user.toml: [[board]] #1: key "path" has the wrong type; ignoring this board`,
+		"user.toml: [[board]] #2 has no path; ignoring it",
+	}
+	if !slices.Equal(warn, want) {
+		t.Errorf("warnings = %q, want %q", warn, want)
+	}
+	if len(g.Boards) != 1 || g.Boards[0].Entry != 3 {
+		t.Errorf("boards = %+v, want the third entry, numbered 3", g.Boards)
+	}
+}
+
 // The keys v11 removed are ordinary unknown keys now: a config that still
 // carries one keeps working, and the warning names the file, the line and the
 // key (a whole table by its header), so `furrow lint` (config-clamp) points
