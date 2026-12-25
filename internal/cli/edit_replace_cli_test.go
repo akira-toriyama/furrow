@@ -100,18 +100,20 @@ func TestEditReplaceRefusalsWriteNothing(t *testing.T) {
 		}
 
 		for stdin, says := range map[string]string{
-			"":                                    "no replacements in the input",
-			`{"old":"intro"}`:                     `line 1: "new" is missing`,
-			"\n" + `{"new":"x"}`:                  `line 2: "old" is missing`,
-			`{"old":"","new":"x"}`:                `line 1: "old" is empty`,
-			`{"old":"intro","new":null}`:          `line 1: "new" must be a string, got null`,
-			`{"old":["intro"],"new":"x"}`:         `line 1: "old" must be a string, got ["intro"]`,
-			`{"old":"a","new":"b","n":1}`:         "line 1: unknown field(s) n (valid: old, new)",
-			`{"Old":"intro","new":"b"}`:           "line 1: unknown field(s) Old",
-			`{"old":"a","new":"b","old":1}`:       `line 1: the key "old" is written twice`,
-			`[{"old":"intro","new":"x"}]`:         "line 1: not a JSON object, one replacement per line",
-			"null":                                "line 1: not a JSON object, one replacement per line",
-			"{\"old\":\"intro\n\",\"new\":\"x\"}": `a line break inside its text is written \n`,
+			"":                                         "no replacements in the input",
+			`{"old":"intro"}`:                          `line 1: "new" is missing`,
+			"\n" + `{"new":"x"}`:                       `line 2: "old" is missing`,
+			`{"old":"","new":"x"}`:                     `line 1: "old" is empty`,
+			`{"old":"intro","new":null}`:               `line 1: "new" must be a string, got null`,
+			`{"old":["intro"],"new":"x"}`:              `line 1: "old" must be a string, got ["intro"]`,
+			`{"old":"a","new":"b","n":1}`:              "line 1: unknown field(s) n (valid: old, new)",
+			`{"Old":"intro","new":"b"}`:                "line 1: unknown field(s) Old",
+			`{"old":"a","new":"b","old":1}`:            `line 1: the key "old" is written twice`,
+			`[{"old":"intro","new":"x"}]`:              "line 1: not a JSON object, one replacement per line",
+			"null":                                     "line 1: not a JSON object, one replacement per line",
+			"{\"old\":\"intro\n\",\"new\":\"x\"}":      `inside its text a line break is written \n, a double quote \" and a backslash \\`,
+			`{"old":"intro","new":"` + "`\\bx`" + `"}`: `line 1: "new" has \b in it, which JSON reads as a control character and not as a backslash and a letter; double the backslash (\\b)`,
+			`{"old":"a\\\f","new":"x"}`:                `line 1: "old" has \f in it`,
 		} {
 			if r := unwritten(t, id, stdin, "edit", id, "--replace", "-"); r.Kind != "validation" || !strings.Contains(r.Msg, "--replace") || !strings.Contains(r.Msg, says) {
 				t.Errorf("%s: %q: %+v; want %q", id, stdin, r, says)
@@ -127,12 +129,26 @@ func TestEditReplaceRefusalsWriteNothing(t *testing.T) {
 		if r := unwritten(t, id, "", "edit", id, "--replace", `{"old":"intro","new":"x"}`); !strings.Contains(r.Msg, "`furrow edit "+id+" --replace -`") {
 			t.Errorf("%s: the replacements as the value: %q", id, r.Msg)
 		}
+		if r := unwritten(t, id, "", "edit", "a long one", "--replace", "{}"); strings.HasPrefix(id, "e-") && !strings.Contains(r.Msg, "`furrow edit 'a long one' --replace -`") {
+			t.Errorf("%s: the replacements as the value, the epic by its title: %q", id, r.Msg)
+		}
 		if r := unwritten(t, id, "", "edit", id, "--replace", ""); !strings.Contains(r.Msg, "empty value") {
 			t.Errorf("%s: --replace '': %q", id, r.Msg)
 		}
 		if r := unwritten(t, id, "", "edit", id, "--replace", filepath.Join(t.TempDir(), "none")); !strings.Contains(r.Msg, "--replace: open ") {
 			t.Errorf("%s: a file that is not there: %q", id, r.Msg)
 		}
+	}
+}
+
+// A text with backslashes and quotes in it goes in as JSON spells it, the
+// characters `\b` would make included when they are named by number.
+func TestEditReplaceReadsEscapesAsJSONDoes(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "x", "--body", "the regex `\\bfoo\\b`, \"quoted\"\n")
+	in := `{"old":"` + "`\\\\bfoo\\\\b`" + `, \"quoted\"","new":"C:\\back\\new \u0008"}`
+	if out, code := runIn(t, in, "edit", id, "--replace", "-"); code != 0 || readBody(t, id) != "the regex C:\\back\\new \b\n" {
+		t.Errorf("exit %d, body %q\n%s", code, readBody(t, id), out)
 	}
 }
 

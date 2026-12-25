@@ -58,7 +58,8 @@ func TestReplaceTextRefuses(t *testing.T) {
 		olds, new int
 		says      []string
 	}{
-		"nowhere":                    {"", []Replacement{{"intro ", "a word"}}, 1, 0, 0, []string{"replacement 1 of 1", "nowhere", "white space included", "`furrow show t-1`"}},
+		"nowhere":                    {"", []Replacement{{"intro ", "a word"}}, 1, 0, 0, []string{"replacement 1 of 1", "nowhere", "white space included", "`furrow show t-1`", "double each backslash"}},
+		"nowhere, to be taken out":   {"", []Replacement{{"intro ", ""}}, 1, 0, 0, []string{"an earlier run that took it out"}},
 		"the second nowhere":         {"", []Replacement{{"intro", "x"}, {"intro", "y"}}, 2, 0, 0, []string{"replacement 2 of 2", "as the replacements before it leave it"}},
 		"in several places":          {"", []Replacement{{"open", "shut"}}, 1, 2, 0, []string{"2 places", "around the place you mean"}},
 		"in places that overlap":     {"# t\n\n|--|--|\n", []Replacement{{"|--|", "|:-|"}}, 1, 2, 0, []string{"2 places"}},

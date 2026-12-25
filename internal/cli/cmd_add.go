@@ -508,16 +508,19 @@ func newEditCmd() *cobra.Command {
 			"--replace <file|-> changes strings in the body and leaves every other byte of\n" +
 			"it: the edit for one sentence, or one row of a table. The input is NDJSON,\n" +
 			"{\"old\": \"<text>\", \"new\": \"<text>\"} a line, read as strictly as `add --batch`\n" +
-			"reads its own; a line break in a text is written \\n, and an empty `new`\n" +
-			"takes the text out. The replacements are made in line order, each in the body\n" +
-			"the ones before it left, and `old` must be there in exactly one place, white\n" +
-			"space included. When one of them cannot be made none is: exit 2, nothing is\n" +
-			"written, and `details` {replacement, old_matches, new_matches} says which one\n" +
-			"it was, counted from 1, and in how many places its two texts are. With `old`\n" +
-			"in several places, add the text around the one you mean to both. A\n" +
-			"replacement that is in the body already is refused too, so a command whose\n" +
-			"answer was lost can be run again. The body is read and written in one turn:\n" +
-			"what others wrote to it stays, and --expect-updated is not needed. A task's\n" +
+			"reads its own. In a text a line break is written \\n, a double quote \\\" and a\n" +
+			"backslash \\\\, as JSON has it; an empty `new` takes the text out. The\n" +
+			"replacements are made in line order, each in the body the ones before it\n" +
+			"left, and `old` must be there in exactly one place, white space included.\n" +
+			"When one of them cannot be made none is: exit 2, nothing is written, and\n" +
+			"`details` {replacement, old_matches, new_matches} says which one it was,\n" +
+			"counted from 1, and in how many places its two texts are. With `old` in\n" +
+			"several places, add the text around the one you mean to both. A replacement\n" +
+			"that is in the body already is refused too, so a command whose answer was\n" +
+			"lost can be run again. Read the body before that when a line changes what an\n" +
+			"earlier line wrote, or takes out one of two equal texts side by side: such a\n" +
+			"replacement may be made twice. The body is read and written in one turn: what\n" +
+			"others wrote to it stays, and --expect-updated is not needed. A task's\n" +
 			"`# title` line is not changed this way but by `furrow set <id> --title`, and\n" +
 			"an epic's, while it reads the title, by `furrow epic set <id> --title`.\n" +
 			"--json carries `replacements`, how many were made, unless the body reads\n" +
@@ -597,7 +600,7 @@ func newEditCmd() *cobra.Command {
 				return core.Validationf(args[0], "--expect-updated only applies to a write: --body, --body-file or --replace")
 			}
 			if in != "" {
-				return core.Validationf(args[0], "--section names the section a --body / --body-file replacement writes; pass the replacement with it (`furrow show %s --section %s` reads that section)", args[0], core.ShellQuote(in))
+				return core.Validationf(args[0], "--section names the section a --body / --body-file replacement writes; pass the replacement with it (`furrow show %s --section %s` reads that section)", core.ShellQuote(args[0]), core.ShellQuote(in))
 			}
 			path, err := a.EditPath(args[0])
 			if err != nil {
@@ -643,7 +646,7 @@ func editReplace(cmd *cobra.Command, a *app.App, lock func() error, ref, src str
 	if src == "-" {
 		data, err = readStdin(cmd)
 	} else if strings.HasPrefix(strings.TrimSpace(src), "{") {
-		return core.Validationf("", "--replace takes a file, or `-` for stdin, and was given the replacements themselves; pipe them to `furrow edit %s --replace -`", ref)
+		return core.Validationf("", "--replace takes a file, or `-` for stdin, and was given the replacements themselves; pipe them to `furrow edit %s --replace -`", core.ShellQuote(ref))
 	} else {
 		var text string
 		text, err = readFileArg("--replace", src)

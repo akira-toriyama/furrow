@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -44,7 +45,7 @@ func (in ndjsonInput) each(data []byte, do func(line int, raw []byte, fields map
 			if json.Valid([]byte(raw)) {
 				return core.Validationf("", "%s line %d: not a JSON object, one %s per line: got %s", in.flag, lineNo, in.one, clipValue(raw))
 			}
-			return core.Validationf("", "%s line %d: not a JSON object: %v — an object is one line, and a line break inside its text is written \\n, which the `echo` of zsh turns into a line break and a quoted heredoc (<<'EOF') does not", in.flag, lineNo, err)
+			return core.Validationf("", "%s line %d: not a JSON object: %v — an object is one line, and inside its text a line break is written \\n, a double quote \\\" and a backslash \\\\. A quoted heredoc (<<'EOF') passes these on as they are, and the `echo` of zsh does not", in.flag, lineNo, err)
 		}
 		var unknown []string
 		for k := range fields {
@@ -82,6 +83,12 @@ var replacements = ndjsonInput{
 	tooLong: "replace the whole body with `furrow edit <id> --body-file` instead",
 }
 
+// strayEscape finds a \b or a \f in a JSON string: a backspace or a form feed,
+// which no markdown holds, where the caller copied a regex or a path from the
+// body and left its backslash single. In `new` it would be written, unseen, at
+// exit 0. A caller who means the character has \u0008 and \u000c.
+var strayEscape = regexp.MustCompile(`^"(?:[^\\]|\\[^bf])*\\([bf])`)
+
 // parseReplacements reads the replacements of data, in line order. Both keys
 // are on every line, and both are strings: an `old` that names no text would be
 // everywhere, while an empty `new` takes the text out.
@@ -99,6 +106,9 @@ func parseReplacements(data []byte) ([]core.Replacement, error) {
 			}
 			if err := json.Unmarshal(value, f.into); err != nil || value[0] != '"' {
 				return core.Validationf("", "--replace line %d: %q must be a string, got %s", line, f.key, clipValue(string(value)))
+			}
+			if m := strayEscape.FindSubmatch(value); m != nil {
+				return core.Validationf("", `--replace line %d: %q has \%s in it, which JSON reads as a control character and not as a backslash and a letter; double the backslash (\\%[3]s)`, line, f.key, m[1])
 			}
 		}
 		if r.Old == "" {

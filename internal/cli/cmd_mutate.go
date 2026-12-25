@@ -44,7 +44,7 @@ func expectUpdatedArg(cmd *cobra.Command, subject string) (*time.Time, error) {
 	ts, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return nil, core.Validationf(subject,
-			"--expect-updated %q is not an RFC3339 timestamp (pass the `updated` of `furrow show %s --json` as it is, e.g. 2026-08-09T12:00:00Z)", raw, subject)
+			"--expect-updated %q is not an RFC3339 timestamp (pass the `updated` of `furrow show %s --json` as it is, e.g. 2026-08-09T12:00:00Z)", raw, core.ShellQuote(subject))
 	}
 	return &ts, nil
 }

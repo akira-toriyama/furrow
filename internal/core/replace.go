@@ -17,7 +17,9 @@ type Replacement struct{ Old, New string }
 // several (`aa` is in `aaa` twice): a replacement that could land in two is
 // refused rather than put in the first. One that is made already is refused
 // too, or a command run again would insert its line a second time — Old is
-// still there once when New is Old with something added.
+// still there once when New is Old with something added. Two that are made
+// already pass for new ones: a replacement whose result a later one changed, and
+// one that took out one of two equal texts side by side.
 //
 // rename is the command that changes the entity's title, for a body whose
 // title line is that title's second home: a replacement that would change the
@@ -45,10 +47,13 @@ func ReplaceText(id, body, rename string, reps []Replacement) (string, error) {
 			return "", refuse("`old` is nowhere in %s, which ends its lines with \\r\\n: nothing was written. Write the line breaks of `old` and `new` as \\r\\n", where)
 		case olds == 0:
 			made := "."
-			if news > 0 {
+			switch {
+			case r.New == "":
+				made = ", which is how an earlier run that took it out would leave it."
+			case news > 0:
 				made = ", but `new` is there already, so an earlier run may have made this replacement."
 			}
-			return "", refuse("`old` is nowhere in %s%s Nothing was written. To make it now, copy `old` from the body as it stands, white space included (`furrow show %s`)", where, made, id)
+			return "", refuse("`old` is nowhere in %s%s Nothing was written. To make it now, copy `old` from the body as it stands, white space included (`furrow show %s`), and double each backslash in the JSON", where, made, id)
 		case olds > 1:
 			return "", refuse("`old` is in %d places in %s: nothing was written. Add the text around the place you mean to both `old` and `new`, until only that place reads so", olds, where)
 		case r.New != r.Old && madeAt(next, at, r):
