@@ -251,11 +251,11 @@ A footer in a pull request's body moves a task when the pull request opens and w
 
 4. Before you open the pull request, check the line: `furrow apply --on merge --dry-run --text-file <file with the body>`. It prints what the merge would do and writes nothing.
 
-The lane in the footer is where the task goes at the merge. When the pull request opens, the task goes to `in-progress` only if that lane says the pull request is the task's work, as `done` does. `furrow apply --help` has the exact rules.
+The lane in the footer is where the task goes at the merge. When the pull request opens, the task goes to `in-progress` only if that lane says the pull request is the task's work, as `done` does. A footer inside a code block or an HTML comment is an example and moves nothing. `furrow apply --help` has the exact rules.
 
 | What the job shows | What to do |
 |---|---|
-| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
+| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, is misspelled, or is below a code block or an HTML comment that never ends. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
