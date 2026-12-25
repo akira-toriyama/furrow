@@ -56,6 +56,8 @@ type EpicDetail struct {
 	// `epic show` can print what this epic waits on without a second read; the
 	// raw id set rides in Epic.Deps.
 	Deps []EpicRef
+	// OpenDeps is EpicItem.OpenDeps.
+	OpenDeps []string
 	// Blocks is the reverse edge: the epics that name this one in THEIR deps,
 	// resolved the same way, by id. Always non-nil.
 	Blocks []EpicRef
@@ -387,6 +389,7 @@ func (a *App) epicDetailIn(idx *core.Index, epics []core.Epic, id string, withBo
 		Archived:    st.Archived,
 		Waiting:     st.waiting(),
 		Deps:        deps,
+		OpenDeps:    openEpicDeps(e, epics, lanes),
 		Blocks:      blocks,
 		Successor:   successor,
 		Tasks:       a.listItemsIn(idx, tasks, doneIDs, now),

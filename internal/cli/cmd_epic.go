@@ -371,8 +371,9 @@ func newEpicShowCmd() *cobra.Command {
 			"epic waits on and `blocks:` the epics that wait on it, each with its state\n" +
 			"(`open`, `closed`, or `missing` for a dep the board does not hold); a line\n" +
 			"is absent when it would be empty. Under --json `deps` and `blocks` are\n" +
-			"always arrays of epic ids, and `deps_resolved` carries each dep as\n" +
-			"`{id, title, state}`. `furrow epic set --add-dep/--rm-dep` writes them.\n\n" +
+			"always arrays of epic ids, `open_deps` is the deps still open, and\n" +
+			"`deps_resolved` carries each dep as `{id, title, state}`. `furrow epic set\n" +
+			"--add-dep/--rm-dep` writes them. --json has every key of an `epic ls` row.\n\n" +
 			"An epic is WAITING when nothing left in it can start before a date still\n" +
 			"ahead: it prints `⏳ waiting until <date> (<task>)` for the earliest such date\n" +
 			"(`waiting: {until, task}` in --json, null when it is not), and it is not\n" +
