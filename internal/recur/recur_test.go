@@ -138,6 +138,17 @@ func TestCompileRefusals(t *testing.T) {
 		{"a number past the year's own 53, in a month", "FREQ=MONTHLY;BYDAY=+54FR", "BYDAY=+54FR counts within a month"},
 		{"a 20th weekday of a yearly rule's month", "FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR", "BYDAY=+20FR counts within a month"},
 		{"a 54th weekday of the year", "FREQ=YEARLY;BYDAY=+54FR", "between 1 and 53"},
+		{"a numbered weekday of a week", "FREQ=WEEKLY;BYDAY=+20FR", "BYDAY=+20FR numbers a weekday, which has no effect under FREQ=WEEKLY"},
+		{"the way out of a numbered weekday", "FREQ=WEEKLY;BYDAY=+20FR", "drop the number (BYDAY=FR), or use FREQ=MONTHLY"},
+		{"a numbered weekday of a day", "FREQ=DAILY;BYDAY=+2FR", "no effect under FREQ=DAILY"},
+		{"a last weekday of a week", "FREQ=WEEKLY;BYDAY=-1FR", "BYDAY=-1FR numbers a weekday"},
+		{"a numbered weekday beside a plain one", "FREQ=WEEKLY;BYDAY=FR,+2MO", "BYDAY=+2MO numbers a weekday"},
+		{"a number past the year's own 53, in a week", "FREQ=WEEKLY;BYDAY=+54FR", "no effect under FREQ=WEEKLY"},
+		{"a numbered weekday of a week of the year", "FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR", "beside a BYWEEKNO"},
+		{"a numbered weekday of a month and a week", "FREQ=YEARLY;BYMONTH=5;BYWEEKNO=20;BYDAY=+2FR", "beside a BYWEEKNO"},
+		{"a numbered weekday of a monthly rule's week", "FREQ=MONTHLY;BYWEEKNO=20;BYDAY=+2FR", "beside a BYWEEKNO"},
+		{"a weekday numbered 0", "FREQ=WEEKLY;BYDAY=0FR", "BYDAY=0FR has the number 0"},
+		{"a weekday numbered 0 beside one the month has", "FREQ=MONTHLY;BYDAY=+1MO,-0fr", "drop the number (BYDAY=FR)"},
 		{"a day before Easter's year", "FREQ=YEARLY;BYEASTER=-81", "use -80 to 250"},
 		{"a day after Easter's year", "FREQ=DAILY;BYEASTER=251", "use -80 to 250"},
 		{"DTSTART as a term of the rule", "FREQ=DAILY;DTSTART=20200101T000000Z", "DTSTART"},
@@ -1214,10 +1225,10 @@ func TestValidRefusesAZeroCount(t *testing.T) {
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the
-// shapes the bind door turns away now (sub-daily, DTSTART, a number that counts
-// past its period, a part written twice, an INTERVAL below one or past the cap,
-// a COUNT below one), whitespace around the line included: the library trims
-// it, and a COUNT=0 behind it was read as no COUNT at all.
+// shapes the bind door turns away now (sub-daily, DTSTART, a number with no day
+// to count to, a part written twice, an INTERVAL below one or past the cap, a
+// COUNT below one, a weekday numbered 0), whitespace around the line included:
+// the library trims it, and a COUNT=0 behind it was read as no COUNT at all.
 func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
 	after := anchor.Add(time.Hour)
@@ -1237,6 +1248,11 @@ func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 		"FREQ=MONTHLY;BYDAY=-53FR",
 		"FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR",
 		"FREQ=YEARLY;BYEASTER=300",
+		"FREQ=WEEKLY;BYDAY=+20FR",
+		"FREQ=DAILY;BYDAY=+2FR",
+		"FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR",
+		"FREQ=MONTHLY;BYWEEKNO=20;BYDAY=+2FR",
+		"FREQ=WEEKLY;BYDAY=0FR",
 	} {
 		if _, _, err := Next(line, anchor, DayEnds, after, jst); err == nil {
 			t.Errorf("Next(%q) expanded one of the bind door's shapes", line)
@@ -1299,6 +1315,22 @@ func TestNoAcceptedNumberPanics(t *testing.T) {
 	}
 }
 
+// A weekday with no number is not refuseOutOfReach's business, under any FREQ
+// and beside a BYWEEKNO: these are the rules its messages send an operator to.
+func TestAPlainWeekdayIsStillARule(t *testing.T) {
+	for _, line := range []string{
+		"FREQ=WEEKLY;BYDAY=FR",
+		"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR",
+		"FREQ=DAILY;BYDAY=FR",
+		"FREQ=YEARLY;BYWEEKNO=20;BYDAY=FR",
+		"FREQ=MONTHLY;BYDAY=FR",
+	} {
+		if got, err := Compile(line, nil); err != nil || got != line {
+			t.Errorf("Compile(%q) = %q, %v; want it accepted as written", line, got, err)
+		}
+	}
+}
+
 // The numbers refuseOutOfReach lets through land where they say, on the days
 // its bounds come from: under YEARLY alone a BYDAY number counts within the
 // year, and -80 and 250 are the first and the last day of the year in the years
@@ -1313,6 +1345,8 @@ func TestANumberInReachLandsOnItsDay(t *testing.T) {
 		{"FREQ=YEARLY;BYDAY=-20FR", 2027, "2027-08-20"},
 		{"FREQ=YEARLY;BYDAY=+53FR", 2027, "2027-12-31"},
 		{"FREQ=MONTHLY;BYDAY=+5FR", 2027, "2027-01-29"},
+		{"FREQ=MONTHLY;BYDAY=+1FR", 2027, "2027-01-01"},
+		{"FREQ=MONTHLY;BYDAY=+1FR,-1MO", 2027, "2027-01-01"},
 		{"FREQ=YEARLY;BYMONTH=12;BYDAY=-5FR", 2027, "2027-12-03"},
 		{"FREQ=YEARLY;BYEASTER=-80", 2285, "2285-01-01"}, // Easter is March 22
 		{"FREQ=YEARLY;BYEASTER=250", 2038, "2038-12-31"}, // Easter is April 25

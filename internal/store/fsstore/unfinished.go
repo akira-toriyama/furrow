@@ -145,22 +145,34 @@ func (s *Store) Whole(write func() error) error {
 	if rec.f == nil {
 		return err // no file was changed
 	}
-	if err == nil {
-		rmErr := os.Remove(g.record)
-		if rmErr == nil {
-			return nil
+	undo := func() error {
+		_, undoErr := s.UndoUnfinished(g.record)
+		if undoErr == nil {
+			for i := len(rec.unseen) - 1; i >= 0; i-- {
+				rec.unseen[i]()
+			}
 		}
-		// A record left behind makes the next writer undo a write its caller
-		// was told had landed. Undo it now and say so instead.
-		err = core.Internalf("", "the write landed, but the record kept while it ran could not be removed (%v), and the next furrow write undoes whatever that record names — so the write has been undone and nothing is changed", rmErr)
+		return undoErr
 	}
-	if _, undoErr := s.UndoUnfinished(g.record); undoErr != nil {
-		return notUndone(err, undoErr)
+	if err != nil {
+		if undoErr := undo(); undoErr != nil {
+			return notUndone(err, undoErr)
+		}
+		return err
 	}
-	for i := len(rec.unseen) - 1; i >= 0; i-- {
-		rec.unseen[i]()
+	kept := os.Remove(g.record)
+	if kept == nil {
+		return nil
 	}
-	return err
+	// A record left behind makes the next writer undo a write its caller was
+	// told had landed. Undo it now and say so instead — in one account of
+	// where the board stands. An undo that fails here most often fails on that
+	// same record, after the files are back, so the error does not say which
+	// state they are in: the next write settles it either way.
+	if undoErr := undo(); undoErr != nil {
+		return core.Internalf("", "the write landed, but the record kept while it ran could not be removed (%v), and undoing the write here failed too (%v) — the next furrow write on this board undoes it before it starts, so run this command again", kept, undoErr)
+	}
+	return core.Internalf("", "the write landed, but the record kept while it ran could not be removed (%v), and the next furrow write undoes whatever that record names — so the write has been undone and nothing is changed", kept)
 }
 
 // notUndone is err, the failure of a write, with what it leaves behind when
