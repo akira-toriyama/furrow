@@ -144,13 +144,36 @@ func TestLsSortByClosed(t *testing.T) {
 
 	help := flatHelp(t, "ls")
 	for _, want := range []string{
-		"by updated|created|closed|start|value|effort",
-		"as does a task with no `start`, or with no `closed` (an open one, or one parked outside the done lane)",
+		"by updated|created|closed|start|due|value|effort",
+		"as does a task with no `start` or `due`, or with no `closed` (an open one, or one parked outside the done lane)",
 		"--sort only orders: `--sort closed` on its own still lists the open tasks",
 		"furrow ls --lane done --sort closed -n5 # the five most recently closed",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow ls --help lacks %q", want)
+		}
+	}
+}
+
+// `ls --sort due` orders as `--sort start` does: the latest first, --reverse the
+// soonest, and a task with no due date last either way. `start` was a field and
+// `due` was not, so "what is due next" took jq (t-yp8r).
+func TestLsSortByDue(t *testing.T) {
+	initStore(t)
+	late := addTask(t, "late", "--due", "2027-03-01")
+	undated := addTask(t, "undated", "--start", "2027-01-01")
+	soon := addTask(t, "soon", "--due", "2027-01-15")
+	mid := addTask(t, "mid", "--due", "2027-02-01T09:00:00Z")
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--sort", "due"}, []string{late, mid, soon, undated}},
+		{[]string{"--sort", "due", "--reverse"}, []string{soon, mid, late, undated}},
+		{[]string{"--sort", "due", "--reverse", "-n", "1"}, []string{soon}},
+	} {
+		if got := lsIDs(t, c.args...); !slices.Equal(got, c.want) {
+			t.Errorf("ls %v = %v, want %v", c.args, got, c.want)
 		}
 	}
 }
