@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -41,160 +40,6 @@ const (
 // names, URLs, spaces), not against every invalid GitHub name.
 var repoShapeRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$`)
 
-// CheckSave is the prelude every Store.Save runs before it touches anything:
-// the write gate (writable, the store's own Writable) and then the refusals
-// about the ids (CheckUniqueIDs). One function so the stores — and the app's
-// preview store, which must refuse exactly what the real Save would — cannot
-// drift apart.
-func CheckSave(idx *Index, writable func() error) error {
-	if err := writable(); err != nil {
-		return err
-	}
-	return CheckUniqueIDs(idx)
-}
-
-// CheckSaveEpic is CheckSave for Store.SaveEpic: the write gate, then the
-// refusal of an epic with no id. A store files an epic under its id, so that
-// one would be written to epics/.json — a hidden shard under no id, beside the
-// shard it was read from (t-ayx8).
-func CheckSaveEpic(e *Epic, writable func() error) error {
-	if err := writable(); err != nil {
-		return err
-	}
-	switch {
-	case e.ID == "":
-		return Validationf("", "epic %q has no id — a save files each epic under epics/<id>.json, so nothing was written", e.Title)
-	case idNamesPath(e.ID):
-		return Validationf(e.ID, "epic id %q names a path — a save files each epic under epics/<id>.json, which is not a file in epics/ for such an id, so nothing was written", e.ID)
-	}
-	return nil
-}
-
-// idNamesPath reports an id that holds a path separator. A store joins the id
-// into the shard's path, so such an id files the shard in another directory,
-// where no load reads it.
-func idNamesPath(id string) bool { return strings.ContainsAny(id, `/\`) }
-
-// CheckUniqueIDs is what Save asks of an index's ids: every task has one, and
-// no two tasks share one — the write-side twin of lint's empty-id and
-// duplicate-id errors. Save keys shards by id, so an index carrying one id
-// twice would collapse the two into one file — and the stale-shard sweep then
-// DELETES the loser's file: measured on such a board (a hand-copied shard,
-// same inner id under another filename), a single ordinary `furrow add`
-// destroyed one task and removed its shard at exit 0. A task with no id it
-// would file as tasks/.json and sweep the shard it read: measured, an `add` of
-// another task moved it there at exit 0, away from its body (t-ayx8). A task
-// whose id names a path it would file outside tasks/: a shard holding `../x`
-// was moved to <store>/x.json the same way, and no load read it again. Both
-// stores call this before touching anything, so each becomes a refusal. Reads
-// stay open on purpose — show/lint must keep working to diagnose the board —
-// and a misnamed shard whose id is UNIQUE is deliberately not caught here:
-// Save rewriting it under its canonical filename is repair, not loss.
-func CheckUniqueIDs(idx *Index) error {
-	if err := checkNoEmptyID(idx); err != nil {
-		return err
-	}
-	if err := checkNoPathID(idx); err != nil {
-		return err
-	}
-	count := make(map[string]int, len(idx.Tasks))
-	for i := range idx.Tasks {
-		count[idx.Tasks[i].ID]++
-	}
-	var dups []string
-	for id, n := range count {
-		if n > 1 {
-			dups = append(dups, id)
-		}
-	}
-	if len(dups) == 0 {
-		return nil
-	}
-	sort.Strings(dups)
-	plural := ""
-	if len(dups) > 1 {
-		plural = "s"
-	}
-	return Validationf(dups[0],
-		"duplicate task id%s %s — a save keeps one shard per id and DELETES the rest, so nothing was written; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
-		plural, strings.Join(dups, ", "))
-}
-
-// checkNoEmptyID is CheckUniqueIDs' refusal of a task with no id. It names
-// the shards to repair: the ones the index met (Index.Seen) that hold no id.
-// An index that met none — one never loaded — is named by the task's title.
-func checkNoEmptyID(idx *Index) error {
-	var titles []string
-	for i := range idx.Tasks {
-		if idx.Tasks[i].ID == "" {
-			titles = append(titles, fmt.Sprintf("%q", idx.Tasks[i].Title))
-		}
-	}
-	if len(titles) == 0 {
-		return nil
-	}
-	const why = "a save files each task under tasks/<id>.json, so nothing was written"
-	stems := seenStemsHolding(idx, func(id string) bool { return id == "" })
-	if len(stems) == 0 {
-		return Validationf("", "task with no id (%s) — %s", strings.Join(titles, ", "), why)
-	}
-	files := make([]string, len(stems))
-	for i, stem := range stems {
-		files[i] = TaskPath(stem)
-	}
-	// The name is the id the shard lost, except where an earlier write already
-	// moved it to tasks/.json.
-	hint := " (the file's name without .json)"
-	if slices.Contains(stems, "") {
-		hint = ""
-	}
-	return Validationf(stems[0],
-		"task shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it — `furrow lint` reports each one",
-		strings.Join(files, ", "), why, hint)
-}
-
-// checkNoPathID is CheckUniqueIDs' refusal of a task whose id names a path
-// (idNamesPath), with the shards that hold such an id where the index met them.
-func checkNoPathID(idx *Index) error {
-	var ids []string
-	for i := range idx.Tasks {
-		if idNamesPath(idx.Tasks[i].ID) {
-			ids = append(ids, idx.Tasks[i].ID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	sort.Strings(ids)
-	const why = "a save files each task under tasks/<id>.json, which is not a file in tasks/ for such an id, so nothing was written"
-	stems := seenStemsHolding(idx, idNamesPath)
-	if len(stems) == 0 {
-		return Validationf(ids[0], "task id that names a path: %s — %s", strings.Join(ids, ", "), why)
-	}
-	files := make([]string, len(stems))
-	for i, stem := range stems {
-		data, _ := idx.Seen(stem)
-		t, _ := UnmarshalTask(data)
-		files[i] = fmt.Sprintf("%s (id %s)", TaskPath(stem), t.ID)
-	}
-	return Validationf(stems[0],
-		"task shard whose id names a path: %s — %s; repair each file by hand: correct its `id`, or remove it — `furrow lint` reports each one",
-		strings.Join(files, ", "), why)
-}
-
-// seenStemsHolding returns the stems of the shards idx met whose id satisfies
-// holds, sorted: the files a refusal about those ids names.
-func seenStemsHolding(idx *Index, holds func(id string) bool) []string {
-	var stems []string
-	for _, stem := range idx.SeenStems() {
-		data, _ := idx.Seen(stem)
-		if t, err := UnmarshalTask(data); err == nil && holds(t.ID) {
-			stems = append(stems, stem)
-		}
-	}
-	return stems
-}
-
 // SameTask reports whether a and b, found under one id in the hot store and in
 // archive/, are copies of ONE task — what an archive or unarchive stopped
 // between its two writes leaves — rather than two tasks sharing an id, which a
@@ -221,11 +66,13 @@ func IDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
 		switch {
 		case id == "" && !slices.ContainsFunc(out, func(p Problem) bool { return p.Code == "empty-id" }):
 			msg := "task has an empty id"
-			if stems := seenStemsHolding(idx, func(id string) bool { return id == "" }); len(stems) > 0 {
-				files := make([]string, len(stems))
-				for i, stem := range stems {
-					files[i] = TaskPath(stem)
+			var files []string
+			for _, n := range idx.ShardNames() {
+				if n.ID == "" {
+					files = append(files, TaskPath(n.Stem))
 				}
+			}
+			if len(files) > 0 {
 				msg += " (" + strings.Join(files, ", ") + ")"
 			}
 			out = append(out, Problem{SevError, "empty-id", id, msg})

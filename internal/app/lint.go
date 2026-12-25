@@ -413,10 +413,6 @@ func (a *App) lintRecordKeys() ([]core.Problem, error) {
 // body-content scan reuses them instead of re-listing.
 func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem, map[string]bool, map[string]bool, []string, error) {
 	var ps []core.Problem
-	taskFileIDs, err := a.Store.ListTaskIDs()
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
 	bodyIDs, err := a.Store.ListBodyIDs()
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -457,20 +453,11 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 	// carries. A folded task's id always came from some shard file, so if a
 	// filename is not itself a task id, that shard is misnamed (a hand-edit
 	// hazard the monolith couldn't have had, when the id was a field not a name).
-	for _, id := range taskFileIDs {
-		if !hasTask[id] {
-			ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-misnamed", ID: id, Msg: fmt.Sprintf("task shard %s's filename does not match the id it carries", core.TaskPath(id))})
-		}
-	}
-	// An epic's finding asks each shard, not the id set: a write files an epic
-	// under its id and leaves the misnamed file, so two shards that hold each
-	// other's id are as broken as a copy, and the set would pass them. A task's
-	// Save puts both right.
-	epicPs, err := lintEpicShardNames(a.Store, false)
+	namePs, err := lintShardNames(a.Store, false, func(id string) bool { return hasTask[id] })
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	ps = append(ps, epicPs...)
+	ps = append(ps, namePs...)
 	return ps, hasTask, hasEpic, bodyIDs, nil
 }
 
@@ -1053,24 +1040,15 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	if len(oldName) > 0 {
 		ps = append(ps, archivedUnderOldName(oldName, a.Cfg.DoneLane, idClash))
 	}
-	stems, err := arc.ListTaskIDs()
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, stem := range stems {
-		if seen[stem] == 0 {
-			ps = append(ps, core.Problem{Severity: core.SevError, Code: "shard-misnamed", ID: stem, Msg: fmt.Sprintf("task shard archive/%s's filename does not match the id it carries", core.TaskPath(stem))})
-		}
-	}
 	epics, err := arc.LoadEpics()
 	if err != nil {
 		return nil, nil, inArchive(err)
 	}
-	epicPs, err := lintEpicShardNames(arc, true)
+	namePs, err := lintShardNames(arc, true, func(id string) bool { return seen[id] > 0 })
 	if err != nil {
 		return nil, nil, err
 	}
-	ps = append(ps, epicPs...)
+	ps = append(ps, namePs...)
 	for i := range epics {
 		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys(), epics[i].V13Keys())
 	}

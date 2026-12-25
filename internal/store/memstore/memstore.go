@@ -125,26 +125,19 @@ func (s *Store) readable() error {
 }
 
 func (s *Store) load() (*core.Index, error) {
-	ids := make([]string, 0, len(s.tasks))
-	for id := range s.tasks {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	idx := &core.Index{}
-	tasks := make([]core.Task, 0, len(ids))
-	for _, id := range ids {
-		tasks = append(tasks, core.CloneTask(s.tasks[id]))
+	idx := &core.Index{Tasks: make([]core.Task, 0, len(s.tasks))}
+	for _, id := range slices.Sorted(maps.Keys(s.tasks)) {
+		idx.Tasks = append(idx.Tasks, core.CloneTask(s.tasks[id]))
 		// The bytes fsstore's Load would have read: the entry is already
 		// canonical (Save round-trips it through the marshaller), so marshalling
 		// the clone changes nothing observable and gives Save the same "did this
 		// index move the task?" question the real store asks.
-		data, err := core.MarshalTask(&tasks[len(tasks)-1])
+		data, err := core.MarshalTask(&idx.Tasks[len(idx.Tasks)-1])
 		if err != nil {
 			return nil, err
 		}
 		idx.MarkSeen(id, data)
 	}
-	idx.Tasks = tasks
 	return idx, nil
 }
 
@@ -179,66 +172,92 @@ func cloneTime(p *time.Time) *time.Time {
 	return &v
 }
 
-// Save replaces the task set from idx: every task becomes its own entry and any
-// id no longer present is dropped — the in-memory twin of writing one shard per
-// task and deleting the shards of removed ids.
+// marks is what a save and the store agree on, entry by entry — fsstore's
+// marks. core.Index remembers them; a save of one record that loaded nothing
+// has met nothing (unmet).
+type marks interface {
+	Seen(stem string) ([]byte, bool)
+	MarkSeen(stem string, data []byte)
+	Forget(stem string)
+	SeenStems() []string
+}
+
+// unmet is the marks of a save that met no entry: it replaces a record whose
+// bytes it holds, and drops nothing.
+type unmet struct{}
+
+func (unmet) Seen(string) ([]byte, bool) { return nil, false }
+func (unmet) MarkSeen(string, []byte)    {}
+func (unmet) Forget(string)              {}
+func (unmet) SeenStems() []string        { return nil }
+
+// saveShards is the one write of a record, for both kinds — the in-memory twin
+// of fsstore's saveShards, entry for shard: touch only what this save changed.
+// An entry m never met (another index's add) is neither replaced nor dropped,
+// and a record whose bytes did not move from what m met is left as the store
+// holds it now — so a co-writer's edit of a record this save did not touch
+// survives here exactly as it does on disk.
 //
-// Each task round-trips through the single core.MarshalTask/UnmarshalTask path
-// (as SaveEpic does), which buys the two things a struct copy did
-// not:
+// Each record round-trips through the kind's one encoder and decoder, which
+// buys the two things a struct copy did not:
 //
-//   - the STORED task is canonicalized (labels/repos/deps sorted+deduped,
-//     nil slices -> [], timestamps UTC whole-second, value/effort clamped), so a
-//     test that saves a messy task reads back the same shape fsstore would have
-//     persisted instead of the messy one;
-//   - the CALLER's index is canonicalized IN PLACE, because canonicalizeTask
-//     mutates through the pointer — exactly fsstore.Save's side effect, which
-//     comes from marshalling each &idx.Tasks[i] on its way to a shard. Hence the
-//     index-based loop: `for _, t := range` would normalize a copy and leave the
-//     caller holding the pre-Save shape.
+//   - the STORED record is canonicalized (sets sorted+deduped, nil
+//     collections -> empty, timestamps UTC whole-second, a task's value/effort
+//     clamped), so a test that saves a messy record reads back the same shape
+//     fsstore would have persisted instead of the messy one;
+//   - the CALLER's record is canonicalized IN PLACE, because the encoder
+//     mutates through the pointer — exactly fsstore's side effect.
 //
 // Without it the double promised LESS than fsstore delivers, and app code grew
-// point-fixes to paper over the gap. Re-parsing also isolates the stored task in
-// both directions (fsstore serializes, so it is isolated too): a caller that
-// keeps mutating idx after Save cannot reach the store through a shared backing
-// array. The bytes are the same ones fsstore would write, extras included.
+// point-fixes to paper over the gap. Re-parsing also isolates the stored
+// record in both directions (fsstore serializes, so it is isolated too): a
+// caller that keeps mutating its record after the save cannot reach the store
+// through a shared backing array. The bytes are the same ones fsstore would
+// write, extras included.
+func saveShards[T any](k core.Shards[T], entries map[string]T, recs []*T, m marks) error {
+	want := make(map[string]bool, len(recs))
+	for _, rec := range recs {
+		id := k.ID(rec)
+		want[id] = true
+		data, err := k.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		if prev, ok := m.Seen(id); ok && bytes.Equal(prev, data) {
+			continue
+		}
+		norm, err := k.Unmarshal(data)
+		if err != nil {
+			return err
+		}
+		entries[k.ID(norm)] = *norm
+		m.MarkSeen(id, data)
+	}
+	for _, stem := range m.SeenStems() {
+		if want[stem] {
+			continue
+		}
+		delete(entries, stem)
+		m.Forget(stem)
+	}
+	return nil
+}
+
+// Save replaces the task set from idx: every task becomes its own entry and any
+// id this index met and no longer holds is dropped — the in-memory twin of
+// writing one shard per task and deleting the shards of removed ids
+// (saveShards). The caller's index is canonicalized in place, as fsstore's is.
 func (s *Store) Save(idx *core.Index) error {
 	// The write gate, same as fsstore: write only a board that already declares
 	// this binary's layout — never raise it as a side effect.
 	if err := core.CheckSave(idx, s.gateWrite); err != nil {
 		return err
 	}
-	// fsstore's contract, entry for shard: touch only what THIS index changed.
-	// An entry the index never met (another index's add) is neither replaced
-	// nor deleted, and a task whose bytes did not move from what Load handed
-	// out is left as the store holds it now — so a co-writer's edit of a task
-	// this index did not touch survives here exactly as it does on disk.
-	want := make(map[string]bool, len(idx.Tasks))
+	recs := make([]*core.Task, len(idx.Tasks))
 	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		want[t.ID] = true
-		data, err := core.MarshalTask(t)
-		if err != nil {
-			return err
-		}
-		if prev, ok := idx.Seen(t.ID); ok && bytes.Equal(prev, data) {
-			continue
-		}
-		norm, err := core.UnmarshalTask(data)
-		if err != nil {
-			return err
-		}
-		s.tasks[norm.ID] = *norm
-		idx.MarkSeen(t.ID, data)
+		recs[i] = &idx.Tasks[i]
 	}
-	for _, stem := range idx.SeenStems() {
-		if want[stem] {
-			continue
-		}
-		delete(s.tasks, stem)
-		idx.Forget(stem)
-	}
-	return nil
+	return saveShards(core.TaskShards, s.tasks, recs, idx)
 }
 
 // LoadEpic returns a copy of the epic, or ok=false when absent — the in-memory
@@ -273,34 +292,45 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 }
 
 // DeleteEpic drops the epic shard; absent is a no-op — fsstore.DeleteEpic's
-// contract.
+// contract, its refusal of a store with a misnamed epic shard included. No
+// entry here can be misnamed (heldEpics), so that refusal never fires; it is
+// asked so that the two stores ask the same thing.
 func (s *Store) DeleteEpic(id string) error {
 	if err := s.gateWrite(); err != nil {
+		return err
+	}
+	held, err := s.heldEpics()
+	if err != nil {
+		return err
+	}
+	if err := core.EpicShards.CheckNames(held, ""); err != nil {
 		return err
 	}
 	delete(s.epics, id)
 	return nil
 }
 
-// SaveEpic stores one epic — the in-memory twin of writing an epics/ shard. The
-// record round-trips through the single MarshalEpic/UnmarshalEpic path (not just
-// assigned) so the in-memory copy is canonicalized exactly as fsstore would
-// persist it: a test that saves an epic with unsorted labels must read back the
-// sorted ones, or memstore-backed tests would pass on shapes the disk rejects.
+// SaveEpic stores one epic — the in-memory twin of writing an epics/ shard,
+// through the one write of a record (saveShards), so the in-memory copy is
+// canonicalized exactly as fsstore would persist it: a test that saves an epic
+// with unsorted labels must read back the sorted ones, or memstore-backed
+// tests would pass on shapes the disk rejects.
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := core.CheckSaveEpic(e, s.gateWrite); err != nil {
+	if err := core.CheckSaveEpic(e, s.gateWrite, s.heldEpics); err != nil {
 		return err
 	}
-	data, err := core.MarshalEpic(e)
-	if err != nil {
-		return err
+	return saveShards(core.EpicShards, s.epics, []*core.Epic{e}, unmet{})
+}
+
+// heldEpics is the epic entries as core's refusals ask for them: each under
+// the id it holds. Memory has no filename that can disagree with its content,
+// so none is ever misnamed.
+func (s *Store) heldEpics() ([]core.ShardName, error) {
+	names := make([]core.ShardName, 0, len(s.epics))
+	for _, id := range slices.Sorted(maps.Keys(s.epics)) {
+		names = append(names, core.ShardName{Stem: id, ID: s.epics[id].ID})
 	}
-	norm, err := core.UnmarshalEpic(data)
-	if err != nil {
-		return err
-	}
-	s.epics[norm.ID] = *norm
-	return nil
+	return names, nil
 }
 
 // ListEpicIDs returns every epic id, sorted — the in-memory twin of listing

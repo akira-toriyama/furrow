@@ -504,7 +504,7 @@ func BodyPath(id string) string { return "bodies/" + id + ".md" }
 // holds a task's metadata, 1:1 with bodies/<id>.md, so the whole record for an
 // id is exactly {tasks/<id>.json, bodies/<id>.md} and never a slice of a shared
 // file. Callers must not hand-assemble this path.
-func TaskPath(id string) string { return "tasks/" + id + ".json" }
+func TaskPath(id string) string { return TaskShards.Path(id) }
 
 // EstimateMin and EstimateMax bound the coarse value/effort scale. A write
 // refuses an estimate outside it; one a shard already holds is clamped by the

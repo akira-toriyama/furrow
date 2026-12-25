@@ -279,7 +279,7 @@ func digest(data []byte) string {
 
 // remark sets the Seen mark of id on idx — data, or nil for a shard that is
 // gone — and remembers the mark it replaced for a write that is undone.
-func (s *Store) remark(idx *core.Index, id string, data []byte) {
+func (s *Store) remark(idx marks, id string, data []byte) {
 	prev, met := idx.Seen(id)
 	if data == nil {
 		idx.Forget(id)
