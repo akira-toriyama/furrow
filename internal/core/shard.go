@@ -64,7 +64,8 @@ type shardWords struct {
 	noID, pathID func(names []string) string
 }
 
-// TaskShards and EpicShards are the two kinds.
+// TaskShards and EpicShards are the two kinds. ShardDirs names the directory
+// of each, for a question asked of a whole store.
 var (
 	TaskShards = Shards[Task]{
 		Dir: "tasks", Noun: "task",
@@ -99,6 +100,7 @@ var (
 			},
 		},
 	}
+	ShardDirs = []string{TaskShards.Dir, EpicShards.Dir}
 )
 
 // Path returns the store-relative path of the shard named stem:

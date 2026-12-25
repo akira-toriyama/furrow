@@ -377,3 +377,40 @@ func edit(t *testing.T, path, old, new string) {
 		t.Fatal(err)
 	}
 }
+
+// A store that holds a shard and no meta.json is a board that lost its
+// meta.json, whichever kind the shard is, and not a store nothing was written
+// to: no read answers, no write goes through, and none of them writes a
+// meta.json. The epics were not counted, so a board of epics and no task read
+// as new, and its next write declared this binary's layout over the one the
+// shards were written in.
+func TestAShardOfEitherKindMakesAStoreWithoutMetaAnUnknownBoard(t *testing.T) {
+	for _, kc := range shardCases() {
+		t.Run(kc.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), ".furrow")
+			kc.seed(t, New(root, lanes, "t-", "e-", 5), "x-a")
+			meta := filepath.Join(root, "meta.json")
+			if err := os.Remove(meta); err != nil {
+				t.Fatal(err)
+			}
+			s := New(root, lanes, "t-", "e-", 5)
+			aboutMeta := func(what string, err error) {
+				t.Helper()
+				if fe := core.AsError(err); fe == nil || fe.Kind != core.KindInternal || fe.Subject != "meta" || !strings.Contains(fe.Msg, "restore it from git") {
+					t.Errorf("%s = %v, want the internal refusal that asks for meta.json back from git", what, err)
+				}
+			}
+			aboutMeta("Writable", s.Writable())
+			_, err := s.Load()
+			aboutMeta("Load", err)
+			_, err = s.LoadEpics()
+			aboutMeta("LoadEpics", err)
+			aboutMeta("Save", s.Save(&core.Index{Tasks: []core.Task{{ID: "t-new01", Title: "new", Lane: "ready"}}}))
+			aboutMeta("SaveEpic", s.SaveEpic(&core.Epic{ID: "e-new1", Title: "new"}))
+			aboutMeta("SaveBody", s.SaveBody("x-a", "text"))
+			if _, err := os.Stat(meta); !os.IsNotExist(err) {
+				t.Error("a refused write must not write a meta.json")
+			}
+		})
+	}
+}

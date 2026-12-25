@@ -105,9 +105,9 @@ func (s *Store) ForUpgrade() core.Store {
 
 // readable is the read gate, asked by every load of a shard (tasks, epics,
 // repos): nil for a board on this binary's layout and for a fresh store (no
-// declared version and no task shard — the store the first write stamps),
-// else core.CheckReadable's refusal. Bodies and assets are free text and are
-// not gated; no read reaches one without loading a shard first.
+// declared version and no shard of any kind — the store the first write
+// stamps), else core.CheckReadable's refusal. Bodies and assets are free text
+// and are not gated; no read reaches one without loading a shard first.
 func (s *Store) readable() error {
 	ver, err := s.BoardVersion()
 	if err != nil {
@@ -117,11 +117,11 @@ func (s *Store) readable() error {
 		return core.CheckSchemaVersion(ver)
 	}
 	if ver == 0 {
-		ids, err := s.ListTaskIDs()
+		held, err := s.holdsShards()
 		if err != nil {
 			return err
 		}
-		if len(ids) == 0 {
+		if !held {
 			return nil
 		}
 	}
@@ -193,18 +193,19 @@ func (s *Store) LoadMeta() (*core.Meta, error) {
 // prior layout to misrepresent, so the first write may stamp it. That is `furrow
 // init`, and it is how .furrow/archive/ comes into being on its first archive. A
 // store with shards but NO meta.json is the opposite: a board of unknown layout,
-// and stamping it with our version would be a lie — refuse.
+// and stamping it with our version would be a lie — refuse. A shard of either
+// kind counts (holdsShards).
 func (s *Store) Writable() error {
 	v, err := s.BoardVersion()
 	if err != nil {
 		return err
 	}
 	if v == 0 {
-		ids, err := s.ListTaskIDs()
+		held, err := s.holdsShards()
 		if err != nil {
 			return err
 		}
-		if len(ids) == 0 {
+		if !held {
 			return nil // fresh: the one board a write may stamp
 		}
 	}

@@ -123,6 +123,20 @@ func staleShards[T any](s *Store, k kind[T]) ([]string, error) {
 	return stale, nil
 }
 
+// holdsShards reports whether the store has a shard of any kind: what tells a
+// board that lost its meta.json from a store nothing was ever written to. It
+// counted the task shards alone, so a board of epics and no task read as new,
+// and its next write stamped a meta.json over the layout it really had.
+func (s *Store) holdsShards() (bool, error) {
+	for _, dir := range core.ShardDirs {
+		stems, err := s.listStems(s.shardDir(dir), ".json")
+		if err != nil || len(stems) > 0 {
+			return len(stems) > 0, err
+		}
+	}
+	return false, nil
+}
+
 // heldNames is the shards of a kind that this store holds, each with the id in
 // it: what core's refusals ask of a kind whose save knows no shard but the
 // one it writes (core.Shards.CheckSave). Once it has found every shard named

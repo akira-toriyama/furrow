@@ -142,6 +142,46 @@ func TestLostMetaIsRestoredFromGitNotUpgraded(t *testing.T) {
 	}
 }
 
+// A board whose only record is an epic is a board too: with its meta.json gone
+// it is asked back from git, as a board of tasks is. The store counted task
+// shards alone to tell a lost meta.json from a store nothing was written to,
+// so this board read as new, every command answered, and the next write
+// declared this binary's layout over the one the epic was written in.
+func TestLostMetaOfABoardOfEpicsAloneIsRestoredFromGit(t *testing.T) {
+	initStore(t)
+	mustRun(t, "epic", "add", "the only record")
+	if tasks, _ := os.ReadDir(onBoard("tasks")); len(tasks) != 0 {
+		t.Fatalf("the board must hold no task shard, has %d", len(tasks))
+	}
+	meta := onBoard("meta.json")
+	if err := os.Remove(meta); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"epic", "ls"}, {"ls"}, {"lint"}, {"add", "x", "--unfiled"}, {"epic", "add", "y"}, {"upgrade", "--yes"}} {
+		fe, _ := runErr(t, args...)
+		if fe == nil || fe.Kind != core.KindInternal || !strings.HasPrefix(fe.Msg, "meta.json is ") || !strings.HasSuffix(fe.Msg, "restore it from git") {
+			t.Errorf("%v = %+v, want kind internal: meta.json is … restore it from git", args, fe)
+		}
+		if _, err := os.Stat(meta); !os.IsNotExist(err) {
+			t.Fatalf("%v wrote a meta.json over a board whose layout is unknown", args)
+		}
+	}
+	var board struct {
+		State    string `json:"schema_state"`
+		Writable bool   `json:"writable"`
+	}
+	if err := json.Unmarshal([]byte(mustRun(t, "board", "--json")), &board); err != nil {
+		t.Fatal(err)
+	}
+	if board.State != app.SchemaUnreadable || board.Writable {
+		t.Errorf("board = %+v, want %s and not writable", board, app.SchemaUnreadable)
+	}
+	out, _ := run(t, "doctor", "--json")
+	if !strings.Contains(out, `"board-unreadable"`) || !strings.Contains(out, "restore it from git") || strings.Contains(out, "furrow upgrade") {
+		t.Errorf("doctor should ask for meta.json back from git, and for no upgrade:\n%s", out)
+	}
+}
+
 // While archive/ alone is below the upgrade floor, the furrow release that the
 // plain refusal names refuses the board: `.furrow/` is on a layout it does not
 // know. The remedy is that release on archive/ by itself.
