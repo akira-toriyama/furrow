@@ -98,7 +98,10 @@ func ExtractAssetRefs(text string) []string {
 // SanitizeAssetName reduces an arbitrary source filename to a safe, portable
 // asset basename: any directory component is dropped, every character outside
 // [A-Za-z0-9._-] becomes '-', runs of '-' collapse to one, and leading/trailing
-// '-'/'.' are trimmed. An input that sanitizes to nothing yields "file". The
+// '-'/'.' are trimmed. What nothing is left of becomes "file": the whole name,
+// or the part before the extension, which stays, since it is what has
+// AttachLine show an image ("画面.png" is file.png). A leading dot begins no
+// extension (assetExt), so a dotfile keeps its name without the dot. The
 // result is used both as the on-disk name and inside the body's markdown link,
 // so it must be filesystem- and markdown-safe.
 func SanitizeAssetName(src string) string {
@@ -121,11 +124,12 @@ func SanitizeAssetName(src string) string {
 			}
 		}
 	}
-	out := strings.Trim(b.String(), "-.")
-	if out == "" {
-		return "file"
+	name := strings.TrimRight(b.String(), "-.")
+	ext := assetExt(name)
+	if strings.Trim(strings.TrimSuffix(name, ext), "-.") == "" {
+		return "file" + ext
 	}
-	return out
+	return strings.TrimLeft(name, "-.")
 }
 
 // NextAssetName returns base if taken(base) is false, else base with a numeric

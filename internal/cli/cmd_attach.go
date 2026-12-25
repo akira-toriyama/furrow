@@ -24,6 +24,11 @@ func newAttachCmd() *cobra.Command {
 			"LFS-independent: if .gitattributes tracks the extension, git-lfs handles the blob\n" +
 			"transparently — track it before the first commit.\n" +
 			"\n" +
+			"The name keeps its ASCII letters, digits, `.`, `_` and `-`, and every other run of\n" +
+			"characters becomes one `-`; a name with none of them before its extension is\n" +
+			"`file` (画面.png is <id>-file.png). A name the board has gets -2, -3, … before the\n" +
+			"extension.\n" +
+			"\n" +
 			"The file stays in the board's git history for good, so remove secrets from it\n" +
 			"first. `furrow lint` warns on an asset of 5 MiB or more (oversized-asset), one no\n" +
 			"body shows (orphan-asset) and a body's reference to a file that is not there\n" +
