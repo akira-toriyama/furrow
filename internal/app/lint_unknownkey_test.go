@@ -156,23 +156,28 @@ func TestLintTellsAnOlderLayoutsKeysFromUnknownOnes(t *testing.T) {
 // unknown rather than old stays unknown-shard-key's, before and after.
 func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 	a := newFSApp(t)
-	_, archived := archivedBoard(t, a)
+	archivedTask, archived := archivedBoard(t, a)
 	epic := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
+	task := mustAdd(t, a, "claimed on that clone", AddOpts{}).ID
 	if got := problemsWithCode(mustLint(t, a), "shard-outdated"); len(got) != 0 {
 		t.Fatalf("a board this furrow wrote must be clean, got %v", got)
 	}
 	plantV13Epic(t, a.Dir, core.EpicPath(epic), false, false, false)
 	plantExtra(t, a.Dir, core.EpicPath(epic), "sprint", "s3")
 	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", true)
+	plantClaim(t, a.Dir, core.TaskPath(task))
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(archivedTask))
 
 	ps := mustLint(t, a)
 	found := byID(problemsWithCode(ps, "shard-outdated"))
-	if len(found) != 2 {
-		t.Errorf("shard-outdated = %v, want one on %s and one on %s", found, epic, archived)
+	if len(found) != 4 {
+		t.Errorf("shard-outdated = %v, want one on each of %s, %s, %s and %s", found, epic, archived, task, archivedTask)
 	}
 	for id, open := range map[string]string{
-		epic:     "epic shard epics/" + epic + ".json is in an older layout's shape (active, pinned, standing)",
-		archived: "epic shard archive/epics/" + archived + ".json is in an older layout's shape (pinned)",
+		epic:         "epic shard epics/" + epic + ".json is in an older layout's shape (active, pinned, standing)",
+		archived:     "epic shard archive/epics/" + archived + ".json is in an older layout's shape (pinned)",
+		task:         "task shard tasks/" + task + ".json is in an older layout's shape (claim)",
+		archivedTask: "task shard archive/tasks/" + archivedTask + ".json is in an older layout's shape (claim)",
 	} {
 		if p := found[id]; p.Severity != core.SevError || !strings.HasPrefix(p.Msg, open) || !strings.Contains(p.Msg, "`furrow upgrade --yes`") {
 			t.Errorf("shard-outdated on %s = %s %q, want an error that opens %q and names `furrow upgrade --yes`", id, p.Severity, p.Msg, open)
@@ -182,8 +187,8 @@ func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 	if len(unknown) != 1 || unknown[0].ID != epic || !strings.Contains(unknown[0].Msg, "carries 1 key(s) this furrow does not know (sprint)") {
 		t.Errorf("unknown-shard-key = %v, want the one key that is unknown, on %s", unknown, epic)
 	}
-	if sum, err := a.LintErrorCounts(); err != nil || sum.Codes["shard-outdated"] != 2 {
-		t.Errorf("the count sync prints = %+v (%v), want shard-outdated 2", sum, err)
+	if sum, err := a.LintErrorCounts(); err != nil || sum.Codes["shard-outdated"] != 4 {
+		t.Errorf("the count sync prints = %+v (%v), want shard-outdated 4", sum, err)
 	}
 
 	if _, err := a.Upgrade(true); err != nil {

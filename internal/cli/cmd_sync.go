@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -183,8 +182,8 @@ func newSyncCmd() *cobra.Command {
 			"The paragraphs go in the order a session meets them: what the commit takes,\n" +
 			"what sync prints, a push that is refused, the failures a re-run settles, the\n" +
 			"refusals before anything is committed, your own dirty files — then what a pull\n" +
-			"that meets another writer's work does: the merge, a claim, a sync-conflict and\n" +
-			"the way out of it, and a repeating task closed on both sides.\n" +
+			"that meets another writer's work does: the merge, a sync-conflict and the way\n" +
+			"out of it, and a repeating task closed on both sides.\n" +
 			"\n" +
 			"What the commit takes: within .furrow/, machine-written files (the tasks/ and\n" +
 			"epics/ *.json shards, meta.json, config.toml, the board's .gitattributes /\n" +
@@ -205,12 +204,13 @@ func newSyncCmd() *cobra.Command {
 			"file furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is never\n" +
 			"committed and is disclosed in foreign_files + a stderr note. The commit carries\n" +
 			"a \"Furrow-sync: host=… pid=… via=… as=… dir=…\" trailer (via = the\n" +
-			"parent-process chain; as = FURROW_AS, present when it names a writer), so a\n" +
-			"shared board's history says which execution wrote it.\n" +
+			"parent-process chain; as = the environment variable FURROW_AS, a name of your\n" +
+			"choice for the session, left out unless it is one word), so a shared board's\n" +
+			"history says which execution wrote it.\n" +
 			"\n" +
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
-			"cleared_rebase, foreign_files, switches, incoming, merged_shards, claims_lost,\n" +
+			"cleared_rebase, foreign_files, switches, incoming, merged_shards,\n" +
 			"unpublished} on stdout, on failure too. `pushed` is true when the remote has\n" +
 			"every commit sync found on the branch, also when it had them all before and no\n" +
 			"push was run. `complete` is true only for a sync that succeeded with no body\n" +
@@ -228,12 +228,9 @@ func newSyncCmd() *cobra.Command {
 			"`foreign_files` names the non-furrow files left uncommitted and `switches` the\n" +
 			"epics this sync publishes an activation of ({epic, title, at}, at = the epic's\n" +
 			"`activated` in RFC3339; the human line shows it in local time with the\n" +
-			"offset). `claims_lost` lists the claim writes of this checkout that did not\n" +
-			"survive the pull ({id, claim, lost}: `claim` {by, until} is the one the task\n" +
-			"keeps, `lost` the claim this checkout had written — absent when what it wrote\n" +
-			"was a release). `incoming` classifies the task changes the pull brought IN —\n" +
-			"the other machines' and CI's writes, from the pre-pull vs post-pull shard\n" +
-			"diff: created / closed / reopened / moved / refiled / archived / unarchived /\n" +
+			"offset). `incoming` classifies the task changes the pull brought IN — the\n" +
+			"other machines' and CI's writes, from the pre-pull vs post-pull shard diff:\n" +
+			"created / closed / reopened / moved / refiled / archived / unarchived /\n" +
 			"removed / updated, with the old and new lane or epic on the moves — and prints\n" +
 			"as one \"incoming:\" line, so the CI that closed your in-progress task surfaces\n" +
 			"in the sync that pulled it, not on a later re-read.\n" +
@@ -353,17 +350,6 @@ func newSyncCmd() *cobra.Command {
 			"this checkout's under the next free one (-2), linked from the body, with one\n" +
 			"stderr note that says so.\n" +
 			"\n" +
-			"A claim: a task's `claim` both sides wrote merges too, by a rule that depends\n" +
-			"on the two claims alone: two names — the earlier `until` stays (the claim\n" +
-			"taken first, every claim running 24 hours); one name on both sides — its later\n" +
-			"`until`; a claim against a release — the claim stays. A claim write of THIS\n" +
-			"checkout that did not survive is listed in claims_lost and printed as one\n" +
-			"\"claim lost:\" or \"release lost:\" line by the sync that merged: the task is\n" +
-			"another name's, so work another one or `furrow release` it. When the other\n" +
-			"machine merged, this checkout's next sync reports a lost CLAIM the same way; a\n" +
-			"lost release it does not report — the claim stays, and the next read shows\n" +
-			"`claimed by <name>`.\n" +
-			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, a file one side removed\n" +
 			"and the other wrote to, config.toml set differently) aborts the rebase\n" +
@@ -464,9 +450,6 @@ func newSyncCmd() *cobra.Command {
 				// it is said before what the pull brought in.
 				if line := mergedLine(prog.MergedShards); line != "" {
 					fmt.Fprintln(out, line)
-				}
-				for _, c := range prog.ClaimsLost {
-					fmt.Fprintln(out, claimLostLine(c, a.Clock.Now()))
 				}
 				// What the pull brought in, before the board-state ride-alongs:
 				// revisit/lint describe where the board IS, incoming says what
@@ -600,22 +583,6 @@ func incomingLine(changes []app.IncomingChange) string {
 		return ""
 	}
 	return "incoming: " + strings.Join(parts, ", ")
-}
-
-// claimLostLine renders one claim write of this checkout that did not
-// survive the pull: whose claim the task keeps instead, and what was dropped
-// for it. It says "keeps", not "is claimed by": the merge reads no clock, so
-// the claim it kept can be one that has run out by now — then the line says
-// so, and that the task is free to claim.
-func claimLostLine(c app.ClaimMerge, now time.Time) string {
-	kept := fmt.Sprintf("%s keeps %s's claim (until %s)", c.ID, c.Claim.By, c.Claim.Until.UTC().Format(time.RFC3339))
-	if !now.Before(c.Claim.Until) {
-		kept += fmt.Sprintf(", which has run out: `furrow claim %s` takes the task", c.ID)
-	}
-	if c.Lost == nil {
-		return "release lost: " + kept + " — the release from this checkout met it in the merge and was dropped"
-	}
-	return "claim lost: " + kept + fmt.Sprintf(" — %s's claim was dropped for it", c.Lost.By)
 }
 
 // mergedLine renders the shards the pull merged field-wise as one line:

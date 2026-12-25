@@ -87,9 +87,7 @@ func fingerprint() string {
 	b.WriteString("schema_version " + strconv.Itoa(SchemaVersion) + "\n")
 	// Epic joined the list with v7: v6 introduced the shard kind but forgot to
 	// freeze it here, so an Epic shape change had no teeth until then.
-	// Claim joined with the field that holds it: a nested type's keys are on
-	// disk too, and no passthrough carries one this binary does not know.
-	for _, ty := range []any{Task{}, Meta{}, Epic{}, ChecklistItem{}, Claim{}} {
+	for _, ty := range []any{Task{}, Meta{}, Epic{}, ChecklistItem{}} {
 		rt := reflect.TypeOf(ty)
 		b.WriteString("\n" + rt.Name() + "\n")
 		for i := 0; i < rt.NumField(); i++ {

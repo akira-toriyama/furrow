@@ -394,21 +394,17 @@ func TestFirstWriteOfAStoreToBeStoppedPartWayLeavesItABoard(t *testing.T) {
 	}
 }
 
-// A write that was put back takes with it the word that it had been made on a
-// task someone else holds: the same process writing that task again says so
-// again. Without that, the claim was reported once, for a write that did not
-// happen, and never for the one that did.
-func TestWriteThatWasPutBackTellsOfAClaimAgain(t *testing.T) {
+// A write that was put back takes the notes it made with it: the failed run
+// says nothing of a priority it no longer moved, and the run that lands says
+// it once.
+func TestWriteThatWasPutBackTakesItsNotesBack(t *testing.T) {
 	t.Parallel()
 	dir, task, _ := proseBoard(t)
-	holder := openFixed(t, dir)
-	holder.As = "X"
-	if _, err := holder.Claim(task.ID); err != nil {
+	if _, err := openFixed(t, dir).Add("holds the priority there", AddOpts{Lane: "in-progress", Priority: &task.Priority}); err != nil {
 		t.Fatal(err)
 	}
 
 	a := openFixed(t, dir)
-	a.As = "Y"
 	unlock, err := a.LockBoard(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -418,22 +414,22 @@ func TestWriteThatWasPutBackTellsOfAClaimAgain(t *testing.T) {
 		_, err := a.ApplyDirectives("SetLane-task: "+task.ID+" in-progress\n", "o/r#7", OnMerge, "")
 		return err
 	}
-	claimed := func(notes []string) bool { return strings.Contains(strings.Join(notes, "\n"), "is claimed by X") }
+	relocated := func() int { return strings.Count(strings.Join(a.TakeNotes(), "\n"), "was already taken in lane") }
 
-	// The move lands and is told of the claim; the line in the body fails.
+	// The move lands and notes the new priority; the line in the body fails.
 	st := a.Store.(*fsstore.Store)
 	st.CutWrites(beforeFile(2, func() error { return errors.New("disk full") }))
 	if err := apply(); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("apply = %v, want its failure", err)
 	}
-	if notes := a.TakeNotes(); claimed(notes) {
-		t.Errorf("a write that was put back still says it went through: %q", notes)
+	if n := relocated(); n != 0 {
+		t.Errorf("a write that was put back still says %d time(s) that it moved the priority", n)
 	}
 	st.CutWrites(nil)
 	if err := apply(); err != nil {
 		t.Fatal(err)
 	}
-	if notes := a.TakeNotes(); !claimed(notes) {
-		t.Errorf("the write that landed says nothing of the claim it was made under: %q", notes)
+	if n := relocated(); n != 1 {
+		t.Errorf("the write that landed says %d time(s) that it moved the priority, want once", n)
 	}
 }

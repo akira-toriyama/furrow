@@ -146,13 +146,6 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 			v = tv
 		case bytes.Equal(tv, bv): // only ours changed
 			v = ov
-		case k == "claim":
-			pick, ok := mergeClaim(ov, tv)
-			if !ok {
-				conflicts = append(conflicts, k)
-				continue
-			}
-			v = pick
 		default:
 			pick, ok := mergeTimestamps[k]
 			if !ok {
@@ -188,98 +181,6 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 		return nil, nil, err
 	}
 	return merged, nil, nil
-}
-
-// mergeClaim settles a task's `claim` when both sides changed it, to
-// different values. It never conflicts on two well-formed sides, because a
-// claim conflict has no remedy: the operator cannot write the other side's
-// claim (`claim` signs with the caller's own name and stamps its own
-// deadline), so the sync that hit one could never push again. The answer
-// depends on the two values alone, so both machines compute the same one:
-//
-//   - one side holds a claim and the other holds none (it released, or the
-//     base's claim was dropped): the claim stays. A release that crossed a
-//     claim it never saw did not release THAT claim.
-//   - both hold the same name's claim (it claimed again on both machines):
-//     the later deadline — one holder, and the last word on how long.
-//   - two names: the claim with the EARLIER deadline. Every claim runs
-//     ClaimTTL from when it was taken, so that is the claim taken first — the
-//     rule one machine applies when it refuses the second `claim` — unless
-//     its holder had claimed again before the two met, which the shard does
-//     not record. An exact tie goes to the name that sorts first, only so
-//     that it goes the same way on both machines.
-//
-// The rule reads no clock: the claim it keeps can be one that has run out,
-// and then the task is free for the next `claim`. ok is false when a side's
-// value is not a claim at all (a hand edit); that one is a conflict like any
-// other field. The losing side learns of it from a sync — its own, when that
-// is the one merging (MergedClaim's caller), or its next pull
-// (app.incomingChanges): the merge is a write nobody typed.
-func mergeClaim(ours, theirs json.RawMessage) (json.RawMessage, bool) {
-	o, oHeld, ok := rawClaim(ours)
-	if !ok {
-		return nil, false
-	}
-	t, tHeld, ok := rawClaim(theirs)
-	if !ok {
-		return nil, false
-	}
-	switch {
-	case !oHeld:
-		return theirs, true
-	case !tHeld:
-		return ours, true
-	case o.By == t.By:
-		if t.Until.After(o.Until) {
-			return theirs, true
-		}
-		return ours, true
-	case t.Until.Before(o.Until), t.Until.Equal(o.Until) && t.By < o.By:
-		return theirs, true
-	}
-	return ours, true
-}
-
-// ClaimOutcome is what a field-grain merge made of a claim one side wrote:
-// Kept is the claim the merged shard carries, and Lost the claim that side
-// had written in its place (nil when what it wrote was a release).
-type ClaimOutcome struct {
-	Kept Claim
-	Lost *Claim
-}
-
-// MergedClaim reports what the merge of one task shard did to the claim that
-// local wrote: nil when local did not change the claim from base, or when the
-// merged shard carries what local wrote (the same holder — a later deadline
-// of its own is not a loss). Otherwise the merge kept another holder's claim
-// over local's claim or release, and the caller owes its operator a line.
-// Shards that do not parse report nil: MergeShard has refused them already.
-func MergedClaim(base, local, merged []byte) *ClaimOutcome {
-	value := func(shard []byte) (json.RawMessage, Claim, bool, bool) {
-		obj, err := rawObject(shard)
-		if err != nil {
-			return nil, Claim{}, false, false
-		}
-		c, held, ok := rawClaim(obj["claim"])
-		return compactValue(obj["claim"]), c, held, ok
-	}
-	bRaw, _, _, ok := value(base)
-	if !ok {
-		return nil
-	}
-	lRaw, l, lHeld, ok := value(local)
-	if !ok || bytes.Equal(bRaw, lRaw) {
-		return nil
-	}
-	_, m, mHeld, ok := value(merged)
-	if !ok || !mHeld || (lHeld && l.By == m.By) {
-		return nil
-	}
-	out := &ClaimOutcome{Kept: m}
-	if lHeld {
-		out.Lost = &l
-	}
-	return out
 }
 
 // repeatCloseConflict reports whether ANY of the shards it is given (a merge's

@@ -17,12 +17,10 @@ import (
 // have no "before" worth comparing: Init and makeBoard stamping an empty
 // store, and upgrade's layout rewrite. A writer that never went through load() (none today) gets
 // its snapshot here, best effort. It is also where a write's notes become
-// printable (landWriteNotes): a note about a result waits for the save — and
-// where a write to a task someone else holds is told so (noteForeignClaims).
+// printable (landWriteNotes): a note about a result waits for the save.
 func (a *App) saveIndex(idx *core.Index) error {
 	if a.preWrite == nil {
 		if before, err := a.Store.Load(); err == nil {
-			a.settleClaims(before)
 			a.preWrite = before
 		}
 	}
@@ -31,11 +29,6 @@ func (a *App) saveIndex(idx *core.Index) error {
 	if err != nil {
 		return err
 	}
-	a.noteForeignClaims(idx)
-	// A write that moved a lane moved what its claim answers: a close ends
-	// it, a reopen inside its deadline brings it back.
-	a.settleClaims(idx)
-	a.noteRevivedClaims(idx)
 	a.postWrite = idx
 	return nil
 }

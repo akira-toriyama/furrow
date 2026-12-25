@@ -420,7 +420,7 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 		if len(unseen) > 0 {
 			tag = "← waits on " + strings.Join(unseen, ", ")
 		}
-		fmt.Fprintln(out, withTags(line, repeatTag(&it.Task), claimTag(&it.Task), tag))
+		fmt.Fprintln(out, withTags(line, repeatTag(&it.Task), tag))
 	}
 	if d.StageCycle {
 		for _, it := range d.Tasks {

@@ -24,7 +24,7 @@ furrow 自身の task は、**共有の central board**（private な `akira-tor
 user-level の設定を通してその board に解決される。
 
 - 正規のコマンド:
-  `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|claim|release|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`。
+  `furrow add|ls|show|next|brief|revisit|search|stats|board|boards|doctor|edit|note|reconcile|attach|done|move|set|check|epic|sync|apply|archive|unarchive|rm|tidy|upgrade|lint|config|init|schema|version|vocab`。
   **`furrow brief [--json]`** は、セッションの開始時に読むもの（`next -r` → `show <id>` を 1 つのプロセスで行う。
   git には決して触らない）。共有の board では `furrow sync && furrow brief` で状況をつかみ、読む前と書いた後に
   `furrow sync` を実行する。

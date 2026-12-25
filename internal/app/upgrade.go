@@ -52,6 +52,9 @@ type UpgradeDropped struct {
 	// Pinned is the epic shards that held `pinned: true` (a false one is not
 	// counted: it declared nothing).
 	Pinned int `json:"pinned"`
+	// Claims is the task shards that held a `claim`, one that had run out
+	// included: v13 left it in the shard until the next claim replaced it.
+	Claims int `json:"claims"`
 	// ReposDeclared is how many repos the epic shards declared, summed over the
 	// epics. v14 computes an epic's repos from its tasks, so a declared one is
 	// lost only when no task of the epic names it: ReposLost lists those, and
@@ -221,6 +224,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		view       core.Store
 		idx        *core.Index
 		tasks      int
+		claims     int
 		staleEpics []string
 		// leftover: the store declares this layout, so only a record still in
 		// the older shape is converted, and with none of them the store is
@@ -243,7 +247,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 				}
 			}
 		}
-		convertV14(idx)
+		l.claims = convertV14(idx)
 		// Save's own refusal, asked here: it would otherwise come after this
 		// store's version is raised. A store that takes no Save (writeUpgrade)
 		// is not asked: a duplicate id there is lint's to report.
@@ -300,6 +304,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if l.leftover && l.tasks == 0 && len(conv.changed) == 0 {
 			continue
 		}
+		conv.dropped.Claims = l.claims
 		placedAny = placedAny || len(conv.placed) > 0
 		pend = append(pend, pendingUpgrade{sv: l.sv, idx: l.idx, tasks: l.tasks, epics: conv.changed,
 			dropped: conv.dropped, placed: conv.placed, staleEpics: l.staleEpics})
@@ -354,9 +359,11 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // The calls are not one write. Where the store is guarded, a Save of several
 // task shards is recorded by itself (fsstore's unfinished.go): a run killed
 // inside it has those shards put back by the board's next writer, and the
-// version stays raised. No task key moves in v14, so nothing is lost by that.
-// The step that first moves one decides whether these calls become one write
-// (fsstore.Store.Whole), which puts the version back with the shards.
+// version stays raised. Nothing is lost by that: the one task key v14 moves is
+// `claim`, a shard put back with it still names itself (Task.V13Keys), and the
+// next upgrade converts it as a leftover. A step whose shard does NOT name
+// itself (a value read differently under the same key) needs these calls to be
+// one write (fsstore.Store.Whole), which puts the version back with the shards.
 func writeUpgrade(p pendingUpgrade) error {
 	s := p.sv.Store
 	if err := s.SetBoardVersion(core.SchemaVersion); err != nil {
@@ -438,13 +445,16 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 //
 // Steps so far: each epic's own (core.Epic.ConvertV14 — `pinned` and `repos`
 // dropped; `active`, `standing` and the open/closed reading of `closed` turned
-// into the epic's lane), in convertEpicsV14. No task key has moved yet; a task's step
-// goes in core.Task.ConvertV14, and the first one settles what writeUpgrade
-// leaves open about a run killed part-way.
-func convertV14(idx *core.Index) {
+// into the epic's lane), in convertEpicsV14; and each task's own
+// (core.Task.ConvertV14 — `claim` dropped), here. claims is how many tasks held
+// one.
+func convertV14(idx *core.Index) (claims int) {
 	for i := range idx.Tasks {
-		idx.Tasks[i].ConvertV14()
+		if idx.Tasks[i].ConvertV14().Claimed {
+			claims++
+		}
 	}
+	return claims
 }
 
 // epicsV14 is what convertEpicsV14 did to one store's epics.

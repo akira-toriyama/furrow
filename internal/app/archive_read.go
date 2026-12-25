@@ -50,8 +50,8 @@ func (a *App) isRetiredID(id string) (bool, error) {
 }
 
 // archiveLoad is the ONE path that reads the archive index: open the sibling
-// store, load it, canonicalize it and settle its claims like the hot index
-// (core.Canonicalize, settleClaims), so every archived read — ls/show/search --archived, the retired-id probes,
+// store, load it and canonicalize it like the hot index (core.Canonicalize),
+// so every archived read — ls/show/search --archived, the retired-id probes,
 // Archive and Unarchive themselves — renders and resolves from the same normal
 // form. Three of the six load sites used to canonicalize on their own and the
 // other three not at all (t-bt89). A missing archive dir loads as an empty
@@ -67,7 +67,6 @@ func (a *App) archiveLoad() (*fsstore.Store, *core.Index, error) {
 		return nil, nil, inArchive(archiveFloor(err, filepath.Join(a.Dir, "archive"), board))
 	}
 	core.Canonicalize(idx, a.Cfg.Lanes)
-	a.settleClaims(idx)
 	return arc, idx, nil
 }
 

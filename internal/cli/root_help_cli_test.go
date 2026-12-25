@@ -23,7 +23,6 @@ func TestRootHelpIsTheContract(t *testing.T) {
 	for _, want := range []string{
 		"This help is the contract; `furrow <command> --help` is each command's",
 		"furrow sync && furrow brief",
-		"FURROW_AS=<name> furrow claim <id>",
 		"emits an ARRAY at every arity", "{before, after, changed}", "emit ONE object whatever they took",
 		"A mutation that changes nothing leaves `updated` alone",
 		"rm refuses a target something still references (kind referenced",
@@ -65,9 +64,8 @@ func TestRulesTheRootHelpHandsToACommand(t *testing.T) {
 			"refused — exit 2, kind `stale-read`",
 			"Only this write takes the flag: no other write undoes what another writer made",
 		}},
-		{[]string{"claim"}, []string{
-			"`claim` and `release` are exit 2 (kind claim-unnamed)",
-			"kind claim-held, details.claim {by, until}",
+		{[]string{"sync"}, []string{
+			"as = the environment variable FURROW_AS, a name of your choice for the session",
 		}},
 		{[]string{"board"}, []string{
 			"mode (shared | standalone, from the board's config.toml)",

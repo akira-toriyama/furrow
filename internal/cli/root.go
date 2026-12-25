@@ -56,8 +56,7 @@ var autoCommitApp *app.App
 // change — it rides in on the next mutating command's commit — a graceful
 // degradation, never data loss.
 var mutatingCommands = map[string]bool{
-	"add": true, "claim": true, "release": true,
-	"note": true, "reconcile": true, "attach": true, "edit": true, "done": true,
+	"add": true, "note": true, "reconcile": true, "attach": true, "edit": true, "done": true,
 	"move": true, "set": true, "check": true, "epic": true,
 	"apply": true, "archive": true,
 	"unarchive": true, "rm": true, "tidy": true, "upgrade": true, "config": true,
@@ -373,7 +372,6 @@ func newRootCmd() *cobra.Command {
 			"                                 # next picks, blocked, revisit\n" +
 			"  furrow show <id>               # one task, with its body (a long one:\n" +
 			"                                 # --outline, then --section <heading>)\n" +
-			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
 			"  furrow move <id> in-progress\n" +
 			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin;\n" +
 			"                                 # --section <heading>: to that section)\n" +
@@ -465,12 +463,6 @@ func newRootCmd() *cobra.Command {
 			"again, each goes on from what its stop left.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
-			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
-			"                 name in FURROW_AS (one word, yours to choose); `furrow\n" +
-			"                 release <id>` ends it. Only a second name's `claim` is\n" +
-			"                 refused (claim-held, exit 2). Every other write to a\n" +
-			"                 claimed task goes through and says on stderr who holds\n" +
-			"                 it. `furrow claim --help`.\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
 			"                 machine. One that waited 30s gave up with nothing written —\n" +
 			"                 re-run it. If it had read stdin, candidates holds the\n" +
@@ -581,8 +573,6 @@ func newRootCmd() *cobra.Command {
 		newBoardCmd(),
 		newBoardsCmd(),
 		newDoctorCmd(),
-		newClaimCmd(),
-		newReleaseCmd(),
 		newEditCmd(),
 		newNoteCmd(),
 		newReconcileCmd(),

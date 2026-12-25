@@ -25,16 +25,15 @@ import (
 // and TestRowsCarryEveryShardKey that no field core.Task omits is missing here.
 type taskRow struct {
 	core.Task
-	Value        *int        `json:"value"`
-	Effort       *int        `json:"effort"`
-	Epic         *string     `json:"epic"`
-	Due          *time.Time  `json:"due"`
-	Repeat       *string     `json:"repeat"`
-	RepeatAnchor *time.Time  `json:"repeat_anchor"`
-	Follows      *string     `json:"follows"`
-	AssigneeRepo *string     `json:"assignee_repo"`
-	Claim        *core.Claim `json:"claim"`
-	Start        *time.Time  `json:"start"`
+	Value        *int       `json:"value"`
+	Effort       *int       `json:"effort"`
+	Epic         *string    `json:"epic"`
+	Due          *time.Time `json:"due"`
+	Repeat       *string    `json:"repeat"`
+	RepeatAnchor *time.Time `json:"repeat_anchor"`
+	Follows      *string    `json:"follows"`
+	AssigneeRepo *string    `json:"assignee_repo"`
+	Start        *time.Time `json:"start"`
 }
 
 func newTaskRow(t core.Task) taskRow {
@@ -48,7 +47,6 @@ func newTaskRow(t core.Task) taskRow {
 		RepeatAnchor: t.RepeatAnchor,
 		Follows:      orNull(t.Follows),
 		AssigneeRepo: orNull(t.AssigneeRepo),
-		Claim:        t.Claim,
 		Start:        t.Start,
 	}
 }

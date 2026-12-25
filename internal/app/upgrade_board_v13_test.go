@@ -53,9 +53,7 @@ const (
 // TestLintReportsAV13ShapedShardAsAnError), `furrow tidy` (the refusal:
 // TestTidyUnknownKeysRefusesABoardWithV13ShapedShards) and all three from the
 // CLI (TestUpgradeFinishesAShardLeftInTheOlderShape in internal/cli). They
-// plant an epic in v13's shape (plantV13Epic). No TASK key has moved yet, so
-// none of them holds a v13-shaped task: the first step that moves one adds it
-// there.
+// plant an epic and a task in v13's shape (plantV13Epic, plantClaim).
 func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir); err != nil {
@@ -88,10 +86,11 @@ func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 		t.Fatalf("report = %+v, want an applied v%d -> v%d", rep, core.UpgradeFloor, core.SchemaVersion)
 	}
 	// e-frzn2 alone held `pinned: true`: every epic is rewritten, and only it is
-	// counted as a loss. The board holds one epic for each row of the table in
-	// core's v14LaneFor, so each of the recommended roles takes one.
-	if st := rep.Stores[0]; st.EpicsRewritten != 5 || st.Dropped.Pinned != 1 {
-		t.Errorf("store = %+v, want the five epics rewritten and one counted as pinned", st)
+	// counted as a loss. So is t-frzn5, the one task with a `claim`. The board
+	// holds one epic for each row of the table in core's v14LaneFor, so each of
+	// the recommended roles takes one.
+	if st := rep.Stores[0]; st.EpicsRewritten != 5 || st.Dropped.Pinned != 1 || st.Dropped.Claims != 1 {
+		t.Errorf("store = %+v, want the five epics rewritten, one counted as pinned and one task as claimed", st)
 	}
 	if got, want := rep.Stores[0].EpicsByLane, []UpgradeLaneCount{{"active", 1}, {"someday", 1}, {"standing", 1}, {"achieved", 1}, {"dropped", 1}}; !slices.Equal(got, want) {
 		t.Errorf("epic lanes = %v, want %v", got, want)

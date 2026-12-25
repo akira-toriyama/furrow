@@ -9,9 +9,26 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"unicode"
 )
+
+// EnvAs is the environment variable a writer says who it is in: one word a
+// person, a session or a thread chose, which `sync` puts in its commit
+// (syncTrailer's as=). An environment variable and not a flag: the name
+// belongs to the session that runs furrow, not to one command.
+const EnvAs = "FURROW_AS"
+
+// validWriterName reports whether name can stand in the trailer: one word,
+// with no whitespace and no control character. furrow reads nothing into the
+// name; the one rule keeps it one field of the line.
+func validWriterName(name string) bool {
+	if name == "" {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
+}
 
 // syncTrailer is the attribution line a sync auto-commit appends below its
 // subject: `Furrow-sync: host=<h> pid=<n> via=<comm<comm<…> as=<name>
@@ -46,7 +63,7 @@ func syncTrailer(ctx context.Context, as, dir string) string {
 	if chain := parentChain(ctx, 4); len(chain) > 0 {
 		parts = append(parts, "via="+strings.Join(chain, "<"))
 	}
-	if core.ValidClaimName(as) {
+	if validWriterName(as) {
 		parts = append(parts, "as="+as)
 	}
 	if dir != "" {

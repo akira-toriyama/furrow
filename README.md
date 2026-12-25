@@ -267,7 +267,6 @@ furrow sync && furrow brief          # pull, then read what is due, what is next
 furrow show <id>                     # one task, with its body
 furrow add "<title>" --body "<text>" # file a task with a body; `--body -` reads stdin
 id=$(furrow add "<title>" --json | jq -r .id)   # file a task and keep its id
-FURROW_AS=<name> furrow claim <id>   # only where several sessions work the board at the same time
 furrow move <id> in-progress
 furrow note <id> "<text>"            # append to the body; `-` reads stdin
 furrow done <id>                     # or the pull request's footer does it at the merge
@@ -344,7 +343,6 @@ These need a decision that the message cannot make for you:
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
 | `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
-| `claim-held` | Another session holds the task. | Take another task. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
 `furrow vocab error-kinds` lists every kind. `furrow lint` and `furrow revisit` report a board that is inconsistent or out of date; `furrow vocab lint-codes` lists what `lint` looks for.
@@ -411,8 +409,6 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
 | `boards` | List the configured boards (user-level config), independent of cwd | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
-| `claim <id>` | Say you are working a task: hold it under your name for 24 hours | — |
-| `release <id>` | End the claim on a task, whoever holds it | — |
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |

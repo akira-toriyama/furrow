@@ -40,6 +40,23 @@ func TestSyncTrailerShape(t *testing.T) {
 	}
 }
 
+// The sync commit says who synced, when the process has a name. A name is one
+// word: whitespace or a control character in it would split the line's fields,
+// so a name that holds one is left out.
+func TestSyncTrailerCarriesTheWriterName(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"tommy", "thread-7", "0f3c9a1e-5b2d-4c7e-9a41-2f6d8e0b1c3a", "畝", "a@b:c/d"} {
+		if tr := syncTrailer(ctx, name, "/tmp/some board"); !strings.Contains(tr, " as="+name+" dir=/tmp/some board") {
+			t.Errorf("trailer %q must carry as=%s just before dir", tr, name)
+		}
+	}
+	for _, name := range []string{"", "two words", " a", "a\tb", "line\nbreak", "a\u00a0b", "a\x07"} {
+		if tr := syncTrailer(ctx, name, "/tmp/b"); strings.Contains(tr, "as=") || strings.Contains(tr, "\n") {
+			t.Errorf("trailer for the name %q = %q: a name that is not one word must be left out", name, tr)
+		}
+	}
+}
+
 func TestNormalizeComm(t *testing.T) {
 	for in, want := range map[string]string{
 		"zsh":              "zsh",

@@ -52,6 +52,10 @@ import (
 //     `has:start` and `--sort start` read it, and `epic set --anchor` moves a
 //     follower's with its due. A binary that preserved the key would refuse
 //     those words, hand the task out early, and move the due alone.
+//   - a task's `claim` is gone, with `furrow claim`, `furrow release` and the
+//     reads that named the holder. `upgrade` drops the key and reports how many
+//     tasks held one. A binary that preserved the key would go on naming a
+//     holder that no command can replace or release.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
@@ -88,11 +92,8 @@ import (
 //     repo's scope alone. A binary that preserved the key would refuse those
 //     three query words and hand the task out wherever it belongs, so a board
 //     could record who works a task and never be asked.
-//   - a task gains `claim` (omitempty): {by, until}, the writer working it
-//     and the instant that word runs out. `furrow claim` takes it and refuses
-//     a second holder, `furrow release` gives it up, and every other write to
-//     the task names the holder. A binary that preserved the key would let
-//     two sessions take one task and tell neither.
+//   - a task gained `claim` (omitempty): {by, until}, the writer working it
+//     and the instant that word ran out. v14 dropped it.
 //
 // v12 = the per-epic `successor` (omitempty): the epic declared to open after
 // this one closes. `epic done` proposes it in place of the computed previous,
@@ -465,14 +466,6 @@ type Task struct {
 	// scope alone. Every other read's repo scope keeps asking Repos.
 	AssigneeRepo string `json:"assignee_repo,omitempty"`
 
-	// Claim is the claim that holds on the task (schema v13): who is working
-	// it and until when, or nil when nobody is — see Claim. Once the app has
-	// settled an index (SettleClaim) this is the claim in force NOW: one past
-	// its Until, or on a closed task, is set aside in lapsed and comes out of
-	// every read. `furrow claim` and `furrow release` are its only writers.
-	// It lives at the END of the struct per the shard-shape rule.
-	Claim *Claim `json:"claim,omitempty"`
-
 	// Start is the instant before which this task is NOT to be started (schema
 	// v14), or nil when any time will do — the default. It is a date somebody
 	// set, never a record of when the work began. While it is ahead, `next`
@@ -486,12 +479,6 @@ type Task struct {
 	// no reader may assume the order. It lives at the END of the struct per the
 	// shard-shape rule.
 	Start *time.Time `json:"start,omitempty"`
-
-	// lapsed is the stored claim while it does not hold (SettleClaim). It is
-	// unexported so no JSON view can show it, and MarshalTask writes it back
-	// under `claim` when Claim is nil: a claim that ran out stays in the shard
-	// until the next claim replaces it.
-	lapsed *Claim
 
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the
 	// contract once). *** Task must NEVER grow a MarshalJSON method *** — the
@@ -584,8 +571,6 @@ func CloneTask(t Task) Task {
 	t.Due = cloneTime(t.Due)
 	t.Start = cloneTime(t.Start)
 	t.RepeatAnchor = cloneTime(t.RepeatAnchor)
-	t.Claim = cloneClaim(t.Claim)
-	t.lapsed = cloneClaim(t.lapsed)
 	t.extras = cloneExtras(t.extras)
 	return t
 }
