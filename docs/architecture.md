@@ -496,11 +496,11 @@ or in the README, whose table is generated from this tree:
   the body path instead of launching an editor. **Destructive ops preview unless
   `--yes`** — the one list is `furrow --help`'s.
 - **Exit codes and the error envelope** are `core.Code` and `core.Error`
-  (`internal/core/errors.go`), and `furrow --help` prints both: an empty query
-  result is exit `0`, never `1`; a non-zero exit writes one `{"error":{...}}`
-  envelope to stderr, and callers branch on its `kind` (`furrow vocab
-  error-kinds`) and `retryable`, never on the message. `cmd/furrow/main.go` is
-  literally `os.Exit(cli.Execute())`.
+  (`internal/core/errors.go`), and `furrow --help` prints both. A non-zero exit
+  writes one `{"error":{...}}` envelope to stderr, on one line unless stderr is
+  a terminal, and callers branch on its `kind` (`furrow vocab error-kinds`) and
+  `retryable`, never on the message. `cmd/furrow/main.go` is literally
+  `os.Exit(cli.Execute())`.
 
 ---
 

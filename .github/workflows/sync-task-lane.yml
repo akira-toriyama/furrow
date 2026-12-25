@@ -398,10 +398,10 @@ jobs:
           # mismatch — and retrying it only burns minutes to fail identically.
           sync_kind=unknown
           err="$RUNNER_TEMP/publish.err"
-          # furrow's error envelope, out of a stderr that can carry other lines
-          # before it: a refused push relays git's own under a `note:`, and jq
-          # over the whole file then read the kind as "unknown".
-          envelope() { sed -n '/^{$/,/^}$/p' "$err"; }
+          # furrow's error envelope, the last line of a stderr that can carry
+          # other lines before it: a refused push relays git's own under a
+          # `note:`, and jq over the whole file then read the kind as "unknown".
+          envelope() { tail -n 1 "$err"; }
           for round in 1 2 3; do
             if [ -z "$(git status --porcelain)" ]; then
               echo "no task changes to commit"

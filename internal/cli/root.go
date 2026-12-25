@@ -416,8 +416,9 @@ func newRootCmd() *cobra.Command {
 			"\n" +
 			"Errors: a non-zero exit writes one\n" +
 			"{\"error\":{kind,retryable,exit,message[,subject][,details][,candidates]}}\n" +
-			"object to stderr; stdout stays pure data (JSON with --json), so piping\n" +
-			"stdout to jq is always clean. Branch on `kind` (a closed kebab-case\n" +
+			"object to stderr, as its last line (at a terminal, indented over several\n" +
+			"lines unless --ndjson); stdout stays pure data (JSON with --json), so\n" +
+			"piping stdout to jq is always clean. Branch on `kind` (a closed kebab-case\n" +
 			"vocabulary — `furrow vocab error-kinds` prints it) and on `retryable` (true\n" +
 			"= re-running the same command is the documented recovery), never on the\n" +
 			"message prose. A command that fails before it writes keeps what it read on\n" +
@@ -777,8 +778,12 @@ func renderError(fe *core.Error) {
 		Error errBody `json:"error"`
 	}
 	env := envelope{Error: errBody{Kind: fe.Kind, Subject: fe.Subject, Retryable: fe.Retryable, Exit: int(fe.Code), Msg: fe.Msg, Details: fe.Details, Candidates: fe.Candidates}}
-	// Errors are always JSON on stderr — machine-readable for Claude/scripts,
-	// still readable for humans.
-	b := mustJSON(env)
-	fmt.Fprintln(errOut, string(b)) // stderr-raw: the error envelope is JSON, never a prefixed line
+	// Errors are always JSON on stderr. A person at a terminal gets it indented;
+	// any other reader gets one line, because a caller that cuts output by lines
+	// (`2>&1 | tail -3`) lost the message of an envelope spread over several.
+	text := jsonLine(env)
+	if stderrIsTTY() && !flagNDJSON {
+		text = string(mustJSON(env))
+	}
+	fmt.Fprintln(errOut, text) // stderr-raw: the error envelope is JSON, never a prefixed line
 }
