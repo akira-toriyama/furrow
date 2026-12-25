@@ -25,8 +25,8 @@ func newAttachCmd() *cobra.Command {
 			"transparently — track it before the first commit.\n" +
 			"\n" +
 			"The stored name is in lower case. Every run of characters other than ASCII\n" +
-			"letters, digits, `.`, `_` and `-` becomes one `-`, and what nothing is left of\n" +
-			"before the extension becomes `file`: Shot 1.PNG is <id>-shot-1.png, 画面.png is\n" +
+			"letters, digits, `.`, `_` and `-` becomes one `-`, and `file` stands in where that\n" +
+			"leaves nothing before the extension: Shot 1.PNG is <id>-shot-1.png, 画面.png is\n" +
 			"<id>-file.png. A name the board has gets -2, -3, … before the extension. The link\n" +
 			"in the body shows the name as you gave it.\n" +
 			"\n" +
