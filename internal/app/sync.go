@@ -348,8 +348,12 @@ type syncRun struct {
 	stashBefore map[string]bool
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
-	// pull() because sync can pull again (pushAgain).
+	// pull() because sync can pull again (pushAgain). snapshot is the
+	// uncommitted changes as that pull's rebase found them (beginPull), "" for
+	// none or not known: the autostash git stored is the stash entry with its
+	// tree (recordStranded).
 	stranded bool
+	snapshot string
 	// branch is the checked-out branch, as preflight found it.
 	branch string
 	// head is HEAD at the end of the last turn under the board lock: what the
@@ -890,7 +894,7 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // about, and the working tree may hold the failed apply's conflict markers —
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
-	s.stranded = false
+	s.stranded, s.snapshot = false, ""
 	err := retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	if s.stranded {
 		s.recordStranded()
@@ -1008,6 +1012,9 @@ func (s *syncRun) rebase(before map[string]bool) error {
 		return err
 	}
 	s.start = start
+	if start != nil {
+		s.snapshot = start.Snapshot
+	}
 	defer func() { s.start = nil }()
 	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
 		return err

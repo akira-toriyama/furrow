@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -360,4 +361,52 @@ func TestAStashNobodyRecordedRefusesNoWrite(t *testing.T) {
 	if _, serr := os.Stat(strandedPath(store)); serr == nil {
 		t.Error("a record that names no entry of the stash must go")
 	}
+}
+
+// An autostash another worktree stores while the pull runs is not this
+// sync's either: the record names the entry with the tree of the pull's
+// snapshot, which is what git's autostash took. It named every entry that was
+// not there when the pull began.
+func TestTheRecordLeavesOutAnAutostashStoredDuringThePull(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	id := sharedTask(t, git, cloneA, cloneB, false)
+	writeFiles(t, cloneA, map[string]string{"pulled.txt": "upstream\n"})
+	gittest.RunGit(t, git, cloneA, "add", "pulled.txt")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "upstream")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"other.txt": "another worktree's\n"})
+	gittest.RunGit(t, git, cloneB, "add", "other.txt")
+	other := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "stash", "create"))
+	gittest.RunGit(t, git, cloneB, "reset", "-q", "--hard")
+	noteOn(t, cloneB, id, "a note the stash will hold")
+	failOnce(t, git, cloneB)
+	// The filter stores the other entry just before it fails git's write of
+	// the autostash back.
+	gitDir := filepath.ToSlash(filepath.Join(cloneB, ".git"))
+	script := "#!/bin/sh\nif [ -f '" + gitDir + "/rebase-merge/orig-head' ] && [ ! -f '" + gitDir + "/failed' ]; then\n" +
+		"  : > '" + gitDir + "/failed'\n  unset " + strings.Join(gittest.GitLocalEnvVars, " ") + "\n" +
+		"  " + strconv.Quote(git) + " -C " + strconv.Quote(cloneB) + " stash store -m autostash " + other + " >/dev/null 2>&1\n  exit 1\nfi\nexec cat\n"
+	if err := os.WriteFile(filepath.Join(cloneB, ".git", "fail-once"), []byte(script), 0o755); err != nil { //nolint:gosec // a filter must be executable
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	_, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{PullOnly: true})
+	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncStashStranded {
+		t.Fatalf("Sync = %v; want it stopped as sync-stash-stranded", err)
+	}
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list", "--format=%H"); !strings.Contains(out, other) {
+		t.Fatalf("stash = %q; the filter did not store the other entry", out)
+	}
+	record, err := os.ReadFile(strandedPath(filepath.Join(cloneB, DirName)))
+	if entries := strings.Fields(strings.TrimPrefix(string(record), strandedHeader)); err != nil || len(entries) != 1 || entries[0] == other {
+		t.Fatalf("record = %q, %v; want the sync's own entry alone", record, err)
+	}
+	gittest.RunGit(t, git, cloneB, "stash", "pop", "stash@{0}")
+	unlock, err := openBoard(t, cloneB).LockBoard(ctx)
+	if err != nil {
+		t.Fatalf("a write after the pop of the sync's own entry = %v; want it let through", err)
+	}
+	unlock()
 }
