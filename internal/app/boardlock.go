@@ -25,9 +25,10 @@ import (
 // BoardLockWait is how long a writer waits for the board lock before giving
 // up with the retryable board-busy. A write holds the lock for milliseconds
 // (measured with the board's autocommit on: 20 writers queued behind each
-// other all finish within three seconds) and a sync for as long as its fetch
-// takes, so half a minute is reached only behind a process that is stuck or
-// a network that is. A var so tests can shorten it.
+// other all finish within three seconds) and a sync for as long as its commit
+// and rebase take, so half a minute is reached only behind a process that is
+// stuck. The fetch lock (lockFetch) has the same wait, and is held for as long
+// as a fetch takes. A var so tests can shorten it.
 var BoardLockWait = 30 * time.Second
 
 // LockBoard takes the board lock, waiting up to BoardLockWait for another
@@ -38,7 +39,7 @@ var BoardLockWait = 30 * time.Second
 //
 // The CLI takes it once, when a writing command opens the board, and holds it
 // until the process ends; Sync takes it from its pre-flight until its pull
-// has rebased, and lets go for the push. It nests: a holder that asks again
+// has rebased, after its fetch, and lets go for the push. It nests: a holder that asks again
 // gets a no-op release, so the outermost caller decides how long it is held.
 //
 // Holding it is also what makes a write of several files whole: the write an
@@ -54,8 +55,11 @@ var BoardLockWait = 30 * time.Second
 // lock is a stderr note and an unserialized write, which is what every write
 // was before the lock existed.
 func (a *App) LockBoard(ctx context.Context) (unlock func(), err error) {
-	return a.lockBoard(ctx, func() string { return "this command read and wrote nothing — re-run it" })
+	return a.lockBoard(ctx, readWroteNothing)
 }
+
+// readWroteNothing is LockBoard's clause for a wait that runs out.
+func readWroteNothing() string { return "this command read and wrote nothing — re-run it" }
 
 // LockBoardAfterStdin is LockBoard for a command that has already read stdin,
 // which "re-run it" cannot bring back: a heredoc or a pipe is gone once read
@@ -170,4 +174,44 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 	}
 	a.settlePullMark()
 	return unlock, nil
+}
+
+// lockFetch takes the fetch lock: the turn the syncs of one checkout take at
+// `git fetch`, apart from the board lock, so a writer never waits for the
+// network (syncRun.fetch). It is dirlock's too, on the store's local
+// directory. busy is the clause of a board-busy for a wait that runs out.
+//
+// Where it cannot be had, the fetch goes on without it: two fetches at once
+// cost a lock race that sync retries, and at most a push that had nothing to
+// send.
+func (a *App) lockFetch(ctx context.Context, busy func() string) (unlock func(), err error) {
+	if a.Dir == "" {
+		return func() {}, nil
+	}
+	dir := filepath.Join(a.Dir, localDir)
+	if err := ensureLocalDir(dir); err != nil {
+		return func() {}, nil
+	}
+	l, err := dirlock.Acquire(ctx, dir, BoardLockWait)
+	switch {
+	case err == nil:
+		return l.Release, nil
+	case errors.Is(err, dirlock.ErrTimeout):
+		return nil, &core.Error{
+			Code:      core.CodeInternal,
+			Kind:      core.KindBoardBusy,
+			Retryable: true,
+			Msg: fmt.Sprintf("another furrow sync in this checkout has been fetching for more than %s, so %s. "+
+				"If this persists that sync is stuck in its fetch (`pgrep -fl furrow`)", BoardLockWait, busy()),
+		}
+	case ctx.Err() != nil:
+		return nil, &core.Error{
+			Code:      core.CodeInternal,
+			Kind:      core.KindBoardBusy,
+			Retryable: true,
+			Msg:       fmt.Sprintf("interrupted while waiting for another furrow sync in this checkout to fetch, so %s", busy()),
+		}
+	default:
+		return func() {}, nil
+	}
 }

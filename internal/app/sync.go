@@ -249,20 +249,27 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		// cancelled, so a Ctrl-C during a backoff doesn't have to ride out the
 		// budget.
 		sleep: func(d time.Duration) error { return a.ctxSleep(ctx, d) }}
-	// The board lock is held from here until the pull has rebased: the
-	// pre-flight, the commit, the fetch and the rebase are one turn, and a
-	// writer in this checkout takes its turn before it or after it. Without
-	// that, a write that landed while the fetch ran was stashed by the
+	// The board lock is held from the pre-flight until the pull has rebased:
+	// the pre-flight, the commit and the rebase are one turn, and a writer in
+	// this checkout takes its turn before it or after it. Without that, a
+	// write that landed between the commit and the rebase was stashed by the
 	// rebase's autostash and re-applied over what upstream had just changed —
 	// on the same task that is a conflict inside the shard, which left the
 	// board unreadable (measured 2026-12-14, 10 of 10) — and a write that
 	// landed while the rebase rewrote the tree was simply gone (14 of 15).
-	// The push is outside the lock: it does not touch the working tree, and
-	// writers should not wait for an upload. What they write or commit
-	// meanwhile can get the push refused; the retry then takes the lock again
-	// for one more such turn (pushAgain).
+	// The fetch and the push are outside the lock: neither touches HEAD, the
+	// index or the working tree, and writers should not wait for the network.
+	// A write that lands during the fetch is in the turn's commit. What they
+	// write or commit during the push can get it refused; the retry then
+	// fetches and takes the lock again for one more such turn (pushAgain).
 	a.syncing = true
 	defer func() { a.syncing = false }()
+	if err := s.fetch(readWroteNothing); err != nil {
+		return p, err
+	}
+	if err := ctx.Err(); err != nil {
+		return p, err // interrupted during the fetch: nothing is committed
+	}
 	unlock, err := a.LockBoard(ctx)
 	if err != nil {
 		return p, err
@@ -278,7 +285,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 			p.Incoming = a.incomingChanges(ctx, r, s.spec, s.baseHead)
 		}
 	}()
-	if err := s.turn(opts); err != nil {
+	if err := s.turn(opts, readWroteNothing); err != nil {
 		return p, err
 	}
 	if opts.PullOnly {
@@ -354,6 +361,13 @@ type syncRun struct {
 	// (gitrepo.PushTargetFetched), as of the end of that turn. If not, what the
 	// remote has is unknown here, and only a push that goes through settles it.
 	tracked bool
+	// fetchErr is how the last fetch failed, nil when it went through
+	// (fetch). fetchedOn is the branch checked out when it ran, "" for a
+	// detached HEAD, and fetched what PushTargetFetched said of that branch
+	// right after it.
+	fetchErr  error
+	fetchedOn string
+	fetched   bool
 	// own is head after the FIRST turn: its unpublished commits are what this
 	// sync set out to publish. Every write made before the sync began is in
 	// them, whoever's commit carries it, so a commit added later is a
@@ -376,8 +390,9 @@ func (s *syncRun) readyToPush() {
 	// The rebase has put HEAD on upstream's tip, so that is where they part.
 	tip := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
 	s.raced, s.tip = tip != s.tip, tip
-	// Asked under the lock: another sync's fetch rewrites what it reads.
-	s.tracked = s.r.PushTargetFetched(s.ctx, s.branch)
+	// What the fetch found, as it found it: another sync's fetch empties
+	// FETCH_HEAD, which PushTargetFetched reads, for as long as it runs.
+	s.tracked = s.fetched && s.fetchedOn == s.branch
 	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec) {
 		if i := slices.IndexFunc(s.p.Switches, func(have EpicSwitch) bool { return have.Epic == sw.Epic }); i >= 0 {
 			s.p.Switches[i] = sw
@@ -475,38 +490,79 @@ func (s *syncRun) nothingToPush() bool {
 }
 
 // pushAgain is one more turn at the board after a refused push: the same
-// pre-flight, commit, fetch and rebase as the first, under the same lock. It
-// ends in the question landed answers, now with a fetch behind it.
+// fetch, then the same pre-flight, commit and rebase under the same lock, as
+// the first. It ends in the question landed answers, now with a fetch behind
+// it.
 //
 // The commit takes what co-writers wrote during the push, by the rules of a
 // plain sync, and not by this sync's options: -m describes the caller's
 // change, and a body named with --include-body went with the first commit, so
 // an edit to it since then is one the caller has not seen.
 func (s *syncRun) pushAgain() (landed bool, err error) {
-	unlock, err := s.a.lockBoard(s.ctx, func() string {
+	intact := func() string {
 		return "this sync could not try its refused push again; the commits it set out " +
 			"to push are intact in this checkout — re-run 'furrow sync' to send them"
-	})
+	}
+	if err := s.fetch(intact); err != nil {
+		return false, err
+	}
+	unlock, err := s.a.lockBoard(s.ctx, intact)
 	if err != nil {
 		return false, err
 	}
 	defer unlock()
-	if err := s.turn(SyncOpts{}); err != nil {
+	if err := s.turn(SyncOpts{}, intact); err != nil {
 		return false, err
 	}
 	return s.landed()
 }
 
+// fetch is the pull's first half, run before the board lock is taken: `git
+// fetch` changes the tracking refs and FETCH_HEAD, and never HEAD, the index or
+// the working tree (gitrepo.Fetch), so a writer in this checkout need not wait
+// for the network. A write that lands meanwhile goes into the turn's commit.
+//
+// The fetches of one checkout still take turns, on a lock of their own
+// (lockFetch): a fetch empties FETCH_HEAD as it starts and fills it as it ends
+// (measured on git 2.54), so PushTargetFetched is asked here, before the next
+// one starts. A fetch that fails is told after the pre-flight (turn), whose
+// refusals say more about a checkout that cannot pull. busy is the clause of a
+// board-busy for a wait that runs out.
+func (s *syncRun) fetch(busy func() string) error {
+	unlock, err := s.a.lockFetch(s.ctx, busy)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	s.fetchedOn, s.fetched = "", false
+	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	if branch, detached, err := s.r.Branch(s.ctx); s.fetchErr == nil && err == nil && !detached {
+		s.fetchedOn, s.fetched = branch, s.r.PushTargetFetched(s.ctx, branch)
+	}
+	return nil
+}
+
 // turn is one turn at the board, taken under its lock: the pre-flight, the
 // commit (none for a pull-only sync), the pull, and for a sync that pushes,
 // readyToPush. Sync takes the first, and pushAgain each one after a refused
-// push.
+// push; both have fetched before it. busy is what their lock's board-busy
+// says.
 //
 // The first also finds the board's path in the repository, after the
 // pre-flight, and baseHead, after the commit.
-func (s *syncRun) turn(opts SyncOpts) error {
+//
+// A fetch made on another branch than the pre-flight found, most likely while
+// another git's rebase had HEAD detached, is made again here, under the lock:
+// the tracking ref of this branch may be another remote's, and FETCH_HEAD
+// marks no branch of a detached HEAD, so the push would go out to ask.
+func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	if err := s.preflight(); err != nil {
 		return err
+	}
+	if s.fetchErr == nil && s.fetchedOn != s.branch {
+		if err := s.fetch(busy); err != nil {
+			return err
+		}
 	}
 	first := !s.turned
 	s.turned = true
@@ -521,6 +577,11 @@ func (s *syncRun) turn(opts SyncOpts) error {
 		if err := s.autocommit(opts); err != nil {
 			return err
 		}
+	}
+	// After the commit, as when the fetch was part of the pull: a checkout
+	// that cannot reach its remote has still committed what it wrote.
+	if s.fetchErr != nil {
+		return s.fetchErr
 	}
 	if first {
 		s.baseHead = s.r.Head(s.ctx)
@@ -817,16 +878,17 @@ func (s *syncRun) pull() error {
 	return nil
 }
 
-// pullOnce is a single pull --rebase attempt: fetch, the series-fork check
-// (refuseSeriesFork: sync-conflict before anything is rebased), the look at
-// this checkout's uncommitted files (sync_dirty.go: a second such
-// sync-conflict, and the commit a pull-only sync holds for the rebase), rebase. A stop
-// inside the rebase is settled definitively by resolveRebaseStop (merged and
-// finished, or aborted with sync-conflict). Sync settles or aborts only a
-// rebase its own RebaseUpstream call started — settling another writer's
-// aborts their half-resolved conflict (t-z704). So a failed fetch is returned
-// as is, never probed (sync's rebase begins only inside RebaseUpstream), and a
-// rebase or am already midway just before RebaseUpstream — RebaseInProgress,
+// pullOnce is the second half of a pull --rebase, after the fetch
+// (syncRun.fetch): the series-fork check (refuseSeriesFork: sync-conflict
+// before anything is rebased), the look at this checkout's uncommitted files
+// (sync_dirty.go: a second such sync-conflict, and the commit a pull-only sync
+// holds for the rebase), rebase. A stop inside the rebase is settled
+// definitively by resolveRebaseStop (merged and finished, or aborted with
+// sync-conflict). Sync settles or aborts only a rebase its own RebaseUpstream
+// call started — settling another writer's aborts their half-resolved
+// conflict (t-z704). So a failed fetch is returned as is, never probed (sync's
+// rebase begins only inside RebaseUpstream), and a rebase or am already midway
+// just before RebaseUpstream — RebaseInProgress,
 // probed first, since sync cannot have started it yet — is preflight's
 // sync-busy without calling git. ErrRebaseAlreadyInProgress (git refusing to
 // start) covers only one begun between that probe and git's own check, and
@@ -839,7 +901,8 @@ func (s *syncRun) pull() error {
 // afterwards — git's autostash re-apply can fail silently on BOTH paths, and
 // on the success path it is the only tell there is.
 //
-// The caller holds the board lock (see Sync): the whole pull is one turn.
+// The caller holds the board lock (see Sync): the rebase is in one turn with
+// the commit before it.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
 	// A try before this one may have left a pull it could not undo, when the
@@ -853,12 +916,9 @@ func (s *syncRun) pullOnce() error {
 	}
 	before := autostashCommits(ctx, r)
 	s.stashBefore = before
-	if err := r.Fetch(ctx); err != nil {
-		return err
-	}
-	// Between the two halves, so every pull runs it — the transient
-	// retry's and the push retry's too, which is the one that meets
-	// what a co-writer published a moment ago.
+	// After the fetch (syncRun.fetch), so every pull runs it — the transient
+	// retry's and the push retry's too, which is the one that meets what a
+	// co-writer published a moment ago.
 	if ferr := s.refuseSeriesFork(); ferr != nil {
 		return ferr
 	}

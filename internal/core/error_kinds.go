@@ -31,7 +31,7 @@ const (
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
 	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
-	KindBoardBusy             = "board-busy"              // the board is another's for now: another furrow process on this machine held the board's write lock past the wait, a git rebase or git am is in progress in the checkout (a write under it goes with `git rebase --abort`), or a sync's pull kept rewriting the files a read was answering from; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
+	KindBoardBusy             = "board-busy"              // the board is another's for now: another furrow process on this machine held the board's write lock past the wait (or, for a sync, the fetch of its checkout), a git rebase or git am is in progress in the checkout (a write under it goes with `git rebase --abort`), or a sync's pull kept rewriting the files a read was answering from; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // the move would take a repo past [epic].max_active_per_repo; details.held names the active epics there (exit 2)
