@@ -44,7 +44,8 @@ func newLintCmd() *cobra.Command {
 			"already on the board), dangling [[id]] body links (warn), reconcile gaps — an open task whose done\n" +
 			"dependency closed after its last update, or one parked in a\n" +
 			"[revisit].watch_lanes lane (warn), asset hygiene — a body's\n" +
-			"asset reference whose file is missing (asset-missing), orphan and\n" +
+			"asset reference whose file is missing (asset-missing), two files whose names\n" +
+			"differ only in case (asset-case-clash), orphan and\n" +
 			"oversized assets (warn; a task's `refs` entries are verbatim pointers —\n" +
 			"file:line or URL — and are NEVER checked for existence), and\n" +
 			"config clamp warnings.\n" +

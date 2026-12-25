@@ -348,7 +348,9 @@ func newSyncCmd() *cobra.Command {
 			"between did. And a file both sides attached to one task under one name is\n" +
 			"kept twice, as after two attach in one checkout: upstream's under that name,\n" +
 			"this checkout's under the next free one (-2), linked from the body, with one\n" +
-			"stderr note that says so.\n" +
+			"stderr note that says so. Names that differ only in case count as one name,\n" +
+			"whatever the disk: macOS and Windows hold such files as one, and git then\n" +
+			"rebases no more. Two that upstream holds already are told apart the same way.\n" +
 			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, a file one side removed\n" +

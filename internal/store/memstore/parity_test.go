@@ -317,3 +317,25 @@ func TestARecordWithNoIDIsRefusedLikeFsstore(t *testing.T) {
 		})
 	}
 }
+
+// A name that differs from one the board has only in case is taken, on the
+// double and on a disk of either kind (t-57yh).
+func TestSaveAssetTakesNamesThatDifferInCaseForOne(t *testing.T) {
+	for _, sc := range storeCases() {
+		t.Run(sc.name, func(t *testing.T) {
+			s := sc.make(t)
+			for _, c := range []struct{ src, want string }{
+				{"shot.png", "t-1-shot.png"}, {"Shot.png", "t-1-Shot-2.png"}, {"SHOT.PNG", "t-1-SHOT-3.PNG"},
+			} {
+				if got, err := s.SaveAsset("t-1", c.src, []byte(c.src)); err != nil || got != c.want {
+					t.Errorf("SaveAsset(%s) = %q, %v; want %q", c.src, got, err, c.want)
+				}
+			}
+			for name, want := range map[string]string{"t-1-shot.png": "shot.png", "t-1-Shot-2.png": "Shot.png", "t-1-SHOT-3.PNG": "SHOT.PNG"} {
+				if got, err := s.LoadAsset(name); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+				}
+			}
+		})
+	}
+}

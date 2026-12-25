@@ -345,6 +345,9 @@ type syncRun struct {
 	pullOnly bool
 	holding  bool
 	held     int
+	// twins is upstream's attached files whose names differ only in case, as
+	// the last fetch found them (sync_assetcase.go).
+	twins [][]string
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
 	// pull() because sync can pull again (pushAgain).
@@ -678,6 +681,9 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	// operator's WIP — and the journal is rewritten below to only what is
 	// still dirty and uncommitted, so a stale id never lingers.
 	journal := readBodyJournal(a.Dir)
+	if changes, err = s.splitDirtyTwins(changes); err != nil {
+		return err
+	}
 	if len(changes) == 0 {
 		// A clean tree: every journaled body is already published.
 		p.PendingBodies, p.ForeignFiles = nil, nil
@@ -818,6 +824,9 @@ func (s *syncRun) pullOnce() error {
 	if r.RebaseInProgress(ctx) {
 		return rebaseBusy(r.Toplevel())
 	}
+	if err := s.ownAssetNames(); err != nil {
+		return err
+	}
 	machine, removed, err := s.dirtyMeetsUpstream()
 	if err != nil {
 		return err
@@ -830,7 +839,11 @@ func (s *syncRun) pullOnce() error {
 		return err
 	}
 	defer s.letGo(mark)
-	return s.rebase(before)
+	if err := s.rebase(before); err != nil || s.stranded {
+		return err
+	}
+	_, err = s.splitAssetTwins(false)
+	return err
 }
 
 // rebase is pullOnce's last step, and settles whatever it stops on. before is
@@ -963,7 +976,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	var unresolved []shardConflict
 	var merr error
 	if a.Writable() == nil {
-		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
+		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, stop, s.splitAtStop)
 	}
 	if merr == nil && len(unresolved) == 0 && ctx.Err() == nil && !r.RebaseInProgress(ctx) {
 		p.MergedShards = appendUnique(p.MergedShards, merged...)

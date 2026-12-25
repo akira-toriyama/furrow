@@ -141,3 +141,25 @@ func TestLintCleanAssetNoFindings(t *testing.T) {
 		t.Errorf("a clean board must not fail lint: %+v", ps)
 	}
 }
+
+// Two files that a disk which folds case holds as one: `attach` makes no such
+// pair, so it comes from an older furrow or by hand, and only a disk that
+// tells them apart shows both.
+func TestLintReportsAssetNamesThatDifferInCase(t *testing.T) {
+	t.Parallel()
+	a := newApp()
+	task, err := a.Add("two screenshots", AddOpts{Lane: "ready"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{task.ID + "-Shot.png", task.ID + "-shot.png", task.ID + "-shot-2.png"} {
+		if err := a.Store.SaveAssetRaw(name, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := problemsWithCode(mustLint(t, a), "asset-case-clash")
+	if len(got) != 1 || got[0].ID != task.ID || got[0].Severity != core.SevWarn ||
+		!strings.Contains(got[0].Msg, "bodies/assets/"+task.ID+"-Shot.png and bodies/assets/"+task.ID+"-shot.png") {
+		t.Errorf("asset-case-clash = %+v; want one warn naming the two", got)
+	}
+}

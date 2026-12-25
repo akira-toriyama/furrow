@@ -636,7 +636,7 @@ func TestResolveShardConflictsNamesACancelledContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	merged, unresolved, merr := openBoard(t, cloneB).resolveShardConflicts(ctx, r, ".furrow", nil)
+	merged, unresolved, merr := openBoard(t, cloneB).resolveShardConflicts(ctx, r, ".furrow", nil, func(bool) (bool, error) { return false, nil })
 	if merr == nil || len(merged) != 0 || len(unresolved) != 0 {
 		t.Errorf("resolver under a cancelled ctx = (%v, %v, %v); want the cancellation and nothing merged", merged, unresolved, merr)
 	}

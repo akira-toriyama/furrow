@@ -833,11 +833,16 @@ func (s *Store) SaveAsset(id, srcName string, data []byte) (string, error) {
 	if err := os.MkdirAll(s.assetsDir(), 0o755); err != nil {
 		return "", core.Internalf(id, "create bodies/assets/: %v", err)
 	}
+	there, err := os.ReadDir(s.assetsDir())
+	if err != nil {
+		return "", core.Internalf(id, "read bodies/assets/: %v", err)
+	}
 	base := id + "-" + core.SanitizeAssetName(srcName)
-	name := core.NextAssetName(base, func(cand string) bool {
-		_, err := os.Stat(filepath.Join(s.assetsDir(), cand))
-		return err == nil
-	})
+	taken := make(map[string]bool, len(there))
+	for _, e := range there {
+		taken[core.FoldAssetName(e.Name())] = true
+	}
+	name := core.NextAssetName(base, func(cand string) bool { return taken[core.FoldAssetName(cand)] })
 	if err := s.atomicWrite(filepath.Join(s.assetsDir(), name), data); err != nil {
 		return "", err
 	}

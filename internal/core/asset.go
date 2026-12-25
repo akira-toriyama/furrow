@@ -132,11 +132,18 @@ func SanitizeAssetName(src string) string {
 	return strings.TrimLeft(name, "-.")
 }
 
+// FoldAssetName returns name with upper and lower case made alike. Two names
+// with one fold are one file on the disks that do not tell case apart (macOS,
+// Windows), and every board is compared this way, whatever disk it is on: git
+// keeps both files of a board written on Linux, and a clone on such a disk
+// then holds one of them and never syncs again.
+func FoldAssetName(name string) string { return strings.ToLower(name) }
+
 // NextAssetName returns base if taken(base) is false, else base with a numeric
 // suffix inserted before the extension (foo.png -> foo-2.png -> foo-3.png …)
 // until taken reports a candidate free. The taken predicate lets each store
 // probe its own medium (files on disk, map keys in memory) without core knowing
-// about either.
+// about either; it compares by FoldAssetName.
 func NextAssetName(base string, taken func(string) bool) string {
 	if !taken(base) {
 		return base
@@ -149,6 +156,22 @@ func NextAssetName(base string, taken func(string) bool) string {
 			return cand
 		}
 	}
+}
+
+// RenameAssetRefs returns body markdown with every link or image that targets
+// the attached file old (ExtractAssetRefs' form) pointed at renamed instead,
+// and the rest as it was.
+func RenameAssetRefs(text, old, renamed string) string {
+	var b strings.Builder
+	end := 0
+	for _, m := range assetRefRe.FindAllStringSubmatchIndex(text, -1) {
+		if text[m[2]:m[3]] != old {
+			continue
+		}
+		b.WriteString(text[end:m[2]] + renamed)
+		end = m[3]
+	}
+	return b.String() + text[end:]
 }
 
 // assetExt returns the extension of a (separator-free) asset basename — the

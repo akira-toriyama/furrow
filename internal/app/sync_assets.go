@@ -55,16 +55,17 @@ func (k keptTwice) disclosure() string {
 // bytes at p and was settled here — and p is then upstream's alone.
 func keepAssetTwice(ctx context.Context, r *gitrepo.Repo, p string, st gitrepo.Stages) (*keptTwice, error) {
 	dir, name := path.Split(p)
-	there := func(cand string) bool {
-		_, err := os.Stat(filepath.Join(r.Toplevel(), filepath.FromSlash(dir+cand)))
-		return err == nil
+	there, err := foldedNames(filepath.Join(r.Toplevel(), filepath.FromSlash(dir)))
+	if err != nil {
+		return nil, err
 	}
 	already := false
 	as := core.NextAssetName(name, func(cand string) bool {
-		if cand == name || !there(cand) {
+		have, taken := there[core.FoldAssetName(cand)]
+		if cand == name || !taken {
 			return cand == name
 		}
-		already = r.WorktreeBlobs(ctx, dir+cand)[dir+cand] == st.Theirs
+		already = r.WorktreeBlobs(ctx, dir+have)[dir+have] == st.Theirs
 		return !already
 	})
 	if already {

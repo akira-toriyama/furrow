@@ -54,6 +54,21 @@ func TestNextAssetName(t *testing.T) {
 	}
 }
 
+func TestRenameAssetRefs(t *testing.T) {
+	const old, renamed = "t-1-shot.png", "t-1-shot-2.png"
+	for _, c := range []struct{ name, in, want string }{
+		{"image", "![shot.png](assets/t-1-shot.png)\n", "![shot.png](assets/t-1-shot-2.png)\n"},
+		{"every link, whatever its form", "[a](assets/t-1-shot.png) [b](./assets/t-1-shot.png \"t\")", "[a](assets/t-1-shot-2.png) [b](./assets/t-1-shot-2.png \"t\")"},
+		{"a name that differs in case is another file", "![Shot.png](assets/t-1-Shot.png)", "![Shot.png](assets/t-1-Shot.png)"},
+		{"a longer name is another file", "[a](assets/t-1-shot.png.txt)", "[a](assets/t-1-shot.png.txt)"},
+		{"the name in prose stays", "t-1-shot.png", "t-1-shot.png"},
+	} {
+		if got := RenameAssetRefs(c.in, old, renamed); got != c.want {
+			t.Errorf("%s: RenameAssetRefs(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
 func TestAttachLine(t *testing.T) {
 	if got := AttachLine("shot.png", "assets/t-1-shot.png"); got != "![shot.png](assets/t-1-shot.png)" {
 		t.Errorf("image line = %q", got)
