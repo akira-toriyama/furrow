@@ -10,11 +10,11 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
-// TestLs_GlobalBoardNoGitWarnOnStderr drives a real `ls` from a directory that
-// is under a central board's scope but is not inside any git repo. The
-// board activates (so the task shows on stdout) and the "no repo scope" warning
-// lands on stderr, never stdout.
-func TestLs_GlobalBoardNoGitWarnOnStderr(t *testing.T) {
+// TestGlobalBoardOutsideGitDoesNotWarn drives real commands from a directory
+// that is under a central board's scope but is not inside any git repo. The
+// board activates, and a command that makes no task says nothing of the missing
+// repo scope: an agent-team lead works there, and it was said on every read.
+func TestGlobalBoardOutsideGitDoesNotWarn(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	root := t.TempDir()
 	scope := filepath.Join(root, "org")
@@ -32,7 +32,8 @@ func TestLs_GlobalBoardNoGitWarnOnStderr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Add("seed task", app.AddOpts{}); err != nil {
+	seed, err := a.Add("seed task", app.AddOpts{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(app.EnvDir, "")
@@ -44,13 +45,15 @@ func TestLs_GlobalBoardNoGitWarnOnStderr(t *testing.T) {
 	t.Chdir(plain)
 
 	so, se := mustSplit(t, "ls")
-	if !strings.Contains(se, "no enclosing git repo") {
-		t.Errorf("missing no-git warning on stderr:\n%s", se)
-	}
-	if strings.Contains(so, "no enclosing git repo") {
-		t.Errorf("warning leaked into stdout:\n%s", so)
-	}
 	if !strings.Contains(so, "seed task") {
 		t.Errorf("board task missing from stdout:\n%s", so)
+	}
+	if se != "" {
+		t.Errorf("ls outside every git repo has nothing to say on stderr:\n%s", se)
+	}
+	for _, args := range [][]string{{"show", seed.ID}, {"board"}, {"note", seed.ID, "a line"}, {"move", seed.ID, "ready"}, {"done", seed.ID}} {
+		if _, se := mustSplit(t, args...); strings.Contains(se, "warning") || strings.Contains(se, "draft") {
+			t.Errorf("%v makes no task, so it must not speak of drafts:\n%s", args, se)
+		}
 	}
 }

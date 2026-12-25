@@ -3,9 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
 // memberBlock is the `tasks (N):` block of `epic show`'s text: every line
@@ -140,7 +145,7 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 	}
 	var got []group
 	for _, line := range memberBlock(t, text) {
-		if strings.HasSuffix(line, "):") {
+		if strings.HasSuffix(line, "):") || strings.HasPrefix(line, "  done (") {
 			got = append(got, group{header: strings.TrimSpace(line)})
 			continue
 		}
@@ -164,7 +169,7 @@ func TestEpicShowGroupsMembersByDepStage(t *testing.T) {
 		{"stage 1 (3):", inOrder(second, waitsOutside, waitsParked)},
 		{"stage 2 (1):", []string{third}},
 		{"icebox (1):", []string{parked}},
-		{"done (1):", []string{finished}},
+		{"done (1) — furrow ls -e " + epic + " --lane done --all-repos", nil},
 	}
 	if len(got) != len(wantGroups) {
 		t.Fatalf("groups = %+v, want %+v\n%s", got, wantGroups, text)
@@ -224,8 +229,8 @@ func TestEpicShowStagesAtTheEdges(t *testing.T) {
 	_, stage = stagesOf(t, finished)
 	wantNoStage(t, stage, c)
 	wantNoStage(t, stage, d)
-	if block := memberBlock(t, mustRun(t, "epic", "show", finished)); len(block) != 3 || block[0] != "  done (2):" {
-		t.Errorf("a finished epic should be one done group:\n%s", strings.Join(block, "\n"))
+	if block := memberBlock(t, mustRun(t, "epic", "show", finished)); len(block) != 1 || !strings.HasPrefix(block[0], "  done (2) — furrow ls ") {
+		t.Errorf("a finished epic should be the one done line:\n%s", strings.Join(block, "\n"))
 	}
 
 	empty := addEpic(t, "empty")
@@ -245,13 +250,16 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 	// A member that only WAITS on the cycle has no stage either.
 	c := addTask(t, "c", "-e", epic, "--lane", "backlog", "--dep", b)
 	free := addTask(t, "free", "-e", epic, "--lane", "ready")
+	finished := addTask(t, "finished", "-e", epic, "--lane", "ready")
+	mustRun(t, "done", finished)
 	// `--add-dep` refuses to close a cycle; a hand edit or a merge still can.
 	addDanglingDep(t, a, b)
 
 	ids, stage := stagesOf(t, epic)
-	for _, id := range []string{a, b, c, free} {
+	for _, id := range []string{a, b, c, free, finished} {
 		wantNoStage(t, stage, id)
 	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == finished })
 
 	text, stderr := mustSplit(t, "epic", "show", epic)
 	if !strings.Contains(stderr, "dep cycle") || !strings.Contains(stderr, "furrow lint --code dep-cycle") {
@@ -265,9 +273,10 @@ func TestEpicShowListsACycleWithoutStages(t *testing.T) {
 		}
 	}
 	block := memberBlock(t, text)
-	if len(block) != len(ids) {
-		t.Fatalf("a cycle epic should list its members flat, one row each:\n%s", text)
+	if len(block) != len(ids)+1 || !strings.HasPrefix(block[len(ids)], "  done (1) — furrow ls ") {
+		t.Fatalf("a cycle epic should list its unfinished members flat, one row each, then the done line:\n%s", text)
 	}
+	block = block[:len(ids)]
 	for i, line := range block {
 		if f := strings.Fields(line); len(f) < 2 || f[1] != ids[i] {
 			t.Errorf("row %d = %q, want member %s (canonical order)", i, line, ids[i])
@@ -404,5 +413,91 @@ func TestEpicShowStagesPastNineStayInOrder(t *testing.T) {
 	want = append(want, "stage 11 (1):")
 	if got := groupHeaders(memberBlock(t, mustRun(t, "epic", "show", epic, "--no-body"))); !slices.Equal(got, want) {
 		t.Errorf("groups = %v\nwant %v", got, want)
+	}
+}
+
+// The done members are one line, and the command on it lists every one of them:
+// from a checkout whose repo scope hides another repo's tasks, on a closed epic,
+// and on a board whose done lane is named in two words. `--json` keeps the rows.
+func TestEpicShowDoneLineListsEveryDoneMember(t *testing.T) {
+	for name, lanes := range map[string]string{"done": "", "all done": spacedLanes} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(app.EnvBoard, "")
+			t.Setenv(app.EnvDir, "")
+			scope := filepath.Join(t.TempDir(), "org")
+			if _, err := app.Init(filepath.Join(scope, "projects")); err != nil {
+				t.Fatal(err)
+			}
+			board := filepath.Join(scope, "projects", app.DirName)
+			if lanes != "" {
+				if err := os.WriteFile(filepath.Join(board, "config.toml"), []byte(lanes), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
+			checkout := filepath.Join(scope, "code")
+			if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			origin := "[remote \"origin\"]\n\turl = git@github.com:me/code.git\n"
+			if err := os.WriteFile(filepath.Join(checkout, ".git", "config"), []byte(origin), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(checkout)
+
+			epic := addEpic(t, "an epic")
+			here := addTask(t, "finished here", "-e", epic)
+			there := addTask(t, "finished in another repo", "-e", epic, "-r", "me/other")
+			open := addTask(t, "still open", "-e", epic)
+			mustRun(t, "done", here, there)
+
+			line := func() string {
+				t.Helper()
+				text := mustRun(t, "epic", "show", epic)
+				if strings.Contains(text, here) || strings.Contains(text, there) {
+					t.Errorf("a done member still has a row:\n%s", text)
+				}
+				if viaShow := mustRun(t, "show", epic); viaShow != text {
+					t.Errorf("show and epic show diverged:\n%s\n---\n%s", viaShow, text)
+				}
+				block := memberBlock(t, text)
+				return block[len(block)-1]
+			}
+			listed := func(line string) []string {
+				t.Helper()
+				head, command, ok := strings.Cut(line, " — ")
+				if !ok || head != "  "+name+" (2)" {
+					t.Fatalf("done line = %q, want the lane, the count and a command", line)
+				}
+				var rows []struct {
+					ID string `json:"id"`
+				}
+				out := mustRun(t, append([]string{"--json"}, shellWords(command)[1:]...)...)
+				if err := json.Unmarshal([]byte(out), &rows); err != nil {
+					t.Fatalf("`%s`: %v\n%s", command, err, out)
+				}
+				var ids []string
+				for _, r := range rows {
+					ids = append(ids, r.ID)
+				}
+				slices.Sort(ids)
+				return ids
+			}
+			want := []string{here, there}
+			slices.Sort(want)
+			if got := listed(line()); !slices.Equal(got, want) {
+				t.Errorf("the printed command lists %v, want every done member %v", got, want)
+			}
+			if ids, _ := stagesOf(t, epic); len(ids) != 3 {
+				t.Errorf("--json tasks = %v, want all three members", ids)
+			}
+
+			mustRun(t, "done", open)
+			mustRun(t, "epic", "done", epic)
+			mustRun(t, "set", open, "--clear-epic")
+			if got := listed(line()); !slices.Equal(got, want) {
+				t.Errorf("on a closed epic the printed command lists %v, want %v", got, want)
+			}
+		})
 	}
 }

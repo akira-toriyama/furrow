@@ -169,7 +169,7 @@ type epicDetailView struct {
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
 // plus `stage`, the member's dep stage in this epic (app.EpicDetail.Stages).
 // The key is always present. It is null for a done or parked member — the
-// text lists those under their lane, not under a stage — and for every member
+// text puts those under no stage either — and for every member
 // when the staged ones form a dep cycle. The array keeps the canonical order
 // every read uses; the stage is a key, never the sort.
 type epicMemberView struct {
@@ -377,8 +377,13 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 
 // printEpicMembers lists an epic's members by dep stage: `stage 0` holds what
 // can start now, `stage N` what can start once the stages before it are done.
-// Then the parked members under their lane, in lane order, and the done ones
-// last. Inside a group the order is the canonical one the rows arrived in.
+// Then the parked members under their lane, in lane order. Inside a group the
+// order is the canonical one the rows arrived in.
+//
+// The done members are one line, last: how many, and the `ls` that lists them.
+// They were most of the block on a long epic (62% of the bytes on e-fbe3) for a
+// reader picking the next task. The line carries --all-repos because this view
+// has no repo scope and `ls -e` has one. --json keeps every row.
 //
 // A staged member names on its row each unfinished dep the stages above do
 // not show: a task OUTSIDE the epic, a member parked in a lane, or an id the
@@ -387,8 +392,8 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 // listing does not give. A parked row carries no such tag: it is not waiting
 // to start.
 //
-// An epic whose staged members form a dep cycle has no stages; they are listed
-// flat, as before, and stageCycleNote says why.
+// An epic whose staged members form a dep cycle has no stages; its members that
+// are not done are listed flat, and stageCycleNote says why.
 func printEpicMembers(a *app.App, d *app.EpicDetail) {
 	lane := make(map[string]string, len(d.Tasks))
 	for _, it := range d.Tasks {
@@ -416,43 +421,47 @@ func printEpicMembers(a *app.App, d *app.EpicDetail) {
 		}
 		fmt.Fprintln(out, withTags(line, repeatTag(&it.Task), tag))
 	}
+	var rows []app.ListItem
+	for _, it := range d.Tasks {
+		if it.Task.Lane != a.Cfg.DoneLane {
+			rows = append(rows, it)
+		}
+	}
 	if d.StageCycle {
-		for _, it := range d.Tasks {
+		for _, it := range rows {
 			row(it)
 		}
-		return
-	}
-	byStage := map[int][]app.ListItem{}
-	byLane := map[string][]app.ListItem{}
-	for _, it := range d.Tasks {
-		if s, staged := memberStage(d, &it.Task); staged {
-			byStage[s] = append(byStage[s], it)
-		} else {
-			byLane[it.Task.Lane] = append(byLane[it.Task.Lane], it)
+	} else {
+		byStage := map[int][]app.ListItem{}
+		byLane := map[string][]app.ListItem{}
+		var lanes []string // the rows arrive lane by lane, so first appearance is lane order
+		for _, it := range rows {
+			l := it.Task.Lane
+			if s, staged := memberStage(d, &it.Task); staged {
+				byStage[s] = append(byStage[s], it)
+				continue
+			}
+			if len(byLane[l]) == 0 {
+				lanes = append(lanes, l)
+			}
+			byLane[l] = append(byLane[l], it)
+		}
+		for _, s := range slices.Sorted(maps.Keys(byStage)) {
+			fmt.Fprintf(out, "  stage %d (%d):\n", s, len(byStage[s]))
+			for _, it := range byStage[s] {
+				row(it)
+			}
+		}
+		for _, l := range lanes {
+			fmt.Fprintf(out, "  %s (%d):\n", l, len(byLane[l]))
+			for _, it := range byLane[l] {
+				row(it)
+			}
 		}
 	}
-	for _, s := range slices.Sorted(maps.Keys(byStage)) {
-		fmt.Fprintf(out, "  stage %d (%d):\n", s, len(byStage[s]))
-		for _, it := range byStage[s] {
-			row(it)
-		}
-	}
-	// The rows arrive lane by lane, so first appearance is lane order; done
-	// goes last whatever its rank.
-	var lanes []string
-	for _, it := range d.Tasks {
-		if l := it.Task.Lane; len(byLane[l]) > 0 && l != a.Cfg.DoneLane && !slices.Contains(lanes, l) {
-			lanes = append(lanes, l)
-		}
-	}
-	if len(byLane[a.Cfg.DoneLane]) > 0 {
-		lanes = append(lanes, a.Cfg.DoneLane)
-	}
-	for _, l := range lanes {
-		fmt.Fprintf(out, "  %s (%d):\n", l, len(byLane[l]))
-		for _, it := range byLane[l] {
-			row(it)
-		}
+	if done := len(d.Tasks) - len(rows); done > 0 {
+		fmt.Fprintf(out, "  %s (%d) — furrow ls -e %s --lane %s --all-repos\n",
+			a.Cfg.DoneLane, done, d.Epic.ID, core.ShellQuote(a.Cfg.DoneLane))
 	}
 }
 
