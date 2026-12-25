@@ -79,9 +79,10 @@ type SyncProgress struct {
 	ClearedRebase *ClearedRebase `json:"cleared_rebase,omitempty"`
 	// ForeignFiles lists dirty paths inside .furrow/ that furrow does not own —
 	// an editor swap file, a backup ~ — deliberately NEVER committed (a commit
-	// cannot be un-published; the pre-allowlist sync pushed exactly these). Disclosed here and in a stderr note rather than
-	// silently skipped; delete them or move them out to quiet the report. They
-	// are not board content, so they do not affect Complete. Omitted when empty.
+	// cannot be un-published; the pre-allowlist sync pushed exactly these).
+	// Disclosed here and in a stderr note rather than silently skipped; delete
+	// them or move them out to quiet the report. They are not board content,
+	// so they do not affect Complete. Omitted when empty.
 	ForeignFiles []string `json:"foreign_files,omitempty"`
 	// Switches lists the epic activations this sync is publishing — each epic
 	// whose `activated` the pushed commits moved (publishedSwitches) — so a
