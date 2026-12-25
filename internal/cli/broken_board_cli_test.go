@@ -324,6 +324,19 @@ func TestLintNamesTheEpicShardThatStopsEveryEpicWrite(t *testing.T) {
 	}
 }
 
+// An epic shard of archive/ that does not parse is named by its place there: its
+// path in its own store is that of a file on the board.
+func TestABrokenEpicShardInArchiveIsNamedThere(t *testing.T) {
+	initStore(t)
+	archivedTask(t, "retired")
+	putFile(t, onBoard("archive", "epics", "e-99999.json"), "{")
+	for _, args := range [][]string{{"lint"}, {"tidy", "--unknown-keys"}} {
+		if fe, _ := runErr(t, args...); fe == nil || !strings.HasPrefix(fe.Msg, "archive/epics/e-99999.json: ") {
+			t.Errorf("%v = %+v, want archive/epics/e-99999.json named", args, fe)
+		}
+	}
+}
+
 // The two id rules of the board hold in archive/, whose moves and saves refuse
 // the same shards. tasks/.json, the file of a task with no id, is not even
 // misnamed, so nothing named it.

@@ -284,7 +284,7 @@ func (a *App) tidyStores(idx *core.Index) ([]*tidyStore, error) {
 	}
 	archived, err := loadTidyStore(arc, arcIdx, "archive/", "archive", arc.Save, arc.SaveEpic)
 	if err != nil {
-		return nil, err
+		return nil, inArchive(err)
 	}
 	return []*tidyStore{hot, archived}, nil
 }
