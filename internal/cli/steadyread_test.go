@@ -11,23 +11,20 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // markPull writes the pull mark of the board the test runs on, as a sync
-// does: text is the mark's whole text, and it replaces the mark whole, as
-// markPulling does. Written with os.WriteFile, which empties the file first,
-// the mark was "" for an instant, and a read that looked then took it for no
-// pull at all. It may be called from a goroutine other than the test's.
+// does: text is the mark's whole text. It empties the mark before it writes,
+// which markPulling does not, so call it only while no read looks at the
+// mark: a read that looks in between sees no pull at all.
 func markPull(t *testing.T, text string) {
 	t.Helper()
 	local := filepath.Join(os.Getenv(app.EnvDir), ".local")
 	if err := os.MkdirAll(local, 0o755); err != nil {
-		t.Error(err)
-		return
+		t.Fatal(err)
 	}
-	if err := fsstore.WriteFileAtomic(filepath.Join(local, "pulling"), []byte(text)); err != nil {
-		t.Error(err)
+	if err := os.WriteFile(filepath.Join(local, "pulling"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -36,6 +33,10 @@ func markPull(t *testing.T, text string) {
 // in the middle of a merge. The run is thrown away, and the command waits for
 // the pull and runs again: one answer, the right one, and nothing of the
 // first run on either stream.
+//
+// bite-exempt: pins the read run again as it shipped (furrow is unchanged).
+// What changed the test later was its own race — a read could run a third
+// time — and the source before that fix passes it too.
 func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "read across a pull")
@@ -65,14 +66,22 @@ func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 			if err := os.WriteFile(shard, []byte("<<<<<<< Updated upstream\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// The merge, and the mark that says the pull is over. The sync's
-			// turn is kept until the read is done: let go here, a read that met
-			// the running mark could find the lock free a moment later, take
-			// that mark for one a dead sync left, and run a third time — right,
-			// but not this test's case.
+			// The merge, and the mark that says the pull is over, replaced
+			// whole as markPulling does (markPull empties it first, and a read
+			// waits beside this). The sync's turn is kept until the read is
+			// done: let go here, a read that met the running mark could find
+			// the lock free a moment later, take that mark for one a dead sync
+			// left, and run a third time — right, but not this test's case.
 			time.AfterFunc(100*time.Millisecond, func() {
 				_ = os.WriteFile(shard, whole, 0o600)
-				markPull(t, "pulled 1 1\n")
+				staged := filepath.Join(store, ".local", "pulling.staged")
+				if err := os.WriteFile(staged, []byte("pulled 1 1\n"), 0o600); err != nil {
+					t.Error(err)
+					return
+				}
+				if err := os.Rename(staged, filepath.Join(store, ".local", "pulling")); err != nil {
+					t.Error(err)
+				}
 			})
 		}
 		stdout, stderr, code := runSplit(t, args...)
