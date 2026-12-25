@@ -369,10 +369,11 @@ func (s *Store) SaveAsset(id, srcName string, data []byte) (string, error) {
 	}
 
 	base := id + "-" + core.SanitizeAssetName(srcName)
-	name := core.NextAssetName(base, func(cand string) bool {
-		_, ok := s.assets[cand]
-		return ok
-	})
+	taken := make(map[string]bool, len(s.assets))
+	for have := range s.assets {
+		taken[core.FoldAssetName(have)] = true
+	}
+	name := core.NextAssetName(base, func(cand string) bool { return taken[core.FoldAssetName(cand)] })
 	s.assets[name] = append([]byte(nil), data...)
 	return name, nil
 }

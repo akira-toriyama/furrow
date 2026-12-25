@@ -47,6 +47,7 @@ var lintCodes = map[string]bool{
 	"anchor-undated":          true,
 	"anchor-unset":            true,
 	"archive-backlog":         true,
+	"asset-case-clash":        true,
 	"asset-missing":           true,
 	"blank-entry":             true,
 	"updated-in-future":       true,

@@ -506,8 +506,8 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 	}
 	// Asset consistency (warn): the on-disk asset set is needed up front (to spot
 	// a body pointing at a missing file) and a "referenced" set is accumulated
-	// during the body scan below (to spot an on-disk asset nobody points at). All
-	// three asset findings are warn, never error: a broken/oversized/orphan asset
+	// during the body scan below (to spot an on-disk asset nobody points at). Every
+	// asset finding is a warn, never an error: a broken/oversized/orphan asset
 	// never corrupts the store, but a blob committed raw stays in git history
 	// forever (history can't be un-committed), so lint is the place to catch it
 	// before it lands — never a reason to fail an otherwise-clean board.
@@ -516,8 +516,23 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 		return nil, nil, err
 	}
 	onDisk := make(map[string]bool, len(assets))
+	folded := make(map[string]string, len(assets))
 	for _, as := range assets {
 		onDisk[as.Name] = true
+		fold := core.FoldAssetName(as.Name)
+		first, twin := folded[fold]
+		if !twin {
+			folded[fold] = as.Name
+			continue
+		}
+		owner := assetOwnerIn(as.Name, hasTask)
+		if owner == "" {
+			owner = as.Name
+		}
+		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "asset-case-clash", ID: owner,
+			Msg: fmt.Sprintf("assets %s and %s differ only in case, and macOS and Windows hold them as one file, so sync stops for good in a clone there — "+
+				"rename the second with `git mv`, and point its link in the body at the new name",
+				core.AssetPath(first), core.AssetPath(as.Name))})
 	}
 	referenced := map[string]bool{}
 

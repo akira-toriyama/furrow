@@ -535,50 +535,60 @@ func TestSyncConflictOutsideTheBoardNamesTheGitRebase(t *testing.T) {
 // different bytes at one path, and no command renames an attached file, so the
 // stop had no way out (t-0b42 finding 10). Both files stay, as after two
 // `attach` in one checkout: upstream's under the name, this checkout's under
-// the next free one, each linked from the body once.
+// the next free one, each linked from the body once. Names that differ only in
+// case are one name: as two, they stopped every later sync on macOS (t-57yh).
 func TestSyncKeepsBothFilesAttachedUnderOneName(t *testing.T) {
 	t.Parallel()
-	git, cloneA, cloneB := setupClones(t)
-	id := sharedTask(t, git, cloneA, cloneB, false)
-	for clone, data := range map[string]string{cloneA: "A's bytes\n", cloneB: "B's bytes\n"} {
-		if name := attachTo(t, clone, id, "shot.txt", data); name != id+"-shot.txt" {
-			t.Fatalf("attached as %s; want both sides to name the file alike", name)
-		}
-	}
-	syncGoesOn(t, git, cloneA)
+	for _, tc := range []struct{ name, theirs, ours string }{
+		{"one name", "shot.txt", "shot.txt"},
+		{"upper case upstream", "Shot.txt", "shot.txt"},
+		{"upper case here", "shot.txt", "SHOT.TXT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			id := sharedTask(t, git, cloneA, cloneB, false)
+			for _, at := range []struct{ clone, src, data string }{{cloneA, tc.theirs, "A's bytes\n"}, {cloneB, tc.ours, "B's bytes\n"}} {
+				if name := attachTo(t, at.clone, id, at.src, at.data); name != id+"-shot.txt" {
+					t.Fatalf("attached as %s; want both sides to name the file alike", name)
+				}
+			}
+			syncGoesOn(t, git, cloneA)
 
-	b := syncGoesOn(t, git, cloneB)
-	first, second := ".furrow/bodies/assets/"+id+"-shot.txt", ".furrow/bodies/assets/"+id+"-shot-2.txt"
-	notes := strings.Join(b.TakeNotes(), "\n")
-	for _, want := range []string{first, second, ".furrow/bodies/" + id + ".md"} {
-		if !strings.Contains(notes, want) {
-			t.Errorf("the sync's note lacks %s: %q", want, notes)
-		}
-	}
-	syncGoesOn(t, git, cloneA)
-	for _, clone := range []string{cloneA, cloneB} {
-		if got := readFile(t, clone, first); got != "A's bytes\n" {
-			t.Errorf("%s = %q; want upstream's file under the name both chose", first, got)
-		}
-		if got := readFile(t, clone, second); got != "B's bytes\n" {
-			t.Errorf("%s = %q; want B's file under the next name", second, got)
-		}
-		body := readFile(t, clone, ".furrow/bodies/"+id+".md")
-		for _, link := range []string{"[shot.txt](assets/" + id + "-shot.txt)", "[shot.txt](assets/" + id + "-shot-2.txt)"} {
-			if strings.Count(body, link) != 1 {
-				t.Errorf("the body has %d of %s, want 1:\n%s", strings.Count(body, link), link, body)
+			b := syncGoesOn(t, git, cloneB)
+			first, second := ".furrow/bodies/assets/"+id+"-shot.txt", ".furrow/bodies/assets/"+id+"-shot-2.txt"
+			notes := strings.Join(b.TakeNotes(), "\n")
+			for _, want := range []string{first, second, ".furrow/bodies/" + id + ".md"} {
+				if !strings.Contains(notes, want) {
+					t.Errorf("the sync's note lacks %s: %q", want, notes)
+				}
 			}
-		}
-		noLintErrors(t, clone)
-		ps, err := openBoard(t, clone).Lint()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range ps {
-			if strings.Contains(p.Code, "asset") {
-				t.Errorf("lint names an asset after the merge: %s %s", p.Code, p.Msg)
+			syncGoesOn(t, git, cloneA)
+			for _, clone := range []string{cloneA, cloneB} {
+				if got := readFile(t, clone, first); got != "A's bytes\n" {
+					t.Errorf("%s = %q; want upstream's file under the name both chose", first, got)
+				}
+				if got := readFile(t, clone, second); got != "B's bytes\n" {
+					t.Errorf("%s = %q; want B's file under the next name", second, got)
+				}
+				body := readFile(t, clone, ".furrow/bodies/"+id+".md")
+				for _, link := range []string{"[" + tc.theirs + "](assets/" + id + "-shot.txt)", "[" + tc.ours + "](assets/" + id + "-shot-2.txt)"} {
+					if strings.Count(body, link) != 1 {
+						t.Errorf("the body has %d of %s, want 1:\n%s", strings.Count(body, link), link, body)
+					}
+				}
+				noLintErrors(t, clone)
+				ps, err := openBoard(t, clone).Lint()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range ps {
+					if strings.Contains(p.Code, "asset") {
+						t.Errorf("lint names an asset after the merge: %s %s", p.Code, p.Msg)
+					}
+				}
 			}
-		}
+		})
 	}
 }
 

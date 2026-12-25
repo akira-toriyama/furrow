@@ -9,9 +9,27 @@ func TestSanitizeAssetName(t *testing.T) {
 		{"a  b__c.png", "a-b__c.png"}, // runs collapse, underscore/dot kept
 		{"weird*name.mp4", "weird-name.mp4"},
 		{"../../etc/passwd", "passwd"},    // POSIX dir stripped
-		{`C:\Users\a\pic.PNG`, "pic.PNG"}, // Windows dir stripped
+		{`C:\Users\a\pic.PNG`, "pic.png"}, // Windows dir stripped
 		{"!!!", "file"},                   // all-bad -> fallback
 		{"", "file"},                      // empty -> fallback
+		// Nothing left before the extension: the extension stays, so an image
+		// is still one.
+		{"画面.png", "file.png"},
+		{"画面.PNG", "file.png"},
+		{"画面.png ", "file.png"},
+		{"-.png", "file.png"},
+		{"スクリーンショット 2026-12-25.png", "2026-12-25.png"},
+		{"見積書.tar.gz", "tar.gz"},
+		// No extension, or none a safe name can hold.
+		{"画面", "file"},
+		{"画面.", "file"},
+		{"画面.メモ", "file"},
+		{"shot.メモ", "shot"},
+		{"README", "readme"},
+		// A dotfile has no extension: its name is what follows the dot.
+		{".png", "png"},
+		{".gitignore", "gitignore"},
+		{".config.json", "config.json"},
 	}
 	for _, c := range cases {
 		if got := SanitizeAssetName(c.in); got != c.want {

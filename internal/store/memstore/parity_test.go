@@ -317,3 +317,27 @@ func TestARecordWithNoIDIsRefusedLikeFsstore(t *testing.T) {
 		})
 	}
 }
+
+// A board can hold a name in upper case from before `attach` wrote lower case.
+// A name that differs from it only in case is taken, on the double and on a
+// disk of either kind (t-57yh).
+func TestSaveAssetTakesNamesThatDifferInCaseForOne(t *testing.T) {
+	for _, sc := range storeCases() {
+		t.Run(sc.name, func(t *testing.T) {
+			s := sc.make(t)
+			if err := s.SaveAssetRaw("t-1-Shot.png", []byte("before")); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct{ src, want string }{{"shot.png", "t-1-shot-2.png"}, {"SHOT.PNG", "t-1-shot-3.png"}} {
+				if got, err := s.SaveAsset("t-1", c.src, []byte(c.src)); err != nil || got != c.want {
+					t.Errorf("SaveAsset(%s) = %q, %v; want %q", c.src, got, err, c.want)
+				}
+			}
+			for name, want := range map[string]string{"t-1-Shot.png": "before", "t-1-shot-2.png": "shot.png", "t-1-shot-3.png": "SHOT.PNG"} {
+				if got, err := s.LoadAsset(name); err != nil || string(got) != want {
+					t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+				}
+			}
+		})
+	}
+}
