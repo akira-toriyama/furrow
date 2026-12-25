@@ -160,6 +160,7 @@ func TestAllReposOnAWriteNeedsASelection(t *testing.T) {
 			{append(slices.Clone(withID), "--all-repos"), "drop --all-repos"},
 			{append(slices.Clone(withID), "-q", "otter"), "ids and -q name the targets two different ways"},
 			{append(slices.Clone(withID), "--yes"), "--yes confirms a -q selection"},
+			{append(slices.Clone(withID), "--yes=false"), "--yes=false asks for a preview, and explicit ids have none"},
 		} {
 			fe, _ := runErr(t, c.args...)
 			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, c.want) {

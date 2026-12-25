@@ -632,7 +632,8 @@ func newEpicSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if yes && !cmd.Flags().Changed("anchor") {
+			yesGiven := cmd.Flags().Changed("yes")
+			if yesGiven && !cmd.Flags().Changed("anchor") {
 				return core.Validationf(args[0], "--yes confirms the follower dates an --anchor move shifts; without --anchor there is nothing to preview")
 			}
 			o := app.EpicSetOpts{
@@ -674,6 +675,9 @@ func newEpicSetCmd() *cobra.Command {
 					}
 					emitAnchorPreview(a, plan, pending)
 					return nil
+				}
+				if yesGiven {
+					return core.Validationf(args[0], "--yes=false asks for a preview, and this --anchor has none: it re-dates no task, so it is written at once — drop --yes to write")
 				}
 			}
 			before, after, plan, spliced, err := a.EpicSetSpliced(args[0], o)

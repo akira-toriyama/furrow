@@ -455,7 +455,8 @@ func newRootCmd() *cobra.Command {
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
 			"epic rm, tidy, upgrade, a day move on `epic set --anchor` that re-dates a\n" +
 			"follower (with no follower it writes at once), and a -q selection on\n" +
-			"done/move/set. rm refuses a target something still references (kind\n" +
+			"done/move/set. `--yes=false` never writes: a call that has no preview\n" +
+			"refuses it (exit 2). rm refuses a target something still references (kind\n" +
 			"referenced, details.references) unless --force; archive has no force.\n" +
 			"\n" +
 			"A write lands whole, however many files it is. When one fails part-way,\n" +

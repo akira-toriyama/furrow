@@ -29,7 +29,9 @@ import (
 //     they refuse to combine (ids enumerate; a query describes);
 //   - a selection previews unless --yes (archive/tidy's destructive-op guard:
 //     the whole point of a query is that you did not count the matches);
-//     --yes without a selection is refused, never silently ignored;
+//     --yes without a selection is refused, never silently ignored, and so is
+//     --yes=false beside ids: it reads as "write nothing", and an id list has
+//     no preview, so it wrote (t-8xf3);
 //   - --all-repos widens a selection and nothing else: beside ids, or alone,
 //     it is refused (an id names its task wherever it lives);
 //   - matching NOTHING is exit 0 (the read side's "an empty listing is a valid
@@ -134,6 +136,9 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 		}
 		if s.yes {
 			return core.Validationf("", "--yes confirms a -q selection; explicit ids apply directly, with no preview to confirm — drop --yes")
+		}
+		if cmd.Flags().Changed("yes") {
+			return core.Validationf("", "--yes=false asks for a preview, and explicit ids have none: they apply directly — drop --yes to write, or select the task with -q 'id:<id>' to preview")
 		}
 		return nil
 	}
