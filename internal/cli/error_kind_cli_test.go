@@ -57,6 +57,52 @@ func TestRenderErrorEnvelopeShape(t *testing.T) {
 	}
 }
 
+// Off a terminal the envelope is one line and the last one, so a caller that
+// cuts the output by lines (`2>&1 | tail -3`) still gets the whole error. On a
+// terminal it is indented, unless --ndjson asked for one value per line.
+func TestRenderErrorIsOneLineOffATerminal(t *testing.T) {
+	prevErr, prevTTY, prevNDJSON := errOut, stderrIsTTY, flagNDJSON
+	defer func() { errOut, stderrIsTTY, flagNDJSON = prevErr, prevTTY, prevNDJSON }()
+
+	fe := &core.Error{
+		Code: core.CodeValidation, Kind: core.KindValidation, Subject: "t-zzzz1",
+		Msg:        "first line\nsecond <line>\r\nthird",
+		Details:    map[string]any{"stderr": "remote: no\nremote: way", "paths": []string{"a", "b"}},
+		Candidates: []string{"one", "two"},
+	}
+	const oneLine = `{"error":{"kind":"validation","subject":"t-zzzz1","retryable":false,"exit":2,` +
+		`"message":"first line\nsecond <line>\r\nthird",` +
+		`"details":{"paths":["a","b"],"stderr":"remote: no\nremote: way"},"candidates":["one","two"]}}` + "\n"
+	for _, c := range []struct {
+		name        string
+		tty, ndjson bool
+		oneLine     bool
+	}{
+		{"a pipe or a file", false, false, true},
+		{"a pipe or a file, --ndjson", false, true, true},
+		{"a terminal", true, false, false},
+		{"a terminal, --ndjson", true, true, true},
+	} {
+		var se bytes.Buffer
+		errOut, flagNDJSON = &se, c.ndjson
+		stderrIsTTY = func() bool { return c.tty }
+		renderError(fe)
+		if c.oneLine {
+			if se.String() != oneLine {
+				t.Errorf("%s: got\n%swant\n%s", c.name, se.String(), oneLine)
+			}
+			continue
+		}
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, []byte(oneLine), "", "  "); err != nil {
+			t.Fatal(err)
+		}
+		if se.String() != indented.String() {
+			t.Errorf("%s: got\n%swant\n%s", c.name, se.String(), indented.String())
+		}
+	}
+}
+
 // The root command classifies an unknown TOP-LEVEL command exactly like every
 // child parent: kind unknown-subcommand, exit 2, the known names in
 // candidates — and it must do so WITHOUT breaking the commands cobra only

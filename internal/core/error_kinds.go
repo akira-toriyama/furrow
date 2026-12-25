@@ -53,6 +53,8 @@ const (
 	KindSchemaTooNew          = "schema-too-new"          // the BOARD is ahead of this binary — update furrow (exit 3)
 	KindSchemaTooOld          = "schema-too-old"          // the board is below the layout `furrow upgrade` starts from — raise it with an older furrow first (exit 2)
 	KindSchemaUpgradeRequired = "schema-upgrade-required" // the board is behind this binary — run `furrow upgrade` (exit 2)
+	KindSectionAmbiguous      = "section-ambiguous"       // `--section` matched several headings of the body, or one it holds twice; candidates carries them (exit 2)
+	KindSectionNotFound       = "section-not-found"       // `--section` matched no heading of the body; candidates carries its headings, and a write never makes the section (exit 2)
 	KindStaleRead             = "stale-read"              // `edit --expect-updated`: the task's or epic's `updated` is not the stamp the caller read; nothing was written — read it again and redo the edit; details carries {expected, actual} (exit 2)
 	KindSyncBusy              = "sync-busy"               // a concurrent writer's rebase is still in flight — retryable
 	KindSyncConflict          = "sync-conflict"           // the pull rebase hit real conflicts; details.paths names them
@@ -100,6 +102,8 @@ var errorKinds = map[string]bool{
 	KindSchemaTooNew:          true,
 	KindSchemaTooOld:          true,
 	KindSchemaUpgradeRequired: true,
+	KindSectionAmbiguous:      true,
+	KindSectionNotFound:       true,
 	KindStaleRead:             true,
 	KindSyncBusy:              true,
 	KindSyncConflict:          true,

@@ -257,7 +257,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
-| red, `furrow board unreadable` | `.furrow/meta.json` or `.furrow/archive/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
+| red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
 ## Work on a board
@@ -331,7 +331,7 @@ The rest, with every failure and its way out, is in `furrow sync --help`.
 
 ## When a command fails
 
-A command that fails prints one JSON object on stderr: `{"error": {"kind", "retryable", "exit", "message", …}}`. Branch on `kind` and `retryable`, never on the message or the exit code. The message names the next command, and `candidates` lists what you may have meant. When `retryable` is true, run the same command again.
+A command that fails prints one JSON object as the last line of stderr: `{"error": {"kind", "retryable", "exit", "message", …}}`. At a terminal the object is indented over several lines. Branch on `kind` and `retryable`, never on the message or the exit code. The message names the next command, and `candidates` lists what you may have meant. When `retryable` is true, run the same command again.
 
 These need a decision that the message cannot make for you:
 
@@ -413,8 +413,8 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `claim <id>` | Say you are working a task: hold it under your name for 24 hours | — |
 | `release <id>` | End the claim on a task, whoever holds it | — |
-| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it with --body | `--body`, `--body-file`, `--expect-updated` |
-| `note <id> [<text>]` | Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time | `--file`, `--prepend` |
+| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body | `--body`, `--body-file`, `--expect-updated`, `--section` |
+| `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--note`, `-q/--query`, `--yes` |
