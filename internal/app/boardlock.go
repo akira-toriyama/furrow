@@ -73,6 +73,7 @@ func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(
 	}
 	var candidates []string
 	unlock, err = a.lockBoard(ctx, func() string {
+		a.stdinKept = true
 		path, kerr := a.KeepStdin(stdin)
 		if kerr != nil {
 			return fmt.Sprintf("this command wrote nothing, and what it read on stdin could not be kept (%v) — re-run it with the same stdin", kerr)
@@ -85,6 +86,11 @@ func (a *App) LockBoardAfterStdin(ctx context.Context, stdin []byte, rerun func(
 	}
 	return unlock, err
 }
+
+// StdinKept reports whether a refusal at the board lock has already dealt with
+// the stdin LockBoardAfterStdin was given: kept it and named the re-run that
+// reads it, or said it could not. Its message has said so, whatever its kind.
+func (a *App) StdinKept() bool { return a.stdinKept }
 
 // KeepStdin writes data to a file in the store's local directory and returns
 // its path. That directory is one the command can write whenever it could have
