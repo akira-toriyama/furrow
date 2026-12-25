@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -249,5 +250,43 @@ func TestARefusedFirstWriteLeavesTheStoreToBe(t *testing.T) {
 	held.Release()
 	if _, code := runIn(t, "text", "add", "T", "--body", "-"); code != 0 || !strings.Contains(allBodies(t), "text") {
 		t.Errorf("the corrected command = exit %d, want the first write to stamp the directory", code)
+	}
+}
+
+// A preview of a selection that read its --note on stdin has spent it, and the
+// run with --yes needs it again: the text is in the file stderr names, and
+// that run lands it. A preview that read no stdin keeps nothing.
+func TestASelectionPreviewKeepsItsStdin(t *testing.T) {
+	const text = "why: `$HOME`\n\ntwo lines"
+	reads := regexp.MustCompile("`< ([^`]+)`")
+	for _, c := range []struct{ name, verb string }{{"done", "done"}, {"move", "move backlog"}, {"set", "set --lane backlog"}} {
+		for _, mode := range [][]string{nil, {"--json"}} {
+			t.Run(c.name+strings.Join(mode, ""), func(t *testing.T) {
+				initStore(t)
+				id := addTask(t, "target", "--lane", "ready")
+				write := slices.Concat(mode, strings.Fields(c.verb), []string{"-q", "lane:ready", "--note"})
+
+				stdout, stderr, code := runSplit(t, append(slices.Clone(write), "inline")...)
+				if code != 0 || strings.Contains(stderr, "stdin") || len(keptStdin(t)) != 0 {
+					t.Fatalf("a preview that read no stdin: exit %d, stderr %q, kept %v\n%s", code, stderr, keptStdin(t), stdout)
+				}
+
+				stdout, stderr, code = runSplitIn(t, text, append(slices.Clone(write), "-")...)
+				m := reads.FindStringSubmatch(stderr)
+				if code != 0 || m == nil || !strings.Contains(stderr, "run with --yes") {
+					t.Fatalf("the preview: exit %d, stderr %q; want the kept file named\n%s", code, stderr, stdout)
+				}
+				kept, err := os.ReadFile(strings.Trim(m[1], "'"))
+				if err != nil || string(kept) != text {
+					t.Fatalf("the kept file holds %q (%v), want stdin byte for byte", kept, err)
+				}
+				if strings.Contains(allBodies(t), "two lines") {
+					t.Fatalf("the preview wrote the note")
+				}
+				if out, code := runIn(t, string(kept), append(slices.Clone(write), "-", "--yes")...); code != 0 || !strings.HasSuffix(readBody(t, id), "\n"+text+"\n") {
+					t.Errorf("the run with --yes from the kept file: exit %d, body %q\n%s", code, readBody(t, id), out)
+				}
+			})
+		}
 	}
 }

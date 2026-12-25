@@ -43,16 +43,21 @@ func newBoardCmd() *cobra.Command {
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
 			"  binary_schema_version  the layout THIS furrow writes\n" +
 			"  schema_state           current | outdated | too-new | unreadable\n" +
-			"  writable               true only when the two agree and copy_of is empty\n" +
+			"  writable               true only when the board is on this furrow's layout\n" +
+			"                         and copy_of is empty\n" +
 			"  copy_of                the board this store is a git worktree's copy of\n" +
 			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
 			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +
-			"Both stores are covered — a board that has archived anything is TWO stores\n" +
-			"(.furrow/ and .furrow/archive/), each with its own layout version; the worst\n" +
-			"state wins. This command NEVER fails on a version mismatch — it reports it, so\n" +
-			"it is the one thing that still answers when nothing else can. Read it as a\n" +
-			"pre-flight (`writable != true` -> stop) instead of watching every task read\n" +
-			"fail with \"task not found\".",
+			"A board that has archived anything is TWO stores (.furrow/ and\n" +
+			".furrow/archive/), each with its own layout version. schema_version and\n" +
+			"schema_state give the worse of the two; writable is about .furrow/ alone. So\n" +
+			"writable true beside a schema_state that is not current means that archive/\n" +
+			"alone is at fault: what opens it (`ls --archived`, `lint`, `archive`) is\n" +
+			"refused, and the rest works.\n\n" +
+			"This command NEVER fails on a version mismatch — it reports it, so it is the\n" +
+			"one thing that still answers when nothing else can. Read it as a pre-flight\n" +
+			"(`writable != true` -> stop) instead of watching every task read fail with\n" +
+			"\"task not found\".",
 		Example: "  furrow board            # human summary\n" +
 			"  furrow board --json     # {store, copy_of, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
 			"  furrow board --json | jq -e '.writable'   # CI pre-flight: is this board writable?",
@@ -130,6 +135,8 @@ func newBoardsCmd() *cobra.Command {
 func boardStateLine(b app.BoardEntry) string {
 	state := b.SchemaState
 	switch {
+	case b.ArchiveOnly:
+		state += " (archive/ alone)"
 	case !b.Exists && b.OnDisk:
 		state = "not a furrow store"
 	case !b.Exists:
@@ -251,23 +258,31 @@ func boardGitLine(g app.BoardGit) string {
 
 // schemaLine says which side is stale and what to do about it. `board` is the
 // one command that still answers on a board no other command can open, so this
-// line is the human's first diagnosis when furrow starts refusing writes.
+// line is the human's first diagnosis when furrow starts refusing writes. It
+// prints the refusal itself (SchemaErr) and never a remedy of its own: the one
+// it had told a board below the upgrade floor to run the `furrow upgrade` that
+// refuses it (t-mh2d).
 func schemaLine(b app.BoardInfo) string {
-	switch b.SchemaState {
-	case app.SchemaOutdated:
-		return fmt.Sprintf("v%d (board) / v%d (binary) — OUTDATED: nothing reads or writes it until `furrow upgrade`",
-			b.SchemaVersion, b.BinarySchemaVersion)
-	case app.SchemaTooNew:
-		return fmt.Sprintf("v%d (board) / v%d (binary) — UNREADABLE: this furrow is too old; update it",
-			b.SchemaVersion, b.BinarySchemaVersion)
-	case app.SchemaUnreadable:
-		return fmt.Sprintf("unreadable meta.json / v%d (binary) — restore it from git", b.BinarySchemaVersion)
-	default:
-		if !b.Writable {
-			// The layout is current and writes are refused all the same: the
-			// store is a worktree copy, which the `copy of:` line explains.
-			return fmt.Sprintf("v%d (board) / v%d (binary) — current; not writable (worktree copy)", b.SchemaVersion, b.BinarySchemaVersion)
+	store := "board"
+	if b.ArchiveOnly {
+		store = "archive/"
+	}
+	line := fmt.Sprintf("v%d (%s) / v%d (binary)", b.SchemaVersion, store, b.BinarySchemaVersion)
+	if b.SchemaState == app.SchemaUnreadable {
+		line = fmt.Sprintf("unknown (%s) / v%d (binary)", store, b.BinarySchemaVersion)
+	}
+	switch {
+	case b.SchemaErr != nil:
+		line += fmt.Sprintf(" — %s: %v", strings.ToUpper(b.SchemaState), b.SchemaErr)
+		if b.ArchiveOnly && b.Writable {
+			line += "; the board itself is writable"
 		}
-		return fmt.Sprintf("v%d (board) / v%d (binary) — writable", b.SchemaVersion, b.BinarySchemaVersion)
+		return line
+	case !b.Writable:
+		// The layout is current and writes are refused all the same: the
+		// store is a worktree copy, which the `copy of:` line explains.
+		return line + " — current; not writable (worktree copy)"
+	default:
+		return line + " — writable"
 	}
 }

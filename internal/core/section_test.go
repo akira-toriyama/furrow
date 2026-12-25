@@ -68,6 +68,7 @@ func TestFindSection(t *testing.T) {
 		name, body, ref string
 		want            string   // the heading found, "" for a refusal
 		candidates      []string // of the refusal
+		several         bool     // the refusal is section-ambiguous, not section-not-found
 	}{
 		{name: "the text", ref: "Step 2", want: "### Step 2"},
 		{name: "the line", ref: "### Step 2", want: "### Step 2"},
@@ -77,9 +78,9 @@ func TestFindSection(t *testing.T) {
 		{name: "another level", ref: "### Result (review)", candidates: all},
 		{name: "exact wins over a longer one", body: more, ref: "Plan", want: "## Plan"},
 		{name: "a text that begins with #", body: more, ref: "#5", want: "## #5 later"},
-		{name: "how two begin", ref: "### Step", candidates: []string{"### Step 1", "### Step 2", "### Step 1"}},
-		{name: "one heading twice", ref: "Step 1", candidates: []string{"### Step 1", "### Step 1"}},
-		{name: "one text at two levels", body: more, ref: "Appendix", candidates: []string{"# Appendix", "#### Appendix"}},
+		{name: "how two begin", ref: "### Step", candidates: []string{"### Step 1", "### Step 2", "### Step 1"}, several: true},
+		{name: "one heading twice", ref: "Step 1", candidates: []string{"### Step 1", "### Step 1"}, several: true},
+		{name: "one text at two levels", body: more, ref: "Appendix", candidates: []string{"# Appendix", "#### Appendix"}, several: true},
 		{name: "one text at two levels, the level given", body: more, ref: "# Appendix", want: "# Appendix"},
 		{name: "none", body: more, ref: "Findings", candidates: allMore},
 		{name: "another case", ref: "plan", candidates: all},
@@ -101,11 +102,180 @@ func TestFindSection(t *testing.T) {
 			t.Errorf("%s: FindSection(%q) = %q, want a refusal", c.name, c.ref, s.Heading)
 			continue
 		}
-		if fe.Code != CodeValidation || fe.Kind != KindValidation || fe.Subject != "t-1" || !slices.Equal(fe.Candidates, c.candidates) {
-			t.Errorf("%s: FindSection(%q) refused with %+v, want candidates %q", c.name, c.ref, fe, c.candidates)
+		kind := KindSectionNotFound
+		if c.several {
+			kind = KindSectionAmbiguous
+		}
+		if fe.Code != CodeValidation || fe.Kind != kind || fe.Subject != "t-1" || !slices.Equal(fe.Candidates, c.candidates) {
+			t.Errorf("%s: FindSection(%q) refused with %+v, want %s and candidates %q", c.name, c.ref, fe, kind, c.candidates)
 		}
 	}
-	if _, err := FindSection("t-1", "# a title\n\ntext\n", "text"); err == nil || !strings.Contains(err.Error(), "has no headings") {
-		t.Errorf("a body with no headings: %v", err)
+	_, err := FindSection("t-1", "# a title\n\ntext\n", "text")
+	if fe := AsError(err); fe == nil || fe.Kind != KindSectionNotFound || fe.Candidates != nil || !strings.Contains(fe.Msg, "has no headings") {
+		t.Errorf("a body with no headings: %+v", fe)
+	}
+}
+
+// crlf is body as a file that ends its lines with CRLF holds it.
+func crlf(body string) string { return strings.ReplaceAll(body, "\n", "\r\n") }
+
+// outsideKept fails unless next is body with nothing changed outside the
+// section body held at [start, end), and got is that section as next holds it.
+func outsideKept(t *testing.T, name, body, next string, start, end int, got Section) {
+	t.Helper()
+	if next[:start] != body[:start] || !strings.HasSuffix(next, body[end:]) || got.Start != start || got.End != len(next)-len(body[end:]) {
+		t.Errorf("%s: the bytes outside the section changed, or it is not at [%d, %d) of\n%q", name, got.Start, got.End, next)
+		return
+	}
+	for _, s := range BodySections(next) {
+		if s.Start == got.Start && s != got {
+			t.Errorf("%s: the section reads %+v in the new body, returned as %+v", name, s, got)
+		}
+	}
+}
+
+func TestAppendToSection(t *testing.T) {
+	cases := []struct{ name, body, ref, want string }{
+		{"in the middle", "# t\n\n## A\n\na\n\n## B\n\nb\n", "A", "# t\n\n## A\n\na\n\nnew\n\n## B\n\nb\n"},
+		{"the last one", "# t\n\n## A\n\na\n\n## B\n\nb\n", "B", "# t\n\n## A\n\na\n\n## B\n\nb\n\nnew\n"},
+		{"the last one, its last line open", "## A\n\na\n\n## B\n\nb", "B", "## A\n\na\n\n## B\n\nb\n\nnew\n"},
+		{"after the sections below it", "## A\n\na\n\n### A1\n\na1\n\n## B\n", "A", "## A\n\na\n\n### A1\n\na1\n\nnew\n\n## B\n"},
+		{"one below", "## A\n\na\n\n### A1\n\na1\n\n### A2\n\n## B\n", "A1", "## A\n\na\n\n### A1\n\na1\n\nnew\n\n### A2\n\n## B\n"},
+		{"no blank line before the next heading", "## A\na\n## B\nb\n", "A", "## A\na\n\nnew\n\n## B\nb\n"},
+		{"a heading alone", "## A\n## B\n", "A", "## A\n\nnew\n\n## B\n"},
+		{"a heading alone, last and open", "## A\n\na\n\n## B", "B", "## A\n\na\n\n## B\n\nnew\n"},
+		{"its blank lines stay", "## A\n\na\n\n\n\n## B\n", "A", "## A\n\na\n\n\n\nnew\n\n## B\n"},
+		{"a line of spaces is a blank line", "## A\n\na\n  \n## B\n", "A", "## A\n\na\n  \nnew\n\n## B\n"},
+		{"a heading in a fence ends nothing", "## A\n\n```\n## B\n```\n\n## B\n\nb\n", "A", "## A\n\n```\n## B\n```\n\nnew\n\n## B\n\nb\n"},
+		{"how the heading begins", "## Result (review)\n\nok\n\n## Next\n", "Res", "## Result (review)\n\nok\n\nnew\n\n## Next\n"},
+	}
+	for _, c := range cases {
+		for _, eol := range []func(string) string{strings.Clone, crlf} {
+			body, want := eol(c.body), eol(c.want)
+			was, err := FindSection("t-1", body, c.ref)
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			next, sec, err := AppendToSection("t-1", body, c.ref, "new\n\n")
+			if err != nil || next != want {
+				t.Errorf("%s: AppendToSection = %q, %v; want %q", c.name, next, err, want)
+				continue
+			}
+			outsideKept(t, c.name, body, next, was.Start, was.End, sec)
+			if !strings.HasPrefix(next, body[:was.End]) {
+				t.Errorf("%s: a byte of the section is gone:\n%q", c.name, next)
+			}
+		}
+	}
+
+	// A fence left open would take the next heading into it, where one follows.
+	const two = "## A\n\na\n\n## B\n\nb\n"
+	if next, _, err := AppendToSection("t-1", two, "A", "```\nx"); next != "" || err == nil || !strings.Contains(err.Error(), "code fence open") {
+		t.Errorf("a fence left open before a heading = %q, %v; want a refusal", next, err)
+	}
+	if next, _, err := AppendToSection("t-1", two, "B", "```\nx"); err != nil || next != two+"\n```\nx\n" {
+		t.Errorf("a fence left open in the last section = %q, %v", next, err)
+	}
+
+	// The text is written as given, its own headings and line ends included.
+	next, sec, err := AppendToSection("t-1", crlf("## A\n\na\n\n## B\n"), "A", "### A1\n\none\ntwo\n")
+	if want := "## A\r\n\r\na\r\n\r\n### A1\n\none\ntwo\r\n\r\n## B\r\n"; err != nil || next != want || sec.Heading != "## A" {
+		t.Errorf("a text of several lines = %q, %+v, %v; want %q", next, sec, err, want)
+	}
+	// A heading of the section's level in it starts the next section there.
+	next, sec, err = AppendToSection("t-1", two, "A", "## A2\n\nx")
+	if want := "## A\n\na\n\n## A2\n\nx\n\n## B\n\nb\n"; err != nil || next != want || next[sec.Start:sec.End] != "## A\n\na\n\n" {
+		t.Errorf("a text that opens a section = %q, %+v, %v; want %q", next, sec, err, want)
+	}
+}
+
+func TestReplaceSection(t *testing.T) {
+	const body = "# t\n\nintro\n\n## A\n\na\n\n### A1\n\na1\n\n## B\n\nb\n"
+	cases := []struct{ name, body, ref, text, heading, want string }{
+		{"what is under the heading", body, "A", "x", "## A", "# t\n\nintro\n\n## A\n\nx\n\n## B\n\nb\n"},
+		{"the heading too", body, "A", "## A\n\nx", "## A", "# t\n\nintro\n\n## A\n\nx\n\n## B\n\nb\n"},
+		{"the heading reworded", body, "A", "##  A (done) ##\nx", "## A (done)", "# t\n\nintro\n\n##  A (done) ##\nx\n\n## B\n\nb\n"},
+		{"a heading below it is content", body, "A", "### A0\n\nx", "## A", "# t\n\nintro\n\n## A\n\n### A0\n\nx\n\n## B\n\nb\n"},
+		{"the lines after the first as given", body, "A1", "x\n#### C\n\n```\n# D\n```\n  ", "### A1", "# t\n\nintro\n\n## A\n\na\n\n### A1\n\nx\n#### C\n\n```\n# D\n```\n  \n\n## B\n\nb\n"},
+		{"one below", body, "A1", "### A1\n\nx", "### A1", "# t\n\nintro\n\n## A\n\na\n\n### A1\n\nx\n\n## B\n\nb\n"},
+		{"the last one", body, "B", "y", "## B", "# t\n\nintro\n\n## A\n\na\n\n### A1\n\na1\n\n## B\n\ny\n"},
+		{"the blank lines around the text", body, "A", "\n \n\nx\n\n\n", "## A", "# t\n\nintro\n\n## A\n\nx\n\n## B\n\nb\n"},
+		{"the first line's indent stays", body, "A", "    code\nx", "## A", "# t\n\nintro\n\n## A\n\n    code\nx\n\n## B\n\nb\n"},
+		{"one blank line each side, whatever stood there", "## A\na\n\n\n\n## B\nb\n", "A", "x", "## A", "## A\n\nx\n\n## B\nb\n"},
+		{"a heading alone, last and open", "## A\n\na\n\n## B", "B", "y", "## B", "## A\n\na\n\n## B\n\ny\n"},
+		{"a heading in a fence ends nothing", "## A\n\n```\n## B\n```\n\n## B\n\nb\n", "A", "x", "## A", "## A\n\nx\n\n## B\n\nb\n"},
+	}
+	for _, c := range cases {
+		for _, eol := range []func(string) string{strings.Clone, crlf} {
+			body, text, want := eol(c.body), eol(c.text), eol(c.want)
+			was, err := FindSection("t-1", body, c.ref)
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			next, sec, err := ReplaceSection("t-1", body, c.ref, text)
+			if err != nil || next != want || sec.Heading != c.heading {
+				t.Errorf("%s: ReplaceSection = %q, %+v, %v; want %q under %q", c.name, next, sec, err, want, c.heading)
+				continue
+			}
+			outsideKept(t, c.name, body, next, was.Start, was.End, sec)
+			// Written again, and read and written back, it is the same body.
+			for _, again := range []string{text, next[sec.Start:sec.End]} {
+				if twice, _, err := ReplaceSection("t-1", next, sec.Heading, again); err != nil || twice != next {
+					t.Errorf("%s: written a second time = %q, %v; want the body unchanged", c.name, twice, err)
+				}
+			}
+		}
+	}
+
+	for _, c := range []struct{ name, ref, text, kind, says string }{
+		{"no text", "A", "", KindValidation, "is empty"},
+		{"blank lines", "A", "\n  \n\t\n", KindValidation, "is empty"},
+		{"a heading above the section's", "A1", "## A\n\nx", KindValidation, "above the level"},
+		{"the body's title", "A", "# t\n\nintro", KindValidation, "above the level"},
+		{"a second section", "A1", "x\n### A2\n\ny", KindValidation, "holds the heading \"### A2\", where the section it replaces, \"### A1\", would end"},
+		{"a second section, the heading reworded", "A", "## A (done)\nx\n# C", KindValidation, "`furrow note t-1 --section '## A' -`"},
+		{"the whole body, as `show` without --section prints it", "A", "t-1  t\nlane: inbox\n\n" + body, KindValidation, "the part `furrow show t-1 --section '## A'` prints"},
+		{"a fence left open", "A", "```\nx", KindValidation, "code fence open"},
+		{"no such section", "C", "x", KindSectionNotFound, "`furrow note t-1 -`"},
+		{"two sections", "## ", "x", KindSectionNotFound, "`furrow note t-1 -`"},
+	} {
+		next, _, err := ReplaceSection("t-1", body, c.ref, c.text)
+		if fe := AsError(err); next != "" || fe == nil || fe.Code != CodeValidation || fe.Kind != c.kind || fe.Subject != "t-1" || !strings.Contains(fe.Msg, c.says) {
+			t.Errorf("%s: ReplaceSection = %q, %+v; want a %s refusal that says %q", c.name, next, fe, c.kind, c.says)
+		}
+	}
+}
+
+// A write names one section or none: the refusals are FindSection's, and a
+// miss says how a section is added, which no read needs to know.
+func TestSectionWriteRefusals(t *testing.T) {
+	const body = "## Plan\n\n## Plan B\n\n## Step\n\n## Step\n"
+	writes := map[string]func(ref string) (string, Section, error){
+		"AppendToSection": func(ref string) (string, Section, error) { return AppendToSection("t-1", body, ref, "x") },
+		"ReplaceSection":  func(ref string) (string, Section, error) { return ReplaceSection("t-1", body, ref, "x") },
+	}
+	for name, write := range writes {
+		for _, c := range []struct {
+			ref, kind  string
+			candidates []string
+		}{
+			{"Result", KindSectionNotFound, []string{"## Plan", "## Plan B", "## Step", "## Step"}},
+			{"Pl", KindSectionAmbiguous, []string{"## Plan", "## Plan B"}},
+			{"Step", KindSectionAmbiguous, []string{"## Step", "## Step"}},
+		} {
+			next, _, err := write(c.ref)
+			fe := AsError(err)
+			if next != "" || fe == nil || fe.Code != CodeValidation || fe.Kind != c.kind || !slices.Equal(fe.Candidates, c.candidates) {
+				t.Errorf("%s(%q) = %q, %+v; want %s with candidates %q", name, c.ref, next, fe, c.kind, c.candidates)
+				continue
+			}
+			read := AsError(func() error { _, err := FindSection("t-1", body, c.ref); return err }())
+			if adds := strings.Contains(fe.Msg, "`furrow note t-1 -`"); adds != (c.kind == KindSectionNotFound) || !strings.HasPrefix(fe.Msg, read.Msg) {
+				t.Errorf("%s(%q) says %q; the read says %q", name, c.ref, fe.Msg, read.Msg)
+			}
+		}
+	}
+	if _, err := FindSection("t-1", body, "Result"); strings.Contains(err.Error(), "furrow note") {
+		t.Errorf("a read was told how to add a section: %v", err)
 	}
 }

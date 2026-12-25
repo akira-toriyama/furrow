@@ -315,21 +315,24 @@ func TestLintRefusesAnOutdatedBoard(t *testing.T) {
 }
 
 // A board is TWO stores on disk once anything has been archived, and both carry a
-// meta.json. Reporting only the hot one's version makes `board` claim a board is
-// writable when the next `furrow archive` will refuse — and the CI pre-flight
-// added in #112 branches on exactly that `writable` key, so it would wave through
-// a board that is not, in fact, fully writable.
+// meta.json. `board` reports the worse of the two, and `writable` is the hot
+// store's own answer: the CI pre-flight branches on it, and its writes land
+// while archive/ alone is behind. `writable` was false there, over an `add` that
+// passed (t-mh2d).
 //
-// The hot store of such a board still reads (it is on this layout); what opens
-// the archive store is refused, and the refusal names that store.
+// The hot store of such a board reads and writes (it is on this layout); what
+// opens the archive store is refused, and the refusal names that store.
 func TestBoardAndLintSeeAnOutdatedArchive(t *testing.T) {
 	dir, a := boardWithOutdatedArchive(t)
 	_ = dir
 
 	b := a.Board()
-	if b.Writable || b.SchemaState != SchemaOutdated {
-		t.Errorf("board = {state:%q writable:%t}, want {%q false} — the archive store is behind",
-			b.SchemaState, b.Writable, SchemaOutdated)
+	if !b.Writable || b.SchemaState != SchemaOutdated || !b.ArchiveOnly {
+		t.Errorf("board = {state:%q writable:%t archive only:%t}, want {%q true true} — the archive store alone is behind",
+			b.SchemaState, b.Writable, b.ArchiveOnly, SchemaOutdated)
+	}
+	if _, err := a.Add("written beside it", AddOpts{}); err != nil {
+		t.Errorf("writable is true, so a write must land: %v", err)
 	}
 
 	if _, err := a.List(QueryOpts{}); err != nil {
