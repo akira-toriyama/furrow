@@ -26,8 +26,9 @@ func newSetCmd() *cobra.Command {
 			"\n" +
 			"The flags follow one grammar: a single-valued field is --<field> <value> and\n" +
 			"--clear-<field>, a list is --add-<field> and --rm-<field> (repeatable; adding\n" +
-			"a member already present or removing one already absent is a no-op), and an\n" +
-			"empty value is exit 2, never a clear.\n" +
+			"a member already present or removing one already absent is a no-op; a value\n" +
+			"given to both is added, since the removals are applied first), and an empty\n" +
+			"value is exit 2, never a clear.\n" +
 			"\n" +
 			"The fields come first, one paragraph each — read the one you are setting.\n" +
 			"After them: several ids, a -q selection and its preview.\n" +
@@ -42,20 +43,18 @@ func newSetCmd() *cobra.Command {
 			"heading is left untouched, and a title names ONE task.\n" +
 			"\n" +
 			"Position (--priority, --before, --after): --priority sets the sparse integer\n" +
-			"as given, lower = higher up, and a value another task in the lane already\n" +
-			"holds is disclosed in a stderr note; --before/--after slot the task beside a\n" +
-			"task in the destination lane — so a cross-lane drop is lane + position in ONE\n" +
-			"write. A relative target outside the destination lane is exit 2. A relative\n" +
-			"placement that has to respace the lane does so in the same write\n" +
-			"(all-or-nothing) and reports the neighbors' {id, from_priority, to_priority}\n" +
-			"moves in `renumbered`, with a stderr note naming the count; the respaced\n" +
-			"neighbors' `updated` stays put, since a respace is positional bookkeeping, not\n" +
-			"progress.\n" +
+			"as given, lower = higher up; one outside -1000000000..1000000000 is exit 2,\n" +
+			"and one another task in the lane already holds is disclosed in a stderr note.\n" +
+			"--before/--after slot the task beside a task in the destination lane — so a\n" +
+			"cross-lane drop is lane + position in ONE write. A relative target outside the\n" +
+			"destination lane is exit 2. A relative placement that has to respace the lane\n" +
+			"— no number is free there — does so in the same write (all-or-nothing) and\n" +
+			"reports the neighbors' {id, from_priority, to_priority} moves in `renumbered`,\n" +
+			"with a stderr note naming the count; the respaced neighbors' `updated` stays\n" +
+			"put, since a respace is positional bookkeeping, not progress.\n" +
 			"\n" +
 			"Estimates (--value, --effort, --clear-value, --clear-effort): set or clear the\n" +
-			"1..5 value/effort estimates. An out-of-range score is clamped into 1..5 and\n" +
-			"SIGNALED, so an explicit score is never silently rounded: a stderr note plus\n" +
-			"`clamped: [{field, requested, stored}]` in the --json envelope. The two derive\n" +
+			"1..5 value/effort estimates; a score outside 1..5 is exit 2. The two derive\n" +
 			"ROI = value/effort, which `furrow show <id>` prints and `-q 'roi:>=2'` selects\n" +
 			"on, while `ls --sort value` orders by value alone.\n" +
 			"\n" +
@@ -247,7 +246,7 @@ func newSetCmd() *cobra.Command {
 	addNoteFlag(cmd, &f.note, "with --lane: append this note — why the task moves — to each task's body")
 	cmd.Flags().StringVarP(&f.epicRef, "epic", "e", "", "re-file under this epic (id, unique id prefix, or unique title substring)")
 	cmd.Flags().BoolVar(&f.clearEpic, "clear-epic", false, "unfile the task (it then belongs to no epic)")
-	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly (a value already held in the lane is disclosed in a note)")
+	cmd.Flags().IntVarP(&f.priority, "priority", "p", 0, "set the sparse priority directly, -1000000000..1000000000 (a value already held in the lane is disclosed in a note)")
 	cmd.Flags().StringVar(&f.before, "before", "", "place immediately before this task (in the destination lane)")
 	cmd.Flags().StringVar(&f.after, "after", "", "place immediately after this task (in the destination lane)")
 	cmd.Flags().IntVar(&f.value, "value", 0, "set the 1..5 value estimate")
@@ -530,31 +529,6 @@ func setSelect(cmd *cobra.Command, a *app.App, sel *writeSelector, o app.SetOpts
 // cardinality by signature). Only the respace receipt is arity-specific,
 // because App.Set alone reports one (a several-id set carries no position).
 func setApply(a *app.App, ids []string, o app.SetOpts) error {
-	// The clamped disclosure is per ENVELOPE, whatever the arity: the
-	// batch arm used to route through the annotation-free
-	// emitMutationMany, so `set <id> <id> --value 9` wrote 5 twice with
-	// no stderr note and no clamped key — an explicit arg rounded in
-	// silence. The note prints once
-	// (the clamp is the same for every id); the envelopes each carry it.
-	warnedClamp := false
-	clampExtra := func(after *core.Task) map[string]any {
-		if !warnedClamp {
-			warnClamp("value", o.Value, after.Value)
-			warnClamp("effort", o.Effort, after.Effort)
-			warnedClamp = true
-		}
-		var clamped []clampedView
-		if e := clampEntry("value", o.Value, after.Value); e != nil {
-			clamped = append(clamped, *e)
-		}
-		if e := clampEntry("effort", o.Effort, after.Effort); e != nil {
-			clamped = append(clamped, *e)
-		}
-		if len(clamped) == 0 {
-			return nil
-		}
-		return map[string]any{"clamped": clamped}
-	}
 	// The dates a write bound are echoed on the human line: the one kind of
 	// field whose stored value the caller could not have typed (an offset is
 	// from now, a shift from a stamp they may not have read).
@@ -595,7 +569,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		return ts, nil
 	}
 	annotate := func(after *core.Task) map[string]any {
-		extra := mergeExtra(clampExtra(after), respaceExtra(renumbered, after.Lane))
+		extra := respaceExtra(renumbered, after.Lane)
 		if o.Note != nil {
 			// `changed` tracks the shard, so the note's effect is surfaced the
 			// way `done --note` surfaces it.

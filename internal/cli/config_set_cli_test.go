@@ -101,6 +101,12 @@ func TestConfigSetRefusals(t *testing.T) {
 	if fe, _ := runErr(t, "config", "set", "priority.step", "0"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a clamp-bound value must be refused, got %+v", fe)
 	}
+	// Past the largest priority a write takes, both keys alike.
+	for _, key := range []string{"priority.step", "priority.default"} {
+		if fe, _ := runErr(t, "config", "set", key, "9223372036854775807"); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "must be <= 1000000000") {
+			t.Errorf("%s past the range must be refused with the bound, got %+v", key, fe)
+		}
+	}
 	if fe, _ := runErr(t, "config", "set", "lint.epic_required", "yes"); fe == nil || fe.Code != core.CodeValidation {
 		t.Errorf("a non-bool for a bool key must be exit 2, got %+v", fe)
 	}

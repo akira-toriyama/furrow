@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -362,47 +361,38 @@ func TestCLINDJSONEverywhere(t *testing.T) {
 	}
 }
 
-// TestCLIClampSignal pins t-abj3 (d): an out-of-range value/effort is clamped to
-// 1..5 AND signaled — a stderr note and a `clamped` key in each --json
-// envelope, whatever the arity; an in-range value carries no such key. `set`
-// is the one command that writes an estimate after `add` (t-gcj5), so the
-// signal lives or dies here.
-func TestCLIClampSignal(t *testing.T) {
+// `--value 9` was stored as 5 and reported success. A number outside its range
+// is exit 2 on every way in, says the range, and writes nothing.
+func TestCLIRefusesANumberOutsideItsRange(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "x")
-	other := addTask(t, "y")
-
-	res := setOne(t, id, "--value", "9", "--effort", "0")
-	if res.After.Value == nil || *res.After.Value != 5 || res.After.Effort == nil || *res.After.Effort != 1 {
-		t.Errorf("value 9 / effort 0 should clamp to 5 / 1, got %v / %v", res.After.Value, res.After.Effort)
-	}
-	want := []clampedView{{Field: "value", Requested: 9, Stored: 5}, {Field: "effort", Requested: 0, Stored: 1}}
-	if !slices.Equal(res.Clamped, want) {
-		t.Errorf("clamped = %+v, want %+v", res.Clamped, want)
-	}
-
-	// Several ids: every envelope carries it, and the stderr note prints once.
-	stdout, stderr, code := runSplit(t, "--json", "set", id, other, "--value", "7")
-	if code != 0 {
-		t.Fatalf("set exit %d:\n%s\n%s", code, stdout, stderr)
-	}
-	var envs []setEnvelope
-	if err := json.Unmarshal([]byte(stdout), &envs); err != nil || len(envs) != 2 {
-		t.Fatalf("want two envelopes: %v\n%s", err, stdout)
-	}
-	for _, e := range envs {
-		if !slices.Equal(e.Clamped, []clampedView{{Field: "value", Requested: 7, Stored: 5}}) {
-			t.Errorf("%s: clamped = %+v, want value 7 -> 5", e.After.ID, e.Clamped)
+	id, other := addTask(t, "x"), addTask(t, "y")
+	board := boardBytes(t, os.Getenv(app.EnvDir))
+	for _, c := range []struct {
+		stdin string
+		args  []string
+		says  string
+	}{
+		{"", []string{"add", "z", "--value", "9"}, "value 9 is outside 1..5; leave value out to record no estimate"},
+		{"", []string{"add", "z", "-p", "9223372036854775807"}, "priority 9223372036854775807 is outside -1000000000..1000000000"},
+		{"a\nb\n", []string{"add", "--stdin", "--effort", "8"}, `--stdin line 1 ("a"): effort 8 is outside 1..5`},
+		{"{\"title\":\"a\"}\n\n{\"title\":\"b\",\"value\":9}\n", []string{"add", "--batch", "-"}, `--batch line 3 ("b"): value 9 is outside 1..5`},
+		{"{\"title\":\"a\",\"priority\":-1000000001}\n", []string{"add", "--batch", "-"}, `--batch line 1 ("a"): priority -1000000001 is outside`},
+		{"", []string{"set", id, "--effort", "0"}, "effort 0 is outside 1..5; --clear-effort removes the estimate"},
+		{"", []string{"set", id, other, "--value", "9"}, "value 9 is outside 1..5; --clear-value removes the estimate"},
+		{"", []string{"set", id, "--priority=-9223372036854775808"}, "is outside -1000000000..1000000000"},
+		{"", []string{"set", "-q", "lane:inbox", "--value", "9"}, "value 9 is outside 1..5"},
+		{"", []string{"set", "-q", "lane:done", "--value", "9", "--yes"}, "value 9 is outside 1..5"},
+	} {
+		fe, stdout := runErrIn(t, c.stdin, c.args...)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.says) {
+			t.Errorf("%v: err = %+v, want exit 2 saying %q", c.args, fe, c.says)
+		}
+		if stdout != "" {
+			t.Errorf("%v: a refusal printed to stdout: %q", c.args, stdout)
 		}
 	}
-	if n := strings.Count(stderr, "value 7 clamped to 5"); n != 1 {
-		t.Errorf("the clamp note should print once, got %d:\n%s", n, stderr)
-	}
-
-	// an in-range value emits no clamped key.
-	out, _ := run(t, "--json", "set", id, "--value", "3")
-	if strings.Contains(out, "clamped") {
-		t.Errorf("in-range value must not emit a clamped key:\n%s", out)
+	if boardBytes(t, os.Getenv(app.EnvDir)) != board {
+		t.Error("a refused write changed the board")
 	}
 }
 
@@ -478,47 +468,5 @@ func TestCLISchemaMatchesPackage(t *testing.T) {
 	// An unknown kind is a usage error.
 	if _, code := run(t, "schema", "bogus"); code == 0 {
 		t.Error("schema with an unknown kind should be a non-zero usage error")
-	}
-}
-
-// TestCLIClampSignalBatch pins t-4tm9: the batch arm of `set <id>... --value 9`
-// used to route through the annotation-free emitter, silently writing 5 to
-// every task with no stderr note and no clamped key — while a single id
-// disclosed both. The disclosure is per envelope, whatever the arity.
-func TestCLIClampSignalBatch(t *testing.T) {
-	initStore(t)
-	a := addTask(t, "one")
-	b := addTask(t, "two")
-
-	out, code := run(t, "--json", "set", a, b, "--value", "9", "--effort", "0")
-	if code != 0 {
-		t.Fatalf("batch set exit %d:\n%s", code, out)
-	}
-	var res []struct {
-		After struct {
-			Value  int `json:"value"`
-			Effort int `json:"effort"`
-		} `json:"after"`
-		Clamped []clampedView `json:"clamped"`
-	}
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("parse set --json: %v\n%s", err, out)
-	}
-	if len(res) != 2 {
-		t.Fatalf("want 2 envelopes, got %d:\n%s", len(res), out)
-	}
-	for i, env := range res {
-		if env.After.Value != 5 || env.After.Effort != 1 {
-			t.Errorf("envelope %d: value/effort should clamp to 5/1, got %d/%d", i, env.After.Value, env.After.Effort)
-		}
-		if want := []clampedView{{Field: "value", Requested: 9, Stored: 5}, {Field: "effort", Requested: 0, Stored: 1}}; !slices.Equal(env.Clamped, want) {
-			t.Errorf("envelope %d: clamped = %+v, want %+v", i, env.Clamped, want)
-		}
-	}
-
-	// In-range batch writes carry no clamped key.
-	out, _ = run(t, "--json", "set", a, b, "--value", "3")
-	if strings.Contains(out, "clamped") {
-		t.Errorf("in-range batch set must not emit a clamped key:\n%s", out)
 	}
 }

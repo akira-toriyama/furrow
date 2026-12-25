@@ -483,12 +483,6 @@ func TestCLIValueEffort(t *testing.T) {
 		t.Errorf("show --json missing value/effort:\n%s", out)
 	}
 
-	// clamp-don't-reject: 9 lands as 5.
-	res = setOne(t, id, "--value", "9")
-	if res.After.Value == nil || *res.After.Value != 5 {
-		t.Errorf("out-of-range value should clamp to 5, got %v", res.After.Value)
-	}
-
 	// --clear-value returns the task to unset.
 	res = setOne(t, id, "--clear-value")
 	if res.After.Value != nil {

@@ -348,18 +348,19 @@ func TestAddWithEstimate(t *testing.T) {
 	}
 }
 
-func TestEstimateClampedOnRead(t *testing.T) {
+// An estimate a shard already holds outside 1..5 (a hand edit, a git merge) is
+// read and rewritten as the nearest score, never refused: only a number a write
+// is given is.
+func TestEstimateAlreadyStoredOutOfRangeIsClamped(t *testing.T) {
 	a := newApp()
 	tk, _ := a.Add("x", AddOpts{})
-	if _, err := edit(a, tk.ID, SetOpts{Value: ptr(9)}); err != nil { // out of range
-		t.Fatal(err)
-	}
-	got, _, err := a.Get(tk.ID)
+	storeAsIs(t, a, tk.ID, func(tk *core.Task) { tk.Value = ptr(9) })
+	got, err := edit(a, tk.ID, SetOpts{Effort: ptr(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Value == nil || *got.Value != 5 {
-		t.Errorf("an out-of-range value must clamp to 5 on read, got %v", got.Value)
+	if got.Value == nil || *got.Value != core.EstimateMax {
+		t.Errorf("value = %v, want the 9 the shard held as %d", got.Value, core.EstimateMax)
 	}
 }
 

@@ -27,7 +27,7 @@ func printOK(verb string, v addedTaskView) {
 // printMutation reports a single-task edit. In machine mode it emits
 // {before, after, changed} so an agent sees the effect of a mutation inline,
 // without a follow-up `show` — indented under --json, compact one-line under
-// --ndjson. Any `extra` keys (e.g. a `clamped` signal) are merged into that
+// --ndjson. Any `extra` keys (e.g. a `renumbered` array) are merged into that
 // envelope. In human mode it prints the short verb line.
 func printMutation(verb string, before, after *core.Task, extra map[string]any) {
 	if jsonMode() {
@@ -38,7 +38,7 @@ func printMutation(verb string, before, after *core.Task, extra map[string]any) 
 }
 
 // mutationEnvelope builds the documented {before, after, changed} object, with
-// any extra keys (a `clamped` signal, a `renumbered` array) merged in. The
+// any extra keys (a `renumbered` array, a note's `appended`) merged in. The
 // single-id and batch paths BOTH go through it: the shape is a published
 // contract, and it was previously assembled in two places, so a new key had to
 // be added twice or the batch path would quietly emit a different envelope from
@@ -60,51 +60,6 @@ func envelope(before, after any, changed []string, extra map[string]any) map[str
 		m[k] = v
 	}
 	return m
-}
-
-// warnClamp writes a stderr note when an explicit 1..5 estimate was silently
-// rounded by the marshaller's clamp (nil requested / in-range = no-op). An
-// explicit CLI arg deserves a signal — clamp-don't-reject is a config-file
-// policy, not for a typed command argument (t-abj3). stdout stays pure.
-func warnClamp(field string, requested, stored *int) {
-	warnClampAt("", field, requested, stored)
-}
-
-// warnClampAt is warnClamp for an estimate that came from a bulk input: where
-// leads the note with the coordinate the caller finds it by ("--batch line 3:
-// "), as that input's own errors do.
-func warnClampAt(where, field string, requested, stored *int) {
-	if requested == nil || (*requested >= core.EstimateMin && *requested <= core.EstimateMax) {
-		return
-	}
-	s := 0
-	if stored != nil {
-		s = *stored
-	}
-	fmt.Fprintf(errOut, "note: %s%s %d clamped to %d (valid range %d..%d)\n", where, field, *requested, s, core.EstimateMin, core.EstimateMax)
-}
-
-// clampedView is one entry of a mutation's `clamped` array: the field whose
-// explicit estimate was out of range, what was asked and what was stored. An
-// array of {field, …} rather than an object keyed by the field's name, so
-// `value` and `effort` stay what they are everywhere else — the number.
-type clampedView struct {
-	Field     string `json:"field"`
-	Requested int    `json:"requested"`
-	Stored    int    `json:"stored"`
-}
-
-// clampEntry returns field's `clamped` entry when its explicit estimate was
-// clamped, else nil — the machine-readable twin of warnClamp.
-func clampEntry(field string, requested, stored *int) *clampedView {
-	if requested == nil || (*requested >= core.EstimateMin && *requested <= core.EstimateMax) {
-		return nil
-	}
-	s := 0
-	if stored != nil {
-		s = *stored
-	}
-	return &clampedView{Field: field, Requested: *requested, Stored: s}
 }
 
 // changedFields lists the task fields that differ between before and after

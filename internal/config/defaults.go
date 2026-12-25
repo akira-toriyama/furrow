@@ -65,6 +65,11 @@ var (
 	defaultPriorityStep    = 10
 	defaultPriorityDefault = 100
 
+	// MaxPriority is the largest [priority].step and [priority].default a board
+	// may set. It is core.PriorityMax, spelled again because this package
+	// imports nothing of furrow's; a test in internal/app holds the two equal.
+	MaxPriority = 1_000_000_000
+
 	defaultIDPrefix = "t-"
 	defaultIDWidth  = 5 // number of random suffix chars in a new id (e.g. t-k3m9p)
 	// defaultEpicIDPrefix is the [ids].epic_prefix: epics get their OWN prefix so

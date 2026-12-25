@@ -51,8 +51,8 @@ func newAddCmd() *cobra.Command {
 			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
 			"\n" +
 			"The paragraphs go in the order one add meets them — where the task belongs,\n" +
-			"its epic, its body, its estimates, its start, due and repeat — then the two\n" +
-			"bulk forms, --stdin and --batch.\n" +
+			"its epic, its body, its estimates and place, its start, due and repeat — then\n" +
+			"the two bulk forms, --stdin and --batch.\n" +
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
@@ -72,11 +72,11 @@ func newAddCmd() *cobra.Command {
 			"Epic: an -e/--epic miss is exit 2 (epic-not-found, with the nearest few\n" +
 			"epics in candidates when the board has any), and a task's id is a miss also\n" +
 			"when an epic's title quotes it. A bare add (no -e) files under the active\n" +
-			"epic that is using the scope's repo (its `repos`, `furrow epic --help`), and\n" +
-			"says so on stderr. When none is, it files under the board's only active\n" +
+			"epic that is using the scope's repo (its `slot_repos`, `furrow epic --help`),\n" +
+			"and says so on stderr. When none is, it files under the board's only active\n" +
 			"epic while that one uses no repo: a new epic's first task, whatever its\n" +
 			"repo, and the next task of a finished epic when they share a repo (its\n" +
-			"`member_repos`). With two candidates, or none, the task is unfiled.\n" +
+			"`repos`). With two candidates, or none, the task is unfiled.\n" +
 			"--unfiled creates the task in no epic, also where a bare add would\n" +
 			"inherit one; an empty -e '' is exit 2, never that. Leaving a task\n" +
 			"unfiled is legal; a board that sets [lint].epic_required gets lint's\n" +
@@ -87,7 +87,10 @@ func newAddCmd() *cobra.Command {
 			"--body naming an existing file is exit 2 with the spellings that work in\n" +
 			"candidates — never a task whose body is the path.\n" +
 			"\n" +
-			"Estimates: an out-of-range --value/--effort clamps to 1..5 with a stderr note.\n" +
+			"Estimates and place: --value and --effort are whole numbers from 1 to 5; leave\n" +
+			"one out to record no estimate. A task goes to the end of its lane unless\n" +
+			"--priority gives its place, a whole number from -1000000000 to 1000000000. A\n" +
+			"number outside its range is exit 2 and creates nothing, in a --batch line too.\n" +
 			"\n" +
 			"Due: --due is the deadline, the instant to finish by: `2026-08-04` (that WHOLE\n" +
 			"day — it binds 23:59:59 in the board's calendar, so the day never starts out\n" +
@@ -253,11 +256,6 @@ func newAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Signal a clamped estimate on stderr (an explicit --value/--effort
-			// silently rounded to 1..5), matching value/effort/set. stdout stays
-			// the created task.
-			warnClamp("value", opts.Value, t.Value)
-			warnClamp("effort", opts.Effort, t.Effort)
 			warnDrafted(a, opts.Draft, draftCount([]core.Task{*t}))
 			noteInheritedEpic(cmd, []core.Task{*t})
 			noteDelegatedHere(opts, []core.Task{*t})
@@ -267,9 +265,9 @@ func newAddCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&lane, "lane", "", "lane (default: config lanes.default)")
-	cmd.Flags().IntVarP(&priority, "priority", "p", 0, "explicit priority (default: append in lane; a value already held in the lane is disclosed in a note)")
-	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate (clamped; omit to leave unset)")
-	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate (clamped; omit to leave unset)")
+	cmd.Flags().IntVarP(&priority, "priority", "p", 0, "explicit priority, -1000000000..1000000000 (default: append in lane; a value already held in the lane is disclosed in a note)")
+	cmd.Flags().IntVar(&value, "value", 0, "coarse 1..5 value estimate (omit to leave unset)")
+	cmd.Flags().IntVar(&effort, "effort", 0, "coarse 1..5 effort estimate (omit to leave unset)")
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVarP(&repos, "repo", "r", nil, "repo the task belongs to (owner/repo, or a unique short name; repeatable; comma-separated; default: the board repo, which -r replaces)")
 	cmd.Flags().BoolVar(&draft, "draft", false, "create as a draft (no repo attached; suppresses the board repo); conflicts with -r")
@@ -332,9 +330,6 @@ func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.Ad
 	if err != nil {
 		return err
 	}
-	// Every line carries the flags' estimate, so one task answers for all.
-	warnClamp("value", opts.Value, created[0].Value)
-	warnClamp("effort", opts.Effort, created[0].Effort)
 	warnDrafted(a, opts.Draft, draftCount(created))
 	noteInheritedEpic(cmd, created)
 	noteDelegatedHere(opts, created)
@@ -726,8 +721,8 @@ type bodyEdit struct {
 // (note's contract), and reports it. --expect-updated is parsed before the lock
 // and judged inside the write, so a stale read is refused with nothing written.
 // A write that changed nothing reads "unchanged", and its own key is OMITTED
-// (as `clamped`/`renumbered` are when their event did not happen), never 0; the
-// section is named either way.
+// (as `renumbered` is when no lane was respaced), never 0; the section is named
+// either way.
 func emitBodyEdit(cmd *cobra.Command, a *app.App, lock func() error, ref string, e bodyEdit) error {
 	expect, err := expectUpdatedArg(cmd, ref)
 	if err != nil {

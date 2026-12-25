@@ -220,6 +220,9 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if !a.Cfg.IsLane(lane) {
 		return specf(a.unknownLaneErr("", lane))
 	}
+	if err := checkRanges("", s.Priority, s.Value, s.Effort, "leave %s out to record no estimate"); err != nil {
+		return specf(err)
+	}
 	if s.Draft && len(s.Repos) > 0 {
 		return specf(core.Validationf("", "--draft cannot be combined with an explicit repo (-r): a draft is attached to no repo"))
 	}
@@ -343,7 +346,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 	if s.Priority != nil {
 		prio = *s.Priority
 	} else {
-		prio = b.idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		prio = a.tailPriority(b.idx, lane, "")
 	}
 	t := core.Task{
 		ID: id, Title: s.Title, Lane: lane, Priority: prio,

@@ -27,7 +27,7 @@ var errOut io.Writer = os.Stderr
 // out and errOut are the ONLY writers this package prints through — never
 // cmd.OutOrStdout() / cmd.ErrOrStderr() / os.Stdout / os.Stderr in a command
 // body. Three outlets meant a test harness could redirect two and structurally
-// miss the third: the clamp note `set --value 9` owes the human reader vanished
+// miss the third: a note `set` owes the human reader vanished
 // for months while 355 tests stayed green (t-hs4a). The exceptions are not
 // prints: isTTY and stderrIsTTY ask the real stream whether it is a terminal,
 // and `edit` hands the real stdio to $EDITOR.

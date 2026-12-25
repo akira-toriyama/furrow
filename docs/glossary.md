@@ -35,10 +35,10 @@
 | **lane** | A task's workflow column, held in its `lane` field. The board picks the names and their order: `[lanes].order` (`furrow board`). |
 | **epic lane** | An epic's state, held in its `lane` field: one of the epics' own set, `[epic.lanes]`. The board picks the names, furrow reads only their roles (`furrow board --help`). |
 | **waiting** (lane) | The GTD *Waiting-For* lane: blocked on someone or something external (a `dep` is the internal kind). Parked: it does not stamp `closed`. |
-| **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), set by `set --priority` or computed by `set --before|--after`; only an exhausted gap respaces the lane (`furrow set --help`). |
+| **priority** | A *sparse* integer ordering tasks within a lane (lower sorts higher), set by `set --priority` or computed by `set --before|--after`; the lane is respaced only where no number is free (`furrow set --help`). |
 | **id** | A task's permanent handle (`t-k3m9p`): a prefix plus a random suffix minted with no shared counter, **frozen** — never reused or renumbered ([`architecture.md`](architecture.md#frozen-collision-free-random-ids)). |
 | **label** | A free-form tag in `labels` (a sorted, deduped set). Filter with `-l`. A repository is **not** a label (it is a **repo**). |
-| **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; an out-of-range score clamps and says so (`furrow set --help`). |
+| **value** / **effort** | Coarse 1..5 estimates of worth and cost, unset by default; a score outside them is refused (`furrow set --help`). |
 | **roi** | value / effort, derived and never stored: selectable as a `-q` ordinal (`roi:>=2`); `next`'s order ignores it (`furrow set --help`). |
 | **repo** (the `repos` field) | An `owner/repo` identifier a task belongs to, 0..N per task as a set — what a **repo scope** filters on, bar `next`'s. |
 | **assignee repo** (the `assignee_repo` field) | The one repo that works a task, 0..1 (`--assignee-repo` on `add`, `set`); `next`'s repo scope reads it first. |
