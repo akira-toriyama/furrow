@@ -352,9 +352,10 @@ func TestAddWithEstimate(t *testing.T) {
 // read and rewritten as the nearest score, never refused: only a number a write
 // is given is.
 func TestEstimateAlreadyStoredOutOfRangeIsClamped(t *testing.T) {
-	a := newApp()
+	a := newFSApp(t)
 	tk, _ := a.Add("x", AddOpts{})
-	storeAsIs(t, a, tk.ID, func(tk *core.Task) { tk.Value = ptr(9) })
+	// The file, not storeAsIs: Store.Save clamps too, and would store a 5.
+	rewriteShard(t, a.Dir, core.TaskPath(tk.ID), "", func(m map[string]any) { m["value"] = 9 })
 	got, err := edit(a, tk.ID, SetOpts{Effort: ptr(2)})
 	if err != nil {
 		t.Fatal(err)
