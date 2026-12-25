@@ -498,3 +498,38 @@ func TestCLIApplyReportsAKeptDirective(t *testing.T) {
 		t.Errorf("human re-run: exit %d, stdout %q, stderr:\n%s", code, so, se)
 	}
 }
+
+// A directive that was not read is said on both arms, in a dry run and in the
+// apply: a footer that a template's comment still holds would otherwise be a
+// green run that moved nothing.
+func TestCLIApplySaysWhichDirectiveItDidNotRead(t *testing.T) {
+	initStore(t)
+	id := addTask(t, "example", "--lane", "ready")
+	text := "```\nSetLane-task: " + id + " done\n```\n\n<!-- SetLane-task: " + id + " done -->\n"
+	want := "no SetLane-task directives found\n" +
+		"line 2  not read, inside a code block: SetLane-task: " + id + " done\n" +
+		"line 5  not read, inside an HTML comment: SetLane-task: " + id + " done\n"
+	for _, args := range [][]string{{"--dry-run"}, nil} {
+		so, _, code := runSplitIn(t, text, append([]string{"apply", "--on", "merge"}, args...)...)
+		if code != 0 || so != want {
+			t.Errorf("apply %v: exit %d, stdout %q, want %q", args, code, so, want)
+		}
+		so, _, code = runSplitIn(t, text, append([]string{"--json", "apply", "--on", "merge"}, args...)...)
+		var res struct {
+			Outcomes []any            `json:"outcomes"`
+			Unread   []map[string]any `json:"unread"`
+		}
+		if err := json.Unmarshal([]byte(so), &res); err != nil || code != 0 || len(res.Outcomes) != 0 || len(res.Unread) != 2 {
+			t.Fatalf("apply --json %v: exit %d, %v\n%s", args, code, err, so)
+		}
+		if u := res.Unread[1]; u["line"] != 5.0 || u["inside"] != "html-comment" || u["text"] != "SetLane-task: "+id+" done" {
+			t.Errorf("apply --json %v: unread %v", args, u)
+		}
+	}
+	if so, _, _ := runSplitIn(t, "nothing here\n", "--json", "apply", "--on", "merge"); !strings.Contains(so, `"unread": []`) {
+		t.Errorf("unread is always a list, got %s", so)
+	}
+	if so := mustRun(t, "--json", "show", id); !strings.Contains(so, `"lane": "ready"`) {
+		t.Errorf("the example's task moved:\n%s", so)
+	}
+}

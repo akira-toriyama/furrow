@@ -583,6 +583,97 @@ func TestDryRunOfARepeatedFooterAgreesRowByRow(t *testing.T) {
 	}
 }
 
+// A directive in a closed code block or an HTML comment is the example of a PR
+// that explains the footer, or of its template: it moves nothing and fails
+// nothing, and the report says that it was not read.
+func TestApplyDoesNotReadADirectiveInCodeOrAComment(t *testing.T) {
+	cases := []struct {
+		name, before, after string
+		line                int
+		inside              core.Region
+	}{
+		{"a ``` block", "The footer:\n\n```\n", "```\n", 4, core.RegionCode},
+		{"a ~~~ block", "~~~text\n", "~~~\n", 2, core.RegionCode},
+		{"a block in a list", "- like this:\n  ```\n  ", "  ```\n", 3, core.RegionCode},
+		{"a comment over lines", "<!--\n", "-->\n", 2, core.RegionComment},
+		{"a comment over a blank line", "<!-- an example:\n\n", "\n-->\n", 3, core.RegionComment},
+		{"a one-line comment", "<!-- ", "", 1, core.RegionComment},
+		{"a comment with CRLF ends", "<!--\r\n", "\r\n-->\r\n", 2, core.RegionComment},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var example string
+			pre, do, text := applyTwins(t, func(t *testing.T, a *App) string {
+				example = mustAdd(t, a, "example", AddOpts{Lane: "ready"}).ID
+				real := mustAdd(t, a, "real", AddOpts{Lane: "ready"}).ID
+				line := footer(example, "done")
+				if c.name == "a one-line comment" {
+					line = strings.TrimSpace(line) + " -->\n"
+				}
+				return c.before + line + c.after + footer(real, "done")
+			})
+			dry, res := dryThenReal(t, pre, do, text)
+			if want := asDryRun(res); !reflect.DeepEqual(dry, want) {
+				t.Errorf("dry run %+v\nwant    %+v", dry, want)
+			}
+			if len(res.Outcomes) != 1 || res.Outcomes[0].Action != "moved" || res.WorstCode() != 0 {
+				t.Errorf("want the footer outside moved and nothing else, got %+v", res.Outcomes)
+			}
+			if len(res.Unread) != 1 || res.Unread[0].Line != c.line || res.Unread[0].Inside != c.inside || !strings.HasPrefix(res.Unread[0].Text, "SetLane-task: ") {
+				t.Errorf("want one unread line, line %d in %s, got %+v", c.line, c.inside, res.Unread)
+			}
+			if got, body, _ := do.Get(example); got.Lane != "ready" || strings.Contains(body, "x#1") {
+				t.Errorf("the example's task must stay as it was: lane %s, body %q", got.Lane, body)
+			}
+		})
+	}
+}
+
+// Below a block or a comment that never ends, a directive can be the example or
+// the real footer: neither is guessed. It fails, and names the line to close.
+func TestApplyFailsADirectiveBelowAnUnclosedBlockOrComment(t *testing.T) {
+	for _, c := range []struct{ name, before, want string }{
+		{"a fence", "intro\n```sh\nmake\n\n", "inside the code block that starts on line 2 and never ends"},
+		{"a comment", "intro\n<!-- a note\n\n\n", "inside the HTML comment that starts on line 2 and never ends"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var id string
+			pre, do, text := applyTwins(t, func(t *testing.T, a *App) string {
+				id = mustAdd(t, a, "ship", AddOpts{Lane: "ready"}).ID
+				return c.before + footer(id, "done")
+			})
+			dry, res := dryThenReal(t, pre, do, text)
+			if want := asDryRun(res); !reflect.DeepEqual(dry, want) {
+				t.Errorf("dry run %+v\nwant    %+v", dry, want)
+			}
+			if len(res.Outcomes) != 1 || len(res.Unread) != 0 {
+				t.Fatalf("want one outcome and no unread line, got %+v", res)
+			}
+			o := res.Outcomes[0]
+			if o.Action != "error" || o.ID != "" || o.Kind != core.KindValidation || !strings.Contains(o.Error, c.want) || !strings.Contains(o.Error, "line 5, \"SetLane-task: ") {
+				t.Errorf("want a validation error with no id that says %q and quotes line 5, got %+v", c.want, o)
+			}
+			if got, _, _ := do.Get(id); got.Lane != "ready" {
+				t.Errorf("the task is in %s, want ready", got.Lane)
+			}
+		})
+	}
+}
+
+// What a comment holds is not read on a directive's own line either.
+func TestApplyReadsADirectiveWithoutTheCommentsOnItsLine(t *testing.T) {
+	for line, want := range map[string]directive{
+		"SetLane-task: t-1 done <!-- at the merge -->": {ID: "t-1", Lane: "done"},
+		"SetLane-task: t-1 <!-- done -->":              {ID: "t-1"},
+		"<!-- the footer --> SetLane-task: t-1 done":   {ID: "t-1", Lane: "done"},
+		"--> SetLane-task: t-1 done":                   {ID: "t-1", Lane: "done"},
+	} {
+		if ds := parseDirectives(line); len(ds) != 1 || ds[0].ID != want.ID || ds[0].Lane != want.Lane || ds[0].In != core.RegionProse || ds[0].Unreadable {
+			t.Errorf("%q: got %+v, want id %q lane %q", line, ds, want.ID, want.Lane)
+		}
+	}
+}
+
 // A second directive for one task decides from the lane the first one left the
 // task in: it reports no second move, and does not reopen a task that the text
 // closed one line above.

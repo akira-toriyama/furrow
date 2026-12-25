@@ -31,13 +31,18 @@ const DirectiveKeyword = "SetLane-task"
 // the first token verbatim (a body-file URL or a bare id); ID is the task id
 // pulled out of it; Lane is the optional merge-target lane (empty = annotate
 // only, the GTD "just referenced" case). Unreadable marks a line that has a
-// directive's shape and is not one (directiveShape); it carries Raw alone.
+// directive's shape and is not one (directiveShape); it carries Raw alone. So
+// does a line in a code block or a comment, whose In says which: it is not a
+// directive whatever it says.
 type directive struct {
 	Link       string
 	ID         string
 	Lane       string
 	Raw        string
 	Unreadable bool
+	Line       int         // 1-based
+	In         core.Region // "" outside code and comments
+	OpenedAt   int         // the line that opens In when nothing closes it, else 0
 }
 
 var (
@@ -49,7 +54,7 @@ var (
 	// IS a directive; every other match is reported, not skipped. A misspelt
 	// keyword used to match nothing at all, so the apply said "no directives
 	// found", exited 0, and the PR merged with its task left where it was.
-	directiveShape = regexp.MustCompile(`(?im)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
+	directiveShape = regexp.MustCompile(`(?i)^[ \t>*-]*(Set[^\s:]*-task[^\s:]*)([ \t]*):[ \t]*(.*?)[ \t]*$`)
 	// idFromLink pulls the body-file stem out of a .../bodies/<id>.md link. It is
 	// prefix-agnostic (does not assume "t-") since the store owns the id format.
 	idFromLink = regexp.MustCompile(`/bodies/([A-Za-z0-9_-]+)\.md`)
@@ -58,11 +63,20 @@ var (
 // parseDirectives extracts every directive-shaped line from arbitrary text (a
 // PR body, a commit message), in the order written. The id is taken from a
 // /bodies/<id>.md link, else the first token verbatim (a bare id). A line
-// that does not start with `Set` is prose and is never looked at.
+// that does not start with `Set` is prose and is never looked at. A line is
+// looked at without the HTML comments in it.
 func parseDirectives(text string) []directive {
 	var out []directive
-	for _, m := range directiveShape.FindAllStringSubmatch(text, -1) {
-		d := directive{Raw: strings.TrimSpace(m[0])}
+	for _, part := range core.TextParts(text) {
+		m := directiveShape.FindStringSubmatch(part.Text)
+		if m == nil {
+			continue
+		}
+		d := directive{Raw: strings.TrimSpace(m[0]), Line: part.Line, In: part.Region, OpenedAt: part.OpenedAt}
+		if d.In != core.RegionProse {
+			out = append(out, d)
+			continue
+		}
 		fields := strings.Fields(m[3])
 		if !strings.EqualFold(m[1], DirectiveKeyword) || m[2] != "" || len(fields) == 0 {
 			d.Unreadable = true
@@ -154,6 +168,19 @@ type ApplyResult struct {
 	Ref      string         `json:"ref,omitempty"`
 	DryRun   bool           `json:"dry_run,omitempty"`
 	Outcomes []ApplyOutcome `json:"outcomes"`
+	// Unread is every line that has a directive's shape and stands in a closed
+	// code block or HTML comment: an example, or a footer put there by
+	// mistake. It is no outcome, because the example is what a PR that
+	// explains the footer holds; without it, the mistake was the PR that
+	// merges and closes nothing with no trace.
+	Unread []UnreadLine `json:"unread"`
+}
+
+// UnreadLine is one directive-shaped line that was not read as a directive.
+type UnreadLine struct {
+	Line   int         `json:"line"` // 1-based, in the text given
+	Text   string      `json:"text"`
+	Inside core.Region `json:"inside"`
 }
 
 // WorstCode returns the most severe per-directive exit code, so the CLI can exit
@@ -189,6 +216,13 @@ func (r ApplyResult) WorstCode() int {
 // Every decision reads only the board's config ([lanes].order, .terminal,
 // .done and openLane); no lane name is special-cased.
 //
+// A line in a fenced code block or an HTML comment is not read, and is listed in
+// Unread. Where nothing closes the block or the comment, the page shows the
+// rest of the text as code, or not at all, and the author most likely lost a
+// closing line above a real footer. Reading that line could close an example's
+// task, and passing over it could leave the real one open, so it is neither:
+// it is a failed directive that names the line to close.
+//
 // When ref is non-empty each touched task gets a one-line body annotation
 // recording the ref + event, deduped by exact line so re-runs are idempotent.
 // Validation (an unknown id or lane, a line that has a directive's shape and
@@ -223,7 +257,7 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 	if openLane == "" {
 		openLane = DefaultOpenLane
 	}
-	res := ApplyResult{On: string(mode), Ref: ref, Outcomes: []ApplyOutcome{}}
+	res := ApplyResult{On: string(mode), Ref: ref, Outcomes: []ApplyOutcome{}, Unread: []UnreadLine{}}
 
 	// ONE snapshot for every directive's lookup. A per-directive load answered
 	// "task not found" for ANY load failure — a board newer than this binary
@@ -238,10 +272,20 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 		return res, err
 	}
 	for _, d := range parseDirectives(text) {
+		if d.In != core.RegionProse && d.OpenedAt == 0 {
+			res.Unread = append(res.Unread, UnreadLine{Line: d.Line, Text: d.Raw, Inside: d.In})
+			continue
+		}
 		out := ApplyOutcome{ID: d.ID, Lane: d.Lane, Action: "skipped"}
 
 		t, i := idx.Find(d.ID)
 		switch {
+		case d.OpenedAt != 0:
+			region, closer := "code block", "closing fence"
+			if d.In == core.RegionComment {
+				region, closer = "HTML comment", "`-->`"
+			}
+			fail(&out, core.Validationf("", "line %d, %q, was not read and moved no task: it is inside the %s that starts on line %d and never ends — add the %s, or move the footer above line %d", d.Line, d.Raw, region, d.OpenedAt, closer, d.OpenedAt))
 		case d.Unreadable:
 			fail(&out, core.Validationf("", "%q is not a directive and moved no task: a directive is `%s: <body URL or id> [<lane>]`", d.Raw, DirectiveKeyword))
 		case i < 0:
