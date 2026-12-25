@@ -96,6 +96,7 @@ func TestDisplayWidth(t *testing.T) {
 		{"か\u3099", 2},    // が as two characters: the voicing mark takes no cell
 		{"cafe\u0301", 4}, // é as two characters
 		{"🚀 now", 6},      // an emoji
+		{"⏸\ufe0f 1", 4},  // a character asked to show as an emoji
 		{"★", 1},          // ambiguous width
 		{"a\u200db", 2},   // a zero-width joiner
 	} {

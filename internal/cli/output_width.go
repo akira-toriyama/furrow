@@ -19,11 +19,15 @@ import (
 // character of ambiguous width (`★`, `→`) counts one, as UAX #11 says to when
 // the context is unknown.
 func displayWidth(s string) int {
-	w := 0
+	w, last := 0, 0 // last: the cell the latest counted character starts at
 	for _, r := range s {
+		if r == '\uFE0F' && w > 0 { // asks for the emoji form, which is wide: `⏸` is one cell, `⏸️` two
+			w = last + 2
+		}
 		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
 			continue
 		}
+		last = w
 		switch width.LookupRune(r).Kind() {
 		case width.EastAsianWide, width.EastAsianFullwidth:
 			w += 2
