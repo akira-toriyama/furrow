@@ -219,8 +219,8 @@ func TestAnArchivedEpicIsStillAllDoneInItsRepo(t *testing.T) {
 		t.Errorf("epic ls -r must list the epic:\n%s", ls)
 	}
 	for _, args := range [][]string{{"epic", "ls", "-r", "o/r"}, {"epic", "show", e}, {"revisit", "--epics"}, {"ls", "--tree", "-e", e}} {
-		if _, member, ok := epicReposIn(t, mustRun(t, append([]string{"--json"}, args...)...), e); !ok || strings.Join(member, ",") != "o/r" {
-			t.Errorf("%v: member_repos = %v (%v), want o/r", args, member, ok)
+		if repos, _, ok := epicReposIn(t, mustRun(t, append([]string{"--json"}, args...)...), e); !ok || strings.Join(repos, ",") != "o/r" {
+			t.Errorf("%v: repos = %v (%v), want o/r", args, repos, ok)
 		}
 	}
 	if show := mustRun(t, "epic", "show", e); !strings.Contains(show, "progress: 1/1 (every one archived: `furrow ls --archived --all-repos -e "+e+"`)") {

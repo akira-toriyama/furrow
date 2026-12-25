@@ -19,7 +19,8 @@ type Node struct {
 	// Enum is the closed list of a string's values, nil when any can occur. A
 	// null is not in it: Types says whether one can.
 	Enum []string
-	// Description says when a key that is not required is there.
+	// Description says when a key that is not required is there, or what a key
+	// holds whose name does not tell.
 	Description string
 	Items       *Node      // an array's elements
 	Values      *Node      // the values of an object whose keys are data
@@ -154,10 +155,10 @@ func union(a, b *Node, at string) *Node {
 	if a == nil && b == nil {
 		return nil
 	}
-	if a == nil || b == nil || a.Format != b.Format || !slices.Equal(a.Enum, b.Enum) || a.Types[0] != b.Types[0] {
+	if a == nil || b == nil || a.Format != b.Format || !slices.Equal(a.Enum, b.Enum) || a.Description != b.Description || a.Types[0] != b.Types[0] {
 		panic(fmt.Sprintf("schema: two shapes of one value differ at %q", at))
 	}
-	u := &Node{Types: a.Types, Format: a.Format, Enum: a.Enum, Items: union(a.Items, b.Items, at+"[]"), Values: union(a.Values, b.Values, at+".*")}
+	u := &Node{Types: a.Types, Format: a.Format, Enum: a.Enum, Description: a.Description, Items: union(a.Items, b.Items, at+"[]"), Values: union(a.Values, b.Values, at+".*")}
 	if b.Nullable() {
 		u.Types = b.Types
 	}

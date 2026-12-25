@@ -110,7 +110,7 @@ func (s *seenRows) collect(t *testing.T, command, place string, v any) int {
 				s.value[kind+" "+k] = true
 			}
 		}
-		for _, k := range []string{"labels", "repos", "deps", "refs", "checklist", "blocked_by", "member_repos", "open_deps", "repeat_warnings"} {
+		for _, k := range []string{"labels", "repos", "deps", "refs", "checklist", "blocked_by", "slot_repos", "open_deps", "repeat_warnings"} {
 			if val, has := v[k]; has && val == nil {
 				t.Errorf("%s: a %s row at %q has a null %q, want []", command, kind, place, k)
 			}

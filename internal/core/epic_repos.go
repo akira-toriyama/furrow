@@ -28,9 +28,11 @@ import (
 // Slot is a subset of Member. Each is sorted and names a repo once, in the
 // smallest spelling the epic's members carry: repos compare case-folded
 // everywhere, so two spellings are one repo. A task's assignee repo is in
-// neither — a slot is about where the changes land, and that is `repos`.
+// neither — a slot is about where the changes land, and that is the task's
+// `repos`.
 //
-// In --json Slot is the epic's `repos` and Member its `member_repos`.
+// In --json Member is the epic's `repos`, as on a task's row, and Slot its
+// `slot_repos`.
 type EpicRepos struct {
 	Slot   []string
 	Member []string

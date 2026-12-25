@@ -29,19 +29,22 @@ func newEpicCmd() *cobra.Command {
 			"added and updated like any other.\n\n" +
 			"An epic's repos are written nowhere: every read computes them from its\n" +
 			"tasks, and its --json carries both sets on each epic ([] when empty).\n" +
-			"  repos         the repos the epic is USING: those of its tasks that are\n" +
-			"                not done, shelved ([epic].ignore_task_lanes) or dropped\n" +
-			"                ([epic].dropped_task_lanes). The limit of active epics per\n" +
-			"                repo counts these, `next` scopes by them, and a plain `add`\n" +
-			"                files under the one active epic that has the checkout's\n" +
-			"                repo among them. A repo leaves the set as the work in it ends.\n" +
-			"  member_repos  the repos the epic BELONGS to: those of all its tasks,\n" +
-			"                whatever their lane. -r, the scope of `brief` and\n" +
-			"                `revisit`, and the proposals of `epic done` read these.\n" +
+			"  repos       the repos the epic BELONGS to: those of all its tasks,\n" +
+			"              whatever their lane. -r, the scope of `brief` and `revisit`,\n" +
+			"              and the proposals of `epic done` read these.\n" +
+			"  slot_repos  the repos the epic is USING, one slot in each: those of its\n" +
+			"              tasks that are not done, shelved ([epic].ignore_task_lanes)\n" +
+			"              or dropped ([epic].dropped_task_lanes). `next` scopes by\n" +
+			"              these, and a plain `add` files under the one active epic\n" +
+			"              that has the checkout's repo among them. A repo leaves the\n" +
+			"              set as the work in it ends.\n" +
+			"A slot is an active epic's place in the limit of active epics per repo\n" +
+			"([epic].max_active_per_repo). Only an epic in the active lane holds one: on\n" +
+			"any other, slot_repos names the slots it would take once opened.\n" +
 			"An epic with no task has neither: no repo-scoped read lists it\n" +
 			"(--all-repos does), and it enters the active lane without a slot.\n" +
 			"`furrow lint` warns epic-empty while one is open and not standing.\n" +
-			"Archived tasks count, in member_repos and in the progress, once an open\n" +
+			"Archived tasks count, in `repos` and in the progress, once an open\n" +
 			"epic that is or was active (and is not standing) has no other task left,\n" +
 			"the dropped ones aside: it is all done, and stays its repos' to close.\n\n" +
 			"An epic reference, as an argument here or in a flag of any command (-e,\n" +
@@ -250,10 +253,11 @@ func newEpicLsCmd() *cobra.Command {
 			"checkout a bare `epic ls` lists this repo's epics (the population `furrow\n" +
 			"brief`'s epic header draws from), an explicit -r overrides it, and\n" +
 			"--all-repos reads the whole board — with a stderr note whenever the scope hid\n" +
-			"epics. A repo's epics are those with a task in it, done or not\n" +
-			"(`member_repos`; `furrow epic --help`), so an epic with no task shows\n" +
-			"under --all-repos alone, and a note of its own counts those. -l is the task\n" +
-			"reads' tag filter (comma = OR, repeatable unions).",
+			"epics. A repo's epics are those with a task in it, done or not: `repos` in\n" +
+			"--json, where `slot_repos` is the repos of the unfinished tasks alone\n" +
+			"(`furrow epic --help`). So an epic with no task shows under --all-repos\n" +
+			"alone, and a note of its own counts those. -l is the task reads' tag filter\n" +
+			"(comma = OR, repeatable unions).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()
@@ -336,9 +340,9 @@ func newEpicShowCmd() *cobra.Command {
 			"the same switch `furrow show <epic-id> --no-body` honors. --outline prints\n" +
 			"the body's headings with the size of each section, and --section <heading>\n" +
 			"prints one section, both without the metadata: `furrow show --help`.\n\n" +
-			"`repos:` is the repos the epic is using and `member repos:` every repo it\n" +
-			"belongs to, both computed from its tasks (`furrow epic --help`). The\n" +
-			"second line is printed only when it differs from the first.\n\n" +
+			"`repos:` is every repo the epic belongs to and `slot repos:` the ones it is\n" +
+			"using, both computed from its tasks (`furrow epic --help`). The second line\n" +
+			"is printed only when it differs from the first.\n\n" +
 			"`progress:` is <done>/<members>. A member in one of the board's\n" +
 			"[epic].dropped_task_lanes is in neither number; the list still shows it.\n\n" +
 			"The members are listed by dep STAGE: `stage 0` holds the members with no\n" +

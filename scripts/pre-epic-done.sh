@@ -31,9 +31,7 @@
 # So an epic is asked for at most one refresh, and only when furrow shipped a
 # minor or a major since the last one.
 #
-# An epic that does not belong to akira-toriyama/furrow passes untouched. That
-# is `member_repos`, the repos of all its tasks: `repos` leaves out the done
-# ones, and an epic about to close has little else.
+# An epic whose repos do not include akira-toriyama/furrow passes untouched.
 #
 # What a refresh checks, in a clone of the example with the new release's
 # binary (record what each step found in the task; each change is a pull
@@ -82,7 +80,7 @@ command -v jq >/dev/null 2>&1 || skip "jq is not installed"
 command -v "$FURROW" >/dev/null 2>&1 || skip "furrow is not on PATH"
 
 epic=$("$FURROW" epic show "$EPIC" --json --no-body 2>/dev/null) || skip "furrow epic show $EPIC failed"
-ours=$(printf '%s' "$epic" | jq -r --arg r "$REPO" '(.member_repos // []) | index($r) != null' 2>/dev/null) || skip "furrow epic show $EPIC printed no JSON object"
+ours=$(printf '%s' "$epic" | jq -r --arg r "$REPO" '(.repos // []) | index($r) != null' 2>/dev/null) || skip "furrow epic show $EPIC printed no JSON object"
 [ "$ours" = true ] || exit 0
 
 # 1 and 2: a refresh task already in the epic. A member with no lane is a read

@@ -77,10 +77,11 @@ func schemaNames() []string {
 	return names
 }
 
-// refineRead adds to the derived keys what holds on the board of a: the lanes a
-// lane can be. A new struct with a `lane` panics here until it is listed, so
-// that no lane is printed without its values. epics says that the read's signals
-// are an epic's: a task never has one of those, nor an epic a task's.
+// refineRead adds to the derived keys what holds on the board of a, the lanes a
+// lane can be, and tells an epic's two sets of repos apart. A new struct with a
+// `lane` panics here until it is listed, so that no lane is printed without its
+// values. epics says that the read's signals are an epic's: a task never has one
+// of those, nor an epic a task's.
 func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *schema.Node) {
 	return func(owner reflect.Type, key string, n *schema.Node) {
 		switch key {
@@ -101,6 +102,12 @@ func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *
 			})
 		case "anchor":
 			n.Format = "date"
+		case "repos":
+			if owner == reflect.TypeFor[epicReposView]() {
+				n.Description = "the repos the epic belongs to: those of all its tasks, whatever their lane"
+			}
+		case "slot_repos":
+			n.Description = "the repos the epic takes a slot in, which [epic].max_active_per_repo limits: those of its tasks that are not done, shelved or dropped. Only an epic in the active lane is counted; for any other, these are the slots it would take there"
 		}
 	}
 }
