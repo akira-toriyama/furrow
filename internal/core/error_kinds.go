@@ -45,6 +45,7 @@ const (
 	KindQueryType             = "query-type"              // -q term used a value form the field does not take
 	KindQueryUnknownField     = "query-unknown-field"     // -q named an unknown qualifier; candidates carries the vocabulary
 	KindQueryUnknownFlag      = "query-unknown-flag"      // -q is: named an unknown flag; candidates carries the vocabulary
+	KindReadyBlocked          = "ready-blocked"           // the write would leave a task in a lane `next` reads with a dep that is not done, which is lint's error of the same name; nothing was written, and details.blocked names each task, its lane and those deps (exit 2)
 	KindReferenced            = "referenced"              // `rm` target still referenced (deps, [[links]], members), or an `archive <id>` target a staying task depends on; details.references names them — `rm --force` severs, archive has no force
 	KindRepoAmbiguous         = "repo-ambiguous"          // a repo short name matched several repos; candidates carries them
 	KindRepoUnknown           = "repo-unknown"            // a repo arg matched no known repo
@@ -92,6 +93,7 @@ var errorKinds = map[string]bool{
 	KindQueryType:             true,
 	KindQueryUnknownField:     true,
 	KindQueryUnknownFlag:      true,
+	KindReadyBlocked:          true,
 	KindReferenced:            true,
 	KindRepoAmbiguous:         true,
 	KindRepoUnknown:           true,

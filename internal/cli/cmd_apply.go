@@ -59,13 +59,14 @@ func newApplyCmd() *cobra.Command {
 			"it is a failed directive (kind validation), and `message` names the line to\n" +
 			"close.\n\n" +
 			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
-			"line that is not a directive) is reported in its own outcome while the\n" +
-			"valid directives still apply. A run with a failed directive exits\n" +
-			"1 with kind apply-failed, whatever the reasons were; each outcome keeps its\n" +
-			"own reason, spelled as a failed command spells it: `kind` to branch on,\n" +
-			"`message`, and `exit`, the code that error is on its own. --json prints the\n" +
-			"full per-directive report to stdout. Any other non-zero exit is an apply\n" +
-			"that did not get to report.\n\n" +
+			"line that is not a directive, a move to a lane `furrow next` reads of a task\n" +
+			"whose dep is not done — kind ready-blocked, `furrow move --help`) is reported\n" +
+			"in its own outcome while the valid directives still apply. A run with a\n" +
+			"failed directive exits 1 with kind apply-failed, whatever the reasons were;\n" +
+			"each outcome keeps its own reason, spelled as a failed command spells it:\n" +
+			"`kind` to branch on, `message`, and `exit`, the code that error is on its\n" +
+			"own. --json prints the full per-directive report to stdout. Any other\n" +
+			"non-zero exit is an apply that did not get to report.\n\n" +
 			"--dry-run runs the apply itself with its writes absorbed and reports what\n" +
 			"each directive WOULD do (`would move → <lane>`, `would be kept in <lane>`,\n" +
 			"`would annotate`, `no change`, `error`) — the local gate before\n" +

@@ -54,7 +54,7 @@ func TestCLISetVerb(t *testing.T) {
 // both in one call.
 func TestCLIDepVariadic(t *testing.T) {
 	initStore(t)
-	base := addTask(t, "base", "--lane", "ready")
+	base := addTask(t, "base")
 	d1 := addTask(t, "d1", "--lane", "ready")
 	d2 := addTask(t, "d2", "--lane", "ready")
 
@@ -375,6 +375,8 @@ func TestCLICheckEchoesTheItemItTouched(t *testing.T) {
 
 func TestCLIDepAddRemove(t *testing.T) {
 	initStore(t)
+	// So that --add-dep takes an open dep onto a task in a lane next reads.
+	mustRun(t, "config", "set", "lint.severity.ready-blocked", "warn")
 	base := addTask(t, "base", "--lane", "ready")
 	dependent := addTask(t, "dependent", "--lane", "ready")
 

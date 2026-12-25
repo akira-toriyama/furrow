@@ -229,11 +229,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// is lying. `brief` shows the same set as `blocked` for whoever runs brief;
 	// this is the always-on twin. The lane vocabulary is the board config's, so
 	// the rule follows a [next].lanes override automatically.
-	nextLanes := make(map[string]bool, len(a.Cfg.NextLanes))
-	for _, l := range a.Cfg.NextLanes {
-		nextLanes[l] = true
-	}
-	ps = append(ps, core.ReadyBlockedProblems(idx, nextLanes, a.Cfg.Terminal, doneIDs)...)
+	ps = append(ps, core.ReadyBlockedProblems(idx, a.nextLaneSet(), a.Cfg.Terminal, doneIDs)...)
 
 	// Dates that have arrived (due-overdue, due-today and start-passed, all
 	// warns). Board-wide on purpose: no epic scope and no `next` lane filter,

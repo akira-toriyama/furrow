@@ -136,13 +136,15 @@ func TestWorktreeCopy_RefusedWriteHasNoResultNote(t *testing.T) {
 
 	// The tie is seeded into the copy on purpose (FURROW_DIR at the copy).
 	t.Setenv(app.EnvDir, filepath.Join(wt, app.DirName))
-	addTask(t, "holds the priority", "--lane", "backlog", "-p", "100", "--draft")
+	holder := addTask(t, "holds the priority", "--lane", "backlog", "-p", "100", "--draft")
+	waiter := addTask(t, "waits on it", "--lane", "backlog", "--dep", holder, "--draft")
 	mover := addTask(t, "mover", "--lane", "ready", "-p", "100", "--draft")
 	t.Setenv(app.EnvDir, "")
 
 	for _, argv := range [][]string{
 		{"set", mover, "--lane", "backlog"},
 		{"move", mover, "backlog"},
+		{"move", waiter, "ready"}, // refused as ready-blocked on the board itself
 		{"add", "another", "--lane", "backlog", "-p", "100", "--draft"},
 	} {
 		fe, _, stderr := execCLI(t, "", argv...)

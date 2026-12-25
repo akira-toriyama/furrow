@@ -466,6 +466,16 @@ func newMoveCmd() *cobra.Command {
 			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
 			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
 			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
+			"A task that waits on a dep that is not done does not go to a lane `furrow\n" +
+			"next` reads (ready and in-progress on a default board): the move is exit 2,\n" +
+			"kind ready-blocked, with nothing written. So is taking a dep out of the done\n" +
+			"lane while a task in such a lane waits on it. details.blocked holds each\n" +
+			"task it is about as {id, lane, deps: [{id, lane}]}, `lane` being where the\n" +
+			"write would have left it, and the message says what to run. `set` and\n" +
+			"`apply` refuse the same; `add` still files such a task, with a stderr\n" +
+			"note. lint reports the state as the error ready-blocked, and a board that\n" +
+			"makes it a warning ([lint.severity]) or ignores it ([lint].ignore_codes)\n" +
+			"has none of these refusals.\n\n" +
 			"A close settles the TASK, not its checklist: unticked items neither block\n" +
 			"nor warn (the checklist is the task's own breakdown, and what a close asserts\n" +
 			"is the body's completion condition), so read `furrow show <id>` — its\n" +
