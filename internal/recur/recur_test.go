@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1040,6 +1041,9 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 
 		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=5,-5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
 		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=4,5", jan1, Skip{}, false},
+		// A number beside its own plain weekday adds no day.
+		{"FREQ=MONTHLY;BYDAY=FR,+1FR;BYSETPOS=5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
+		{"FREQ=MONTHLY;BYDAY=+5FR,FR", jan1, Skip{}, false},
 		// One 5th Friday a year, out of the four or five that every year has.
 		{"FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=+5FR;BYSETPOS=1", jan1, Skip{}, true},
 
@@ -1301,6 +1305,8 @@ func TestNoAcceptedNumberPanics(t *testing.T) {
 			{"BYDAY=%+dFR", 55},
 			{"BYDAY=%+dFR;BYMONTH=1", 55},
 			{"BYDAY=%+dFR;BYMONTH=12", 55},
+			{"BYDAY=MO,%+dFR", 55},
+			{"BYDAY=MO,%+dFR;BYMONTH=2", 55},
 			{"BYMONTH=%d", 14},
 			{"BYMONTHDAY=%d", 33},
 			{"BYYEARDAY=%d", 368},
@@ -1311,6 +1317,75 @@ func TestNoAcceptedNumberPanics(t *testing.T) {
 			for n := -part.most; n <= part.most; n++ {
 				expand("FREQ=" + freq + ";" + fmt.Sprintf(part.format, n))
 			}
+		}
+	}
+}
+
+// RFC 5545 §3.3.10 reads a BYDAY list as a union, whichever entries carry a
+// number. The library lands a list that mixes the two kinds only on a day that
+// passes both, so `MO,+1FR` had no occurrence and `FR,+1FR` lost every Friday
+// after the first. The want is the dates of the two halves, each a rule
+// the library reads as written; the 28 years hold every shape a year has.
+func TestABydayListOfBothKindsLandsOnEither(t *testing.T) {
+	eve := time.Date(2026, 12, 31, 23, 59, 59, 0, jst)
+	end := eve.AddDate(28, 0, 0)
+	dates := func(t *testing.T, line string) []string {
+		t.Helper()
+		stored, err := Compile(line, nil)
+		if err != nil {
+			t.Fatalf("Compile(%q): %v", line, err)
+		}
+		r, err := build(stored, eve, DayEnds, jst)
+		if err != nil {
+			t.Fatalf("build(%q): %v", stored, err)
+		}
+		var out []string
+		for _, d := range r.Between(naked(eve, jst), naked(end, jst), false) {
+			out = append(out, d.Format(time.DateOnly))
+		}
+		return out
+	}
+	for _, c := range []struct{ rule, plain, numbered string }{
+		{"FREQ=MONTHLY;BYDAY=%s", "FR", "+1FR"},
+		{"FREQ=MONTHLY;BYDAY=%s", "MO", "+1FR"},
+		{"FREQ=MONTHLY;BYDAY=%s", "MO,WE", "-1FR,+5TU"},
+		{"FREQ=MONTHLY;INTERVAL=5;BYDAY=%s", "MO", "+1FR"},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,13,31;BYDAY=%s", "FR", "+1MO"},
+		{"FREQ=YEARLY;BYDAY=%s", "MO", "+20FR"},
+		{"FREQ=YEARLY;BYDAY=%s", "FR", "-53MO"},
+		{"FREQ=YEARLY;BYMONTH=2,12;BYDAY=%s", "MO", "+1FR"},
+	} {
+		either := append(dates(t, fmt.Sprintf(c.rule, c.plain)), dates(t, fmt.Sprintf(c.rule, c.numbered))...)
+		slices.Sort(either)
+		either = slices.Compact(either)
+		for _, list := range []string{c.plain + "," + c.numbered, c.numbered + "," + c.plain} {
+			line := fmt.Sprintf(c.rule, list)
+			if got := dates(t, line); !slices.Equal(got, either) {
+				t.Errorf("%s lands on %d days, want the %d either half lands on (%s ...)", line, len(got), len(either), strings.Join(either[:3], ", "))
+			}
+		}
+	}
+}
+
+// The same through the doors a task passes: the line is stored as typed, never
+// as the numbers build writes out, and a BYSETPOS picks from the union.
+func TestABydayListOfBothKindsBindsAsTyped(t *testing.T) {
+	jan1 := time.Date(2027, 1, 1, 23, 59, 59, 0, jst)
+	for _, c := range []struct{ line, next string }{
+		{"FREQ=MONTHLY;BYDAY=FR,+1FR", "2027-01-08"},
+		{"FREQ=MONTHLY;BYDAY=MO,+1FR", "2027-01-04"},
+		{"FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,+1FR", "2027-01-25"},
+		{"FREQ=MONTHLY;BYSETPOS=2;BYDAY=FR,+1FR", "2027-01-08"}, // the 1st counts once
+	} {
+		if got, err := Compile(c.line, nil); err != nil || got != c.line {
+			t.Errorf("Compile(%q) = %q, %v; want it as typed", c.line, got, err)
+		}
+		if err := Bindable(c.line, jan1, DayEnds, jst); err != nil {
+			t.Errorf("Bindable(%q): %v", c.line, err)
+		}
+		next, ok, err := Next(c.line, jan1, DayEnds, jan1, jst)
+		if err != nil || !ok || next.Format(time.DateOnly) != c.next {
+			t.Errorf("Next(%q) = %s, %v, %v; want %s", c.line, next.Format(time.DateOnly), ok, err, c.next)
 		}
 	}
 }

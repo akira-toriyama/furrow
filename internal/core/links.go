@@ -83,32 +83,43 @@ func stripCode(md string) string {
 
 // eachProseLine calls fn with every line of md that is OUTSIDE a fenced code
 // block, with its 0-based index; the fence delimiter lines themselves are not
-// prose either. It is the ONE fence scanner: ExtractLinks, RewriteLinks,
-// ConflictMarkerLines and bodyHeadings all read fences through it, so no two
-// readers of a body can disagree on what a fence hides (three hand-copied
-// toggles did, t-q5fk).
+// prose either. ExtractLinks, RewriteLinks, ConflictMarkerLines and
+// bodyHeadings all read fences through it, and TextParts through the same
+// fenceScan, so no two readers of a text can disagree on what a fence hides
+// (three hand-copied toggles did, t-q5fk).
+func eachProseLine(md string, fn func(i int, line string)) {
+	var f fenceScan
+	for i, line := range strings.Split(md, "\n") {
+		if f.prose(line) {
+			fn(i, line)
+		}
+	}
+}
+
+// fenceScan is the ONE fence scanner, fed a text line by line. open is the
+// open fence's delimiter run; "" outside a fence.
 // A fence opens on a line of three or more ` or ~, at any indent, and closes,
 // as in CommonMark, only on a line of the same character at least as long
 // with nothing after it: a ``` line inside a ```` or ~~~ fence is code, not
 // its end. A ` run whose info string holds a ` (```x``` at a line's start) is
 // an inline code span, not a fence. An unclosed fence runs to the end.
-func eachProseLine(md string, fn func(i int, line string)) {
-	open := "" // the open fence's delimiter run; "" outside a fence
-	for i, line := range strings.Split(md, "\n") {
-		t := strings.TrimSpace(line)
-		run := fenceRun(t)
-		if open == "" {
-			if run != "" && (run[0] == '~' || !strings.Contains(t[len(run):], "`")) {
-				open = run
-				continue
-			}
-			fn(i, line)
-			continue
+type fenceScan struct{ open string }
+
+// prose takes the next line and reports whether it is outside every fence.
+func (f *fenceScan) prose(line string) bool {
+	t := strings.TrimSpace(line)
+	run := fenceRun(t)
+	if f.open == "" {
+		if run == "" || (run[0] == '`' && strings.Contains(t[len(run):], "`")) {
+			return true
 		}
-		if run != "" && run[0] == open[0] && len(run) >= len(open) && len(run) == len(t) {
-			open = ""
-		}
+		f.open = run
+		return false
 	}
+	if run != "" && run[0] == f.open[0] && len(run) >= len(f.open) && len(run) == len(t) {
+		f.open = ""
+	}
+	return false
 }
 
 // fenceRun is the run of three or more ` or ~ that t starts with, or "".
