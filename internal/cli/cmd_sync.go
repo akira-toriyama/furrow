@@ -323,6 +323,10 @@ func newSyncCmd() *cobra.Command {
 			"                                up by autocommit, not sync) — `git push -u`,\n" +
 			"                                after a first commit when the branch has none\n" +
 			"                                (the message names each command)\n" +
+			"  internal (exit 3)             subject \"meta\": meta.json, or the archive's, is\n" +
+			"                                deleted here, and the commit would publish\n" +
+			"                                that — restore it from git (the message names\n" +
+			"                                the command)\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
 			"                                board; candidates lists the modified bodies\n" +
