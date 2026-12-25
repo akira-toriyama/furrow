@@ -4,7 +4,8 @@
 # golangci-lint/govulncheck of source AND binary) plus every repo-specific guard,
 # lints at exactly the golangci-lint version CI pins (installed on first use),
 # says when the local Go is not the one CI runs, and runs the workflow/TOML
-# linters (actionlint, taplo, zizmor) and the commit lint (glyph, over
+# linters (actionlint, taplo, zizmor), the prose lints (vale, textlint, when the
+# branch or the tree changes what they read) and the commit lint (glyph, over
 # origin/main..HEAD) when they are on PATH. A green run here is NOT a green CI:
 # go-bite (does each new test fail against the pre-PR source?), the PR-title
 # half of commit-lint and repo-policy have no local pass, and a linter that is
@@ -100,6 +101,8 @@ fi
 # catches a file that no longer runs, and its result cache goes with it. An
 # install that cannot reach the proxy retries from the module cache; one that
 # still fails stops here, since CI cannot install a pin with no release either.
+# A sandboxed session can run what is in that directory but not write there: it
+# lints with a result cache under $TMPDIR, and an install stops before it builds.
 ci_lint="$(sed -nE "s/^[[:space:]]*golangci-lint-version:[[:space:]]+(v([0-9]+\.[0-9]+\.[0-9]+)|\"v([0-9]+\.[0-9]+\.[0-9]+)\"|'v([0-9]+\.[0-9]+\.[0-9]+)')([[:space:]]+#.*)?[[:space:]]*\$/\2\3\4/p" .github/workflows/build.yml | head -1)"
 if [ -z "$ci_lint" ]; then
   echo "✖ no exact golangci-lint-version vX.Y.Z pin in .github/workflows/build.yml — check.sh reads only a plain or quoted vX.Y.Z on the key's own line, and lints at that pin" >&2
@@ -112,7 +115,15 @@ lint_ok() {
   "$lint_dir/golangci-lint" version 2>/dev/null |
     grep -qF -e "version $ci_lint built with $go_ver " -e "version $ci_lint built with $go_ver-X:"
 }
+# A real write, since the sandbox refuses one that the file modes allow.
+can_write() {
+  mkdir -p "$1" 2>/dev/null && probe="$(mktemp "$1/.probe.XXXXXX" 2>/dev/null)" && rm -f "$probe"
+}
 if ! lint_ok; then
+  if ! can_write "$lint_dir"; then
+    echo "✖ could not install golangci-lint v$ci_lint with $go_ver: this session cannot write $lint_dir — run sh scripts/check.sh once outside the sandbox, and every later run finds it there" >&2
+    exit 1
+  fi
   echo "→ golangci-lint v$ci_lint: installing the CI pin with $go_ver into $lint_dir"
   # go install skips a target whose build ID still reads as current, which a
   # truncated binary can, so the old file goes first.
@@ -126,12 +137,17 @@ if ! lint_ok; then
     exit 1
   fi
 fi
+lint_cache="${GOLANGCI_LINT_CACHE:-$lint_dir/cache}"
+if [ -z "${GOLANGCI_LINT_CACHE:-}" ] && ! can_write "$lint_cache"; then
+  lint_cache="${TMPDIR:-/tmp}/furrow-check-golangci-lint-v$ci_lint-$go_ver-cache"
+  echo "→ golangci-lint: this session cannot write $lint_dir/cache, so the result cache is $lint_cache"
+fi
 echo "→ golangci-lint (v$ci_lint, the CI pin)"
 # golangci-lint locks one file in $TMPDIR, whichever repo it lints, and exits 3
 # when another run holds it for 5 seconds, so --allow-parallel-runners turns the
 # lock off: the result cache is safe to share without it, being the go command's
 # own cache code, which reads an entry another run is still writing as a miss.
-GOLANGCI_LINT_CACHE="${GOLANGCI_LINT_CACHE:-$lint_dir/cache}" "$lint_dir/golangci-lint" run --allow-parallel-runners ./...
+GOLANGCI_LINT_CACHE="$lint_cache" "$lint_dir/golangci-lint" run --allow-parallel-runners ./...
 
 
 # The release pipeline only ever runs on a tag, so a defect in .goreleaser.yaml /
@@ -209,6 +225,44 @@ else
   echo "→ zizmor (skipped — not installed; CI runs it)"
 fi
 
+# The prose lints CI runs (vale.yml, textlint.yml, each a thin caller of the hub
+# reusable), with the reusables' own flags and files, and like CI only when what
+# they read has changed: on the branch since origin/main, or in the tree and not
+# committed yet. A new file counts before it is added, or it would fail first in
+# CI. CI pins its own version of each, so a verdict can differ.
+ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
+prose_changed() {
+  base="$(git merge-base origin/main HEAD 2>/dev/null)" || return 0
+  [ -n "$(git diff --name-only "$base" -- "$@")$(git ls-files --others --exclude-standard -- "$@")" ]
+}
+# prose_files <pathspec…>: the files to lint, NUL-separated for xargs -0, without
+# one that is deleted and not staged.
+prose_files() {
+  git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "$@" |
+    while IFS= read -r file; do
+      if [ -e "$file" ]; then printf '%s\0' "$file"; fi
+    done
+}
+if ! prose_changed '*.md' .vale.ini .github/vale; then
+  echo "→ vale (skipped — no Markdown changed since origin/main)"
+elif command -v vale >/dev/null 2>&1; then
+  echo "→ vale (English prose over the Markdown)"
+  prose_files '*.md' | xargs -0 vale --no-global
+else
+  echo "→ vale (NOT RUN — not installed; CI runs it on this change)"
+  ci_only="$ci_only, vale"
+fi
+set -- ':(glob)**/CLAUDE.md' ':(glob)**/.claude/**/*.md'
+if ! prose_changed "$@" .github/textlint.yml; then
+  echo "→ textlint (skipped — no document for Claude changed since origin/main)"
+elif command -v textlint >/dev/null 2>&1; then
+  echo "→ textlint (Japanese prose over the documents for Claude)"
+  prose_files "$@" | xargs -0 textlint --config .github/textlint.yml
+else
+  echo "→ textlint (NOT RUN — not installed; CI runs it on this change)"
+  ci_only="$ci_only, textlint"
+fi
+
 # The commit half of CI's commit-lint gate (the PR title has no local pass):
 # every commit on the branch, the range CI lints. A push that fails it costs a
 # round trip, so it runs here when glyph is on PATH, skipped with a note like
@@ -223,7 +277,6 @@ else
   glyph lint --range origin/main..HEAD
 fi
 
-ci_only="CI-only gates not covered here: go-bite, the PR-title half of commit-lint, repo-policy"
 if [ -n "$skip_tests" ]; then
   echo "✓ every check but the tests passed — NO TEST RAN (--skip-tests); sh scripts/test-parallel.sh runs them ($ci_only)"
 else
