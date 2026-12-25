@@ -117,36 +117,24 @@ func (a *App) CheckLane(lane string) error {
 }
 
 // retitleHeading rewrites body's leading ATX H1 heading to `# <title>`, returning
-// the new body and whether it changed. The heading is the first non-blank line
-// when that line is an H1 — a single `#` then a space, so `##` and `#foo` are not
-// treated as one — and only its text is replaced; everything after is preserved
+// the new body and whether it changed. core.TitleLine says which line the
+// heading is; only its text is replaced, and everything after is preserved
 // byte-for-byte. An empty (or whitespace-only) body is seeded `# <title>`,
-// matching add. A non-empty body whose first non-blank line is not an H1 is
-// returned unchanged: the title then lives only in the shard, with nothing to
-// keep in sync. The one line allowed ABOVE the heading is a generated
-// occurrence's `previous: [[id]]` back-link (occurrenceBody puts it on line 1),
-// otherwise every occurrence of a repeating task would keep its stale heading
-// through a retitle. Operates on LF-delimited markdown (furrow's on-disk form).
+// matching add. Any other body with no title line is returned unchanged: the
+// title then lives only in the shard, with nothing to keep in sync. Operates on
+// LF-delimited markdown (furrow's on-disk form).
 func retitleHeading(body, title string) (string, bool) {
 	want := "# " + title
 	if strings.TrimSpace(body) == "" {
 		return want + "\n", true
 	}
-	lines := strings.Split(body, "\n")
-	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue // skip leading blank lines and an occurrence's back-link before the heading
-		}
-		if !strings.HasPrefix(ln, "# ") {
-			return body, false // first real line isn't an H1 — leave the body alone
-		}
-		if ln == want {
-			return body, false
-		}
-		lines[i] = want
-		return strings.Join(lines, "\n"), true
+	i, ln := core.TitleLine(body)
+	if i < 0 || ln == want {
+		return body, false
 	}
-	return body, false
+	lines := strings.Split(body, "\n")
+	lines[i] = want
+	return strings.Join(lines, "\n"), true
 }
 
 // labelDelta returns cur with every entry in remove dropped and every entry in

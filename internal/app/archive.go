@@ -470,11 +470,10 @@ func pickFinishedBody(board, archived string) (useBoard, ok bool) {
 // holdsProse reports whether board keeps every line of archived: each
 // non-blank line, trailing whitespace aside, appears in board at least as
 // often, wherever it sits — a note or an attach link adds lines, and a
-// reorder only moves them. The one line exempt is archived's title heading,
-// retitleHeading's (the first real line when it is an H1, blank lines and an
-// occurrence's back-link allowed above it): `set --title` rewrites it, and the
-// shard carries the title. An occurrence's `previous: [[id]]` back-link
-// counts, being its only tie to its series.
+// reorder only moves them. The one line exempt is archived's title heading
+// (core.TitleLine): `set --title` rewrites it, and the shard carries the title.
+// An occurrence's `previous: [[id]]` back-link counts, being its only tie to
+// its series.
 func holdsProse(board, archived string) bool {
 	have := map[string]int{}
 	for _, ln := range strings.Split(board, "\n") {
@@ -482,18 +481,8 @@ func holdsProse(board, archived string) bool {
 			have[ln]++
 		}
 	}
-	want := strings.Split(archived, "\n")
-	heading := -1
-	for i, ln := range want {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue
-		}
-		if strings.HasPrefix(ln, "# ") {
-			heading = i
-		}
-		break
-	}
-	for i, ln := range want {
+	heading, _ := core.TitleLine(archived)
+	for i, ln := range strings.Split(archived, "\n") {
 		if ln = strings.TrimRight(ln, " \t\r"); i == heading || strings.TrimSpace(ln) == "" {
 			continue
 		}

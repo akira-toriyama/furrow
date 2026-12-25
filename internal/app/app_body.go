@@ -346,56 +346,37 @@ func (a *App) appendedBody(id, text string) (string, error) {
 }
 
 // appendParagraph is body with text as a new last paragraph: one blank line
-// between them, one newline at the end.
+// between them, one line ending at the end, each as body ends its lines.
 func appendParagraph(body, text string) string {
-	var b strings.Builder
-	b.WriteString(body)
+	eol := core.BodyEOL(body)
 	if body != "" {
-		if !strings.HasSuffix(body, "\n") {
-			b.WriteString("\n")
-		}
-		if !strings.HasSuffix(body, "\n\n") {
-			b.WriteString("\n")
-		}
+		body += core.ParagraphBreak(body, eol)
 	}
-	b.WriteString(text)
-	b.WriteString("\n")
-	return b.String()
+	return body + strings.TrimRight(text, "\r\n") + eol
 }
 
-// prependedBody composes body with text as its first paragraph: after the H1
-// heading when the first real line is one (retitleHeading's rule — a single
-// `#` then a space, with blank lines and an occurrence's `previous: [[id]]`
-// back-link allowed above it), else at the very top. The paragraph is
-// separated from the heading and from what follows by exactly one blank line
-// each, whatever blank lines the body had there; the rest of the body is
-// otherwise preserved byte-for-byte.
+// prependedBody composes body with text as its first paragraph: after the
+// title line when it has one (core.TitleLine), else at the very top. The
+// paragraph is separated from the heading and from what follows by exactly one
+// blank line each, whatever blank lines the body had there; the rest of the
+// body is otherwise preserved byte-for-byte.
 func prependedBody(body, text string) string {
-	lines := strings.Split(body, "\n")
-	heading := -1
-	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue
-		}
-		if strings.HasPrefix(ln, "# ") {
-			heading = i
-		}
-		break
-	}
+	eol := core.BodyEOL(body)
 	var b strings.Builder
 	rest := body
-	if heading >= 0 {
-		b.WriteString(strings.Join(lines[:heading+1], "\n"))
-		b.WriteString("\n\n")
+	if heading, _ := core.TitleLine(body); heading >= 0 {
+		lines := strings.Split(body, "\n")
+		b.WriteString(strings.TrimSuffix(strings.Join(lines[:heading+1], "\n"), "\r"))
+		b.WriteString(eol + eol)
 		rest = strings.Join(lines[heading+1:], "\n")
 	}
-	b.WriteString(text)
-	b.WriteString("\n")
-	if rest = strings.TrimLeft(rest, "\n"); strings.TrimSpace(rest) != "" {
-		b.WriteString("\n")
+	b.WriteString(strings.TrimRight(text, "\r\n"))
+	b.WriteString(eol)
+	if rest = strings.TrimLeft(rest, "\r\n"); strings.TrimSpace(rest) != "" {
+		b.WriteString(eol)
 		b.WriteString(rest)
 		if !strings.HasSuffix(rest, "\n") {
-			b.WriteString("\n")
+			b.WriteString(eol)
 		}
 	}
 	return b.String()

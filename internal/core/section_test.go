@@ -279,3 +279,17 @@ func TestSectionWriteRefusals(t *testing.T) {
 		t.Errorf("a read was told how to add a section: %v", err)
 	}
 }
+
+func TestParagraphBreak(t *testing.T) {
+	for text, want := range map[string]string{
+		"x": "\n\n", "x\n": "\n", "x\n\n": "", "x\n\n\n": "", "x\n  \n": "",
+		"x\n  ": "\n", "x\n\n  ": "\n", "\n": "\n", "x  ": "\n\n",
+	} {
+		for _, eol := range []string{"\n", "\r\n"} {
+			lines := func(s string) string { return strings.ReplaceAll(s, "\n", eol) }
+			if got := ParagraphBreak(lines(text), eol); got != lines(want) {
+				t.Errorf("ParagraphBreak(%q) = %q, want %q", lines(text), got, lines(want))
+			}
+		}
+	}
+}

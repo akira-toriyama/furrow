@@ -22,7 +22,7 @@ func (s Section) text() string {
 // heading is, so a `## ` line inside a code fence starts no section, and
 // neither does the title H1. What stands above the first heading is in none.
 func BodySections(body string) []Section {
-	title, _ := titleLine(body)
+	title, _ := TitleLine(body)
 	headings := bodyHeadings(body, title)
 	secs := make([]Section, 0, len(headings))
 	line, at := 0, 0
@@ -114,13 +114,29 @@ func sectionToWrite(id, body, ref string) (Section, error) {
 	return s, err
 }
 
-// bodyEOL is how body ends its lines: "\r\n" when its first line ends so. The
+// BodyEOL is how body ends its lines: "\r\n" when its first line ends so. The
 // lines a write adds around its text end the same way.
-func bodyEOL(body string) string {
+func BodyEOL(body string) string {
 	if i := strings.IndexByte(body, '\n'); i > 0 && body[i-1] == '\r' {
 		return "\r\n"
 	}
 	return "\n"
+}
+
+// ParagraphBreak is what goes between text, which is not empty, and a paragraph
+// written after it: what is missing of one blank line. eol is how the body
+// ends its lines (BodyEOL).
+func ParagraphBreak(text, eol string) string {
+	end := text[len(strings.TrimRight(text, " \t\r\n")):]
+	ended, missing := strings.Count(end, "\n"), ""
+	if !strings.HasSuffix(text, "\n") { // the last line is still open
+		missing = eol
+		ended++
+	}
+	if ended < 2 {
+		missing += eol
+	}
+	return missing
 }
 
 // AppendToSection is body, id's body, with text as the last paragraph of the
@@ -136,18 +152,10 @@ func AppendToSection(id, body, ref, text string) (string, Section, error) {
 	if err != nil {
 		return "", Section{}, err
 	}
-	eol := bodyEOL(body)
+	eol := BodyEOL(body)
 	var b strings.Builder
 	b.WriteString(body[:s.End])
-	// How the section closes now: the line ends past its last character that
-	// is not white space. It holds its heading, so it is never empty.
-	sec := body[s.Start:s.End]
-	switch strings.Count(sec[len(strings.TrimRight(sec, " \t\r\n")):], "\n") {
-	case 0: // the body's last line, unterminated
-		b.WriteString(eol + eol)
-	case 1:
-		b.WriteString(eol)
-	}
+	b.WriteString(ParagraphBreak(body[s.Start:s.End], eol))
 	b.WriteString(strings.TrimRight(text, "\r\n"))
 	b.WriteString(eol)
 	next, s, secs, err := closeSection(&b, id, s, body, eol, "note")
@@ -196,7 +204,7 @@ func ReplaceSection(id, body, ref, text string) (string, Section, error) {
 	if err != nil {
 		return "", Section{}, err
 	}
-	eol, named := bodyEOL(body), s.Heading
+	eol, named := BodyEOL(body), s.Heading
 	var b strings.Builder
 	b.WriteString(body[:s.Start])
 	switch level, heading := atxHeading(text[:lineEnd(text, 0)]); {

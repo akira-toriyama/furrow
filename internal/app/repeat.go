@@ -43,14 +43,6 @@ type RepeatReport struct {
 	Settled   *time.Time `json:"settled"` // the later day a bare-date close settled, at its 23:59:59; null otherwise
 }
 
-// isPreviousLine reports whether ln, ONE line of a body, is an occurrence's
-// `previous: [[id]]` back-link — the line the heading rules (retitleHeading,
-// prependedBody, holdsProse) allow above an H1. The shape is core.PreviousLink's.
-func isPreviousLine(ln string) bool {
-	_, ok := core.PreviousLink(ln)
-	return ok
-}
-
 // planRepeat advances the series when a task carrying a recurrence rule is
 // about to enter the done lane, and reports what it did. It returns (nil, nil)
 // for every other write, which is almost all of them.
