@@ -522,7 +522,7 @@ func TestCLIApplySaysWhichDirectiveItDidNotRead(t *testing.T) {
 		if err := json.Unmarshal([]byte(so), &res); err != nil || code != 0 || len(res.Outcomes) != 0 || len(res.Unread) != 2 {
 			t.Fatalf("apply --json %v: exit %d, %v\n%s", args, code, err, so)
 		}
-		if u := res.Unread[1]; u["line"] != 5.0 || u["inside"] != "html-comment" || u["text"] != "SetLane-task: "+id+" done" {
+		if u := res.Unread[1]; u["line_number"] != 5.0 || u["inside"] != "html-comment" || u["text"] != "SetLane-task: "+id+" done" {
 			t.Errorf("apply --json %v: unread %v", args, u)
 		}
 	}

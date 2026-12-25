@@ -178,7 +178,8 @@ type ApplyResult struct {
 
 // UnreadLine is one directive-shaped line that was not read as a directive.
 type UnreadLine struct {
-	Line   int         `json:"line"` // 1-based, in the text given
+	// Not "line": that key is a string in attach's envelope.
+	Line   int         `json:"line_number"` // 1-based, in the text given
 	Text   string      `json:"text"`
 	Inside core.Region `json:"inside"`
 }

@@ -53,10 +53,11 @@ func newApplyCmd() *cobra.Command {
 			"`-task`) is still silent: --dry-run shows what was read.\n\n" +
 			"An attempt inside a fenced code block (``` or ~~~) or an HTML comment is an\n" +
 			"example, not a directive: it moves nothing, fails nothing, and is listed in\n" +
-			"`unread` (`line`, `text`, `inside`: code-block | html-comment), or as a\n" +
-			"`line <n>  not read` row outside --json. When the block or the comment never\n" +
-			"ends, the attempt may be the real footer below a lost closing line, so it is\n" +
-			"a failed directive (kind validation), and `message` names the line to close.\n\n" +
+			"`unread` (`line_number`, `text`, `inside`: code-block | html-comment), or as\n" +
+			"a `line <n>  not read` row outside --json. When the block or the comment\n" +
+			"never ends, the attempt may be the real footer below a lost closing line, so\n" +
+			"it is a failed directive (kind validation), and `message` names the line to\n" +
+			"close.\n\n" +
 			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
 			"line that is not a directive) is reported in its own outcome while the\n" +
 			"valid directives still apply. A run with a failed directive exits\n" +
