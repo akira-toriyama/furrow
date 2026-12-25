@@ -232,17 +232,21 @@ func readStdin(cmd *cobra.Command) ([]byte, error) {
 // noteFlagText's.
 // usage says what the note records on this command.
 func addNoteFlag(cmd *cobra.Command, p *string, usage string) {
-	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin)")
+	cmd.Flags().StringVar(p, "note", "", usage+" ('-' reads stdin; for a file, --note - < <path>: a path as the text is exit 2)")
 }
 
 // readNoteFlag is the note a command was given, nil when --note was not
 // passed: `-` reads stdin (readTextArg), and an empty note is exit 2 — the
 // caller asked for a note, and a plain transition would drop it in silence.
+// So is a note that names an existing file (textSource.refusePath).
 // Refused here, before any row is read, so the answer does not depend on
 // what a selection matched (an empty note over an empty selection was exit 0).
 func readNoteFlag(cmd *cobra.Command, raw string) (*string, error) {
 	if !cmd.Flags().Changed("note") {
 		return nil, nil
+	}
+	if err := (textSource{takes: "--note takes the text", noun: "note", stdin: "--note -"}).refusePath(raw); err != nil {
+		return nil, err
 	}
 	text, err := readTextArg(cmd, raw)
 	if err != nil {
@@ -581,7 +585,9 @@ func newNoteCmd() *cobra.Command {
 			"its body. The note comes one of three ways: <text> itself, `-` as <text>\n" +
 			"to read stdin, or --file <path> to read a file (then <text> is left out;\n" +
 			"the two together are exit 2, and `--file -` is stdin too, as on every file\n" +
-			"flag). An empty note is exit 2 whichever way it came.\n\n" +
+			"flag). An empty note is exit 2 whichever way it came. A one-line <text>\n" +
+			"naming an existing file is exit 2 with the spellings that read the file in\n" +
+			"candidates, never a note that says only the path.\n\n" +
 			"The text lands as it was given: one line or many, with its headings, lists\n" +
 			"and code fences, as one block set off from the rest of the body by a blank\n" +
 			"line. Only the newlines at its end are trimmed, and furrow adds no date and\n" +
@@ -663,7 +669,10 @@ func newNoteCmd() *cobra.Command {
 			case cmd.Flags().Changed("file"):
 				text, terr = readFileArg("--file", file)
 			default:
-				text, terr = readTextArg(cmd, args[1])
+				src := textSource{takes: "`note` takes the text", noun: "note", file: "--file", stdin: "-"}
+				if terr = src.refusePath(args[1]); terr == nil {
+					text, terr = readTextArg(cmd, args[1])
+				}
 			}
 			if terr != nil {
 				return terr
