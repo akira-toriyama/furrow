@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ func execCLI(t *testing.T, stdin string, args ...string) (fe *core.Error, stdout
 	root.SetOut(&outBuf)
 	root.SetErr(&errBuf)
 	root.SetIn(strings.NewReader(stdin))
-	err := root.Execute()
+	err := runRoot(context.Background(), root)
 	defer releaseBoardLock() // as Execute does: after classifyFailure's reads
 	if err != nil {
 		// classifyFailure writes the queued notes to errOut, so it must

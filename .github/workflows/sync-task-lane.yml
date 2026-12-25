@@ -64,7 +64,10 @@ name: sync-task-lane
 # the footer in the PR body re-triggers the sync via `edited`. A line that
 # starts with a `Set…-task…:` word other than `SetLane-task:` is an invalid
 # directive too (`furrow apply --help`), so it is commented on instead of
-# passing for "no footer".
+# passing for "no footer". A move refused because the task waits on an
+# unfinished dep (kind ready-blocked) is commented on the same way with other
+# words: that footer is correct, and the comment names what to run once the
+# dep is done.
 #
 # Several PRs may name one task, in one repo or in many, and merge seconds
 # apart. Each job applies its footer to the board as it then stands: a job
@@ -533,22 +536,39 @@ jobs:
       # `code` is the publish step's when it applied the directives again (it is
       # then set, "0" included), else the Apply step's. apply.json is the report
       # of that same step.
-      - name: Comment validation failures on the PR
+      # scripts/check-apply-step.sh runs this script and the step below it.
+      - name: Comment refused directives on the PR
         if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MODE: ${{ steps.gate.outputs.mode }}
+          OPEN_LANE: ${{ inputs.open-lane }}
         with:
           script: |
             const report = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/apply.json`, 'utf8').trim();
-            const body = [
-              '⚠️ **furrow: one or more `SetLane-task:` directives were invalid.**',
-              'The merge is **not** blocked; the affected task was left in its lane.',
-              '',
-              '```json',
-              report,
-              '```',
-              '',
-              'Fix the footer in the PR body — the edit re-triggers this sync — or update the task manually with `furrow move`.',
-            ].join('\n');
+            const failed = JSON.parse(report).outcomes.filter((o) => o.action === 'error');
+            const waiting = failed.filter((o) => o.kind === 'ready-blocked');
+            const opening = process.env.MODE === 'open';
+            const lines = [];
+            if (waiting.length > 0) {
+              lines.push(
+                '⏳ **furrow: a task of this PR waits on an unfinished dep, so it was left in its lane.**',
+                'The `SetLane-task:` footer is correct: leave it as it is.' + (opening ? ' A `done` footer still closes the task at the merge.' : ''),
+                'When the dep is done, move the task by hand:',
+                '',
+                ...waiting.map((o) => `- \`furrow move ${o.id} ${opening ? process.env.OPEN_LANE : o.lane}\`, then \`furrow sync\``),
+                '',
+              );
+            }
+            if (failed.length > waiting.length || waiting.length === 0) {
+              lines.push(
+                '⚠️ **furrow: one or more `SetLane-task:` directives were invalid.**',
+                'The merge is **not** blocked; the affected task was left in its lane.',
+                'Fix the footer in the PR body — the edit re-triggers this sync — or update the task manually with `furrow move`.',
+                '',
+              );
+            }
+            const body = [...lines, '```json', report, '```'].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -557,14 +577,22 @@ jobs:
             });
 
       # NON-blocking by design (t-rb4c): a red job here read as "CI failure" even
-      # though the merge was never blocked and valid directives were applied. An
-      # invalid directive now surfaces as a run annotation + the PR comment above,
+      # though the merge was never blocked and valid directives were applied. A
+      # refused directive now surfaces as a run annotation + the PR comment above,
       # and the job stays green.
-      - name: Surface invalid directives as a warning (job stays green)
+      - name: Surface refused directives as a warning (job stays green)
         if: steps.gate.outputs.proceed == 'true' && (steps.publish.outputs.code || steps.apply.outputs.code) != '0'
         env:
           # Env, not inline `${{ }}` in the script (zizmor template-injection):
           # the value is our own step output, but the pattern stays banned. t-yaxa
           CODE: ${{ steps.publish.outputs.code || steps.apply.outputs.code }}
         run: |
-          echo "::warning title=furrow SetLane-task::furrow apply reported invalid directive(s) (exit ${CODE}). Valid directives were applied; invalid ones left their task unchanged — see the PR comment. Fixing the PR body re-triggers this sync."
+          report="$RUNNER_TEMP/apply.json"
+          waiting="$(jq -r '[.outcomes[] | select(.action == "error" and .kind == "ready-blocked") | .id] | join(", ")' "$report")"
+          invalid="$(jq '[.outcomes[] | select(.action == "error" and .kind != "ready-blocked")] | length' "$report")"
+          if [ -n "$waiting" ]; then
+            echo "::warning title=furrow SetLane-task::waiting on an unfinished dep, so not moved: ${waiting}. The footer is correct, leave it as it is — the PR comment has the command to run when the dep is done."
+          fi
+          if [ "$invalid" -gt 0 ] || [ -z "$waiting" ]; then
+            echo "::warning title=furrow SetLane-task::furrow apply reported invalid directive(s) (exit ${CODE}). Valid directives were applied; invalid ones left their task unchanged — see the PR comment. Fixing the PR body re-triggers this sync."
+          fi

@@ -50,9 +50,9 @@ func newAddCmd() *cobra.Command {
 			"  furrow add --stdin -l chore              # one title per line, one write\n" +
 			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
 			"\n" +
-			"The paragraphs go in the order one add meets them — where the task belongs,\n" +
-			"its epic, its body, its estimates and place, its start, due and repeat — then\n" +
-			"the two bulk forms, --stdin and --batch.\n" +
+			"The paragraphs go in this order: where the task belongs, its epic, its body,\n" +
+			"its estimates and place; the two bulk forms, --stdin and --batch; then the\n" +
+			"dates, due, start and repeat.\n" +
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
@@ -91,6 +91,32 @@ func newAddCmd() *cobra.Command {
 			"--priority gives its place, a whole number from -1000000000 to 1000000000. A\n" +
 			"number outside its range is exit 2 and creates nothing, in a --batch line too.\n" +
 			"\n" +
+			"With --stdin, read one title per line from stdin and create them all in a\n" +
+			"single write (blank lines skipped); the shared flags apply to every task.\n" +
+			"\n" +
+			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
+			"and create them all in a single write with per-task fields: title (required),\n" +
+			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
+			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
+			"repeat, follows (the epic whose day start and due follow) and key. An unknown\n" +
+			"field is exit 2 with the vocabulary in candidates; a field written twice on a\n" +
+			"line, one of the wrong type and an empty string are exit 2 too. The shared\n" +
+			"flags are the defaults: a scalar field on the line replaces the flag's value,\n" +
+			"a list field (labels, repos, deps, refs, checklist) unions with it. A\n" +
+			"checklist entry is a string (an unticked item) or the shard's own item object\n" +
+			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
+			"back with them; a key the object does not have is exit 2, like an unknown\n" +
+			"field.\n" +
+			"\n" +
+			"Keys in a batch: `key` names the line INSIDE the batch only: a dep may cite\n" +
+			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +
+			"checklist item becomes [[id]] once ids are minted — so an epic with a\n" +
+			"dependency graph is written in one file, in any order, with no id known in\n" +
+			"advance. Keys never reach the board; --json echoes each task's key beside it\n" +
+			"(null for none), which is how a caller learns the ids. A duplicate key, a key\n" +
+			"that is an existing id, a dep naming neither an id nor a key, or a dep cycle\n" +
+			"inside the batch is exit 2 and writes nothing.\n" +
+			"\n" +
 			"Due: --due is the deadline, the instant to finish by: `2026-08-04` (that WHOLE\n" +
 			"day — it binds 23:59:59 in the board's calendar, so the day never starts out\n" +
 			"overdue), `2026-08-04T10:30` in that calendar (a clock a DST change skips\n" +
@@ -126,33 +152,7 @@ func newAddCmd() *cobra.Command {
 			"that lack one, as day 366 and week 53 do in a raw line. Each, counted from\n" +
 			"either end, says so at bind time, and --json carries the same messages in\n" +
 			"`repeat_warnings` beside the created task ([] when there are none). Only a\n" +
-			"close advances a series — see `furrow done --help`.\n" +
-			"\n" +
-			"With --stdin, read one title per line from stdin and create them all in a\n" +
-			"single write (blank lines skipped); the shared flags apply to every task.\n" +
-			"\n" +
-			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
-			"and create them all in a single write with per-task fields: title (required),\n" +
-			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
-			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
-			"repeat, follows (the epic whose day start and due follow) and key. An unknown\n" +
-			"field is exit 2 with the vocabulary in candidates; a field written twice on a\n" +
-			"line, one of the wrong type and an empty string are exit 2 too. The shared\n" +
-			"flags are the defaults: a scalar field on the line replaces the flag's value,\n" +
-			"a list field (labels, repos, deps, refs, checklist) unions with it. A\n" +
-			"checklist entry is a string (an unticked item) or the shard's own item object\n" +
-			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
-			"back with them; a key the object does not have is exit 2, like an unknown\n" +
-			"field.\n" +
-			"\n" +
-			"Keys in a batch: `key` names the line INSIDE the batch only: a dep may cite\n" +
-			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +
-			"checklist item becomes [[id]] once ids are minted — so an epic with a\n" +
-			"dependency graph is written in one file, in any order, with no id known in\n" +
-			"advance. Keys never reach the board; --json echoes each task's key beside it\n" +
-			"(null for none), which is how a caller learns the ids. A duplicate key, a key\n" +
-			"that is an existing id, a dep naming neither an id nor a key, or a dep cycle\n" +
-			"inside the batch is exit 2 and writes nothing.",
+			"close advances a series — see `furrow done --help`.",
 		Example: "  furrow add \"Wire up the config loader\"\n" +
 			"  furrow add \"Fix flaky sync test\" --lane ready -l bug --value 4 --effort 2\n" +
 			"  furrow add \"Cross-repo epic\" -r akira-toriyama/furrow -r akira-toriyama/cifail\n" +
@@ -406,7 +406,8 @@ func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
 // is doctor's scope-shadowed finding, raised at the moment it bites; on a
 // board no scope declaration reaches it is the note naming default_repo
 // (app.UnscopedDraftNote). One line, exit unchanged — the write is never
-// blocked, it just stops being silent. A failed "auto" has spoken at open.
+// blocked, it just stops being silent. An "auto" that failed inside a checkout
+// has spoken at open.
 func warnDrafted(a *app.App, draftFlag bool, n int) {
 	if draftFlag || n == 0 {
 		return

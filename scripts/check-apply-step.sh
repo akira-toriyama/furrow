@@ -20,6 +20,10 @@
 # which a public repo keeps public after the author has edited the body: no
 # `env:` of the workflow takes the body, and the step's log quotes none of it.
 #
+# The two steps after them, the comment on the PR and the warning, it runs on a
+# report of each kind: a task that waits on an unfinished dep has a correct
+# footer, and both steps told its author to fix it (t-7ahy).
+#
 # Of the pre-flight it holds that a board this furrow cannot write fails the
 # job with the advice for that board: raise the pin for a newer one, raise the
 # board for an older one, restore the file for an unreadable one. One message
@@ -72,6 +76,19 @@ extract_step() {
 }
 extract_step "Pre-flight — the pinned furrow must speak the board's schema" 'furrow board' "$work/preflight.sh"
 extract_step "Apply SetLane-task directives" 'furrow apply' "$work/step.sh"
+extract_step "Surface refused directives as a warning (job stays green)" '::warning' "$work/warn.sh"
+# The comment step is a `script: |` that actions/github-script runs.
+awk '
+  $0 == "      - name: Comment refused directives on the PR" { step = 1; next }
+  step && /^      - / { exit }
+  step && /^          script: \|$/ { run = 1; next }
+  run && !/^            / && !/^[[:space:]]*$/ { exit }
+  run { sub(/^            /, ""); print }
+' "$wf" > "$work/comment.js"
+grep -q 'createComment' "$work/comment.js" || {
+  echo "✖ could not extract the comment step's script from $wf — the step was renamed or reshaped; update this guard" >&2
+  exit 1
+}
 if grep -qE '^(    )?defaults:' "$wf"; then
   echo "✖ $wf now carries a defaults: block, which can replace the shell the steps start in — this guard assumes the runner's default, \`bash -e\`; read the block, and run the scripts the way it declares" >&2
   exit 1
@@ -144,6 +161,47 @@ grep -qx 'code=1' "$work/out" || die "the Apply step did not hand on code=1 for 
 grep -q '"id": "t-nosuchtask"' "$work/rt/apply.json" || die "the Apply step's report does not carry the failed directive"
 grep -qF 'guard#1' "$work/board/.furrow/bodies/$id.md" || die "the valid directive beside a failed one was not applied"
 
+# What the two steps after a non-zero code say, for the report that the last
+# run_step left. $1 = the mode, $2 = what the comment and the warning must
+# hold, $3 = what neither may.
+follow_up() {
+  # Not under the XDG_CONFIG_HOME above: a `node` that is a version manager's
+  # shim reads its own config there.
+  RUNNER_TEMP="$work/rt" MODE="$1" OPEN_LANE=in-progress env -u XDG_CONFIG_HOME node -e '
+    const run = Object.getPrototypeOf(async () => {}).constructor;
+    const github = { rest: { issues: { createComment: async (c) => console.log(c.body) } } };
+    const context = { repo: { owner: "o", repo: "r" }, payload: { pull_request: { number: 1 } } };
+    new run("github", "context", "require", require("fs").readFileSync(process.argv[1], "utf8"))(github, context, require);
+  ' "$work/comment.js" > "$work/comment.md" || die "the comment step failed on this report"
+  RUNNER_TEMP="$work/rt" CODE=1 bash -e "$work/warn.sh" > "$work/warning" || die "the warning step failed on this report"
+  # The report itself is in the comment, below the words.
+  sed '/^```json$/,$d' "$work/comment.md" > "$work/words"
+  for f in "$work/words" "$work/warning"; do
+    grep -qF "$2" "$f" || { cat "$f" >&2; die "the $(basename "$f") does not say \"$2\""; }
+    if [ -n "$3" ] && grep -qF "$3" "$f"; then
+      cat "$f" >&2
+      die "the $(basename "$f") says \"$3\""
+    fi
+  done
+}
+follow_up open "invalid" "unfinished dep"
+
+# The footer of a task that waits on an unfinished dep is correct, alone and
+# beside one that is not.
+( cd "$work/board" && "$BIN" --json add "waits" --lane backlog --dep "$id" > "$work/add.json" )
+held="$(sed -n 's/.*"id": "\([^"]*\)".*/\1/p' "$work/add.json" | head -1)"
+run_step "$work/board" "SetLane-task: $held done"
+[ "$rc" -eq 0 ] || die "a task that waits on an unfinished dep ended the Apply step with exit $rc"
+grep -q '"kind": "ready-blocked"' "$work/rt/apply.json" || die "the report does not say ready-blocked for a task that waits on an unfinished dep"
+follow_up open "unfinished dep" "invalid"
+grep -qF "\`furrow move $held in-progress\`" "$work/words" || die "the comment does not name the command that moves the task when its dep is done"
+follow_up merge "unfinished dep" "still closes"
+grep -qF "\`furrow move $held done\`" "$work/words" || die "the comment on a merge does not name the footer's own lane"
+run_step "$work/board" "SetLane-task: $held done
+SetLane-task: t-nosuchtask done"
+follow_up open "unfinished dep" ""
+follow_up open "invalid" ""
+
 # A line that starts with another `Set…-task…:` word is a failed directive
 # too. It used to match nothing, so the step handed on code=0 and neither the
 # comment nor the warning step ran: the footer passed for no footer (t-e2f8).
@@ -215,4 +273,5 @@ run_step "$work/empty" "SetLane-task: $id in-progress"
 [ "$rc" -eq "$want" ] || die "furrow apply failed without a report (no board here, exit $want) and the Apply step exited $rc"
 
 echo "  the pre-flight tells a newer, an older and an unreadable board apart"
+echo "  the comment and the warning tell a task that waits on a dep from a footer to fix"
 echo "  the Apply step keeps a failed directive non-blocking, takes an empty and a long PR body, logs no text from it, reads no directive in a code block or a comment, and fails on a report-less apply"

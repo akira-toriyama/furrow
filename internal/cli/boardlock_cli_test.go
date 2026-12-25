@@ -47,6 +47,7 @@ func TestEveryCommandIsClassifiedForTheBoardLock(t *testing.T) {
 		"search": "read", "stats": "read", "board": "read", "boards": "read", "doctor": "read",
 		"lint": "read", "schema": "read", "version": "read", "vocab": "read",
 		"commands": "read (the README generator)",
+		"help":     "prints a command's --help; there is no board to open",
 		"init":     "creates the store; there is no board to lock yet",
 		"sync":     "takes the lock itself and lets go before its push (app.Sync)",
 	}

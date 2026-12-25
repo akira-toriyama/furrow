@@ -256,7 +256,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | What the job shows | What to do |
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, is misspelled, or is below a code block or an HTML comment that never ends. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
-| the same, and the comment has the `kind` `ready-blocked` | The task waits on an unfinished dep, so opening the pull request did not move it. Leave the footer as it is: `done` still closes the task at the merge. When the dep is done, move the task by hand, with `furrow move <id> in-progress` and `furrow sync` |
+| the same, and the comment says that a task waits on an unfinished dep | Leave the footer as it is: `done` still closes the task at the merge. When the dep is done, run the `furrow move` that the comment names, then `furrow sync` |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |

@@ -27,11 +27,13 @@ type Write struct {
 }
 
 // WriteResult is what an apply returns: the saved tasks and their series
-// reports in selection order, and the respace a single-id set caused.
+// reports in selection order, the respace a single-id set caused, and, from Do
+// alone, the tasks the write unblocked (App.unblocked).
 type WriteResult struct {
 	Tasks      []*core.Task
 	Reports    []*RepeatReport
 	Renumbered []core.PriorityChange
+	Unblocked  map[string][]TaskRef
 }
 
 // WritePreview is a preview's verdict: the refused rows, or — only when none
@@ -91,7 +93,11 @@ func DoneWrite(note *string) Write {
 
 // Do runs w for real.
 func (a *App) Do(w Write, ids []string) (WriteResult, error) {
-	return w.run(a, ids)
+	res, err := w.run(a, ids)
+	if err == nil {
+		res.Unblocked = a.unblocked(res.Tasks)
+	}
+	return res, err
 }
 
 // PreviewWrite runs w on a fork and names every row the apply refuses. The
