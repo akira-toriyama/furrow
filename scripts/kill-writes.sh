@@ -15,8 +15,9 @@
 # WRONG is a round whose second run
 #   - exits non-zero,
 #   - leaves a board that differs from the one an unstopped run leaves, in any
-#     file outside .local/ (the times and the random ids that the command itself
-#     writes are masked; the .tmp-… file a kill can leave is not counted), or
+#     file outside .local/ or in what lint says about it (the times and the
+#     random ids that the command itself writes are masked; the .tmp-… file a
+#     kill can leave is not counted), or
 #   - leaves the record of the stopped write, .local/unfinished-write.
 # The first one is shown as a diff. Exit 0: no round is wrong. Exit 1: a round
 # is wrong, or no kill landed between two files of the write, so the run shows
@@ -44,6 +45,7 @@ case "$bin" in
   /*) ;;
   *) bin="$(pwd)/$bin" ;;
 esac
+[ -x "$bin" ] || { echo "✖ FURROW_BIN names no program that can run: $bin" >&2; exit 2; }
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/kill-writes.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -52,14 +54,16 @@ trap 'exit 143' TERM
 
 # Nothing of this machine's own boards or config is read: the board is the
 # scratch one, and HOME is empty.
-unset FURROW_BOARD FURROW_AS
+unset FURROW_BOARD FURROW_DIR FURROW_AS
 export HOME="$work" XDG_CONFIG_HOME="$work/.config"
 board="$work/repo/.furrow"
 mkdir "$work/repo"
 cd "$work/repo"
-"$bin" init >/dev/null 2>&1
+# quiet <furrow args…>: a set-up command, whose output shows only when it fails.
+quiet() { "$bin" "$@" >"$work/out" 2>&1 || { cat "$work/out" >&2; exit 1; }; }
+quiet init
 export FURROW_DIR="$board"
-"$bin" config set due.timezone UTC >/dev/null 2>&1
+quiet config set due.timezone UTC
 
 # made <furrow args…>: run a write that makes a task or an epic, print its id.
 made() { "$bin" "$@" --json | sed -n 's/^ *"id": "\([te]-[^"]*\)".*/\1/p' | head -1; }
@@ -123,17 +127,11 @@ restore() { rsync -rc --delete "$work/keep/" "$board/"; }
 now_ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
 recorded() { if [ -e "$board/.local/unfinished-write" ]; then echo 1; else echo 0; fi; }
 
-# snapshot: every file of the board and its numbered lines, one per line, with
-# the times and the ids that are not the fixture's masked: a shard the command
-# has stamped still differs from one it has not. Sorted after the masking, so that
-# two boards whose new ids differ compare equal.
-snapshot() {
-  (
-    cd "$board"
-    find . -path ./.local -prune -o -type f ! -name '.tmp-*' -print >"$work/files"
-    cat "$work/files"
-    xargs awk '{ print FILENAME ":" FNR ": " $0 }' <"$work/files"
-  ) | awk -v known=" $known" '
+# masked: stdin with the times and the ids that are not the fixture's masked: a
+# shard the command has stamped still differs from one it has not. Sorted after
+# the masking, so that two boards whose new ids differ compare equal.
+masked() {
+  awk -v known=" $known" '
     {
       out = ""
       while (match($0, /[te]-[0-9a-z]+|[0-9-]+T[0-9:]+Z/)) {
@@ -144,6 +142,18 @@ snapshot() {
       print out $0
     }' | sort
 }
+# snapshot: every file of the board and its numbered lines, one per line.
+snapshot() {
+  (
+    cd "$board"
+    find . -path ./.local -prune -o -type f ! -name '.tmp-*' -print >"$work/files"
+    cat "$work/files"
+    xargs awk '{ print FILENAME ":" FNR ": " $0 }' <"$work/files"
+  ) | masked
+}
+# linted: what lint says. The mask hides a body and a shard whose new ids do not
+# match, and lint reports the two.
+linted() { { "$bin" lint 2>&1 || true; } | masked; }
 
 snapshot >"$work/before"
 : >"$work/times"
@@ -164,6 +174,7 @@ for run in 1 2 3; do
   fi
 done
 mv "$work/unstopped1" "$work/want"
+{ cat "$work/want"; linted; } >"$work/want-linted"
 first=5
 took="$(sort -n "$work/times" | sed -n 2p)"
 last=$((took + took / 10 + first))
@@ -199,14 +210,14 @@ while [ "$i" -lt "$rounds" ]; do
   rc=0
   "$bin" "$@" >/dev/null 2>"$work/err" || rc=$?
   if grep -q "stopped before it finished" "$work/err"; then told=$((told + 1)); fi
-  snapshot >"$work/final"
-  if [ "$rc" != 0 ] || [ "$(recorded)" != 0 ] || ! cmp -s "$work/final" "$work/want"; then
+  { snapshot; linted; } >"$work/final"
+  if [ "$rc" != 0 ] || [ "$(recorded)" != 0 ] || ! cmp -s "$work/final" "$work/want-linted"; then
     wrong=$((wrong + 1))
     if [ "$wrong" = 1 ]; then
       echo "the first wrong round: killed after $ms ms; the second run exited $rc, record left: $(recorded)"
       cat "$work/err"
       echo "an unstopped run (<) and the second run (>):"
-      diff "$work/want" "$work/final" | cut -c1-200 | head -30 || true
+      diff "$work/want-linted" "$work/final" | cut -c1-200 | head -30 || true
     fi
   fi
 done
