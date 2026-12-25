@@ -150,5 +150,10 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 		unlock()
 		return nil, err
 	}
+	// And a pull that git ended half-way, likewise (sync_unfinished.go).
+	if err := a.settlePull(ctx, outcome); err != nil {
+		unlock()
+		return nil, err
+	}
 	return unlock, nil
 }

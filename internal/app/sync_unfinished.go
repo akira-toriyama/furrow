@@ -1,0 +1,326 @@
+// The unfinished-pull record: how a pull that git ended half-way is undone.
+//
+// A pull's rebase can stop with the working tree part upstream's and part this
+// checkout's, and with nothing in the repository to say so (gitrepo's
+// pull_restore.go has the shapes). The next sync used to commit upstream's half
+// as this checkout's own change, which undid the local commits it covered and
+// pushed that (t-v565).
+//
+// So a pull is recorded while its rebase runs, as a write of several files is
+// (fsstore's unfinished.go): where the branch was, what upstream's tip was, and
+// a commit of what was uncommitted. The record is made before git is started
+// and removed once the rebase has ended with every file accounted for. One
+// that outlives its rebase is an unfinished pull, and it is undone by whoever
+// holds the board lock next, before it reads anything: the sync that saw git
+// fail, in the same turn, and if that could not (the disk is still full) or
+// was killed, the next writer. Undone, not finished: the files go back to what
+// this checkout had, the pull did not happen, and the next sync pulls again.
+// A writer that cannot undo it refuses, so nothing is computed from, or
+// committed out of, a board that is half upstream's.
+//
+// Like the write's, the record is one checkout's, in .local/. What it does
+// not cover:
+//   - a read takes no lock and undoes nothing, so it shows the half-pulled
+//     board until the next write;
+//   - a rebase that is still in progress is git's to end (`git rebase
+//     --abort` puts everything back by itself): the record waits for that;
+//   - git run by hand over the half-pulled files (a commit, a pull with
+//     rebase.autoStash) takes them for the operator's own, as furrow did;
+//   - a board whose lock cannot be had.
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
+)
+
+// unfinishedPull is the record's name under localDir.
+const unfinishedPull = "unfinished-pull"
+
+// pullRecordHeader opens a record. The version is for a later furrow: one
+// that writes another shape must not have this one parse it.
+const pullRecordHeader = "furrow unfinished pull v1\n"
+
+func pullRecordPath(dir string) string { return filepath.Join(dir, localDir, unfinishedPull) }
+
+// writePullRecord makes the record durable before the rebase it describes.
+func writePullRecord(dir string, start gitrepo.PullStart, at time.Time) error {
+	if err := ensureLocalDir(filepath.Join(dir, localDir)); err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.WriteString(pullRecordHeader)
+	for _, line := range [][2]string{
+		{"at", at.UTC().Format(time.RFC3339)},
+		{"branch", start.Branch},
+		{"head", start.Head},
+		{"released", start.Released},
+		{"onto", start.Onto},
+		{"snapshot", start.Snapshot},
+	} {
+		if line[1] != "" {
+			fmt.Fprintf(&b, "%s %s\n", line[0], line[1])
+		}
+	}
+	return fsstore.WriteFileAtomic(pullRecordPath(dir), []byte(b.String()))
+}
+
+// readPullRecord reads the record. found is false when there is none; an
+// error is a record that is there and cannot be read.
+func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bool, err error) {
+	path := pullRecordPath(dir)
+	data, err := os.ReadFile(path) // #nosec G304 -- a fixed name inside the store directory
+	// ENOTDIR: a file stands where the record's directory would be.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return start, at, false, nil
+	}
+	if err != nil {
+		return start, at, true, core.Internalf("", "read the record of an unfinished pull at %s: %v", path, err)
+	}
+	body, ok := strings.CutPrefix(string(data), pullRecordHeader)
+	for _, line := range strings.Split(body, "\n") {
+		key, value, _ := strings.Cut(line, " ")
+		switch key {
+		case "at":
+			at, _ = time.Parse(time.RFC3339, value)
+		case "branch":
+			start.Branch = value
+		case "head":
+			start.Head = value
+		case "released":
+			start.Released = value
+		case "onto":
+			start.Onto = value
+		case "snapshot":
+			start.Snapshot = value
+		}
+	}
+	if !ok || start.Branch == "" || start.Head == "" || start.Onto == "" {
+		return start, at, true, core.Internalf("", "%s is not a record this furrow can read, so a pull that stopped half-way on this "+
+			"board cannot be undone here — a newer furrow wrote it; run that furrow, or check `git status` and remove the file to "+
+			"keep the working tree as it is", path)
+	}
+	return start, at, true, nil
+}
+
+func removePullRecord(dir string) error {
+	if err := os.Remove(pullRecordPath(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// beginPull records the pull that the rebase about to run makes, and returns
+// what it recorded: nil when that rebase writes no file, which needs no
+// record. ends are the rebase's (UpstreamRebaseEnds).
+//
+// It fails before git has changed anything, and a pull that cannot be
+// recorded is not begun: on a full disk that is the stop that costs nothing.
+func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error) {
+	ctx, r := s.ctx, s.r
+	if ends == (gitrepo.RebaseEnds{}) {
+		return nil, nil // nothing to rebase from or onto: git says so itself
+	}
+	snapshot, err := r.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == "" && r.MergeBase(ctx, ends.Tip, ends.Onto) == ends.Onto {
+		return nil, nil // upstream has nothing new, and no file is dirty
+	}
+	start := &gitrepo.PullStart{Branch: s.branch, Head: ends.Tip, Onto: ends.Onto, Snapshot: snapshot}
+	if s.holding {
+		start.Released = r.Parent(ctx, ends.Tip)
+	}
+	if err := writePullRecord(s.a.Dir, *start, time.Now()); err != nil {
+		why := err.Error()
+		if fe := core.AsError(err); fe != nil {
+			why = fe.Msg
+		}
+		return nil, &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed,
+			Msg: fmt.Sprintf("sync could not record its pull before starting it (%s), so it pulled nothing: no rebase is in "+
+				"progress, and %s. furrow keeps that record in the board directory's %s/ and has to be able to write there",
+				why, s.intactBeforeRebase(), localDir)}
+	}
+	return start, nil
+}
+
+// endPull closes the record beginPull made, given how the rebase ended (err).
+// A rebase that went through has pulled, and one that is still in progress is
+// not over: the record waits for whoever ends it. After any other end the
+// files are looked at, and put back where the rebase left upstream's.
+func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
+	if start == nil {
+		return err
+	}
+	if err == nil {
+		s.forgetPull()
+		return nil
+	}
+	// A cancelled sync puts its files back too: nobody else will before the
+	// next write.
+	ctx := context.WithoutCancel(s.ctx)
+	put, over, rerr := undoPull(ctx, s.r, *start)
+	if rerr != nil {
+		return pullNotUndone(err, rerr, *start)
+	}
+	if !over {
+		return err
+	}
+	s.forgetPull()
+	if len(put.Restored)+len(put.Kept) == 0 {
+		return err
+	}
+	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s", putBackClause(put, *start))
+	if len(put.Kept) == 0 {
+		msg += ", and nothing this checkout wrote is changed"
+	}
+	return withSuffix(err, msg+". Put right what stopped git, then re-run furrow sync")
+}
+
+// forgetPull removes the record of a pull that is over. A record that cannot
+// be removed is harmless and says so: the next writer finds every file as the
+// record has it, or the branch moved on, and removes it then.
+func (s *syncRun) forgetPull() {
+	if err := removePullRecord(s.a.Dir); err != nil {
+		s.a.note("could not remove the record of this sync's pull (%v): the next furrow write looks at it again, and changes nothing", err)
+	}
+}
+
+// undoPull puts the checkout back as start has it, when the pull start
+// describes is over and did not happen. over is false while that cannot be
+// told: a rebase is in progress, or another branch is checked out. With over
+// true and no error, the record has done its work, whether files were put back
+// (put) or the branch has moved on, which is a rebase that went through after
+// all or history somebody changed by hand.
+func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) (put gitrepo.PutBack, over bool, err error) {
+	if r.RebaseInProgress(ctx) {
+		return put, false, nil
+	}
+	branch, detached, err := r.Branch(ctx)
+	if err != nil {
+		return put, false, err
+	}
+	if detached || branch != start.Branch {
+		return put, false, nil
+	}
+	tip := r.Head(ctx)
+	if tip == "" {
+		return put, false, core.Internalf("", "cannot read HEAD in %s", r.Toplevel())
+	}
+	if tip != start.Head && tip != start.Released {
+		return put, true, nil
+	}
+	put, err = r.RestorePull(ctx, start, r.StashHolds(ctx, start.Snapshot))
+	return put, err == nil, err
+}
+
+// settlePull is what the holder of the board lock does about an unfinished
+// pull, before it reads the board: undo it, or refuse. outcome is lockBoard's.
+func (a *App) settlePull(ctx context.Context, outcome func() string) error {
+	if a.Dir == "" {
+		return nil
+	}
+	start, at, found, err := readPullRecord(a.Dir)
+	if !found {
+		return nil
+	}
+	refuse := func(err error) error {
+		why := err.Error()
+		if fe := core.AsError(err); fe != nil {
+			why = fe.Msg
+		}
+		return core.Internalf("", "an earlier furrow sync stopped while git was writing upstream's files into the working tree, "+
+			"and they could not be put back (%s) — the board here is part upstream's until they are, so %s. Put right what "+
+			"stopped git (a full disk, a directory that cannot be written) first: nothing this checkout wrote is lost%s",
+			why, outcome(), snapshotClause(start))
+	}
+	if err != nil {
+		return refuse(err)
+	}
+	r, err := gitrepo.Open(ctx, a.Dir)
+	if err != nil {
+		return nil // no repository any more: nothing a pull could have left
+	}
+	put, over, err := undoPull(ctx, r, start)
+	if err != nil {
+		return refuse(err)
+	}
+	if !over {
+		return nil
+	}
+	if err := removePullRecord(a.Dir); err != nil {
+		return refuse(err)
+	}
+	if len(put.Restored)+len(put.Kept) > 0 {
+		a.note("an earlier furrow sync stopped while git was writing upstream's files into the working tree (%s): %s — "+
+			"that pull did not happen, and the next furrow sync pulls again", at.UTC().Format(time.RFC3339), putBackClause(put, start))
+	}
+	return nil
+}
+
+// putBackClause words what RestorePull did.
+func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart) string {
+	var parts []string
+	if n := len(put.Restored); n > 0 {
+		parts = append(parts, fmt.Sprintf("%s (%s)", plural(n, "the file it had changed is back as this checkout had it",
+			"the %d files it had changed are back as this checkout had them"), nameSome(put.Restored)))
+	}
+	if n := len(put.Kept); n > 0 {
+		kept := fmt.Sprintf("%s what neither side is known to have written, and %s (%s): read %s before the next furrow sync, which "+
+			"publishes a board file as it is", plural(n, "one file holds", "%d files hold"), plural(n, "is left as it is", "are left as they are"),
+			nameSome(put.Kept), plural(n, "it", "them"))
+		if start.Snapshot != "" {
+			kept += fmt.Sprintf(" (`git show %s:<path>` prints what a file held before the pull)", start.Snapshot)
+		}
+		parts = append(parts, kept)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// snapshotClause says where the uncommitted changes of a pull that is not
+// undone are, when it had any.
+func snapshotClause(start gitrepo.PullStart) string {
+	if start.Snapshot == "" {
+		return ""
+	}
+	return fmt.Sprintf(", and what it held uncommitted is in commit %s as well", start.Snapshot)
+}
+
+// pullNotUndone is the answer of a sync whose rebase failed (stop) and left
+// files that could not be put back (undo). The record stays, and every later
+// write meets it (settlePull).
+func pullNotUndone(stop, undo error, start gitrepo.PullStart) error {
+	why := undo.Error()
+	if fe := core.AsError(undo); fe != nil {
+		why = fe.Msg
+	}
+	return withSuffix(stop, fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped, and they "+
+		"could not be put back (%s): the board in this checkout is part upstream's until they are. Nothing is lost: this checkout's "+
+		"commits are intact%s. Put right what stopped git (a full disk, a directory that cannot be written), then re-run furrow sync, "+
+		"which puts the files back before anything else; until then every furrow write to this board does the same, or refuses",
+		why, snapshotClause(start)))
+}
+
+// withSuffix returns err with more to say, keeping what a furrow error
+// carries besides its message.
+func withSuffix(err error, suffix string) error {
+	if fe := core.AsError(err); fe != nil {
+		c := *fe
+		c.Msg += suffix
+		return &c
+	}
+	return fmt.Errorf("%w%s", err, suffix)
+}

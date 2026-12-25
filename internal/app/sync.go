@@ -557,6 +557,12 @@ func (s *syncRun) preflight() error {
 			Msg:  fmt.Sprintf("a git %s is in progress in %s — %s, then re-run furrow sync", op, r.Toplevel(), opRemedy(op)),
 		}
 	}
+	// A pull this checkout began and git ended half-way is undone before the
+	// commit: Sync's lock did it already unless a rebase was still there, which
+	// the wait above has seen end or has cleared.
+	if err := s.a.settlePull(ctx, func() string { return "nothing was committed, pulled or pushed — re-run furrow sync" }); err != nil {
+		return err
+	}
 	// Unmerged paths with NO operation in progress is the aftermath of a stash git
 	// could not re-apply: it merges what it can, leaves conflict markers in the
 	// files and unmerged entries in the index, and walks away. Every later git that
@@ -843,9 +849,22 @@ func (s *syncRun) pullOnce() error {
 // sync's, that rebase was aborted under its writer (measured with two gits,
 // t-b8c8). One begun in that window with the very same ends is not told
 // apart: it does what this call set out to do.
+//
+// The rebase runs between beginPull and endPull (sync_unfinished.go): what it
+// leaves of upstream's in the working tree when git ends it half-way is put
+// back before the board lock is given up.
 func (s *syncRun) rebase(before map[string]bool) error {
+	mine := s.r.UpstreamRebaseEnds(s.ctx)
+	start, err := s.beginPull(mine)
+	if err != nil {
+		return err
+	}
+	return s.endPull(start, s.rebaseFrom(before, mine))
+}
+
+// rebaseFrom is the rebase itself, from mine: the ends it begins with.
+func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) error {
 	ctx, r := s.ctx, s.r
-	mine := r.UpstreamRebaseEnds(ctx)
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())

@@ -327,10 +327,12 @@ func TestSyncWhoseOwnRebaseLosesTheLockAtItsReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The rebase runs a clean filter on the dirty notes.md to stash it, the
-			// first git to do so after the fetch: there the filter takes the lock.
+			// first git to do so once sync has recorded its pull: there the filter
+			// takes the lock.
 			filter := filepath.Join(t.TempDir(), "clean")
 			gitDir := filepath.ToSlash(filepath.Join(clone, ".git"))
-			script := "#!/bin/sh\n[ -f '" + gitDir + "/FETCH_HEAD' ] && [ ! -f '" + gitDir + "/taken' ] && : > '" + gitDir + "/taken' && : > '" + gitDir + "/index.lock'\nexec cat\n"
+			record := filepath.ToSlash(pullRecordPath(filepath.Join(clone, DirName)))
+			script := "#!/bin/sh\n[ -f '" + record + "' ] && [ ! -f '" + gitDir + "/taken' ] && : > '" + gitDir + "/taken' && : > '" + gitDir + "/index.lock'\nexec cat\n"
 			if err := os.WriteFile(filter, []byte(script), 0o755); err != nil { //nolint:gosec // a filter must be executable
 				t.Fatal(err)
 			}
