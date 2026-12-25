@@ -268,32 +268,17 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		return p, err
 	}
 	defer unlock()
-	if err := s.preflight(); err != nil {
-		return p, err
-	}
-	if s.spec, err = r.RelPath(a.Dir); err != nil {
-		return p, err
-	}
-	if !opts.PullOnly {
-		if err := s.autocommit(opts); err != nil {
-			return p, err
-		}
-	}
-
-	// baseHead anchors the incoming report: HEAD after the auto-commit, before
-	// any pull. The report is computed in a defer over the FINAL HEAD — a push
-	// retry can pull a second batch, and commit what co-writers in this checkout
-	// wrote meanwhile, and both must count — on success and failure alike; an
+	// The incoming report is computed over the FINAL HEAD — a push retry can
+	// pull a second batch, and commit what co-writers in this checkout wrote
+	// meanwhile, and both must count — on success and failure alike; an
 	// aborted rebase restores HEAD, so a conflicted sync honestly reports
 	// nothing incoming.
-	baseHead := r.Head(ctx)
 	defer func() {
 		if p.Pulled {
-			p.Incoming = a.incomingChanges(ctx, r, s.spec, baseHead)
+			p.Incoming = a.incomingChanges(ctx, r, s.spec, s.baseHead)
 		}
 	}()
-
-	if err := s.pull(); err != nil {
+	if err := s.turn(opts); err != nil {
 		return p, err
 	}
 	if opts.PullOnly {
@@ -302,8 +287,6 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		p.Unpublished, err = s.unpublished()
 		return p, err
 	}
-
-	s.readyToPush()
 	s.own = s.head
 
 	if s.nothingToPush() {
@@ -376,6 +359,11 @@ type syncRun struct {
 	// them, whoever's commit carries it, so a commit added later is a
 	// co-writer's (see landed).
 	own string
+	// turned is whether a turn has begun (turn), and baseHead HEAD after the
+	// first turn's commit, before any pull: what the incoming report counts
+	// from.
+	turned   bool
+	baseHead string
 }
 
 // readyToPush closes a turn under the board lock. Between pull and push,
@@ -503,17 +491,47 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 		return false, err
 	}
 	defer unlock()
-	if err := s.preflight(); err != nil {
+	if err := s.turn(SyncOpts{}); err != nil {
 		return false, err
 	}
-	if err := s.autocommit(SyncOpts{}); err != nil {
-		return false, err
+	return s.landed()
+}
+
+// turn is one turn at the board, taken under its lock: the pre-flight, the
+// commit (none for a pull-only sync), the pull, and for a sync that pushes,
+// readyToPush. Sync takes the first, and pushAgain each one after a refused
+// push.
+//
+// The first also finds the board's path in the repository, after the
+// pre-flight, and baseHead, after the commit.
+func (s *syncRun) turn(opts SyncOpts) error {
+	if err := s.preflight(); err != nil {
+		return err
+	}
+	first := !s.turned
+	s.turned = true
+	if first {
+		spec, err := s.r.RelPath(s.a.Dir)
+		if err != nil {
+			return err
+		}
+		s.spec = spec
+	}
+	if !s.pullOnly {
+		if err := s.autocommit(opts); err != nil {
+			return err
+		}
+	}
+	if first {
+		s.baseHead = s.r.Head(s.ctx)
 	}
 	if err := s.pull(); err != nil {
-		return false, err
+		return err
 	}
-	s.readyToPush()
-	return s.landed()
+	if !s.pullOnly {
+		s.readyToPush()
+	}
+	return nil
 }
 
 // rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
