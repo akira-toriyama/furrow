@@ -125,26 +125,44 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 	}
 
 	rep.Pending = len(rep.DoneDeps) > 0 || len(rep.UnknownKeys) > 0
-	if !o.Apply || !rep.Pending {
+	if !rep.Pending {
 		return rep, nil
 	}
+	if len(stores) > 0 && len(rep.DoneDeps) > 0 {
+		stores[0].reindex = true // the hot store's one index save lands the dep prune
+	}
 
-	// A refusal has to be total (raiseMoveRefusals' rule). The hot store is written
-	// first, so its own refusals fire before a byte lands; another store's —
-	// its write gate, and Save's duplicate-id check when its index is rewritten
-	// — are raised HERE, or one would fail the run after the hot prune landed.
+	// A refusal has to be total (raiseMoveRefusals' rule), and the preview's as
+	// well: every one the writes below would raise is raised HERE — the worktree
+	// copy's, each written store's gate, and Save's duplicate-id check where the
+	// index is rewritten — or archive/'s would fail the run after the hot prune
+	// landed.
+	if len(stores) == 0 { // --done-deps alone
+		if err := a.refuseUnwritable(idx, nil, nil); err != nil {
+			return nil, err
+		}
+	} else if err := a.refuseInCopy("write"); err != nil {
+		return nil, err
+	}
 	for _, s := range stores {
-		if s.store == a.Store || len(s.rows) == 0 {
+		if len(s.rows) == 0 && !s.reindex {
 			continue
 		}
 		if err := s.store.Writable(); err != nil {
 			return nil, err
 		}
-		if s.reindex {
-			if err := core.CheckUniqueIDs(s.idx); err != nil {
-				return nil, inArchiveStore(err)
-			}
+		if !s.reindex {
+			continue
 		}
+		if err := core.CheckUniqueIDs(s.idx); err != nil {
+			if s.dir != "" {
+				err = inArchiveStore(err)
+			}
+			return nil, err
+		}
+	}
+	if !o.Apply {
+		return rep, nil
 	}
 
 	// Apply. One pass over the in-memory records, then each store's own write
@@ -166,13 +184,10 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 			t.Deps = kept
 		}
 	}
-	switch {
-	case len(stores) == 0: // --done-deps alone
+	if len(stores) == 0 { // --done-deps alone
 		if err := a.saveIndex(idx); err != nil {
 			return nil, err
 		}
-	case len(rep.DoneDeps) > 0:
-		stores[0].reindex = true // the hot store's one index save lands the dep prune
 	}
 	for _, s := range stores {
 		if err := s.pruneUnknownKeys(); err != nil {
@@ -269,7 +284,7 @@ func (a *App) tidyStores(idx *core.Index) ([]*tidyStore, error) {
 	}
 	archived, err := loadTidyStore(arc, arcIdx, "archive/", "archive", arc.Save, arc.SaveEpic)
 	if err != nil {
-		return nil, err
+		return nil, inArchive(err)
 	}
 	return []*tidyStore{hot, archived}, nil
 }

@@ -192,37 +192,26 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	stores := a.boardStores()
 	for _, t := range stores {
 		if t.Err != nil {
-			return nil, t.Err
+			return nil, t.refusal()
 		}
 		// A board NEWER than this binary is not an upgrade problem — it is a stale
 		// binary. Refuse loudly (schema-too-new, exit 3) rather than "downgrading"
 		// it: there is no downgrade path, and inventing one would strip the very
 		// fields the gate exists to protect. Recovery is `git revert` on the board.
-		if err := core.CheckSchemaVersion(t.Version); err != nil {
-			return nil, err
+		if t.Version > core.SchemaVersion {
+			return nil, t.refusal()
 		}
 	}
 	for _, t := range stores {
 		if t.Version < rep.From {
 			rep.From = t.Version
 		}
-		// The floor is for a store the write gate calls outdated. One it would
-		// stamp itself (no meta.json and no task shard — Store.Writable) has no
-		// old layout to convert from, and upgrade stamps it as the first
-		// ordinary write would. Any other answer from the gate is not about the
-		// layout and is returned as it is.
-		werr := t.Store.Writable()
-		if werr == nil {
-			continue
-		}
-		if ce := core.AsError(werr); ce == nil || ce.Kind != core.KindSchemaUpgradeRequired {
-			return nil, werr
-		}
-		if err := core.CheckUpgradable(t.Version); err != nil {
-			if ce := core.AsError(err); ce != nil && t.Path != a.Dir {
-				return nil, ce.WithPrefixf("%s: ", t.Path)
-			}
-			return nil, err
+		// The floor is for a store the write gate refuses. One it would stamp
+		// itself (no meta.json and no task shard — Store.Writable) has no old
+		// layout to convert from, and upgrade stamps it as the first ordinary
+		// write would.
+		if t.Store.Writable() != nil && core.CheckUpgradable(t.Version) != nil {
+			return nil, t.refusal()
 		}
 	}
 

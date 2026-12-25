@@ -202,7 +202,7 @@ func TestSaveNeverRaisesBoardVersion(t *testing.T) {
 // A populated board with NO meta.json is the same lie by another door: stamping
 // it with this binary's version would claim a layout the shards were never
 // written in. Writes refuse, and so do reads: the layout is unknown, and the
-// refusal is the one `furrow upgrade` gives such a board (schema-too-old).
+// refusal is the one a meta.json that does not parse gets.
 func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 	root := t.TempDir()
 	s := New(root, gateLanes, "t-", "e-", 5)
@@ -215,15 +215,15 @@ func TestSaveRefusesShardsWithoutMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	var re *core.Error
-	if _, err := s.Load(); !errors.As(err, &re) || re.Kind != core.KindSchemaTooOld {
-		t.Fatalf("Load of shards with no meta = %v, want schema-too-old", err)
+	if _, err := s.Load(); !errors.As(err, &re) || re.Kind != core.KindInternal || re.Subject != "meta" {
+		t.Fatalf("Load of shards with no meta = %v, want the internal refusal about meta", err)
 	}
 	err := s.Save(&core.Index{Tasks: []core.Task{
 		{ID: "t-0001", Title: "x", Lane: "ready", Priority: 100},
 	}})
 	var fe *core.Error
-	if !errors.As(err, &fe) || fe.Kind != core.KindSchemaUpgradeRequired {
-		t.Fatalf("Save error = %v, want id schema-upgrade-required", err)
+	if !errors.As(err, &fe) || fe.Kind != core.KindInternal || fe.Subject != "meta" {
+		t.Fatalf("Save error = %v, want the internal refusal about meta", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "meta.json")); !os.IsNotExist(err) {
 		t.Error("the refused Save must not have re-stamped meta.json")

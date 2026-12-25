@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,7 +33,32 @@ func TestPrependedBodyPlacement(t *testing.T) {
 			if got := prependedBody(c.body, c.text); got != c.want {
 				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", c.body, c.text, got, c.want)
 			}
+			// The lines it adds end as the body's do; those in the text are the caller's.
+			if !strings.Contains(c.body, "\n") || strings.Contains(c.text, "\n") {
+				return
+			}
+			crlf := strings.NewReplacer("\n", "\r\n")
+			if got, want := prependedBody(crlf.Replace(c.body), c.text), crlf.Replace(c.want); got != want {
+				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", crlf.Replace(c.body), c.text, got, want)
+			}
 		})
+	}
+}
+
+// A note is one blank line below the body, which a body in CRLF already ends
+// with as one in LF does.
+func TestAppendParagraphAddsOneBlankLine(t *testing.T) {
+	for body, want := range map[string]string{
+		"":                        "new\n",
+		"# t\n":                   "# t\n\nnew\n",
+		"# t\n\npara":             "# t\n\npara\n\nnew\n",
+		"# t\n\npara\n\n":         "# t\n\npara\n\nnew\n",
+		"# t\r\n\r\npara\r\n":     "# t\r\n\r\npara\r\n\r\nnew\r\n",
+		"# t\r\n\r\npara\r\n\r\n": "# t\r\n\r\npara\r\n\r\nnew\r\n",
+	} {
+		if got := appendParagraph(body, "new\n"); got != want {
+			t.Errorf("appendParagraph(%q) = %q, want %q", body, got, want)
+		}
 	}
 }
 

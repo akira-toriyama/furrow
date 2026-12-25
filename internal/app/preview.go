@@ -108,6 +108,12 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 			return nil, err
 		}
 	}
+	// A board no save may land on (a duplicate id, a shard with none) is not a
+	// row's fault, and no narrower selection passes it: the apply refuses that
+	// board for any row at all.
+	if err := fork.Store.(*previewStore).savable(); err != nil {
+		return nil, err
+	}
 	rest := slices.Clone(ids)
 	var refusals []Refusal
 	for pass := 0; ; pass++ {

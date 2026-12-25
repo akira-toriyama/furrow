@@ -342,7 +342,7 @@ func bodyMatches(body string, n Needle, radius int, echo string) []Match {
 	if len(locs) == 0 {
 		return nil
 	}
-	title, titleText := titleLine(body)
+	title, titleText := TitleLine(body)
 	headings := bodyHeadings(body, title)
 	skip := -1 // the line whose matches only repeat the title
 	if echo != "" && strings.TrimRight(titleText, "\r") == strings.TrimRight(echo, "\r") {
@@ -433,10 +433,11 @@ func bodyHeadings(body string, title int) []bodyHeading {
 	return hs
 }
 
-// titleLine is the 0-based line of body's title H1 and the line itself, or -1
-// and "", by app's retitleHeading rule: the first line that is neither blank
-// nor an occurrence's `previous: [[id]]` link, when it begins "# ".
-func titleLine(body string) (int, string) {
+// TitleLine is the 0-based line of body's title H1 and the line itself, or -1
+// and "": the first line that is neither blank nor an occurrence's
+// `previous: [[id]]` link (which stands above the title), when it begins "# ".
+// `##` and `#foo` begin no title.
+func TitleLine(body string) (int, string) {
 	i := 0
 	for ln := range strings.SplitSeq(body, "\n") {
 		if _, prev := PreviousLink(ln); strings.TrimSpace(ln) == "" || prev {

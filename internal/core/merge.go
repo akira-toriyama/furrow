@@ -90,6 +90,23 @@ func earliestStamp(a, b time.Time) time.Time {
 // result the decoder refuses (a side was not a valid shard) is a validation
 // error, and the caller treats it as a conflict.
 func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, conflicts []string, err error) {
+	return mergeShard(kind, base, ours, theirs, false)
+}
+
+// MergeAddedShard is MergeShard for a shard both sides ADDED at its path, with
+// base the shard the two diverged from where one was found elsewhere (nil for
+// none): each side moved the task between the board and archive/, or took it
+// away and put it back. A repeat rule only base carries does not make `closed`
+// a conflict here. Two closes of a repeating task are stopped before the
+// rebase, on the occurrences they minted (app's seriesForks), and the steps
+// that stop and the removed-against-written one print end in this merge: a
+// conflict here would be a stop after the last step, on a stamp no command
+// sets. A rule on either side keeps the conflict.
+func MergeAddedShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, conflicts []string, err error) {
+	return mergeShard(kind, base, ours, theirs, true)
+}
+
+func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged []byte, conflicts []string, err error) {
 	if len(base) == 0 {
 		if base, err = emptyShard(kind); err != nil {
 			return nil, nil, err
@@ -107,7 +124,7 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 	if err != nil {
 		return nil, nil, Validationf("", "merge: one side is not a JSON object: %v", err)
 	}
-	repeating := repeatCloseConflict(b, o, t)
+	repeating := repeatCloseConflict(o, t) || !added && repeatCloseConflict(b)
 
 	keys := map[string]bool{}
 	for _, m := range []map[string]json.RawMessage{b, o, t} {
@@ -265,8 +282,9 @@ func MergedClaim(base, local, merged []byte) *ClaimOutcome {
 	return out
 }
 
-// repeatCloseConflict reports whether ANY of the three shards carries a repeat
-// rule, in which case a `closed` that differs between the sides is a conflict
+// repeatCloseConflict reports whether ANY of the shards it is given (a merge's
+// three; MergeAddedShard gives the two sides alone) carries a repeat rule, in
+// which case a `closed` that differs between the sides is a conflict
 // however it differs — never a clock to resolve, never a one-sided change to
 // take. Closing a repeating task MINTS its occurrence from the state the closer
 // saw: a double close has minted two live occurrences (two shards with distinct

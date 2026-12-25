@@ -230,8 +230,8 @@ func CheckSchemaVersion(v int) error {
 // to an older board is the command that converts it, not a second reader of
 // its spelling. The refusal names that command — schema-upgrade-required for a
 // board `furrow upgrade` starts from, CheckUpgradable's schema-too-old for one
-// below the floor (v == 0 is shards with no declared version; a store with no
-// shards is fresh, and the store never asks here about it). `furrow upgrade`
+// below the floor, and undeclaredLayout for shards beside no version (a store
+// with no shards is fresh, and the store never asks here about it). `furrow upgrade`
 // itself reads through the store's ForUpgrade view, and `furrow board` and
 // `furrow doctor` report the state without loading.
 func CheckReadable(v int) error {
@@ -267,15 +267,19 @@ func (m *Meta) Readable() error { return CheckReadable(m.SchemaVersion) }
 // does; this is the store's own answer for a write that does not (Save, a
 // record write, a move between the hot store and archive/).
 //
-// So: newer board -> schema-too-new (exit 3, "I am stale"); older board, or one
-// with shards but no meta at all (v == 0) -> schema-upgrade-required (exit 2,
-// "the BOARD is stale — an explicit command fixes it"). The two are told apart by
-// exit code alone, and both carry {board_schema, binary_schema} for a machine.
+// So: newer board -> schema-too-new (exit 3, "I am stale"); older board ->
+// schema-upgrade-required (exit 2, "the BOARD is stale — an explicit command
+// fixes it"); shards beside no version -> undeclaredLayout. The first two are
+// told apart by exit code alone, and both carry {board_schema, binary_schema}
+// for a machine.
 // Raising a board's version is never a side effect: `furrow upgrade` is the only
 // caller that may do it, and it is a deliberate flag day.
 func CheckWritable(v int) error {
 	if err := CheckSchemaVersion(v); err != nil {
 		return err
+	}
+	if v < 1 {
+		return undeclaredLayout()
 	}
 	if v < SchemaVersion {
 		return &Error{
@@ -297,24 +301,32 @@ func CheckWritable(v int) error {
 // version can get: it is behind this binary AND below UpgradeFloor, so this
 // binary has no conversion for it. A kind of its own on purpose —
 // schema-upgrade-required's remedy is "run `furrow upgrade`", the very command
-// refusing here; this one's is an OLDER furrow, run first. v == 0 is a store
-// with shards whose meta.json is missing or declares no version (a store the
-// write gate would stamp itself never reaches this gate — see App.Upgrade).
+// refusing here; this one's is an OLDER furrow, run first.
 func CheckUpgradable(v int) error {
 	if v >= UpgradeFloor {
 		return nil
 	}
-	what := fmt.Sprintf("board is schema v%d", v)
-	if v == 0 {
-		what = "board has shards but declares no schema version (meta.json is missing or carries none)"
+	if v < 1 {
+		return undeclaredLayout()
 	}
 	return &Error{
 		Code: CodeValidation,
 		Kind: KindSchemaTooOld,
-		Msg: fmt.Sprintf("%s; this furrow upgrades a board only from v%d — run `furrow upgrade --yes` with a furrow %s release first, then with this one",
-			what, UpgradeFloor, UpgradeFloorRelease),
+		Msg: fmt.Sprintf("board is schema v%d; this furrow upgrades a board only from v%d — run `furrow upgrade --yes` with a furrow %s release first, then with this one",
+			v, UpgradeFloor, UpgradeFloorRelease),
 		Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion, "upgrade_floor": UpgradeFloor},
 	}
+}
+
+// undeclaredLayout is every gate's answer to a store that has shards and
+// declares no version: meta.json is gone, or carries none. It is the answer to
+// a meta.json that does not parse (the store's LoadMeta), and not
+// CheckUpgradable's: every release has written the file since the first shard,
+// so its absence says that the file was lost and nothing about the layout. Read
+// as "older than the floor", it sent the operator down through one old release
+// after another, each of which refused the board the same way (t-mh2d).
+func undeclaredLayout() *Error {
+	return Internalf("meta", "meta.json is missing or declares no schema version, so the layout of this board's shards is unknown — restore it from git")
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in

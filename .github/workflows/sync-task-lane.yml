@@ -334,7 +334,7 @@ jobs:
             exit "$code"
           fi
           echo '--- furrow apply report (a failed line is quoted in the PR comment only) ---'
-          jq -r '.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")' "$RUNNER_TEMP/apply.json"
+          jq -r '(.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")), (.unread[]? | "not read: line \(.line_number), \(.inside)")' "$RUNNER_TEMP/apply.json"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Commit and push lane changes
@@ -457,7 +457,7 @@ jobs:
             # `code` first and this report, or that failure would be in this
             # log only.
             mv "$RUNNER_TEMP/reapply.json" "$RUNNER_TEMP/apply.json"
-            jq -r '.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")' "$RUNNER_TEMP/apply.json"
+            jq -r '(.outcomes[] | (if .action == "error" then [.action, .kind] else [.action, .id, .to, .kept_reason] end) | map(values) | join(" ")), (.unread[]? | "not read: line \(.line_number), \(.inside)")' "$RUNNER_TEMP/apply.json"
             echo "code=$code" >> "$GITHUB_OUTPUT"
           done
 

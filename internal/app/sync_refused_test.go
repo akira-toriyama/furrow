@@ -103,6 +103,11 @@ func TestSyncFailsWhenAnotherPlaceRefusesThePush(t *testing.T) {
 		"a push URL": func(git, clone, elsewhere string) {
 			gittest.RunGit(t, git, clone, "remote", "set-url", "--push", "origin", elsewhere)
 		},
+		"a push refspec": func(git, clone, elsewhere string) {
+			gittest.RunGit(t, git, clone, "fetch", "-q", elsewhere, "main")
+			gittest.RunGit(t, git, clone, "push", "-q", "origin", "FETCH_HEAD:refs/heads/other")
+			gittest.RunGit(t, git, clone, "config", "remote.origin.push", "refs/heads/main:refs/heads/other")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -116,8 +121,27 @@ func TestSyncFailsWhenAnotherPlaceRefusesThePush(t *testing.T) {
 			configure(git, clone, elsewhere)
 
 			p, err := a.Sync(context.Background(), SyncOpts{})
-			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncPushRejected || p.Pushed || p.Complete {
+			fe := core.AsError(err)
+			if fe == nil || fe.Kind != core.KindSyncPushRejected || p.Pushed || p.Complete {
 				t.Fatalf("sync = %+v (progress %+v); want sync-push-rejected", err, p)
+			}
+			// Running it again fetches the same upstream and is refused for the
+			// same commits: `retryable` would send a caller round for good (t-gf4y).
+			if fe.Retryable {
+				t.Errorf("the refusal is retryable, and no re-run gets past it: %s", fe.Msg)
+			}
+			to := "git push goes to " + elsewhere + ", and this branch pulls from " + originOf(t, git, clone)
+			if name == "a push refspec" {
+				to = "git push writes other at " + originOf(t, git, clone) + ", and this branch pulls main from " + originOf(t, git, clone)
+			}
+			if !strings.Contains(fe.Msg, to) || !strings.Contains(fe.Msg, "intact here") {
+				t.Errorf("the message does not name the place the push goes to (%s), or where the commit is: %s", to, fe.Msg)
+			}
+			if name == "a push URL" {
+				cmd := "`git -C " + toplevel(t, clone) + " remote set-url --push origin " + originOf(t, git, clone) + "`"
+				if !strings.Contains(fe.Msg, cmd) {
+					t.Errorf("the message lacks the command %s: %s", cmd, fe.Msg)
+				}
 			}
 		})
 	}

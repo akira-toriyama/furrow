@@ -95,6 +95,15 @@ func (s *previewStore) Save(idx *core.Index) error {
 	return nil
 }
 
+// savable is the refusal a Save of the board as it was read would meet. It asks
+// base and not a copy of it, whose Seen names the shards to repair.
+func (s *previewStore) savable() error {
+	if _, err := s.Load(); err != nil {
+		return err
+	}
+	return core.CheckSave(s.base, s.writable)
+}
+
 func (s *previewStore) SaveBody(id, content string) error {
 	if err := s.writable(); err != nil {
 		return err

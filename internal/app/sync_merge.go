@@ -1,9 +1,12 @@
-// The pull's conflict resolver: a rebase that stopped on machine-written
-// shards is finished by merging each at the field grain (core.MergeShard)
-// and continuing, commit by commit; anything else that conflicts — a body,
-// meta.json, a shard both sides changed in the same field — leaves the rebase
-// to the abort-and-report path. Nothing here touches the store's files
-// directly: the merged bytes go down through fsstore's atomic write.
+// The pull's conflict resolver: a rebase that stopped on board files is
+// finished where the two sides do not really disagree — machine-written shards
+// merge at the field grain (core.MergeShard), a path the two branches' tips
+// hold alike is taken as they hold it, and an attached file both sides added
+// under one name is kept twice — and continued, commit by commit; anything
+// else that conflicts — meta.json, a shard both sides changed in the same
+// field, a file one side deleted and the other changed — leaves the rebase to
+// the abort-and-report path. The merged bytes go down through fsstore's atomic
+// write; a file taken whole from one side is checked out by git.
 
 package app
 
@@ -42,22 +45,118 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 	return 0, false
 }
 
-// shardConflict is one conflicted path the resolver could not merge: a
-// non-shard, a shard a side deleted, or a shard with Fields both sides changed
-// differently (the keys, sorted; empty for the first two). Upstream and Local
-// hold what each side carries in those fields (core.ShardFieldValues; Local is
-// the local branch's tip, the value this checkout shows), nil when unread.
+// shardConflict is one conflicted path the resolver could not settle: a
+// non-shard, a file one side deleted (Gone says which), or a shard with Fields
+// both sides changed differently (the keys, sorted; empty for the first two).
+// Upstream and Local hold what each side carries in those fields
+// (core.ShardFieldValues; Local is the local branch's tip, the value this
+// checkout shows), nil when unread.
 type shardConflict struct {
 	Path            string
 	Fields          []string
 	Upstream, Local map[string]string
+	Gone            goneSide
+}
+
+// goneSide is the side of a stop that has no file at a path the other side
+// changed.
+type goneSide int
+
+const (
+	goneNeither  goneSide = iota
+	goneUpstream          // upstream removed the file, and this checkout wrote it
+	goneHere              // this checkout removed the file, and upstream wrote it
+)
+
+// settlement is a conflicted path taken whole as Rev has it (gitrepo.ResolveAs):
+// its file when There, no file otherwise.
+type settlement struct {
+	Path, Rev string
+	There     bool
+}
+
+// settledWhole says how a stop on path is settled without merging anything,
+// from the blob each side has there ("" for none): st, the stop's own stages;
+// tip, the local branch's tip (the pre-rebase head); onto, the upstream tip the
+// rebase replays onto, with known false when that one could not be read.
+//
+// A rebase replays the local commits ONE AT A TIME, so the commit that first
+// met the other side keeps meeting it however the branch went on: the one in
+// which the operator followed the remedy — removed the task upstream removed,
+// set the config key to upstream's value — is never reached, and the sync
+// stopped at the same commit for good (t-h455; core.SettleFromTip is this rule
+// at the grain of a shard's fields). Where the branch ENDS is what counts:
+//
+//   - the tip holds what the rebase has built so far (stage 2), or what
+//     upstream holds: the two sides ask for the same file, or both for none,
+//     and that is the result. Later commits that touch the path stop here
+//     again and are settled the same way.
+//   - the commit deletes a file upstream changed, and the tip has the file
+//     again (an archive taken back by `furrow unarchive`): the deletion is
+//     passed over, and the commit that brings the file back merges with
+//     upstream's as two added files do.
+func settledWhole(path, tipRev string, st gitrepo.Stages, tip, onto string, known bool) (settlement, bool) {
+	switch {
+	case tip == st.Ours:
+		return settlement{path, "HEAD", st.Ours != ""}, true
+	case known && tip == onto:
+		return settlement{path, tipRev, tip != ""}, true
+	case st.Theirs == "" && st.Ours != "" && tip != "":
+		return settlement{path, "HEAD", true}, true
+	}
+	return settlement{}, false
+}
+
+// ancestorShard returns the shard the two sides of a stop diverged from, for a
+// path the stop shows as ADDED on both: the replayed commit's parent has no
+// file there, so git names no ancestor, and the two sides still have one — the
+// shard as fork, the commit the two branches share, holds it, at p or in the
+// other half of the board (archive/ for a path on the board, and the reverse).
+// The steps wayOut prints end in such a stop: both sides archived the task, or
+// this checkout took an archiving or a removal back.
+//
+// core.MergeShard's base for a shard with no ancestor is the empty shard, the
+// right one for a shard both sides CREATED. For these it read a field upstream
+// had cleared as one upstream never wrote, so this checkout's stale value went
+// back in and out to everybody, and a field upstream alone had changed as a
+// dispute with a value this checkout never set.
+//
+// nil when fork is "" or holds no such shard. A read that failed is an error,
+// not that answer: it is the one that merges against the empty shard.
+func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) ([]byte, error) {
+	rel, board := underSpec(spec, p)
+	if fork == "" || !board {
+		return nil, nil
+	}
+	twin, archived := strings.CutPrefix(rel, "archive/")
+	if !archived {
+		twin = "archive/" + rel
+	}
+	twin = specJoin(spec, twin)
+	held, err := r.BlobsAt(ctx, fork, p, twin)
+	if err != nil {
+		return nil, err
+	}
+	for _, at := range []string{p, twin} {
+		if held[at] == "" {
+			continue
+		}
+		data := r.FileAt(ctx, fork, at)
+		if len(data) == 0 {
+			return nil, core.Internalf("", "git show %s:%s: the shard both sides diverged from could not be read", fork, at)
+		}
+		return data, nil
+	}
+	return nil, nil
 }
 
 // resolveShardConflicts drives a rebase that RebaseUpstream left stopped on
 // conflicts to completion, one stop at a time: every conflicted path must be a
-// shard whose two sides merge cleanly, or the whole attempt is given up (the
-// caller aborts the rebase, restoring the pre-pull board — a merge is
-// all-or-nothing per sync, never a half-resolved stop left for a human).
+// board file this file's rules settle — a shard whose two sides merge cleanly,
+// a path settledWhole decides, an attached file to keep twice — or the whole
+// attempt is given up (the caller aborts the rebase, restoring the pre-pull
+// board — a merge is all-or-nothing per sync, never a half-resolved stop left
+// for a human).
 //
 // stop is the error the rebase stopped with: when the FIRST stop turns out not
 // to be a conflict (a hook refused the very first pick), it is what the caller
@@ -78,6 +177,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 	// path can come round again: the entry that names a lost claim is the one
 	// to report, over a later pick whose release met the same holder.
 	lost := map[string]*core.ClaimOutcome{}
+	var twice []keptTwice
 	defer func() {
 		if err != nil || len(unresolved) > 0 {
 			return
@@ -91,6 +191,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				})
 			}
 		}
+		for _, k := range twice {
+			a.note("%s", k.disclosure())
+		}
 	}()
 	// Every git probe here fails open under a cancelled ctx (RebaseInProgress
 	// reads false, so the loop would end as if the rebase had finished), which
@@ -99,6 +202,15 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 	if ctx.Err() != nil {
 		return nil, nil, nil, ctx.Err()
 	}
+	// The local branch's tip and the upstream one, as the rebase recorded them
+	// when it began (ORIG_HEAD is the same tip until something else writes it).
+	tipRev, ontoRev := "ORIG_HEAD", ""
+	if ends, ok := r.MidwayRebaseEnds(ctx); ok {
+		tipRev, ontoRev = ends.Tip, ends.Onto
+	}
+	// The commit the two branches share (ancestorShard), read at the first
+	// stop that needs it.
+	fork, forkRead := "", false
 	for first := true; r.RebaseInProgress(ctx); first = false {
 		if ctx.Err() != nil {
 			return merged, nil, nil, ctx.Err()
@@ -112,36 +224,81 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			// instruction, an interrupted continue): not ours to finish.
 			return merged, nil, nil, core.Internalf("", "the rebase stopped without conflicted paths")
 		}
+		// Read with their failures: "this side has no file here" settles a
+		// path, and a read that failed must not pass for it.
+		stages, rerr := r.Unmerged(ctx)
+		if rerr != nil {
+			return merged, nil, nil, rerr
+		}
+		tips, rerr := r.BlobsAt(ctx, tipRev, paths...)
+		if rerr != nil {
+			return merged, nil, nil, rerr
+		}
+		var ontos map[string]string
+		if ontoRev != "" {
+			if ontos, rerr = r.BlobsAt(ctx, ontoRev, paths...); rerr != nil {
+				return merged, nil, nil, rerr
+			}
+		}
 		type resolution struct {
 			path string
 			data []byte
 		}
 		var resolved []resolution
+		var whole []settlement
+		var assets []string
 		for _, p := range paths {
-			kind, ok := shardKindOf(spec, p)
-			if !ok {
+			st, staged := stages[p]
+			if _, board := underSpec(spec, p); !board || !staged {
 				unresolved = append(unresolved, shardConflict{Path: p})
+				continue
+			}
+			kind, shard := shardKindOf(spec, p)
+			if !shard || st.Ours == "" || st.Theirs == "" {
+				switch w, ok := settledWhole(p, tipRev, st, tips[p], ontos[p], ontoRev != ""); {
+				case ok:
+					whole = append(whole, w)
+				case bothAddedAsset(spec, p, st):
+					assets = append(assets, p)
+				case st.Ours == "" && st.Theirs != "":
+					unresolved = append(unresolved, shardConflict{Path: p, Gone: goneUpstream})
+				case st.Theirs == "" && st.Ours != "":
+					unresolved = append(unresolved, shardConflict{Path: p, Gone: goneHere})
+				default:
+					unresolved = append(unresolved, shardConflict{Path: p})
+				}
 				continue
 			}
 			base, ours, theirs := r.IndexStages(ctx, p)
-			if len(ours) == 0 || len(theirs) == 0 { // deleted (or emptied) on one side, changed on the other
+			if len(ours) == 0 || len(theirs) == 0 { // unread (or emptied): nothing to merge field by field
 				unresolved = append(unresolved, shardConflict{Path: p})
 				continue
 			}
-			data, fields, merr := core.MergeShard(kind, base, ours, theirs)
+			merge := core.MergeShard
+			if len(base) == 0 {
+				if !forkRead && ontoRev != "" {
+					fork = r.MergeBase(ctx, tipRev, ontoRev)
+				}
+				forkRead = true
+				if base, rerr = ancestorShard(ctx, r, fork, spec, p); rerr != nil {
+					return merged, nil, nil, rerr
+				}
+				merge = core.MergeAddedShard
+			}
+			data, fields, merr := merge(kind, base, ours, theirs)
 			local := theirs
 			if merr == nil && len(fields) > 0 {
 				// theirs is ONE replayed local commit, not the local branch:
-				// when the branch's tip (ORIG_HEAD, the pre-rebase head) already
+				// when the branch's tip (the pre-rebase head) already
 				// agrees with upstream on every disputed field — the operator
 				// followed the remedy and set it to the other side's value —
 				// the dispute is settled in its favour and the pick merges
 				// (t-kge6: without this, the aligning commit was never reached
 				// and the sync wedged for good).
-				if tip := r.FileAt(ctx, "ORIG_HEAD", p); len(tip) > 0 {
+				if tip := r.FileAt(ctx, tipRev, p); len(tip) > 0 {
 					local = tip
 					if settledTheirs, settled, serr := core.SettleFromTip(ours, theirs, tip, fields); serr == nil && settled {
-						data, fields, merr = core.MergeShard(kind, base, ours, settledTheirs)
+						data, fields, merr = merge(kind, base, ours, settledTheirs)
 					}
 				}
 			}
@@ -162,17 +319,35 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 		if len(unresolved) > 0 {
 			return merged, unresolved, nil, nil
 		}
+		var mergedNow []string
 		for _, res := range resolved {
 			if err := fsstore.WriteFileAtomic(filepath.Join(r.Toplevel(), filepath.FromSlash(res.path)), res.data); err != nil {
 				return merged, nil, nil, err
 			}
+			mergedNow = append(mergedNow, res.path)
 			if !seen[res.path] {
 				seen[res.path] = true
 				merged = append(merged, res.path)
 			}
 		}
-		if err := r.Stage(ctx, paths...); err != nil {
+		if err := r.Stage(ctx, mergedNow...); err != nil {
 			return merged, nil, nil, err
+		}
+		for _, w := range whole {
+			if err := r.ResolveAs(ctx, w.Rev, w.Path, w.There); err != nil {
+				return merged, nil, nil, err
+			}
+		}
+		// After the paths above: a body one of them settled is the one the
+		// second file's link goes into.
+		for _, p := range assets {
+			k, kerr := keepAssetTwice(ctx, r, p, stages[p])
+			if kerr != nil {
+				return merged, nil, nil, kerr
+			}
+			if k != nil {
+				twice = append(twice, *k)
+			}
 		}
 		var step error
 		if r.IndexHasChanges(ctx) {

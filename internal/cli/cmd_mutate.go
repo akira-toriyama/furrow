@@ -15,9 +15,10 @@ import (
 // makes two writes take turns, but nothing spans a session's READ and its later
 // write, and one write can lose what another made in between: the replacement
 // of a body, or of one section of it (`edit --body` / `--body-file`), whose
-// text was built from the read. Every other write is an increment — a note appends, set edits the
-// fields it names, a lane move moves — and leaves the other writer's change in
-// place however old the read behind it is, so no other command takes the flag.
+// text was built from the read. Every other write is an increment — a note
+// appends, `edit --replace` changes the strings it names, set the fields, a lane
+// move moves — and leaves the other writer's change in place however old the
+// read behind it is, so no other command takes the flag.
 // The caller declares "I replaced the body I read at updated=<ts>": pass the
 // stamp that read emitted, and when the entity was written since, the
 // replacement is refused (kind stale-read, exit 2) and nothing is written —
@@ -43,7 +44,7 @@ func expectUpdatedArg(cmd *cobra.Command, subject string) (*time.Time, error) {
 	ts, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return nil, core.Validationf(subject,
-			"--expect-updated %q is not an RFC3339 timestamp (pass `updated` exactly as a read emitted it, e.g. 2026-08-09T12:00:00Z)", raw)
+			"--expect-updated %q is not an RFC3339 timestamp (pass the `updated` of `furrow show %s --json` as it is, e.g. 2026-08-09T12:00:00Z)", raw, core.ShellQuote(subject))
 	}
 	return &ts, nil
 }

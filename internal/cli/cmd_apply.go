@@ -51,6 +51,13 @@ func newApplyCmd() *cobra.Command {
 			"no `id`, the line quoted in `message`. Every other line is prose and is\n" +
 			"never read, so a keyword misspelt out of that shape (no colon, no\n" +
 			"`-task`) is still silent: --dry-run shows what was read.\n\n" +
+			"An attempt inside a fenced code block (``` or ~~~) or an HTML comment is an\n" +
+			"example, not a directive: it moves nothing, fails nothing, and is listed in\n" +
+			"`unread` (`line_number`, `text`, `inside`: code-block | html-comment), or as\n" +
+			"a `line <n>  not read` row outside --json. When the block or the comment\n" +
+			"never ends, the attempt may be the real footer below a lost closing line, so\n" +
+			"it is a failed directive (kind validation), and `message` names the line to\n" +
+			"close.\n\n" +
 			"Validation is non-blocking: a failed directive (an unknown id or lane, a\n" +
 			"line that is not a directive) is reported in its own outcome while the\n" +
 			"valid directives still apply. A run with a failed directive exits\n" +
@@ -142,7 +149,8 @@ func readBodyText(cmd *cobra.Command, path string) (string, error) {
 
 // printApplyResult renders the apply report: the whole ApplyResult object in
 // machine mode (indented under --json, one compact line under --ndjson), else
-// one human line per directive, plus a stderr note for each kept one.
+// one human line per directive, plus a stderr note for each kept one, then one
+// line per directive that was not read.
 func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 	if jsonMode() {
 		emitObject(res)
@@ -150,7 +158,6 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 	}
 	if len(res.Outcomes) == 0 {
 		fmt.Fprintln(out, "no SetLane-task directives found")
-		return
 	}
 	moved, annotated, kept := "moved", "annotated", "kept in"
 	if res.DryRun {
@@ -200,6 +207,13 @@ func printApplyResult(a *app.App, res app.ApplyResult, openLane string) {
 		default: // skipped
 			fmt.Fprintf(out, "%s  no change\n", o.ID)
 		}
+	}
+	for _, u := range res.Unread {
+		where := "a code block"
+		if u.Inside == core.RegionComment {
+			where = "an HTML comment"
+		}
+		fmt.Fprintf(out, "line %d  not read, inside %s: %s\n", u.Line, where, u.Text)
 	}
 }
 

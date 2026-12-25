@@ -251,11 +251,11 @@ A footer in a pull request's body moves a task when the pull request opens and w
 
 4. Before you open the pull request, check the line: `furrow apply --on merge --dry-run --text-file <file with the body>`. It prints what the merge would do and writes nothing.
 
-The lane in the footer is where the task goes at the merge. When the pull request opens, the task goes to `in-progress` only if that lane says the pull request is the task's work, as `done` does. `furrow apply --help` has the exact rules.
+The lane in the footer is where the task goes at the merge. When the pull request opens, the task goes to `in-progress` only if that lane says the pull request is the task's work, as `done` does. A footer inside a code block or an HTML comment is an example and moves nothing. `furrow apply --help` has the exact rules.
 
 | What the job shows | What to do |
 |---|---|
-| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, or is misspelled. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
+| green, with a warning and a comment on the pull request | A footer names an unknown task or lane, is misspelled, or is below a code block or an HTML comment that never ends. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
@@ -314,7 +314,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 ### Write safely
 
 - **Never edit `tasks/*.json`, `epics/*.json` or `meta.json`.** Change a field with `furrow set`.
-- **A body, `bodies/<id>.md`, is yours to edit by hand**, but `sync` leaves such an edit uncommitted until you name it (`furrow sync --include-body <id>`), and the task's `updated` does not advance. `furrow note` and `furrow edit --body-file` write the body without either catch.
+- **A body, `bodies/<id>.md`, is yours to edit by hand**, but `sync` leaves such an edit uncommitted until you name it (`furrow sync --include-body <id>`), and the task's `updated` does not advance. `furrow note` and `furrow edit` with `--body-file` or `--replace` write the body without either catch.
 - `rm`, `archive`, `tidy`, `upgrade` and any write selected with `-q` only preview until `--yes`. `furrow --help` has the whole list.
 - Do not run `furrow init` or `furrow upgrade` to clear an error. The first hides the board you were looking for; the second locks out every older furrow.
 
@@ -324,7 +324,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 
 - It acts on the git repo that holds the board. It commits only `.furrow/`, but it pushes the whole branch: your own unpushed commits there go with it.
 - **Exit 0 is not yet "published".** With `--json`, read `complete`: true means that all of your board changes are on the remote. Without it, the summary line ends in a count such as `pending_bodies=N` when something was left behind, and a line with no count is complete. `pushed=true` says only that the remote has the branch's commits, and a change that `sync` left uncommitted is in none of them.
-- Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`.
+- Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`, and so is a task one side removed and the other wrote to.
 - A clone that only reads runs the same `furrow sync`. With nothing to send it runs no push, so the clone needs no key that may push. `--pull-only` is for a checkout whose own writes are not to go out yet.
 
 The rest, with every failure and its way out, is in `furrow sync --help`.
@@ -343,7 +343,7 @@ These need a decision that the message cannot make for you:
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
-| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, run the steps the message prints. |
+| `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
 | `claim-held` | Another session holds the task. | Take another task. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
@@ -413,7 +413,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `claim <id>` | Say you are working a task: hold it under your name for 24 hours | — |
 | `release <id>` | End the claim on a task, whoever holds it | — |
-| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body | `--body`, `--body-file`, `--expect-updated`, `--section` |
+| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |

@@ -455,7 +455,7 @@ func schemaProblems(db *DoctorBoard) []core.Problem {
 		return nil
 	}
 	if db.ArchiveOnly {
-		p.Msg = fmt.Sprintf("%v. Until then what opens archive/ (`furrow ls --archived`, `furrow lint`, `furrow archive`) is refused; the board itself reads and writes", db.SchemaErr)
+		p.Msg = fmt.Sprintf("%v. Until then what opens archive/ (`furrow ls --archived`, `furrow lint`, `furrow archive`, `furrow rm`) is refused; the board itself reads and writes", db.SchemaErr)
 	}
 	return []core.Problem{p}
 }
