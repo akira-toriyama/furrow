@@ -30,15 +30,15 @@ func (r *Repo) IndexStages(ctx context.Context, path string) (base, ours, theirs
 	return stage(1), stage(2), stage(3)
 }
 
-// Stage marks paths resolved (`git add -- <paths>`): the work-tree content
+// Stage marks paths resolved (`git add <paths>`): the work-tree content
 // becomes the index entry and the conflict stages are cleared. Paths are
 // relative to the work-tree toplevel.
 func (r *Repo) Stage(ctx context.Context, paths ...string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	if _, stderr, err := runGit(ctx, r.git, r.top, append([]string{"add", "--"}, paths...)...); err != nil {
-		return gitFailed("git add: %s", firstLine(stderr))
+	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), append([]string{"add"}, pathspecStdin...)...); err != nil {
+		return gitFailed("git add: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -69,7 +69,7 @@ var gitEditorOff = []string{"GIT_EDITOR=true"}
 // could not go on".
 func (r *Repo) ContinueRebase(ctx context.Context) error {
 	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--continue"); err != nil {
-		return gitFailed("git rebase --continue: %s", firstLine(stderr))
+		return gitFailed("git rebase --continue: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (r *Repo) ContinueRebase(ctx context.Context) error {
 // are resolved (`--continue` refuses to record an empty commit).
 func (r *Repo) SkipRebase(ctx context.Context) error {
 	if _, stderr, err := runGitEnv(ctx, r.git, r.top, gitEditorOff, "-c", "commit.cleanup=strip", "rebase", "--skip"); err != nil {
-		return gitFailed("git rebase --skip: %s", firstLine(stderr))
+		return gitFailed("git rebase --skip: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ type Stages struct{ Base, Ours, Theirs string }
 func (r *Repo) Unmerged(ctx context.Context) (map[string]Stages, error) {
 	out, stderr, err := runGit(ctx, r.git, r.top, "ls-files", "-u", "-z")
 	if err != nil {
-		return nil, gitFailed("git ls-files -u: %s", firstLine(stderr))
+		return nil, gitFailed("git ls-files -u: %s", whyFailed(stderr, err))
 	}
 	stages := map[string]Stages{}
 	for _, l := range strings.Split(out, "\x00") {
@@ -129,7 +129,7 @@ func (r *Repo) BlobsAt(ctx context.Context, rev string, paths ...string) (map[st
 	}
 	out, stderr, err := runGit(ctx, r.git, r.top, append([]string{"--literal-pathspecs", "ls-tree", "-z", rev, "--"}, paths...)...)
 	if err != nil {
-		return nil, gitFailed("git ls-tree %s: %s", rev, firstLine(stderr))
+		return nil, gitFailed("git ls-tree %s: %s", rev, whyFailed(stderr, err))
 	}
 	blobs := map[string]string{}
 	for _, l := range strings.Split(out, "\x00") {
@@ -153,7 +153,7 @@ func (r *Repo) ResolveAs(ctx context.Context, rev, path string, there bool) erro
 		args = []string{"--literal-pathspecs", "checkout", rev, "--", path}
 	}
 	if _, stderr, err := runGit(ctx, r.git, r.top, args...); err != nil {
-		return gitFailed("git %s %s: %s", args[1], path, firstLine(stderr))
+		return gitFailed("git %s %s: %s", args[1], path, whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -165,7 +165,7 @@ func (r *Repo) ResolveAs(ctx context.Context, rev, path string, there bool) erro
 // checkout made it.
 func (r *Repo) KeepBoth(ctx context.Context, path, other string) error {
 	if _, stderr, err := runGit(ctx, r.git, r.top, "--literal-pathspecs", "checkout", "--theirs", "--", path); err != nil {
-		return gitFailed("git checkout --theirs %s: %s", path, firstLine(stderr))
+		return gitFailed("git checkout --theirs %s: %s", path, whyFailed(stderr, err))
 	}
 	if err := os.Rename(filepath.Join(r.top, filepath.FromSlash(path)), filepath.Join(r.top, filepath.FromSlash(other))); err != nil {
 		return gitFailed("keep %s as %s: %v", path, other, err)

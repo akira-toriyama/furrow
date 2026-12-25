@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,24 @@ func TestSyncClearsARebaseThatDiedBeforeItBegan(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, notes: notes, plan: plan, noAutostash: true},
+		// What a full disk left (t-pfkj), where the answer was sync-busy and the
+		// `git rebase --abort` it sent its reader to failed as well.
+		{name: "amid its state", died: func(t *testing.T, git, clone string) {
+			gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+			writeFiles(t, clone, map[string]string{".git/rebase-merge/interactive": "", ".git/rebase-merge/head-name": "refs/heads/main\n"})
+		}, notes: "notes\n", plan: "plan\n", stashed: true},
+		{name: "amid its state, with nothing stashed", died: func(t *testing.T, _, clone string) {
+			if err := os.Remove(filepath.Join(clone, ".git", "rebase-merge", "autostash")); err != nil {
+				t.Fatal(err)
+			}
+			writeFiles(t, clone, map[string]string{".git/rebase-merge/interactive": "", ".git/rebase-merge/head-name": "refs/heads/main\n"})
+		}, notes: notes, plan: plan, noAutostash: true},
+		{name: "amid its state, its hook long done", died: func(t *testing.T, git, clone string) {
+			dir := t.TempDir()
+			writeFiles(t, dir, map[string]string{"pre-rebase": "#!/bin/sh\n"})
+			gittest.RunGit(t, git, clone, "config", "core.hooksPath", dir)
+			writeFiles(t, clone, map[string]string{".git/rebase-merge/interactive": ""})
+		}, notes: notes, plan: plan},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -411,6 +430,100 @@ func TestSyncLeavesARebaseInItsHookAlone(t *testing.T) {
 	}
 	if got := readFile(t, clone, "pulled.txt"); got != "upstream\n" {
 		t.Errorf("pulled.txt = %q; want the rebase's result", got)
+	}
+}
+
+// A rebase that has written its state is midway, however long nobody has touched
+// it, and is its owner's: sync answers sync-busy and changes nothing. The two are
+// real, one waiting in its editor and one stopped on a conflict as sync's own
+// stops, and both can still be aborted.
+func TestSyncLeavesARebaseThatIsMidwayAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the editor is a POSIX shell script")
+	}
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		begin func(t *testing.T, git, clone string)
+	}{
+		{name: "in its editor", begin: func(t *testing.T, git, clone string) {
+			dir := t.TempDir()
+			editor := "#!/bin/sh\n: > '" + dir + "/running'\n" +
+				"i=0; while [ ! -f '" + dir + "/go' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done\n"
+			if err := os.WriteFile(filepath.Join(dir, "editor"), []byte(editor), 0o755); err != nil { //nolint:gosec // an editor must be executable
+				t.Fatal(err)
+			}
+			rebase := exec.Command(git, "-c", "sequence.editor='"+dir+"/editor'", "rebase", "-i", "--autostash", "origin/main")
+			rebase.Dir = clone
+			if err := rebase.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				writeFiles(t, dir, map[string]string{"go": ""})
+				_ = rebase.Wait()
+			})
+			for i := 0; ; i++ {
+				if _, err := os.Stat(filepath.Join(dir, "running")); err == nil {
+					return
+				}
+				if i == 600 {
+					t.Fatal("the rebase never reached its editor")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}},
+		{name: "on a conflict", begin: func(t *testing.T, git, clone string) {
+			rebase := exec.Command(git, "rebase", "--autostash", "--strategy-option=no-renames", "-q", "origin/main")
+			rebase.Dir = clone
+			if out, err := rebase.CombinedOutput(); err == nil || !strings.Contains(string(out), "could not apply") {
+				t.Fatalf("the rebase must stop on its conflict: %v\n%s", err, out)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, other, clone := setupClones(t)
+			writeFiles(t, clone, map[string]string{"notes.md": "notes\n", "plan.md": "plan\n"})
+			gittest.RunGit(t, git, clone, "add", "-A")
+			gittest.RunGit(t, git, clone, "commit", "-qm", "prose")
+			gittest.RunGit(t, git, clone, "push", "-q")
+			gittest.RunGit(t, git, other, "pull", "-q", "--rebase")
+			for dir, text := range map[string]string{other: "upstream\n", clone: "local\n"} {
+				writeFiles(t, dir, map[string]string{"notes.md": text})
+				gittest.RunGit(t, git, dir, "commit", "-qam", text)
+			}
+			gittest.RunGit(t, git, other, "push", "-q")
+			gittest.RunGit(t, git, clone, "fetch", "-q")
+			writeFiles(t, clone, map[string]string{"plan.md": "plan\nwip\n"})
+			tc.begin(t, git, clone)
+			state := func() string {
+				var b strings.Builder
+				dir := filepath.Join(clone, ".git", "rebase-merge")
+				entries, err := os.ReadDir(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					b.WriteString(e.Name() + ": " + readFile(t, dir, e.Name()) + "\n")
+				}
+				return b.String() + gittest.RunGit(t, git, clone, "status", "--porcelain") + gittest.RunGit(t, git, clone, "rev-parse", "HEAD")
+			}
+			before := state()
+
+			a := openBoard(t, clone)
+			a.sleep = func(time.Duration) {}
+			p, err := a.Sync(context.Background(), SyncOpts{})
+			assertRebaseBusy(t, p, err)
+			if p.ClearedRebase != nil {
+				t.Errorf("cleared_rebase = %+v; want nothing cleared", p.ClearedRebase)
+			}
+			if after := state(); after != before {
+				t.Errorf("sync touched the rebase:\n%s\nwant\n%s", after, before)
+			}
+			if out := gittest.RunGit(t, git, clone, "stash", "list"); out != "" {
+				t.Errorf("stash = %q; want it untouched", out)
+			}
+		})
 	}
 }
 

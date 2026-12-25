@@ -145,7 +145,7 @@ func opRemedy(op string) string {
 // sync was cancelled (ctxErr != nil): a Ctrl-C / SIGTERM kills the in-flight git
 // via exec.CommandContext, and that otherwise surfaces however the step then
 // running classified a failed git — a cancelled rev-parse in Open looks like "not
-// a git repository", a killed fetch like "git fetch: (no output)". With no
+// a git repository", a killed fetch like "git fetch: signal: killed". With no
 // cancellation (or no error), err passes through unchanged.
 func interruptError(err error, ctxErr error) error {
 	if err == nil || ctxErr == nil {
