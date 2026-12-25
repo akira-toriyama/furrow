@@ -288,7 +288,7 @@ func (s *Store) DeleteEpic(id string) error {
 // persist it: a test that saves an epic with unsorted labels must read back the
 // sorted ones, or memstore-backed tests would pass on shapes the disk rejects.
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := s.gateWrite(); err != nil {
+	if err := core.CheckSaveEpic(e, s.gateWrite); err != nil {
 		return err
 	}
 	data, err := core.MarshalEpic(e)

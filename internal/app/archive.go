@@ -405,7 +405,7 @@ func raiseMoveRefusals(hot core.Store, hotIdx *core.Index, arc core.Store, arcId
 	if err := core.CheckUniqueIDs(hotIdx); err != nil {
 		return err
 	}
-	return core.CheckUniqueIDs(arcIdx)
+	return inArchiveStore(core.CheckUniqueIDs(arcIdx))
 }
 
 // reIDRepair is the one hand repair for two tasks under one id, which the

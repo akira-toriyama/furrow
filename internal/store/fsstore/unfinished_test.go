@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -374,5 +375,61 @@ func TestUndoReadsACutRecordAndRefusesAnUnknownOne(t *testing.T) {
 	}
 	if got := files(t, s); !reflect.DeepEqual(got, before) {
 		t.Errorf("not back as found:\n got %v\nwant %v", got, before)
+	}
+}
+
+// A write whose record cannot be removed is undone on the spot: the next
+// writer would undo it anyway, after its caller was told it had landed. Where
+// that undo fails as well — it ends on the same record — the error said both
+// that the write "has been undone and nothing is changed" and that its files
+// "could not be put back". It gives one account: the next write undoes it.
+func TestWholeGivesOneAccountOfAWriteWhoseRecordStays(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this process cannot remove a file from")
+	}
+	s, record := guardedStore(t)
+	before := files(t, s)
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	retitle(idx)
+	local := filepath.Dir(record)
+	t.Cleanup(func() { _ = os.Chmod(local, 0o755) })
+	err = s.Whole(func() error {
+		if err := s.Save(idx); err != nil {
+			return err
+		}
+		// The record is written by now; nothing can remove it from here on.
+		return os.Chmod(local, 0o555)
+	})
+	if err == nil {
+		t.Fatal("a write whose record stays must not report success: the next writer undoes it")
+	}
+	msg := err.Error()
+	for _, want := range []string{"the write landed", "could not be removed", "undoing the write here failed too", "run this command again"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the error does not say %q: %s", want, msg)
+		}
+	}
+	for _, not := range []string{"nothing is changed", "could not be put back"} {
+		if strings.Contains(msg, not) {
+			t.Errorf("the error says %q beside its other account: %s", not, msg)
+		}
+	}
+
+	// What it promises: the record is still there, and the next writer's undo
+	// leaves the board as the write found it.
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("the record is gone, so nothing undoes the write: %v", err)
+	}
+	if err := os.Chmod(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UndoUnfinished(record); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, s); !reflect.DeepEqual(got, before) {
+		t.Errorf("after the next writer's undo the board is not the one the write found:\ngot  %v\nwant %v", got, before)
 	}
 }

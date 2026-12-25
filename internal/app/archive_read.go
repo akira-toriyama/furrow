@@ -92,6 +92,17 @@ func inArchive(err error) error {
 	return err
 }
 
+// inArchiveStore names the archive store in a refusal about the ids of its
+// index (core.CheckUniqueIDs). That refusal names a shard from its store's
+// root (`tasks/<id>.json`) or no file at all, so without `archive store:` it
+// reads as one about the board, where no such file is.
+func inArchiveStore(err error) error {
+	if ce := core.AsError(err); ce != nil {
+		return ce.WithPrefixf("archive store: ")
+	}
+	return err
+}
+
 // listIndex picks List's source index: the archive store when o.Archived, else
 // the hot index. Both are canonicalized the same way so display order matches.
 // A missing archive dir loads as an empty index (fsstore.Load), so `ls
