@@ -16,8 +16,9 @@
 #   - exits non-zero,
 #   - leaves a board that differs from the one an unstopped run leaves, in any
 #     file outside .local/ or in what lint says about it (the times and the
-#     random ids that the command itself writes are masked; the .tmp-… file a
-#     kill can leave is not counted), or
+#     random ids that the command itself writes are masked, and so is the stamp
+#     that opens every line of a body record; the .tmp-… file a kill can leave
+#     is not counted), or
 #   - leaves the record of the stopped write, .local/unfinished-write.
 # The first one is shown as a diff. Exit 0: no round is wrong. Exit 1: a round
 # is wrong, or no kill landed between two files of the write, so the run shows
@@ -130,9 +131,19 @@ recorded() { if [ -e "$board/.local/unfinished-write" ]; then echo 1; else echo 
 # masked: stdin with the times and the ids that are not the fixture's masked: a
 # shard the command has stamped still differs from one it has not. Sorted after
 # the masking, so that two boards whose new ids differ compare equal.
+#
+# The stamp that opens a body record (`epic move`, `epic done`: "2026-12-25
+# 22:00 someday → active — shipped") keeps only the minute, so a run in the
+# fixture's minute writes the fixture's text: it is masked on every line, the
+# fixture's too. The record's file, line number and the rest of its line
+# still compare. Unmasked, every round was WRONG when the unstopped run and
+# the rounds fell in two minutes.
 masked() {
   awk -v known=" $known" '
     {
+      # "<file>.md:<n>: " and the 17 characters of "YYYY-MM-DD hh:mm ".
+      if (match($0, /^[^:]*\.md:[0-9]+: [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9] /))
+        $0 = substr($0, 1, RLENGTH - 17) "STAMP " substr($0, RLENGTH + 1)
       out = ""
       while (match($0, /[te]-[0-9a-z]+|[0-9-]+T[0-9:]+Z/)) {
         word = substr($0, RSTART, RLENGTH)
