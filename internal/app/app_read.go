@@ -795,6 +795,14 @@ func (a *App) NextWorkedElsewhere(o QueryOpts) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return a.workedElsewhereIn(idx, scope, o)
+}
+
+// workedElsewhereIn is NextWorkedElsewhere over a snapshot the caller holds.
+func (a *App) workedElsewhereIn(idx *core.Index, scope EpicScope, o QueryOpts) (int, error) {
+	if o.here() == "" {
+		return 0, nil
+	}
 	o.ByAssignee, o.Limit = false, 0
 	byRepos, _, err := a.nextIn(idx, scope, o)
 	if err != nil {
@@ -859,6 +867,20 @@ func (a *App) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, 
 	if len(o.Lanes) > 0 {
 		return nil, 0, nil
 	}
+	idx, err := a.load()
+	if err != nil {
+		return nil, 0, err
+	}
+	scope, err := a.nextScopeOn(idx, o)
+	if err != nil {
+		return nil, 0, err
+	}
+	return a.nextOutsideLanesIn(idx, scope, o)
+}
+
+// nextOutsideLanesIn is NextOutsideLanes over a snapshot the caller holds, for
+// a read that did not name its lanes.
+func (a *App) nextOutsideLanesIn(idx *core.Index, scope EpicScope, o QueryOpts) (lanes []LaneCount, startAhead int, err error) {
 	var outside []string
 	for _, l := range a.Cfg.Lanes {
 		if !a.Cfg.IsNextLane(l) && !a.Cfg.IsTerminal(l) {
@@ -868,8 +890,8 @@ func (a *App) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, 
 	if len(outside) == 0 {
 		return nil, 0, nil
 	}
-	o.Lanes, o.Limit = outside, 0
-	tasks, err := a.Next(o)
+	o.Lanes, o.Limit, o.ByAssignee = outside, 0, true
+	tasks, _, err := a.nextIn(idx, scope, o)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -889,10 +911,61 @@ func (a *App) NextOutsideLanes(o QueryOpts) (lanes []LaneCount, startAhead int, 
 	return lanes, startAhead, nil
 }
 
+// FocusHidden is what the active-epic scope keeps out of a `next` read, by where
+// the task is filed: under an epic that is not the read's focus, or under none.
+type FocusHidden struct{ Other, Unfiled int }
+
+// NextHiddenByFocus counts the actionable tasks the active-epic scope keeps out
+// of a Next read with o: the same read with the scope lifted (--all-epics) minus
+// the scoped one, neither capped, so -n cannot skew the difference. Every other
+// filter (-r, -l, -q, --lanes) rides along, so the count is exactly what
+// `furrow next --all-epics` would add.
+func (a *App) NextHiddenByFocus(o QueryOpts) (FocusHidden, error) {
+	idx, err := a.load()
+	if err != nil {
+		return FocusHidden{}, err
+	}
+	scope, err := a.nextScopeOn(idx, o)
+	if err != nil {
+		return FocusHidden{}, err
+	}
+	return a.hiddenByFocusIn(idx, scope, o)
+}
+
+// hiddenByFocusIn is NextHiddenByFocus over a snapshot the caller holds.
+func (a *App) hiddenByFocusIn(idx *core.Index, scope EpicScope, o QueryOpts) (h FocusHidden, err error) {
+	if !scope.Engaged {
+		return h, nil
+	}
+	o.Limit, o.ByAssignee = 0, true
+	in, _, err := a.nextIn(idx, scope, o)
+	if err != nil {
+		return h, err
+	}
+	all, _, err := a.nextIn(idx, EpicScope{}, o)
+	if err != nil {
+		return h, err
+	}
+	shown := make(map[string]bool, len(in))
+	for i := range in {
+		shown[in[i].ID] = true
+	}
+	for i := range all {
+		switch {
+		case shown[all[i].ID]:
+		case all[i].Epic == "":
+			h.Unfiled++
+		default:
+			h.Other++
+		}
+	}
+	return h, nil
+}
+
 // nextIn is NextAndHeld over a snapshot the caller already holds (brief's one
 // load).
-// The caller sets o.ByAssignee: Next and brief do, NextWorkedElsewhere reads
-// the same walk without it.
+// The caller sets o.ByAssignee: every read that asks what next lists does, and
+// workedElsewhereIn reads the same walk without it.
 func (a *App) nextIn(idx *core.Index, scope EpicScope, o QueryOpts) (tasks []core.Task, held int, err error) {
 	doneIDs, now := a.doneSet(idx), a.Clock.Now()
 	// inNextLane is normally the configured [next].lanes membership; --lanes

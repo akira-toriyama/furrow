@@ -754,9 +754,11 @@ func newBriefCmd() *cobra.Command {
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
 			"active, so next is deliberately empty\").\n" +
 			"\n" +
-			"`next` = the top -n actionable tasks (next's predicate; a task held back by its\n" +
-			"start date is counted on stderr, as next counts it) WITH their bodies\n" +
-			"(show's `body` — the follow-up read folded in), plus next_total, the uncapped\n" +
+			"`next` = the top -n actionable tasks WITH their bodies (show's `body` — the\n" +
+			"follow-up read folded in). next's predicate decides which, and stderr counts, as\n" +
+			"next does, the tasks it leaves out for the active-epic scope, for a start date\n" +
+			"or for another repo's checkout, and, when nothing is actionable, the ones\n" +
+			"waiting in a lane next does not read. Beside it: next_total, the uncapped\n" +
 			"count, so the cap never hides the queue size, and next_hidden, what the cap\n" +
 			"dropped per lane WITH the ids (omitted when nothing was; the human band prints\n" +
 			"them as one … row per lane under the picks): canonical order lists in-progress\n" +
@@ -820,7 +822,11 @@ func newBriefCmd() *cobra.Command {
 				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
 			}
 			printBrief(a, b, scope)
+			// next's own notes, in its order, for what no section says.
+			noteHiddenByFocus(focusHidden(b.NextHiddenByFocus))
+			noteOutsideNextLanes(a, b.NextOutside, b.NextOutsideStartAhead)
 			noteHeldByStart(b.NextHeldByStart)
+			noteWorkedElsewhere(o, b.NextElsewhere)
 			return nil
 		},
 	}
