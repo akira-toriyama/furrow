@@ -230,7 +230,9 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 	// read as six missing tasks instead of schema-too-new — and a task that
 	// vanished between the existence probe and the fetch aborted the whole
 	// run with the per-directive miss (t-xypx). The writes below still load
-	// for themselves, as every mutator does.
+	// for themselves, as every mutator does, and applyOne puts the task it
+	// moved back into the snapshot: a second directive for that task decides
+	// from the lane the first one left it in, not from the one it had before.
 	idx, err := a.load()
 	if err != nil {
 		return res, err
@@ -301,7 +303,8 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 	// res is out with what the write did: out takes it only once the write has
 	// landed, so a write that was put back reports nothing of itself.
 	res := *out
-	var refused error // the move's refusal: the directive's outcome, not the run's failure
+	var landed *core.Task // the task as the move left it
+	var refused error     // the move's refusal: the directive's outcome, not the run's failure
 	err := a.whole(func() error {
 		switch {
 		case target == "" || t.Lane == target:
@@ -320,6 +323,7 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 				return err
 			}
 			res.Action, res.To, res.Repeat = "moved", moved.Lane, rep
+			landed = moved
 		}
 
 		if ref != "" {
@@ -346,6 +350,9 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 	switch {
 	case err == nil:
 		*out = res
+		if landed != nil {
+			*t = *landed
+		}
 	case refused != nil:
 		fail(out, refused)
 	default:

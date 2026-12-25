@@ -582,3 +582,54 @@ func TestDryRunOfARepeatedFooterAgreesRowByRow(t *testing.T) {
 		t.Errorf("the first close does not say it repeats: %+v", dry.Outcomes[0])
 	}
 }
+
+// A second directive for one task decides from the lane the first one left the
+// task in: it reports no second move, and does not reopen a task that the text
+// closed one line above.
+func TestApplySecondDirectiveForATaskSeesTheFirstOnesMove(t *testing.T) {
+	cases := []struct {
+		name          string
+		mode          ApplyMode
+		first, second string
+		want          ApplyOutcome // of the second; ID is filled in
+		lane          string
+	}{
+		{"open, both nudge", OnOpen, "in-progress", "done",
+			ApplyOutcome{Lane: "done", Action: "skipped", To: "in-progress"}, "in-progress"},
+		{"merge, the same lane twice", OnMerge, "done", "done",
+			ApplyOutcome{Lane: "done", Action: "skipped", To: "done"}, "done"},
+		{"merge, closed and then a lane before done", OnMerge, "done", "in-progress",
+			ApplyOutcome{Lane: "in-progress", Action: "skipped", To: "done", Kept: KeptTaskTerminal}, "done"},
+		{"merge, two moves", OnMerge, "in-progress", "done",
+			ApplyOutcome{Lane: "done", Action: "moved", To: "done"}, "done"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			pre, do, text := applyTwins(t, func(t *testing.T, a *App) string {
+				id := mustAdd(t, a, "ship", AddOpts{Lane: "ready"}).ID
+				return "SetLane-task: " + id + " " + c.first + "\n" + footer(id, c.second)
+			})
+			dry, err := pre.PreviewDirectives(text, "", c.mode, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := do.ApplyDirectives(text, "", c.mode, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := asDryRun(res); !reflect.DeepEqual(dry, want) {
+				t.Errorf("dry run %+v\nwant    %+v", dry.Outcomes, want.Outcomes)
+			}
+			if len(res.Outcomes) != 2 || res.Outcomes[0].Action != "moved" {
+				t.Fatalf("want two outcomes, the first moved, got %+v", res.Outcomes)
+			}
+			c.want.ID = res.Outcomes[0].ID
+			if !reflect.DeepEqual(res.Outcomes[1], c.want) {
+				t.Errorf("second directive %+v\nwant             %+v", res.Outcomes[1], c.want)
+			}
+			if got, _, _ := do.Get(c.want.ID); got.Lane != c.lane {
+				t.Errorf("the task is in %s, want %s", got.Lane, c.lane)
+			}
+		})
+	}
+}
