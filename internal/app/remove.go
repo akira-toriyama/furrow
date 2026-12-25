@@ -183,6 +183,10 @@ type RemoveEpicReport struct {
 // the archived enrichment: an archived id is not removable, unarchive it
 // first). Duplicates collapse. References among the targets themselves do not
 // count (removing a chain in one call is fine).
+//
+// The removal is one write (whole). The shards go first, so a removal that
+// stopped after them had no task left for the same command to name: the
+// re-run was refused, and the bodies and assets stayed for good.
 func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error) {
 	idx, err := a.load()
 	if err != nil {
@@ -256,18 +260,22 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	for id := range targetSet {
 		idx.Remove(id)
 	}
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
-		return nil, err
-	}
-	for _, t := range targets {
-		if err := a.deleteBody(t.ID); err != nil {
-			return nil, err
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-	}
-	if rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan); err != nil {
+		if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
+			return err
+		}
+		for _, t := range targets {
+			if err := a.deleteBody(t.ID); err != nil {
+				return err
+			}
+		}
+		rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rep, nil
@@ -285,6 +293,12 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 // epic's goal and body are the record of, and an `unarchive` would bring back a
 // task naming an epic that is gone. So an archive/ that cannot be read refuses
 // the removal.
+//
+// What the removal writes on the board is one write (whole), for
+// RemoveTasks' reason: the epic's shard gone and its body not is a state the
+// same command cannot finish. archive/ is another store, which no record
+// covers; its members are severed first, and that is not undone with the
+// rest: the re-run finds them severed and removes the epic.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
@@ -358,38 +372,42 @@ func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	}
 
 	severTasksOf(id, idx)
-	if err := a.saveIndex(idx); err != nil {
-		return nil, err
-	}
-	if arc != nil {
-		severTasksOf(id, arcIdx)
-		if err := arc.Save(arcIdx); err != nil {
-			return nil, err
+	err = a.whole(func() (err error) {
+		if err := a.saveIndex(idx); err != nil {
+			return err
 		}
-	}
-	for i := range epics {
-		e := &epics[i]
-		if e.ID == id || (!slices.Contains(e.Deps, id) && e.Successor != id) {
-			continue
+		if arc != nil {
+			severTasksOf(id, arcIdx)
+			if err := arc.Save(arcIdx); err != nil {
+				return err
+			}
 		}
-		e.Deps = without(e.Deps, targetSet)
-		if e.Successor == id {
-			e.Successor = ""
+		for i := range epics {
+			e := &epics[i]
+			if e.ID == id || (!slices.Contains(e.Deps, id) && e.Successor != id) {
+				continue
+			}
+			e.Deps = without(e.Deps, targetSet)
+			if e.Successor == id {
+				e.Successor = ""
+			}
+			if err := a.saveEpic(e); err != nil {
+				return err
+			}
 		}
-		if err := a.saveEpic(e); err != nil {
-			return nil, err
+		if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
+			return err
 		}
-	}
-	if err := a.unlinkBodies(refs.Links, linkRe, targetSet); err != nil {
-		return nil, err
-	}
-	if err := a.Store.DeleteEpic(id); err != nil {
-		return nil, err
-	}
-	if err := a.deleteBody(id); err != nil {
-		return nil, err
-	}
-	if rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan); err != nil {
+		if err := a.Store.DeleteEpic(id); err != nil {
+			return err
+		}
+		if err := a.deleteBody(id); err != nil {
+			return err
+		}
+		rep.Assets.Deleted, rep.Assets.Kept, err = reapAssets(a.Store, plan)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rep, nil

@@ -263,6 +263,11 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 // error, and any error of the annotation, is returned and aborts the run.
 // There is no dry-run branch here: PreviewDirectives runs this same code on a
 // fork, which is what keeps a preview from promising a move the write refuses.
+//
+// The move and the annotation are one write (whole). The run is not: it
+// lands directive by directive, on purpose — a bad directive beside a good
+// one must not hold the good one back — so a run that stops leaves the
+// directives before the stop landed and the one it stopped in undone.
 func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string, mode ApplyMode, openLane string) error {
 	target := ""
 	switch {
@@ -293,44 +298,58 @@ func (a *App) applyOne(out *ApplyOutcome, t *core.Task, d directive, ref string,
 		out.To = t.Lane
 	}
 
-	switch {
-	case target == "" || t.Lane == target:
-		// No lane change needed. When already in the target lane, skip the move
-		// so a re-run (or a no-op event) doesn't churn the `updated` stamp or the
-		// tracker's git history — keeping `apply` truly idempotent.
-		if target != "" {
-			out.To = t.Lane
-		}
-	default:
-		moved, rep, err := a.moveOne(d.ID, target)
-		if err != nil {
-			if core.ExitCode(err) >= int(core.CodeInternal) {
+	// res is out with what the write did: out takes it only once the write has
+	// landed, so a write that was put back reports nothing of itself.
+	res := *out
+	var refused error // the move's refusal: the directive's outcome, not the run's failure
+	err := a.whole(func() error {
+		switch {
+		case target == "" || t.Lane == target:
+			// No lane change needed. When already in the target lane, skip the move
+			// so a re-run (or a no-op event) doesn't churn the `updated` stamp or the
+			// tracker's git history — keeping `apply` truly idempotent.
+			if target != "" {
+				res.To = t.Lane
+			}
+		default:
+			moved, rep, err := a.moveOne(d.ID, target)
+			if err != nil {
+				if core.ExitCode(err) < int(core.CodeInternal) {
+					refused = err
+				}
 				return err
 			}
-			fail(out, err)
-			return nil
+			res.Action, res.To, res.Repeat = "moved", moved.Lane, rep
 		}
-		out.Action, out.To, out.Repeat = "moved", moved.Lane, rep
-	}
 
-	if ref != "" {
-		// A kept merge records the lane-less line: "merged → `in-progress`" in the
-		// body of a task that stayed done would claim a move that never happened.
-		applied := d.Lane
-		if out.Kept != "" {
-			applied = ""
-		}
-		line := annotationLine(mode, ref, applied)
-		changed, err := a.appendBodyOnce(d.ID, line)
-		if err != nil {
-			return err
-		}
-		if changed {
-			out.Note = line
-			if out.Action == "skipped" {
-				out.Action = "annotated"
+		if ref != "" {
+			// A kept merge records the lane-less line: "merged → `in-progress`" in the
+			// body of a task that stayed done would claim a move that never happened.
+			applied := d.Lane
+			if res.Kept != "" {
+				applied = ""
+			}
+			line := annotationLine(mode, ref, applied)
+			changed, err := a.appendBodyOnce(d.ID, line)
+			if err != nil {
+				return err
+			}
+			if changed {
+				res.Note = line
+				if res.Action == "skipped" {
+					res.Action = "annotated"
+				}
 			}
 		}
+		return nil
+	})
+	switch {
+	case err == nil:
+		*out = res
+	case refused != nil:
+		fail(out, refused)
+	default:
+		return err
 	}
 	return nil
 }
@@ -399,14 +418,10 @@ func (a *App) appendBodyOnce(id, line string) (bool, error) {
 // present changes nothing and leaves the clock alone, which is what keeps a
 // re-run of the same PR event or attach a true no-op.
 func (a *App) appendBodyLine(idx *core.Index, id, line string) (bool, error) {
-	changed := false
-	_, err := a.mutateInErr(idx, id, func(t *core.Task) error {
+	_, changed, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
 		body, err := a.Store.LoadBody(id)
-		if err != nil {
-			return err
-		}
-		if strings.Contains(body, line) {
-			return nil
+		if err != nil || strings.Contains(body, line) {
+			return "", false, err
 		}
 		var b strings.Builder
 		b.WriteString(body)
@@ -415,12 +430,7 @@ func (a *App) appendBodyLine(idx *core.Index, id, line string) (bool, error) {
 		}
 		b.WriteString(line)
 		b.WriteString("\n")
-		if err := a.saveBody(id, b.String()); err != nil {
-			return err
-		}
-		changed = true
-		t.Updated = a.Clock.Now()
-		return nil
+		return b.String(), true, nil
 	})
 	return changed, err
 }

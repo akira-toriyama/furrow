@@ -29,10 +29,11 @@ type AddSpec struct {
 	assigneeRepo string
 }
 
-// AddMany creates several tasks and saves the index ONCE, so a bulk add is a
-// single atomic write rather than N. Bodies are written first (an interrupted
-// import leaves at worst orphan body files, which `furrow lint` reports). All
-// lanes are validated up front so a bad spec fails before anything is written.
+// AddMany creates several tasks in ONE write: every body, then the index.
+// (Where nothing undoes a write that stops part-way — an unguarded store — an
+// interrupted import leaves orphan body files, which `furrow lint` reports.)
+// All lanes are validated up front so a bad spec fails before anything is
+// written.
 // source names the input a failing spec's error points into ("--stdin");
 // see specAt.
 func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
@@ -78,15 +79,22 @@ func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
 		idx.Add(t)
 		ids = append(ids, t.ID)
 	}
-	if err := a.saveBodies(bodies); err != nil {
+	if err := a.makeBoard(); err != nil {
 		return nil, err
 	}
-	if err := a.saveIndex(idx); err != nil {
-		// The index refused (a duplicate id on disk, a marshal failure): the
-		// bodies just staged belong to tasks that do not exist, so take them
-		// back out — best effort, the refusal is the error worth reporting.
-		for id := range bodies {
-			_ = a.deleteBody(id)
+	// One write for the whole call, a batch included: it is refused whole when
+	// one spec is bad, so it lands whole too. A stop between the bodies and the
+	// index left bodies no task owns, and the re-run made the tasks under new
+	// ids beside them (t-h8wm).
+	if err := a.saveProseAndIndex(idx, bodies); err != nil {
+		if !a.landsWhole() {
+			// Nothing undid the write, and the index refused (a duplicate id on
+			// disk, a marshal failure): the bodies just staged belong to tasks
+			// that do not exist, so take them back out — best effort, the
+			// refusal is the error worth reporting.
+			for id := range bodies {
+				_ = a.deleteBody(id)
+			}
 		}
 		return nil, err
 	}

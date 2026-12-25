@@ -197,6 +197,8 @@ func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
 		see("show --backlinks", "", "show", id, "--backlinks")
 		see("show --no-body", "", "show", id, "--no-body")
 		see("show --no-body --backlinks", "", "show", id, "--no-body", "--backlinks")
+		see("show --outline", "", "show", id, "--outline")
+		see("show --outline --backlinks", "", "show", id, "--outline", "--backlinks")
 	}
 	see("epic ls", "", "epic", "ls", "--all", "--all-repos")
 	see("epic search", "", "epic", "search", "row")
@@ -205,6 +207,7 @@ func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
 		see("epic show", "", "epic", "show", e)
 		see("epic show", "", "show", e)
 		see("epic show --no-body", "", "epic", "show", e, "--no-body")
+		see("epic show --outline", "", "epic", "show", e, "--outline")
 	}
 
 	see("add", "", "add", "row: one", "--draft", "--unfiled")

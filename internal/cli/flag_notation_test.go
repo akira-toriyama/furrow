@@ -64,8 +64,10 @@ func TestRepeatableFlagNotationFrozen(t *testing.T) {
 		"epic add --meta":     "stringArray",
 		"epic set --meta":     "stringArray",
 		"epic set --rm-meta":  "stringArray",
+		"epic show --section": "stringArray",
 		"set --add-ref":       "stringArray",
 		"set --rm-ref":        "stringArray",
+		"show --section":      "stringArray",
 
 		// filter flags: stringArray + downstream comma-OR split (joinOrFilter).
 		"brief --label":       "stringArray",
