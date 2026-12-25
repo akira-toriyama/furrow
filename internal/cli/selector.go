@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
@@ -221,6 +222,9 @@ const (
 // (`moves`, the arrow) and what each close does to its series (`series`, the
 // sentence).
 func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.WritePreview) {
+	if len(tasks) > 0 {
+		notePreviewStdin(a)
+	}
 	var refusals []app.Refusal
 	if pv != nil {
 		refusals = pv.Refusals
@@ -292,6 +296,22 @@ func emitWritePreview(a *app.App, action string, tasks []core.Task, pv *app.Writ
 	case len(tasks) > 0:
 		fmt.Fprintln(out, "re-run with --yes to apply")
 	}
+}
+
+// notePreviewStdin keeps what a preview read on stdin (a `--note -`) and says
+// where, on stderr: the run with --yes needs the text again, and a pipe or a
+// heredoc is gone once read. The preview used to exit 0 with the note spent
+// (t-tfs0's review).
+func notePreviewStdin(a *app.App) {
+	if len(bytes.TrimSpace(stdinRead)) == 0 {
+		return
+	}
+	path, err := a.KeepStdin(stdinRead)
+	if err != nil {
+		stderrNote(fmt.Sprintf("what this preview read on stdin could not be kept (%v) — pass it again to the run with --yes", err))
+		return
+	}
+	stderrNote(fmt.Sprintf("what this preview read on stdin is kept — pass it to the run with --yes: `< %s`", core.ShellQuote(path)))
 }
 
 // previewOutcome reads an accepted preview's result against the selection:

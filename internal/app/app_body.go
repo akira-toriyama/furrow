@@ -84,19 +84,72 @@ func (a *App) EditPath(ref string) (string, error) {
 // NotFound (exit 1) when id names no task; an empty/whitespace-only note is a
 // validation error (exit 2).
 func (a *App) AddNote(id, text string) (*core.Task, error) {
+	task, _, err := a.noteProse(id, text, noteLast)
+	return task, err
+}
+
+// notePlace composes a body with the note text in it: where a note lands is
+// all that tells AddNote, PrependNote and AddNoteToSection apart. id is the
+// subject of a refusal, and sec the section the note went to, when the place
+// names one.
+type notePlace func(id, body, text string) (next string, sec core.Section, err error)
+
+func noteLast(_, body, text string) (string, core.Section, error) {
+	return appendParagraph(body, text), core.Section{}, nil
+}
+
+func noteFirst(_, body, text string) (string, core.Section, error) {
+	return prependedBody(body, text), core.Section{}, nil
+}
+
+func noteIn(section string) notePlace {
+	return func(id, body, text string) (string, core.Section, error) {
+		return core.AppendToSection(id, body, section, text)
+	}
+}
+
+// noteProse is the one note write of a task: normalizeNote's refusal, then text
+// placed in the stored body by place, in one write (editProse).
+func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Section, error) {
 	text, err := normalizeNote(id, text)
 	if err != nil {
-		return nil, err
+		return nil, core.Section{}, err
 	}
+	task, sec, _, err := a.editProse(id, nil, func(id, body string) (string, core.Section, error) {
+		return place(id, body, text)
+	})
+	return task, sec, err
+}
+
+// bodyEdit composes the body a write leaves from the one it finds, and names
+// the section it wrote to (the zero Section when the write names none). id is
+// the subject of a refusal.
+type bodyEdit func(id, body string) (next string, sec core.Section, err error)
+
+// editProse is the one write of a task's body, behind every note and every
+// replacement: edit composes the body from the stored one, inside the
+// mutation, so an id that names no task is refused before its body is read. A
+// body edit leaves as it stands is not a write (wrote is false, and nothing is
+// stamped or journaled). expectUpdated is SetBody's guard, nil for a write
+// that loses nothing another writer made (a note).
+func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
 	idx, err := a.load()
 	if err != nil {
-		return nil, err
+		return nil, core.Section{}, false, err
 	}
-	task, _, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
-		next, err := a.appendedBody(id, text)
-		return next, err == nil, err
+	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
+		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
+			return "", false, err
+		}
+		cur, err := a.Store.LoadBody(id)
+		if err != nil {
+			return "", false, err
+		}
+		next, s, err := edit(id, cur)
+		sec = s
+		return next, err == nil && next != cur, err
 	})
-	return task, err
+	return task, sec, wrote, err
 }
 
 // mutateProse is mutateInErr for the edit that writes the task's BODY. compose
@@ -136,19 +189,18 @@ func (a *App) mutateProse(idx *core.Index, id string, compose func(*core.Task) (
 // before was a whole-body replacement through `edit --body` with the heading
 // peeled off and re-attached by hand (t-91ks).
 func (a *App) PrependNote(id, text string) (*core.Task, error) {
-	text, err := normalizeNote(id, text)
-	if err != nil {
-		return nil, err
-	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, err
-	}
-	task, _, err := a.mutateProse(idx, id, func(*core.Task) (string, bool, error) {
-		body, err := a.Store.LoadBody(id)
-		return prependedBody(body, text), err == nil, err
-	})
+	task, _, err := a.noteProse(id, text, noteFirst)
 	return task, err
+}
+
+// AddNoteToSection is AddNote with the paragraph placed at the END of one
+// section of the body: the section `section` names as core.FindSection reads
+// it, which is returned so the caller can say which heading a prefix reached.
+// Nothing outside that section changes (core.AppendToSection). A heading the
+// body does not have, or has several of, is refused with nothing written and
+// no stamp: a note never makes the section it names.
+func (a *App) AddNoteToSection(id, section, text string) (*core.Task, core.Section, error) {
+	return a.noteProse(id, text, noteIn(section))
 }
 
 // normalizeNote trims a note's trailing newlines and rejects an
@@ -190,17 +242,34 @@ func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bo
 	if err != nil {
 		return nil, false, err
 	}
-	idx, err := a.load()
-	if err != nil {
-		return nil, false, err
+	task, _, replaced, err := a.editProse(id, expectUpdated, wholeBody(text))
+	return task, replaced, err
+}
+
+// wholeBody is the edit that leaves text, whatever the body was.
+func wholeBody(text string) bodyEdit {
+	return func(string, string) (string, core.Section, error) { return text, core.Section{}, nil }
+}
+
+// sectionBody is the edit that replaces one section (core.ReplaceSection).
+func sectionBody(section, text string) bodyEdit {
+	return func(id, body string) (string, core.Section, error) {
+		return core.ReplaceSection(id, body, section, text)
 	}
-	return a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
-		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
-			return "", false, err
-		}
-		differs, err := a.bodyDiffers(id, text)
-		return text, differs, err
-	})
+}
+
+// SetSection is SetBody for ONE section of the body (`furrow edit --section`):
+// text replaces the section `section` names, and nothing outside it changes
+// (core.ReplaceSection, which also says when text carries the heading). The
+// section is returned as it stands after the write, so the caller can say
+// which heading a prefix reached and what a reworded one reads now.
+//
+// replaced and expectUpdated are SetBody's: a section that already reads so
+// is left alone with the clock, and a task written since the read is refused.
+// A heading the body does not have, or has several of, is refused with
+// nothing written — a section is never made by naming it.
+func (a *App) SetSection(id, section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
+	return a.editProse(id, expectUpdated, sectionBody(section, text))
 }
 
 // staleRead is the one refusal behind `edit --expect-updated`: the caller
@@ -239,18 +308,6 @@ func staleRead(id string, actual time.Time, expect *time.Time) error {
 			"Read it again with `furrow show %s`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
 		Details: map[string]any{"expected": exp, "actual": act},
 	}
-}
-
-// bodyDiffers reports whether text is anything but the body id has stored: a
-// replacement equal to it is not a write. Call it inside the mutate closure,
-// so a missing id is refused before the body is compared. Shared by SetBody
-// and EpicSetBody so the two cannot diverge on what counts as unchanged.
-func (a *App) bodyDiffers(id, text string) (bool, error) {
-	cur, err := a.Store.LoadBody(id)
-	if err != nil {
-		return false, err
-	}
-	return cur != text, nil
 }
 
 // normalizeBody normalizes a REPLACEMENT body: trailing newlines collapse to
@@ -304,15 +361,6 @@ func appendParagraph(body, text string) string {
 	b.WriteString(text)
 	b.WriteString("\n")
 	return b.String()
-}
-
-// prependBody writes text as the body's first paragraph (see prependedBody).
-func (a *App) prependBody(id, text string) error {
-	body, err := a.Store.LoadBody(id)
-	if err != nil {
-		return err
-	}
-	return a.saveBody(id, prependedBody(body, text))
 }
 
 // prependedBody composes body with text as its first paragraph: after the H1

@@ -109,12 +109,11 @@ type BoardVocab struct {
 }
 
 // SchemaTriple is the write-gate answer: what the BOARD declares, what this
-// BINARY writes, and whether the two agree (only then are writes allowed). This
-// is the one shape an agent reads to ask "can I write here, and if not, which
-// side is stale?" WITHOUT provoking an error — `board` answers even on a board
-// no other command can open, which is what makes it usable as a CI pre-flight.
-// Embedded by BoardInfo and BoardEntry for the same no-drift reason as
-// BoardVocab.
+// BINARY writes, and whether a write is allowed. This is the one shape an agent
+// reads to ask "can I write here, and if not, which side is stale?" WITHOUT
+// provoking an error — `board` answers even on a board no other command can
+// open, which is what makes it usable as a CI pre-flight. Embedded by BoardInfo
+// and BoardEntry for the same no-drift reason as BoardVocab.
 //
 // Writable is the pre-flight's one key: false means a write to this store
 // from here is refused, whoever retries it. The layout is one reason
@@ -122,11 +121,22 @@ type BoardVocab struct {
 // one, `board` (BoardInfo.CopyOf) and `doctor`'s row for the store the walk
 // reached answer false on a current layout. `boards` cannot meet a copy — a
 // store it lists is the configured board itself.
+//
+// The version and the state are the whole board's, archive/ included; Writable
+// is the hot store's alone (schema_state.go says why). So true beside a state
+// that is not current means that archive/ alone is at fault.
 type SchemaTriple struct {
-	SchemaVersion       int    `json:"schema_version"`        // the board's declared layout (0 = absent or unreadable)
+	SchemaVersion       int    `json:"schema_version"`        // the declared layout of the store SchemaState is about (0 = absent or unreadable)
 	BinarySchemaVersion int    `json:"binary_schema_version"` // the layout this furrow writes
 	SchemaState         string `json:"schema_state"`          // current|outdated|too-new|unreadable
-	Writable            bool   `json:"writable"`              // schema_state == "current" and the store is not a worktree copy
+	Writable            bool   `json:"writable"`              // the board's own store is on this layout, and is not a worktree copy
+
+	// For the human lines, which must not word a refusal a second time: the
+	// error a command that loads the store at fault ends with (nil when
+	// current, or when nothing is on disk), and whether that store is archive/
+	// with the board's own in order.
+	SchemaErr   error `json:"-"`
+	ArchiveOnly bool  `json:"-"`
 }
 
 // Board layouts — the LAYOUT axis. It is NOT a config key and must not become
@@ -166,7 +176,7 @@ const (
 	SchemaCurrent    = "current"    // board == binary; writes allowed
 	SchemaOutdated   = "outdated"   // board < binary; refused, reads and writes, until `furrow upgrade`
 	SchemaTooNew     = "too-new"    // board > binary; refused both ways — update furrow
-	SchemaUnreadable = "unreadable" // meta.json is corrupt; restore it from git
+	SchemaUnreadable = "unreadable" // meta.json or config.toml does not load; the error names it
 )
 
 // Board returns the active board's introspection snapshot. It reads the config
@@ -190,7 +200,7 @@ func (a *App) Board() BoardInfo {
 		AutoFilter:   a.AutoFilter,
 		AutoCommit:   a.AutoCommit,
 		BoardVocab:   a.boardVocab(),
-		SchemaTriple: schemaTriple(a.schemaState()),
+		SchemaTriple: a.schemaState(),
 		Git:          a.boardGit(),
 	}
 	// A worktree copy refuses every write on a layout that is perfectly
@@ -263,28 +273,18 @@ func (a *App) boardGit() BoardGit {
 	return g
 }
 
-// schemaTriple builds the shared introspection triple from schemaState's folded
-// answer. It is the one INTROSPECTION site that names the binary's layout
-// version (this file is on check-schema-write-guard.sh's allowlist), so
-// `boards` can report the triple without widening that guard's allowlist —
-// reporting the version is fine, stamping a board with it is the 2026-07-13
-// outage.
-func schemaTriple(ver int, state string, writable bool) SchemaTriple {
+// schemaTriple builds the shared introspection triple, not writable. It is here
+// so `boards` can report the triple of a board it could not open without naming
+// the binary's layout version itself, which would widen
+// check-schema-write-guard.sh's allowlist — reporting the version is fine,
+// stamping a board with it is the 2026-07-13 outage.
+func schemaTriple(ver int, state string, cause error) SchemaTriple {
 	return SchemaTriple{
 		SchemaVersion:       ver,
 		BinarySchemaVersion: core.SchemaVersion,
 		SchemaState:         state,
-		Writable:            writable,
+		SchemaErr:           cause,
 	}
-}
-
-// schemaVersions unpacks an introspection triple's (board, binary) layout
-// versions for callers that only render them — e.g. doctor's findings. It
-// lives HERE, in the one introspection site already on
-// check-schema-write-guard.sh's allowlist, so a renderer never has to name the
-// version fields itself (the guard's grep is deliberately textual and blunt).
-func schemaVersions(t SchemaTriple) (board, binary int) {
-	return t.SchemaVersion, t.BinarySchemaVersion
 }
 
 // boardVocab snapshots the resolved config's vocabulary. Every field is a copy,

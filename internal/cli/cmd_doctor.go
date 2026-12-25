@@ -27,19 +27,21 @@ func newDoctorCmd() *cobra.Command {
 			"    installed, but every checkout resolves to nothing — exit 2 at the moment\n" +
 			"    of use, naming nothing; doctor names it and hands over the fix; where\n" +
 			"    cwd resolves by its own .furrow or pointer it needs none — info)\n" +
-			"  - every board is on disk, readable, and on this binary's schema\n" +
-			"    (schema-outdated -> `furrow upgrade`; schema-too-new -> update furrow)\n" +
+			"  - every board is on disk and on this binary's schema\n" +
+			"    (schema-outdated -> `furrow upgrade`; schema-too-new -> update furrow),\n" +
+			"    and its config.toml, task shards and epic shards load, those of archive/\n" +
+			"    too (board-unreadable names the file that does not)\n" +
 			"  - every scope directory exists\n" +
 			"  - a git-backed board's freshness vs its upstream, from LOCAL knowledge\n" +
 			"    only (as of the last fetch): behind warns \"sync before reading\", ahead\n" +
 			"    warns \"unpushed writes\", an in-progress rebase/merge warns too\n" +
 			"  - where discovery would NOT pick the board inside its own scopes (a local\n" +
 			"    .furrow or pointer wins — info, never unhealthy: opting out is legitimate)\n" +
-			"  - discovery is simulated at cwd (informational) and at every dir given as\n" +
-			"    an argument (an assertion: a dir that resolves to no board is an error\n" +
-			"    naming the cause and its fix — add it to a board's scopes when nothing\n" +
-			"    answers it, else what the override, pointer or [[board]] that did\n" +
-			"    answer needs)\n\n" +
+			"  - discovery is simulated at cwd (informational, except that a pointer\n" +
+			"    leading to no board is an error) and at every dir given as an argument\n" +
+			"    (an assertion: a dir that resolves to no board is an error naming the\n" +
+			"    cause and its fix — add it to a board's scopes when nothing answers it,\n" +
+			"    else what the override, pointer or [[board]] that did answer needs)\n\n" +
 			"Every finding carries a stable kebab-case `code` (no-boards, board-behind,\n" +
 			"board-ahead, scope-shadowed, dir-unresolved, …) — branch on it, never on the\n" +
 			"message (the `id` field is contextual: a store path, a scope path, a dir, an\n" +

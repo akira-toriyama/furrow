@@ -41,6 +41,7 @@ type BoardEntry struct {
 	OnDisk bool `json:"on_disk"`
 	BoardVocab
 	SchemaTriple
+	app *App // the board as the probe opened it, for doctor to load; nil when it did not open
 }
 
 // Boards lists the machine's configured boards WITHOUT resolving any of them
@@ -138,7 +139,7 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 		Repo:         b.Repo,
 		OnDisk:       isDir(store),
 		BoardVocab:   emptyVocab(),
-		SchemaTriple: schemaTriple(0, SchemaUnreadable, false),
+		SchemaTriple: schemaTriple(0, SchemaUnreadable, nil),
 	}
 	if !present(store) {
 		return e
@@ -146,10 +147,12 @@ func probeBoardEntry(store string, scopes []string, b config.GlobalBoard, presen
 	e.Exists = true
 	a, err := openAt(store)
 	if err != nil {
+		e.SchemaErr = err
 		return e
 	}
+	e.app = a
 	e.BoardVocab = a.boardVocab()
-	e.SchemaTriple = schemaTriple(a.schemaState())
+	e.SchemaTriple = a.schemaState()
 	return e
 }
 

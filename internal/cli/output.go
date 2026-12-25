@@ -28,9 +28,9 @@ var errOut io.Writer = os.Stderr
 // cmd.OutOrStdout() / cmd.ErrOrStderr() / os.Stdout / os.Stderr in a command
 // body. Three outlets meant a test harness could redirect two and structurally
 // miss the third: the clamp note `set --value 9` owes the human reader vanished
-// for months while 355 tests stayed green (t-hs4a). The two exceptions are not
-// prints: isTTY asks os.Stdout whether it is a terminal, and `edit` hands the
-// real stdio to $EDITOR.
+// for months while 355 tests stayed green (t-hs4a). The exceptions are not
+// prints: isTTY and stderrIsTTY ask the real stream whether it is a terminal,
+// and `edit` hands the real stdio to $EDITOR.
 
 // mustJSON marshals deterministically (SetEscapeHTML(false), 2-space indent) so
 // CLI JSON output reads in the same byte style core.Marshal* writes a shard in.
@@ -139,6 +139,13 @@ func emitObject(v any) {
 // is there to drive it.
 func isTTY() bool {
 	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+// stderrIsTTY reports whether stderr is a terminal: the shape of the error
+// envelope (renderError) follows its own stream, so `furrow ls | jq` at a
+// terminal keeps the indented one. Overridable in tests, which have no terminal.
+var stderrIsTTY = func() bool {
+	return term.IsTerminal(int(os.Stderr.Fd()))
 }
 
 // stateGlyph is the one-character state summary shared by `ls` (flat) and `ls
