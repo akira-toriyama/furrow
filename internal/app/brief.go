@@ -53,6 +53,20 @@ type BriefData struct {
 	// NextHeldByStart counts the tasks Next leaves out for a start date still
 	// ahead and nothing else (App.NextAndHeld's count, on this read's snapshot).
 	NextHeldByStart int
+	// NextHiddenByFocus, NextOutside and NextElsewhere are why Next is as short as
+	// it is, where no section says it: the counts behind `next`'s own notes
+	// (NextHiddenByFocus, NextOutsideLanes, NextWorkedElsewhere), on this read's
+	// snapshot. The first two are counted for an empty Next alone. next's note on
+	// the lanes is held to that as well; its note on the focus is not, but here
+	// Active names the epics that narrowed the rows, and the count beside rows
+	// would be one more line at every session start. NextOutsideStartAhead is
+	// NextOutsideLanes' startAhead. The rest of next's notes have a section here: a
+	// focus that is stuck, waiting or finished is on its row in Active, and the
+	// cap, the drafts and the dates have their bands.
+	NextHiddenByFocus     FocusHidden
+	NextOutside           []LaneCount
+	NextOutsideStartAhead int
+	NextElsewhere         int
 	// NextHidden is what the cap dropped, grouped per lane in [lanes].order
 	// with the ids — the total alone once misled: the picks follow canonical
 	// order, whose lane order puts in-progress after ready, so a board with -n
@@ -132,6 +146,21 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		return nil, err
 	}
 	total := len(nextTasks)
+	elsewhere, err := a.workedElsewhereIn(idx, scope, no)
+	if err != nil {
+		return nil, err
+	}
+	var byFocus FocusHidden
+	var outsideLanes []LaneCount
+	startAhead := 0
+	if total == 0 {
+		if byFocus, err = a.hiddenByFocusIn(idx, scope, no); err != nil {
+			return nil, err
+		}
+		if outsideLanes, startAhead, err = a.nextOutsideLanesIn(idx, scope, no); err != nil {
+			return nil, err
+		}
+	}
 	var hidden []HiddenLane
 	if nextLimit > 0 && len(nextTasks) > nextLimit {
 		hidden = hiddenByLane(nextTasks[nextLimit:], a.Cfg.Lanes)
@@ -273,13 +302,19 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		Next:             picks,
 		NextTotal:        total,
 		NextHeldByStart:  held,
-		NextHidden:       hidden,
-		Delegated:        delegated,
-		Blocked:          blocked,
-		BlockedTotal:     len(blockedAll),
-		Revisit:          sum,
-		Drafts:           len(drafts),
-		Lint:             lint,
+
+		NextHiddenByFocus:     byFocus,
+		NextOutside:           outsideLanes,
+		NextOutsideStartAhead: startAhead,
+		NextElsewhere:         elsewhere,
+
+		NextHidden:   hidden,
+		Delegated:    delegated,
+		Blocked:      blocked,
+		BlockedTotal: len(blockedAll),
+		Revisit:      sum,
+		Drafts:       len(drafts),
+		Lint:         lint,
 	}, nil
 }
 

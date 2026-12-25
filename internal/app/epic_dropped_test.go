@@ -42,7 +42,7 @@ func TestDroppedMembersAreOutOfProgressAndSignals(t *testing.T) {
 		signal  string // %ID is the epic's id; "" = quiet
 	}{
 		{"one done, one dropped", []string{"done", "bin"}, Progress{Done: 1, Total: 1}, false,
-			"epic-all-done: all 1 members done (1 more dropped) — consider closing it (`furrow epic done %ID`)" + permanent},
+			"epic-all-done: its one member is done (1 more dropped) — consider closing it (`furrow epic done %ID`)" + permanent},
 		{"only dropped", []string{"bin", "bin"}, Progress{}, false,
 			"epic-all-done: no member done and none left to do (2 dropped) — consider closing it (`furrow epic done %ID` or `furrow epic move %ID dropped`)" + permanent},
 		{"only shelved", []string{"icebox"}, Progress{Total: 1}, true,

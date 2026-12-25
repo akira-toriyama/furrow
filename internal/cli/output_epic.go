@@ -142,13 +142,12 @@ func emitRevisitEpics(a *app.App, items []app.EpicRevisitItem) error {
 }
 
 // epicDetailView is `epic show --json`: the epic plus its members, in the same
-// row shape `ls --json` uses so a consumer parses one task type, not two.
+// row shape `ls --json` uses so a consumer parses one task type, not two. The
+// `epic ls` row is embedded, so every key a listing has is here as well: with a
+// field list of its own this view had no `open_deps`, and `jq .open_deps` gave a
+// null that read as "waits on nothing" (t-yp8r).
 type epicDetailView struct {
-	epicRow
-	epicReposView
-	Progress app.Progress  `json:"progress"`
-	Stuck    bool          `json:"stuck"`
-	Waiting  *app.EpicWait `json:"waiting"`
+	epicView
 	// ResolvedDeps is the human `deps:` line's fact — each dep edge with its
 	// title and state (open / done / missing) — beside the raw id set the
 	// embedded Epic carries as `deps`. Always present ([] when none), so a
@@ -183,11 +182,7 @@ type epicMemberView struct {
 // emitting the key for an epic whose body is genuinely empty: the flag decides
 // whether the key exists, never the content.
 type epicMetaView struct {
-	epicRow
-	epicReposView
-	Progress          app.Progress     `json:"progress"`
-	Stuck             bool             `json:"stuck"`
-	Waiting           *app.EpicWait    `json:"waiting"`
+	epicView
 	ResolvedDeps      []epicRefView    `json:"deps_resolved"`
 	Blocks            []string         `json:"blocks"`
 	ResolvedSuccessor *successorRow    `json:"successor_resolved"`
@@ -237,15 +232,14 @@ func emitEpicDetail(a *app.App, full *app.EpicDetail, read bodyRead) error {
 // so the two commands cannot drop different keys (they did: `show` lost
 // deps_resolved, both lost successor_resolved).
 func (v epicDetailView) meta() epicMetaView {
-	return epicMetaView{epicRow: v.epicRow, epicReposView: v.epicReposView, Progress: v.Progress, Stuck: v.Stuck, Waiting: v.Waiting,
-		ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
+	return epicMetaView{epicView: v.epicView, ResolvedDeps: v.ResolvedDeps, Blocks: v.Blocks, ResolvedSuccessor: v.ResolvedSuccessor, Tasks: v.Tasks}
 }
 
 // toEpicDetailView is the epic detail's JSON value, split out so `furrow show
 // <epic-id>` emits the SAME object `epic show` does — one shape per entity, no
 // second epic view to keep in step.
 func toEpicDetailView(a *app.App, d *app.EpicDetail) epicDetailView {
-	v := epicDetailView{epicRow: newEpicRow(d.Epic), epicReposView: newEpicReposView(d.Repos), Progress: d.Progress, Stuck: d.Stuck, Waiting: d.Waiting, Body: d.Body}
+	v := epicDetailView{epicView: newEpicView(&d.Epic, d.Repos, d.Progress, d.Stuck, d.OpenDeps, d.Waiting), Body: d.Body}
 	v.ResolvedDeps = make([]epicRefView, 0, len(d.Deps))
 	for _, r := range d.Deps {
 		state := r.State

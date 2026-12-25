@@ -58,12 +58,13 @@ func newLsCmd() *cobra.Command {
 			"on or after a day; `updated:<=-2w`, not touched in two weeks).\n" +
 			"\n" +
 			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
-			"by updated|created|closed|start|value|effort (newest/latest/highest first;\n" +
+			"by updated|created|closed|start|due|value|effort (newest/latest/highest first;\n" +
 			"--reverse flips it, and is exit 2 without --sort). An unset value/effort stays\n" +
-			"last either way, as does a task with no `start`, or with no `closed` (an open\n" +
-			"one, or one parked outside the done lane). With --sort, -n takes the top N of\n" +
-			"the sorted set. --sort only orders: `--sort closed` on its own still lists the\n" +
-			"open tasks, so name the closed ones with it (`--lane done`, or --all).\n" +
+			"last either way, as does a task with no `start` or `due`, or with no `closed`\n" +
+			"(an open one, or one parked outside the done lane). With --sort, -n takes the\n" +
+			"top N of the sorted set. --sort only orders: `--sort closed` on its own still\n" +
+			"lists the open tasks, so name the closed ones with it (`--lane done`, or\n" +
+			"--all).\n" +
 			"\n" +
 			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
 			"lane, every dep done, no start date ahead — ready to pick up; `furrow next`\n" +
@@ -105,8 +106,9 @@ func newLsCmd() *cobra.Command {
 			"  lane: label: repo: assignee-repo: id: title: body:\n" +
 			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
 			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
-			"      an unknown label matches nothing. id is a prefix. title and body are\n" +
-			"      case-insensitive substrings.\n" +
+			"      an unknown label matches nothing. id is a prefix, and a stderr note names\n" +
+			"      each value that begins no task's id. title and body are case-insensitive\n" +
+			"      substrings.\n" +
 			"  epic: follows:\n" +
 			"      an epic's members, and the tasks whose dates follow its day. The epic\n" +
 			"      resolves as -e does.\n" +
@@ -181,6 +183,7 @@ func newLsCmd() *cobra.Command {
 			"  furrow ls -q 'is:actionable value:>=4'   # typed query (above)\n" +
 			"  furrow ls -q 'label:cli,dx updated:>=-2w'\n" +
 			"  furrow ls -q 'start:>+0d' --sort start --reverse   # not to be started yet, the soonest first\n" +
+			"  furrow ls --sort due --reverse   # by due date, the soonest first\n" +
 			"  furrow ls --all           # closed tasks too\n" +
 			"  furrow ls --lane done --sort closed -n5   # the five most recently closed\n" +
 			"  furrow ls -e travel       # only that epic's members\n" +
@@ -231,6 +234,7 @@ func newLsCmd() *cobra.Command {
 				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
 					return err
 				}
+				hintUnmatchedIDs(a, o)
 				hintLsHidden(o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
@@ -247,6 +251,7 @@ func newLsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			hintLsHidden(o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
@@ -265,8 +270,8 @@ func newLsCmd() *cobra.Command {
 		wantUsage("limit", "max rows (0 = all; with --sort, the top N)"),
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
-	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|start|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction, and exit 2 without --sort (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|start|due|value|effort (default: canonical lane->priority->id)")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction, and exit 2 without --sort (oldest/lowest first; an unset value/effort and a task with no start, due or closed stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
@@ -626,6 +631,7 @@ func newNextCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			// A draft handed to this read's repo (an assignee repo and no
 			// repos) is in the read, not hidden by its scope.
 			hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
@@ -748,16 +754,18 @@ func newBriefCmd() *cobra.Command {
 			"roll-up (epics_declared tells a non-participating board apart from \"nothing\n" +
 			"active, so next is deliberately empty\").\n" +
 			"\n" +
-			"`next` = the top -n actionable tasks (next's predicate; a task held back by its\n" +
-			"start date is counted on stderr, as next counts it) WITH their bodies\n" +
-			"(show's `body` — the follow-up read folded in), plus next_total, the uncapped\n" +
-			"count, so the cap never hides the queue size, and next_hidden, what the cap\n" +
-			"dropped per lane WITH the ids (omitted when nothing was; the human band prints\n" +
-			"them as one … row per lane under the picks): canonical order lists in-progress\n" +
-			"after ready, so with -n or more ready tasks the cap drops the work already in\n" +
-			"flight FIRST — \"1 in-progress hidden\" is the line that stops a session from\n" +
-			"starting a second task beside the one it left open, and the ids are what tell\n" +
-			"a hidden row from the one the due band flagged without re-reading\n" +
+			"`next` = the top -n actionable tasks WITH their bodies (show's `body` — the\n" +
+			"follow-up read folded in). next's predicate decides which, and stderr counts, as\n" +
+			"next does, the tasks it leaves out for a start date or for another repo's\n" +
+			"checkout, and, when nothing is actionable, the ones the active-epic scope hides\n" +
+			"and the ones waiting in a lane next does not read. Beside it: next_total, the\n" +
+			"uncapped count, so the cap never hides the queue size, and next_hidden, what\n" +
+			"the cap dropped per lane WITH the ids (omitted when nothing was; the human band\n" +
+			"prints them as one … row per lane under the picks): canonical order lists\n" +
+			"in-progress after ready, so with -n or more ready tasks the cap drops the work\n" +
+			"already in flight FIRST — \"1 in-progress hidden\" is the line that stops a\n" +
+			"session from starting a second task beside the one it left open, and the ids are\n" +
+			"what tell a hidden row from the one the due band flagged without re-reading\n" +
 			"(`furrow next` lists them all).\n" +
 			"\n" +
 			"`delegated` = every task delegated to this read's repo (its assignee repo is\n" +
@@ -814,7 +822,11 @@ func newBriefCmd() *cobra.Command {
 				stderrNote(mistake + ", so furrow cannot tell which epic is active — " + fixEpicLanes)
 			}
 			printBrief(a, b, scope)
+			// next's own notes, in its order, for what no section says.
+			noteHiddenByFocus(focusHidden(b.NextHiddenByFocus))
+			noteOutsideNextLanes(a, b.NextOutside, b.NextOutsideStartAhead)
 			noteHeldByStart(b.NextHeldByStart)
+			noteWorkedElsewhere(o, b.NextElsewhere)
 			return nil
 		},
 	}
@@ -951,6 +963,7 @@ func newRevisitCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -1037,6 +1050,7 @@ func newStatsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, s.Total+s.Drafts); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			return emitStats(s)
 		},
 	}
@@ -1157,6 +1171,7 @@ func newSearchCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, run, o, len(hits)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(run, o)
 			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
 			// flag, so the adapter re-runs the search drafts-only and the remedy
 			// names the escape hatch search does have (--all-repos).

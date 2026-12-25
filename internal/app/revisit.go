@@ -123,12 +123,15 @@ func (a *App) epicReasons(e *core.Epic, st epicStats, epics []core.Epic, now tim
 // that declares a successor gets the close only — it is planned to end, and
 // the standing lane refuses it (checkEntry).
 //
-// The members the count leaves out are named beside it, or "all 1 members done"
+// The members the count leaves out are named beside it, or "all 2 members done"
 // would stand over a longer list. When they are ALL there is, `epic done` alone
 // would file the epic as finished, so the other closed lanes are named too:
 // which of them means "dropped" is the board's to say.
 func allDoneDetail(e *core.Epic, st epicStats, lanes core.EpicLanes) string {
 	what := fmt.Sprintf("all %d members done", st.Total)
+	if st.Total == 1 {
+		what = "its one member is done"
+	}
 	if st.Archived > 0 {
 		what += " and archived" // no list of the board shows them
 	}

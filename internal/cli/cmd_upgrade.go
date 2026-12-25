@@ -121,13 +121,13 @@ func newUpgradeCmd() *cobra.Command {
 			"before the upgrade and merged after it, or an upgrade killed part-way\n" +
 			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
 			"one as the error shard-outdated until then.\n\n" +
-			"--json is one report, {from_schema, to_schema, pending, applied, stores,\n" +
-			"active_over_limit}:\n" +
-			"`pending` says a store is behind and this run did not convert it (re-run\n" +
-			"with --yes), `applied` that this run converted the stores it lists. A store\n" +
+			"--json is one report, {from_schema, to_schema, dry_run, pending, applied,\n" +
+			"stores, active_over_limit}: `dry_run` says this run is a preview (no --yes),\n" +
+			"`pending` that a store is behind and this run did not convert it (re-run with\n" +
+			"--yes), `applied` that this run converted the stores it lists. A store\n" +
 			"that declares the layout and holds leftover shards is listed with\n" +
-			"from_schema equal to to_schema. A board\n" +
-			"already on the current layout is a clean no-op (both false, no stores, exit 0).\n" +
+			"from_schema equal to to_schema. A board already on the current layout is a\n" +
+			"clean no-op (`pending` and `applied` both false, no stores, exit 0).\n" +
 			"In a git worktree's copy of a configured board, a run with something to\n" +
 			"convert is refused, preview and --yes alike (worktree-copy, exit 2): upgrade\n" +
 			"the board itself.",

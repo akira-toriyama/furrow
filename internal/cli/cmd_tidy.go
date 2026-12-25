@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -48,10 +49,12 @@ func newTidyCmd() *cobra.Command {
 			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
 			"is idempotent: a re-run finds only what is still there. The board repo's git\n" +
 			"history is the record of what a tidy removed.\n\n" +
-			"--json is one report, {applied, pending, done_deps, unknown_keys}: `pending`\n" +
-			"says the preview found something a --yes run would prune, `applied` that\n" +
-			"this run pruned what it lists, and both false is a board with nothing to\n" +
-			"tidy.",
+			"--json is one report, {dry_run, applied, pending, done_deps, unknown_keys}:\n" +
+			"`dry_run` says this run is a preview (no --yes), `pending` that the preview\n" +
+			"found something a --yes run would prune, `applied` that this run pruned what\n" +
+			"it lists; `applied` and `pending` both false is a board with nothing to tidy.\n" +
+			"Both lists are always there, [] for a class that found nothing or was not\n" +
+			"selected.",
 		Example: "  furrow tidy                        # preview both classes\n" +
 			"  furrow tidy --unknown-keys --yes   # drop the parked legacy keys\n" +
 			"  furrow tidy --done-deps --yes      # prune satisfied dep edges\n" +
@@ -78,11 +81,15 @@ func newTidyCmd() *cobra.Command {
 				emitObject(rep)
 				return nil
 			}
+			// The ids are padded to the longest: a board whose [ids].width was
+			// raised holds ids of two lengths.
+			wID := maxWidth(slices.Concat(column(rep.DoneDeps, func(d app.TidyDoneDep) string { return d.ID }),
+				column(rep.UnknownKeys, func(u app.TidyUnknownKeys) string { return u.ID })))
 			for _, d := range rep.DoneDeps {
-				fmt.Fprintf(out, "done-dep      %-8s  %s\n", d.ID, strings.Join(d.Deps, ", "))
+				fmt.Fprintf(out, "done-dep      %s  %s\n", pad(d.ID, wID), strings.Join(d.Deps, ", "))
 			}
 			for _, u := range rep.UnknownKeys {
-				fmt.Fprintf(out, "unknown-keys  %-8s  %s (%s)\n", u.ID, strings.Join(u.Keys, ", "), u.File)
+				fmt.Fprintf(out, "unknown-keys  %s  %s (%s)\n", pad(u.ID, wID), strings.Join(u.Keys, ", "), u.File)
 			}
 			switch {
 			case !rep.Pending && !rep.Applied:

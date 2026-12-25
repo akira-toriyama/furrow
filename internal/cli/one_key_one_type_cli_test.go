@@ -148,8 +148,15 @@ func TestTidyAndUpgradeReportPendingNotChanged(t *testing.T) {
 		{[]string{"tidy", "--done-deps", "--yes"}, false, true},
 		{[]string{"tidy"}, false, false},
 		{[]string{"upgrade"}, false, false},
+		{[]string{"tidy", "--unknown-keys", "--yes"}, false, false},
+		{[]string{"upgrade", "--yes"}, false, false},
 	} {
 		rep := keysOf(t, mustRun(t, append([]string{"--json"}, c.args...)...))
+		// The key every other preview has, so that `if .dry_run then "preview"
+		// else "applied" end` reads these two as well (t-yp8r).
+		if preview := !slices.Contains(c.args, "--yes"); string(rep["dry_run"]) != boolJSON(preview) {
+			t.Errorf("%v: dry_run=%s, want %v", c.args, rep["dry_run"], preview)
+		}
 		if _, old := rep["changed"]; old {
 			t.Errorf("%v still carries `changed`", c.args)
 		}
@@ -171,4 +178,39 @@ func boolJSON(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// `epic show --json` has every key of the epic's `epic ls` row, with its value,
+// as `show` has a task's `ls` row. `open_deps` was in the row alone, so a reader
+// of the detail got null for an epic that waits (t-yp8r).
+func TestEpicShowHasEveryKeyOfItsRow(t *testing.T) {
+	initStore(t)
+	first := addEpicIn(t, "first", "o/r")
+	closed := addEpicIn(t, "closed", "o/r")
+	then := addEpicIn(t, "then", "o/r")
+	mustRun(t, "epic", "set", then, "--add-dep", first, "--add-dep", closed)
+	mustRun(t, "epic", "move", closed, "dropped")
+
+	for _, id := range []string{first, then} {
+		row := map[string]json.RawMessage{}
+		for line := range strings.Lines(mustRun(t, "--ndjson", "epic", "ls", "--all", "--all-repos")) {
+			if r := keysOf(t, line); string(r["id"]) == `"`+id+`"` {
+				row = r
+			}
+		}
+		if len(row) == 0 {
+			t.Fatalf("epic ls does not list %s", id)
+		}
+		for _, args := range [][]string{{"epic", "show", id}, {"epic", "show", id, "--no-body"}, {"show", id}} {
+			detail := keysOf(t, mustRun(t, append([]string{"--ndjson"}, args...)...))
+			for k, want := range row {
+				if got, ok := detail[k]; !ok || string(got) != string(want) {
+					t.Errorf("%v: %s = %s, epic ls has %s", args, k, got, want)
+				}
+			}
+		}
+	}
+	if got := keysOf(t, mustRun(t, "--ndjson", "epic", "show", then))["open_deps"]; string(got) != `["`+first+`"]` {
+		t.Errorf("open_deps = %s, want the open dep alone", got)
+	}
 }

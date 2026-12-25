@@ -113,6 +113,73 @@ func JoinQueries(qs []string) (string, error) {
 	return joined.String(), nil
 }
 
+// UnmatchedIDs returns the id: values of o.Query that begin the id of no task in
+// the store o reads, in the order typed, and those of them that a task in the
+// other store does have (the archive under a read of the board, the board under
+// --archived). An id: value that finds nothing is no fault of the query, as a
+// ref that finds nothing is (resolveTaskRefs): it is a prefix. But `ls -q
+// id:a,b,c` is how several tasks are read at once, and a row that is not there
+// was the one sign that an id was mistyped (t-yp8r). A `-id:` value counts too:
+// excluding nothing, it leaves the task it was meant to spare in the selection
+// of a write.
+//
+// A read with a window (stats' --since/--until) covers both stores, so only what
+// neither has is left out of it.
+func (a *App) UnmatchedIDs(o QueryOpts) (ids, elsewhere []string, err error) {
+	return unmatchedIDs(o, func(archived bool) (*core.Index, error) {
+		if archived == o.Archived {
+			return a.listIndex(o)
+		}
+		return a.otherIndex(o.Archived), nil
+	})
+}
+
+// unmatchedIDs is App.UnmatchedIDs over the caller's own snapshots; index is
+// asked for a store only when the query has an id: value left to find in it.
+func unmatchedIDs(o QueryOpts, index func(archived bool) (*core.Index, error)) (ids, elsewhere []string, err error) {
+	terms, err := query.Parse(o.Query)
+	if err != nil {
+		return nil, nil, queryParseErr(err, 0)
+	}
+	for _, term := range terms {
+		if term.Kind != query.Qualifier || term.Field != "id" {
+			continue
+		}
+		for _, v := range term.Values {
+			if !slices.Contains(ids, v.Text) {
+				ids = append(ids, v.Text)
+			}
+		}
+	}
+	// missing is the values idx has no task for; a nil idx has none at all.
+	missing := func(vals []string, idx *core.Index) []string {
+		if idx == nil {
+			return vals
+		}
+		return slices.DeleteFunc(slices.Clone(vals), func(v string) bool {
+			return slices.ContainsFunc(idx.Tasks, func(t core.Task) bool { return strings.HasPrefix(t.ID, v) })
+		})
+	}
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
+	idx, err := index(o.Archived)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ids = missing(ids, idx); len(ids) == 0 {
+		return nil, nil, nil
+	}
+	if idx, err = index(!o.Archived); err != nil {
+		return nil, nil, err
+	}
+	nowhere := missing(ids, idx)
+	if o.Since != nil || o.Until != nil {
+		return nowhere, nil, nil
+	}
+	return ids, slices.DeleteFunc(slices.Clone(ids), func(v string) bool { return slices.Contains(nowhere, v) }), nil
+}
+
 // queryParseErr is a parse fault as the exit-2 envelope: term + offset are
 // enough for a front-end to underline the offending token without re-lexing the
 // query. base is where the parsed text starts in the query the offset counts

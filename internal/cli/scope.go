@@ -77,6 +77,38 @@ func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) er
 // repoGuard is the board labelDidYouMean reads: *app.App or *app.SearchRun.
 type repoGuard interface{ DidYouMeanRepo(label string) error }
 
+// hintUnmatchedIDs names the id: values of -q that no task of the store the read
+// is of answers to, and says which of them the other store holds, with the read
+// that lists those. The read stays exit 0: an id: value is a prefix, and a
+// filter that matches nothing is a valid result. A failed look prints nothing.
+func hintUnmatchedIDs(g idStore, o app.QueryOpts) {
+	ids, elsewhere, err := g.UnmatchedIDs(o)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	none, other, read := "no task on the board", "archived", "furrow ls --archived --all-repos -q "
+	switch {
+	case o.Archived:
+		none, other, read = "no archived task", "on the board", "furrow ls --all-repos -q "
+	case o.Since != nil || o.Until != nil:
+		none = "no task, on the board or archived,"
+	}
+	note := fmt.Sprintf("%s has an id that begins with %s (-q id:)", none, strings.Join(ids, " or "))
+	if len(elsewhere) > 0 {
+		is := "is"
+		if len(elsewhere) > 1 {
+			is = "are"
+		}
+		note += fmt.Sprintf("; %s %s %s — `%s%s` lists what is there", strings.Join(elsewhere, ", "), is, other, read, core.ShellQuote("id:"+strings.Join(elsewhere, ",")))
+	}
+	stderrNote(note)
+}
+
+// idStore is what hintUnmatchedIDs looks ids up in: *app.App or *app.SearchRun.
+type idStore interface {
+	UnmatchedIDs(o app.QueryOpts) (ids, elsewhere []string, err error)
+}
+
 // fixEpicLanes is the way out of a mistake in [epic.lanes], for the reads that
 // have to say what they cannot answer (app.EpicLanesMistake).
 const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `furrow config set <key> <value>` corrects it"
@@ -113,7 +145,10 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	if err != nil || !focus.Scope.Engaged {
 		return
 	}
-	hidden := hiddenByFocus(a, o)
+	// An error counts as nothing hidden: the note is advisory and the read
+	// already succeeded.
+	counts, _ := a.NextHiddenByFocus(o)
+	hidden := focusHidden(counts)
 	if len(focus.Scope.Active) == 0 {
 		if mistake := a.EpicLanesMistake(); mistake != "" {
 			where := focus.Repo
@@ -136,9 +171,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		}
 		return
 	}
-	if hidden.total() > 0 {
-		fmt.Fprintf(errOut, "note: %s by the active-epic scope — furrow next --all-epics\n", hidden.tasks())
-	}
+	noteHiddenByFocus(hidden)
 	for _, h := range focus.Halted {
 		var is string
 		switch {
@@ -168,7 +201,15 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		return
 	}
 	lanes, startAhead, err := a.NextOutsideLanes(o)
-	if err != nil || len(lanes) == 0 {
+	if err != nil {
+		return
+	}
+	noteOutsideNextLanes(a, lanes, startAhead)
+}
+
+// noteOutsideNextLanes prints app.NextOutsideLanes' count, for next and brief.
+func noteOutsideNextLanes(a *app.App, lanes []app.LaneCount, startAhead int) {
+	if len(lanes) == 0 {
 		return
 	}
 	total := 0
@@ -201,7 +242,15 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 // stated reason. The remedy is the read that lists them where they belong.
 func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
 	n, err := a.NextWorkedElsewhere(o)
-	if err != nil || n == 0 {
+	if err != nil {
+		return
+	}
+	noteWorkedElsewhere(o, n)
+}
+
+// noteWorkedElsewhere prints app.NextWorkedElsewhere's count, for next and brief.
+func noteWorkedElsewhere(o app.QueryOpts, n int) {
+	if n == 0 {
 		return
 	}
 	repo := o.Repo
@@ -211,24 +260,31 @@ func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
 	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — furrow ls -q 'is:actionable has:assignee-repo'\n", n, repo)
 }
 
-// focusHidden is what the active-epic scope keeps out of a `next` read, by
-// where the task is filed. The two were one number worded "in other epic(s)",
-// which a board whose only hidden task was unfiled read as a task filed
-// somewhere it was not (t-gwqf).
-type focusHidden struct{ other, unfiled int }
+// focusHidden words app.FocusHidden. The two counts were one number worded "in
+// other epic(s)", which a board whose only hidden task was unfiled read as a
+// task filed somewhere it was not (t-gwqf).
+type focusHidden app.FocusHidden
 
-func (h focusHidden) total() int { return h.other + h.unfiled }
+func (h focusHidden) total() int { return h.Other + h.Unfiled }
 
 // tasks is the count as a clause of the scoped read's note: "N actionable
 // task(s) in other epic(s) hidden".
 func (h focusHidden) tasks() string {
 	switch {
-	case h.other > 0 && h.unfiled > 0:
-		return fmt.Sprintf("%d actionable task(s) hidden: %d in other epic(s), %d unfiled", h.total(), h.other, h.unfiled)
-	case h.unfiled > 0:
-		return fmt.Sprintf("%d actionable unfiled task(s) hidden", h.unfiled)
+	case h.Other > 0 && h.Unfiled > 0:
+		return fmt.Sprintf("%d actionable task(s) (%d in other epic(s), %d unfiled) hidden", h.total(), h.Other, h.Unfiled)
+	case h.Unfiled > 0:
+		return fmt.Sprintf("%d actionable unfiled task(s) hidden", h.Unfiled)
 	default:
-		return fmt.Sprintf("%d actionable task(s) in other epic(s) hidden", h.other)
+		return fmt.Sprintf("%d actionable task(s) in other epic(s) hidden", h.Other)
+	}
+}
+
+// noteHiddenByFocus says how many actionable tasks next leaves out for the
+// active-epic scope, for next and brief.
+func noteHiddenByFocus(h focusHidden) {
+	if h.total() > 0 {
+		fmt.Fprintf(errOut, "note: %s by the active-epic scope — furrow next --all-epics\n", h.tasks())
 	}
 }
 
@@ -237,49 +293,13 @@ func (h focusHidden) String() string {
 	switch {
 	case h.total() == 0:
 		return "nothing actionable hidden"
-	case h.other > 0 && h.unfiled > 0:
-		return fmt.Sprintf("%d actionable hidden: %d in other epic(s), %d unfiled", h.total(), h.other, h.unfiled)
-	case h.unfiled > 0:
-		return fmt.Sprintf("%d actionable unfiled hidden", h.unfiled)
+	case h.Other > 0 && h.Unfiled > 0:
+		return fmt.Sprintf("%d actionable hidden: %d in other epic(s), %d unfiled", h.total(), h.Other, h.Unfiled)
+	case h.Unfiled > 0:
+		return fmt.Sprintf("%d actionable unfiled hidden", h.Unfiled)
 	default:
-		return fmt.Sprintf("%d actionable in other epic(s) hidden", h.other)
+		return fmt.Sprintf("%d actionable in other epic(s) hidden", h.Other)
 	}
-}
-
-// hiddenByFocus counts the actionable tasks the active-epic scope keeps out of
-// a `next` read: the same query with the scope lifted (--all-epics) minus the
-// scoped population, both uncapped so -n cannot skew the difference. Every
-// other filter (-r, -l, -q, --lanes) rides along, so the count is exactly what
-// `furrow next --all-epics` would add. A load error counts as nothing hidden —
-// the note is advisory and the read already succeeded.
-func hiddenByFocus(a *app.App, o app.QueryOpts) focusHidden {
-	scoped := o
-	scoped.Limit = 0
-	whole := scoped
-	whole.AllEpics = true
-	in, err := a.Next(scoped)
-	if err != nil {
-		return focusHidden{}
-	}
-	all, err := a.Next(whole)
-	if err != nil {
-		return focusHidden{}
-	}
-	shown := make(map[string]bool, len(in))
-	for i := range in {
-		shown[in[i].ID] = true
-	}
-	var h focusHidden
-	for i := range all {
-		switch {
-		case shown[all[i].ID]:
-		case all[i].Epic == "":
-			h.unfiled++
-		default:
-			h.other++
-		}
-	}
-	return h
 }
 
 // hintHiddenDrafts prints the single stderr hint line when a repo-scoped read

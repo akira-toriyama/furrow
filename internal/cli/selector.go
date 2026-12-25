@@ -115,10 +115,12 @@ func (s *writeSelector) noTask(cmd *cobra.Command) error {
 	return core.Validationf("", "`%s` names no task: pass ids, or select with -q '<query>' (a preview until --yes) — usage: `%s`", cmd.Name(), cmd.UseLine())
 }
 
-// named reports whether any selection flag was passed — the selection itself
-// (-q) or one of the two that only mean something beside it.
+// named reports whether any selection flag is on — the selection itself (-q) or
+// one of the two that only mean something beside it. `--yes=false` is off: read
+// as given, it let `done --yes=false` past the check on the ids with none, and
+// the write of no task exited 0 in silence (t-yp8r).
 func (s *writeSelector) named(cmd *cobra.Command) bool {
-	return s.active(cmd) || cmd.Flags().Changed("yes") || allRepos(cmd)
+	return s.active(cmd) || s.yes || allRepos(cmd)
 }
 
 // guard enforces the parts of the contract every command shares, before any
@@ -160,6 +162,7 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
+	hintUnmatchedIDs(a, o)
 	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
 	hintOutsideScope(o, a.List)
 	return tasks, nil

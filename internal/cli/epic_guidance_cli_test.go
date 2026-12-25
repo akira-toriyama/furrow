@@ -72,7 +72,7 @@ func TestNoActiveEpicSaysWhatNextSaysOfAFinishedOne(t *testing.T) {
 
 	msg := noActive(t)
 	subject, advice, _ := strings.Cut(msg, " — ")
-	if subject != "no active epic has open work in o/r" || !strings.HasPrefix(advice, e+" is active: all 1 members done — ") || strings.Contains(msg, "epic ls") {
+	if subject != "no active epic has open work in o/r" || !strings.HasPrefix(advice, e+" is active: its one member is done — ") || strings.Contains(msg, "epic ls") {
 		t.Fatalf("lint = %q, want the finished epic and no epic to pick", msg)
 	}
 	if notes := nextNotes(t, "-r", "o/r"); !strings.Contains(notes, subject) || !strings.Contains(notes, advice) {
@@ -203,7 +203,7 @@ func TestAnArchivedEpicIsStillAllDoneInItsRepo(t *testing.T) {
 	mustRun(t, "done", did)
 	mustRun(t, "archive", did, "--yes")
 
-	says := "all 1 members done and archived — consider closing it (`furrow epic done " + e + "`)"
+	says := "its one member is done and archived — consider closing it (`furrow epic done " + e + "`)"
 	for _, args := range [][]string{{"revisit", "--epics"}, {"revisit", "--epics", "-r", "o/r"}} {
 		if out := mustRun(t, args...); !strings.Contains(out, e+"  Alpha  [active]  ← epic-all-done: "+says) {
 			t.Errorf("%v must report the epic:\n%s", args, out)
@@ -269,7 +269,7 @@ func TestArchivedMembersCountForAnEpicThatWasActive(t *testing.T) {
 			}
 		}
 	}
-	if got := rows[was]; !strings.Contains(got, "epic-all-done: all 1 members done and archived") || strings.Contains(got, "epic-dep-done") {
+	if got := rows[was]; !strings.Contains(got, "epic-all-done: its one member is done and archived") || strings.Contains(got, "epic-dep-done") {
 		t.Errorf("the epic that was active = %q, want epic-all-done alone", got)
 	}
 	if got := rows[never]; !strings.Contains(got, "epic-dep-done") || strings.Contains(got, "epic-all-done") {
@@ -412,7 +412,7 @@ func TestAFinishedEpicIsNotProposedAsTheSuccessor(t *testing.T) {
 	mustRun(t, "epic", "set", second, "--successor", third)
 	mustRun(t, "epic", "move", first, "active")
 
-	says := "all 1 members done — consider closing it (`furrow epic done " + second + "`)"
+	says := "its one member is done — consider closing it (`furrow epic done " + second + "`)"
 	done := mustRun(t, "epic", "done", first)
 	if want := "successor: " + second + ` "Beta" is finished — ` + says + "\n"; !strings.Contains(done, want) || strings.Contains(done, "furrow epic move "+second) {
 		t.Fatalf("epic done must ask for the close of %s:\n%s", second, done)
@@ -472,7 +472,7 @@ func TestAFinishedEpicIsNotThePreviousOne(t *testing.T) {
 	mustRun(t, "epic", "move", e, "active")
 
 	left := mustRun(t, "epic", "move", e, "someday")
-	want := "previous: none (the one activated last is finished: " + before + ` "Before", all 1 members done — consider closing it (` + "`furrow epic done " + before + "`)) — pick one with `furrow epic ls`\n"
+	want := "previous: none (the one activated last is finished: " + before + ` "Before", its one member is done — consider closing it (` + "`furrow epic done " + before + "`)) — pick one with `furrow epic ls`\n"
 	if !strings.Contains(left, want) {
 		t.Fatalf("epic move = %q, want %q", left, want)
 	}

@@ -107,6 +107,15 @@ func TestEpicSearchScopeAppliesAndDiscloses(t *testing.T) {
 		t.Errorf("stderr should count the hidden hit (not the hidden epics) with the --all-repos escape, got:\n%s", se)
 	}
 
+	// An epic no task of which names a repo is outside no repo: it is counted
+	// apart, as `epic ls` does (t-yp8r).
+	mustRun(t, "epic", "add", "empty otter")
+	if _, se = mustSplit(t, "epic", "search", "otter"); se !=
+		"note: 1 epic(s) outside me/demo hidden — furrow epic search ... --all-repos\n"+
+			"note: 1 epic(s) with no repo hidden, none of their tasks naming one — furrow epic search ... --all-repos\n" {
+		t.Errorf("a repo-less hit must be counted apart, got:\n%s", se)
+	}
+
 	so, se = mustSplit(t, "epic", "search", "otter", "--all-repos")
 	if !strings.Contains(so, "demo otter") || !strings.Contains(so, "other otter") {
 		t.Errorf("--all-repos should search the whole board:\n%s", so)
