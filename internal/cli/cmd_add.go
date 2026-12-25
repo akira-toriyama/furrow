@@ -78,9 +78,8 @@ func newAddCmd() *cobra.Command {
 			"repo, and the next task of a finished epic when they share a repo (its\n" +
 			"`repos`). With two candidates, or none, the task is unfiled.\n" +
 			"--unfiled creates the task in no epic, also where a bare add would\n" +
-			"inherit one; an empty -e '' is exit 2, never that. Leaving a task\n" +
-			"unfiled is legal; a board that sets [lint].epic_required gets lint's\n" +
-			"epic-required error for an open one.\n" +
+			"inherit one. Leaving a task unfiled is legal; a board that sets\n" +
+			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
 			"\n" +
 			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
 			"reads it from a file, and an empty body is exit 2 from either. A one-line\n" +
