@@ -30,34 +30,52 @@ import (
 // board-wide version, keeping every shard free of a field that would otherwise
 // be a needless merge point. canonicalizeTask mutates t in place. t must be
 // non-nil — a nil task is a programmer error.
-func MarshalTask(t *Task) ([]byte, error) {
-	canonicalizeTask(t)
-	// …WithExtras: any key this binary does not know came off disk in t.extras and
-	// goes back out, sorted, after the known ones. Dropping it would destroy a
-	// field a newer furrow wrote — see passthrough.go.
-	data, err := encodeCanonicalWithExtras(t, t.extras)
+func MarshalTask(t *Task) ([]byte, error) { return TaskShards.Marshal(t) }
+
+// Marshal is the one encoder of a shard, for both kinds: the record in the
+// form its shard holds it (canon mutates rec in place), then the byte recipe.
+// Any key this binary does not know came off disk in the record's extras and
+// goes back out, sorted, after the known ones. Dropping it would destroy a
+// field a newer furrow wrote — see passthrough.go.
+func (k Shards[T]) Marshal(rec *T) ([]byte, error) {
+	k.canon(rec)
+	data, err := encodeCanonicalWithExtras(rec, *k.extras(rec))
 	if err != nil {
-		return nil, Internalf(t.ID, "marshal task: %v", err)
+		return nil, Internalf(k.ID(rec), "marshal %s: %v", k.Noun, err)
 	}
 	return data, nil
 }
 
-// UnmarshalTask parses one shard's bytes into a Task. A parse failure is a
-// validation error (malformed input), not an internal fault.
-func UnmarshalTask(data []byte) (*Task, error) {
-	var t Task
-	if err := json.Unmarshal(data, &t); err != nil {
-		return nil, Validationf("task", "task shard is not valid JSON: %v", err)
+// Unmarshal is the one decoder of a shard, for both kinds. A parse failure is
+// a validation error (malformed input), not an internal fault.
+//
+// It parks the keys this binary does not know instead of dropping them: this
+// is what makes a round-trip through an older binary lossless
+// (passthrough.go). And what it returns is canonical, so a shard that lacks a
+// key (a hand edit) reads as the bytes its next write puts there: `labels`
+// came out of every epic read as null, where the schema promises an array
+// (t-mh2d). The one kind that is read as its shard holds it says so, and why
+// (Shards.ReadsRaw).
+func (k Shards[T]) Unmarshal(data []byte) (*T, error) {
+	var rec T
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil, Validationf(k.Noun, "%s shard is not valid JSON: %v", k.Noun, err)
 	}
-	// Park the keys we do not know instead of dropping them: this is what makes a
-	// round-trip through an older binary lossless (passthrough.go).
-	extra, err := splitExtras(data, taskKnownKeys)
+	extra, err := splitExtras(data, k.known)
 	if err != nil {
-		return nil, Validationf("task", "task shard is not valid JSON: %v", err)
+		return nil, Validationf(k.Noun, "%s shard is not valid JSON: %v", k.Noun, err)
 	}
-	t.extras = extra
-	return &t, nil
+	*k.extras(&rec) = extra
+	if !k.ReadsRaw {
+		k.canon(&rec)
+	}
+	return &rec, nil
 }
+
+// UnmarshalTask parses one shard's bytes into a Task (Shards.Unmarshal).
+// The task comes back as the shard holds it; Canonicalize puts an index in
+// canonical form.
+func UnmarshalTask(data []byte) (*Task, error) { return TaskShards.Unmarshal(data) }
 
 // MarshalEpic is the per-epic twin of MarshalTask: the ONE path that serializes
 // an Epic to its shard bytes (epics/<id>.json). It shares the byte recipe
@@ -65,14 +83,7 @@ func UnmarshalTask(data []byte) (*Task, error) {
 // epic shard written by furrow equals a hand-edit byte-for-byte, exactly as a
 // task shard does, and — like it — carries no schema_version. e must be
 // non-nil.
-func MarshalEpic(e *Epic) ([]byte, error) {
-	canonicalizeEpic(e)
-	data, err := encodeCanonicalWithExtras(e, e.extras)
-	if err != nil {
-		return nil, Internalf(e.ID, "marshal epic: %v", err)
-	}
-	return data, nil
-}
+func MarshalEpic(e *Epic) ([]byte, error) { return EpicShards.Marshal(e) }
 
 // canonicalizeEpic enforces the per-epic determinism invariants in place:
 // non-nil collections, sorted+deduped sets, whole-second UTC timestamps.
@@ -101,28 +112,9 @@ func canonicalizeEpic(e *Epic) {
 	e.Activated = normTimePtr(e.Activated)
 }
 
-// UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin of
-// UnmarshalTask. A parse failure is a validation error (malformed input), not an
-// internal fault.
-//
-// What it returns is canonical, so a shard that lacks a key (a hand edit) reads
-// as the bytes its next write puts there: `labels` came out of every epic read
-// as null, where the schema promises an array (t-mh2d). A task is canonicalized
-// after its load instead (Canonicalize), because lint reads its estimates first,
-// as they are on disk. No rule asks that of an epic.
-func UnmarshalEpic(data []byte) (*Epic, error) {
-	var e Epic
-	if err := json.Unmarshal(data, &e); err != nil {
-		return nil, Validationf("epic", "epic shard is not valid JSON: %v", err)
-	}
-	extra, err := splitExtras(data, epicKnownKeys)
-	if err != nil {
-		return nil, Validationf("epic", "epic shard is not valid JSON: %v", err)
-	}
-	e.extras = extra
-	canonicalizeEpic(&e)
-	return &e, nil
-}
+// UnmarshalEpic parses one epic shard's bytes into an Epic, the per-epic twin
+// of UnmarshalTask (Shards.Unmarshal). What it returns is canonical.
+func UnmarshalEpic(data []byte) (*Epic, error) { return EpicShards.Unmarshal(data) }
 
 // MarshalMeta serializes the board-wide Meta (schema version) to its meta.json
 // bytes. It shares encodeCanonicalWithExtras so meta.json obeys the same byte recipe as

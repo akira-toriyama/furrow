@@ -40,6 +40,9 @@ type Store struct {
 	guard *writeGuard
 	// cut is asked before each file changes (CutWrites); nil outside tests.
 	cut func(path string) error
+	// named remembers, by kind, that every shard was found named for its id
+	// (heldNames). A map, so the ForUpgrade twin shares it.
+	named map[string]bool
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -47,19 +50,19 @@ var _ core.Store = (*Store)(nil)
 
 // New builds a Store rooted at the given .furrow directory.
 func New(root string, laneOrder []string, idPrefix, epicPrefix string, idLen int) *Store {
-	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen, guard: &writeGuard{}}
+	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen, guard: &writeGuard{}, named: map[string]bool{}}
 }
 
-func (s *Store) tasksDir() string          { return filepath.Join(s.root, "tasks") }
-func (s *Store) taskPath(id string) string { return filepath.Join(s.tasksDir(), id+".json") }
+func (s *Store) tasksDir() string          { return s.shardDir(taskKind.Dir) }
+func (s *Store) taskPath(id string) string { return s.shardPath(taskKind.Dir, id) }
 func (s *Store) metaPath() string          { return filepath.Join(s.root, "meta.json") }
 func (s *Store) bodiesDir() string         { return filepath.Join(s.root, "bodies") }
 func (s *Store) bodyPath(id string) string {
 	return filepath.Join(s.bodiesDir(), id+".md")
 }
 func (s *Store) assetsDir() string         { return filepath.Join(s.bodiesDir(), "assets") }
-func (s *Store) epicsDir() string          { return filepath.Join(s.root, "epics") }
-func (s *Store) epicPath(id string) string { return filepath.Join(s.epicsDir(), id+".json") }
+func (s *Store) epicsDir() string          { return s.shardDir(epicKind.Dir) }
+func (s *Store) epicPath(id string) string { return s.shardPath(epicKind.Dir, id) }
 
 // BodyFile returns the absolute path of bodies/<id>.md for the CLI to hand to
 // $EDITOR. It does not create the file.
@@ -126,34 +129,18 @@ func (s *Store) readable() error {
 }
 
 func (s *Store) load() (*core.Index, error) {
-	entries, err := os.ReadDir(s.tasksDir())
-	if os.IsNotExist(err) {
-		return &core.Index{Tasks: []core.Task{}}, nil
-	}
+	shards, err := readShards(s, taskKind)
 	if err != nil {
-		return nil, core.Internalf("index", "read tasks/: %v", err)
+		return nil, err
 	}
-	idx := &core.Index{}
-	tasks := make([]core.Task, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(s.tasksDir(), e.Name()))
-		if err != nil {
-			return nil, core.Internalf("index", "read shard %s: %v", e.Name(), err)
-		}
-		t, err := core.UnmarshalTask(b)
-		if err != nil {
-			return nil, shardErr("tasks", e.Name(), err)
-		}
-		tasks = append(tasks, *t)
+	idx := &core.Index{Tasks: make([]core.Task, 0, len(shards))}
+	for _, m := range shards {
+		idx.Tasks = append(idx.Tasks, *m.rec)
 		// Remember the shard as read, under its FILENAME: Save deletes and
 		// rewrites only what this index has met (see Save), and a misnamed shard
 		// is met under the name it has, not the id it carries.
-		idx.MarkSeen(strings.TrimSuffix(e.Name(), ".json"), b)
+		idx.MarkSeen(m.stem, m.data)
 	}
-	idx.Tasks = tasks
 	return idx, nil
 }
 
@@ -360,6 +347,9 @@ func (s *Store) PruneMetaExtras() ([]string, error) {
 // same index (drop a task, Save again) still deletes — a literal Index that was
 // never loaded starts out having met nothing, and its first Save deletes nothing.
 //
+// The writing is saveShards, the one write of a shard, which SaveEpic goes
+// through too: the properties above hold for an epic shard as they do here.
+//
 // index.json is never read or written — the abolished monolith stays abolished.
 func (s *Store) Save(idx *core.Index) error {
 	// The write gate. The board's declared version is an INPUT here, never an
@@ -370,110 +360,11 @@ func (s *Store) Save(idx *core.Index) error {
 	if err := core.CheckSave(idx, s.gateWrite); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.tasksDir(), 0o755); err != nil {
-		return core.Internalf("index", "create tasks/: %v", err)
-	}
-
-	// Decide the whole change before any of it is written: a write that is
-	// recorded names every file ahead of the first one.
-	type shard struct {
-		id   string
-		data []byte
-	}
-	var created, changed []shard
-	want := make(map[string]bool, len(idx.Tasks))
+	recs := make([]*core.Task, len(idx.Tasks))
 	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		want[t.ID] = true
-		data, err := core.MarshalTask(t)
-		if err != nil {
-			return err
-		}
-		prev, met := idx.Seen(t.ID)
-		if met && bytes.Equal(prev, data) {
-			continue // untouched by this index: whatever is on disk now stands
-		}
-		// Comparing with the disk first is what makes a no-op Save produce
-		// zero git churn: an unchanged shard keeps its contents and mtime.
-		// #nosec G304 -- a store path built from a validated id.
-		if cur, err := os.ReadFile(s.taskPath(t.ID)); err == nil && bytes.Equal(cur, data) {
-			idx.MarkSeen(t.ID, data)
-			continue
-		}
-		if met {
-			changed = append(changed, shard{t.ID, data})
-		} else {
-			created = append(created, shard{t.ID, data})
-		}
+		recs[i] = &idx.Tasks[i]
 	}
-	writes := append(created, changed...)
-
-	// The shards this index met and let go of (done->archive, rm, a misnamed
-	// shard now living under its id's own path) — and only those.
-	//
-	// A stem that differs from a wanted id only by letter case is, on a
-	// case-insensitive filesystem (macOS's default), the SAME file the id's
-	// path resolves to, so unlinking the stem would unlink the only copy. Its
-	// spelling is fixed instead (respellShard).
-	type alias struct{ stem, id string }
-	var respelled []alias
-	var dropped []string
-	for _, stem := range idx.SeenStems() {
-		if want[stem] {
-			continue
-		}
-		if id := s.caseAliasOf(stem, want); id != "" {
-			respelled = append(respelled, alias{stem, id})
-		} else {
-			dropped = append(dropped, stem)
-		}
-	}
-
-	write := func() error {
-		// Respell first, outside the record. A respelling changes no byte, so
-		// there is nothing to put back; and ahead of the first change, a stop
-		// inside one leaves the board as the write found it, that shard under
-		// another name aside (respellShard).
-		for _, a := range respelled {
-			if err := s.reach(s.taskPath(a.stem)); err != nil {
-				return err
-			}
-			if err := s.respellShard(a.stem, a.id); err != nil {
-				return err
-			}
-			idx.Forget(a.stem)
-		}
-		noted := make([]change, 0, len(writes)+len(dropped))
-		for _, w := range writes {
-			noted = append(noted, change{path: s.taskPath(w.id), data: w.data})
-		}
-		for _, stem := range dropped {
-			noted = append(noted, change{path: s.taskPath(stem), gone: true})
-		}
-		if err := s.recordBefore(noted...); err != nil {
-			return err
-		}
-		for _, w := range writes {
-			if err := s.reach(s.taskPath(w.id)); err != nil {
-				return err
-			}
-			if err := WriteFileAtomic(s.taskPath(w.id), w.data); err != nil {
-				return err
-			}
-			s.remark(idx, w.id, w.data)
-		}
-		for _, stem := range dropped {
-			if err := s.reach(s.taskPath(stem)); err != nil {
-				return err
-			}
-			if err := os.Remove(s.taskPath(stem)); err != nil && !os.IsNotExist(err) {
-				return core.Internalf(stem, "delete stale shard: %v", err)
-			}
-			s.remark(idx, stem, nil)
-		}
-		return nil
-	}
-	return s.several(len(writes)+len(dropped)+len(respelled), write)
+	return saveShards(s, taskKind, "index", recs, idx)
 }
 
 // several runs a store call that changes n files: as one recorded write when
@@ -483,49 +374,6 @@ func (s *Store) several(n int, write func() error) error {
 		return write()
 	}
 	return s.Whole(write)
-}
-
-// caseAliasOf returns the wanted id whose shard path is the same file as stem's
-// (the two spellings differ only by case and the filesystem folds case), or ""
-// when stem's file is its own. Ids are ASCII, so a case fold is the only alias
-// a filesystem can create between two distinct stems.
-func (s *Store) caseAliasOf(stem string, want map[string]bool) string {
-	stemInfo, err := os.Stat(s.taskPath(stem))
-	if err != nil {
-		return ""
-	}
-	for id := range want {
-		if id == stem || !strings.EqualFold(id, stem) {
-			continue
-		}
-		if idInfo, err := os.Stat(s.taskPath(id)); err == nil && os.SameFile(stemInfo, idInfo) {
-			return id
-		}
-	}
-	return ""
-}
-
-// respellShard renames the directory entry stem to id's canonical spelling
-// through a third name: POSIX lets a rename between two spellings of one
-// entry do nothing. (APFS performs it, measured 2026-12-24; no other
-// case-folding filesystem was measured.) The third name is a shard's own: it
-// ends in ".json", so a run that stops between the two renames leaves the
-// task where every read finds it, in a shard not named for its id, which the
-// next Save files under tasks/<id>.json as it does any such shard. The name
-// used to be one no read looks at (.tmp-respell-<id>), and a stop there left
-// a board without the task and nothing to say so (t-ayx8).
-func (s *Store) respellShard(stem, id string) error {
-	via := s.taskPath(id + ".respell")
-	if err := os.Rename(s.taskPath(stem), via); err != nil {
-		return core.Internalf(stem, "respell shard: %v", err)
-	}
-	if err := s.reach(s.taskPath(id)); err != nil {
-		return err
-	}
-	if err := os.Rename(via, s.taskPath(id)); err != nil {
-		return core.Internalf(id, "respell shard: %v", err)
-	}
-	return nil
 }
 
 // writeIfChanged writes data atomically only when it differs from what is on
@@ -547,20 +395,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 	if err := s.readable(); err != nil {
 		return nil, false, err
 	}
-	// #nosec G304 -- epicPath is a furrow-internal store path (epics/ joined with
-	// an id), not attacker-supplied.
-	b, err := os.ReadFile(s.epicPath(id))
-	if os.IsNotExist(err) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, core.Internalf(id, "read epic shard: %v", err)
-	}
-	e, err := core.UnmarshalEpic(b)
-	if err != nil {
-		return nil, false, shardErr("epics", id+".json", err)
-	}
-	return e, true, nil
+	return readShard(s, epicKind, id)
 }
 
 // LoadEpics returns every epic, sorted by ID. A missing epics/ dir yields nil (a
@@ -569,60 +404,49 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	if err := s.readable(); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(s.epicsDir())
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	shards, err := readShards(s, epicKind)
 	if err != nil {
-		return nil, core.Internalf("epics", "read epics/: %v", err)
+		return nil, err
 	}
 	var epics []core.Epic
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		// #nosec G304 -- epics/ entry path is store-internal, not attacker-supplied.
-		b, err := os.ReadFile(filepath.Join(s.epicsDir(), e.Name()))
-		if err != nil {
-			return nil, core.Internalf("epics", "read epic shard %s: %v", e.Name(), err)
-		}
-		ep, err := core.UnmarshalEpic(b)
-		if err != nil {
-			return nil, shardErr("epics", e.Name(), err)
-		}
-		epics = append(epics, *ep)
+	for _, m := range shards {
+		epics = append(epics, *m.rec)
 	}
 	sort.Slice(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
 	return epics, nil
 }
 
-// SaveEpic writes one epic shard via the single core.MarshalEpic path,
-// atomically and only when its bytes changed (zero git churn on a no-op).
+// SaveEpic writes one epic shard through the one write of a shard
+// (saveShards), atomically and only when its bytes changed (zero git churn on
+// a no-op). It has met no shard, so it deletes none.
 //
 // It is gated on the board's layout version for the same reason Save is: an
 // outdated board takes no write of ANY shard kind. A gate that covered
 // tasks but not epics would let a stale board be mutated through its newest
 // entity — the exact shape of the 2026-07-13 outage, one door further along.
 //
-// An epic with no id is refused with it (core.CheckSaveEpic).
+// An epic with no id is refused with it, and so is every epic while the store
+// holds an epic shard not named for its id (core.CheckSaveEpic).
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := core.CheckSaveEpic(e, s.gateWrite); err != nil {
+	if err := core.CheckSaveEpic(e, s.gateWrite, heldNames(s, epicKind)); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.epicsDir(), 0o755); err != nil {
-		return core.Internalf(e.ID, "create epics/: %v", err)
-	}
-	data, err := core.MarshalEpic(e)
-	if err != nil {
-		return err
-	}
-	return s.writeIfChanged(s.epicPath(e.ID), data)
+	return saveShards(s, epicKind, e.ID, []*core.Epic{e}, unmet{})
 }
 
 // DeleteEpic removes epics/<id>.json; absent is not an error (DeleteBody's
-// contract), so a re-run after a partial removal is idempotent.
+// contract), so a re-run after a partial removal is idempotent. Like SaveEpic,
+// it is refused while the store holds an epic shard not named for its id: the
+// file under this id is then another epic's, or one of two.
 func (s *Store) DeleteEpic(id string) error {
 	if err := s.gateWrite(); err != nil {
+		return err
+	}
+	held, err := heldNames(s, epicKind)()
+	if err != nil {
+		return err
+	}
+	if err := epicKind.CheckNames(held, ""); err != nil {
 		return err
 	}
 	if err := s.remove(s.epicPath(id)); err != nil {
@@ -641,50 +465,9 @@ func (s *Store) ListEpicIDs() ([]string, error) {
 // writes for it (core.Store has the contract). A shard that does not parse
 // fails the call, as it fails LoadEpics.
 func (s *Store) StaleEpicShards() ([]string, error) {
-	return staleShards(s.epicsDir(), "epics", func(stem string, b []byte) (string, []byte, error) {
-		e, err := core.UnmarshalEpic(b)
-		if err != nil || e.ID != stem {
-			return "", nil, err
-		}
-		data, err := core.MarshalEpic(e)
-		return e.ID, data, err
-	})
-}
-
-// staleShards walks dir's *.json shards and returns the name of each whose
-// bytes differ from canon's. canon decodes a shard and re-encodes it, giving
-// the record's name and canonical bytes; an empty name skips the shard (its
-// filename stem is not the one its content would be saved under). A missing
-// dir has no shards.
-func staleShards(dir, kind string, canon func(stem string, b []byte) (name string, data []byte, err error)) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, core.Internalf(kind, "read %s/: %v", kind, err)
-	}
-	var stale []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		// #nosec G304 -- a store-internal shard path, not attacker-supplied.
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return nil, core.Internalf(kind, "read %s shard %s: %v", kind, e.Name(), err)
-		}
-		name, data, err := canon(strings.TrimSuffix(e.Name(), ".json"), b)
-		if err != nil {
-			// The caller refuses a flag day on this.
-			return nil, shardErr(kind, e.Name(), err)
-		}
-		if name != "" && !bytes.Equal(b, data) {
-			stale = append(stale, name)
-		}
-	}
-	sort.Strings(stale)
-	return stale, nil
+	k := epicKind
+	k.shard = "epics shard" // this listing's word for a file it cannot read, kept as it was
+	return staleShards(s, k)
 }
 
 // shardErr says WHICH shard a failure is about: core's decoders see bytes, not

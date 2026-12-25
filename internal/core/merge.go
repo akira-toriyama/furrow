@@ -210,9 +210,9 @@ func repeatCloseConflict(shards ...map[string]json.RawMessage) bool {
 func emptyShard(kind ShardKind) ([]byte, error) {
 	switch kind {
 	case ShardTask:
-		return MarshalTask(&Task{})
+		return TaskShards.Marshal(&Task{})
 	case ShardEpic:
-		return MarshalEpic(&Epic{})
+		return EpicShards.Marshal(&Epic{})
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
 }
@@ -365,23 +365,20 @@ func composeObject(m map[string]json.RawMessage) ([]byte, error) {
 func canonicalShard(kind ShardKind, data []byte) ([]byte, error) {
 	switch kind {
 	case ShardTask:
-		t, err := UnmarshalTask(data)
-		if err != nil {
-			return nil, err
-		}
-		if t.ID == "" {
-			return nil, Validationf("", "merge: result has no id")
-		}
-		return MarshalTask(t)
+		return canonical(TaskShards, data)
 	case ShardEpic:
-		e, err := UnmarshalEpic(data)
-		if err != nil {
-			return nil, err
-		}
-		if e.ID == "" {
-			return nil, Validationf("", "merge: result has no id")
-		}
-		return MarshalEpic(e)
+		return canonical(EpicShards, data)
 	}
 	return nil, Internalf("", "merge: unknown shard kind %d", kind)
+}
+
+func canonical[T any](k Shards[T], data []byte) ([]byte, error) {
+	rec, err := k.Unmarshal(data)
+	if err != nil {
+		return nil, err
+	}
+	if k.ID(rec) == "" {
+		return nil, Validationf("", "merge: result has no id")
+	}
+	return k.Marshal(rec)
 }

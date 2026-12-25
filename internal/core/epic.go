@@ -191,7 +191,7 @@ type EpicLanes struct {
 
 // EpicPath returns the canonical relative shard path for an epic: epics/<id>.json.
 // The store owns this path; callers never assemble it.
-func EpicPath(id string) string { return "epics/" + id + ".json" }
+func EpicPath(id string) string { return EpicShards.Path(id) }
 
 // EpicsByID maps each id to its epic, the epic twin of Index.TasksByID: the
 // pointers are into epics, and on a duplicate id the later epic wins.
