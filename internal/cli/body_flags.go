@@ -151,7 +151,8 @@ func readFileArg(flag, path string) (string, error) {
 // to be a path) leaves s the literal markdown it was passed as.
 func namesFile(s string) bool {
 	s = strings.TrimSpace(s) // " notes.md " still names notes.md once the shell's padding is gone
-	if s == "" || strings.Contains(s, "\n") {
+	// "-" is stdin, even beside a file of that name.
+	if s == "" || s == "-" || strings.Contains(s, "\n") {
 		return false
 	}
 	fi, err := os.Stat(s)

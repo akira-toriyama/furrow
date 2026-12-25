@@ -462,6 +462,10 @@ func TestNoteNamingAFileIsRefused(t *testing.T) {
 	t.Run("a path meant as the note", func(t *testing.T) {
 		initStore(t)
 		id := addTask(t, "a task")
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile("-", nil, 0o600); err != nil { // a file named "-" must not take stdin's spelling
+			t.Fatal(err)
+		}
 		if out, code := runIn(t, path+"\n", "note", id, "-"); code != 0 {
 			t.Fatalf("note - with the path on stdin exit = %d:\n%s", code, out)
 		}
