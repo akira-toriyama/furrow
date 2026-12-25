@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -191,7 +192,13 @@ func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[s
 		return nil
 	}
 	for _, t := range after {
-		line := fmt.Sprintf("%s %s  %s", verb, t.ID, t.Title)
+		did := verb
+		if a.Unchanged(t) {
+			// JSON says it with an empty `changed`. The line has to as well: two
+			// sessions that start one task both read "moved" (t-x193).
+			did = "unchanged"
+		}
+		line := fmt.Sprintf("%s %s  %s", did, t.ID, t.Title)
 		if tag != nil {
 			line = withTags(line, tag(t))
 		}
@@ -284,6 +291,17 @@ func newDoneCmd() *cobra.Command {
 			"closes NOTHING and exits 1 with every miss in details.missing. Entering the\n" +
 			"done lane stamps `closed`; leaving it (a reopen) clears it, and\n" +
 			"`furrow move <id> <lane>` is the command that reopens a closed task.\n" +
+			"A task that was closed already reads `unchanged <id>`, unless --note added to\n" +
+			"its body.\n" +
+			"\n" +
+			"What a close unblocks: the tasks that waited on it and now have no open dep\n" +
+			"are listed below it — id, lane, title — under `unblocked: <n>`, with the\n" +
+			"`furrow move <ids> <lane>` that queues the ones `furrow next` does not read\n" +
+			"yet. Whether to queue one is yours to decide: furrow moves nothing. JSON has\n" +
+			"them as `unblocked` [{id, title, lane}] on the envelope of the closed task\n" +
+			"(on both, when a task waited on two closed together), and no such key when\n" +
+			"the close unblocked none. A task parked in a terminal lane is not listed.\n" +
+			"`furrow move <id> <done lane>` and `furrow set --lane` say the same.\n" +
 			"\n" +
 			"The note: --note \"<text>\" records the closing word in the same command: the\n" +
 			"text is appended to EVERY closed task's body as a new paragraph (the note\n" +
@@ -400,7 +418,7 @@ func newDoneCmd() *cobra.Command {
 			if err := sel.guard(cmd, args); err != nil {
 				return err
 			}
-			rs, after := newSeriesReports(), []*core.Task(nil)
+			rs, after := newWriteReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
 			// Read before the preview, so the note the write would carry — an
@@ -436,7 +454,7 @@ func newDoneCmd() *cobra.Command {
 			}
 			if err := emitMutationManyWith(a, "done", args, func() ([]*core.Task, error) {
 				res, err := a.Do(app.DoneWrite(notePtr), args)
-				rs.collect(res.Tasks, res.Reports)
+				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
 			}, annotate); err != nil {
@@ -465,7 +483,10 @@ func newMoveCmd() *cobra.Command {
 			"{before,after,changed} envelopes, one per id (a single id is a one-element\n" +
 			"array; the preview of a -q selection is one {dry_run, tasks} object\n" +
 			"instead); --ndjson streams one envelope per line. Entering the done lane\n" +
-			"stamps `closed`; leaving it (a reopen) clears it.\n\n" +
+			"stamps `closed`, and names the tasks the close unblocked (`furrow done\n" +
+			"--help`); leaving it (a reopen) clears it. A task that is in <lane> already\n" +
+			"reads `unchanged <id>`, with an empty `changed` in JSON: when you meant to\n" +
+			"start it, another session may have.\n\n" +
 			"A task that waits on a dep that is not done does not go to a lane `furrow\n" +
 			"next` reads (ready and in-progress on a default board): the move is exit 2,\n" +
 			"kind ready-blocked, with nothing written. So is taking a dep out of the done\n" +
@@ -524,7 +545,7 @@ func newMoveCmd() *cobra.Command {
 			if err := sel.guard(cmd, ids); err != nil {
 				return err
 			}
-			rs, after := newSeriesReports(), []*core.Task(nil)
+			rs, after := newWriteReports(), []*core.Task(nil)
 			var notePtr *string
 			annotate := rs.annotate
 			// `done --note`'s reading, for any lane: read before the preview, so
@@ -565,7 +586,7 @@ func newMoveCmd() *cobra.Command {
 			}
 			if err := emitMutationManyWith(a, "moved", ids, func() ([]*core.Task, error) {
 				res, err := a.Do(app.MoveWrite(lane, notePtr), ids)
-				rs.collect(res.Tasks, res.Reports)
+				rs.collect(res)
 				after = res.Tasks
 				return res.Tasks, err
 			}, annotate); err != nil {
@@ -908,18 +929,19 @@ func printCheckRows(rows []checkRow) {
 	}
 }
 
-// seriesReports carries the per-task repeat facts a write produced — the
-// reports a close made, and the notes the write owes about a series it touched
-// — from the mutate closure out to where they render: each task's JSON
-// envelope (annotate), the human summary (print) and the stderr notes
-// (noteWarned).
-type seriesReports struct {
-	byID  map[string]*app.RepeatReport
-	warns map[string][]string
+// writeReports carries what a write did beyond the tasks it was given — the
+// series reports a close made, the notes the write owes about a series it
+// touched, and the tasks a close unblocked — from the mutate closure out to
+// where they render: each task's JSON envelope (annotate), the human summary
+// (print) and the stderr notes (noteWarned).
+type writeReports struct {
+	byID      map[string]*app.RepeatReport
+	warns     map[string][]string
+	unblocked map[string][]app.TaskRef
 }
 
-func newSeriesReports() *seriesReports {
-	return &seriesReports{byID: map[string]*app.RepeatReport{}, warns: map[string][]string{}}
+func newWriteReports() *writeReports {
+	return &writeReports{byID: map[string]*app.RepeatReport{}, warns: map[string][]string{}}
 }
 
 // warn records what this write did to a series that was almost certainly not
@@ -930,7 +952,7 @@ func newSeriesReports() *seriesReports {
 // nil when not read) is. Call it after collect. WHICH writes owe a note is the app's to say
 // (SetRepeatWarnings reads the edit): re-printing one on every unrelated edit
 // of a repeating task taught the reader to ignore it.
-func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
+func (s *writeReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befores map[string]*core.Task) {
 	for _, t := range tasks {
 		subject := t
 		// A write that BINDS a rule and CLOSES in one go hands the rule straight
@@ -955,7 +977,7 @@ func (s *seriesReports) warn(a *app.App, tasks []*core.Task, o app.SetOpts, befo
 }
 
 // noteWarned says each task's series notes on stderr, once per distinct note.
-func (s *seriesReports) noteWarned(tasks []*core.Task) {
+func (s *writeReports) noteWarned(tasks []*core.Task) {
 	lists := make([][]string, 0, len(tasks))
 	for _, t := range tasks {
 		lists = append(lists, s.warns[t.ID])
@@ -963,21 +985,22 @@ func (s *seriesReports) noteWarned(tasks []*core.Task) {
 	noteOnce(lists...)
 }
 
-// collect zips the reports onto the tasks the write returned. app returns them
+// collect takes over what the write returned. The series reports come
 // positionally, so a length mismatch means a contract change, not a data
 // condition — it is simply ignored rather than guessed at.
-func (s *seriesReports) collect(tasks []*core.Task, reps []*app.RepeatReport) {
-	if len(tasks) != len(reps) {
+func (s *writeReports) collect(res app.WriteResult) {
+	s.unblocked = res.Unblocked
+	if len(res.Tasks) != len(res.Reports) {
 		return
 	}
-	for i, t := range tasks {
-		if reps[i] != nil {
-			s.byID[t.ID] = reps[i]
+	for i, t := range res.Tasks {
+		if res.Reports[i] != nil {
+			s.byID[t.ID] = res.Reports[i]
 		}
 	}
 }
 
-func (s *seriesReports) annotate(t *core.Task) map[string]any {
+func (s *writeReports) annotate(t *core.Task) map[string]any {
 	var m map[string]any
 	if r := s.byID[t.ID]; r != nil {
 		m = mergeExtra(m, map[string]any{"repeat_report": r})
@@ -985,18 +1008,26 @@ func (s *seriesReports) annotate(t *core.Task) map[string]any {
 	if ws := s.warns[t.ID]; len(ws) > 0 {
 		m = mergeExtra(m, map[string]any{"repeat_warnings": ws})
 	}
+	if freed := s.unblocked[t.ID]; len(freed) > 0 {
+		rows := make([]mentionRef, len(freed))
+		for i, b := range freed {
+			rows[i] = mentionRef{ID: b.ID, Title: b.Title, Lane: b.Lane}
+		}
+		m = mergeExtra(m, map[string]any{"unblocked": rows})
+	}
 	return m
 }
 
-// print writes one line per advanced series, after the mutation summary. Each
-// line is prefixed with the CLOSED task's id, in apply's `%s  %s` shape: a
+// print writes, after the mutation summary, one line per advanced series and
+// then the tasks the write unblocked (printUnblocked). Each series line
+// is prefixed with the CLOSED task's id, in apply's `%s  %s` shape: a
 // batch prints one verb line per task but only as many receipts as there were
 // series, so position maps a receipt to the wrong task in any mixed batch, and
 // two spent series render byte-identical lines. The prefix is unconditional —
 // the same rule the batch envelopes follow, that the runtime argv length must
 // not fork the output shape. The JSON path already carries the same facts on
 // each envelope.
-func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
+func (s *writeReports) print(a *app.App, tasks []*core.Task) {
 	if jsonMode() {
 		return
 	}
@@ -1007,6 +1038,37 @@ func (s *seriesReports) print(a *app.App, tasks []*core.Task) {
 		}
 		fmt.Fprintf(out, "%s  %s\n", t.ID, seriesLine(a, r))
 	}
+	s.printUnblocked(a, tasks)
+}
+
+// printUnblocked names the tasks that the write left with no open dep, in the
+// row `show` prints them in, under the command that queues the ones `next` does
+// not read yet. Nothing else tells the closer: they wait in a lane like
+// backlog, since furrow refuses a task with an open dep in the queue
+// (ready-blocked).
+func (s *writeReports) printUnblocked(a *app.App, closed []*core.Task) {
+	var rows []app.TaskRef
+	var queue []string
+	for _, t := range closed {
+		for _, b := range s.unblocked[t.ID] {
+			if slices.ContainsFunc(rows, func(r app.TaskRef) bool { return r.ID == b.ID }) {
+				continue // it waited on two of the closed tasks
+			}
+			rows = append(rows, b)
+			if !a.Cfg.IsNextLane(b.Lane) {
+				queue = append(queue, b.ID)
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	line := fmt.Sprintf("unblocked: %d", len(rows))
+	if lane := a.QueueLane(); len(queue) > 0 && lane != "" {
+		line += fmt.Sprintf(" — `furrow move %s %s`", strings.Join(queue, " "), core.ShellQuote(lane))
+	}
+	fmt.Fprintln(out, line)
+	printTaskRefs(rows)
 }
 
 // seriesLine is the one human line a close's series report renders — shared

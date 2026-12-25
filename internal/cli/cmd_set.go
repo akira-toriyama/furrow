@@ -28,7 +28,8 @@ func newSetCmd() *cobra.Command {
 			"--clear-<field>, a list is --add-<field> and --rm-<field> (repeatable; adding\n" +
 			"a member already present or removing one already absent is a no-op; a value\n" +
 			"given to both is added, since the removals are applied first), and an empty\n" +
-			"value is exit 2, never a clear.\n" +
+			"value is exit 2, never a clear. A task the write left as it was reads\n" +
+			"`unchanged <id>`, with an empty `changed` in JSON.\n" +
 			"\n" +
 			"The fields come first, one paragraph each — read the one you are setting.\n" +
 			"After them: several ids, a -q selection and its preview.\n" +
@@ -38,7 +39,8 @@ func newSetCmd() *cobra.Command {
 			"without --lane or when empty. An unknown lane is exit 2 with the configured\n" +
 			"lanes in candidates (like move/add). A task with a dep that is not done does\n" +
 			"not go to a lane `furrow next` reads: kind ready-blocked (`furrow move\n" +
-			"--help`).\n" +
+			"--help`). Into the done lane it is a close, and names the tasks the close\n" +
+			"unblocked (`furrow done --help`).\n" +
 			"\n" +
 			"Title (--title): rename the task. The shard's title and the body's leading\n" +
 			"`# ` heading move together, so they never drift; a body with no leading\n" +
@@ -526,7 +528,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 	}
 	var renumbered []core.PriorityChange
-	rs, closed := newSeriesReports(), []*core.Task(nil)
+	rs, closed := newWriteReports(), []*core.Task(nil)
 	// The re-date note counts the occurrences passed from the date each task
 	// carried BEFORE the write, which the shard no longer holds after it — so a
 	// write that can owe that note (app.SetRepeatWarnings's gate: it names a
@@ -543,7 +545,7 @@ func setApply(a *app.App, ids []string, o app.SetOpts) error {
 		}
 		ts := res.Tasks
 		renumbered = res.Renumbered
-		rs.collect(ts, res.Reports)
+		rs.collect(res)
 		rs.warn(a, ts, o, befores)
 		closed = ts
 		return ts, nil

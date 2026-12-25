@@ -328,6 +328,21 @@ func (a *App) stampIfChangedAt(t *core.Task, before []byte, now time.Time) error
 	return nil
 }
 
+// Unchanged reports whether this process's write left t, one of the tasks it
+// returned, as it found it: shard and body. False for a task the board did not
+// have before.
+func (a *App) Unchanged(t *core.Task) bool {
+	if a.preWrite == nil || a.bodiesTouched[t.ID] {
+		return false
+	}
+	was, i := a.preWrite.Find(t.ID)
+	if i < 0 {
+		return false
+	}
+	same, err := sameShard(*was, *t)
+	return err == nil && same
+}
+
 // shardChanged is the comparison itself, for the batch paths: they stamp every
 // task they touched with ONE instant, so they decide the stamp themselves rather
 // than letting each task read the clock a second apart.

@@ -32,6 +32,34 @@ func blocksOf(idx *core.Index, id string, doneIDs map[string]bool) []TaskRef {
 	return out
 }
 
+// unblocked is, for each of the written tasks that this process's write closed,
+// the tasks that waited on it and now wait on nothing: what `show` marks
+// "unblocks on this close" before the close. A dependent in a parked or closed
+// lane is left out, as there. One that waited on two tasks closed together is
+// under both. nil when the write unblocked none.
+func (a *App) unblocked(written []*core.Task) map[string][]TaskRef {
+	if a.preWrite == nil || a.postWrite == nil {
+		return nil
+	}
+	was, done := a.doneSet(a.preWrite), a.doneSet(a.postWrite)
+	var out map[string][]TaskRef
+	for _, t := range written {
+		if was[t.ID] || !done[t.ID] {
+			continue
+		}
+		for _, b := range blocksOf(a.postWrite, t.ID, done) {
+			if len(b.BlockedBy) > 0 || done[b.ID] || a.Cfg.IsTerminal(b.Lane) {
+				continue
+			}
+			if out == nil {
+				out = map[string][]TaskRef{}
+			}
+			out[t.ID] = append(out[t.ID], b)
+		}
+	}
+	return out
+}
+
 // resolveTaskRef yields the id alone, with an empty title/lane and no
 // BlockedBy, for a dangling id: the edge is still reported (faithful to the
 // shard) and lint's dep-missing finding is the place that flags it as a problem.
