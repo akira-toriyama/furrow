@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
@@ -115,6 +116,9 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		if err := refuseOutdatedShards(stores); err != nil {
 			return nil, err
 		}
+		if err := refuseMisnamedEpics(stores); err != nil {
+			return nil, err
+		}
 		for _, s := range stores {
 			rep.UnknownKeys = append(rep.UnknownKeys, s.rows...)
 		}
@@ -138,7 +142,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		}
 		if s.reindex {
 			if err := core.CheckUniqueIDs(s.idx); err != nil {
-				return nil, err
+				return nil, inArchiveStore(err)
 			}
 		}
 	}
@@ -209,6 +213,23 @@ func refuseOutdatedShards(stores []*tidyStore) error {
 	}
 	return core.UpgradeUnfinished(fmt.Sprintf("%d shard(s) are still in an older layout's shape (%s): the keys they carry from that layout are not unknown keys, and pruning them would delete what they hold for good — nothing was changed; run `furrow upgrade --yes` to convert them, then tidy again",
 		len(files), named))
+}
+
+// refuseMisnamedEpics stops the unknown-key sweep, preview and apply alike, on
+// a store that has an epic to prune and an epic shard not named for the id it
+// holds (epicShardNames). The prune writes each epic under its id, so a hand
+// copy that kept its id went over the epic it was copied from at exit 0
+// (t-ayx8), and the preview had named that epic's file for the copy's keys.
+func refuseMisnamedEpics(stores []*tidyStore) error {
+	for _, s := range stores {
+		if !slices.ContainsFunc(s.epics, func(e core.Epic) bool { return len(e.ExtraKeys()) > 0 }) {
+			continue
+		}
+		if err := epicShardNames(s.store, s.dir != ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tidyStore is one store of the board as the unknown-key sweep reads it: its
