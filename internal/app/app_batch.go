@@ -398,6 +398,9 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	if o.Lane != nil && !a.Cfg.IsLane(*o.Lane) {
 		return a.unknownLaneErr(id, *o.Lane)
 	}
+	if err := checkRanges(id, o.Priority, o.Value, o.Effort, "--clear-%s removes the estimate"); err != nil {
+		return err
+	}
 	if o.Note != nil {
 		if o.Lane == nil {
 			return core.Validationf(id, "--note says why a task changes lane, so it rides with --lane; a note on its own is `furrow note <id> <text>`")
@@ -982,10 +985,7 @@ func (a *App) applySetPosition(idx *core.Index, t *core.Task, o SetOpts) ([]core
 			return nil, err
 		}
 		t.Priority = target
-		for _, c := range changes {
-			ct, _ := idx.Find(c.ID)
-			ct.Priority = c.To
-		}
+		applyRespace(idx, changes)
 		return changes, nil
 	}
 	return nil, nil

@@ -6,6 +6,7 @@ package app
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -68,12 +69,56 @@ func (a *App) applyLane(idx *core.Index, t *core.Task, lane string, now time.Tim
 	a.enterLane(t, lane, now)
 	if was != lane && len(idx.PriorityPeers(lane, t.Priority, t.ID)) > 0 {
 		from := t.Priority
-		t.Priority = idx.NextPriority(lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+		t.Priority = a.tailPriority(idx, lane, t.ID)
 		if lane == a.Cfg.DoneLane {
 			return
 		}
 		a.noteWrite(idx, "priority %d was already taken in lane %q — %s placed at the lane's tail (%d); `furrow set %s --before <ref>` positions it", from, lane, t.ID, t.Priority, t.ID)
 	}
+}
+
+// tailPriority is the priority that places a task after every other task of
+// lane: the one for an add, for a lane change that lands on a tie, and for a
+// generated occurrence. id is the task when idx already holds it in the lane,
+// "" otherwise. Where the lane has no number left past its last task, the rest
+// of the lane is respaced in idx and a note says so: `renumbered` reports only
+// what a `--before` or `--after` moved.
+func (a *App) tailPriority(idx *core.Index, lane, id string) int {
+	p, changes := idx.NextPriority(lane, id, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+	if len(changes) > 0 {
+		applyRespace(idx, changes)
+		a.noteWrite(idx, "lane %q had no priority left after its last task (the range is %d..%d) — respaced %d other task(s) in it, in the same order", lane, core.PriorityMin, core.PriorityMax, len(changes))
+	}
+	return p
+}
+
+// applyRespace writes a respace's moves into idx. The moved tasks keep their
+// `updated`: a respace is bookkeeping, not progress.
+func applyRespace(idx *core.Index, changes []core.PriorityChange) {
+	for _, c := range changes {
+		t, _ := idx.Find(c.ID)
+		t.Priority = c.To
+	}
+}
+
+// checkRanges refuses a priority, a value or an effort outside the range a
+// shard is written in; nil is one the write does not name. A priority past it
+// would wrap in the arithmetic of a later placement, and an estimate past it
+// used to be stored as another number. noEstimate is how the calling command
+// spells "no estimate", for the reader who typed 0 to mean that.
+func checkRanges(id string, priority, value, effort *int, noEstimate string) error {
+	if priority != nil && (*priority < core.PriorityMin || *priority > core.PriorityMax) {
+		return core.Validationf(id, "priority %d is outside %d..%d", *priority, core.PriorityMin, core.PriorityMax)
+	}
+	for _, e := range []struct {
+		name  string
+		asked *int
+	}{{"value", value}, {"effort", effort}} {
+		if e.asked != nil && (*e.asked < core.EstimateMin || *e.asked > core.EstimateMax) {
+			return core.Validationf(id, "%s %d is outside %d..%d; %s", e.name, *e.asked, core.EstimateMin, core.EstimateMax, fmt.Sprintf(noEstimate, e.name))
+		}
+	}
+	return nil
 }
 
 // enterLane is applyLane without the priority: the lane and the closed stamp

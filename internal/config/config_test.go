@@ -816,3 +816,30 @@ func TestRemovedKeysWarnWithTheirLine(t *testing.T) {
 		t.Errorf("pointer warnings = %q (err %v), want the unknown key named with its line", pwarn, err)
 	}
 }
+
+// A [priority] number is written to a task or added to one's, so it has the
+// range a priority has; past it the read falls back to the default, as for 0.
+func TestPriorityKeysHaveTheRangeOfAPriority(t *testing.T) {
+	for _, c := range []struct {
+		value string
+		step  int
+		def   int
+		warns int
+	}{
+		{"1000000000", MaxPriority, MaxPriority, 0},
+		{"1000000001", defaultPriorityStep, defaultPriorityDefault, 2},
+		{"9223372036854775807", defaultPriorityStep, defaultPriorityDefault, 2},
+	} {
+		p := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(p, []byte("[priority]\nstep = "+c.value+"\ndefault = "+c.value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, warn, err := Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.PriorityStep != c.step || cfg.PriorityDefault != c.def || len(warn) != c.warns {
+			t.Errorf("%s: step %d, default %d, warnings %q; want %d, %d and %d warnings", c.value, cfg.PriorityStep, cfg.PriorityDefault, warn, c.step, c.def, c.warns)
+		}
+	}
+}

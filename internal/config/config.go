@@ -600,8 +600,8 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		c.NextLanes = fallbackNextLanes(c.Lanes, c.Terminal)
 	}
 
-	c.PriorityStep = clampPositive(r.Priority.Step, defaultPriorityStep, "priority.step", &warn)
-	c.PriorityDefault = clampPositive(r.Priority.Default, defaultPriorityDefault, "priority.default", &warn)
+	c.PriorityStep = clampPriority(r.Priority.Step, defaultPriorityStep, "priority.step", &warn)
+	c.PriorityDefault = clampPriority(r.Priority.Default, defaultPriorityDefault, "priority.default", &warn)
 
 	// An id prefix is a filename stem: shards and bodies are written at
 	// tasks/<prefix><suffix>.json, so a prefix carrying a path separator or
@@ -812,6 +812,14 @@ func clampIDPrefix(v, def, key string, warn *[]string) string {
 		return def
 	}
 	return v
+}
+
+func clampPriority(v *int, fallback int, key string, warn *[]string) int {
+	if v != nil && *v > MaxPriority {
+		*warn = append(*warn, fmt.Sprintf("%s %d must be <= %d; using %d", key, *v, MaxPriority, fallback))
+		return fallback
+	}
+	return clampPositive(v, fallback, key, warn)
 }
 
 func clampPositive(v *int, fallback int, key string, warn *[]string) int {

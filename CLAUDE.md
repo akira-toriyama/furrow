@@ -107,8 +107,8 @@ id（`t-k3m9p`）は**凍結**されている: 決して再利用せず、決し
 アプリがやり直す。`lint` は、board と `archive/` をまたいで、重複をすべて指摘する。store の 2 つの実装はどちらも、
 重複した id、空の id、path を名指す id を含む index の Save を**拒否する**。古い数字の id（`t-0042`）は
 有効なままである。lane の中の順序は、
-疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは隙間が尽きたときだけで、それは envelope の
-`renumbered` で報告し、隣の task の `updated` は進めない。
+疎な整数の `priority`（10 刻み）で決まる。lane の間隔を振り直すのは、置く所に空いた数が無いときだけで、envelope の
+`renumbered`（`set --before|--after`）か note で報告し、隣の task の `updated` は進めない。
 
 ### 設定
 `.furrow/config.toml` の読み取りは **clamp-don't-reject** である: 未知のキーと範囲外の値は既定値に戻り、

@@ -124,7 +124,7 @@ func emitMutationVerb(a *app.App, verb func() string, id string, mutate func() (
 // authority and fails the whole batch before anything is printed. The optional
 // annotate: given a resulting task it returns extra top-level fields merged
 // into THAT task's envelope — the batch twin of emitMutationWith's annotate (done --note
-// surfaces `appended` on each, a single-id set its `clamped`/`renumbered`).
+// surfaces `appended` on each, a single-id set its `renumbered`).
 func emitMutationManyWith(a *app.App, verb string, ids []string, mutate func() ([]*core.Task, error), annotate func(after *core.Task) map[string]any) error {
 	return emitMutationManyTagged(a, verb, ids, nil, mutate, annotate, nil)
 }
@@ -166,10 +166,10 @@ func emitMutationManyTagged(a *app.App, verb string, ids []string, befores map[s
 		return err
 	}
 	printNotes(a)
-	// annotate runs for every task in EVERY mode: its stderr side — the clamp
-	// and respace notes — is the human reader's only disclosure, and gating it
-	// on jsonMode was how `set --value 9` came to round silently while `value 9`
-	// (through emitMutationWith, which always annotates) said so (t-hs4a).
+	// annotate runs for every task in EVERY mode: its stderr side — the respace
+	// note — is the human reader's only disclosure, and gating it on jsonMode
+	// was how a human `set --before` came to respace a lane without a word
+	// (t-hs4a).
 	extras := make([]map[string]any, len(after))
 	if annotate != nil {
 		for i, t := range after {
@@ -743,7 +743,7 @@ func respaceExtra(changes []core.PriorityChange, lane string) map[string]any {
 	if len(changes) == 0 {
 		return nil
 	}
-	fmt.Fprintf(errOut, "note: gap exhausted — respaced %d other task(s) in lane %q\n", len(changes), lane)
+	fmt.Fprintf(errOut, "note: no priority was free there — respaced %d other task(s) in lane %q\n", len(changes), lane)
 	return map[string]any{"renumbered": changes}
 }
 

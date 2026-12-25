@@ -289,11 +289,17 @@ func TestNextPriority(t *testing.T) {
 		{ID: "t-2", Lane: "ready", Priority: 130},
 		{ID: "t-3", Lane: "done", Priority: 200},
 	}}
-	if got := idx.NextPriority("ready", 100, 10); got != 140 {
-		t.Errorf("NextPriority(ready) = %d, want 140", got)
-	}
-	if got := idx.NextPriority("backlog", 100, 10); got != 100 {
-		t.Errorf("NextPriority(empty lane) = %d, want 100", got)
+	for _, c := range []struct {
+		lane, id string
+		want     int
+	}{
+		{"ready", "", 140},
+		{"ready", "t-2", 110}, // its own number is not one it goes after
+		{"backlog", "", 100},
+	} {
+		if got, moves := idx.NextPriority(c.lane, c.id, 100, 10); got != c.want || len(moves) != 0 {
+			t.Errorf("NextPriority(%s, %q) = %d, %v; want %d and no other task moved", c.lane, c.id, got, moves, c.want)
+		}
 	}
 }
 

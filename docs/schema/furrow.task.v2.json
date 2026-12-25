@@ -11,7 +11,7 @@
     "id": { "type": "string", "description": "frozen id; == the shard filename stem and bodies/<id>.md stem" },
     "title": { "type": "string" },
     "lane": { "type": "string", "description": "a lane from config.toml [lanes].order" },
-    "priority": { "type": "integer", "description": "sparse 10-step ordering key" },
+    "priority": { "type": "integer", "description": "sparse 10-step ordering key; furrow writes -1000000000..1000000000, and reads a number outside it that a hand edit or a git merge left" },
     "value": { "type": "integer", "minimum": 1, "maximum": 5, "description": "optional coarse 1..5 value (importance) estimate; absent = unset" },
     "effort": { "type": "integer", "minimum": 1, "maximum": 5, "description": "optional coarse 1..5 effort (cost) estimate; absent = unset" },
     "labels": { "type": "array", "items": { "type": "string" }, "description": "free-form tags (labels are NOT repos; see repos)" },

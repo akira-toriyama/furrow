@@ -473,7 +473,7 @@ func newSyncCmd() *cobra.Command {
 			// facts are in the JSON (pending_bodies/pending_stash/foreign_files,
 			// complete:false), but the REMEDY lines lived only in the human branch —
 			// while every other command pairs --json stdout with its stderr notes
-			// (the -n cap note, the clamp note, the hidden-drafts hint). stderr
+			// (the -n cap note, the respace note, the hidden-drafts hint). stderr
 			// only, so `sync --json`'s stdout stays pure JSON.
 			if c := prog.ClearedRebase; c != nil {
 				stderrNote(clearedRebaseNote(*c))

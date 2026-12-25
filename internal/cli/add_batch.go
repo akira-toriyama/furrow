@@ -195,27 +195,6 @@ func addFromBatch(cmd *cobra.Command, a *app.App, lock func() error, src string,
 	if err != nil {
 		return err
 	}
-	// A line's own estimate is noted under its line; the flags' — the same
-	// pointer on every line that names none — once, as the flag form's is.
-	flagNoted := map[string]bool{}
-	for i := range created {
-		for _, c := range []struct {
-			field               string
-			asked, flag, stored *int
-		}{
-			{"value", specs[i].Value, shared.Value, created[i].Value},
-			{"effort", specs[i].Effort, shared.Effort, created[i].Effort},
-		} {
-			where := fmt.Sprintf("--batch line %d: ", specs[i].Line)
-			if c.asked == c.flag {
-				if flagNoted[c.field] {
-					continue
-				}
-				flagNoted[c.field], where = true, ""
-			}
-			warnClampAt(where, c.field, c.asked, c.stored)
-		}
-	}
 	// A line that asked for a draft itself (`"draft": true`) got what it asked
 	// for, like the flag: only the others count.
 	unasked := 0

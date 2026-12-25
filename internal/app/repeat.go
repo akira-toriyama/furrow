@@ -371,7 +371,7 @@ func occurrenceBodies(pending []*pendingOccurrence) map[string]string {
 func (a *App) insertOccurrences(idx *core.Index, pending []*pendingOccurrence) {
 	for _, p := range pending {
 		if p != nil {
-			p.task.Priority = idx.NextPriority(p.task.Lane, a.Cfg.PriorityDefault, a.Cfg.PriorityStep)
+			p.task.Priority = a.tailPriority(idx, p.task.Lane, "")
 			idx.Add(p.task)
 		}
 	}

@@ -17,7 +17,6 @@ type setEnvelope struct {
 	Before     *core.Task            `json:"before"`
 	After      *core.Task            `json:"after"`
 	Changed    []string              `json:"changed"`
-	Clamped    []clampedView         `json:"clamped"`
 	Renumbered []core.PriorityChange `json:"renumbered"`
 }
 

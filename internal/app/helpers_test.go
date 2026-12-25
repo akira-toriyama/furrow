@@ -230,6 +230,24 @@ func byID(ps []core.Problem) map[string]core.Problem {
 	return out
 }
 
+// storeAsIs writes a task's shard with a field as a hand edit or a git merge
+// would leave it, past every check a command makes.
+func storeAsIs(t *testing.T, a *App, id string, change func(*core.Task)) {
+	t.Helper()
+	idx, err := a.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, i := idx.Find(id)
+	if i < 0 {
+		t.Fatalf("no task %s", id)
+	}
+	change(tk)
+	if err := a.Store.Save(idx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // edit is Set for a test that wants the saved task alone, not the respace or
 // the series report a set can also return.
 func edit(a *App, id string, o SetOpts) (*core.Task, error) {

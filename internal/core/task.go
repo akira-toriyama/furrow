@@ -346,8 +346,9 @@ type Task struct {
 	// Value and Effort are an optional, coarse 1..5 estimate (importance and
 	// cost) an agent or human records at triage. Both are pointers so "unset"
 	// (nil -> key absent) is distinct from any score, keeping intake friction
-	// zero. Out-of-range inputs are clamped to 1..5 by Canonicalize (lint warns
-	// on a hand-edited stray); ROI = Value/Effort is derived, never stored.
+	// zero. A write refuses a score outside 1..5, and Canonicalize clamps one a
+	// shard already holds (lint warns); ROI = Value/Effort is derived, never
+	// stored.
 	Value  *int     `json:"value,omitempty"`
 	Effort *int     `json:"effort,omitempty"`
 	Labels []string `json:"labels"`
@@ -505,11 +506,23 @@ func BodyPath(id string) string { return "bodies/" + id + ".md" }
 // file. Callers must not hand-assemble this path.
 func TaskPath(id string) string { return "tasks/" + id + ".json" }
 
-// EstimateMin and EstimateMax bound the coarse value/effort scale. Inputs
-// outside the range are clamped to it (see Canonicalize).
+// EstimateMin and EstimateMax bound the coarse value/effort scale. A write
+// refuses an estimate outside it; one a shard already holds is clamped by the
+// next write (see Canonicalize).
 const (
 	EstimateMin = 1
 	EstimateMax = 5
+)
+
+// PriorityMin and PriorityMax bound the priorities a write takes or computes.
+// They sit so far inside an int, a 32-bit one included, that the sum of a
+// priority and a step cannot wrap: an unbounded one did, and sorted the task
+// meant for a lane's tail to its head. A shard may hold a number outside them
+// (a hand edit, a git merge); it loads and sorts as written, and a placement
+// that would have to count from it respaces the lane instead.
+const (
+	PriorityMin = -1_000_000_000
+	PriorityMax = 1_000_000_000
 )
 
 // Delegated reports whether the task is worked by a repo it does not belong
