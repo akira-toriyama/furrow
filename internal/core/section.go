@@ -222,8 +222,8 @@ func ReplaceSection(id, body, ref, text string) (string, Section, error) {
 	if got, _ := sectionAt(secs, s.Start); got.End < s.End {
 		ends, _ := sectionAt(secs, got.End)
 		return "", Section{}, Validationf(id, "the replacement holds the heading %q, where the section it replaces, %q, would end: nothing was written. "+
-			"A replacement is that one section, with the headings below its level. To add a section after it, append the new one where this one ends: `furrow note %s --section %s -`",
-			ends.Heading, named, id, ShellQuote(named))
+			"A replacement is that one section, with the headings below its level — the part `furrow show %s --section %s` prints. To add a section after it, append the new one where this one ends: `furrow note %s --section %s -`",
+			ends.Heading, named, id, ShellQuote(named), id, ShellQuote(named))
 	}
 	return next, s, nil
 }

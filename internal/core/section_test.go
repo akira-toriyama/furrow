@@ -234,6 +234,7 @@ func TestReplaceSection(t *testing.T) {
 		{"the body's title", "A", "# t\n\nintro", KindValidation, "above the level"},
 		{"a second section", "A1", "x\n### A2\n\ny", KindValidation, "holds the heading \"### A2\", where the section it replaces, \"### A1\", would end"},
 		{"a second section, the heading reworded", "A", "## A (done)\nx\n# C", KindValidation, "`furrow note t-1 --section '## A' -`"},
+		{"the whole body, as `show` without --section prints it", "A", "t-1  t\nlane: inbox\n\n" + body, KindValidation, "the part `furrow show t-1 --section '## A'` prints"},
 		{"a fence left open", "A", "```\nx", KindValidation, "code fence open"},
 		{"no such section", "C", "x", KindSectionNotFound, "`furrow note t-1 -`"},
 		{"two sections", "## ", "x", KindSectionNotFound, "`furrow note t-1 -`"},
