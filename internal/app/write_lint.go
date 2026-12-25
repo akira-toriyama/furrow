@@ -43,14 +43,11 @@ func (a *App) saveIndex(idx *core.Index) error {
 // unfiled task into epic-required, and the note README promises for "every
 // rule" stayed silent (t-dhzm).
 //
-// The first call also refuses a board with an epic shard not named for the id
-// it holds (checkEpicShardNames), for a writer that did not ask before its
-// other writes.
+// A board with an epic shard not named for the id it holds is refused by the
+// store's own write (Store.SaveEpic), for a writer that did not ask before its
+// other writes (checkEpicShardNames).
 func (a *App) saveEpic(e *core.Epic) error {
 	if !a.epicsWritten {
-		if err := a.checkEpicShardNames(); err != nil {
-			return err
-		}
 		// Non-nil even for a board with no epic yet: nil is "no snapshot", and
 		// the board's FIRST epic is exactly the write that must be compared.
 		if before, err := a.Store.LoadEpics(); err == nil {

@@ -211,7 +211,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			rep.From = t.Version
 		}
 		// The floor is for a store the write gate refuses. One it would stamp
-		// itself (no meta.json and no task shard — Store.Writable) has no old
+		// itself (no meta.json and no shard — Store.Writable) has no old
 		// layout to convert from, and upgrade stamps it as the first ordinary
 		// write would.
 		if t.Store.Writable() != nil && core.CheckUpgradable(t.Version) != nil {

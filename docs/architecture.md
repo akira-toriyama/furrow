@@ -297,7 +297,9 @@ never met is left as found — the store takes no lock, and the
 old sweep deleted a concurrent writer's new shards (t-msqv). `Save` *reads* `meta.json`
 as the write gate's input and stamps only an empty store; the index
 carries no version. The rules and their history are `fsstore.Save`'s doc
-comment (`memstore.Save` answers the same two questions per entry). The
+comment (`memstore.Save` answers the same two questions per entry). An epic
+shard is read, written and refused by the same code: `core.Shards` describes
+each kind once, and where the two differ, the difference is a field of it. The
 same-task race it leaves — the later `Save` wins — is closed one layer up, by
 [the board lock](#the-board-lock).
 
@@ -324,8 +326,8 @@ task, and long markdown never collapses into an escaped JSON string.
 `[ids].width` chars) from **no shared counter**, so separate worktrees never
 mint the same id, and the mint skips an id retired to `archive/`
 (`App.uniqueIDExcluding`). Both stores **refuse to `Save`** an index carrying
-an id that is duplicated, empty or a path (`core.CheckUniqueIDs`, whose doc
-says why reads stay open). Archive and unarchive refuse an id the board and
+an id that is duplicated, empty or a path, and an epic likewise
+(`core.Shards.CheckSave`, whose doc says why reads stay open). Archive and unarchive refuse an id the board and
 `archive/` hold as two tasks, and finish the move when it is one task an
 interruption left in both (`core.SameTask`), refusing instead where that would drop a line of
 `archive/`'s body, its title heading aside; while an id sits in both, any move
