@@ -216,7 +216,9 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 		return mustRun(t, "--json", "epic", "ls", "--all") + mustRun(t, "--json", "ls", "--all")
 	}
 
-	refuse := func(ref, clause string) {
+	// clause is what a miss adds after the epic's own words; show is what
+	// `epic show` adds, the one command here that only reads.
+	refuse := func(ref, clause, show string) {
 		t.Helper()
 		before := state()
 		// The epic the command is about: the miss says what the id is.
@@ -233,7 +235,11 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 			{"epic", "rm", ref, "--yes"},
 		} {
 			fe, _ := runErr(t, args...)
-			if want := "unknown epic \"" + ref + "\"" + clause; fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want {
+			want := "unknown epic \"" + ref + "\"" + clause
+			if args[1] == "show" {
+				want = "unknown epic \"" + ref + "\"" + show
+			}
+			if fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation || fe.Msg != want {
 				t.Errorf("%q = %+v; want epic-not-found exit 2 saying %q", args, fe, want)
 			}
 		}
@@ -259,11 +265,12 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 			t.Fatalf("a command on %s changed the board:\n%s\nwant\n%s", ref, after, before)
 		}
 	}
-	refuse(task, " (it is a task — use `furrow set|done|…`)")
-	refuse(strings.ToUpper(task), "")
+	refuse(task, " (it is a task — use `furrow set|done|…`)", " (it is a task — read it with `furrow show "+task+"`)")
+	refuse(strings.ToUpper(task), "", "")
 	mustRun(t, "done", task)
 	mustRun(t, "archive", task, "--yes")
-	refuse(task, " (it is an archived task — read it with `furrow show "+task+" --archived`)")
+	archived := " (it is an archived task — read it with `furrow show " + task + " --archived`)"
+	refuse(task, archived, archived)
 
 	// The epic's own refs, a title phrase that holds the task id among them.
 	for i, ref := range []string{box, strings.ToUpper(box), box[:len(box)-1], "left behind", "what " + task} {
@@ -320,8 +327,12 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		t.Errorf("done <epic> <miss> <epic> = %+v; want %q", fe, want)
 	}
 
+	// The one that only reads names the task's read instead.
+	if fe, _ := runErr(t, "epic", "show", task); fe == nil || fe.Kind != core.KindEpicNotFound || fe.Code != core.CodeValidation ||
+		fe.Msg != "unknown epic \""+task+"\" (it is a task — read it with `furrow show "+task+"`)" || len(fe.Candidates) != 2 {
+		t.Errorf("epic show <task> = %+v; want epic-not-found exit 2 with its candidates, naming `furrow show %s`", fe, task)
+	}
 	for _, args := range [][]string{
-		{"epic", "show", task},
 		{"epic", "set", task, "--title", "x"},
 		{"epic", "move", task, "active"},
 		{"epic", "move", task, "someday"},

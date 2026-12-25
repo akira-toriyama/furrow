@@ -350,7 +350,7 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
-		return nil, a.epicSubjectMiss(ref, err)
+		return nil, a.epicSubjectMiss(ref, false, err)
 	}
 	// The removal deletes epics/<id>.json and rewrites the epics that point at
 	// it under their ids: with a shard under another name, that is the wrong

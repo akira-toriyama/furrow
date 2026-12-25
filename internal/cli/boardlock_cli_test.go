@@ -44,7 +44,7 @@ func holdBoard(t *testing.T) *dirlock.Lock {
 func TestEveryCommandIsClassifiedForTheBoardLock(t *testing.T) {
 	lockFree := map[string]string{
 		"ls": "read", "show": "read", "next": "read", "brief": "read", "revisit": "read",
-		"search": "read", "stats": "read", "board": "read", "boards": "read", "doctor": "read",
+		"search": "read", "stats": "read", "board": "read", "doctor": "read",
 		"lint": "read", "schema": "read", "version": "read", "vocab": "read",
 		"commands": "read (the README generator)",
 		"help":     "prints a command's --help; there is no board to open",
@@ -111,7 +111,6 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		args  []string
 	}{
 		{"", []string{"add", "x"}},
-		{"a\nb\n", []string{"add", "--stdin"}},
 		{`{"title":"a"}` + "\n", []string{"add", "--batch", "-"}},
 		{"body\n", []string{"add", "x", "--body", "-"}},
 		{"", []string{"note", id, "text"}},
@@ -184,8 +183,8 @@ func (r *lockProbeReader) Read(p []byte) (int, error) {
 	return r.src.Read(p)
 }
 
-// A slow stdin (`make test | furrow note <id> -`, titles typed into `add
-// --stdin`) must not make every other writer wait: each stdin arm reads its
+// A slow stdin (`make test | furrow note <id> -`, NDJSON typed into `add
+// --batch -`) must not make every other writer wait: each stdin arm reads its
 // input to the end BEFORE it takes the lock — and still writes.
 func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 	initStore(t)
@@ -196,7 +195,6 @@ func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 		args  []string
 	}{
 		{"NOTE-STDIN\n", []string{"note", id, "-"}},
-		{"a title\nanother\n", []string{"add", "--stdin"}},
 		{`{"title":"batched"}` + "\n", []string{"add", "--batch", "-"}},
 		{"a body\n", []string{"add", "with body", "--body", "-"}},
 		{"an epic body\n", []string{"epic", "add", "epic", "--body", "-"}},
@@ -282,7 +280,6 @@ func TestARefusedWriterKeepsItsStdin(t *testing.T) {
 		{text, []string{"note", id, "--file", "-"}},
 		{text, []string{"add", "it's a $title", "--body", "-"}},
 		{text, []string{"add", "x", "--body-file", "-"}},
-		{"a\n\nb", []string{"add", "--stdin"}},
 		{`{"title":"a","body":"b"}`, []string{"add", "--batch", "-"}},
 		{text, []string{"edit", id, "--body", "-"}},
 		{text, []string{"edit", id, "--body-file", "-"}},

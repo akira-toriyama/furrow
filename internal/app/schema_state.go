@@ -81,8 +81,8 @@ func (a *App) boardStores() []storeVersion {
 // whether a write can land (sync's shard merge).
 func (a *App) Writable() error { return a.Store.Writable() }
 
-// schemaState folds the board's stores into the one answer `furrow board`,
-// `boards` and `doctor` print: the WORST state across them, the version to
+// schemaState folds the board's stores into the one answer `furrow board` and
+// `doctor` print: the WORST state across them, the version to
 // report with it (the oldest store's — that is the one holding the board back),
 // and the refusal behind it.
 //

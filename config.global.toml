@@ -9,12 +9,12 @@
 #
 # Ordinary furrow commands only READ this file (`furrow config set --user`
 # edits one key of one [[board]] entry surgically); a half-written [[board]]
-# is clamped away with a warning (`furrow lint` and `furrow config path`
+# is clamped away with a warning (`furrow lint` and `furrow doctor`
 # report it), never an error, so a typo here can't break furrow in an
 # unrelated directory.
 #
 # Write it with `furrow config init` (it fills path/scopes in from the nearest
-# .furrow when run inside a board); find it with `furrow config path`.
+# .furrow when run inside a board); `furrow doctor` names it on its first line.
 
 [[board]]
 # Path to the central .furrow (~, relative to this file, or absolute).

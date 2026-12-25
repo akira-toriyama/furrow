@@ -83,15 +83,15 @@ func TestBriefJSONDueRowsCarryOutsideNext(t *testing.T) {
 	}
 }
 
-// boards --json told a missing board and a non-store directory apart only
-// in the human line: on_disk carries the difference.
-func TestBoardsJSONCarriesOnDisk(t *testing.T) {
+// doctor --json tells a missing board and a non-store directory apart, not
+// only its human line: on_disk carries the difference.
+func TestDoctorJSONCarriesOnDisk(t *testing.T) {
 	plain := t.TempDir() // a directory, not a store (an empty one reads as a store-to-be)
 	if err := os.WriteFile(filepath.Join(plain, "README"), []byte("not a board\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	testutil.UserConfig(t, testutil.BoardEntry(plain, "", "/a")+testutil.BoardEntry(filepath.Join(plain, "gone", ".furrow"), "", "/b"))
-	out := mustRun(t, "--json", "boards")
+	out, _ := run(t, "--json", "doctor") // exit 1: neither board is there
 	var list struct {
 		Boards []struct {
 			Store  string `json:"store"`
@@ -100,7 +100,7 @@ func TestBoardsJSONCarriesOnDisk(t *testing.T) {
 		} `json:"boards"`
 	}
 	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Boards) != 2 {
-		t.Fatalf("boards --json: %v\n%s", err, out)
+		t.Fatalf("doctor --json: %v\n%s", err, out)
 	}
 	if list.Boards[0].Exists || !list.Boards[0].OnDisk || list.Boards[1].Exists || list.Boards[1].OnDisk {
 		t.Errorf("boards = %+v; want the directory on_disk but not a store, the missing one neither", list.Boards)

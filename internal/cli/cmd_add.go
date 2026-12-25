@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -29,7 +27,6 @@ func newAddCmd() *cobra.Command {
 		refs       []string
 		body       bodyFlags
 		checks     []string
-		stdin      bool
 		batch      string
 		epicRef    string
 		start      string
@@ -41,18 +38,17 @@ func newAddCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
-		Short: "Add a task (or many with --stdin / --batch)",
+		Short: "Add a task (or many with --batch)",
 		Long: "Add a task. The id is assigned automatically (frozen, never reused) and a\n" +
 			"bodies/<id>.md file is created, seeded with the title as a heading. It takes\n" +
-			"one title, a list of titles, or a file of task objects:\n" +
+			"one title, or a file of task objects:\n" +
 			"\n" +
 			"  furrow add \"<title>\" --lane ready -e <epic>\n" +
-			"  furrow add --stdin -l chore              # one title per line, one write\n" +
 			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
 			"\n" +
 			"The paragraphs go in this order: where the task belongs, its epic, its body,\n" +
-			"its estimates and place; the two bulk forms, --stdin and --batch; then the\n" +
-			"dates, due, start and repeat.\n" +
+			"its estimates and place; the bulk form, --batch; then the dates, due, start\n" +
+			"and repeat.\n" +
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
@@ -90,9 +86,6 @@ func newAddCmd() *cobra.Command {
 			"one out to record no estimate. A task goes to the end of its lane unless\n" +
 			"--priority gives its place, a whole number from -1000000000 to 1000000000. A\n" +
 			"number outside its range is exit 2 and creates nothing, in a --batch line too.\n" +
-			"\n" +
-			"With --stdin, read one title per line from stdin and create them all in a\n" +
-			"single write (blank lines skipped); the shared flags apply to every task.\n" +
 			"\n" +
 			"With --batch <file|->, read NDJSON — one JSON object per line, one task each —\n" +
 			"and create them all in a single write with per-task fields: title (required),\n" +
@@ -160,27 +153,19 @@ func newAddCmd() *cobra.Command {
 			"  furrow add \"File the report\" --due 2026-08-04T10:30\n" +
 			"  furrow add \"Post the New Year cards\" --lane ready --start 2026-12-30 --due 2026-12-31\n" +
 			"  furrow add \"Design the cache\" --body-file notes.md\n" +
-			"  git grep -l TODO | furrow add --stdin -l chore   # one task per line\n" +
 			"  furrow add --batch plan.ndjson -e travel --json   # per-task fields, keys for deps and [[links]]",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The board lock is taken once stdin is read to its end — the body
-			// here, the titles or the NDJSON in addFromStdin / addFromBatch.
+			// here, or the NDJSON in addFromBatch.
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			// `--body -` / `--body-file -` read the initial body from stdin (the
 			// shared `-`=stdin convention; `note`/`done --note` honor it too).
-			// `--stdin` (one title per line) and `--batch -` also consume stdin, so
-			// no two of them can read it.
+			// `--batch -` also consumes stdin, so no two of them can read it.
 			bodyStdin := body.stdinFlag()
-			if bodyStdin != "" && stdin {
-				return core.Validationf("", "cannot combine --stdin with %s - (stdin has a single stream)", bodyStdin)
-			}
-			if batch != "" && stdin {
-				return core.Validationf("", "cannot combine --batch with --stdin (one bulk input per call)")
-			}
 			if batch == "-" && bodyStdin != "" {
 				return core.Validationf("", "cannot combine --batch - with %s - (stdin has a single stream)", bodyStdin)
 			}
@@ -188,18 +173,16 @@ func newAddCmd() *cobra.Command {
 			// resolving may read stdin to EOF, and a call that was never going to
 			// run must fail without waiting on a stream that may not close.
 			switch {
-			case stdin && len(args) > 0:
-				return core.Validationf("", "cannot combine --stdin with title arguments")
 			case batch != "" && len(args) > 0:
 				return core.Validationf("", "cannot combine --batch with title arguments")
-			case !stdin && batch == "" && len(args) == 0:
-				return core.Validationf("", "provide a title, --stdin to read titles from stdin, or --batch <file|-> for NDJSON")
+			case batch == "" && len(args) == 0:
+				return core.Validationf("", "provide a title, or --batch <file|-> for NDJSON")
 			}
 			// Resolved ONCE, for every add path: the body is a shared flag, so the
 			// bulk paths must get the file's or stdin's text too, never the flag's
 			// raw spelling. The conflict checks above left stdin free whenever this
 			// reads it.
-			bodyText, err := body.text(cmd, !stdin && batch != "-")
+			bodyText, err := body.text(cmd, batch != "-")
 			if err != nil {
 				return err
 			}
@@ -224,9 +207,6 @@ func newAddCmd() *cobra.Command {
 				opts.Effort = &e
 			}
 
-			if stdin {
-				return addFromStdin(cmd, a, lock, opts)
-			}
 			if batch != "" {
 				return addFromBatch(cmd, a, lock, batch, opts)
 			}
@@ -265,62 +245,16 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "reference (file:line or URL; verbatim; repeatable)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "seed an unchecked checklist item (repeatable; text verbatim)")
-	cmd.Flags().BoolVar(&stdin, "stdin", false, "read one task title per line from stdin; create all in one write")
 	cmd.Flags().StringVar(&batch, "batch", "", "read NDJSON (one task object per line; '-' = stdin) with per-task fields and batch-local keys for deps and [[links]]; create all in one write")
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		// --stdin and --batch bring the titles themselves, so beside them an
-		// unknown flag is never one.
-		if !stdin && batch == "" && isDashText(c, err, 0) {
+		// --batch brings the titles itself, so beside it an unknown flag is
+		// never one.
+		if batch == "" && isDashText(c, err, 0) {
 			return dashTextErr(err, "a title starting with '-' needs a `--` separator: furrow add -- \"<title>\"")
 		}
 		return err
 	})
 	return cmd
-}
-
-// addFromStdin bulk-creates one task per non-blank stdin line via a single
-// atomic write (app.AddMany). The command's shared flags apply to every task.
-func addFromStdin(cmd *cobra.Command, a *app.App, lock func() error, opts app.AddOpts) error {
-	data, err := readStdin(cmd)
-	if err != nil {
-		return err
-	}
-	var specs []app.AddSpec
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024) // tolerate long title lines
-	// Physical lines, blank ones counted: the line a validation error names.
-	lineNo := 0
-	for sc.Scan() {
-		lineNo++
-		title := strings.TrimSpace(sc.Text())
-		if title == "" {
-			continue
-		}
-		specs = append(specs, app.AddSpec{Title: title, AddOpts: opts, Line: lineNo})
-	}
-	if err := sc.Err(); err != nil {
-		return core.Internalf("", "reading stdin: %v", err)
-	}
-	if len(specs) == 0 {
-		return core.Validationf("", "no task titles on stdin")
-	}
-	if err := lock(); err != nil { // stdin is read: take the board lock for the write
-		return err
-	}
-	created, err := a.AddMany(specs, "--stdin")
-	if err != nil {
-		return err
-	}
-	warnDrafted(a, opts.Draft, draftCount(created))
-	noteInheritedEpic(cmd, created)
-	noteDelegatedHere(opts, created)
-	warns := noteRepeatBinds(a, created)
-	views := make([]addedTaskView, 0, len(created))
-	for i := range created {
-		views = append(views, newAddedTaskView(created[i], "", warns[i]))
-	}
-	emitList(views, func() { printTaskTable(a, created) })
-	return nil
 }
 
 // addedTaskView is a created task plus what only the add knows: the batch key

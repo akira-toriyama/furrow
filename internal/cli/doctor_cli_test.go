@@ -150,7 +150,7 @@ func TestDoctorCLIRepoLocalBoardIsHealthy(t *testing.T) {
 // which makes the board the central board of every sibling checkout — and the
 // output used to be `wrote <file> (board filled in from context — review it)`
 // alone. stdout carries the two values, --json carries them as `store` and
-// `scopes` (the `furrow boards` names), and a stderr note says what they do.
+// `scopes` (the names doctor's boards use), and a stderr note says what they do.
 func TestConfigInitSaysWhatItWrote(t *testing.T) {
 	t.Setenv(app.EnvDir, "")
 	t.Setenv(app.EnvBoard, "")

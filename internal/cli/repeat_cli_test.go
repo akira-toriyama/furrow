@@ -1044,20 +1044,20 @@ func TestAddRepeatJSONCarriesTheBindWarnings(t *testing.T) {
 		t.Errorf("an anchor ON the lattice: want an empty repeat_warnings:\n%s", stdout)
 	}
 
-	// --stdin shares the flags, so every task carries the note while stderr
+	// --batch with the shared flags: every task carries the note while stderr
 	// says it once.
-	stdout, se, code = runSplitIn(t, "a\nb\n", "add", "--stdin", "--due", "2026-09-15", "--repeat", "every 2 weeks on mon", "--json")
+	stdout, se, code = runSplitIn(t, titleLines(t, "a", "b"), "add", "--batch", "-", "--due", "2026-09-15", "--repeat", "every 2 weeks on mon", "--json")
 	if code != 0 {
-		t.Fatalf("add --stdin exit %d: %s%s", code, stdout, se)
+		t.Fatalf("add --batch - exit %d: %s%s", code, stdout, se)
 	}
 	var rows []struct {
 		RepeatWarnings []string `json:"repeat_warnings"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &rows); err != nil {
-		t.Fatalf("add --stdin --json: %v\n%s", err, stdout)
+		t.Fatalf("add --batch - --json: %v\n%s", err, stdout)
 	}
 	if len(rows) != 2 || len(rows[0].RepeatWarnings) != 1 || len(rows[1].RepeatWarnings) != 1 {
-		t.Errorf("add --stdin --json: want the note on both tasks:\n%s", stdout)
+		t.Errorf("add --batch - --json: want the note on both tasks:\n%s", stdout)
 	}
 	if n := strings.Count(se, "not a date this rule lands on"); n != 1 {
 		t.Errorf("the shared note was said %d times on stderr, want once:\n%s", n, se)

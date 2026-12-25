@@ -106,8 +106,7 @@ func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 		{[]string{"add", "Write tests", "-s", "ready"}, ""},
 		{[]string{"add", "-x", "title"}, ""},
 		{[]string{"add", "--lable", "x", "title"}, ""},
-		// --stdin and --batch bring the titles: no flag error is one beside them.
-		{[]string{"add", "--stdin", "--jsno"}, ""},
+		// --batch brings the titles: no flag error is one beside it.
 		{[]string{"add", "--batch", "-", "--jsno"}, ""},
 		// The title itself.
 		{[]string{"add", "-x is broken"}, "furrow add -- \"<title>\""},
@@ -431,34 +430,6 @@ func TestCLISetLabelAddRemove(t *testing.T) {
 	// unknown id is not-found (exit 1).
 	if _, code := run(t, "set", "t-9999", "--add-label", "x"); code != int(core.CodeNotFound) {
 		t.Errorf("set on unknown id should exit 1, got %d", code)
-	}
-}
-
-func TestCLIBatchAddStdin(t *testing.T) {
-	initStore(t)
-	out, code := runIn(t, "alpha\nbeta\n\ngamma\n", "--ndjson", "add", "--stdin", "--lane", "ready")
-	if code != 0 {
-		t.Fatalf("batch add exit = %d:\n%s", code, out)
-	}
-	// the blank line is skipped -> exactly 3 created tasks (one NDJSON line each).
-	lines := 0
-	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		if strings.TrimSpace(l) != "" {
-			lines++
-		}
-	}
-	if lines != 3 {
-		t.Errorf("expected 3 created tasks, got %d:\n%s", lines, out)
-	}
-	ls, _ := run(t, "--ndjson", "ls", "--lane", "ready")
-	for _, want := range []string{"alpha", "beta", "gamma"} {
-		if !strings.Contains(ls, want) {
-			t.Errorf("ready lane should contain %q:\n%s", want, ls)
-		}
-	}
-	// --stdin combined with positional args is a usage error.
-	if _, code := runIn(t, "x\n", "add", "--stdin", "extra"); code != int(core.CodeValidation) {
-		t.Errorf("--stdin with title args should exit 2, got %d", code)
 	}
 }
 

@@ -203,11 +203,11 @@ func TestCLISetReposMutatesAndReportsChanged(t *testing.T) {
 	}
 }
 
-func TestCLIAddStdinWithRepo(t *testing.T) {
+func TestCLIAddBatchWithRepoFlag(t *testing.T) {
 	initStore(t)
-	out, code := runIn(t, "alpha\nbeta\n", "--ndjson", "add", "--stdin", "--lane", "ready", "-r", "akira-toriyama/furrow")
+	out, code := runIn(t, titleLines(t, "alpha", "beta"), "--ndjson", "add", "--batch", "-", "--lane", "ready", "-r", "akira-toriyama/furrow")
 	if code != 0 {
-		t.Fatalf("add --stdin -r exit = %d:\n%s", code, out)
+		t.Fatalf("add --batch - -r exit = %d:\n%s", code, out)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if len(lines) != 2 {
@@ -219,7 +219,7 @@ func TestCLIAddStdinWithRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(tk.Repos, []string{"akira-toriyama/furrow"}) {
-			t.Errorf("%s repos = %v; each stdin line must honor -r", tk.Title, tk.Repos)
+			t.Errorf("%s repos = %v; each batch line must honor -r", tk.Title, tk.Repos)
 		}
 	}
 }

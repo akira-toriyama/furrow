@@ -22,7 +22,7 @@ func newConfigCmd() *cobra.Command {
 			"~/.config/furrow/config.toml (the per-machine file: the [[board]] entries\n" +
 			"that say which central board backs the repos under your tree).\n" +
 			"`config set` writes one key of either\n" +
-			"surgically; `config init` writes the user-level template; `config path`\n" +
+			"surgically; `config init` writes the user-level template; `furrow doctor`\n" +
 			"prints where the user-level file lives.",
 		// `furrow config` alone prints help (exit 0); an unknown subcommand
 		// (`config show`) is exit 2 with the known names in candidates, matching
@@ -35,7 +35,7 @@ func newConfigCmd() *cobra.Command {
 			return unknownSubcommandErr(cmd, args[0])
 		},
 	}
-	cmd.AddCommand(newConfigInitCmd(), newConfigPathCmd(), newConfigSetCmd())
+	cmd.AddCommand(newConfigInitCmd(), newConfigSetCmd())
 	return cmd
 }
 
@@ -141,32 +141,6 @@ func newConfigSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&board, "board", "", "which [[board]] entry to edit (path or scope; exact, else unique substring) — requires --user")
 	hintDashText(cmd, 1, "a value starting with '-' needs a `--` separator: furrow config set -- <key> <value>")
 	return cmd
-}
-
-// newConfigPathCmd prints the resolved path to the user-level config and, when
-// that file is half-written, surfaces its clamp warnings on stderr (stdout stays
-// the bare path so it still pipes cleanly).
-func newConfigPathCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "path",
-		Short: "Print the resolved path to the user-level furrow config",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := app.GlobalConfigPath()
-			if err != nil {
-				return err
-			}
-			for _, w := range app.GlobalConfigWarnings() {
-				stderrWarn(w)
-			}
-			if jsonMode() {
-				emitObject(map[string]string{"path": p})
-				return nil
-			}
-			fmt.Fprintln(out, p)
-			return nil
-		},
-	}
 }
 
 // newConfigInitCmd writes the user-level config template, deriving the central

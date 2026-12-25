@@ -26,8 +26,8 @@ func TestBlankValuesAreRejectedEverywhere(t *testing.T) {
 		}},
 		{"add --dep", func(a *App, _ string) error { _, err := a.Add("x", AddOpts{Deps: []string{""}}); return err }},
 		{"add -r", func(a *App, _ string) error { _, err := a.Add("x", AddOpts{Repos: []string{""}}); return err }},
-		{"add --stdin -l", func(a *App, _ string) error {
-			_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Labels: []string{""}}}}, "--stdin")
+		{"bulk add -l", func(a *App, _ string) error {
+			_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Labels: []string{""}}}}, "--batch")
 			return err
 		}},
 		{"--add-label", func(a *App, id string) error {

@@ -140,6 +140,59 @@ func TestDoctorBoardAndScopeExistence(t *testing.T) {
 	}
 }
 
+// Each configured board reports what was read and never a guess: the repo as
+// declared, the scopes resolved, the vocabulary and schema triple of a board
+// that opened, and an EMPTY vocabulary beside an unreadable triple for one that
+// is not there. An entry with no scopes clamps away as a finding.
+func TestDoctorBoardEntriesReportWhatTheyRead(t *testing.T) {
+	boardParent := t.TempDir()
+	real := mustInitBoard(t, boardParent)
+	missing := filepath.Join(t.TempDir(), "nowhere", DirName)
+	testutil.UserConfig(t,
+		testutil.BoardEntry(real, "auto", boardParent)+
+			"\n"+testutil.BoardEntry(missing, "owner/repo", "/somewhere")+
+			"\n[[board]]\npath = \"/dropped/no/scopes\"\n")
+
+	r := mustDoctor(t, t.TempDir())
+	if len(r.Boards) != 2 {
+		t.Fatalf("boards = %d entries, want 2 (the scope-less one clamps away): %+v", len(r.Boards), r.Boards)
+	}
+	live, dead := r.Boards[0], r.Boards[1]
+	if live.Store != real || !live.Exists {
+		t.Errorf("live entry: store=%q exists=%t, want %q/true", live.Store, live.Exists, real)
+	}
+	if live.Repo != "auto" {
+		t.Errorf("repo must stay DECLARED (%q), never resolved", live.Repo)
+	}
+	if len(live.Scopes) != 1 || live.Scopes[0] != boardParent {
+		t.Errorf("scopes = %v, want [%s]", live.Scopes, boardParent)
+	}
+	if len(live.Lanes) == 0 || live.SchemaState != SchemaCurrent || !live.Writable {
+		t.Errorf("live entry must carry the board's vocabulary and a current schema triple: %+v", live.BoardEntry)
+	}
+
+	if dead.Store != missing || dead.Exists {
+		t.Errorf("missing entry: store=%q exists=%t, want %q/false", dead.Store, dead.Exists, missing)
+	}
+	if dead.Repo != "owner/repo" {
+		t.Errorf("the declared repo must survive on a missing board: %+v", dead.BoardEntry)
+	}
+	if dead.Lanes == nil || len(dead.Lanes) != 0 {
+		t.Errorf("a board that was never opened reports an EMPTY (not nil, not default) vocabulary: %#v", dead.Lanes)
+	}
+	if dead.SchemaState != SchemaUnreadable || dead.Writable || dead.SchemaVersion != 0 {
+		t.Errorf("missing board triple = %+v, want {0, unreadable, false}", dead.SchemaTriple)
+	}
+
+	clamped := false
+	for _, n := range findProblems(r, "global-config-clamp") {
+		clamped = clamped || strings.Contains(r.Problems[n].Msg, "/dropped/no/scopes")
+	}
+	if !clamped {
+		t.Errorf("the clamped entry must surface as a global-config-clamp finding, got %+v", r.Problems)
+	}
+}
+
 // A board that cannot be read says which file stopped it. Whichever of the two
 // it was, doctor blamed "config.toml or meta.json" and sent the operator to the
 // git history, over a line that every other command names (t-v66x).

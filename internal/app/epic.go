@@ -321,7 +321,7 @@ func (a *App) EpicShow(ref string) (*EpicDetail, error) {
 	}
 	id, err := a.resolveEpicIn(ref, epics)
 	if err != nil {
-		return nil, a.epicSubjectMiss(ref, err)
+		return nil, a.epicSubjectMiss(ref, true, err)
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -1301,7 +1301,7 @@ func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *co
 func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
-		return nil, nil, a.epicSubjectMiss(ref, err)
+		return nil, nil, a.epicSubjectMiss(ref, false, err)
 	}
 	// Before the load: an epic whose shard has another name is not found by
 	// its id, which says nothing of the file to repair.
