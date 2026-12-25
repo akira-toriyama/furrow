@@ -65,7 +65,7 @@ sh scripts/check.sh   # the one command; its header says what it runs and
                       # Run it before finishing.
 ```
 
-- **CLI**: headless でそのまま実行できる。
+- 書き込みの順を変えたら、`scripts/kill-writes.sh` も打つ。
 - **決定性と drift** は、約束ではなくガードで守る。ガードの一覧は、docs/architecture.md の
   "How the invariant is guarded" にある（golden の round-trip、`TestShardFieldsGolden`、
   `TestFrozenBoardRoundTripsByteIdentical` — テスト対象のコードが書いていない唯一の fixture — と、single-path と
