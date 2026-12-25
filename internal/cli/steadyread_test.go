@@ -66,7 +66,7 @@ func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 			if err := os.WriteFile(shard, []byte("<<<<<<< Updated upstream\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// The merge, and the mark that says the pull is over, replaced
+			// The merge, then the mark that says the pull is over is replaced
 			// whole as markPulling does (markPull empties it first, and a read
 			// waits beside this). The sync's turn is kept until the read is
 			// done: let go here, a read that met the running mark could find
