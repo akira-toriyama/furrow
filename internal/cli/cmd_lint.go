@@ -57,8 +57,8 @@ func newLintCmd() *cobra.Command {
 			"message (the `id` field is contextual: a task id, an epic id, a shard\n" +
 			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
 			"`archive`, `config`, `global-config`, or `board` — the id of a folded\n" +
-			"row: epic-no-active naming several idle repos, epic-unknown-lane or\n" +
-			"epic-open-closed naming several epics).\n\n" +
+			"row: epic-no-active naming several idle repos, archived-not-done several\n" +
+			"finished tasks, epic-unknown-lane or epic-open-closed several epics).\n\n" +
 			"Narrow the output with --code (allow-list), --exclude-code (deny-list; wins\n" +
 			"over --code), and --severity error|warn (exact level). An unknown --code /\n" +
 			"--exclude-code token is exit 2 with the known codes as candidates (a closed\n" +

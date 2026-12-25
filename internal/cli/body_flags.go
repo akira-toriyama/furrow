@@ -67,6 +67,9 @@ func (b *bodyFlags) text(cmd *cobra.Command, stdinFree bool) (string, error) {
 	if cmd.Flags().Changed("body-file") {
 		return readBodyFile(b.file)
 	}
+	if cmd.Flags().Changed("body") && strings.TrimSpace(b.body) == "" {
+		return "", core.Validationf("", "--body was given an empty value; pass the markdown, or drop the flag")
+	}
 	if !namesFile(b.body) {
 		return b.body, nil
 	}

@@ -38,10 +38,11 @@ var readSchemas = []readSchema{
 	{name: "search", list: true, views: []any{searchHitView{}, searchHitMatchesView{}}, when: map[string]string{
 		"matches": "there only with --all-matches",
 	}},
-	{name: "show", views: []any{showTaskView{}, backlinkView{}, metaView{}, metaBacklinkView{}}, when: map[string]string{
-		"body":         "left out by --no-body",
-		"handed_on_to": "left out by --no-body",
+	{name: "show", views: []any{showTaskView{}, backlinkView{}, metaView{}, metaBacklinkView{}, outlineView{}, outlineBacklinkView{}}, when: map[string]string{
+		"body":         "left out by --no-body and --outline",
+		"handed_on_to": "left out by --no-body and --outline",
 		"mentioned_by": "there only with --backlinks",
+		"outline":      "there only with --outline",
 	}},
 	{name: "revisit", list: true, views: []any{revisitView{}}},
 	{name: "revisit --epics", list: true, views: []any{epicRevisitView{}}},
@@ -60,8 +61,9 @@ var readSchemas = []readSchema{
 	{name: "epic search", list: true, views: []any{epicSearchHitView{}, epicSearchHitMatchesView{}}, when: map[string]string{
 		"matches": "there only with --all-matches",
 	}},
-	{name: "epic show", views: []any{epicDetailView{}, epicMetaView{}}, when: map[string]string{
-		"body": "left out by --no-body",
+	{name: "epic show", views: []any{epicDetailView{}, epicMetaView{}, epicOutlineView{}}, when: map[string]string{
+		"body":    "left out by --no-body and --outline",
+		"outline": "there only with --outline",
 	}},
 }
 

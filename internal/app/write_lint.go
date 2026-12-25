@@ -13,9 +13,9 @@ import (
 // stood before this process's first write is the copy load() kept (preWrite),
 // so WriteFindings can tell what a write did from what the board already
 // had; every call remembers the index it wrote as the board after.
-// Every index write in this package goes through here except two that have no
-// "before" worth comparing: Init stamping an empty store, and upgrade's
-// layout rewrite. A writer that never went through load() (none today) gets
+// Every index write in this package goes through here except the ones that
+// have no "before" worth comparing: Init and makeBoard stamping an empty
+// store, and upgrade's layout rewrite. A writer that never went through load() (none today) gets
 // its snapshot here, best effort. It is also where a write's notes become
 // printable (landWriteNotes): a note about a result waits for the save — and
 // where a write to a task someone else holds is told so (noteForeignClaims).

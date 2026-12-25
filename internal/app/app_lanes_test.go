@@ -76,6 +76,12 @@ func TestDoneStampsClosedAndMoveClears(t *testing.T) {
 	if ice.Closed != nil {
 		t.Errorf("icebox should not stamp Closed: %v", ice.Closed)
 	}
+	// So does moving out of the lane that was the done lane until a rename.
+	a.Done(tk.ID)
+	a.Cfg.Lanes, a.Cfg.DoneLane = append(a.Cfg.Lanes, "finished"), "finished"
+	if back, _ := a.Move(tk.ID, "ready"); back.Closed != nil {
+		t.Errorf("moving out of the old done lane should clear Closed, got %v", back.Closed)
+	}
 }
 
 func TestNextSkipsBlockedAndTerminal(t *testing.T) {

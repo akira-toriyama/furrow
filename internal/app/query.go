@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -86,6 +87,43 @@ func (a *App) queryPred(raw string, idx *core.Index, r queryRead) (taskPred, err
 		return nil, nil
 	}
 	return a.compileQuery(raw, idx, r)
+}
+
+// JoinQueries ANDs the values of a repeated -q into the one string QueryOpts.Query
+// takes: the grammar ANDs terms by juxtaposition, so a space joins them. Each is
+// parsed alone first — a quote one leaves open would be closed by the next, and
+// two queries nobody can read would pass as one that means neither. A fault's
+// offset counts over the joined string, as the binder's does. A value with no
+// term adds none, so a lone `-q ""` stays the match-everything query.
+func JoinQueries(qs []string) (string, error) {
+	var joined strings.Builder
+	for _, q := range qs {
+		sep := ""
+		if joined.Len() > 0 {
+			sep = " "
+		}
+		terms, err := query.Parse(q)
+		if err != nil {
+			return "", queryParseErr(err, joined.Len()+len(sep))
+		}
+		if len(terms) > 0 {
+			joined.WriteString(sep + q)
+		}
+	}
+	return joined.String(), nil
+}
+
+// queryParseErr is a parse fault as the exit-2 envelope: term + offset are
+// enough for a front-end to underline the offending token without re-lexing the
+// query. base is where the parsed text starts in the query the offset counts
+// over.
+func queryParseErr(err error, base int) *core.Error {
+	e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
+	var pe *query.ParseError
+	if errors.As(err, &pe) {
+		e.Details = map[string]any{"term": pe.Term, "offset": base + pe.Offset}
+	}
+	return e
 }
 
 // queryCompiler carries the state a query's terms bind against: the loaded
@@ -609,14 +647,7 @@ func stampTerm(err error, term query.Term, extra map[string]any) error {
 func (a *App) compileQuery(raw string, idx *core.Index, r queryRead) (taskPred, error) {
 	q, err := query.Parse(raw)
 	if err != nil {
-		e := &core.Error{Code: core.CodeValidation, Kind: core.KindQueryParse, Msg: "invalid query: " + err.Error()}
-		var pe *query.ParseError
-		if errors.As(err, &pe) {
-			// term + offset: enough for a front-end to underline the offending
-			// token without re-lexing the query.
-			e.Details = map[string]any{"term": pe.Term, "offset": pe.Offset}
-		}
-		return nil, e
+		return nil, queryParseErr(err, 0)
 	}
 
 	loadBody := r.loadBody
@@ -1041,8 +1072,10 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 	}
 
 	parse := func(s string) (float64, error) {
+		// ParseFloat takes "nan" and "inf" too. NaN compares false with every
+		// number, so `-value:nan` would select every task.
 		n, err := strconv.ParseFloat(s, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 			return 0, termErr(unknownQueryErr(core.KindQueryType, "field "+strconv.Quote(f)+" needs a number, got "+strconv.Quote(s), nil), term, nil)
 		}
 		return n, nil
@@ -1050,6 +1083,9 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 
 	switch term.Op {
 	case query.Between:
+		if err := rangeDotsErr(term); err != nil {
+			return nil, err
+		}
 		var lo, hi float64
 		haveLo, haveHi := term.Values[0].Text != "*", term.Values[1].Text != "*"
 		if haveLo {
@@ -1065,6 +1101,9 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 				return nil, err
 			}
 			hi = n
+		}
+		if haveLo && haveHi && lo > hi {
+			return nil, backwardRangeErr(term)
 		}
 		return neg(func(t *core.Task) bool {
 			v, ok := getVal(t)
@@ -1123,6 +1162,32 @@ func compileNumeric(term query.Term, neg func(func(*core.Task) bool) func(*core.
 			return false
 		}), nil
 	}
+}
+
+// rangeDotsErr refuses a range written with three dots or more: it splits at the
+// first two, and the rest of them would read as the end's decimal point (`2...3`
+// as 2 to .3). It lives here, not in the parser, because only an ordered field
+// has ranges — `title:wait...` is refused for what it is.
+func rangeDotsErr(term query.Term) error {
+	if end := term.Values[1]; end.Quoted || !strings.HasPrefix(end.Text, ".") {
+		return nil
+	}
+	return termErr(unknownQueryErr(core.KindQueryType,
+		"a range has two dots between its ends ("+term.Field+":A..B), and an end below 1 is written 0.5", nil), term, nil)
+}
+
+// backwardRangeErr refuses a range whose first end is past its second: it holds
+// nothing on any board, and negated it holds every task. The message ends in the
+// range with its ends swapped; neither a number nor a date needs the quotes it
+// may have been typed with.
+func backwardRangeErr(term query.Term) error {
+	not := ""
+	if term.Not {
+		not = "-"
+	}
+	return termErr(unknownQueryErr(core.KindQueryType,
+		"the range is backwards, so it holds nothing; write "+
+			not+term.Field+":"+term.Values[1].Text+".."+term.Values[0].Text, nil), term, nil)
 }
 
 // unknownQueryErr builds an exit-2 query validation error with a stable kind

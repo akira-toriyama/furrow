@@ -82,9 +82,9 @@ func newAddCmd() *cobra.Command {
 			"epic-required error for an open one.\n" +
 			"\n" +
 			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
-			"reads it from a file, and an empty file is exit 2. A one-line --body naming an\n" +
-			"existing file is exit 2 with the spellings that work in candidates — never a\n" +
-			"task whose body is the path.\n" +
+			"reads it from a file, and an empty body is exit 2 from either. A one-line\n" +
+			"--body naming an existing file is exit 2 with the spellings that work in\n" +
+			"candidates — never a task whose body is the path.\n" +
 			"\n" +
 			"Estimates: an out-of-range --value/--effort clamps to 1..5 with a stderr note.\n" +
 			"\n" +
@@ -133,12 +133,14 @@ func newAddCmd() *cobra.Command {
 			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
 			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
 			"repeat, follows (the epic whose day start and due follow) and key. An unknown\n" +
-			"field is exit 2 with the vocabulary in candidates. The shared flags are the\n" +
-			"defaults: a scalar field on the line replaces the flag's value, a list field\n" +
-			"(labels, repos, deps, refs, checklist) unions with it. A checklist entry is a\n" +
-			"string (an unticked item) or the shard's own item object {\"text\": \"...\",\n" +
-			"\"done\": true}, so a board exported with its ticks reads back with them; a key\n" +
-			"the object does not have is exit 2, like an unknown field.\n" +
+			"field is exit 2 with the vocabulary in candidates; a field written twice on a\n" +
+			"line, one of the wrong type and an empty string are exit 2 too. The shared\n" +
+			"flags are the defaults: a scalar field on the line replaces the flag's value,\n" +
+			"a list field (labels, repos, deps, refs, checklist) unions with it. A\n" +
+			"checklist entry is a string (an unticked item) or the shard's own item object\n" +
+			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
+			"back with them; a key the object does not have is exit 2, like an unknown\n" +
+			"field.\n" +
 			"\n" +
 			"Keys in a batch: `key` names the line INSIDE the batch only: a dep may cite\n" +
 			"another line's key instead of an id, and a [[key]] in a title, body, or\n" +

@@ -132,6 +132,14 @@ func TestCompileRefusals(t *testing.T) {
 		{"a part written twice", "FREQ=DAILY;COUNT=2;COUNT=0", "COUNT is written twice"},
 		{"a part written twice alike", "FREQ=DAILY;FREQ=DAILY", "FREQ is written twice"},
 		{"raw rule that does not parse", "FREQ=NEVER", "not a usable RRULE line"},
+		{"a 6th weekday of the month", "FREQ=MONTHLY;BYDAY=+6FR", "BYDAY=+6FR counts within a month"},
+		{"a sixth-to-last weekday of the month", "FREQ=MONTHLY;BYDAY=-6FR", "BYDAY=-6FR counts within a month"},
+		{"a 6th weekday beside one the month has", "FREQ=MONTHLY;BYDAY=+1FR,+6FR", "BYDAY=+6FR counts within a month"},
+		{"a number past the year's own 53, in a month", "FREQ=MONTHLY;BYDAY=+54FR", "BYDAY=+54FR counts within a month"},
+		{"a 20th weekday of a yearly rule's month", "FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR", "BYDAY=+20FR counts within a month"},
+		{"a 54th weekday of the year", "FREQ=YEARLY;BYDAY=+54FR", "between 1 and 53"},
+		{"a day before Easter's year", "FREQ=YEARLY;BYEASTER=-81", "use -80 to 250"},
+		{"a day after Easter's year", "FREQ=DAILY;BYEASTER=251", "use -80 to 250"},
 		{"DTSTART as a term of the rule", "FREQ=DAILY;DTSTART=20200101T000000Z", "DTSTART"},
 		{"DTSTART on its own line", "DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY", "DTSTART"},
 		// TZID=UTC, not a named zone: parseHead upper-cases the whole raw line, and
@@ -976,6 +984,54 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29", leap, Skip{}, true},
 		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,29", leap, Skip{Day: 29, Period: Years}, true},
 
+		// A BYSETPOS lands only where the list has that many days. MONTHLY
+		// counts them in the month, from either end.
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=2", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=-2", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=1,31;BYSETPOS=2,1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=-1,-30;BYSETPOS=2", jan1, Skip{Day: -30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=2", jan1, Skip{Day: 29, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-3", jan1, Skip{Day: 30, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=31;BYSETPOS=-1", jan1, Skip{Day: 31, Period: Months}, false},
+		{"FREQ=MONTHLY;BYMONTHDAY=15;BYSETPOS=1", jan1, Skip{}, false},
+		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=1,29;BYSETPOS=2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=1,29;BYSETPOS=1", leap, Skip{}, true},
+		// The 30th IS the last day of a 30-day month, so only 31 days hold two.
+		{"FREQ=MONTHLY;BYMONTHDAY=30,-1;BYSETPOS=2", jan1, Skip{Day: 31, Period: Months}, false},
+		// YEARLY counts them across the year: seven 31sts in every year, and a
+		// twelfth 29th only where February has one.
+		{"FREQ=YEARLY;BYMONTHDAY=31;BYSETPOS=-1", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=31;BYSETPOS=7", jan1, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=29;BYSETPOS=11", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=29;BYSETPOS=12", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTHDAY=-29;BYSETPOS=-12", leap, Skip{Day: -29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYSETPOS=1", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29;BYSETPOS=1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29;BYSETPOS=-2", leap, Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1,366;BYSETPOS=-1", leap, Skip{}, true},
+		{"FREQ=YEARLY;BYYEARDAY=1,366;BYSETPOS=2", leap, Skip{YearDay: 366, Period: Years}, true},
+		{"FREQ=YEARLY;BYYEARDAY=366;BYSETPOS=1", leap, Skip{YearDay: 366, Period: Years}, true},
+		// DAILY counts them in the day, which says nothing about the month.
+		{"FREQ=DAILY;BYMONTHDAY=31;BYSETPOS=1", jan1, Skip{Day: 31, Period: Months}, false},
+
+		// A rule that names no day takes the anchor's in every month its BYMONTH
+		// names, or in the anchor's own month when it names none.
+		{"FREQ=YEARLY;BYSETPOS=1", at(2028, 2, 29), Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3;BYSETPOS=2", at(2027, 1, 31), Skip{}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3;BYSETPOS=3", at(2028, 1, 29), Skip{Day: 29, Period: Years}, true},
+		{"FREQ=YEARLY;BYMONTH=1,2,3", at(2027, 1, 31), Skip{Day: 31, Period: Months}, false},
+		{"FREQ=YEARLY;BYMONTH=2", at(2028, 1, 29), Skip{Day: 29, Period: Years}, true},
+		// Ascension Day, 39 days after Easter: the rule names it, not the anchor.
+		{"FREQ=MONTHLY;BYEASTER=39;BYSETPOS=1", at(2025, 5, 29), Skip{}, true},
+
+		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=5,-5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
+		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=4,5", jan1, Skip{}, false},
+		// One 5th Friday a year, out of the four or five that every year has.
+		{"FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=+5FR;BYSETPOS=1", jan1, Skip{}, true},
+
 		{"FREQ=YEARLY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
 		{"FREQ=YEARLY;BYYEARDAY=-366", leap, Skip{YearDay: -366, Period: Years}, true},
 		{"FREQ=DAILY;BYYEARDAY=366", leap, Skip{YearDay: 366, Period: Years}, true},
@@ -1006,6 +1062,27 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 		}
 		if got := leavesAPeriodEmpty(t, c.line, c.anchor, c.years); got != ok {
 			t.Errorf("%q leaves a period empty = %v, and Skips said %v", c.line, got, ok)
+		}
+	}
+}
+
+// Two shapes skip in silence, by choice: no one day names the periods they skip.
+// `2,-30` is two days in a month of 30 and one in a month of 31, and the first
+// 5th Friday out of January and April is missing in the years neither has one.
+func TestSkipsIsSilentWhereNoOneDayIsMissing(t *testing.T) {
+	jan1 := time.Date(2027, 1, 1, 23, 59, 59, 0, jst)
+	for _, c := range []struct {
+		line  string
+		years bool
+	}{
+		{"FREQ=MONTHLY;BYMONTHDAY=2,-30;BYSETPOS=2", false},
+		{"FREQ=YEARLY;BYMONTH=1,4;BYDAY=+5FR;BYSETPOS=1", true},
+	} {
+		if skip, ok := Skips(c.line, jan1, jst); ok {
+			t.Errorf("Skips(%q) = %+v, want silence", c.line, skip)
+		}
+		if !leavesAPeriodEmpty(t, c.line, jan1, c.years) {
+			t.Errorf("%q leaves no period empty, so it belongs in the table above", c.line)
 		}
 	}
 }
@@ -1137,10 +1214,10 @@ func TestValidRefusesAZeroCount(t *testing.T) {
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the
-// shapes the bind door turns away now (sub-daily, DTSTART, a part written
-// twice, an INTERVAL below one or past the cap, a COUNT below one), whitespace
-// around the line included: the library trims it, and a COUNT=0 behind it was
-// read as no COUNT at all.
+// shapes the bind door turns away now (sub-daily, DTSTART, a number that counts
+// past its period, a part written twice, an INTERVAL below one or past the cap,
+// a COUNT below one), whitespace around the line included: the library trims
+// it, and a COUNT=0 behind it was read as no COUNT at all.
 func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
 	after := anchor.Add(time.Hour)
@@ -1156,6 +1233,10 @@ func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 		"RRULE:FREQ=DAILY;FREQ=WEEKLY",
 		"FREQ=DAILY;INTERVAL=0",
 		"FREQ=DAILY;INTERVAL=20000",
+		"FREQ=MONTHLY;BYDAY=+20FR",
+		"FREQ=MONTHLY;BYDAY=-53FR",
+		"FREQ=YEARLY;BYMONTH=12;BYDAY=+20FR",
+		"FREQ=YEARLY;BYEASTER=300",
 	} {
 		if _, _, err := Next(line, anchor, DayEnds, after, jst); err == nil {
 			t.Errorf("Next(%q) expanded one of the bind door's shapes", line)
@@ -1168,6 +1249,83 @@ func TestEveryExpansionRefusesTheBindDoorsShapes(t *testing.T) {
 		}
 		if err := Valid(line, anchor, DayEnds, jst); err == nil {
 			t.Errorf("Valid(%q) = nil, want the refusal lint reports", line)
+		}
+	}
+}
+
+// rrule-go checks most numbers against the RFC's bounds, but not a BYDAY number
+// against the month it counts in, nor a BYEASTER against anything, and indexes
+// its day tables with both: a rule Compile accepted panicked in the expansion
+// (t-rg2k). So every number a part can carry goes through the door here, a
+// little past its bounds on both sides, and each one that gets through is
+// expanded over every year it could trip on: the library stops at the year
+// 9999, and the 28 years before it hold every shape a year has. Only YEARLY and
+// MONTHLY count a BYDAY number.
+func TestNoAcceptedNumberPanics(t *testing.T) {
+	anchor := time.Date(9971, 1, 1, 23, 59, 59, 0, time.UTC)
+	expand := func(line string) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s: accepted, then its expansion panicked: %v", line, r)
+			}
+		}()
+		stored, err := Compile(line, nil)
+		if err != nil {
+			return
+		}
+		if _, err := CountBetween(stored, anchor, DayEnds, anchor, anchor.AddDate(29, 0, 0), time.UTC); err != nil {
+			t.Errorf("%s: accepted, then refused by its expansion: %v", line, err)
+		}
+	}
+	for _, freq := range []string{"YEARLY", "MONTHLY"} {
+		for _, part := range []struct {
+			format string
+			most   int
+		}{
+			{"BYDAY=%+dFR", 55},
+			{"BYDAY=%+dFR;BYMONTH=1", 55},
+			{"BYDAY=%+dFR;BYMONTH=12", 55},
+			{"BYMONTH=%d", 14},
+			{"BYMONTHDAY=%d", 33},
+			{"BYYEARDAY=%d", 368},
+			{"BYWEEKNO=%d", 55},
+			{"BYDAY=MO;BYSETPOS=%d", 368},
+			{"BYEASTER=%d", 400},
+		} {
+			for n := -part.most; n <= part.most; n++ {
+				expand("FREQ=" + freq + ";" + fmt.Sprintf(part.format, n))
+			}
+		}
+	}
+}
+
+// The numbers refuseOutOfReach lets through land where they say, on the days
+// its bounds come from: under YEARLY alone a BYDAY number counts within the
+// year, and -80 and 250 are the first and the last day of the year in the years
+// whose Easter is the earliest and the latest there is.
+func TestANumberInReachLandsOnItsDay(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		year int
+		want string
+	}{
+		{"FREQ=YEARLY;BYDAY=+20FR", 2027, "2027-05-14"},
+		{"FREQ=YEARLY;BYDAY=-20FR", 2027, "2027-08-20"},
+		{"FREQ=YEARLY;BYDAY=+53FR", 2027, "2027-12-31"},
+		{"FREQ=MONTHLY;BYDAY=+5FR", 2027, "2027-01-29"},
+		{"FREQ=YEARLY;BYMONTH=12;BYDAY=-5FR", 2027, "2027-12-03"},
+		{"FREQ=YEARLY;BYEASTER=-80", 2285, "2285-01-01"}, // Easter is March 22
+		{"FREQ=YEARLY;BYEASTER=250", 2038, "2038-12-31"}, // Easter is April 25
+	} {
+		line, err := Compile(c.line, nil)
+		if err != nil {
+			t.Errorf("Compile(%q): %v", c.line, err)
+			continue
+		}
+		eve := time.Date(c.year-1, 12, 31, 23, 59, 59, 0, time.UTC)
+		got, ok, err := Next(line, eve, DayEnds, eve, time.UTC)
+		if err != nil || !ok || got.Format(time.DateOnly) != c.want {
+			t.Errorf("Next(%q) in %d = %s, %v, %v; want %s", c.line, c.year, got.Format(time.DateOnly), ok, err, c.want)
 		}
 	}
 }

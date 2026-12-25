@@ -59,11 +59,11 @@ func newLsCmd() *cobra.Command {
 			"\n" +
 			"Order: canonical lane->priority->id, or reordered with --sort. --sort reorders\n" +
 			"by updated|created|closed|start|value|effort (newest/latest/highest first;\n" +
-			"--reverse flips it). An unset value/effort stays last either way, as does a\n" +
-			"task with no `start`, or with no `closed` (an open one, or one parked outside\n" +
-			"the done lane). With --sort, -n takes the top N of the sorted set. --sort only\n" +
-			"orders: `--sort closed` on its own still lists the open tasks, so name the\n" +
-			"closed ones with it (`--lane done`, or --all).\n" +
+			"--reverse flips it, and is exit 2 without --sort). An unset value/effort stays\n" +
+			"last either way, as does a task with no `start`, or with no `closed` (an open\n" +
+			"one, or one parked outside the done lane). With --sort, -n takes the top N of\n" +
+			"the sorted set. --sort only orders: `--sort closed` on its own still lists the\n" +
+			"open tasks, so name the closed ones with it (`--lane done`, or --all).\n" +
 			"\n" +
 			"Rows: every row carries a one-character state glyph: ★ actionable (a next\n" +
 			"lane, every dep done, no start date ahead — ready to pick up; `furrow next`\n" +
@@ -113,7 +113,8 @@ func newLsCmd() *cobra.Command {
 			"      resolves as -e does.\n" +
 			"  value: effort: priority: roi:\n" +
 			"      a number, a comparison (>=4, <2) or a range (2..4, *..3, 3..*). roi is\n" +
-			"      value / effort. An unset estimate satisfies no comparison.\n" +
+			"      value / effort. An unset estimate satisfies no comparison. A range\n" +
+			"      written backwards (4..2), of numbers or of dates, is exit 2.\n" +
 			"  created: updated: closed: start: due:\n" +
 			"      YYYY-MM-DD, an RFC3339 instant, or, inside a comparison or a range, an\n" +
 			"      offset from this moment (updated:>=-2w; m is minutes, then h, d, w). A\n" +
@@ -196,6 +197,9 @@ func newLsCmd() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if reverse && sortBy == "" {
+				return core.Validationf("", "--reverse flips the order --sort gives, and there is no --sort; name the field: `furrow ls --sort updated --reverse`")
+			}
 			a, err := openApp()
 			if err != nil {
 				return err
@@ -206,7 +210,9 @@ func newLsCmd() *cobra.Command {
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
 			o.Sort, o.Reverse, o.Archived = sortBy, reverse, f.archived
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// Open only, unless the read asks for closed tasks: --all, or a
 			// filter that names them.
 			o.OpenOnly = !all && !a.NamesClosed(o)
@@ -262,7 +268,7 @@ func newLsCmd() *cobra.Command {
 		want("epic"), want("archived"))
 	cmd.Flags().BoolVar(&all, "all", false, "include closed tasks")
 	cmd.Flags().StringVar(&sortBy, "sort", "", "reorder by updated|created|closed|start|value|effort (default: canonical lane->priority->id)")
-	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
+	cmd.Flags().BoolVar(&reverse, "reverse", false, "reverse the --sort direction, and exit 2 without --sort (oldest/lowest first; an unset value/effort and a task with no start or closed stay last)")
 	cmd.Flags().BoolVar(&tree, "tree", false, "group the rows by epic (★ = actionable now); with -e, just that epic's group")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
@@ -273,12 +279,18 @@ func newLsCmd() *cobra.Command {
 // is equally shared (app.queryPred), so wiring a new command is exactly this
 // call plus setting QueryOpts.Query.
 func addQueryFlag(cmd *cobra.Command, p *[]string) {
+	addQueryFlagAs(cmd, p, "ANDs with the other filters")
+}
+
+// addQueryFlagAs is addQueryFlag for a command where the query does something
+// else than narrow a read: role says what, and the grammar stays the one text.
+func addQueryFlagAs(cmd *cobra.Command, p *[]string, role string) {
 	cmd.Flags().StringArrayVarP(p, "query", "q", nil,
 		"typed query (GH-Projects style): field:value, comma=OR, -=NOT, has:/no:, "+
 			"is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated, "+
 			"ordinals+dates with >=,<,.. (updated:>=-2w), graph epic:/follows:/depends-on:/blocks:/descendant-of:/ancestor-of:, "+
 			"free text over title, checklist, refs and body; quote a value as '…' or \"…\" to keep spaces, commas and colons "+
-			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); ANDs with the other filters; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
+			"(the other quote char may sit inside; there is no escape; a quoted title:, epic: or follows: value is exact, not a substring); "+role+"; repeated -q ANDs the queries; the whole grammar: furrow ls --help")
 }
 
 // parseDateBound parses a --since/--until value: a bare YYYY-MM-DD (interpreted
@@ -314,7 +326,8 @@ func joinOrFilter(vals []string) string {
 }
 
 func newShowCmd() *cobra.Command {
-	var backlinks, noBody bool
+	var backlinks bool
+	var read bodyRead
 	var f filterFlags
 	cmd := &cobra.Command{
 		Use:   "show <id>",
@@ -324,11 +337,13 @@ func newShowCmd() *cobra.Command {
 			"  furrow show <id>\n" +
 			"  furrow show <id> --json       # one OBJECT, the body under `body`\n" +
 			"  furrow show <id> --no-body    # the lean metadata-only read\n" +
+			"  furrow show <id> --outline    # the headings of a long body, with their sizes\n" +
+			"  furrow show <id> --section \"<heading>\"    # one section of it\n" +
 			"\n" +
 			"The paragraphs go in the order a read meets them: one id and a miss, what the\n" +
 			"human output prints (checklist, deps, blocks, epic), what --json carries,\n" +
-			"--no-body — then an epic's id, --backlinks, a closed occurrence of a repeating\n" +
-			"series, and --archived.\n" +
+			"--no-body, --section and --outline — then an epic's id, --backlinks, a closed\n" +
+			"occurrence of a repeating series, and --archived.\n" +
 			"\n" +
 			"One id: --json is an OBJECT and --ndjson the same object on one line: a\n" +
 			"command that handles one thing answers with one thing. A second id is bad\n" +
@@ -372,6 +387,25 @@ func newShowCmd() *cobra.Command {
 			"read. --no-body trims the PROSE and, with it, handed_on_to (below), never the\n" +
 			"facts the index holds.\n" +
 			"\n" +
+			"--section <heading> prints one section of the body and nothing else: from the\n" +
+			"heading's line to the next heading of its level or above, so the sections\n" +
+			"below it are included. Write the heading's text, or `## text` for a heading of\n" +
+			"that level alone. A heading that says exactly that is the one read; when there\n" +
+			"is none, the text may be how just one heading begins. No such heading, or\n" +
+			"several, is exit 2 with nothing on stdout and the headings in candidates.\n" +
+			"Repeat the flag to read several sections, printed in the order you wrote them\n" +
+			"with a blank line between two. Under --json the object is the usual one and\n" +
+			"`body` holds the sections.\n" +
+			"\n" +
+			"--outline prints the headings to choose from, one per line, and nothing else:\n" +
+			"the bytes of the heading's section, then the heading as `## text`. --json\n" +
+			"leaves out what --no-body leaves out and adds `outline`, an array of {level,\n" +
+			"heading, bytes} ([] for a body with no heading). For both flags a `## ` line\n" +
+			"in a code fence is not a heading, and neither is the body's title, the `# `\n" +
+			"line it opens with; text above the first heading is in no section. --no-body,\n" +
+			"--section and --outline exclude each other (exit 2). Each works with\n" +
+			"--archived, and with --backlinks, whose list then follows what they print.\n" +
+			"\n" +
 			"An epic's id: the id may name an EPIC: store membership routes it (never the\n" +
 			"id's prefix), and the answer is `furrow epic show`'s own, byte for byte — the\n" +
 			"same view, the same --json object, and on a miss the same error: an id shaped\n" +
@@ -392,7 +426,7 @@ func newShowCmd() *cobra.Command {
 			"nothing took over. Nothing stores it: the close creates the next occurrence at\n" +
 			"the instant it stamps `closed` and opens its body with `previous: [[id]]`, and\n" +
 			"show reads that back from the tasks created at that instant, one body each.\n" +
-			"--no-body omits the line and the key along with `body`, in every form of it;\n" +
+			"--no-body and --outline omit the line and the key along with `body`;\n" +
 			"and there is no pointer once the closed task is reopened (or closed again: a\n" +
 			"re-close creates nothing), the successor is removed or loses its first line,\n" +
 			"or for a close an older furrow wrote across a second boundary — --backlinks\n" +
@@ -408,6 +442,8 @@ func newShowCmd() *cobra.Command {
 		Example: "  furrow show t-4fq1v\n" +
 			"  furrow show t-4fq1v --json | jq -r .title        # one id, one object\n" +
 			"  furrow show t-4fq1v --no-body --json              # the lean metadata read\n" +
+			"  furrow show t-4fq1v --outline                     # what is in a long body\n" +
+			"  furrow show t-4fq1v --section Findings --section Result   # two sections of it\n" +
 			"  furrow ls --all-repos -q 'id:t-4fq1v,t-x2x9r' --json   # several at once (rows)\n" +
 			"  furrow show t-4fq1v --backlinks\n" +
 			"  furrow show t-4fq1v --archived                    # read a retired task",
@@ -420,14 +456,13 @@ func newShowCmd() *cobra.Command {
 			if f.archived {
 				// The archive holds tasks only, so this read never routes to an
 				// epic; --backlinks is excluded with it (the flag pair below).
-				it, err := a.ShowArchived(args[0], !noBody)
+				it, err := a.ShowArchived(args[0], !read.none)
 				if err != nil {
 					return err
 				}
-				emitShowTask(a, &it, nil, noBody, false)
-				return nil
+				return emitShowTask(a, &it, nil, read, false)
 			}
-			e, err := a.Show(args[0], !noBody)
+			e, err := a.Show(args[0], !read.none)
 			if err != nil {
 				return err
 			}
@@ -435,7 +470,7 @@ func newShowCmd() *cobra.Command {
 				// `epic show`'s own emitter, so the two entrances to an epic
 				// cannot drift. --backlinks adds nothing: [[id]] links name
 				// tasks (core.LinkPattern is built from [ids].prefix).
-				return emitEpicDetail(a, e.Epic, noBody)
+				return emitEpicDetail(a, e.Epic, read)
 			}
 			var mentions []core.Task
 			if backlinks {
@@ -445,12 +480,11 @@ func newShowCmd() *cobra.Command {
 				}
 				mentions = bl[e.Task.Task.ID]
 			}
-			emitShowTask(a, e.Task, mentions, noBody, backlinks)
-			return nil
+			return emitShowTask(a, e.Task, mentions, read, backlinks)
 		},
 	}
 	cmd.Flags().BoolVar(&backlinks, "backlinks", false, "also list tasks whose body mentions this one via [[id]]")
-	cmd.Flags().BoolVar(&noBody, "no-body", false, "omit the body (the body key in JSON): the lean metadata-only read")
+	addBodyReadFlags(cmd, &read)
 	addFilterFlags(cmd, &f, want("archived"))
 	cmd.MarkFlagsMutuallyExclusive("archived", "backlinks")
 	return cmd
@@ -546,8 +580,10 @@ func newNextCmd() *cobra.Command {
 			"without first promoting it. The rest of the test is unchanged, so --lanes\n" +
 			"REPLACES which lanes qualify for this call (not adds to them), never what\n" +
 			"\"ready\" means; an unknown lane is exit\n" +
-			"2 with the configured lanes in candidates (like --lane). --json's why.in_next_lane\n" +
-			"names the lane each task matched, so a --lanes-included one is distinguishable.\n\n" +
+			"2 with the configured lanes in candidates (like --lane), and so is a terminal\n" +
+			"one, which next never reads (`furrow ls --lane <lane>` lists it). --json's\n" +
+			"why.in_next_lane names the lane each task matched, so a --lanes-included one is\n" +
+			"distinguishable.\n\n" +
 			"-q ANDs a typed query onto the actionable set — the same language as `ls -q`\n" +
 			"(qualifiers, dates, has:/no:, is:, graph edges, free text over a task's text) —\n" +
 			"so `next -q 'value:>=4'` is \"what can I pick up now that is worth a lot\".",
@@ -570,13 +606,18 @@ func newNextCmd() *cobra.Command {
 			}
 			o.Limit = f.limit
 			o.AllEpics = allEpics
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			// --lanes is a one-shot override of [next].lanes: the same comma-OR /
 			// repeated union as --lane (a StringArray split on ",", trimmed, empties
 			// dropped). Next validates the tokens against the configured lanes, so a
 			// typo is exit 2 + candidates (never a silent empty result).
 			if cmd.Flags().Changed("lanes") {
 				o.Lanes = append(o.Lanes, splitCSV(lanes)...)
+				if err := terminalNextLanes(a, o.Lanes); err != nil {
+					return err
+				}
 			}
 			tasks, held, err := a.NextAndHeld(o)
 			if err != nil {
@@ -615,9 +656,37 @@ func newNextCmd() *cobra.Command {
 		wantUsage("epic", "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"),
 		want("limit"))
 	cmd.Flags().BoolVar(&allEpics, "all-epics", false, "ignore the active-epic scope and consider the whole board")
-	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; unknown lane = exit 2 + candidates); config untouched")
+	cmd.Flags().StringArrayVar(&lanes, "lanes", nil, "override [next].lanes for THIS call (OR; comma-separated or repeated; an unknown or a terminal lane = exit 2 + candidates); config untouched")
 	addQueryFlag(cmd, &queryStr)
 	return cmd
+}
+
+// terminalNextLanes refuses a --lanes that names a terminal lane. `next` hands
+// out nothing from one whatever [next].lanes says, so the read would be empty
+// about a lane that may hold tasks. An unknown lane is left to app.Next, whose
+// refusal names it.
+func terminalNextLanes(a *app.App, lanes []string) error {
+	var closed, open []string
+	for _, l := range lanes {
+		if !a.Cfg.IsLane(l) {
+			return nil
+		}
+		if a.Cfg.IsTerminal(l) && !slices.Contains(closed, l) {
+			closed = append(closed, l)
+		}
+	}
+	if len(closed) == 0 {
+		return nil
+	}
+	for _, l := range a.Cfg.Lanes {
+		if !a.Cfg.IsTerminal(l) {
+			open = append(open, l)
+		}
+	}
+	named := strings.Join(closed, ",")
+	err := core.Validationf("", "--lanes names a terminal lane (%s), and next hands out no task from one; list what it holds with `furrow ls --lane %s`", named, core.ShellQuote(named))
+	err.Candidates = open
+	return err
 }
 
 // addStaleDaysFlag registers --stale-days, the per-call override of
@@ -857,7 +926,9 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			o.Limit = f.limit
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if epics {
 				all, err := a.RevisitEpics(o, days)
 				if err != nil {
@@ -949,7 +1020,9 @@ func newStatsCmd() *cobra.Command {
 				return err
 			}
 			o.Lane = joinOrFilter(f.lane)
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			if err := f.window(cmd, &o); err != nil {
 				return err
 			}
@@ -1063,7 +1136,9 @@ func newSearchCmd() *cobra.Command {
 				return err
 			}
 			o.Lane, o.Limit = joinOrFilter(f.lane), f.limit
-			o.Query = joinQuery(queryStr)
+			if o.Query, err = app.JoinQueries(queryStr); err != nil {
+				return err
+			}
 			o.Archived = f.archived
 			o.AllMatches = allMatches
 			// One run answers the read and every note's count, so they load

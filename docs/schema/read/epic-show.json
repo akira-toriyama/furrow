@@ -124,6 +124,20 @@
         }
       }
     },
-    "body": { "type": "string", "description": "left out by --no-body" }
+    "body": { "type": "string", "description": "left out by --no-body and --outline" },
+    "outline": {
+      "type": "array",
+      "description": "there only with --outline",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["level","heading","bytes"],
+        "properties": {
+          "level": { "type": "integer" },
+          "heading": { "type": "string" },
+          "bytes": { "type": "integer" }
+        }
+      }
+    }
   }
 }

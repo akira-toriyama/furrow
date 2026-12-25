@@ -633,6 +633,42 @@ func TestArchivedNotDoneAdvisesTheRepairFirst(t *testing.T) {
 	}
 }
 
+// The finished tasks a rename of [lanes].done left in archive/ wait for the same
+// repair when one of their ids clashes. The repair may give the archived copy
+// the new id, so the commands then name none.
+func TestARenamedDoneLaneAdvisesTheRepairFirst(t *testing.T) {
+	b := newMoveBoard(t)
+	arc, err := b.a.archiveStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arcIdx, err := arc.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arcIdx.Tasks = slices.DeleteFunc(arcIdx.Tasks, func(t core.Task) bool { return t.ID != b.archived })
+	if err := arc.Save(arcIdx); err != nil {
+		t.Fatal(err)
+	}
+	b.a.Cfg.Lanes = append(b.a.Cfg.Lanes, "finished")
+	b.a.Cfg.DoneLane = "finished"
+	advice := func() string {
+		t.Helper()
+		nd := problemsWithCode(mustLint(t, b.a), "archived-not-done")
+		if len(nd) != 1 || nd[0].ID != b.archived || !strings.Contains(nd[0].Msg, "[lanes].done was renamed") {
+			t.Fatalf("archived-not-done = %+v; want one finding for %s that names the rename", nd, b.archived)
+		}
+		return nd[0].Msg
+	}
+	if msg := advice(); strings.Contains(msg, "duplicate-id") || !strings.Contains(msg, "`furrow unarchive "+b.archived+"`") {
+		t.Errorf("with no clash: %s", msg)
+	}
+	plant(t, b.a.Store, impostor(findIn(t, arc, b.archived)), "# impostor\n")
+	if msg := advice(); !strings.Contains(msg, "repair the duplicate-id first") || strings.Contains(msg, b.archived) {
+		t.Errorf("with a different task on the board: %s", msg)
+	}
+}
+
 // boardWithProse archives one done task whose body carries prose below its
 // heading, returning the app, archive/'s store and the task's id and body.
 func boardWithProse(t *testing.T) (*App, plantable, string, string) {

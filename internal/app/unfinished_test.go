@@ -82,25 +82,42 @@ func copyBoard(t *testing.T, src string) string {
 }
 
 // boardNow reads the shards, the epics and the bodies of the board at dir,
-// with each task the write created renamed after the task it was minted from:
-// an occurrence's id is drawn at random, and two runs of one close differ in
-// nothing else.
+// with each task and epic the write created renamed: an occurrence after the
+// task it was minted from, anything else after its title. Such an id is drawn
+// at random, and two runs of one write differ in nothing else.
 func boardNow(t *testing.T, dir string, base map[string][]byte) map[string]string {
 	t.Helper()
 	raw := boardFiles(t, filepath.Join(dir, DirName))
 	var ids []string
-	for name := range raw {
-		id, isShard := strings.CutPrefix(strings.TrimSuffix(name, ".json"), "tasks/")
-		if _, old := base[name]; !old && isShard {
+	titles := map[string]string{}
+	for name, data := range raw {
+		if _, old := base[name]; old {
+			continue
+		}
+		stem, isShard := strings.CutSuffix(name, ".json")
+		if id, ok := strings.CutPrefix(stem, "tasks/"); ok && isShard {
 			ids = append(ids, id)
+			if task, err := core.UnmarshalTask(data); err == nil {
+				titles[id] = task.Title
+			}
+		} else if id, ok := strings.CutPrefix(stem, "epics/"); ok && isShard {
+			ids = append(ids, id)
+			if epic, err := core.UnmarshalEpic(data); err == nil {
+				titles[id] = epic.Title
+			}
 		}
 	}
 	sort.Strings(ids)
 	// Two tasks minted from one must not fold into one name: that is the
-	// fork a close run twice leaves.
+	// fork a close run twice leaves. Nor two of one title: an add run twice.
 	rename, minted := map[string]string{}, map[string]int{}
 	for _, id := range ids {
-		prev, _ := core.PreviousLink(string(raw["bodies/"+id+".md"]))
+		prev, ok := core.PreviousLink(string(raw["bodies/"+id+".md"]))
+		if !ok {
+			minted[titles[id]]++
+			rename[id] = fmt.Sprintf("<new %d: %s>", minted[titles[id]], titles[id])
+			continue
+		}
 		minted[prev]++
 		rename[id] = fmt.Sprintf("<occurrence %d of %s>", minted[prev], prev)
 	}
