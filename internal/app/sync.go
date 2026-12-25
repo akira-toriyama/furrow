@@ -351,6 +351,9 @@ type syncRun struct {
 	// start is the pull whose rebase is running (beginPull), nil outside one
 	// and for a rebase that writes no file.
 	start *gitrepo.PullStart
+	// stashBefore is the autostash entries the stash held when the pull
+	// began (autostashCommits): none of them is this sync's (recordStranded).
+	stashBefore map[string]bool
 	// stranded records that THIS run's pull left the autostash in the stash
 	// rather than back in the working tree (see strandedStash). It is reset per
 	// pull() because sync can pull again (pushAgain).
@@ -831,6 +834,7 @@ func (s *syncRun) pullOnce() error {
 		return err
 	}
 	before := autostashCommits(ctx, r)
+	s.stashBefore = before
 	if err := r.Fetch(ctx); err != nil {
 		return err
 	}

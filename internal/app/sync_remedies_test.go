@@ -297,6 +297,46 @@ func TestNothingIsWrittenWhileTheStashHoldsWhatSyncCouldNotPutBack(t *testing.T)
 	}
 }
 
+// The stash is the repository's: an autostash it held before the pull may be
+// another worktree's, and the record names only the entry this sync left. It
+// named every autostash, so a write after the pop of this sync's own was
+// refused, and told to pop the other one into this checkout.
+func TestTheRecordNamesOnlyTheEntryItsSyncLeft(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	id := sharedTask(t, git, cloneA, cloneB, false)
+	writeFiles(t, cloneA, map[string]string{"pulled.txt": "upstream\n"})
+	gittest.RunGit(t, git, cloneA, "add", "pulled.txt")
+	gittest.RunGit(t, git, cloneA, "commit", "-qm", "upstream")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"other.txt": "another worktree's\n"})
+	gittest.RunGit(t, git, cloneB, "add", "other.txt")
+	other := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "stash", "create"))
+	gittest.RunGit(t, git, cloneB, "stash", "store", "-m", "autostash", other)
+	gittest.RunGit(t, git, cloneB, "reset", "-q", "--hard")
+	noteOn(t, cloneB, id, "a note the stash will hold")
+	failOnce(t, git, cloneB)
+	ctx := context.Background()
+
+	_, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{PullOnly: true})
+	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncStashStranded {
+		t.Fatalf("Sync = %v; want it stopped as sync-stash-stranded", err)
+	}
+	record, err := os.ReadFile(strandedPath(filepath.Join(cloneB, DirName)))
+	if err != nil || strings.Contains(string(record), other) {
+		t.Fatalf("record = %q, %v; want one, without the entry that was there before the pull", record, err)
+	}
+	gittest.RunGit(t, git, cloneB, "stash", "pop", "stash@{0}")
+	unlock, err := openBoard(t, cloneB).LockBoard(ctx)
+	if err != nil {
+		t.Fatalf("a write after the pop of the sync's own entry = %v; want it let through", err)
+	}
+	unlock()
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list", "--format=%H"); strings.TrimSpace(out) != other {
+		t.Errorf("stash = %q; want the other autostash alone, untouched", out)
+	}
+}
+
 // An entry of the stash that no sync of this checkout recorded refuses
 // nothing: an operator's own, or one from before there was a record.
 func TestAStashNobodyRecordedRefusesNoWrite(t *testing.T) {

@@ -15,7 +15,10 @@
 //
 // So the sync that stops writes the commits of those entries to
 // .local/stranded-stash, and the next holder of the board lock, a sync
-// included, is refused while the stash still has one of them. Nothing is
+// included, is refused while the stash still has one of them. An autostash
+// that was there before the pull is not recorded: the stash is the
+// repository's, so it may be another worktree's, and a pop on this record's
+// word would bring its files here. Nothing is
 // recorded when the failed apply left its conflict in the working tree: the
 // files are then there, the stash holds a copy, and the sync after it is
 // sync-unmerged. A writer with no record costs one failed open.
@@ -54,18 +57,19 @@ func strandedPath(dir string) string { return filepath.Join(dir, localDir, stran
 // stranded autostash. A record that cannot be written stops nothing more than
 // that sync already does: the next write is then as unguarded as it was.
 func (s *syncRun) recordStranded() {
-	ctx := context.WithoutCancel(s.ctx)
-	if len(s.p.PendingStash) == 0 || len(s.r.ConflictedPaths(ctx)) > 0 {
-		return
-	}
 	var b strings.Builder
-	b.WriteString(strandedHeader)
 	for _, e := range s.p.PendingStash {
-		b.WriteString(e.Commit + "\n")
+		if !s.stashBefore[e.Commit] {
+			b.WriteString(e.Commit + "\n")
+		}
+	}
+	ctx := context.WithoutCancel(s.ctx)
+	if b.Len() == 0 || len(s.r.ConflictedPaths(ctx)) > 0 {
+		return
 	}
 	err := ensureLocalDir(filepath.Join(s.a.Dir, localDir))
 	if err == nil {
-		err = fsstore.WriteFileAtomic(strandedPath(s.a.Dir), []byte(b.String()))
+		err = fsstore.WriteFileAtomic(strandedPath(s.a.Dir), []byte(strandedHeader+b.String()))
 	}
 	if err != nil {
 		s.a.note("could not record that this checkout's uncommitted changes are in the stash (%v): until `git stash pop`, "+
