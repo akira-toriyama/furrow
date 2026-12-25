@@ -123,9 +123,14 @@ func removePullRecord(dir string) error {
 	return nil
 }
 
-// beginPull records the pull that the rebase about to run makes, and returns
-// what it recorded: nil when that rebase writes no file, which needs no
-// record. ends are the rebase's (UpstreamRebaseEnds).
+// beginPull takes down the checkout as the rebase about to run finds it, and
+// records the pull. It returns nil when that rebase writes no file at all. ends
+// are the rebase's (UpstreamRebaseEnds).
+//
+// Nothing is recorded when upstream has nothing new: git then checks nothing
+// out, and no file of upstream's can be left behind. It still takes away and
+// brings back what was uncommitted, which endPull and keepUncommitted watch
+// with what is returned here.
 //
 // It fails before git has changed anything, and a pull that cannot be
 // recorded is not begun: on a full disk that is the stop that costs nothing.
@@ -138,12 +143,15 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 	if err != nil {
 		return nil, err
 	}
-	if snapshot == "" && r.MergeBase(ctx, ends.Tip, ends.Onto) == ends.Onto {
-		return nil, nil // upstream has nothing new, and no file is dirty
-	}
 	start := &gitrepo.PullStart{Branch: s.branch, Head: ends.Tip, Onto: ends.Onto, Snapshot: snapshot}
 	if s.holding {
 		start.Released = r.Parent(ctx, ends.Tip)
+	}
+	if ends.Tip == ends.Onto || r.MergeBase(ctx, ends.Tip, ends.Onto) == ends.Onto {
+		if snapshot == "" {
+			return nil, nil // upstream has nothing new, and no file is dirty
+		}
+		return start, nil
 	}
 	if err := writePullRecord(s.a.Dir, *start, time.Now()); err != nil {
 		why := err.Error()
@@ -199,14 +207,18 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 // then in a commit nothing named. before is the stash set the pull began with.
 func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]bool) error {
 	ctx, r := s.ctx, s.r
-	if start.Snapshot == "" || r.StashHolding(ctx, start.Snapshot) != "" {
-		return nil // nothing was dirty, or git stored it: strandedStash has said so
+	if start.Snapshot == "" {
+		return nil
 	}
-	// A failure to tell counts as missing: an entry too many in the stash
-	// costs a `git stash drop`.
+	// The files first, which is all a pull that went well costs. A failure to
+	// tell counts as missing: an entry too many in the stash costs a `git
+	// stash drop`.
 	missing, err := r.SnapshotMissing(ctx, start)
 	if err == nil && len(missing) == 0 {
 		return nil
+	}
+	if r.StashHolding(ctx, start.Snapshot) != "" {
+		return nil // git stored it: strandedStash has said so
 	}
 	if serr := r.StoreSnapshot(ctx, start.Snapshot); serr != nil {
 		why := serr.Error()

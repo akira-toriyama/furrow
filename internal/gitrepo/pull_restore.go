@@ -109,17 +109,27 @@ func (r *Repo) SnapshotMissing(ctx context.Context, start PullStart) ([]string, 
 	if start.Snapshot == "" {
 		return nil, nil
 	}
+	// Every file the working tree does not hold as the snapshot has it: none
+	// after a pull that had nothing new, the usual one, which then costs this
+	// one question.
+	off, err := r.differing(ctx, nil, start.Snapshot)
+	if err != nil || len(off) == 0 {
+		return nil, err
+	}
 	dirty, err := r.treeChanges(ctx, start.Head, start.Snapshot)
 	if err != nil {
 		return nil, err
 	}
 	within := make(map[string][]string, len(dirty))
-	for p := range dirty {
-		within[p] = nil
+	var differ []string
+	for _, p := range off {
+		if _, ok := dirty[p]; ok {
+			within[p] = nil
+			differ = append(differ, p)
+		}
 	}
-	differ, err := r.differing(ctx, within, start.Snapshot)
-	if err != nil || len(differ) == 0 {
-		return nil, err
+	if len(differ) == 0 {
+		return nil, nil
 	}
 	pulled, err := r.treeChanges(ctx, start.Head, "HEAD")
 	if err != nil {
@@ -378,7 +388,7 @@ func (r *Repo) treeChanges(ctx context.Context, from, to string) (map[string]tre
 
 // differing lists the paths of within that `git diff <args>` names: with
 // "--cached", where the index is not rev's tree, and without, where the
-// working tree is not. Sorted.
+// working tree is not. A nil within is every path. Sorted.
 func (r *Repo) differing(ctx context.Context, within map[string][]string, args ...string) ([]string, error) {
 	out, stderr, err := runGit(ctx, r.git, r.top,
 		append(append([]string{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"}, args...), "--")...)
@@ -388,7 +398,7 @@ func (r *Repo) differing(ctx context.Context, within map[string][]string, args .
 	var paths []string
 	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
 		p = filepath.ToSlash(p)
-		if _, ok := within[p]; ok {
+		if _, ok := within[p]; ok || (within == nil && p != "") {
 			paths = append(paths, p)
 		}
 	}
