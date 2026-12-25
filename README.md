@@ -256,6 +256,7 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 | What the job shows | What to do |
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, is misspelled, or is below a code block or an HTML comment that never ends. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
+| the same, and the comment has the `kind` `ready-blocked` | The task waits on an unfinished dep, so opening the pull request did not move it. Leave the footer as it is: `done` still closes the task at the merge. When the dep is done, move the task by hand, with `furrow move <id> in-progress` and `furrow sync` |
 | red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
@@ -281,7 +282,7 @@ A standalone board has nothing to sync: leave both `sync` lines out.
 |---|---|
 | `inbox` | is not triaged. `add` puts it here unless `--lane` says otherwise |
 | `backlog` | is for later |
-| `ready` | can start. An unfinished dep makes it the lint error `ready-blocked` |
+| `ready` | can start. While a dep of a task is unfinished, moving the task here or to `in-progress` is refused (`ready-blocked`) |
 | `in-progress` | is being worked |
 | `waiting` | is parked on something outside the work |
 | `done` | is closed. Only this lane sets `closed` |
@@ -343,6 +344,7 @@ These need a decision that the message cannot make for you:
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
 | `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
+| `ready-blocked` | The write would leave a task in a lane that `furrow next` reads while a dep of the task is unfinished. | On a shared board, run `furrow sync` first: another clone may have closed the dep. If the dep is still open, leave the task where it is until the dep is done. Drop the dep only when the task no longer needs it. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 
 `furrow vocab error-kinds` lists every kind. `furrow lint` and `furrow revisit` report a board that is inconsistent or out of date; `furrow vocab lint-codes` lists what `lint` looks for.

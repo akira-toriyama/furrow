@@ -36,7 +36,9 @@ func newSetCmd() *cobra.Command {
 			"Lane (--lane): move the task to a lane. --note \"<text>\" beside it appends why\n" +
 			"to the body in the same write — `furrow move --note`'s contract, exit 2\n" +
 			"without --lane or when empty. An unknown lane is exit 2 with the configured\n" +
-			"lanes in candidates (like move/add).\n" +
+			"lanes in candidates (like move/add). A task with a dep that is not done does\n" +
+			"not go to a lane `furrow next` reads: kind ready-blocked (`furrow move\n" +
+			"--help`).\n" +
 			"\n" +
 			"Title (--title): rename the task. The shard's title and the body's leading\n" +
 			"`# ` heading move together, so they never drift; a body with no leading\n" +
@@ -63,6 +65,9 @@ func newSetCmd() *cobra.Command {
 			"Dependencies (--add-dep, --rm-dep <id>): the task waits on each id added — it\n" +
 			"must name a task on the board, never the task itself, and never close a cycle,\n" +
 			"judged against the graph as the write grows it; the write is all-or-nothing.\n" +
+			"A task in a lane `furrow next` reads takes no dep that is not done (exit 2,\n" +
+			"kind ready-blocked), unless --lane takes it out of there in the same write;\n" +
+			"the command that does both is in candidates when the dep is all you set.\n" +
 			"`furrow show <id>` reads the edges both ways, `deps` and `blocks`, and\n" +
 			"`furrow ls --all -q depends-on:<id>` lists the dependents as rows.\n" +
 			"\n" +

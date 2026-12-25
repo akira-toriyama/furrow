@@ -146,8 +146,7 @@ func TestCLINextExplainsAnEmptyFocus(t *testing.T) {
 		box := addEpic(t, "the focus")
 		parked := addTask(t, "not yet ready", "--lane", "backlog", "-e", box, "-r", "o/r")
 		dep := addTask(t, "outside the focus", "--lane", "backlog", "-r", "o/r")
-		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s")
-		mustRun(t, "set", waiting, "--add-dep", dep)
+		waiting := addTask(t, "needs the outside task", "--lane", "ready", "-e", box, "-r", "o/s", "--dep", dep)
 		if standing {
 			mustRun(t, "epic", "move", box, "standing")
 		}

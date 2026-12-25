@@ -162,10 +162,7 @@ func TestCLIRevisitHumanRowsEndWithSignals(t *testing.T) {
 	initStore(t)
 	gate := addTask(t, "gate", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
 	other := addTask(t, "still open", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	waits := addTask(t, "waits on gate and other", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r")
-	if _, code := run(t, "set", waits, "--add-dep", gate, "--add-dep", other); code != 0 {
-		t.Fatalf("dep exit = %d", code)
-	}
+	waits := addTask(t, "waits on gate and other", "--lane", "ready", "--value", "3", "--effort", "2", "-r", "o/r", "--dep", gate, "--dep", other)
 	if _, code := run(t, "done", gate); code != 0 {
 		t.Fatalf("done exit = %d", code)
 	}

@@ -151,15 +151,27 @@ func (a *App) PreviewWrite(w Write, ids []string) (*WritePreview, error) {
 // shape, which leaves Subject empty for a batch). Details are read only when
 // the Subject is not a row: a refusal about one row may name others in its
 // details (the series-fork refusals name the task to set instead).
+//
+// A ready-blocked refusal is the exception: its Subject is the task that would
+// be blocked, which can be in the selection without being the row to set aside
+// (blockedRow.atFault).
 func refusedRows(ce *core.Error, rows []string) []string {
-	if slices.Contains(rows, ce.Subject) {
+	details, ok := ce.Details.(map[string]any)
+	blocked, _ := details["blocked"].([]blockedRow)
+	if blocked == nil && slices.Contains(rows, ce.Subject) {
 		return []string{ce.Subject}
 	}
-	details, ok := ce.Details.(map[string]any)
 	if !ok {
 		return nil
 	}
 	var named []string
+	for _, b := range blocked {
+		for _, id := range b.atFault() {
+			if slices.Contains(rows, id) && !slices.Contains(named, id) {
+				named = append(named, id)
+			}
+		}
+	}
 	for _, v := range details {
 		ids, ok := v.([]string)
 		if !ok {

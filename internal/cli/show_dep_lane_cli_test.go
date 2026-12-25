@@ -109,10 +109,7 @@ func TestCLIShowAnnotatesOnlyAClosedEpic(t *testing.T) {
 func TestCLIShowJSONCarriesTheDerivedFactsLsAlreadyHad(t *testing.T) {
 	initStore(t)
 	upstream := addTask(t, "upstream", "-r", "o/r", "--lane", "icebox")
-	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "set", subject, "--add-dep", upstream); code != 0 {
-		t.Fatalf("dep exit %d:\n%s", code, out)
-	}
+	subject := addTask(t, "downstream", "-r", "o/r", "--lane", "ready", "--dep", upstream)
 
 	type facts struct {
 		ID         string   `json:"id"`
@@ -415,10 +412,7 @@ func TestCLIShowDepsTallyNamesTheBoardsDoneLane(t *testing.T) {
 func TestCLIShowNoBodyJSONIsAnLsRowPlusBlocks(t *testing.T) {
 	initStore(t)
 	dep := addTask(t, "dep", "-r", "o/r")
-	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready")
-	if out, code := run(t, "set", subject, "--add-dep", dep); code != 0 {
-		t.Fatalf("dep exit %d:\n%s", code, out)
-	}
+	subject := addTask(t, "subject", "-r", "o/r", "--lane", "ready", "--dep", dep)
 
 	keysOf := func(r map[string]any) []string {
 		out := make([]string, 0, len(r))

@@ -180,7 +180,13 @@ func (a *App) landsWhole() bool {
 // index cannot. With any prose at all the two are one write (whole), since a
 // note is not idempotent and an occurrence's body without its shard is a file
 // nothing owns.
+//
+// Before the first file, it refuses a write that would put a task in the
+// ready-blocked error (refuseReadyBlocked).
 func (a *App) saveProseAndIndex(idx *core.Index, bodies map[string]string) error {
+	if err := a.refuseReadyBlocked(idx); err != nil {
+		return err
+	}
 	if len(bodies) == 0 {
 		return a.saveIndex(idx)
 	}

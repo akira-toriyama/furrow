@@ -103,7 +103,9 @@ type boardState struct {
 // deliberate step, and lint plus the board's pre-push check are the gate. What
 // this buys is that the writer hears it in the same command instead of at push
 // time (t-7vgb). Being the one place that holds both sides, it covers every
-// command that writes, a repeating task's next occurrence included.
+// command that writes, a repeating task's next occurrence included. One error an
+// edit of a task never lands with, so it is reported for a new task and for the
+// writers that call saveIndex themselves: ready-blocked (refuseReadyBlocked).
 func (a *App) WriteFindings() (WriteFindings, error) {
 	wroteIndex := a.preWrite != nil && a.postWrite != nil
 	wroteEpics := a.epicsWritten && a.preEpics != nil

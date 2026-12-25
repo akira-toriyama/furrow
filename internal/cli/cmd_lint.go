@@ -81,11 +81,12 @@ func newLintCmd() *cobra.Command {
 			"before its first write and after its last: an ERROR it did not have is\n" +
 			"named in the same command, on stderr\n" +
 			"(`note: this write raised lint error <code> on <id>: <message>`), under the\n" +
-			"board's policy. It never refuses (the write landed), and a write to a task\n" +
-			"already in that error stays quiet. A write to a task that brings one more\n" +
-			"active epic to a repo, past [epic].max_active_per_repo, gets a note as well\n" +
-			"(`note: this write goes over the limit of <n> …`), also on a board that\n" +
-			"ignores epic-multi-active.",
+			"board's policy. A note refuses nothing (the write landed), and a write to a\n" +
+			"task already in that error stays quiet. One error is refused instead, before\n" +
+			"the write, by `move`, `set` and `apply`: ready-blocked (`furrow move\n" +
+			"--help`). A write to a task that brings one more active epic to a repo, past\n" +
+			"[epic].max_active_per_repo, gets a note as well (`note: this write goes over\n" +
+			"the limit of <n> …`), also on a board that ignores epic-multi-active.",
 		Example: "  furrow lint\n" +
 			"  furrow lint --severity error         # errors only (the CI gate)\n" +
 			"  furrow lint --exclude-code reconcile-gap,epic-no-active\n" +
