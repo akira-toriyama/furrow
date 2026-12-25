@@ -3,11 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -145,7 +148,7 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 	}
 
 	// An id no store holds as a task but the archive still carries as a dep
-	// (`rm` does not see archived references): the live snapshot does not
+	// (a shard deleted by hand: `rm` refuses it): the live snapshot does not
 	// know it, so a live read — stats' distributions included — is exit 2
 	// naming the archive's tasks as the carriers (details.carried_elsewhere,
 	// no lint hint: lint judges the live board alone); the archive's read is
@@ -154,7 +157,9 @@ func TestQueryTaskRefsAcrossStores(t *testing.T) {
 	q := addTask(t, "q, waits on p", "--dep", p)
 	mustRun(t, "done", q)
 	mustRun(t, "archive", q, "--yes")
-	mustRun(t, "rm", p, "--yes")
+	if err := os.Remove(filepath.Join(os.Getenv(app.EnvDir), "tasks", p+".json")); err != nil {
+		t.Fatal(err)
+	}
 	for _, term := range []string{"depends-on:" + p, "blocks:" + p} {
 		fe, _ := runErr(t, "ls", "-q", term)
 		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "the archive's tasks carry") || !strings.Contains(fe.Msg, "ls --archived -q 'depends-on:"+p) || strings.Contains(fe.Msg, "lint") {

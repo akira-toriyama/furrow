@@ -212,7 +212,7 @@ layout:
 - **A *newer* board** is refused (`core.CheckSchemaVersion`, kind
   **`schema-too-new`**, exit 3 — fix the binary): preserving (the passthrough)
   is not understanding.
-- **An *older* or unstamped board** is refused too (kind
+- **An *older* board** is refused too (kind
   **`schema-upgrade-required`**, exit 2 — run `furrow upgrade`): no code here
   reads a layout this binary does not write. `core.CheckReadable` is the READ
   gate, `core.CheckWritable` the WRITE gate.
@@ -222,8 +222,8 @@ Their doc comments (`internal/core/task.go`) carry the reasoning and the
 `Store.ForUpgrade` is the one view that reads an older board, for
 `App.Upgrade`. `furrow sync` still pulls and pushes a stale board (another
 machine's upgrade arrives that way). **No ordinary write raises `meta.json`'s version**:
-only a fresh, empty store is stamped, and a garbled `meta.json` is an
-error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
+only a fresh, empty store is stamped; beside shards, a garbled or missing
+`meta.json` is an error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
 `BoardVersion` say why). This is the fix for the 2026-07-13 outage recorded in
 [`non-goals.md`](non-goals.md#no-automatic-schema-migration), and
 `scripts/check-schema-write-guard.sh` makes the regression un-writable. The

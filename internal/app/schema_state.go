@@ -30,6 +30,7 @@ type storeVersion struct {
 	Store   Store
 	Version int
 	Archive bool  // the archive/ store, not the hot one
+	Board   int   // the version the hot store declares (its own, for the hot one)
 	Err     error // meta.json unreadable — reported, never guessed
 }
 
@@ -38,11 +39,14 @@ type storeVersion struct {
 // would stamp (no version, no shard) loads too.
 func (s storeVersion) refusal() error {
 	err := s.Err
-	if err == nil && s.Store.Writable() != nil {
-		err = core.CheckReadable(s.Version)
+	if err == nil {
+		err = s.Store.Writable()
+		if ce := core.AsError(err); ce != nil && ce.Kind == core.KindSchemaUpgradeRequired {
+			err = core.CheckReadable(s.Version)
+		}
 	}
-	if ce := core.AsError(err); ce != nil && s.Archive {
-		return ce.WithPrefixf("archive store: ")
+	if err != nil && s.Archive {
+		return inArchive(archiveFloor(err, s.Path, s.Board))
 	}
 	return err
 }
@@ -54,7 +58,7 @@ func (s storeVersion) refusal() error {
 func (a *App) boardStores() []storeVersion {
 	out := make([]storeVersion, 0, 2)
 	v, err := a.Store.BoardVersion()
-	out = append(out, storeVersion{Path: a.Dir, Store: a.Store, Version: v, Err: err})
+	out = append(out, storeVersion{Path: a.Dir, Store: a.Store, Version: v, Board: v, Err: err})
 
 	if a.Dir == "" {
 		return out
@@ -68,7 +72,7 @@ func (a *App) boardStores() []storeVersion {
 		return out
 	}
 	av, aerr := arc.BoardVersion()
-	return append(out, storeVersion{Path: arcDir, Store: arc, Version: av, Archive: true, Err: aerr})
+	return append(out, storeVersion{Path: arcDir, Store: arc, Version: av, Archive: true, Board: v, Err: aerr})
 }
 
 // Writable is the hot store's write gate as a read: nil when this binary may
@@ -96,8 +100,9 @@ func (a *App) schemaState() SchemaTriple {
 	}
 	for _, s := range stores {
 		switch {
-		case s.Err != nil:
-			// Unreadable dominates everything: we cannot even say what it is.
+		case s.Err != nil, s.Version < 1 && s.refusal() != nil:
+			// Unreadable dominates everything: we cannot even say what it is. A
+			// store that has shards and declares no version is in the same state.
 			worst(s, SchemaUnreadable)
 			return out
 		case s.Version > core.SchemaVersion:
@@ -105,8 +110,8 @@ func (a *App) schemaState() SchemaTriple {
 			worst(s, SchemaTooNew)
 			return out
 		case s.refusal() != nil:
-			// Behind (or unstamped with shards). Report the OLDEST such version, so
-			// `upgrade`'s from/to and `board`'s schema_version name the same number.
+			// Behind. Report the OLDEST such version, so `upgrade`'s from/to and
+			// `board`'s schema_version name the same number.
 			if out.SchemaState == SchemaCurrent || s.Version < out.SchemaVersion {
 				worst(s, SchemaOutdated)
 			}

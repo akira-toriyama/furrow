@@ -67,7 +67,7 @@ func TestRemoveTasksRefusesWhileReferenced(t *testing.T) {
 	z, _ := a.Add("mentions", AddOpts{Body: "see [[" + x.ID + "]]"})
 	_, err := a.RemoveTasks([]string{x.ID}, RemoveOpts{Apply: true})
 	refs := wantReferenced(t, err)
-	if len(refs.Deps) != 1 || refs.Deps[0] != (DepEdge{From: y.ID, To: x.ID}) {
+	if len(refs.Deps) != 1 || refs.Deps[0] != (TaskDep{DepEdge: DepEdge{From: y.ID, To: x.ID}}) {
 		t.Errorf("deps = %+v", refs.Deps)
 	}
 	if len(refs.Links) != 1 || refs.Links[0] != (LinkRef{From: z.ID, To: x.ID}) {

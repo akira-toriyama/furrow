@@ -74,8 +74,8 @@ func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
 
 	_, err := a.Upgrade(true)
 	fe := wantTooOld(t, err)
-	if !strings.HasPrefix(fe.Msg, arcDir+": ") {
-		t.Errorf("the refusal must name the store below the floor (%s): %q", arcDir, fe.Msg)
+	if !strings.HasPrefix(fe.Msg, "archive store: ") {
+		t.Errorf("the refusal must name the store below the floor: %q", fe.Msg)
 	}
 	if got, _ := os.ReadFile(hotMeta); !bytes.Equal(got, floorMeta) {
 		t.Errorf("the hot store was raised although the archive refused: %q", got)
@@ -83,19 +83,21 @@ func TestUpgradeBelowTheFloorRefusesTheWholeBoard(t *testing.T) {
 }
 
 // A store with shards and no meta.json declares no layout at all, so there is
-// nothing to say it is at the floor: refused, in words that do not call it
-// "schema v0". (furrow's advice for a garbled meta.json used to be "delete it
-// and re-stamp with `furrow upgrade --yes`"; with the floor that is this
-// refusal, so the advice is now "restore it from git" alone.)
+// nothing to say it is at the floor: refused, in words that neither call it
+// "schema v0" nor send its owner to an older furrow, which would refuse it the
+// same way.
 func TestUpgradeRefusesShardsWithoutMeta(t *testing.T) {
 	a, meta := outdatedBoard(t)
 	if err := os.Remove(meta); err != nil {
 		t.Fatal(err)
 	}
 	_, err := a.Upgrade(true)
-	fe := wantTooOld(t, err)
-	if !strings.Contains(fe.Msg, "declares no schema version") || strings.Contains(fe.Msg, "v0") {
-		t.Errorf("message = %q, want it to say the board declares no version, not name a v0", fe.Msg)
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindInternal || !strings.Contains(fe.Msg, "restore it from git") {
+		t.Fatalf("upgrade error = %v, want the answer of a meta.json that does not parse", err)
+	}
+	if strings.Contains(fe.Msg, "v0") || strings.Contains(fe.Msg, "release") {
+		t.Errorf("message = %q, want no v0 and no older furrow in it", fe.Msg)
 	}
 	if _, err := os.Stat(meta); !os.IsNotExist(err) {
 		t.Error("a refused upgrade stamped meta.json")

@@ -401,6 +401,14 @@ func TestLintReportsASeriesCarriedByMoreThanOneTask(t *testing.T) {
 			addDanglingDep(t, addTask(t, "waits"), b)
 			return []string{a, b}, a
 		}},
+		{"a carrier an archived task depends on", func(t *testing.T) ([]string, string) {
+			a, b := addSeries(t, "a"), addSeries(t, "b")
+			c := addSeries(t, "c")
+			linkPrevious(t, b, a)
+			linkPrevious(t, c, a)
+			archivedTask(t, "waited", "--dep", b)
+			return []string{a, b, c}, a
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initStore(t)
