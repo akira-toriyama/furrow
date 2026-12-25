@@ -273,7 +273,7 @@ func TestAFinishedActiveEpicIsStillItsReposToClose(t *testing.T) {
 		}
 		_, stderr := mustSplit(t, "next", "-r", "me/r1")
 		if want := "note: no active epic has open work in me/r1, so next is deliberately empty"; !strings.Contains(stderr, want) ||
-			!strings.Contains(stderr, e+" is active: all 1 members done — consider closing it (`furrow epic done "+e+"`)") {
+			!strings.Contains(stderr, e+" is active: its one member is done — consider closing it (`furrow epic done "+e+"`)") {
 			t.Errorf("next must name the epic in the way, not ask for another:\n%s", stderr)
 		}
 		addTask(t, "a draft", "-e", e, "--lane", "ready")

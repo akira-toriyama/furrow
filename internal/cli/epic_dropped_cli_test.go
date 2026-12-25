@@ -60,7 +60,7 @@ func TestEveryProgressLeavesOutTheDroppedMembers(t *testing.T) {
 			t.Errorf("%v: want 1/1:\n%s", args, out)
 		}
 	}
-	if out := mustRun(t, "revisit", "--epics"); !strings.Contains(out, "epic-all-done: all 1 members done (1 more dropped)") {
+	if out := mustRun(t, "revisit", "--epics"); !strings.Contains(out, "epic-all-done: its one member is done (1 more dropped)") {
 		t.Errorf("revisit --epics: want epic-all-done:\n%s", out)
 	}
 	// Out of the count is not out of sight: the member is still listed.

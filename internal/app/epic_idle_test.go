@@ -123,7 +123,7 @@ func TestAWriteIsToldOfARaisedEpicNoActive(t *testing.T) {
 	if strings.Contains(ps[0].Msg, "archived") {
 		t.Errorf("the write read the archive: %s", ps[0].Msg)
 	}
-	if ps := problemsWithCode(mustLint(t, b), "epic-no-active"); len(ps) != 1 || !strings.Contains(ps[0].Msg, focus+" is active: all 1 members done and archived") {
+	if ps := problemsWithCode(mustLint(t, b), "epic-no-active"); len(ps) != 1 || !strings.Contains(ps[0].Msg, focus+" is active: its one member is done and archived") {
 		t.Errorf("lint must name the finished epic: %+v", ps)
 	}
 }
