@@ -274,6 +274,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				unresolved = append(unresolved, shardConflict{Path: p})
 				continue
 			}
+			merge := core.MergeShard
 			if len(base) == 0 {
 				if !forkRead && ontoRev != "" {
 					fork = r.MergeBase(ctx, tipRev, ontoRev)
@@ -282,8 +283,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				if base, rerr = ancestorShard(ctx, r, fork, spec, p); rerr != nil {
 					return merged, nil, nil, rerr
 				}
+				merge = core.MergeAddedShard
 			}
-			data, fields, merr := core.MergeShard(kind, base, ours, theirs)
+			data, fields, merr := merge(kind, base, ours, theirs)
 			local := theirs
 			if merr == nil && len(fields) > 0 {
 				// theirs is ONE replayed local commit, not the local branch:
@@ -296,7 +298,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				if tip := r.FileAt(ctx, tipRev, p); len(tip) > 0 {
 					local = tip
 					if settledTheirs, settled, serr := core.SettleFromTip(ours, theirs, tip, fields); serr == nil && settled {
-						data, fields, merr = core.MergeShard(kind, base, ours, settledTheirs)
+						data, fields, merr = merge(kind, base, ours, settledTheirs)
 					}
 				}
 			}

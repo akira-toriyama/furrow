@@ -523,6 +523,42 @@ func TestMergeShardNeverMergesACloseOfARepeatingTask(t *testing.T) {
 	}
 }
 
+// A shard both sides ADDED is where the steps printed for two closes of a
+// repeating task end, so the rule of the shard the two diverged from makes no
+// conflict of the stamps there: the first close stays, as on any other task.
+// A rule a side still carries does.
+func TestMergeAddedShardMergesTwoClosesOfATaskThatRepeatedWhereTheyDiverged(t *testing.T) {
+	t0 := time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)
+	due := t0.Add(24 * time.Hour)
+	task := func(mut func(*Task)) []byte {
+		tk := &Task{ID: "t-rep", Title: "weekly", Lane: "inbox", Priority: 10, Created: t0, Updated: t0, Due: &due, Repeat: "FREQ=WEEKLY", RepeatAnchor: &due}
+		mut(tk)
+		data, err := MarshalTask(tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	closeAt := func(at time.Time) []byte {
+		return task(func(tk *Task) {
+			tk.Lane, tk.Closed, tk.Updated, tk.Repeat, tk.RepeatAnchor = "done", &at, at, "", nil
+		})
+	}
+	base, first := task(func(*Task) {}), t0.Add(41*time.Second)
+
+	merged, conflicts, err := MergeAddedShard(ShardTask, base, closeAt(first.Add(time.Second)), closeAt(first))
+	if err != nil || len(conflicts) > 0 {
+		t.Fatalf("two closes: err=%v conflicts=%v; want them merged", err, conflicts)
+	}
+	if tk := mustTask(t, merged); tk.Closed == nil || !tk.Closed.Equal(first) || tk.Repeat != "" {
+		t.Errorf("merged closed=%v repeat=%q; want the first close and no rule", tk.Closed, tk.Repeat)
+	}
+	labelled := task(func(tk *Task) { tk.Labels, tk.Updated = []string{"chore"}, t0.Add(time.Second) })
+	if _, conflicts, err := MergeAddedShard(ShardTask, base, closeAt(first), labelled); err != nil || !slices.Contains(conflicts, "closed") {
+		t.Errorf("a close against a side that still repeats: err=%v conflicts=%v; want a closed conflict", err, conflicts)
+	}
+}
+
 // An empty or identity-less side cannot merge into a nameless shard.
 func TestMergeShardRejectsEmptyAndIdentitylessSides(t *testing.T) {
 	base, bot, _, _ := mergeFixture(t)

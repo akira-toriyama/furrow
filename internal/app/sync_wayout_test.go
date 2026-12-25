@@ -401,6 +401,50 @@ func TestSyncMergesAShardBothSidesAddedAgainstTheOneTheyDivergedFrom(t *testing.
 	})
 }
 
+// Two closes of a repeating task stop before the rebase, on the occurrences
+// they minted, and with the task archived on both sides the steps of that stop
+// end in a shard both sides add. The shard the two diverged from carries the
+// rule: taken as the ancestor it made the two stamps the conflict a repeating
+// task's `closed` is, a stop after the last step that no command settles. The
+// closes merge as those of any other task do (core.MergeAddedShard).
+func TestSyncGoesOnPastARepeatingTaskBothSidesClosedAndArchived(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
+	chore, err := boardAt(t, cloneA, t1).Add("weekly chore", AddOpts{Due: "2026-10-06", Repeat: "weekly"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneA)
+	syncGoesOn(t, git, cloneB)
+	for i, clone := range []string{cloneA, cloneB} {
+		b := boardAt(t, clone, t1.Add(time.Duration(i)*time.Second))
+		if _, err := b.Done(chore.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.ArchiveIDs([]string{chore.ID}, false); err != nil {
+			t.Fatal(err)
+		}
+		if clone == cloneA {
+			syncGoesOn(t, git, cloneA)
+		}
+	}
+
+	fe := syncStops(t, git, cloneB)
+	mine := conflictDetail[map[string]map[string][]string](fe, "occurrences")[chore.ID]["local"]
+	if len(mine) != 1 {
+		t.Fatalf("details.occurrences[%s].local = %v; want the one occurrence this checkout's close minted:\n%s", chore.ID, mine, fe.Msg)
+	}
+	if _, err := openBoard(t, cloneB).RemoveTasks(mine, RemoveOpts{Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	syncGoesOn(t, git, cloneB)
+	tk, err := core.UnmarshalTask([]byte(readFile(t, cloneB, ".furrow/archive/tasks/"+chore.ID+".json")))
+	if err != nil || tk.Closed == nil || !tk.Closed.Equal(t1) {
+		t.Errorf("the archived task = %+v, %v; want it closed at the first close, %s", tk, err, t1)
+	}
+}
+
 // A body alone can meet a removal: `sync --include-body` commits a hand edit of
 // the body of a task upstream removed. The task's own step ends that stop too.
 func TestSyncGoesOnOnceThisCheckoutRemovedATaskWhoseBodyItEdited(t *testing.T) {
