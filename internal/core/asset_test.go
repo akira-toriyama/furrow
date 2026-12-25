@@ -9,13 +9,13 @@ func TestSanitizeAssetName(t *testing.T) {
 		{"a  b__c.png", "a-b__c.png"}, // runs collapse, underscore/dot kept
 		{"weird*name.mp4", "weird-name.mp4"},
 		{"../../etc/passwd", "passwd"},    // POSIX dir stripped
-		{`C:\Users\a\pic.PNG`, "pic.PNG"}, // Windows dir stripped
+		{`C:\Users\a\pic.PNG`, "pic.png"}, // Windows dir stripped
 		{"!!!", "file"},                   // all-bad -> fallback
 		{"", "file"},                      // empty -> fallback
 		// Nothing left before the extension: the extension stays, so an image
 		// is still one.
 		{"画面.png", "file.png"},
-		{"画面.PNG", "file.PNG"},
+		{"画面.PNG", "file.png"},
 		{"画面.png ", "file.png"},
 		{"-.png", "file.png"},
 		{"スクリーンショット 2026-12-25.png", "2026-12-25.png"},
@@ -25,7 +25,7 @@ func TestSanitizeAssetName(t *testing.T) {
 		{"画面.", "file"},
 		{"画面.メモ", "file"},
 		{"shot.メモ", "shot"},
-		{"README", "README"},
+		{"README", "readme"},
 		// A dotfile has no extension: its name is what follows the dot.
 		{".png", "png"},
 		{".gitignore", "gitignore"},
@@ -51,21 +51,6 @@ func TestNextAssetName(t *testing.T) {
 	takenNoExt := func(s string) bool { return s == "t-1-README" }
 	if got := NextAssetName("t-1-README", takenNoExt); got != "t-1-README-2" {
 		t.Errorf("no-extension collision = %q, want t-1-README-2", got)
-	}
-}
-
-func TestRenameAssetRefs(t *testing.T) {
-	const old, renamed = "t-1-shot.png", "t-1-shot-2.png"
-	for _, c := range []struct{ name, in, want string }{
-		{"image", "![shot.png](assets/t-1-shot.png)\n", "![shot.png](assets/t-1-shot-2.png)\n"},
-		{"every link, whatever its form", "[a](assets/t-1-shot.png) [b](./assets/t-1-shot.png \"t\")", "[a](assets/t-1-shot-2.png) [b](./assets/t-1-shot-2.png \"t\")"},
-		{"a name that differs in case is another file", "![Shot.png](assets/t-1-Shot.png)", "![Shot.png](assets/t-1-Shot.png)"},
-		{"a longer name is another file", "[a](assets/t-1-shot.png.txt)", "[a](assets/t-1-shot.png.txt)"},
-		{"the name in prose stays", "t-1-shot.png", "t-1-shot.png"},
-	} {
-		if got := RenameAssetRefs(c.in, old, renamed); got != c.want {
-			t.Errorf("%s: RenameAssetRefs(%q) = %q, want %q", c.name, c.in, got, c.want)
-		}
 	}
 }
 

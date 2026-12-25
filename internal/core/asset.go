@@ -96,14 +96,19 @@ func ExtractAssetRefs(text string) []string {
 }
 
 // SanitizeAssetName reduces an arbitrary source filename to a safe, portable
-// asset basename: any directory component is dropped, every character outside
-// [A-Za-z0-9._-] becomes '-', runs of '-' collapse to one, and leading/trailing
-// '-'/'.' are trimmed. What nothing is left of becomes "file": the whole name,
-// or the part before the extension, which stays, since it is what has
-// AttachLine show an image ("画面.png" is file.png). A leading dot begins no
-// extension (assetExt), so a dotfile keeps its name without the dot. The
-// result is used both as the on-disk name and inside the body's markdown link,
-// so it must be filesystem- and markdown-safe.
+// asset basename: any directory component is dropped, A-Z become a-z, every
+// other character outside [a-z0-9._-] becomes '-', runs of '-' collapse to one,
+// and leading/trailing '-'/'.' are trimmed. What nothing is left of becomes
+// "file": the whole name, or the part before the extension, which stays, since
+// it is what has AttachLine show an image ("画面.png" is file.png). A leading
+// dot begins no extension (assetExt), so a dotfile keeps its name without the
+// dot. The result is used both as the on-disk name and inside the body's
+// markdown link, so it must be filesystem- and markdown-safe.
+//
+// One case, because git holds Shot.png and shot.png as two paths and macOS or
+// Windows as one file: two clones that attached them to one task left the one on
+// such a disk with a change nobody made, over which git refused every later
+// rebase (t-57yh). Under one path they are what sync settles as keepAssetTwice.
 func SanitizeAssetName(src string) string {
 	// Drop any directory portion — defense in depth against a caller passing a
 	// full path (and against path traversal), independent of OS separator.
@@ -114,7 +119,10 @@ func SanitizeAssetName(src string) string {
 	prevDash := false
 	for _, r := range src {
 		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_':
+		case r >= 'A' && r <= 'Z':
+			b.WriteRune(r - 'A' + 'a')
+			prevDash = false
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '_':
 			b.WriteRune(r)
 			prevDash = false
 		default:
@@ -133,10 +141,9 @@ func SanitizeAssetName(src string) string {
 }
 
 // FoldAssetName returns name with upper and lower case made alike. Two names
-// with one fold are one file on the disks that do not tell case apart (macOS,
-// Windows), and every board is compared this way, whatever disk it is on: git
-// keeps both files of a board written on Linux, and a clone on such a disk
-// then holds one of them and never syncs again.
+// with one fold are one file on a disk that does not tell case apart (macOS,
+// Windows). SanitizeAssetName writes no upper case, but a board can hold it from
+// an older furrow or from hand, so names are compared this way on every disk.
 func FoldAssetName(name string) string { return strings.ToLower(name) }
 
 // NextAssetName returns base if taken(base) is false, else base with a numeric
@@ -156,22 +163,6 @@ func NextAssetName(base string, taken func(string) bool) string {
 			return cand
 		}
 	}
-}
-
-// RenameAssetRefs returns body markdown with every link or image that targets
-// the attached file old (ExtractAssetRefs' form) pointed at renamed instead,
-// and the rest as it was.
-func RenameAssetRefs(text, old, renamed string) string {
-	var b strings.Builder
-	end := 0
-	for _, m := range assetRefRe.FindAllStringSubmatchIndex(text, -1) {
-		if text[m[2]:m[3]] != old {
-			continue
-		}
-		b.WriteString(text[end:m[2]] + renamed)
-		end = m[3]
-	}
-	return b.String() + text[end:]
 }
 
 // assetExt returns the extension of a (separator-free) asset basename — the

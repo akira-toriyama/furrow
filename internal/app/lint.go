@@ -519,9 +519,10 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 	folded := make(map[string]string, len(assets))
 	for _, as := range assets {
 		onDisk[as.Name] = true
-		first, twin := folded[core.FoldAssetName(as.Name)]
+		fold := core.FoldAssetName(as.Name)
+		first, twin := folded[fold]
 		if !twin {
-			folded[core.FoldAssetName(as.Name)] = as.Name
+			folded[fold] = as.Name
 			continue
 		}
 		owner := assetOwnerIn(as.Name, hasTask)
@@ -529,8 +530,8 @@ func (a *App) lintBodyContent(hasTask, hasEpic map[string]bool, bodyIDs []string
 			owner = as.Name
 		}
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "asset-case-clash", ID: owner,
-			Msg: fmt.Sprintf("assets %s and %s differ only in upper and lower case, and a clone on a disk that does not tell case apart (macOS, Windows) holds one of them — "+
-				"the next `furrow sync` renames the second; on a board that does not sync, rename it and its link in the body",
+			Msg: fmt.Sprintf("assets %s and %s differ only in case, and macOS and Windows hold them as one file, so sync stops for good in a clone there — "+
+				"rename the second with `git mv`, and point its link in the body at the new name",
 				core.AssetPath(first), core.AssetPath(as.Name))})
 	}
 	referenced := map[string]bool{}

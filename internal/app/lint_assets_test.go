@@ -142,9 +142,9 @@ func TestLintCleanAssetNoFindings(t *testing.T) {
 	}
 }
 
-// Two files that a disk which folds case holds as one: `attach` makes no such
-// pair, so it comes from an older furrow or by hand, and only a disk that
-// tells them apart shows both.
+// Two files that macOS and Windows hold as one: `attach` makes no such pair, so
+// it comes from an older furrow or by hand, and only a disk that tells the two
+// apart shows both.
 func TestLintReportsAssetNamesThatDifferInCase(t *testing.T) {
 	t.Parallel()
 	a := newApp()

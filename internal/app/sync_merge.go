@@ -162,17 +162,13 @@ func ancestorShard(ctx context.Context, r *gitrepo.Repo, fork, spec, p string) (
 // to be a conflict (a hook refused the very first pick), it is what the caller
 // gets back, unchanged — the honest report is git's own.
 //
-// settle runs first at every stop, and is told whether anything conflicts
-// there. Where nothing does, what it settled was the stop, and the rebase goes
-// on; its error gives the attempt up.
-//
 // Returns the paths it merged (sorted, deduplicated across stops) and, when it
 // gave up, the paths it could not merge; err is a git failure that stopped the
 // rebase for a reason other than a conflict (a hook refusing the commit), or
 // the cancellation of ctx — either way the caller's cue to abort. On a nil err
 // with no unresolved paths the rebase has finished and the working tree is the
 // rebased board.
-func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, stop error, settle func(conflict bool) (settled bool, err error)) (merged []string, unresolved []shardConflict, err error) {
+func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec string, stop error) (merged []string, unresolved []shardConflict, err error) {
 	seen := map[string]bool{}
 	var twice []keptTwice
 	defer func() {
@@ -204,17 +200,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 			return merged, nil, ctx.Err()
 		}
 		paths := r.ConflictedPaths(ctx)
-		settled, serr := settle(len(paths) > 0)
-		if serr != nil {
-			return merged, nil, serr
-		}
 		if len(paths) == 0 {
-			if settled {
-				if err := r.ContinueRebase(ctx); err != nil && len(r.ConflictedPaths(ctx)) == 0 {
-					return merged, nil, err
-				}
-				continue
-			}
 			if first {
 				return merged, nil, stop
 			}
