@@ -421,7 +421,7 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   that turn, stdin kept.
 
 It spans one process, not a session's read and its later write — across that
-gap only the replacement of a whole body loses another writer's change, and
+gap only a body or section replacement loses another writer's change, and
 `edit --expect-updated` refuses it (`stale-read`) — and not two machines,
 which meet in `sync`.
 

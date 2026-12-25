@@ -14,14 +14,14 @@ import (
 // The stale-read guard (--expect-updated) is `edit`'s alone. The board lock
 // makes two writes take turns, but nothing spans a session's READ and its later
 // write, and one write can lose what another made in between: the replacement
-// of a whole body (`edit --body` / `--body-file`), whose text was built from
-// the read. Every other write is an increment — a note appends, set edits the
+// of a body, or of one section of it (`edit --body` / `--body-file`), whose
+// text was built from the read. Every other write is an increment — a note appends, set edits the
 // fields it names, a lane move moves — and leaves the other writer's change in
 // place however old the read behind it is, so no other command takes the flag.
 // The caller declares "I replaced the body I read at updated=<ts>": pass the
 // stamp that read emitted, and when the entity was written since, the
 // replacement is refused (kind stale-read, exit 2) and nothing is written —
-// app.SetBody / app.EpicSetBody compare the stamp inside the write.
+// the app compares the stamp inside the write (app.SetBody and its twins).
 const expectUpdatedFlag = "expect-updated"
 
 // addExpectUpdatedFlag registers --expect-updated (on `edit`, the one command
@@ -566,9 +566,10 @@ func newMoveCmd() *cobra.Command {
 func newNoteCmd() *cobra.Command {
 	var prepend bool
 	var file string
+	var section sectionWrite
 	cmd := &cobra.Command{
 		Use:   "note <id> [<text>]",
-		Short: "Append (or --prepend) a paragraph to a task's or epic's body and advance its updated time",
+		Short: "Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time",
 		Long: "Append <text> as a new paragraph to bodies/<id>.md AND stamp the entity's\n" +
 			"`updated` time, in one command — the in-band way to record progress, stop-points,\n" +
 			"and next steps across sessions. Unlike hand-editing the file (what `furrow\n" +
@@ -589,6 +590,21 @@ func newNoteCmd() *cobra.Command {
 			"long record, without replacing the whole body through `edit --body`. The\n" +
 			"rest of the body is kept byte-for-byte; `--json` then carries `prepended`\n" +
 			"instead of `appended`.\n\n" +
+			"--section <heading> places the paragraph at the END of one section instead:\n" +
+			"before the next heading of that section's level or above, so after the\n" +
+			"sections below it. Name the heading as `furrow show --section` takes it: its\n" +
+			"text, or `## text` for a heading of that level alone; the heading that says\n" +
+			"exactly that, else the one heading that begins so. The line then reads\n" +
+			"`noted <id> in ## <heading>` and `--json` carries `section`, that heading,\n" +
+			"beside `appended`: read it, since a text that only begins a heading may reach\n" +
+			"another than you meant. No byte of the body is removed and none outside the\n" +
+			"section changes. A note never makes the section it names: a heading the body\n" +
+			"does not have (kind section-not-found) or has several of (section-ambiguous)\n" +
+			"is exit 2 with the headings in candidates, and nothing is written. A new\n" +
+			"section goes in with its heading as the note's first line, at the end of the\n" +
+			"body (`furrow note <id> -`) or where a section ends (--section). A text that\n" +
+			"leaves a code fence open ahead of a later heading is exit 2, and so is\n" +
+			"--section with --prepend.\n\n" +
 			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so an\n" +
 			"epic's progress record is the same operation on the same file, and only the\n" +
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +
@@ -601,7 +617,8 @@ func newNoteCmd() *cobra.Command {
 			"  furrow note e-k3m9p \"方針: v7 の standing に寄せる。\"\n" +
 			"  git log -1 --format=%B | furrow note t-k3m9p -\n" +
 			"  furrow note t-k3m9p --file notes.md\n" +
-			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"",
+			"  furrow note t-k3m9p --prepend \"2026-10-13 判断: B 案で進める（詳細は末尾）\"\n" +
+			"  furrow note t-k3m9p --section Findings --file findings.md   # at the end of that section",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("file") {
 				if len(args) == 1 {
@@ -625,6 +642,15 @@ func newNoteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			in, err := section.arg(cmd, args[0]) // before stdin is read
+			if err != nil {
+				return err
+			}
+			if prepend && in != "" {
+				// Where in a section is not a choice yet: "first" there could
+				// be under the heading or above it.
+				return core.Validationf(args[0], "--prepend and --section each say where the paragraph goes — pass one. In a section it goes last")
+			}
 			var text string
 			var terr error
 			switch {
@@ -646,39 +672,54 @@ func newNoteCmd() *cobra.Command {
 			// would show changed:[] — surface the effect instead. Both entities
 			// carry the same key, so a caller reads one shape either way; the
 			// key names the placement, so a reader of the envelope knows where
-			// the paragraph went.
+			// the paragraph went, and a note to a section adds which one.
 			key := "appended"
 			if prepend {
 				key = "prepended"
 			}
-			effect := map[string]any{key: strings.TrimRight(text, "\n")}
+			var sec core.Section
+			effect := func() map[string]any {
+				return sectionEffect(map[string]any{key: strings.TrimRight(text, "\n")}, sec)
+			}
 			epic, rerr := a.RefTargetsEpic(args[0])
 			if rerr != nil {
 				return rerr
 			}
 			if epic {
-				write := a.EpicNote
-				if prepend {
-					write = a.EpicPrependNote
+				var before, after *core.Epic
+				var nerr error
+				switch {
+				case in != "":
+					before, after, sec, nerr = a.EpicNoteToSection(args[0], in, text)
+				case prepend:
+					before, after, nerr = a.EpicPrependNote(args[0], text)
+				default:
+					before, after, nerr = a.EpicNote(args[0], text)
 				}
-				before, after, nerr := write(args[0], text)
 				if nerr != nil {
 					return nerr
 				}
-				printEpicMutation(a, "noted", before, after, effect)
+				printEpicMutation(a, "noted", before, after, effect())
 				return nil
 			}
-			write := a.AddNote
-			if prepend {
-				write = a.PrependNote
-			}
 			return emitMutationWith(a, "noted", args[0],
-				func() (*core.Task, error) { return write(args[0], text) },
-				func(after *core.Task) map[string]any { return effect })
+				func() (after *core.Task, err error) {
+					switch {
+					case in != "":
+						after, sec, err = a.AddNoteToSection(args[0], in, text)
+					case prepend:
+						after, err = a.PrependNote(args[0], text)
+					default:
+						after, err = a.AddNote(args[0], text)
+					}
+					return after, err
+				},
+				func(*core.Task) map[string]any { return effect() })
 		},
 	}
 	cmd.Flags().BoolVar(&prepend, "prepend", false, "put the paragraph first (right after the # title line, else at the top) instead of last")
 	cmd.Flags().StringVar(&file, "file", "", "read the note from this file instead of <text> ('-' reads stdin)")
+	section.register(cmd, "put the paragraph at the end of the section under this heading, or the one that begins so (none or several = exit 2 + candidates, nothing written)")
 	hintDashText(cmd, 1, "a text starting with '-' needs a `--` separator, or stdin: furrow note <id> -- \"<text>\", or pipe the text to furrow note <id> -")
 	return cmd
 }

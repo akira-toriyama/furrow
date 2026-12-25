@@ -58,6 +58,9 @@ var sharedFlagTypes = map[string]struct{ types, why string }{
 	// an epic dep is a reference that may be a title substring holding one.
 	"add-dep": {"stringArray stringSlice", "set takes task ids (comma-separated); epic set takes epic references (verbatim, repeated)"},
 	"rm-dep":  {"stringArray stringSlice", "as add-dep"},
+	// One meaning, the section of the body under a heading, named one way
+	// (core.FindSection): a read prints several, a write goes to one.
+	"section": {"string stringArray", "show / epic show print several sections; note and edit write to one"},
 }
 
 // sharedFlagWordings counts, for every long flag whose usage line is not the
@@ -75,19 +78,20 @@ var sharedFlagWordings = map[string]int{
 	"anchor":    2,                                                                                // epic add declares the day, epic set moves it
 	"body":      2,                                                                                // add / epic add seed it, edit replaces it
 	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
-	"epic":  5, // add, set, the member filter, next's one epic, epic search's epics
-	"epics": 2, // revisit's epics / their schema
-	"goal":  2, // epic add / epic set
-	"label": 2, // attach / filter
-	"lane":  5, // add, epic add, set, the filter, the filter over epic lanes
-	"limit": 3, // rows; ls's top N under --sort; brief's picks
-	"meta":  2, // epic add / epic set
-	"note":  4, // what the note records: a close, a move, a set's lane move, an epic's move
-	"query": 2, // narrows a read / names what a write writes
-	"repo":  3, // add, the read scope, archive's sweep
-	"title": 2, // a task's / an epic's
-	"tree":  2, // ls's groups / their schema
-	"yes":   2, // every preview; epic set's is for an --anchor move alone
+	"epic":    5, // add, set, the member filter, next's one epic, epic search's epics
+	"epics":   2, // revisit's epics / their schema
+	"goal":    2, // epic add / epic set
+	"label":   2, // attach / filter
+	"lane":    5, // add, epic add, set, the filter, the filter over epic lanes
+	"limit":   3, // rows; ls's top N under --sort; brief's picks
+	"meta":    2, // epic add / epic set
+	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
+	"query":   2, // narrows a read / names what a write writes
+	"repo":    3, // add, the read scope, archive's sweep
+	"section": 3, // show prints it, note appends to it, edit replaces it
+	"title":   2, // a task's / an epic's
+	"tree":    2, // ls's groups / their schema
+	"yes":     2, // every preview; epic set's is for an --anchor move alone
 }
 
 // TestASharedFlagNameHasOneMeaning walks the command tree. It cannot read

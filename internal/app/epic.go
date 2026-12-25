@@ -15,7 +15,7 @@ import (
 
 // The epic entity's app layer: the single mutation funnel for epics, shaped like
 // repo.go. Every edit to an existing epic goes through
-// mutateEpicStamping (via mutateEpic / mutateEpicProse) so the `updated` stamp
+// mutateEpicStamping (via mutateEpic / editEpicProse) so the `updated` stamp
 // and the store call live in one place.
 
 // EpicItem is one `epic ls` row: the epic plus its derived member roll-up.
@@ -909,36 +909,48 @@ func checkSuccessor(e *core.Epic, successor string, epics []core.Epic, lanes cor
 // EpicNote appends text as a new paragraph to an EPIC's body AND stamps the
 // epic's Updated — AddNote's epic twin, and deliberately the SAME operation
 // rather than a second one wearing an epic's name: epic bodies live in the
-// task bodies/ directory (see core.BodyPath), appendBody is shared, and the
-// only thing that differs is which shard's `updated` moves. That is why
-// `furrow note` routes to it (RefTargetsEpic) instead of growing an `epic
-// note` verb — an epic's progress record is not a different kind of writing.
+// task bodies/ directory (see core.BodyPath), the placement is shared
+// (notePlace), and the only thing that differs is which shard's `updated`
+// moves. That is why `furrow note` routes to it (RefTargetsEpic) instead of
+// growing an `epic note` verb — an epic's progress record is not a different
+// kind of writing.
 //
 // The write ORDER matches AddNote's: the body lands inside the mutate closure,
-// i.e. before mutateEpic stamps Updated and saves the shard, and the two are
-// one write (mutateEpicProse).
+// i.e. before the shard that stamps Updated is saved, and the two are one
+// write (editEpicProse).
 //
 // ref resolves like every other epic reference (exact id, unique id prefix,
 // unique title substring) — so an unknown epic is exit 2 with candidates, not
 // the task path's exit 1. An empty/whitespace-only note is exit 2, checked
 // BEFORE resolution exactly as AddNote checks it before the index load.
 func (a *App) EpicNote(ref, text string) (*core.Epic, *core.Epic, error) {
-	text, err := normalizeNote(ref, text)
-	if err != nil {
-		return nil, nil, err
-	}
-	return a.mutateEpicProse(ref, func(e *core.Epic) error { return a.appendBody(e.ID, text) })
+	before, after, _, err := a.noteEpicProse(ref, text, noteLast)
+	return before, after, err
 }
 
 // EpicPrependNote is PrependNote's epic twin, exactly as EpicNote is AddNote's:
 // the same placement rule on the same bodies/ file, and only the shard whose
 // `updated` moves differs. `furrow note --prepend` routes here by membership.
 func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) {
-	text, err := normalizeNote(ref, text)
-	if err != nil {
-		return nil, nil, err
+	before, after, _, err := a.noteEpicProse(ref, text, noteFirst)
+	return before, after, err
+}
+
+// EpicNoteToSection is AddNoteToSection's epic twin: the same placement on the
+// same bodies/ file, the section returned for the same reason.
+func (a *App) EpicNoteToSection(ref, section, text string) (*core.Epic, *core.Epic, core.Section, error) {
+	return a.noteEpicProse(ref, text, noteIn(section))
+}
+
+// noteEpicProse is noteProse for an epic.
+func (a *App) noteEpicProse(ref, text string, place notePlace) (before, after *core.Epic, sec core.Section, err error) {
+	if text, err = normalizeNote(ref, text); err != nil {
+		return nil, nil, core.Section{}, err
 	}
-	return a.mutateEpicProse(ref, func(e *core.Epic) error { return a.prependBody(e.ID, text) })
+	before, after, sec, _, err = a.editEpicProse(ref, nil, func(id, body string) (string, core.Section, error) {
+		return place(id, body, text)
+	})
+	return before, after, sec, err
 }
 
 // EpicSetBody replaces an EPIC's entire body AND stamps the epic's Updated —
@@ -949,39 +961,58 @@ func (a *App) EpicPrependNote(ref, text string) (*core.Epic, *core.Epic, error) 
 // empty-replacement check runs BEFORE resolution, matching EpicNote's order.
 //
 // replaced is SetBody's: a body already equal to the normalized text is left
-// alone and the epic keeps its clock. That is why this goes through mutateEpic
-// with the stamp set in fn rather than mutateEpicProse, whose stamp is
-// unconditional. expectUpdated is SetBody's too: the epic's own `updated` is
-// what it is compared with (staleRead).
+// alone and the epic keeps its clock. expectUpdated is SetBody's too: the
+// epic's own `updated` is what it is compared with (staleRead).
 func (a *App) EpicSetBody(ref, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
 	text, err := normalizeBody(ref, text)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	var before, after *core.Epic
-	replaced := false
-	err = a.whole(func() (err error) { // the body and the shard that stamps it: mutateEpicProse's reason
+	before, after, _, replaced, err := a.editEpicProse(ref, expectUpdated, wholeBody(text))
+	return before, after, replaced, err
+}
+
+// EpicSetSection is SetSection's epic twin, as EpicSetBody is SetBody's.
+func (a *App) EpicSetSection(ref, section, text string, expectUpdated *time.Time) (*core.Epic, *core.Epic, core.Section, bool, error) {
+	return a.editEpicProse(ref, expectUpdated, sectionBody(section, text))
+}
+
+// editEpicProse is editProse for an epic: the one write of an epic's body.
+// The body is the epic's content but lives outside the shard, so the shard
+// comparison structurally cannot see it: a body that is written stamps
+// Updated in fn, unconditionally — the task side draws exactly the same line
+// (mutateProse) — and one that edit leaves as it stands stamps nothing.
+//
+// The body and the shard that stamps it are one write (whole), as a task's
+// are: a note is not idempotent, so a stop between the two left it for the
+// re-run to write a second time.
+func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
+	err = a.whole(func() (err error) {
 		before, after, err = a.mutateEpic(ref, func(e *core.Epic) error {
 			if err := staleRead(e.ID, e.Updated, expectUpdated); err != nil {
 				return err
 			}
-			differs, err := a.bodyDiffers(e.ID, text)
-			if err != nil || !differs {
+			cur, err := a.Store.LoadBody(e.ID)
+			if err != nil {
 				return err
 			}
-			if err := a.saveBody(e.ID, text); err != nil {
+			next, s, err := edit(e.ID, cur)
+			if sec = s; err != nil || next == cur {
 				return err
 			}
-			replaced = true
+			if err := a.saveBody(e.ID, next); err != nil {
+				return err
+			}
+			wrote = true
 			e.Updated = a.Clock.Now()
 			return nil
 		})
 		return err
 	})
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, core.Section{}, false, err
 	}
-	return before, after, replaced, nil
+	return before, after, sec, wrote, nil
 }
 
 // RefTargetsEpic reports whether an id-keyed command's ref belongs to the EPIC
@@ -1234,26 +1265,6 @@ func epicsByWholeID(ref string, epics []core.Epic) []string {
 // edit changed the epic's shard, save.
 func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *core.Epic, error) {
 	return a.mutateEpicStamping(ref, false, fn, nil)
-}
-
-// mutateEpicProse is mutateEpic for the paths that ALWAYS write an epic's PROSE
-// (a note). The body is the epic's content but lives outside the shard, so the
-// shard comparison structurally cannot see it and the stamp must be
-// unconditional — the task side draws exactly the same line (see
-// App.stampIfChanged).
-//
-// fn writes the body, and that write and the shard's are one (whole), as a
-// task's are (mutateProse): a note is not idempotent, so a stop between the
-// two left it for the re-run to write a second time.
-func (a *App) mutateEpicProse(ref string, fn func(*core.Epic) error) (before, after *core.Epic, err error) {
-	err = a.whole(func() error {
-		before, after, err = a.mutateEpicStamping(ref, true, fn, nil)
-		return err
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return before, after, nil
 }
 
 // mutateEpicStamping is the one epic write skeleton. beforeSave, when given,

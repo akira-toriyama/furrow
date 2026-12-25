@@ -49,7 +49,8 @@ func BodySections(body string) []Section {
 // how just one heading begins.
 //
 // Anything else is refused, with the headings in Candidates: every heading
-// when none matches, the matching ones when several do.
+// under KindSectionNotFound when none matches, the matching ones under
+// KindSectionAmbiguous when several do.
 func FindSection(id, body, ref string) (Section, error) {
 	level, want := atxHeading(strings.TrimSpace(ref))
 	if level > 0 {
@@ -78,23 +79,184 @@ func FindSection(id, body, ref string) (Section, error) {
 		return found[0], nil
 	case 0:
 		if len(secs) == 0 {
-			return Section{}, Validationf(id, "no section %q: the body of %s has no headings", ref, id)
+			return Section{}, sectionErr(id, KindSectionNotFound, nil, "no section %q: the body of %s has no headings", ref, id)
 		}
-		return Section{}, sectionErr(id, secs, "no section %q in the body of %s — candidates holds its headings", ref, id)
+		return Section{}, sectionErr(id, KindSectionNotFound, secs, "no section %q in the body of %s — candidates holds its headings", ref, id)
 	}
 	for _, s := range found[1:] {
 		if s.Heading != found[0].Heading {
-			return Section{}, sectionErr(id, found, "%q matches %d headings in the body of %s — write one of the candidates in full", ref, len(found), id)
+			return Section{}, sectionErr(id, KindSectionAmbiguous, found, "%q matches %d headings in the body of %s — write one of the candidates in full", ref, len(found), id)
 		}
 	}
-	return Section{}, sectionErr(id, found, "%d headings in the body of %s read %q, and no heading tells them apart — name a section that holds only one of them, or give one another heading",
+	return Section{}, sectionErr(id, KindSectionAmbiguous, found, "%d headings in the body of %s read %q, and no heading tells them apart — name a section that holds only one of them, or give one another heading",
 		len(found), id, found[0].Heading)
 }
 
-func sectionErr(id string, secs []Section, format string, a ...any) *Error {
-	e := Validationf(id, "%s", fmt.Sprintf(format, a...))
+func sectionErr(id, kind string, secs []Section, format string, a ...any) *Error {
+	e := Validationf(id, format, a...)
+	e.Kind = kind
 	for _, s := range secs {
 		e.Candidates = append(e.Candidates, s.Heading)
 	}
 	return e
+}
+
+// sectionToWrite is FindSection for a write to the section. A write never
+// makes the section it names, or a mistyped heading would file the text under
+// a new one; so a miss also says how a new section goes in.
+func sectionToWrite(id, body, ref string) (Section, error) {
+	s, err := FindSection(id, body, ref)
+	if fe := AsError(err); fe != nil && fe.Kind == KindSectionNotFound {
+		miss := *fe
+		miss.Msg += fmt.Sprintf(". Nothing was written: a section is not made by naming it. To add one, pass its heading and its text to `furrow note %s -`, which appends them to the body", id)
+		return Section{}, &miss
+	}
+	return s, err
+}
+
+// bodyEOL is how body ends its lines: "\r\n" when its first line ends so. The
+// lines a write adds around its text end the same way.
+func bodyEOL(body string) string {
+	if i := strings.IndexByte(body, '\n'); i > 0 && body[i-1] == '\r' {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// AppendToSection is body, id's body, with text as the last paragraph of the
+// section ref names (FindSection's rule), and that section as the result
+// holds it. The paragraph lands where the section ends — after the sections
+// below it, before the next heading of its level or above — with a blank line
+// on each side.
+//
+// It is one insertion: no byte of body is removed, and none outside the
+// section moves. text is written as given, without its own closing newlines.
+func AppendToSection(id, body, ref, text string) (string, Section, error) {
+	s, err := sectionToWrite(id, body, ref)
+	if err != nil {
+		return "", Section{}, err
+	}
+	eol := bodyEOL(body)
+	var b strings.Builder
+	b.WriteString(body[:s.End])
+	// How the section closes now: the line ends past its last character that
+	// is not white space. It holds its heading, so it is never empty.
+	sec := body[s.Start:s.End]
+	switch strings.Count(sec[len(strings.TrimRight(sec, " \t\r\n")):], "\n") {
+	case 0: // the body's last line, unterminated
+		b.WriteString(eol + eol)
+	case 1:
+		b.WriteString(eol)
+	}
+	b.WriteString(strings.TrimRight(text, "\r\n"))
+	b.WriteString(eol)
+	next, s, secs, err := closeSection(&b, id, s, body, eol, "note")
+	if err != nil {
+		return "", Section{}, err
+	}
+	s, _ = sectionAt(secs, s.Start) // a heading in text may end it before the text does
+	return next, s, nil
+}
+
+// ReplaceSection is body, id's body, with the section ref names (FindSection's
+// rule) replaced by text, and that section as the result holds it.
+//
+// text is that one section, and may open with its heading or leave it out. A
+// first line that is a heading of the section's level replaces the heading
+// too: what a read of the section printed goes back as it came, and a heading
+// can be reworded. No section's content opens with such a line — a new
+// section would start there — so the two cannot be mistaken. Any other first
+// line keeps the heading and replaces what is under it, the sections below
+// included.
+//
+// A heading at or above the section's level anywhere else in text is refused,
+// as is a first line above it. The section written would end at that heading,
+// short of the text: the same command run again would then replace less than
+// it wrote and leave the rest a second time. The lines of text are otherwise
+// written as given.
+//
+// Nothing outside the section changes. Inside, text loses the blank lines
+// around it and is set off by one blank line from a kept heading and from the
+// heading that follows the section, so the same replacement written twice
+// leaves the same bytes. An empty text is refused: a section is not removed
+// this way.
+func ReplaceSection(id, body, ref, text string) (string, Section, error) {
+	text = strings.TrimRight(text, "\r\n")
+	for text != "" {
+		e := lineEnd(text, 0)
+		if strings.TrimSpace(text[:e]) != "" {
+			break
+		}
+		text = text[min(e+1, len(text)):]
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", Section{}, Validationf(id, "the replacement of the section is empty; a section is never emptied or removed this way")
+	}
+	s, err := sectionToWrite(id, body, ref)
+	if err != nil {
+		return "", Section{}, err
+	}
+	eol, named := bodyEOL(body), s.Heading
+	var b strings.Builder
+	b.WriteString(body[:s.Start])
+	switch level, heading := atxHeading(text[:lineEnd(text, 0)]); {
+	case level == s.Level:
+		s.Heading = heading
+	case level > 0 && level < s.Level:
+		return "", Section{}, Validationf(id, "the replacement opens with the heading %q, which is above the level of the section it replaces, %q: nothing was written. "+
+			"Pass that one section, opening with its heading or with the text under it (the whole body is replaced without --section)", heading, named)
+	default: // the heading line as it stands, then a blank line
+		if e := lineEnd(body, s.Start); e < len(body) {
+			b.WriteString(body[s.Start : e+1])
+		} else {
+			b.WriteString(body[s.Start:] + eol)
+		}
+		b.WriteString(eol)
+	}
+	b.WriteString(text)
+	b.WriteString(eol)
+	next, s, secs, err := closeSection(&b, id, s, body, eol, "replacement")
+	if err != nil {
+		return "", Section{}, err
+	}
+	if got, _ := sectionAt(secs, s.Start); got.End < s.End {
+		ends, _ := sectionAt(secs, got.End)
+		return "", Section{}, Validationf(id, "the replacement holds the heading %q, where the section it replaces, %q, would end: nothing was written. "+
+			"A replacement is that one section, with the headings below its level. To add a section after it, append the new one where this one ends: `furrow note %s --section %s -`",
+			ends.Heading, named, id, ShellQuote(named))
+	}
+	return next, s, nil
+}
+
+// closeSection ends a section rewritten into b, which holds body up to the
+// section's last line: a blank line when a heading follows, then the rest of
+// body as it was. It returns the new body, s with the end it now has, and the
+// new body's sections.
+//
+// The heading that follows must still read as one. Text that leaves a code
+// fence open takes it, and every section after it, into the fence; the next
+// write to this section would then replace them all.
+func closeSection(b *strings.Builder, id string, s Section, body, eol, what string) (string, Section, []Section, error) {
+	rest := body[s.End:]
+	if rest != "" {
+		b.WriteString(eol)
+	}
+	s.End = b.Len()
+	b.WriteString(rest)
+	next := b.String()
+	secs := BodySections(next)
+	if _, follows := sectionAt(secs, s.End); rest != "" && !follows {
+		return "", Section{}, nil, Validationf(id, "the %s leaves a code fence open, which would take the sections after %q into the fence: nothing was written. Close the fence", what, s.Heading)
+	}
+	return next, s, secs, nil
+}
+
+// sectionAt is the section of secs whose heading line starts at byte start.
+func sectionAt(secs []Section, start int) (Section, bool) {
+	for _, s := range secs {
+		if s.Start == start {
+			return s, true
+		}
+	}
+	return Section{}, false
 }
