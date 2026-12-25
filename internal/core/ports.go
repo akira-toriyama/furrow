@@ -168,8 +168,7 @@ type Store interface {
 	// a store cannot know what still points at the epic.
 	DeleteEpic(id string) error
 	// ListEpicIDs returns the filename stems of epics/<id>.json — the epics/
-	// twin of ListTaskIDs. No lint compares them with the ids the shards carry
-	// (shard-misnamed is the task shards' check only).
+	// twin of ListTaskIDs.
 	ListEpicIDs() ([]string, error)
 	// StaleEpicShards names the epics (by id) whose stored shard is not the
 	// bytes MarshalEpic writes for the record it decodes to: an older layout's
@@ -178,10 +177,9 @@ type Store interface {
 	// by a write to that very epic, so `furrow upgrade` asks here — once for
 	// its preview's count, once for the set its apply re-saves. Read-only and
 	// sorted. A shard whose filename and content disagree about its id is left
-	// out: re-saving it would write a second file, and no lint names that
-	// state for an epic shard (`furrow upgrade` refuses a store holding one
-	// before it writes any epic). A store that keeps records rather than bytes
-	// has none.
+	// out: re-saving it would write a second file (lint's shard-misnamed, and
+	// `furrow upgrade` refuses a store holding one before it writes any epic).
+	// A store that keeps records rather than bytes has none.
 	StaleEpicShards() ([]string, error)
 	// NextEpicID returns a fresh, random, collision-resistant epic id (e.g.
 	// "e-k3m9"): the epic prefix plus the same random Crockford-base32 suffix
