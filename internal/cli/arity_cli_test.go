@@ -55,6 +55,10 @@ func TestCLIACallThatNamesNoTaskIsToldHowToNameOne(t *testing.T) {
 		{[]string{"set", "--lane", "ready"}, "`set` names no task: pass ids, or select with -q '<query>'", "furrow set [<id>...] [flags]"},
 		{[]string{"move", id}, "`move` takes the tasks and then the lane: ids before <lane>, or a -q '<query>' selection", "furrow move [<id>...] <lane> [flags]"},
 		{[]string{"move"}, "`move` takes the tasks and then the lane", "furrow move [<id>...] <lane> [flags]"},
+		// --yes=false is no --yes: these exited 0 with nothing said (t-yp8r).
+		{[]string{"done", "--yes=false"}, "`done` names no task: pass ids, or select with -q '<query>'", "furrow done [<id>...] [flags]"},
+		{[]string{"set", "--yes=false", "--value", "3"}, "`set` names no task: pass ids, or select with -q '<query>'", "furrow set [<id>...] [flags]"},
+		{[]string{"move", "--yes=false", "ready"}, "`move` takes the tasks and then the lane", "furrow move [<id>...] <lane> [flags]"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if fe == nil || fe.Code != 2 || fe.Kind != core.KindValidation {
