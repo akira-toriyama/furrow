@@ -62,7 +62,6 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 
 	answers := map[string]string{
 		"board":    "reports the state; the last command that works when board and binary disagree",
-		"boards":   "lists the configured boards; opens none",
 		"doctor":   "reports schema-outdated; opens no shard",
 		"upgrade":  "the conversion itself (Store.ForUpgrade)",
 		"sync":     "pulls and pushes; that is how another machine's upgrade arrives (its own test below)",

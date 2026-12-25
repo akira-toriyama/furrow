@@ -11,17 +11,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newDoctorCmd is the machine-wide board-setup health check — `furrow boards`'
-// opinionated sibling. `boards` lists what is configured; `doctor` says what is
-// WRONG with it and how to fix it, which is the diagnosis a machine with furrow
-// installed but no [[board]] scope could never produce on its own (every use
-// was a bare exit 2 naming nothing — the 2026-07-16 hole).
+// newDoctorCmd is the machine-wide board-setup health check: it lists what is
+// configured and says what is WRONG with it and how to fix it, which is the
+// diagnosis a machine with furrow installed but no [[board]] scope could never
+// produce on its own (every use was a bare exit 2 naming nothing — the
+// 2026-07-16 hole).
 func newDoctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor [dir...]",
 		Short: "Diagnose this machine's board setup: config, boards, scopes, git freshness",
 		Long: "Check the machine's board setup end to end, read-only and network-free (it\n" +
-			"never fetches), independent of cwd like `furrow boards`:\n\n" +
+			"never fetches), independent of cwd:\n\n" +
 			"  - the user-level config parses, and at least one usable [[board]] exists\n" +
 			"    (none = the classic half-set-up machine: furrow and even the board are\n" +
 			"    installed, but every checkout resolves to nothing — exit 2 at the moment\n" +
@@ -103,9 +103,27 @@ func newDoctorCmd() *cobra.Command {
 	}
 }
 
-// printDoctorHuman renders the report; a board's block deliberately repeats
-// `furrow boards`' shape with the git column added, so the two commands
-// describe the same board identically.
+// boardStateLine is the one-line state a board gets in `doctor`: the schema
+// state, or what stands in for it when the store is not there at all.
+func boardStateLine(b app.BoardEntry) string {
+	state := b.SchemaState
+	switch {
+	case b.ArchiveOnly:
+		state += " (archive/ alone)"
+	case !b.Exists && b.OnDisk:
+		state = "not a furrow store"
+	case !b.Exists:
+		state = "missing (not on disk)"
+	}
+	repo := b.Repo
+	if repo == "" {
+		repo = "(none)"
+	}
+	return fmt.Sprintf("  repo: %s  state: %s  writable: %t", repo, state, b.Writable)
+}
+
+// printDoctorHuman renders the report: one block per board (its state line,
+// scopes and git column), then the resolutions and the findings.
 func printDoctorHuman(r *app.DoctorReport) {
 	fmt.Fprintf(out, "config: %s\n", r.Config)
 	if r.EnvDir != "" {

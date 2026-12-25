@@ -65,9 +65,10 @@ func doctorCodeList() []string {
 }
 
 // DoctorReport is what `furrow doctor` prints: the machine-wide board-setup
-// health check. Boards mirrors `furrow boards` (same probe) plus a git
-// freshness column; Resolutions simulates discovery at cwd and at every
-// asserted dir; Problems is the finding list that drives the exit code.
+// health check. Boards lists the configured boards (resolveBoardEntry's
+// probe) plus a git freshness column; Resolutions simulates discovery at cwd
+// and at every asserted dir; Problems is the finding list that drives the exit
+// code.
 // Healthy == no error- or warn-severity finding (info never reddens a machine).
 type DoctorReport struct {
 	Config      string             `json:"config"`           // the user-level config path furrow reads
@@ -79,8 +80,8 @@ type DoctorReport struct {
 	Healthy     bool               `json:"healthy"`
 }
 
-// DoctorBoard is one board as doctor sees it: the same probe `furrow boards`
-// runs (store/scopes/repo/exists + vocabulary + schema triple) plus the
+// DoctorBoard is one board as doctor sees it: the BoardEntry probe
+// (store/scopes/repo/exists + vocabulary + schema triple) plus the
 // git-freshness answer sync would care about. Repo is the [[board]] entry's
 // declared one; for a board no entry names, it is the board's own default_repo.
 type DoctorBoard struct {
@@ -253,10 +254,9 @@ func doctorBoards(ctx context.Context, r *DoctorReport, cfgPath string, global *
 	}
 	var configured []DoctorBoard
 	for _, b := range entries {
-		// Same resolution and the same wording `furrow boards` uses (one helper),
-		// rendered into doctor's sink. These are already surfaced by
-		// LoadGlobal's clamp warnings via discovery; naming them here too
-		// keeps each finding self-contained.
+		// resolveBoardEntry's warnings, rendered into doctor's sink. These are
+		// already surfaced by LoadGlobal's clamp warnings via discovery;
+		// naming them here too keeps each finding self-contained.
 		entry, w, ok := resolveBoardEntry(cfgDir, b, present)
 		for _, msg := range w {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "global-config-clamp", ID: "config", Msg: msg})

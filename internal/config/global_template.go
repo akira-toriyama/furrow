@@ -18,7 +18,7 @@ const (
 // from context) and mirrored at the repo root as config.global.toml. Only
 // `furrow config init` and `furrow config set --user` write it; every other
 // command READS it, and a half-written entry is clamped away with a warning
-// (`furrow lint` and `furrow config path` report it), never an error.
+// (`furrow lint` and `furrow doctor` report it), never an error.
 //
 // Keep this in sync with the repo-root config.global.toml (a from-source
 // reference); `sh scripts/check.sh` guards the two against drift.
@@ -33,12 +33,12 @@ const GlobalTemplate = `# furrow — user-level configuration (~/.config/furrow/
 #
 # Ordinary furrow commands only READ this file (` + "`furrow config set --user`" + `
 # edits one key of one [[board]] entry surgically); a half-written [[board]]
-# is clamped away with a warning (` + "`furrow lint`" + ` and ` + "`furrow config path`" + `
+# is clamped away with a warning (` + "`furrow lint`" + ` and ` + "`furrow doctor`" + `
 # report it), never an error, so a typo here can't break furrow in an
 # unrelated directory.
 #
 # Write it with ` + "`furrow config init`" + ` (it fills path/scopes in from the nearest
-# .furrow when run inside a board); find it with ` + "`furrow config path`" + `.
+# .furrow when run inside a board); ` + "`furrow doctor`" + ` names it on its first line.
 
 [[board]]
 # Path to the central .furrow (~, relative to this file, or absolute).

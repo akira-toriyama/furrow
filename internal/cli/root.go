@@ -579,7 +579,6 @@ func newRootCmd() *cobra.Command {
 		newSearchCmd(),
 		newStatsCmd(),
 		newBoardCmd(),
-		newBoardsCmd(),
 		newDoctorCmd(),
 		newEditCmd(),
 		newNoteCmd(),

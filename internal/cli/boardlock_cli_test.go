@@ -44,7 +44,7 @@ func holdBoard(t *testing.T) *dirlock.Lock {
 func TestEveryCommandIsClassifiedForTheBoardLock(t *testing.T) {
 	lockFree := map[string]string{
 		"ls": "read", "show": "read", "next": "read", "brief": "read", "revisit": "read",
-		"search": "read", "stats": "read", "board": "read", "boards": "read", "doctor": "read",
+		"search": "read", "stats": "read", "board": "read", "doctor": "read",
 		"lint": "read", "schema": "read", "version": "read", "vocab": "read",
 		"commands": "read (the README generator)",
 		"help":     "prints a command's --help; there is no board to open",
