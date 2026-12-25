@@ -88,7 +88,8 @@ func newAnchorPlan(epic string) *AnchorPlan {
 
 // PlanAnchor is the read behind `epic set --anchor`'s preview: the plan the
 // write would apply, computed the same way EpicSet computes it, so what the
-// preview shows is what --yes writes. ref resolves like every epic reference.
+// preview shows is what --yes writes, and a board that write is refused on
+// refuses the preview. ref resolves like every epic reference.
 func (a *App) PlanAnchor(ref, date string) (*AnchorPlan, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -106,7 +107,14 @@ func (a *App) PlanAnchor(ref, date string) (*AnchorPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.planAnchorIn(idx, e, date)
+	plan, err := a.planAnchorIn(idx, e, date)
+	if err != nil || len(plan.Moves) == 0 { // with nothing to move, the write saves no task
+		return plan, err
+	}
+	if err := a.checkEpicShardNames(); err != nil {
+		return nil, err
+	}
+	return plan, a.refuseUnwritable(idx, nil, nil)
 }
 
 // planAnchorIn computes the move for setting e's anchor to date against the

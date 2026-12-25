@@ -35,7 +35,9 @@ func newRmCmd() *cobra.Command {
 		Long: "Delete tasks — the record itself, not a lane change. All-or-nothing: a miss\n" +
 			"removes nothing (exit 1, details.missing; an archived id says so — unarchive\n" +
 			"it first). References among the targets themselves never count, so a chain\n" +
-			"removes in one call.\n\n" +
+			"removes in one call. The deps of archived tasks count as the board's do:\n" +
+			"`references` marks them `in_archive: true`, and --force severs them in\n" +
+			"archive/, so an `unarchive` never brings back a task waiting on a deleted one.\n\n" +
 			"A target carrying a recurrence rule is the series' ONLY live occurrence (a\n" +
 			"close hands the rule to the next occurrence; a removal hands it to nobody),\n" +
 			"so removing it ENDS the series — no next occurrence is minted, and nothing\n" +
@@ -90,7 +92,7 @@ func newEpicRmCmd() *cobra.Command {
 		Long: "Delete an epic — the record itself, not `epic done`. Its references are its\n" +
 			"members (each task's `epic` field), the followers of its day (each task's\n" +
 			"`follows` field), the epics whose deps name it, and the live [[e-…]] links in\n" +
-			"any body but its own. Archived members and followers count as the board's do:\n" +
+			"the board's other bodies. Archived members and followers count as the board's do:\n" +
 			"`references` marks them `in_archive: true`, and --force severs them in\n" +
 			"archive/, so an `unarchive` never brings back a task naming a deleted epic.\n\n" + rmLongTail + "\n\n" +
 			"--json prints one report: {dry_run, force, epics, references, assets} —\n" +
@@ -198,7 +200,11 @@ func printReferences(r app.References, dry bool) {
 		fmt.Fprintln(out, "references severed:")
 	}
 	for _, d := range r.Deps {
-		fmt.Fprintf(out, "  dep      %s -> %s\n", d.From, d.To)
+		at := ""
+		if d.InArchive {
+			at = "  (archived)"
+		}
+		fmt.Fprintf(out, "  dep      %s -> %s%s\n", d.From, d.To, at)
 	}
 	if hot, archived := app.SplitArchived(r.Members); len(archived) > 0 {
 		fmt.Fprintf(out, "  members: %d on the board, %d in archive/\n", len(hot), len(archived))

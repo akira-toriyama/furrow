@@ -97,8 +97,9 @@ func worktreeCopyErr(action, store, board string) *core.Error {
 	}
 }
 
-// refuseInCopy is the gate for the writes that do not go through the store
-// (sync's git ritual, config.toml): nil outside a worktree copy.
+// refuseInCopy is the gate for what reaches no store write that would refuse:
+// the writes outside the store (sync's git ritual, config.toml) and the previews
+// (refuseUnwritable). nil outside a worktree copy.
 func (a *App) refuseInCopy(action string) error {
 	if a.CopyOf == "" {
 		return nil
