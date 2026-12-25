@@ -26,13 +26,13 @@ func TestBriefSaysWhyNextIsShort(t *testing.T) {
 			addTask(t, "in the inbox")
 			addTask(t, "in the backlog", "--lane", "backlog")
 		}, nil, []string{lanes}},
-		{"the focus leaves other epics' tasks out", func(t *testing.T) {
+		{"the focus has nothing to hand out and leaves another epic's task out", func(t *testing.T) {
 			initStore(t)
 			on, off := addEpic(t, "on"), addEpic(t, "off")
 			mustRun(t, "epic", "move", on, "active")
-			addTask(t, "the plan", "-e", on, "--lane", "ready")
+			addTask(t, "planned", "-e", on, "--lane", "backlog")
 			addTask(t, "another", "-e", off, "--lane", "ready")
-		}, nil, []string{"note: 1 actionable task(s) in other epic(s) hidden" + focus}},
+		}, nil, []string{"note: 1 actionable task(s) in other epic(s) hidden" + focus, lanes}},
 		{"another repo works the task", func(t *testing.T) {
 			initStore(t)
 			addTask(t, "handed over", "-r", "o/here", "--assignee-repo", "o/there", "--lane", "ready")
@@ -71,6 +71,22 @@ func TestBriefSaysWhyNextIsShort(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Beside rows, `next` alone counts what the focus hides: brief names the active
+// epics above them, and a session starts with brief.
+func TestBriefCountsWhatTheFocusHidesOnlyWhenNextIsEmpty(t *testing.T) {
+	initStore(t)
+	on, off := addEpic(t, "on"), addEpic(t, "off")
+	mustRun(t, "epic", "move", on, "active")
+	addTask(t, "the plan", "-e", on, "--lane", "ready")
+	addTask(t, "another", "-e", off, "--lane", "ready")
+	if _, stderr := mustSplit(t, "next"); !strings.Contains(stderr, "note: 1 actionable task(s) in other epic(s) hidden by the active-epic scope") {
+		t.Errorf("next: stderr = %q", stderr)
+	}
+	if stdout, stderr := mustSplit(t, "brief"); !strings.Contains(stdout, on) || !strings.Contains(stdout, "next (1/1)") || stderr != "" {
+		t.Errorf("brief: stderr = %q, want none beside:\n%s", stderr, stdout)
 	}
 }
 

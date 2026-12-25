@@ -56,10 +56,13 @@ type BriefData struct {
 	// NextHiddenByFocus, NextOutside and NextElsewhere are why Next is as short as
 	// it is, where no section says it: the counts behind `next`'s own notes
 	// (NextHiddenByFocus, NextOutsideLanes, NextWorkedElsewhere), on this read's
-	// snapshot. NextOutside is counted for an empty Next alone, as next's note is;
-	// NextOutsideStartAhead is NextOutsideLanes' startAhead. The rest of next's
-	// notes have a section here: a focus that is stuck, waiting or finished is on
-	// its row in Active, and the cap, the drafts and the dates have their bands.
+	// snapshot. The first two are counted for an empty Next alone. next's note on
+	// the lanes is held to that as well; its note on the focus is not, but here
+	// Active names the epics that narrowed the rows, and the count beside rows
+	// would be one more line at every session start. NextOutsideStartAhead is
+	// NextOutsideLanes' startAhead. The rest of next's notes have a section here: a
+	// focus that is stuck, waiting or finished is on its row in Active, and the
+	// cap, the drafts and the dates have their bands.
 	NextHiddenByFocus     FocusHidden
 	NextOutside           []LaneCount
 	NextOutsideStartAhead int
@@ -143,17 +146,17 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		return nil, err
 	}
 	total := len(nextTasks)
-	byFocus, err := a.hiddenByFocusIn(idx, scope, no)
-	if err != nil {
-		return nil, err
-	}
 	elsewhere, err := a.workedElsewhereIn(idx, scope, no)
 	if err != nil {
 		return nil, err
 	}
+	var byFocus FocusHidden
 	var outsideLanes []LaneCount
 	startAhead := 0
 	if total == 0 {
+		if byFocus, err = a.hiddenByFocusIn(idx, scope, no); err != nil {
+			return nil, err
+		}
 		if outsideLanes, startAhead, err = a.nextOutsideLanesIn(idx, scope, no); err != nil {
 			return nil, err
 		}

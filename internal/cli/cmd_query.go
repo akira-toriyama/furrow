@@ -756,16 +756,16 @@ func newBriefCmd() *cobra.Command {
 			"\n" +
 			"`next` = the top -n actionable tasks WITH their bodies (show's `body` — the\n" +
 			"follow-up read folded in). next's predicate decides which, and stderr counts, as\n" +
-			"next does, the tasks it leaves out for the active-epic scope, for a start date\n" +
-			"or for another repo's checkout, and, when nothing is actionable, the ones\n" +
-			"waiting in a lane next does not read. Beside it: next_total, the uncapped\n" +
-			"count, so the cap never hides the queue size, and next_hidden, what the cap\n" +
-			"dropped per lane WITH the ids (omitted when nothing was; the human band prints\n" +
-			"them as one … row per lane under the picks): canonical order lists in-progress\n" +
-			"after ready, so with -n or more ready tasks the cap drops the work already in\n" +
-			"flight FIRST — \"1 in-progress hidden\" is the line that stops a session from\n" +
-			"starting a second task beside the one it left open, and the ids are what tell\n" +
-			"a hidden row from the one the due band flagged without re-reading\n" +
+			"next does, the tasks it leaves out for a start date or for another repo's\n" +
+			"checkout, and, when nothing is actionable, the ones the active-epic scope hides\n" +
+			"and the ones waiting in a lane next does not read. Beside it: next_total, the\n" +
+			"uncapped count, so the cap never hides the queue size, and next_hidden, what\n" +
+			"the cap dropped per lane WITH the ids (omitted when nothing was; the human band\n" +
+			"prints them as one … row per lane under the picks): canonical order lists\n" +
+			"in-progress after ready, so with -n or more ready tasks the cap drops the work\n" +
+			"already in flight FIRST — \"1 in-progress hidden\" is the line that stops a\n" +
+			"session from starting a second task beside the one it left open, and the ids are\n" +
+			"what tell a hidden row from the one the due band flagged without re-reading\n" +
 			"(`furrow next` lists them all).\n" +
 			"\n" +
 			"`delegated` = every task delegated to this read's repo (its assignee repo is\n" +
