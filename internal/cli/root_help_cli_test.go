@@ -25,6 +25,8 @@ func TestRootHelpIsTheContract(t *testing.T) {
 		"furrow sync && furrow brief",
 		"emits an ARRAY at every arity", "{before, after, changed}", "emit ONE object whatever they took",
 		"A mutation that changes nothing leaves `updated` alone",
+		// `previous` was the example, and `epic done --json` always has that key.
+		"a key that reports an event (`appended`, `unblocked`) is there only when the event happened",
 		"rm refuses a target something still references (kind referenced",
 		"the one list: archive, rm, epic rm, tidy, upgrade, a day move on `epic set --anchor`",
 		"-q selection on done/move/set",

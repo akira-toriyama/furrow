@@ -182,7 +182,7 @@ func Execute() int {
 
 	root := newRootCmd()
 	commandLine = os.Args[1:]
-	err := root.ExecuteContext(ctx)
+	err := runRoot(ctx, root)
 	// After everything that reads or writes the board: the post-run hook on
 	// success, classifyFailure's notes on failure.
 	defer releaseBoardLock()
@@ -357,6 +357,22 @@ func newRootCmd() *cobra.Command {
 			"to GitHub Projects/Issues. A person and a coding agent drive the same CLI.\n" +
 			"This help is the contract; `furrow <command> --help` is each command's.\n" +
 			"\n" +
+			"A session on a shared board (one with a git remote):\n" +
+			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
+			"                                 # next picks, blocked, revisit\n" +
+			"  furrow show <id>               # one task, with its body (a long one:\n" +
+			"                                 # --outline, then --section <heading>)\n" +
+			"  furrow move <id> in-progress\n" +
+			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin;\n" +
+			"                                 # --section <heading>: to that section)\n" +
+			"  furrow done <id>               # names the tasks this close unblocked\n" +
+			"  furrow sync                    # publish what was written\n" +
+			"`furrow sync` before reading a shared board and after writing to it. A\n" +
+			"standalone board (`mode = \"standalone\"`, no remote) has nothing to sync.\n" +
+			"\n" +
+			"Commands:\n" +
+			commandListSlot +
+			"\n" +
 			"Files: structured metadata lives in one .furrow/tasks/<id>.json shard per\n" +
 			"task; long-form prose lives in .furrow/bodies/<id>.md. The bodies are YOURS\n" +
 			"— edit them by hand freely. Every other file furrow writes — tasks/*.json,\n" +
@@ -366,19 +382,6 @@ func newRootCmd() *cobra.Command {
 			"(ridge, a TUI) is a separate repo that speaks this CLI's JSON. `furrow\n" +
 			"board` prints the board this directory resolves to, its lanes, and whether\n" +
 			"it is writable.\n" +
-			"\n" +
-			"A session on a shared board (one with a git remote):\n" +
-			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
-			"                                 # next picks, blocked, revisit\n" +
-			"  furrow show <id>               # one task, with its body (a long one:\n" +
-			"                                 # --outline, then --section <heading>)\n" +
-			"  furrow move <id> in-progress\n" +
-			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin;\n" +
-			"                                 # --section <heading>: to that section)\n" +
-			"  furrow done <id>\n" +
-			"  furrow sync                    # publish what was written\n" +
-			"`furrow sync` before reading a shared board and after writing to it. A\n" +
-			"standalone board (`mode = \"standalone\"`, no remote) has nothing to sync.\n" +
 			"\n" +
 			"Where the verbs live: every field edit is a flag of `set <id>` (--title,\n" +
 			"--lane, --priority, --value, --effort, --add-label, --add-repo, --add-ref,\n" +
@@ -445,7 +448,7 @@ func newRootCmd() *cobra.Command {
 			"row). A task's or an epic's row, `before` and `after` included, has every\n" +
 			"key on every row: null where there is no value, [] for an empty list (an\n" +
 			"empty `goal` or `body` stays \"\"). Beside a row, a key that reports an event\n" +
-			"(`appended`, `previous`) is there only when the event happened. `furrow\n" +
+			"(`appended`, `unblocked`) is there only when the event happened. `furrow\n" +
 			"schema <read>` prints a read's keys and the board's lanes as a JSON Schema,\n" +
 			"which tells a misspelled key from an empty one. Keys are\n" +
 			"snake_case; the values of a closed vocabulary (kinds, codes) are\n" +
@@ -601,8 +604,10 @@ func newRootCmd() *cobra.Command {
 		newCommandsCmd(),
 		newVocabCmd(),
 	)
+	root.Long = strings.Replace(root.Long, commandListSlot, commandList(root), 1)
 	usageOnArity(root)
 	refuseEmptyFlags(root)
+	guideMistypes(root)
 	return root
 }
 
@@ -651,10 +656,7 @@ func topLevel(cmd *cobra.Command) (name, path string) {
 // exits 2 — this gives a parent like `config` the same contract).
 func unknownSubcommandErr(cmd *cobra.Command, sub string) *core.Error {
 	var names []string
-	for _, c := range cmd.Commands() {
-		if c.Hidden || c.Name() == "help" || c.Name() == "completion" {
-			continue
-		}
+	for _, c := range listedCommands(cmd) {
 		names = append(names, c.Name())
 	}
 	sort.Strings(names)
