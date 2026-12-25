@@ -270,7 +270,7 @@ const (
 // `FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR` skipped each year whose 20th Friday is in
 // week 19.
 func refuseOutOfReach(opt *rrule.ROption) error {
-	inMonth := opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0
+	inMonth := countsInMonth(opt)
 	for _, w := range opt.Byweekday {
 		n, plain := w.N(), w.Nth(0)
 		switch {
@@ -289,6 +289,43 @@ func refuseOutOfReach(opt *rrule.ROption) error {
 		}
 	}
 	return nil
+}
+
+// countsInMonth reports whether a BYDAY number counts within a month rather than
+// the year, under the two frequencies that count one at all.
+func countsInMonth(opt *rrule.ROption) bool {
+	return opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0
+}
+
+// everyWeekday is a BYDAY list as the library must be given it to land on ANY of
+// its entries, which is what RFC 5545 §3.3.10 means by one. The library files
+// the numbered and the un-numbered entries as two filters and lands only on a
+// day that passes both (rrule-go v1.8.2 rrule.go:596), so `MO,+1FR` never landed
+// and `FR,+1FR` was the first Friday alone. In a list that mixes them, each
+// un-numbered entry becomes every number its period has, and one filter is left:
+// `MO` is `+1MO` to `+5MO` in a month. A number the period lacks lands nowhere.
+//
+// It is for an expansion alone. The line on disk keeps the list as typed.
+func everyWeekday(opt *rrule.ROption) []rrule.Weekday {
+	numbered := func(w rrule.Weekday) bool { return w.N() != 0 }
+	if !slices.ContainsFunc(opt.Byweekday, numbered) {
+		return opt.Byweekday
+	}
+	most := 53
+	if countsInMonth(opt) {
+		most = 5
+	}
+	var out []rrule.Weekday
+	for _, w := range opt.Byweekday {
+		if numbered(w) {
+			out = append(out, w)
+			continue
+		}
+		for n := 1; n <= most; n++ {
+			out = append(out, w.Nth(n))
+		}
+	}
+	return out
 }
 
 // splitTerminator peels a trailing `until <date>` or `for <n> times` off the
@@ -740,6 +777,7 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule
 		// rendered from OrigOptions in Compile, never from a built rule.
 		opt.Until = anchorFrame(opt.Until, DayEnds, loc)
 	}
+	opt.Byweekday = everyWeekday(opt)
 	r, err := rrule.NewRRule(*opt)
 	if err != nil {
 		return nil, fmt.Errorf("stored recurrence rule %q is not usable: %v", line, err)
@@ -1040,6 +1078,7 @@ func Skips(line string, anchor time.Time, loc *time.Location) (Skip, bool) {
 	}
 	anchor = anchor.In(calendar(loc))
 	takeAnchorsDay(opt, anchor)
+	opt.Byweekday = dropCovered(opt.Byweekday)
 	if skip, ok := yearSkip(opt); ok {
 		return skip, true
 	}
@@ -1070,6 +1109,15 @@ func takeAnchorsDay(opt *rrule.ROption, anchor time.Time) {
 	case rrule.MONTHLY:
 		opt.Bymonthday = []int{anchor.Day()}
 	}
+}
+
+// dropCovered is a BYDAY list without the numbered entries whose weekday it also
+// holds un-numbered. They add no day (everyWeekday), so `FR,+1FR` skips what `FR`
+// does, and is read as the one weekday it names.
+func dropCovered(list []rrule.Weekday) []rrule.Weekday {
+	return slices.DeleteFunc(slices.Clone(list), func(w rrule.Weekday) bool {
+		return w.N() != 0 && slices.Contains(list, w.Nth(0))
+	})
 }
 
 // position is the BYSETPOS entry nearest an end of the set it picks from, and 0
@@ -1238,9 +1286,8 @@ func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 // short spelling is one of them. A longer BYDAY list stays silent by choice,
 // though only some land every month: one that pairs the ±5 entry with a weekday
 // every month has does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the
-// last), while ±5 entries alone (`+5MO,+5FR`) or a ±5 entry beside its own
-// un-numbered weekday (`+5FR,FR`, which the library reads as the 5th Friday)
-// skip — raw lines only, and telling them apart would take expanding the rule.
+// last), while ±5 entries alone (`+5MO,+5FR`) skip — raw lines only, and telling
+// them apart would take expanding the rule.
 // A YEARLY rule without BYMONTH counts the weekday across the year, which always
 // has a 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
 // month's 5th only when BYMONTH names one month:
