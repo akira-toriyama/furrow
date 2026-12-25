@@ -187,7 +187,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	}
 	// Lanes pad to the longest the board declares, so every band's lane
 	// column lines up and none overflows a guessed width.
-	wLane := maxLen(a.Cfg.Lanes)
+	wLane := maxWidth(a.Cfg.Lanes)
 	printBriefDue(a, b, wLane)
 	printBriefEpics(a, b)
 	// The header names what the cap dropped, by lane: "3/5" alone reads as
@@ -201,7 +201,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	// does carry the repeat tag: a rule has no band of its own, and this is the
 	// row a session actually closes.
 	for _, it := range b.Next {
-		row := fmt.Sprintf("  ★ %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
+		row := fmt.Sprintf("  ★ %s  %s %s", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title)
 		fmt.Fprintln(out, withTags(row, repeatTag(&it.Task)))
 	}
 	// What the cap dropped, one row per lane under the picks: the ids stay
@@ -223,7 +223,7 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 	for _, it := range b.Blocked {
 		// The tag sits before the ← edge, as it does on a tree node: the arrow
 		// terminates the row.
-		row := withTags(fmt.Sprintf("  · %s  %-*s %s", it.Task.ID, wLane, it.Task.Lane, it.Task.Title), repeatTag(&it.Task))
+		row := withTags(fmt.Sprintf("  · %s  %s %s", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title), repeatTag(&it.Task))
 		fmt.Fprintf(out, "%s  ← %s\n", row, strings.Join(it.BlockedBy, ", "))
 	}
 	// The same split as sync's nudge (revisitLine): the task counts on the
@@ -306,18 +306,18 @@ func printBriefDue(a *app.App, b *app.BriefData, wLane int) {
 	if !b.Due.NoDue() {
 		fmt.Fprintf(out, "due (%d%s):\n", b.Due.Total(), scopeNote)
 		for _, it := range b.Due.Overdue {
-			row := fmt.Sprintf("  ! %s  %-*s %s  (overdue %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
+			row := fmt.Sprintf("  ! %s  %s %s  (overdue %s)", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title, calendarTime(a, *it.Task.Due))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 		for _, it := range b.Due.Today {
-			row := fmt.Sprintf("  · %s  %-*s %s  (today %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Due))
+			row := fmt.Sprintf("  · %s  %s %s  (today %s)", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title, calendarTime(a, *it.Task.Due))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 	}
 	if len(b.Due.StartPassed) > 0 {
 		fmt.Fprintf(out, "start passed (%d%s):\n", len(b.Due.StartPassed), scopeNote)
 		for _, it := range b.Due.StartPassed {
-			row := fmt.Sprintf("  · %s  %-*s %s  (start %s)", it.Task.ID, wLane, it.Task.Lane, it.Task.Title, calendarTime(a, *it.Task.Start))
+			row := fmt.Sprintf("  · %s  %s %s  (start %s)", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title, calendarTime(a, *it.Task.Start))
 			fmt.Fprintln(out, withTags(row, repeatTag(&it.Task), outsideNextTag(b, it.Task.ID)))
 		}
 	}
@@ -348,7 +348,7 @@ func printBriefDelegated(b *app.BriefData, wLane int) {
 		if it.Task.Epic != "" {
 			box = strings.TrimSpace("epic " + it.Task.Epic + " " + it.EpicTitle)
 		}
-		row := fmt.Sprintf("  %s %s  %-*s %s", glyph, it.Task.ID, wLane, it.Task.Lane, it.Task.Title)
+		row := fmt.Sprintf("  %s %s  %s %s", glyph, it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title)
 		fmt.Fprintln(out, withTags(row, belongs, box, repeatTag(&it.Task)))
 	}
 }

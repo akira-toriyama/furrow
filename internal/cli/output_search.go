@@ -145,21 +145,14 @@ func printSearchTable(rows []searchRow) {
 		fmt.Fprintln(out, "(no matches)")
 		return
 	}
-	wID, wField := len("ID"), len("FIELD")
-	for _, r := range rows {
-		if len(r.id) > wID {
-			wID = len(r.id)
-		}
-		if len(r.field) > wField {
-			wField = len(r.field)
-		}
-	}
-	fmt.Fprintf(out, "%-*s  %-*s  %s\n", wID, "ID", wField, "FIELD", "MATCH")
+	wID := max(len("ID"), maxWidth(column(rows, func(r searchRow) string { return r.id })))
+	wField := max(len("FIELD"), maxWidth(column(rows, func(r searchRow) string { return r.field })))
+	fmt.Fprintf(out, "%s  %s  %s\n", pad("ID", wID), pad("FIELD", wField), "MATCH")
 	for _, r := range rows {
 		match := r.snippet
 		if r.field != core.FieldTitle {
 			match = r.title + "  ·  " + r.snippet
 		}
-		fmt.Fprintf(out, "%-*s  %-*s  %s\n", wID, r.id, wField, r.field, match)
+		fmt.Fprintf(out, "%s  %s  %s\n", pad(r.id, wID), pad(r.field, wField), match)
 	}
 }
