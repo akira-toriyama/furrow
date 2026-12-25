@@ -1,12 +1,17 @@
-// What a rebase leaves when it ends before it wrote any state of its own. git
-// writes rebase-merge/autostash first; it then resets the working tree, runs
-// the pre-rebase hook, and only after that writes head-name, onto and the todo
-// list. A git that ends in between leaves a directory holding the autostash
-// and nothing else. Two ways, on git 2.54: it is killed there, or another git
-// takes .git/index.lock between the stash and the reset ("could not reset
-// --hard", exit 128). Nothing is midway, so `git rebase --abort`,
-// `--continue` and `--skip` all fail, the last after it has reset the working
-// tree, and yet every later rebase is refused for the directory.
+// What a rebase leaves when it ends before it can be aborted. git writes
+// rebase-merge/autostash first; it then resets the working tree, runs the
+// pre-rebase hook, and only after that writes its state: interactive (empty),
+// head-name, onto, orig-head, and then the options and the todo list
+// (sequencer.c, write_basic_state). `git rebase --abort` reads head-name, onto
+// and orig-head, and refuses without all three; `--continue` and `--skip`
+// refuse too, the last after it has reset the working tree. Yet every later
+// rebase is refused for the directory.
+//
+// HEAD first moves after the todo list is written, so nothing is midway in such
+// a directory: only the autostash is worth keeping. Three ways into one, on git
+// 2.54: git is killed there; another git takes .git/index.lock between the stash
+// and the reset ("could not reset --hard", exit 128); or the disk is full, which
+// left head-name and interactive (t-pfkj).
 //
 // Only rebase-merge is looked at. The apply backend has the same window under
 // rebase-apply, but the --strategy-option RebaseUpstream passes rules that
@@ -20,24 +25,37 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const autostashFile = "autostash"
+const (
+	autostashFile   = "autostash"
+	interactiveFile = "interactive"
+)
+
+// abortFiles are the files `git rebase --abort` cannot do without.
+var abortFiles = []string{"head-name", "onto", "orig-head"}
 
 // RebaseLeftover is one such directory, as seen at one moment. Two equal values
 // are the same directory, not one that a newer rebase wrote in between.
 //
-// A rebase that is still running looks exactly like this until it writes its
-// state, so a caller must first rule that out. That its own rebase has just
+// A rebase that is still running looks exactly like this until it has written
+// orig-head, so a caller must first rule that out. That its own rebase has just
 // failed does not: another git's may have begun meanwhile, and be what failed it.
 type RebaseLeftover struct {
-	Autostash string // the stash commit it took; "" when it ended before writing one
-	dir       string
-	changed   int64 // the directory's mtime, which moves with every file added or removed
+	Autostash string // the stash commit it took; "" when it had none, or ended before writing one
+	// WroteState says that it had begun to write its state. The hooks that run
+	// before that are over by then, and git runs none until the todo list is
+	// written (measured on git 2.54, with every hook a rebase runs).
+	WroteState bool
+	dir        string
+	changed    int64 // the directory's mtime, which moves with every file added or removed
 }
 
-// RebaseLeftover reports the leftover in this repository, if there is one.
+// RebaseLeftover reports the leftover in this repository, if there is one. A
+// file it does not know, or all of abortFiles, is a rebase that can be aborted,
+// or one furrow knows nothing about; neither is a leftover.
 func (r *Repo) RebaseLeftover(ctx context.Context) (RebaseLeftover, bool) {
 	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "rebase-merge")
 	if err != nil {
@@ -50,19 +68,37 @@ func (r *Repo) RebaseLeftover(ctx context.Context) (RebaseLeftover, bool) {
 	}
 	left.changed = info.ModTime().UnixNano()
 	entries, err := os.ReadDir(left.dir)
-	if err != nil || len(entries) > 1 {
+	if err != nil {
 		return RebaseLeftover{}, false
 	}
-	if len(entries) == 1 {
-		if entries[0].Name() != autostashFile {
+	written := 0
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case name == autostashFile:
+		case name == interactiveFile:
+			left.WroteState = true
+		case slices.Contains(abortFiles, name):
+			left.WroteState = true
+			info, err := e.Info()
+			if err != nil {
+				return RebaseLeftover{}, false
+			}
+			// A full disk leaves the file there and empty, which is no use to git.
+			if info.Size() > 0 {
+				written++
+			}
+		default:
 			return RebaseLeftover{}, false
 		}
-		data, err := os.ReadFile(filepath.Join(left.dir, autostashFile))
-		if err != nil {
-			return RebaseLeftover{}, false
-		}
-		left.Autostash = strings.TrimSpace(string(data))
 	}
+	if written == len(abortFiles) {
+		return RebaseLeftover{}, false
+	}
+	data, err := os.ReadFile(filepath.Join(left.dir, autostashFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return RebaseLeftover{}, false
+	}
+	left.Autostash = strings.TrimSpace(string(data))
 	return left, true
 }
 
@@ -74,19 +110,27 @@ func (r *Repo) RebaseLeftover(ctx context.Context) (RebaseLeftover, bool) {
 //
 // `git rebase --quit` clears it too, but it deletes the directory whatever is
 // in it by then, and ignores a stash it could not store. Here the store comes
-// first, and os.Remove refuses a directory that is not empty: should the rebase
-// be alive after all, its state stays.
+// first, and nothing is removed from a directory that has changed since: should
+// the rebase be alive after all, its state stays.
 func (r *Repo) ClearRebaseLeftover(ctx context.Context, left RebaseLeftover) (stashed bool, err error) {
 	if left.Autostash != "" && !r.holdsStash(ctx, left.Autostash) {
 		if _, stderr, err := runGit(ctx, r.git, r.top, "stash", "store", "-q", "-m", AutostashSubject, left.Autostash); err != nil {
-			return false, gitFailed("git stash store: %s", firstLine(stderr))
+			return false, gitFailed("git stash store: %s", whyFailed(stderr, err))
 		}
 		stashed = true
 	}
-	for _, p := range []string{filepath.Join(left.dir, autostashFile), left.dir} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if now, ok := r.RebaseLeftover(ctx); !ok || now != left {
+		return stashed, gitFailed("%s has changed meanwhile, so that rebase may be running after all", left.dir)
+	}
+	// The autostash goes first: were it to outlive a removal that fails halfway,
+	// the next call would store it a second time.
+	for _, name := range append([]string{autostashFile, interactiveFile}, abortFiles...) {
+		if err := os.Remove(filepath.Join(left.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return stashed, gitFailed("%v", err)
 		}
+	}
+	if err := os.Remove(left.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return stashed, gitFailed("%v", err)
 	}
 	return stashed, nil
 }

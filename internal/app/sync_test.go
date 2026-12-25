@@ -722,7 +722,7 @@ func TestSyncMessageOverride(t *testing.T) {
 // A context cancelled before/mid-sync (a Ctrl-C / SIGTERM) surfaces as one clean
 // "sync-interrupted" error — NOT the misleading "not a git repository" that a
 // cancelled rev-parse in Open would otherwise be classified as, nor a raw
-// "git fetch: (no output)" from a killed subprocess. The progress object still
+// "git fetch: signal: killed" from a killed subprocess. The progress object still
 // reports how far the sync got.
 func TestSyncInterruptedByCancelledContext(t *testing.T) {
 	t.Parallel()

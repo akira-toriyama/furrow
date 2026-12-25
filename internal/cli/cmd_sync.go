@@ -286,16 +286,18 @@ func newSyncCmd() *cobra.Command {
 			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
 			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
-			"only a rebase it started, and leaves another as it stopped).\n" +
+			"only a rebase it started, and leaves another as it stopped). A lock git cannot\n" +
+			"create at all, on a full disk or in a .git that is not writable, is git-failed\n" +
+			"at once, in git's words.\n" +
 			"\n" +
-			"One rebase sync does clear, its own or a foreign one: one that stashed the\n" +
-			"dirty files and died before it did anything else, so that it can be neither\n" +
-			"continued nor aborted. What it stashed goes to `git stash list`, unless the\n" +
-			"working tree still has all of it; `cleared_rebase` ({autostash, stashed}) and a\n" +
-			"stderr note say which. A running rebase looks the same for a moment, so sync\n" +
-			"first waits out the backoff, and answers \"sync-busy\" if .git/index.lock is\n" +
-			"there or the repository has a hook that can hold a rebase there (pre-rebase,\n" +
-			"post-index-change, reference-transaction). The message names the way out.\n" +
+			"One rebase sync does clear, its own or a foreign one: one that died before it\n" +
+			"had begun, so that it can be neither continued nor aborted. What it stashed of\n" +
+			"the dirty files goes to `git stash list`, unless the working tree still has all\n" +
+			"of it; `cleared_rebase` ({autostash, stashed}) and a stderr note say which. A\n" +
+			"running rebase looks the same for a moment, so sync first waits out the\n" +
+			"backoff, and answers \"sync-busy\" if .git/index.lock is there or the repository\n" +
+			"has a hook that can hold a rebase there (pre-rebase, post-index-change,\n" +
+			"reference-transaction). The message names the way out.\n" +
 			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +
