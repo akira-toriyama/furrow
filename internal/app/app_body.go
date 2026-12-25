@@ -115,7 +115,7 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 	if err != nil {
 		return nil, core.Section{}, err
 	}
-	task, sec, _, err := a.editProse(id, nil, func(id, body string) (string, core.Section, error) {
+	task, sec, _, err := a.editProse(id, nil, func(id, _, body string) (string, core.Section, error) {
 		return place(id, body, text)
 	})
 	return task, sec, err
@@ -123,31 +123,36 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 
 // bodyEdit composes the body a write leaves from the one it finds, and names
 // the section it wrote to (the zero Section when the write names none). id is
-// the subject of a refusal.
-type bodyEdit func(id, body string) (next string, sec core.Section, err error)
+// the subject of a refusal, title the entity's title.
+type bodyEdit func(id, title, body string) (next string, sec core.Section, err error)
 
 // editProse is the one write of a task's body, behind every note and every
 // replacement: edit composes the body from the stored one, inside the
 // mutation, so an id that names no task is refused before its body is read. A
 // body edit leaves as it stands is not a write (wrote is false, and nothing is
 // stamped or journaled). expectUpdated is SetBody's guard, nil for a write
-// that loses nothing another writer made (a note).
+// that loses nothing another writer made (a note); it is compared before a
+// refusal of edit's own and not at all when there is nothing to write, so a
+// replacement that landed can be sent again with the arguments it had.
 func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
 	idx, err := a.load()
 	if err != nil {
 		return nil, core.Section{}, false, err
 	}
 	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
-		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
-			return "", false, err
-		}
 		cur, err := a.Store.LoadBody(id)
 		if err != nil {
 			return "", false, err
 		}
-		next, s, err := edit(id, cur)
+		next, s, err := edit(id, t.Title, cur)
 		sec = s
-		return next, err == nil && next != cur, err
+		if err == nil && next == cur {
+			return "", false, nil
+		}
+		if stale := staleRead(t.ID, t.Updated, expectUpdated); stale != nil {
+			return "", false, stale
+		}
+		return next, err == nil, err
 	})
 	return task, sec, wrote, err
 }
@@ -235,8 +240,8 @@ func normalizeNote(id, text string) (string, error) {
 //
 // expectUpdated, when non-nil, is the `updated` stamp of the read the
 // replacement was written from (`edit --expect-updated`): a task stamped
-// otherwise is refused with stale-read before the body is compared or written
-// (see staleRead).
+// otherwise is refused with stale-read and nothing written (see staleRead),
+// unless there is nothing to write.
 func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
 	text, err := normalizeBody(id, text)
 	if err != nil {
@@ -248,12 +253,12 @@ func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bo
 
 // wholeBody is the edit that leaves text, whatever the body was.
 func wholeBody(text string) bodyEdit {
-	return func(string, string) (string, core.Section, error) { return text, core.Section{}, nil }
+	return func(_, _, _ string) (string, core.Section, error) { return text, core.Section{}, nil }
 }
 
 // sectionBody is the edit that replaces one section (core.ReplaceSection).
 func sectionBody(section, text string) bodyEdit {
-	return func(id, body string) (string, core.Section, error) {
+	return func(id, _, body string) (string, core.Section, error) {
 		return core.ReplaceSection(id, body, section, text)
 	}
 }
@@ -270,6 +275,21 @@ func sectionBody(section, text string) bodyEdit {
 // nothing written — a section is never made by naming it.
 func (a *App) SetSection(id, section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
 	return a.editProse(id, expectUpdated, sectionBody(section, text))
+}
+
+// ReplaceInBody makes every one of reps in the task's body, or none
+// (`furrow edit --replace`; core.ReplaceText says what is refused): the body is
+// read, changed and written inside one mutation, so a note another writer made
+// since the caller's read stays. The title line is the title's second home,
+// which only `furrow set --title` changes along with the shard.
+//
+// replaced and expectUpdated are SetBody's.
+func (a *App) ReplaceInBody(id string, reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
+	task, _, replaced, err := a.editProse(id, expectUpdated, func(id, _, body string) (string, core.Section, error) {
+		next, err := core.ReplaceText(id, body, "furrow set "+id+" --title", reps)
+		return next, core.Section{}, err
+	})
+	return task, replaced, err
 }
 
 // staleRead is the one refusal behind `edit --expect-updated`: the caller
@@ -305,7 +325,7 @@ func staleRead(id string, actual time.Time, expect *time.Time) error {
 		Kind:    core.KindStaleRead,
 		Subject: id,
 		Msg: fmt.Sprintf("%s is at updated %s, not the %s you read: nothing was written. "+
-			"Read it again with `furrow show %s`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
+			"Read it again with `furrow show %s --json`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
 		Details: map[string]any{"expected": exp, "actual": act},
 	}
 }
@@ -346,56 +366,37 @@ func (a *App) appendedBody(id, text string) (string, error) {
 }
 
 // appendParagraph is body with text as a new last paragraph: one blank line
-// between them, one newline at the end.
+// between them, one line ending at the end, each as body ends its lines.
 func appendParagraph(body, text string) string {
-	var b strings.Builder
-	b.WriteString(body)
+	eol := core.BodyEOL(body)
 	if body != "" {
-		if !strings.HasSuffix(body, "\n") {
-			b.WriteString("\n")
-		}
-		if !strings.HasSuffix(body, "\n\n") {
-			b.WriteString("\n")
-		}
+		body += core.ParagraphBreak(body, eol)
 	}
-	b.WriteString(text)
-	b.WriteString("\n")
-	return b.String()
+	return body + strings.TrimRight(text, "\r\n") + eol
 }
 
-// prependedBody composes body with text as its first paragraph: after the H1
-// heading when the first real line is one (retitleHeading's rule — a single
-// `#` then a space, with blank lines and an occurrence's `previous: [[id]]`
-// back-link allowed above it), else at the very top. The paragraph is
-// separated from the heading and from what follows by exactly one blank line
-// each, whatever blank lines the body had there; the rest of the body is
-// otherwise preserved byte-for-byte.
+// prependedBody composes body with text as its first paragraph: after the
+// title line when it has one (core.TitleLine), else at the very top. The
+// paragraph is separated from the heading and from what follows by exactly one
+// blank line each, whatever blank lines the body had there; the rest of the
+// body is otherwise preserved byte-for-byte.
 func prependedBody(body, text string) string {
-	lines := strings.Split(body, "\n")
-	heading := -1
-	for i, ln := range lines {
-		if strings.TrimSpace(ln) == "" || isPreviousLine(ln) {
-			continue
-		}
-		if strings.HasPrefix(ln, "# ") {
-			heading = i
-		}
-		break
-	}
+	eol := core.BodyEOL(body)
 	var b strings.Builder
 	rest := body
-	if heading >= 0 {
-		b.WriteString(strings.Join(lines[:heading+1], "\n"))
-		b.WriteString("\n\n")
+	if heading, _ := core.TitleLine(body); heading >= 0 {
+		lines := strings.Split(body, "\n")
+		b.WriteString(strings.TrimSuffix(strings.Join(lines[:heading+1], "\n"), "\r"))
+		b.WriteString(eol + eol)
 		rest = strings.Join(lines[heading+1:], "\n")
 	}
-	b.WriteString(text)
-	b.WriteString("\n")
-	if rest = strings.TrimLeft(rest, "\n"); strings.TrimSpace(rest) != "" {
-		b.WriteString("\n")
+	b.WriteString(strings.TrimRight(text, "\r\n"))
+	b.WriteString(eol)
+	if rest = strings.TrimLeft(rest, "\r\n"); strings.TrimSpace(rest) != "" {
+		b.WriteString(eol)
 		b.WriteString(rest)
 		if !strings.HasSuffix(rest, "\n") {
-			b.WriteString("\n")
+			b.WriteString(eol)
 		}
 	}
 	return b.String()

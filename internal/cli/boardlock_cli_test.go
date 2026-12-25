@@ -125,6 +125,7 @@ func TestWritersWaitForTheBoardLockAndReadersDoNot(t *testing.T) {
 		{"", []string{"edit", id}},
 		{"", []string{"edit", id, "--body", "replaced"}},
 		{"replaced\n", []string{"edit", id, "--body", "-"}},
+		{`{"old":"replaced","new":"replaced again"}` + "\n", []string{"edit", id, "--replace", "-"}},
 		{"", []string{"epic", "add", "another epic"}},
 		{"body\n", []string{"epic", "add", "another epic", "--body", "-"}},
 		{"", []string{"epic", "set", epic, "--goal", "g"}},
@@ -199,6 +200,7 @@ func TestStdinIsReadBeforeTheBoardLockIsTaken(t *testing.T) {
 		{"a body\n", []string{"add", "with body", "--body", "-"}},
 		{"an epic body\n", []string{"epic", "add", "epic", "--body", "-"}},
 		{"replaced\n", []string{"edit", id, "--body", "-"}},
+		{`{"old":"replaced","new":"replaced again"}` + "\n", []string{"edit", id, "--replace", "-"}},
 		{"SetLane-task: " + id + " done\n", []string{"apply", "--on", "open"}},
 		{"closing word\n", []string{"done", id, "--note", "-"}},
 	}

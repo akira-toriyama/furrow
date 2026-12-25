@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -457,9 +458,10 @@ func draftCount(created []core.Task) int {
 func newEditCmd() *cobra.Command {
 	var body bodyFlags
 	var section sectionWrite
+	var replace string
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
-		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body",
+		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace",
 		Long: "Open bodies/<id>.md in an editor: $FURROW_EDITOR, else $VISUAL, else $EDITOR,\n" +
 			"else vi. In a non-interactive context (no TTY) it prints the absolute body\n" +
 			"path instead of launching an editor, so an agent can edit the file directly.\n" +
@@ -503,18 +505,39 @@ func newEditCmd() *cobra.Command {
 			"only begins a heading may reach another than you meant — beside\n" +
 			"`replaced_bytes`, which then counts the section's bytes as `show --outline`\n" +
 			"does. A section that already reads so writes nothing, as a whole body does.\n\n" +
-			"A replacement carries only what its author read, so whatever anyone wrote\n" +
-			"into the body after that read is gone once it lands. --expect-updated\n" +
+			"--replace <file|-> changes strings in the body and leaves every other byte of\n" +
+			"it: the edit for one sentence, or one row of a table. The input is NDJSON,\n" +
+			"{\"old\": \"<text>\", \"new\": \"<text>\"} a line, read as strictly as `add --batch`\n" +
+			"reads its own. In a text a line break is written \\n, a double quote \\\" and a\n" +
+			"backslash \\\\, as JSON has it; an empty `new` takes the text out. The\n" +
+			"replacements are made in line order, each in the body the ones before it\n" +
+			"left, and `old` must be there in exactly one place, white space included.\n" +
+			"When one of them cannot be made none is: exit 2, nothing is written, and\n" +
+			"`details` {replacement, old_matches, new_matches} says which one it was,\n" +
+			"counted from 1, and in how many places its two texts are. With `old` in\n" +
+			"several places, add the text around the one you mean to both. A replacement\n" +
+			"that is in the body already is refused too, so a command whose answer was\n" +
+			"lost can be run again. Read the body before that when a line changes what an\n" +
+			"earlier line wrote, or `new` and the text beside it read `old` again: such a\n" +
+			"replacement may be made twice. The body is read and written in one turn: what\n" +
+			"others wrote to it stays, and --expect-updated is not needed. A task's\n" +
+			"`# title` line is not changed this way but by `furrow set <id> --title`, and\n" +
+			"an epic's, while it reads the title, by `furrow epic set <id> --title`.\n" +
+			"--json carries `replacements`, how many were made, unless the body reads\n" +
+			"as it did.\n\n" +
+			"A new body or section carries only what its author read, so whatever anyone\n" +
+			"wrote there after that read is gone once it lands. --expect-updated\n" +
 			"<updated> stops that: pass the `updated` that `furrow show <id> --json`\n" +
 			"gave with the body you rewrote, and a task or epic written since then is\n" +
 			"refused — exit 2, kind `stale-read`, `details` {expected, actual}, and\n" +
 			"nothing is written, neither the body nor `updated`. The way on is to read\n" +
-			"it again (`furrow show <id>`), redo the edit on that body, and pass its\n" +
-			"`updated`. Instants are compared, so any zone's spelling of the stamp\n" +
-			"matches. The flag sees what moves `updated` and nothing else: a write\n" +
-			"in the same second as the stamp (it has one-second resolution), a hand\n" +
-			"edit of the body file, and the [[id]] links `rm --force` rewrites in a\n" +
-			"body are not seen. Without the flag the replacement lands whatever\n" +
+			"it again (`furrow show <id> --json`), redo the edit on that body, and pass\n" +
+			"its `updated`. An edit that would change nothing is not refused, so one that\n" +
+			"landed can be sent again as it was. Instants are compared, so any zone's\n" +
+			"spelling of the stamp matches. The flag sees what moves `updated` and\n" +
+			"nothing else: a write in the same second as the stamp (it has one-second\n" +
+			"resolution), a hand edit of the body file, and the [[id]] links `rm --force`\n" +
+			"rewrites in a body are not seen. Without the flag the replacement lands whatever\n" +
 			"happened in between. Only this write takes the flag: no other write\n" +
 			"undoes what another writer made.\n\n" +
 			"The flag compares with this checkout's copy of the board. What another\n" +
@@ -533,8 +556,19 @@ func newEditCmd() *cobra.Command {
 			"  ridge-editor-save | furrow edit t-k3m9p --body -   # replace from stdin\n" +
 			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read\n" +
 			"  furrow show t-k3m9p --section Plan > plan.md    # one section: read it, edit the file,\n" +
-			"  furrow edit t-k3m9p --section Plan --body-file plan.md   # and write it back",
-		Args: cobra.ExactArgs(1),
+			"  furrow edit t-k3m9p --section Plan --body-file plan.md   # and write it back\n" +
+			"  furrow edit t-k3m9p --replace - <<'EOF'    # quote EOF, or the shell reads $ and ` in the text\n" +
+			"  {\"old\": \"| port | open |\", \"new\": \"| port | closed |\"}\n" +
+			"  {\"old\": \"Next: measure.\\n\", \"new\": \"Next: write it up.\\n\\nMeasured twice.\\n\"}\n" +
+			"  EOF",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				// `-` after the id is note's way to say stdin, and an unquoted
+				// heading or markdown arrives as its words.
+				return core.Validationf("", "edit takes one id, received %d arguments — what it writes comes in by a flag: `--body -` reads the markdown on stdin and `--replace -` the replacements; quote a flag's value that has spaces", len(args))
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
 			if err != nil {
@@ -543,6 +577,12 @@ func newEditCmd() *cobra.Command {
 			in, err := section.arg(cmd, args[0]) // before stdin is read
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("replace") {
+				if body.given(cmd) || in != "" {
+					return core.Validationf(args[0], "--replace changes the strings it names wherever they are in the body, so it goes with none of --body, --body-file and --section; pass it alone")
+				}
+				return editReplace(cmd, a, lock, args[0], replace)
 			}
 			if body.given(cmd) {
 				return editSetBody(cmd, a, lock, args[0], &body, in)
@@ -557,10 +597,10 @@ func newEditCmd() *cobra.Command {
 			// The guard describes a write; the editor path never writes the
 			// shard, so a set flag there would be silently meaningless.
 			if cmd.Flags().Changed(expectUpdatedFlag) {
-				return core.Validationf(args[0], "--expect-updated only applies to the --body / --body-file replacement write")
+				return core.Validationf(args[0], "--expect-updated only applies to a write: --body, --body-file or --replace")
 			}
 			if in != "" {
-				return core.Validationf(args[0], "--section names the section a --body / --body-file replacement writes; pass the replacement with it (`furrow show %s --section %s` reads that section)", args[0], core.ShellQuote(in))
+				return core.Validationf(args[0], "--section names the section a --body / --body-file replacement writes; pass the replacement with it (`furrow show %s --section %s` reads that section)", core.ShellQuote(args[0]), core.ShellQuote(in))
 			}
 			path, err := a.EditPath(args[0])
 			if err != nil {
@@ -593,29 +633,102 @@ func newEditCmd() *cobra.Command {
 	}
 	body.register(cmd, "replace the WHOLE body, or the one --section, with this markdown itself, never a path, and advance updated unless it equals what is stored ('-' reads stdin); empty is exit 2")
 	section.register(cmd, "replace only the section under this heading, or the one that begins so, with --body / --body-file (none or several = exit 2 + candidates, nothing written)")
+	cmd.Flags().StringVar(&replace, "replace", "", "make the replacements this NDJSON file holds, one {\"old\", \"new\"} object a line ('-' reads stdin); the body must hold each old text in exactly one place, or nothing is written (exit 2)")
 	addExpectUpdatedFlag(cmd)
 	return cmd
 }
 
+// editReplace is the `edit --replace` arm: read the replacements, make them
+// all or none (app.ReplaceInBody), and report how many as `replacements`.
+func editReplace(cmd *cobra.Command, a *app.App, lock func() error, ref, src string) error {
+	var data []byte
+	var err error
+	if src == "-" {
+		data, err = readStdin(cmd)
+	} else if strings.HasPrefix(strings.TrimSpace(src), "{") {
+		return core.Validationf("", "--replace takes a file, or `-` for stdin, and was given the replacements themselves; pipe them to `furrow edit %s --replace -`", core.ShellQuote(ref))
+	} else {
+		var text string
+		text, err = readFileArg("--replace", src)
+		data = []byte(text)
+	}
+	if err != nil {
+		return err
+	}
+	reps, err := parseReplacements(data)
+	if err != nil {
+		return err
+	}
+	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
+		task: func(expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
+			t, wrote, err = a.ReplaceInBody(ref, reps, expect)
+			return t, sec, wrote, err
+		},
+		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
+			before, after, wrote, err = a.EpicReplaceInBody(ref, reps, expect)
+			return before, after, sec, wrote, err
+		},
+		wrote: func(core.Section) map[string]any { return map[string]any{"replacements": len(reps)} },
+	})
+}
+
 // editSetBody is the `edit --body` / `--body-file` arm: resolve the flag pair,
-// route task/epic by store membership (note's contract), replace, and report.
+// replace the body, or the one section when section is not "", and report.
 // `changed` tracks metadata only, so the envelope surfaces the effect as
-// `replaced_bytes` — the byte count written, not the text echoed back: unlike
-// a note, a body is unbounded and the caller just supplied it. A replacement
-// equal to the stored body writes nothing, so the key is OMITTED (as
-// `clamped`/`renumbered` are when their event did not happen), never 0, and
-// the human verb reads "unchanged". --expect-updated is parsed before the lock
-// and judged inside the write (app.SetBody), so a stale read is refused with
-// nothing written.
-//
-// section, when not "", is the one section the replacement is for
-// (app.SetSection). The envelope then names the heading the write reached,
-// also when it wrote nothing, and `replaced_bytes` counts that section.
+// `replaced_bytes` — the byte count written, of the section when it is one,
+// not the text echoed back: unlike a note, a body is unbounded and the caller
+// just supplied it.
 func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, body *bodyFlags, section string) error {
 	text, err := body.text(cmd, true)
 	if err != nil {
 		return err
 	}
+	if section != "" {
+		return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
+			task: func(expect *time.Time) (*core.Task, core.Section, bool, error) {
+				return a.SetSection(ref, section, text, expect)
+			},
+			epic: func(expect *time.Time) (*core.Epic, *core.Epic, core.Section, bool, error) {
+				return a.EpicSetSection(ref, section, text, expect)
+			},
+			wrote: func(sec core.Section) map[string]any {
+				return map[string]any{"replaced_bytes": sec.End - sec.Start}
+			},
+		})
+	}
+	// The count must match the file: the write appends the trailing newline
+	// the normalizer guarantees (a test pins this against the disk).
+	written := len(strings.TrimRight(text, "\n")) + 1
+	return emitBodyEdit(cmd, a, lock, ref, bodyEdit{
+		task: func(expect *time.Time) (t *core.Task, sec core.Section, wrote bool, err error) {
+			t, wrote, err = a.SetBody(ref, text, expect)
+			return t, sec, wrote, err
+		},
+		epic: func(expect *time.Time) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
+			before, after, wrote, err = a.EpicSetBody(ref, text, expect)
+			return before, after, sec, wrote, err
+		},
+		wrote: func(core.Section) map[string]any { return map[string]any{"replaced_bytes": written} },
+	})
+}
+
+// bodyEdit is one write of `edit` to a body: the write itself for a task and
+// for an epic, and the envelope key that says what it did. sec is the section
+// the write was for, as the body holds it afterwards, the zero one when it named
+// none; changed is false when the body read so already.
+type bodyEdit struct {
+	task  func(expect *time.Time) (t *core.Task, sec core.Section, changed bool, err error)
+	epic  func(expect *time.Time) (before, after *core.Epic, sec core.Section, changed bool, err error)
+	wrote func(sec core.Section) map[string]any
+}
+
+// emitBodyEdit runs e on what ref names, a task or an epic by store membership
+// (note's contract), and reports it. --expect-updated is parsed before the lock
+// and judged inside the write, so a stale read is refused with nothing written.
+// A write that changed nothing reads "unchanged", and its own key is OMITTED
+// (as `clamped`/`renumbered` are when their event did not happen), never 0; the
+// section is named either way.
+func emitBodyEdit(cmd *cobra.Command, a *app.App, lock func() error, ref string, e bodyEdit) error {
 	expect, err := expectUpdatedArg(cmd, ref)
 	if err != nil {
 		return err
@@ -623,57 +736,38 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	if err := lock(); err != nil { // after stdin, before the first store read
 		return err
 	}
-	// The count must match the file: the write appends the trailing newline
-	// the normalizer guarantees (a test pins this against the disk).
-	written := len(strings.TrimRight(text, "\n")) + 1
-	var sec core.Section // the section as the write left it
-	effect := func(replaced bool) map[string]any {
-		var extra map[string]any
-		switch {
-		case !replaced:
-		case section != "":
-			extra = map[string]any{"replaced_bytes": sec.End - sec.Start}
-		default:
-			extra = map[string]any{"replaced_bytes": written}
+	var sec core.Section
+	verb := "unchanged"
+	effect := func() map[string]any {
+		if verb == "unchanged" {
+			return sectionEffect(nil, sec)
 		}
-		return sectionEffect(extra, sec)
-	}
-	verb := func(replaced bool) string {
-		if !replaced {
-			return "unchanged"
-		}
-		return "edited"
+		return sectionEffect(e.wrote(sec), sec)
 	}
 	epic, err := a.RefTargetsEpic(ref)
 	if err != nil {
 		return err
 	}
 	if epic {
-		var before, after *core.Epic
-		var replaced bool
-		var serr error
-		if section != "" {
-			before, after, sec, replaced, serr = a.EpicSetSection(ref, section, text, expect)
-		} else {
-			before, after, replaced, serr = a.EpicSetBody(ref, text, expect)
+		before, after, s, changed, err := e.epic(expect)
+		if err != nil {
+			return err
 		}
-		if serr != nil {
-			return serr
+		if sec = s; changed {
+			verb = "edited"
 		}
-		printEpicMutation(a, verb(replaced), before, after, effect(replaced))
+		printEpicMutation(a, verb, before, after, effect())
 		return nil
 	}
-	replaced := false
-	return emitMutationVerb(a, func() string { return verb(replaced) }, ref,
-		func() (t *core.Task, err error) {
-			if section != "" {
-				t, sec, replaced, err = a.SetSection(ref, section, text, expect)
-			} else {
-				t, replaced, err = a.SetBody(ref, text, expect)
+	return emitMutationVerb(a, func() string { return verb }, ref,
+		func() (*core.Task, error) {
+			t, s, changed, err := e.task(expect)
+			if sec = s; changed {
+				verb = "edited"
 			}
 			return t, err
 		},
-		func(after *core.Task) map[string]any { return effect(replaced) })
+		func(*core.Task) map[string]any { return effect() })
 }
 
 func firstNonEmpty(ss ...string) string {

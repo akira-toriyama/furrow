@@ -42,9 +42,9 @@ var autoCommitApp *app.App
 // they are absent; so are, deliberately, `init` (it creates the store
 // this hook would commit INTO, and never opens an App, so an entry for it
 // could not fire) and `sync` itself (its own git ritual). `edit` is in: its
-// --body/--body-file arm is a store write like note's (it was missing here, so
-// that arm's body landed neither committed nor journaled while `furrow note`
-// beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
+// --body, --body-file and --replace arms are store writes like note's (it was
+// missing here, so a body they wrote landed neither committed nor journaled
+// while `furrow note` beside it was — t-m0v2); its $EDITOR / print-the-path arms write nothing
 // in-process and disarm the hook themselves (disarmAutoCommit). `config` is in
 // for the one arm that writes the board, `config set` on the board's
 // config.toml (t-cjtb: left out, the edit stayed uncommitted until the next
@@ -387,13 +387,14 @@ func newRootCmd() *cobra.Command {
 			"--add-dep, …; `furrow set --help`). A task joins an epic with `set <id> -e\n" +
 			"<epic>` (`epic add` only CREATES an epic), and `show <id>` reads a task's\n" +
 			"dependency edges both ways (`deps` and `blocks`). The prose writes — `note`,\n" +
-			"`edit --body` / `--body-file`, a transition's `--note`, `attach`, `apply`'s\n" +
-			"annotation, `reconcile` — change the body AND advance `updated` whenever\n" +
-			"they write; a hand edit of bodies/<id>.md never advances it, which is what\n" +
-			"lint's reconcile-gap reads (`furrow reconcile <id>` answers that warning\n" +
-			"when the re-read changed nothing). `note --section <heading>` and `edit\n" +
+			"`edit --body` / `--body-file` / `--replace`, a transition's `--note`,\n" +
+			"`attach`, `apply`'s annotation, `reconcile` — change the body AND advance\n" +
+			"`updated` whenever they write; a hand edit of bodies/<id>.md never advances\n" +
+			"it, which is what lint's reconcile-gap reads (`furrow reconcile <id>` answers\n" +
+			"that warning when the re-read changed nothing). `note --section <heading>` and `edit\n" +
 			"--section <heading>` write to one section of a body and leave the rest of\n" +
-			"it byte for byte, the section named as `show --section` reads it.\n" +
+			"it byte for byte, the section named as `show --section` reads it; `edit\n" +
+			"--replace` does so for the strings it is given.\n" +
 			"\n" +
 			"Reads: a listing read answers for the board's repo scope — in a checkout\n" +
 			"the board scopes to a repo, that repo's tasks — and `ls` and `epic ls` list\n" +
