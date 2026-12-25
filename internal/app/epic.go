@@ -950,7 +950,7 @@ func (a *App) noteEpicProse(ref, text string, place notePlace) (before, after *c
 	if text, err = normalizeNote(ref, text); err != nil {
 		return nil, nil, core.Section{}, err
 	}
-	before, after, sec, _, err = a.editEpicProse(ref, nil, func(id, body string) (string, core.Section, error) {
+	before, after, sec, _, err = a.editEpicProse(ref, nil, func(id, _, body string) (string, core.Section, error) {
 		return place(id, body, text)
 	})
 	return before, after, sec, err
@@ -980,6 +980,22 @@ func (a *App) EpicSetSection(ref, section, text string, expectUpdated *time.Time
 	return a.editEpicProse(ref, expectUpdated, sectionBody(section, text))
 }
 
+// EpicReplaceInBody is ReplaceInBody's epic twin. The title line is held only
+// while it reads the title, when `furrow epic set --title` changes both: a
+// heading of the epic's own words is changed in the body and nowhere else
+// (renameHeading).
+func (a *App) EpicReplaceInBody(ref string, reps []core.Replacement, expectUpdated *time.Time) (*core.Epic, *core.Epic, bool, error) {
+	before, after, _, replaced, err := a.editEpicProse(ref, expectUpdated, func(id, title, body string) (string, core.Section, error) {
+		rename := ""
+		if _, ln := core.TitleLine(body); ln == "# "+title {
+			rename = "furrow epic set " + id + " --title"
+		}
+		next, err := core.ReplaceText(id, body, rename, reps)
+		return next, core.Section{}, err
+	})
+	return before, after, replaced, err
+}
+
 // editEpicProse is editProse for an epic: the one write of an epic's body.
 // The body is the epic's content but lives outside the shard, so the shard
 // comparison structurally cannot see it: a body that is written stamps
@@ -996,7 +1012,7 @@ func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit)
 			if err != nil {
 				return err
 			}
-			next, s, err := edit(e.ID, cur)
+			next, s, err := edit(e.ID, e.Title, cur)
 			if sec = s; err == nil && next == cur {
 				return nil
 			}

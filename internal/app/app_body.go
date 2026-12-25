@@ -115,7 +115,7 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 	if err != nil {
 		return nil, core.Section{}, err
 	}
-	task, sec, _, err := a.editProse(id, nil, func(id, body string) (string, core.Section, error) {
+	task, sec, _, err := a.editProse(id, nil, func(id, _, body string) (string, core.Section, error) {
 		return place(id, body, text)
 	})
 	return task, sec, err
@@ -123,8 +123,8 @@ func (a *App) noteProse(id, text string, place notePlace) (*core.Task, core.Sect
 
 // bodyEdit composes the body a write leaves from the one it finds, and names
 // the section it wrote to (the zero Section when the write names none). id is
-// the subject of a refusal.
-type bodyEdit func(id, body string) (next string, sec core.Section, err error)
+// the subject of a refusal, title the entity's title.
+type bodyEdit func(id, title, body string) (next string, sec core.Section, err error)
 
 // editProse is the one write of a task's body, behind every note and every
 // replacement: edit composes the body from the stored one, inside the
@@ -144,7 +144,7 @@ func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (tas
 		if err != nil {
 			return "", false, err
 		}
-		next, s, err := edit(id, cur)
+		next, s, err := edit(id, t.Title, cur)
 		sec = s
 		if err == nil && next == cur {
 			return "", false, nil
@@ -253,12 +253,12 @@ func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bo
 
 // wholeBody is the edit that leaves text, whatever the body was.
 func wholeBody(text string) bodyEdit {
-	return func(string, string) (string, core.Section, error) { return text, core.Section{}, nil }
+	return func(_, _, _ string) (string, core.Section, error) { return text, core.Section{}, nil }
 }
 
 // sectionBody is the edit that replaces one section (core.ReplaceSection).
 func sectionBody(section, text string) bodyEdit {
-	return func(id, body string) (string, core.Section, error) {
+	return func(id, _, body string) (string, core.Section, error) {
 		return core.ReplaceSection(id, body, section, text)
 	}
 }
@@ -275,6 +275,21 @@ func sectionBody(section, text string) bodyEdit {
 // nothing written — a section is never made by naming it.
 func (a *App) SetSection(id, section, text string, expectUpdated *time.Time) (*core.Task, core.Section, bool, error) {
 	return a.editProse(id, expectUpdated, sectionBody(section, text))
+}
+
+// ReplaceInBody makes every one of reps in the task's body, or none
+// (`furrow edit --replace`; core.ReplaceText says what is refused): the body is
+// read, changed and written inside one mutation, so a note another writer made
+// since the caller's read stays. The title line is the title's second home,
+// which only `furrow set --title` changes along with the shard.
+//
+// replaced and expectUpdated are SetBody's.
+func (a *App) ReplaceInBody(id string, reps []core.Replacement, expectUpdated *time.Time) (*core.Task, bool, error) {
+	task, _, replaced, err := a.editProse(id, expectUpdated, func(id, _, body string) (string, core.Section, error) {
+		next, err := core.ReplaceText(id, body, "furrow set "+id+" --title", reps)
+		return next, core.Section{}, err
+	})
+	return task, replaced, err
 }
 
 // staleRead is the one refusal behind `edit --expect-updated`: the caller

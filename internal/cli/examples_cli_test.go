@@ -13,6 +13,8 @@ import (
 // the board's real shape (prefix + 5 chars — a 4-char epic id resolves only as
 // a prefix), and no example carries a literal `\n`. The lines are shell: a
 // `# comment` tail is dropped, `&&`/`|` split them, redirections are skipped.
+// A line of NDJSON in a heredoc is not shell, and `\n` is how it writes a line
+// break.
 func TestEveryExampleParses(t *testing.T) {
 	initStore(t)
 	idShape := regexp.MustCompile(`^[te]-[a-z0-9]+$`)
@@ -20,7 +22,7 @@ func TestEveryExampleParses(t *testing.T) {
 	walk = func(c *cobra.Command, path string) {
 		for _, line := range strings.Split(c.Example, "\n") {
 			line = strings.TrimSpace(line)
-			if line == "" {
+			if line == "" || strings.HasPrefix(line, "{") {
 				continue
 			}
 			if strings.Contains(line, `\n`) {
@@ -139,7 +141,7 @@ func TestHelpWordingDrifts(t *testing.T) {
 		{[]string{"next", "--help"}, []string{"REPLACES which lanes qualify"}, []string{"widens"}},
 		{[]string{"doctor", "--help"}, []string{"schema-outdated -> `furrow upgrade`"}, nil},
 		{[]string{"brief", "--help"}, []string{"brief never touches git"}, []string{"sync → next"}},
-		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`\n`}},
+		{[]string{"edit", "--help"}, []string{"--body-file plan.md"}, []string{`# rewritten\n`}},
 		{[]string{"rm", "--help"}, []string{"exit 2 while referenced"}, nil},
 		{[]string{"add", "--help"}, []string{"dependency task id (repeatable; comma-separated)"}, nil},
 		{[]string{"archive", "--help"}, []string{"apply the previewed write (without --yes the command only previews and writes nothing)"}, nil},

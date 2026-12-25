@@ -15,9 +15,10 @@ import (
 // makes two writes take turns, but nothing spans a session's READ and its later
 // write, and one write can lose what another made in between: the replacement
 // of a body, or of one section of it (`edit --body` / `--body-file`), whose
-// text was built from the read. Every other write is an increment — a note appends, set edits the
-// fields it names, a lane move moves — and leaves the other writer's change in
-// place however old the read behind it is, so no other command takes the flag.
+// text was built from the read. Every other write is an increment — a note
+// appends, `edit --replace` changes the strings it names, set the fields, a lane
+// move moves — and leaves the other writer's change in place however old the
+// read behind it is, so no other command takes the flag.
 // The caller declares "I replaced the body I read at updated=<ts>": pass the
 // stamp that read emitted, and when the entity was written since, the
 // replacement is refused (kind stale-read, exit 2) and nothing is written —

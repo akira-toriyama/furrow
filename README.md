@@ -314,7 +314,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 ### Write safely
 
 - **Never edit `tasks/*.json`, `epics/*.json` or `meta.json`.** Change a field with `furrow set`.
-- **A body, `bodies/<id>.md`, is yours to edit by hand**, but `sync` leaves such an edit uncommitted until you name it (`furrow sync --include-body <id>`), and the task's `updated` does not advance. `furrow note` and `furrow edit --body-file` write the body without either catch.
+- **A body, `bodies/<id>.md`, is yours to edit by hand**, but `sync` leaves such an edit uncommitted until you name it (`furrow sync --include-body <id>`), and the task's `updated` does not advance. `furrow note` and `furrow edit` with `--body-file` or `--replace` write the body without either catch.
 - `rm`, `archive`, `tidy`, `upgrade` and any write selected with `-q` only preview until `--yes`. `furrow --help` has the whole list.
 - Do not run `furrow init` or `furrow upgrade` to clear an error. The first hides the board you were looking for; the second locks out every older furrow.
 
@@ -413,7 +413,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `claim <id>` | Say you are working a task: hold it under your name for 24 hours | — |
 | `release <id>` | End the claim on a task, whoever holds it | — |
-| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body | `--body`, `--body-file`, `--expect-updated`, `--section` |
+| `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
