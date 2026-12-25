@@ -333,7 +333,9 @@ func newDoneCmd() *cobra.Command {
 			"refused rows are set aside, it is one more line,\n" +
 			"`refused (the whole write): <message>`, at exit 0. The verdict is as of the\n" +
 			"preview — whether a bounded rule repeats or completes can change before --yes\n" +
-			"— and an I/O failure while the real write lands (exit 3) is not previewed.\n" +
+			"— and an I/O failure while the real write lands (exit 3) is not previewed. A\n" +
+			"preview that read its --note on stdin keeps the text in a file and names it\n" +
+			"on stderr, for the run with --yes to take with `< <file>`.\n" +
 			"\n" +
 			"A repeating task: closing a REPEATING task is what advances its series: the\n" +
 			"next occurrence is written in the same all-or-nothing write and the rule\n" +
