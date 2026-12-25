@@ -223,3 +223,20 @@ func TestDeleteEpic(t *testing.T) {
 		t.Errorf("absent is not an error: %v", err)
 	}
 }
+
+// An epic with no id is refused: SaveEpic files an epic under its id, so this
+// one went to epics/.json, a hidden shard under no id (t-ayx8).
+func TestSaveEpicRefusesAnEpicWithNoID(t *testing.T) {
+	s := newStore(t)
+	err := s.SaveEpic(&core.Epic{Title: "no id"})
+	var fe *core.Error
+	if !errors.As(err, &fe) || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation {
+		t.Fatalf("SaveEpic = %v, want a validation refusal", err)
+	}
+	if !strings.Contains(fe.Msg, "nothing was written") {
+		t.Errorf("the refusal does not say that nothing was written: %s", fe.Msg)
+	}
+	if _, err := os.Stat(s.epicPath("")); !os.IsNotExist(err) {
+		t.Errorf("the refused write left %s behind", s.epicPath(""))
+	}
+}

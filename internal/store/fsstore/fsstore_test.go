@@ -499,6 +499,112 @@ func TestSaveRefusesDuplicateIDs(t *testing.T) {
 	}
 }
 
+// A shard with no id loads, so that lint can name it, and no Save writes while
+// the index holds it. Save files a task under its id: this one went to
+// tasks/.json on the next write of ANY task and its own shard was swept, which
+// left its body under a name no task had — one `furrow add` of another task,
+// exit 0 (t-ayx8). The refusal names the shard to repair.
+func TestSaveRefusesATaskShardWithNoID(t *testing.T) {
+	s := newStore(t)
+	if err := s.Save(&core.Index{Tasks: []core.Task{
+		mkTask("t-keeps", "keeps its id", "inbox", 100),
+		mkTask("t-loses", "loses its id", "inbox", 110),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	shard, err := os.ReadFile(s.taskPath("t-loses"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noID := bytes.Replace(shard, []byte("  \"id\": \"t-loses\",\n"), nil, 1)
+	if bytes.Equal(noID, shard) {
+		t.Fatalf("the shard has no id line to drop:\n%s", shard)
+	}
+	if err := os.WriteFile(s.taskPath("t-loses"), noID, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(s.taskPath("t-keeps"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatalf("a board with an id-less shard must stay READABLE (lint/show diagnose it): %v", err)
+	}
+	if len(idx.Tasks) != 2 {
+		t.Fatalf("loaded %d tasks, want both shards", len(idx.Tasks))
+	}
+
+	idx.Tasks = append(idx.Tasks, mkTask("t-newer", "another", "inbox", 120))
+	saveErr := s.Save(idx)
+	var fe *core.Error
+	if !errors.As(saveErr, &fe) || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || fe.Subject != "t-loses" {
+		t.Fatalf("Save = %v, want a validation refusal about t-loses", saveErr)
+	}
+	for _, want := range []string{"task shard with no id: tasks/t-loses.json", "nothing was written", "furrow lint"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the refusal does not say %q: %s", want, fe.Msg)
+		}
+	}
+
+	for path, want := range map[string][]byte{s.taskPath("t-keeps"): kept, s.taskPath("t-loses"): noID} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s must survive the refused write: %v", path, err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s changed across a refused write", path)
+		}
+	}
+	for _, id := range []string{"", "t-newer"} {
+		if _, err := os.Stat(s.taskPath(id)); !os.IsNotExist(err) {
+			t.Errorf("the refused write left %s behind", s.taskPath(id))
+		}
+	}
+}
+
+// A shard whose id names a path is not "repaired" under that id: Save joined
+// the id into the path, so a shard holding `../escaped` was written to
+// <store>/escaped.json and removed from tasks/ by the next write of any task,
+// at exit 0, and no load read it again (t-ayx8).
+func TestSaveRefusesATaskShardWhoseIDNamesAPath(t *testing.T) {
+	s := newStore(t)
+	if err := s.Save(&core.Index{Tasks: []core.Task{mkTask("t-odd00", "odd id", "inbox", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	shard, err := os.ReadFile(s.taskPath("t-odd00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd := bytes.Replace(shard, []byte(`"id": "t-odd00"`), []byte(`"id": "../escaped"`), 1)
+	if bytes.Equal(odd, shard) {
+		t.Fatalf("the shard has no id to replace:\n%s", shard)
+	}
+	if err := os.WriteFile(s.taskPath("t-odd00"), odd, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx.Tasks = append(idx.Tasks, mkTask("t-newer", "another", "inbox", 110))
+	saveErr := s.Save(idx)
+	var fe *core.Error
+	if !errors.As(saveErr, &fe) || fe.Kind != core.KindValidation || fe.Subject != "t-odd00" ||
+		!strings.Contains(fe.Msg, "tasks/t-odd00.json (id ../escaped)") || !strings.Contains(fe.Msg, "nothing was written") {
+		t.Fatalf("Save = %v, want a validation refusal naming tasks/t-odd00.json and its id", saveErr)
+	}
+	if got, err := os.ReadFile(s.taskPath("t-odd00")); err != nil || !bytes.Equal(got, odd) {
+		t.Errorf("the shard did not survive the refused write as it was (err %v)", err)
+	}
+	for _, path := range []string{filepath.Join(s.root, "escaped.json"), s.taskPath("t-newer")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("the refused write left %s behind", path)
+		}
+	}
+}
+
 // The refusal's boundary: a misnamed shard whose id is UNIQUE keeps getting
 // repaired — Save writes the task under its canonical tasks/<id>.json and the
 // sweep drops the stray filename. shard-misnamed alone is restoration, not
@@ -578,6 +684,59 @@ func TestSaveRespellsCaseAliasedShardInsteadOfDeletingIt(t *testing.T) {
 	}
 	if len(again.Tasks) != 1 || again.Tasks[0].ID != "t-alone" {
 		t.Fatalf("task lost: reloaded %+v", again.Tasks)
+	}
+}
+
+// A respelling is two renames. A run that stopped between them left the shard
+// under a name no read looks at (.tmp-respell-<id>): the task was gone from
+// the board, and nothing said so. It stops under a shard's name now, so every
+// read still finds the task and the next Save files it under its id (t-ayx8).
+//
+// bite-exempt: bites only on a case-folding filesystem (bitten by hand on
+// macOS, recorded in t-ayx8); the Linux bite runner skips it, the macOS test
+// job runs it for real.
+func TestSaveStoppedInsideARespellingKeepsTheTask(t *testing.T) {
+	s := newStore(t)
+	if !caseFoldingFS(t, s.tasksDir()) {
+		t.Skip("filesystem distinguishes case; a case alias cannot exist here")
+	}
+	if err := s.Save(&core.Index{Tasks: []core.Task{mkTask("t-alone", "alone", "inbox", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(s.taskPath("t-alone"), filepath.Join(s.tasksDir(), "T-ALONE.json")); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second file the respelling reaches is the id's own path, which the
+	// second rename is about to fill.
+	stopped, err := killAt(s, 2, func() error { return s.Save(idx) })
+	if !stopped {
+		t.Fatalf("the save did not stop between the two renames of the respelling (err %v)", err)
+	}
+
+	next, err := s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(next.Tasks) != 1 || next.Tasks[0].ID != "t-alone" {
+		t.Fatalf("after the stop the board reads %+v, want the one task t-alone", next.Tasks)
+	}
+	if err := s.Save(next); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(s.tasksDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "t-alone.json" {
+		t.Fatalf("tasks/ after the next Save = %v, want exactly [t-alone.json]", names)
 	}
 }
 

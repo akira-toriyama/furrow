@@ -174,6 +174,9 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err := a.epicLanesWritable(""); err != nil {
 		return nil, err
 	}
+	if err := a.checkEpicShardNames(); err != nil {
+		return nil, err
+	}
 	lane, err := a.newEpicLane(o.Lane)
 	if err != nil {
 		return nil, err
@@ -1277,6 +1280,11 @@ func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epi
 	id, err := a.ResolveEpic(ref)
 	if err != nil {
 		return nil, nil, a.epicSubjectMiss(ref, err)
+	}
+	// Before the load: an epic whose shard has another name is not found by
+	// its id, which says nothing of the file to repair.
+	if err := a.checkEpicShardNames(); err != nil {
+		return nil, nil, err
 	}
 	e, ok, err := a.Store.LoadEpic(id)
 	if err != nil {

@@ -222,7 +222,7 @@ Their doc comments (`internal/core/task.go`) carry the reasoning and the
 `Store.ForUpgrade` is the one view that reads an older board, for
 `App.Upgrade`. `furrow sync` still pulls and pushes a stale board (another
 machine's upgrade arrives that way). **No ordinary write raises `meta.json`'s version**:
-only a genuinely fresh, empty store is stamped, and a garbled `meta.json` is an
+only a fresh, empty store is stamped, and a garbled `meta.json` is an
 error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
 `BoardVersion` say why). This is the fix for the 2026-07-13 outage recorded in
 [`non-goals.md`](non-goals.md#no-automatic-schema-migration), and
@@ -293,9 +293,9 @@ A `.furrow/` store directory contains:
 `fsstore.Load` folds every `tasks/*.json` shard into one `core.Index` and
 records the bytes it read; `fsstore.Save` is the inverse and touches **only what
 this index changed**, so a no-op save touches no files and a shard this index
-never met is left exactly as found — the store takes no lock itself, and the
+never met is left as found — the store takes no lock, and the
 old sweep deleted a concurrent writer's new shards (t-msqv). `Save` *reads* `meta.json`
-as the write gate's input and stamps only a genuinely empty store; the index
+as the write gate's input and stamps only an empty store; the index
 carries no version. The rules and their history are `fsstore.Save`'s doc
 comment (`memstore.Save` answers the same two questions per entry). The
 same-task race it leaves — the later `Save` wins — is closed one layer up, by
@@ -318,14 +318,14 @@ task, and long markdown never collapses into an escaped JSON string.
 
 ### Frozen, collision-free random ids
 
-`NextID` returns a **random** id (prefix + a Crockford-base32 suffix,
+`NextID` returns a **random** id (prefix + Crockford-base32 suffix,
 `[ids].width` chars) from **no shared counter**, so separate worktrees never
-mint the same id, and the mint skips an id retired to `archive/` too
+mint the same id, and the mint skips an id retired to `archive/`
 (`App.uniqueIDExcluding`). Both stores **refuse to `Save`** an index carrying
-a duplicate (`core.CheckUniqueIDs`, whose doc says why reads stay open);
-archive and unarchive refuse an id the board and `archive/` hold as two
-different tasks, and finish the move when it is one task an interruption left
-in both (`core.SameTask`), refusing instead where that would drop a line of
+an id that is duplicated, empty or a path (`core.CheckUniqueIDs`, whose doc
+says why reads stay open). Archive and unarchive refuse an id the board and
+`archive/` hold as two tasks, and finish the move when it is one task an
+interruption left in both (`core.SameTask`), refusing instead where that would drop a line of
 `archive/`'s body, its title heading aside; while an id sits in both, any move
 carrying an asset it owns refuses where the two copies differ beyond what git
 makes of one file — line endings, and the git-lfs pointer a checkout leaves;
