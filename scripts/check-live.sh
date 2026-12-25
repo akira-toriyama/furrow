@@ -132,7 +132,7 @@ FURROW_BIN="$BIN" sh scripts/check-publish-step.sh
 echo "→ pre-epic-done guard (the worked example's refresh rule, against this binary's reads)"
 FURROW_BIN="$BIN" sh scripts/check-pre-epic-done.sh
 
-echo "→ smoke: version / init / add / ls --json / next / done / lint / board / upgrade / config init|path"
+echo "→ smoke: version / init / add / ls --json / next / apply / done / lint / board / upgrade / config init|path"
 "$BIN" version >/dev/null
 sb="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 ( cd "$sb"
@@ -141,6 +141,10 @@ sb="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
   id="$("$BIN" --json add "smoke" --lane ready | sed -n 's/.*"id": "\([^"]*\)".*/\1/p' | head -1)"
   "$BIN" ls --json | grep -q '"smoke"'
   "$BIN" next --json | grep -q '"smoke"'
+  # A failure can print a note first; its envelope is still the last line, whole.
+  err="$(printf 'SetLane-task: %s backlog\nSetLane-task: t-none done\n' "$id" | "$BIN" apply --on open 2>&1 >/dev/null)" || true
+  printf '%s\n' "$err" | head -n 1 | grep -q '^note: '
+  printf '%s\n' "$err" | tail -n 1 | jq -e '.error.kind == "apply-failed"' >/dev/null
   "$BIN" done "$id" >/dev/null
   "$BIN" lint
   # A fresh init must land WRITABLE under the strict write gate (it is the one
