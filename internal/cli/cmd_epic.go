@@ -233,6 +233,18 @@ func epicAddRedirect(args []string) (task, epic string, ok bool) {
 	return tasks[0], epics[0], true
 }
 
+// hintEpicsOutsideScope counts on stderr the epics the repo scope hid from read.
+// An epic none of whose tasks names a repo is in no repo's list, so it is counted
+// apart from the ones in another's.
+func hintEpicsOutsideScope(read, repo string, outside, noRepo int) {
+	if outside > 0 {
+		fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — %s --all-repos\n", outside, repo, read)
+	}
+	if noRepo > 0 {
+		fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — %s --all-repos\n", noRepo, read)
+	}
+}
+
 func newEpicLsCmd() *cobra.Command {
 	var (
 		all bool
@@ -296,20 +308,13 @@ func newEpicLsCmd() *cobra.Command {
 				u := o
 				u.Repo = ""
 				if board, err := a.EpicList(u); err == nil {
-					// An epic none of whose tasks names a repo is in no repo's
-					// list, so it is counted apart from the ones in another's.
 					noRepo := 0
 					for i := range board {
 						if len(board[i].Repos.Member) == 0 {
 							noRepo++
 						}
 					}
-					if n := len(board) - len(matched) - noRepo; n > 0 {
-						fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic ls --all-repos\n", n, repo)
-					}
-					if noRepo > 0 {
-						fmt.Fprintf(errOut, "note: %d epic(s) with no repo hidden, none of their tasks naming one — furrow epic ls --all-repos\n", noRepo)
-					}
+					hintEpicsOutsideScope("furrow epic ls", repo, len(board)-len(matched)-noRepo, noRepo)
 				}
 			}
 			// And what the open-only default hid, as `ls` does (t-vzd3): the
@@ -485,10 +490,8 @@ func newEpicSearchCmd() *cobra.Command {
 			}
 			// epic ls's scope note, counting hidden hits.
 			if repo != "" {
-				u := o
-				u.Repo, u.AllMatches = "", false
-				if board, err := run.CountEpics(u); err == nil && board > len(matched) {
-					fmt.Fprintf(errOut, "note: %d epic(s) outside %s hidden — furrow epic search ... --all-repos\n", board-len(matched), repo)
+				if outside, noRepo, err := run.CountHiddenEpics(o); err == nil {
+					hintEpicsOutsideScope("furrow epic search ...", repo, outside, noRepo)
 				}
 			}
 			hintCapped(len(hits), f.limit, "", func() (int, error) { return len(matched), nil })

@@ -466,7 +466,29 @@ func (r *SearchRun) CountEpics(o EpicSearchOpts) (int, error) {
 	return len(hits), err
 }
 
-// epicHits is the walk behind Epics and CountEpics, as tasks is for Tasks.
+// CountHiddenEpics is how many hits o.Repo keeps out of Epics(o): the epics of
+// other repos, and apart from them the ones none of whose tasks names a repo,
+// which are in no repo's list.
+func (r *SearchRun) CountHiddenEpics(o EpicSearchOpts) (outside, noRepo int, err error) {
+	whole := o
+	whole.Repo, whole.AllMatches = "", false
+	hits, err := r.epicHits(whole, false)
+	if err != nil {
+		return 0, 0, err
+	}
+	for i := range hits {
+		switch repos := hits[i].Item.Repos.Member; {
+		case len(repos) == 0:
+			noRepo++
+		case !anyRepoMatch(repos, []string{o.Repo}): // epicListIn's test
+			outside++
+		}
+	}
+	return outside, noRepo, nil
+}
+
+// epicHits is the walk behind Epics, CountEpics and CountHiddenEpics, as tasks
+// is for Tasks.
 func (r *SearchRun) epicHits(o EpicSearchOpts, show bool) ([]EpicSearchHit, error) {
 	src, err := r.epicStore()
 	if err != nil {
