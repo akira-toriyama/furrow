@@ -42,7 +42,9 @@ func tornClones(t *testing.T) (git, cloneA, cloneB, noted, other string) {
 	if _, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	a = openBoard(t, cloneA)
+	// At a later second than the task's last stamp: a note within that second
+	// leaves the shard as it was, and upstream would have written the body alone.
+	a = boardAt(t, cloneA, time.Now().Add(time.Hour))
 	if _, err := a.AddNote(ids[0], "a note from A"); err != nil {
 		t.Fatal(err)
 	}
