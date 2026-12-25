@@ -537,7 +537,7 @@ func newNextCmd() *cobra.Command {
 			"the repo's ACTIVE epics, plus tasks filed under no epic — the active epics'\n" +
 			"first, then the tasks ASSIGNED to the repo (below; whatever epic they\n" +
 			"are filed under), then the unfiled pile. An active epic is the repo's while\n" +
-			"it has unfinished work there (its `repos`, `furrow epic --help`). With no\n" +
+			"it has unfinished work there (its `slot_repos`, `furrow epic --help`). With no\n" +
 			"such epic the result is deliberately EMPTY apart from the assigned tasks\n" +
 			"(exit 0, and a stderr note that counts the actionable tasks it left out,\n" +
 			"unfiled ones apart from other epics' members). The note says what changes\n" +

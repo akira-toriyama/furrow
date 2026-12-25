@@ -35,9 +35,9 @@ func newEpicMoveCmd() *cobra.Command {
 			"leaves all of them as they were. An epic already in <lane> is left alone,\n" +
 			"exit 0. The rules:\n" +
 			"  - The active lane takes [epic].max_active_per_repo epics per repo (0 = no\n" +
-			"    limit). An epic counts in each of its `repos`, the repos its unfinished\n" +
-			"    tasks name (`furrow epic --help`); one with none enters freely. A\n" +
-			"    command that takes a repo past the limit is refused (epic-active-clash),\n" +
+			"    limit). An epic counts in each of its `slot_repos`, the repos its\n" +
+			"    unfinished tasks name (`furrow epic --help`); one with none enters freely.\n" +
+			"    A command that takes a repo past the limit is refused (epic-active-clash),\n" +
 			"    with the active epics there and the tasks that hold their slot (`limit`,\n" +
 			"    `held`: {repo: [epic]}, `slot_tasks`: {repo: {epic: [task]}} in details). A\n" +
 			"    repo already past it refuses only a command that ADDS an epic there:\n" +
@@ -134,8 +134,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"NOT pick the next epic — whoever runs the command chooses — so without\n" +
 			"--activate a repo with open work can be left with no active epic, and\n" +
 			"`furrow lint` then warns epic-no-active until someone opens one. Those repos are the\n" +
-			"epic's `member_repos`, every repo one of its tasks names (`furrow epic\n" +
-			"--help`): its `repos` are empty by now, since its tasks are done. It\n" +
+			"epic's `repos`, every repo one of its tasks names (`furrow epic --help`). It\n" +
 			"PROPOSES, in this order:\n\n" +
 			"The DECLARED successor first (`epic set --successor`, the plan written\n" +
 			"ahead): the output names it (`successor: <id> …` and the command that opens\n" +
@@ -156,7 +155,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"dep. Branch on the fields, never on the line.\n\n" +
 			"The PREVIOUS active epic speaks for what the declaration does not cover:\n" +
 			"every repo when nothing is declared; else only a freed repo that is none\n" +
-			"of the proposed epic's `member_repos`, and never when the epic being\n" +
+			"of the proposed epic's `repos`, and never when the epic being\n" +
 			"closed was not active (nothing was freed). The `previous` key in --json is\n" +
 			"always computed over every repo.\n\n" +
 			"Closing an epic ahead of its tail is untidy, not broken, so members still\n" +
@@ -176,8 +175,8 @@ func newEpicDoneCmd() *cobra.Command {
 			"activated last (`previous: <id> …` and the command that returns to\n" +
 			"it, its time in local time with the offset; a `previous` key in --json,\n" +
 			"{id, title, at} with at that epic's `activated` in RFC3339, null = no\n" +
-			"suggestion). Sharing is by `member_repos` on both sides, and room by\n" +
-			"`repos`. Another repo's epic is never suggested. An epic with no repo\n" +
+			"suggestion). Sharing is by `repos` on both sides, and room by\n" +
+			"`slot_repos`. Another repo's epic is never suggested. An epic with no repo\n" +
 			"gets unknown, and one whose repos are all still at the limit gets\n" +
 			"none: that focus never left.\n" +
 			"An epic that needs a second repo, one at the limit, cannot be\n" +
@@ -201,7 +200,7 @@ func newEpicDoneCmd() *cobra.Command {
 			"before, after and changed, and open_deps when it crosses any. The human\n" +
 			"output adds an `opened:` line, and its successor and previous lines\n" +
 			"answer, by the rules above, only for the freed repos outside the opened\n" +
-			"epic's `member_repos`: for the others, the next epic was named, and a plan\n" +
+			"epic's `repos`: for the others, the next epic was named, and a plan\n" +
 			"gets no successor line, whatever its state, when the epic that line would\n" +
 			"name belongs to none of the rest.\n\n" +
 			"JSON: --json is one {before,after,changed} object that always has\n" +

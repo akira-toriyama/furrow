@@ -11,7 +11,7 @@ import (
 
 // epicReposIn finds the epic id in any --json output and returns its two repo
 // sets. ok is false when the output holds no such epic object.
-func epicReposIn(t *testing.T, out, id string) (repos, memberRepos []string, ok bool) {
+func epicReposIn(t *testing.T, out, id string) (repos, slotRepos []string, ok bool) {
 	t.Helper()
 	var doc any
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
@@ -33,7 +33,7 @@ func epicReposIn(t *testing.T, out, id string) (repos, memberRepos []string, ok 
 		switch x := v.(type) {
 		case map[string]any:
 			if _, epic := x["goal"]; epic && x["id"] == id {
-				repos, memberRepos, ok = strs(x["repos"]), strs(x["member_repos"]), true
+				repos, slotRepos, ok = strs(x["repos"]), strs(x["slot_repos"]), true
 				return
 			}
 			for _, child := range x {
@@ -46,14 +46,14 @@ func epicReposIn(t *testing.T, out, id string) (repos, memberRepos []string, ok 
 		}
 	}
 	walk(doc)
-	return repos, memberRepos, ok
+	return repos, slotRepos, ok
 }
 
 // Every read that prints an epic in --json carries its two repo sets under
-// the same two keys: `repos`, the repos it is using, and `member_repos`, every
-// repo it belongs to. The epic here is finished with me/r1 and works on in
+// the same two keys: `repos`, every repo it belongs to, and `slot_repos`, the
+// repos it is using. The epic here is finished with me/r1 and works on in
 // me/r2.
-func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
+func TestEveryEpicReadCarriesReposAndSlotRepos(t *testing.T) {
 	initExclusiveStore(t)
 	closed := addEpic(t, "a closed dep")
 	mustRun(t, "epic", "done", closed)
@@ -65,13 +65,13 @@ func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
 	check := func(args ...string) {
 		t.Helper()
 		out := mustRun(t, append([]string{"--json"}, args...)...)
-		repos, members, ok := epicReposIn(t, out, e)
+		repos, slots, ok := epicReposIn(t, out, e)
 		if !ok {
 			t.Errorf("%v: no epic %s in the output:\n%s", args, e, out)
 			return
 		}
-		if !slices.Equal(repos, []string{"me/r2"}) || !slices.Equal(members, []string{"me/r1", "me/r2"}) {
-			t.Errorf("%v: repos = %v, member_repos = %v; want [me/r2] and [me/r1 me/r2]", args, repos, members)
+		if !slices.Equal(repos, []string{"me/r1", "me/r2"}) || !slices.Equal(slots, []string{"me/r2"}) {
+			t.Errorf("%v: repos = %v, slot_repos = %v; want [me/r1 me/r2] and [me/r2]", args, repos, slots)
 		}
 	}
 	check("epic", "ls", "--all-repos")
@@ -94,17 +94,23 @@ func TestEveryEpicReadCarriesReposAndMemberRepos(t *testing.T) {
 
 	// The human view prints the second line only where the two sets differ.
 	show := mustRun(t, "epic", "show", e, "--no-body")
-	if !strings.Contains(show, "repos:    me/r2\n") || !strings.Contains(show, "member repos: me/r1, me/r2\n") {
+	if !strings.Contains(show, "\nrepos:    me/r1, me/r2\n") || !strings.Contains(show, "\nslot repos: me/r2\n") {
 		t.Errorf("epic show must print both sets:\n%s", show)
 	}
 	plain := addEpicIn(t, "one repo", "me/r3")
-	if show := mustRun(t, "epic", "show", plain, "--no-body"); !strings.Contains(show, "repos:    me/r3\n") || strings.Contains(show, "member repos") {
+	if show := mustRun(t, "epic", "show", plain, "--no-body"); !strings.Contains(show, "\nrepos:    me/r3\n") || strings.Contains(show, "slot repos") {
 		t.Errorf("an epic using every repo it belongs to prints one line:\n%s", show)
+	}
+	// Finished, it takes no slot, and it still says which repo it belongs to.
+	finished := addEpic(t, "all done")
+	mustRun(t, "done", addTask(t, "the work", "-e", finished, "-r", "me/r3", "--lane", "ready"))
+	if show := mustRun(t, "epic", "show", finished, "--no-body"); !strings.Contains(show, "\nrepos:    me/r3\nslot repos: (none)\n") {
+		t.Errorf("a finished epic prints its repo and no slot:\n%s", show)
 	}
 	// An epic with no task has neither, as [] rather than null.
 	empty := addEpic(t, "no task yet")
 	out := mustRun(t, "--json", "epic", "show", empty, "--no-body")
-	if !strings.Contains(out, `"repos": []`) || !strings.Contains(out, `"member_repos": []`) {
+	if !strings.Contains(out, `"repos": []`) || !strings.Contains(out, `"slot_repos": []`) {
 		t.Errorf("an epic with no task carries two empty lists:\n%s", out)
 	}
 }

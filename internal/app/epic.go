@@ -22,7 +22,7 @@ import (
 type EpicItem struct {
 	Epic core.Epic
 	// Repos is the epic's repos, computed from its members (core.EpicRepos):
-	// --json's `repos` and `member_repos`. The shard holds neither.
+	// --json's `repos` and `slot_repos`. The shard holds neither.
 	Repos    core.EpicRepos
 	Progress Progress
 	Stuck    bool

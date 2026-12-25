@@ -6,7 +6,7 @@
   "items": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated","repos","member_repos","progress","stuck","open_deps","waiting"],
+    "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated","repos","slot_repos","progress","stuck","open_deps","waiting"],
     "properties": {
       "id": { "type": "string" },
       "title": { "type": "string" },
@@ -21,8 +21,8 @@
       "anchor": { "type": ["string","null"], "format": "date" },
       "successor": { "type": ["string","null"] },
       "activated": { "type": ["string","null"], "format": "date-time" },
-      "repos": { "type": "array", "items": { "type": "string" } },
-      "member_repos": { "type": "array", "items": { "type": "string" } },
+      "repos": { "type": "array", "description": "the repos the epic belongs to: those of all its tasks, whatever their lane", "items": { "type": "string" } },
+      "slot_repos": { "type": "array", "description": "the repos the epic takes a slot in, which [epic].max_active_per_repo limits: those of its tasks that are not done, shelved or dropped. Only an epic in the active lane is counted; for any other, these are the slots it would take there", "items": { "type": "string" } },
       "progress": {
         "type": "object",
         "additionalProperties": false,
