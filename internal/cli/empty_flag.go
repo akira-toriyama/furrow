@@ -34,7 +34,9 @@ func refuseEmptyFlags(cmd *cobra.Command) {
 		// is a SliceValue, and pflag knows "[]" as an empty default only on its
 		// own types: left in, --help prints "(default [])".
 		f.Value = givenList{v, list}
-		f.DefValue = ""
+		if f.DefValue == "[]" {
+			f.DefValue = ""
+		}
 	}
 	cmd.Flags().VisitAll(guard)
 	cmd.PersistentFlags().VisitAll(guard)

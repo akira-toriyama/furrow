@@ -928,8 +928,6 @@ func newRevisitCmd() *cobra.Command {
 				return err
 			}
 			days := staleDaysOr(cmd, a, staleDays)
-			// Presence, not value: `-e ''` is as meaningless on an epic row as
-			// `-e e-x`, so the flag being given at all is the refusal.
 			if epics && (cmd.Flags().Changed("query") || cmd.Flags().Changed("label") || cmd.Flags().Changed("epic")) {
 				return core.Validationf("", "cannot combine --epics with -q/-l/-e (those filter tasks; --epics lists epics)")
 			}

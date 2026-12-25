@@ -80,8 +80,7 @@ func TestBlankListValuesAreRefusedEverywhere(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "x")
 	box := addEpic(t, "epic")
-	// "" is dropped by the flag parser (the CLI names the empty flag), " " reaches
-	// the app (which names the blank value); both are exit 2 naming the flag.
+	// The flag itself refuses these (refuseEmptyFlags), exit 2 and by name.
 	for _, args := range [][]string{
 		{"check", id, "--add", "  "},
 		{"epic", "set", box, "--rm-label", ""},
