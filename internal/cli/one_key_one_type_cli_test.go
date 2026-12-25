@@ -148,8 +148,15 @@ func TestTidyAndUpgradeReportPendingNotChanged(t *testing.T) {
 		{[]string{"tidy", "--done-deps", "--yes"}, false, true},
 		{[]string{"tidy"}, false, false},
 		{[]string{"upgrade"}, false, false},
+		{[]string{"tidy", "--unknown-keys", "--yes"}, false, false},
+		{[]string{"upgrade", "--yes"}, false, false},
 	} {
 		rep := keysOf(t, mustRun(t, append([]string{"--json"}, c.args...)...))
+		// The key every other preview has, so that `if .dry_run then "preview"
+		// else "applied" end` reads these two as well (t-yp8r).
+		if preview := !slices.Contains(c.args, "--yes"); string(rep["dry_run"]) != boolJSON(preview) {
+			t.Errorf("%v: dry_run=%s, want %v", c.args, rep["dry_run"], preview)
+		}
 		if _, old := rep["changed"]; old {
 			t.Errorf("%v still carries `changed`", c.args)
 		}

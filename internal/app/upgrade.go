@@ -92,6 +92,7 @@ type UpgradeActiveRepo struct {
 type UpgradeReport struct {
 	From    int            `json:"from_schema"` // the oldest store's current layout
 	To      int            `json:"to_schema"`   // core.SchemaVersion
+	DryRun  bool           `json:"dry_run"`     // --yes was not passed: a preview
 	Pending bool           `json:"pending"`     // a store is out of date and this run did not convert it
 	Applied bool           `json:"applied"`     // --yes was passed and the write happened
 	Stores  []UpgradeStore `json:"stores"`
@@ -183,7 +184,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		return nil, core.Internalf("", "upgrade requires a file-backed store")
 	}
 
-	rep := &UpgradeReport{To: core.SchemaVersion, Stores: []UpgradeStore{}, ActiveOverLimit: []UpgradeActiveRepo{}}
+	rep := &UpgradeReport{DryRun: !apply, To: core.SchemaVersion, Stores: []UpgradeStore{}, ActiveOverLimit: []UpgradeActiveRepo{}}
 	// `from` is the OLDEST store's version, not the hot one's. Taking it from the
 	// hot store alone made a board whose only outdated store was the archive report
 	// from 4, to 4 and "something to do" — keys contradicting each other, and a

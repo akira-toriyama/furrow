@@ -62,3 +62,15 @@ func TestCLITidy(t *testing.T) {
 		t.Errorf("satisfied edge survived the prune:\n%s", out)
 	}
 }
+
+// The report's two lists are there when they are empty, as --help says: with
+// nothing to tidy they were left out, and `.done_deps[]` failed (t-yp8r).
+func TestTidyReportsBothListsWhenEmpty(t *testing.T) {
+	initStore(t)
+	for _, args := range [][]string{{"tidy"}, {"tidy", "--done-deps"}, {"tidy", "--unknown-keys", "--yes"}} {
+		rep := keysOf(t, mustRun(t, append([]string{"--json"}, args...)...))
+		if string(rep["done_deps"]) != "[]" || string(rep["unknown_keys"]) != "[]" {
+			t.Errorf("%v: done_deps=%s unknown_keys=%s, want [] and []", args, rep["done_deps"], rep["unknown_keys"])
+		}
+	}
+}

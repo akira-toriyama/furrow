@@ -48,10 +48,12 @@ func newTidyCmd() *cobra.Command {
 			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
 			"is idempotent: a re-run finds only what is still there. The board repo's git\n" +
 			"history is the record of what a tidy removed.\n\n" +
-			"--json is one report, {applied, pending, done_deps, unknown_keys}: `pending`\n" +
-			"says the preview found something a --yes run would prune, `applied` that\n" +
-			"this run pruned what it lists, and both false is a board with nothing to\n" +
-			"tidy.",
+			"--json is one report, {dry_run, applied, pending, done_deps, unknown_keys}:\n" +
+			"`dry_run` says this run is a preview (no --yes), `pending` that the preview\n" +
+			"found something a --yes run would prune, `applied` that this run pruned what\n" +
+			"it lists; `applied` and `pending` both false is a board with nothing to tidy.\n" +
+			"Both lists are always there, [] for a class that found nothing or was not\n" +
+			"selected.",
 		Example: "  furrow tidy                        # preview both classes\n" +
 			"  furrow tidy --unknown-keys --yes   # drop the parked legacy keys\n" +
 			"  furrow tidy --done-deps --yes      # prune satisfied dep edges\n" +

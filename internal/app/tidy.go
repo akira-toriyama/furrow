@@ -68,14 +68,17 @@ type TidyUnknownKeys struct {
 }
 
 // TidyReport is what `furrow tidy` emits — preview and apply share the shape,
-// upgrade-style: Pending says the selected classes found something this run
-// did not prune (re-run with --yes), Applied that --yes made it real. Both
-// false is a board with nothing to tidy.
+// upgrade-style: DryRun says the run had no --yes, Pending that the selected
+// classes found something this run did not prune (re-run with --yes), Applied
+// that --yes made it real. Pending and Applied both false is a board with
+// nothing to tidy. Both lists are always there, [] when the class found nothing
+// or was not selected.
 type TidyReport struct {
+	DryRun      bool              `json:"dry_run"`
 	Applied     bool              `json:"applied"`
 	Pending     bool              `json:"pending"`
-	DoneDeps    []TidyDoneDep     `json:"done_deps,omitempty"`
-	UnknownKeys []TidyUnknownKeys `json:"unknown_keys,omitempty"`
+	DoneDeps    []TidyDoneDep     `json:"done_deps"`
+	UnknownKeys []TidyUnknownKeys `json:"unknown_keys"`
 }
 
 // Tidy computes (and with o.Apply, performs) the selected prunes. The apply is
@@ -87,7 +90,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		return nil, err
 	}
 
-	rep := &TidyReport{}
+	rep := &TidyReport{DryRun: !o.Apply, DoneDeps: []TidyDoneDep{}, UnknownKeys: []TidyUnknownKeys{}}
 	doneIDs := a.doneSet(idx)
 
 	if o.DoneDeps {
