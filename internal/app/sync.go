@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	pathpkg "path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -675,6 +677,10 @@ func (s *syncRun) preflight() error {
 		}
 	}
 
+	if err := s.refuseLostMeta(); err != nil {
+		return err
+	}
+
 	// The branch pre-flights run BEFORE the auto-commit, like the operation
 	// pre-flights above: a commit made on a detached HEAD is orphaned the moment
 	// a branch is checked out (the board's writes vanish with it), and a commit
@@ -738,6 +744,35 @@ func (s *syncRun) preflight() error {
 				"%strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync", branch, r.Toplevel(), addRemote,
 				core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch)),
 		}
+	}
+	return nil
+}
+
+// refuseLostMeta refuses a sync while the board's meta.json, or its
+// archive's, is deleted in the working tree. The commit took the removal like
+// any machine-written file's and the push published it, and then no clone that
+// pulled could read the board (t-mh2d). Refused before anything is committed,
+// in the words every command has for a board without it (core's
+// undeclaredLayout).
+func (s *syncRun) refuseLostMeta() error {
+	spec, err := s.r.RelPath(s.a.Dir)
+	if err != nil {
+		return err
+	}
+	for _, rel := range []string{"meta.json", "archive/meta.json"} {
+		path := pathpkg.Join(filepath.ToSlash(spec), rel)
+		changes, err := s.r.DirtyChanges(s.ctx, path)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(changes, func(ch gitrepo.Change) bool { return ch.Path == path && ch.Deleted }) {
+			continue
+		}
+		top := s.r.Toplevel()
+		return core.Internalf("meta", "%s is missing in %s, and a sync would publish its removal, after which no clone "+
+			"could read the board, so nothing was committed, pulled or pushed — restore it from git (`git -C %s restore "+
+			"--source=HEAD --staged --worktree -- %s`), then re-run furrow sync",
+			path, top, core.ShellQuote(top), core.ShellQuote(path))
 	}
 	return nil
 }
