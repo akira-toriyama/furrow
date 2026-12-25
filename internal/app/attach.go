@@ -31,6 +31,10 @@ type AttachResult struct {
 // vanish with the asset already on disk — t-jg8x), and the body change stamps
 // `updated` like every prose write: the shard cannot see a body, so a line
 // added to one is invisible to the staleness clock unless the write says so.
+//
+// The asset, the line and the stamp are one write (whole). The store never
+// writes over an asset, so a re-run after a stop that left the asset alone
+// stored the file again under a second name, beside one nothing shows.
 func (a *App) Attach(id, srcName string, data []byte) (*AttachResult, error) {
 	idx, err := a.load()
 	if err != nil {
@@ -40,14 +44,18 @@ func (a *App) Attach(id, srcName string, data []byte) (*AttachResult, error) {
 	if i < 0 {
 		return nil, a.notFoundTask(id)
 	}
-	name, err := a.Store.SaveAsset(id, srcName, data)
-	if err != nil {
-		return nil, err
-	}
-	ref := core.AssetRef(name)
-	line := core.AttachLine(srcName, ref)
 	before := *t
-	if _, err := a.appendBodyLine(idx, id, line); err != nil {
+	var name, ref, line string
+	err = a.whole(func() (err error) {
+		if name, err = a.Store.SaveAsset(id, srcName, data); err != nil {
+			return err
+		}
+		ref = core.AssetRef(name)
+		line = core.AttachLine(srcName, ref)
+		_, err = a.appendBodyLine(idx, id, line)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	after, _ := idx.Find(id)

@@ -371,7 +371,8 @@ func newRootCmd() *cobra.Command {
 			"A session on a shared board (one with a git remote):\n" +
 			"  furrow sync && furrow brief    # converge, then orient: due, active epic,\n" +
 			"                                 # next picks, blocked, revisit\n" +
-			"  furrow show <id>               # one task, with its body\n" +
+			"  furrow show <id>               # one task, with its body (a long one:\n" +
+			"                                 # --outline, then --section <heading>)\n" +
 			"  FURROW_AS=<name> furrow claim <id>    # where several sessions write\n" +
 			"  furrow move <id> in-progress\n" +
 			"  furrow note <id> \"<text>\"      # append to the body ('-' reads stdin)\n" +
@@ -450,12 +451,13 @@ func newRootCmd() *cobra.Command {
 			"done/move/set. rm refuses a target something still references (kind\n" +
 			"referenced, details.references) unless --force; archive has no force.\n" +
 			"\n" +
-			"A write of several files lands whole in done, move, set, `epic set`,\n" +
-			"`epic move` and `epic done`. When one fails part-way, the command puts the\n" +
-			"files back before it exits. When one is killed part-way, the next command\n" +
-			"that writes the board puts them back first, `sync` included, and says so\n" +
-			"on stderr: run the killed command again. Until then, a read shows the\n" +
-			"half-written board.\n" +
+			"A write lands whole, however many files it is. When one fails part-way,\n" +
+			"the command puts the files back before it exits. When one is killed\n" +
+			"part-way, the next command that writes the board puts them back first,\n" +
+			"`sync` included, and says so on stderr: run the killed command again.\n" +
+			"Until then, a read shows the half-written board. apply lands one directive\n" +
+			"at a time, and archive, unarchive, tidy and upgrade are not one write: run\n" +
+			"again, each goes on from what its stop left.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
 			"  claim          `furrow claim <id>` holds a task for 24 hours under the\n" +
