@@ -22,10 +22,11 @@
 // Like the write's, the record is one checkout's, in .local/. What it does
 // not cover:
 //   - a read takes no lock and undoes nothing, so it shows the half-pulled
-//     board until the next write;
+//     board until the next write, and says so (steady.go);
 //   - a rebase that is still in progress is git's to end (`git rebase
 //     --abort` puts everything back by itself): the record waits for that,
-//     and a write is refused meanwhile, since the abort would take it too;
+//     and a write is refused meanwhile, since the abort would take it too
+//     (midRebase, as with no record);
 //   - git run by hand over the half-pulled files (a commit, a pull with
 //     rebase.autoStash) takes them for the operator's own, as furrow did;
 //   - a board whose lock cannot be had.
@@ -237,6 +238,32 @@ func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]boo
 	return nil
 }
 
+// bringBackStranded puts this checkout's uncommitted changes back into the
+// working tree when the abort of the pull's rebase left them in the stash,
+// from what beginPull took down. It returns the stash entry that still holds
+// git's copy of them, and "" when nothing was stranded or nothing could be
+// done: the caller's message then names the `git stash pop`.
+//
+// endPull did this a moment later, after resolveRebaseStop had worded the
+// stop: one error said to pop the entry and, further on, not to (t-v565's
+// review).
+func (s *syncRun) bringBackStranded() (copied string) {
+	if !s.stranded || s.start == nil || s.start.Snapshot == "" {
+		return ""
+	}
+	ctx := context.WithoutCancel(s.ctx)
+	if _, over, err := undoPull(ctx, s.r, *s.start); err != nil || !over {
+		return ""
+	}
+	if missing, err := s.r.SnapshotMissing(ctx, *s.start); err != nil || len(missing) > 0 {
+		return ""
+	}
+	if copied = s.r.StashHolding(ctx, s.start.Snapshot); copied != "" {
+		s.stranded = false
+	}
+	return copied
+}
+
 // forgetPull removes the record of a pull that is over. A record that cannot
 // be removed is harmless and says so: the next writer finds every file as the
 // record has it, or the branch moved on, and removes it then.
@@ -309,6 +336,12 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	if err != nil {
 		return nil // no repository any more: nothing a pull could have left
 	}
+	// The files go back one by one, which a read must not answer from
+	// (steady.go). A mark that cannot be written leaves the reads as they
+	// were before there was one.
+	if readable, merr := a.markPulling(); merr == nil {
+		defer readable()
+	}
 	put, over, err := undoPull(ctx, r, start)
 	if err != nil {
 		return refuse(err)
@@ -318,9 +351,7 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 		// abort it. `git rebase --abort`, which ends it, resets every file, so
 		// what is written now would go with it. Sync has its own answer.
 		if !a.syncing && r.RebaseInProgress(ctx) {
-			return core.Internalf("", "%s stopped in the middle of its pull, and its git rebase is still in progress in %s: "+
-				"`git rebase --abort`, which ends it, would take what is written now with it, so %s. Run furrow sync first — "+
-				"it clears a rebase that died, and says how to end any other", whose, r.Toplevel(), outcome())
+			return midRebase(r.Toplevel(), whose+" stopped in the middle of its pull, and its git rebase is still in progress", outcome())
 		}
 		return nil
 	}

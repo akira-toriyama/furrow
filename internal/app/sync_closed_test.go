@@ -45,7 +45,7 @@ var backticked = regexp.MustCompile("`[^`]*`")
 func TestCloseRemedyWithoutALineageNamesNoIDs(t *testing.T) {
 	t.Parallel()
 	ds := []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true}}
-	msg := closeRemedy("/boards/my board", ds, false)
+	msg := closeRemedy("/boards/my board", ds, false, false)
 	for _, want := range []string{
 		"`git -C '/boards/my board' checkout @{u} -- .furrow/tasks/t-k3m9p.json`",
 		"any other field this checkout changed on t-k3m9p goes back to upstream's value",
@@ -81,11 +81,11 @@ func TestCloseRemedyBackticksOnlyRunnableCommands(t *testing.T) {
 	}
 	unread := closeDispute{ID: "t-other", Path: ".furrow/tasks/t-other.json", Take: true}
 	for name, msg := range map[string]string{
-		"read":           closeRemedy("/boards/my board", []closeDispute{full, unread}, true),
-		"not read":       closeRemedy("/boards/my board", []closeDispute{full, unread}, false),
-		"nothing minted": closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true, RevertsRead: true}}, true),
-		"shards agree":   closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Local: []string{"t-own1"}, Upstream: []string{"t-up"}}}, true),
-		"archived":       closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/archive/tasks/t-k3m9p.json", Apart: true}}, false),
+		"read":           closeRemedy("/boards/my board", []closeDispute{full, unread}, true, false),
+		"not read":       closeRemedy("/boards/my board", []closeDispute{full, unread}, false, false),
+		"nothing minted": closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Take: true, RevertsRead: true}}, true, false),
+		"shards agree":   closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/tasks/t-k3m9p.json", Local: []string{"t-own1"}, Upstream: []string{"t-up"}}}, true, false),
+		"archived":       closeRemedy("/b", []closeDispute{{ID: "t-k3m9p", Path: ".furrow/archive/tasks/t-k3m9p.json", Apart: true}}, false, false),
 	} {
 		spans := backticked.FindAllString(msg, -1)
 		if len(spans) == 0 {

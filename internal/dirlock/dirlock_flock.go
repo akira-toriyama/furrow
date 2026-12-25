@@ -17,9 +17,16 @@ func open(dir string) (*os.File, error) { return os.Open(dir) } // #nosec G304 -
 // open file, so two opens of one directory exclude each other even inside one
 // process, and the kernel releases the lock when the last descriptor closes —
 // which a process's exit does for it.
-func tryLock(f *os.File) (bool, error) {
+func tryLock(f *os.File) (bool, error) { return flock(f, syscall.LOCK_EX) }
+
+// tryShared makes one non-blocking attempt at a shared lock, which only an
+// exclusive holder refuses: Held asks with it, so that two readers asking at
+// once do not answer each other "held".
+func tryShared(f *os.File) (bool, error) { return flock(f, syscall.LOCK_SH) }
+
+func flock(f *os.File, how int) (bool, error) {
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) // #nosec G115 -- a file descriptor fits an int
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB) // #nosec G115 -- a file descriptor fits an int
 		switch {
 		case err == nil:
 			return true, nil

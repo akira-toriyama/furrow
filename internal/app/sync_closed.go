@@ -444,10 +444,11 @@ func occurrencesDetail(ds []closeDispute) map[string]map[string][]string {
 // upstream's shard first, for the tasks that need it (Take: the resolver
 // settles a dispute once the local tip agrees with upstream on it,
 // SettleFromTip), an archived occurrence restored before the removal that
-// would otherwise refuse it, then the sync that publishes it all. With read
-// false no id can be named, and the same way out is described in words that
-// stay true without them.
-func closeRemedy(top string, ds []closeDispute, read bool) string {
+// would otherwise refuse it, then the sync that publishes it all — the sync
+// that stopped, so a --pull-only one is named with its flag (pullOnly). With
+// read false no id can be named, and the same way out is described in words
+// that stay true without them.
+func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 	ids := make([]string, len(ds))
 	var paths, taken, apart []string
 	for i, d := range ds {
@@ -467,6 +468,11 @@ func closeRemedy(top string, ds []closeDispute, read bool) string {
 		intro = "No furrow command sets the closed stamp, so settle " + named + " on upstream's side"
 	}
 	sync := "`furrow sync`"
+	if pullOnly {
+		// The plain one would publish every write this checkout holds
+		// uncommitted, which the operator who passed --pull-only kept back.
+		sync = "`furrow sync --pull-only`"
+	}
 	if len(apart) > 0 {
 		sync += " — which can still stop on " + strings.Join(apart, ", ") + ": a side archived or removed it, and its " +
 			"shard then conflicts as a path no step here settles; that stop's message names the command for it"

@@ -332,7 +332,10 @@ func newSyncCmd() *cobra.Command {
 			"fails with kind \"sync-stash-stranded\" (nothing is pushed), reporting them in\n" +
 			"pending_stash until they are popped. The unmerged index that failure leaves\n" +
 			"behind is explained by a pre-flight (kind \"sync-unmerged\", exit 2), not\n" +
-			"relayed as git's opaque \"<path>: unmerged\". Relatedly, a body still carrying\n" +
+			"relayed as git's opaque \"<path>: unmerged\". When it leaves none, the board is\n" +
+			"without those files until the pop, and every furrow write and sync in the\n" +
+			"checkout is refused with the same kind until then: one made meanwhile is what\n" +
+			"the pop conflicts with. Relatedly, a body still carrying\n" +
 			"conflict markers is never auto-committed (kind \"body-conflict-marker\", exit\n" +
 			"2): a commit cannot be un-published, and `furrow lint` flags any that got in\n" +
 			"already.\n" +

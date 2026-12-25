@@ -173,7 +173,7 @@ func (s *syncRun) hold(machine []string) (mark string, err error) {
 	case err != nil:
 		return "", err
 	}
-	s.held, s.holding = len(machine), true
+	s.held, s.holding, s.heldPaths = len(machine), true, machine
 	return mark, nil
 }
 
@@ -198,9 +198,13 @@ func (s *syncRun) intactBeforeRebase() string {
 
 // letGo takes back the commit hold made, wherever the rebase left it: on top
 // of what was pulled, merged or not, or where it was when the rebase was
-// aborted. Its files are then uncommitted again, staged, and the branch has
-// only the commits it had. A rebase that found upstream holding every one of
-// its changes has dropped the commit, and there is nothing to take back.
+// aborted. Its files are then uncommitted again, and not staged, as a write
+// leaves them; the branch has only the commits it had. A rebase that found
+// upstream holding every one of its changes has dropped the commit, and there
+// is nothing to take back.
+//
+// Left staged, they were not "as they were", which is what a stop tells the
+// operator (intact), and `git diff` showed none of them (t-h455).
 //
 // It runs when the sync was cancelled too: the commit is this sync's own, and
 // nobody else knows to remove it.
@@ -227,5 +231,14 @@ func (s *syncRun) letGo(mark string) {
 	}
 	if err := s.r.Uncommit(ctx, head); err != nil {
 		kept(err.Error())
+		return
+	}
+	if err := s.r.Unstage(ctx, s.heldPaths); err != nil {
+		why := err.Error()
+		if fe := core.AsError(err); fe != nil {
+			why = fe.Msg
+		}
+		s.a.note("--pull-only left the %d board file(s) it had merged with upstream's staged in git's index (%s): nothing is lost, "+
+			"and `git -C %s restore --staged .` unstages them", s.held, why, core.ShellQuote(s.r.Toplevel()))
 	}
 }

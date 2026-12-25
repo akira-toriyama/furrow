@@ -121,3 +121,30 @@ func TestLockDiesWithItsHolderAndIsNotInheritedByChildren(t *testing.T) {
 	}
 	l.Release()
 }
+
+// Held answers for the holder that is there now, takes nothing itself, and
+// two askers do not see each other.
+func TestHeldSeesAHolderAndKeepsNothing(t *testing.T) {
+	dir := t.TempDir()
+	if held, err := Held(dir); err != nil || held {
+		t.Fatalf("Held on a free directory = %v, %v", held, err)
+	}
+	l, err := Acquire(context.Background(), dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if held, err := Held(dir); err != nil || !held {
+			t.Fatalf("Held while another open holds the lock = %v, %v", held, err)
+		}
+	}
+	l.Release()
+	if held, err := Held(dir); err != nil || held {
+		t.Fatalf("Held after the release = %v, %v", held, err)
+	}
+	again, err := Acquire(context.Background(), dir, 0)
+	if err != nil {
+		t.Fatalf("Acquire after Held asked: %v", err)
+	}
+	again.Release()
+}

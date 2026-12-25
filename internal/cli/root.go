@@ -180,9 +180,8 @@ func Execute() int {
 	ctx, caught, stop := installSignalTrap(context.Background())
 	defer stop()
 
-	root := newRootCmd()
 	commandLine = os.Args[1:]
-	err := runRoot(ctx, root)
+	err := runSteady(ctx, newRootCmd)
 	// After everything that reads or writes the board: the post-run hook on
 	// success, classifyFailure's notes on failure.
 	defer releaseBoardLock()
@@ -466,19 +465,26 @@ func newRootCmd() *cobra.Command {
 			"the command puts the files back before it exits. When one is killed\n" +
 			"part-way, the next command that writes the board puts them back first,\n" +
 			"`sync` included, and says so on stderr: run the killed command again.\n" +
-			"Until then, a read shows the half-written board. A pull that git ended with\n" +
-			"upstream's files half written is put back the same way, and a write that\n" +
-			"cannot put it back is refused (`furrow sync --help`). apply lands one\n" +
-			"directive at a time, and archive, unarchive, tidy and upgrade are not one\n" +
-			"write: run again, each goes on from what its stop left.\n" +
+			"Until then, a read shows the half-written board and says so on stderr. A\n" +
+			"pull that git ended with upstream's files half written is put back the\n" +
+			"same way, and a write that cannot put it back is refused (`furrow sync\n" +
+			"--help`). apply lands one directive at a time, and archive, unarchive,\n" +
+			"tidy and upgrade are not one write: run again, each goes on from what its\n" +
+			"stop left.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +
 			"                 machine. One that waited 30s gave up with nothing written —\n" +
 			"                 re-run it. If it had read stdin, candidates holds the\n" +
-			"                 command that reads the kept file. Reads never wait. (A\n" +
-			"                 `sync` that waits after a refused push has committed:\n" +
-			"                 `furrow sync --help`.)\n" +
+			"                 command that reads the kept file. (A `sync` that waits\n" +
+			"                 after a refused push has committed: `furrow sync --help`.)\n" +
+			"                 A write is refused the same way while a git rebase is in\n" +
+			"                 progress in the checkout, which `git rebase --abort` would\n" +
+			"                 take it with: `furrow sync` clears one that died, and says\n" +
+			"                 how to end any other. A read waits for nothing but the\n" +
+			"                 pull of a `sync` in its checkout, whose half-rewritten\n" +
+			"                 files it would answer wrongly from, and runs again when\n" +
+			"                 one began as it read.\n" +
 			"  stale-read     (exit 2) one write can lose what another writer made since\n" +
 			"                 you read: the replacement of a body, or of one --section\n" +
 			"                 of it (`edit --body` / `--body-file`). Pass that read's\n" +
@@ -719,11 +725,17 @@ func openAppLockLater() (a *app.App, lock func() error, err error) {
 	if testClock != nil {
 		a.Clock = testClock
 	}
+	cmd := runningCmd
+	// A read of the board waits here for a pull that is rewriting it, and
+	// holds what it prints until the run is known to have read a board that
+	// stood still (steadyread.go).
+	if err := beginRead(cmd, a); err != nil {
+		return nil, nil, err
+	}
 	autoCommitApp = a // hand the resolved App to the root PersistentPostRunE autocommit hook
 	for _, w := range a.ScopeWarnings {
 		stderrWarn(w)
 	}
-	cmd := runningCmd
 	lock = func() error {
 		if !lockingCommand(cmd) || boardUnlock != nil {
 			return nil

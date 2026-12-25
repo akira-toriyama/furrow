@@ -529,6 +529,23 @@ func (r *Repo) Uncommit(ctx context.Context, head string) error {
 	return nil
 }
 
+// Unstage puts the index back to HEAD's for those of paths it differs on, and
+// writes no file: what Uncommit left staged is then changed and not staged, as
+// it was before it was committed, and a file HEAD does not have is untracked
+// again. A path that is not staged is passed over, since `git restore` fails
+// the whole call for one that neither side has.
+func (r *Repo) Unstage(ctx context.Context, paths []string) error {
+	within := make(map[string][]string, len(paths))
+	for _, p := range paths {
+		within[filepath.ToSlash(p)] = nil
+	}
+	staged, err := r.differing(ctx, within, "--cached", "HEAD")
+	if err != nil || len(staged) == 0 {
+		return err
+	}
+	return r.restore(ctx, "--staged", "HEAD", staged)
+}
+
 // cleanAgainstHead reports whether the pathspecs (files or directories) carry
 // no difference from HEAD in the index or the work tree — the state a lost
 // commit race leaves behind. It asks for every difference and looks for the
@@ -782,10 +799,17 @@ type StashEntry struct {
 // already decided its outcome — a repo whose stash cannot be listed must not turn
 // a conflict report into a different error.
 func (r *Repo) StashEntries(ctx context.Context) []StashEntry {
+	entries, _ := r.StashList(ctx)
+	return entries
+}
+
+// StashList is StashEntries for a caller that has to tell an empty stash from
+// one git could not list.
+func (r *Repo) StashList(ctx context.Context) ([]StashEntry, error) {
 	// %gd = the stash@{N} selector, %H = the commit, %gs = the reflog subject.
 	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd%x09%H%x09%gs")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var entries []StashEntry
 	for _, l := range strings.Split(out, "\n") {
@@ -798,7 +822,7 @@ func (r *Repo) StashEntries(ctx context.Context) []StashEntry {
 		}
 		entries = append(entries, StashEntry{Ref: parts[0], Commit: parts[1], Subject: parts[2]})
 	}
-	return entries
+	return entries, nil
 }
 
 // StashedPaths lists the files a stash commit carries, sorted — the payload that

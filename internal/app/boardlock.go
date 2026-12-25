@@ -43,7 +43,9 @@ var BoardLockWait = 30 * time.Second
 //
 // Holding it is also what makes a write of several files whole: the write an
 // earlier holder left unfinished is undone before this one reads anything, and
-// this holder's own are recorded (guardWrites).
+// this holder's own are recorded (guardWrites). A pull that git ended half-way
+// is undone likewise, and a holder other than Sync is refused while a rebase
+// is in progress in the checkout (board-busy too: refuseMidRebase).
 //
 // Failure is board-busy (exit 3, retryable) and says that nothing was read or
 // written, so a caller that can already have written uses lockBoard, and one
@@ -155,5 +157,17 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 		unlock()
 		return nil, err
 	}
+	// Nothing is written into a rebase that is not over (steady.go).
+	if err := a.refuseMidRebase(outcome); err != nil {
+		unlock()
+		return nil, err
+	}
+	// Nor onto a board whose uncommitted changes are in the stash
+	// (stranded.go).
+	if err := a.refuseStranded(ctx, outcome); err != nil {
+		unlock()
+		return nil, err
+	}
+	a.settlePullMark()
 	return unlock, nil
 }

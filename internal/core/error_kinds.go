@@ -31,7 +31,7 @@ const (
 	KindInternal   = "internal"   // an unclassified internal / IO failure (exit 3)
 
 	KindApplyFailed           = "apply-failed"            // `furrow apply` ran and at least one directive failed; stdout's report names each (exit 1)
-	KindBoardBusy             = "board-busy"              // another furrow process on this machine held the board's write lock past the wait; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
+	KindBoardBusy             = "board-busy"              // the board is another's for now: another furrow process on this machine held the board's write lock past the wait, a git rebase or git am is in progress in the checkout (a write under it goes with `git rebase --abort`), or a sync's pull kept rewriting the files a read was answering from; nothing was written, except by a sync that had committed before its push was refused, and candidates holds the re-run of a command that had read stdin — retryable (exit 3)
 	KindBodyConflictMarker    = "body-conflict-marker"    // a body still carries git conflict markers; refuse to commit it
 	KindDoctorUnhealthy       = "doctor-unhealthy"        // `furrow doctor` ran and found problems (exit 1)
 	KindEpicActiveClash       = "epic-active-clash"       // the move would take a repo past [epic].max_active_per_repo; details.held names the active epics there (exit 2)
@@ -63,7 +63,7 @@ const (
 	KindSyncNoUpstream        = "sync-no-upstream"        // the branch tracks no upstream: nothing to pull from or push to
 	KindSyncOpInProgress      = "sync-op-in-progress"     // a non-rebase git operation (your own merge, say) blocks sync
 	KindSyncPushRejected      = "sync-push-rejected"      // co-writers won the push race through every retry — retryable (a push the remote refuses by a rule of its own is git-failed); not retryable when git push goes to another place than the branch pulls from, whose commits no re-run fetches
-	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash
+	KindSyncStashStranded     = "sync-stash-stranded"     // the autostash could not re-apply; your edits sit in the stash, and until `git stash pop` a write or a sync in that checkout is refused with this kind
 	KindSyncUnmerged          = "sync-unmerged"           // unmerged paths with no operation in progress block sync
 	KindUnknownLane           = "unknown-lane"            // a lane token is outside the configured vocabulary; candidates carries it
 	KindUnknownSubcommand     = "unknown-subcommand"      // an unknown subcommand; candidates carries the known ones
