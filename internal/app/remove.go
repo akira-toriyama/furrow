@@ -237,34 +237,11 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 		return nil, a.batchMissingErr(missing, len(targets)+len(missing), "removed")
 	}
 
-	refs := newReferences()
-	for i := range idx.Tasks {
-		t := &idx.Tasks[i]
-		if targetSet[t.ID] {
-			continue
-		}
-		refs.addDepsOf(t, targetSet, false)
-	}
-	var arc *fsstore.Store // nil when there is nothing in archive/ to sever
-	var arcIdx *core.Index
-	if a.Dir != "" {
-		if arc, arcIdx, err = a.archiveLoad(); err != nil {
-			return nil, err
-		}
-		onBoard := len(refs.Deps)
-		for i := range arcIdx.Tasks {
-			refs.addDepsOf(&arcIdx.Tasks[i], targetSet, true)
-		}
-		if len(refs.Deps) == onBoard {
-			arc = nil
-		}
-	}
 	linkRe := core.LinkPattern(a.Cfg.IDPrefix)
-	links, err := a.linksInto(targetSet, linkRe)
+	refs, arc, arcIdx, err := a.referencesTo(idx, targetSet, linkRe)
 	if err != nil {
 		return nil, err
 	}
-	refs.Links = links
 
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -323,6 +300,32 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 		return nil, err
 	}
 	return rep, nil
+}
+
+// referencesTo is everything that points at the tasks in targets from outside
+// them: what a removal refuses on. arc and arcIdx are archive/ where it holds a
+// dep on one of them to sever, nil otherwise.
+func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *regexp.Regexp) (refs References, arc *fsstore.Store, arcIdx *core.Index, err error) {
+	refs = newReferences()
+	for i := range idx.Tasks {
+		if t := &idx.Tasks[i]; !targets[t.ID] {
+			refs.addDepsOf(t, targets, false)
+		}
+	}
+	if a.Dir != "" {
+		if arc, arcIdx, err = a.archiveLoad(); err != nil {
+			return refs, nil, nil, err
+		}
+		onBoard := len(refs.Deps)
+		for i := range arcIdx.Tasks {
+			refs.addDepsOf(&arcIdx.Tasks[i], targets, true)
+		}
+		if len(refs.Deps) == onBoard {
+			arc = nil
+		}
+	}
+	refs.Links, err = a.linksInto(targets, linkRe)
+	return refs, arc, arcIdx, err
 }
 
 // RemoveEpic deletes one epic — shard, body, and the assets nothing else still

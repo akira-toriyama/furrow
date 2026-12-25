@@ -85,9 +85,6 @@ func wantForkRefusal(t *testing.T, fe *core.Error, carrier, rule string, offersR
 	if rm := "`furrow rm " + carrier + " --yes`"; strings.Contains(fe.Msg, rm) != offersRm {
 		t.Errorf("refusal prints %s = %v, want %v:\n%s", rm, !offersRm, offersRm, fe.Msg)
 	}
-	if cond := "(refused while another body links to " + carrier + ")"; offersRm && !strings.Contains(fe.Msg, cond) {
-		t.Errorf("the rm offer does not say when rm refuses, %q:\n%s", cond, fe.Msg)
-	}
 	if strings.Contains(fe.Msg, "reopen it first") {
 		t.Errorf("refusal sends the operator to the reopen that forks the series:\n%s", fe.Msg)
 	}
@@ -275,6 +272,45 @@ func TestSetRepeatBindsOnceNoLiveCarrierRunsBelow(t *testing.T) {
 		mustRun(t, "set", pred, "--repeat", "weekly")
 		wantCarriers(t, pred)
 	})
+
+	// `rm` refuses a task that another one depends on or links to, so it is not
+	// offered there: the refusal says who holds the occurrence, and prints the
+	// write that works (t-yp8r; lint's repeat-fork does the same count).
+	for _, c := range []struct {
+		name  string
+		hold  func(next string) // makes something point at the occurrence
+		holds string            // what the refusal says of it
+	}{
+		{"a task of the board depends on it", func(next string) {
+			addTask(t, "holder", "--dep", next)
+		}, "1 dep edge(s) from "},
+		{"a task in archive/ depends on it", func(next string) {
+			holder := addTask(t, "holder", "--dep", next)
+			mustRun(t, "done", holder)
+			mustRun(t, "archive", holder, "--yes")
+		}, "1 archived dep edge(s) from "},
+		{"another body links to it", func(next string) {
+			mustRun(t, "note", addTask(t, "holder"), "see [["+next+"]]")
+		}, "1 [[link]](s) in bodies/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pred, next := forked(t)
+			c.hold(next)
+			if fe, _ := runErr(t, "rm", next, "--yes"); fe == nil || fe.Kind != core.KindReferenced {
+				t.Fatalf("rm %s should be refused as referenced, got %+v", next, fe)
+			}
+
+			fe, _ := runErr(t, "set", pred, "--repeat", "weekly")
+			wantForkRefusal(t, fe, next, "weekly", false)
+			clears := "`furrow set " + next + " --clear-repeat`"
+			if !strings.Contains(fe.Msg, clears) || !strings.Contains(fe.Msg, "`rm` refuses it as it stands: "+c.holds) {
+				t.Errorf("want %s and %q in:\n%s", clears, c.holds, fe.Msg)
+			}
+			mustRun(t, "set", next, "--clear-repeat")
+			mustRun(t, "set", pred, "--repeat", "weekly")
+			wantCarriers(t, pred)
+		})
+	}
 
 	t.Run("a series that completed", func(t *testing.T) {
 		initStore(t)

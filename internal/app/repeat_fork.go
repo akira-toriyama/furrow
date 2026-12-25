@@ -6,7 +6,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -261,8 +260,9 @@ func (g *forkGuard) upstream(x *core.Task) (carrier, row string) {
 // refusal that set would get — and otherwise its reason is given in the
 // command's place.
 // Removing the holder is offered only when it is t's own occurrence (further
-// down, the tasks between link to each other) and carries its own condition:
-// whether another body links to the occurrence is not read here.
+// down, the tasks between link to each other) and `rm` would take it as the
+// board stands (holderReferences). Where it would not, the offer is the write
+// that leaves the holder a one-off task.
 func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
 	c := g.clash(t)
 	switch {
@@ -284,18 +284,41 @@ func (a *App) seriesForkErr(g *forkGuard, t *core.Task, spec string) error {
 	if err := a.bindRepeat(holder, &scratch, spec); err == nil {
 		msg += fmt.Sprintf("change the rule where the series lives: `furrow set %s --repeat %s`", holder, core.ShellQuote(spec))
 	} else {
-		why := err.Error()
-		var ce *core.Error
-		if errors.As(err, &ce) {
-			why = ce.Msg
-		}
-		msg += fmt.Sprintf("the rule changes where the series lives, on %s, and this one cannot be bound there (%s), so no command is printed for it", holder, why)
+		msg += fmt.Sprintf("the rule changes where the series lives, on %s, and this one cannot be bound there (%s), so no command is printed for it", holder, messageOf(err))
 	}
 	switch {
 	case c.above:
 		msg += fmt.Sprintf(" — or, if the series should run from %s instead, drop the rule there first: `furrow set %s --clear-repeat`", t.ID, holder)
 	case g.previous(holder) == t.ID:
-		msg += fmt.Sprintf(" — or, if the series should run from %s again, remove that occurrence first: `furrow rm %s --yes` (refused while another body links to %s)", t.ID, holder, holder)
+		if held := a.holderReferences(holder); held == "" {
+			msg += fmt.Sprintf(" — or, if the series should run from %s again, remove that occurrence first: `furrow rm %s --yes`", t.ID, holder)
+		} else {
+			msg += fmt.Sprintf(" — or, if the series should run from %s again, drop the rule there first, which keeps %s as a one-off task: `furrow set %s --clear-repeat` (`rm` refuses it as it stands: %s)", t.ID, holder, holder, held)
+		}
 	}
 	return core.Validationf(t.ID, "%s", msg)
+}
+
+// holderReferences is what `rm` would refuse the task id for, "" when nothing.
+// It asks the store and not the write's index: the write is about to be refused,
+// so an edge it drops in memory still stands when the command is run.
+func (a *App) holderReferences(id string) string {
+	idx, err := a.load()
+	if err != nil {
+		return messageOf(err)
+	}
+	refs, _, _, err := a.referencesTo(idx, map[string]bool{id: true}, core.LinkPattern(a.Cfg.IDPrefix))
+	if err != nil {
+		return messageOf(err)
+	}
+	return refs.summary()
+}
+
+// messageOf is err as it reads inside another message: a furrow error's own
+// words, without its kind and subject.
+func messageOf(err error) string {
+	if e := core.AsError(err); e != nil {
+		return e.Msg
+	}
+	return err.Error()
 }
