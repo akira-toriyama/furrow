@@ -325,8 +325,8 @@ func TestAWriterThatCannotPutAPullBackRefuses(t *testing.T) {
 }
 
 // The record waits while a rebase is in progress, which `git rebase --abort`
-// ends with every file back, and goes once the branch has moved on: the pull,
-// or somebody, finished.
+// ends with every file back, and no write goes through meanwhile. It goes once
+// the branch has moved on: the pull, or somebody, finished.
 func TestThePullRecordWaitsForARebaseAndGoesWithAMovedBranch(t *testing.T) {
 	t.Parallel()
 	git, _, cloneB, _, _ := halfPulled(t)
@@ -340,12 +340,16 @@ func TestThePullRecordWaitsForARebaseAndGoesWithAMovedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, cloneB, map[string]string{".git/rebase-merge/git-rebase-todo": "pick 1\n"})
-	b := openBoard(t, cloneB)
-	unlock, err := b.LockBoard(ctx)
-	if err != nil {
-		t.Fatal(err)
+	// A write now would go with the `git rebase --abort` that ends it.
+	_, err := openBoard(t, cloneB).LockBoard(ctx)
+	if fe := core.AsError(err); fe == nil || !strings.Contains(fe.Msg, "its git rebase is still in progress") ||
+		!strings.Contains(fe.Msg, "Run furrow sync first") {
+		t.Fatalf("LockBoard = %v; want the write refused while the pull's rebase is there", err)
 	}
-	unlock()
+	// Sync is not refused there: its pre-flight has its own answer.
+	if _, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err == nil || strings.Contains(err.Error(), "Run furrow sync first") {
+		t.Fatalf("Sync = %v; want its own answer to a rebase in progress", err)
+	}
 	if _, err := os.Stat(record); err != nil {
 		t.Fatalf("the record must wait for the rebase to end: %v", err)
 	}
@@ -354,8 +358,9 @@ func TestThePullRecordWaitsForARebaseAndGoesWithAMovedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	gittest.RunGit(t, git, cloneB, "rebase", "-q", "@{u}")
-	b = openBoard(t, cloneB)
-	if unlock, err = b.LockBoard(ctx); err != nil {
+	b := openBoard(t, cloneB)
+	unlock, err := b.LockBoard(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
 	unlock()

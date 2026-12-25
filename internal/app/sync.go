@@ -261,6 +261,8 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// writers should not wait for an upload. What they write or commit
 	// meanwhile can get the push refused; the retry then takes the lock again
 	// for one more such turn (pushAgain).
+	a.syncing = true
+	defer func() { a.syncing = false }()
 	unlock, err := a.LockBoard(ctx)
 	if err != nil {
 		return p, err

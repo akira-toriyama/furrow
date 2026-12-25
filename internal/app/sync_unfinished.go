@@ -23,7 +23,8 @@
 //   - a read takes no lock and undoes nothing, so it shows the half-pulled
 //     board until the next write;
 //   - a rebase that is still in progress is git's to end (`git rebase
-//     --abort` puts everything back by itself): the record waits for that;
+//     --abort` puts everything back by itself): the record waits for that,
+//     and a write is refused meanwhile, since the abort would take it too;
 //   - git run by hand over the half-pulled files (a commit, a pull with
 //     rebase.autoStash) takes them for the operator's own, as furrow did;
 //   - a board whose lock cannot be had.
@@ -299,6 +300,14 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 		return refuse(err)
 	}
 	if !over {
+		// The pull's rebase is still there: the sync was killed, or could not
+		// abort it. `git rebase --abort`, which ends it, resets every file, so
+		// what is written now would go with it. Sync has its own answer.
+		if !a.syncing && r.RebaseInProgress(ctx) {
+			return core.Internalf("", "%s stopped in the middle of its pull, and its git rebase is still in progress in %s: "+
+				"`git rebase --abort`, which ends it, would take what is written now with it, so %s. Run furrow sync first — "+
+				"it clears a rebase that died, and says how to end any other", whose, r.Toplevel(), outcome())
+		}
 		return nil
 	}
 	if err := removePullRecord(a.Dir); err != nil {

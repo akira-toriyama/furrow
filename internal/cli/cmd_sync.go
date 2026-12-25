@@ -303,8 +303,9 @@ func newSyncCmd() *cobra.Command {
 			"write, leaves upstream's files in the working tree and no rebase in progress.\n" +
 			"Sync puts them back as this checkout had them and fails git-failed, in git's\n" +
 			"words. When it cannot, the next furrow write to the board does, or refuses\n" +
-			"until it can: no sync commits such a file as this checkout's change. What was\n" +
-			"uncommitted is kept in a commit the message names.\n" +
+			"until it can: no sync commits such a file as this checkout's change. And when\n" +
+			"git could neither put back nor store what was uncommitted, sync stores it\n" +
+			"(sync-stash-stranded), or names the commit that holds it.\n" +
 			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +
