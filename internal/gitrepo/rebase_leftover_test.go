@@ -47,14 +47,15 @@ func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 
 	t.Run("the rebase went on", func(t *testing.T) {
 		r, state, left := setup(t, "")
-		todo := filepath.Join(state, "git-rebase-todo")
-		if err := os.WriteFile(todo, []byte("pick 1\n"), 0o644); err != nil {
+		// The first file it writes, which is removed when the rebase is dead.
+		head := filepath.Join(state, "head-name")
+		if err := os.WriteFile(head, []byte("refs/heads/main\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if stashed, err := r.ClearRebaseLeftover(ctx, left); err == nil || !stashed {
 			t.Errorf("ClearRebaseLeftover = %v, %v; want the autostash stored and a refusal to go on", stashed, err)
 		}
-		if _, err := os.Stat(todo); err != nil {
+		if _, err := os.Stat(head); err != nil {
 			t.Errorf("the running rebase lost its state: %v", err)
 		}
 		if es := r.StashEntries(ctx); len(es) != 1 || es[0].Commit != left.Autostash || es[0].Subject != AutostashSubject {

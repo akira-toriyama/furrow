@@ -152,7 +152,7 @@ func (s *syncRun) clearDeadRebase(before gitrepo.RebaseLeftover) error {
 	for _, hook := range rebaseStartHooks {
 		if !left.WroteState && r.HasHook(ctx, hook) {
 			return leftoverBusy(r.Toplevel(), fmt.Sprintf("the repository has a %s hook, which may still be running", hook),
-				fmt.Sprintf("clear it with `git -C %s rebase --quit`, which keeps those changes in the stash, then re-run", core.ShellQuote(r.Toplevel())))
+				fmt.Sprintf("clear it with `git -C %s rebase --quit`, which keeps what the rebase stashed in `git stash list`, then re-run", core.ShellQuote(r.Toplevel())))
 		}
 	}
 	stashed, err := r.ClearRebaseLeftover(ctx, left)
