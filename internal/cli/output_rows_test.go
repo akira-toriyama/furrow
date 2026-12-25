@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
@@ -134,7 +133,6 @@ func newRowsBoard(t *testing.T) rowsBoard {
 	t.Helper()
 	freezeClock(t)
 	initStore(t)
-	t.Setenv(app.EnvAs, "rows")
 	bareEpic := addEpic(t, "row: a bare epic")
 	dep := addEpic(t, "row: an epic to wait on")
 	fullEpic := addEpic(t, "row: a full epic", "--goal", "g", "--anchor", dayOffset(t, 30), "-l", "x", "--meta", "k=v")
@@ -147,7 +145,6 @@ func newRowsBoard(t *testing.T) rowsBoard {
 	blocker := addTask(t, "row: a blocker", "-e", bareEpic, "-r", "me/r1", "--lane", "ready", "--start", dayOffset(t, 20))
 	full := addTask(t, "row: a full task", "-e", fullEpic, "-r", "me/r1", "--assignee-repo", "me/r2", "--lane", "ready",
 		"--value", "3", "--effort", "2", "-l", "x", "--ref", "a.go:1", "--check", "c", "--start", dayOffset(t, -3), "--due", dayOffset(t, -1), "--repeat", "weekly")
-	mustRun(t, "claim", full)
 	mustRun(t, "add", "row: a follower", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--due", dayOffset(t, 20), "--follows", fullEpic)
 	mustRun(t, "add", "row: a blocked task", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--dep", blocker)
 	return rowsBoard{bare: bare, full: full, bareEpic: bareEpic, fullEpic: fullEpic, dep: dep, itsTurn: itsTurn}
@@ -227,10 +224,6 @@ func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
 	see("check", "", "check", full, "--add", "c")
 	see("attach", "", "attach", bare, file)
 	see("attach", "", "attach", full, file)
-	see("claim", "", "claim", bare)
-	see("claim", "", "claim", full)
-	see("release", "", "release", bare)
-	see("release", "", "release", full)
 	see("done", "", "done", bare, full)
 	see("archive, a preview", "", "archive", bare)
 	see("archive", "", "archive", bare, "--yes")

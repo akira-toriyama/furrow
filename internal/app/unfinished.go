@@ -123,9 +123,8 @@ func nameSome(names []string) string {
 // What this process remembers of an undone write goes with it: the bodies it
 // counts as its own (the autocommit and the journal would publish a body that
 // is back to what an operator left there), the board it believes it wrote
-// (WriteFindings would report on it), the notes that said what the write did,
-// and the tasks it said were written under someone else's claim (the write
-// that lands in its place is the one to say so).
+// (WriteFindings would report on it), and the notes that said what the write
+// did.
 //
 // A write that can be a board's first calls makeBoard before this.
 func (a *App) whole(write func() error) error {
@@ -133,12 +132,12 @@ func (a *App) whole(write func() error) error {
 		return write()
 	}
 	st := a.Store.(*fsstore.Store)
-	touched, claimNoted := maps.Clone(a.bodiesTouched), maps.Clone(a.claimNoted)
+	touched := maps.Clone(a.bodiesTouched)
 	postWrite, postEpics, epicsWritten := a.postWrite, slices.Clone(a.postEpics), a.epicsWritten
 	notes := len(a.notes)
 	err := st.Whole(write)
 	if err != nil {
-		a.bodiesTouched, a.claimNoted = touched, claimNoted
+		a.bodiesTouched = touched
 		a.postWrite, a.postEpics, a.epicsWritten = postWrite, postEpics, epicsWritten
 		a.notes = a.notes[:min(notes, len(a.notes))]
 	}

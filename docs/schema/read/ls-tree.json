@@ -48,7 +48,7 @@
         "items": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","claim","start","actionable","blocked_by"],
+          "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start","actionable","blocked_by"],
           "properties": {
             "id": { "type": "string" },
             "title": { "type": "string" },
@@ -81,15 +81,6 @@
             "repeat_anchor": { "type": ["string","null"], "format": "date-time" },
             "follows": { "type": ["string","null"] },
             "assignee_repo": { "type": ["string","null"] },
-            "claim": {
-              "type": ["object","null"],
-              "additionalProperties": false,
-              "required": ["by","until"],
-              "properties": {
-                "by": { "type": "string" },
-                "until": { "type": "string", "format": "date-time" }
-              }
-            },
             "start": { "type": ["string","null"], "format": "date-time" },
             "actionable": { "type": "boolean" },
             "blocked_by": { "type": "array", "items": { "type": "string" } }

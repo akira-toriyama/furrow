@@ -485,11 +485,12 @@ func TestTidySavesTheArchiveIndexOnlyForTaskKeys(t *testing.T) {
 // takes the unknown key and nothing else.
 func TestTidyUnknownKeysRefusesABoardWithV13ShapedShards(t *testing.T) {
 	a := newFSApp(t)
-	_, archived := archivedBoard(t, a)
+	task, archived := archivedBoard(t, a)
 	late := mustEpic(t, a, "made on a clone before it pulled the upgrade", EpicAddOpts{})
 	other := mustAdd(t, a, "carries a key from somewhere else", AddOpts{}).ID
 	plantV13Epic(t, a.Dir, core.EpicPath(late), true, false, true)
 	plantExtra(t, a.Dir, "archive/"+core.EpicPath(archived), "pinned", false)
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(task))
 	plantExtra(t, a.Dir, core.TaskPath(other), "parent", "t-gone")
 	before := storeFiles(t, a.Dir)
 
@@ -504,7 +505,7 @@ func TestTidyUnknownKeysRefusesABoardWithV13ShapedShards(t *testing.T) {
 		if rep != nil || fe == nil || fe.Kind != core.KindSchemaUpgradeRequired || fe.Code != core.CodeValidation {
 			t.Fatalf("Tidy(%+v) = %+v, %v; want schema-upgrade-required at exit 2", o, rep, err)
 		}
-		for _, want := range []string{"2 shard(s)", "epics/" + late + ".json", "1 more", "`furrow upgrade --yes`", "nothing was changed"} {
+		for _, want := range []string{"3 shard(s)", "epics/" + late + ".json", "2 more", "`furrow upgrade --yes`", "nothing was changed"} {
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("Tidy(%+v): the refusal must say %q, got %q", o, want, fe.Msg)
 			}

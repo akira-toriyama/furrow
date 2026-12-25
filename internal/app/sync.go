@@ -105,15 +105,6 @@ type SyncProgress struct {
 	// write nobody typed — the reader should know the pulled shard is neither
 	// side's verbatim. Omitted when empty.
 	MergedShards []string `json:"merged_shards,omitempty"`
-	// ClaimsLost lists the claim writes of this checkout that did not
-	// survive the pull: another name's claim on the same task met them and
-	// stands (core's mergeClaim says which of two claims does) — in this
-	// sync's own merge, or in the merge another machine ran and this pull
-	// brought in (incomingChanges). A claim cannot conflict — its loser could
-	// never write the winner's value to settle it — so this is where the
-	// loser hears: it does not hold the task it thinks it holds. Omitted when
-	// empty.
-	ClaimsLost []ClaimMerge `json:"claims_lost,omitempty"`
 	// Unpublished is what a pull-only sync (SyncOpts.PullOnly) left in this
 	// checkout that the remote does not have. Such a sync commits and pushes
 	// nothing by request, so without this a checkout holding a day of writes
@@ -133,15 +124,6 @@ type SyncProgress struct {
 type Unpublished struct {
 	Commits int `json:"commits"`
 	Files   int `json:"files"`
-}
-
-// ClaimMerge is one entry of SyncProgress.ClaimsLost: the task, the claim
-// it carries after the pull, and the claim this checkout had written instead
-// (absent when what it wrote was a release).
-type ClaimMerge struct {
-	ID    string      `json:"id"`
-	Claim core.Claim  `json:"claim"`
-	Lost  *core.Claim `json:"lost,omitempty"`
 }
 
 // opRemedy names the exact way out of an in-progress git operation. The generic
@@ -305,15 +287,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	baseHead := r.Head(ctx)
 	defer func() {
 		if p.Pulled {
-			var replaced []ClaimMerge
-			p.Incoming, replaced = a.incomingChanges(ctx, r, s.spec, baseHead)
-			// A claim this sync's own merge overruled is in the list already
-			// (resolveRebaseStop), with what the merge knows about it.
-			for _, c := range replaced {
-				if !slices.ContainsFunc(p.ClaimsLost, func(have ClaimMerge) bool { return have.ID == c.ID }) {
-					p.ClaimsLost = append(p.ClaimsLost, c)
-				}
-			}
+			p.Incoming = a.incomingChanges(ctx, r, s.spec, baseHead)
 		}
 	}()
 
@@ -987,14 +961,12 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// takes no write from this binary at all.
 	var merged []string
 	var unresolved []shardConflict
-	var claims []ClaimMerge
 	var merr error
 	if a.Writable() == nil {
-		merged, unresolved, claims, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
+		merged, unresolved, merr = a.resolveShardConflicts(ctx, r, s.spec, stop)
 	}
 	if merr == nil && len(unresolved) == 0 && ctx.Err() == nil && !r.RebaseInProgress(ctx) {
 		p.MergedShards = appendUnique(p.MergedShards, merged...)
-		p.ClaimsLost = append(p.ClaimsLost, claims...)
 		p.PendingStash, s.stranded = strandedStash(ctx, r, before)
 		p.Pulled = true
 		return nil

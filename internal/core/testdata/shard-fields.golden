@@ -23,7 +23,6 @@ Task
   repeat_anchor *time.Time (omitempty)
   follows string (omitempty)
   assignee_repo string (omitempty)
-  claim *core.Claim (omitempty)
   start *time.Time (omitempty)
 
 Meta
@@ -47,7 +46,3 @@ Epic
 ChecklistItem
   text string
   done bool
-
-Claim
-  by string
-  until time.Time

@@ -47,18 +47,26 @@ type extras map[string]json.RawMessage
 // Epic.ConvertV14's `pinned`). The match is encoding/json's own (a simple case
 // fold), since that is how the older furrow read the key into its field.
 func (x *extras) dropFlag(key string) (set, found bool) {
+	vals := x.dropKey(key)
+	return slices.Contains(vals, "true"), len(vals) > 0
+}
+
+// dropKey is dropFlag for a value of any shape: it removes the parked key and
+// returns what it held as raw JSON, nil when it was not there. Two spellings
+// of one key can both be parked, so there can be two.
+func (x *extras) dropKey(key string) []string {
+	var vals []string
 	for k, raw := range *x {
 		if !strings.EqualFold(k, key) {
 			continue
 		}
-		found = true
-		set = set || strings.TrimSpace(string(raw)) == "true"
+		vals = append(vals, strings.TrimSpace(string(raw)))
 		delete(*x, k)
 	}
 	if len(*x) == 0 {
 		*x = nil
 	}
-	return set, found
+	return vals
 }
 
 // dropStrings is dropFlag for a list of strings: it removes the parked key
@@ -296,20 +304,6 @@ func rawString(raw json.RawMessage) (s string, ok bool) {
 		return "", false
 	}
 	return s, true
-}
-
-// rawClaim decodes one raw value as a task's `claim`. held is false for an
-// absent key or a null — nobody holds the task on that side — and ok is false
-// for a value that is neither that nor a claim with a holder and a deadline.
-// The one claim decoder for shard values, used by the merge (merge.go).
-func rawClaim(raw json.RawMessage) (c Claim, held, ok bool) {
-	if raw == nil || strings.TrimSpace(string(raw)) == "null" {
-		return Claim{}, false, true
-	}
-	if err := json.Unmarshal(raw, &c); err != nil || c.By == "" || c.Until.IsZero() {
-		return Claim{}, false, false
-	}
-	return c, true, true
 }
 
 // extraKeys names the unknown keys a record arrived with, sorted; nil when there

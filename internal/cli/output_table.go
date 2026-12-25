@@ -74,7 +74,7 @@ func printRows(a *app.App, tasks []core.Task, glyphs, trail []string) {
 		if len(t.Repos) > 0 {
 			title += "  (" + strings.Join(t.Repos, ",") + ")"
 		}
-		title = withTags(title, startTag(a, &t), dueTag(a, &t), repeatTag(&t), claimTag(&t))
+		title = withTags(title, startTag(a, &t), dueTag(a, &t), repeatTag(&t))
 		g := ""
 		if glyphs != nil {
 			g = glyphs[i]

@@ -8,27 +8,59 @@ import (
 	"testing"
 )
 
-// V13Keys names what ConvertV14 consumes and nothing else: a key the
+// A task's `claim` goes whatever it holds, in any case encoding/json folds onto
+// the key (a v13 furrow read those too), and only one that names something is
+// counted. V13Keys names what ConvertV14 consumes and nothing else: a key the
 // conversion leaves parked is not one, or the shard would be reported forever
-// by a lint error whose fix changes nothing. No task key has moved in v14, so
-// a task has no v13 key — the keys a v12 furrow wrote included, whose
-// conversion went when the upgrade floor rose to v13 — and the conversion
-// gives back the bytes it was given.
-func TestV13KeysNamesOnlyWhatConvertV14Consumes(t *testing.T) {
-	tk, err := UnmarshalTask([]byte(`{"id":"t-0001","title":"x","lane":"ready","priority":100,"labels":[],"repos":[],"deps":[],"refs":[],"checklist":[],` + v13Stamps + v12Keys + `}`))
+// by a lint error whose fix changes nothing. The keys a v12 furrow wrote are
+// such keys: their conversion went when the upgrade floor rose to v13.
+func TestTaskConvertV14DropsClaim(t *testing.T) {
+	const named = `{"by":"thread-7","until":"2026-12-16T09:00:00Z"},`
+	shard := func(claim string) string {
+		return `{"id":"t-0001","title":"x","lane":"ready","priority":100,"labels":[],"repos":[],"deps":[],"refs":[],"checklist":[],` + v13Stamps + claim + v12Keys + `}`
+	}
+	bytesOf := func(t *testing.T, tk *Task) string {
+		t.Helper()
+		b, err := MarshalTask(tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	never, err := UnmarshalTask([]byte(shard("")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := MarshalTask(tk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := tk.V13Keys(); got != nil {
-		t.Errorf("Task.V13Keys = %v, want none", got)
-	}
-	tk.ConvertV14()
-	if after, err := MarshalTask(tk); err != nil || string(after) != string(before) || len(tk.ExtraKeys()) != 4 {
-		t.Errorf("Task.ConvertV14 changed a v13 task (%v):\n%s\n%s", err, before, after)
+	want := bytesOf(t, never)
+	for _, c := range []struct {
+		name, key string
+		keys      []string
+		claimed   bool
+	}{
+		{"a holder", `"claim":` + named, []string{"claim"}, true},
+		{"null", `"claim":null,`, []string{"claim"}, false},
+		{"another case", `"Claim":` + named, []string{"Claim"}, true},
+		{"two spellings", `"claim":null,"CLAIM":` + named, []string{"CLAIM", "claim"}, true},
+		{"absent", ``, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tk, err := UnmarshalTask([]byte(shard(c.key)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := tk.V13Keys(); !slices.Equal(got, c.keys) {
+				t.Errorf("Task.V13Keys = %v, want %v", got, c.keys)
+			}
+			if step := tk.ConvertV14(); step.Claimed != c.claimed {
+				t.Errorf("Task.ConvertV14 = %+v, want claimed %v", step, c.claimed)
+			}
+			if got := bytesOf(t, tk); got != want {
+				t.Errorf("the converted shard is not the one that never had the key:\n got %s\nwant %s", got, want)
+			}
+			if step := tk.ConvertV14(); step != (TaskV14Step{}) || tk.V13Keys() != nil {
+				t.Errorf("a second conversion = %+v, V13Keys %v; want a no-op", step, tk.V13Keys())
+			}
+		})
 	}
 }
 

@@ -72,9 +72,8 @@ func newLsCmd() *cobra.Command {
 			"terminal lane that is not done), · open but not available. A dated row carries\n" +
 			"`start <when>` and `due <when>` (or `overdue …`) in its title cell, and a\n" +
 			"repeating row a bare `repeats` beside it — every human view that renders a task\n" +
-			"as a task carries that tag, since closing such a row writes another task. A\n" +
-			"row somebody holds carries `claimed by <name>` the same way (`furrow claim\n" +
-			"--help`). --json/--ndjson add actionable and blocked_by to each row.\n" +
+			"as a task carries that tag, since closing such a row writes another task.\n" +
+			"--json/--ndjson add actionable and blocked_by to each row.\n" +
 			"\n" +
 			"--tree groups the rows by epic instead of a flat table, in `epic ls`'s order:\n" +
 			"the board's epic lanes in order, by id inside a lane, then the unfiled\n" +
@@ -103,11 +102,11 @@ func newLsCmd() *cobra.Command {
 			"--json to jq for those. It ANDs with the other filters and with the repo\n" +
 			"scope, so it never widens a read. The terms:\n" +
 			"\n" +
-			"  lane: label: repo: assignee-repo: claim: id: title: body:\n" +
+			"  lane: label: repo: assignee-repo: id: title: body:\n" +
 			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
 			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
-			"      an unknown label matches nothing. id is a prefix. claim is the holder's\n" +
-			"      name as written. title and body are case-insensitive substrings.\n" +
+			"      an unknown label matches nothing. id is a prefix. title and body are\n" +
+			"      case-insensitive substrings.\n" +
 			"  epic: follows:\n" +
 			"      an epic's members, and the tasks whose dates follow its day. The epic\n" +
 			"      resolves as -e does.\n" +
@@ -126,10 +125,9 @@ func newLsCmd() *cobra.Command {
 			"      the tasks that wait on <id>, the tasks <id> waits on, and those two\n" +
 			"      followed through every further dep, <id> itself left out.\n" +
 			"  has:<field> no:<field>\n" +
-			"      label, repo (no:repo is a draft), assignee-repo, claim (held now), epic,\n" +
-			"      value, effort, deps, refs, checklist, closed, body (more than white\n" +
-			"      space; `add` seeds a heading), start, due, repeat (the one open task of\n" +
-			"      a series), follows.\n" +
+			"      label, repo (no:repo is a draft), assignee-repo, epic, value, effort,\n" +
+			"      deps, refs, checklist, closed, body (more than white space; `add` seeds a\n" +
+			"      heading), start, due, repeat (the one open task of a series), follows.\n" +
 			"  is:<state>\n" +
 			"      open, closed, draft (no repo), unfiled (no epic), actionable (★ above),\n" +
 			"      blocked (an open dep), delegated (the assignee repo is not one of the\n" +

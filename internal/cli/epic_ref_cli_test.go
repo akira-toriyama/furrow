@@ -281,7 +281,6 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 // miss's own, and an id that exists nowhere gets no such clause.
 func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	boxOne, boxTwo, task := epicRefBoard(t)
-	t.Setenv("FURROW_AS", "tester")
 	const epicHint, taskHint = " — use `furrow epic set|done|…`)", " (it is a task — use `furrow set|done|…`)"
 	file := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
@@ -292,8 +291,6 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 		{"set", boxOne, "--add-label", "q"},
 		{"check", boxOne, "0"},
 		{"attach", boxOne, file},
-		{"claim", boxOne},
-		{"release", boxOne},
 		{"archive", boxOne, "--yes"},
 	} {
 		fe, _ := runErr(t, args...)

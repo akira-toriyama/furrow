@@ -209,13 +209,10 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if series, j := idx.Find("t-frzn4"); j < 0 || series.Repeat != "FREQ=WEEKLY;BYDAY=MO" || series.RepeatAnchor == nil || series.Follows != "e-frzn2" || len(series.ExtraKeys()) != 0 {
 		t.Errorf("t-frzn4's repeat, repeat_anchor and anchor must read as fields: %+v", series)
 	}
-	// The fields v13 added.
+	// The field v13 added and v14 kept.
 	delegated, j := idx.Find("t-frzn5")
 	if j < 0 || delegated.AssigneeRepo != "akira-toriyama/furrow" || !delegated.Delegated() || len(delegated.ExtraKeys()) != 0 {
 		t.Fatalf("t-frzn5's assignee_repo must read as the field: %+v", delegated)
-	}
-	if c := delegated.Claim; c == nil || c.By != "thread-7" || !c.Until.Equal(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)) {
-		t.Errorf("t-frzn5's claim must read as the field: %+v", delegated.Claim)
 	}
 	// The one v14 added to a task.
 	if dated, j := idx.Find("t-frzn7"); j < 0 || dated.Start == nil || !dated.Start.Equal(time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)) || len(dated.ExtraKeys()) != 0 {

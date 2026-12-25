@@ -223,10 +223,10 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		As:            a.As,
 		sleep:         a.sleep,
 		// Zero: AutoCommit (a fork has nothing to commit) and every piece of
-		// per-process write state — notes and claimNoted,
-		// bodiesTouched and bodyBefore, the pre/post write snapshots and their
-		// epic twins — and boardLock: the lock is the process's, held (or not)
-		// by a, and a fork writes nothing to wait for.
+		// per-process write state — notes, bodiesTouched and bodyBefore, the
+		// pre/post write snapshots and their epic twins — and boardLock: the
+		// lock is the process's, held (or not) by a, and a fork writes nothing
+		// to wait for.
 	}
 }
 

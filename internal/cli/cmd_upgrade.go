@@ -40,6 +40,9 @@ func newUpgradeCmd() *cobra.Command {
 			"epic that was pinned like any other, so its tasks lead them only once it\n" +
 			"is the active epic. The preview and the result count the epics that held\n" +
 			"true, per store (--json `dropped`: {pinned}).\n\n" +
+			"A task's `claim` goes: this furrow has no `claim` and no `release`, and\n" +
+			"what says that a task is being worked is its lane. The tasks that held one,\n" +
+			"run out or not, are counted per store (--json `dropped`: {claims}).\n\n" +
 			"An epic's `repos` goes: every read computes an epic's repos from its tasks\n" +
 			"(`furrow epic --help`). A repo the epic declared is lost when no task of\n" +
 			"the epic names it, on the board or in the archive, and the preview and the\n" +
@@ -182,6 +185,9 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if s.Dropped.Pinned > 0 {
 			fmt.Fprintf(out, "  dropped: `pinned` — %d epic(s) held true\n", s.Dropped.Pinned)
 		}
+		if s.Dropped.Claims > 0 {
+			fmt.Fprintf(out, "  dropped: `claim` — %d task(s) held one\n", s.Dropped.Claims)
+		}
 		printLostRepos(s.Dropped)
 		if len(s.EpicsByLane) > 0 {
 			placed := make([]string, 0, len(s.EpicsByLane))
@@ -206,6 +212,7 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "one listed as lost, file a task that names it under the epic.\n")
 		fmt.Fprint(out, "An epic's `active` and `standing` go, and it gets a `lane` by the\n")
 		fmt.Fprint(out, "roles in this board's [epic.lanes] (the table is in `furrow upgrade --help`).\n")
+		fmt.Fprint(out, "A task's `claim` goes: its lane is what says that it is being worked.\n")
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")

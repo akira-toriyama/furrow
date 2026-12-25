@@ -128,6 +128,51 @@ func TestUpgradeConvertsAV13ShardOnABoardThatDeclaresV14(t *testing.T) {
 	wantSameStore(t, "the run after", storeFiles(t, a.Dir), after)
 }
 
+// The task half of the same round: a `claim` a v13 furrow wrote goes, from the
+// board and from the archive, and only the tasks that name a holder are
+// counted. The shard is left with the bytes it would have had without one, and
+// a board that held nothing else of the older shape lints clean.
+func TestUpgradeDropsAClaimFromABoardThatDeclaresV14(t *testing.T) {
+	a := newFSApp(t)
+	archived, _ := archivedBoard(t, a)
+	plain := mustAdd(t, a, "made after the upgrade", AddOpts{}).ID
+	held := mustAdd(t, a, "claimed on a clone before it pulled the upgrade", AddOpts{}).ID
+	null := mustAdd(t, a, "a claim of null, by hand", AddOpts{}).ID
+	clean, findings := storeFiles(t, a.Dir), mustLint(t, a)
+
+	plantClaim(t, a.Dir, core.TaskPath(held))
+	plantClaim(t, a.Dir, "archive/"+core.TaskPath(archived))
+	plantExtra(t, a.Dir, core.TaskPath(null), "claim", nil)
+	before := storeFiles(t, a.Dir)
+
+	want := []UpgradeStore{
+		{Path: a.Dir, From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 2, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{}},
+		{Path: filepath.Join(a.Dir, "archive"), From: core.SchemaVersion, To: core.SchemaVersion, Tasks: 1, Dropped: UpgradeDropped{Claims: 1, ReposLost: []UpgradeLostRepos{}}, EpicsByLane: []UpgradeLaneCount{}},
+	}
+	rep, err := a.Upgrade(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Pending || rep.Applied || !reflect.DeepEqual(rep.Stores, want) {
+		t.Errorf("preview = %+v, want %+v pending", rep, want)
+	}
+	wantSameStore(t, "the preview", storeFiles(t, a.Dir), before)
+
+	if rep, err = a.Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pending || !rep.Applied || !reflect.DeepEqual(rep.Stores, want) {
+		t.Errorf("apply = %+v, want the preview's stores applied", rep)
+	}
+	wantSameStore(t, "the upgraded board ("+plain+" never held a claim)", storeFiles(t, a.Dir), clean)
+	if got := mustLint(t, a); !reflect.DeepEqual(got, findings) {
+		t.Errorf("lint after the upgrade = %+v, want what it said before the claims: %+v", got, findings)
+	}
+	if rep, err = a.Upgrade(true); err != nil || rep.Pending || rep.Applied || len(rep.Stores) != 0 {
+		t.Errorf("the run after = %+v (%v), want a clean no-op", rep, err)
+	}
+}
+
 // With no active epic in the read's repo, `next` lists the tasks assigned to
 // that repo and nothing else: not the unfiled pile, not a standing epic's, and
 // not those of an epic whose shard still holds the `pinned: true` a v13 furrow

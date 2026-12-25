@@ -79,8 +79,6 @@ func setField(t *testing.T, name string, v reflect.Value) {
 		v.Set(reflect.ValueOf(when))
 	case *time.Time:
 		v.Set(reflect.ValueOf(&when))
-	case *core.Claim:
-		v.Set(reflect.ValueOf(&core.Claim{By: "x", Until: when}))
 	default:
 		t.Fatalf("%s has type %s, which setField cannot set — teach it, and what it is testing, the new type", name, v.Type())
 	}

@@ -24,6 +24,13 @@ func writeStoreFile(t *testing.T, store, rel, data string) {
 	}
 }
 
+// plantClaim puts the `claim` a v13 furrow wrote into a task shard: a holder
+// and the instant it ran out, which the shard kept until another claim.
+func plantClaim(t *testing.T, dir, rel string) {
+	t.Helper()
+	plantExtra(t, dir, rel, "claim", map[string]string{"by": "thread-7", "until": "2026-06-26T12:00:00Z"})
+}
+
 // plantV13Epic rewrites an epic shard into the shape a v13 furrow wrote: no
 // `lane`, and the three flags it had instead.
 func plantV13Epic(t *testing.T, dir, rel string, active, standing, pinned bool) {

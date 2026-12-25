@@ -15,7 +15,6 @@ import (
 // were.
 func TestCLIAWrongArgumentCountNamesTheUsage(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "one", "--lane", "ready")
 	for _, c := range []struct {
 		args  []string
 		count string
@@ -24,9 +23,9 @@ func TestCLIAWrongArgumentCountNamesTheUsage(t *testing.T) {
 		{[]string{"search"}, "requires at least 1 arg(s), only received 0", "furrow search <term> [flags]"},
 		{[]string{"config", "set", "mode"}, "accepts 2 arg(s), received 1", "furrow config set <key> <value> [flags]"},
 		{[]string{"move", "-q", "lane:ready"}, "requires at least 1 arg(s), only received 0", "furrow move [<id>...] <lane> [flags]"},
-		{[]string{"claim"}, "accepts 1 arg(s), received 0", "furrow claim <id> [flags]"},
-		{[]string{"release", id, id}, "accepts 1 arg(s), received 2", "furrow release <id> [flags]"},
+		{[]string{"edit"}, "accepts 1 arg(s), received 0", "furrow edit <id> [flags]"},
 		{[]string{"epic", "done"}, "accepts 1 arg(s), received 0", "furrow epic done <epic> [flags]"},
+		{[]string{"epic", "done", "e-0001", "e-0002"}, "accepts 1 arg(s), received 2", "furrow epic done <epic> [flags]"},
 		{[]string{"brief", "extra"}, `unknown command "extra" for "furrow brief"`, "furrow brief [flags]"},
 	} {
 		fe, _ := runErr(t, c.args...)

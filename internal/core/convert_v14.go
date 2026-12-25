@@ -1,25 +1,39 @@
 package core
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
+
+// TaskV14Step is what Task.ConvertV14 did to one task.
+type TaskV14Step struct {
+	// Claimed reports that the task held a `claim`, which this conversion
+	// loses, so `furrow upgrade` counts it. A null one named nobody.
+	Claimed bool
+}
 
 // ConvertV14 rewrites a task a v13 furrow wrote into the v14 shape, in place.
 // It is the task half of `furrow upgrade`'s v13 -> v14 conversion (the app's
 // convertV14 walks the index and calls it; Epic.ConvertV14 below is the epic
 // half), and the only reader of a v13 task spelling this binary has: a key
 // v14 drops or renames arrives parked in extras, and is consumed here by
-// name. No task key has moved yet, so today it changes nothing. A step added
-// here must be a no-op on a task already in the v14 shape.
-func (t *Task) ConvertV14() {}
+// name. A step added here must be a no-op on a task already in the v14 shape.
+//
+//   - `claim` goes, whether it still ran or not: v14 records no holder, and
+//     nothing of it is carried over. The task's lane says that it is worked.
+func (t *Task) ConvertV14() TaskV14Step {
+	held := func(v string) bool { return v != "null" }
+	return TaskV14Step{Claimed: slices.ContainsFunc(t.extras.dropKey("claim"), held)}
+}
 
 // V13Keys names the keys this task still carries in the v13 spelling: the
-// ones ConvertV14 would consume, sorted, and nil for a task in the v14 shape
-// (every task, while ConvertV14 has no step). It is the test for a v13-shaped
-// shard on a board that already declares v14 (an unpushed write that arrived
-// after the upgrade, a branch merged later, an upgrade killed part-way),
-// asked by `furrow upgrade`, `furrow lint` and `furrow tidy`. The answer is
-// ConvertV14's own, run on a copy of the parked keys, so the two cannot
-// disagree: a key the conversion leaves parked is not named, and a task is
-// never reported as unconverted after the conversion ran.
+// ones ConvertV14 would consume, sorted, and nil for a task in the v14 shape.
+// It is the test for a v13-shaped shard on a board that already declares v14
+// (an unpushed write that arrived after the upgrade, a branch merged later, an
+// upgrade killed part-way), asked by `furrow upgrade`, `furrow lint` and
+// `furrow tidy`. The answer is ConvertV14's own, run on a copy of the parked
+// keys, so the two cannot disagree: a key the conversion leaves parked is not
+// named, and a task is never reported as unconverted after the conversion ran.
 func (t *Task) V13Keys() []string {
 	if len(t.extras) == 0 {
 		return nil
