@@ -58,11 +58,12 @@ var everyRe = regexp.MustCompile(`^every ([0-9]+) (day|days|week|weeks|month|mon
 // rulePart is one NAME=value of a raw RRULE line.
 type rulePart struct{ name, value string }
 
-// ruleParts splits a raw line, typed or stored, the way the library does. Four
+// ruleParts splits a raw line, typed or stored, the way the library does. Five
 // things a line says are gone from the option the library parses it into: that
-// a part was written twice (the last one wins), a COUNT=0 and an INTERVAL=0
-// (each is the option's "none"), and that an UNTIL was a bare DATE. Both doors,
-// Compile and build, read them here, so they cannot disagree about a line.
+// a part was written twice (the last one wins), a COUNT=0, an INTERVAL=0 and
+// the 0 of a BYDAY=0FR (each is the option's "none"), and that an UNTIL was a
+// bare DATE. Both doors, Compile and build, read them here, so they cannot
+// disagree about a line.
 func ruleParts(line string) []rulePart {
 	line = strings.ToUpper(strings.TrimSpace(line))
 	line = line[strings.LastIndex(line, "\n")+1:] // a DTSTART may stand on a line of its own
@@ -97,6 +98,22 @@ func partInt(parts []rulePart, name string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+var zeroWeekdayRe = regexp.MustCompile(`(?:^|,)([+-]?0+[A-Z]{2})`)
+
+// refuseZeroWeekday rejects a weekday numbered 0, which RFC 5545 §3.3.10 has no
+// place for and the library reads as the weekday with no number.
+func refuseZeroWeekday(parts []rulePart) error {
+	for _, p := range parts {
+		if p.name != "BYDAY" {
+			continue
+		}
+		if m := zeroWeekdayRe.FindStringSubmatch(p.value); m != nil {
+			return fmt.Errorf("BYDAY=%s has the number 0, which no weekday has (RFC 5545 counts from +1, or back from -1) — drop the number (BYDAY=%s), or write the one you mean", m[1], m[1][len(m[1])-2:])
+		}
+	}
+	return nil
 }
 
 // untilIsDay reports an UNTIL that is a bare DATE. It names a DAY of the
@@ -234,22 +251,36 @@ const (
 	maxEaster = 250
 )
 
-// refuseOutOfReach rejects a number that counts past the period it counts in: a
-// weekday past the 5th of a month, and a day from Easter that leaves Easter's
-// year. The library bounds neither (it holds every BYDAY number to the year's
-// 53, and a BYEASTER to nothing) and indexes its day tables with the result
-// unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so expanding
+// refuseOutOfReach rejects a number with no day to count to: one that counts past
+// its period (a weekday past the 5th of a month, a day from Easter that leaves
+// Easter's year), and a numbered weekday in a rule with no period to count it in.
+//
+// The library bounds neither of the first two (it holds every BYDAY number to
+// the year's 53, and a BYEASTER to nothing) and indexes its day tables with the
+// result unchecked (rrule-go v1.8.2 rrule.go:469, :472 and :485), so expanding
 // `FREQ=MONTHLY;BYDAY=+20FR` or `FREQ=YEARLY;BYEASTER=300` was a panic.
 //
 // A BYDAY number counts within a month under MONTHLY, and under YEARLY when a
 // BYMONTH narrows it (RFC 5545 §3.3.10); under YEARLY alone it counts within the
-// year, where a 20th Friday is a date like any other.
+// year, where a 20th Friday is a date like any other. The RFC allows it nowhere
+// else, and the library gives those rules another meaning in silence. Under
+// WEEKLY and DAILY it drops the number (rrule.go:212), so
+// `FREQ=WEEKLY;BYDAY=+20FR` was every Friday. Beside a BYWEEKNO it still counts
+// within the year or the month and keeps what falls in those weeks, so
+// `FREQ=YEARLY;BYWEEKNO=20;BYDAY=+20FR` skipped each year whose 20th Friday is in
+// week 19.
 func refuseOutOfReach(opt *rrule.ROption) error {
-	if opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0 {
-		for _, w := range opt.Byweekday {
-			if n := w.N(); n > 5 || n < -5 {
-				return fmt.Errorf("BYDAY=%s counts within a month, and no month has more than 5 of one weekday, so it has no occurrence — use +1 to +5, or -1 to -5", w)
-			}
+	inMonth := opt.Freq == rrule.MONTHLY || opt.Freq == rrule.YEARLY && len(opt.Bymonth) > 0
+	for _, w := range opt.Byweekday {
+		n, plain := w.N(), w.Nth(0)
+		switch {
+		case n == 0:
+		case opt.Freq > rrule.MONTHLY:
+			return fmt.Errorf("BYDAY=%s numbers a weekday, which has no effect under FREQ=%s (RFC 5545 counts one only within a month or a year) — drop the number (BYDAY=%s), or use FREQ=MONTHLY to count within the month", w, opt.Freq, plain)
+		case len(opt.Byweekno) > 0:
+			return fmt.Errorf("BYDAY=%s numbers a weekday beside a BYWEEKNO, and a week has only one of each weekday (RFC 5545 forbids the pair) — drop the number (BYDAY=%s), or drop the BYWEEKNO", w, plain)
+		case inMonth && (n > 5 || n < -5):
+			return fmt.Errorf("BYDAY=%s counts within a month, and no month has more than 5 of one weekday, so it has no occurrence — use +1 to +5, or -1 to -5", w)
 		}
 	}
 	for _, n := range opt.Byeaster {
@@ -372,6 +403,9 @@ func parseRaw(typed string, resolveDate func(string) (time.Time, error)) (*rrule
 	}
 	if n, ok := partInt(parts, "INTERVAL"); ok && n < 1 {
 		return nil, fmt.Errorf("the interval in %q must be a positive whole number", typed)
+	}
+	if err := refuseZeroWeekday(parts); err != nil {
+		return nil, err
 	}
 	if untilIsDay(parts) {
 		if resolveDate == nil {
@@ -645,8 +679,9 @@ func parseStored(line string, loc *time.Location) (*rrule.ROption, error) {
 
 // build is the one door every expansion of a STORED rule passes, so it refuses
 // the shapes the bind door (Compile, then Bindable) turns away: a sub-daily
-// rule, a DTSTART, a number that counts past its period, a part written twice,
-// an INTERVAL below one or past maxInterval, and a COUNT below one.
+// rule, a DTSTART, a number with no day to count to, a part written twice, an
+// INTERVAL below one or past maxInterval, a COUNT below one, and a weekday
+// numbered 0.
 // A shard can carry any of them without passing that door — a hand-edit, a
 // merge, another furrow version (v6 capped no INTERVAL) — and a close that
 // expanded one anyway handed the rule on to a new occurrence: a sub-daily one
@@ -681,6 +716,9 @@ func build(line string, anchor time.Time, edge Edge, loc *time.Location) (*rrule
 	}
 	if n, ok := partInt(parts, "COUNT"); ok && n < 1 {
 		return nil, fmt.Errorf("stored recurrence rule %q: a count must be a positive whole number, got %d", line, n)
+	}
+	if err := refuseZeroWeekday(parts); err != nil {
+		return nil, fmt.Errorf("stored recurrence rule %q: %v", line, err)
 	}
 	// The anchor is what the series counts from: a DTSTART the line carries is
 	// overwritten, never honoured, which is why Compile and the refusal above
