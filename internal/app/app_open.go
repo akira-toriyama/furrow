@@ -35,6 +35,8 @@ type resolution struct {
 	// and not a Source check: Source "env" covers both FURROW_DIR (declares
 	// nothing) and FURROW_BOARD (a synthetic [[board]] that declares "auto").
 	ScopeDeclared bool
+	// DraftExits is App.DraftExits: set when "auto" found no enclosing git repo.
+	DraftExits string
 	// CopyOf is the configured board this store is a git worktree's copy of
 	// ("" = it is not one); see worktree_copy.go.
 	CopyOf string
@@ -55,10 +57,11 @@ type resolution struct {
 //
 // The gate is the arm, not an empty repo, and the difference is load-bearing.
 // "No repo" is a real answer those files can give: `repo = ""` documents itself
-// as no scope, and a `repo = "auto"` that fails to derive has ALREADY told the
-// operator on stderr that new tasks will be drafts. Filling either in from the
-// board would invert furrow's nearest-wins rule with a committed, shared file,
-// and in the second case would filter reads while stderr says nothing is scoped.
+// as no scope, and a `repo = "auto"` that fails to derive answers that this
+// directory has no repo: new tasks are drafts, and stderr says so (at open, or
+// on the add that drafts: deriveScopeRepo). Filling either in from the board
+// would invert furrow's nearest-wins rule with a committed, shared file, and in
+// the second case would filter reads by a repo this directory is not in.
 //
 // It is also deliberately narrower than the keys it falls back from:
 //
@@ -702,8 +705,8 @@ func resolvePointer(pointerDir, pointerPath string) (resolution, error) {
 	if err := notStoreErr(fmt.Sprintf("%s: board %q", pointerPath, board), board); err != nil {
 		return resolution{}, err
 	}
-	repo, rwarn := deriveScopeRepo(p.DefaultRepo, pointerDir, fmt.Sprintf("set default_repo to owner/repo in %s", pointerPath))
-	return resolution{Dir: board, DefaultRepo: repo, AutoFilter: true, ScopeDeclared: true, ScopeWarn: append(pwarn, rwarn...), Source: SourcePointer}, nil
+	repo, rwarn, exits := deriveScopeRepo(p.DefaultRepo, pointerDir, fmt.Sprintf("set default_repo to owner/repo in %s", pointerPath))
+	return resolution{Dir: board, DefaultRepo: repo, AutoFilter: true, ScopeDeclared: true, DraftExits: exits, ScopeWarn: append(pwarn, rwarn...), Source: SourcePointer}, nil
 }
 
 // resolvePathRelTo turns a path (bare ~ or ~/path, relative to baseDir, or
@@ -777,12 +780,12 @@ func resolveGlobalBoard(startDir string) (resolution, bool, error) {
 	// A literal repo on a [[board]] entry scopes EVERY checkout under its
 	// scopes, so the config exit carries its condition (measured: followed on
 	// an entry backing two repos, the second repo's adds took the first's name).
-	declare := fmt.Sprintf("where this [[board]] entry serves this repo alone, `furrow config set --user --board %s repo <owner/repo>`", core.ShellQuote(winner.Path))
+	declare := fmt.Sprintf("where this [[board]] entry serves one repo alone, `furrow config set --user --board %s repo <owner/repo>`", core.ShellQuote(winner.Path))
 	if os.Getenv(EnvBoard) != "" {
 		source, declare = SourceEnv, ""
 	}
-	repo, rwarn := deriveScopeRepo(winner.Repo, abs, declare)
-	return resolution{Dir: winBoard, DefaultRepo: repo, AutoFilter: winner.AutoFilter, AutoCommit: winner.AutoCommit, ScopeDeclared: true, ScopeWarn: append(warn, rwarn...), Source: source}, true, nil
+	repo, rwarn, exits := deriveScopeRepo(winner.Repo, abs, declare)
+	return resolution{Dir: winBoard, DefaultRepo: repo, AutoFilter: winner.AutoFilter, AutoCommit: winner.AutoCommit, ScopeDeclared: true, DraftExits: exits, ScopeWarn: append(warn, rwarn...), Source: source}, true, nil
 }
 
 // pickBoard picks the board whose matching scope is the longest (most specific)

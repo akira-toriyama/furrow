@@ -125,10 +125,11 @@ func TestAdd_UnscopedBoardSaysItDrafted(t *testing.T) {
 	}
 }
 
-// A scope that was declared speaks for itself: a failed "auto" warned at
-// open that new tasks are drafts (one line, not two), and `repo = ""` is the
-// operator's own --draft.
-func TestAdd_DeclaredScopeDraftsWithoutASecondLine(t *testing.T) {
+// A declared scope's draft is said once: by the add's note where "auto" found
+// no git repo (the config write it names works as printed), by the warning at
+// open where the checkout has no usable origin, and not at all for `repo = ""`,
+// the operator's own --draft.
+func TestAdd_DeclaredScopeDraftIsSaidOnce(t *testing.T) {
 	t.Setenv(app.EnvBoard, "")
 	t.Setenv(app.EnvDir, "")
 	root := t.TempDir()
@@ -144,13 +145,50 @@ func TestAdd_DeclaredScopeDraftsWithoutASecondLine(t *testing.T) {
 	t.Chdir(nogit)
 
 	testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
-	_, se := mustSplit(t, "add", "auto failed")
-	if strings.Count(se, "draft") != 1 || !strings.Contains(se, "new tasks are drafts") {
-		t.Errorf("a failed auto says it once, at open: %s", se)
+	note := "note: added as a draft (no repo attached): no git repo encloses " + nogit + " — pass -r <owner/repo> or "
+	remedy := "`furrow config set --user --board " + board + " repo <owner/repo>`"
+	so, se := mustSplit(t, "add", "auto found no git repo")
+	if !strings.HasPrefix(se, note) || !strings.Contains(se, remedy) || strings.Count(se, "\n") != 1 || strings.Contains(so, "draft") {
+		t.Errorf("one line on stderr says it drafted and how not to:\nstdout: %s\nstderr: %s", so, se)
+	}
+	if _, se, _ := runSplitIn(t, "a\nb\n", "add", "--stdin"); !strings.HasPrefix(se, "note: 2 tasks added as drafts (no repo attached): no git repo encloses") {
+		t.Errorf("--stdin counts its drafts once: %s", se)
+	}
+	for _, args := range [][]string{{"add", "--draft", "meant"}, {"add", "-r", "me/x", "scoped"}} {
+		if _, se := mustSplit(t, args...); strings.Contains(se, "draft") {
+			t.Errorf("%v drafts nothing unasked: %s", args, se)
+		}
+	}
+
+	noOrigin := filepath.Join(scope, "fresh")
+	if err := os.MkdirAll(filepath.Join(noOrigin, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(noOrigin)
+	if _, se := mustSplit(t, "add", "auto failed in a checkout"); strings.Count(se, "draft") != 1 || !strings.Contains(se, "new tasks are drafts") {
+		t.Errorf("a checkout with no origin says it once, at open: %s", se)
+	}
+	t.Chdir(nogit)
+
+	mustRun(t, strings.Fields(strings.ReplaceAll(strings.Trim(remedy, "`"), "<owner/repo>", "me/x"))[1:]...)
+	if _, se := mustSplit(t, "add", "now scoped"); strings.Contains(se, "draft") {
+		t.Errorf("the printed config write ends it: %s", se)
 	}
 
 	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
 	if _, se := mustSplit(t, "add", "declared none"); strings.Contains(se, "draft") {
 		t.Errorf("repo = \"\" is a declared no-scope: %s", se)
+	}
+
+	// A pointer's "auto" reads the repo around the POINTER, so the note names
+	// that directory: the cwd here is inside a checkout.
+	pointer := filepath.Join(scope, app.PointerName)
+	if err := os.WriteFile(pointer, []byte("board = \"projects/.furrow\"\ndefault_repo = \"auto\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(noOrigin)
+	want := "note: added as a draft (no repo attached): no git repo encloses " + scope + " — pass -r <owner/repo> or set default_repo to owner/repo in " + pointer + "\n"
+	if _, se := mustSplit(t, "add", "under a pointer above the checkout"); se != want {
+		t.Errorf("stderr = %q, want %q", se, want)
 	}
 }

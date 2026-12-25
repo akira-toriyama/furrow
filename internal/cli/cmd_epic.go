@@ -346,7 +346,8 @@ func newEpicShowCmd() *cobra.Command {
 			"never from the lane: a backlog member with no unfinished dep is in stage 0,\n" +
 			"and the row's glyph still says whether it is actionable (`furrow ls --help`\n" +
 			"has the glyphs). Done and parked members have no stage. They come after\n" +
-			"the stages, the parked ones under their lane and the done ones last.\n\n" +
+			"the stages: the parked ones under their lane, then the done ones as one\n" +
+			"line, their number and the `furrow ls` that lists them.\n\n" +
 			"An unfinished dep the stages do not show counts as ONE stage, however long\n" +
 			"its own chain is, and the row names it: a task outside the epic (`← waits\n" +
 			"on <id> (outside this epic)`), a parked member (`<id> (<lane>)`) or an id\n" +
