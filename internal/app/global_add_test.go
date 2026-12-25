@@ -104,7 +104,7 @@ func TestGlobal_AddShortNameResolvesAgainstDerivedRepo(t *testing.T) {
 	}
 }
 
-// AddMany (add --stdin) files each spec under the board repo, and Draft suppresses it.
+// AddMany (a bulk add) files each spec under the board repo, and Draft suppresses it.
 func TestGlobal_AddManyUnionsBoardRepo(t *testing.T) {
 	scope, _ := globalLayout(t, "auto")
 	repo := mkGitRepo(t, filepath.Join(scope, "repoX"))
@@ -115,7 +115,7 @@ func TestGlobal_AddManyUnionsBoardRepo(t *testing.T) {
 	created, err := a.AddMany([]AddSpec{
 		{Title: "x"},
 		{Title: "y", AddOpts: AddOpts{Draft: true}},
-	}, "--stdin")
+	}, "--batch")
 	if err != nil {
 		t.Fatalf("AddMany: %v", err)
 	}

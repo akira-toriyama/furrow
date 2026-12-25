@@ -47,7 +47,6 @@ func TestARefusedCommandKeepsItsStdin(t *testing.T) {
 		{"edit", text, []string{"edit", "ID", "--body-file", "-", "--expect-updated", "2020-01-01T00:00:00Z"}, []string{"edit", "ID", "--body-file", "FILE", "--expect-updated", "2020-01-01T00:00:00Z"}, core.KindStaleRead, nil, []string{"edit", "ID", "--body-file", "-"}},
 		{"edit --replace", `{"old":"Target","new":"x"}` + "\n", []string{"edit", "ID", "--replace", "-"}, []string{"edit", "ID", "--replace", "FILE"}, core.KindValidation, func(s string) string { return strings.Replace(s, "Target", "target line", 1) }, []string{"edit", "ID", "--replace", "-"}},
 		{"epic add", text, []string{"epic", "add", "E", "--lane", "nolane", "--body", "-"}, []string{"epic", "add", "E", "--lane", "nolane", "--body", text}, core.KindUnknownLane, nil, []string{"epic", "add", "E", "--body", "-"}},
-		{"add --stdin", "a\n\nb", []string{"add", "--stdin", "--lane", "nolane"}, nil, core.KindUnknownLane, nil, []string{"add", "--stdin"}},
 		{"add --batch", batch, []string{"add", "--batch", "-"}, []string{"add", "--batch", "FILE"}, core.KindUnknownLane, func(s string) string { return strings.Replace(s, "nolane", "ready", 1) }, []string{"add", "--batch", "-"}},
 		{"add --batch, line 1 of a long text", long, []string{"add", "--batch", "-"}, []string{"add", "--batch", "FILE"}, core.KindValidation, func(s string) string { return strings.Replace(s, `""`, `"first"`, 1) }, []string{"add", "--batch", "-"}},
 	} {

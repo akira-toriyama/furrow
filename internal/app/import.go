@@ -34,8 +34,8 @@ type AddSpec struct {
 // interrupted import leaves orphan body files, which `furrow lint` reports.)
 // All lanes are validated up front so a bad spec fails before anything is
 // written.
-// source names the input a failing spec's error points into ("--stdin");
-// see specAt.
+// source names the input a failing spec's error points into, as "--batch"
+// names AddBatch's; see specAt.
 func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 	return a.addMany(specs, source)
 }
@@ -45,7 +45,7 @@ func (a *App) AddMany(specs []AddSpec, source string) ([]core.Task, error) {
 // add_parity_test.go records (t-adx9: --value/--effort dropped; t-ek9y: --type
 // dropped; --check dropped; an unfolded title) is structurally impossible: a
 // rule added here exists on both paths by construction. source names the bulk
-// input in the error prefix ("--batch", "--stdin") — a failing spec
+// input in the error prefix ("--batch") — a failing spec
 // must be nameable in a batch; single Add passes "" and its errors keep the
 // classic single-task wording.
 func (a *App) addMany(specs []AddSpec, source string) ([]core.Task, error) {
@@ -189,7 +189,7 @@ func (a *App) newAddBatch(idx *core.Index, specs []AddSpec) *addBatch {
 // --type dropped) is structurally impossible because Add IS a one-spec call.
 func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) error {
 	// Fold the title exactly as single Add does. A bulk title is ordinary user
-	// input (`furrow add --stdin`, `--batch`), not a hand-edited shard,
+	// input (`furrow add --batch`), not a hand-edited shard,
 	// so it must not be the one door that lets a control character through: the
 	// title is spliced into the body's "# " heading and printed by ls, which is
 	// the body-injection/escape-sequence vector NormalizeTitle closes. Written
@@ -199,8 +199,8 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// specf prefixes an error with WHICH spec failed. A closed-vocabulary gate
 	// must reuse the SAME constructor single Add uses (unknownLaneErr /
 	// resolveRepoArgs) and only prefix its message: rebuilding
-	// it with Validationf would drop Candidates, so `add --stdin --lane ghots` used
-	// to exit 2 with no did-you-mean list while `add --lane ghots` had one — the
+	// it with Validationf would drop Candidates, so a bulk add with `--lane ghots`
+	// used to exit 2 with no did-you-mean list while `add --lane ghots` had one — the
 	// bulk-vs-single divergence class of t-adx9/t-ek9y, in the error shape
 	// instead of the write.
 	specf := func(err error) error { return specErr(source, i, s, err) }
@@ -361,7 +361,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		a.noteSharedPriority(b.idx, &t)
 	}
 	// Mirror Add: a task born in the done lane is closed at birth, so bulk
-	// `add --stdin --lane done` doesn't leak the same closed:null zombie. A
+	// add into the done lane doesn't leak the same closed:null zombie. A
 	// per-task copy keeps each Closed pointer distinct.
 	if lane == a.Cfg.DoneLane {
 		c := b.now

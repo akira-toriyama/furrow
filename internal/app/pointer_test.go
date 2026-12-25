@@ -230,7 +230,7 @@ func TestAddMany_PointerUnionsDefaultRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	created, err := a.AddMany([]AddSpec{{Title: "x"}, {Title: "y"}}, "--stdin")
+	created, err := a.AddMany([]AddSpec{{Title: "x"}, {Title: "y"}}, "--batch")
 	if err != nil {
 		t.Fatalf("AddMany: %v", err)
 	}

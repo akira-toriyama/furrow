@@ -209,7 +209,6 @@ func TestEveryRowOfACommandHasTheSameKeys(t *testing.T) {
 
 	see("add", "", "add", "row: one", "--draft", "--unfiled")
 	see("add", "", "add", "row: two", "-r", "me/r1", "--due", "2026-01-31", "--repeat", "monthly")
-	see("add --stdin", "row: three\nrow: four\n", "add", "--stdin", "-r", "me/r1")
 	see("add --batch", `{"key":"a","title":"row: five","value":1}`+"\n"+`{"title":"row: six"}`+"\n", "add", "--batch", "-", "-r", "me/r1")
 	see("set", "", "set", bare, full, "--add-label", "y")
 	see("set -q, a preview", "", "set", "-q", "title:row", "--all-repos", "--add-label", "z")

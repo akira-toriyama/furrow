@@ -31,22 +31,16 @@ func TestCLIBulkAddErrorsNamePhysicalLine(t *testing.T) {
 			want:  `--batch line 3 ("second"): key "a" is already used by line 1 ("first")`,
 		},
 		{
-			name:  "--stdin title after a blank first line",
-			stdin: "\nalpha\n",
-			args:  []string{"add", "--stdin", "--lane", "ghots"},
-			want:  `--stdin line 2 ("alpha"): unknown lane`,
+			name:  "--batch record after a blank first line, refused by a shared flag",
+			stdin: "\n" + `{"title":"alpha"}` + "\n",
+			args:  []string{"add", "--batch", "-", "--lane", "ghots"},
+			want:  `--batch line 2 ("alpha"): unknown lane`,
 		},
 		{
 			name:  "--batch empty title after a blank line",
 			stdin: "\n" + `{"title":"\u0007"}` + "\n",
 			args:  []string{"add", "--batch", "-"},
 			want:  `--batch line 2 has an empty title`,
-		},
-		{
-			name:  "--stdin empty title after a blank line",
-			stdin: "ok\n\n\x1b\n",
-			args:  []string{"add", "--stdin"},
-			want:  `--stdin line 3 has an empty title`,
 		},
 	}
 	for _, c := range cases {

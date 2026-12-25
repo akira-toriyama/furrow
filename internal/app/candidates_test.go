@@ -13,10 +13,10 @@ import (
 // Candidates — CLAUDE.md tells agents to branch on that array and never regex
 // the prose, so a gate that omits it is a silent contract break, not a cosmetic
 // one. Before this test, the closed-vocabulary gate had no coverage at all and
-// AddMany rebuilt both messages with Validationf, so `add --stdin --lane ghots`
-// exited 2
-// with NO candidates while `add --lane ghots` had them (the bulk-vs-single
-// divergence class of t-adx9 / t-ek9y, this time in the error shape).
+// AddMany rebuilt both messages with Validationf, so a bulk add with
+// `--lane ghots` exited 2 with NO candidates while `add --lane ghots` had them
+// (the bulk-vs-single divergence class of t-adx9 / t-ek9y, this time in the
+// error shape).
 func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 	lanes := []string{"inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"}
 
@@ -44,22 +44,22 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 			wantFn: seedEpic,
 		},
 		{
-			name: "add --stdin --lane",
+			name: "bulk add --lane",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Lane: "ghots"}, Line: 1}}, "--stdin")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Lane: "ghots"}, Line: 1}}, "--batch")
 				return err
 			},
 			want:  lanes,
-			inMsg: `--stdin line 1 ("bulk")`,
+			inMsg: `--batch line 1 ("bulk")`,
 		},
 		{
-			name: "add --stdin -e",
+			name: "bulk add -e",
 			call: func(a *App) error {
-				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Epic: "no-such-epic"}, Line: 1}}, "--stdin")
+				_, err := a.AddMany([]AddSpec{{Title: "bulk", AddOpts: AddOpts{Epic: "no-such-epic"}, Line: 1}}, "--batch")
 				return err
 			},
 			wantFn: seedEpic,
-			inMsg:  `--stdin line 1 ("bulk")`,
+			inMsg:  `--batch line 1 ("bulk")`,
 		},
 		{
 			name: "set -e",
@@ -125,12 +125,12 @@ func TestClosedVocabularyGatesCarryCandidates(t *testing.T) {
 // mutate the shared value the next iteration reads.
 func TestWithPrefixfCopiesAndKeepsCandidates(t *testing.T) {
 	base := &core.Error{Code: core.CodeValidation, Kind: core.KindUnknownLane, Subject: "t-1", Msg: "unknown lane", Candidates: []string{"inbox"}}
-	got := base.WithPrefixf("--stdin line %d (%q): ", 2, "title")
+	got := base.WithPrefixf("--batch line %d (%q): ", 2, "title")
 
 	if base.Msg != "unknown lane" {
 		t.Errorf("WithPrefixf mutated the receiver: %q", base.Msg)
 	}
-	if got.Msg != `--stdin line 2 ("title"): unknown lane` {
+	if got.Msg != `--batch line 2 ("title"): unknown lane` {
 		t.Errorf("Msg = %q", got.Msg)
 	}
 	if got.Code != base.Code || got.Kind != base.Kind || got.Subject != base.Subject || !slices.Equal(got.Candidates, base.Candidates) {

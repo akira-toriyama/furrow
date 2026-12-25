@@ -20,11 +20,11 @@ func TestAddManyRefusedSpecWritesNoBody(t *testing.T) {
 	_, err := a.AddMany([]AddSpec{
 		{Title: "one"},
 		{Title: "two", AddOpts: AddOpts{Repeat: "daily"}}, // a repeat needs a due
-	}, "--stdin")
+	}, "--batch")
 	if err == nil {
 		t.Fatal("a repeat with no due must be refused")
 	}
-	if !strings.Contains(err.Error(), `--stdin task 2 ("two"): `) {
+	if !strings.Contains(err.Error(), `--batch task 2 ("two"): `) {
 		t.Fatalf("the refusal must name the spec: %v", err)
 	}
 	ids, _ := st.ListBodyIDs()

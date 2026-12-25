@@ -375,7 +375,7 @@ func TestCLIRefusesANumberOutsideItsRange(t *testing.T) {
 	}{
 		{"", []string{"add", "z", "--value", "9"}, "value 9 is outside 1..5; leave value out to record no estimate"},
 		{"", []string{"add", "z", "-p", "9223372036854775807"}, "priority 9223372036854775807 is outside -1000000000..1000000000"},
-		{"a\nb\n", []string{"add", "--stdin", "--effort", "8"}, `--stdin line 1 ("a"): effort 8 is outside 1..5`},
+		{"{\"title\":\"a\"}\n{\"title\":\"b\"}\n", []string{"add", "--batch", "-", "--effort", "8"}, `--batch line 1 ("a"): effort 8 is outside 1..5`},
 		{"{\"title\":\"a\"}\n\n{\"title\":\"b\",\"value\":9}\n", []string{"add", "--batch", "-"}, `--batch line 3 ("b"): value 9 is outside 1..5`},
 		{"{\"title\":\"a\",\"priority\":-1000000001}\n", []string{"add", "--batch", "-"}, `--batch line 1 ("a"): priority -1000000001 is outside`},
 		{"", []string{"set", id, "--effort", "0"}, "effort 0 is outside 1..5; --clear-effort removes the estimate"},

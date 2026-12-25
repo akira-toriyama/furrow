@@ -99,8 +99,8 @@ func TestAdd_UnscopedBoardSaysItDrafted(t *testing.T) {
 	if _, se := mustSplit(t, "--json", "add", "bare, json"); !strings.Contains(se, one) {
 		t.Errorf("--json keeps the note on stderr: %s", se)
 	}
-	if _, se, _ := runSplitIn(t, "a\nb\n", "add", "--stdin"); !strings.Contains(se, "note: 2 tasks added as drafts (no repo attached)") {
-		t.Errorf("--stdin counts its drafts once: %s", se)
+	if _, se, _ := runSplitIn(t, titleLines(t, "a", "b"), "add", "--batch", "-"); !strings.Contains(se, "note: 2 tasks added as drafts (no repo attached)") {
+		t.Errorf("--batch counts its drafts once: %s", se)
 	}
 	batch := `{"title":"unasked"}` + "\n" + `{"title":"asked","draft":true}` + "\n" + `{"title":"scoped","repos":["me/x"]}` + "\n"
 	if _, se, code := runSplitIn(t, batch, "add", "--batch", "-"); code != 0 || !strings.Contains(se, one) || strings.Contains(se, "tasks added as drafts") {
@@ -151,8 +151,8 @@ func TestAdd_DeclaredScopeDraftIsSaidOnce(t *testing.T) {
 	if !strings.HasPrefix(se, note) || !strings.Contains(se, remedy) || strings.Count(se, "\n") != 1 || strings.Contains(so, "draft") {
 		t.Errorf("one line on stderr says it drafted and how not to:\nstdout: %s\nstderr: %s", so, se)
 	}
-	if _, se, _ := runSplitIn(t, "a\nb\n", "add", "--stdin"); !strings.HasPrefix(se, "note: 2 tasks added as drafts (no repo attached): no git repo encloses") {
-		t.Errorf("--stdin counts its drafts once: %s", se)
+	if _, se, _ := runSplitIn(t, titleLines(t, "a", "b"), "add", "--batch", "-"); !strings.HasPrefix(se, "note: 2 tasks added as drafts (no repo attached): no git repo encloses") {
+		t.Errorf("--batch counts its drafts once: %s", se)
 	}
 	for _, args := range [][]string{{"add", "--draft", "meant"}, {"add", "-r", "me/x", "scoped"}} {
 		if _, se := mustSplit(t, args...); strings.Contains(se, "draft") {

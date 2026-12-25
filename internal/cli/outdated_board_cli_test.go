@@ -76,7 +76,7 @@ func TestEveryCommandRefusesOrAnswersOnAnOutdatedBoard(t *testing.T) {
 		stdin string
 		args  []string
 	}{
-		"add":       {{"", []string{"add", "x"}}, {"a\n", []string{"add", "--stdin"}}, {`{"title":"a"}` + "\n", []string{"add", "--batch", "-"}}},
+		"add":       {{"", []string{"add", "x"}}, {`{"title":"a"}` + "\n", []string{"add", "--batch", "-"}}},
 		"ls":        {{"", []string{"ls"}}, {"", []string{"ls", "--json"}}, {"", []string{"ls", "--tree"}}},
 		"show":      {{"", []string{"show", task}}, {"", []string{"show", epic}}},
 		"next":      {{"", []string{"next"}}},
