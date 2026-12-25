@@ -992,15 +992,18 @@ func (a *App) EpicSetSection(ref, section, text string, expectUpdated *time.Time
 func (a *App) editEpicProse(ref string, expectUpdated *time.Time, edit bodyEdit) (before, after *core.Epic, sec core.Section, wrote bool, err error) {
 	err = a.whole(func() (err error) {
 		before, after, err = a.mutateEpic(ref, func(e *core.Epic) error {
-			if err := staleRead(e.ID, e.Updated, expectUpdated); err != nil {
-				return err
-			}
 			cur, err := a.Store.LoadBody(e.ID)
 			if err != nil {
 				return err
 			}
 			next, s, err := edit(e.ID, cur)
-			if sec = s; err != nil || next == cur {
+			if sec = s; err == nil && next == cur {
+				return nil
+			}
+			if stale := staleRead(e.ID, e.Updated, expectUpdated); stale != nil {
+				return stale
+			}
+			if err != nil {
 				return err
 			}
 			if err := a.saveBody(e.ID, next); err != nil {

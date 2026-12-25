@@ -509,12 +509,13 @@ func newEditCmd() *cobra.Command {
 			"gave with the body you rewrote, and a task or epic written since then is\n" +
 			"refused — exit 2, kind `stale-read`, `details` {expected, actual}, and\n" +
 			"nothing is written, neither the body nor `updated`. The way on is to read\n" +
-			"it again (`furrow show <id>`), redo the edit on that body, and pass its\n" +
-			"`updated`. Instants are compared, so any zone's spelling of the stamp\n" +
-			"matches. The flag sees what moves `updated` and nothing else: a write\n" +
-			"in the same second as the stamp (it has one-second resolution), a hand\n" +
-			"edit of the body file, and the [[id]] links `rm --force` rewrites in a\n" +
-			"body are not seen. Without the flag the replacement lands whatever\n" +
+			"it again (`furrow show <id> --json`), redo the edit on that body, and pass\n" +
+			"its `updated`. An edit that would change nothing is not refused, so one that\n" +
+			"landed can be sent again as it was. Instants are compared, so any zone's\n" +
+			"spelling of the stamp matches. The flag sees what moves `updated` and\n" +
+			"nothing else: a write in the same second as the stamp (it has one-second\n" +
+			"resolution), a hand edit of the body file, and the [[id]] links `rm --force`\n" +
+			"rewrites in a body are not seen. Without the flag the replacement lands whatever\n" +
 			"happened in between. Only this write takes the flag: no other write\n" +
 			"undoes what another writer made.\n\n" +
 			"The flag compares with this checkout's copy of the board. What another\n" +
@@ -534,7 +535,14 @@ func newEditCmd() *cobra.Command {
 			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read\n" +
 			"  furrow show t-k3m9p --section Plan > plan.md    # one section: read it, edit the file,\n" +
 			"  furrow edit t-k3m9p --section Plan --body-file plan.md   # and write it back",
-		Args: cobra.ExactArgs(1),
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				// `-` after the id is note's way to say stdin, and an unquoted
+				// heading or markdown arrives as its words.
+				return core.Validationf("", "edit takes one id, received %d arguments — what it writes comes in by a flag: `--body -` reads the markdown on stdin; quote a flag's value that has spaces", len(args))
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
 			if err != nil {

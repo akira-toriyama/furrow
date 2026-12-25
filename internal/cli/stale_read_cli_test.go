@@ -228,8 +228,8 @@ func TestEditHelpStatesTheStaleReadContract(t *testing.T) {
 	for _, want := range []string{
 		"kind `stale-read`", "`details` {expected, actual}",
 		"nothing is written, neither the body nor `updated`",
-		"read\nit again (`furrow show <id>`)",
-		"one-second resolution", "hand\nedit of the body file", "`rm --force` rewrites",
+		"read\nit again (`furrow show <id> --json`)",
+		"one-second\nresolution", "hand edit of the body file", "`rm --force`\nrewrites",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow edit --help lacks %q", want)
@@ -252,15 +252,44 @@ func TestEditBodyWithoutTheStampOverwrites(t *testing.T) {
 	}
 }
 
-// A stale read is refused even when the replacement equals the stored body:
-// the stamp says what the caller read, and that is judged before the body is
-// compared — one rule, whatever the text.
-func TestEditExpectUpdatedJudgesTheStampBeforeTheBody(t *testing.T) {
+// An edit that would change nothing can lose nothing, so its stamp is not
+// judged: a replacement that landed is sent again with the arguments it had,
+// the stamp from before it included, and answers `unchanged`. One that is
+// refused for its text is still a stale read first: that text may be gone
+// because of the write the stamp missed.
+func TestAnEditThatLandedCanBeSentAgainWithItsStamp(t *testing.T) {
 	initStore(t)
-	id := addTask(t, "same text")
-	mustRun(t, "edit", id, "--body", "v1")
-	if fe, _ := runErr(t, "edit", id, "--body", "v1", "--expect-updated", "2000-01-01T00:00:00Z"); fe == nil || fe.Kind != core.KindStaleRead {
-		t.Errorf("a stale stamp with the stored text want stale-read, got %+v", fe)
+	for _, id := range []string{
+		addTask(t, "same text", "--body", "v1\n\n## Plan\n\nx\n"),
+		addEpic(t, "same text", "--body", "v1\n\n## Plan\n\nx\n"),
+	} {
+		read := shownUpdated(t, id)
+		laterWrites(t, time.Hour)
+		for _, args := range [][]string{
+			{"edit", id, "--section", "Plan", "--body", "y", "--expect-updated", read},
+			{"edit", id, "--body", "v2", "--expect-updated", read},
+		} {
+			if args[2] == "--body" { // the section's edit moved the stamp
+				args[len(args)-1] = shownUpdated(t, id)
+				laterWrites(t, 2*time.Hour)
+			}
+			if out := mustRun(t, args...); !strings.HasPrefix(out, "edited "+id) {
+				t.Fatalf("%v = %q", args, out)
+			}
+			body, stamp := diskBody(t, id), shownUpdated(t, id)
+			if stamp == args[len(args)-1] {
+				t.Fatalf("%v left the stamp; the case proves nothing", args)
+			}
+			if out := mustRun(t, args...); !strings.HasPrefix(out, "unchanged "+id) {
+				t.Errorf("%v again = %q, want unchanged", args, out)
+			}
+			if diskBody(t, id) != body || shownUpdated(t, id) != stamp {
+				t.Errorf("%v again wrote", args)
+			}
+		}
+		if fe, _ := runErr(t, "edit", id, "--section", "Plan", "--body", "y", "--expect-updated", read); fe == nil || fe.Kind != core.KindStaleRead {
+			t.Errorf("%s: a section that is gone, written from an old read = %+v, want stale-read", id, fe)
+		}
 	}
 }
 
@@ -269,10 +298,10 @@ func TestEditExpectUpdatedJudgesTheStampBeforeTheBody(t *testing.T) {
 func TestEditExpectUpdatedRejectsABadStamp(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "guarded")
-	for _, stamp := range []string{"yesterday-ish", "", "2026-12-15"} {
+	for _, stamp := range []string{"yesterday-ish", "", "2026-12-15", "2026-12-24 23:38 +09:00"} { // the last is how the text form of `show` prints it
 		fe, _ := runErr(t, "edit", id, "--body", "v2", "--expect-updated", stamp)
-		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--expect-updated") {
-			t.Errorf("--expect-updated %q want exit 2 naming the flag, got %+v", stamp, fe)
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--expect-updated") || !strings.Contains(fe.Msg, "`furrow show "+id+" --json`") {
+			t.Errorf("--expect-updated %q want exit 2 naming the flag and the read that prints the stamp, got %+v", stamp, fe)
 		}
 	}
 	if got := diskBody(t, id); strings.Contains(got, "v2") {

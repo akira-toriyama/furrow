@@ -131,23 +131,28 @@ type bodyEdit func(id, body string) (next string, sec core.Section, err error)
 // mutation, so an id that names no task is refused before its body is read. A
 // body edit leaves as it stands is not a write (wrote is false, and nothing is
 // stamped or journaled). expectUpdated is SetBody's guard, nil for a write
-// that loses nothing another writer made (a note).
+// that loses nothing another writer made (a note); it is compared before a
+// refusal of edit's own and not at all when there is nothing to write, so a
+// replacement that landed can be sent again with the arguments it had.
 func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (task *core.Task, sec core.Section, wrote bool, err error) {
 	idx, err := a.load()
 	if err != nil {
 		return nil, core.Section{}, false, err
 	}
 	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
-		if err := staleRead(t.ID, t.Updated, expectUpdated); err != nil {
-			return "", false, err
-		}
 		cur, err := a.Store.LoadBody(id)
 		if err != nil {
 			return "", false, err
 		}
 		next, s, err := edit(id, cur)
 		sec = s
-		return next, err == nil && next != cur, err
+		if err == nil && next == cur {
+			return "", false, nil
+		}
+		if stale := staleRead(t.ID, t.Updated, expectUpdated); stale != nil {
+			return "", false, stale
+		}
+		return next, err == nil, err
 	})
 	return task, sec, wrote, err
 }
@@ -235,8 +240,8 @@ func normalizeNote(id, text string) (string, error) {
 //
 // expectUpdated, when non-nil, is the `updated` stamp of the read the
 // replacement was written from (`edit --expect-updated`): a task stamped
-// otherwise is refused with stale-read before the body is compared or written
-// (see staleRead).
+// otherwise is refused with stale-read and nothing written (see staleRead),
+// unless there is nothing to write.
 func (a *App) SetBody(id, text string, expectUpdated *time.Time) (*core.Task, bool, error) {
 	text, err := normalizeBody(id, text)
 	if err != nil {
@@ -305,7 +310,7 @@ func staleRead(id string, actual time.Time, expect *time.Time) error {
 		Kind:    core.KindStaleRead,
 		Subject: id,
 		Msg: fmt.Sprintf("%s is at updated %s, not the %s you read: nothing was written. "+
-			"Read it again with `furrow show %s`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
+			"Read it again with `furrow show %s --json`, redo the edit on that body, and pass its `updated`", id, act, exp, id),
 		Details: map[string]any{"expected": exp, "actual": act},
 	}
 }
