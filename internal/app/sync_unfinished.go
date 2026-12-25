@@ -190,6 +190,38 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	return withSuffix(err, msg+". Put right what stopped git, then re-run furrow sync")
 }
 
+// keepUncommitted makes sure, after a pull that went through, that what this
+// checkout held uncommitted is somewhere the operator is told of: in the
+// working tree, or in the stash. git's rebase exits 0 when it could neither put
+// its autostash back nor store it (a full disk does both), and the changes were
+// then in a commit nothing named. before is the stash set the pull began with.
+func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]bool) error {
+	ctx, r := s.ctx, s.r
+	if start.Snapshot == "" || r.StashHolds(ctx, start.Snapshot) {
+		return nil // nothing was dirty, or git stored it: strandedStash has said so
+	}
+	// A failure to tell counts as missing: an entry too many in the stash
+	// costs a `git stash drop`.
+	missing, err := r.SnapshotMissing(ctx, start)
+	if err == nil && len(missing) == 0 {
+		return nil
+	}
+	if serr := r.StoreSnapshot(ctx, start.Snapshot); serr != nil {
+		why := serr.Error()
+		if fe := core.AsError(serr); fe != nil {
+			why = fe.Msg
+		}
+		return &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed,
+			Msg: fmt.Sprintf("the pull rebased cleanly, but git could neither put this checkout's uncommitted changes back into "+
+				"the working tree nor keep them in the stash (%s). They are in commit %s, which no ref names: once git can write "+
+				"here again, `git -C %s stash apply %s` puts them back (resolve any conflict it reports), then re-run furrow sync. "+
+				"The board's own commit is safe; nothing was pushed",
+				why, start.Snapshot, core.ShellQuote(r.Toplevel()), start.Snapshot)}
+	}
+	s.p.PendingStash, s.stranded = strandedStash(ctx, r, before)
+	return nil
+}
+
 // forgetPull removes the record of a pull that is over. A record that cannot
 // be removed is harmless and says so: the next writer finds every file as the
 // record has it, or the branch moved on, and removes it then.
@@ -230,6 +262,12 @@ func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) (pu
 // settlePull is what the holder of the board lock does about an unfinished
 // pull, before it reads the board: undo it, or refuse. outcome is lockBoard's.
 func (a *App) settlePull(ctx context.Context, outcome func() string) error {
+	return a.settlePullOf(ctx, "an earlier furrow sync", "that pull did not happen, and the next furrow sync pulls again", outcome)
+}
+
+// settlePullOf is settlePull in the words of its caller: whose pull it was,
+// and, for the note about one that is undone, what happens next.
+func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func() string) error {
 	if a.Dir == "" {
 		return nil
 	}
@@ -242,10 +280,10 @@ func (a *App) settlePull(ctx context.Context, outcome func() string) error {
 		if fe := core.AsError(err); fe != nil {
 			why = fe.Msg
 		}
-		return core.Internalf("", "an earlier furrow sync stopped while git was writing upstream's files into the working tree, "+
+		return core.Internalf("", "%s stopped while git was writing upstream's files into the working tree, "+
 			"and they could not be put back (%s) — the board here is part upstream's until they are, so %s. Put right what "+
 			"stopped git (a full disk, a directory that cannot be written) first: nothing this checkout wrote is lost%s",
-			why, outcome(), snapshotClause(start))
+			whose, why, outcome(), snapshotClause(start))
 	}
 	if err != nil {
 		return refuse(err)
@@ -265,8 +303,8 @@ func (a *App) settlePull(ctx context.Context, outcome func() string) error {
 		return refuse(err)
 	}
 	if len(put.Restored)+len(put.Kept) > 0 {
-		a.note("an earlier furrow sync stopped while git was writing upstream's files into the working tree (%s): %s — "+
-			"that pull did not happen, and the next furrow sync pulls again", at.UTC().Format(time.RFC3339), putBackClause(put, start))
+		a.note("%s stopped while git was writing upstream's files into the working tree (%s): %s — %s",
+			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start), next)
 	}
 	return nil
 }

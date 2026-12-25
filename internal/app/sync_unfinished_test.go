@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -408,5 +410,284 @@ func TestAPullRecordOfAnotherFurrowRefusesTheWrite(t *testing.T) {
 	_, err := openBoard(t, cloneB).LockBoard(context.Background())
 	if fe := core.AsError(err); fe == nil || !strings.Contains(fe.Msg, "not a record this furrow can read") {
 		t.Fatalf("LockBoard = %v; want the write refused over the record", err)
+	}
+}
+
+// strandableNotes is TestSyncReportsStrandedAutostashOnCleanRebase's setup: B
+// holds an uncommitted edit of a tracked file that upstream changed on the same
+// line, so git cannot put its autostash back after the rebase. B has a board
+// change to sync besides.
+func strandableNotes(t *testing.T) (git, cloneB string) {
+	t.Helper()
+	git, cloneA, cloneB := setupClones(t)
+	seedTrackedFile(t, git, cloneA, cloneB, "notes.md", "base\n")
+	writeFiles(t, cloneA, map[string]string{"notes.md": "from A\n"})
+	gittest.RunGit(t, git, cloneA, "commit", "-q", "-am", "A edits notes")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"notes.md": "from B\n"})
+	if _, err := openBoard(t, cloneB).Add("from B", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	return git, cloneB
+}
+
+// git's rebase exits 0 when it could neither put its autostash back nor store
+// it, and says so on stderr alone: the uncommitted edit was then in a commit
+// nothing named, and the sync went on to push. Sync stores what it took down
+// before the pull, and stops as it does for an autostash git stored itself.
+func TestSyncStoresTheUncommittedChangesGitCouldNeitherPutBackNorStore(t *testing.T) {
+	t.Parallel()
+	git, cloneB := strandableNotes(t)
+	// git's own `stash store` is refused, and the next one is not.
+	once := filepath.Join(cloneB, ".git", "refused-once")
+	hook := "#!/bin/sh\n[ \"$1\" = prepared ] || exit 0\n" +
+		"if grep -q ' refs/stash$' && [ ! -f '" + filepath.ToSlash(once) + "' ]; then : > '" + filepath.ToSlash(once) + "'; exit 1; fi\n"
+	if err := os.WriteFile(filepath.Join(cloneB, ".git", "hooks", "reference-transaction"), []byte(hook), 0o755); err != nil { //nolint:gosec // a hook must be executable
+		t.Fatal(err)
+	}
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	if _, serr := os.Stat(once); serr != nil {
+		t.Fatalf("the hook did not refuse git's stash store, so this test tested nothing: %v", serr)
+	}
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncStashStranded || !p.Pulled || p.Pushed {
+		t.Fatalf("Sync = %+v, %v; want sync-stash-stranded, pulled and not pushed", p, err)
+	}
+	if len(p.PendingStash) != 1 || !slices.Contains(p.PendingStash[0].Paths, "notes.md") {
+		t.Fatalf("pending_stash = %+v; want the one entry, holding notes.md", p.PendingStash)
+	}
+	if got := gittest.RunGit(t, git, cloneB, "show", "stash@{0}:notes.md"); got != "from B\n" {
+		t.Errorf("the stash holds %q for notes.md; want this checkout's edit", got)
+	}
+	assertNoPullRecord(t, cloneB)
+}
+
+// With the stash out of reach for sync too, the answer names the commit that
+// holds the changes, and nothing is pushed.
+func TestSyncNamesTheCommitOfUncommittedChangesNothingCouldStore(t *testing.T) {
+	t.Parallel()
+	git, cloneB := strandableNotes(t)
+	// refs/stash is made in .git/refs; the branch and the remote's are below it.
+	unwritable(t, filepath.Join(cloneB, ".git", "refs"))
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || p.Pushed {
+		t.Fatalf("Sync = %+v, %v; want git-failed, and nothing pushed", p, err)
+	}
+	m := regexp.MustCompile("stash apply ([0-9a-f]{40})`").FindStringSubmatch(fe.Msg)
+	if m == nil {
+		t.Fatalf("the message must give the command that puts the changes back: %s", fe.Msg)
+	}
+	if got := gittest.RunGit(t, git, cloneB, "show", m[1]+":notes.md"); got != "from B\n" {
+		t.Errorf("commit %s holds %q for notes.md; want this checkout's edit", m[1], got)
+	}
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" {
+		t.Fatalf("stash list = %q; the stash was to be out of reach, so this test tested nothing", out)
+	}
+}
+
+// A dirty file that came back is not stored a second time: the edit upstream
+// left alone is in the working tree, and so is the one git merged with
+// upstream's.
+func TestSyncStoresNothingWhenTheUncommittedChangesCameBack(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	seedTrackedFile(t, git, cloneA, cloneB, "notes.md", "one\ntwo\nthree\n")
+	seedTrackedFile(t, git, cloneA, cloneB, "alone.md", "base\n")
+	writeFiles(t, cloneA, map[string]string{"notes.md": "one from A\ntwo\nthree\n"})
+	gittest.RunGit(t, git, cloneA, "commit", "-q", "-am", "A edits notes")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	writeFiles(t, cloneB, map[string]string{"notes.md": "one\ntwo\nthree from B\n", "alone.md": "from B\n"})
+	if _, err := openBoard(t, cloneB).Add("from B", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{})
+	if err != nil || !p.Pushed || len(p.PendingStash) != 0 {
+		t.Fatalf("Sync = %+v, %v; want it complete, with nothing in the stash", p, err)
+	}
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" {
+		t.Errorf("stash list = %q; want nothing stored", out)
+	}
+	if got := readFile(t, cloneB, "notes.md"); got != "one from A\ntwo\nthree from B\n" {
+		t.Errorf("notes.md = %q; want both edits", got)
+	}
+	if got := readFile(t, cloneB, "alone.md"); got != "from B\n" {
+		t.Errorf("alone.md = %q; want this checkout's edit", got)
+	}
+}
+
+// plantLocks makes hook, a hook of cloneB's git, take the locks named, once:
+// the first time it runs while the pull is recorded and, with pulled given,
+// while that file of the working tree holds the note upstream wrote. It
+// returns the flag file that says it did.
+func plantLocks(t *testing.T, cloneB, hook, pulled string, locks ...string) (taken string) {
+	t.Helper()
+	gitDir := filepath.ToSlash(filepath.Join(cloneB, ".git"))
+	taken = gitDir + "/taken"
+	script := "#!/bin/sh\n[ -f '" + filepath.ToSlash(pullRecordPath(filepath.Join(cloneB, DirName))) + "' ] || exit 0\n"
+	if pulled != "" {
+		script += "grep -q 'a note from A' '" + filepath.ToSlash(filepath.Join(cloneB, pulled)) + "' || exit 0\n"
+	}
+	script += "[ -f '" + taken + "' ] && exit 0\n: > '" + taken + "'\n"
+	for _, l := range locks {
+		script += ": > '" + gitDir + "/" + l + "'\n"
+	}
+	if err := os.WriteFile(filepath.Join(cloneB, ".git", "hooks", hook), []byte(script), 0o755); err != nil { //nolint:gosec // a hook must be executable
+		t.Fatal(err)
+	}
+	return taken
+}
+
+// A co-writer's lock on HEAD stops the rebase's checkout after it has written
+// every file and the index: git says "could not detach HEAD", and sync takes
+// the lost lock for the race it is and tries again. Each try puts the files
+// back, so the sync that never gets the lock leaves nothing of upstream's for
+// the next one to commit.
+func TestSyncWhoseRebaseLosesTheLockOnHEADPutsItsFilesBack(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		released bool // the lock is let go during the wait
+	}{
+		{name: "the lock is let go", released: true},
+		{name: "the lock stays"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB, _, other := tornClones(t)
+			ctx := context.Background()
+			if _, err := openBoard(t, cloneB).Done(other); err != nil {
+				t.Fatal(err)
+			}
+			taken := plantLocks(t, cloneB, "pre-rebase", "", "HEAD.lock")
+			lock := filepath.Join(cloneB, ".git", "HEAD.lock")
+
+			b := openBoard(t, cloneB)
+			b.sleep = func(time.Duration) {
+				if tc.released {
+					_ = os.Remove(lock)
+				}
+			}
+			p, err := b.Sync(ctx, SyncOpts{})
+			if _, serr := os.Stat(taken); serr != nil {
+				t.Fatalf("the hook never took the lock: %v", serr)
+			}
+			if tc.released {
+				if err != nil || !p.Complete {
+					t.Fatalf("Sync = %+v, %v; want a whole sync", p, err)
+				}
+			} else {
+				if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSyncLockStale || p.Pulled || p.Pushed {
+					t.Fatalf("Sync = %+v, %v; want sync-lock-stale", p, err)
+				}
+				if !strings.Contains(err.Error(), "back as this checkout had") {
+					t.Errorf("the message must say that the files are back: %v", err)
+				}
+				if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain"); out != "" {
+					t.Errorf("git status = %q; want nothing of upstream's left in the index or the working tree", out)
+				}
+				if err := os.Remove(lock); err != nil {
+					t.Fatal(err)
+				}
+				if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed || p.Committed {
+					t.Fatalf("the next sync = %+v, %v; want it to push, with nothing new to commit", p, err)
+				}
+			}
+			assertNoPullRecord(t, cloneB)
+			if _, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := laneOf(t, cloneA, other); got != "done" {
+				t.Errorf("lane = %q upstream; want the done to have been published", got)
+			}
+		})
+	}
+}
+
+// The same, with the co-writer holding the index too: the try that lost the
+// lock cannot put its files back either. The next try does before it reads
+// anything, and when it cannot, the sync stops there and the next furrow write
+// puts them back.
+func TestSyncPutsBackAtItsNextTryWhatItCouldNotAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		pullOnly bool
+		released bool
+	}{
+		{name: "the locks are let go", released: true},
+		{name: "the locks stay"},
+		{name: "pull-only, the locks stay", pullOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB, noted, other := tornClones(t)
+			ctx := context.Background()
+			if tc.pullOnly {
+				// The shard upstream wrote too: the pull holds it in a commit,
+				// and git has nothing to stash before its checkout.
+				other = noted
+			}
+			if _, err := openBoard(t, cloneB).Done(other); err != nil {
+				t.Fatal(err)
+			}
+			// The rebase's checkout has written upstream's files and, just now,
+			// the index; HEAD is next. (git writes the index at other moments
+			// too, when it has only refreshed it.)
+			taken := plantLocks(t, cloneB, "post-index-change", DirName+"/bodies/"+noted+".md", "HEAD.lock", "index.lock")
+			unlock := func() {
+				_ = os.Remove(filepath.Join(cloneB, ".git", "HEAD.lock"))
+				_ = os.Remove(filepath.Join(cloneB, ".git", "index.lock"))
+			}
+
+			b := openBoard(t, cloneB)
+			b.sleep = func(time.Duration) {
+				if tc.released {
+					unlock()
+				}
+			}
+			p, err := b.Sync(ctx, SyncOpts{PullOnly: tc.pullOnly})
+			if _, serr := os.Stat(taken); serr != nil {
+				t.Fatalf("the hook never took the locks: %v", serr)
+			}
+			if tc.released {
+				if err != nil || !p.Complete {
+					t.Fatalf("Sync = %+v, %v; want a whole sync", p, err)
+				}
+				if notes := strings.Join(b.TakeNotes(), "\n"); !strings.Contains(notes, "this sync's try before stopped") {
+					t.Errorf("notes = %q; want one about the files the next try put back", notes)
+				}
+			} else {
+				fe := core.AsError(err)
+				if fe == nil || p.Pulled || p.Pushed {
+					t.Fatalf("Sync = %+v, %v; want it stopped", p, err)
+				}
+				for _, want := range []string{"could not be put back", "index.lock", "nothing this checkout wrote is lost"} {
+					if !strings.Contains(fe.Msg, want) {
+						t.Errorf("the message must carry %q: %s", want, fe.Msg)
+					}
+				}
+				if _, err := os.Stat(pullRecordPath(filepath.Join(cloneB, DirName))); err != nil {
+					t.Fatalf("the record must stay while the pull is not put back: %v", err)
+				}
+				unlock()
+				if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed {
+					t.Fatalf("the next sync = %+v, %v; want it to push", p, err)
+				}
+				if out := gittest.RunGit(t, git, cloneB, "log", "--format=%s", "-3"); strings.Contains(out, "furrow sync --pull-only") {
+					t.Errorf("log = %q; want no commit that a pull-only sync only held", out)
+				}
+			}
+			assertNoPullRecord(t, cloneB)
+			if _, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := laneOf(t, cloneA, other); got != "done" {
+				t.Errorf("lane = %q upstream; want the done to have been published", got)
+			}
+		})
 	}
 }

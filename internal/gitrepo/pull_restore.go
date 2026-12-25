@@ -95,6 +95,50 @@ func (r *Repo) StashHolds(ctx context.Context, snapshot string) bool {
 	return false
 }
 
+// SnapshotMissing lists the files whose uncommitted change, which start's
+// Snapshot holds, is not in the working tree after a pull that went through:
+// the branch has moved on from start.Head to HEAD, and git's autostash was to
+// come back onto it. Sorted; empty when all of it is there.
+//
+// git can fail to put the autostash back and to store it too (a full disk
+// does both), and says so on stderr alone, at exit 0. So the files are asked. A
+// file upstream left alone must hold the snapshot's content. One upstream
+// changed as well holds a merge of the two that is not computed here: it counts
+// as missing when it holds upstream's content alone, or is unmerged.
+func (r *Repo) SnapshotMissing(ctx context.Context, start PullStart) ([]string, error) {
+	if start.Snapshot == "" {
+		return nil, nil
+	}
+	dirty, err := r.treeChanges(ctx, start.Head, start.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	within := make(map[string][]string, len(dirty))
+	for p := range dirty {
+		within[p] = nil
+	}
+	differ, err := r.differing(ctx, within, start.Snapshot)
+	if err != nil || len(differ) == 0 {
+		return nil, err
+	}
+	pulled, err := r.treeChanges(ctx, start.Head, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	changed, err := r.differing(ctx, within, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	unmerged := r.ConflictedPaths(ctx)
+	var missing []string
+	for _, p := range differ {
+		if _, both := pulled[p]; !both || !slices.Contains(changed, p) || slices.Contains(unmerged, p) {
+			missing = append(missing, p)
+		}
+	}
+	return missing, nil
+}
+
 // StoreSnapshot makes snapshot an entry of `git stash list`, under the subject
 // git gives an autostash it could not put back.
 func (r *Repo) StoreSnapshot(ctx context.Context, snapshot string) error {
@@ -117,8 +161,8 @@ func (r *Repo) Parent(ctx context.Context, rev string) string {
 // PutBack is what RestorePull did. The paths are relative to the toplevel,
 // sorted.
 type PutBack struct {
-	// Restored are the files and index entries put back as the pull found
-	// them, and the files of upstream's that it had added and are gone again.
+	// Restored are the files put back as the pull found them, and the files of
+	// upstream's that it had added and are gone again.
 	Restored []string
 	// Kept are the files that hold what neither the pull nor this checkout is
 	// known to have written, left as they are: somebody wrote them since.
@@ -259,7 +303,9 @@ func (r *Repo) RestorePull(ctx context.Context, start PullStart, stashed bool) (
 			return done, gitFailed("%s is not back as it was", p)
 		}
 	}
-	for _, p := range append(stale, back...) {
+	// An index entry alone is not named: git brings an autostash back with
+	// nothing staged, and putting that right is no news.
+	for _, p := range back {
 		restored[p] = true
 	}
 	for p := range restored {

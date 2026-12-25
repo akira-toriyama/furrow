@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -264,4 +265,45 @@ func TestRestorePullOfACleanCheckout(t *testing.T) {
 		clean[f] = "base of " + f + "\nline 2\nline 3\n"
 	}
 	assertTree(t, git, clone, clean, "")
+}
+
+// After a pull that went through, SnapshotMissing names the uncommitted
+// changes that are not in the working tree: git exits 0 from a rebase that
+// could neither put its autostash back nor store it.
+func TestSnapshotMissingAfterAPullThatWentThrough(t *testing.T) {
+	t.Parallel()
+	git, clone, r, start := tornClone(t)
+	ctx := context.Background()
+	check := func(why string, want ...string) {
+		t.Helper()
+		got, err := r.SnapshotMissing(ctx, start)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: SnapshotMissing = %v, %v; want %v", why, got, err, want)
+		}
+	}
+	check("every change is where the snapshot found it")
+
+	// What the rebase does, without the autostash coming back.
+	gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+	gittest.RunGit(t, git, clone, "rebase", "-q", "@{u}")
+	check("nothing came back", "both.txt", "dirty.txt", "staged.txt")
+
+	put(t, clone, map[string]string{"dirty.txt": dirtyText, "staged.txt": stagedText})
+	check("the file upstream changed too holds upstream's alone", "both.txt")
+
+	put(t, clone, map[string]string{"both.txt": "upstream of both.txt\nline 2\nline 3, edited here\n"})
+	check("a file that holds neither side's alone is taken for the merge of the two")
+
+	// git's own attempt: the two sides changed one line of both.txt.
+	gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+	cmd := exec.Command(git, "stash", "apply", start.Snapshot) //nolint:gosec // the test's own git
+	cmd.Dir = clone
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("git stash apply went through, and was to conflict: %s", out)
+	}
+	check("a conflict is not a change that came back", "both.txt")
+
+	if got, err := r.SnapshotMissing(ctx, PullStart{Head: start.Head, Onto: start.Onto}); err != nil || got != nil {
+		t.Errorf("SnapshotMissing with no snapshot = %v, %v; want nothing", got, err)
+	}
 }

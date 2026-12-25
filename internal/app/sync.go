@@ -811,6 +811,15 @@ func (s *syncRun) pull() error {
 // The caller holds the board lock (see Sync): the whole pull is one turn.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
+	// A try before this one may have left a pull it could not undo, when the
+	// co-writer whose lock stopped its rebase held on through the undo too. No
+	// step below may read those files: each would take upstream's for this
+	// checkout's, and the commit a pull-only sync holds would be made of them.
+	if err := s.a.settlePullOf(ctx, "this sync's try before", "the pull is tried again", func() string {
+		return "nothing more was pulled, and nothing was pushed"
+	}); err != nil {
+		return err
+	}
 	before := autostashCommits(ctx, r)
 	if err := r.Fetch(ctx); err != nil {
 		return err
@@ -852,14 +861,18 @@ func (s *syncRun) pullOnce() error {
 //
 // The rebase runs between beginPull and endPull (sync_unfinished.go): what it
 // leaves of upstream's in the working tree when git ends it half-way is put
-// back before the board lock is given up.
+// back before the board lock is given up. After one that went through,
+// keepUncommitted looks for what was uncommitted.
 func (s *syncRun) rebase(before map[string]bool) error {
 	mine := s.r.UpstreamRebaseEnds(s.ctx)
 	start, err := s.beginPull(mine)
 	if err != nil {
 		return err
 	}
-	return s.endPull(start, s.rebaseFrom(before, mine))
+	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
+		return err
+	}
+	return s.keepUncommitted(*start, before)
 }
 
 // rebaseFrom is the rebase itself, from mine: the ends it begins with.
