@@ -324,7 +324,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 
 - It acts on the git repo that holds the board. It commits only `.furrow/`, but it pushes the whole branch: your own unpushed commits there go with it.
 - **Exit 0 is not yet "published".** With `--json`, read `complete`: true means that all of your board changes are on the remote. Without it, the summary line ends in a count such as `pending_bodies=N` when something was left behind, and a line with no count is complete. `pushed=true` says only that the remote has the branch's commits, and a change that `sync` left uncommitted is in none of them.
-- Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`.
+- Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`, and so is a task one side removed and the other wrote to.
 - A clone that only reads runs the same `furrow sync`. With nothing to send it runs no push, so the clone needs no key that may push. `--pull-only` is for a checkout whose own writes are not to go out yet.
 
 The rest, with every failure and its way out, is in `furrow sync --help`.
@@ -343,7 +343,7 @@ These need a decision that the message cannot make for you:
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
-| `sync-conflict` | Both sides set one field of a task. | Your commit is kept and no rebase is left open. The message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, run the steps the message prints. |
+| `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
 | `claim-held` | Another session holds the task. | Take another task. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
 

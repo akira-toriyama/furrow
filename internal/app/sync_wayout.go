@@ -1,0 +1,222 @@
+// The way out of a stop the resolver could not settle, said as the commands
+// to type. A message that said "resolve the paths by hand (pull, fix, commit)"
+// named none, and for the stops below no furrow command a reader would guess
+// worked: the rebase kept stopping at the same local commit (t-h455).
+// settledWhole is what makes these steps end the stop; each sentence here
+// brings this checkout's tip to what that rule accepts.
+
+package app
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+)
+
+// boardSpot is where a commit holds a task or an epic.
+type boardSpot int
+
+const (
+	spotNowhere  boardSpot = iota
+	spotTask               // tasks/<id>.json
+	spotEpic               // epics/<id>.json
+	spotArchived           // archive/tasks/<id>.json
+)
+
+// spotPaths are the shard paths that tell an id's boardSpot, in spotOf's order.
+func spotPaths(spec, id string) []string {
+	return []string{
+		specJoin(spec, core.TaskPath(id)),
+		specJoin(spec, core.EpicPath(id)),
+		specJoin(spec, "archive/"+core.TaskPath(id)),
+	}
+}
+
+func spotOf(blobs map[string]string, spec, id string) boardSpot {
+	for i, p := range spotPaths(spec, id) {
+		if blobs[p] != "" {
+			return boardSpot(i + 1)
+		}
+	}
+	return spotNowhere
+}
+
+// ownerOf returns the id a board file is filed under — the shard and the body
+// of a task or an epic, in the board or its archive/ — or "" for another file.
+func ownerOf(spec, path string) string {
+	rel, ok := underSpec(spec, path)
+	if !ok {
+		return ""
+	}
+	dir, file, found := strings.Cut(strings.TrimPrefix(rel, "archive/"), "/")
+	if !found || strings.Contains(file, "/") {
+		return ""
+	}
+	switch dir {
+	case "tasks", "epics":
+		id, ok := strings.CutSuffix(file, ".json")
+		if ok {
+			return id
+		}
+	case "bodies":
+		id, ok := strings.CutSuffix(file, ".md")
+		if ok {
+			return id
+		}
+	}
+	return ""
+}
+
+// ownedBy says whether a board file belongs to id: its shard, its body, or a
+// file attached to it (bodies/assets/<id>-…), in the board or its archive/.
+func ownedBy(spec, path, id string) bool {
+	if ownerOf(spec, path) == id {
+		return true
+	}
+	rel, ok := underSpec(spec, path)
+	return ok && strings.HasPrefix(strings.TrimPrefix(rel, "archive/"), "bodies/assets/"+id+"-")
+}
+
+// wayOut words the steps for the conflicts that are no dispute over a shard's
+// fields (those have their own sentences): a file one side deleted and the
+// other changed, config.toml, and whatever is left. Each backticked command
+// runs as it stands, with the real toplevel, paths and ids. "" when cs holds
+// no such conflict.
+//
+// For a deleted file the step puts this checkout where UPSTREAM is — remove
+// what it removed, archive what it archived, bring back what it still has —
+// because that is the one direction a command here can take: nothing run in
+// this checkout changes what upstream holds. The operator's own intent is
+// redone after the sync, on a board that has both sides' work.
+//
+// It reads HEAD and @{u}, so it is called after the rebase was aborted.
+func (s *syncRun) wayOut(cs []shardConflict) string {
+	top := core.ShellQuote(s.r.Toplevel())
+	config := specJoin(s.spec, "config.toml")
+	var gone, other []string
+	hasConfig := false
+	ids := map[string]bool{}
+	for _, c := range cs {
+		switch {
+		case len(c.Fields) > 0:
+		case c.Gone != goneNeither:
+			gone = append(gone, c.Path)
+			if id := ownerOf(s.spec, c.Path); id != "" {
+				ids[id] = true
+			}
+		case c.Path == config:
+			hasConfig = true
+		default:
+			other = append(other, c.Path)
+		}
+	}
+
+	var probe []string
+	for id := range ids {
+		probe = append(probe, spotPaths(s.spec, id)...)
+	}
+	here := s.r.TreeBlobs(s.ctx, "HEAD", probe...)
+	theirs := s.r.TreeBlobs(s.ctx, "@{upstream}", probe...)
+	var remove, removeEpic, archive, unarchive, restore []string
+	settled := map[string]bool{}
+	sorted := make([]string, 0, len(ids))
+	for id := range ids {
+		sorted = append(sorted, id)
+	}
+	sort.Strings(sorted)
+	for _, id := range sorted {
+		switch h, u := spotOf(here, s.spec, id), spotOf(theirs, s.spec, id); {
+		case h == spotTask && u == spotNowhere:
+			remove = append(remove, id)
+		case h == spotEpic && u == spotNowhere:
+			removeEpic = append(removeEpic, id)
+		case h == spotTask && u == spotArchived:
+			archive = append(archive, id)
+		case h == spotArchived && u == spotTask:
+			unarchive = append(unarchive, id)
+		case h == spotNowhere && u != spotNowhere:
+			restore = append(restore, id)
+		default:
+			continue
+		}
+		settled[id] = true
+	}
+	// A deleted file no step above covers — one filed under no id, or under one
+	// the two sides hold in a way no command moves between — is left to git.
+	for _, p := range gone {
+		covered := false
+		for id := range settled {
+			covered = covered || ownedBy(s.spec, p, id)
+		}
+		if !covered {
+			other = append(other, p)
+		}
+	}
+
+	var steps []string
+	if len(remove) > 0 {
+		steps = append(steps, fmt.Sprintf("Upstream removed %s, which this checkout wrote to: remove %s here too with `furrow rm %s --yes` "+
+			"(what was written here goes with %s).", strings.Join(remove, ", "), itOrThem(len(remove)), strings.Join(remove, " "), itOrThem(len(remove))))
+	}
+	for _, id := range removeEpic {
+		steps = append(steps, fmt.Sprintf("Upstream removed %s, which this checkout wrote to: remove it here too with `furrow epic rm %s --yes`.", id, id))
+	}
+	if len(archive) > 0 {
+		steps = append(steps, fmt.Sprintf("Upstream archived %s, which this checkout wrote to: archive %s here too with `furrow archive %s --yes` "+
+			"(only a task in the done lane goes: `furrow done %s` first where it is open here).",
+			strings.Join(archive, ", "), itOrThem(len(archive)), strings.Join(archive, " "), strings.Join(archive, " ")))
+	}
+	if len(unarchive) > 0 {
+		steps = append(steps, fmt.Sprintf("This checkout archived %s, which upstream wrote to: bring %s back with `furrow unarchive %s`.",
+			strings.Join(unarchive, ", "), itOrThem(len(unarchive)), strings.Join(unarchive, " ")))
+	}
+	if len(restore) > 0 {
+		// Every file of the task upstream has and this checkout does not: the
+		// removal took the body and the attached files too, and a stop names
+		// only the ones upstream changed. Into the working tree alone: a body
+		// that is new there is one a plain sync commits, and one added to the
+		// index is left pending as an edit (partitionSync).
+		var files []string
+		for _, ch := range s.r.ChangedFiles(s.ctx, "HEAD", "@{upstream}", s.spec) {
+			for _, id := range restore {
+				if ch.Status == 'A' && ownedBy(s.spec, ch.Path, id) {
+					files = append(files, ch.Path)
+					break
+				}
+			}
+		}
+		sort.Strings(files)
+		steps = append(steps, fmt.Sprintf("This checkout removed %s, which upstream wrote to, and no furrow command brings a removed one back: "+
+			"take upstream's with `git -C %s restore --source=@{u} --worktree -- %s`.", strings.Join(restore, ", "), top, shellWords(files)))
+	}
+	if len(steps) > 0 {
+		again := "Then re-run furrow sync."
+		if len(archive)+len(unarchive)+len(restore) > 0 {
+			again = "Then re-run furrow sync: it goes on from where upstream is, and what this checkout meant to do can be done again after it."
+		}
+		steps = append(steps, again)
+	}
+	if hasConfig {
+		steps = append(steps, fmt.Sprintf("Both sides changed the same lines of %s: `git -C %s diff HEAD @{u} -- %s` prints what differs. "+
+			"Set each of those keys to upstream's value with furrow config set, re-run furrow sync, then set yours again.",
+			config, top, core.ShellQuote(config)))
+	}
+	if len(other) > 0 {
+		sort.Strings(other)
+		steps = append(steps, fmt.Sprintf("No furrow command settles %s: `git -C %s pull --rebase` stops on %s, to be resolved there; "+
+			"with that rebase finished, re-run furrow sync.", strings.Join(other, ", "), top, itOrThem(len(other))))
+	}
+	return strings.Join(steps, " ")
+}
+
+// shellWords joins paths as words of one printed command (core.ShellQuote): a
+// board can sit in a directory whose name holds a space.
+func shellWords(paths []string) string {
+	quoted := make([]string, len(paths))
+	for i, p := range paths {
+		quoted[i] = core.ShellQuote(p)
+	}
+	return strings.Join(quoted, " ")
+}

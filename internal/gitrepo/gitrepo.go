@@ -396,6 +396,48 @@ func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
+// WorktreeTree names, as a tree object, what the working tree holds under
+// pathspec on top of the index: its changes, removals and the untracked files
+// no ignore rule covers, as `git add -A -- pathspec` would stage them. The
+// adding is done in a scratch copy of the index, so neither the index nor the
+// working tree is touched; the objects of the changed files are written, as
+// the commit of them would have.
+//
+// The tree reads like a rev wherever one is only read (FileAt, ChangedBlobs,
+// Blobs): it is how a caller that compares "this checkout" with another side
+// sees writes no commit holds. "" when git cannot build it (an index with
+// unmerged entries, no index to copy), which a caller takes as "ask HEAD".
+func (r *Repo) WorktreeTree(ctx context.Context, pathspec string) string {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return ""
+	}
+	index := r.absGitPath(out)
+	current, err := os.ReadFile(index) // #nosec G304 -- the repository's own index
+	if err != nil {
+		return ""
+	}
+	// Beside the index: a split index names its shared file relative to it.
+	scratch, err := os.CreateTemp(filepath.Dir(index), "furrow-index-*")
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = os.Remove(scratch.Name()) }()
+	_, werr := scratch.Write(current)
+	if cerr := scratch.Close(); werr != nil || cerr != nil {
+		return ""
+	}
+	env := []string{"GIT_INDEX_FILE=" + scratch.Name()}
+	if _, _, err := runGitEnv(ctx, r.git, r.top, env, "add", "-A", "--", pathspec); err != nil {
+		return ""
+	}
+	tree, _, err := runGitEnv(ctx, r.git, r.top, env, "write-tree")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(tree)
+}
+
 // MergeBase returns the full sha of the two revs' best common ancestor (`git
 // merge-base a b`) — the point two sides of a diverged branch last agreed on,
 // and so the `from` that makes ChangedFiles answer "what did THIS side do" —
@@ -556,26 +598,33 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
 		}
-		if files := untrackedUnderReset(stderr); len(files) > 0 {
+		if files := untrackedUnder(stderr, "reset"); len(files) > 0 {
 			// Committing the removal is no way out while the file is there: the
 			// rebase then refuses to check out an upstream that still has it.
 			return gitFailed("git rebase: the index has no %s, and the working tree does (`git rm --cached` leaves that): "+
 				"the rebase sets this checkout's uncommitted files aside first, and git refuses to reset over a file it "+
 				"does not track. Track again what was removed with `git -C %s add -- %s`, or move it out of the working "+
-				"tree, then re-run furrow sync", strings.Join(files, ", "), r.top, strings.Join(files, " "))
+				"tree, then re-run furrow sync", strings.Join(files, ", "), core.ShellQuote(r.top), shellWords(files))
+		}
+		if files := untrackedUnder(stderr, "checkout"); len(files) > 0 {
+			// git's first line ends at the colon, and the names are on the next.
+			return gitFailed("git rebase: upstream added %s, and this checkout has an untracked file there, which git "+
+				"refuses to overwrite: nothing was rebased. Move %s out of the working tree (or delete %s), then re-run "+
+				"furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))
 		}
 		return gitFailed("git rebase: %s", firstLine(stderr))
 	}
 	return nil
 }
 
-// untrackedUnderReset lists the files git named when the reset behind
-// --autostash refused to overwrite them (git 2.54, under the LC_ALL=C that
-// gitEnv pins): the lines, each behind a tab, that follow "error: The following
-// untracked working tree files would be overwritten by reset:". nil for any
-// other failure.
-func untrackedUnderReset(stderr string) []string {
-	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by reset:\n")
+// untrackedUnder lists the files git named when it refused to overwrite
+// untracked ones (git 2.54, under the LC_ALL=C that gitEnv pins): the lines,
+// each behind a tab, that follow "error: The following untracked working tree
+// files would be overwritten by <by>:". by is "reset" for the reset behind
+// --autostash, and "checkout" for the checkout of upstream's tip a rebase
+// begins with. nil for any other failure.
+func untrackedUnder(stderr, by string) []string {
+	_, list, found := strings.Cut(stderr, "untracked working tree files would be overwritten by "+by+":\n")
 	if !found {
 		return nil
 	}
@@ -588,6 +637,22 @@ func untrackedUnderReset(stderr string) []string {
 		files = append(files, file)
 	}
 	return files
+}
+
+// shellWords joins file names as words of one command line (core.ShellQuote).
+func shellWords(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = core.ShellQuote(n)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func itOrThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
 }
 
 // isTransientRace classifies a fetch/rebase stderr as a concurrent-writer race
@@ -996,6 +1061,58 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		_, _, err := runGit(ctx, r.git, r.top, "merge-base", "--is-ancestor", sha, upstream)
 		return err == nil
 	})
+}
+
+// PushSplit is a branch whose `git push` goes to another place than the branch
+// pulls from. Remote, From and Ref are the remote it pulls from, that remote's
+// fetch URL and the branch there; PushRemote, To and PushRef the remote git
+// pushes to, its push URLs (joined with ", " when it has several) and the
+// branch the push writes — "" when git does not resolve it, as under
+// push.default=simple with a pushRemote. Any of the three may be what differs:
+// the remotes are one when only a push URL or the branch does.
+type PushSplit struct{ Remote, From, Ref, PushRemote, To, PushRef string }
+
+// PushSplit reports the split when it is sure of one: a pushRemote or a
+// remote.pushDefault that names another remote, a remote whose push URLs are
+// not its fetch URL, or a push that writes another branch than the upstream
+// one (push.default, a push refspec). ok is false for a branch that pushes
+// where it pulls from, and for one git cannot answer about —
+// PushTargetFetched's "no" covers both, and more (a FETCH_HEAD somebody else's
+// fetch rewrote), which is why a caller that must be sure asks here.
+func (r *Repo) PushSplit(ctx context.Context, branch string) (split PushSplit, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref",
+		"--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00%(push:remotename)%00%(push:remoteref)%00%(push)",
+		"refs/heads/"+branch)
+	if err != nil {
+		return PushSplit{}, false
+	}
+	f := strings.Split(strings.TrimSpace(out), "\x00")
+	if len(f) != 6 || f[0] == "" || f[1] == "" || f[3] == "" {
+		return PushSplit{}, false
+	}
+	split = PushSplit{Remote: f[0], Ref: strings.TrimPrefix(f[1], "refs/heads/"), PushRemote: f[3]}
+	// The branch the push writes: by the push refspec that names it, else by
+	// the tracking ref git resolves the push to.
+	switch tracking := "refs/remotes/" + split.PushRemote + "/"; {
+	case f[4] != "":
+		split.PushRef = strings.TrimPrefix(f[4], "refs/heads/")
+	case strings.HasPrefix(f[5], tracking):
+		split.PushRef = strings.TrimPrefix(f[5], tracking)
+	}
+	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", split.Remote)
+	if err != nil {
+		return PushSplit{}, false
+	}
+	to, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", "--push", "--all", split.PushRemote)
+	if err != nil {
+		return PushSplit{}, false
+	}
+	split.From, split.To = strings.TrimSpace(from), strings.Join(strings.Fields(to), ", ")
+	sameBranch := split.PushRef == "" || split.PushRef == split.Ref
+	if split.From == "" || split.To == "" || split.To == split.From && sameBranch {
+		return PushSplit{}, false
+	}
+	return split, true
 }
 
 // pushVerdict is what classifyPush makes of a failed push.
