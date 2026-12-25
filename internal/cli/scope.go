@@ -77,6 +77,38 @@ func labelDidYouMean(cmd *cobra.Command, g repoGuard, o app.QueryOpts, n int) er
 // repoGuard is the board labelDidYouMean reads: *app.App or *app.SearchRun.
 type repoGuard interface{ DidYouMeanRepo(label string) error }
 
+// hintUnmatchedIDs names the id: values of -q that no task of the store the read
+// is of answers to, and says which of them the other store holds, with the read
+// that lists those. The read stays exit 0: an id: value is a prefix, and a
+// filter that matches nothing is a valid result. A failed look prints nothing.
+func hintUnmatchedIDs(g idStore, o app.QueryOpts) {
+	ids, elsewhere, err := g.UnmatchedIDs(o)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	none, other, read := "no task on the board", "archived", "furrow ls --archived --all-repos -q "
+	switch {
+	case o.Archived:
+		none, other, read = "no archived task", "on the board", "furrow ls --all-repos -q "
+	case o.Since != nil || o.Until != nil:
+		none = "no task, on the board or archived,"
+	}
+	note := fmt.Sprintf("%s has an id that begins with %s (-q id:)", none, strings.Join(ids, " or "))
+	if len(elsewhere) > 0 {
+		is := "is"
+		if len(elsewhere) > 1 {
+			is = "are"
+		}
+		note += fmt.Sprintf("; %s %s %s — `%s%s` lists what is there", strings.Join(elsewhere, ", "), is, other, read, core.ShellQuote("id:"+strings.Join(elsewhere, ",")))
+	}
+	stderrNote(note)
+}
+
+// idStore is what hintUnmatchedIDs looks ids up in: *app.App or *app.SearchRun.
+type idStore interface {
+	UnmatchedIDs(o app.QueryOpts) (ids, elsewhere []string, err error)
+}
+
 // fixEpicLanes is the way out of a mistake in [epic.lanes], for the reads that
 // have to say what they cannot answer (app.EpicLanesMistake).
 const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `furrow config set <key> <value>` corrects it"

@@ -105,8 +105,9 @@ func newLsCmd() *cobra.Command {
 			"  lane: label: repo: assignee-repo: id: title: body:\n" +
 			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
 			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
-			"      an unknown label matches nothing. id is a prefix. title and body are\n" +
-			"      case-insensitive substrings.\n" +
+			"      an unknown label matches nothing. id is a prefix, and a stderr note names\n" +
+			"      each value that begins no task's id. title and body are case-insensitive\n" +
+			"      substrings.\n" +
 			"  epic: follows:\n" +
 			"      an epic's members, and the tasks whose dates follow its day. The epic\n" +
 			"      resolves as -e does.\n" +
@@ -231,6 +232,7 @@ func newLsCmd() *cobra.Command {
 				if err := labelDidYouMean(cmd, a, o, matched); err != nil {
 					return err
 				}
+				hintUnmatchedIDs(a, o)
 				hintLsHidden(o, a.List)
 				hintCapped(len(groups), f.limit, "groups", func() (int, error) {
 					u := o
@@ -247,6 +249,7 @@ func newLsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			hintLsHidden(o, a.List)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
@@ -626,6 +629,7 @@ func newNextCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(tasks)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			// A draft handed to this read's repo (an assignee repo and no
 			// repos) is in the read, not hidden by its scope.
 			hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
@@ -951,6 +955,7 @@ func newRevisitCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, len(items)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			hintCapped(len(items), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
@@ -1037,6 +1042,7 @@ func newStatsCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, a, o, s.Total+s.Drafts); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(a, o)
 			return emitStats(s)
 		},
 	}
@@ -1157,6 +1163,7 @@ func newSearchCmd() *cobra.Command {
 			if err := labelDidYouMean(cmd, run, o, len(hits)); err != nil {
 				return err
 			}
+			hintUnmatchedIDs(run, o)
 			// The same hidden-drafts disclosure as ls/next. Search has no --drafts
 			// flag, so the adapter re-runs the search drafts-only and the remedy
 			// names the escape hatch search does have (--all-repos).

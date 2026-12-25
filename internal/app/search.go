@@ -212,6 +212,11 @@ func (r *SearchRun) DidYouMeanRepo(label string) error {
 	return r.a.didYouMeanRepoIn(src.idx, label)
 }
 
+// UnmatchedIDs is App.UnmatchedIDs over the run's own snapshots.
+func (r *SearchRun) UnmatchedIDs(o QueryOpts) (ids, elsewhere []string, err error) {
+	return unmatchedIDs(o, func(archived bool) (*core.Index, error) { return r.storeIndex(archived), nil })
+}
+
 // tasks is the walk behind Tasks and Count; show says whether the hits carry
 // their snippets and, under AllMatches, their match lists.
 //

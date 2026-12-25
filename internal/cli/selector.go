@@ -160,6 +160,7 @@ func (s *writeSelector) resolve(cmd *cobra.Command, a *app.App) ([]core.Task, er
 	if err != nil {
 		return nil, err
 	}
+	hintUnmatchedIDs(a, o)
 	hintHiddenDrafts(o, a.List, "--all-repos lifts the board scope")
 	hintOutsideScope(o, a.List)
 	return tasks, nil
