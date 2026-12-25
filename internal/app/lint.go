@@ -137,7 +137,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 		ps = append(ps, core.EmptyEpicProblems(epics, a.EpicLanes(), links.linked, idx.Tasks, archived)...)
 	}
 
-	forkPs, err := a.lintRepeatForks(idx, links)
+	forkPs, err := a.lintRepeatForks(idx, archived, links)
 	if err != nil {
 		return nil, err
 	}
@@ -636,8 +636,8 @@ type bodyLinks struct {
 // without ranking them — which carrier is "the" series is the operator's
 // knowledge, not the board's — and the exits that work: `--clear-repeat` on
 // any, `rm` only on a carrier `rm` would not refuse as referenced (no other
-// body links to it, no task depends on it).
-func (a *App) lintRepeatForks(idx *core.Index, links *bodyLinks) ([]core.Problem, error) {
+// body links to it, no task depends on it, one of archive/'s, retired, included).
+func (a *App) lintRepeatForks(idx *core.Index, retired []core.Task, links *bodyLinks) ([]core.Problem, error) {
 	previous := links.previous
 	var carriers []string
 	for i := range idx.Tasks {
@@ -719,8 +719,8 @@ func (a *App) lintRepeatForks(idx *core.Index, links *bodyLinks) ([]core.Problem
 		return nil, readErr
 	}
 	depended := map[string]bool{}
-	for i := range idx.Tasks {
-		for _, dep := range idx.Tasks[i].Deps {
+	for _, t := range slices.Concat(idx.Tasks, retired) {
+		for _, dep := range t.Deps {
 			depended[dep] = true
 		}
 	}

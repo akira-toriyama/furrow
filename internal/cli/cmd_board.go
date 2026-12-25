@@ -52,8 +52,8 @@ func newBoardCmd() *cobra.Command {
 			".furrow/archive/), each with its own layout version. schema_version and\n" +
 			"schema_state give the worse of the two; writable is about .furrow/ alone. So\n" +
 			"writable true beside a schema_state that is not current means that archive/\n" +
-			"alone is at fault: what opens it (`ls --archived`, `lint`, `archive`) is\n" +
-			"refused, and the rest works.\n\n" +
+			"alone is at fault: what opens it (`ls --archived`, `lint`, `archive`, `rm`)\n" +
+			"is refused, and the rest works.\n\n" +
 			"This command NEVER fails on a version mismatch — it reports it, so it is the\n" +
 			"one thing that still answers when nothing else can. Read it as a pre-flight\n" +
 			"(`writable != true` -> stop) instead of watching every task read fail with\n" +
