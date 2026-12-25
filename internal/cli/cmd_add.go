@@ -406,7 +406,8 @@ func noteDelegatedHere(shared app.AddOpts, created []core.Task) {
 // is doctor's scope-shadowed finding, raised at the moment it bites; on a
 // board no scope declaration reaches it is the note naming default_repo
 // (app.UnscopedDraftNote). One line, exit unchanged — the write is never
-// blocked, it just stops being silent. A failed "auto" has spoken at open.
+// blocked, it just stops being silent. An "auto" that failed inside a checkout
+// has spoken at open.
 func warnDrafted(a *app.App, draftFlag bool, n int) {
 	if draftFlag || n == 0 {
 		return

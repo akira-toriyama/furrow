@@ -675,7 +675,7 @@ var testClock core.Clock
 
 // openApp discovers the .furrow store from the current directory. Any
 // discovery-time scope warnings (e.g. a central board activated with no
-// enclosing git repo for an auto label) go to stderr, so stdout stays pure data.
+// usable origin in the checkout for an auto label) go to stderr, so stdout stays pure data.
 //
 // A writing command (lockingCommand) also takes the board lock here, before
 // anything of the store is read, and holds it until the process ends: the
