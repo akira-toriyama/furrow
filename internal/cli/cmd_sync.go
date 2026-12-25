@@ -201,12 +201,12 @@ func newSyncCmd() *cobra.Command {
 			"directory git ignores and no sync commits; a command that cannot write it says\n" +
 			"so on stderr and names the --include-body that publishes the body.\n" +
 			"--all-bodies restores the old sweep for a checkout you know is yours alone. A\n" +
-			"file furrow does not own (an editor swap, a backup ~, a stray .tmp-*) is never\n" +
-			"committed and is disclosed in foreign_files + a stderr note. The commit carries\n" +
-			"a \"Furrow-sync: host=… pid=… via=… as=… dir=…\" trailer (via = the\n" +
-			"parent-process chain; as = the environment variable FURROW_AS, a name of your\n" +
-			"choice for the session, left out unless it is one word), so a shared board's\n" +
-			"history says which execution wrote it.\n" +
+			"file furrow does not own (an editor swap, a backup ~) is never committed and is\n" +
+			"disclosed in foreign_files + a stderr note; a .tmp-<n> a killed furrow left is\n" +
+			"removed. The commit carries a \"Furrow-sync: host=… pid=… via=… as=… dir=…\"\n" +
+			"trailer (via = the parent-process chain; as = the environment variable\n" +
+			"FURROW_AS, a name of your choice for the session, left out unless it is one\n" +
+			"word), so a shared board's history says which execution wrote it.\n" +
 			"\n" +
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
 			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +

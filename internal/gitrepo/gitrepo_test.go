@@ -60,12 +60,44 @@ func TestOpenResolvesToplevelFromSubdir(t *testing.T) {
 	if gotTop != wantTop {
 		t.Errorf("Toplevel = %q, want %q", gotTop, wantTop)
 	}
-	rel, err := r.RelPath(sub)
+	if spec := r.DirSpec(); spec != ".furrow" {
+		t.Errorf("DirSpec = %q, want .furrow", spec)
+	}
+	top, err := Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel != ".furrow" {
-		t.Errorf("RelPath = %q, want .furrow", rel)
+	if spec := top.DirSpec(); spec != "." {
+		t.Errorf("DirSpec at the toplevel = %q, want .", spec)
+	}
+}
+
+// DirSpec is the prefix of the paths git prints for the directory, however
+// the caller spelled it: a git with core.precomposeUnicode (the macOS default)
+// prints a name the disk holds decomposed (NFD) precomposed, and a spec
+// spelled as the caller's path prefixed none of them (t-re4r). Where git
+// prints names as the disk holds them, the two spellings are one.
+func TestDirSpecPrefixesThePathsGitPrints(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	dir := initRepo(t, git)
+	sub := filepath.Join(dir, "e\u0301", ".furrow") // é, decomposed
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "meta.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(context.Background(), sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := r.DirSpec()
+	changes, err := r.DirtyChanges(context.Background(), spec)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("DirtyChanges(%q) = %v, %v; want the one file", spec, changes, err)
+	}
+	if want := spec + "/meta.json"; changes[0].Path != want {
+		t.Errorf("git printed %q (% x) under DirSpec %q (% x)", changes[0].Path, changes[0].Path, spec, spec)
 	}
 }
 
