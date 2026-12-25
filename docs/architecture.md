@@ -306,9 +306,10 @@ same-task race it leaves — the later `Save` wins — is closed one layer up, b
 Every write is a temp file in the **destination directory**, `fsync`, then
 rename over the target (`atomicWrite`): a crash never leaves a half-written
 file. A write of several files is recorded in `.local/unfinished-write` while
-it runs, and the next holder of the board lock undoes one that stopped
-part-way; the reasons and limits are in `fsstore/unfinished.go`. Bodies are
-all staged, then all renamed (`SaveBodies`).
+it runs, a pull's rebase in `.local/unfinished-pull`, and the next holder of
+the board lock undoes one that stopped part-way (`fsstore/unfinished.go`,
+`app/sync_unfinished.go`). Bodies are all staged, then all renamed
+(`SaveBodies`).
 
 ### Lazy body load
 

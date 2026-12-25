@@ -1,0 +1,489 @@
+// What a pull's rebase leaves when git ends it with the working tree half
+// written, and how the checkout gets back to where the pull found it.
+//
+// A rebase begins by checking out upstream's tip. When that checkout fails
+// part-way (a full disk, a directory it may not write), git gives up, puts its
+// autostash back and removes its state: "could not detach HEAD". No rebase is
+// in progress then, and HEAD and the branch are where they were, but the files
+// git had already written hold upstream's content. Three shapes, on git 2.54:
+// some files written and the index not ("unable to unlink old", "unable to
+// write file"); every file written and the index not ("could not write
+// index"); both written and HEAD not ("update_ref failed for ref 'HEAD'").
+// Nothing in the repository tells any of them from this checkout's own
+// uncommitted changes, and the next sync committed them as that: each local
+// commit they covered was undone and pushed, at exit 0 (t-v565).
+//
+// So the pull is taken down before it starts (PullStart), and whoever finds
+// it unfinished puts the checkout back (RestorePull). What a file held before
+// the pull is known for every tracked file: HEAD's, or for a file that was
+// dirty, the Snapshot's. What the pull can have written is known too: the
+// files the two tips differ in, and the dirty ones, which the autostash takes
+// away and brings back.
+
+package gitrepo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// PullStart is the checkout as a pull's rebase found it.
+type PullStart struct {
+	Branch string // the checked-out branch
+	Head   string // its tip
+	// Released is the tip the branch goes back to without the pull: Head's
+	// parent when Head is a commit the pull only holds, "" otherwise.
+	Released string
+	Onto     string // upstream's tip, which the rebase replays onto
+	// Snapshot is the commit `git stash create` made of the index and the
+	// tracked files; "" when both were HEAD's.
+	Snapshot string
+}
+
+// snapshotSubject is the message of a Snapshot, for whoever meets one in
+// `git stash list` (StoreSnapshot) or in the object store.
+const snapshotSubject = "furrow sync: this checkout's uncommitted changes, as its pull found them"
+
+// Snapshot records the index and every tracked file's content in a commit
+// that no ref names, and returns it: "" when neither differs from HEAD.
+// Nothing in the working tree, the index or the stash changes.
+//
+// git's autostash makes the same commit a moment later, and is no use here:
+// its name is known only while the rebase's state is there, and a rebase that
+// could neither put it back nor store it says so and exits as if it had.
+func (r *Repo) Snapshot(ctx context.Context) (string, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "stash", "create", snapshotSubject)
+	if err != nil {
+		// It writes the index it has refreshed, and so can lose the lock to a
+		// co-writer, as the rebase's own stash can.
+		if isTransientRace(stderr) {
+			return "", fmt.Errorf("%w: git stash create: %s", ErrTransientRace, whyFailed(stderr, err))
+		}
+		return "", gitFailed("git stash create: %s", whyFailed(stderr, err))
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// StashHolding names the entry of the stash (stash@{N}) that holds the tracked
+// files exactly as snapshot does, "" when none does: git stored its autostash,
+// which is that content under another commit. A failure to tell is a no.
+func (r *Repo) StashHolding(ctx context.Context, snapshot string) string {
+	if snapshot == "" {
+		return ""
+	}
+	tree, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", snapshot+"^{tree}")
+	if err != nil {
+		return ""
+	}
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd %T")
+	if err != nil {
+		return ""
+	}
+	want := strings.TrimSpace(tree)
+	for _, line := range strings.Split(out, "\n") {
+		if ref, t, _ := strings.Cut(strings.TrimSpace(line), " "); t == want {
+			return ref
+		}
+	}
+	return ""
+}
+
+// SnapshotMissing lists the files whose uncommitted change, which start's
+// Snapshot holds, is not in the working tree after a pull that went through:
+// the branch has moved on from start.Head to HEAD, and git's autostash was to
+// come back onto it. Sorted; empty when all of it is there.
+//
+// git can fail to put the autostash back and to store it too (a full disk
+// does both), and says so on stderr alone, at exit 0. So the files are asked. A
+// file upstream left alone must hold the snapshot's content. One upstream
+// changed as well holds a merge of the two that is not computed here: it counts
+// as missing when it holds upstream's content alone, or is unmerged.
+func (r *Repo) SnapshotMissing(ctx context.Context, start PullStart) ([]string, error) {
+	if start.Snapshot == "" {
+		return nil, nil
+	}
+	// Every file the working tree does not hold as the snapshot has it: none
+	// after a pull that had nothing new, the usual one, which then costs this
+	// one question.
+	off, err := r.differing(ctx, nil, start.Snapshot)
+	if err != nil || len(off) == 0 {
+		return nil, err
+	}
+	dirty, err := r.treeChanges(ctx, start.Head, start.Snapshot)
+	if err != nil {
+		return nil, err
+	}
+	within := make(map[string][]string, len(dirty))
+	var differ []string
+	for _, p := range off {
+		if _, ok := dirty[p]; ok {
+			within[p] = nil
+			differ = append(differ, p)
+		}
+	}
+	if len(differ) == 0 {
+		return nil, nil
+	}
+	pulled, err := r.treeChanges(ctx, start.Head, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	changed, err := r.differing(ctx, within, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	unmerged := r.ConflictedPaths(ctx)
+	var missing []string
+	for _, p := range differ {
+		if _, both := pulled[p]; !both || !slices.Contains(changed, p) || slices.Contains(unmerged, p) {
+			missing = append(missing, p)
+		}
+	}
+	return missing, nil
+}
+
+// StoreSnapshot makes snapshot an entry of `git stash list`, under the subject
+// git gives an autostash it could not put back.
+func (r *Repo) StoreSnapshot(ctx context.Context, snapshot string) error {
+	if _, stderr, err := runGit(ctx, r.git, r.top, "stash", "store", "-q", "-m", AutostashSubject, snapshot); err != nil {
+		return gitFailed("git stash store: %s", whyFailed(stderr, err))
+	}
+	return nil
+}
+
+// Parent returns the first parent of rev, "" when it has none or does not
+// resolve.
+func (r *Repo) Parent(ctx context.Context, rev string) string {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", rev+"^")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// PutBack is what RestorePull did. The paths are relative to the toplevel,
+// sorted.
+type PutBack struct {
+	// Restored are the files put back as the pull found them, and the files of
+	// upstream's that it had added and are gone again.
+	Restored []string
+	// Kept are the files that hold what neither the pull nor this checkout is
+	// known to have written, left as they are: somebody wrote them since.
+	Kept []string
+}
+
+// RestorePull puts the index and the tracked files back as start has them,
+// wherever the pull can have changed them. The caller has made sure that no
+// rebase is in progress and that the branch is at start.Head or
+// start.Released: the pull did not happen, and its files are what is left of
+// it.
+//
+// The uncommitted changes go back from the Snapshot even when git has stored
+// its autostash (StashHolding), whose entry then is a second copy of them. Left
+// to a `git stash pop`, they would be missing from the board for every command
+// until somebody ran it, and a write to one of those files in between would
+// meet the pop as a conflict.
+//
+// A file is put back only when what it holds is the pull's doing: it is gone,
+// it is upstream's or HEAD's, it is a beginning of one of those (a write that
+// ran out of disk), or git left it unmerged. Anything else was written by
+// somebody since, a hand edit in the same moment included, and is Kept. A file
+// upstream added, which this checkout's index does not name, is removed by the
+// same rule.
+//
+// It is safe to run again: it compares before it writes, and a second run
+// after a first that failed half-way finishes the rest. An error leaves
+// everything it did not get to as it was.
+func (r *Repo) RestorePull(ctx context.Context, start PullStart) (PutBack, error) {
+	var done PutBack
+	files, index := start.Head, start.Head
+	if start.Snapshot != "" {
+		files, index = start.Snapshot, start.Snapshot+"^2"
+	}
+	// Everything the pull can have written, with the blobs it can have put
+	// there: what the two tips differ in, and what was dirty. want is the blob
+	// each file goes back to, "" for no file.
+	pulled, err := r.treeChanges(ctx, start.Head, start.Onto)
+	if err != nil {
+		return done, err
+	}
+	within, want := map[string][]string{}, map[string]string{}
+	for p, ch := range pulled {
+		within[p], want[p] = []string{ch.New, ch.Old}, ch.Old
+	}
+	ours := map[string]bool{} // the files this checkout's own uncommitted changes name
+	if start.Snapshot != "" {
+		for _, rev := range []string{start.Snapshot, start.Snapshot + "^2"} {
+			dirty, err := r.treeChanges(ctx, start.Head, rev)
+			if err != nil {
+				return done, err
+			}
+			for p, ch := range dirty {
+				within[p] = append(within[p], ch.Old, ch.New)
+				ours[p] = true
+				if _, ok := want[p]; !ok {
+					want[p] = ch.Old // HEAD's
+				}
+				if rev == files {
+					want[p] = ch.New
+				}
+			}
+		}
+	}
+	if len(within) == 0 {
+		return done, nil
+	}
+	unmerged := map[string]bool{}
+	for _, p := range r.ConflictedPaths(ctx) {
+		unmerged[p] = true
+	}
+	restored := map[string]bool{}
+
+	stale, err := r.differing(ctx, within, "--cached", index)
+	if err != nil {
+		return done, err
+	}
+	if len(stale) > 0 {
+		if err := r.restore(ctx, "--staged", index, stale); err != nil {
+			return done, err
+		}
+	}
+	torn, holds, err := r.tornFiles(ctx, within, want, files)
+	if err != nil {
+		return done, err
+	}
+	var back []string
+	for _, p := range torn {
+		if unmerged[p] || r.pullWrote(ctx, p, holds[p], within[p]) {
+			back = append(back, p)
+		} else {
+			done.Kept = append(done.Kept, p)
+		}
+	}
+	if len(back) > 0 {
+		if err := r.restore(ctx, "--worktree", files, back); err != nil {
+			return done, err
+		}
+	}
+	// A file upstream added is not in the index any more, or never got there:
+	// no diff sees it, and a sync would commit it as this checkout's new file.
+	var added []string
+	for p, ch := range pulled {
+		if _, err := os.Lstat(r.abs(p)); ch.Status == 'A' && !ours[p] && err == nil {
+			added = append(added, p)
+		}
+	}
+	if len(added) > 0 {
+		named, err := r.indexNames(ctx)
+		if err != nil {
+			return done, err
+		}
+		added = slices.DeleteFunc(added, func(p string) bool { return named[p] })
+		sort.Strings(added)
+		holds = r.fileBlobs(ctx, added)
+	}
+	for _, p := range added {
+		if !r.pullWrote(ctx, p, holds[p], within[p]) {
+			done.Kept = append(done.Kept, p)
+			continue
+		}
+		if err := os.Remove(r.abs(p)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return done, gitFailed("%v", err)
+		}
+		restored[p] = true
+	}
+
+	// Believe the files, not the exit codes.
+	if still, err := r.differing(ctx, within, "--cached", index); err != nil {
+		return done, err
+	} else if len(still) > 0 {
+		return done, gitFailed("the index entry of %s is not back as it was", still[0])
+	}
+	still, _, err := r.tornFiles(ctx, within, want, files)
+	if err != nil {
+		return done, err
+	}
+	for _, p := range still {
+		if !slices.Contains(done.Kept, p) {
+			return done, gitFailed("%s is not back as it was", p)
+		}
+	}
+	// An index entry alone is not named: git brings an autostash back with
+	// nothing staged, and putting that right is no news.
+	for _, p := range back {
+		restored[p] = true
+	}
+	for p := range restored {
+		done.Restored = append(done.Restored, p)
+	}
+	sort.Strings(done.Restored)
+	sort.Strings(done.Kept)
+	return done, nil
+}
+
+// tornFiles lists the files of within that do not hold the blob want has for
+// them (""  for no file), sorted, and what each holds instead (fileBlobs).
+// `git diff <rev>` names the candidates and the files themselves decide: that
+// diff reads the working tree through the index, and takes a file the index
+// does not name for one that is not there (`git rm --cached`).
+func (r *Repo) tornFiles(ctx context.Context, within map[string][]string, want map[string]string, rev string) ([]string, map[string]string, error) {
+	differ, err := r.differing(ctx, within, rev)
+	if err != nil {
+		return nil, nil, err
+	}
+	holds := r.fileBlobs(ctx, differ)
+	var torn []string
+	for _, p := range differ {
+		_, err := os.Lstat(r.abs(p))
+		if gone := errors.Is(err, fs.ErrNotExist); (want[p] == "" && gone) || (want[p] != "" && holds[p] == want[p]) {
+			continue
+		}
+		torn = append(torn, p)
+	}
+	return torn, holds, nil
+}
+
+func (r *Repo) abs(p string) string { return filepath.Join(r.top, filepath.FromSlash(p)) }
+
+// treeChange is one path two trees differ in: the blob on each side ("" where
+// a side has no file) and git's one-letter status.
+type treeChange struct {
+	Old, New string
+	Status   byte
+}
+
+// treeChanges lists what differs between two commits' trees, by path, with
+// rename detection off.
+func (r *Repo) treeChanges(ctx context.Context, from, to string) (map[string]treeChange, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", from, to, "--")
+	if err != nil {
+		return nil, gitFailed("git diff: %s", whyFailed(stderr, err))
+	}
+	changes := map[string]treeChange{}
+	// ":<mode> <mode> <blob> <blob> <status>", NUL, "<path>", NUL, for each.
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		meta := strings.Fields(strings.TrimPrefix(fields[i], ":"))
+		if len(meta) != 5 || meta[4] == "" {
+			return nil, gitFailed("git diff: cannot read %q", fields[i])
+		}
+		ch := treeChange{Old: meta[2], New: meta[3], Status: meta[4][0]}
+		if strings.Trim(ch.Old, "0") == "" {
+			ch.Old = ""
+		}
+		if strings.Trim(ch.New, "0") == "" {
+			ch.New = ""
+		}
+		changes[filepath.ToSlash(fields[i+1])] = ch
+	}
+	return changes, nil
+}
+
+// differing lists the paths of within that `git diff <args>` names: with
+// "--cached", where the index is not rev's tree, and without, where the
+// working tree is not. A nil within is every path. Sorted.
+func (r *Repo) differing(ctx context.Context, within map[string][]string, args ...string) ([]string, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top,
+		append(append([]string{"diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"}, args...), "--")...)
+	if err != nil {
+		return nil, gitFailed("git diff: %s", whyFailed(stderr, err))
+	}
+	var paths []string
+	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		p = filepath.ToSlash(p)
+		if _, ok := within[p]; ok || (within == nil && p != "") {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+// restore runs `git restore` on paths, from rev: where is "--staged" for the
+// index and "--worktree" for the files. A path rev does not have is removed
+// there, as restore's default (no overlay) has it.
+func (r *Repo) restore(ctx context.Context, where, rev string, paths []string) error {
+	args := append([]string{"--literal-pathspecs", "restore", where, "--source=" + rev}, pathspecStdin...)
+	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(paths), args...); err != nil {
+		return gitFailed("git restore: %s", whyFailed(stderr, err))
+	}
+	return nil
+}
+
+// indexNames is the set of paths the index names.
+func (r *Repo) indexNames(ctx context.Context) (map[string]bool, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "ls-files", "-z")
+	if err != nil {
+		return nil, gitFailed("git ls-files: %s", whyFailed(stderr, err))
+	}
+	names := map[string]bool{}
+	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		names[filepath.ToSlash(p)] = true
+	}
+	return names, nil
+}
+
+// fileBlobs returns, for each regular file among paths, the id of the blob a
+// commit of it would hold, in one `git hash-object` (see WorktreeBlobs). A
+// path that is missing from the result could not be read.
+func (r *Repo) fileBlobs(ctx context.Context, paths []string) map[string]string {
+	var regular []string
+	for _, p := range paths {
+		// --stdin-paths takes one path a line.
+		if info, err := os.Lstat(r.abs(p)); err == nil && info.Mode().IsRegular() && !strings.Contains(p, "\n") {
+			regular = append(regular, p)
+		}
+	}
+	if len(regular) == 0 {
+		return nil
+	}
+	out, _, err := runGitStdin(ctx, r.git, r.top, strings.Join(regular, "\n")+"\n", "hash-object", "--stdin-paths")
+	ids := strings.Fields(out)
+	if err != nil || len(ids) != len(regular) {
+		return nil
+	}
+	blobs := make(map[string]string, len(regular))
+	for i, p := range regular {
+		blobs[p] = ids[i]
+	}
+	return blobs
+}
+
+// pullWrote reports whether the file at path holds what a pull leaves there:
+// nothing, one of blobs (upstream's, HEAD's, or what this checkout had
+// uncommitted, which the autostash takes away and brings back), or the
+// beginning of one, which is a write that ran out of disk. holds is the
+// file's own blob (fileBlobs). Any failure to tell is a no: the file is then
+// kept.
+func (r *Repo) pullWrote(ctx context.Context, path, holds string, blobs []string) bool {
+	if _, err := os.Lstat(r.abs(path)); errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if holds == "" {
+		return false
+	}
+	if slices.Contains(blobs, holds) {
+		return true
+	}
+	data, err := os.ReadFile(r.abs(path)) // #nosec G304 -- a path git named, under the toplevel
+	if err != nil {
+		return false
+	}
+	for _, blob := range blobs {
+		if blob == "" {
+			continue
+		}
+		whole, _, err := runGit(ctx, r.git, r.top, "cat-file", "blob", blob)
+		if err == nil && len(data) < len(whole) && strings.HasPrefix(whole, string(data)) {
+			return true
+		}
+	}
+	return false
+}

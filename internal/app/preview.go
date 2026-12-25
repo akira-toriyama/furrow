@@ -245,7 +245,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		// per-process write state — notes, bodiesTouched and bodyBefore, the
 		// pre/post write snapshots and their epic twins — and boardLock: the
 		// lock is the process's, held (or not) by a, and a fork writes nothing
-		// to wait for.
+		// to wait for. syncing likewise: a fork runs no Sync.
 	}
 }
 

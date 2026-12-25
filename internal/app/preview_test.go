@@ -485,7 +485,7 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock"}
 	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "ScopeDeclared", "DraftExits", "CopyOf", "As", "sleep"}
-	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock"}
+	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "syncing"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc = "/board/.furrow", []string{"clamped"}, jst
@@ -498,7 +498,7 @@ func TestPreviewForkFieldsClassified(t *testing.T) {
 	a.bodiesTouched = map[string]bool{"t-0001": true}
 	a.bodyBefore = map[string]bodyState{"t-0001": {}}
 	a.preEpics, a.postEpics, a.epicsWritten = []core.Epic{{ID: "e-0001"}}, []core.Epic{{ID: "e-0001"}}, true
-	a.boardLock = &dirlock.Lock{}
+	a.boardLock, a.syncing = &dirlock.Lock{}, true
 	a.As = "thread-7"
 	fork := a.previewFork()
 	if _, ok := fork.Store.(*previewStore); !ok {

@@ -167,6 +167,10 @@ type App struct {
 	// boardLock is the board lock while this process holds it (LockBoard);
 	// nil otherwise.
 	boardLock *dirlock.Lock
+	// syncing is true while Sync runs: its pre-flight deals with a rebase in
+	// progress itself, where every other holder of the lock refuses to write
+	// into one that a sync left (settlePullOf).
+	syncing bool
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with

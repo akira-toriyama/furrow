@@ -261,6 +261,8 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	// writers should not wait for an upload. What they write or commit
 	// meanwhile can get the push refused; the retry then takes the lock again
 	// for one more such turn (pushAgain).
+	a.syncing = true
+	defer func() { a.syncing = false }()
 	unlock, err := a.LockBoard(ctx)
 	if err != nil {
 		return p, err
@@ -557,6 +559,12 @@ func (s *syncRun) preflight() error {
 			Msg:  fmt.Sprintf("a git %s is in progress in %s — %s, then re-run furrow sync", op, r.Toplevel(), opRemedy(op)),
 		}
 	}
+	// A pull this checkout began and git ended half-way is undone before the
+	// commit: Sync's lock did it already unless a rebase was still there, which
+	// the wait above has seen end or has cleared.
+	if err := s.a.settlePull(ctx, func() string { return "nothing was committed, pulled or pushed — re-run furrow sync" }); err != nil {
+		return err
+	}
 	// Unmerged paths with NO operation in progress is the aftermath of a stash git
 	// could not re-apply: it merges what it can, leaves conflict markers in the
 	// files and unmerged entries in the index, and walks away. Every later git that
@@ -805,6 +813,15 @@ func (s *syncRun) pull() error {
 // The caller holds the board lock (see Sync): the whole pull is one turn.
 func (s *syncRun) pullOnce() error {
 	ctx, r := s.ctx, s.r
+	// A try before this one may have left a pull it could not undo, when the
+	// co-writer whose lock stopped its rebase held on through the undo too. No
+	// step below may read those files: each would take upstream's for this
+	// checkout's, and the commit a pull-only sync holds would be made of them.
+	if err := s.a.settlePullOf(ctx, "this sync's try before", "the pull is tried again", func() string {
+		return "nothing more was pulled, and nothing was pushed"
+	}); err != nil {
+		return err
+	}
 	before := autostashCommits(ctx, r)
 	if err := r.Fetch(ctx); err != nil {
 		return err
@@ -843,9 +860,26 @@ func (s *syncRun) pullOnce() error {
 // sync's, that rebase was aborted under its writer (measured with two gits,
 // t-b8c8). One begun in that window with the very same ends is not told
 // apart: it does what this call set out to do.
+//
+// The rebase runs between beginPull and endPull (sync_unfinished.go): what it
+// leaves of upstream's in the working tree when git ends it half-way is put
+// back before the board lock is given up. After one that went through,
+// keepUncommitted looks for what was uncommitted.
 func (s *syncRun) rebase(before map[string]bool) error {
+	mine := s.r.UpstreamRebaseEnds(s.ctx)
+	start, err := s.beginPull(mine)
+	if err != nil {
+		return err
+	}
+	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
+		return err
+	}
+	return s.keepUncommitted(*start, before)
+}
+
+// rebaseFrom is the rebase itself, from mine: the ends it begins with.
+func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) error {
 	ctx, r := s.ctx, s.r
-	mine := r.UpstreamRebaseEnds(ctx)
 	if err := r.RebaseUpstream(ctx); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())

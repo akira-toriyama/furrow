@@ -299,6 +299,14 @@ func newSyncCmd() *cobra.Command {
 			"has a hook that can hold a rebase there (pre-rebase, post-index-change,\n" +
 			"reference-transaction). The message names the way out.\n" +
 			"\n" +
+			"A rebase that git ends half-way, on a full disk or over a directory it cannot\n" +
+			"write, leaves upstream's files in the working tree and no rebase in progress.\n" +
+			"Sync puts them back as this checkout had them and fails git-failed, in git's\n" +
+			"words. When it cannot, the next furrow write to the board does, or refuses\n" +
+			"until it can: no sync commits such a file as this checkout's change. And when\n" +
+			"git could neither put back nor store what was uncommitted, sync stores it\n" +
+			"(sync-stash-stranded), or names the commit that holds it.\n" +
+			"\n" +
 			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
 			"\n" +
 			"  git-missing (exit 3)          git is not on PATH\n" +
