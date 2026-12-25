@@ -6,17 +6,18 @@
 // as this checkout's own change, which undid the local commits it covered and
 // pushed that (t-v565).
 //
-// So a pull is recorded while its rebase runs, as a write of several files is
-// (fsstore's unfinished.go): where the branch was, what upstream's tip was, and
-// a commit of what was uncommitted. The record is made before git is started
-// and removed once the rebase has ended with every file accounted for. One
-// that outlives its rebase is an unfinished pull, and it is undone by whoever
-// holds the board lock next, before it reads anything: the sync that saw git
-// fail, in the same turn, and if that could not (the disk is still full) or
-// was killed, the next writer. Undone, not finished: the files go back to what
-// this checkout had, the pull did not happen, and the next sync pulls again.
-// A writer that cannot undo it refuses, so nothing is computed from, or
-// committed out of, a board that is half upstream's.
+// So a pull that has anything of upstream's to write is recorded while its
+// rebase runs, as a write of several files is (fsstore's unfinished.go): where
+// the branch was, what upstream's tip was, and a commit of what was
+// uncommitted. The record is made before git is started and removed once the
+// rebase has ended with every file accounted for. One that outlives its rebase
+// is an unfinished pull, and it is undone by whoever holds the board lock
+// next, before it reads anything: the sync that saw git fail, in the same
+// turn, and if that could not (the disk is still full) or was killed, the next
+// writer. Undone, not finished: the files go back to what this checkout had,
+// the pull did not happen, and the next sync pulls again. A writer that cannot
+// undo it refuses, so nothing is computed from, or committed out of, a board
+// that is half upstream's.
 //
 // Like the write's, the record is one checkout's, in .local/. What it does
 // not cover:
@@ -333,9 +334,11 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	return nil
 }
 
-// putBackClause words what RestorePull did. stored is the stash entry git had
-// kept the uncommitted changes in (StashHolding), "" for none: a second copy
-// of what is in the working tree again.
+// putBackClause words what RestorePull did. stored is the stash entry that
+// holds the uncommitted changes too (StashHolding), "" for none: git put them
+// there when it could not bring them back, or sync did when it cleared a
+// rebase that had died, and the entry is a second copy of what is in the
+// working tree again.
 func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) string {
 	var parts []string
 	if n := len(put.Restored); n > 0 {
@@ -352,9 +355,9 @@ func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) 
 		parts = append(parts, kept)
 	}
 	if stored != "" {
-		stash := fmt.Sprintf("git had stored what this checkout held uncommitted in the stash as well (%s)", stored)
+		stash := fmt.Sprintf("what this checkout held uncommitted is in the stash as well (%s)", stored)
 		if len(put.Kept) == 0 {
-			stash += ", and it is in the working tree again: that entry is a copy to `git stash drop`, not to pop"
+			stash += ", and in the working tree again: that entry is a copy to `git stash drop`, not to pop"
 		}
 		parts = append(parts, stash)
 	}
