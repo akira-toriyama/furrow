@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,5 +75,46 @@ func TestTidyReportsBothListsWhenEmpty(t *testing.T) {
 		if string(rep["done_deps"]) != "[]" || string(rep["unknown_keys"]) != "[]" {
 			t.Errorf("%v: done_deps=%s unknown_keys=%s, want [] and []", args, rep["done_deps"], rep["unknown_keys"])
 		}
+	}
+}
+
+// Raising [ids].width leaves a board with ids of two lengths, and a fixed-width
+// id column put the next one a cell off on the longer rows (t-8k4s's review).
+func TestTidyPadsTheIDsToTheLongest(t *testing.T) {
+	initStore(t)
+	dep := addTask(t, "dep")
+	short := addTask(t, "short", "--dep", dep)
+	mustRun(t, "config", "set", "ids.width", "7")
+	long := addTask(t, "long", "--dep", dep)
+	mustRun(t, "done", dep)
+	for _, id := range []string{short, long} {
+		addUnknownKey(t, id)
+	}
+	rows := 0
+	for line := range strings.Lines(mustRun(t, "tidy")) {
+		for _, id := range []string{short, long} {
+			if at := strings.Index(line, id+" "); at == len("done-dep      ") {
+				rows++
+				if rest := line[at+len(long):]; !strings.HasPrefix(rest, "  "+dep) && !strings.HasPrefix(rest, "  sprint") {
+					t.Errorf("the column after the id is out of line:\n%s", line)
+				}
+			}
+		}
+	}
+	if rows != 4 {
+		t.Errorf("found %d rows, want a done-dep and an unknown-keys row for each of the two tasks", rows)
+	}
+}
+
+// addUnknownKey hand-writes a key furrow does not know into id's shard.
+func addUnknownKey(t *testing.T, id string) {
+	t.Helper()
+	path := filepath.Join(os.Getenv(app.EnvDir), "tasks", id+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(bytes.TrimSuffix(bytes.TrimRight(raw, "\n"), []byte("\n}")), []byte(",\n  \"sprint\": 1\n}\n")...), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

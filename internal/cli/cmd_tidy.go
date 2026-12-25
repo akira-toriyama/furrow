@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
@@ -80,11 +81,15 @@ func newTidyCmd() *cobra.Command {
 				emitObject(rep)
 				return nil
 			}
+			// The ids are padded to the longest: a board whose [ids].width was
+			// raised holds ids of two lengths.
+			wID := maxWidth(slices.Concat(column(rep.DoneDeps, func(d app.TidyDoneDep) string { return d.ID }),
+				column(rep.UnknownKeys, func(u app.TidyUnknownKeys) string { return u.ID })))
 			for _, d := range rep.DoneDeps {
-				fmt.Fprintf(out, "done-dep      %-8s  %s\n", d.ID, strings.Join(d.Deps, ", "))
+				fmt.Fprintf(out, "done-dep      %s  %s\n", pad(d.ID, wID), strings.Join(d.Deps, ", "))
 			}
 			for _, u := range rep.UnknownKeys {
-				fmt.Fprintf(out, "unknown-keys  %-8s  %s (%s)\n", u.ID, strings.Join(u.Keys, ", "), u.File)
+				fmt.Fprintf(out, "unknown-keys  %s  %s (%s)\n", pad(u.ID, wID), strings.Join(u.Keys, ", "), u.File)
 			}
 			switch {
 			case !rep.Pending && !rep.Applied:
