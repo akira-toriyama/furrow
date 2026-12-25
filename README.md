@@ -331,7 +331,7 @@ The rest, with every failure and its way out, is in `furrow sync --help`.
 
 ## When a command fails
 
-A command that fails prints one JSON object on stderr: `{"error": {"kind", "retryable", "exit", "message", …}}`. Branch on `kind` and `retryable`, never on the message or the exit code. The message names the next command, and `candidates` lists what you may have meant. When `retryable` is true, run the same command again.
+A command that fails prints one JSON object as the last line of stderr: `{"error": {"kind", "retryable", "exit", "message", …}}`. At a terminal the object is indented over several lines. Branch on `kind` and `retryable`, never on the message or the exit code. The message names the next command, and `candidates` lists what you may have meant. When `retryable` is true, run the same command again.
 
 These need a decision that the message cannot make for you:
 
