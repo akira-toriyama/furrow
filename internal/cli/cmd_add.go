@@ -456,9 +456,10 @@ func draftCount(created []core.Task) int {
 
 func newEditCmd() *cobra.Command {
 	var body bodyFlags
+	var section sectionWrite
 	cmd := &cobra.Command{
 		Use:   "edit <id>",
-		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it with --body",
+		Short: "Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body",
 		Long: "Open bodies/<id>.md in an editor: $FURROW_EDITOR, else $VISUAL, else $EDITOR,\n" +
 			"else vi. In a non-interactive context (no TTY) it prints the absolute body\n" +
 			"path instead of launching an editor, so an agent can edit the file directly.\n" +
@@ -479,6 +480,29 @@ func newEditCmd() *cobra.Command {
 			"staleness signals (revisit, lint's reconcile-gap) honest — prefer\n" +
 			"`furrow note <id>` when you mean to APPEND a progress paragraph rather\n" +
 			"than rewrite.\n\n" +
+			"--section <heading> makes the replacement one section's instead of the\n" +
+			"whole body's: the section `furrow show <id> --section <heading>` prints,\n" +
+			"named as that flag takes it (the heading's text, or `## text` for that\n" +
+			"level alone; the heading that says exactly that, else the one that begins\n" +
+			"so). The replacement is that one section, with or without its heading. When\n" +
+			"its first line is a heading of the section's level, the heading is replaced\n" +
+			"too: what `show --section` printed goes back as it came, and a heading can\n" +
+			"be reworded. Any other first line keeps the heading and replaces what is\n" +
+			"under it, the sections below it included. The other lines are written as\n" +
+			"they are, except that a heading at or above the section's level is exit 2,\n" +
+			"as is a first line above it and a code fence left open ahead of a later\n" +
+			"heading: the section written would not end where the replacement does. To\n" +
+			"add a section after this one, `furrow note <id> --section <heading>` with\n" +
+			"the new heading as the first line. Nothing outside the section changes by a\n" +
+			"byte; inside it, one blank line sets the replacement off from a kept heading\n" +
+			"and from the heading that follows. A section is never made by naming it: a\n" +
+			"heading the body does not have (kind section-not-found) or has several of\n" +
+			"(section-ambiguous) is exit 2 with the headings in candidates, and nothing\n" +
+			"is written. The line reads `edited <id> in ## <heading>`, and --json carries\n" +
+			"`section`, the heading as the body now holds it — read it, since a text that\n" +
+			"only begins a heading may reach another than you meant — beside\n" +
+			"`replaced_bytes`, which then counts the section's bytes as `show --outline`\n" +
+			"does. A section that already reads so writes nothing, as a whole body does.\n\n" +
 			"A replacement carries only what its author read, so whatever anyone wrote\n" +
 			"into the body after that read is gone once it lands. --expect-updated\n" +
 			"<updated> stops that: pass the `updated` that `furrow show <id> --json`\n" +
@@ -507,15 +531,21 @@ func newEditCmd() *cobra.Command {
 		Example: "  furrow edit t-k3m9p\n" +
 			"  furrow edit t-k3m9p --body-file plan.md    # replace the body from a file\n" +
 			"  ridge-editor-save | furrow edit t-k3m9p --body -   # replace from stdin\n" +
-			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read",
+			"  furrow edit t-k3m9p --body-file plan.md --expect-updated 2026-12-15T07:02:09Z   # refused if written since that read\n" +
+			"  furrow show t-k3m9p --section Plan > plan.md    # one section: read it, edit the file,\n" +
+			"  furrow edit t-k3m9p --section Plan --body-file plan.md   # and write it back",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
+			in, err := section.arg(cmd, args[0]) // before stdin is read
+			if err != nil {
+				return err
+			}
 			if body.given(cmd) {
-				return editSetBody(cmd, a, lock, args[0], &body)
+				return editSetBody(cmd, a, lock, args[0], &body, in)
 			}
 			if err := lock(); err != nil { // EditPath may mint an empty body
 				return err
@@ -528,6 +558,9 @@ func newEditCmd() *cobra.Command {
 			// shard, so a set flag there would be silently meaningless.
 			if cmd.Flags().Changed(expectUpdatedFlag) {
 				return core.Validationf(args[0], "--expect-updated only applies to the --body / --body-file replacement write")
+			}
+			if in != "" {
+				return core.Validationf(args[0], "--section names the section a --body / --body-file replacement writes; pass the replacement with it (`furrow show %s --section %s` reads that section)", args[0], core.ShellQuote(in))
 			}
 			path, err := a.EditPath(args[0])
 			if err != nil {
@@ -558,7 +591,8 @@ func newEditCmd() *cobra.Command {
 			return nil
 		},
 	}
-	body.register(cmd, "replace the WHOLE body with this markdown itself, never a path, and advance updated unless it equals the stored body ('-' reads stdin); empty is exit 2")
+	body.register(cmd, "replace the WHOLE body, or the one --section, with this markdown itself, never a path, and advance updated unless it equals what is stored ('-' reads stdin); empty is exit 2")
+	section.register(cmd, "replace only the section under this heading, or the one that begins so, with --body / --body-file (none or several = exit 2 + candidates, nothing written)")
 	addExpectUpdatedFlag(cmd)
 	return cmd
 }
@@ -573,7 +607,11 @@ func newEditCmd() *cobra.Command {
 // the human verb reads "unchanged". --expect-updated is parsed before the lock
 // and judged inside the write (app.SetBody), so a stale read is refused with
 // nothing written.
-func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, body *bodyFlags) error {
+//
+// section, when not "", is the one section the replacement is for
+// (app.SetSection). The envelope then names the heading the write reached,
+// also when it wrote nothing, and `replaced_bytes` counts that section.
+func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, body *bodyFlags, section string) error {
 	text, err := body.text(cmd, true)
 	if err != nil {
 		return err
@@ -588,11 +626,17 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	// The count must match the file: the write appends the trailing newline
 	// the normalizer guarantees (a test pins this against the disk).
 	written := len(strings.TrimRight(text, "\n")) + 1
+	var sec core.Section // the section as the write left it
 	effect := func(replaced bool) map[string]any {
-		if !replaced {
-			return nil
+		var extra map[string]any
+		switch {
+		case !replaced:
+		case section != "":
+			extra = map[string]any{"replaced_bytes": sec.End - sec.Start}
+		default:
+			extra = map[string]any{"replaced_bytes": written}
 		}
-		return map[string]any{"replaced_bytes": written}
+		return sectionEffect(extra, sec)
 	}
 	verb := func(replaced bool) string {
 		if !replaced {
@@ -605,7 +649,14 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 		return err
 	}
 	if epic {
-		before, after, replaced, serr := a.EpicSetBody(ref, text, expect)
+		var before, after *core.Epic
+		var replaced bool
+		var serr error
+		if section != "" {
+			before, after, sec, replaced, serr = a.EpicSetSection(ref, section, text, expect)
+		} else {
+			before, after, replaced, serr = a.EpicSetBody(ref, text, expect)
+		}
 		if serr != nil {
 			return serr
 		}
@@ -614,9 +665,12 @@ func editSetBody(cmd *cobra.Command, a *app.App, lock func() error, ref string, 
 	}
 	replaced := false
 	return emitMutationVerb(a, func() string { return verb(replaced) }, ref,
-		func() (*core.Task, error) {
-			t, r, err := a.SetBody(ref, text, expect)
-			replaced = r
+		func() (t *core.Task, err error) {
+			if section != "" {
+				t, sec, replaced, err = a.SetSection(ref, section, text, expect)
+			} else {
+				t, replaced, err = a.SetBody(ref, text, expect)
+			}
 			return t, err
 		},
 		func(after *core.Task) map[string]any { return effect(replaced) })

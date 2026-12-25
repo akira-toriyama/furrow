@@ -490,7 +490,7 @@ func printEpicMutation(a *app.App, verb string, before, after *core.Epic, extra 
 		emitObject(epicMutationEnvelope(before, after, extra))
 		return
 	}
-	fmt.Fprintf(out, "%s %s  %s\n", verb, after.ID, after.Title)
+	fmt.Fprintf(out, "%s %s%s  %s\n", verb, after.ID, inSection(extra), after.Title)
 }
 
 // epicMutationEnvelope builds the epic {before, after, changed} object — the

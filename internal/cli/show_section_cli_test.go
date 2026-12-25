@@ -112,17 +112,28 @@ func TestShowSectionRefusals(t *testing.T) {
 		for _, mode := range [][]string{nil, {"--json"}} {
 			args := slices.Concat(read, []string{"--section", "Findings", "--section", "Reslt"}, mode)
 			fe, stdout := runErr(t, args...)
-			if fe == nil || fe.Code != 2 || fe.Kind != "validation" || fe.Subject != id || stdout != "" || !slices.Equal(fe.Candidates, all) {
-				t.Errorf("%v: %+v, stdout %q; want exit 2 with every heading in candidates", args, fe, stdout)
+			if fe == nil || fe.Code != 2 || fe.Kind != "section-not-found" || fe.Subject != id || stdout != "" || !slices.Equal(fe.Candidates, all) {
+				t.Errorf("%v: %+v, stdout %q; want exit 2, section-not-found, with every heading in candidates", args, fe, stdout)
 			}
+
 		}
 		if fe, _ := runErr(t, append(read, "--section", "")...); fe == nil || fe.Code != 2 || !strings.Contains(fe.Msg, "empty value") {
 			t.Errorf("%v --section '': %+v, want exit 2 that says it is empty", read, fe)
+		}
+		if fe, stdout := runErr(t, append(read, "--section", "## ")...); fe == nil || fe.Kind != "section-not-found" || stdout != "" {
+			t.Errorf("%v --section '## ': %+v, stdout %q; want section-not-found", read, fe, stdout)
 		}
 		for _, pair := range [][]string{{"--section", "Findings", "--no-body"}, {"--section", "Findings", "--outline"}, {"--outline", "--no-body"}} {
 			if fe, stdout := runErr(t, append(read, pair...)...); fe == nil || fe.Code != 2 || stdout != "" {
 				t.Errorf("%v %v: %+v, stdout %q; want exit 2", read, pair, fe, stdout)
 			}
 		}
+	}
+
+	// How two headings begin is another kind: the candidates are the two.
+	two := addTask(t, "two results", "--body", sectioned)
+	fe, stdout := runErr(t, "show", two, "--section", "Res")
+	if fe == nil || fe.Code != 2 || fe.Kind != "section-ambiguous" || stdout != "" || !slices.Equal(fe.Candidates, []string{"## Result", "## Result (review)"}) {
+		t.Errorf("show --section Res: %+v, stdout %q; want section-ambiguous with the two headings", fe, stdout)
 	}
 }

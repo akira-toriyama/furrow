@@ -34,7 +34,7 @@ func printMutation(verb string, before, after *core.Task, extra map[string]any) 
 		emitObject(mutationEnvelope(before, after, extra))
 		return
 	}
-	fmt.Fprintf(out, "%s %s  %s\n", verb, after.ID, after.Title)
+	fmt.Fprintf(out, "%s %s%s  %s\n", verb, after.ID, inSection(extra), after.Title)
 }
 
 // mutationEnvelope builds the documented {before, after, changed} object, with

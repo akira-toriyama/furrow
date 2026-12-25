@@ -1,5 +1,6 @@
 // How much of a body `show` and `epic show` print: --no-body, --section and
-// --outline, one meaning for a task and an epic.
+// --outline, one meaning for a task and an epic. And the --section of a write,
+// which names a section as those reads do.
 
 package cli
 
@@ -41,7 +42,7 @@ func (r bodyRead) of(id, body string) (string, error) {
 	parts := make([]string, 0, len(r.sections))
 	for _, ref := range r.sections {
 		if strings.TrimSpace(ref) == "" {
-			return "", core.Validationf(id, "--section was given an empty value; pass a heading (`furrow show %s --outline` lists them) or drop the flag", id)
+			return "", emptySection(id)
 		}
 		s, err := core.FindSection(id, body, ref)
 		if err != nil {
@@ -53,6 +54,48 @@ func (r bodyRead) of(id, body string) (string, error) {
 		parts[i] = strings.TrimRight(parts[i], "\r\n")
 	}
 	return strings.Join(parts, "\n\n"), nil
+}
+
+func emptySection(id string) error {
+	return core.Validationf(id, "--section was given an empty value; pass a heading (`furrow show %s --outline` lists them) or drop the flag", id)
+}
+
+// sectionWrite is the --section of a write (`note`, `edit --body`): the
+// heading of the one section the write goes to, named as a read names it.
+type sectionWrite struct{ heading string }
+
+func (w *sectionWrite) register(cmd *cobra.Command, usage string) {
+	cmd.Flags().StringVar(&w.heading, "section", "", usage)
+}
+
+// arg is the heading the flag named, "" when the write is to the whole body.
+func (w *sectionWrite) arg(cmd *cobra.Command, id string) (string, error) {
+	if !cmd.Flags().Changed("section") {
+		return "", nil
+	}
+	if strings.TrimSpace(w.heading) == "" {
+		return "", emptySection(id)
+	}
+	return w.heading, nil
+}
+
+// sectionEffect is the envelope key a write to one section adds: the heading
+// it went to, as the body holds it after the write. A prefix can reach another
+// section than the caller meant, and this is where that shows.
+func sectionEffect(extra map[string]any, sec core.Section) map[string]any {
+	if sec.Heading == "" {
+		return extra
+	}
+	return mergeExtra(extra, map[string]any{"section": sec.Heading})
+}
+
+// inSection is what sectionEffect's key adds to a write's text line, after
+// the id: ` in ## heading`.
+func inSection(extra map[string]any) string {
+	if h, ok := extra["section"].(string); ok {
+		return " in " + h
+	}
+	return ""
 }
 
 // headingView is one row of --outline: a heading, and the bytes of its section
