@@ -184,7 +184,8 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 	if len(put.Restored)+len(put.Kept) == 0 {
 		return err
 	}
-	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s", putBackClause(put, *start))
+	msg := fmt.Sprintf(". git had begun to write upstream's files into the working tree when it stopped: %s",
+		putBackClause(put, *start, s.r.StashHolding(ctx, start.Snapshot)))
 	if len(put.Kept) == 0 {
 		msg += ", and nothing this checkout wrote is changed"
 	}
@@ -198,7 +199,7 @@ func (s *syncRun) endPull(start *gitrepo.PullStart, err error) error {
 // then in a commit nothing named. before is the stash set the pull began with.
 func (s *syncRun) keepUncommitted(start gitrepo.PullStart, before map[string]bool) error {
 	ctx, r := s.ctx, s.r
-	if start.Snapshot == "" || r.StashHolds(ctx, start.Snapshot) {
+	if start.Snapshot == "" || r.StashHolding(ctx, start.Snapshot) != "" {
 		return nil // nothing was dirty, or git stored it: strandedStash has said so
 	}
 	// A failure to tell counts as missing: an entry too many in the stash
@@ -256,7 +257,7 @@ func undoPull(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart) (pu
 	if tip != start.Head && tip != start.Released {
 		return put, true, nil
 	}
-	put, err = r.RestorePull(ctx, start, r.StashHolds(ctx, start.Snapshot))
+	put, err = r.RestorePull(ctx, start)
 	return put, err == nil, err
 }
 
@@ -315,13 +316,15 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	}
 	if len(put.Restored)+len(put.Kept) > 0 {
 		a.note("%s stopped while git was writing upstream's files into the working tree (%s): %s — %s",
-			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start), next)
+			whose, at.UTC().Format(time.RFC3339), putBackClause(put, start, r.StashHolding(ctx, start.Snapshot)), next)
 	}
 	return nil
 }
 
-// putBackClause words what RestorePull did.
-func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart) string {
+// putBackClause words what RestorePull did. stored is the stash entry git had
+// kept the uncommitted changes in (StashHolding), "" for none: a second copy
+// of what is in the working tree again.
+func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart, stored string) string {
 	var parts []string
 	if n := len(put.Restored); n > 0 {
 		parts = append(parts, fmt.Sprintf("%s (%s)", plural(n, "the file it had changed is back as this checkout had it",
@@ -335,6 +338,13 @@ func putBackClause(put gitrepo.PutBack, start gitrepo.PullStart) string {
 			kept += fmt.Sprintf(" (`git show %s:<path>` prints what a file held before the pull)", start.Snapshot)
 		}
 		parts = append(parts, kept)
+	}
+	if stored != "" {
+		stash := fmt.Sprintf("git had stored what this checkout held uncommitted in the stash as well (%s)", stored)
+		if len(put.Kept) == 0 {
+			stash += ", and it is in the working tree again: that entry is a copy to `git stash drop`, not to pop"
+		}
+		parts = append(parts, stash)
 	}
 	return strings.Join(parts, "; ")
 }

@@ -154,7 +154,7 @@ func TestRestorePullPutsBackWhatAFailedCheckoutLeft(t *testing.T) {
 			assertTree(t, git, clone, before, statusBefore)
 			tc.tear(t, git, clone, start)
 			for range 2 { // the second run finds nothing left to do
-				put, err := r.RestorePull(ctx, start, false)
+				put, err := r.RestorePull(ctx, start)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -171,10 +171,12 @@ func TestRestorePullPutsBackWhatAFailedCheckoutLeft(t *testing.T) {
 	}
 }
 
-// When git could not put its autostash back, it stores it, and `git stash pop`
-// is the way to the uncommitted changes: the files then go back to HEAD's, on
-// which the pop applies, and the markers git left go with them.
-func TestRestorePullLeavesAStoredAutostashToItsPop(t *testing.T) {
+// When git could not put its autostash back, it stores it. The uncommitted
+// changes go back into the working tree all the same, with the markers git
+// left gone: a board that waited for a `git stash pop` was one without this
+// checkout's own writes. The entry stays, a second copy that is nobody's to
+// drop but the operator's.
+func TestRestorePullPutsBackWhatGitStoredInTheStashToo(t *testing.T) {
 	ctx := context.Background()
 	git, clone, r, start := tornClone(t)
 	// git's own steps: the stash, the reset, the checkout, the stash put back
@@ -186,24 +188,21 @@ func TestRestorePullLeavesAStoredAutostashToItsPop(t *testing.T) {
 		t.Fatalf("git stash apply went through, want a conflict in both.txt: %s", out)
 	}
 	gittest.RunGit(t, git, clone, "stash", "store", "-m", AutostashSubject, "-q", autostash)
-	if !r.StashHolds(ctx, start.Snapshot) {
-		t.Fatal("StashHolds = false, want true: the stash has an entry with the snapshot's files")
+	if got := r.StashHolding(ctx, start.Snapshot); got != "stash@{0}" {
+		t.Fatalf("StashHolding = %q, want stash@{0}: that entry has the snapshot's files", got)
 	}
 
-	put, err := r.RestorePull(ctx, start, true)
+	put, err := r.RestorePull(ctx, start)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(put.Kept) != 0 {
 		t.Errorf("Kept = %v, want none", put.Kept)
 	}
-	clean := map[string]string{"new.txt": "", "mine.txt": "local\n"}
-	for _, f := range []string{"mod.txt", "gone.txt", "dirty.txt", "both.txt", "staged.txt"} {
-		clean[f] = "base of " + f + "\nline 2\nline 3\n"
-	}
-	assertTree(t, git, clone, clean, "")
-	gittest.RunGit(t, git, clone, "stash", "pop", "-q", "--index")
 	assertTree(t, git, clone, before, statusBefore)
+	if got := strings.TrimSpace(gittest.RunGit(t, git, clone, "stash", "list", "--format=%H")); got != autostash {
+		t.Errorf("git stash list = %q, want the entry git stored (%s) left alone", got, autostash)
+	}
 }
 
 func runStash(git, dir string, args ...string) (string, error) {
@@ -224,7 +223,7 @@ func TestRestorePullKeepsWhatSomebodyWroteSince(t *testing.T) {
 		"mine.txt":  "base of mine.txt\nline 2\nline 3\n",
 	})
 
-	done, err := r.RestorePull(ctx, start, false)
+	done, err := r.RestorePull(ctx, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +252,7 @@ func TestRestorePullOfACleanCheckout(t *testing.T) {
 	start.Snapshot = ""
 	gittest.RunGit(t, git, clone, "read-tree", "-m", "-u", start.Head, start.Onto)
 
-	done, err := r.RestorePull(ctx, start, false)
+	done, err := r.RestorePull(ctx, start)
 	if err != nil {
 		t.Fatal(err)
 	}

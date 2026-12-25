@@ -71,28 +71,28 @@ func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// StashHolds reports whether an entry of the stash holds the tracked files
-// exactly as snapshot does: git stored its autostash, which is that content
-// under another commit. A failure to tell is a no.
-func (r *Repo) StashHolds(ctx context.Context, snapshot string) bool {
+// StashHolding names the entry of the stash (stash@{N}) that holds the tracked
+// files exactly as snapshot does, "" when none does: git stored its autostash,
+// which is that content under another commit. A failure to tell is a no.
+func (r *Repo) StashHolding(ctx context.Context, snapshot string) string {
 	if snapshot == "" {
-		return false
+		return ""
 	}
 	tree, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", "-q", snapshot+"^{tree}")
 	if err != nil {
-		return false
+		return ""
 	}
-	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%T")
+	out, _, err := runGit(ctx, r.git, r.top, "stash", "list", "--format=%gd %T")
 	if err != nil {
-		return false
+		return ""
 	}
 	want := strings.TrimSpace(tree)
-	for _, t := range strings.Fields(out) {
-		if t == want {
-			return true
+	for _, line := range strings.Split(out, "\n") {
+		if ref, t, _ := strings.Cut(strings.TrimSpace(line), " "); t == want {
+			return ref
 		}
 	}
-	return false
+	return ""
 }
 
 // SnapshotMissing lists the files whose uncommitted change, which start's
@@ -175,9 +175,11 @@ type PutBack struct {
 // start.Released: the pull did not happen, and its files are what is left of
 // it.
 //
-// stashed says that the stash holds the uncommitted changes (StashHolds). The
-// files then go back to HEAD's, which is what `git stash pop` applies onto,
-// and not to the Snapshot's: with both, the pop would meet its own changes.
+// The uncommitted changes go back from the Snapshot even when git has stored
+// its autostash (StashHolding), whose entry then is a second copy of them. Left
+// to a `git stash pop`, they would be missing from the board for every command
+// until somebody ran it, and a write to one of those files in between would
+// meet the pop as a conflict.
 //
 // A file is put back only when what it holds is the pull's doing: it is gone,
 // it is upstream's or HEAD's, it is a beginning of one of those (a write that
@@ -189,10 +191,10 @@ type PutBack struct {
 // It is safe to run again: it compares before it writes, and a second run
 // after a first that failed half-way finishes the rest. An error leaves
 // everything it did not get to as it was.
-func (r *Repo) RestorePull(ctx context.Context, start PullStart, stashed bool) (PutBack, error) {
+func (r *Repo) RestorePull(ctx context.Context, start PullStart) (PutBack, error) {
 	var done PutBack
 	files, index := start.Head, start.Head
-	if start.Snapshot != "" && !stashed {
+	if start.Snapshot != "" {
 		files, index = start.Snapshot, start.Snapshot+"^2"
 	}
 	// Everything the pull can have written, with the blobs it can have put

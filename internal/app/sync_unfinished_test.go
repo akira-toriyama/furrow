@@ -699,3 +699,73 @@ func TestSyncPutsBackAtItsNextTryWhatItCouldNotAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// git stores its autostash when it cannot put it back, and the uncommitted
+// writes were then in the stash alone: the board every later command read had
+// lost them until somebody ran `git stash pop`, and a write to one of those
+// files in between met that pop as a conflict. Whoever puts the pull back
+// puts them back too, from the pull's own snapshot, and names the entry git
+// stored for the copy it now is.
+func TestTheNextWriterPutsBackWhatGitHadStoredInTheStash(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB, noted, other := tornClones(t)
+	ctx := context.Background()
+	// A --pull-only sync commits nothing of a shard upstream left alone, so
+	// git stashes this one before its checkout.
+	if _, err := openBoard(t, cloneB).Done(other); err != nil {
+		t.Fatal(err)
+	}
+	taken := plantLocks(t, cloneB, "post-index-change", DirName+"/bodies/"+noted+".md", "HEAD.lock", "index.lock")
+	b := openBoard(t, cloneB)
+	b.sleep = func(time.Duration) {}
+	p, err := b.Sync(ctx, SyncOpts{PullOnly: true})
+	if _, serr := os.Stat(taken); serr != nil {
+		t.Fatalf("the hook never took the locks: %v", serr)
+	}
+	if fe := core.AsError(err); fe == nil || p.Pulled || !strings.Contains(fe.Msg, "could not be put back") {
+		t.Fatalf("Sync = %+v, %v; want it stopped with its files not put back", p, err)
+	}
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); !strings.Contains(out, gitrepo.AutostashSubject) {
+		t.Fatalf("git stash list = %q; want the autostash git could not put back", out)
+	}
+	if got := laneOf(t, cloneB, other); got == "done" {
+		t.Fatal("the working tree must be without the done, which git took into its stash")
+	}
+	_ = os.Remove(filepath.Join(cloneB, ".git", "HEAD.lock"))
+	_ = os.Remove(filepath.Join(cloneB, ".git", "index.lock"))
+
+	// The next writer, as the CLI runs one: the board lock, then the write.
+	w := openBoard(t, cloneB)
+	unlock, err := w.LockBoard(ctx)
+	if err != nil {
+		t.Fatalf("the next writer's lock: %v", err)
+	}
+	two := 2
+	_, _, _, err = w.Set(other, SetOpts{Effort: &two})
+	unlock()
+	if err != nil {
+		t.Fatalf("the next write: %v", err)
+	}
+	notes := strings.Join(w.TakeNotes(), "\n")
+	for _, want := range []string{"stash@{0}", "git stash drop"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the note must carry %q: %s", want, notes)
+		}
+	}
+	assertNoPullRecord(t, cloneB)
+	if got := laneOf(t, cloneB, other); got != "done" {
+		t.Fatalf("lane = %q after the next write; want the done this checkout held uncommitted", got)
+	}
+	if out := gittest.RunGit(t, git, cloneB, "stash", "list"); strings.Count(out, "\n") != 1 {
+		t.Errorf("git stash list = %q; want git's entry left alone", out)
+	}
+	if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed || len(p.PendingStash) != 1 {
+		t.Fatalf("the next sync = %+v, %v; want it to push, and to name the entry still in the stash", p, err)
+	}
+	if _, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := laneOf(t, cloneA, other); got != "done" {
+		t.Errorf("lane = %q upstream; want the done to have been published", got)
+	}
+}
