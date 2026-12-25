@@ -39,7 +39,10 @@ func newTidyCmd() *cobra.Command {
 			"                  (lint's shard-outdated) holds that layout's keys, not\n" +
 			"                  unknown ones: while the board has one, this class is\n" +
 			"                  refused, preview and --yes alike (schema-upgrade-required,\n" +
-			"                  exit 2) — run `furrow upgrade --yes` first.\n\n" +
+			"                  exit 2) — run `furrow upgrade --yes` first. So is a store\n" +
+			"                  with an epic to prune and an epic shard whose filename is\n" +
+			"                  not the id it holds (validation, exit 2): the prune\n" +
+			"                  writes each epic to epics/<id>.json.\n\n" +
 			"With no selector it previews BOTH classes; --yes requires naming what to\n" +
 			"apply. The apply never advances `updated` (a prune is bookkeeping, not\n" +
 			"progress — respace's rule), rewrites only the shards whose bytes change, and\n" +
