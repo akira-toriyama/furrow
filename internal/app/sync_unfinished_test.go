@@ -298,7 +298,8 @@ func TestAWriterThatCannotPutAPullBackRefuses(t *testing.T) {
 		if fe == nil || fe.Code != core.CodeInternal {
 			t.Fatalf("err = %v; want the write refused, exit 3", err)
 		}
-		for _, want := range []string{"an earlier furrow sync stopped", "could not be put back", "nothing this checkout wrote is lost"} {
+		for _, want := range []string{"an earlier furrow sync stopped", "could not be put back", "nothing this checkout wrote is lost",
+			"Removing " + pullRecordPath(filepath.Join(cloneB, DirName)) + " gives up"} {
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("the message must carry %q: %s", want, fe.Msg)
 			}

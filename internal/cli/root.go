@@ -466,9 +466,11 @@ func newRootCmd() *cobra.Command {
 			"the command puts the files back before it exits. When one is killed\n" +
 			"part-way, the next command that writes the board puts them back first,\n" +
 			"`sync` included, and says so on stderr: run the killed command again.\n" +
-			"Until then, a read shows the half-written board. apply lands one directive\n" +
-			"at a time, and archive, unarchive, tidy and upgrade are not one write: run\n" +
-			"again, each goes on from what its stop left.\n" +
+			"Until then, a read shows the half-written board. A pull that git ended with\n" +
+			"upstream's files half written is put back the same way, and a write that\n" +
+			"cannot put it back is refused (`furrow sync --help`). apply lands one\n" +
+			"directive at a time, and archive, unarchive, tidy and upgrade are not one\n" +
+			"write: run again, each goes on from what its stop left.\n" +
 			"\n" +
 			"Several writers on one board:\n" +
 			"  board-busy     (exit 3, retryable) writes to one board take turns on this\n" +

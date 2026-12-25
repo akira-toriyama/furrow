@@ -282,8 +282,10 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 		}
 		return core.Internalf("", "%s stopped while git was writing upstream's files into the working tree, "+
 			"and they could not be put back (%s) — the board here is part upstream's until they are, so %s. Put right what "+
-			"stopped git (a full disk, a directory that cannot be written) first: nothing this checkout wrote is lost%s",
-			whose, why, outcome(), snapshotClause(start))
+			"stopped git (a full disk, a directory that cannot be written) first: nothing this checkout wrote is lost%s. "+
+			"Removing %s gives up on putting them back: furrow then takes every file as it is for this checkout's own, and "+
+			"the next sync publishes it",
+			whose, why, outcome(), snapshotClause(start), pullRecordPath(a.Dir))
 	}
 	if err != nil {
 		return refuse(err)
