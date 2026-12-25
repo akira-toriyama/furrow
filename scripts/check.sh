@@ -256,7 +256,7 @@ set -- ':(glob)**/CLAUDE.md' ':(glob)**/.claude/**/*.md'
 if ! prose_changed "$@" .github/textlint.yml; then
   echo "→ textlint (skipped — no document for Claude changed since origin/main)"
 elif command -v textlint >/dev/null 2>&1; then
-  echo "→ textlint (Japanese prose over the documents for Claude)"
+  echo "→ textlint $(textlint --version) (Japanese prose over the documents for Claude; CI runs the version pinned in akira-toriyama/.github actions/textlint, so its verdict can differ)"
   prose_files "$@" | xargs -0 textlint --config .github/textlint.yml
 else
   echo "→ textlint (NOT RUN — not installed; CI runs it on this change)"
