@@ -169,7 +169,7 @@ func unknownFlagErr(c *cobra.Command, err error) error {
 // --body, and `--dep` on `set` did not ask to remove one.
 func narrows(long, short string) bool {
 	word, ok := strings.CutSuffix(long, "-"+short)
-	return ok && !slices.Contains([]string{"no", "clear", "rm"}, word)
+	return ok && !slices.Contains([]string{"no", "clear", "rm"}, strings.Split(word, "-")[0])
 }
 
 // oneEditApart reports whether a and b differ by one letter added, dropped or

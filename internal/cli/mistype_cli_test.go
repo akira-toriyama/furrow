@@ -64,6 +64,7 @@ func TestAnUnknownFlagNamesTheCommandsFlags(t *testing.T) {
 		// opposite of --body, and --all-repos does not do what --all does.
 		{[]string{"show", "t-x", "--body"}, "`furrow show` takes ", nil},
 		{[]string{"search", "x", "--all"}, "`furrow search` takes ", nil},
+		{[]string{"add", "x", "--clear-assignee-repo"}, "`furrow add` takes ", nil}, // not --repo
 		{[]string{"ls", "-Z"}, "`furrow ls` takes --all, ", nil},
 		// Under a parent and at the root.
 		{[]string{"epic", "ls", "--lable", "x"}, "`furrow epic ls` takes ", []string{"--label"}},

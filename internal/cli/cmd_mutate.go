@@ -486,7 +486,7 @@ func newMoveCmd() *cobra.Command {
 			"stamps `closed`, and names the tasks the close unblocked (`furrow done\n" +
 			"--help`); leaving it (a reopen) clears it. A task that is in <lane> already\n" +
 			"reads `unchanged <id>`, with an empty `changed` in JSON: when you meant to\n" +
-			"start it, another session may have.\n\n" +
+			"start it, another session may have. With --note it reads `moved`.\n\n" +
 			"A task that waits on a dep that is not done does not go to a lane `furrow\n" +
 			"next` reads (ready and in-progress on a default board): the move is exit 2,\n" +
 			"kind ready-blocked, with nothing written. So is taking a dep out of the done\n" +
