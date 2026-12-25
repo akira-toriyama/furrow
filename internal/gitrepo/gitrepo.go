@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -94,7 +95,7 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, &core.Error{
 			Code: core.CodeValidation,
 			Kind: core.KindNoGitRepo,
-			Msg:  fmt.Sprintf("%s is not inside a git repository (sync is a git wrapper): %s", dir, firstLine(stderr)),
+			Msg:  fmt.Sprintf("%s is not inside a git repository (sync is a git wrapper): %s", dir, whyFailed(stderr, err)),
 		}
 	}
 	return &Repo{git: git, top: strings.TrimSpace(out)}, nil
@@ -189,7 +190,7 @@ func (r *Repo) DirtyChanges(ctx context.Context, pathspec string) ([]Change, err
 	// and an addition to classify.
 	out, stderr, err := runGit(ctx, r.git, r.top, "status", "--porcelain", "-z", "--no-renames", "-uall", "--", pathspec)
 	if err != nil {
-		return nil, gitFailed("git status: %s", firstLine(stderr))
+		return nil, gitFailed("git status: %s", whyFailed(stderr, err))
 	}
 	changes := []Change{} // [] not null, matching the store's slice style
 	for _, l := range strings.Split(out, "\x00") {
@@ -307,7 +308,7 @@ func (r *Repo) Blobs(ctx context.Context, names []string) map[string][]byte {
 	if len(names) == 0 {
 		return nil
 	}
-	out, err := runGitStdin(ctx, r.git, r.top, strings.Join(names, "\n")+"\n", "cat-file", "--batch")
+	out, _, err := runGitStdin(ctx, r.git, r.top, strings.Join(names, "\n")+"\n", "cat-file", "--batch")
 	if err != nil {
 		return nil
 	}
@@ -451,12 +452,13 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
 	return strings.TrimSpace(out)
 }
 
-// Commit stages and commits ONLY the given pathspecs (`git add -- <p>...` then
-// `git commit -m <msg> -- <p>...`), so other dirty files in the board repo —
+// Commit stages and commits ONLY the given pathspecs (`git add <p>...` then
+// `git commit -m <msg> <p>...`), so other dirty files in the board repo —
 // notes, drafts, or a co-located operator's uncommitted body — are never swept
 // into a sync commit. app.Sync passes an explicit, class-filtered path set
 // (machine-written shards always; hand-edited bodies only when new or opted in).
-// An empty pathspec set is a no-op (no empty commit).
+// An empty pathspec set is a no-op (no empty commit). Both read the paths on
+// stdin (pathspecStdin).
 func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) error {
 	if len(pathspecs) == 0 {
 		return nil
@@ -464,7 +466,7 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	// Only paths still present in the working tree are `git add`ed: a path
 	// that is gone (a shard `furrow rm` deleted, a store a rebuild emptied)
 	// is refused by add as "did not match any files" once its deletion is
-	// staged, while `git commit -- <path>` records the removal either way —
+	// staged, while `git commit <path>` records the removal either way —
 	// measured 2026-09-24, when the first deleted shard killed every sync.
 	var present []string
 	for _, p := range pathspecs {
@@ -476,24 +478,32 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 	// shared checkout — classified exactly as the pull's fetch is, so the
 	// caller retries instead of surfacing a terminal git-failed.
 	if len(present) > 0 {
-		if _, stderr, err := runGit(ctx, r.git, r.top, append([]string{"add", "--"}, present...)...); err != nil {
+		if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(present), append([]string{"add"}, pathspecStdin...)...); err != nil {
 			if isTransientRace(stderr) {
-				return fmt.Errorf("%w: git add: %s", ErrTransientRace, firstLine(stderr))
+				return fmt.Errorf("%w: git add: %s", ErrTransientRace, whyFailed(stderr, err))
 			}
-			return gitFailed("git add: %s", firstLine(stderr))
+			return gitFailed("git add: %s", whyFailed(stderr, err))
 		}
 	}
-	if _, stderr, err := runGit(ctx, r.git, r.top, append([]string{"commit", "-q", "-m", message, "--"}, pathspecs...)...); err != nil {
+	if _, stderr, err := runGitStdin(ctx, r.git, r.top, nulList(pathspecs), append([]string{"commit", "-q", "-m", message}, pathspecStdin...)...); err != nil {
 		if isTransientRace(stderr) {
-			return fmt.Errorf("%w: git commit: %s", ErrTransientRace, firstLine(stderr))
+			return fmt.Errorf("%w: git commit: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
 		if r.cleanAgainstHead(ctx, pathspecs) {
 			return ErrNothingToCommit
 		}
-		return gitFailed("git commit: %s", firstLine(stderr))
+		return gitFailed("git commit: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
+
+// pathspecStdin makes `git add` and `git commit` (both since git 2.25) read
+// their paths on stdin, as nulList writes them. As arguments they stopped a
+// board's first sync of 50,000 files: the system starts no program with more
+// than about 1 MB of arguments on macOS, and 2 MB on Linux (t-pfkj).
+var pathspecStdin = []string{"--pathspec-from-file=-", "--pathspec-file-nul"}
+
+func nulList(paths []string) string { return strings.Join(paths, "\x00") }
 
 // HeadMessage returns HEAD's sha and its whole commit message, both "" when
 // HEAD cannot be read.
@@ -514,16 +524,32 @@ func (r *Repo) HeadMessage(ctx context.Context) (sha, message string) {
 // head.
 func (r *Repo) Uncommit(ctx context.Context, head string) error {
 	if _, stderr, err := runGit(ctx, r.git, r.top, "update-ref", "-m", "furrow sync: take back a held commit", "HEAD", head+"^", head); err != nil {
-		return gitFailed("git update-ref: %s", firstLine(stderr))
+		return gitFailed("git update-ref: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
 
-// cleanAgainstHead reports whether the pathspecs carry no difference from HEAD
-// in the index or the work tree — the state a lost commit race leaves behind.
+// cleanAgainstHead reports whether the pathspecs (files or directories) carry
+// no difference from HEAD in the index or the work tree — the state a lost
+// commit race leaves behind. It asks for every difference and looks for the
+// pathspecs among them, because `git diff` takes no paths on stdin.
 func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
-	_, _, err := runGit(ctx, r.git, r.top, append([]string{"diff", "--quiet", "HEAD", "--"}, pathspecs...)...)
-	return err == nil
+	out, _, err := runGit(ctx, r.git, r.top, "diff", "--name-only", "--no-renames", "-z", "HEAD")
+	if err != nil {
+		return false
+	}
+	asked := make(map[string]bool, len(pathspecs))
+	for _, p := range pathspecs {
+		asked[path.Clean(p)] = true
+	}
+	for _, p := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
+		for ; p != "" && p != "."; p = path.Dir(p) {
+			if asked[p] {
+				return false
+			}
+		}
+	}
+	return !asked["."] || out == ""
 }
 
 // Fetch and RebaseUpstream are the two halves of the pull, apart so the caller
@@ -545,9 +571,9 @@ func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
 func (r *Repo) Fetch(ctx context.Context) error {
 	if _, stderr, err := runGit(ctx, r.git, r.top, "fetch", "-q"); err != nil {
 		if isTransientRace(stderr) {
-			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
+			return fmt.Errorf("%w: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
-		return gitFailed("git fetch: %s", firstLine(stderr))
+		return gitFailed("git fetch: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -568,7 +594,7 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // call's, so the caller settles or aborts a rebase only when this call
 // started it. app.Sync probes RebaseInProgress before calling this, so the
 // sentinel covers only one begun between that probe and git's own check.
-// A rebase that DIED before it wrote its state is returned as the failure it is,
+// A rebase that DIED before it had written its state is returned as the failure it is,
 // with what it left still there: only the caller can wait long enough to tell
 // that from another git's rebase that is just starting (RebaseLeftover).
 //
@@ -592,11 +618,11 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 	if _, stderr, err := runGit(ctx, r.git, r.top, "rebase", "--autostash", "--strategy-option=no-renames", "-q", "@{u}"); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
-			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, firstLine(stderr))
+			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, whyFailed(stderr, err))
 		}
 		_, unbegun := r.RebaseLeftover(ctx)
 		if (unbegun || !r.RebaseInProgress(ctx)) && isTransientRace(stderr) {
-			return fmt.Errorf("%w: %s", ErrTransientRace, firstLine(stderr))
+			return fmt.Errorf("%w: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
 		if files := untrackedUnder(stderr, "reset"); len(files) > 0 {
 			// Committing the removal is no way out while the file is there: the
@@ -612,7 +638,7 @@ func (r *Repo) RebaseUpstream(ctx context.Context) error {
 				"refuses to overwrite: nothing was rebased. Move %s out of the working tree (or delete %s), then re-run "+
 				"furrow sync", strings.Join(files, ", "), itOrThem(len(files)), itOrThem(len(files)))
 		}
-		return gitFailed("git rebase: %s", firstLine(stderr))
+		return gitFailed("git rebase: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -663,13 +689,36 @@ func itOrThem(n int) string {
 // "cannot rebase onto multiple branches" (rebasing onto @{u} makes this rare, but
 // classify it defensively). A real conflict ("CONFLICT", "could not apply") and
 // a plain failure are deliberately NOT matched — retrying those spins forever.
+// Nor is a lock that is not contended but impossible (lockImpossible), whatever
+// else the stderr says.
 func isTransientRace(stderr string) bool {
 	s := strings.ToLower(stderr)
+	if lockImpossible(s) {
+		return false
+	}
 	return strings.Contains(s, "cannot rebase onto multiple branches") ||
 		strings.Contains(s, "cannot lock ref") ||
 		strings.Contains(s, "unable to update local ref") ||
 		strings.Contains(s, "index.lock") ||
 		strings.Contains(s, "another git process")
+}
+
+// lockImpossible reports whether git, in a lower-cased stderr, could not create
+// a lock file for another reason than that it is there: "Unable to create
+// '<path>.lock': No space left on device", "… Permission denied". Only "File
+// exists" is another git's lock. Every reason used to be taken for one: sync
+// retried for five seconds on a full disk, and then named a stale lock that was
+// not there (t-pfkj).
+func lockImpossible(lowered string) bool {
+	const named = ".lock': "
+	for _, line := range strings.Split(lowered, "\n") {
+		// The last one: the path before it may hold anything.
+		at := strings.LastIndex(line, named)
+		if at >= 0 && strings.Contains(line, "unable to create '") && !strings.HasPrefix(line[at+len(named):], "file exists") {
+			return true
+		}
+	}
+	return false
 }
 
 // isRebaseRefusedToStart classifies a failed rebase as git's refusal to begin
@@ -793,7 +842,7 @@ func (r *Repo) LastCommit(ctx context.Context) (c Commit, hasCommit bool, err er
 		if isNoCommits(stderr) {
 			return Commit{}, false, nil
 		}
-		return Commit{}, false, gitFailed("git log -1: %s", firstLine(stderr))
+		return Commit{}, false, gitFailed("git log -1: %s", whyFailed(stderr, err))
 	}
 	parts := strings.SplitN(strings.TrimRight(out, "\n"), " ", 3)
 	if len(parts) < 2 {
@@ -836,7 +885,7 @@ func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream 
 		if isNoUpstream(stderr) || r.upstreamNotPushedYet(ctx, stderr) {
 			return 0, 0, false, nil
 		}
-		return 0, 0, false, gitFailed("git rev-list @{u}...HEAD: %s", firstLine(stderr))
+		return 0, 0, false, gitFailed("git rev-list @{u}...HEAD: %s", whyFailed(stderr, err))
 	}
 	fields := strings.Fields(out)
 	if len(fields) != 2 {
@@ -863,7 +912,7 @@ func (r *Repo) CommitNames(ctx context.Context, from, to string) ([]string, erro
 	span := from + ".." + to
 	out, stderr, err := runGit(ctx, r.git, r.top, "log", "-z", "--no-show-signature", "--format=%an%n%ae%n%at%n%B", span, "--")
 	if err != nil {
-		return nil, gitFailed("git log %s: %s", span, firstLine(stderr))
+		return nil, gitFailed("git log %s: %s", span, whyFailed(stderr, err))
 	}
 	if out == "" {
 		return nil, nil
@@ -921,11 +970,12 @@ func (r *Repo) Branch(ctx context.Context) (branch string, detached bool, err er
 	out, stderr, err := runGit(ctx, r.git, r.top, "symbolic-ref", "-q", "HEAD")
 	if err != nil {
 		// -q: a detached HEAD exits 1 and says nothing; anything with words is
-		// a real failure.
-		if strings.TrimSpace(stderr) == "" {
+		// a real failure, and so is a git that did not start.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 && strings.TrimSpace(stderr) == "" {
 			return "", true, nil
 		}
-		return "", false, gitFailed("git symbolic-ref HEAD: %s", firstLine(stderr))
+		return "", false, gitFailed("git symbolic-ref HEAD: %s", whyFailed(stderr, err))
 	}
 	return strings.TrimPrefix(strings.TrimSpace(out), "refs/heads/"), false, nil
 }
@@ -940,7 +990,7 @@ func (r *Repo) HasUpstream(ctx context.Context) (bool, error) {
 		if isNoUpstream(stderr) || r.upstreamNotPushedYet(ctx, stderr) {
 			return false, nil
 		}
-		return false, gitFailed("git rev-parse @{u}: %s", firstLine(stderr))
+		return false, gitFailed("git rev-parse @{u}: %s", whyFailed(stderr, err))
 	}
 	return true, nil
 }
@@ -950,7 +1000,7 @@ func (r *Repo) HasUpstream(ctx context.Context) (bool, error) {
 func (r *Repo) Remotes(ctx context.Context) ([]string, error) {
 	out, stderr, err := runGit(ctx, r.git, r.top, "remote")
 	if err != nil {
-		return nil, gitFailed("git remote: %s", firstLine(stderr))
+		return nil, gitFailed("git remote: %s", whyFailed(stderr, err))
 	}
 	return strings.Fields(out), nil
 }
@@ -966,7 +1016,7 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 	// the contract promises never to leave. Detach from cancellation (values kept)
 	// so the abort always runs to completion.
 	if _, stderr, err := runGit(context.WithoutCancel(ctx), r.git, r.top, "rebase", "--abort"); err != nil {
-		return gitFailed("git rebase --abort: %s", firstLine(stderr))
+		return gitFailed("git rebase --abort: %s", whyFailed(stderr, err))
 	}
 	return nil
 }
@@ -991,7 +1041,7 @@ func (r *Repo) Push(ctx context.Context) error {
 	if verdict == pushRaced {
 		return fmt.Errorf("%w: %s", ErrNonFastForward, status)
 	}
-	e := gitFailed("git push: %s", errorLine(stderr))
+	e := gitFailed("git push: %s", errorLine(stderr, err))
 	if s := strings.TrimSpace(stderr); s != "" {
 		e.Details = map[string]any{"stderr": s}
 	}
@@ -1202,9 +1252,9 @@ func (r *Repo) absGitPath(out string) string {
 // separately (classification reads stderr; data reads stdout). It is
 // cancellable: exec.CommandContext kills the git child when ctx is done (a
 // Ctrl-C/SIGTERM-cancelled sync), so a long fetch/push unwinds promptly instead
-// of hanging.
+// of hanging. A failure is worded by whyFailed, from stderr and err together.
 func runGit(ctx context.Context, git, dir string, args ...string) (stdout, stderr string, err error) {
-	return runGitEnv(ctx, git, dir, nil, args...)
+	return runGitWith(ctx, git, dir, nil, "", args...)
 }
 
 // runGitEnv is runGit under extra environment entries ("KEY=value"), for the
@@ -1212,30 +1262,51 @@ func runGit(ctx context.Context, git, dir string, args ...string) (stdout, stder
 // a rebase --continue). Each override's key is stripped from the inherited
 // environment first, for the same reason gitEnv strips the locale keys.
 func runGitEnv(ctx context.Context, git, dir string, env []string, args ...string) (stdout, stderr string, err error) {
+	return runGitWith(ctx, git, dir, env, "", args...)
+}
+
+// runGitStdin is runGit fed from a string on stdin, for a list that has no
+// bound: object names for cat-file --batch, paths for add and commit.
+func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (stdout, stderr string, err error) {
+	return runGitWith(ctx, git, dir, nil, stdin, args...)
+}
+
+func runGitWith(ctx context.Context, git, dir string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	// #nosec G204 -- git is resolved from PATH; args are furrow-built git
 	// subcommands and refs/paths, never an unescaped user shell string.
 	cmd := exec.CommandContext(ctx, git, append(gitConfig(), args...)...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv(env...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	var so, se strings.Builder
 	cmd.Stdout = &so
 	cmd.Stderr = &se
-	err = cmd.Run()
+	if err = cmd.Run(); err != nil && firstLine(se.String()) == "" {
+		if said := lastParagraph(so.String()); said != "" && cmd.ProcessState != nil && cmd.ProcessState.Exited() {
+			err = &saidOnStdout{said: said, err: err}
+		}
+	}
 	return so.String(), se.String(), err
 }
 
-// runGitStdin is runGit fed from a string on stdin, for the batch reads
-// (cat-file --batch takes its object names there). Only stdout comes back.
-func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (stdout string, err error) {
-	// #nosec G204 -- as runGitEnv: git from PATH, furrow-built arguments.
-	cmd := exec.CommandContext(ctx, git, append(gitConfig(), args...)...)
-	cmd.Dir = dir
-	cmd.Env = gitEnv()
-	cmd.Stdin = strings.NewReader(stdin)
-	var so strings.Builder
-	cmd.Stdout = &so
-	err = cmd.Run()
-	return so.String(), err
+// saidOnStdout is the failure of a git that gave its reason on stdout and left
+// stderr empty: `git commit` with nothing to record ("no changes added to
+// commit"), `git rebase --continue` over a file with unstaged changes.
+type saidOnStdout struct {
+	said string
+	err  error
+}
+
+func (e *saidOnStdout) Error() string { return e.said }
+func (e *saidOnStdout) Unwrap() error { return e.err }
+
+// lastParagraph is the text after the last blank line, as one line. git ends
+// on the reason: `git commit` prints a whole status before it.
+func lastParagraph(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.Join(strings.Fields(s[strings.LastIndex(s, "\n\n")+1:]), " ")
 }
 
 // gitConfig is the `-c` prelude every git call runs under: the operator's git
@@ -1315,27 +1386,37 @@ var gitLocalEnvVars = []string{
 	"GIT_COMMON_DIR",
 }
 
+// whyFailed is why a git call failed, for an error message: git's own words on
+// stderr, or else err, which is what it said on stdout (saidOnStdout), why it
+// did not start ("argument list too long") or how it ended.
+func whyFailed(stderr string, err error) string {
+	if l := firstLine(stderr); l != "" {
+		return l
+	}
+	return err.Error()
+}
+
 // firstLine trims a git stderr blob to its first non-empty line — enough for
-// an error message without pasting a whole hint block.
+// an error message without pasting a whole hint block. "" when it has none.
 func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			return l
 		}
 	}
-	return "(no output)"
+	return ""
 }
 
 // errorLine picks the most diagnostic line of a git stderr blob: push failures
 // open with a bland "To <url>" line, and the actual reason lives in the
 // "error:"/"fatal:"/"! [remote rejected]" line below it. Falls back to
-// firstLine when no such line exists.
-func errorLine(s string) string {
-	for _, l := range strings.Split(s, "\n") {
+// whyFailed when no such line exists.
+func errorLine(stderr string, err error) string {
+	for _, l := range strings.Split(stderr, "\n") {
 		t := strings.TrimSpace(l)
 		if strings.HasPrefix(t, "error:") || strings.HasPrefix(t, "fatal:") || strings.HasPrefix(t, "!") {
 			return t
 		}
 	}
-	return firstLine(s)
+	return whyFailed(stderr, err)
 }

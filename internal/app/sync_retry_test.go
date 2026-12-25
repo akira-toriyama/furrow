@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -284,7 +285,7 @@ func TestInterruptError(t *testing.T) {
 	cancelled := context.Canceled
 	conflict := &core.Error{Code: core.CodeInternal, Kind: core.KindSyncConflict, Msg: "conflict",
 		Details: map[string]any{"paths": []string{".furrow/tasks/t-1.json"}}}
-	killed := &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git fetch: (no output)"}
+	killed := &core.Error{Code: core.CodeInternal, Kind: core.KindGitFailed, Msg: "git fetch: signal: killed"}
 	notARepo := &core.Error{Code: core.CodeValidation, Kind: core.KindNoGitRepo, Msg: "x is not inside a git repository"}
 
 	tests := []struct {
@@ -472,4 +473,39 @@ func TestSyncCommitStageReportsAStaleIndexLock(t *testing.T) {
 		t.Fatalf("sync after the lock cleared: err=%v progress=%+v", err, p)
 	}
 	gittest.RunGit(t, git, cloneA, "log", "--oneline", "-1")
+}
+
+// A lock git cannot create is not one that another git holds: sync said that a
+// crashed git had left a stale lock, after five seconds of retries, where .git
+// was not writable or the disk was full (t-pfkj). It gives git's reason at once.
+func TestSyncNamesWhyTheIndexLockCannotBeMade(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this user cannot write to")
+	}
+	t.Parallel()
+	_, clone, _ := setupClones(t)
+	a := openBoard(t, clone)
+	if _, err := a.Add("unsent", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	sleeps := 0
+	a.sleep = func(time.Duration) { sleeps++ }
+	gitDir := filepath.Join(clone, ".git")
+	if err := os.Chmod(gitDir, 0o500); err != nil { //nolint:gosec // the test's own directory
+		t.Fatal(err)
+	}
+	p, err := a.Sync(context.Background(), SyncOpts{})
+	if cerr := os.Chmod(gitDir, 0o700); cerr != nil { //nolint:gosec // as above
+		t.Fatal(cerr)
+	}
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, "index.lock': Permission denied") {
+		t.Errorf("Sync = %+v, %v; want git-failed with git's reason", p, err)
+	}
+	if sleeps != 0 {
+		t.Errorf("sync waited %d times for a lock nobody holds", sleeps)
+	}
+	if p, err := a.Sync(context.Background(), SyncOpts{}); err != nil || !p.Pushed {
+		t.Errorf("Sync once .git is writable = %+v, %v; want the task sent", p, err)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -695,6 +696,160 @@ func TestCommitClassifiesIndexLockAsTransient(t *testing.T) {
 	if err := r.Commit(context.Background(), "unlocked", "x.txt"); err != nil {
 		t.Fatalf("Commit after the lock cleared: %v", err)
 	}
+}
+
+// "File exists" is the one reason for a missing lock that waiting can end. The
+// stderrs are git 2.54's, but for the last two paths.
+func TestOnlyAHeldLockIsATransientRace(t *testing.T) {
+	const another = "\n\nAnother git process seems to be running in this repository, or the lock file may be stale\n"
+	for stderr, want := range map[string]bool{
+		"fatal: Unable to create '/b/.git/index.lock': File exists." + another:                                                                true,
+		"error: Unable to create '/b/.git/index.lock': File exists." + another + "error: could not write index\nfatal: Cannot autostash\n":    true,
+		"error: cannot lock ref 'refs/remotes/origin/main': is at 1111111 but expected 2222222\n":                                             true,
+		"error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/b/.git/refs/remotes/origin/main.lock': File exists." + another: true,
+
+		"fatal: Unable to create '/b/.git/index.lock': No space left on device\n":                                                          false,
+		"fatal: Unable to create '/b/.git/index.lock': Permission denied\n":                                                                false,
+		"fatal: Unable to create '/b/.git/index.lock': Read-only file system\n":                                                            false,
+		"error: Unable to create '/b/.git/index.lock': Permission denied\nerror: could not write index\nfatal: Cannot autostash\n":         false,
+		"error: cannot lock ref 'refs/remotes/origin/main': Unable to create '/b/.git/refs/remotes/origin/main.lock': Permission denied\n": false,
+		"fatal: cannot lock ref 'HEAD': Unable to create '/b/.git/refs/heads/main.lock': No space left on device\n":                        false,
+
+		"fatal: Unable to create '/b/x.lock': y/.git/index.lock': File exists." + another:      true,
+		"fatal: Unable to create '/b/x.lock': File exists/.git/index.lock': Permission denied": false,
+	} {
+		if got := isTransientRace(stderr); got != want {
+			t.Errorf("isTransientRace(%q) = %v, want %v", stderr, got, want)
+		}
+	}
+}
+
+// A board's first sync may send more paths than one command line holds. git did
+// not start, and sync said "git add: (no output)" (t-pfkj).
+func TestCommitTakesMorePathsThanACommandLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the long names below are longer than a path may be there")
+	}
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := initRepo(t, git)
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("d", 230)
+	under := filepath.Join(long, long, long)
+	if err := os.MkdirAll(filepath.Join(dir, under), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths := make([]string, 3200) // of 700 bytes each: 2.2 MB
+	for i := range paths {
+		paths[i] = filepath.ToSlash(filepath.Join(under, fmt.Sprintf("%04d", i)))
+		if err := os.WriteFile(filepath.Join(dir, paths[i]), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exec.Command(git, append([]string{"version", "--"}, paths...)...).Run(); err == nil { //nolint:gosec // the resolved git
+		t.Skip("a command line holds them all on this system")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("not asked for\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Commit(ctx, "all of them", paths...); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got := strings.Count(gittest.RunGit(t, git, dir, "show", "--format=", "--name-only", "HEAD"), "\n"); got != len(paths) {
+		t.Errorf("the commit has %d files, want %d", got, len(paths))
+	}
+	if err := r.Commit(ctx, "again", paths...); !errors.Is(err, ErrNothingToCommit) {
+		t.Errorf("Commit of the same paths again = %v, want ErrNothingToCommit", err)
+	}
+	if err := os.Remove(filepath.Join(dir, paths[0])); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(ctx, "one gone", paths...); err != nil {
+		t.Errorf("Commit with one file gone: %v", err)
+	}
+	if got := gittest.RunGit(t, git, dir, "status", "--porcelain"); got != " M README\n" {
+		t.Errorf("status = %q; want only the file nobody asked for", got)
+	}
+}
+
+// git gives some reasons on stdout, and none at all when it does not start. The
+// message was "(no output)" for both (t-pfkj).
+func TestAFailureWithoutStderrStillHasItsReason(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	open := func(t *testing.T) (*Repo, string) {
+		t.Helper()
+		dir := initRepo(t, git)
+		r, err := Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, dir
+	}
+	write := func(t *testing.T, dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(t *testing.T, err error, want string) {
+		t.Helper()
+		fe := core.AsError(err)
+		if fe == nil || fe.Kind != core.KindGitFailed || !strings.HasPrefix(fe.Msg, want) {
+			t.Errorf("err = %v; want git-failed that begins %q", err, want)
+		}
+	}
+
+	t.Run("commit", func(t *testing.T) {
+		r, dir := open(t)
+		// A repository inside this one, with a change of its own: the path differs
+		// from HEAD, and there is nothing of it to commit here.
+		sub := filepath.Join(dir, "sub")
+		if err := os.Rename(initRepo(t, git), sub); err != nil {
+			t.Fatal(err)
+		}
+		gittest.RunGit(t, git, dir, "-c", "advice.addEmbeddedRepo=false", "add", "sub")
+		gittest.RunGit(t, git, dir, "commit", "-qm", "sub")
+		write(t, sub, "README", "dirty\n")
+		says(t, r.Commit(ctx, "m", "sub"), "git commit: no changes added to commit")
+	})
+	t.Run("rebase --continue", func(t *testing.T) {
+		r, dir := open(t)
+		write(t, dir, "other", "x\n")
+		gittest.RunGit(t, git, dir, "add", "-A")
+		gittest.RunGit(t, git, dir, "commit", "-qm", "other")
+		gittest.RunGit(t, git, dir, "branch", "up")
+		write(t, dir, "README", "ours\n")
+		gittest.RunGit(t, git, dir, "commit", "-qam", "ours")
+		gittest.RunGit(t, git, dir, "checkout", "-q", "up")
+		write(t, dir, "README", "theirs\n")
+		gittest.RunGit(t, git, dir, "commit", "-qam", "theirs")
+		gittest.RunGit(t, git, dir, "checkout", "-q", "main")
+		rebase := exec.Command(git, "rebase", "-q", "up")
+		rebase.Dir = dir
+		if out, err := rebase.CombinedOutput(); err == nil {
+			t.Fatalf("the rebase must stop on its conflict:\n%s", out)
+		}
+		write(t, dir, "README", "both\n")
+		if err := r.Stage(ctx, "README"); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, "other", "unstaged\n")
+		says(t, r.ContinueRebase(ctx), "git rebase --continue: You must edit all merge conflicts and then mark them as resolved using git add")
+	})
+	t.Run("git does not start", func(t *testing.T) {
+		r, dir := open(t)
+		write(t, dir, "README", "changed\n")
+		r.git = filepath.Join(dir, "no-such-git")
+		says(t, r.Commit(ctx, "m", "README"), "git add: fork/exec "+r.git+": ")
+		if _, detached, err := r.Branch(ctx); err == nil || detached {
+			t.Errorf("Branch = detached %v, %v; want the failure, not a detached HEAD", detached, err)
+		}
+	})
 }
 
 // A commit that finds its pathspecs already committed (a co-writer in the same

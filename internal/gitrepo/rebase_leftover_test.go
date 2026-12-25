@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,14 +47,15 @@ func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 
 	t.Run("the rebase went on", func(t *testing.T) {
 		r, state, left := setup(t, "")
-		todo := filepath.Join(state, "git-rebase-todo")
-		if err := os.WriteFile(todo, []byte("pick 1\n"), 0o644); err != nil {
+		// The first file it writes, which is removed when the rebase is dead.
+		head := filepath.Join(state, "head-name")
+		if err := os.WriteFile(head, []byte("refs/heads/main\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if stashed, err := r.ClearRebaseLeftover(ctx, left); err == nil || !stashed {
 			t.Errorf("ClearRebaseLeftover = %v, %v; want the autostash stored and a refusal to go on", stashed, err)
 		}
-		if _, err := os.Stat(todo); err != nil {
+		if _, err := os.Stat(head); err != nil {
 			t.Errorf("the running rebase lost its state: %v", err)
 		}
 		if es := r.StashEntries(ctx); len(es) != 1 || es[0].Commit != left.Autostash || es[0].Subject != AutostashSubject {
@@ -69,4 +71,87 @@ func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 			t.Errorf("the autostash's name is lost: %v", err)
 		}
 	})
+}
+
+// A leftover is what `git rebase --abort` refuses, and nothing else is: git's own
+// answer decides each state a rebase passes through as it writes its files. A
+// disk that is full leaves the next one there and empty.
+func TestRebaseLeftoverIsWhatGitCannotAbort(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	const empty = "(empty)"
+	for _, tc := range []struct {
+		state      []string
+		wroteState bool
+	}{
+		{state: nil},
+		{state: []string{"autostash"}},
+		{state: []string{"autostash" + empty}},
+		{state: []string{"interactive"}, wroteState: true},
+		{state: []string{"autostash", "interactive", "head-name" + empty}, wroteState: true},
+		{state: []string{"interactive", "head-name"}, wroteState: true},
+		{state: []string{"interactive", "head-name", "onto" + empty}, wroteState: true},
+		{state: []string{"autostash", "interactive", "head-name", "onto"}, wroteState: true},
+		{state: []string{"interactive", "head-name", "onto", "orig-head" + empty}, wroteState: true},
+		{state: []string{"interactive", "head-name", "onto", "orig-head"}},
+		{state: []string{"autostash", "interactive", "head-name", "onto", "orig-head", "quiet"}},
+	} {
+		t.Run(strings.Join(tc.state, " "), func(t *testing.T) {
+			dir := initRepo(t, git)
+			if err := os.WriteFile(filepath.Join(dir, "README"), []byte("dirty\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			head := gittest.RunGit(t, git, dir, "rev-parse", "HEAD")
+			content := map[string]string{
+				"autostash": gittest.RunGit(t, git, dir, "stash", "create"),
+				"head-name": gittest.RunGit(t, git, dir, "symbolic-ref", "HEAD"),
+				"onto":      head,
+				"orig-head": head,
+			}
+			gittest.RunGit(t, git, dir, "reset", "-q", "--hard")
+			merge := filepath.Join(dir, ".git", "rebase-merge")
+			plant := func() {
+				t.Helper()
+				if err := os.Mkdir(merge, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range tc.state {
+					name, blank := strings.CutSuffix(f, empty)
+					text := content[name]
+					if blank {
+						text = ""
+					}
+					if err := os.WriteFile(filepath.Join(merge, name), []byte(text), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			plant()
+			stashed := slices.Contains(tc.state, "autostash")
+			r, err := Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			left, isLeft := r.RebaseLeftover(ctx)
+			if isLeft && left.WroteState != tc.wroteState {
+				t.Errorf("WroteState = %v, want %v", left.WroteState, tc.wroteState)
+			}
+			if isLeft {
+				if got, err := r.ClearRebaseLeftover(ctx, left); err != nil || got != stashed {
+					t.Errorf("ClearRebaseLeftover = %v, %v; want it cleared, and stashed %v", got, err, stashed)
+				}
+				if _, err := os.Stat(merge); err == nil {
+					t.Error("rebase-merge is still there")
+				}
+				if n := len(r.StashEntries(ctx)); stashed && n != 1 || !stashed && n != 0 {
+					t.Errorf("%d stash entries; want the autostash there, if it had one", n)
+				}
+				plant() // once more, for git to be asked
+			}
+			if err := r.AbortRebase(ctx); (err != nil) != isLeft {
+				t.Errorf("RebaseLeftover = %v, and `git rebase --abort` says %v; want a leftover exactly when git refuses", isLeft, err)
+			}
+		})
+	}
 }
