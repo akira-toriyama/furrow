@@ -231,6 +231,7 @@ func (a *App) forkOnto(st *previewStore, clk core.Clock) *App {
 		BoardRepos:    slices.Clone(a.BoardRepos),
 		Source:        a.Source,
 		ScopeDeclared: a.ScopeDeclared,
+		DraftExits:    a.DraftExits,
 		CopyOf:        a.CopyOf,
 		As:            a.As,
 		sleep:         a.sleep,

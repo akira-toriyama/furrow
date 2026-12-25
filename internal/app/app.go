@@ -93,15 +93,18 @@ type App struct {
 	// command, and after a failed one that changed a body.
 	AutoCommit bool
 
-	// ScopeWarnings are discovery-time notes bound for stderr (e.g. the global
-	// default board activated but found no enclosing git repo to derive an
-	// auto repo from).
+	// ScopeWarnings are discovery-time notes bound for stderr (e.g. a checkout
+	// with no usable origin URL, from which "auto" derives no repo).
 	ScopeWarnings []string
 
 	// ScopeDeclared reports that discovery consulted an operator-authored
 	// scope declaration — a pointer's default_repo, a [[board]]'s repo,
 	// FURROW_BOARD's "auto" — whatever it resolved to (resolution.ScopeDeclared).
 	ScopeDeclared bool
+
+	// DraftExits is set when `repo = "auto"` found no enclosing git repo: the
+	// ways to give an add a repo from this directory, for UnscopedDraftNote.
+	DraftExits string
 
 	// CopyOf is the configured board this store is a git worktree's copy of
 	// ("" = it is not one). Non-empty means every write, sync and config edit
@@ -223,6 +226,7 @@ func Open(startDir string) (*App, error) {
 	a.AutoCommit = res.AutoCommit
 	a.ScopeWarnings = res.ScopeWarn
 	a.ScopeDeclared = res.ScopeDeclared
+	a.DraftExits = res.DraftExits
 	a.Source = res.Source
 	a.As = os.Getenv(EnvAs)
 	if res.DefaultRepo != "" {
