@@ -143,14 +143,14 @@ func SanitizeAssetName(src string) string {
 // FoldAssetName returns name with upper and lower case made alike. Two names
 // with one fold are one file on a disk that does not tell case apart (macOS,
 // Windows). SanitizeAssetName writes no upper case, but a board can hold it from
-// an older furrow or from hand, so names are compared this way on every disk.
+// an older furrow or by hand, so SaveAsset compares names this way on every disk.
 func FoldAssetName(name string) string { return strings.ToLower(name) }
 
 // NextAssetName returns base if taken(base) is false, else base with a numeric
 // suffix inserted before the extension (foo.png -> foo-2.png -> foo-3.png …)
 // until taken reports a candidate free. The taken predicate lets each store
 // probe its own medium (files on disk, map keys in memory) without core knowing
-// about either; it compares by FoldAssetName.
+// about either.
 func NextAssetName(base string, taken func(string) bool) string {
 	if !taken(base) {
 		return base
