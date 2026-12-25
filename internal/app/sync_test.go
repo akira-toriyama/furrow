@@ -760,8 +760,9 @@ func TestSyncInterruptedByCancelledContext(t *testing.T) {
 // The pre-allowlist partition rule was "everything that is not a body is
 // machine-written", which happily published an editor's swap file, a backup ~,
 // and a crashed atomicWrite's .tmp-* — and a commit cannot be un-published.
-// The allowlist leaves them in the working tree and disclosures ride in
-// foreign_files + the summary line (t-4dgc pinned all three shapes).
+// The allowlist leaves the first two in the working tree and disclosures ride
+// in foreign_files + the summary line (t-4dgc). The .tmp-* is furrow's own,
+// which sync removes (TestSyncRemovesAStagingFileAKilledWriterLeft).
 func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	t.Parallel()
 	git, cloneA, _ := setupClones(t)
@@ -777,7 +778,6 @@ func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	junk := []string{
 		".furrow/bodies/." + t1.ID + ".md.swp",
 		".furrow/bodies/" + t1.ID + ".md~",
-		".furrow/tasks/.tmp-999999",
 	}
 	for _, f := range junk {
 		if err := os.WriteFile(filepath.Join(cloneA, f), []byte("junk"), 0o644); err != nil {
@@ -823,7 +823,7 @@ func TestSyncSkipsForeignFilesInStore(t *testing.T) {
 	if !p.Complete {
 		t.Errorf("Complete must stay true — foreign files are not board content: %+v", p)
 	}
-	if !strings.Contains(p.SyncSummary(), "foreign_files=3") {
+	if !strings.Contains(p.SyncSummary(), "foreign_files=2") {
 		t.Errorf("summary must name the skip, got %q", p.SyncSummary())
 	}
 }

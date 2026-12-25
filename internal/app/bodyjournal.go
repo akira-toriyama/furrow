@@ -198,15 +198,13 @@ func (a *App) JournalTouchedBodies(ctx context.Context) {
 	}
 	sort.Strings(mine)
 	blobs := map[string]string{}
-	if spec, err := r.RelPath(a.Dir); err == nil {
-		paths := make([]string, len(mine))
-		for i, id := range mine {
-			paths[i] = specJoin(spec, core.BodyPath(id))
-		}
-		found := r.WorktreeBlobs(ctx, paths...)
-		for i, id := range mine {
-			blobs[id] = found[paths[i]]
-		}
+	paths := make([]string, len(mine))
+	for i, id := range mine {
+		paths[i] = specJoin(r.DirSpec(), core.BodyPath(id))
+	}
+	found := r.WorktreeBlobs(ctx, paths...)
+	for i, id := range mine {
+		blobs[id] = found[paths[i]]
 	}
 	journal := make([]bodyWrite, 0, len(mine))
 	for _, id := range mine {

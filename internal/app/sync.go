@@ -78,9 +78,8 @@ type SyncProgress struct {
 	// there was none.
 	ClearedRebase *ClearedRebase `json:"cleared_rebase,omitempty"`
 	// ForeignFiles lists dirty paths inside .furrow/ that furrow does not own —
-	// an editor swap file, a backup ~, a crashed write's .tmp-* — deliberately
-	// NEVER committed (a commit cannot be un-published; the pre-allowlist sync
-	// pushed exactly these). Disclosed here and in a stderr note rather than
+	// an editor swap file, a backup ~ — deliberately NEVER committed (a commit
+	// cannot be un-published; the pre-allowlist sync pushed exactly these). Disclosed here and in a stderr note rather than
 	// silently skipped; delete them or move them out to quiet the report. They
 	// are not board content, so they do not affect Complete. Omitted when empty.
 	ForeignFiles []string `json:"foreign_files,omitempty"`
@@ -573,11 +572,7 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	first := !s.turned
 	s.turned = true
 	if first {
-		spec, err := s.r.RelPath(s.a.Dir)
-		if err != nil {
-			return err
-		}
-		s.spec = spec
+		s.spec = s.r.DirSpec()
 	}
 	if !s.pullOnly {
 		if err := s.autocommit(opts); err != nil {
@@ -759,10 +754,7 @@ func (s *syncRun) preflight() error {
 // in the words every command has for a board without it (core's
 // undeclaredLayout).
 func (s *syncRun) refuseLostMeta() error {
-	spec, err := s.r.RelPath(s.a.Dir)
-	if err != nil {
-		return err
-	}
+	spec := s.r.DirSpec()
 	for _, rel := range []string{"meta.json", "archive/meta.json"} {
 		path := pathpkg.Join(filepath.ToSlash(spec), rel)
 		changes, err := s.r.DirtyChanges(s.ctx, path)
@@ -794,6 +786,7 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 	if err != nil {
 		return err
 	}
+	a.clearStaging(r.Toplevel(), s.spec, changes)
 	// A --include-body id that names no task or epic is refused before anything is
 	// committed (it was silently ignored: the operator read "pushed" and the
 	// body they meant stayed pending). The candidates are the modified bodies,

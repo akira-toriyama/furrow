@@ -73,8 +73,9 @@ func gitFailed(format string, a ...any) *core.Error {
 
 // Repo drives git inside one working tree (the repo enclosing a .furrow board).
 type Repo struct {
-	git string // resolved git binary
-	top string // absolute path of the work-tree toplevel
+	git  string // resolved git binary
+	top  string // absolute path of the work-tree toplevel
+	spec string // the directory Open was given, relative to top (DirSpec)
 }
 
 // Open locates the git repository enclosing dir (typically the .furrow
@@ -90,7 +91,7 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 			Msg:  fmt.Sprintf("git not found on PATH: %v", err),
 		}
 	}
-	out, stderr, err := runGit(ctx, git, dir, "rev-parse", "--show-toplevel")
+	out, stderr, err := runGit(ctx, git, dir, "rev-parse", "--show-toplevel", "--show-prefix")
 	if err != nil {
 		return nil, &core.Error{
 			Code: core.CodeValidation,
@@ -98,36 +99,29 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 			Msg:  fmt.Sprintf("%s is not inside a git repository (sync is a git wrapper): %s", dir, whyFailed(stderr, err)),
 		}
 	}
-	return &Repo{git: git, top: strings.TrimSpace(out)}, nil
+	// One line each: the toplevel, then the prefix ("" at the toplevel).
+	top, prefix, _ := strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
+	spec := strings.TrimSuffix(strings.TrimSuffix(prefix, "\r"), "/")
+	if spec == "" {
+		spec = "."
+	}
+	return &Repo{git: git, top: strings.TrimSpace(top), spec: spec}, nil
 }
 
 // Toplevel returns the work-tree root the repo was resolved to.
 func (r *Repo) Toplevel() string { return r.top }
 
-// RelPath returns p relative to the work-tree toplevel — the pathspec form the
-// sync flow uses so `git add/commit -- <pathspec>` never sweeps up files
-// outside the board. Both sides are symlink-resolved first: git reports the
-// resolved toplevel (/private/var/... on macOS) while callers may hold the
-// unresolved spelling (/var/...), and Rel on the mixed pair fabricates a
-// bogus ..-path.
-func (r *Repo) RelPath(p string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", core.Internalf("", "abs %s: %v", p, err)
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
-	top := r.top
-	if resolved, err := filepath.EvalSymlinks(top); err == nil {
-		top = resolved
-	}
-	rel, err := filepath.Rel(top, abs)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return "", core.Internalf("", "%s is not under the git toplevel %s", p, r.top)
-	}
-	return filepath.ToSlash(rel), nil
-}
+// DirSpec returns the directory Open was given, relative to the toplevel
+// ("." for the toplevel itself) — the pathspec the sync flow scopes
+// `git status/add/commit` to, and the prefix of every path git prints for
+// it. It is git's own answer (rev-parse --show-prefix), not a string sum of
+// the two paths: a name the disk keeps decomposed (NFD, as Finder writes
+// "プロジェクト") is printed precomposed (NFC) by a git with
+// core.precomposeUnicode, the macOS default, so a prefix spelled as the
+// caller spelled the directory matched none of git's paths, and sync
+// committed nothing while saying pushed (t-re4r). git also resolves the
+// symlinks itself (/var → /private/var on macOS).
+func (r *Repo) DirSpec() string { return r.spec }
 
 // MidOperation reports a git operation already in progress — a rebase, merge,
 // cherry-pick, revert, or bisect. sync must refuse to start on top of one

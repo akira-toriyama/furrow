@@ -7,6 +7,9 @@ package app
 
 import (
 	"fmt"
+	"os"
+	pathpkg "path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -22,10 +25,11 @@ import (
 // (opts.Bodies or opts.AllBodies); an otherwise-modified body is left
 // uncommitted and returned in pendingBodies, so a shared checkout never sweeps a
 // co-located operator's in-progress prose under the wrong author. Everything
-// else — an editor swap file, a backup ~, a crashed atomicWrite's .tmp-* — is
-// FOREIGN: never committed (a push cannot be un-published), returned in foreign
-// so the caller can disclose the skip instead of silently publishing junk (the
-// old rule was "everything that is not a body", which pushed vim swaps).
+// else — an editor swap file, a backup ~ — is FOREIGN: never committed (a push
+// cannot be un-published), returned in foreign so the caller can disclose the
+// skip instead of silently publishing junk (the old rule was "everything that
+// is not a body", which pushed vim swaps). A crashed write's staging file is
+// neither: it is furrow's own, and clearStaging's to remove.
 // commitPaths are the pathspecs to stage; committedBodies/pendingBodies are
 // affected ids and foreign is repo-relative paths, all sorted (nil when empty,
 // so SyncProgress omits them).
@@ -36,6 +40,9 @@ func partitionSync(spec string, changes []gitrepo.Change, opts SyncOpts) (commit
 		named[id] = true
 	}
 	for _, ch := range changes {
+		if ch.Untracked && stagingPath(spec, ch.Path) {
+			continue // furrow's own, never published and never foreign (clearStaging)
+		}
 		if body, isBody := strings.CutPrefix(ch.Path, bodiesPrefix); isBody && strings.HasSuffix(body, ".md") && !strings.Contains(body, "/") {
 			id := strings.TrimSuffix(body, ".md")
 			// A deleted body is never an operator's WIP: only rm / archive /
@@ -85,7 +92,7 @@ func machineSyncPath(spec, path string) bool {
 }
 
 // specJoin joins a store-relative path onto the board's repo-relative pathspec
-// (spec, from Repo.RelPath). spec is "." when the store IS the git toplevel —
+// (spec, from Repo.DirSpec). spec is "." when the store IS the git toplevel —
 // a board repo cloned as a repo's .furrow, the layout `furrow init` accepts
 // there — and git prints such a store's paths bare ("bodies/t-x.md"), which
 // "./bodies/" never prefixes: sync and autocommit then called every shard
@@ -102,6 +109,45 @@ func underSpec(spec, path string) (string, bool) {
 		return path, true
 	}
 	return strings.CutPrefix(path, spec+"/")
+}
+
+// stagingPath says whether a dirty path under the board is a staging file of
+// furrow's own atomic write: os.CreateTemp's ".tmp-<digits>" (fsstore's
+// tempPrefix) in a directory the store writes into — its root, tasks/,
+// epics/, bodies/ or bodies/assets/, or the same under archive/. One is left
+// only by a writer killed between writing it and renaming it over its target
+// (4 of 210 syncs killed with -9, t-v565), and the write it staged is one the
+// next holder of the board lock undoes or never saw begin.
+func stagingPath(spec, path string) bool {
+	rel, ok := underSpec(spec, path)
+	if !ok {
+		return false
+	}
+	dir, file := pathpkg.Split(strings.TrimPrefix(rel, "archive/"))
+	switch dir {
+	case "", "tasks/", "epics/", "bodies/", "bodies/assets/":
+	default:
+		return false
+	}
+	n, ok := strings.CutPrefix(file, ".tmp-")
+	return ok && n != "" && strings.Trim(n, "0123456789") == ""
+}
+
+// clearStaging removes the staging files in changes (stagingPath), and only
+// while this process holds the board lock: every furrow writer stages under
+// it, so none is midway and the file is no one's. Without the lock (a
+// filesystem that cannot lock) one may be a live writer's, and it is left.
+// partitionSync never calls one foreign: they were, and every sync after a
+// killed one told the operator to delete them.
+func (a *App) clearStaging(top, spec string, changes []gitrepo.Change) {
+	if a.boardLock == nil {
+		return
+	}
+	for _, ch := range changes {
+		if ch.Untracked && stagingPath(spec, ch.Path) {
+			_ = os.Remove(filepath.Join(top, filepath.FromSlash(ch.Path)))
+		}
+	}
 }
 
 // machineSyncRel is machineSyncPath's per-store rule, on a path relative to one

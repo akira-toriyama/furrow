@@ -253,11 +253,7 @@ func (a *App) boardGit() BoardGit {
 	// path RELATIVE to the toplevel (sync's and autocommit's spelling) — a
 	// constant `.furrow` matched nothing for a nested `sub/.furrow` or a
 	// FURROW_DIR of any other name, so Dirty was false there forever (t-3t68).
-	spec, serr := repo.RelPath(a.Dir)
-	if serr != nil {
-		return BoardGit{State: GitUnavailable}
-	}
-	if changes, derr := repo.DirtyChanges(ctx, spec); derr != nil {
+	if changes, derr := repo.DirtyChanges(ctx, repo.DirSpec()); derr != nil {
 		g.State = GitUnavailable
 	} else {
 		g.Dirty = len(changes) > 0
