@@ -579,7 +579,6 @@ func newRootCmd() *cobra.Command {
 		newSearchCmd(),
 		newStatsCmd(),
 		newBoardCmd(),
-		newBoardsCmd(),
 		newDoctorCmd(),
 		newEditCmd(),
 		newNoteCmd(),
@@ -695,8 +694,8 @@ func openApp() (*app.App, error) {
 // openAppLockLater is openApp for the arms that read stdin: it opens the
 // board WITHOUT the lock and returns the function that takes it. Such an arm
 // reads stdin to its end first and locks after, so a slow producer
-// (`make test | furrow note <id> -`, a person typing titles into `add
-// --stdin`) never makes every other writer on the board wait for it. lock
+// (`make test | furrow note <id> -`, a person typing NDJSON into `add
+// --batch -`) never makes every other writer on the board wait for it. lock
 // must run before the first read of the store — a read made outside the lock
 // is exactly the stale read the lock exists to prevent — and it is a no-op
 // for a command that is not a writer.

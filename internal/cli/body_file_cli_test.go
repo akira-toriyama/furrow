@@ -134,7 +134,6 @@ func TestBodyNamingAFileIsRefused(t *testing.T) {
 	// With stdin already spoken for, `--body -` would itself be refused, so
 	// only the file spelling is offered.
 	for name, args := range map[string][]string{
-		"under --stdin":   {"add", "--stdin", "--body", path},
 		"under --batch -": {"add", "--batch", "-", "--body", path},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -246,7 +245,6 @@ func TestBodyFileRejectsBadInput(t *testing.T) {
 		{name: "add empty value", args: []string{"add", "t", "--body-file", ""}, want: "empty value"},
 		{name: "add empty file", args: []string{"add", "t", "--body-file", empty}, want: "is empty"},
 		{name: "epic add empty file", args: []string{"epic", "add", "t", "--body-file", empty}, want: "is empty"},
-		{name: "stdin taken by --stdin", stdin: "a\n", args: []string{"add", "--stdin", "--body-file", "-"}, want: "--body-file -"},
 		{name: "stdin taken by --batch -", stdin: `{"title":"a"}`, args: []string{"add", "--batch", "-", "--body-file", "-"}, want: "--body-file -"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,7 +300,7 @@ func TestBulkAddAndEpicAddResolveTheBody(t *testing.T) {
 		args  []string
 		n     int
 	}{
-		{name: "--stdin with --body-file", stdin: "one\ntwo\n", args: []string{"add", "--stdin", "--body-file", path}, n: 2},
+		{name: "--batch - with --body-file", stdin: titleLines(t, "one", "two"), args: []string{"add", "--batch", "-", "--body-file", path}, n: 2},
 		{name: "--batch file with --body -", stdin: content, args: []string{"add", "--batch", batch, "--body", "-"}, n: 2},
 		{name: "--batch file with --body-file", args: []string{"add", "--batch", batch, "--body-file", path}, n: 2},
 		{name: "epic add with --body -", stdin: content, args: []string{"epic", "add", "epic", "--body", "-"}, n: 1},

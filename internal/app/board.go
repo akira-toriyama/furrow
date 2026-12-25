@@ -30,9 +30,9 @@ import (
 //
 // The scalars up front are the RESOLUTION — what this invocation's cwd
 // resolved to. The embedded BoardVocab and SchemaTriple are board-INTRINSIC and
-// shared with `furrow boards`' BoardEntry, so the two views agree on key names
-// structurally (the embed keeps the flat JSON shape byte-compatible with what
-// this command has always printed).
+// shared with BoardEntry (`furrow doctor`'s boards), so the two views agree on
+// key names structurally (the embed keeps the flat JSON shape byte-compatible
+// with what this command has always printed).
 type BoardInfo struct {
 	Store      string `json:"store"`       // absolute .furrow path (where writes land, unless CopyOf says they are refused)
 	CopyOf     string `json:"copy_of"`     // the configured board Store is a git worktree's copy of ("" = not a copy; see Board)
@@ -82,7 +82,7 @@ type BoardGit struct {
 
 // BoardVocab is the board-intrinsic vocabulary — everything a front-end needs
 // to render a board that does NOT depend on where furrow was invoked. Embedded
-// by both introspection views (`board`'s BoardInfo, `boards`' BoardEntry) so
+// by both introspection views (`board`'s BoardInfo, `doctor`'s BoardEntry) so
 // the key names are shared structurally and cannot drift.
 type BoardVocab struct {
 	Lanes       []string `json:"lanes"`        // the closed lane vocabulary, in order
@@ -126,8 +126,8 @@ type BoardVocab struct {
 // from here is refused, whoever retries it. The layout is one reason
 // (SchemaState says which side is stale). A worktree copy is the other: in
 // one, `board` (BoardInfo.CopyOf) and `doctor`'s row for the store the walk
-// reached answer false on a current layout. `boards` cannot meet a copy — a
-// store it lists is the configured board itself.
+// reached answer false on a current layout. A configured entry cannot meet a
+// copy — the store it lists is the configured board itself.
 //
 // The version and the state are the whole board's, archive/ included; Writable
 // is the hot store's alone (schema_state.go says why). So true beside a state
@@ -281,7 +281,7 @@ func (a *App) boardGit() BoardGit {
 }
 
 // schemaTriple builds the shared introspection triple, not writable. It is here
-// so `boards` can report the triple of a board it could not open without naming
+// so `doctor` can report the triple of a board it could not open without naming
 // the binary's layout version itself, which would widen
 // check-schema-write-guard.sh's allowlist — reporting the version is fine,
 // stamping a board with it is the 2026-07-13 outage.

@@ -120,7 +120,7 @@ func (a *App) EpicMove(refs []string, lane string, o EpicMoveOpts) (*EpicMoveRes
 	for _, ref := range refs {
 		id, err := a.resolveEpicIn(ref, epics)
 		if err != nil {
-			return nil, a.epicSubjectMiss(ref, err)
+			return nil, a.epicSubjectMiss(ref, false, err)
 		}
 		if !slices.Contains(ids, id) {
 			ids = append(ids, id)

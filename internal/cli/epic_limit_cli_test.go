@@ -120,8 +120,8 @@ func TestEveryTaskWritePastTheEpicLimitSaysSo(t *testing.T) {
 		{"add --json", func(_ *testing.T, two string) (string, []string) {
 			return "", []string{"--json", "add", "more", "-e", two, "-r", "me/r1"}
 		}},
-		{"add --stdin", func(_ *testing.T, two string) (string, []string) {
-			return "a\nb\n", []string{"add", "--stdin", "-e", two, "-r", "me/r1"}
+		{"add --batch, by the flags", func(t *testing.T, two string) (string, []string) {
+			return titleLines(t, "a", "b"), []string{"add", "--batch", "-", "-e", two, "-r", "me/r1"}
 		}},
 		{"add --batch", func(_ *testing.T, two string) (string, []string) {
 			return batch(two), []string{"add", "--batch", "-"}

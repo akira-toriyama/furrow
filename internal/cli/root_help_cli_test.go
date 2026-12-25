@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,6 +43,36 @@ func TestRootHelpIsTheContract(t *testing.T) {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow --help lacks %q", want)
 		}
+	}
+}
+
+// A session reads the head of `furrow --help` (`| head -60`), so the command
+// list and the rule that the shards are furrow's own must stay in it: each
+// paragraph added above them pushes them toward the cut.
+func TestRootHelpHeadHoldsTheCommandsAndTheOwnedFiles(t *testing.T) {
+	const head = 60
+	help := mustRun(t, "--help")
+	lines := strings.Split(help, "\n")
+	start := slices.Index(lines, "Commands:")
+	if start < 0 {
+		t.Fatalf("furrow --help has no \"Commands:\" line:\n%s", help)
+	}
+	end := start + 1 // the last command's line
+	for end+1 < len(lines) && strings.TrimSpace(lines[end+1]) != "" {
+		end++
+	}
+	if end+1 > head {
+		t.Errorf("the command list ends on line %d of furrow --help, past line %d", end+1, head)
+	}
+	// A re-wrap may split the phrase over two lines: find it in the text with
+	// each newline read as a space, at the same offsets.
+	const owned = "NEVER hand-edit"
+	i := strings.Index(strings.ReplaceAll(help, "\n", " "), owned)
+	if i < 0 {
+		t.Fatalf("furrow --help lacks %q", owned)
+	}
+	if line := strings.Count(help[:i+len(owned)], "\n") + 1; line > head {
+		t.Errorf("%q ends on line %d of furrow --help, past line %d", owned, line, head)
 	}
 }
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,36 +11,33 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/testutil"
 )
 
-func TestConfigPath_PrintsResolvedPath(t *testing.T) {
-	cfgHome := testutil.ConfigHome(t)
-	so := mustRun(t, "config", "path")
-	if want := filepath.Join(cfgHome, "furrow", "config.toml"); strings.TrimSpace(so) != want {
-		t.Errorf("stdout = %q, want %q", strings.TrimSpace(so), want)
-	}
-}
-
-func TestConfigPath_JSON(t *testing.T) {
-	cfgHome := testutil.ConfigHome(t)
-	so := mustRun(t, "--json", "config", "path")
-	want := filepath.Join(cfgHome, "furrow", "config.toml")
-	if !strings.Contains(so, `"path"`) || !strings.Contains(so, want) {
-		t.Errorf("json path output missing; got %q", so)
-	}
-}
-
-// A half-written home config surfaces its clamp warning on stderr while stdout
-// stays the clean path (so `furrow config path` still pipes cleanly).
-func TestConfigPath_SurfacesClampWarningOnStderr(t *testing.T) {
-	userCfg := testutil.UserConfig(t, "[[board]]\npath = \"/x/.furrow\"\n")
-	so, se := mustSplit(t, "config", "path")
-	if !strings.Contains(se, "no scopes") {
-		t.Errorf("clamp warning should be on stderr; got stderr=%q", se)
-	}
-	if strings.Contains(so, "no scopes") {
-		t.Errorf("warning leaked into stdout: %q", so)
-	}
-	if strings.TrimSpace(so) != userCfg {
-		t.Errorf("stdout should be the path only; got %q", so)
+// `furrow doctor` is where the user-level config's path is read: its first
+// line and --json's `config` name the file whether it is missing, half-written
+// or unparseable, and what is wrong with it is a finding beside it.
+func TestDoctorNamesTheUserConfigPath(t *testing.T) {
+	for _, c := range []struct{ name, text, finding string }{
+		{"missing", "", "does not exist"},
+		{"half-written", "[[board]]\npath = \"/x/.furrow\"\n", "no scopes"},
+		{"unparseable", "[[board\n", "global-config-unreadable"},
+	} {
+		want := filepath.Join(testutil.ConfigHome(t), "furrow", "config.toml")
+		if c.text != "" {
+			want = testutil.UserConfig(t, c.text)
+		}
+		human, _ := run(t, "doctor")
+		if first, _, _ := strings.Cut(human, "\n"); first != "config: "+want {
+			t.Errorf("%s: doctor's first line = %q, want %q", c.name, first, "config: "+want)
+		}
+		if !strings.Contains(human, c.finding) {
+			t.Errorf("%s: doctor must say %q:\n%s", c.name, c.finding, human)
+		}
+		js, _ := run(t, "--json", "doctor")
+		var rep struct {
+			Config string `json:"config"`
+		}
+		if err := json.Unmarshal([]byte(js), &rep); err != nil || rep.Config != want {
+			t.Errorf("%s: doctor --json config = %q (%v), want %q", c.name, rep.Config, err, want)
+		}
 	}
 }
 
@@ -65,7 +63,7 @@ func TestConfigInit_WritesPlaceholderTemplate(t *testing.T) {
 func TestConfig_BareListsSubcommands(t *testing.T) {
 	so, se, _ := runSplit(t, "config")
 	combined := so + se
-	if !strings.Contains(combined, "init") || !strings.Contains(combined, "path") {
+	if !strings.Contains(combined, "init") || !strings.Contains(combined, "set") {
 		t.Errorf("`furrow config` should list its subcommands; got stdout=%q stderr=%q", so, se)
 	}
 }

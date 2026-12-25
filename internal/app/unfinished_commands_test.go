@@ -91,10 +91,10 @@ func TestAddStoppedPartWayRunsAgain(t *testing.T) {
 			return err
 		})
 	})
-	t.Run("add --stdin", func(t *testing.T) {
+	t.Run("bulk add", func(t *testing.T) {
 		t.Parallel()
 		checkRunsAgain(t, dir, 6, func(a *App) error {
-			_, err := a.AddMany([]AddSpec{{Title: "first", AddOpts: repo}, {Title: "second", AddOpts: repo}, {Title: "third", AddOpts: repo}}, "--stdin")
+			_, err := a.AddMany([]AddSpec{{Title: "first", AddOpts: repo}, {Title: "second", AddOpts: repo}, {Title: "third", AddOpts: repo}}, "--batch")
 			return err
 		})
 	})

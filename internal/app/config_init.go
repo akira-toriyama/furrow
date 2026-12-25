@@ -11,7 +11,7 @@ import (
 
 // GlobalConfigPath returns the resolved path to the user-level furrow config
 // (${XDG_CONFIG_HOME:-~/.config}/furrow/config.toml). It does not check that the
-// file exists — `furrow config path` prints it so you can find or create it.
+// file exists — `furrow doctor` prints it so you can find or create it.
 func GlobalConfigPath() (string, error) {
 	return globalConfigPath()
 }
@@ -20,8 +20,8 @@ func GlobalConfigPath() (string, error) {
 // warnings (dropped/ignored [[board]] entries, or a malformed-file note),
 // regardless of cwd or scope. This is the explicit surface for the warnings that
 // discovery DROPS on its inert path (all boards clamped away, or cwd out of every
-// scope): `furrow lint` and `furrow config path` report them instead of silently
-// ignoring a half-written home config. A missing file is quiet.
+// scope): `furrow lint` reports them instead of silently ignoring a
+// half-written home config. A missing file is quiet.
 func GlobalConfigWarnings() []string {
 	path, err := globalConfigPath()
 	if err != nil {
@@ -37,7 +37,7 @@ func GlobalConfigWarnings() []string {
 // GlobalConfigInit is what `furrow config init` wrote: the file, and the one
 // [[board]] entry's path and scopes as they stand in it. Store is "" and
 // Scopes is empty where the file keeps the template's placeholder for the
-// user to fill. The JSON names match `furrow boards`.
+// user to fill. The JSON names match the boards of `furrow doctor`.
 type GlobalConfigInit struct {
 	Path    string   `json:"path"`
 	Derived bool     `json:"derived"`
@@ -64,7 +64,7 @@ func InitGlobalConfig(startDir, flagPath string, flagScopes []string) (*GlobalCo
 	// Stat follows the link and reports ENOENT, and os.WriteFile would then create
 	// the link's target — silently writing through it instead of refusing.
 	if _, err := os.Lstat(cfgPath); err == nil {
-		return nil, core.Validationf("", "%s already exists; edit it directly (see `furrow config path`) or remove it first", cfgPath)
+		return nil, core.Validationf("", "%s already exists; edit it directly or remove it first", cfgPath)
 	}
 
 	boardPath := flagPath

@@ -132,7 +132,7 @@ FURROW_BIN="$BIN" sh scripts/check-publish-step.sh
 echo "→ pre-epic-done guard (the worked example's refresh rule, against this binary's reads)"
 FURROW_BIN="$BIN" sh scripts/check-pre-epic-done.sh
 
-echo "→ smoke: version / init / add / ls --json / next / apply / done / lint / board / upgrade / config init|path"
+echo "→ smoke: version / init / add / ls --json / next / apply / done / lint / board / upgrade / config init / doctor"
 "$BIN" version >/dev/null
 sb="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
 ( cd "$sb"
@@ -152,6 +152,6 @@ sb="$(mktemp -d "${TMPDIR:-/tmp}/check-live.XXXXXX")"
   "$BIN" board --json | grep -q '"writable": true'
   "$BIN" upgrade --json | grep -q '"pending": false'
   "$BIN" config init >/dev/null
-  "$BIN" config path | grep -q "furrow/config.toml"
+  "$BIN" doctor --json | jq -r .config | grep -q "furrow/config.toml"
 )
 echo "ok — live checks passed (schemas, templates, docs, smoke)"

@@ -22,7 +22,7 @@ func UncheckedItems(texts []string) []core.ChecklistItem {
 
 // seedChecklist copies the seed items into the shard. Add and AddMany BOTH
 // call it: the bulk path used to omit Checklist from its task literal
-// entirely, so `add --stdin --check x` silently created an empty checklist
+// entirely, so a bulk add with `--check x` silently created an empty checklist
 // while the identical single add stored the item — the same silent-drop
 // divergence as t-ek9y (--type) and t-adx9 (--value/--effort). One function,
 // one behavior. Blanks never reach here: requireNonBlank rejects them up

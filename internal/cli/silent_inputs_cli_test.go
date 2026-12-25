@@ -92,7 +92,7 @@ func TestAnEmptyBodyFlagIsRefused(t *testing.T) {
 			t.Errorf("%q: want exit 2 for the empty --body, got %+v", args, fe)
 		}
 	}
-	for _, args := range [][]string{{"add", "--stdin", "--body", ""}, {"add", "--batch", "-", "--body", ""}} {
+	for _, args := range [][]string{{"add", "--batch", "-", "--body", ""}} {
 		if fe, _ := runErrIn(t, `{"title":"y"}`, args...); fe == nil || !strings.Contains(fe.Msg, "--body was given an empty value") {
 			t.Errorf("%q: want exit 2 for the empty --body, got %+v", args, fe)
 		}

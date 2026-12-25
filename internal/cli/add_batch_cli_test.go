@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+// titleLines is `add --batch -` input that holds titles alone, one object a
+// line.
+func titleLines(t *testing.T, titles ...string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, title := range titles {
+		line, err := json.Marshal(map[string]string{"title": title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 // t-wrcg: a dependency graph is written in one NDJSON file with batch-local
 // keys, in any order, and --json hands back each task with its key — the only
 // way to learn the ids, since shards never carry keys.
@@ -74,7 +90,6 @@ func TestCLIAddBatchRefusals(t *testing.T) {
 		{"not an object", `[1,2]`, nil, "not a JSON object"},
 		{"unknown dep", `{"title":"x","deps":["ghost"]}`, nil, "neither an existing task id nor a key"},
 		{"cycle", "{\"key\":\"a\",\"title\":\"a\",\"deps\":[\"b\"]}\n{\"key\":\"b\",\"title\":\"b\",\"deps\":[\"a\"]}", nil, "cycle inside the batch"},
-		{"with --stdin", `{"title":"x"}`, []string{"--stdin"}, "cannot combine --batch with --stdin"},
 		{"with a title arg", `{"title":"x"}`, []string{"extra"}, "cannot combine --batch with title arguments"},
 		{"with --body -", `{"title":"x"}`, []string{"--body", "-"}, "single stream"},
 		{"empty input", "\n\n", nil, "no task objects"},

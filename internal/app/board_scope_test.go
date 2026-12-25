@@ -389,7 +389,7 @@ func TestBoardDefaultRepo_DoctorRowOfAnUnlistedBoard(t *testing.T) {
 
 // A board a [[board]] entry names keeps the entry's repo in its row, even where
 // its own default_repo is the scope in effect: the row says what the user
-// config declares, as in `furrow boards`.
+// config declares.
 //
 // bite-exempt: it pins what the base already did, which the row of a board no
 // entry names must not change.

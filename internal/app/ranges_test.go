@@ -58,8 +58,8 @@ func TestWritesRefuseANumberOutsideItsRange(t *testing.T) {
 		}
 		writes := map[string]func() error{
 			"add": func() error { _, err := a.Add("x", add); return err },
-			"add --stdin": func() error {
-				_, err := a.AddMany([]AddSpec{{Title: "good"}, {Title: "bad", AddOpts: add}}, "--stdin")
+			"bulk add": func() error {
+				_, err := a.AddMany([]AddSpec{{Title: "good"}, {Title: "bad", AddOpts: add}}, "--batch")
 				return err
 			},
 			"add --batch": func() error {
@@ -130,7 +130,7 @@ func TestTailPlacementsAfterAnOutOfRangePriority(t *testing.T) {
 			}
 		}, []string{"first", "big", "new"}},
 		"add, several": {func(t *testing.T, a *App) {
-			if _, err := a.AddMany([]AddSpec{{Title: "new", AddOpts: AddOpts{Lane: "ready"}}, {Title: "newer", AddOpts: AddOpts{Lane: "ready"}}}, "--stdin"); err != nil {
+			if _, err := a.AddMany([]AddSpec{{Title: "new", AddOpts: AddOpts{Lane: "ready"}}, {Title: "newer", AddOpts: AddOpts{Lane: "ready"}}}, "--batch"); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"first", "big", "new", "newer"}},

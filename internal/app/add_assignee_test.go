@@ -99,7 +99,7 @@ func TestAddNamesTheAssigneeRepo(t *testing.T) {
 			{Title: "named", AddOpts: AddOpts{Repos: []string{"o/other"}, AssigneeRepo: "o/other"}},
 			{Title: "derived", AddOpts: AddOpts{Repos: []string{"o/other"}}},
 			{Title: "plain"},
-		}, "--stdin")
+		}, "--batch")
 		if err != nil {
 			t.Fatal(err)
 		}

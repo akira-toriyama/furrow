@@ -95,7 +95,7 @@ furrow sync                # commits and pushes the tracker repo, not this one
 
 ### User-level config (no per-repo file)
 
-`~/.config/furrow/config.toml` (under `$XDG_CONFIG_HOME` when that is set; `furrow config path` prints it) belongs to one machine and lists its central boards:
+`~/.config/furrow/config.toml` (under `$XDG_CONFIG_HOME` when that is set; `furrow doctor` prints it) belongs to one machine and lists its central boards:
 
 ```toml
 [[board]]
@@ -107,7 +107,7 @@ repo   = "auto"                           # the scope repo: "auto", "<owner>/<re
 - A board is used only under its `scopes`. When two boards' scopes hold the directory, the longer path wins.
 - `auto_filter = false` makes reads show the whole board while `add` still attaches the scope repo.
 - `autocommit = true` commits `.furrow/` after every command that writes it. It never pushes, and it applies however the board was found, `FURROW_DIR` included.
-- An entry with no usable `path` or `scopes` is dropped. `furrow config path` and `furrow lint` say so.
+- An entry with no usable `path` or `scopes` is dropped. `furrow doctor` and `furrow lint` say so.
 - `furrow config set --user <key> <value>` edits one key, and `--board <path or scope>` picks the entry when there are several. [`config.global.toml`](config.global.toml) explains each key.
 
 ### Per-repo pointer
@@ -179,8 +179,7 @@ The board works without this step. Two lines in the repo's `CLAUDE.md` tell ever
 ### Check the setup
 
 - `furrow board` prints the board in use: `store`, `source` (how it was found), `scope` (the repo), and in `schema` whether it is writable.
-- `furrow doctor <dir>...` checks the machine's config and that each directory reaches a board. It exits 0 when all is well, and 1 (`doctor-unhealthy`) with a code and a fix for each problem. An `info` line is not a problem.
-- `furrow boards` lists every central board this machine knows, from any directory.
+- `furrow doctor <dir>...` lists every central board this machine knows, from any directory, and checks the machine's config and that each directory reaches a board. It exits 0 when all is well, and 1 (`doctor-unhealthy`) with a code and a fix for each problem. An `info` line is not a problem.
 
 ### Discovery precedence
 
@@ -340,7 +339,7 @@ These need a decision that the message cannot make for you:
 | `schema-too-new` | The furrow you run is older than the board. | Update furrow. In CI, raise the `@vX.Y.Z` pin in the caller workflow; the table under [CI](#ci-auto-update-a-tracker-from-prs) says to which release. Leave the board alone. |
 | `schema-upgrade-required` | The board is older than the furrow you run. | [Raise the board](#raise-a-boards-layout-furrow-upgrade) only when every other machine and CI pin is ready. Until then, use a furrow release that writes the board's layout. |
 | `schema-too-old` | The board is older than the layout `furrow upgrade` starts from. | Upgrade it with the furrow release the message names, then with this one. |
-| `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow boards` and `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
+| `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
 | `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
@@ -400,7 +399,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | Command | What it does | Flags |
 |---|---|---|
 | `init [dir]` | Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory) | — |
-| `add <title>...` | Add a task (or many with --stdin / --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--stdin`, `--unfiled`, `--value` |
+| `add <title>...` | Add a task (or many with --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--unfiled`, `--value` |
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
@@ -409,7 +408,6 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `search <term>` | Full-text search over every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Summarize the board: counts by lane, repo, and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
 | `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
-| `boards` | List the configured boards (user-level config), independent of cwd | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to a task's or epic's body (--prepend: first; --section: to one section) and advance its updated time | `--file`, `--prepend`, `--section` |
@@ -436,7 +434,6 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `upgrade` | Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes) | `--yes` |
 | `lint` | Check index<->body consistency, lanes, deps, links, assets, and config | `--code`, `--exclude-code`, `--severity` |
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
-| `config path` | Print the resolved path to the user-level furrow config | — |
 | `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
 | `schema [task\|meta\|epic\|<read>]` | Print the JSON Schema of a stored file, or of what a read prints with --json | `--epics`, `--tree` |
 | `version` | Print the furrow version (with build commit/date when stamped) | — |

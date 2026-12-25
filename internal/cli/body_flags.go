@@ -30,7 +30,7 @@ func (b *bodyFlags) given(cmd *cobra.Command) bool {
 }
 
 // stdinFlag names the flag that will consume stdin, "" when neither does — a
-// caller with another stdin reader (`add --stdin`, `--batch -`) refuses the
+// caller with another stdin reader (`add --batch -`) refuses the
 // combination before text reads anything.
 func (b *bodyFlags) stdinFlag() string {
 	switch {

@@ -250,13 +250,14 @@ func TestCLIAddWithAnExplicitRepoDelegatesToTheCheckout(t *testing.T) {
 		t.Errorf("add --draft = repos %v, assignee %q; want neither\n%s", d.Repos, d.AssigneeRepo, stderr)
 	}
 
-	// The same rule on the two many-task spellings, counted in one note.
-	got, stderr = add("one\ntwo\n", "--stdin", "-r", "o/other")
+	// The same rule on a batch, by the shared flag and by a line's field,
+	// each batch counted in one note.
+	got, stderr = add(titleLines(t, "one", "two"), "--batch", "-", "-r", "o/other")
 	if len(got) != 2 || got[0].AssigneeRepo != "me/here" || got[1].AssigneeRepo != "me/here" {
-		t.Errorf("add --stdin -r o/other = %+v, want two tasks delegated to me/here", got)
+		t.Errorf("add --batch - -r o/other = %+v, want two tasks delegated to me/here", got)
 	}
 	if !strings.Contains(stderr, "note: 2 task(s) "+note) {
-		t.Errorf("--stdin: one note counting both:\n%s", stderr)
+		t.Errorf("--batch -r: one note counting both:\n%s", stderr)
 	}
 	got, stderr = add(`{"title":"x","repos":["o/other"]}`+"\n"+`{"title":"y"}`+"\n", "--batch", "-")
 	if len(got) != 2 || got[0].AssigneeRepo != "me/here" || !slices.Equal(got[0].Repos, []string{"o/other"}) ||

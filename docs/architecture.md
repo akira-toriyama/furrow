@@ -432,7 +432,7 @@ contract — flags, `--json` shape, exit codes — is its `--help`, never a copy
 or in the README, whose table is generated from this tree:
 
 `init`, `add`, `ls`, `show`, `next`, `brief`, `revisit`, `search`, `stats`,
-`board`, `boards`, `doctor`, `edit`, `note`, `reconcile`, `attach`, `done`,
+`board`, `doctor`, `edit`, `note`, `reconcile`, `attach`, `done`,
 `move`, `set`,
 `check`, `epic`,
 `apply`, `sync`, `archive`, `unarchive`, `rm`, `tidy`, `upgrade`, `lint`, `config`, `schema`, `version`, `vocab`
@@ -551,7 +551,7 @@ written into `repos`**; the chain (origin URL, ghq-style path, unscoped) and its
 worktree handling are [`internal/app/gitorigin.go`](../internal/app/gitorigin.go)'s.
 `furrow config init` / `config set --user` are the file's two writers, through
 `internal/app`; discovery stays silent on its inert path, so `lint` and
-`config path` are what report a half-written file.
+`doctor` are what report a half-written file.
 
 ---
 
