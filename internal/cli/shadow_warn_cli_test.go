@@ -145,7 +145,7 @@ func TestAdd_DeclaredScopeDraftIsSaidOnce(t *testing.T) {
 	t.Chdir(nogit)
 
 	testutil.UserConfig(t, testutil.BoardEntry(board, "auto", scope))
-	const note = "note: added as a draft (no repo attached): no git repo encloses this directory — pass -r <owner/repo> or "
+	note := "note: added as a draft (no repo attached): no git repo encloses " + nogit + " — pass -r <owner/repo> or "
 	remedy := "`furrow config set --user --board " + board + " repo <owner/repo>`"
 	so, se := mustSplit(t, "add", "auto found no git repo")
 	if !strings.HasPrefix(se, note) || !strings.Contains(se, remedy) || strings.Count(se, "\n") != 1 || strings.Contains(so, "draft") {
@@ -178,5 +178,17 @@ func TestAdd_DeclaredScopeDraftIsSaidOnce(t *testing.T) {
 	testutil.UserConfig(t, testutil.BoardEntry(board, "", scope))
 	if _, se := mustSplit(t, "add", "declared none"); strings.Contains(se, "draft") {
 		t.Errorf("repo = \"\" is a declared no-scope: %s", se)
+	}
+
+	// A pointer's "auto" reads the repo around the POINTER, so the note names
+	// that directory: the cwd here is inside a checkout.
+	pointer := filepath.Join(scope, app.PointerName)
+	if err := os.WriteFile(pointer, []byte("board = \"projects/.furrow\"\ndefault_repo = \"auto\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(noOrigin)
+	want := "note: added as a draft (no repo attached): no git repo encloses " + scope + " — pass -r <owner/repo> or set default_repo to owner/repo in " + pointer + "\n"
+	if _, se := mustSplit(t, "add", "under a pointer above the checkout"); se != want {
+		t.Errorf("stderr = %q, want %q", se, want)
 	}
 }

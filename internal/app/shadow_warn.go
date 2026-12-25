@@ -85,7 +85,7 @@ func (a *App) UnscopedDraftNote(n int) string {
 	}
 	what += " (no repo attached): "
 	if a.DraftExits != "" {
-		return what + "no git repo encloses this directory — " + a.DraftExits
+		return what + a.DraftExits
 	}
 	// -r comes first and the config key carries its condition: a clone of a
 	// board that backs many repos opens as a repo-local board too (a cloud

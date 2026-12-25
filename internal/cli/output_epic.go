@@ -169,7 +169,7 @@ type epicDetailView struct {
 // epicMemberView is one member row of `epic show --json`: the `ls --json` row
 // plus `stage`, the member's dep stage in this epic (app.EpicDetail.Stages).
 // The key is always present. It is null for a done or parked member — the
-// text lists those under their lane, not under a stage — and for every member
+// text puts those under no stage either — and for every member
 // when the staged ones form a dep cycle. The array keeps the canonical order
 // every read uses; the stage is a key, never the sort.
 type epicMemberView struct {

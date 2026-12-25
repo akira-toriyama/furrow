@@ -34,8 +34,9 @@ import (
 // origin is a fault to repair, so it is warn, and every command says it. A
 // directory outside every git repo is a place to work from — an agent-team lead
 // sits above all its checkouts — so nothing is wrong until an add drafts there:
-// its exits come back as draftExits, which only UnscopedDraftNote says. As a
-// warn it was 290 characters beside every read (t-yjn3).
+// it comes back as draftExits, which only UnscopedDraftNote says. As a
+// warn it was 290 characters beside every read (t-yjn3). It names startDir,
+// because a pointer's is the directory of the file, not the cwd.
 func deriveScopeRepo(mode, startDir, declare string) (repo string, warn []string, draftExits string) {
 	exits := func(first ...string) string {
 		if declare != "" {
@@ -47,7 +48,7 @@ func deriveScopeRepo(mode, startDir, declare string) (repo string, warn []string
 	case "auto":
 		dir, ok := nearestGitDir(startDir)
 		if !ok {
-			return "", nil, exits("pass -r <owner/repo>")
+			return "", nil, "no git repo encloses " + startDir + " — " + exits("pass -r <owner/repo>")
 		}
 		if r, ok := repoOfGitDir(dir); ok {
 			return r, nil, ""

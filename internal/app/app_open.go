@@ -780,7 +780,7 @@ func resolveGlobalBoard(startDir string) (resolution, bool, error) {
 	// A literal repo on a [[board]] entry scopes EVERY checkout under its
 	// scopes, so the config exit carries its condition (measured: followed on
 	// an entry backing two repos, the second repo's adds took the first's name).
-	declare := fmt.Sprintf("where this [[board]] entry serves this repo alone, `furrow config set --user --board %s repo <owner/repo>`", core.ShellQuote(winner.Path))
+	declare := fmt.Sprintf("where this [[board]] entry serves one repo alone, `furrow config set --user --board %s repo <owner/repo>`", core.ShellQuote(winner.Path))
 	if os.Getenv(EnvBoard) != "" {
 		source, declare = SourceEnv, ""
 	}

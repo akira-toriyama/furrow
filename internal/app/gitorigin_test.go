@@ -139,9 +139,10 @@ func TestDeriveScopeRepo_AutoFromOrigin(t *testing.T) {
 // Outside every git repo nothing is wrong until an add drafts, so the exits are
 // handed to UnscopedDraftNote and no command warns (t-yjn3).
 func TestDeriveScopeRepo_NoGitRepoIsNoWarning(t *testing.T) {
-	repo, warn, exits := deriveScopeRepo("auto", t.TempDir(), "")
-	if repo != "" || len(warn) != 0 || exits != "pass -r <owner/repo>" {
-		t.Errorf("deriveScopeRepo = (%q, %v, %q), want empty, no warning, and -r as the exit", repo, warn, exits)
+	dir := t.TempDir()
+	repo, warn, exits := deriveScopeRepo("auto", dir, "")
+	if repo != "" || len(warn) != 0 || exits != "no git repo encloses "+dir+" — pass -r <owner/repo>" {
+		t.Errorf("deriveScopeRepo = (%q, %v, %q), want empty, no warning, and the directory with -r as the exit", repo, warn, exits)
 	}
 }
 
@@ -373,7 +374,7 @@ func TestFailedAutoNamesTheArmsDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := one(a); !strings.Contains(w, "furrow config set --user --board "+board+" repo <owner/repo>") || !strings.Contains(w, "serves this repo alone") {
+	if w := one(a); !strings.Contains(w, "furrow config set --user --board "+board+" repo <owner/repo>") || !strings.Contains(w, "serves one repo alone") {
 		t.Errorf("the [[board]] arm names its config write and the condition: %s", w)
 	}
 

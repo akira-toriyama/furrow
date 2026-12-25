@@ -102,8 +102,8 @@ type App struct {
 	// FURROW_BOARD's "auto" — whatever it resolved to (resolution.ScopeDeclared).
 	ScopeDeclared bool
 
-	// DraftExits is set when `repo = "auto"` found no enclosing git repo: the
-	// ways to give an add a repo from this directory, for UnscopedDraftNote.
+	// DraftExits is set when `repo = "auto"` found no enclosing git repo: that
+	// fact and the ways to give an add a repo, for UnscopedDraftNote.
 	DraftExits string
 
 	// CopyOf is the configured board this store is a git worktree's copy of
