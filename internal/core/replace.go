@@ -17,9 +17,9 @@ type Replacement struct{ Old, New string }
 // several (`aa` is in `aaa` twice): a replacement that could land in two is
 // refused rather than put in the first. One that is made already is refused
 // too, or a command run again would insert its line a second time — Old is
-// still there once when New is Old with something added. Two that are made
+// still there once when New is Old with something added. Some that are made
 // already pass for new ones: a replacement whose result a later one changed, and
-// one that took out one of two equal texts side by side.
+// one whose New reads Old again with the text beside it (`ab` to `b` in `aab`).
 //
 // rename is the command that changes the entity's title, for a body whose
 // title line is that title's second home: a replacement that would change the

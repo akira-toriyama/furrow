@@ -518,7 +518,7 @@ func newEditCmd() *cobra.Command {
 			"several places, add the text around the one you mean to both. A replacement\n" +
 			"that is in the body already is refused too, so a command whose answer was\n" +
 			"lost can be run again. Read the body before that when a line changes what an\n" +
-			"earlier line wrote, or takes out one of two equal texts side by side: such a\n" +
+			"earlier line wrote, or `new` and the text beside it read `old` again: such a\n" +
 			"replacement may be made twice. The body is read and written in one turn: what\n" +
 			"others wrote to it stays, and --expect-updated is not needed. A task's\n" +
 			"`# title` line is not changed this way but by `furrow set <id> --title`, and\n" +
