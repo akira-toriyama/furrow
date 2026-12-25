@@ -256,10 +256,10 @@ states that order. `sync-task-lane.yml` pre-flights
 `App.Board` reads the version **ungated** (`Store.BoardVersion`) and
 **reports** the schema fields (`SchemaTriple`, `internal/app/board.go`)
 instead of raising: `board` is the last command that works when board and
-binary disagree, which is what makes it the CI pre-flight; a stale board, or
-a stale archive store, refuses `furrow lint` like every read.
-`writable` is also false in a worktree copy, where `copy_of` names the board
-and `schema_state` stays what the layout says (`App.Board`).
+binary disagree, which makes it the CI pre-flight. A stale board
+refuses every read, a stale `archive/` only what opens it (`furrow lint`),
+and `writable` stays true. In a worktree copy it is false, `copy_of` names
+the board and `schema_state` stays the layout's (`App.Board`).
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 
@@ -496,11 +496,11 @@ or in the README, whose table is generated from this tree:
   the body path instead of launching an editor. **Destructive ops preview unless
   `--yes`** — the one list is `furrow --help`'s.
 - **Exit codes and the error envelope** are `core.Code` and `core.Error`
-  (`internal/core/errors.go`), and `furrow --help` prints both: an empty query
-  result is exit `0`, never `1`; a non-zero exit writes one `{"error":{...}}`
-  envelope to stderr, and callers branch on its `kind` (`furrow vocab
-  error-kinds`) and `retryable`, never on the message. `cmd/furrow/main.go` is
-  literally `os.Exit(cli.Execute())`.
+  (`internal/core/errors.go`), and `furrow --help` prints both. A non-zero exit
+  writes one `{"error":{...}}` envelope to stderr, on one line unless stderr is
+  a terminal, and callers branch on its `kind` (`furrow vocab error-kinds`) and
+  `retryable`, never on the message. `cmd/furrow/main.go` is literally
+  `os.Exit(cli.Execute())`.
 
 ---
 
