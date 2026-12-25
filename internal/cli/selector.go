@@ -29,7 +29,9 @@ import (
 //     they refuse to combine (ids enumerate; a query describes);
 //   - a selection previews unless --yes (archive/tidy's destructive-op guard:
 //     the whole point of a query is that you did not count the matches);
-//     --yes without a selection is refused, never silently ignored;
+//     --yes without a selection is refused, never silently ignored, and so is
+//     --yes=false beside ids: it reads as "write nothing", and an id list has
+//     no preview, so it wrote (t-8xf3);
 //   - --all-repos widens a selection and nothing else: beside ids, or alone,
 //     it is refused (an id names its task wherever it lives);
 //   - matching NOTHING is exit 0 (the read side's "an empty listing is a valid
@@ -87,9 +89,7 @@ func addYesFlag(cmd *cobra.Command, p *bool) {
 	cmd.Flags().BoolVar(p, "yes", false, "apply the previewed write (without --yes the command only previews and writes nothing)")
 }
 
-// active reports whether the caller selected with -q (an explicitly-empty
-// value still counts: `-q ""` deliberately matches the whole scope, and the
-// preview guard is what makes that survivable).
+// active reports whether the caller selected with -q.
 func (s *writeSelector) active(cmd *cobra.Command) bool {
 	return cmd.Flags().Changed("query")
 }
@@ -132,10 +132,13 @@ func (s *writeSelector) guard(cmd *cobra.Command, ids []string) error {
 			if len(ids) > 0 {
 				return core.Validationf("", "--all-repos widens a -q selection; an id names its task wherever it lives — drop --all-repos")
 			}
-			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (-q '' is every task)")
+			return core.Validationf("", "--all-repos widens a -q selection and selects nothing alone — add -q '<query>' (every task: -q '"+everyTaskQuery+"')")
 		}
 		if s.yes {
 			return core.Validationf("", "--yes confirms a -q selection; explicit ids apply directly, with no preview to confirm — drop --yes")
+		}
+		if cmd.Flags().Changed("yes") {
+			return core.Validationf("", "--yes=false asks for a preview, and explicit ids have none: they apply directly — drop --yes to write, or select the task with -q 'id:<id>' to preview")
 		}
 		return nil
 	}

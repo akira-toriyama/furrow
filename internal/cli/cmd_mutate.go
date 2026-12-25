@@ -661,10 +661,7 @@ func newNoteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in, err := section.arg(cmd, args[0]) // before stdin is read
-			if err != nil {
-				return err
-			}
+			in := section.heading
 			if prepend && in != "" {
 				// Where in a section is not a choice yet: "first" there could
 				// be under the heading or above it.
@@ -789,22 +786,6 @@ func newCheckCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// An explicitly-passed empty value is a validation error, NEVER a silent
-			// mode switch: dropping a blank --add (the old behavior) let
-			// `check <id> <idx> --add ""` fall through to the toggle path and mark
-			// item <idx> done at exit 0 — a value silently switching the command's
-			// mode. Same rule as `done --note ""` (exit 2, never a silent plain close).
-			if cmd.Flags().Changed("add") {
-				for _, s := range adds {
-					if strings.TrimSpace(s) == "" {
-						return core.Validationf(args[0], "--add needs non-empty text (an empty value is exit 2, never a mode switch)")
-					}
-				}
-			}
-			if cmd.Flags().Changed("reword") && strings.TrimSpace(reword) == "" {
-				return core.Validationf(args[0], "--reword needs non-empty text")
-			}
-
 			// index parses the required zero-based item index for the modes that
 			// target an existing item (toggle / --off / --rm / --reword).
 			index := func() (int, error) {
@@ -925,51 +906,6 @@ func printCheckRows(rows []checkRow) {
 		}
 		fmt.Fprintf(out, "  %d  %s %s%s\n", r.index, box, r.item.Text, r.tail)
 	}
-}
-
-// emptyFlagErr names a flag that WAS passed but carried nothing pflag kept — a
-// bare `--add ""` on a StringSlice, or `--before ""`. Without it the command
-// falls through to its "provide at least one …" guard and tells the caller to
-// pass a flag they just passed, which reads as a bug in furrow rather than in
-// the invocation. The exit code was already 2; this only stops the message
-// from being wrong. (A NON-empty blank like `--add " "` is caught deeper, in
-// the app's requireNonBlank, which is where the whole rule lives.)
-func emptyFlagErr(cmd *cobra.Command, id string, names ...string) error {
-	remedies := make([]flagRemedy, 0, len(names))
-	for _, name := range names {
-		remedies = append(remedies, flagRemedy{name, "pass a real one or drop the flag"})
-	}
-	return emptyFlagRemedyErr(cmd, id, remedies...)
-}
-
-// flagRemedy pairs a flag with what an empty value should have been instead —
-// the half of the refusal that differs per flag (`--clear-due` is the clear,
-// `+7d` is an offset), where emptyFlagErr's generic remedy would misdirect.
-type flagRemedy struct {
-	name, remedy string
-}
-
-// emptyFlagRemedyErr is emptyFlagErr with a remedy per flag, checked in the
-// order given so the first offending flag is the one named. Empty is "passed
-// with nothing in it": no members for a slice flag, only whitespace otherwise.
-func emptyFlagRemedyErr(cmd *cobra.Command, id string, remedies ...flagRemedy) error {
-	for _, r := range remedies {
-		f := cmd.Flags().Lookup(r.name)
-		if f == nil || !f.Changed {
-			continue
-		}
-		empty := false
-		switch v := f.Value.(type) {
-		case interface{ GetSlice() []string }:
-			empty = len(v.GetSlice()) == 0
-		default:
-			empty = strings.TrimSpace(f.Value.String()) == ""
-		}
-		if empty {
-			return core.Validationf(id, "--%s was given an empty value; %s", r.name, r.remedy)
-		}
-	}
-	return nil
 }
 
 // seriesReports carries the per-task repeat facts a write produced — the

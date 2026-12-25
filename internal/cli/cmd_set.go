@@ -103,15 +103,14 @@ func newSetCmd() *cobra.Command {
 			"that touches either date and would leave the start after the due is exit 2,\n" +
 			"--due-shift included (the same instant is legal; of several ids, every such\n" +
 			"one is in details.start_after_due): move both in one write, `--start <date>\n" +
-			"--due <date>`. An empty --start '' is exit 2, never a clear.\n" +
+			"--due <date>`.\n" +
 			"\n" +
 			"Due (--due, --clear-due): set or clear the due date, the deadline: the instant\n" +
 			"to finish by. --due +1d is the snooze, measured from now, and a bare date or\n" +
 			"datetime is read in the board's [due].timezone (a clock the day skips lands\n" +
 			"later, as under Due shift) — an RFC3339 instant carries its own zone, and\n" +
 			"`ls --json` prints stored dues as UTC instants. On a repeating task --due moves\n" +
-			"THIS occurrence only — the series anchor never moves. An empty --due '' is exit\n" +
-			"2, never a silent clear (--clear-due is the clear). A `set` that wrote a start\n" +
+			"THIS occurrence only — the series anchor never moves. A `set` that wrote a start\n" +
 			"or a due echoes it on the human line, in the board's calendar. A due is a\n" +
 			"promise, so a task wanted only if time allows (a release's stretch work) gets\n" +
 			"none: leave it undated, placed after the promised tasks (--after <id>) —\n" +
@@ -436,30 +435,6 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	}
 	o := f.opts(cmd)
 	o.Note = notePtr
-	// subject names the task in a flag-validation error; a -q
-	// selection has no single task to blame, so it stays "".
-	subject := ""
-	if len(args) > 0 {
-		subject = args[0]
-	}
-	// An empty --due is exit 2, never a silent clear: a caller building
-	// `--due "$WHEN"` with an unset $WHEN has a bug, and --clear-due already
-	// spells the clear. Checked before the generic guard so the message can
-	// name the flag that DOES mean "remove it".
-	if err := emptyFlagRemedyErr(cmd, subject,
-		flagRemedy{"title", "pass the new title"},
-		flagRemedy{"epic", "pass the epic to file the task under, or use --clear-epic to unfile it"},
-		flagRemedy{"start", "pass a date, or use --clear-start to remove it"},
-		flagRemedy{"due", "pass a date, or use --clear-due to remove it"},
-		flagRemedy{"due-shift", "pass a signed offset like +7d"},
-		flagRemedy{"follows", "pass the epic whose day the task's dates follow, or use --clear-follows to remove it"},
-		flagRemedy{"assignee-repo", "pass the repo that works the task, or use --clear-assignee-repo to remove it"},
-	); err != nil {
-		return err
-	}
-	if err := emptyFlagErr(cmd, subject, "before", "after", "add-label", "rm-label", "add-repo", "rm-repo", "add-ref", "rm-ref", "add-dep", "rm-dep", "lane"); err != nil {
-		return err
-	}
 	if err := f.sel.guard(cmd, args); err != nil {
 		return err
 	}

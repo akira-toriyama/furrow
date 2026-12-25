@@ -94,7 +94,7 @@ func (a *App) queryPred(raw string, idx *core.Index, r queryRead) (taskPred, err
 // parsed alone first — a quote one leaves open would be closed by the next, and
 // two queries nobody can read would pass as one that means neither. A fault's
 // offset counts over the joined string, as the binder's does. A value with no
-// term adds none, so a lone `-q ""` stays the match-everything query.
+// term adds none; the CLI refuses one before it gets here (refuseEmptyFlags).
 func JoinQueries(qs []string) (string, error) {
 	var joined strings.Builder
 	for _, q := range qs {

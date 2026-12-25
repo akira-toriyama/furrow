@@ -25,7 +25,7 @@ func TestEachQueryFlagIsReadAlone(t *testing.T) {
 	// The offset counts over the queries joined by a space, as it does for a
 	// term that parses and does not bind.
 	for _, second := range []string{"value:", "value:x"} {
-		fe, _ := runErr(t, "ls", "-q", "is:open", "-q", " ", "-q", second)
+		fe, _ := runErr(t, "ls", "-q", "is:open", "-q", second)
 		if fe == nil {
 			t.Fatalf("-q %q must be refused", second)
 		}

@@ -78,9 +78,8 @@ func newAddCmd() *cobra.Command {
 			"repo, and the next task of a finished epic when they share a repo (its\n" +
 			"`repos`). With two candidates, or none, the task is unfiled.\n" +
 			"--unfiled creates the task in no epic, also where a bare add would\n" +
-			"inherit one; an empty -e '' is exit 2, never that. Leaving a task\n" +
-			"unfiled is legal; a board that sets [lint].epic_required gets lint's\n" +
-			"epic-required error for an open one.\n" +
+			"inherit one. Leaving a task unfiled is legal; a board that sets\n" +
+			"[lint].epic_required gets lint's epic-required error for an open one.\n" +
 			"\n" +
 			"Body: --body is the markdown ITSELF (`-` reads stdin); --body-file <path>\n" +
 			"reads it from a file, and an empty body is exit 2 from either. A one-line\n" +
@@ -184,24 +183,6 @@ func newAddCmd() *cobra.Command {
 			}
 			if batch == "-" && bodyStdin != "" {
 				return core.Validationf("", "cannot combine --batch - with %s - (stdin has a single stream)", bodyStdin)
-			}
-			// An empty --due is exit 2 here for the same reason it is on `set`: a
-			// caller interpolating an unset variable (`--due "$WHEN"`) means a bug,
-			// and silently creating a DATELESS task would drop the promise where
-			// nothing — not brief, not lint — could ever report it again.
-			if err := emptyFlagRemedyErr(cmd, "",
-				flagRemedy{"epic", "pass the epic to file the task under, or use --unfiled to create it in none"},
-				flagRemedy{"repo", "pass a repo (owner/repo or a unique short name), or use --draft to create the task with none"},
-				flagRemedy{"assignee-repo", "pass the repo that works the task, or drop the flag"},
-				flagRemedy{"lane", "pass a lane, or drop the flag for the default lane"},
-				flagRemedy{"label", "pass a label, or drop the flag"},
-				flagRemedy{"dep", "pass the id of a task this one waits on, or drop the flag"},
-				flagRemedy{"start", "pass a date, or drop the flag to create the task without one"},
-				flagRemedy{"due", "pass a date, or drop the flag to create the task without one"},
-				flagRemedy{"repeat", "pass a rule, or drop the flag to create the task without one"},
-				flagRemedy{"follows", "pass the epic whose day the task's dates follow, or drop the flag"},
-			); err != nil {
-				return err
 			}
 			// Every argument-shape refusal comes BEFORE the body is resolved:
 			// resolving may read stdin to EOF, and a call that was never going to
@@ -569,10 +550,7 @@ func newEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in, err := section.arg(cmd, args[0]) // before stdin is read
-			if err != nil {
-				return err
-			}
+			in := section.heading
 			if cmd.Flags().Changed("replace") {
 				if body.given(cmd) || in != "" {
 					return core.Validationf(args[0], "--replace changes the strings it names wherever they are in the body, so it goes with none of --body, --body-file and --section; pass it alone")

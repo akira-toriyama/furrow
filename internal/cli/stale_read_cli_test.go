@@ -300,7 +300,7 @@ func TestEditExpectUpdatedRejectsABadStamp(t *testing.T) {
 	id := addTask(t, "guarded")
 	for _, stamp := range []string{"yesterday-ish", "", "2026-12-15", "2026-12-24 23:38 +09:00"} { // the last is how the text form of `show` prints it
 		fe, _ := runErr(t, "edit", id, "--body", "v2", "--expect-updated", stamp)
-		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--expect-updated") || !strings.Contains(fe.Msg, "`furrow show "+id+" --json`") {
+		if fe == nil || fe.Code != core.CodeValidation || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "--expect-updated") || !strings.Contains(fe.Msg, "`furrow show ") {
 			t.Errorf("--expect-updated %q want exit 2 naming the flag and the read that prints the stamp, got %+v", stamp, fe)
 		}
 	}

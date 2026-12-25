@@ -407,6 +407,10 @@ func newRootCmd() *cobra.Command {
 			"unknown repo short name, a label uniquely naming a repo — is exit 2 with\n" +
 			"candidates, never a confident empty result.\n" +
 			"\n" +
+			"A flag given an empty value is exit 2 on every command, with nothing read or\n" +
+			"written: `-e \"$EPIC\"` with EPIC unset is not a call without -e. Pass a value,\n" +
+			"or drop the flag.\n" +
+			"\n" +
 			"Exit codes: 0 ok (an empty query result is still 0) · 1 the command ran and\n" +
 			"the answer is negative: a task id was not found (kind not-found), `doctor`\n" +
 			"found problems (doctor-unhealthy), `lint` found errors (lint-errors), an\n" +
@@ -451,7 +455,8 @@ func newRootCmd() *cobra.Command {
 			"Destructive operations preview unless --yes — the one list: archive, rm,\n" +
 			"epic rm, tidy, upgrade, a day move on `epic set --anchor` that re-dates a\n" +
 			"follower (with no follower it writes at once), and a -q selection on\n" +
-			"done/move/set. rm refuses a target something still references (kind\n" +
+			"done/move/set. `--yes=false` never writes: a call that has no preview\n" +
+			"refuses it (exit 2). rm refuses a target something still references (kind\n" +
 			"referenced, details.references) unless --force; archive has no force.\n" +
 			"\n" +
 			"A write lands whole, however many files it is. When one fails part-way,\n" +
@@ -597,6 +602,7 @@ func newRootCmd() *cobra.Command {
 		newVocabCmd(),
 	)
 	usageOnArity(root)
+	refuseEmptyFlags(root)
 	return root
 }
 

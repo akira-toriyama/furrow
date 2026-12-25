@@ -129,22 +129,12 @@ func newEpicAddCmd() *cobra.Command {
 			"naming that call in candidates when both resolve on the board.",
 		Args: epicAddArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, "", "label", "meta"); err != nil {
-				return err
-			}
 			a, lock, err := openAppLockLater()
 			if err != nil {
 				return err
 			}
 			m, err := parseMetaPairs(meta)
 			if err != nil {
-				return err
-			}
-			if err := emptyFlagRemedyErr(cmd, "",
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or drop the flag to create the epic without one"},
-				flagRemedy{"goal", "pass the closing condition, or drop the flag to create the epic without one"},
-				flagRemedy{"lane", "pass a lane, or drop the flag for the lane new epics enter"},
-			); err != nil {
 				return err
 			}
 			bodyText, err := body.text(cmd, true)
@@ -540,8 +530,8 @@ func newEpicSetCmd() *cobra.Command {
 			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
 			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
 			"--goal sets the closing condition, kept on one line (a newline becomes a\n" +
-			"space), and --clear-goal removes it; an empty --goal '' is exit 2, never a\n" +
-			"clear. A key in both --rm-meta and --meta ends with the new value.\n\n" +
+			"space), and --clear-goal removes it. A key in both --rm-meta and --meta ends\n" +
+			"with the new value.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
 			"all-or-nothing, and each argument resolves like any epic reference\n" +
@@ -634,9 +624,6 @@ func newEpicSetCmd() *cobra.Command {
 			"  furrow epic set e-k3m9p --clear-successor               # drop the plan",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := emptyFlagErr(cmd, args[0], "add-label", "rm-label", "meta", "rm-meta"); err != nil {
-				return err
-			}
 			a, err := openApp()
 			if err != nil {
 				return err
@@ -645,14 +632,8 @@ func newEpicSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := emptyFlagRemedyErr(cmd, args[0],
-				flagRemedy{"goal", "pass the closing condition, or use --clear-goal to remove it"},
-				flagRemedy{"anchor", "pass a calendar day (2026-11-21), or use --clear-anchor to remove it"},
-				flagRemedy{"successor", "pass the epic to open after this one, or use --clear-successor to drop the plan"},
-			); err != nil {
-				return err
-			}
-			if yes && !cmd.Flags().Changed("anchor") {
+			yesGiven := cmd.Flags().Changed("yes")
+			if yesGiven && !cmd.Flags().Changed("anchor") {
 				return core.Validationf(args[0], "--yes confirms the follower dates an --anchor move shifts; without --anchor there is nothing to preview")
 			}
 			o := app.EpicSetOpts{
@@ -694,6 +675,9 @@ func newEpicSetCmd() *cobra.Command {
 					}
 					emitAnchorPreview(a, plan, pending)
 					return nil
+				}
+				if yesGiven {
+					return core.Validationf(args[0], "--yes=false asks for a preview, and this --anchor has none: it re-dates no task, so it is written at once — drop --yes to write")
 				}
 			}
 			before, after, plan, spliced, err := a.EpicSetSpliced(args[0], o)
