@@ -1078,6 +1078,7 @@ func Skips(line string, anchor time.Time, loc *time.Location) (Skip, bool) {
 	}
 	anchor = anchor.In(calendar(loc))
 	takeAnchorsDay(opt, anchor)
+	opt.Byweekday = dropCovered(opt.Byweekday)
 	if skip, ok := yearSkip(opt); ok {
 		return skip, true
 	}
@@ -1108,6 +1109,15 @@ func takeAnchorsDay(opt *rrule.ROption, anchor time.Time) {
 	case rrule.MONTHLY:
 		opt.Bymonthday = []int{anchor.Day()}
 	}
+}
+
+// dropCovered is a BYDAY list without the numbered entries whose weekday it also
+// holds un-numbered. They add no day (everyWeekday), so `FR,+1FR` skips what `FR`
+// does, and is read as the one weekday it names.
+func dropCovered(list []rrule.Weekday) []rrule.Weekday {
+	return slices.DeleteFunc(slices.Clone(list), func(w rrule.Weekday) bool {
+		return w.N() != 0 && slices.Contains(list, w.Nth(0))
+	})
 }
 
 // position is the BYSETPOS entry nearest an end of the set it picks from, and 0
@@ -1276,8 +1286,8 @@ func weekdaySkip(opt *rrule.ROption, anchor time.Time) (Skip, bool) {
 // short spelling is one of them. A longer BYDAY list stays silent by choice,
 // though only some land every month: one that pairs the ±5 entry with a weekday
 // every month has does (`BYDAY=+5FR,-1FR`: where a 5th Friday exists it is the
-// last; `+5FR,FR`: every Friday), while ±5 entries alone (`+5MO,+5FR`) skip —
-// raw lines only, and telling them apart would take expanding the rule.
+// last), while ±5 entries alone (`+5MO,+5FR`) skip — raw lines only, and telling
+// them apart would take expanding the rule.
 // A YEARLY rule without BYMONTH counts the weekday across the year, which always
 // has a 5th. A YEARLY BYSETPOS picks from the whole year's set, so it means a
 // month's 5th only when BYMONTH names one month:

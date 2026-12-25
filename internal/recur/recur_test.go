@@ -1041,6 +1041,9 @@ func TestSkipsFromEitherEndOfThePeriod(t *testing.T) {
 
 		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=5,-5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
 		{"FREQ=MONTHLY;BYDAY=FR;BYSETPOS=4,5", jan1, Skip{}, false},
+		// A number beside its own plain weekday adds no day.
+		{"FREQ=MONTHLY;BYDAY=FR,+1FR;BYSETPOS=5", jan1, Skip{Nth: 5, Weekday: time.Friday, Period: Months}, false},
+		{"FREQ=MONTHLY;BYDAY=+5FR,FR", jan1, Skip{}, false},
 		// One 5th Friday a year, out of the four or five that every year has.
 		{"FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=+5FR;BYSETPOS=1", jan1, Skip{}, true},
 
@@ -1372,6 +1375,7 @@ func TestABydayListOfBothKindsBindsAsTyped(t *testing.T) {
 		{"FREQ=MONTHLY;BYDAY=FR,+1FR", "2027-01-08"},
 		{"FREQ=MONTHLY;BYDAY=MO,+1FR", "2027-01-04"},
 		{"FREQ=MONTHLY;BYSETPOS=-1;BYDAY=MO,+1FR", "2027-01-25"},
+		{"FREQ=MONTHLY;BYSETPOS=2;BYDAY=FR,+1FR", "2027-01-08"}, // the 1st counts once
 	} {
 		if got, err := Compile(c.line, nil); err != nil || got != c.line {
 			t.Errorf("Compile(%q) = %q, %v; want it as typed", c.line, got, err)
