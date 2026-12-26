@@ -429,8 +429,9 @@ type rewritten struct{ id, half string }
 // git's copy, so such a body loses its replaced title line and nothing else,
 // and one git left more than that in stays as git merged it. A body that HEAD
 // holds as no side does, and that the two tips did not each change in a way of
-// their own, stays as it is: what made it so may be a commit since as well as
-// a title given on the way, and a commit's text is its author's.
+// their own, is not rewritten, only taken where the killed sync had written
+// upstream's text (below): what made HEAD's so may be a commit since as well
+// as a title given on the way, and a commit's text is its author's.
 //
 // The bodies it looks at are the ones HEAD holds as neither side's tip and
 // not fork has them (gitrepo.MergedFiles): git merged those. Two kinds of them
@@ -442,8 +443,8 @@ type rewritten struct{ id, half string }
 //     of the board.
 //   - a body this checkout's tip holds as fork or as upstream does. Its
 //     commits on the way gave the task a title and took it back, and git kept
-//     that title line (titlesGiven). Upstream's text stands, in this sync's
-//     own pull (since).
+//     that title line (titlesGiven). Upstream's text stands where the pull
+//     is this sync's own (since).
 //
 // A body is rewritten only where HEAD and the working tree hold the same
 // text: an uncommitted change is its author's, and the rewrite would publish
@@ -535,10 +536,9 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 		}
 		base, upstream, local, current := string(texts[m.fork]), string(texts[m.at.Ours]), string(texts[m.at.Theirs]), string(texts[m.at.Now])
 		merged, replaced, twice, ok := mergeBody(base, upstream, local)
-		if !since && (local == base || local == upstream) {
+		oneSided := local == base || local == upstream
+		if oneSided {
 			// This checkout's tip adds nothing to upstream's text, which stands.
-			// After a pull that is not this sync's own, HEAD's text may be a
-			// commit made since, not git's merge: it stands instead.
 			merged, replaced, twice, ok = upstream, "", nil, true
 			_, title := core.TitleLine(merged)
 			if _, was := core.TitleLine(base); was != title {
@@ -568,6 +568,9 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 				}
 				wrote = append(wrote, m.rewritten)
 			}
+		case since && oneSided:
+			// After a pull that is not this sync's own, HEAD's text may be a
+			// commit made since, not git's merge: it stands.
 		case lost(m.id, current, merged, replaced, twice):
 		case m.half == "":
 			if err := a.saveBody(m.id, merged); err != nil {

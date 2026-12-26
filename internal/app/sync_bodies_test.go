@@ -932,8 +932,8 @@ func killedAfterItsRebase(t *testing.T) (git, cloneA, cloneB, id string) {
 }
 
 // killedAfterRebasing is killedAfterItsRebase for any body: the task had
-// base, cloneA published upstream, and cloneB committed local.
-func killedAfterRebasing(t *testing.T, base, upstream, local string) (git, cloneA, cloneB, id string) {
+// base, cloneA published upstream, and cloneB committed each of local in turn.
+func killedAfterRebasing(t *testing.T, base, upstream string, local ...string) (git, cloneA, cloneB, id string) {
 	t.Helper()
 	git, cloneA, cloneB = setupClones(t)
 	task, err := openBoard(t, cloneA).Add("one", AddOpts{Body: base})
@@ -951,8 +951,10 @@ func killedAfterRebasing(t *testing.T, base, upstream, local string) (git, clone
 	syncBodies(t, cloneA, task.ID)
 	// The body alone: a shard both sides wrote stops a rebase that git runs by
 	// itself, and sync's resolver is not what this is about.
-	writeFiles(t, cloneB, map[string]string{DirName + "/bodies/" + task.ID + ".md": local})
-	gittest.RunGit(t, git, cloneB, "commit", "-q", "-a", "-m", "the sync's own commit")
+	for _, text := range local {
+		writeFiles(t, cloneB, map[string]string{DirName + "/bodies/" + task.ID + ".md": text})
+		gittest.RunGit(t, git, cloneB, "commit", "-q", "-a", "-m", "the sync's own commit")
+	}
 	gittest.RunGit(t, git, cloneB, "fetch", "-q")
 	start := gitrepo.PullStart{
 		Branch: "main",
@@ -1024,6 +1026,24 @@ func TestTheNextWriterRewritesTheBodiesOfASyncKilledAfterItsRebase(t *testing.T)
 		syncBodies(t, cloneA)
 		if got := bodyOf(t, cloneA, id); got != want {
 			t.Errorf("body in the other clone = %q; want %q", got, want)
+		}
+	})
+	// The same where this checkout's tip is the body the two shared: its
+	// commits gave a title and took it back, and upstream's text stands.
+	t.Run("a sync killed between the write of upstream's text and its commit", func(t *testing.T) {
+		t.Parallel()
+		const upstream = "# one\n\nfrom a\n"
+		_, cloneA, cloneB, id := killedAfterRebasing(t, "# one\n", upstream, "# two\n", "# one\n")
+		if got := bodyOf(t, cloneB, id); !strings.Contains(got, "# two\n") {
+			t.Fatalf("body = %q; want the title given on the way in git's merge", got)
+		}
+		writeFiles(t, cloneB, map[string]string{DirName + "/bodies/" + id + ".md": upstream})
+		if p, _ := syncBodies(t, cloneB); !slices.Contains(p.CommittedBodies, id) || len(p.PendingBodies) != 0 {
+			t.Fatalf("Sync = %+v; want the body committed as furrow's own write", p)
+		}
+		syncBodies(t, cloneA)
+		if got := bodyOf(t, cloneA, id); got != upstream {
+			t.Errorf("body in the other clone = %q; want %q", got, upstream)
 		}
 	})
 	// The writer that comes later cannot tell the second copy git wrote of a
