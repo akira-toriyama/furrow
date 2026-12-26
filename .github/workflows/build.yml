@@ -22,7 +22,8 @@ jobs:
   # floor and the nix build's Go (flake.lock) are both 1.27, stable's minor:
   # when the floor sat at 1.26 and nix built on it, a stray byte in a ref was
   # filed differently by the nix and the CI-built binaries (t-s6qr). When
-  # stable moves to a new minor, move the floor and flake.lock with it.
+  # stable moves to a new minor, move the floor and flake.lock with it, and
+  # re-pin flake.nix's vendorHash (with --force: flake.nix's header says why).
   ci:
     uses: akira-toriyama/.github/.github/workflows/go-ci.yml@v2
     with:

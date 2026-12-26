@@ -9,6 +9,8 @@
   # (scripts/check-version-lockstep.sh compares it against the real go.sum —
   # #127 changed go.sum without re-pinning, and every nix build after it failed
   # on a hash mismatch until the audit that added this guard noticed).
+  # It sees go.sum alone: moving flake.lock changed the hash too, go.sum as it
+  # was (t-s6qr), so after a flake.lock move run the script with --force.
   #
   # go.sum sha256: e251d133a7ff33455be5fd6e97beccedf8183f73480c5440a4e9ea38e9bac89e
   description = "Clonable, git-native plain-text task tracker — an alternative to GitHub Projects/Issues (per-task JSON shards + markdown bodies)";
