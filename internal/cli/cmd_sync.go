@@ -156,8 +156,9 @@ func newSyncCmd() *cobra.Command {
 			"\n" +
 			"  1. auto-commit, scoped to the .furrow/ directory (other dirty files in the\n" +
 			"     repo are never swept in)\n" +
-			"  2. git fetch, then git rebase --autostash @{u} (onto the tracking ref, not\n" +
-			"     FETCH_HEAD, so a co-writer's concurrent fetch can't race it)\n" +
+			"  2. git fetch of the branch's remote, then git rebase --autostash onto the\n" +
+			"     commit its upstream ref names as the rebase's turn begins (not\n" +
+			"     FETCH_HEAD, and not the ref as a co-writer's later fetch leaves it)\n" +
 			"  3. git push, when the branch has a commit the remote lacks, whoever made it\n" +
 			"     (tried again when a co-writer got it refused, as below)\n" +
 			"\n" +
@@ -165,6 +166,15 @@ func newSyncCmd() *cobra.Command {
 			"need of a key that may push. One case pushes all the same: git push goes\n" +
 			"somewhere else than the branch pulls from (a pushRemote, a push URL of its\n" +
 			"own), as that place can be behind.\n" +
+			"\n" +
+			"Step 3 sends the commit step 2 ended on, as `git push <remote>\n" +
+			"<commit>:<branch>`, and not the branch as it stands a moment later: a\n" +
+			"--pull-only sync in the same checkout keeps a commit on it for the length of\n" +
+			"its rebase that is not to go out. A pre-push hook therefore reads the\n" +
+			"commit's name where a plain push gives it the local branch; the remote ref is\n" +
+			"the same. Where git sends a plain push anywhere but to the branch's upstream\n" +
+			"alone (a pushRemote, push.default matching or nothing, a remote with push\n" +
+			"refspecs or a mirror), step 3 is that plain `git push`.\n" +
 			"\n" +
 			"--pull-only runs step 2 alone, behind the same pre-flights: nothing is\n" +
 			"committed and git push is never run, so it reads the board from a checkout\n" +
@@ -289,7 +299,9 @@ func newSyncCmd() *cobra.Command {
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
 			"only a rebase it started, and leaves another as it stopped). A lock git cannot\n" +
 			"create at all, on a full disk or in a .git that is not writable, is git-failed\n" +
-			"at once, in git's words.\n" +
+			"at once, in git's words. A checkout whose branch was switched while sync\n" +
+			"fetched is \"sync-busy\" too, before anything is committed: what was fetched\n" +
+			"is the other branch's.\n" +
 			"\n" +
 			"One rebase sync does clear, its own or a foreign one: one that died before it\n" +
 			"had begun, so that it can be neither continued nor aborted. What it stashed of\n" +
@@ -308,7 +320,9 @@ func newSyncCmd() *cobra.Command {
 			"git could neither put back nor store what was uncommitted, sync stores it\n" +
 			"(sync-stash-stranded), or names the commit that holds it.\n" +
 			"\n" +
-			"Pre-flights refuse BEFORE anything is committed, each with its own kind:\n" +
+			"Pre-flights refuse BEFORE anything is committed, each with its own kind. The\n" +
+			"ones from sync-op-in-progress to the lost meta.json refuse before the fetch\n" +
+			"too, so a sync they stop does not wait for the network:\n" +
 			"\n" +
 			"  git-missing (exit 3)          git is not on PATH\n" +
 			"  no-git-repo (exit 2)          the board is not inside a git repository\n" +

@@ -363,14 +363,20 @@ type syncRun struct {
 	// another one than the turn before left: somebody pushed in between.
 	tip   string
 	raced bool
+	// upstream is the commit the branch's tracking ref named when the turn's
+	// pull began (pull): the one upstream every check before the rebase reads,
+	// the rebase replays onto, and readyToPush counts from. The ref itself is
+	// no such thing: another sync's fetch, outside the board lock, moves it in
+	// the middle of a turn (t-bwgg).
+	upstream string
 	// tracked is whether the tracking ref answers for the ref `git push` writes
 	// (gitrepo.PushTargetFetched), as of the end of that turn. If not, what the
 	// remote has is unknown here, and only a push that goes through settles it.
 	tracked bool
 	// fetchErr is how the last fetch failed, nil when it went through
-	// (fetch). fetchedOn is the branch checked out when it ran, "" for a
-	// detached HEAD, and fetched what PushTargetFetched said of that branch
-	// right after it.
+	// (fetch). fetchedOn is the branch it was made for, settled before it
+	// began (lookAhead), and fetched what PushTargetFetched said of that
+	// branch right after it.
 	fetchErr  error
 	fetchedOn string
 	fetched   bool
@@ -394,12 +400,12 @@ type syncRun struct {
 func (s *syncRun) readyToPush() {
 	s.head = s.r.Head(s.ctx)
 	// The rebase has put HEAD on upstream's tip, so that is where they part.
-	tip := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
+	tip := s.r.MergeBase(s.ctx, "HEAD", s.upstream)
 	s.raced, s.tip = tip != s.tip, tip
 	// What the fetch found, as it found it: another sync's fetch empties
 	// FETCH_HEAD, which PushTargetFetched reads, for as long as it runs.
 	s.tracked = s.fetched && s.fetchedOn == s.branch
-	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec) {
+	for _, sw := range s.a.publishedSwitches(s.ctx, s.r, s.spec, s.upstream) {
 		if i := slices.IndexFunc(s.p.Switches, func(have EpicSwitch) bool { return have.Epic == sw.Epic }); i >= 0 {
 			s.p.Switches[i] = sw
 			continue
@@ -528,6 +534,11 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // the working tree (gitrepo.Fetch), so a writer in this checkout need not wait
 // for the network. A write that lands meanwhile goes into the turn's commit.
 //
+// The branch it fetches for is settled first (lookAhead), and with it what the
+// pre-flight refuses whatever a fetch brings: that sync ends here, before the
+// network is asked. The remote is the branch's, by name, since HEAD need not be
+// on the branch while the fetch runs.
+//
 // The fetches of one checkout still take turns, on a lock of their own
 // (lockFetch): a fetch empties FETCH_HEAD as it starts and fills it as it ends
 // (measured on git 2.54), so PushTargetFetched is asked here, before the next
@@ -535,17 +546,86 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // refusals say more about a checkout that cannot pull. busy is the clause of a
 // board-busy for a wait that runs out.
 func (s *syncRun) fetch(busy func() string) error {
+	s.fetchedOn, s.fetched, s.fetchErr = "", false, nil
+	branch, err := s.lookAhead(busy)
+	if err != nil {
+		return err
+	}
 	unlock, err := s.a.lockFetch(s.ctx, busy)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	s.fetchedOn, s.fetched = "", false
-	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
-	if branch, detached, err := s.r.Branch(s.ctx); s.fetchErr == nil && err == nil && !detached {
-		s.fetchedOn, s.fetched = branch, s.r.PushTargetFetched(s.ctx, branch)
+	remote, _ := s.r.UpstreamConfig(s.ctx, branch)
+	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx, remote) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	if s.fetchErr == nil {
+		s.fetchedOn, s.fetched = branch, remote != "" && s.r.PushTargetFetched(s.ctx, branch)
 	}
 	return nil
+}
+
+// lookAhead settles, before the fetch, the branch the fetch is for. A sync
+// the pre-flight refuses whatever a fetch brings is refused here, by that
+// pre-flight: a detached HEAD, a branch that names no upstream, unmerged paths,
+// a lost meta.json, an operation of the operator's. They used to cost a fetch
+// first.
+//
+// It first reads without the board lock (glance), and what it reads there is a
+// hint: HEAD is on no branch for a moment while another sync in this checkout
+// rebases, and a file is gone while git rewrites it. So a hint that the
+// pre-flight would refuse, or one that names no branch, is put to the
+// pre-flight itself, under the lock, where no other sync is in its turn; a
+// checkout that passes goes on to fetch, for the branch that found.
+func (s *syncRun) lookAhead(busy func() string) (branch string, err error) {
+	if branch, ok := s.glance(); ok {
+		return branch, nil
+	}
+	unlock, err := s.a.lockBoard(s.ctx, busy)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if err := s.preflight(true); err != nil {
+		return "", err
+	}
+	return s.branch, nil
+}
+
+// glance reads, without a lock, the branch this checkout is on. ok is false
+// when it is on none, or when something there is for the pre-flight to judge
+// (lookAhead).
+//
+// A rebase in progress is no such thing: most often it is another sync's,
+// over within the second, and the turn waits for it while this sync fetches.
+// The branch is then the one that rebase puts HEAD back on.
+func (s *syncRun) glance() (branch string, ok bool) {
+	ctx, r := s.ctx, s.r
+	op, busy := r.MidOperation(ctx)
+	if busy && op != "rebase" {
+		return "", false
+	}
+	branch, detached, err := r.Branch(ctx)
+	switch {
+	case err != nil:
+		return "", false
+	case detached:
+		branch = r.RebasingBranch(ctx)
+		return branch, branch != ""
+	case busy:
+		return branch, true
+	}
+	if r.HasUnmerged(ctx) || s.metaGone() {
+		return "", false
+	}
+	_, tracks := r.UpstreamConfig(ctx, branch)
+	return branch, tracks
+}
+
+// metaGone is glance's look for what refuseLostMeta refuses: a board, or an
+// archive, with no meta.json on disk.
+func (s *syncRun) metaGone() bool {
+	archive := filepath.Join(s.a.Dir, "archive")
+	return !exists(filepath.Join(s.a.Dir, "meta.json")) || exists(archive) && !exists(filepath.Join(archive, "meta.json"))
 }
 
 // turn is one turn at the board, taken under its lock: the pre-flight, the
@@ -557,18 +637,19 @@ func (s *syncRun) fetch(busy func() string) error {
 // The first also finds the board's path in the repository, after the
 // pre-flight, and baseHead, after the commit.
 //
-// A fetch made on another branch than the pre-flight found, most likely while
-// another git's rebase had HEAD detached, is made again here, under the lock:
-// the tracking ref of this branch may be another remote's, and FETCH_HEAD
-// marks no branch of a detached HEAD, so the push would go out to ask.
+// Nothing here asks the network: a writer in this checkout waits for as long
+// as the turn takes. A turn once fetched again when it found its fetch made for
+// another branch than the pre-flight's, which a fetch that ended during another
+// sync's rebase always seemed to be (t-bwgg; a `note` waited 7.3 seconds). The
+// fetch now knows its branch before it starts (lookAhead), so the two differ
+// only when the checkout changed branch in between, and that sync stops before
+// it commits (branchChanged).
 func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
-	if err := s.preflight(); err != nil {
+	if err := s.preflight(false); err != nil {
 		return err
 	}
 	if s.fetchErr == nil && s.fetchedOn != s.branch {
-		if err := s.fetch(busy); err != nil {
-			return err
-		}
+		return branchChanged(s.r.Toplevel(), s.fetchedOn, s.branch, busy())
 	}
 	first := !s.turned
 	s.turned = true
@@ -597,6 +678,20 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	return nil
 }
 
+// branchChanged is sync-busy for a checkout that was on one branch when the
+// sync fetched and is on another at its turn: what was fetched says nothing
+// of this branch, and its remote may be another one. outcome is what the sync
+// leaves behind.
+func branchChanged(top, fetched, now, outcome string) *core.Error {
+	return &core.Error{
+		Code:      core.CodeInternal,
+		Kind:      core.KindSyncBusy,
+		Retryable: true,
+		Msg: fmt.Sprintf("%s was on branch %s when this sync fetched and is on %s now: something switched the branch "+
+			"while the sync ran, so %s", top, fetched, now, outcome),
+	}
+}
+
 // rebaseBusy is sync-busy for a rebase or `git am` this sync did not start:
 // preflight's, when one outlasts the backoff (RebaseInProgress sees both, as
 // am keeps its state in rebase-apply), and pullOnce's, for one begun after the
@@ -622,7 +717,11 @@ func rebaseBusy(top string) *core.Error {
 // branch with no upstream. Each is its own kind with the way out in the
 // message; a commit made first and failed in the pull used to leave
 // committed=true and git's own words.
-func (s *syncRun) preflight() error {
+//
+// The caller holds the board lock. beforeFetch is lookAhead's call, ahead of
+// the fetch: a branch that names an upstream whose tracking ref is not there
+// yet passes it, since the fetch may bring the ref, and is judged at the turn.
+func (s *syncRun) preflight(beforeFetch bool) error {
 	ctx, r := s.ctx, s.r
 	// A rebase in progress is usually a concurrent writer (the board's bot / a
 	// second operator) momentarily holding `pull --rebase`; wait it out with a
@@ -702,6 +801,9 @@ func (s *syncRun) preflight() error {
 	tracked, err := r.HasUpstream(ctx)
 	if err != nil {
 		return err
+	}
+	if !tracked && beforeFetch {
+		_, tracked = r.UpstreamConfig(ctx, branch)
 	}
 	if !tracked {
 		// A branch with no commits has no upstream either, and `git push -u`
@@ -889,7 +991,13 @@ func (s *syncRun) unpublished() (*Unpublished, error) {
 // running more git in it is how the markers get committed.
 func (s *syncRun) pull() error {
 	s.stranded, s.snapshot = false, ""
-	err := retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	// Once for the turn, tries included: see the field.
+	upstream, err := s.r.UpstreamTip(s.ctx, s.branch)
+	if err != nil {
+		return err
+	}
+	s.upstream = upstream
+	err = retryTransient(s.pullOnce, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	if s.stranded {
 		s.recordStranded()
 	}
@@ -915,17 +1023,17 @@ func (s *syncRun) pull() error {
 // (syncRun.fetch): the series-fork check (refuseSeriesFork: sync-conflict
 // before anything is rebased), the look at this checkout's uncommitted files
 // (sync_dirty.go: a second such sync-conflict, and the commit a pull-only sync
-// holds for the rebase), rebase. A stop inside the rebase is settled
+// holds for the rebase), rebase. All of them read one upstream, the commit
+// pull pinned (syncRun.upstream). A stop inside the rebase is settled
 // definitively by resolveRebaseStop (merged and finished, or aborted with
 // sync-conflict). Sync settles or aborts only a rebase its own RebaseUpstream
 // call started — settling another writer's aborts their half-resolved
-// conflict (t-z704). So a failed fetch is returned as is, never probed (sync's
-// rebase begins only inside RebaseUpstream), and a rebase or am already midway
-// just before RebaseUpstream — RebaseInProgress,
-// probed first, since sync cannot have started it yet — is preflight's
-// sync-busy without calling git. ErrRebaseAlreadyInProgress (git refusing to
-// start) covers only one begun between that probe and git's own check, and
-// answers the same. Both detectors stay: the text rule alone would fall back
+// conflict (t-z704). So a rebase or am already midway just before
+// RebaseUpstream — RebaseInProgress, probed first, since sync cannot have
+// started it yet — is preflight's sync-busy without calling git. (A failed
+// fetch never comes this far: turn returns it before the pull.)
+// ErrRebaseAlreadyInProgress (git refusing to start) covers only one begun
+// between that probe and git's own check, and answers the same. Both detectors stay: the text rule alone would fall back
 // to aborting the other writer's rebase whenever git printed a warning first,
 // and the probe alone leaves that window open. A third covers a rebase that
 // begins in that window and is what fails sync's own (rebase).
@@ -1000,7 +1108,7 @@ func (s *syncRun) pullOnce() error {
 // back before the board lock is given up. After one that went through,
 // keepUncommitted looks for what was uncommitted.
 func (s *syncRun) rebase(before map[string]bool) error {
-	mine := s.r.UpstreamRebaseEnds(s.ctx)
+	mine := s.r.UpstreamRebaseEnds(s.ctx, s.upstream)
 	start, err := s.beginPull(mine)
 	if err != nil {
 		return err
@@ -1019,7 +1127,7 @@ func (s *syncRun) rebase(before map[string]bool) error {
 // rebaseFrom is the rebase itself, from mine: the ends it begins with.
 func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) error {
 	ctx, r := s.ctx, s.r
-	if err := r.RebaseUpstream(ctx); err != nil {
+	if err := r.RebaseUpstream(ctx, s.upstream); err != nil {
 		if errors.Is(err, gitrepo.ErrRebaseAlreadyInProgress) {
 			return rebaseBusy(r.Toplevel())
 		}
@@ -1066,7 +1174,7 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 // for — but the message claims that as a STATE, not a history: on a push
 // retry an earlier pull of the same run has already rebased.
 func (s *syncRun) refuseSeriesFork() error {
-	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec, s.pullOnly)
+	ds, read, undecoded, err := seriesForks(s.ctx, s.r, s.spec, s.upstream, s.pullOnly)
 	if err != nil || len(ds) == 0 {
 		return err
 	}
@@ -1189,9 +1297,9 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// Before the message: what it says of the stash depends on where the
 	// uncommitted changes are once sync has done what it can.
 	copied := s.bringBackStranded()
-	// Read only now: the lineage is HEAD against @{u}, and until the abort
-	// HEAD was detached mid-rebase (no upstream to name, not the local tip).
-	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), unresolved)
+	// Read only now: the lineage is HEAD against upstream, and until the abort
+	// HEAD was detached mid-rebase (not the local tip).
+	disputes, read := closeDisputes(ctx, r, s.spec, localSide(ctx, r, s.spec, s.pullOnly), s.upstream, unresolved)
 	if read {
 		details["occurrences"] = occurrencesDetail(disputes)
 	}
@@ -1284,7 +1392,7 @@ func (s *syncRun) upgradeArrived() bool {
 	if ce == nil || ce.Kind != core.KindSchemaUpgradeRequired {
 		return false
 	}
-	data := s.r.FileAt(s.ctx, "@{upstream}", specJoin(s.spec, "meta.json"))
+	data := s.r.FileAt(s.ctx, s.upstream, specJoin(s.spec, "meta.json"))
 	if data == nil {
 		return false
 	}

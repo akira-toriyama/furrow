@@ -638,7 +638,7 @@ func TestPushTargetFetched(t *testing.T) {
 	}
 	fetch := func() {
 		t.Helper()
-		if err := r.Fetch(context.Background()); err != nil {
+		if err := r.Fetch(context.Background(), ""); err != nil {
 			t.Fatal(err)
 		}
 	}

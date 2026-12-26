@@ -59,10 +59,10 @@ func tornClone(t *testing.T) (git, clone string, r *Repo, start PullStart) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Fetch(ctx); err != nil {
+	if err := r.Fetch(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	ends := r.UpstreamRebaseEnds(ctx)
+	ends := r.UpstreamRebaseEnds(ctx, "@{u}")
 	snapshot, err := r.Snapshot(ctx)
 	if err != nil || snapshot == "" {
 		t.Fatalf("Snapshot = %q, %v: want a commit, the clone is dirty", snapshot, err)

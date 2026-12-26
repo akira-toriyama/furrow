@@ -196,10 +196,11 @@ func (r *Repo) holdsStash(ctx context.Context, stash string) bool {
 // ends do the same work.
 type RebaseEnds struct{ Tip, Onto string }
 
-// UpstreamRebaseEnds is what a RebaseUpstream called now would begin with:
-// HEAD and @{u}. The zero value when either does not resolve.
-func (r *Repo) UpstreamRebaseEnds(ctx context.Context) RebaseEnds {
-	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "HEAD", "@{u}")
+// UpstreamRebaseEnds is what a RebaseUpstream onto upstream, called now, would
+// begin with: HEAD and that commit. The zero value when either does not
+// resolve.
+func (r *Repo) UpstreamRebaseEnds(ctx context.Context, upstream string) RebaseEnds {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "HEAD", upstream+"^{commit}")
 	revs := strings.Fields(out)
 	if err != nil || len(revs) != 2 {
 		return RebaseEnds{}

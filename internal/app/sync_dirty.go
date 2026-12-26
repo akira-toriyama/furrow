@@ -50,11 +50,11 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	if len(dirty) == 0 {
 		return nil, nil, nil
 	}
-	base := s.r.MergeBase(s.ctx, "HEAD", "@{upstream}")
+	base := s.r.MergeBase(s.ctx, "HEAD", s.upstream)
 	if base == "" {
 		return nil, nil, nil
 	}
-	for _, up := range s.r.ChangedFiles(s.ctx, base, "@{upstream}", s.spec) {
+	for _, up := range s.r.ChangedFiles(s.ctx, base, s.upstream, s.spec) {
 		switch {
 		case !dirty[up.Path]:
 		case machineSyncPath(s.spec, up.Path):
@@ -105,7 +105,7 @@ func (s *syncRun) refuseEditOfRemoved(removed []string) error {
 		}
 	}
 	var archived []string
-	for at := range s.r.TreeBlobs(s.ctx, "@{upstream}", archive...) {
+	for at := range s.r.TreeBlobs(s.ctx, s.upstream, archive...) {
 		archived = append(archived, ids[at])
 	}
 	sort.Strings(archived)
