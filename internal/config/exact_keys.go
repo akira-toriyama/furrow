@@ -17,8 +17,9 @@ const otherCase = "\uE000"
 // used 20, and a write to priority.step changed the 10 and reported success.
 // Under its new name such a key is to go-toml what it is to TOML, a key furrow
 // does not know. It is renamed and not removed, because no line may move:
-// warnings carry line numbers. A [board] table is renamed too: go-toml reads it
-// as an array of one [[board]], and to TOML it is another key.
+// warnings carry line numbers. A [board] table is renamed too, as a section,
+// an inline table or a dotted key: go-toml reads it as an array of one
+// [[board]], and to TOML it is another key.
 //
 // Where a key stands in the text comes from go-toml's own parser. Its package is
 // named unstable: the API may change in any release, and the build of the pull
@@ -66,10 +67,35 @@ func exactKeys(data []byte, t reflect.Type) []byte {
 		}
 		rename(last)
 	}
+	// throughMany finds the part of a dotted key that names an array of tables
+	// and is not the key's last: `board.path = …` makes board one table, as
+	// [board] does. Not so a header: [board.x] below [[board]] is a table in
+	// its last element.
+	throughMany := func(t reflect.Type, key unstable.Iterator) *unstable.Node {
+		var many *unstable.Node
+		for key.Next() {
+			if many != nil {
+				return many
+			}
+			f, exact, ok := fieldFor(t, string(key.Node().Data))
+			if !ok || !exact {
+				return nil
+			}
+			if arrayOfTables(f) {
+				many = key.Node()
+			}
+			t = f
+		}
+		return nil
+	}
 	var visit func(t reflect.Type, n *unstable.Node)
 	visit = func(t reflect.Type, n *unstable.Node) {
 		switch n.Kind {
 		case unstable.KeyValue:
+			if many := throughMany(t, n.Key()); many != nil {
+				rename(many)
+				return
+			}
 			f := follow(t, n.Key())
 			if n.Value().Kind == unstable.InlineTable && arrayOfTables(f) {
 				oneOfMany(n.Key())

@@ -162,7 +162,7 @@ func TestLoadGlobal_AllDroppedReturnsNilWithWarn(t *testing.T) {
 
 // A single [board] table is not the user config's [[board]]: it is an unknown
 // key, warned about with its line like any other, and it resolves no board —
-// inline or as a section.
+// as a section, inline or in dotted keys.
 func TestLoadGlobal_OneBoardTableIsUnknown(t *testing.T) {
 	for name, c := range map[string]struct {
 		doc  string
@@ -172,6 +172,8 @@ func TestLoadGlobal_OneBoardTableIsUnknown(t *testing.T) {
 			[]string{`:1: unknown key "board"; ignored`}},
 		"an inline table": {"board = { path = \"/ws/org/projects/.furrow\", scopes = [\"/ws/org\"] }\n",
 			[]string{`:1: unknown key "board"; ignored`}},
+		"dotted keys": {"board.path = \"/ws/org/projects/.furrow\"\nboard.scopes = [\"/ws/org\"]\n",
+			[]string{`:1: unknown key "board.path"; ignored`, `:2: unknown key "board.scopes"; ignored`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := writeGlobal(t, c.doc)
