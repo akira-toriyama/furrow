@@ -255,7 +255,8 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 		why = "an id is the same id in any letter case, and " + why
 	}
 	// One spelling of each id, the one a shard is named for where one is, and
-	// the files that hold it: those named for their id first, then by name.
+	// the files that hold it: those named for their id first, then in the
+	// order of the files' names, which a store reads them in (x-a-2.json first).
 	slices.SortStableFunc(at, func(a, b ShardName) int {
 		if a.Misnamed() != b.Misnamed() {
 			if a.Misnamed() {
@@ -263,7 +264,7 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 			}
 			return -1
 		}
-		return strings.Compare(a.Stem, b.Stem)
+		return strings.Compare(k.Path(a.Stem), k.Path(b.Stem))
 	})
 	type group struct {
 		id    string
