@@ -1,8 +1,8 @@
 // What a pull does about a body both sides wrote. git merges bodies by itself,
 // line by line, and keeps both sides' lines where they touch (`merge=union`,
 // which `furrow init` sets and no sync changes: older furrows and plain git
-// pull the same board). A line is the wrong grain for the two writes furrow
-// makes most:
+// pull the same board). A line is the wrong grain for the writes furrow makes
+// most:
 //
 //   - `set --title` rewrites the title line, and a `note` on the other side
 //     adds its text right below a body that is only that line. The two touch,
@@ -14,14 +14,22 @@
 //     --help` promises a block of its own).
 //
 // The second is the same wherever two notes go in at one place: into one
-// section, or at the top (`note --section`, `note --prepend`).
+// section, or at the top (`note --section`, `note --prepend`). And where each
+// side wrote at two places with three lines or fewer between them — a note at
+// the top and one at the end of a short body — git takes the two places for
+// one, and writes the lines between them once for each side.
 //
-// Both are a change that says where it goes on the other side's body: a new
-// title line, text after the last line, paragraphs both sides wrote in at the
-// same line. It is written there as it was made (mergeBody), which is what a
-// merge of the two means. Every other meeting of two writes is left as git
-// merged it: both versions of a section both rewrote, and a line one side
-// removed beside the other's note (`furrow edit --help`).
+// All of these are a change that says where it goes on the other side's body:
+// a new title line, text after the last line, paragraphs written in before
+// lines both sides still have. It is written there as it was made (mergeBody),
+// which is what a merge of the two means. Every other meeting of two writes is
+// left as git merged it: both versions of a section both rewrote, and a line
+// one side removed beside the other's note (`furrow edit --help`).
+//
+// A rebase replays this checkout's commits one at a time, so a title an
+// earlier commit gave and a later one took back meets upstream's too, and its
+// line stays beside the heading (the steps a sync-conflict over a title names
+// end so). That line is one the rewrite may drop (titlesGiven).
 //
 // The rewrite runs once the rebase has gone through, on the three versions the
 // pull's record names (sync_unfinished.go), and the record stands until it is
@@ -60,27 +68,6 @@ func untitled(base, side string) (plain, title string) {
 // and the text.
 type appended struct{ gap, text string }
 
-// appendedTo reads side as base with text written after its last line. ok is
-// false when side differs from base in any other way, and when it does not
-// differ.
-//
-// The text counts only as a paragraph of its own, behind a blank line: `note`
-// writes it so. A line added straight below the last one goes on with that
-// paragraph, and belongs where its author put it.
-func appendedTo(base, side string) (c appended, ok bool) {
-	end := strings.TrimRight(base, "\r\n")
-	rest, found := strings.CutPrefix(side, end)
-	if !found {
-		return appended{}, false
-	}
-	c.text = strings.TrimLeft(rest, "\r\n")
-	c.gap = rest[:len(rest)-len(c.text)]
-	if strings.TrimSpace(c.text) == "" || end != "" && strings.Count(c.gap, "\n") < 2 {
-		return appended{}, false
-	}
-	return c, true
-}
-
 // onto is other, the body the other side has, with c written after its last
 // line.
 func (c appended) onto(other string) string {
@@ -102,75 +89,133 @@ func begins(text, part string) bool {
 	return found && (rest == "" || rest[0] == '\n' || rest[0] == '\r')
 }
 
-// insertedIn reads side as base with whole lines written in before one of its
-// lines: at is that line of base (len(base) for after the last), lines what
-// was written. ok is false when side differs from base in any other way.
-//
-// The lines count only as paragraphs of their own, with a blank line or an end
-// of the body on either side: `note --section` and `note --prepend` write them
-// so. Lines that go on with the paragraph above or below belong where their
-// author put them.
-func insertedIn(base, side []string) (at int, lines []string, ok bool) {
-	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
-	for at < len(base) && at < len(side) && base[at] == side[at] {
-		at++
-	}
-	after := len(base) - at // the lines of base below the ones written in
-	if len(side) <= len(base) || !slices.Equal(base[at:], side[len(side)-after:]) {
-		return 0, nil, false
-	}
-	lines = side[at : len(side)-after]
-	if !slices.ContainsFunc(lines, func(line string) bool { return !blank(line) }) {
-		return 0, nil, false
-	}
-	above := at == 0 || blank(side[at-1]) || blank(lines[0])
-	below := after == 0 || blank(side[len(side)-after]) || blank(lines[len(lines)-1])
-	return at, lines, above && below
+// written is what one side wrote into a body without touching a line of it:
+// before[i] is the lines it wrote in before the body's line i, and end the
+// text it wrote after the last line, when ended.
+type written struct {
+	before map[int][]string
+	end    appended
+	ended  bool
 }
 
-// mergeInserted is the text of two sides that each wrote paragraphs in before
-// the same line of base: base with upstream's there, then local's, a blank
-// line between the two. ok is false for every other pair.
+func blankLine(line string) bool { return strings.TrimSpace(line) == "" }
+
+// writtenInto reads side as a body with paragraphs written into it. lines are
+// the body's, down to its last line of text, and closing the line breaks after
+// that one. ok is false when side lacks a line of the body, when it differs
+// from it in any other way, and when it does not differ.
 //
-// It is two notes into one section, or two at the top (`note --section`,
-// `note --prepend`): git's merge has both, and writes the blank line the two
-// end with once.
-func mergeInserted(base, upstream, local string) (merged string, ok bool) {
-	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
-	lines := strings.Split(base, "\n")
-	at, theirs, ok := insertedIn(lines, strings.Split(upstream, "\n"))
-	if !ok {
-		return "", false
+// Each line of the body is the first line of side that reads the same, below
+// the one before it. A body that holds a line twice can be read in more than
+// one way, and each reading is side, line for line.
+//
+// What is written counts only as paragraphs of its own, with a blank line or
+// an end of the body on either side: `note`, `note --section` and `note
+// --prepend` write it so. Lines that go on with the paragraph above or below
+// belong where their author put them.
+func writtenInto(lines []string, closing, side string) (w written, ok bool) {
+	rows := strings.Split(side, "\n")
+	at := 0 // the first row not read yet
+	for i, line := range lines {
+		from, last := at, i == len(lines)-1
+		// The body's last line has lost its "\r" with the line breaks after it.
+		for at < len(rows) && rows[at] != line && (!last || rows[at] != line+"\r") {
+			at++
+		}
+		if at == len(rows) {
+			return written{}, false
+		}
+		if run := rows[from:at]; len(run) > 0 {
+			above := from == 0 || blankLine(rows[from-1]) || blankLine(run[0])
+			below := blankLine(run[len(run)-1]) || blankLine(rows[at])
+			if !above || !below || !slices.ContainsFunc(run, func(row string) bool { return !blankLine(row) }) {
+				return written{}, false
+			}
+			if w.before == nil {
+				w.before = map[int][]string{}
+			}
+			w.before[i] = run
+		}
+		at++
 	}
-	there, mine, ok := insertedIn(lines, strings.Split(local, "\n"))
-	if !ok || there != at {
-		return "", false
+	// What side holds after the body's last line.
+	rest := side
+	if at > 0 {
+		if rest = rows[at-1][len(lines[len(lines)-1]):]; at < len(rows) {
+			rest += "\n" + strings.Join(rows[at:], "\n")
+		}
 	}
-	out := slices.Concat(lines[:at], theirs)
-	switch last, first := blank(theirs[len(theirs)-1]), blank(mine[0]); {
+	text := strings.TrimLeft(rest, "\r\n")
+	gap := rest[:len(rest)-len(text)]
+	switch {
+	case strings.TrimSpace(text) == "":
+		return w, rest == closing && len(w.before) > 0
+	case len(lines) > 0 && strings.Count(gap, "\n") < 2:
+		return written{}, false
+	}
+	w.end, w.ended = appended{gap, text}, true
+	return w, true
+}
+
+// oneAfterTheOther is what two sides wrote in at one place of a body: theirs,
+// then mine, a blank line between the two. cr is the "\r" of a CRLF body, ""
+// of any other.
+//
+// A side whose lines the other side's begin with adds nothing, as at the end
+// of the body (begins).
+func oneAfterTheOther(theirs, mine []string, cr string) []string {
+	switch {
+	case len(mine) <= len(theirs) && slices.Equal(theirs[:len(mine)], mine):
+		return theirs
+	case len(theirs) <= len(mine) && slices.Equal(mine[:len(theirs)], theirs):
+		return mine
+	}
+	switch last, first := blankLine(theirs[len(theirs)-1]), blankLine(mine[0]); {
 	case last && first:
 		mine = mine[1:]
 	case !last && !first:
-		out = append(out, strings.TrimSuffix(core.BodyEOL(base), "\n")) // "", or the "\r" of a CRLF body
+		return slices.Concat(theirs, []string{cr}, mine)
 	}
-	return strings.Join(slices.Concat(out, mine, lines[at:]), "\n"), true
+	return slices.Concat(theirs, mine)
 }
 
 // mergeText is mergeBody for three texts under one title line, no two alike.
-func mergeText(base, upstream, local string) (merged string, ok bool) {
-	mine, end := appendedTo(base, local)
-	theirs, endToo := appendedTo(base, upstream)
-	switch {
-	case end && endToo && begins(theirs.text, mine.text):
-		return upstream, true
-	case end && endToo && begins(mine.text, theirs.text):
-		return local, true
-	case end:
-		return mine.onto(upstream), true
-	case endToo:
-		return theirs.onto(local), true
+// between says that both sides only wrote paragraphs in: every line of base is
+// in merged, and git's merge may hold some of them twice (mergeBody).
+func mergeText(base, upstream, local string) (merged string, between, ok bool) {
+	end := strings.TrimRight(base, "\r\n")
+	closing := base[len(end):]
+	var lines []string
+	if end != "" {
+		lines = strings.Split(end, "\n")
 	}
-	return mergeInserted(base, upstream, local)
+	theirs, wroteIn := writtenInto(lines, closing, upstream)
+	mine, wroteInToo := writtenInto(lines, closing, local)
+	switch {
+	case wroteIn && wroteInToo:
+	case wroteInToo && mine.ended && len(mine.before) == 0:
+		return mine.end.onto(upstream), false, true
+	case wroteIn && theirs.ended && len(theirs.before) == 0:
+		return theirs.end.onto(local), false, true
+	default:
+		return "", false, false
+	}
+	cr := strings.TrimSuffix(core.BodyEOL(base), "\n")
+	var out []string
+	for i, line := range lines {
+		out = append(append(out, oneAfterTheOther(theirs.before[i], mine.before[i], cr)...), line)
+	}
+	merged = strings.Join(out, "\n")
+	theirEnd, myEnd := theirs.end.gap+theirs.end.text, mine.end.gap+mine.end.text
+	switch {
+	case !theirs.ended && !mine.ended:
+		return merged + closing, true, true
+	case !mine.ended || theirs.ended && begins(theirs.end.text, mine.end.text):
+		return merged + theirEnd, true, true
+	case !theirs.ended || begins(mine.end.text, theirs.end.text):
+		return merged + myEnd, true, true
+	}
+	return mine.end.onto(merged + theirEnd), true, true
 }
 
 // mergeBody is the body two sides wrote since base, when what one of them did
@@ -178,24 +223,30 @@ func mergeText(base, upstream, local string) (merged string, ok bool) {
 //
 //   - a new title line goes onto whatever the other side wrote, as long as
 //     that side kept the title line the two shared, or wrote the same one;
-//   - text after the last line goes after the other side's last line. With
-//     both sides so, upstream's text comes first, which is the order the two
-//     were published in and the one git's own merge has;
-//   - paragraphs both sides wrote in before the same line stand there one
-//     after the other, upstream's first (mergeInserted).
+//   - paragraphs the two sides wrote in, each before lines of base's or after
+//     the last one, and neither touching a line of base's, all stand where
+//     they were written. At a place both sides wrote, upstream's come first,
+//     which is the order the two were published in and the one git's own
+//     merge has (oneAfterTheOther);
+//   - text one side wrote after the last line goes after the other side's
+//     last line, whatever that side did.
 //
 // A side whose added text is all there, in the same place, on the other side
 // adds nothing: two clones that wrote the same note have written it once, as
 // git has it for any change the two sides share.
 //
-// replaced is base's title line when the merged body has another: the one
-// line of base's that the merge is meant to lose (keepsEveryLine).
+// Two results name the lines of text git's merge of the two may hold once more
+// than merged does, which the rewrite is meant to lose (keepsEveryLine):
+// replaced is base's title line when merged has another, and twice every line
+// of base's where both sides only wrote paragraphs in. git merges two places
+// both sides wrote at into one when three lines or fewer lie between them, and
+// writes those lines once for each side.
 //
 // ok is false for every other pair, and for one where a side did not change
 // the body or both hold the same text.
-func mergeBody(base, upstream, local string) (merged, replaced string, ok bool) {
+func mergeBody(base, upstream, local string) (merged, replaced string, twice []string, ok bool) {
 	if upstream == local || upstream == base || local == base {
-		return "", "", false
+		return "", "", nil, false
 	}
 	theirs, title := untitled(base, upstream)
 	mine, titleToo := untitled(base, local)
@@ -205,55 +256,65 @@ func mergeBody(base, upstream, local string) (merged, replaced string, ok bool) 
 	case titleToo != "" && titleToo != title:
 		// Each side gave the heading a text of its own, and which one stands
 		// is not for a merge to say (the shard's titles stop the sync).
-		return "", "", false
+		return "", "", nil, false
 	}
+	between := false
 	switch {
 	case theirs == base || theirs == mine:
 		merged, ok = mine, true
 	case mine == base:
 		merged, ok = theirs, true
 	default:
-		merged, ok = mergeText(base, theirs, mine)
+		merged, between, ok = mergeText(base, theirs, mine)
 	}
 	if !ok {
-		return "", "", false
+		return "", "", nil, false
 	}
 	_, was := core.TitleLine(base)
 	if title != "" {
 		// A side that is not base with a title of its own (untitled) may hold
 		// a heading neither title names: that one is not replaced.
 		if _, has := core.TitleLine(merged); has != was {
-			return "", "", false
+			return "", "", nil, false
 		}
 		merged, _ = retitleHeading(merged, strings.TrimPrefix(title, "# "))
 		replaced = was
 	}
-	return merged, replaced, true
+	if between {
+		for line := range strings.SplitSeq(base, "\n") {
+			if !blankLine(line) && line != replaced {
+				twice = append(twice, line)
+			}
+		}
+	}
+	return merged, replaced, twice, true
 }
 
 // keepsEveryLine reports whether merged holds every line of text current
-// holds, as often as current does. replaced, when not "", is the one line
-// current may hold once more: the title line a retitle took the place of.
+// holds, as often as current does. spare is the lines current may hold once
+// more each: what git's merge left there and the rewrite is meant to lose
+// (mergeBody, titlesGiven).
 //
 // It is the rewrite's last check, on the body as it stands when the rewrite
 // would land. mergeBody answers from the three versions the pull began with,
 // and the body may hold more than those by then: the link the resolver wrote
 // for a file both sides attached under one name (keepAssetTwice), a line one
 // side removed and git kept beside the other's note, or, after a sync that was
-// killed, whatever was written since. A body with a line the rewrite would
-// lose is left as it is.
-func keepsEveryLine(current, merged, replaced string) bool {
+// killed, whatever was written since (mergeBodies spares that body its
+// replaced title line alone). A body with a line the rewrite would lose is
+// left as it is.
+func keepsEveryLine(current, merged string, spare []string) bool {
 	left := map[string]int{}
 	for line := range strings.SplitSeq(merged, "\n") {
-		if strings.TrimSpace(line) != "" {
+		if !blankLine(line) {
 			left[line]++
 		}
 	}
-	if replaced != "" {
-		left[replaced]++
+	for _, line := range spare {
+		left[line]++
 	}
 	for line := range strings.SplitSeq(current, "\n") {
-		if strings.TrimSpace(line) == "" {
+		if blankLine(line) {
 			continue
 		}
 		if left[line] == 0 {
@@ -299,22 +360,98 @@ func sameParagraphs(a, b string) bool {
 	return true
 }
 
+// bodyAt reads path as a body's, under the board at spec: its id, and the half
+// of the board that holds it, "archive/" or "" for the board itself.
+func bodyAt(spec, path string) (half, id string, ok bool) {
+	rel, under := underSpec(spec, path)
+	if in, archived := strings.CutPrefix(rel, "archive/"); archived {
+		half, rel = "archive/", in
+	}
+	name, body := strings.CutPrefix(rel, "bodies/")
+	id, md := strings.CutSuffix(name, ".md")
+	return half, id, under && body && md && id != "" && !strings.Contains(id, "/")
+}
+
+// titlesGiven is the title lines the bodies of ids had in the commits this
+// checkout made between fork and head, in either half of the board, by id.
+//
+// A rebase replays those commits one at a time. A title one of them gave and
+// a later one took back therefore meets upstream's all the same, and git keeps
+// its line beside the heading: the title this checkout set before a
+// sync-conflict over the title, which the conflict's own steps then replace
+// with upstream's. No version mergeBody reads holds that line, and nobody
+// wrote it as text.
+//
+// It costs two git processes, and runs only for a body that holds a line the
+// rewrite would lose. A git failure reads as no title.
+func titlesGiven(ctx context.Context, r *gitrepo.Repo, fork, head string, ids []string) map[string][]string {
+	spec := r.DirSpec()
+	var paths []string
+	for _, id := range ids {
+		paths = append(paths, specJoin(spec, core.BodyPath(id)), specJoin(spec, "archive/"+core.BodyPath(id)))
+	}
+	commits, err := r.CommitsTouching(ctx, fork, head, paths...)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, commit := range commits {
+		for _, p := range paths {
+			names = append(names, commit+":"+p)
+		}
+	}
+	texts := r.Blobs(ctx, names)
+	titles := map[string][]string{}
+	for _, commit := range commits {
+		for i, p := range paths {
+			id := ids[i/2]
+			if _, line := core.TitleLine(string(texts[commit+":"+p])); line != "" && !slices.Contains(titles[id], line) {
+				titles[id] = append(titles[id], line)
+			}
+		}
+	}
+	return titles
+}
+
+// rewritten is a body mergeBodies wrote: its id, and the half of the board
+// that holds it (bodyAt).
+type rewritten struct{ id, half string }
+
 // mergeBodies rewrites the bodies that a pull which went through left as
 // git's line-wise merge has them where mergeBody has other paragraphs
-// (sameParagraphs), and returns their ids, sorted. start is the pull: the
+// (sameParagraphs), and returns them, sorted by id. start is the pull: the
 // commit this checkout was on and the upstream it replayed that onto. fork is
 // the commit the two share, "" for the caller that has not asked git.
+//
+// since says that the pull is not this sync's own (mergeBodiesLeft): HEAD may
+// hold what was committed after it. A line written since that reads as one git
+// wrote twice, or as a title this checkout gave on the way, is not told from
+// git's copy, so such a body loses its replaced title line and nothing else,
+// and one git left more than that in stays as git merged it.
+//
+// The bodies it looks at are the ones HEAD holds as neither side's tip and
+// not fork has them (gitrepo.MergedFiles): git merged those. Two kinds of them
+// are not two writes of one file:
+//
+//   - a body in the archive. Both sides closed and archived the task, each
+//     with a note of its own, and git merged the two files as it merges any
+//     body. The version the two share is the one fork holds in the other half
+//     of the board.
+//   - a body this checkout's tip holds as fork or as upstream does. Its
+//     commits on the way gave the task a title and took it back, and git kept
+//     that title line (titlesGiven). Upstream's text stands.
 //
 // A body is rewritten only where HEAD and the working tree hold the same
 // text: an uncommitted change is its author's, and the rewrite would publish
 // it or lose it. The one such body it takes is the one that already reads as
 // the rewrite would leave it, which a sync killed between the write and its
-// commit left behind: it is in the ids again, so that the caller records it as
+// commit left behind: it is returned again, so that the caller records it as
 // furrow's write.
 //
-// With nothing to rewrite it costs one git process, and none when either side
-// has no commit of its own.
-func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, fork string) (ids []string, err error) {
+// With no body git merged it costs one git process, and none when either side
+// has no commit of its own. A body git merged as mergeBody would costs one
+// more, which reads the texts.
+func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, fork string, since bool) (wrote []rewritten, err error) {
 	if a.Writable() != nil {
 		return nil, nil // a board this furrow does not write takes no merge from it either
 	}
@@ -327,64 +464,121 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 		return nil, nil
 	}
 	spec := r.DirSpec()
-	prefix := specJoin(spec, "bodies/")
-	both, err := r.ChangedOnBoth(ctx, fork, start.Onto, start.Head, strings.TrimSuffix(prefix, "/"))
+	files, err := r.MergedFiles(ctx, "HEAD", fork, start.Onto, start.Head, specJoin(spec, "bodies"), specJoin(spec, "archive/bodies"))
 	if err != nil {
 		return nil, err
 	}
 	type meeting struct {
-		id, path string
-		at       gitrepo.BothChanged
+		rewritten
+		path, fork string // fork names the version the two sides share: a blob, or fork's file in the other half
+		at         gitrepo.MergedFile
 	}
 	var meets []meeting
-	var names, paths []string
-	for _, c := range both {
-		name, body := strings.CutPrefix(c.Path, prefix)
-		id, md := strings.CutSuffix(name, ".md")
-		if !body || !md || id == "" || strings.Contains(id, "/") {
-			continue // an attached file, which no line-wise merge touches
+	var names, paths, ids []string
+	for _, f := range files {
+		half, id, body := bodyAt(spec, f.Path)
+		if !body || f.Now == "" || f.Ours == "" || f.Theirs == "" {
+			continue // an attached file, which no line-wise merge touches, or a body a side has not got
 		}
-		meets = append(meets, meeting{id: id, path: c.Path, at: c})
-		names = append(names, c.Fork, c.Ours, c.Theirs, "HEAD:"+c.Path)
-		paths = append(paths, c.Path)
+		m := meeting{rewritten: rewritten{id, half}, path: f.Path, fork: f.Fork, at: f}
+		if m.fork == "" {
+			other := map[string]string{"": "archive/", "archive/": ""}[half]
+			m.fork = fork + ":" + specJoin(spec, other+core.BodyPath(id))
+		}
+		meets = append(meets, m)
+		names = append(names, m.fork, f.Ours, f.Theirs, f.Now)
+		paths = append(paths, f.Path)
+		ids = append(ids, id)
 	}
 	if len(meets) == 0 {
 		return nil, nil
 	}
 	texts := r.Blobs(ctx, names)
-	var head, now map[string]string
-	for _, m := range meets {
-		base, upstream, local, current := texts[m.at.Fork], texts[m.at.Ours], texts[m.at.Theirs], texts["HEAD:"+m.path]
-		if base == nil || upstream == nil || local == nil || current == nil {
-			continue // unread, or no body at HEAD any more
+	var now map[string]string
+	var given map[string][]string
+	asked := false
+	// lost reports whether the rewrite of id would lose a line the body holds:
+	// one that is neither the title line it replaces, nor git's second copy of
+	// a line (twice), nor a title line this checkout gave on the way.
+	lost := func(id, current, merged, replaced string, twice []string) bool {
+		var spare []string
+		if replaced != "" {
+			spare = []string{replaced}
 		}
-		merged, replaced, ok := mergeBody(string(base), string(upstream), string(local))
-		if !ok {
+		if keepsEveryLine(current, merged, spare) {
+			return false
+		}
+		if since {
+			return true
+		}
+		if spare = append(spare, twice...); keepsEveryLine(current, merged, spare) {
+			return false
+		}
+		if !asked {
+			given, asked = titlesGiven(ctx, r, fork, start.Head, ids), true
+		}
+		_, title := core.TitleLine(merged)
+		for _, line := range given[id] {
+			if line != title && !slices.Contains(spare, line) {
+				spare = append(spare, line)
+			}
+		}
+		return !keepsEveryLine(current, merged, spare)
+	}
+	for _, m := range meets {
+		if texts[m.fork] == nil || texts[m.at.Ours] == nil || texts[m.at.Theirs] == nil || texts[m.at.Now] == nil {
+			continue // unread, or a body the two sides share no version of
+		}
+		base, upstream, local, current := string(texts[m.fork]), string(texts[m.at.Ours]), string(texts[m.at.Theirs]), string(texts[m.at.Now])
+		merged, replaced, twice, ok := mergeBody(base, upstream, local)
+		if local == base || local == upstream {
+			// This checkout's tip adds nothing to upstream's text, which stands.
+			merged, replaced, twice, ok = upstream, "", nil, true
+			_, title := core.TitleLine(merged)
+			if _, was := core.TitleLine(base); was != title {
+				replaced = was
+			}
+		}
+		if !ok || sameParagraphs(current, merged) {
 			continue
 		}
-		if head == nil {
-			if head, err = r.BlobsAt(ctx, "HEAD", paths...); err != nil {
-				return ids, err
-			}
+		if now == nil {
 			now = r.WorktreeBlobs(ctx, paths...)
 		}
+		store := core.Store(a.Store)
+		if m.half != "" {
+			arc, aerr := a.archiveStore()
+			if aerr != nil {
+				return wrote, aerr
+			}
+			store = arc
+		}
 		switch {
-		case head[m.path] == "" || now[m.path] == "":
-		case head[m.path] != now[m.path]:
-			if onDisk, lerr := a.Store.LoadBody(m.id); lerr == nil && onDisk == merged {
-				a.settleBodyTouched(m.id, bodyState{exists: true, content: merged})
-				ids = append(ids, m.id)
+		case now[m.path] == "":
+		case now[m.path] != m.at.Now:
+			if onDisk, lerr := store.LoadBody(m.id); lerr == nil && onDisk == merged {
+				if m.half == "" {
+					a.settleBodyTouched(m.id, bodyState{exists: true, content: merged})
+				}
+				wrote = append(wrote, m.rewritten)
 			}
-		case sameParagraphs(string(current), merged) || !keepsEveryLine(string(current), merged, replaced):
-		default:
+		case lost(m.id, current, merged, replaced, twice):
+		case m.half == "":
 			if err := a.saveBody(m.id, merged); err != nil {
-				return ids, err
+				return wrote, err
 			}
-			ids = append(ids, m.id)
+			wrote = append(wrote, m.rewritten)
+		default:
+			// An archived body is a file furrow alone writes (machineSyncPath):
+			// the next sync commits it with nothing recorded.
+			if err := store.SaveBody(m.id, merged); err != nil {
+				return wrote, err
+			}
+			wrote = append(wrote, m.rewritten)
 		}
 	}
-	sort.Strings(ids)
-	return ids, ctx.Err()
+	sort.Slice(wrote, func(i, j int) bool { return wrote[i].id < wrote[j].id })
+	return wrote, ctx.Err()
 }
 
 // mergePulledBodies is the pull's last step before its record goes (rebase):
@@ -399,13 +593,17 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 // them.
 func (s *syncRun) mergePulledBodies(start gitrepo.PullStart) error {
 	a, ctx := s.a, s.ctx
-	ids, err := a.mergeBodies(ctx, s.r, start, s.fork)
-	if len(ids) == 0 {
+	wrote, err := a.mergeBodies(ctx, s.r, start, s.fork, false)
+	if len(wrote) == 0 {
 		return err
 	}
-	paths := make([]string, len(ids))
-	for i, id := range ids {
-		paths[i] = specJoin(s.spec, core.BodyPath(id))
+	var ids, hot, paths []string
+	for _, w := range wrote {
+		ids = append(ids, w.id)
+		paths = append(paths, specJoin(s.spec, w.half+core.BodyPath(w.id)))
+		if w.half == "" {
+			hot = append(hot, w.id)
+		}
 	}
 	if err == nil && !s.pullOnly {
 		message := DefaultSyncMessage + "\n\n" + syncTrailer(ctx, a.As, s.r.Toplevel())
@@ -415,11 +613,11 @@ func (s *syncRun) mergePulledBodies(start gitrepo.PullStart) error {
 			err = nil // a co-writer's commit took them
 		case err == nil:
 			s.p.Committed = true
-			s.p.CommittedBodies = appendUnique(s.p.CommittedBodies, ids...)
+			s.p.CommittedBodies = appendUnique(s.p.CommittedBodies, hot...)
 			sort.Strings(s.p.CommittedBodies)
 		}
 		if err == nil {
-			for _, id := range ids {
+			for _, id := range hot {
 				delete(a.bodiesTouched, id)
 			}
 		}
@@ -452,8 +650,12 @@ func (a *App) mergeBodiesLeft(ctx context.Context, r *gitrepo.Repo, start gitrep
 	if head == "" || head == start.Head || head == start.Released || r.MergeBase(ctx, head, start.Onto) != start.Onto {
 		return
 	}
-	ids, err := a.mergeBodies(ctx, r, start, "")
-	if len(ids) > 0 {
+	wrote, err := a.mergeBodies(ctx, r, start, "", true)
+	if len(wrote) > 0 {
+		ids := make([]string, len(wrote))
+		for i, w := range wrote {
+			ids[i] = w.id
+		}
 		a.JournalTouchedBodies(ctx)
 		a.note("%s stopped after its pull, before it had looked at the bodies both sides wrote: %s", whose,
 			mergedBodiesNote(ids, "The rewrite is not committed: the next `furrow sync` publishes it"))
@@ -468,8 +670,9 @@ func (a *App) mergeBodiesLeft(ctx context.Context, r *gitrepo.Repo, start gitrep
 // sentence for a rewrite that is not committed, "" for one that is.
 func mergedBodiesNote(ids []string, left string) string {
 	s := "both sides had written " + plural(len(ids), "the body of ", "the bodies of ") + strings.Join(ids, ", ") +
-		", and git's line-by-line merge left an old title line beside the new one or ran two notes into one paragraph: " +
-		"sync rewrote " + plural(len(ids), "it", "them") + " as one side's body with the other's title and added text, and removed no other line"
+		", and git's line-by-line merge left an old title line beside the new one, ran two notes into one paragraph " +
+		"or wrote a line twice: sync rewrote " + plural(len(ids), "it", "them") + " as one side's body with the other's title " +
+		"and added text, and dropped no line either side wrote"
 	if left != "" {
 		s += ". " + left
 	}

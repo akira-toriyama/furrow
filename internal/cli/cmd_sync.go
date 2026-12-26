@@ -351,12 +351,13 @@ func newSyncCmd() *cobra.Command {
 			"stderr note that says so.\n" +
 			"\n" +
 			"A body both sides wrote is merged by git, line by line (merge=union). Where\n" +
-			"that leaves an old title line beside the new one, or runs two notes written at\n" +
-			"one place into one paragraph, sync rewrites the body after the rebase as one\n" +
-			"side's body with the other's title and added text. It removes no other line,\n" +
-			"leaves a body with an uncommitted change as git merged it, commits the rewrite\n" +
-			"with a plain sync (a --pull-only sync leaves it uncommitted, for the plain sync\n" +
-			"that follows) and names the body on stderr.\n" +
+			"that leaves an old title line beside the new one, runs two notes written at\n" +
+			"one place into one paragraph, or writes twice a paragraph that stands between\n" +
+			"two notes of each side, sync rewrites the body after the rebase as one side's\n" +
+			"body with the other's title and added text, in the archive too. It drops no\n" +
+			"line either side wrote, leaves a body with an uncommitted change as git merged\n" +
+			"it, commits the rewrite with a plain sync (a --pull-only sync leaves it\n" +
+			"uncommitted, for the plain sync that follows) and names the body on stderr.\n" +
 			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, a file one side removed\n" +
