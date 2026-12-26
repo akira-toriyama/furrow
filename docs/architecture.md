@@ -114,7 +114,7 @@ The seams between the pure core and the outside world are interfaces declared in
   (`core.SystemClock()` in production).
 
 Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a store
-adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic` and `WriteFileIn`. `internal/app` widens it slightly as
+adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic` and the `WriteFileIn` family. `internal/app` widens it slightly as
 `app.Store` (`DeleteBody`, `BodyFile` for the `$EDITOR` shell-out).
 
 ### "Crossing a layer means a missing port"
