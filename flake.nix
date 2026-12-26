@@ -9,6 +9,8 @@
   # (scripts/check-version-lockstep.sh compares it against the real go.sum —
   # #127 changed go.sum without re-pinning, and every nix build after it failed
   # on a hash mismatch until the audit that added this guard noticed).
+  # It sees go.sum alone: moving flake.lock changed the hash too, go.sum as it
+  # was (t-s6qr), so after a flake.lock move run the script with --force.
   #
   # go.sum sha256: e251d133a7ff33455be5fd6e97beccedf8183f73480c5440a4e9ea38e9bac89e
   description = "Clonable, git-native plain-text task tracker — an alternative to GitHub Projects/Issues (per-task JSON shards + markdown bodies)";
@@ -38,7 +40,7 @@
           pname = "furrow";
           inherit version;
           src = ./.;
-          vendorHash = "sha256-BKunjtYLS09UfDi93IE9FqiPOG7Qfc2GoA26dU+7ml0=";
+          vendorHash = "sha256-UWEhXoJLFO+XZhcNrsDQtVK+5sBQLC2PjmXrl4/7H0A=";
           ldflags = [
             "-s" "-w"
             "-X github.com/akira-toriyama/furrow/v11/internal/version.Version=${version}"
@@ -60,7 +62,8 @@
 
         devShells.default = pkgs.mkShell {
           # go (not a pinned go_1_xx): nixpkgs removed EOL go versions; go.mod's
-          # 1.26.0 floor is satisfied by any current toolchain (GOTOOLCHAIN=local).
+          # 1.27.0 floor is met by the go of the nixpkgs flake.lock pins
+          # (1.27.5), which also builds the package above (GOTOOLCHAIN=local).
           packages = [ pkgs.go pkgs.golangci-lint pkgs.goreleaser pkgs.git-cliff ];
         };
       });
