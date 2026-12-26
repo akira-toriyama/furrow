@@ -418,9 +418,14 @@ func malformed(data []byte, path string, err error) error {
 	row, _ := de.Position()
 	lines := strings.Split(string(data), "\n")
 	at := row - 1
-	if name, _, ok := headerName(lines[at]); ok {
-		if start, _, found := sectionSpan(lines, name); found && start < at {
-			return tableTwice(path, err, lines[at])
+	if name, many, ok := headerName(lines[at]); ok {
+		for first := range at {
+			if n, firstMany, ok := headerName(lines[first]); ok && n == name {
+				if firstMany != many {
+					return twoShapes(path, lines, name, first, at, firstMany)
+				}
+				return tableTwice(path, err, lines[at])
+			}
 		}
 		return fmt.Errorf("%w; keep one of the two", atLine(path, err))
 	}
@@ -439,6 +444,24 @@ func malformed(data []byte, path string, err error) error {
 // tableTwice words the error of a second header for one table.
 func tableTwice(path string, err error, header string) error {
 	return fmt.Errorf("%w — a table defined twice cannot be salvaged; merge the two %s sections", atLine(path, err), strings.TrimSpace(header))
+}
+
+// twoShapes words the error of two headers for name, one a table and the other
+// an array of tables, on lines a and b (0-based, a first; aMany is a's shape).
+// The error is put on the header of the wrong shape, wherever it stands: go-toml
+// stops at the second, and its text says what the first made of the name.
+func twoShapes(path string, lines []string, name string, a, b int, aMany bool) error {
+	want := tableHeader(name)
+	wantMany := want != "["+name+"]"
+	wrong, right := b, a
+	if aMany != wantMany {
+		wrong, right = a, b
+	}
+	header := trimComment(strings.TrimSpace(lines[wrong]))
+	if wantMany {
+		return fmt.Errorf("%s:%d: %s is one table, but %s is an array of tables; write %s", path, wrong+1, header, name, want)
+	}
+	return fmt.Errorf("%s:%d: %s is an array of tables, but %s is one table; move its keys under %s on line %d", path, wrong+1, header, name, want, right+1)
 }
 
 // atLine words an error that stops a document the way the warnings are worded,
@@ -460,7 +483,15 @@ func atLine(path string, err error) error {
 // finishes the decode — so the caller can proceed exactly as if the keys were
 // absent, which is what clamp-don't-reject promises.
 func decodeStrict(data []byte, v any, path string) ([]string, error) {
-	dec := toml.NewDecoder(bytes.NewReader(exactKeys(data, reflect.TypeOf(v).Elem())))
+	work := exactKeys(data, reflect.TypeOf(v).Elem())
+	if !bytes.Equal(work, data) {
+		// A rename can make TOML of a document that is not: [board] beside
+		// [[board]] is one name twice, and renamed it is two names.
+		if err := toml.Unmarshal(data, &struct{}{}); err != nil {
+			return nil, err
+		}
+	}
+	dec := toml.NewDecoder(bytes.NewReader(work))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {

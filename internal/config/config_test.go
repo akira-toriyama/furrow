@@ -554,6 +554,20 @@ func TestWrongShapeSaysWhatToWrite(t *testing.T) {
 			"[ids]\nwidth = 7\n\n[[epic]] # one\nmax_active_per_repo = 2\n",
 			"config.toml:4: [[epic]] is an array of tables, but epic is one table; write [epic]",
 		},
+		// The error used to say "merge the two [[epic]] sections", of which there
+		// is one.
+		"an array of tables below the table": {
+			"[epic]\nmax_active_per_repo = 2\n\n[[epic]]\nmax_active_per_repo = 3\n",
+			"config.toml:4: [[epic]] is an array of tables, but epic is one table; move its keys under [epic] on line 1",
+		},
+		"an array of tables above the table": {
+			"[[epic]]\nmax_active_per_repo = 3\n\n[epic] # two\nmax_active_per_repo = 2\n",
+			"config.toml:1: [[epic]] is an array of tables, but epic is one table; move its keys under [epic] on line 4",
+		},
+		"an array of tables below a table inside a table": {
+			"[epic.lanes]\norder = [\"a\"]\n[[epic.lanes]]\n",
+			"config.toml:3: [[epic.lanes]] is an array of tables, but epic.lanes is one table; move its keys under [epic.lanes] on line 1",
+		},
 		"an array of tables for a table inside a table": {
 			"[[lint.severity]]\nepic-stuck = \"warn\"\n",
 			"config.toml:1: [[lint.severity]] is an array of tables, but lint.severity is one table; write [lint.severity]",

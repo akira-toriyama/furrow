@@ -105,12 +105,6 @@ func inFileOrder(boards []rawBoard) []fileBoard {
 //     no scopes once blank strings are pruned, is dropped with a warning.
 //   - if every entry is dropped the result is no board, with the warnings.
 //
-// A legacy single [board] table decodes (via go-toml/v2) into a one-element
-// slice; its old `scope` key now WARNS as unknown, and with no `scopes` the
-// entry clamps away here — the accepted rollout-window degradation (a v2 binary
-// on a v1 config simply runs without a central board until the config is
-// migrated).
-//
 // Resolving each board path, selecting the most specific scope, and checking
 // that the chosen board exists are the caller's job (only the app layer knows
 // cwd and the config file's directory).
@@ -185,8 +179,6 @@ func salvageBoards(v any, path string) ([]fileBoard, []string) {
 		for _, m := range v {
 			items = append(items, m)
 		}
-	case map[string]any: // legacy single [board] table
-		items = []any{v}
 	default:
 		return nil, []string{fmt.Sprintf("%s: `board` is not a [[board]] table; ignoring it", path)}
 	}

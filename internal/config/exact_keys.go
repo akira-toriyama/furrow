@@ -17,7 +17,8 @@ const otherCase = "\uE000"
 // used 20, and a write to priority.step changed the 10 and reported success.
 // Under its new name such a key is to go-toml what it is to TOML, a key furrow
 // does not know. It is renamed and not removed, because no line may move:
-// warnings carry line numbers.
+// warnings carry line numbers. A [board] table is renamed too: go-toml reads it
+// as an array of one [[board]], and to TOML it is another key.
 //
 // Where a key stands in the text comes from go-toml's own parser. Its package is
 // named unstable: the API may change in any release, and the build of the pull
@@ -55,11 +56,26 @@ func exactKeys(data []byte, t reflect.Type) []byte {
 		}
 		return t
 	}
+	// oneOfMany renames the last part of a key that names an array of tables
+	// (the user config's [[board]]) where the document gives it one table:
+	// go-toml reads that table as an array of one, and TOML as another key.
+	oneOfMany := func(key unstable.Iterator) {
+		var last *unstable.Node
+		for key.Next() {
+			last = key.Node()
+		}
+		rename(last)
+	}
 	var visit func(t reflect.Type, n *unstable.Node)
 	visit = func(t reflect.Type, n *unstable.Node) {
 		switch n.Kind {
 		case unstable.KeyValue:
-			visit(follow(t, n.Key()), n.Value())
+			f := follow(t, n.Key())
+			if n.Value().Kind == unstable.InlineTable && arrayOfTables(f) {
+				oneOfMany(n.Key())
+				return
+			}
+			visit(f, n.Value())
 		case unstable.InlineTable, unstable.Array:
 			for c := n.Children(); c.Next(); {
 				visit(t, c.Node())
@@ -74,11 +90,20 @@ func exactKeys(data []byte, t reflect.Type) []byte {
 		switch e := p.Expression(); e.Kind {
 		case unstable.Table, unstable.ArrayTable:
 			table = follow(t, e.Key())
+			if e.Kind == unstable.Table && arrayOfTables(table) {
+				oneOfMany(e.Key())
+				table = nil
+			}
 		default:
 			visit(table, e)
 		}
 	}
 	return append(out, data[done:]...)
+}
+
+// arrayOfTables reports whether t is what an array of tables decodes into.
+func arrayOfTables(t reflect.Type) bool {
+	return t != nil && t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct
 }
 
 // fieldFor finds the field of t that go-toml decodes the key name into, and

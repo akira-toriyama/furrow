@@ -160,22 +160,58 @@ func TestLoadGlobal_AllDroppedReturnsNilWithWarn(t *testing.T) {
 	}
 }
 
-// An old single [board] table (pre-v2 config) decodes into a one-element slice
-// with no scopes (the old `scope` key is silently dropped), so it clamps away to
-// "no default board" with a warning rather than erroring. This is the accepted
-// rollout-window behaviour: a v2 binary reading a v1 config simply runs without a
-// global board until the config is migrated.
-func TestLoadGlobal_OldSingleBoardDegradesGracefully(t *testing.T) {
-	global, warn, err := LoadGlobal(writeGlobal(t,
-		"[board]\npath = \"/ws/org/projects/.furrow\"\nscope = \"/ws/org\"\nlabel = \"auto\"\n"))
-	if err != nil {
-		t.Fatalf("LoadGlobal: %v", err)
+// A single [board] table is not the user config's [[board]]: it is an unknown
+// key, warned about with its line like any other, and it resolves no board —
+// inline or as a section.
+func TestLoadGlobal_OneBoardTableIsUnknown(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		want []string
+	}{
+		"a section": {"[board]\npath = \"/ws/org/projects/.furrow\"\nscopes = [\"/ws/org\"]\n",
+			[]string{`:1: unknown key "board"; ignored`}},
+		"an inline table": {"board = { path = \"/ws/org/projects/.furrow\", scopes = [\"/ws/org\"] }\n",
+			[]string{`:1: unknown key "board"; ignored`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			global, warn, err := LoadGlobal(p)
+			if err != nil {
+				t.Fatalf("LoadGlobal: %v", err)
+			}
+			if global.Boards != nil || len(global.Entries) != 0 {
+				t.Errorf("global = %+v, want no board from a [board] table", global)
+			}
+			if len(warn) != len(c.want) {
+				t.Fatalf("warn = %q, want %d warnings", warn, len(c.want))
+			}
+			for i, w := range c.want {
+				if warn[i] != p+w {
+					t.Errorf("warn[%d] = %q, want %q", i, warn[i], p+w)
+				}
+			}
+		})
 	}
-	if global.Boards != nil {
-		t.Errorf("global.Boards = %+v, want nil for a legacy single [board] config", global.Boards)
-	}
-	if len(warn) == 0 {
-		t.Error("want a clamp warning for the legacy single-board config, got none")
+}
+
+// One table beside the array of tables names the one of the wrong shape, as
+// config.toml's [epic] beside [[epic]] does.
+func TestLoadGlobal_OneBoardTableBesideTheArray(t *testing.T) {
+	for name, c := range map[string]struct {
+		doc  string
+		line int
+	}{
+		"below": {"[[board]]\npath = \"/a\"\nscopes = [\"/a\"]\n\n[board]\npath = \"/b\"\n", 5},
+		"above": {"[board]\npath = \"/b\"\n\n[[board]]\npath = \"/a\"\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := writeGlobal(t, c.doc)
+			_, _, err := LoadGlobal(p)
+			want := fmt.Sprintf("%s:%d: [board] is one table, but board is an array of tables; write [[board]]", p, c.line)
+			if err == nil || err.Error() != want {
+				t.Errorf("err = %v\nwant  %s", err, want)
+			}
+		})
 	}
 }
 
