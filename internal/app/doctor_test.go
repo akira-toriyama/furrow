@@ -308,6 +308,10 @@ func TestDoctorFlagsABoardRepoThatIsIgnored(t *testing.T) {
 		if bad && !strings.Contains(r.Problems[n[0]].Msg, "repo \""+repo+"\"") {
 			t.Errorf("the finding must quote the repo %q: %q", repo, r.Problems[n[0]].Msg)
 		}
+		// The file and the line of the key, as a warning about a type has them.
+		if bad && !strings.Contains(r.Problems[n[0]].Msg, "config.toml:4: repo") {
+			t.Errorf("the finding must name the line of repo: %q", r.Problems[n[0]].Msg)
+		}
 	}
 }
 

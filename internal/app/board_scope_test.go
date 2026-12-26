@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -254,6 +255,11 @@ func TestBoardDefaultRepo_RefusesBareName(t *testing.T) {
 	}
 	if !warnMentions(a.Warnings, "owner/repo-shaped") {
 		t.Errorf("warnings = %v, want the shape clamp", a.Warnings)
+	}
+	// On the key's line, as config.toml's own warnings are.
+	want := filepath.Join(a.Dir, "config.toml") + `:1: default_repo "app" is not owner/repo-shaped`
+	if !slices.ContainsFunc(a.Warnings, func(w string) bool { return strings.HasPrefix(w, want) }) {
+		t.Errorf("warnings = %q, want one opening %q", a.Warnings, want)
 	}
 }
 
