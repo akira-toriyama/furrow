@@ -110,6 +110,10 @@ func TestCheckHeldRefusesWhatEverySaveRefuses(t *testing.T) {
 			names: "x-a in %dir/x-a.json and %dir/x-copy.json (id x-a) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove %dir/x-copy.json, or write an id of its own in it"},
 		{held: []ShardName{{"x-copy", "x-a"}, {"x-a", "x-a"}, {"x-b", "X-A"}},
 			names: "repair by hand: remove each of %dir/x-b.json and %dir/x-copy.json, or"},
+		// No file is named for the id: the last, the copy a read hands out,
+		// is kept, and the next save files it under the id.
+		{held: []ShardName{{"x-copy", "x-a"}, {"x-moved", "x-a"}},
+			names: "repair by hand: remove %dir/x-copy.json, or write an id of its own in it"},
 		{held: []ShardName{{"x-a", ""}}, names: "%noun shard with no id: %dir/x-a.json"},
 		{held: []ShardName{{"x-a", "../x"}}, names: "%noun shard whose id names a path: %dir/x-a.json (id ../x)"},
 	} {

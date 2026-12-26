@@ -242,8 +242,9 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 
 // duplicateErr is checkIDs' refusal of an id two records hold: dups is one
 // spelling of each such id, at the shards that hold them, as the save met
-// them, and cased whether an id is held in two letter cases. The refusal names every file and what to do by hand to each one that
-// is not named for its id — and nothing else: `furrow upgrade` asks this of a
+// them, and cased whether an id is held in two letter cases. The refusal
+// names every file and what to do by hand to each one that is not named for
+// its id but the one kept — and nothing else: `furrow upgrade` asks this of a
 // board that `furrow lint` refuses to read until it is upgraded, where a
 // pointer to lint led back to the refusal (t-knwc).
 func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error {
@@ -294,11 +295,20 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 	var held, extra []string
 	for _, g := range groups {
 		files := make([]string, len(g.files))
+		// Kept: the file named for the id, else the last, the copy a lookup
+		// reads (Misfiled) and the next save files under the id. Naming every
+		// copy of an id no file is named for said to remove them all.
+		keep := 0
+		if g.files[0].Misnamed() {
+			keep = len(g.files) - 1
+		}
 		for i, n := range g.files {
 			files[i] = k.Path(n.Stem)
 			if n.Misnamed() {
 				files[i] += " (id " + n.ID + ")"
-				extra = append(extra, k.Path(n.Stem))
+				if i != keep {
+					extra = append(extra, k.Path(n.Stem))
+				}
 			}
 		}
 		held = append(held, g.id+" in "+joinAnd(files))
