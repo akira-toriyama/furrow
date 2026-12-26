@@ -355,6 +355,11 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	if err := a.epicSetLaneErr(idx, []string{id}, o); err != nil {
 		return nil, nil, nil, err
 	}
+	if !idx.Has(id) && len(a.otherKind([]string{id}, true)) > 0 {
+		// The miss mutateInPostAt would return, naming `epic set` with the
+		// flags given: an epic's id is no typo.
+		return nil, nil, nil, a.notFoundTaskAs(id, o.asEpicUse())
+	}
 	dates, err := a.resolveDates(o)
 	if err != nil {
 		return nil, nil, nil, err
@@ -602,6 +607,9 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	}
 	ids, o = idx.ResolveIDs(ids), resolveSetRefs(idx, o)
 	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
+		return nil, nil, err
+	}
+	if err := a.epicSetFieldsErr(idx, ids, o); err != nil {
 		return nil, nil, err
 	}
 	order, err := a.resolveBatch(idx, ids, "set")

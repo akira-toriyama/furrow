@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -288,48 +289,63 @@ func TestATaskIDIsNoEpicReference(t *testing.T) {
 }
 
 // An id that was not found but IS the other entity's is not a typo: a task
-// command handed an epic's id says so and names the epic commands, an epic
-// command handed a task's id the task commands. Kind and exit stay the
-// miss's own, and an id that exists nowhere gets no such clause.
+// command handed an epic's id says so and names the epic command that does
+// what was asked, spelled with the epic's id so it can be pasted (t-q5jt:
+// "use `furrow epic set|done|…`" named none), or that the command has no epic
+// twin; an epic command handed a task's id names the task commands. Kind and
+// exit stay the miss's own, and an id that exists nowhere gets no such clause.
 func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 	boxOne, boxTwo, task := epicRefBoard(t)
-	const epicHint, taskHint = " — use `furrow epic set|done|…`)", " (it is a task — use `furrow set|done|…`)"
+	const taskHint = " (it is a task — use `furrow set|done|…`)"
 	file := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, args := range [][]string{
-		{"set", boxOne, "--add-label", "q"},
-		{"check", boxOne, "0"},
-		{"attach", boxOne, file},
-	} {
-		fe, _ := runErr(t, args...)
-		if want := "task not found: " + boxOne + " (it is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
-			t.Errorf("%q = %+v; want not-found exit 1 saying %q", args, fe, want)
-		}
-	}
 	for _, c := range []struct {
 		args []string
-		verb string
+		hint string
 	}{
-		{[]string{"done", boxOne}, "moved"},
-		{[]string{"move", boxOne, "done"}, "moved"},
-		{[]string{"archive", boxOne, "--yes"}, "archived"},
+		{[]string{"set", boxOne, "--add-label", "q"}, " — use `furrow epic set " + boxOne + " --add-label …`"},
+		{[]string{"set", boxOne, "--title", "x"}, " — use `furrow epic set " + boxOne + " --title …`"},
+		{[]string{"set", boxOne, "--title", "x", "--add-dep", boxTwo}, " — use `furrow epic set " + boxOne + " --title … --add-dep …`"},
+		{[]string{"set", boxOne, "--value", "3", "--title", "x"}, " — `furrow epic set` takes no --value"},
+		{[]string{"check", boxOne, "0"}, ", and this command takes tasks only"},
+		{[]string{"attach", boxOne, file}, ", and this command takes tasks only"},
 	} {
 		fe, _ := runErr(t, c.args...)
-		if want := "1 of 1 ids not found — nothing was " + c.verb + " (" + boxOne + " is an epic" + epicHint; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
+		if want := "task not found: " + boxOne + " (it is an epic" + c.hint + ")"; fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
 			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, want)
 		}
 	}
-	if fe, _ := runErr(t, "rm", boxOne, "--yes"); fe == nil || fe.Kind != core.KindNotFound || fe.Msg != "1 of 1 ids not found — nothing was removed ("+boxOne+" is an epic — use `furrow epic rm`)" {
-		t.Errorf("rm <epic> = %+v; want not-found naming `furrow epic rm`", fe)
+	for _, c := range []struct {
+		args       []string
+		of         string // the batch's size
+		verb, hint string
+	}{
+		{[]string{"done", boxOne}, "1", "moved", " — use `furrow epic done " + boxOne + "`"},
+		{[]string{"move", boxOne, "done"}, "1", "moved", " — use `furrow epic done " + boxOne + "`"},
+		{[]string{"set", boxOne, "--lane", "done"}, "1", "set", " — use `furrow epic done " + boxOne + "`"},
+		{[]string{"set", task, boxOne, "--add-label", "q"}, "2", "set", " — use `furrow epic set " + boxOne + " --add-label …`"},
+		{[]string{"archive", boxOne, "--yes"}, "1", "archived", ", and epics are never archived"},
+		{[]string{"reconcile", boxOne}, "1", "reconciled", " — `reconcile` takes tasks; `furrow note " + boxOne + " <text>` writes in an epic's body"},
+		{[]string{"rm", boxOne, "--yes"}, "1", "removed", " — use `furrow epic rm " + boxOne + "`"},
+	} {
+		fe, _ := runErr(t, c.args...)
+		want := "1 of " + c.of + " ids not found — nothing was " + c.verb + " (" + boxOne + " is an epic" + c.hint + ")"
+		if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != want {
+			t.Errorf("%q = %+v; want not-found exit 1 saying %q", c.args, fe, want)
+		}
 	}
 	both := []string{boxOne, boxTwo}
 	slices.Sort(both)
 	fe, _ := runErr(t, "done", both[0], "t-nope0", both[1])
-	if want := "3 of 3 ids not found — nothing was moved (" + both[0] + ", " + both[1] + " are epics" + epicHint; fe == nil || fe.Msg != want {
+	if want := "3 of 3 ids not found — nothing was moved (" + both[0] + ", " + both[1] + " are epics — use `furrow epic done " + both[0] + "`, then `furrow epic done " + both[1] + "`)"; fe == nil || fe.Msg != want {
 		t.Errorf("done <epic> <miss> <epic> = %+v; want %q", fe, want)
+	}
+	// What the hint says is what the epic command takes.
+	if out := mustRun(t, "epic", "set", boxOne, "--title", "x", "--add-dep", boxTwo); !strings.Contains(out, boxOne) {
+		t.Errorf("the hinted `epic set` did not run: %s", out)
 	}
 
 	// The one that only reads names the task's read instead.
@@ -376,19 +392,20 @@ func TestMissOnTheOtherEntitysIdNamesItsCommands(t *testing.T) {
 // lane.
 func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 	boxOne, _, task := epicRefBoard(t)
+	const epicLanes = "active, shortlist, someday, standing, achieved, dropped"
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"move", boxOne, "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"move", boxOne, "ready"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"move", "Epic One", "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move`)"},
-		{[]string{"move", task, boxOne, "active"}, "1 of 2 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"set", boxOne, "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"set", boxOne, "--lane", "ready"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"set", "Epic One", "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move`)"},
-		{[]string{"set", task, boxOne, "--lane", "active"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
-		{[]string{"set", task, boxOne, "--lane", "ready"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move`)"},
+		{[]string{"move", boxOne, "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " active`)"},
+		{[]string{"move", boxOne, "ready"}, "1 of 1 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " <lane>` with an epic lane (" + epicLanes + "))"},
+		{[]string{"move", "Epic One", "active"}, "1 of 1 ids not found — nothing was moved (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move " + boxOne + " active`)"},
+		{[]string{"move", task, boxOne, "active"}, "1 of 2 ids not found — nothing was moved (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " active`)"},
+		{[]string{"set", boxOne, "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " active`)"},
+		{[]string{"set", boxOne, "--lane", "ready"}, "1 of 1 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " <lane>` with an epic lane (" + epicLanes + "))"},
+		{[]string{"set", "Epic One", "--lane", "active"}, "1 of 1 ids not found — nothing was set (" + boxOne + ` "Epic One" is an epic — use ` + "`furrow epic move " + boxOne + " active`)"},
+		{[]string{"set", task, boxOne, "--lane", "active"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " active`)"},
+		{[]string{"set", task, boxOne, "--lane", "ready"}, "1 of 2 ids not found — nothing was set (" + boxOne + " is an epic — use `furrow epic move " + boxOne + " <lane>` with an epic lane (" + epicLanes + "))"},
 	} {
 		fe, _ := runErr(t, c.args...)
 		if fe == nil || fe.Kind != core.KindNotFound || fe.Code != core.CodeNotFound || fe.Msg != c.want {
@@ -398,6 +415,33 @@ func TestMoveOnAnEpicNamesEpicMove(t *testing.T) {
 	for _, args := range [][]string{{"move", task, "active"}, {"move", "t-nope0", "active"}, {"set", task, "--lane", "active"}, {"set", "t-nope0", "--lane", "active"}} {
 		if fe, _ := runErr(t, args...); fe == nil || fe.Kind != core.KindUnknownLane {
 			t.Errorf("%q = %+v; want unknown-lane", args, fe)
+		}
+	}
+}
+
+// A merge footer naming an epic gets the epic command `move` names for the same
+// lane (t-q5jt): apply checks the id before moveOne, with the single-id miss,
+// so it said "use `furrow epic set|done|…`" in every lane. A footer that names
+// no lane moves nothing, and has no epic twin.
+func TestApplyFooterOnAnEpicNamesTheEpicCommand(t *testing.T) {
+	boxOne, _, _ := epicRefBoard(t)
+	for _, c := range []struct{ line, hint string }{
+		{boxOne + " done", " — use `furrow epic done " + boxOne + "`"},
+		{boxOne + " active", " — use `furrow epic move " + boxOne + " active`"},
+		{boxOne, ", and this command takes tasks only"},
+	} {
+		out, code := runIn(t, "SetLane-task: "+c.line+"\n", "--json", "apply", "--on", "merge")
+		var res struct {
+			Outcomes []struct {
+				Kind, Message string
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &res); err != nil {
+			t.Fatalf("%q: %v\n%s", c.line, err, out)
+		}
+		want := "task not found: " + boxOne + " (it is an epic" + c.hint + ")"
+		if code != 1 || len(res.Outcomes) != 1 || res.Outcomes[0].Kind != core.KindNotFound || res.Outcomes[0].Message != want {
+			t.Errorf("footer %q: exit %d, %+v; want exit 1 and one not-found saying %q", c.line, code, res.Outcomes, want)
 		}
 	}
 }
