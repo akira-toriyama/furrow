@@ -164,6 +164,8 @@ type Epic struct {
 	// extras: the unknown-key passthrough's carrier — passthrough.go states
 	// the contract once; Task's comment carries the MarshalJSON rule.
 	extras extras
+	// misfiled is Task's: read from a shard named for another id.
+	misfiled bool
 }
 
 // EpicLanes is the board's epic lane vocabulary and the roles furrow reads the
@@ -189,11 +191,15 @@ type EpicLanes struct {
 func EpicPath(id string) string { return EpicShards.Path(id) }
 
 // EpicsByID maps each id to its epic, the epic twin of Index.TasksByID: the
-// pointers are into epics, and on a duplicate id the later epic wins.
+// pointers are into epics, and on a duplicate id it holds the epic read from
+// the shard named for the id, else the later (Shards.Misfiled).
 func EpicsByID(epics []Epic) map[string]*Epic {
 	byID := make(map[string]*Epic, len(epics))
 	for i := range epics {
-		byID[epics[i].ID] = &epics[i]
+		e := &epics[i]
+		if held, ok := byID[e.ID]; !ok || !EpicShards.Misfiled(e) || EpicShards.Misfiled(held) {
+			byID[e.ID] = e
+		}
 	}
 	return byID
 }

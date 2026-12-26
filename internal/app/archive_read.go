@@ -309,7 +309,7 @@ func (a *App) epicMovedErr(idx *core.Index, ids []string, lane, verb string) *co
 		if slices.Contains(uniq, id) {
 			continue
 		}
-		if uniq = append(uniq, id); !idx.Has(id) {
+		if uniq = append(uniq, id); !idx.Has(idx.ResolveID(id)) {
 			missing = append(missing, id)
 		}
 	}
@@ -520,9 +520,10 @@ func (a *App) archiveSnapshot() (*core.Index, func(string) (string, error), erro
 }
 
 // ArchivedContains returns the subset of ids present in the archive store, in
-// input order — what turns a hot-store miss into "it is archived" — and, while
-// archive/ cannot be read, the error that says why (archiveLookup): its ids are
-// known then, and no command reaches the tasks.
+// input order and in any letter case (core.Index.ResolveID), each as the
+// archived task spells it — what turns a hot-store miss into "it is
+// archived" — and, while archive/ cannot be read, the error that says why
+// (archiveLookup): its ids are known then, and no command reaches the tasks.
 func (a *App) ArchivedContains(ids []string) (held []string, unread error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -532,8 +533,8 @@ func (a *App) ArchivedContains(ids []string) (held []string, unread error) {
 		return nil, unread
 	}
 	for _, id := range ids {
-		if idx.Has(id) {
-			held = append(held, id)
+		if id = idx.ResolveID(id); idx.Has(id) {
+			held = append(held, id) // as the task spells it, typed in any case
 		}
 	}
 	return held, unread
