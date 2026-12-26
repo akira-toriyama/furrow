@@ -2,9 +2,7 @@ package core
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -38,6 +36,7 @@ type Shards[T any] struct {
 	Dir, Noun string
 	// ID and Title read the two fields a refusal names a record by.
 	ID, Title func(*T) string
+	setID     func(*T, string) // writes the id, for a comparison without it (sameRecord)
 
 	canon func(*T) // the form a shard holds a record in
 	// note keeps on the record what its shard held that the canonical form
@@ -57,6 +56,7 @@ var (
 		Dir: "tasks", Noun: "task",
 		ID:       func(t *Task) string { return t.ID },
 		Title:    func(t *Task) string { return t.Title },
+		setID:    func(t *Task, id string) { t.ID = id },
 		canon:    canonicalizeTask,
 		note:     noteTaskShard,
 		extras:   func(t *Task) *extras { return &t.extras },
@@ -67,6 +67,7 @@ var (
 		Dir: "epics", Noun: "epic",
 		ID:       func(e *Epic) string { return e.ID },
 		Title:    func(e *Epic) string { return e.Title },
+		setID:    func(e *Epic, id string) { e.ID = id },
 		canon:    canonicalizeEpic,
 		extras:   func(e *Epic) *extras { return &e.extras },
 		misfiled: func(e *Epic) *string { return &e.misfiled },
@@ -404,34 +405,26 @@ func keptShard(files []ShardName) int {
 // original since, so neither has changed. Shards whose bytes were not read
 // are not the same.
 func (k Shards[T]) sameRecord(a, b ShardName) bool {
-	ca, ok := k.content(a.Data)
-	if !ok {
-		return false
-	}
-	cb, ok := k.content(b.Data)
-	return ok && maps.EqualFunc(ca, cb, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) })
+	ca := k.content(a.Data)
+	return ca != nil && bytes.Equal(ca, k.content(b.Data))
 }
 
-// content is a shard's record in its canonical encoding, key by key, without
-// its id.
-func (k Shards[T]) content(data []byte) (map[string]json.RawMessage, bool) {
+// content is a shard's record in its canonical encoding, with no id; nil for
+// bytes not read, or not a record.
+func (k Shards[T]) content(data []byte) []byte {
 	if data == nil {
-		return nil, false
+		return nil
 	}
 	rec, err := k.Unmarshal(data)
 	if err != nil {
-		return nil, false
+		return nil
 	}
+	k.setID(rec, "")
 	canon, err := k.Marshal(rec)
 	if err != nil {
-		return nil, false
+		return nil
 	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(canon, &m) != nil {
-		return nil, false
-	}
-	delete(m, "id")
-	return m, true
+	return canon
 }
 
 // joinAnd joins items as a sentence lists them: "a", "a and b", "a, b and c".
