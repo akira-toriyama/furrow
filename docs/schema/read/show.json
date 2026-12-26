@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "furrow show --json",
-  "description": "What `furrow show --json` prints; --ndjson prints it on one line. It describes this version of furrow, on the board it was printed for: the values of a lane are the lanes in that board's config.toml. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow show --help`, and `furrow schema task` and `furrow schema epic` for the stored ones. Given an epic, show prints what `furrow schema epic show` describes.",
+  "description": "What `furrow show --json` prints; --ndjson prints it on one line. It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow show --help`, and `furrow schema task` and `furrow schema epic` for the stored ones. Given an epic, show prints what `furrow schema epic show` describes.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","meta","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start","actionable","blocked_by","blocks"],

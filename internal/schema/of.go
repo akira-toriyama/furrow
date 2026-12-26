@@ -26,6 +26,9 @@ type Node struct {
 	Items       *Node      // an array's elements
 	Values      *Node      // the values of an object whose keys are data
 	Properties  []Property // an object's keys, in the order they are written
+	// Open says that an object with Properties can hold other keys beside them:
+	// a write's envelope, whose events are each command's own.
+	Open bool
 }
 
 // Property is one key of an object. Required says that every such object has it.
@@ -130,9 +133,16 @@ func jsonFields(t reflect.Type, depth int) []jsonField {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		tag, tagged := f.Tag.Lookup("json")
-		if f.Anonymous && !tagged && f.Type.Kind() == reflect.Struct {
-			fields = append(fields, jsonFields(f.Type, depth+1)...)
-			continue
+		// A pointer embedded is written as the struct it points to: no view
+		// embeds one that is nil, which would leave its keys out.
+		if embedded := f.Type; f.Anonymous && !tagged {
+			if embedded.Kind() == reflect.Pointer {
+				embedded = embedded.Elem()
+			}
+			if embedded.Kind() == reflect.Struct {
+				fields = append(fields, jsonFields(embedded, depth+1)...)
+				continue
+			}
 		}
 		if !f.IsExported() || tag == "-" {
 			continue
@@ -165,7 +175,7 @@ func union(a, b *Node, at string) *Node {
 	if a == nil || b == nil || a.Format != b.Format || !slices.Equal(a.Enum, b.Enum) || a.Description != b.Description || a.Types[0] != b.Types[0] {
 		panic(fmt.Sprintf("schema: two shapes of one value differ at %q", at))
 	}
-	u := &Node{Types: a.Types, Format: a.Format, Enum: a.Enum, Description: a.Description, Items: union(a.Items, b.Items, at+"[]"), Values: union(a.Values, b.Values, at+".*")}
+	u := &Node{Types: a.Types, Format: a.Format, Enum: a.Enum, Description: a.Description, Items: union(a.Items, b.Items, at+"[]"), Values: union(a.Values, b.Values, at+".*"), Open: a.Open || b.Open}
 	if b.Nullable() {
 		u.Types = b.Types
 	}
