@@ -1039,7 +1039,20 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 	return nil
 }
 
-// Push runs `git push`. A rejection because the remote moved ahead is returned
+// Push sends head, the commit a sync's turn at the board ended on, to the ref
+// a `git push` on branch writes: `git push <remote> <head>:<ref>` (pushTarget).
+// It names the commit because the branch can hold another one by the time git
+// reads it: a pull-only sync in the same checkout keeps this checkout's files
+// in a commit for the length of its rebase and takes it back afterwards
+// (app's hold), and a push that read the branch in between published that
+// commit (t-bwgg). Nor does it need HEAD on the branch, which another sync's
+// rebase detaches for a moment. What a co-writer committed since the turn is
+// left to that writer's own sync.
+//
+// Where git does not resolve the push of branch to that one ref, or head is
+// "", it runs a plain `git push`, as it did before.
+//
+// A rejection because the remote moved ahead is returned
 // as ErrNonFastForward (wrapped) so the caller can pull and push again;
 // everything else is an internal error whose one-line message carries
 // git's first error-ish stderr line and whose Details carry the FULL stderr.
@@ -1050,8 +1063,12 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 // so the scan lands on git's generic "failed to push some refs" and the WHY
 // used to die in runGit's buffer — the operator saw pushed=false and nothing
 // else (t-7kvj, measured).
-func (r *Repo) Push(ctx context.Context) error {
-	_, stderr, err := runGit(ctx, r.git, r.top, "push")
+func (r *Repo) Push(ctx context.Context, branch, head string) error {
+	args := []string{"push"}
+	if remote, ref, ok := r.pushTarget(ctx, branch); ok && head != "" {
+		args = append(args, remote, head+":"+ref)
+	}
+	_, stderr, err := runGit(ctx, r.git, r.top, args...)
 	if err == nil {
 		return nil
 	}
@@ -1071,6 +1088,55 @@ func (r *Repo) Push(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", ErrRemoteRefused, e)
 	}
 	return e
+}
+
+// pushTarget is the one ref a `git push` on branch writes, and the remote it
+// is on, when that is the branch's upstream: git resolves the push to the
+// tracking ref the branch pulls from (%(push) is %(upstream)), on the same
+// remote. ok is false wherever a plain `git push` does anything else, so that
+// naming the ref changes what is sent and never where to:
+//
+//   - a pushRemote, a remote.pushDefault, or a push.default under which git
+//     names no single ref (nothing; simple on a branch named unlike its
+//     upstream): %(push) is then another ref, or none;
+//   - push.default=matching and a remote with push refspecs of its own, which
+//     push more than this branch, and a mirror, which takes no refspec.
+func (r *Repo) pushTarget(ctx context.Context, branch string) (remote, ref string, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref",
+		"--format=%(upstream)%00%(push)%00%(upstream:remotename)%00%(push:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
+	if err != nil {
+		return "", "", false
+	}
+	f := strings.Split(strings.TrimSuffix(out, "\n"), "\x00")
+	if len(f) != 5 || f[0] == "" || f[0] != f[1] || f[2] == "" || f[2] != f[3] || !strings.HasPrefix(f[4], "refs/heads/") {
+		return "", "", false
+	}
+	remote, ref = f[2], f[4]
+	// One call for the three keys. It exits 1 when none is set, which is the
+	// plain case; a key is printed in lower case but for the remote's name.
+	set, _, err := runGit(ctx, r.git, r.top, "config", "-z", "--get-regexp", `^(push\.default|remote\..*\.(push|mirror))$`)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return "", "", false
+	}
+	for _, entry := range strings.Split(set, "\x00") {
+		key, value, _ := strings.Cut(entry, "\n")
+		switch key {
+		case "push.default":
+			switch strings.ToLower(value) {
+			case "simple", "current", "upstream", "tracking":
+			default:
+				return "", "", false
+			}
+		case "remote." + remote + ".push":
+			return "", "", false
+		case "remote." + remote + ".mirror":
+			if v := strings.ToLower(value); v != "false" && v != "no" && v != "off" && v != "0" {
+				return "", "", false
+			}
+		}
+	}
+	return remote, ref, true
 }
 
 // PushTargetFetched reports whether the last fetch read the very ref `git push`

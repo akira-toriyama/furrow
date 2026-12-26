@@ -304,7 +304,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	}
 	unlock()
 	if err := pushWithRetry(pushSteps{
-		push:   func() error { return r.Push(ctx) },
+		push:   func() error { return r.Push(ctx, s.branch, s.head) },
 		landed: s.landed,
 		moved:  s.moved,
 		again:  s.pushAgain,
