@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
@@ -938,12 +940,35 @@ func canonicalScopeUnder(cdir, baseDir, scope string) (string, bool, error) {
 
 // canonicalPath cleans p and resolves symlinks when it can; if EvalSymlinks
 // fails (e.g. the path does not exist) it falls back to the cleaned path.
+//
+// It also folds the spelling to NFC where the disk takes that spelling for the
+// same file. APFS and HFS+ take a name's precomposed (NFC) and decomposed
+// (NFD) spellings for one name, and EvalSymlinks keeps whichever it was given:
+// a [[board]] typed NFC in an editor, a directory Finder wrote NFD, and a cwd
+// spelled either way (os.Getwd returns $PWD as the shell typed or
+// tab-completed it) never compared equal, so the scope, the worktree-copy guard
+// and the store's autocommit missed one directory (t-3xwd). The disk decides,
+// not the OS: where the two spellings are two names (Linux, Windows) the
+// folded path is another file or none, and p is kept.
 func canonicalPath(p string) string {
 	p = filepath.Clean(p)
 	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		return resolved
+		p = resolved
+	}
+	if folded := norm.NFC.String(p); folded != p && sameFile(folded, p) {
+		return folded
 	}
 	return p
+}
+
+// sameFile reports whether a and b both exist and name one file.
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 // gitAttributesTemplate is the .furrow/.gitattributes furrow init scaffolds.

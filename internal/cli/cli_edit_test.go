@@ -73,16 +73,16 @@ func TestCLIDepVariadic(t *testing.T) {
 // a `--` hint, not a bare cobra usage error.
 func TestCLIAddDashTitleHint(t *testing.T) {
 	initStore(t)
-	fe, _ := runErr(t, "add", "--bogus-title")
+	fe, _ := runErr(t, "add", "-1 day")
 	if fe == nil || fe.Code != core.CodeValidation {
 		t.Fatalf("a dash-leading title should exit 2, got %+v", fe)
 	}
-	if !strings.Contains(fe.Msg, "--") {
+	if !strings.Contains(fe.Msg, "needs a `--` separator") {
 		t.Errorf("the error should hint at the `--` separator: %q", fe.Msg)
 	}
 	// the `--` separator makes it work.
-	if _, code := run(t, "add", "--", "-a real title"); code != 0 {
-		t.Errorf("`add -- \"-title\"` should succeed, got %d", code)
+	if _, code := run(t, "add", "--", "-1 day"); code != 0 {
+		t.Errorf("`add -- \"-1 day\"` should succeed, got %d", code)
 	}
 }
 
@@ -91,8 +91,10 @@ func TestCLIAddDashTitleHint(t *testing.T) {
 // and either holds whitespace or ends the command line. A mistyped flag gets
 // the bare unknown-flag error every other command gives — `add "Write tests"
 // --lable x` carried the hint, and `add -- "Write tests" --lable x` files a
-// task titled "Write tests --lable x". `note`, `epic add`, the two searches
-// and `config set` take a text the same way and answer the same way.
+// task titled "Write tests --lable x". A last `--name` spelled as a flag's
+// name is a flag too: `add --stdin` carried the hint, and `add -- --stdin`
+// filed a task titled "--stdin". `note`, `epic add`, the two searches and
+// `config set` take a text the same way and answer the same way.
 func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "target")
@@ -106,13 +108,18 @@ func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 		{[]string{"add", "Write tests", "-s", "ready"}, ""},
 		{[]string{"add", "-x", "title"}, ""},
 		{[]string{"add", "--lable", "x", "title"}, ""},
+		// A flag furrow does not have, alone: no title follows, and none is it.
+		{[]string{"add", "--stdin"}, ""},
+		{[]string{"add", "--bogus-title"}, ""},
+		{[]string{"add", "--no_such"}, ""},
 		// --batch brings the titles: no flag error is one beside it.
 		{[]string{"add", "--batch", "-", "--jsno"}, ""},
 		// The title itself.
 		{[]string{"add", "-x is broken"}, "furrow add -- \"<title>\""},
 		{[]string{"add", "- bullet", "--lane", "ready"}, "furrow add -- \"<title>\""},
-		{[]string{"add", "--bogus-title"}, "furrow add -- \"<title>\""},
 		{[]string{"add", "-webkit"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "--1"}, "furrow add -- \"<title>\""},
+		{[]string{"add", "--> next"}, "furrow add -- \"<title>\""},
 
 		{[]string{"note", id, "x", "--prepnd"}, ""},
 		{[]string{"note", id, "--prepnd", "x"}, ""},
@@ -123,7 +130,9 @@ func TestCLIDashHintIsForATextNotAMistypedFlag(t *testing.T) {
 
 		{[]string{"epic", "add", "E", "--gaol", "x"}, ""},
 		{[]string{"epic", "add", "- dash epic"}, "furrow epic add -- \"<title>\""},
+		{[]string{"epic", "add", "--stdin"}, ""},
 		{[]string{"search", "--regx", "foo"}, ""},
+		{[]string{"search", "--regx"}, ""},
 		{[]string{"search", "-foo bar"}, "furrow search -- \"<term>\""},
 		{[]string{"epic", "search", "- x"}, "furrow epic search -- \"<term>\""},
 		{[]string{"config", "set", "priority.step", "5", "--usr"}, ""},

@@ -48,9 +48,9 @@ These are two separate choices.
 | **Layout**: where the board sits | **repo-local** | the tasks of one repo, kept inside that repo |
 | | **central** | several repos share one board, or the code repo must not hold the tasks. The board sits in a repo of its own, and a config file on each machine points at it |
 | **Mode**: who writes it | **shared** (the default) | the board's repo has a git remote, and other clones, sessions or CI write it too. `furrow sync` keeps them together |
-| | **standalone** | one machine and no remote. Local commits are the backup |
+| | **standalone** | one machine and no remote. Local commits are the backup, and `furrow sync` only commits |
 
-furrow does not look for a remote: a board without one is `mode: shared` until its config says `mode = "standalone"`. The mode changes wording only, and the files are the same in all four combinations.
+furrow does not look for a remote: a board without one is `mode: shared` until its config says `mode = "standalone"`. The mode changes wording and what `furrow sync` does on a branch with no upstream, and the files are the same in all four combinations.
 
 ### Repo-local board
 
@@ -137,10 +137,9 @@ cd .. && furrow board     # mode: standalone, layout: central, autocommit: on
 
 `config init` refuses to touch a config file that exists. There, add the [`[[board]]` entry](#user-level-config-no-per-repo-file) by hand.
 
-Two things need a remote, so this board does not have them:
+`furrow sync` commits the board here, by the rules it has on a shared board, and fetches and pushes nothing: `furrow sync --include-body <id>` commits a body you edited by hand. Its commits and those `autocommit` makes are the backup and the only undo.
 
-- `furrow sync` stops with `sync-no-upstream`. The commits `autocommit` makes are the backup and the only undo.
-- The `SetLane-task:` footer in CI points at a task's URL, which an unpushed board does not have. Move tasks by hand.
+The `SetLane-task:` footer in CI needs a remote: it points at a task's URL, which an unpushed board does not have. Move tasks by hand.
 
 ### Move from a repo-local board to a central one
 
@@ -273,7 +272,7 @@ furrow done <id>                     # or the pull request's footer does it at t
 furrow sync                          # publish
 ```
 
-A standalone board has nothing to sync: leave both `sync` lines out.
+On a standalone board the same lines run, and `furrow sync` only commits.
 
 ### Lanes
 
@@ -341,7 +340,7 @@ These need a decision that the message cannot make for you:
 | `schema-too-old` | The board is older than the layout `furrow upgrade` starts from. | Upgrade it with the furrow release the message names, then with this one. |
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
-| `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. On a standalone board, do not sync. |
+| `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. For a board on one machine alone, `furrow config set mode standalone`: its `furrow sync` commits and exits 0. |
 | `sync-conflict` | Both sides set one field of a task, or one side removed or archived what the other wrote to. | Your commit is kept and no rebase is left open. For a field, the message prints both values. To keep yours, run these in order: `furrow set <id> --<field> <the remote's value>`, `furrow sync`, `furrow set <id> --<field> <your value>`, `furrow sync`. To keep the remote's value, run only the first two. `--<field>` fits a field that holds one value: change a list with its pair of flags, such as `--add-label` and `--rm-label`, change the checklist with `furrow check`, and set `unset` with `--clear-<field>`. When both sides closed one repeating task, or one side removed or archived the task, run the steps the message prints. |
 | `ready-blocked` | The write would leave a task in a lane that `furrow next` reads while a dep of the task is unfinished. | On a shared board, run `furrow sync` first: another clone may have closed the dep. If the dep is still open, leave the task where it is until the dep is done. Drop the dep only when the task no longer needs it. |
 | `stale-read` | The body changed after you read it. | Read it again, redo the edit, and pass that read's `updated` as `--expect-updated`. |
@@ -359,7 +358,7 @@ Afterwards no older furrow can use the board, pinned CI included, and there is n
 3. Run `furrow upgrade` for the preview, then `furrow upgrade --yes && furrow sync`.
 4. In every other clone with unpushed board work, run `furrow upgrade --yes` before its next `furrow sync`.
 
-On a standalone board only step 3 applies, without the `sync`. What the conversion changes is in `furrow upgrade --help`; why it is never automatic is in [docs/non-goals.md](docs/non-goals.md#no-automatic-schema-migration).
+On a standalone board only step 3 applies, and its `sync` only commits. What the conversion changes is in `furrow upgrade --help`; why it is never automatic is in [docs/non-goals.md](docs/non-goals.md#no-automatic-schema-migration).
 
 ## The store
 
