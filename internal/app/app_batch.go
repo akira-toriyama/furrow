@@ -64,11 +64,16 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	bodies := occurrenceBodies(occurrences)
 	if note != "" {
 		for _, id := range order {
-			next, err := a.appendedBody(id, note)
+			body, err := a.Store.LoadBody(id)
+			if err != nil {
+				return nil, nil, err
+			}
+			next, err := core.AppendNote(id, body, note)
 			if err != nil {
 				return nil, nil, err
 			}
 			bodies[id] = next
+			a.noteRepeated(idx, id, core.RepeatedHeadings(body, next))
 		}
 	}
 	for _, id := range order {
@@ -894,7 +899,12 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 				return renumbered, nil, nil, err
 			}
 		}
-		prose[id] = core.AppendParagraph(body, note)
+		next, err := core.AppendNote(id, body, note)
+		if err != nil {
+			return renumbered, nil, nil, err
+		}
+		prose[id] = next
+		a.noteRepeated(idx, id, core.RepeatedHeadings(body, next))
 		t.Updated = now
 	}
 	if retitled {

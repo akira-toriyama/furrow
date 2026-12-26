@@ -30,7 +30,7 @@ func TestPrependedBodyPlacement(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := prependedBody(c.body, c.text); got != c.want {
+			if got, _ := prependedBody(c.body, c.text); got != c.want {
 				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", c.body, c.text, got, c.want)
 			}
 			// The lines it adds end as the body's do; those in the text are the caller's.
@@ -38,8 +38,8 @@ func TestPrependedBodyPlacement(t *testing.T) {
 				return
 			}
 			crlf := strings.NewReplacer("\n", "\r\n")
-			if got, want := prependedBody(crlf.Replace(c.body), c.text), crlf.Replace(c.want); got != want {
-				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", crlf.Replace(c.body), c.text, got, want)
+			if got, _ := prependedBody(crlf.Replace(c.body), c.text); got != crlf.Replace(c.want) {
+				t.Errorf("prependedBody(%q, %q) =\n%q\nwant\n%q", crlf.Replace(c.body), c.text, got, crlf.Replace(c.want))
 			}
 		})
 	}

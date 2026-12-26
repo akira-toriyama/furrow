@@ -421,3 +421,49 @@ func TestAppendNote(t *testing.T) {
 		}
 	}
 }
+
+// A note that leaves a fence or a comment of its own open, written where more
+// of the body follows (`note --prepend`), is refused; one that closes what it
+// opens is not.
+func TestRefuseLeftOpen(t *testing.T) {
+	for _, text := range []string{"plain", "```\nx\n```", "<!-- x -->", "a <!-- b", "<!--\nx\n-->\n\n## C"} {
+		if err := RefuseLeftOpen("t-1", text+"\n"); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	for _, c := range []struct{ text, says string }{
+		{"```\nx\n", "leaves a code fence open, opened on its line 1"},
+		{"x\n\n~~~~md\ny", "End the note with a line of ~~~~ alone"},
+		{"x\n<!--\ny", "leaves an HTML comment open, opened on its line 2"},
+		{"<!--", "End the note with a line of --> alone"},
+	} {
+		fe := AsError(RefuseLeftOpen("t-1", c.text))
+		if fe == nil || fe.Code != CodeValidation || fe.Subject != "t-1" || !strings.Contains(fe.Msg, c.says) || !strings.Contains(fe.Msg, "nothing was written") {
+			t.Errorf("%q: %+v; want a refusal that says %q", c.text, fe, c.says)
+		}
+	}
+}
+
+// A note that names no section and leaves the body a heading more than once
+// is written; RepeatedHeadings names each such heading once, for the note
+// that says so.
+func TestRepeatedHeadings(t *testing.T) {
+	const body = "# t\n\n## A\n\na\n\n### x\n\n## B\n\n### x\n\n## caf\u00e9\n"
+	for _, c := range []struct {
+		name, note string
+		want       []string
+	}{
+		{"no heading", "plain", nil},
+		{"a new heading", "## C\n\nc", nil},
+		{"a heading the body holds", "## A\n\nmore", []string{"## A"}},
+		{"in NFD", norm.NFD.String("## caf\u00e9") + "\n\nr", []string{"## caf\u00e9"}},
+		{"twice, named once", "## A\n\n## A", []string{"## A"}},
+		{"a heading held twice already", "### x\n\nr", []string{"### x"}},
+		{"another level", "### A", nil},
+		{"the title", "# t", nil},
+	} {
+		if got := RepeatedHeadings(body, AppendParagraph(body, c.note)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q; want %q", c.name, got, c.want)
+		}
+	}
+}
