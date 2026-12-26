@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/schema"
 	"github.com/akira-toriyama/furrow/v11/internal/version"
@@ -50,7 +51,9 @@ func newSchemaCmd() *cobra.Command {
 			wrapNames(commandSchemaNames(), "  ", 78) + "\n\n" +
 			"What a write prints with --json: `envelope` is the {before, after, changed}\n" +
 			"of a write to a task, `epic envelope` of one to an epic. A write prints the\n" +
-			"keys of the events it reports beside them, as its --help says.\n\n" +
+			"keys of the events it reports beside them, as its --help says. add and epic\n" +
+			"add print what they made instead, and rm, epic rm, archive, tidy and apply a\n" +
+			"report of their own.\n\n" +
 			"The schema names every key the command can print. Use it to check a filter\n" +
 			"before you trust its answer: jq reads a key that does not exist as null and\n" +
 			"exits 0. A key in `required` is always there, null where it has no value;\n" +
@@ -103,12 +106,17 @@ func newSchemaCmd() *cobra.Command {
 			case "epic":
 				doc = schema.EpicV2
 			default:
-				a, found, err := openForLanes()
-				if err != nil {
-					return err
+				r := readSchemas[slices.IndexFunc(readSchemas, func(r readSchema) bool { return r.name == name })]
+				// A schema with no lane is the same on every board: it is printed
+				// where none is found or the one named is broken, which is where
+				// `doctor --json` is read.
+				a, found := app.NewWithStore(nil, config.Default(), core.SystemClock()), false
+				if r.holdsLane() {
+					if a, found, err = openForLanes(); err != nil {
+						return err
+					}
 				}
-				i := slices.IndexFunc(readSchemas, func(r readSchema) bool { return r.name == name })
-				doc = readSchemaText(a, boardLanes(a, found), readSchemas[i])
+				doc = readSchemaText(a, boardLanes(a, found), r)
 			}
 			if flagNDJSON {
 				var b bytes.Buffer

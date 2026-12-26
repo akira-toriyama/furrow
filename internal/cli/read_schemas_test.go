@@ -409,6 +409,39 @@ func TestReadSchemasHoldTheLanesTheBoardIsIn(t *testing.T) {
 	}
 }
 
+// While [epic.lanes] has a mistake the epic lanes are furrow's defaults, and
+// lint reports the table (config-clamp), not an epic in a lane they leave out:
+// the lane of an epic still lets that lane through, and says so.
+func TestReadSchemasHoldAnEpicLaneThatAMistakenTableLeavesOut(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "epic")
+	writeConfig(t, strings.Replace(readConfig(t), `"shortlist", `, `"shortlist", "parked", `, 1))
+	mustRun(t, "epic", "move", epic, "parked")
+	writeConfig(t, strings.Replace(readConfig(t), `active = "active"`, `active = "gone"`, 1))
+
+	var rows any
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "epic", "ls", "--all")), &rows); err != nil {
+		t.Fatal(err)
+	}
+	c := &schemaChecker{seen: map[string]bool{}}
+	c.check("", schemaFor(t, "epic ls"), rows)
+	if len(c.bad) > 0 {
+		t.Errorf("epic ls --all does not fit `furrow schema epic ls`: %v", c.bad)
+	}
+	lane := schemaFor(t, "epic ls")["items"].(map[string]any)["properties"].(map[string]any)["lane"].(map[string]any)
+	want := "[active shortlist someday standing achieved dropped parked] an epic here is in a lane that furrow's default epic lanes leave out (parked): [epic.lanes] in config.toml has a mistake, which furrow lint reports as config-clamp, and until it is fixed the defaults are in force"
+	if got := fmt.Sprint(lane["enum"], " ", lane["description"]); got != want {
+		t.Errorf("the lane of `furrow schema epic ls` = %s\nwant %s", got, want)
+	}
+	codes := map[string]bool{}
+	for _, p := range lintOf(t) {
+		codes[p.Code] = true
+	}
+	if !codes["config-clamp"] || codes["epic-unknown-lane"] {
+		t.Errorf("lint reports %v, want the config-clamp the schema names and no epic-unknown-lane", codes)
+	}
+}
+
 // lintOf is what `lint --json` finds, whatever its exit code.
 func lintOf(t *testing.T) []core.Problem {
 	t.Helper()
@@ -430,13 +463,24 @@ func TestReadSchemaWithNoBoard(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, `"in-progress"`) || !strings.HasPrefix(stderr, "note: no board here") {
 		t.Errorf("schema ls with no board: exit %d, stderr %q:\n%s", code, stderr, stdout)
 	}
-	if _, stderr, code := runSplit(t, "schema", "task"); code != 0 || stderr != "" {
-		t.Errorf("schema task needs no board: exit %d, stderr %q", code, stderr)
+	// A stored file and a schema with no lane are the same on every board: they
+	// need none, and say nothing of one.
+	noLane := []string{"task", "board", "sync", "doctor", "lint"}
+	for _, name := range noLane {
+		if _, stderr, code := runSplit(t, "schema", name); code != 0 || stderr != "" {
+			t.Errorf("schema %s needs no board: exit %d, stderr %q", name, code, stderr)
+		}
 	}
 
 	t.Setenv("FURROW_DIR", filepath.Join(t.TempDir(), "gone"))
 	if _, _, code := runSplit(t, "schema", "ls"); code != 2 {
 		t.Errorf("schema ls on a FURROW_DIR that is not there: exit %d, want 2", code)
+	}
+	// doctor --json is read where the board is broken: its schema is printed there.
+	for _, name := range noLane {
+		if _, stderr, code := runSplit(t, "schema", name); code != 0 || stderr != "" {
+			t.Errorf("schema %s on a FURROW_DIR that is not there: exit %d, stderr %q", name, code, stderr)
+		}
 	}
 
 	initStore(t)

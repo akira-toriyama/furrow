@@ -139,25 +139,43 @@ func schemaNames() []string {
 type laneValues struct {
 	tasks, strayTasks []string
 	epics, strayEpics []string
+	// epicsMistaken says that [epic.lanes] has a mistake: until it is fixed the
+	// epic lanes are furrow's defaults, and lint reports the table, not an epic
+	// in a lane the defaults leave out (App.Lint).
+	epicsMistaken bool
 }
 
 // boardLanes is the laneValues of a, read off its tasks and epics where there is
 // a board. A board whose tasks do not load gives its config's lanes: no read
 // prints a row from it either.
 func boardLanes(a *app.App, found bool) laneValues {
-	v := laneValues{tasks: a.Cfg.Lanes, epics: a.EpicLanes().Order}
+	v := laneValues{tasks: a.Cfg.Lanes, epics: a.EpicLanes().Order, epicsMistaken: a.EpicLanesMistake() != ""}
 	if found {
 		v.strayTasks, v.strayEpics, _ = a.StrayLanes()
 	}
 	return v
 }
 
-// refineLane gives n the values of a lane, and names the ones lint reports.
-func refineLane(n *schema.Node, lanes, stray []string, which, code string) {
+// refineLane gives n the values of a lane, and says why the stray ones are
+// there: which row is in them, outside what, and what reports it.
+func refineLane(n *schema.Node, lanes, stray []string, which, outside, why string) {
 	n.Enum = append(slices.Clip(lanes), stray...)
 	if len(stray) > 0 {
-		n.Description = fmt.Sprintf("%s here is in a lane that config.toml does not name (%s): furrow lint reports it as %s", which, strings.Join(stray, ", "), code)
+		n.Description = fmt.Sprintf("%s here is in a lane that %s (%s): %s", which, outside, strings.Join(stray, ", "), why)
 	}
+}
+
+// holdsLane says that a lane is among the keys r prints. Its values are the
+// board's, so only such a schema needs one: the others are the same on every
+// board, or none.
+func (r readSchema) holdsLane() bool {
+	laned := false
+	for _, v := range r.views {
+		schema.Of(reflect.TypeOf(v), func(_ reflect.Type, key string, _ *schema.Node) {
+			laned = laned || key == "lane"
+		})
+	}
+	return laned
 }
 
 // refineRead adds to the derived keys what holds on the board of a, the lanes a
@@ -172,9 +190,13 @@ func refineRead(a *app.App, lanes laneValues, read string) func(owner reflect.Ty
 		case "lane":
 			switch owner {
 			case reflect.TypeFor[core.Task](), reflect.TypeFor[mentionRef](), reflect.TypeFor[hiddenLaneView](), reflect.TypeFor[laneCountView]():
-				refineLane(n, lanes.tasks, lanes.strayTasks, "a task", "unknown-lane")
+				refineLane(n, lanes.tasks, lanes.strayTasks, "a task", "config.toml does not name", "furrow lint reports it as unknown-lane")
 			case reflect.TypeFor[core.Epic](), reflect.TypeFor[unfiledGroupView]():
-				refineLane(n, lanes.epics, lanes.strayEpics, "an epic", "epic-unknown-lane")
+				outside, why := "config.toml does not name", "furrow lint reports it as epic-unknown-lane"
+				if lanes.epicsMistaken {
+					outside, why = "furrow's default epic lanes leave out", "[epic.lanes] in config.toml has a mistake, which furrow lint reports as config-clamp, and until it is fixed the defaults are in force"
+				}
+				refineLane(n, lanes.epics, lanes.strayEpics, "an epic", outside, why)
 			default:
 				panic(fmt.Sprintf("read schemas: is the lane of %s a task's or an epic's?", owner))
 			}
@@ -229,13 +251,10 @@ func refineRead(a *app.App, lanes laneValues, read string) func(owner reflect.Ty
 // readSchemaText is the document `furrow schema <command>` prints.
 func readSchemaText(a *app.App, lanes laneValues, r readSchema) string {
 	shapes := make([]*schema.Node, 0, len(r.views))
-	laned, refine := false, refineRead(a, lanes, r.name)
 	for _, v := range r.views {
-		shapes = append(shapes, schema.Of(reflect.TypeOf(v), func(owner reflect.Type, key string, n *schema.Node) {
-			laned = laned || key == "lane"
-			refine(owner, key, n)
-		}))
+		shapes = append(shapes, schema.Of(reflect.TypeOf(v), refineRead(a, lanes, r.name)))
 	}
+	laned := r.holdsLane()
 	n := schema.Union(shapes...)
 	noted := noteOptional(n, "", r.when)
 	if noted != len(r.when) {
@@ -278,13 +297,15 @@ func readSchemaText(a *app.App, lanes laneValues, r readSchema) string {
 // envelopeAbout is the title and the description of the envelope that a write
 // to a task (`envelope`) or to an epic (`epic envelope`) prints.
 func envelopeAbout(name string) (title, about string) {
-	entity, row, preview, events := "a task", "task", "a -q selection without --yes prints {dry_run, tasks}", "`appended`, `unblocked`"
+	entity, row, events := "a task", "task", "`appended`, `unblocked`"
+	others := "a -q selection without --yes prints {dry_run, tasks}, add prints the task it made, and rm, archive, tidy and apply a report of their own"
 	if strings.HasPrefix(name, "epic ") {
-		entity, row, preview, events = "an epic", "epic", "`epic set --anchor` that re-dates a follower prints {dry_run, anchor_move} until --yes", "`appended`, `opened`"
+		entity, row, events = "an epic", "epic", "`appended`, `opened`"
+		others = "`epic set --anchor` that re-dates a follower prints {dry_run, anchor_move} until --yes, epic add prints the epic it made, and epic rm a report of its own"
 	}
 	return "the envelope that a write to " + entity + " prints with --json",
 		"What a write to " + entity + " prints with --json: {before, after, changed}, the " + row + " before and after the write and the keys of the fields it changed. " +
-			"A command whose Use says <id>... prints an array of them, and --ndjson one on each line; one that takes one id prints one. Instead of it, " + preview + ". " +
+			"A command whose Use says <id>... prints an array of them, and --ndjson one on each line; one that takes one id prints one. Instead of it, " + others + ". " +
 			"It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. " +
 			"The keys named here are always there, and null means no value; what a row's keys hold: `furrow schema " + row + "`. " +
 			"Beside them a write prints the keys of the events it reports (" + events + "), each there only when its event happened, as the write's --help says."
