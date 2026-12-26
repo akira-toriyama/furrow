@@ -50,12 +50,11 @@ const (
 	pullOver    = "pulled "
 )
 
-func pullMarkPath(dir string) string { return filepath.Join(dir, localDir, pullMark) }
-
 // readPullMark is the mark's text, "" for none. A mark that cannot be read is
-// none: a read then goes on as every read did before there was one.
+// none: a read then goes on as every read did before there was one. So is one
+// behind a link out of the board, which is not read (readLocal).
 func readPullMark(dir string) string {
-	data, err := os.ReadFile(pullMarkPath(dir)) // #nosec G304 -- a fixed name inside the store directory
+	data, err := readLocal(dir, pullMark)
 	if err != nil {
 		return ""
 	}
@@ -68,10 +67,7 @@ func readPullMark(dir string) string {
 func (a *App) markPulling() (over func(), err error) {
 	stamp := fmt.Sprintf("%d %d\n", time.Now().UnixNano(), os.Getpid())
 	write := func(state string) error {
-		if err := ensureLocalDir(filepath.Join(a.Dir, localDir)); err != nil {
-			return err
-		}
-		return fsstore.WriteFileAtomic(pullMarkPath(a.Dir), []byte(state+stamp))
+		return writeLocal(a.Dir, pullMark, []byte(state+stamp))
 	}
 	if err := write(pullRunning); err != nil {
 		return nil, err
@@ -226,12 +222,8 @@ func (a *App) ReadNeverSteady() *core.Error {
 // it says nothing — a record is then a write in progress, and a pull that
 // began since BeginRead looked is ReadSteady's to see.
 func (a *App) noteUnsettled() {
-	exists := func(path string) bool {
-		_, err := os.Stat(path)
-		return err == nil
-	}
-	write := exists(filepath.Join(a.Dir, localDir, unfinishedWrite))
-	pull := exists(pullRecordPath(a.Dir))
+	write := hasLocal(a.Dir, unfinishedWrite)
+	pull := hasLocal(a.Dir, unfinishedPull)
 	top, rebasing := rebaseIn(a.Dir)
 	if !write && !pull && !rebasing || boardLockHeld(a.Dir) {
 		return

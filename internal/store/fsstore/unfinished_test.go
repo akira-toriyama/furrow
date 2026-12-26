@@ -29,10 +29,14 @@ func guardedStore(t *testing.T) (s *Store, record string) {
 		t.Fatal(err)
 	}
 	local := filepath.Join(s.root, ".local")
-	record = filepath.Join(local, "unfinished-write")
-	s.GuardWrites(record, func() error { return os.MkdirAll(local, 0o755) })
+	record = filepath.Join(s.root, filepath.FromSlash(recordName))
+	s.GuardWrites(recordName, func() error { return os.MkdirAll(local, 0o755) })
 	return s, record
 }
+
+// recordName is the record's name in the store, as the app names it to
+// GuardWrites and UndoUnfinished; guardedStore returns its path.
+const recordName = ".local/unfinished-write"
 
 // files reads every file under the store but the record's directory.
 func files(t *testing.T, s *Store) map[string]string {
@@ -123,7 +127,7 @@ func TestSaveKilledAtAnyFileIsUndone(t *testing.T) {
 		if _, err := os.Stat(record); err != nil {
 			t.Fatalf("killed before file %d: the record must be on disk before the first file changes: %v", n, err)
 		}
-		undone, err := s.UndoUnfinished(record)
+		undone, err := s.UndoUnfinished(recordName)
 		if err != nil {
 			t.Fatalf("killed before file %d: %v", n, err)
 		}
@@ -136,7 +140,7 @@ func TestSaveKilledAtAnyFileIsUndone(t *testing.T) {
 		if _, err := os.Stat(record); !os.IsNotExist(err) {
 			t.Errorf("killed before file %d: the record outlived its undo (stat err = %v)", n, err)
 		}
-		if again, err := s.UndoUnfinished(record); again != nil || err != nil {
+		if again, err := s.UndoUnfinished(recordName); again != nil || err != nil {
 			t.Errorf("with no record there is nothing to undo, got %+v, %v", again, err)
 		}
 	}
@@ -212,7 +216,7 @@ func TestSaveThatFailsPartWayIsUndoneAndCanBeSavedAgain(t *testing.T) {
 // the first as well.
 func TestWholeSpansStoreCalls(t *testing.T) {
 	for n := 1; n <= 4; n++ {
-		s, record := guardedStore(t)
+		s, _ := guardedStore(t)
 		before := files(t, s)
 		idx, err := s.Load()
 		if err != nil {
@@ -234,7 +238,7 @@ func TestWholeSpansStoreCalls(t *testing.T) {
 		if !stopped {
 			t.Fatalf("killed before file %d: the write ended first (err %v)", n, err)
 		}
-		if _, err := s.UndoUnfinished(record); err != nil {
+		if _, err := s.UndoUnfinished(recordName); err != nil {
 			t.Fatal(err)
 		}
 		if got := files(t, s); !reflect.DeepEqual(got, before) {
@@ -247,7 +251,7 @@ func TestWholeSpansStoreCalls(t *testing.T) {
 // neither what the record found nor what the write left. It is reported, and
 // the rest is undone.
 func TestUndoKeepsAFileChangedSince(t *testing.T) {
-	s, record := guardedStore(t)
+	s, _ := guardedStore(t)
 	before := files(t, s)
 	idx, err := s.Load()
 	if err != nil {
@@ -261,7 +265,7 @@ func TestUndoKeepsAFileChangedSince(t *testing.T) {
 	if err := os.WriteFile(hand, []byte("edited by hand\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	undone, err := s.UndoUnfinished(record)
+	undone, err := s.UndoUnfinished(recordName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +364,7 @@ func TestUndoReadsACutRecordAndRefusesAnUnknownOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	half := files(t, s)
-	if _, err := s.UndoUnfinished(record); err == nil || !strings.Contains(err.Error(), record) {
+	if _, err := s.UndoUnfinished(recordName); err == nil || !strings.Contains(err.Error(), record) {
 		t.Fatalf("an unknown record must be refused by name, got %v", err)
 	}
 	if got := files(t, s); !reflect.DeepEqual(got, half) {
@@ -370,7 +374,7 @@ func TestUndoReadsACutRecordAndRefusesAnUnknownOne(t *testing.T) {
 	if err := os.WriteFile(record, whole, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UndoUnfinished(record); err != nil {
+	if _, err := s.UndoUnfinished(recordName); err != nil {
 		t.Fatal(err)
 	}
 	if got := files(t, s); !reflect.DeepEqual(got, before) {
@@ -426,7 +430,7 @@ func TestWholeGivesOneAccountOfAWriteWhoseRecordStays(t *testing.T) {
 	if err := os.Chmod(local, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UndoUnfinished(record); err != nil {
+	if _, err := s.UndoUnfinished(recordName); err != nil {
 		t.Fatal(err)
 	}
 	if got := files(t, s); !reflect.DeepEqual(got, before) {

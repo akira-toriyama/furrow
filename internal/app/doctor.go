@@ -13,6 +13,7 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // SevInfo is the doctor-only third severity: a fact worth SEEING that is not a
@@ -545,9 +546,7 @@ func doctorGitProblems(ctx context.Context, db *DoctorBoard) []core.Problem {
 // bodies stop being appended to); a git-less board never reaches this (the
 // caller returns before it for a non-repo).
 func unionAttrProblems(store string) []core.Problem {
-	// #nosec G304 -- store is the operator's own [[board]] path from the
-	// user-level config; doctor reads the board's .gitattributes there.
-	if b, err := os.ReadFile(filepath.Join(store, ".gitattributes")); err == nil {
+	if b, err := fsstore.ReadFileIn(store, ".gitattributes"); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "#") {
@@ -656,7 +655,7 @@ func dirUnresolved(dir string, err error) core.Problem {
 // never disagree about what "usable" means (a bad shape, or "auto", scopes
 // nothing).
 func boardOwnScope(store string) string {
-	cfg, _, err := config.Load(filepath.Join(store, "config.toml"))
+	cfg, _, err := loadBoardConfig(store)
 	if err != nil {
 		return ""
 	}
@@ -680,7 +679,7 @@ func doctorResolutions(r *DoctorReport, cwd string, assertDirs []string) []core.
 			// it declares — otherwise doctor reports a scope the real commands
 			// do not use. A config that fails to parse simply supplies nothing
 			// (openAt is where a broken config is an error, not this probe).
-			if cfg, _, cerr := config.Load(filepath.Join(res.Dir, "config.toml")); cerr == nil {
+			if cfg, _, cerr := loadBoardConfig(res.Dir); cerr == nil {
 				applyBoardScope(&res, cfg)
 			}
 			dr.Resolved = true

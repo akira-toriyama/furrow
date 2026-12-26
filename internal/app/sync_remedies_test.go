@@ -344,7 +344,7 @@ func TestAStashNobodyRecordedRefusesNoWrite(t *testing.T) {
 	t.Parallel()
 	git, _, clone := setupClones(t)
 	store := filepath.Join(clone, DirName)
-	if err := ensureLocalDir(filepath.Join(store, localDir)); err != nil {
+	if err := ensureLocalDir(store); err != nil {
 		t.Fatal(err)
 	}
 	writeFiles(t, clone, map[string]string{DirName + "/" + localDir + "/" + strandedStashRecord: strandedHeader + "0000000000000000000000000000000000000000\n"})

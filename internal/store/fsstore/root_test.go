@@ -346,7 +346,7 @@ func TestAStoreInsideABoardReadsAndWritesItsOwnDirectory(t *testing.T) {
 // its files, and a name that has since become a link out of the store is
 // refused, not written through.
 func TestUndoingAnUnfinishedWriteRefusesALinkOutOfTheStore(t *testing.T) {
-	s, record := guardedStore(t)
+	s, _ := guardedStore(t)
 	o := besideStore(t, s)
 	stopped, err := killAt(s, 2, func() error {
 		return s.SaveBodies(map[string]string{"t-0001": "one, changed\n", "t-0002": "two, changed\n"})
@@ -359,7 +359,7 @@ func TestUndoingAnUnfinishedWriteRefusesALinkOutOfTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	link(t, s, "bodies/t-0001.md", "../../outside/secret.txt")
-	_, err = s.UndoUnfinished(record)
+	_, err = s.UndoUnfinished(recordName)
 	refused(t, "UndoUnfinished", "bodies/t-0001.md", err)
 	if got, _ := os.ReadFile(o.secret); string(got) != "one, changed\n" {
 		t.Errorf("the undo wrote the file outside the store: %q", got)
@@ -387,6 +387,69 @@ func TestWriteFileInAndReadFileInRefuseANameThatLeavesTheDirectory(t *testing.T)
 	}
 }
 
+// StatIn, MkdirAllIn and RemoveIn are the rest of what the app does in a
+// board's directory without a Store (its .local/): each refuses a link out,
+// and RemoveIn leaves the link where it is.
+func TestTheRestOfTheInFunctionsRefuseANameThatLeavesTheDirectory(t *testing.T) {
+	s := seeded(t)
+	o := besideStore(t, s)
+	link(t, s, ".local", "../outside/empty")
+	link(t, s, "config.toml", "../outside/secret.txt")
+
+	_, err := StatIn(s.root, ".local/unfinished-write")
+	refused(t, "StatIn", ".local", err)
+	refused(t, "MkdirAllIn", ".local", MkdirAllIn(s.root, ".local"))
+	refused(t, "MkdirAllIn below", ".local", MkdirAllIn(s.root, ".local/sub"))
+	refused(t, "RemoveIn", "config.toml", RemoveIn(s.root, "config.toml"))
+	refused(t, "WriteFileIn", ".local", WriteFileIn(s.root, ".local/.gitignore", []byte("*\n")))
+	o.untouched(t)
+	if fi, err := os.Lstat(filepath.Join(s.root, "config.toml")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("RemoveIn took the link it refused (%v)", err)
+	}
+
+	if err := MkdirAllIn(s.root, "local/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := StatIn(s.root, "local/sub"); err != nil || !fi.IsDir() {
+		t.Errorf("a directory made inside reads back as %v, %v", fi, err)
+	}
+	if err := WriteFileIn(s.root, "local/sub/f", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveIn(s.root, "local/sub/f"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveIn(s.root, "local/sub/f"); err != nil {
+		t.Errorf("removing a file that is not there: %v, want nil", err)
+	}
+}
+
+// The record of an unfinished write is the app's, in .local/, and git commits
+// a link there as anywhere else (`git add -f`). Behind a link out of the
+// store, the record is not read — what it says would be put back into the
+// board — nor made.
+func TestTheRecordOfAWriteIsNotReachedThroughALinkOutOfTheStore(t *testing.T) {
+	s, _ := guardedStore(t)
+	o := besideStore(t, s)
+	if err := os.WriteFile(filepath.Join(o.empty, "unfinished-write"), []byte(recordHeader+"bodies/t-0001.md\t-\t-\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link(t, s, ".local", "../outside/empty")
+
+	_, err := s.UndoUnfinished(recordName)
+	refused(t, "UndoUnfinished", ".local", err)
+	refused(t, "a recorded write", ".local", s.SaveBodies(map[string]string{"t-0001": "one, changed\n", "t-0002": "two\n"}))
+	if got, err := os.ReadFile(filepath.Join(s.root, "bodies", "t-0001.md")); err != nil || string(got) != "# one\n" {
+		t.Errorf("the body the record names is %q (%v), want it as it was", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.root, "bodies", "t-0002.md")); !os.IsNotExist(err) {
+		t.Errorf("the refused write made a body (%v)", err)
+	}
+	if got := entries(t, o.empty); !slices.Equal(got, []string{"unfinished-write"}) {
+		t.Errorf("the directory outside holds %v, want the planted record alone", got)
+	}
+}
+
 // The store reaches a file by a name under its root and never by a path:
 // one os.ReadFile(filepath.Join(s.root, …)) follows a link out of the board
 // again, and no test of a link fails for a call it does not make. This reads
@@ -397,15 +460,10 @@ func TestTheStoreOpensNoFileByPath(t *testing.T) {
 		// The store's directory itself, which is where the root starts.
 		"open":    {"OpenRoot", "Stat"},
 		"makeDir": {"MkdirAll", "OpenRoot"},
-		// Files beside the store, by the caller's path (their docs say why).
+		// The user-level config, by its path (its doc says why).
 		"WriteFileAtomic": {"OpenRoot", "Stat"},
-		"WriteFileIn":     {"OpenRoot"},
-		"ReadFileIn":      {"OpenRoot"},
-		// The record of an unfinished write: the app's path, under .local/,
-		// which git ignores and no pull writes.
-		"Whole":          {"Remove"},
-		"recordBefore":   {"OpenFile"},
-		"UndoUnfinished": {"ReadFile", "Remove", "Stat"},
+		// The directory the ...In functions start their root at.
+		"openIn": {"OpenRoot"},
 	}
 	byPath := map[string]bool{}
 	for _, name := range []string{

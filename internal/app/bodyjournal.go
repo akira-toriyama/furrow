@@ -2,10 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -69,9 +65,58 @@ const touchedBodiesJournal = "touched-bodies"
 // itself, so the directory needs no entry in a .gitignore the board tracks.
 const localIgnore = "# furrow's own record for this checkout, never committed: `furrow sync --help`.\n*\n"
 
-// journalPath is the journal of the store at dir.
-func journalPath(dir string) string {
-	return filepath.Join(dir, localDir, touchedBodiesJournal)
+// Every file of localDir is reached through a root on the board's directory
+// (fsstore's WriteFileIn and the rest), never by a path: git writes a link
+// where a commit holds one, and `git add -f` commits one in localDir as well as
+// localDir itself. Followed, a localDir that leads out of the board had its
+// records and its .gitignore written there, and its records read from there —
+// the record of an unfinished write puts files of the board back from what it
+// says (t-nn87). A name that leads out is refused (kind symlink-escape) and
+// nothing is read or written there.
+
+// localName is name, a file of localDir, as the board's root names it.
+func localName(name string) string { return localDir + "/" + name }
+
+// readLocal reads the file name of the local directory of the board at dir.
+func readLocal(dir, name string) ([]byte, error) {
+	return fsstore.ReadFileIn(dir, localName(name))
+}
+
+// writeLocal writes the file name of the local directory of the board at dir,
+// atomically, and makes the directory first (ensureLocalDir).
+func writeLocal(dir, name string, data []byte) error {
+	if err := ensureLocalDir(dir); err != nil {
+		return err
+	}
+	return fsstore.WriteFileIn(dir, localName(name), data)
+}
+
+// removeLocal removes the file name of the local directory of the board at
+// dir; one that is not there is not an error.
+func removeLocal(dir, name string) error {
+	return fsstore.RemoveIn(dir, localName(name))
+}
+
+// hasLocal reports whether the local directory of the board at dir holds the
+// file name, as far as a read can tell: a name that cannot be reached, one
+// that leads out of the board included, is not there.
+func hasLocal(dir, name string) bool {
+	_, err := fsstore.StatIn(dir, localName(name))
+	return err == nil
+}
+
+// escapedLocal is err when it refuses a name that leads out of the board
+// (symlink-escape), with clause — what the refused command left behind and
+// what to run next — added after it; nil for any other error, which the caller
+// handles as it did.
+func escapedLocal(err error, clause func() string) error {
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSymlinkEscape {
+		return nil
+	}
+	c := *fe
+	c.Msg += "; " + clause()
+	return &c
 }
 
 // bodyWrite is one line of the journal: furrow wrote the body of ID, and Blob
@@ -94,7 +139,7 @@ type bodyWrite struct {
 // readBodyJournal returns the journal, sorted by id (empty on any failure: a
 // body that is not read is a pending body, which sync discloses).
 func readBodyJournal(dir string) []bodyWrite {
-	data, err := os.ReadFile(journalPath(dir)) // #nosec G304 -- a fixed name inside the store directory
+	data, err := readLocal(dir, touchedBodiesJournal)
 	if err != nil {
 		return nil
 	}
@@ -117,36 +162,29 @@ func readBodyJournal(dir string) []bodyWrite {
 // journalNotCleared): a journal failure never fails the command, and is never
 // dropped.
 func writeBodyJournal(dir string, journal []bodyWrite) error {
-	p := journalPath(dir)
 	if len(journal) == 0 {
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := ensureLocalDir(filepath.Dir(p)); err != nil {
-		return err
+		return removeLocal(dir, touchedBodiesJournal)
 	}
 	lines := make([]string, len(journal))
 	for i, w := range journal {
 		lines[i] = strings.TrimSpace(w.ID + " " + w.Blob)
 	}
 	sort.Strings(lines)
-	return fsstore.WriteFileAtomic(p, []byte(strings.Join(lines, "\n")+"\n"))
+	return writeLocal(dir, touchedBodiesJournal, []byte(strings.Join(lines, "\n")+"\n"))
 }
 
-// ensureLocalDir creates the local directory and the .gitignore that hides
-// it. The .gitignore goes in before any other file does, so nothing in the
-// directory is ever a file git reports.
-func ensureLocalDir(local string) error {
-	if err := os.MkdirAll(local, 0o755); err != nil {
+// ensureLocalDir creates the local directory of the board at dir and the
+// .gitignore that hides it. The .gitignore goes in before any other file does,
+// so nothing in the directory is ever a file git reports.
+func ensureLocalDir(dir string) error {
+	if err := fsstore.MkdirAllIn(dir, localDir); err != nil {
 		return err
 	}
-	ignore := filepath.Join(local, ".gitignore")
-	if _, err := os.Lstat(ignore); err == nil {
+	ignore := localName(".gitignore")
+	if _, err := fsstore.StatIn(dir, ignore); err == nil {
 		return nil
 	}
-	return fsstore.WriteFileAtomic(ignore, []byte(localIgnore))
+	return fsstore.WriteFileIn(dir, ignore, []byte(localIgnore))
 }
 
 // journalNotWritten queues the note for a journal that could not be written:
