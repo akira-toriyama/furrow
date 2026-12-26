@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow lint --json",
+  "description": "What `furrow lint --json` prints; --ndjson prints each element of the array on a line of its own. It describes this version of furrow. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow lint --help`.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["severity","code","id","message"],
+    "properties": {
+      "severity": { "type": "string", "enum": ["error","warn"] },
+      "code": { "type": "string", "enum": ["anchor-invalid","anchor-missing","anchor-on-repeat","anchor-undated","anchor-unset","archive-backlog","archived-not-done","asset-case-clash","asset-missing","blank-entry","config-clamp","conflict-marker","control-char","dangling-link","dep-cycle","dep-missing","done-draft","done-unclosed","due-inversion","due-overdue","due-today","duplicate-id","effort-range","empty-id","epic-closed","epic-dep-cycle","epic-dep-missing","epic-dep-open","epic-empty","epic-missing","epic-multi-active","epic-no-active","epic-open-closed","epic-required","epic-successor-closed","epic-successor-dep","epic-successor-missing","epic-successor-standing","epic-unknown-lane","id-pattern","meta-type","missing-body","orphan-asset","orphan-body","oversized-asset","priority-duplicate","ready-blocked","reconcile-gap","repeat-fork","repeat-invalid","repeat-no-timezone","repeat-on-closed","repeat-orphan-anchor","repo-as-label","repo-shape","shard-misnamed","shard-outdated","stale-inbox","start-passed","unknown-lane","unknown-meta-key","unknown-shard-key","updated-in-future","value-range"] },
+      "id": { "type": "string" },
+      "message": { "type": "string" }
+    }
+  }
+}

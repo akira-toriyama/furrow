@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow board --json",
+  "description": "What `furrow board --json` prints; --ndjson prints it on one line. It describes this version of furrow. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow board --help`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["store","copy_of","source","mode","layout","scope_repo","auto_filter","autocommit","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
+  "properties": {
+    "store": { "type": "string" },
+    "copy_of": { "type": "string" },
+    "source": { "type": "string" },
+    "mode": { "type": "string", "enum": ["shared","standalone"] },
+    "layout": { "type": "string", "enum": ["central","repo-local"] },
+    "scope_repo": { "type": "string" },
+    "auto_filter": { "type": "boolean" },
+    "autocommit": { "type": "boolean" },
+    "lanes": { "type": "array", "items": { "type": "string" } },
+    "next_lanes": { "type": "array", "items": { "type": "string" } },
+    "default_lane": { "type": "string" },
+    "done_lane": { "type": "string" },
+    "terminal": { "type": "array", "items": { "type": "string" } },
+    "start_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+    "due_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+    "epic_id_prefix": { "type": "string" },
+    "epic_lanes": { "type": "array", "items": { "type": "string" } },
+    "epic_default_lane": { "type": "string" },
+    "epic_active_lane": { "type": "string" },
+    "epic_standing_lane": { "type": "string" },
+    "epic_done_lane": { "type": "string" },
+    "epic_closed_lanes": { "type": "array", "items": { "type": "string" } },
+    "epic_max_active_per_repo": { "type": "integer" },
+    "stale_days": { "type": "integer" },
+    "archive_older_than_days": { "type": "integer" },
+    "timezone": { "type": "string" },
+    "meta_keys": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type","description"],
+        "properties": {
+          "type": { "type": "string", "enum": ["string","number","boolean","array","object"] },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "schema_version": { "type": "integer" },
+    "binary_schema_version": { "type": "integer" },
+    "schema_state": { "type": "string" },
+    "writable": { "type": "boolean" },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state","dirty","ahead","behind"],
+      "properties": {
+        "state": { "type": "string" },
+        "commit": { "type": "string", "description": "there only when the board's repo has a commit" },
+        "commit_time": { "type": "string", "format": "date-time", "description": "there only when the board's repo has a commit" },
+        "subject": { "type": "string", "description": "there only when the board's repo has a commit with a message" },
+        "dirty": { "type": "boolean" },
+        "ahead": { "type": "integer" },
+        "behind": { "type": "integer" }
+      }
+    }
+  }
+}

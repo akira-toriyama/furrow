@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "the envelope that a write to an epic prints with --json",
+  "description": "What a write to an epic prints with --json: {before, after, changed}, the epic before and after the write and the keys of the fields it changed. A command whose Use says <id>... prints an array of them, and --ndjson one on each line; one that takes one id prints one. Instead of it, `epic set --anchor` that re-dates a follower prints {dry_run, anchor_move} until --yes. It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. The keys named here are always there, and null means no value; what a row's keys hold: `furrow schema epic`. Beside them a write prints the keys of the events it reports (`appended`, `opened`), each there only when its event happened, as the write's --help says.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["before","after","changed"],
+  "properties": {
+    "before": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "goal": { "type": "string" },
+        "labels": { "type": "array", "items": { "type": "string" } },
+        "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+        "created": { "type": "string", "format": "date-time" },
+        "updated": { "type": "string", "format": "date-time" },
+        "closed": { "type": ["string","null"], "format": "date-time" },
+        "deps": { "type": "array", "items": { "type": "string" } },
+        "lane": { "type": "string", "enum": ["active","shortlist","someday","standing","achieved","dropped"] },
+        "anchor": { "type": ["string","null"], "format": "date" },
+        "successor": { "type": ["string","null"] },
+        "activated": { "type": ["string","null"], "format": "date-time" }
+      }
+    },
+    "after": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","title","goal","labels","meta","created","updated","closed","deps","lane","anchor","successor","activated"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "goal": { "type": "string" },
+        "labels": { "type": "array", "items": { "type": "string" } },
+        "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+        "created": { "type": "string", "format": "date-time" },
+        "updated": { "type": "string", "format": "date-time" },
+        "closed": { "type": ["string","null"], "format": "date-time" },
+        "deps": { "type": "array", "items": { "type": "string" } },
+        "lane": { "type": "string", "enum": ["active","shortlist","someday","standing","achieved","dropped"] },
+        "anchor": { "type": ["string","null"], "format": "date" },
+        "successor": { "type": ["string","null"] },
+        "activated": { "type": ["string","null"], "format": "date-time" }
+      }
+    },
+    "changed": { "type": "array", "items": { "type": "string" } }
+  }
+}
