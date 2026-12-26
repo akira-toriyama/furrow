@@ -54,9 +54,10 @@ func wantShardRefusal(t *testing.T, what string, err error, subject string, want
 // A hand copy that kept its id (and carried a key to prune) went over the epic
 // it was copied from: FIRST and its goal were on no shard at exit 0, and the
 // preview had listed the copy's key under the original's file (t-ayx8). The
-// run is refused before anything is written, preview and --yes alike, in the
-// words `upgrade` refuses the same board with.
-func TestTidyRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
+// run is refused before anything is written, preview and --yes alike, as a
+// task id held twice is. A shard under another name whose id is held once is
+// not refused: the prune files it under its id (t-z4b1).
+func TestTidyRefusesAnEpicIDHeldTwice(t *testing.T) {
 	secondCopy := func(m map[string]any) {
 		m["title"], m["goal"], m["zzz"] = "SECOND", "other", 1
 	}
@@ -71,7 +72,7 @@ func TestTidyRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 		before := storeFiles(t, a.Dir)
 		for _, apply := range []bool{false, true} {
 			_, err := openBoard(t, a.Dir).Tidy(TidyOpts{UnknownKeys: true, Apply: apply})
-			wantShardRefusal(t, "tidy", err, "e-zzzzz", "epics/e-zzzzz.json (id "+id+")")
+			wantShardRefusal(t, "tidy", err, id, "duplicate epic id "+id)
 			wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
 		}
 	})
@@ -84,8 +85,26 @@ func TestTidyRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 		before := storeFiles(t, a.Dir)
 		for _, apply := range []bool{false, true} {
 			_, err := openBoard(t, a.Dir).Tidy(TidyOpts{UnknownKeys: true, Apply: apply})
-			wantShardRefusal(t, "tidy", err, "e-zzzzz", "archive/epics/e-zzzzz.json (id "+id+")")
+			wantShardRefusal(t, "tidy", err, id, "archive store: duplicate epic id "+id)
 			wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
+		}
+	})
+	t.Run("another name, the id held once", func(t *testing.T) {
+		a := newFSApp(t)
+		id := mustEpic(t, a, "FIRST", EpicAddOpts{Goal: "keep-me"})
+		rewriteShard(t, a.Dir, core.EpicPath(id), "epics/e-zzzzz.json", func(m map[string]any) { m["zzz"] = 1 })
+		if err := os.Remove(filepath.Join(a.Dir, core.EpicPath(id))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openBoard(t, a.Dir).Tidy(TidyOpts{UnknownKeys: true, Apply: true}); err != nil {
+			t.Fatal(err)
+		}
+		after := storeFiles(t, a.Dir)
+		if _, ok := after["epics/e-zzzzz.json"]; ok {
+			t.Error("epics/e-zzzzz.json is still there")
+		}
+		if got := string(after[core.EpicPath(id)]); !strings.Contains(got, `"goal": "keep-me"`) || strings.Contains(got, "zzz") {
+			t.Errorf("%s after the prune:\n%s", core.EpicPath(id), got)
 		}
 	})
 	// With no epic to prune no epic is written, so the copy stops nothing:
@@ -110,86 +129,118 @@ func TestTidyRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 	})
 }
 
-// Every write of an epic lands on epics/<id>.json. With a shard under another
-// name, `epic move` wrote the copy over the epic it was copied from (it judges
-// the last epic holding the id), `epic rm --force` did the same to an epic
-// that waited on the removed one, a shard held under another name alone got a
-// second shard beside it, and one with no id was written to epics/.json — all
-// at exit 0 (t-ayx8). Each epic verb refuses such a board before its first
-// write.
-func TestEpicWritesRefuseAnEpicShardNotNamedForItsID(t *testing.T) {
-	type board struct {
-		a          *App
-		id, dep    string // the epic, and one it waits on
-		bad, holds string // the misnamed shard's stem and what the refusal says it holds
+// epicVerbs is every verb that writes an epic, each run on FIRST (or on DEP,
+// the epic FIRST waits on).
+var epicVerbs = []struct {
+	name string
+	run  func(a *App, dep string) error
+}{
+	{"epic move", func(a *App, _ string) error {
+		_, err := a.EpicMove([]string{"FIRST"}, a.EpicLanes().Active, EpicMoveOpts{Note: "go"})
+		return err
+	}},
+	{"epic done", func(a *App, _ string) error {
+		_, err := a.EpicDone("FIRST", EpicMoveOpts{})
+		return err
+	}},
+	{"epic set", func(a *App, _ string) error {
+		goal := "changed"
+		_, _, _, err := a.EpicSet("FIRST", EpicSetOpts{Goal: &goal})
+		return err
+	}},
+	{"epic note", func(a *App, _ string) error {
+		_, _, err := a.EpicNote("FIRST", "a line")
+		return err
+	}},
+	{"epic add", func(a *App, _ string) error {
+		_, err := a.EpicAdd("another", EpicAddOpts{})
+		return err
+	}},
+	{"epic rm --force of the epic it waits on", func(a *App, dep string) error {
+		_, err := a.RemoveEpic(dep, RemoveOpts{Force: true, Apply: true})
+		return err
+	}},
+}
+
+// epicBoard is a board of two epics, FIRST waiting on DEP.
+func epicBoard(t *testing.T) (a *App, id, dep string) {
+	t.Helper()
+	a = newFSApp(t)
+	dep = mustEpic(t, a, "DEP", EpicAddOpts{})
+	id = mustEpic(t, a, "FIRST", EpicAddOpts{Goal: "keep-me"})
+	if _, _, _, err := a.EpicSet(id, EpicSetOpts{AddDeps: []string{dep}}); err != nil {
+		t.Fatal(err)
 	}
+	return a, id, dep
+}
+
+// Every write of an epic lands on epics/<id>.json. With a copy of an epic's
+// shard under another name, `epic move` wrote the copy over the epic it was
+// copied from (it judges the last epic holding the id), and `epic rm --force`
+// did the same to an epic that waited on the removed one; a shard with no id
+// was written to epics/.json — all at exit 0 (t-ayx8). Each epic verb refuses
+// an id every write refuses, as a task write does, before its first write.
+func TestEpicWritesRefuseAnEpicIDEveryWriteRefuses(t *testing.T) {
 	shapes := []struct {
 		name  string
-		spoil func(t *testing.T, b *board)
+		spoil func(t *testing.T, a *App, id string) (subject, says string)
 	}{
-		{"a copy that kept its id", func(t *testing.T, b *board) {
-			rewriteShard(t, b.a.Dir, core.EpicPath(b.id), "epics/e-zzzzz.json", func(m map[string]any) {
+		{"a copy that kept its id", func(t *testing.T, a *App, id string) (string, string) {
+			rewriteShard(t, a.Dir, core.EpicPath(id), "epics/e-zzzzz.json", func(m map[string]any) {
 				m["title"], m["goal"] = "SECOND", "other"
 			})
-			b.bad, b.holds = "e-zzzzz", "id "+b.id
+			return id, "duplicate epic id " + id
 		}},
-		{"another name, the id held once", func(t *testing.T, b *board) {
-			if err := os.Rename(filepath.Join(b.a.Dir, core.EpicPath(b.id)), filepath.Join(b.a.Dir, "epics", "e-zzzzz.json")); err != nil {
-				t.Fatal(err)
-			}
-			b.bad, b.holds = "e-zzzzz", "id "+b.id
+		{"no id", func(t *testing.T, a *App, id string) (string, string) {
+			rewriteShard(t, a.Dir, core.EpicPath(id), "", func(m map[string]any) { delete(m, "id") })
+			return id, "epic shard with no id: " + core.EpicPath(id)
 		}},
-		{"no id", func(t *testing.T, b *board) {
-			rewriteShard(t, b.a.Dir, core.EpicPath(b.id), "", func(m map[string]any) { delete(m, "id") })
-			b.bad, b.holds = b.id, "no id"
-		}},
-	}
-	verbs := []struct {
-		name string
-		run  func(b *board) error
-	}{
-		{"epic move", func(b *board) error {
-			_, err := b.a.EpicMove([]string{"FIRST"}, b.a.EpicLanes().Active, EpicMoveOpts{Note: "go"})
-			return err
-		}},
-		{"epic done", func(b *board) error {
-			_, err := b.a.EpicDone("FIRST", EpicMoveOpts{})
-			return err
-		}},
-		{"epic set", func(b *board) error {
-			goal := "changed"
-			_, _, _, err := b.a.EpicSet("FIRST", EpicSetOpts{Goal: &goal})
-			return err
-		}},
-		{"epic note", func(b *board) error {
-			_, _, err := b.a.EpicNote("FIRST", "a line")
-			return err
-		}},
-		{"epic add", func(b *board) error {
-			_, err := b.a.EpicAdd("another", EpicAddOpts{})
-			return err
-		}},
-		{"epic rm --force of the epic it waits on", func(b *board) error {
-			_, err := b.a.RemoveEpic(b.dep, RemoveOpts{Force: true, Apply: true})
-			return err
+		{"an id that names a path", func(t *testing.T, a *App, id string) (string, string) {
+			rewriteShard(t, a.Dir, core.EpicPath(id), "", func(m map[string]any) { m["id"] = "../escaped" })
+			return id, "epic shard whose id names a path: " + core.EpicPath(id) + " (id ../escaped)"
 		}},
 	}
 	for _, shape := range shapes {
-		for _, verb := range verbs {
+		for _, verb := range epicVerbs {
 			t.Run(shape.name+"/"+verb.name, func(t *testing.T) {
-				b := &board{a: newFSApp(t)}
-				b.dep = mustEpic(t, b.a, "DEP", EpicAddOpts{})
-				b.id = mustEpic(t, b.a, "FIRST", EpicAddOpts{Goal: "keep-me"})
-				if _, _, _, err := b.a.EpicSet(b.id, EpicSetOpts{AddDeps: []string{b.dep}}); err != nil {
-					t.Fatal(err)
-				}
-				shape.spoil(t, b)
-				before := storeFiles(t, b.a.Dir)
-				b.a = openBoard(t, b.a.Dir)
-				wantShardRefusal(t, verb.name, verb.run(b), b.bad, core.EpicPath(b.bad)+" ("+b.holds+")")
-				wantSameStore(t, "after the refusal", storeFiles(t, b.a.Dir), before)
+				a, id, dep := epicBoard(t)
+				subject, says := shape.spoil(t, a, id)
+				before := storeFiles(t, a.Dir)
+				err := verb.run(openBoard(t, a.Dir), dep)
+				wantShardRefusal(t, verb.name, err, subject, says)
+				wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
 			})
 		}
+	}
+}
+
+// A shard under another name whose id is held once is filed under its id by
+// the next write of an epic, whichever epic it writes, as a task's is by the
+// next Save (t-z4b1): each verb finds FIRST by the id its shard holds, does
+// its work, and leaves no file but epics/<id>.json for it.
+func TestEpicWritesFileAMisnamedEpicShardUnderItsID(t *testing.T) {
+	for _, verb := range epicVerbs {
+		t.Run(verb.name, func(t *testing.T) {
+			a, id, dep := epicBoard(t)
+			if err := os.Rename(filepath.Join(a.Dir, core.EpicPath(id)), filepath.Join(a.Dir, "epics", "e-zzzzz.json")); err != nil {
+				t.Fatal(err)
+			}
+			b := openBoard(t, a.Dir)
+			if err := verb.run(b, dep); err != nil {
+				t.Fatal(err)
+			}
+			after := storeFiles(t, a.Dir)
+			if _, ok := after["epics/e-zzzzz.json"]; ok {
+				t.Error("epics/e-zzzzz.json is still there")
+			}
+			e, ok, err := openBoard(t, a.Dir).Store.LoadEpic(id)
+			if err != nil || !ok || e.Title != "FIRST" {
+				t.Fatalf("LoadEpic(%s) = %+v, %v, %v; want FIRST under its id", id, e, ok, err)
+			}
+			if ps := problemsWithCode(mustLint(t, openBoard(t, a.Dir)), "shard-misnamed"); len(ps) != 0 {
+				t.Errorf("shard-misnamed after the write: %+v", ps)
+			}
+		})
 	}
 }
 

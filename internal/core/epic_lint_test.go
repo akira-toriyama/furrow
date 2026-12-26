@@ -138,13 +138,13 @@ func TestEpicRequiredIsOffUntilTheBoardAsks(t *testing.T) {
 		}
 		return ids
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, nil, false)); len(got) != 0 {
+	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, false)); len(got) != 0 {
 		t.Errorf("off by default: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, nil, terminal, nil, recLanes, 1, nil, true)); len(got) != 0 {
+	if got := required(EpicProblems(idx, nil, terminal, nil, recLanes, 1, true)); len(got) != 0 {
 		t.Errorf("a board with no epic has nothing to file under: got epic-required on %v", got)
 	}
-	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, nil, true)); len(got) != 1 || got[0] != "t-open0" {
+	if got := required(EpicProblems(idx, box, terminal, nil, recLanes, 1, true)); len(got) != 1 || got[0] != "t-open0" {
 		t.Errorf("switched on = %v, want only the open unfiled task t-open0", got)
 	}
 }

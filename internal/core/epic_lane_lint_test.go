@@ -8,7 +8,7 @@ import (
 
 // laneFindings is EpicProblems cut to the two rules about an epic's own lane.
 func laneFindings(epics []Epic, l EpicLanes) []Problem {
-	return FilterProblems(EpicProblems(&Index{}, epics, nil, nil, l, 1, nil, false),
+	return FilterProblems(EpicProblems(&Index{}, epics, nil, nil, l, 1, false),
 		ProblemFilter{Codes: []string{"epic-unknown-lane", "epic-open-closed"}})
 }
 

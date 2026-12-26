@@ -21,9 +21,6 @@ import (
 type shardCase struct {
 	name string
 	dir  string
-	// refiles is core.Shards.Refiles: the one place the kinds differ on
-	// purpose, and the rows say where it shows.
-	refiles bool
 	// seed files one well-formed record under each id.
 	seed func(t *testing.T, s *Store, ids ...string)
 	// read is a read of the kind as every reader makes it. It returns the ids
@@ -39,7 +36,7 @@ func shardCases() []shardCase {
 	at := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
 	return []shardCase{
 		{
-			name: "tasks", dir: "tasks", refiles: core.TaskShards.Refiles,
+			name: "tasks", dir: "tasks",
 			seed: func(t *testing.T, s *Store, ids ...string) {
 				t.Helper()
 				idx := &core.Index{}
@@ -79,7 +76,7 @@ func shardCases() []shardCase {
 			},
 		},
 		{
-			name: "epics", dir: "epics", refiles: core.EpicShards.Refiles,
+			name: "epics", dir: "epics",
 			seed: func(t *testing.T, s *Store, ids ...string) {
 				t.Helper()
 				for _, id := range ids {
@@ -139,7 +136,9 @@ func storeFiles(t *testing.T, root string) map[string]string {
 
 // A damaged directory is handled the same way whichever kind it holds: every
 // read stays open, a write that would lose a record is refused with every
-// byte left as it was, and a write that can put the directory right does so.
+// byte left as it was, and a write that can put the directory right does so —
+// a write of a task is of every task, and a write of one epic files every
+// epic shard not named for its id under it, as a task write does.
 //
 // The stems x-a and x-b are the two well-formed shards each row starts from;
 // touch is the id whose record the row's write changes.
@@ -154,9 +153,8 @@ func TestADamagedShardDirectoryIsHandledAlikeForBothKinds(t *testing.T) {
 		// reads is the ids a read returns, sorted.
 		reads []string
 		touch string
-		// refused says that the write is refused for both kinds. refiled is
-		// the directory after the write of a kind that refiles a misnamed
-		// shard; a kind that does not is refused there too.
+		// refused says that the write is refused. refiled is the directory
+		// after the write.
 		refused bool
 		refiled after
 	}{
@@ -178,6 +176,23 @@ func TestADamagedShardDirectoryIsHandledAlikeForBothKinds(t *testing.T) {
 			name: "a shard is not named for the id it holds",
 			damage: func(t *testing.T, dir string) {
 				rename(t, filepath.Join(dir, a+".json"), filepath.Join(dir, "x-stray.json"))
+			},
+			reads: []string{a, b}, touch: b,
+			refiled: after{a: a, b: b},
+		},
+		{
+			name: "the written record is in a shard not named for its id",
+			damage: func(t *testing.T, dir string) {
+				rename(t, filepath.Join(dir, a+".json"), filepath.Join(dir, "x-stray.json"))
+			},
+			reads: []string{a, b}, touch: a,
+			refiled: after{a: a, b: b},
+		},
+		{
+			name: "the shard under the written record's id holds another record",
+			damage: func(t *testing.T, dir string) {
+				rename(t, filepath.Join(dir, b+".json"), filepath.Join(dir, "x-stray.json"))
+				rename(t, filepath.Join(dir, a+".json"), filepath.Join(dir, b+".json"))
 			},
 			reads: []string{a, b}, touch: b,
 			refiled: after{a: a, b: b},
@@ -265,7 +280,7 @@ func TestADamagedShardDirectoryIsHandledAlikeForBothKinds(t *testing.T) {
 				}
 
 				err = kc.touch(s, row.touch)
-				if row.refused || !kc.refiles && !sameNames(row.refiled, before, dir) {
+				if row.refused {
 					fe := core.AsError(err)
 					if fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "nothing was written") {
 						t.Fatalf("the write = %v, want a validation refusal that says nothing was written", err)
@@ -299,30 +314,56 @@ func TestADamagedShardDirectoryIsHandledAlikeForBothKinds(t *testing.T) {
 	}
 }
 
+// A write of one epic on a store with a misnamed epic shard is a write of
+// the epics only as far as it must be: it files the misnamed shard under its
+// id, and leaves an epic shard named for its id as it found it, even one a
+// hand edit left out of canonical form — only a write of that epic rewrites
+// it, as before. A delete is the same write with the epic left out: it
+// removes the epic from the shard it is in, whatever that shard's name.
+func TestAnEpicWriteFilesTheMisnamedShardsAndLeavesTheRestAsFound(t *testing.T) {
+	at := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	root := filepath.Join(t.TempDir(), ".furrow")
+	seed := New(root, lanes, "t-", "e-", 5)
+	for _, id := range []string{"e-a", "e-b", "e-c"} {
+		if err := seed.SaveEpic(&core.Epic{ID: id, Title: "an epic", Lane: "open", Created: at, Updated: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(root, "epics")
+	rename(t, filepath.Join(dir, "e-a.json"), filepath.Join(dir, "e-stray.json"))
+	rename(t, filepath.Join(dir, "e-c.json"), filepath.Join(dir, "e-gone.json"))
+	edit(t, filepath.Join(dir, "e-b.json"), "  \"labels\": [],\n", "")
+	handEdited, err := os.ReadFile(filepath.Join(dir, "e-b.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := New(root, lanes, "t-", "e-", 5).DeleteEpic("e-c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(root, lanes, "t-", "e-", 5).SaveEpic(&core.Epic{ID: "e-new", Title: "new", Lane: "open", Created: at, Updated: at}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "e-b.json")); err != nil || !bytes.Equal(got, handEdited) {
+		t.Errorf("an epic the write is not about was rewritten: %v\n%s", err, got)
+	}
+	var files []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		files = append(files, e.Name())
+	}
+	if want := []string{"e-a.json", "e-b.json", "e-new.json"}; !slices.Equal(files, want) {
+		t.Errorf("epics/ holds %q, want %q", files, want)
+	}
+	if e, ok, err := New(root, lanes, "t-", "e-", 5).LoadEpic("e-a"); err != nil || !ok || e.ID != "e-a" {
+		t.Errorf("e-a after the write: %v %v %+v", ok, err, e)
+	}
+}
+
 // retitled is a seeded shard's bytes with the title the row's write gave it.
 func retitled(shard []byte) []byte {
 	out := bytes.Replace(shard, []byte(`"title": "a task"`), []byte(`"title": "retitled"`), 1)
 	return bytes.Replace(out, []byte(`"title": "an epic"`), []byte(`"title": "retitled"`), 1)
-}
-
-// sameNames reports whether the directory already stands as want says: every
-// shard under the name of the id it holds.
-func sameNames(want map[string]string, files map[string]string, dir string) bool {
-	if want == nil {
-		return false
-	}
-	n := 0
-	for path, data := range files {
-		if filepath.Dir(path) != dir {
-			continue
-		}
-		n++
-		stem := strings.TrimSuffix(filepath.Base(path), ".json")
-		if id, ok := want[stem]; !ok || !strings.Contains(data, `"id": "`+id+`"`) {
-			return false
-		}
-	}
-	return n == len(want)
 }
 
 func mapsEqual(a, b map[string]string) bool {

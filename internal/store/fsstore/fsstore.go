@@ -40,8 +40,8 @@ type Store struct {
 	guard *writeGuard
 	// cut is asked before each file changes (CutWrites); nil outside tests.
 	cut func(path string) error
-	// named remembers, by kind, that every shard was found named for its id
-	// (heldNames). A map, so the ForUpgrade twin shares it.
+	// named remembers, by kind, that every shard was found named for the id
+	// it holds (writeRecord). A map, so the ForUpgrade twin shares it.
 	named map[string]bool
 }
 
@@ -53,16 +53,16 @@ func New(root string, laneOrder []string, idPrefix, epicPrefix string, idLen int
 	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen, guard: &writeGuard{}, named: map[string]bool{}}
 }
 
-func (s *Store) tasksDir() string          { return s.shardDir(taskKind.Dir) }
-func (s *Store) taskPath(id string) string { return s.shardPath(taskKind.Dir, id) }
+func (s *Store) tasksDir() string          { return s.shardDir(core.TaskShards.Dir) }
+func (s *Store) taskPath(id string) string { return s.shardPath(core.TaskShards.Dir, id) }
 func (s *Store) metaPath() string          { return filepath.Join(s.root, "meta.json") }
 func (s *Store) bodiesDir() string         { return filepath.Join(s.root, "bodies") }
 func (s *Store) bodyPath(id string) string {
 	return filepath.Join(s.bodiesDir(), id+".md")
 }
 func (s *Store) assetsDir() string         { return filepath.Join(s.bodiesDir(), "assets") }
-func (s *Store) epicsDir() string          { return s.shardDir(epicKind.Dir) }
-func (s *Store) epicPath(id string) string { return s.shardPath(epicKind.Dir, id) }
+func (s *Store) epicsDir() string          { return s.shardDir(core.EpicShards.Dir) }
+func (s *Store) epicPath(id string) string { return s.shardPath(core.EpicShards.Dir, id) }
 
 // BodyFile returns the absolute path of bodies/<id>.md for the CLI to hand to
 // $EDITOR. It does not create the file.
@@ -129,7 +129,7 @@ func (s *Store) readable() error {
 }
 
 func (s *Store) load() (*core.Index, error) {
-	shards, err := readShards(s, taskKind)
+	shards, err := readShards(s, core.TaskShards)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func (s *Store) Save(idx *core.Index) error {
 	for i := range idx.Tasks {
 		recs[i] = &idx.Tasks[i]
 	}
-	return saveShards(s, taskKind, "index", recs, idx)
+	return saveShards(s, core.TaskShards, recs, idx)
 }
 
 // several runs a store call that changes n files: as one recorded write when
@@ -396,7 +396,7 @@ func (s *Store) LoadEpic(id string) (*core.Epic, bool, error) {
 	if err := s.readable(); err != nil {
 		return nil, false, err
 	}
-	return readShard(s, epicKind, id)
+	return readShard(s, core.EpicShards, id)
 }
 
 // LoadEpics returns every epic, sorted by ID. A missing epics/ dir yields nil (a
@@ -405,7 +405,7 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	if err := s.readable(); err != nil {
 		return nil, err
 	}
-	shards, err := readShards(s, epicKind)
+	shards, err := readShards(s, core.EpicShards)
 	if err != nil {
 		return nil, err
 	}
@@ -419,41 +419,26 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 
 // SaveEpic writes one epic shard through the one write of a shard
 // (saveShards), atomically and only when its bytes changed (zero git churn on
-// a no-op). It has met no shard, so it deletes none.
+// a no-op).
 //
 // It is gated on the board's layout version for the same reason Save is: an
 // outdated board takes no write of ANY shard kind. A gate that covered
 // tasks but not epics would let a stale board be mutated through its newest
 // entity — the exact shape of the 2026-07-13 outage, one door further along.
 //
-// An epic with no id is refused with it, and so is every epic while the store
-// holds an epic shard not named for its id (core.CheckSaveEpic).
-func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := core.CheckSaveEpic(e, s.gateWrite, heldNames(s, epicKind)); err != nil {
-		return err
-	}
-	return saveShards(s, epicKind, e.ID, []*core.Epic{e}, unmet{})
-}
+// On a store with an epic shard not named for the id it holds it is a write
+// of every epic, as a task Save is of every task: it refuses what Save
+// refuses of the ids, and files each misnamed shard under its id
+// (writeRecord).
+func (s *Store) SaveEpic(e *core.Epic) error { return writeRecord(s, core.EpicShards, e, "") }
 
-// DeleteEpic removes epics/<id>.json; absent is not an error (DeleteBody's
-// contract), so a re-run after a partial removal is idempotent. Like SaveEpic,
-// it is refused while the store holds an epic shard not named for its id: the
-// file under this id is then another epic's, or one of two.
+// DeleteEpic removes the epic's shard; absent is not an error (DeleteBody's
+// contract), so a re-run after a partial removal is idempotent. It is
+// SaveEpic's write with the epic left out, and so files the store's misnamed
+// epic shards under their ids too, and removes the epic from a shard under
+// another name.
 func (s *Store) DeleteEpic(id string) error {
-	if err := s.gateWrite(); err != nil {
-		return err
-	}
-	held, err := heldNames(s, epicKind)()
-	if err != nil {
-		return err
-	}
-	if err := epicKind.CheckNames(held, ""); err != nil {
-		return err
-	}
-	if err := s.remove(s.epicPath(id)); err != nil {
-		return core.Internalf(id, "delete epic shard: %v", err)
-	}
-	return nil
+	return writeRecord[core.Epic](s, core.EpicShards, nil, id)
 }
 
 // ListEpicIDs returns the filename stems of epics/<id>.json, sorted — the
@@ -465,11 +450,7 @@ func (s *Store) ListEpicIDs() ([]string, error) {
 // StaleEpicShards names the epics whose shard differs from what MarshalEpic
 // writes for it (core.Store has the contract). A shard that does not parse
 // fails the call, as it fails LoadEpics.
-func (s *Store) StaleEpicShards() ([]string, error) {
-	k := epicKind
-	k.shard = "epics shard" // this listing's word for a file it cannot read, kept as it was
-	return staleShards(s, k)
-}
+func (s *Store) StaleEpicShards() ([]string, error) { return staleShards(s, core.EpicShards) }
 
 // shardErr says WHICH shard a failure is about: core's decoders see bytes, not
 // files, and their error alone names none — on a board of hundreds, a shard

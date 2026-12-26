@@ -348,22 +348,16 @@ func (a *App) referencesTo(idx *core.Index, targets map[string]bool, linkRe *reg
 // covers; its members are severed first, and that is not undone with the
 // rest: the re-run finds them severed and removes the epic.
 func (a *App) RemoveEpic(ref string, o RemoveOpts) (*RemoveEpicReport, error) {
-	id, err := a.ResolveEpic(ref)
+	e, err := a.resolveEpicRecord(ref)
 	if err != nil {
 		return nil, a.epicSubjectMiss(ref, false, err)
 	}
-	// The removal deletes epics/<id>.json and rewrites the epics that point at
-	// it under their ids: with a shard under another name, that is the wrong
-	// file or the wrong epic.
-	if err := a.checkEpicShardNames(); err != nil {
+	id := e.ID
+	// The removal deletes the epic's shard and rewrites the epics that point
+	// at it: refused, ahead of the members it severs first, on a store where
+	// every write of an epic is.
+	if err := a.checkEpicIDs(); err != nil {
 		return nil, err
-	}
-	e, ok, err := a.Store.LoadEpic(id)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, &core.Error{Code: core.CodeValidation, Kind: core.KindEpicNotFound, Subject: id, Msg: fmt.Sprintf("unknown epic %q", ref)}
 	}
 	idx, err := a.load()
 	if err != nil {

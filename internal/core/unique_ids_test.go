@@ -133,7 +133,7 @@ func TestCheckUniqueIDsRefusesAnIDThatNamesAPath(t *testing.T) {
 			t.Errorf("%q, never loaded: got %v", id, err)
 		}
 	}
-	if err := CheckSaveEpic(&Epic{ID: "../escaped", Title: "odd"}, func() error { return nil }, func() ([]ShardName, error) { return nil, nil }); err == nil || !strings.Contains(err.Error(), "nothing was written") {
+	if err := CheckSaveEpics([]*Epic{{ID: "../escaped", Title: "odd"}}, func() error { return nil }, func() ([]ShardName, error) { return nil, nil }); err == nil || !strings.Contains(err.Error(), "nothing was written") {
 		t.Errorf("an epic id that names a path: got %v, want a refusal", err)
 	}
 }

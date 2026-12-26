@@ -500,7 +500,23 @@ type Task struct {
 	// cli's --json views embed Task, and a promoted MarshalJSON would drop
 	// every sibling field with no compile error. Read it back with ExtraKeys().
 	extras extras
+	// asRead is what the shard this task was read from held that its
+	// canonical form does not show (noteTaskShard). Not on disk.
+	asRead taskAsRead
 }
+
+// taskAsRead is a task's shard as read, where it differs from the task's
+// canonical form in a way a reader must still see. The zero value is a
+// shard in canonical form, and a task no shard was read for.
+type taskAsRead struct {
+	value, effort *int // an estimate outside the scale, as the shard held it
+	noMeta        bool // the shard has no `meta`, or a null one
+}
+
+// ShardLacksMeta reports that the shard this task was read from has no
+// `meta`, the key v14 gives every task shard ({} for a task with none). The
+// task reads with an empty Meta all the same.
+func (t *Task) ShardLacksMeta() bool { return t.asRead.noMeta }
 
 // ChecklistItem mirrors a GitHub "Sub-issues progress" line: a piece of work
 // inside a task that is checkable without spawning a whole task.

@@ -53,36 +53,6 @@ func SameTask(a, b *Task) bool {
 	return !a.Created.IsZero() && a.Created.Equal(b.Created)
 }
 
-// IDProblems is the shape of every id in idx: a task without one (empty-id) and
-// an id that idPattern does not match (id-pattern; nil skips it). It is apart
-// from Validate because archive/ is asked it too, whose other rules are its own.
-//
-// An empty-id finding names the shards, where idx met them: the finding's id is
-// blank, and a shard called tasks/.json is not even misnamed.
-func IDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
-	var out []Problem
-	for i := range idx.Tasks {
-		id := idx.Tasks[i].ID
-		switch {
-		case id == "" && !slices.ContainsFunc(out, func(p Problem) bool { return p.Code == "empty-id" }):
-			msg := "task has an empty id"
-			var files []string
-			for _, n := range idx.ShardNames() {
-				if n.ID == "" {
-					files = append(files, TaskPath(n.Stem))
-				}
-			}
-			if len(files) > 0 {
-				msg += " (" + strings.Join(files, ", ") + ")"
-			}
-			out = append(out, Problem{SevError, "empty-id", id, msg})
-		case id != "" && idPattern != nil && !idPattern.MatchString(id):
-			out = append(out, Problem{SevError, "id-pattern", id, fmt.Sprintf("id %q does not match the configured id pattern", id)})
-		}
-	}
-	return out
-}
-
 // Validate runs the in-memory consistency rules that need only the Index plus
 // the configured lane order and id pattern. The filesystem-level check (the
 // index<->body 1:1 mapping) lives in the app layer, which has the store; it
@@ -95,19 +65,13 @@ func IDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
 // second store read, so they live in EpicProblems (epic_lint.go) beside the rest
 // of the epic vocabulary rather than being smuggled in through another parameter.
 func Validate(idx *Index, laneOrder []string, idPattern *regexp.Regexp) []Problem {
-	out := IDProblems(idx, idPattern)
-	seen := map[string]int{}
+	out := TaskIDProblems(idx, idPattern)
 	ids := map[string]bool{}
 	for _, t := range idx.Tasks {
 		ids[t.ID] = true
 	}
 
 	for _, t := range idx.Tasks {
-		seen[t.ID]++
-		if seen[t.ID] == 2 { // report each duplicate id once
-			out = append(out, Problem{SevError, "duplicate-id", t.ID, fmt.Sprintf("duplicate id: %s", t.ID)})
-		}
-
 		if Unlaned(t.Lane, laneOrder) {
 			// The finding named no way out, unlike its neighbours (t-25cv): the
 			// lane left [lanes], or a hand-edit wrote one that was never there.
@@ -149,21 +113,32 @@ func Unlaned(lane string, laneOrder []string) bool {
 	return !slices.Contains(laneOrder, lane)
 }
 
+// TaskIDProblems is the id findings of a store's tasks (Shards.IDProblems):
+// empty-id, id-pattern (idPattern nil skips it) and duplicate-id. An empty-id
+// finding names the shards, where idx met them.
+func TaskIDProblems(idx *Index, idPattern *regexp.Regexp) []Problem {
+	recs := make([]*Task, len(idx.Tasks))
+	for i := range idx.Tasks {
+		recs[i] = &idx.Tasks[i]
+	}
+	return TaskShards.IDProblems(recs, idPattern, idx.ShardNames)
+}
+
 // EstimateProblems warns about any value/effort outside the 1..5 scale. It is a
 // backstop for hand-edits: the marshaller clamps on every write (Canonicalize),
 // so an out-of-range estimate can only reach disk by hand-editing a task shard
 // (tasks/<id>.json — there is no index.json)
-// — and would be silently rounded on the next write. Run this on the RAW index
-// (before Canonicalize) so the stray is still visible. Findings are warnings,
-// not errors: the data still loads and the clamp keeps it sane.
+// — and would be silently rounded on the next write. A task reads clamped, so
+// the stray is the one its decoder noted (noteTaskShard). Findings are
+// warnings, not errors: the data still loads and the clamp keeps it sane.
 func EstimateProblems(idx *Index) []Problem {
 	var out []Problem
 	for _, t := range idx.Tasks {
-		if t.Value != nil && (*t.Value < EstimateMin || *t.Value > EstimateMax) {
-			out = append(out, Problem{SevWarn, "value-range", t.ID, fmt.Sprintf("value %d is outside %d..%d; it will be clamped on the next write", *t.Value, EstimateMin, EstimateMax)})
+		if v := t.asRead.value; v != nil {
+			out = append(out, Problem{SevWarn, "value-range", t.ID, fmt.Sprintf("value %d is outside %d..%d; it will be clamped on the next write", *v, EstimateMin, EstimateMax)})
 		}
-		if t.Effort != nil && (*t.Effort < EstimateMin || *t.Effort > EstimateMax) {
-			out = append(out, Problem{SevWarn, "effort-range", t.ID, fmt.Sprintf("effort %d is outside %d..%d; it will be clamped on the next write", *t.Effort, EstimateMin, EstimateMax)})
+		if v := t.asRead.effort; v != nil {
+			out = append(out, Problem{SevWarn, "effort-range", t.ID, fmt.Sprintf("effort %d is outside %d..%d; it will be clamped on the next write", *v, EstimateMin, EstimateMax)})
 		}
 	}
 	return out

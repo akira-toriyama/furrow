@@ -111,7 +111,7 @@ func (a *App) PlanAnchor(ref, date string) (*AnchorPlan, error) {
 	if err != nil || len(plan.Moves) == 0 { // with nothing to move, the write saves no task
 		return plan, err
 	}
-	if err := a.checkEpicShardNames(); err != nil {
+	if err := a.checkEpicIDs(); err != nil {
 		return nil, err
 	}
 	return plan, a.refuseUnwritable(idx, nil, nil)

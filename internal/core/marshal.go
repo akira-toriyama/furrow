@@ -43,6 +43,9 @@ func (k Shards[T]) Marshal(rec *T) ([]byte, error) {
 	if err != nil {
 		return nil, Internalf(k.ID(rec), "marshal %s: %v", k.Noun, err)
 	}
+	if k.note != nil {
+		k.note(rec, false) // the shard holds the canonical form from here on
+	}
 	return data, nil
 }
 
@@ -51,11 +54,12 @@ func (k Shards[T]) Marshal(rec *T) ([]byte, error) {
 //
 // It parks the keys this binary does not know instead of dropping them: this
 // is what makes a round-trip through an older binary lossless
-// (passthrough.go). And what it returns is canonical, so a shard that lacks a
-// key (a hand edit) reads as the bytes its next write puts there: `labels`
-// came out of every epic read as null, where the schema promises an array
-// (t-mh2d). The one kind that is read as its shard holds it says so, and why
-// (Shards.ReadsRaw).
+// (passthrough.go). And what it returns is canonical, for both kinds, so a
+// shard that lacks a key (a hand edit) reads as the bytes its next write puts
+// there: `labels` came out of every epic read as null, where the schema
+// promises an array (t-mh2d). What the shard held that the canonical form does
+// not show, and a reader must still see, the kind notes on the record first
+// (Shards.note): a task's estimate outside the scale, which lint warns of.
 func (k Shards[T]) Unmarshal(data []byte) (*T, error) {
 	var rec T
 	if err := json.Unmarshal(data, &rec); err != nil {
@@ -66,14 +70,14 @@ func (k Shards[T]) Unmarshal(data []byte) (*T, error) {
 		return nil, Validationf(k.Noun, "%s shard is not valid JSON: %v", k.Noun, err)
 	}
 	*k.extras(&rec) = extra
-	if !k.ReadsRaw {
-		k.canon(&rec)
+	if k.note != nil {
+		k.note(&rec, true)
 	}
+	k.canon(&rec)
 	return &rec, nil
 }
 
-// UnmarshalTask parses one shard's bytes into a Task (Shards.Unmarshal).
-// The task comes back as the shard holds it; Canonicalize puts an index in
+// UnmarshalTask parses one shard's bytes into a Task (Shards.Unmarshal), in
 // canonical form.
 func UnmarshalTask(data []byte) (*Task, error) { return TaskShards.Unmarshal(data) }
 
@@ -208,10 +212,35 @@ func canonicalizeTask(t *Task) {
 	t.RepeatAnchor = normTimePtr(t.RepeatAnchor)
 
 	// value/effort are clamp-don't-reject: an out-of-range estimate (from a
-	// hand-edit) is rounded into 1..5 so furrow never writes a stray. lint
-	// (EstimateProblems, run on the pre-clamp bytes) surfaces it first.
+	// hand-edit) is rounded into 1..5 so furrow never writes a stray. The
+	// decoder notes the stray first (noteTaskShard), and lint warns of it
+	// (EstimateProblems).
 	clampEstimate(t.Value)
 	clampEstimate(t.Effort)
+}
+
+// noteTaskShard is the task's Shards.note: on a read (read true), before the
+// task is put in canonical form, it keeps what the shard held that the form
+// does not show — an estimate outside the scale, which the form clamps and
+// lint warns of (EstimateProblems), and the absence of `meta`, which the form
+// fills with {} and `furrow upgrade` converts (Task.ShardLacksMeta). A write
+// forgets both: the shard then holds the canonical form.
+func noteTaskShard(t *Task, read bool) {
+	if !read {
+		t.asRead = taskAsRead{}
+		return
+	}
+	t.asRead = taskAsRead{value: strayEstimate(t.Value), effort: strayEstimate(t.Effort), noMeta: t.Meta == nil}
+}
+
+// strayEstimate is a copy of an estimate outside [EstimateMin, EstimateMax],
+// nil for one inside it or unset.
+func strayEstimate(p *int) *int {
+	if p == nil || (*p >= EstimateMin && *p <= EstimateMax) {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // canonicalMeta is a record's meta as its shard holds it: {} for none, each

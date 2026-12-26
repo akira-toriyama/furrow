@@ -175,7 +175,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err := a.epicLanesWritable(""); err != nil {
 		return nil, err
 	}
-	if err := a.checkEpicShardNames(); err != nil {
+	if err := a.checkEpicIDs(); err != nil {
 		return nil, err
 	}
 	lane, err := a.newEpicLane(o.Lane)
@@ -1292,21 +1292,12 @@ func (a *App) mutateEpic(ref string, fn func(*core.Epic) error) (*core.Epic, *co
 // a delta of zero against a day that already landed and the followers never
 // catch up (t-r6vt).
 func (a *App) mutateEpicStamping(ref string, alwaysStamp bool, fn func(*core.Epic) error, beforeSave func() error) (*core.Epic, *core.Epic, error) {
-	id, err := a.ResolveEpic(ref)
+	e, err := a.resolveEpicRecord(ref)
 	if err != nil {
 		return nil, nil, a.epicSubjectMiss(ref, false, err)
 	}
-	// Before the load: an epic whose shard has another name is not found by
-	// its id, which says nothing of the file to repair.
-	if err := a.checkEpicShardNames(); err != nil {
+	if err := a.checkEpicIDs(); err != nil {
 		return nil, nil, err
-	}
-	e, ok, err := a.Store.LoadEpic(id)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !ok {
-		return nil, nil, core.NotFound(id)
 	}
 	return a.mutateEpicLoaded(e, alwaysStamp, fn, beforeSave)
 }

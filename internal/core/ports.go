@@ -160,14 +160,16 @@ type Store interface {
 	// when its bytes changed — the epics/ twin of a task Save, and like it gated
 	// on the board's layout version: an outdated board takes no write of any
 	// shard kind, or a stale board could still be mutated through its epics.
-	// It refuses what Save refuses of an id (CheckSaveEpic), and, because it
-	// files the epic under its id knowing no other shard, a store that holds
-	// an epic shard not named for the id in it (Shards.CheckNames).
+	// It refuses what Save refuses of an id (CheckSaveEpics), and on a store
+	// that holds an epic shard not named for the id in it, it is a write of
+	// every epic, as a task Save is of every task: it refuses those ids across
+	// the store, and files each such shard under its id.
 	SaveEpic(e *Epic) error
-	// DeleteEpic removes one epic shard (epics/<id>.json). Absent is not an
-	// error (mirrors DeleteBody), so a re-run after a partial `furrow epic rm`
-	// is idempotent. Gated like every write, and refused on the store SaveEpic
-	// refuses for its shards' names. It deletes the SHARD only: the epic's body
+	// DeleteEpic removes the epic's shard. Absent is not an error (mirrors
+	// DeleteBody), so a re-run after a partial `furrow epic rm` is idempotent.
+	// Gated like every write, and SaveEpic's write with the epic left out: it
+	// refuses what SaveEpic refuses, and files a misnamed epic shard under its
+	// id. It deletes the SHARD only: the epic's body
 	// and any member's `epic` field are the app's to settle first — a store
 	// cannot know what still points at the epic.
 	DeleteEpic(id string) error
@@ -181,9 +183,8 @@ type Store interface {
 	// by a write to that very epic, so `furrow upgrade` asks here — once for
 	// its preview's count, once for the set its apply re-saves. Read-only and
 	// sorted. A shard whose filename and content disagree about its id is left
-	// out: re-saving it would write a second file (lint's shard-misnamed, and
-	// `furrow upgrade` refuses a store holding one before it writes any epic).
-	// A store that keeps records rather than bytes has none.
+	// out: the first write of an epic to the store files it under its id
+	// (SaveEpic). A store that keeps records rather than bytes has none.
 	StaleEpicShards() ([]string, error)
 	// NextEpicID returns a fresh, random, collision-resistant epic id (e.g.
 	// "e-k3m9"): the epic prefix plus the same random Crockford-base32 suffix

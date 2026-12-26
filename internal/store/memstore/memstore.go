@@ -286,18 +286,10 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 }
 
 // DeleteEpic drops the epic shard; absent is a no-op — fsstore.DeleteEpic's
-// contract, its refusal of a store with a misnamed epic shard included. No
-// entry here can be misnamed (heldEpics), so that refusal never fires; it is
-// asked so that the two stores ask the same thing.
+// contract. No entry here is under another id than its own (heldEpics), so
+// there is nothing else for it to file.
 func (s *Store) DeleteEpic(id string) error {
 	if err := s.gateWrite(); err != nil {
-		return err
-	}
-	held, err := s.heldEpics()
-	if err != nil {
-		return err
-	}
-	if err := core.EpicShards.CheckNames(held, ""); err != nil {
 		return err
 	}
 	delete(s.epics, id)
@@ -310,7 +302,7 @@ func (s *Store) DeleteEpic(id string) error {
 // with unsorted labels must read back the sorted ones, or memstore-backed
 // tests would pass on shapes the disk rejects.
 func (s *Store) SaveEpic(e *core.Epic) error {
-	if err := core.CheckSaveEpic(e, s.gateWrite, s.heldEpics); err != nil {
+	if err := core.CheckSaveEpics([]*core.Epic{e}, s.gateWrite, s.heldEpics); err != nil {
 		return err
 	}
 	return saveShards(core.EpicShards, s.epics, []*core.Epic{e}, unmet{})
@@ -318,7 +310,8 @@ func (s *Store) SaveEpic(e *core.Epic) error {
 
 // heldEpics is the epic entries as core's refusals ask for them: each under
 // the id it holds. Memory has no filename that can disagree with its content,
-// so none is ever misnamed.
+// so none is ever misnamed, and an epic save is of the one epic, as fsstore's
+// is on a store whose every shard is named for its id.
 func (s *Store) heldEpics() ([]core.ShardName, error) {
 	names := make([]core.ShardName, 0, len(s.epics))
 	for _, id := range slices.Sorted(maps.Keys(s.epics)) {

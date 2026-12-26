@@ -119,7 +119,7 @@ func (a *App) Tidy(o TidyOpts) (*TidyReport, error) {
 		if err := refuseOutdatedShards(stores); err != nil {
 			return nil, err
 		}
-		if err := refuseMisnamedEpics(stores); err != nil {
+		if err := refuseEpicIDs(stores); err != nil {
 			return nil, err
 		}
 		for _, s := range stores {
@@ -233,17 +233,18 @@ func refuseOutdatedShards(stores []*tidyStore) error {
 		len(files), named))
 }
 
-// refuseMisnamedEpics stops the unknown-key sweep, preview and apply alike, on
-// a store that has an epic to prune and an epic shard not named for the id it
-// holds (epicShardNames). The prune writes each epic under its id, so a hand
-// copy that kept its id went over the epic it was copied from at exit 0
+// refuseEpicIDs stops the unknown-key sweep, preview and apply alike, on a
+// store that has an epic to prune and an epic id that every write of an epic
+// to it refuses (epicIDs) — the epics' half of the tasks' CheckUniqueIDs
+// above. A hand copy that kept its id is one: the prune writes each epic under
+// its id, so the copy went over the epic it was copied from at exit 0
 // (t-ayx8), and the preview had named that epic's file for the copy's keys.
-func refuseMisnamedEpics(stores []*tidyStore) error {
+func refuseEpicIDs(stores []*tidyStore) error {
 	for _, s := range stores {
 		if !slices.ContainsFunc(s.epics, func(e core.Epic) bool { return len(e.ExtraKeys()) > 0 }) {
 			continue
 		}
-		if err := epicShardNames(s.store, s.dir != ""); err != nil {
+		if err := epicIDs(s.store, s.dir != ""); err != nil {
 			return err
 		}
 	}

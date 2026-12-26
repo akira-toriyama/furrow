@@ -144,6 +144,7 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 	ps = append(ps, forkPs...)
 
 	ps = append(ps, a.lintConfigProblems()...)
+	ps = core.DropIDless(ps)
 
 	// [lint.severity] board policy, applied BEFORE the sort so the ordering (and
 	// every consumer — the exit code, LintErrorCounts' sync line, --severity)
@@ -169,15 +170,13 @@ func (a *App) lintIn(idx *core.Index, epics []core.Epic) ([]core.Problem, error)
 // rule over the tasks belongs here, or a write that trips it stays silent; a
 // rule that reads a body or a file belongs in Lint. epic-no-active is the one
 // rule both callers add themselves: its wording counts archived tasks, which is
-// a second store to read (idleRepoProblems). idx is read RAW (pre-clamp) and
-// canonicalized in place.
+// a second store to read (idleRepoProblems). idx is canonicalized in place.
+// A record with no id has no finding but empty-id (core.DropIDless).
 func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
-	// The estimate range check runs on the RAW (pre-clamp) index: Canonicalize
-	// would otherwise round a hand-edited out-of-range value/effort away before
-	// we could warn about it. Everything else is order-independent, so we
-	// canonicalize after and validate as before.
-	ps := core.EstimateProblems(idx)
 	core.Canonicalize(idx, a.Cfg.Lanes)
+	// An estimate a hand edit put outside the scale reads clamped; the
+	// decoder noted it as the shard held it (core.EstimateProblems).
+	ps := core.EstimateProblems(idx)
 	ps = append(ps, core.Validate(idx, a.Cfg.Lanes, a.Cfg.IDPattern())...)
 	// Dependency cycles: prevented at mutation time, but a concurrent merge of
 	// two half-edges on separate shards can slip one in silently (the tasks then
@@ -186,7 +185,8 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	// The epic rules need a SECOND store read (the epics), which is why they are
 	// their own entry point rather than another Validate parameter — Validate's
 	// contract is "everything derivable from the Index alone".
-	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo, a.Cfg.EpicIDPattern(), a.Cfg.LintEpicRequired)
+	ps = append(ps, core.EpicIDProblems(epics, a.Cfg.EpicIDPattern(), a.heldEpicShards)...)
+	epicPs := core.EpicProblems(idx, epics, a.Cfg.Terminal, a.noSlotLanes(), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo, a.Cfg.LintEpicRequired)
 	if a.EpicLanesMistake() != "" {
 		// The lanes in force are furrow's defaults, not this board's: on a board
 		// that renamed its lanes every epic sits in an unknown one. Those findings
@@ -250,7 +250,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	ps = append(ps, a.lintBoardRules(idx)...)
 	ps = append(ps, a.lintHygieneProblems(idx)...)
 	ps = append(ps, a.lintMeta(idx, epics)...)
-	return ps
+	return core.DropIDless(ps)
 }
 
 // lintTaskShard is the per-shard half of lintIndex: every finding judged from
@@ -431,7 +431,7 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 	hasTask := map[string]bool{}
 	for _, t := range idx.Tasks {
 		hasTask[t.ID] = true
-		if !hasBody[t.ID] {
+		if t.ID != "" && !hasBody[t.ID] {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "missing-body", ID: t.ID, Msg: fmt.Sprintf("task has no body file (%s)", core.BodyPath(t.ID))})
 		}
 	}
@@ -441,7 +441,7 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 	hasEpic := map[string]bool{}
 	for i := range epics {
 		hasEpic[epics[i].ID] = true
-		if !hasBody[epics[i].ID] {
+		if epics[i].ID != "" && !hasBody[epics[i].ID] {
 			ps = append(ps, core.Problem{Severity: core.SevError, Code: "missing-body", ID: epics[i].ID, Msg: fmt.Sprintf("epic has no body file (%s)", core.BodyPath(epics[i].ID))})
 		}
 	}
@@ -454,7 +454,7 @@ func (a *App) lintStoreShape(idx *core.Index, epics []core.Epic) ([]core.Problem
 	// carries. A folded task's id always came from some shard file, so if a
 	// filename is not itself a task id, that shard is misnamed (a hand-edit
 	// hazard the monolith couldn't have had, when the id was a field not a name).
-	namePs, err := lintShardNames(a.Store, false, func(id string) bool { return hasTask[id] })
+	namePs, err := lintShardNames(a.Store, false, func(id string) bool { return hasTask[id] }, func(id string) bool { return hasEpic[id] })
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -974,7 +974,8 @@ func (a *App) archivedIDs() ([]string, error) {
 // upgrade raises this store and carries its unknown keys through, so a lint
 // blind to it left the one tool that prunes them unpointed (t-c6nn).
 // Shard integrity gets the hot store's empty-id, id-pattern, duplicate-id and
-// shard-misnamed, file named under archive/: every move between the stores
+// shard-misnamed, for its tasks and its epics alike, file named under archive/
+// (the id findings' messages open "archive/: "): every move between the stores
 // refuses a duplicate in either (raiseMoveRefusals), and that refusal sends the
 // operator here to find the extra shard (t-paax). duplicate-id also spans the
 // two stores against the hot index idx: each index alone is unique there, so no
@@ -1008,16 +1009,13 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	var oldName []*core.Task // finished, and not in the done lane
 	idClash := false         // ... and unarchive refuses one of them for its id
 	seen := map[string]int{}
-	for _, p := range core.IDProblems(arcIdx, a.Cfg.IDPattern()) {
+	for _, p := range core.TaskIDProblems(arcIdx, a.Cfg.IDPattern()) {
 		p.Msg = "archive/: " + p.Msg
 		ps = append(ps, p)
 	}
 	for i := range arcIdx.Tasks {
 		t := &arcIdx.Tasks[i]
 		seen[t.ID]++
-		if seen[t.ID] == 2 { // report each duplicate id once, as the hot rule does
-			ps = append(ps, core.Problem{Severity: core.SevError, Code: "duplicate-id", ID: t.ID, Msg: fmt.Sprintf("duplicate id in archive/: %s", t.ID)})
-		}
 		h := hot[t.ID]
 		if h != nil && seen[t.ID] == 1 {
 			ps = append(ps, crossStoreDuplicate(h, t))
@@ -1045,7 +1043,19 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	if err != nil {
 		return nil, nil, inArchive(err)
 	}
-	namePs, err := lintShardNames(arc, true, func(id string) bool { return seen[id] > 0 })
+	held := func() []core.ShardName {
+		names, _ := epicShardsHeld(arc, true)
+		return names
+	}
+	epicIDs := map[string]bool{}
+	for _, p := range core.EpicIDProblems(epics, a.Cfg.EpicIDPattern(), held) {
+		p.Msg = "archive/: " + p.Msg
+		ps = append(ps, p)
+	}
+	for i := range epics {
+		epicIDs[epics[i].ID] = true
+	}
+	namePs, err := lintShardNames(arc, true, func(id string) bool { return seen[id] > 0 }, func(id string) bool { return epicIDs[id] })
 	if err != nil {
 		return nil, nil, err
 	}

@@ -127,7 +127,7 @@ func TestValidate(t *testing.T) {
 	ps := Validate(idx, testLanes, pat)
 
 	want := map[string]bool{
-		"duplicate id: t-0001": false,
+		"duplicate task id: t-0001": false,
 		// The finding names its way out (t-25cv): the configured lanes, the
 		// move by the task's own id, and the config key for a lane that should exist.
 		`lane "nope" is not a configured lane (inbox, backlog, ready, in-progress, done, icebox) — ` +
@@ -233,13 +233,21 @@ func TestCanonicalizeClampsEstimates(t *testing.T) {
 }
 
 func TestEstimateProblems(t *testing.T) {
-	p := func(n int) *int { return &n }
-	idx := &Index{Tasks: []Task{
-		{ID: "t-0001", Value: p(9)},               // value too high
-		{ID: "t-0002", Effort: p(0)},              // effort too low
-		{ID: "t-0003", Value: p(3), Effort: p(2)}, // in range, no problem
-		{ID: "t-0004"},                            // unset, no problem
-	}}
+	// The estimates as shards hold them: a task reads clamped, and its
+	// decoder notes the stray (noteTaskShard).
+	idx := &Index{}
+	for _, shard := range []string{
+		`{"id": "t-0001", "value": 9}`,              // value too high
+		`{"id": "t-0002", "effort": 0}`,             // effort too low
+		`{"id": "t-0003", "value": 3, "effort": 2}`, // in range, no problem
+		`{"id": "t-0004"}`,                          // unset, no problem
+	} {
+		task, err := UnmarshalTask([]byte(shard))
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx.Tasks = append(idx.Tasks, *task)
+	}
 	ps := EstimateProblems(idx)
 	gotIDs := map[string]bool{}
 	for _, pr := range ps {

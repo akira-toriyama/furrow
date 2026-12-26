@@ -20,7 +20,7 @@ type EpicRef struct {
 // findEpic is the one exact-id lookup over a loaded epic set — nil when no epic
 // carries id. Every caller that holds the set as a slice and needs ONE epic goes
 // through here (a map build is for callers that look up many). On a duplicate
-// id (lint's epic-duplicate-id; two shards, one id) the LATER shard wins, the
+// id (lint's duplicate-id; two shards, one id) the LATER shard wins, the
 // same copy core.EpicsByID hands out, so `epic show` and `epic move` never
 // act on different copies. The eight loops this replaced split four-and-four
 // between first and last (t-bt89's refutation pass caught the split).

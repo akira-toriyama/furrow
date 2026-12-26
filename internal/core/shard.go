@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -17,9 +18,11 @@ import (
 // A kind is described once, here (Shards), and everything that reads,
 // writes or checks a shard takes the description: the encoder and decoder
 // (marshal.go), each store's one reader and one writer (fsstore's shards.go,
-// memstore's), and the rules below about a shard's name and its id. A rule
-// written for one kind is then there for the other, and where the kinds differ
-// the difference is a field of the description, beside its reason.
+// memstore's), the rules below about a shard's name and its id, and lint's
+// findings about them. A rule written for one kind is then there for the
+// other. What the kinds still differ in is what a record is (its fields, its
+// canonical form, what its decoder notes of the shard), never how a shard of
+// it is named, read, written, refused or reported.
 
 // Shards describes the shards of one kind of record: what a store files as
 // <Dir>/<id>.json. (ShardKind, in merge.go, picks one of the two at run time
@@ -31,37 +34,14 @@ type Shards[T any] struct {
 	// ID and Title read the two fields a refusal names a record by.
 	ID, Title func(*T) string
 
-	// Refiles says what a save does with a record it read from a shard not
-	// named for the record's id. True (tasks): a save holds every shard its
-	// load met (Index.Seen), files the record under its id and removes the
-	// shard it read, so a lone misnamed shard is repaired. False (epics): a
-	// save writes one record to <Dir>/<id>.json and knows no other shard, so
-	// it lands on the record a hand copy was made from, or beside the shard it
-	// was read from — and a store holding such a shard takes no write of the
-	// kind (CheckNames).
-	Refiles bool
-
-	// ReadsRaw says that Unmarshal returns a record as its shard holds it,
-	// where the other kind's returns it in the form a write gives it (canon):
-	// with the keys a hand edit left out, and its sets in order. True for
-	// tasks alone, because lint reads a task's estimates as they are on disk
-	// (EstimateProblems); every reader puts the index in that form after the
-	// load (Canonicalize).
-	ReadsRaw bool
-
-	canon  func(*T)         // the form a shard holds a record in
+	canon func(*T) // the form a shard holds a record in
+	// note keeps on the record what its shard held that the canonical form
+	// it is read in does not show, for the readers that must see it (read
+	// true, the decoder), and forgets it once the record is encoded (read
+	// false); nil for a kind with nothing to keep.
+	note   func(rec *T, read bool)
 	extras func(*T) *extras // the record's parked keys (passthrough.go)
 	known  []string         // the keys this binary knows
-	words  shardWords
-}
-
-// shardWords is the wording that the two kinds' refusals do not share.
-type shardWords struct {
-	// one is a record of the kind with its article.
-	one string
-	// noID and pathID begin the refusal of records, given by their quoted
-	// titles and by their ids, that no shard the save met holds.
-	noID, pathID func(names []string) string
 }
 
 // TaskShards and EpicShards are the two kinds. ShardDirs names the directory
@@ -69,17 +49,12 @@ type shardWords struct {
 var (
 	TaskShards = Shards[Task]{
 		Dir: "tasks", Noun: "task",
-		ID:      func(t *Task) string { return t.ID },
-		Title:   func(t *Task) string { return t.Title },
-		Refiles: true, ReadsRaw: true,
+		ID:     func(t *Task) string { return t.ID },
+		Title:  func(t *Task) string { return t.Title },
 		canon:  canonicalizeTask,
+		note:   noteTaskShard,
 		extras: func(t *Task) *extras { return &t.extras },
 		known:  taskKnownKeys,
-		words: shardWords{
-			one:    "a task",
-			noID:   func(titles []string) string { return "task with no id (" + strings.Join(titles, ", ") + ")" },
-			pathID: func(ids []string) string { return "task id that names a path: " + strings.Join(ids, ", ") },
-		},
 	}
 	EpicShards = Shards[Epic]{
 		Dir: "epics", Noun: "epic",
@@ -88,17 +63,6 @@ var (
 		canon:  canonicalizeEpic,
 		extras: func(e *Epic) *extras { return &e.extras },
 		known:  epicKnownKeys,
-		words: shardWords{
-			one:  "an epic",
-			noID: func(titles []string) string { return "epic " + strings.Join(titles, ", ") + " has no id" },
-			pathID: func(ids []string) string {
-				quoted := make([]string, len(ids))
-				for i, id := range ids {
-					quoted[i] = fmt.Sprintf("%q", id)
-				}
-				return "epic id " + strings.Join(quoted, ", ") + " names a path"
-			},
-		},
 	}
 	ShardDirs = []string{TaskShards.Dir, EpicShards.Dir}
 )
@@ -112,81 +76,26 @@ func (k Shards[T]) Path(stem string) string { return k.Dir + "/" + stem + ".json
 type ShardName struct{ Stem, ID string }
 
 // Misnamed reports a shard whose file is not named for the id it holds: a
-// hand copy that kept its id, or a shard with none. Of two shards holding one
-// id, at most one has its name, so this finds every duplicate too.
+// hand copy that kept its id, a shard renamed by hand, or a shard with no id.
+// A save of the kind files the record under its id and drops this file
+// (fsstore's saveShards), unless a refusal stops it first (CheckSave).
 func (n ShardName) Misnamed() bool { return n.ID != n.Stem || n.ID == "" }
 
-// ShardNameRepair is the hand repair that the refusal of a misnamed shard and
-// lint's finding about it both ask for.
-const ShardNameRepair = "correct its `id`, rename it to <id>.json if no shard has that name, or remove it if it is an extra copy"
-
-// Misnamed returns the shards of held that are not named for the id they
-// hold, in the order given.
-func Misnamed(held []ShardName) []ShardName {
-	var bad []ShardName
-	for _, n := range held {
-		if n.Misnamed() {
-			bad = append(bad, n)
-		}
-	}
-	return bad
-}
-
-// Describe names a shard of the kind as a message about its name does: its
-// file under dir (the store's place under the board directory, "" or
-// "archive/") and the id it holds.
-func (k Shards[T]) Describe(n ShardName, dir string) string {
-	if n.ID == "" {
-		return dir + k.Path(n.Stem) + " (no id)"
-	}
-	return dir + k.Path(n.Stem) + " (id " + n.ID + ")"
-}
-
-// CheckNames refuses a store that holds a shard of the kind not named for the
-// id it holds, for a kind whose save does not refile one (Refiles): writing a
-// record read from such a shard lands on the record it was copied from — gone
-// at exit 0, measured for `upgrade`, `tidy --unknown-keys`, `epic move` and
-// `epic rm --force` — or beside the shard it was read from, which leaves the
-// id held twice.
-//
-// Every write of the kind asks it (CheckSave, which each store calls), and a
-// command asks it itself, of each store it is about to write, ahead of
-// anything it writes before the record — a body line, a member's shard — so
-// that its refusal leaves the board as it was. dir is that store's place
-// under the board directory, which only the command knows.
-func (k Shards[T]) CheckNames(held []ShardName, dir string) error {
-	if k.Refiles {
-		return nil
-	}
-	bad := Misnamed(held)
-	if len(bad) == 0 {
-		return nil
-	}
-	files := make([]string, len(bad))
-	for i, n := range bad {
-		files[i] = k.Describe(n, dir)
-	}
-	return Validationf(bad[0].Stem,
-		"%s shard not named for the id it holds: %s — %s is written to %s/<id>.json, over any shard already there, so nothing was written; repair each file by hand: %s",
-		k.Noun, strings.Join(files, ", "), k.words.one, k.Dir, ShardNameRepair)
-}
-
 // CheckSave is what a store asks before it files recs as shards of the kind,
-// after its write gate: the one home of the refusals about a shard's name and
-// its id. Both stores call it for both kinds, and so does whatever must refuse
+// after its write gate: the one home of the refusals about a record's id.
+// Both stores call it for both kinds, and so does whatever must refuse
 // exactly what a save would (the app's preview store, a command that asks
-// ahead of its first write).
+// ahead of its first write: CheckHeld). recs is every record of the kind the
+// store will hold after the save: a task save is of the whole index, and an
+// epic save of every epic as soon as one shard is not named for its id.
 //
-// held is the shards the store holds, as the save knows them: for tasks the
-// ones the index met (Index.ShardNames), for epics the directory. It is asked
-// only where an answer needs it.
+// held is the shards the store holds, each with the id in it, and names the
+// files to repair. It is asked only where a refusal needs it.
 //
-//   - A shard not named for its id, for a kind whose save does not refile it
-//     (CheckNames).
 //   - A record with no id. A save would file it as <Dir>/.json — a hidden
-//     shard under no id — and, where it refiles, sweep the shard it read:
-//     measured, an `add` of another task moved a task shard there at exit 0,
-//     away from its body (t-ayx8).
+//     shard under no id — and sweep the shard it read: measured, an `add` of
+//     another task moved a task shard there at exit 0, away from its body
+//     (t-ayx8).
 //   - An id that names a path. A save joins the id into the shard's path, so
 //     a shard holding `../x` was moved to <store>/x.json the same way, and no
 //     load read it again.
@@ -197,26 +106,41 @@ func (k Shards[T]) CheckNames(held []ShardName, dir string) error {
 //     removed its shard at exit 0.
 //
 // Reads stay open on purpose — show and lint must keep working to diagnose
-// the board — and a misnamed shard whose id is unique is not refused where the
-// save refiles it: that is repair, not loss.
+// the board — and a misnamed shard whose id is unique is not refused: the
+// save files it under its id, which is repair, not loss.
 func (k Shards[T]) CheckSave(recs []*T, held func() ([]ShardName, error)) error {
-	if !k.Refiles {
-		names, err := held()
-		if err != nil {
-			return err
-		}
-		if err := k.CheckNames(names, ""); err != nil {
-			return err
-		}
+	ids := make([]string, len(recs))
+	for i, rec := range recs {
+		ids[i] = k.ID(rec)
 	}
+	return k.checkIDs(ids, func(i int) string { return k.Title(recs[i]) }, held)
+}
+
+// CheckHeld is CheckSave asked of the shards a store holds, as they are:
+// what every save of the kind to that store refuses until the files are
+// repaired. A command asks it of each store it is about to write, ahead of
+// anything it writes before the records of the kind — a body line, a
+// member's shard — so that its refusal leaves the board as it was.
+func (k Shards[T]) CheckHeld(held []ShardName) error {
+	ids := make([]string, len(held))
+	for i, n := range held {
+		ids[i] = n.ID
+	}
+	return k.checkIDs(ids, nil, func() ([]ShardName, error) { return held, nil })
+}
+
+// checkIDs is CheckSave over the ids of the records; title names the record
+// at an index, for a refusal that no shard held names a file for.
+func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() ([]ShardName, error)) error {
 	var titles, paths []string
-	count := make(map[string]int, len(recs))
-	for _, rec := range recs {
-		id := k.ID(rec)
+	count := make(map[string]int, len(ids))
+	for i, id := range ids {
 		count[id]++
 		switch {
 		case id == "":
-			titles = append(titles, fmt.Sprintf("%q", k.Title(rec)))
+			if title != nil {
+				titles = append(titles, fmt.Sprintf("%q", title(i)))
+			}
 		case idNamesPath(id):
 			paths = append(paths, id)
 		}
@@ -231,14 +155,14 @@ func (k Shards[T]) CheckSave(recs []*T, held func() ([]ShardName, error)) error 
 		}
 		return slices.DeleteFunc(slices.Clone(names), func(n ShardName) bool { return !bad(n.ID) }), nil
 	}
-	if len(titles) > 0 {
+	if count[""] > 0 {
 		why := fmt.Sprintf("a save files each %s under %s/<id>.json, so nothing was written", k.Noun, k.Dir)
 		at, err := holding(func(id string) bool { return id == "" })
 		if err != nil {
 			return err
 		}
 		if len(at) == 0 {
-			return Validationf("", "%s — %s", k.words.noID(titles), why)
+			return Validationf("", "%s with no id (%s) — %s", k.Noun, strings.Join(titles, ", "), why)
 		}
 		files := make([]string, len(at))
 		for i, n := range at {
@@ -262,7 +186,7 @@ func (k Shards[T]) CheckSave(recs []*T, held func() ([]ShardName, error)) error 
 			return err
 		}
 		if len(at) == 0 {
-			return Validationf(paths[0], "%s — %s", k.words.pathID(paths), why)
+			return Validationf(paths[0], "%s id that names a path: %s — %s", k.Noun, strings.Join(paths, ", "), why)
 		}
 		files := make([]string, len(at))
 		for i, n := range at {
@@ -295,6 +219,74 @@ func (k Shards[T]) CheckSave(recs []*T, held func() ([]ShardName, error)) error 
 // into the shard's path, so such an id files the shard in another directory,
 // where no load reads it.
 func idNamesPath(id string) bool { return strings.ContainsAny(id, `/\`) }
+
+// IDProblems is lint's findings about the ids of one store's records of the
+// kind — the findings twin of CheckSave, which refuses a save on each of
+// them:
+//
+//   - empty-id: a record with no id, one finding for all of them. Its id is
+//     blank, so it names the files instead, where held finds them (a shard
+//     called <Dir>/.json is not even misnamed). Every other finding about
+//     such a record waits for the id (DropIDless).
+//   - id-pattern: an id that pattern does not match (nil skips the check).
+//   - duplicate-id: an id held by two records, once per id.
+//
+// held is asked only for a record with no id; nil names no file.
+func (k Shards[T]) IDProblems(recs []*T, pattern *regexp.Regexp, held func() []ShardName) []Problem {
+	var out []Problem
+	seen := make(map[string]int, len(recs))
+	for _, rec := range recs {
+		id := k.ID(rec)
+		seen[id]++
+		switch {
+		case id == "" && seen[id] == 1:
+			msg := k.Noun + " has an empty id"
+			var files []string
+			if held != nil {
+				for _, n := range held() {
+					if n.ID == "" {
+						files = append(files, k.Path(n.Stem))
+					}
+				}
+			}
+			if len(files) > 0 {
+				msg += " (" + strings.Join(files, ", ") + ")"
+			}
+			out = append(out, Problem{SevError, "empty-id", id, msg})
+		case id != "" && seen[id] == 2:
+			out = append(out, Problem{SevError, "duplicate-id", id, fmt.Sprintf("duplicate %s id: %s", k.Noun, id)})
+		case id != "" && seen[id] == 1 && pattern != nil && !pattern.MatchString(id):
+			out = append(out, Problem{SevError, "id-pattern", id, fmt.Sprintf("%s id %q does not match the configured %s id pattern", k.Noun, id, k.Noun)})
+		}
+	}
+	return out
+}
+
+// MisnamedProblems is lint's shard-misnamed for one store's shards of the
+// kind: each file whose name is the id of no record of the kind there. dir is
+// the store's place under the board directory ("" or "archive/"). A save
+// files every record under its id and drops the file it read, so two shards
+// that hold each other's id are put right by the next write, and only a name
+// that is no record's id is reported. A second shard of one id is
+// duplicate-id's as well, which names the id and no file.
+func (k Shards[T]) MisnamedProblems(stems []string, isID func(id string) bool, dir string) []Problem {
+	var out []Problem
+	for _, stem := range stems {
+		if !isID(stem) {
+			out = append(out, Problem{SevError, "shard-misnamed", stem,
+				fmt.Sprintf("%s shard %s's filename does not match the id it carries", k.Noun, dir+k.Path(stem))})
+		}
+	}
+	return out
+}
+
+// DropIDless leaves out of ps every finding about a record with no id but
+// the one that says so (empty-id, IDProblems). The others would name the
+// record by its blank id, and the command one names would not reach it
+// (`furrow set  -e <epic>`): they are made again once the id is back.
+func DropIDless(ps []Problem) []Problem {
+	return slices.DeleteFunc(ps, func(p Problem) bool { return p.ID == "" && p.Code != "empty-id" })
+}
 
 // ShardNames is the shards this index met, each with the id it holds, in name
 // order: what a save of the index knows of the store (CheckSave's held). A
@@ -335,12 +327,13 @@ func CheckUniqueIDs(idx *Index) error {
 	return TaskShards.CheckSave(recs, func() ([]ShardName, error) { return idx.ShardNames(), nil })
 }
 
-// CheckSaveEpic is CheckSave for Store.SaveEpic: the write gate, then the
-// same refusals for the one epic (Shards.CheckSave). held is the epic
-// shards the store holds, which no epic carries with it as an index does.
-func CheckSaveEpic(e *Epic, writable func() error, held func() ([]ShardName, error)) error {
+// CheckSaveEpics is CheckSave for Store.SaveEpic and Store.DeleteEpic: the
+// write gate, then the same refusals over recs, every epic the store will
+// hold after the write (Shards.CheckSave). held is the epic shards the store
+// holds, which no epic carries with it as an index does.
+func CheckSaveEpics(recs []*Epic, writable func() error, held func() ([]ShardName, error)) error {
 	if err := writable(); err != nil {
 		return err
 	}
-	return EpicShards.CheckSave([]*Epic{e}, held)
+	return EpicShards.CheckSave(recs, held)
 }
