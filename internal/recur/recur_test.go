@@ -130,6 +130,7 @@ func TestCompileRefusals(t *testing.T) {
 		{"on with a daily rule", "daily on mon", "only meaningful with a weekly or monthly"},
 		{"a raw zero interval", "FREQ=DAILY;INTERVAL=0", "positive whole number"},
 		{"a raw negative interval", "FREQ=DAILY;INTERVAL=-1", "positive whole number"},
+		{"a raw interval past the ceiling", "FREQ=DAILY;INTERVAL=10001", `the interval in "FREQ=DAILY;INTERVAL=10001" must be at most 10000`},
 		{"a part written twice", "FREQ=DAILY;COUNT=2;COUNT=0", "COUNT is written twice"},
 		{"a part written twice alike", "FREQ=DAILY;FREQ=DAILY", "FREQ is written twice"},
 		{"raw rule that does not parse", "FREQ=NEVER", "not a usable RRULE line"},
@@ -1226,6 +1227,25 @@ func TestValidRefusesAZeroCount(t *testing.T) {
 	}
 }
 
+// A stored line's COUNT or INTERVAL is refused in furrow's words, the number
+// past an int included: the library said `strconv.Atoi: … value out of range`
+// (t-ha50).
+func TestAStoredRulesNumberIsRefusedInFurrowsWords(t *testing.T) {
+	anchor := time.Date(2026, 12, 1, 23, 59, 59, 0, jst)
+	for line, want := range map[string]string{
+		"FREQ=DAILY;COUNT=99999999999999999999":    "the count must be at most 9223372036854775807",
+		"FREQ=DAILY;INTERVAL=99999999999999999999": "the interval must be at most 10000",
+		"FREQ=DAILY;INTERVAL=10001":                "the interval must be at most 10000",
+		"FREQ=DAILY;INTERVAL=-1":                   "the interval must be a positive whole number",
+		"FREQ=DAILY;COUNT=two":                     "the count must be a positive whole number",
+	} {
+		err := Valid(line, anchor, DayEnds, jst)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "strconv") {
+			t.Errorf("Valid(%q) = %v, want it to say %q", line, err, want)
+		}
+	}
+}
+
 // Valid's refusals used to live in Valid alone, so lint called these stored
 // rules errors while Next and CountBetween expanded them for the close — which
 // handed the rule on to a new occurrence (t-4qy8). Every expansion refuses the
@@ -1321,6 +1341,159 @@ func TestNoAcceptedNumberPanics(t *testing.T) {
 	}
 }
 
+// BYSETPOS picks from the whole set a period of the rule holds, and a WEEKLY
+// rule's period is a week from its WKST (RFC 5545 §3.3.10) — its first week
+// too. The library built the first week from the anchor on, so
+// `BYDAY=MO,WE,FR;BYSETPOS=1,-1` anchored on Tuesday 2028-02-29 handed out
+// 03-01, 03-03, 03-06 where the week's first is Monday 02-28, before the
+// anchor: 03-03, 03-06, 03-10 (t-ha50). The model builds every week whole and
+// keeps the picks after the anchor; a COUNT counts the picks from the anchor
+// on, the anchor's own day included.
+func TestWeeklyBysetposPicksFromTheWholeWeek(t *testing.T) {
+	type rule struct {
+		line     string
+		days     []time.Weekday
+		pos      []int
+		wkst     time.Weekday
+		interval int
+		count    int
+	}
+	mwf := []time.Weekday{time.Monday, time.Wednesday, time.Friday}
+	rules := []rule{
+		{"FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=1,-1", mwf, []int{1, -1}, time.Monday, 1, 0},
+		{"FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=2", mwf, []int{2}, time.Monday, 1, 0},
+		{"FREQ=WEEKLY;BYDAY=MO,WE,FR;BYSETPOS=1,-1;COUNT=3", mwf, []int{1, -1}, time.Monday, 1, 3},
+		{"FREQ=WEEKLY;BYDAY=TU,TH,SA,SU;BYSETPOS=-1;WKST=SU", []time.Weekday{time.Tuesday, time.Thursday, time.Saturday, time.Sunday}, []int{-1}, time.Sunday, 1, 0},
+		{"FREQ=WEEKLY;BYDAY=SA,SU;BYSETPOS=1;WKST=SU", []time.Weekday{time.Saturday, time.Sunday}, []int{1}, time.Sunday, 1, 0},
+		{"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1,3", []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}, []int{1, 3}, time.Monday, 2, 0},
+		{"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;BYSETPOS=-1;COUNT=2;WKST=TH", mwf, []int{-1}, time.Thursday, 2, 2},
+	}
+	const n = 8
+	// The model: the picks of each whole week from the one the anchor is in,
+	// from the anchor's day on.
+	model := func(r rule, anchor time.Time) []string {
+		ws := anchor.AddDate(0, 0, -((int(anchor.Weekday()) - int(r.wkst) + 7) % 7))
+		var picks []string
+		for w := 0; len(picks) < n+3; w++ {
+			start := ws.AddDate(0, 0, 7*r.interval*w)
+			var set []time.Time
+			for d := 0; d < 7; d++ {
+				if day := start.AddDate(0, 0, d); slices.Contains(r.days, day.Weekday()) {
+					set = append(set, day)
+				}
+			}
+			var week []time.Time
+			for _, p := range r.pos {
+				i := p - 1
+				if p < 0 {
+					i = len(set) + p
+				}
+				if i >= 0 && i < len(set) && !slices.Contains(week, set[i]) {
+					week = append(week, set[i])
+				}
+			}
+			slices.SortFunc(week, func(a, b time.Time) int { return a.Compare(b) })
+			for _, d := range week {
+				if !d.Before(anchor) {
+					picks = append(picks, d.Format(time.DateOnly))
+				}
+			}
+		}
+		if r.count > 0 {
+			picks = picks[:r.count]
+		}
+		var out []string
+		for _, d := range picks {
+			if d != anchor.Format(time.DateOnly) {
+				out = append(out, d)
+			}
+		}
+		return out[:min(n, len(out))]
+	}
+	for _, r := range rules {
+		stored, err := Compile(r.line, nil)
+		if err != nil {
+			t.Fatalf("Compile(%q): %v", r.line, err)
+		}
+		// An anchor on each day of a week, across a month's end and a leap day.
+		for d := 0; d < 7; d++ {
+			day := time.Date(2028, 2, 27+d, 0, 0, 0, 0, time.UTC)
+			anchor := Wall(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, time.UTC)
+			var got []string
+			for cur := anchor; len(got) < n; {
+				next, ok, err := Next(stored, anchor, DayEnds, cur, time.UTC)
+				if err != nil {
+					t.Fatalf("%s: Next: %v", stored, err)
+				}
+				if !ok {
+					break
+				}
+				got = append(got, next.Format(time.DateOnly))
+				cur = next
+			}
+			if want := model(r, day); !slices.Equal(got, want) {
+				t.Errorf("%s anchored on %s %s: the series runs %v, want %v",
+					stored, day.Weekday(), day.Format(time.DateOnly), got, want)
+			}
+			if r.count == 0 {
+				continue
+			}
+			// The same count, as CountBetween sees the series.
+			if c, err := CountBetween(stored, anchor, DayEnds, anchor.AddDate(0, 0, -7), anchor.AddDate(1, 0, 0), time.UTC); err != nil || c > r.count {
+				t.Errorf("%s anchored on %s: CountBetween = %d (err=%v), more than its COUNT %d", stored, day.Format(time.DateOnly), c, err, r.count)
+			}
+		}
+	}
+}
+
+// A stored line is read in any case, as a typed one is: `add` stored
+// `freq=daily;count=2` in capitals, and the same line written into a shard by
+// hand was refused by lint (Valid) and by every close (Next) (t-ha50). Each is
+// the series of the same line in capitals.
+func TestAStoredLineIsReadInAnyCase(t *testing.T) {
+	anchor := time.Date(2027, 1, 1, 23, 59, 59, 0, time.UTC)
+	for _, line := range []string{
+		"FREQ=MONTHLY;BYDAY=fr",
+		"freq=daily;count=2",
+		"rrule:freq=daily",
+		"FREQ=DAILY;UNTIL=20270108t000000z",
+		"FREQ=DAILY;UNTIL=20270108",
+		"Freq=Weekly;Byday=Mo,We;Bysetpos=-1;Wkst=su",
+	} {
+		upper := strings.ToUpper(line)
+		if err := Valid(line, anchor, DayEnds, time.UTC); err != nil {
+			t.Errorf("Valid(%q) = %v, want the rule %q is", line, err, upper)
+			continue
+		}
+		series := func(l string) []string {
+			var out []string
+			for cur, i := anchor, 0; i < 6; i++ {
+				next, ok, err := Next(l, anchor, DayEnds, cur, time.UTC)
+				if err != nil || !ok {
+					out = append(out, fmt.Sprintf("ok=%v err=%v", ok, err))
+					break
+				}
+				out = append(out, next.Format(time.DateOnly))
+				cur = next
+			}
+			return out
+		}
+		if got, want := series(line), series(upper); !slices.Equal(got, want) {
+			t.Errorf("%q runs %v, want %v as %q does", line, got, want, upper)
+		}
+		gu, gok := Until(line, time.UTC)
+		wu, wok := Until(upper, time.UTC)
+		if gok != wok || !gu.Equal(wu) {
+			t.Errorf("Until(%q) = %s %v, want %s %v", line, gu, gok, wu, wok)
+		}
+	}
+	// A skip is read off the line too.
+	jan31 := time.Date(2027, 1, 31, 23, 59, 59, 0, time.UTC)
+	if _, ok := Skips("freq=monthly;bymonthday=31", jan31, time.UTC); !ok {
+		t.Error("Skips(freq=monthly;bymonthday=31) = false, want the months without a 31st")
+	}
+}
+
 // RFC 5545 §3.3.10 reads a BYDAY list as a union, whichever entries carry a
 // number. The library lands a list that mixes the two kinds only on a day that
 // passes both, so `MO,+1FR` had no occurrence and `FR,+1FR` lost every Friday
@@ -1340,8 +1513,12 @@ func TestABydayListOfBothKindsLandsOnEither(t *testing.T) {
 			t.Fatalf("build(%q): %v", stored, err)
 		}
 		var out []string
-		for _, d := range r.Between(naked(eve, jst), naked(end, jst), false) {
-			out = append(out, d.Format(time.DateOnly))
+		lo, hi := naked(eve, jst), naked(end, jst)
+		next := r.Iterator()
+		for d, ok := next(); ok && d.Before(hi); d, ok = next() {
+			if d.After(lo) {
+				out = append(out, d.Format(time.DateOnly))
+			}
 		}
 		return out
 	}
@@ -1889,9 +2066,13 @@ func zoneNames() []string {
 // is the second one, in every zone: time.Date alone ends the day an hour early
 // west of UTC (t-bc99).
 //
+// A timed clock the zone shows twice is the first pass, in every zone (RFC 5545
+// §3.3.5): time.Date alone took the second one east of UTC, so the same typed
+// 01:30 was the first pass in New York and the second in London.
+//
 // Each minute of each gap, its last second and every 23:59:59 in it are
-// walked, with the clocks either side of the gap and each minute of each
-// repeated hour — those exist, and stay time.Date's own answer. zoned is held
+// walked, with the clocks either side of the gap — those exist, and stay
+// time.Date's own answer — and each minute of each repeated hour. zoned is held
 // to the same readings, so a series cannot drift from them.
 func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	from := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -1904,6 +2085,9 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	// The passes of a repeated 23:59:59, each of them an end of day (DayEnd),
 	// and the days whose first pass time.Date alone names.
 	endPasses, firstByDate := 0, 0
+	// The minutes of a repeated hour, and those whose second pass time.Date
+	// alone names.
+	repeatedClocks, secondByDate := 0, 0
 	fail := func(format string, args ...any) {
 		if wrong++; wrong <= 10 {
 			t.Errorf(format, args...)
@@ -1951,7 +2135,23 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 			hi := time.Unix(change.Unix()+int64(max(before, after)), 0).UTC()
 			if after < before {
 				for w := lo; w.Before(hi); w = w.Add(time.Minute) {
-					kept(w)
+					clocks++
+					repeatedClocks++
+					// The earlier of the two passes that show w. Not both where a
+					// second change sits inside the span.
+					var first time.Time
+					for _, off := range []int{before, after} {
+						if pass := time.Unix(w.Unix()-int64(off), 0); naked(pass, loc).Equal(w) && (first.IsZero() || pass.Before(first)) {
+							first = pass
+						}
+					}
+					if raw := time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), 0, loc); !raw.Equal(first) {
+						secondByDate++
+					}
+					if got, z := wall(w), zoned(w, loc); !got.Equal(first) || !z.Equal(got) {
+						fail("%s: Wall(%s) = %s, zoned %s, want both %s — a repeated clock is its first pass",
+							name, w.Format(clock), got.Format(time.RFC3339), z.Format(time.RFC3339), first.In(loc).Format(time.RFC3339))
+					}
 				}
 				// A 23:59:59 the zone shows twice ends its day at both passes.
 				for end := time.Date(lo.Year(), lo.Month(), lo.Day(), 23, 59, 59, 0, time.UTC); end.Before(hi); end = end.AddDate(0, 0, 1) {
@@ -2050,8 +2250,62 @@ func TestWallReadsEverySkippedClockTheGapsWidthLater(t *testing.T) {
 	if wrong > 10 {
 		t.Errorf("and %d more", wrong-10)
 	}
-	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day (time.Date alone takes the first on %d days)",
-		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses, firstByDate)
+	t.Logf("%d zones, %d gaps, %d clocks; %d skipped ends of day kept on their day (time.Date alone keeps %d), %d on a day skipped whole; %d passes of a repeated end of day (time.Date alone takes the first on %d days); %d repeated clocks read at the first pass (time.Date alone takes the second for %d)",
+		zones, gaps, clocks, daysKept, daysKeptByDate, daysGone, endPasses, firstByDate, repeatedClocks, secondByDate)
+}
+
+// Wall of a day's 00:00:00 is that day's first instant, in every zone, on the
+// days around each offset change from 1970 through 2037: the second before it
+// is on the day before. Where a zone skips its midnight that is the
+// transition; where it shows its midnight twice, the first pass — time.Date
+// alone names the second east of UTC (Asia/Amman's 2021-10-29), an hour into
+// the day. A bare start binds it (app's dayStart).
+func TestWallOfMidnightIsTheFirstInstantOfItsDay(t *testing.T) {
+	from := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2038, 1, 1, 0, 0, 0, 0, time.UTC)
+	days, wrong := 0, 0
+	for _, name := range zoneNames() {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			continue
+		}
+		for at := from; at.Before(to); {
+			_, change := at.In(loc).ZoneBounds()
+			if change.IsZero() || !change.Before(to) {
+				break
+			}
+			if !change.After(at) {
+				at = at.Add(time.Hour)
+				continue
+			}
+			at = change
+			y, mo, d := change.In(loc).Date()
+			for off := -1; off <= 1; off++ {
+				day := time.Date(y, mo, d+off, 0, 0, 0, 0, time.UTC)
+				start := Wall(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+				sameDay := func(x time.Time) bool {
+					xy, xmo, xd := x.In(loc).Date()
+					return xy == day.Year() && xmo == day.Month() && xd == day.Day()
+				}
+				if !sameDay(start) && !sameDay(start.Add(-time.Second)) && naked(start, loc).After(day) {
+					continue // a day the zone skips whole has no instant to start at
+				}
+				days++
+				if !sameDay(start) || sameDay(start.Add(-time.Second)) {
+					if wrong++; wrong <= 10 {
+						t.Errorf("%s: Wall(%s 00:00:00) = %s, want the first instant of that day", name, day.Format(time.DateOnly), start.In(loc).Format(time.RFC3339))
+					}
+				}
+			}
+		}
+	}
+	if days == 0 {
+		t.Skip("no tzdata with an offset change in it: nothing was swept")
+	}
+	if wrong > 10 {
+		t.Errorf("and %d more", wrong-10)
+	}
+	t.Logf("%d days", days)
 }
 
 // In the hour a zone repeats, both passes of 01:30 are the series' 01:30 — the
