@@ -322,7 +322,9 @@ func (s *Store) SaveEpic(e *core.Epic) error {
 func (s *Store) heldEpics() ([]core.ShardName, error) {
 	names := make([]core.ShardName, 0, len(s.epics))
 	for _, id := range slices.Sorted(maps.Keys(s.epics)) {
-		names = append(names, core.ShardName{Stem: id, ID: s.epics[id].ID})
+		e := s.epics[id] // canonical as stored, so the encoder changes nothing in it
+		data, _ := core.MarshalEpic(&e)
+		names = append(names, core.ShardName{Stem: id, ID: e.ID, Data: data})
 	}
 	return names, nil
 }

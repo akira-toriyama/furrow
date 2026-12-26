@@ -78,6 +78,51 @@ func TestLintWarnsUnknownKeysInEveryShardKind(t *testing.T) {
 	}
 }
 
+// A finding about what a shard holds names the file it is in. A shard renamed
+// by hand still holds its id, and the path built from the id was a file that
+// was not there (t-2jx4).
+func TestLintNamesTheFileOfAShardNamedForAnotherID(t *testing.T) {
+	dir := t.TempDir()
+	a, err := Init(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := a.Add("a task", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := a.EpicAdd("an epic", EpicAddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(dir, DirName)
+	for _, f := range []struct{ from, to string }{
+		{core.TaskPath(task.ID), "tasks/t-zzzzz.json"},
+		{core.EpicPath(box.ID), "epics/e-zzzzz.json"},
+	} {
+		b, err := os.ReadFile(filepath.Join(root, f.from))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b = []byte(strings.Replace(string(b), "{", "{\n  \"zzz\": 1,", 1))
+		if err := os.WriteFile(filepath.Join(root, f.to), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(root, f.from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := byID(problemsWithCode(mustLint(t, a), "unknown-shard-key"))
+	for id, want := range map[string]string{
+		task.ID: "task shard tasks/t-zzzzz.json carries 1 key(s) this furrow does not know (zzz)",
+		box.ID:  "epic shard epics/e-zzzzz.json carries 1 key(s) this furrow does not know (zzz)",
+	} {
+		if p, ok := got[id]; !ok || !strings.HasPrefix(p.Msg, want) {
+			t.Errorf("%s: unknown-shard-key = %q, want it to open %q", id, p.Msg, want)
+		}
+	}
+}
+
 // archive/ parks unknown keys like the hot store, and upgrade reports what it
 // kept there — so lint names them too, each file under archive/ and the
 // archive's meta.json blamed on `archive`. A lint blind to archive/ kept the key out of sight between flag
