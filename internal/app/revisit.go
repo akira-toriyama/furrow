@@ -193,7 +193,7 @@ func (a *App) RevisitEpics(o QueryOpts, staleDays int) ([]EpicRevisitItem, error
 }
 
 // revisitEpicsIn is RevisitEpics over the caller's index snapshot — what
-// RevisitSummary uses so `sync`'s nudge reads the board once.
+// RevisitSummary uses so the summary reads the board once.
 func (a *App) revisitEpicsIn(idx *core.Index, o QueryOpts, staleDays int) ([]EpicRevisitItem, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {

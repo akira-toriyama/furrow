@@ -206,7 +206,7 @@ func newSyncCmd() *cobra.Command {
 			"publishes a `furrow upgrade`, whose conversion fills the field) — so a focus\n" +
 			"switch surfaces in the same session that made it. A sync that takes in no\n" +
 			"other writer's work, publishes no activation and meets no lint error prints\n" +
-			"its result line alone.\n" +
+			"its result line alone on stdout.\n" +
 			"\n" +
 			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
 			"through them. The remote moved (the push race), or a pre-push hook refused\n" +

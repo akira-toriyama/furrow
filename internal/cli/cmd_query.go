@@ -898,8 +898,8 @@ func newRevisitCmd() *cobra.Command {
 			"An epic that is neither all-done nor stuck\n" +
 			"stays quiet: one waiting its turn (open, not active) is supposed to hold\n" +
 			"unstarted work, and for the same reason its open members are left out of\n" +
-			"the stale count `sync` and `brief` report\n" +
-			"(their line says how many it left out — `N more in epics waiting their\n" +
+			"the stale count `brief` reports and `sync --json` carries\n" +
+			"(brief's line says how many it left out — `N more in epics waiting their\n" +
 			"turn`; this read and `-q is:stale` still list them; a member in a\n" +
 			"[revisit].watch_lanes lane is counted whatever its epic is doing — it\n" +
 			"waits on something outside the epic). An epic in the standing lane raises neither\n" +
