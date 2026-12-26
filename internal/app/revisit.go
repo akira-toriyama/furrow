@@ -193,7 +193,7 @@ func (a *App) RevisitEpics(o QueryOpts, staleDays int) ([]EpicRevisitItem, error
 }
 
 // revisitEpicsIn is RevisitEpics over the caller's index snapshot — what
-// RevisitSummary uses so `sync`'s nudge reads the board once.
+// RevisitSummary uses so the summary reads the board once.
 func (a *App) revisitEpicsIn(idx *core.Index, o QueryOpts, staleDays int) ([]EpicRevisitItem, error) {
 	epics, err := a.Store.LoadEpics()
 	if err != nil {
@@ -362,8 +362,7 @@ func (e revisitEnv) reasons(t *core.Task, parked bool) []core.RevisitReason {
 // miss, within a scope: task ids past the stale threshold, with the epics'
 // signals beside them. Ids are in canonical order. A task's dep-done is not
 // here: it holds until the task closes, so it is an answer `furrow revisit`
-// gives when asked, not a nudge (the human line dropped it first, and the
-// JSON carries what the line does).
+// gives when asked, not a nudge.
 type RevisitSummary struct {
 	Stale []string `json:"stale,omitempty"` // task ids not updated within staleDays, a parked epic's open members and tasks waiting for a date left out
 	// The epic keys carry EPIC ids, not task ids — the entities are distinct
@@ -375,8 +374,8 @@ type RevisitSummary struct {
 	EpicDepDone []string `json:"epic-dep-done,omitempty"` // parked epic ids whose deps are all closed — their turn to open
 	// StaleWaiting counts the stale tasks Stale leaves out: open members of an
 	// epic waiting its turn (parkedBox). `furrow revisit` lists them, so the
-	// nudge's count and that read's differ by exactly this number, and the
-	// human line says it — the two were compared and did not add up (t-fy67).
+	// nudge's count and that read's differ by exactly this number, and brief's
+	// line says it — the two were compared and did not add up (t-fy67).
 	// Not in the JSON: Stale already carries the ids the nudge is about.
 	StaleWaiting int `json:"-"`
 }
@@ -398,7 +397,7 @@ func (s RevisitSummary) Empty() bool {
 // staleDays <= 0 disables the stale half (matching core.RevisitReasons).
 // The stale half skips a parked epic's OPEN members (parkedBox), which Revisit
 // still lists: the summary is a nudge, Revisit the read that answers when
-// asked. It is purely read-only; it drives the `furrow sync` staleness nudge.
+// asked. It is purely read-only; it is the "revisit" key of `furrow sync --json`.
 func (a *App) RevisitSummary(o QueryOpts, staleDays int) (RevisitSummary, error) {
 	idx, err := a.load()
 	if err != nil {

@@ -13,11 +13,10 @@ import (
 )
 
 // epicRevisitCounts is the revisit summary's four epic-level keys, labeled as
-// the JSON spells them, in one order (epicCountsLine, shared by sync and brief,
-// is the one line built from it). EVERY epic key the summary counts must appear here:
-// Empty() gates the nudges that print these, so a key counted but not rendered
-// prints a nudge that names nothing (measured once, with a key since removed).
-// Two renderers carried the list, one without that warning (t-3tq4).
+// the JSON spells them, in one order (epicCountsLine, brief's `epics:` line, is
+// built from it). EVERY epic key the summary counts must appear here, or the
+// line leaves out a signal the JSON counts. Two renderers carried the list, one
+// without that warning (t-3tq4).
 func epicRevisitCounts(sum app.RevisitSummary) []struct {
 	label string
 	ids   []string
@@ -29,6 +28,32 @@ func epicRevisitCounts(sum app.RevisitSummary) []struct {
 		{"epic-all-done", sum.EpicAllDone}, {"epic-stuck", sum.EpicStuck}, {"epic-stale", sum.EpicStale},
 		{"epic-dep-done", sum.EpicDepDone},
 	}
+}
+
+// epicCountsLine is brief's `epics: N epic-all-done, M epic-stuck` line, in the
+// summary's key order and only the non-zero keys; "" when no epic signal fired.
+func epicCountsLine(sum app.RevisitSummary) string {
+	var parts []string
+	for _, c := range epicRevisitCounts(sum) {
+		if len(c.ids) > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", len(c.ids), c.label))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "epics: " + strings.Join(parts, ", ")
+}
+
+// staleWaitingNote says how many stale tasks brief's `revisit:` count leaves
+// out, led by sep; "" when it leaves out none. `furrow revisit` lists those
+// tasks too: without the note the two counts cannot be reconciled (measured:
+// `36 stale` on the line, 89 in the read).
+func staleWaitingNote(sep string, sum app.RevisitSummary) string {
+	if sum.StaleWaiting == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s%d more in epics waiting their turn", sep, sum.StaleWaiting)
 }
 
 // briefView is the JSON shape for `furrow brief` — the one-shot session-orient
@@ -226,10 +251,8 @@ func printBrief(a *app.App, b *app.BriefData, scope string) {
 		row := withTags(fmt.Sprintf("  · %s  %s %s", it.Task.ID, pad(it.Task.Lane, wLane), it.Task.Title), repeatTag(&it.Task))
 		fmt.Fprintf(out, "%s  ← %s\n", row, strings.Join(it.BlockedBy, ", "))
 	}
-	// The same split as sync's nudge (revisitLine): the task counts on the
-	// `revisit:` line, the epic counts on their own
-	// `epics:` line — what `furrow revisit --epics` lists. brief's lines carry
-	// no command pointer; sync's do.
+	// The task counts on the `revisit:` line, the epic counts on their own
+	// `epics:` line — what `furrow revisit --epics` lists.
 	fmt.Fprintf(out, "revisit: %d stale", len(b.Revisit.Stale))
 	if note := staleWaitingNote("", b.Revisit); note != "" {
 		fmt.Fprintf(out, " (%s)", note)

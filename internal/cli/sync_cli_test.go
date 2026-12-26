@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // `furrow sync` outside a git repo: validation exit (2), and the progress
@@ -37,72 +41,35 @@ func TestSyncOutsideGitPrintsProgressAndExits2(t *testing.T) {
 	}
 }
 
-func TestRevisitLineRendering(t *testing.T) {
-	// Non-empty: the stale count, scope tag, and the call-to-action.
-	got := revisitLine(app.RevisitSummary{Stale: []string{"t-3"}}, "furrow")
-	want := "revisit: 1 stale (furrow) — furrow revisit"
-	if got != want {
-		t.Errorf("revisitLine = %q, want %q", got, want)
+// brief's `epics:` line: the non-zero keys in the summary's key order, and
+// nothing when no epic signal fired.
+func TestEpicCountsLineRendering(t *testing.T) {
+	got := epicCountsLine(app.RevisitSummary{Stale: []string{"t-1"}, EpicStuck: []string{"e-1", "e-2"}, EpicAllDone: []string{"e-3"}})
+	if want := "epics: 1 epic-all-done, 2 epic-stuck"; got != want {
+		t.Errorf("epicCountsLine = %q, want %q", got, want)
 	}
-	// Empty summary renders nothing (clean board stays quiet).
-	if got := revisitLine(app.RevisitSummary{}, "furrow"); got != "" {
-		t.Errorf("empty revisitLine = %q, want \"\"", got)
+	if got := epicCountsLine(app.RevisitSummary{EpicDepDone: []string{"e-9"}}); got != "epics: 1 epic-dep-done" {
+		t.Errorf("epic-dep-done alone = %q", got)
 	}
-	// Board-wide fallback tag.
-	if got := revisitLine(app.RevisitSummary{Stale: []string{"t-3"}}, "board"); !strings.Contains(got, "(board)") {
-		t.Errorf("board tag missing: %q", got)
-	}
-	// The stale tasks the count leaves out (members of an epic waiting its
-	// turn) are named on the line: `furrow revisit` lists them too, and the two
-	// numbers were compared and did not add up (t-fy67).
-	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1", "t-2"}, StaleWaiting: 5}, "board")
-	if want := "revisit: 2 stale (board; 5 more in epics waiting their turn) — furrow revisit"; got != want {
-		t.Errorf("revisitLine with waiting members = %q, want %q", got, want)
-	}
-	// Nothing to nudge about: the left-out ones alone print no line.
-	if got := revisitLine(app.RevisitSummary{StaleWaiting: 5}, "board"); got != "" {
-		t.Errorf("waiting-only revisitLine = %q, want \"\"", got)
-	}
-	// Epic signals get their own line pointing at the read that lists epics —
-	// never the task read, which would come back empty (t-3f5t).
-	got = revisitLine(app.RevisitSummary{Stale: []string{"t-1"}, EpicStuck: []string{"e-1", "e-2"}, EpicAllDone: []string{"e-3"}}, "furrow")
-	want = "revisit: 1 stale (furrow) — furrow revisit\nepics: 1 epic-all-done, 2 epic-stuck (furrow) — furrow revisit --epics"
-	if got != want {
-		t.Errorf("revisitLine with epics = %q, want %q", got, want)
-	}
-	// Only epic signals: no task line at all (a `0 stale` nudge would point at
-	// an empty read).
-	got = revisitLine(app.RevisitSummary{EpicDepDone: []string{"e-9"}}, "board")
-	want = "epics: 1 epic-dep-done (board) — furrow revisit --epics"
-	if got != want {
-		t.Errorf("epic-only revisitLine = %q, want %q", got, want)
+	if got := epicCountsLine(app.RevisitSummary{Stale: []string{"t-1"}, StaleWaiting: 5}); got != "" {
+		t.Errorf("no epic signal = %q, want \"\"", got)
 	}
 }
 
-// TestRevisitScopeLabelAndSyncScope is a direct unit test for the two scope
-// helpers (revisitScopeLabel, syncScope) sharing boardScopeRepo — a bare
+// TestSyncScope is a direct unit test for the JSON summary's scope — a bare
 // *app.App reading only DefaultRepo/AutoFilter is enough, no store needed.
-func TestRevisitScopeLabelAndSyncScope(t *testing.T) {
+func TestSyncScope(t *testing.T) {
 	a := &app.App{DefaultRepo: "akira-toriyama/furrow", AutoFilter: true}
-	if got := revisitScopeLabel(a); got != "furrow" {
-		t.Errorf("revisitScopeLabel = %q, want %q", got, "furrow")
-	}
 	if got := syncScope(a).ScopeRepo; got != "akira-toriyama/furrow" {
 		t.Errorf("syncScope(a).ScopeRepo = %q, want %q", got, "akira-toriyama/furrow")
 	}
 
 	off := &app.App{DefaultRepo: "akira-toriyama/furrow", AutoFilter: false}
-	if got := revisitScopeLabel(off); got != "board" {
-		t.Errorf("revisitScopeLabel (auto_filter=false) = %q, want %q", got, "board")
-	}
 	if got := syncScope(off).ScopeRepo; got != "" {
 		t.Errorf("syncScope(off).ScopeRepo = %q, want empty", got)
 	}
 
 	noRepo := &app.App{DefaultRepo: "", AutoFilter: true}
-	if got := revisitScopeLabel(noRepo); got != "board" {
-		t.Errorf("revisitScopeLabel (no default repo) = %q, want %q", got, "board")
-	}
 	if got := syncScope(noRepo).ScopeRepo; got != "" {
 		t.Errorf("syncScope(noRepo).ScopeRepo = %q, want empty", got)
 	}
@@ -162,8 +129,8 @@ func initGitBoard(t *testing.T) string {
 }
 
 // dep-done is no nudge: it holds until the task closes, so sync says nothing
-// about it — not on the human `revisit:` line, and not in the JSON summary,
-// which carries what the line does. `furrow revisit` still lists the task.
+// about it — not on a human line, and not in the JSON summary. `furrow
+// revisit` still lists the task.
 func TestSyncLeavesDepDoneToRevisit(t *testing.T) {
 	initGitBoard(t)
 
@@ -254,5 +221,98 @@ func TestSyncRelaysPushHookStderr(t *testing.T) {
 		if !strings.Contains(relay, want) {
 			t.Errorf("stderr relay should carry %q, got:\n%s", want, relay)
 		}
+	}
+}
+
+// A plain sync prints its result line and nothing else on a board that has a
+// stale task and an epic with a signal — the board nearly every sync of a
+// central board meets. The counts were two more lines after the result line
+// (`revisit:`, `epics:`), so callers cut the output, and a `| tail -1` cut the
+// result line away (t-nn7f). `furrow revisit`, `revisit --epics` and `brief`
+// read the counts; `sync --json` keeps them under `revisit`.
+func TestSyncPrintsTheResultLineAloneOnABoardWithSignals(t *testing.T) {
+	initGitBoard(t)
+	fdir := os.Getenv(app.EnvDir)
+	cfg, _, err := config.Load(filepath.Join(fdir, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := fsstore.New(fdir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
+	aged := app.NewWithStore(st, cfg, pastClock{t: time.Now().AddDate(0, 0, -60)})
+	v, e := 3, 2
+	old, err := aged.Add("left alone", app.AddOpts{Lane: "ready", Value: &v, Effort: &e, Repos: []string{"o/r"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep := addEpic(t, "Alpha")
+	did := addTask(t, "x", "-e", ep, "-r", "o/r", "--lane", "ready")
+	mustRun(t, "epic", "move", ep, "active")
+	mustRun(t, "done", did)
+
+	// The sync that publishes the activation says so after the result line, as
+	// before; a sync with a write of its own and one with nothing to send print
+	// the result line alone.
+	for i, want := range []int{2, 1, 1} {
+		if i == 1 {
+			addTask(t, "one more write")
+		}
+		stdout, stderr := mustSplit(t, "sync")
+		lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+		if len(lines) != want || !strings.HasPrefix(lines[0], "sync: committed=") ||
+			(want == 2 && !strings.HasPrefix(lines[1], "epic: activated "+ep)) {
+			t.Errorf("sync %d: want the result line (and the activation on the first), got:\n%s", i+1, stdout)
+		}
+		for _, gone := range []string{"revisit:", "epics:"} {
+			if strings.Contains(stdout+stderr, gone) {
+				t.Errorf("sync %d: %q must be printed nowhere:\n%s%s", i+1, gone, stdout, stderr)
+			}
+		}
+	}
+
+	// The board does carry both signals: the JSON still counts them.
+	jout := mustRun(t, "--json", "sync")
+	var got syncOutput
+	if err := json.Unmarshal([]byte(jout), &got); err != nil {
+		t.Fatalf("parse sync --json: %v\n%s", err, jout)
+	}
+	if got.Revisit == nil || !slices.Contains(got.Revisit.Stale, old.ID) || !slices.Contains(got.Revisit.EpicAllDone, ep) {
+		t.Errorf("sync --json must keep the revisit key with %s stale and %s epic-all-done:\n%s", old.ID, ep, jout)
+	}
+}
+
+// A push the pre-push hook refuses says the board's lint errors too, on the
+// line a successful sync prints them on: the hook furrow ships
+// (scripts/board-hooks/pre-push) refuses a push over a lint error, so they are
+// the likeliest reason, and only the successful sync counted them. The exit
+// and the kind stay the refusal's.
+func TestSyncCountsLintErrorsWhenThePushIsRefused(t *testing.T) {
+	clone := initGitBoard(t)
+	hook := filepath.Join(clone, ".git", "hooks", "pre-push")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'furrow lint: 1 error' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	id := addTask(t, "waits on a task nobody filed")
+	addDanglingDep(t, id, "t-zzzz")
+
+	fe, stdout, _ := execCLI(t, "", "sync")
+	if fe == nil || fe.Kind != core.KindGitFailed {
+		t.Fatalf("sync = %+v, want kind git-failed", fe)
+	}
+	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "sync: committed=true") ||
+		!strings.HasPrefix(lines[1], "lint: 1 error(s) (") || !strings.HasSuffix(lines[1], " — furrow lint") {
+		t.Errorf("a refused push must print the result line, then the lint line:\n%s", stdout)
+	}
+
+	jfe, jout, _ := execCLI(t, "", "--json", "sync")
+	if jfe == nil || jfe.Kind != core.KindGitFailed || jfe.Code != fe.Code {
+		t.Fatalf("sync --json = %+v, want the same refusal as %+v", jfe, fe)
+	}
+	var got syncOutput
+	if err := json.Unmarshal([]byte(jout), &got); err != nil {
+		t.Fatalf("parse sync --json: %v\n%s", err, jout)
+	}
+	if got.Lint == nil || got.Lint.Errors != 1 {
+		t.Errorf("sync --json on a refused push must carry the lint key:\n%s", jout)
 	}
 }
