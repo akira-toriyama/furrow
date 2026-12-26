@@ -1073,6 +1073,83 @@ func TestTheNextWriterRewritesTheBodiesOfASyncKilledAfterItsRebase(t *testing.T)
 	})
 }
 
+// After a sync killed past its rebase, HEAD may hold a commit made since. A
+// body that commit changed is no merge of git's where the pull gave it no two
+// sides to merge — no clone wrote it, or upstream alone did — and the next
+// writer leaves it as committed: a paragraph taken out by hand stays out.
+func TestTheNextWriterLeavesABodyCommittedSinceTheKilledSync(t *testing.T) {
+	t.Parallel()
+	const base = "# x\n\nkeep\n\ndrop me\n"
+	for _, c := range []struct{ name, upstream string }{
+		{"no clone wrote it", ""},
+		{"upstream alone wrote it", "# x\n\nkeep\n\ndrop me\n\nfrom a\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			x, err := openBoard(t, cloneA).Add("x", AddOpts{Body: base})
+			if err != nil {
+				t.Fatal(err)
+			}
+			both, err := openBoard(t, cloneA).Add("one", AddOpts{Body: "# one\n"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			syncBodies(t, cloneA)
+			syncBodies(t, cloneB)
+			bodies := map[string]string{both.ID: "# one\n\nfrom a\n"}
+			if c.upstream != "" {
+				bodies[x.ID] = c.upstream
+			}
+			for id, body := range bodies {
+				if _, _, err := openBoard(t, cloneA).SetBody(id, body, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			syncBodies(t, cloneA, both.ID, x.ID)
+			// The sync's own commit, its pull's record, and its rebase.
+			writeFiles(t, cloneB, map[string]string{DirName + "/bodies/" + both.ID + ".md": "# one\n\nfrom b\n"})
+			gittest.RunGit(t, git, cloneB, "commit", "-q", "-a", "-m", "the sync's own commit")
+			gittest.RunGit(t, git, cloneB, "fetch", "-q")
+			start := gitrepo.PullStart{
+				Branch: "main",
+				Head:   strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD")),
+				Onto:   strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "@{u}")),
+			}
+			if err := writePullRecord(filepath.Join(cloneB, DirName), start, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			gittest.RunGit(t, git, cloneB, "rebase", "-q", "@{u}")
+			// Since: a paragraph of x taken out by hand, and committed.
+			pulled := bodyOf(t, cloneB, x.ID)
+			edited := strings.Replace(pulled, "\n\ndrop me\n", "\n", 1)
+			if edited == pulled {
+				t.Fatalf("body of x = %q; want %q in it", pulled, "drop me")
+			}
+			writeFiles(t, cloneB, map[string]string{DirName + "/bodies/" + x.ID + ".md": edited})
+			gittest.RunGit(t, git, cloneB, "commit", "-q", "-a", "-m", "by hand")
+
+			b := openBoard(t, cloneB)
+			unlock, err := b.LockBoard(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock()
+			assertNoPullRecord(t, cloneB)
+			if got := bodyOf(t, cloneB, x.ID); got != edited {
+				t.Errorf("body of x = %q; want it as committed by hand, %q", got, edited)
+			}
+			if got := bodyOf(t, cloneB, both.ID); got != "# one\n\nfrom a\n\nfrom b\n" {
+				t.Errorf("body both clones wrote = %q; want it rewritten", got)
+			}
+			notes := strings.Join(b.TakeNotes(), "\n")
+			if !strings.Contains(notes, "the body of "+both.ID) || strings.Contains(notes, x.ID) {
+				t.Errorf("notes = %q; want the rewrite of %s, and of it alone, named", notes, both.ID)
+			}
+		})
+	}
+}
+
 // Several clones note and retitle the same few tasks and sync in any order. A
 // note goes to the end of the body or to its top, and a clone now and then
 // writes a second one at the other end, or commits what it wrote by hand, so
