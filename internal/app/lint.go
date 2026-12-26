@@ -761,8 +761,8 @@ func (a *App) lintBoardRules(idx *core.Index) []core.Problem {
 	// two zones also disagree about which day that is. A fixed due does not
 	// drift (its instant is stored); only a rule expanded from it does, which
 	// is why this fires on repeating tasks alone. It fires on EVERY mode: a
-	// standalone board was exempt as "one zone", but the mode changes wording
-	// only (the five places that say so held, this rule did not), and a board's
+	// standalone board was exempt as "one zone", but the mode changes no lint
+	// rule (config.Config.Mode lists what it changes), and a board's
 	// series are expanded from its declared calendar, not from whichever
 	// machine happens to hold it. The test is the DECLARATION
 	// ([due].timezone), never the process zone the app resolved — a.Loc is

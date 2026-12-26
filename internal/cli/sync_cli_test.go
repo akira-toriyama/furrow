@@ -316,3 +316,38 @@ func TestSyncCountsLintErrorsWhenThePushIsRefused(t *testing.T) {
 		t.Errorf("sync --json on a refused push must carry the lint key:\n%s", jout)
 	}
 }
+
+// On a standalone board with no upstream `furrow sync` is the commit alone
+// (t-jetx): exit 0, `local_only` in the JSON and on the human line, and a
+// --pull-only remedy that names the commit instead of a push.
+func TestStandaloneSyncPrintsLocalOnly(t *testing.T) {
+	git := gittest.GitOrSkip(t)
+	dir := t.TempDir()
+	gittest.RunGit(t, git, dir, "init", "-q", "-b", "main")
+	for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
+		gittest.RunGit(t, git, dir, "config", kv[0], kv[1])
+	}
+	if _, err := app.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(app.EnvDir, filepath.Join(dir, app.DirName))
+	mustRun(t, "config", "set", "mode", "standalone")
+	addTask(t, "x")
+
+	_, stderr := mustSplit(t, "sync", "--pull-only")
+	if want := "a plain `furrow sync` commits them"; !strings.Contains(stderr, want) {
+		t.Errorf("--pull-only stderr lacks %q:\n%s", want, stderr)
+	}
+	var prog map[string]any
+	if err := json.Unmarshal([]byte(mustRun(t, "--json", "sync")), &prog); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{"committed": true, "pulled": false, "pushed": false, "complete": true, "local_only": true} {
+		if prog[key] != want {
+			t.Errorf("%s = %v, want %v (%v)", key, prog[key], want, prog)
+		}
+	}
+	if out := mustRun(t, "sync"); strings.TrimSpace(out) != "sync: committed=false pulled=false pushed=false conflict=false local_only=true" {
+		t.Errorf("human line = %q", out)
+	}
+}

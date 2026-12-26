@@ -224,13 +224,18 @@ type Config struct {
 	LintSeverity map[string]string
 
 	// Mode is the board's MODE axis: ModeShared (a git remote and co-writers) or
-	// ModeStandalone (one machine, no remote). It changes only USER-FACING
-	// GUIDANCE — never behavior, the schema gate, or the on-disk format:
+	// ModeStandalone (one machine, no remote). It changes USER-FACING GUIDANCE
+	// and one behavior — never the schema gate or the on-disk format:
 	// `furrow upgrade` drops the shared-board flag-day / pinned-CI checklist and
-	// the `furrow sync` publish line that misdirect a standalone operator. (The
+	// the `furrow sync` publish line that misdirect a standalone operator (the
 	// write-block error itself is CI-agnostic for every board; it just points at
-	// `furrow upgrade`.) Absent = defaultMode. Declared in config.toml (not
-	// meta.json), so it needs no schema bump. Orthogonal to the LAYOUT axis
+	// `furrow upgrade`), and the behavior is `furrow sync` on a branch that
+	// tracks no upstream: a standalone board's commits the board there and
+	// exits 0, a shared board's is sync-no-upstream (t-jetx — the same
+	// `furrow sync --include-body <id>` now serves both modes, where a
+	// standalone board's bodies were committed by hand). Absent = defaultMode.
+	// Declared in config.toml (not meta.json), so it needs no schema bump.
+	// Orthogonal to the LAYOUT axis
 	// (central / repo-local), which is not configured at all — it is derived from
 	// how discovery reached the board.
 	Mode string

@@ -2,8 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MarshalTask is the ONE path that serializes a single task to its shard bytes
@@ -18,6 +21,7 @@ import (
 //   - SetEscapeHTML(false) so CJK and < > & survive verbatim
 //   - []  not null     (canonicalizeTask replaces nil slices with empty ones)
 //   - timestamps       = UTC, whole seconds (RFC3339 "...Z", no fractional)
+//   - valid UTF-8      (the canonicalizers mend every string first: validUTF8)
 //   - trailing newline
 //
 // The payoff: shard bytes written by `furrow` equal bytes a human or Claude
@@ -90,7 +94,8 @@ func UnmarshalTask(data []byte) (*Task, error) { return TaskShards.Unmarshal(dat
 func MarshalEpic(e *Epic) ([]byte, error) { return EpicShards.Marshal(e) }
 
 // canonicalizeEpic enforces the per-epic determinism invariants in place:
-// non-nil collections, sorted+deduped sets, whole-second UTC timestamps.
+// valid UTF-8 strings, non-nil collections, sorted+deduped sets, whole-second
+// UTC timestamps.
 //
 // Meta is emptied to {} rather than left nil for the same reason Labels becomes
 // []: the on-disk shape must not flip between null and an empty container
@@ -99,6 +104,9 @@ func MarshalEpic(e *Epic) ([]byte, error) { return EpicShards.Marshal(e) }
 // put in its canonical form (CanonicalMetaValue), so a hand edit's spacing or
 // key order is not a change.
 func canonicalizeEpic(e *Epic) {
+	for _, s := range []*string{&e.ID, &e.Title, &e.Goal, &e.Anchor, &e.Successor, &e.Lane} {
+		*s = validUTF8(*s)
+	}
 	if e.Labels == nil {
 		e.Labels = []string{}
 	}
@@ -106,8 +114,8 @@ func canonicalizeEpic(e *Epic) {
 	if e.Deps == nil {
 		e.Deps = []string{}
 	}
-	e.Labels = sortDedup(e.Labels)
-	e.Deps = sortDedup(e.Deps)
+	e.Labels = sortDedup(validUTF8s(e.Labels))
+	e.Deps = sortDedup(validUTF8s(e.Deps))
 
 	e.Created = normTime(e.Created)
 	e.Updated = normTime(e.Updated)
@@ -175,11 +183,17 @@ func Canonicalize(idx *Index, laneOrder []string) {
 }
 
 // canonicalizeTask enforces the per-task determinism invariants in place:
-// non-nil slices, sorted+deduped sets, whole-second UTC timestamps, and clamped
-// estimates. It is the single per-task recipe — the index's Canonicalize loop
-// and MarshalTask both call it — so a shard and a task-inside-the-index
-// normalize identically and the rules never drift between the two paths.
+// valid UTF-8 strings, non-nil slices, sorted+deduped sets, whole-second UTC
+// timestamps, and clamped estimates. It is the single per-task recipe — the
+// index's Canonicalize loop and MarshalTask both call it — so a shard and a
+// task-inside-the-index normalize identically and the rules never drift
+// between the two paths.
 func canonicalizeTask(t *Task) {
+	for _, s := range []*string{&t.ID, &t.Title, &t.Lane, &t.Epic, &t.Repeat, &t.Follows, &t.AssigneeRepo} {
+		*s = validUTF8(*s)
+	}
+	t.Refs = validUTF8s(t.Refs)
+	t.Checklist = validChecklist(t.Checklist)
 	if t.Labels == nil {
 		t.Labels = []string{}
 	}
@@ -200,9 +214,9 @@ func canonicalizeTask(t *Task) {
 	// repeating inputs (e.g. `add -l x -l x`) can't churn the diff and a
 	// furrow-written set equals a hand-written one byte-for-byte. Refs and
 	// checklist are user-ordered sequences, so leave them.
-	t.Labels = sortDedup(t.Labels)
-	t.Repos = sortDedup(t.Repos)
-	t.Deps = sortDedup(t.Deps)
+	t.Labels = sortDedup(validUTF8s(t.Labels))
+	t.Repos = sortDedup(validUTF8s(t.Repos))
+	t.Deps = sortDedup(validUTF8s(t.Deps))
 
 	t.Created = normTime(t.Created)
 	t.Updated = normTime(t.Updated)
@@ -251,6 +265,56 @@ func canonicalMeta(m MetaValues) MetaValues {
 	}
 	m.canonical()
 	return m
+}
+
+// validUTF8 is s with each byte that is not valid UTF-8 replaced by U+FFFD.
+// encoding/json makes the same replacement, but how it writes the result
+// depends on the Go that built furrow: Go 1.26 escaped it (`\ufffd`), and Go
+// 1.27's encoder, json v2 underneath, writes it raw (`�`). A `--ref` with a
+// stray byte then filed different bytes from two builds, and the older
+// build's shard changed on the next unrelated write (t-s6qr). Mended before
+// the encoder sees it, the string encodes the same on either. One U+FFFD per
+// byte, not strings.ToValidUTF8's one per run: that is what both encoders
+// write and what NormalizeTitle's range over a title gives, so a Go 1.27
+// build writes the bytes it always did.
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s { // a range yields utf8.RuneError for each bad byte
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// validUTF8s is validUTF8 over a list. It copies the list before mending it,
+// so a caller's slice is never written through; one with nothing to mend
+// comes back as it is.
+func validUTF8s(ss []string) []string {
+	i := slices.IndexFunc(ss, func(s string) bool { return !utf8.ValidString(s) })
+	if i < 0 {
+		return ss
+	}
+	out := slices.Clone(ss)
+	for ; i < len(out); i++ {
+		out[i] = validUTF8(out[i])
+	}
+	return out
+}
+
+// validChecklist is validUTF8s for a checklist's texts.
+func validChecklist(items []ChecklistItem) []ChecklistItem {
+	i := slices.IndexFunc(items, func(c ChecklistItem) bool { return !utf8.ValidString(c.Text) })
+	if i < 0 {
+		return items
+	}
+	out := slices.Clone(items)
+	for ; i < len(out); i++ {
+		out[i].Text = validUTF8(out[i].Text)
+	}
+	return out
 }
 
 // normTime coerces a timestamp to the on-disk contract: UTC, whole seconds. A

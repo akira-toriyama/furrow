@@ -709,7 +709,9 @@ func firstNonEmpty(ss ...string) string {
 // be a flag beside a text: it holds whitespace, which no flag name does, or
 // it is the last argument, so the command line has no other text. A typo
 // with the text after it (`add --lable x "title"`) is therefore not one, and
-// a caller told to add `--` would file the typo as the text.
+// a caller told to add `--` would file the typo as the text. Nor is a last
+// `--name` that reads as a flag name (flagShaped): `add --stdin` is a flag
+// furrow does not have, and `add -- --stdin` would file it as the title.
 func isDashText(c *cobra.Command, err error, at int) bool {
 	var unknown *pflag.NotExistError
 	if !errors.As(err, &unknown) || len(c.Flags().Args()) != at || len(commandLine) == 0 {
@@ -722,7 +724,21 @@ func isDashText(c *cobra.Command, err error, at int) bool {
 			(strings.HasPrefix(last, "-") && !strings.HasPrefix(last, "--") && strings.HasSuffix(last, group))
 	}
 	name := unknown.GetSpecifiedName()
-	return strings.ContainsAny(name, " \t\n") || last == "--"+name
+	return strings.ContainsAny(name, " \t\n") || last == "--"+name && !flagShaped(name)
+}
+
+// flagShaped reports whether name is spelled as a flag's name is: a letter,
+// then letters, digits, '-' and '_'.
+func flagShaped(name string) bool {
+	for i, r := range name {
+		switch {
+		case 'a' <= r && r <= 'z', 'A' <= r && r <= 'Z':
+		case i > 0 && ('0' <= r && r <= '9' || r == '-' || r == '_'):
+		default:
+			return false
+		}
+	}
+	return name != ""
 }
 
 // dashTextErr is the refusal isDashText's case gets: pflag's own sentence,

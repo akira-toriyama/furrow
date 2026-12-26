@@ -10,7 +10,7 @@
 # go-bite (does each new test fail against the pre-PR source?), the PR-title
 # half of commit-lint and repo-policy have no local pass, and a linter that is
 # not installed is skipped with a note, not failed — read the "skipped" lines.
-# Use GOTOOLCHAIN=local on a Go 1.26+ host.
+# Use GOTOOLCHAIN=local on a Go 1.27+ host.
 #
 # Usage: sh scripts/check.sh [--skip-tests]
 #   --skip-tests  run everything but the go test step, for a tree whose tests

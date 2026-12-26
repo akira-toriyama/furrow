@@ -368,8 +368,9 @@ func newRootCmd() *cobra.Command {
 			"                                 # --section <heading>: to that section)\n" +
 			"  furrow done <id>               # names the tasks this close unblocked\n" +
 			"  furrow sync                    # publish what was written\n" +
-			"`furrow sync` before reading a shared board and after writing to it. A\n" +
-			"standalone board (`mode = \"standalone\"`, no remote) has nothing to sync.\n" +
+			"`furrow sync` before reading a shared board and after writing to it. On a\n" +
+			"standalone board (`mode = \"standalone\"`, no remote) the same lines run, and\n" +
+			"sync only commits the board: there is nothing to pull or push.\n" +
 			"\n" +
 			"Commands:\n" +
 			commandListSlot +

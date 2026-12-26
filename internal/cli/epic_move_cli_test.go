@@ -260,69 +260,41 @@ func TestEpicAddLaneFlag(t *testing.T) {
 	}
 }
 
-// The three verbs v12 removed are exit 2 and name the move that replaced them,
-// in the board's lanes, with or without the flags they used to take.
-func TestRemovedEpicVerbsNameTheMove(t *testing.T) {
+// The verbs and flags v12 removed from `epic` get the answer any unknown
+// subcommand or flag gets: exit 2, and no word of what replaced them (furrow
+// keeps no table of v11 spellings). `epic add` still reads a title starting
+// with `-` as its own mistake. None of them writes.
+func TestRemovedEpicSpellingsAreUnknown(t *testing.T) {
 	initStore(t)
 	epic := addEpicIn(t, "an epic", "me/r1")
-	for _, board := range []struct{ config, active, def, standing string }{
-		{"", "active", "someday", "standing"},
-		{renamedEpicLanes, "doing", "later", "always"},
-	} {
-		writeBoardConfig(t, board.config)
-		before := boardFiles(t)
-		for verb, lane := range map[string]string{"activate": board.active, "deactivate": board.def, "reopen": board.def} {
-			call := "furrow epic move " + epic + " " + lane
-			for _, tail := range [][]string{{epic}, {epic, "--note", "user: go"}, {epic, "--json"}, {"an epic"}} {
-				fe, _ := runErr(t, append([]string{"epic", verb}, tail...)...)
-				if fe == nil || exitOf(fe) != 2 || fe.Kind != core.KindUnknownSubcommand ||
-					!strings.Contains(fe.Msg, "`"+call+"`") || !slices.Equal(fe.Candidates, []string{"move"}) {
-					t.Errorf("epic %s %v = %+v, want exit 2 naming `%s`", verb, tail, fe, call)
-				}
-			}
-			for _, tail := range [][]string{nil, {"--help"}, {"--note", "x", epic}, {"e-nothere"}} {
-				fe, _ := runErr(t, append([]string{"epic", verb}, tail...)...)
-				if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "`furrow epic move <epic> "+lane+"`") {
-					t.Errorf("epic %s %v = %+v, want exit 2 naming the move", verb, tail, fe)
-				}
-			}
-		}
-		for _, flag := range []string{"--standing", "--standing=false"} {
-			fe, _ := runErr(t, "epic", "set", epic, flag)
-			if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "`furrow epic move <epic> "+board.standing+"`") {
-				t.Errorf("epic set %s = %+v, want exit 2 naming the move", flag, fe)
-			}
-		}
-		if !sameFiles(before, boardFiles(t)) {
-			t.Error("a removed command wrote the board")
-		}
-	}
-	if out := mustRun(t, "epic", "--help"); strings.Contains(out, "\n  reopen ") || strings.Contains(out, "\n  activate ") {
-		t.Errorf("epic --help still lists a removed verb:\n%s", out)
-	}
-}
-
-// The flags that kept a repo list on an epic are gone, and each names the write
-// that gives an epic a repo. `epic add` still reads a title starting with `-`
-// as its own mistake.
-func TestTheRepoFlagsOfAnEpicNameItsTasks(t *testing.T) {
-	initStore(t)
-	epic := addEpic(t, "epic")
 	before := boardFiles(t)
+	for _, verb := range []string{"activate", "deactivate", "reopen"} {
+		for _, tail := range [][]string{nil, {epic}, {epic, "--note", "user: go"}, {epic, "--json"}, {"--help"}, {"--note", "x", epic}} {
+			fe, _ := runErr(t, append([]string{"epic", verb}, tail...)...)
+			never, _ := runErr(t, append([]string{"epic", "nosuch"}, tail...)...)
+			if fe == nil || never == nil || exitOf(fe) != 2 || fe.Kind != core.KindUnknownSubcommand ||
+				fe.Msg != strings.Replace(never.Msg, `"nosuch"`, `"`+verb+`"`, 1) || !slices.Equal(fe.Candidates, never.Candidates) {
+				t.Errorf("epic %s %v = %+v, want the answer of `epic nosuch`: %+v", verb, tail, fe, never)
+			}
+		}
+	}
 	for _, args := range [][]string{
 		{"epic", "add", "new", "-r", "o/r"}, {"epic", "add", "-r", "o/r", "new"}, {"epic", "add", "new", "--repo=o/r"},
 		{"epic", "set", epic, "--add-repo", "o/r"}, {"epic", "set", epic, "--rm-repo", "o/r"},
+		{"epic", "set", epic, "--standing"}, {"epic", "set", epic, "--standing=false"},
+		{"epic", "set", epic, "--pinned"}, {"epic", "set", epic, "--pinned=false"},
 	} {
 		fe, _ := runErr(t, args...)
-		if fe == nil || exitOf(fe) != 2 || !strings.Contains(fe.Msg, "`furrow add \"<title>\" -e <epic> -r <repo>`") {
-			t.Errorf("%v = %+v, want exit 2 naming the task that gives the epic a repo", args, fe)
+		if fe == nil || exitOf(fe) != 2 || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "unknown ") ||
+			!strings.Contains(fe.Msg, " — `furrow epic "+args[1]+"` takes ") || strings.Contains(fe.Msg, "removed") {
+			t.Errorf("%v = %+v, want the unknown-flag error with the flags `epic %s` takes", args, fe, args[1])
 		}
 	}
 	if fe, _ := runErr(t, "epic", "add", "-rough idea"); fe == nil || !strings.Contains(fe.Msg, "needs a `--` separator") {
 		t.Errorf("epic add '-rough idea' = %+v, want the `--` separator named", fe)
 	}
 	if !sameFiles(before, boardFiles(t)) {
-		t.Error("a removed flag wrote the board")
+		t.Error("a removed spelling wrote the board")
 	}
 }
 
