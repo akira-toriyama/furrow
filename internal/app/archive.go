@@ -59,7 +59,13 @@ func containsAny(have, want []string) bool {
 // SEVERAL repos without touching another's. (Repo count, not mode: a standalone
 // board may back several repos too, and a shared board usually backs one.)
 // Empty repos keeps the sweep global (the default).
+//
+// While the board has no done lane (noDoneLane), both Archive and ArchiveIDs
+// refuse, a preview too: the stand-in's tasks are not done ones.
 func (a *App) Archive(olderThanDays int, dryRun bool, repos ...string) (*ArchiveReport, error) {
+	if err := a.noDoneLane(""); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err
@@ -145,6 +151,9 @@ func depHolds(idx *core.Index, leaving map[string]bool) map[string][]string {
 // dryRun reports without moving. Uses the same destination-before-source move as
 // Archive.
 func (a *App) ArchiveIDs(ids []string, dryRun bool) (*ArchiveReport, error) {
+	if err := a.noDoneLane(""); err != nil {
+		return nil, err
+	}
 	idx, err := a.load()
 	if err != nil {
 		return nil, err

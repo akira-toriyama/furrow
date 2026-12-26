@@ -552,22 +552,28 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		defaultFallback = c.Lanes[0]
 	}
 	c.DefaultLane = clampLane(r.Lanes.Default, defaultFallback, c.Lanes, "lanes.default", &warn)
-	// done lane: prefer config, else "done" if present, else the last lane. A
-	// written one the order does not have is no done lane at all: the stand-in
-	// keeps reads going, and every close is refused (DoneLaneMissing).
-	doneFallback := defaultDoneLane
-	if !slices.Contains(c.Lanes, doneFallback) {
-		doneFallback = c.Lanes[len(c.Lanes)-1]
+	// done lane: lanes.done, else "done". One the order does not have, written
+	// or not, is no done lane at all: a stand-in ("done" if the order has it,
+	// else its last lane) keeps reads going, and every close and archive is
+	// refused (DoneLaneMissing). The unset one closed into the last lane once,
+	// and the init template's last lane is bin.
+	done := r.Lanes.Done
+	if done == "" {
+		done = defaultDoneLane
 	}
-	c.DoneLane = doneFallback
-	switch {
-	case r.Lanes.Done == "":
-	case slices.Contains(c.Lanes, r.Lanes.Done):
-		c.DoneLane = r.Lanes.Done
-	default:
-		c.DoneLaneMissing = r.Lanes.Done
+	c.DoneLane = done
+	if !slices.Contains(c.Lanes, done) {
+		c.DoneLane = defaultDoneLane
+		if !slices.Contains(c.Lanes, c.DoneLane) {
+			c.DoneLane = c.Lanes[len(c.Lanes)-1]
+		}
+		c.DoneLaneMissing, c.DoneLaneUnset = done, r.Lanes.Done == ""
+		said := fmt.Sprintf("lanes.done %q is", done)
+		if c.DoneLaneUnset {
+			said = fmt.Sprintf("lanes.done is unset, and its default %q is", done)
+		}
 		errs = append(errs, len(warn))
-		warn = append(warn, fmt.Sprintf("lanes.done %q is not in lanes.order, so the board has no done lane: a write that closes a task is refused, and reads take %q for it", r.Lanes.Done, c.DoneLane))
+		warn = append(warn, fmt.Sprintf("%s not in lanes.order, so the board has no done lane: a write that closes or archives a task is refused, and reads take %q for it", said, c.DoneLane))
 	}
 
 	if r.Lanes.Terminal != nil {
