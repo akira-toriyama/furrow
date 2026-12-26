@@ -176,9 +176,11 @@ func interruptError(err error, ctxErr error) error {
 // .furrow/ so unrelated dirty files are never swept in — and within it, to
 // machine-written shards plus new/opted-in bodies so a co-located operator's
 // in-progress body is never committed under the wrong author; see partitionSync),
-// fetch + rebase --autostash @{u} (onto the tracking ref, not FETCH_HEAD), push
-// (tried again when a co-writer got it refused, see pushWithRetry; left out when
-// there is nothing to send, see nothingToPush). Between the fetch and the rebase
+// fetch + rebase --autostash onto the upstream (the commit its tracking ref
+// names as the pull's turn begins, see syncRun.upstream; not FETCH_HEAD), push
+// of the commit that turn ended on (gitrepo.Push; tried again when a co-writer
+// got it refused, see pushWithRetry; left out when there is nothing to send,
+// see nothingToPush). Between the fetch and the rebase
 // a read-only check refuses a forked series (refuseSeriesFork): the one
 // sync-conflict that aborts nothing, because nothing was started.
 // It is a thin git wrapper by design — no daemon, no sync server (see
@@ -547,7 +549,7 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // board-busy for a wait that runs out.
 func (s *syncRun) fetch(busy func() string) error {
 	s.fetchedOn, s.fetched, s.fetchErr = "", false, nil
-	branch, err := s.lookAhead(busy)
+	branch, remote, err := s.lookAhead(busy)
 	if err != nil {
 		return err
 	}
@@ -556,7 +558,6 @@ func (s *syncRun) fetch(busy func() string) error {
 		return err
 	}
 	defer unlock()
-	remote, _ := s.r.UpstreamConfig(s.ctx, branch)
 	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx, remote) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	if s.fetchErr == nil {
 		s.fetchedOn, s.fetched = branch, remote != "" && s.r.PushTargetFetched(s.ctx, branch)
@@ -564,7 +565,8 @@ func (s *syncRun) fetch(busy func() string) error {
 	return nil
 }
 
-// lookAhead settles, before the fetch, the branch the fetch is for. A sync
+// lookAhead settles, before the fetch, the branch the fetch is for and the
+// remote that branch pulls from ("" when it names none). A sync
 // the pre-flight refuses whatever a fetch brings is refused here, by that
 // pre-flight: a detached HEAD, a branch that names no upstream, unmerged paths,
 // a lost meta.json, an operation of the operator's. They used to cost a fetch
@@ -576,49 +578,52 @@ func (s *syncRun) fetch(busy func() string) error {
 // pre-flight would refuse, or one that names no branch, is put to the
 // pre-flight itself, under the lock, where no other sync is in its turn; a
 // checkout that passes goes on to fetch, for the branch that found.
-func (s *syncRun) lookAhead(busy func() string) (branch string, err error) {
-	if branch, ok := s.glance(); ok {
-		return branch, nil
+func (s *syncRun) lookAhead(busy func() string) (branch, remote string, err error) {
+	if branch, remote, ok := s.glance(); ok {
+		return branch, remote, nil
 	}
 	unlock, err := s.a.lockBoard(s.ctx, busy)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer unlock()
 	if err := s.preflight(true); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return s.branch, nil
+	remote, _ = s.r.UpstreamConfig(s.ctx, s.branch)
+	return s.branch, remote, nil
 }
 
-// glance reads, without a lock, the branch this checkout is on. ok is false
-// when it is on none, or when something there is for the pre-flight to judge
-// (lookAhead).
+// glance reads, without a lock, the branch this checkout is on and its
+// remote. ok is false when it is on none, or when something there is for the
+// pre-flight to judge (lookAhead).
 //
 // A rebase in progress is no such thing: most often it is another sync's,
 // over within the second, and the turn waits for it while this sync fetches.
 // The branch is then the one that rebase puts HEAD back on.
-func (s *syncRun) glance() (branch string, ok bool) {
+func (s *syncRun) glance() (branch, remote string, ok bool) {
 	ctx, r := s.ctx, s.r
 	op, busy := r.MidOperation(ctx)
 	if busy && op != "rebase" {
-		return "", false
+		return "", "", false
 	}
 	branch, detached, err := r.Branch(ctx)
-	switch {
-	case err != nil:
-		return "", false
-	case detached:
-		branch = r.RebasingBranch(ctx)
-		return branch, branch != ""
-	case busy:
-		return branch, true
+	if err != nil {
+		return "", "", false
 	}
-	if r.HasUnmerged(ctx) || s.metaGone() {
-		return "", false
+	if detached {
+		if branch = r.RebasingBranch(ctx); branch == "" {
+			return "", "", false
+		}
 	}
-	_, tracks := r.UpstreamConfig(ctx, branch)
-	return branch, tracks
+	remote, tracks := r.UpstreamConfig(ctx, branch)
+	if busy || detached {
+		return branch, remote, true
+	}
+	if !tracks || r.HasUnmerged(ctx) || s.metaGone() {
+		return "", "", false
+	}
+	return branch, remote, true
 }
 
 // metaGone is glance's look for what refuseLostMeta refuses: a board, or an

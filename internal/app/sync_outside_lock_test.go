@@ -436,6 +436,8 @@ func TestSyncRefusesBeforeItFetchesWhatNoFetchChanges(t *testing.T) {
 // ref is not there yet, since the fetch brings it. Here the hint is a
 // directory named like the archive, with no meta.json; the refusal would have
 // been sync-no-upstream, for a branch that only had to be fetched.
+//
+// bite-exempt: pins what a sync did before the look existed, and must still do
 func TestSyncFetchesForABranchWhoseTrackingRefIsNotThereYet(t *testing.T) {
 	t.Parallel()
 	git, clone, _ := setupClones(t)
