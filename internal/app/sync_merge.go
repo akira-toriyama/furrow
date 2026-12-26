@@ -12,7 +12,6 @@ package app
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -311,7 +310,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 		}
 		var mergedNow []string
 		for _, res := range resolved {
-			if err := fsstore.WriteFileAtomic(filepath.Join(r.Toplevel(), filepath.FromSlash(res.path)), res.data); err != nil {
+			if err := fsstore.WriteFileIn(r.Toplevel(), res.path, res.data); err != nil {
 				return merged, nil, err
 			}
 			mergedNow = append(mergedNow, res.path)

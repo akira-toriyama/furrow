@@ -112,8 +112,8 @@ func underSpec(spec, path string) (string, bool) {
 }
 
 // stagingPath says whether a dirty path under the board is a staging file of
-// furrow's own atomic write: os.CreateTemp's ".tmp-<digits>" (fsstore's
-// tempPrefix) in a directory the store writes into — its root, tasks/,
+// furrow's own atomic write: ".tmp-<digits>" (fsstore's tempName) in a
+// directory the store writes into — its root, tasks/,
 // epics/, bodies/ or bodies/assets/, or the same under archive/. One is left
 // only by a writer killed between writing it and renaming it over its target
 // (4 of 210 syncs killed with -9, t-v565), and the write it staged is one the
