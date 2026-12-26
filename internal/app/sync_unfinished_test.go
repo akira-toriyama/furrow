@@ -210,7 +210,7 @@ func halfPulled(t *testing.T) (git, cloneA, cloneB, other, added string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ends := r.UpstreamRebaseEnds(ctx)
+	ends := r.UpstreamRebaseEnds(ctx, "@{u}")
 	if err := writePullRecord(filepath.Join(cloneB, DirName), gitrepo.PullStart{Branch: "main", Head: ends.Tip, Onto: ends.Onto}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

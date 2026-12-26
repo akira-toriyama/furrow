@@ -242,14 +242,14 @@ type closeDispute struct {
 // closeDisputes picks out of cs the hot tasks refused over `closed` that hold
 // a stamp on BOTH sides, and reads each side's lineage for them: local
 // (localSide: the rebase has been aborted, so HEAD is the local tip again)
-// against upstream = @{u}. A shard that does not decode on a side is not known
-// to be closed there and is left to the field-wise sentence.
+// against upstream, the commit the pull was made onto (syncRun.upstream). A
+// shard that does not decode on a side is not known to be closed there and is
+// left to the field-wise sentence.
 //
 // read is false when the lineage would be a guess (readDisputes), and with no
 // merge base at all. The caller words the remedy without ids and omits
 // details.occurrences.
-func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local string, cs []shardConflict) (ds []closeDispute, read bool) {
-	const upstream = "@{u}"
+func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local, upstream string, cs []shardConflict) (ds []closeDispute, read bool) {
 	taskAt := func(rev, path string) *core.Task {
 		data := r.FileAt(ctx, rev, path)
 		if data == nil {
@@ -282,7 +282,7 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local string, cs 
 	if base == "" {
 		return ds, false
 	}
-	read, _ = readDisputes(ctx, r, spec, base, local, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
+	read, _ = readDisputes(ctx, r, spec, base, local, upstream, mintedSince(ctx, r, spec, base, local), mintedSince(ctx, r, spec, base, upstream), ds)
 	return ds, read
 }
 
@@ -315,9 +315,10 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local string, cs 
 // an occurrence whose body opens with no `previous:` line) and anything a
 // third clone publishes after this fetch — the next sync from any clone sees
 // that one, already published.
-func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string, worktree bool) (ds []closeDispute, read bool, undecoded []string, err error) {
-	const upstream = "@{u}"
-	ahead, behind, tracked, aerr := r.AheadBehind(ctx)
+//
+// upstream is the commit the rebase is then made onto (syncRun.upstream).
+func seriesForks(ctx context.Context, r *gitrepo.Repo, spec, upstream string, worktree bool) (ds []closeDispute, read bool, undecoded []string, err error) {
+	ahead, behind, tracked, aerr := r.AheadBehindOf(ctx, upstream)
 	if aerr != nil || !tracked || behind == 0 || ahead == 0 && !worktree {
 		return nil, false, nil, nil
 	}
@@ -353,7 +354,7 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string, worktree boo
 		ds = append(ds, d)
 	}
 	if len(ds) > 0 {
-		read, undecoded = readDisputes(ctx, r, spec, base, local, mintedLocal, mintedUpstream, ds)
+		read, undecoded = readDisputes(ctx, r, spec, base, local, upstream, mintedLocal, mintedUpstream, ds)
 	}
 	if ctx.Err() != nil {
 		return nil, false, nil, ctx.Err()
@@ -363,14 +364,13 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec string, worktree boo
 
 // readDisputes fills in, for each dispute, what the two sides minted from the
 // task since base and what taking upstream's shard would undo: local
-// (localSide) against upstream = @{u}.
+// (localSide) against upstream.
 //
 // read is false when the lineage would be a guess, and every field it sets is
 // then left empty: a cancelled ctx, or an upstream occurrence whose shard does
 // not decode (who carries the rule is unknown) — undecoded lists those shards,
 // repo-relative, for the stop to name.
-func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base, local string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool, undecoded []string) {
-	const upstream = "@{u}"
+func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base, local, upstream string, mintedLocal, mintedUpstream map[string][]string, ds []closeDispute) (read bool, undecoded []string) {
 	mintedLocal = ownMints(ctx, r, spec, upstream, mintedLocal)
 	read = true
 	for i := range ds {

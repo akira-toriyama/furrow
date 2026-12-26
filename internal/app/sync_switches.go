@@ -26,10 +26,14 @@ type EpicSwitch struct {
 }
 
 // publishedSwitches names each epic whose `activated` the unpushed commits
-// (@{upstream}..HEAD) moved: the shard the push will publish carries a stamp
+// (upstream..HEAD) moved: the shard the push will publish carries a stamp
 // the upstream's copy does not. It is a tree diff, so several activations of
 // one epic between two syncs are one switch (the last), and one activated
 // and then parked again is still named — the switch happened.
+//
+// upstream is the commit the turn's pull rebased onto (syncRun.upstream).
+// Against the tracking ref, which a fetch may have moved since, the tree diff
+// would hold what that fetch brought as well, turned around.
 //
 // A range that also carries the layout upgrade names none: the upstream's
 // shards pass the gate every other read passes (core.Meta.Readable), and a
@@ -39,8 +43,7 @@ type EpicSwitch struct {
 //
 // Best-effort display data: any read failure returns nil — a summary line
 // must never fail a sync.
-func (a *App) publishedSwitches(ctx context.Context, r *gitrepo.Repo, spec string) []EpicSwitch {
-	const upstream = "@{upstream}"
+func (a *App) publishedSwitches(ctx context.Context, r *gitrepo.Repo, spec, upstream string) []EpicSwitch {
 	prefix := specJoin(spec, "epics/")
 	changed := r.ChangedFiles(ctx, upstream, "HEAD", prefix)
 	if len(changed) == 0 {

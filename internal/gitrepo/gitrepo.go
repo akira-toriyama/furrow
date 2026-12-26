@@ -130,17 +130,12 @@ func (r *Repo) DirSpec() string { return r.spec }
 // `--continue` would absorb the shards into the foreign commit (measured with a
 // conflicted cherry-pick before cherry-pick/revert were probed here).
 func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
-	if r.RebaseInProgress(ctx) {
-		return "rebase", true
-	}
-	for _, probe := range []struct{ marker, op string }{
-		{"MERGE_HEAD", "merge"},
-		{"CHERRY_PICK_HEAD", "cherry-pick"},
-		{"REVERT_HEAD", "revert"},
-		{"BISECT_LOG", "bisect"},
-	} {
-		if r.gitPathExists(ctx, probe.marker) {
-			return probe.op, true
+	// One call of git for all of them: a sync asks this before it fetches and
+	// again at every turn, and waits on it while another writer rebases.
+	ops := []string{"rebase", "rebase", "merge", "cherry-pick", "revert", "bisect"}
+	for i, path := range r.gitPaths(ctx, "rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG") {
+		if _, err := os.Stat(path); err == nil {
+			return ops[i], true
 		}
 	}
 	return "", false
@@ -148,7 +143,39 @@ func (r *Repo) MidOperation(ctx context.Context) (string, bool) {
 
 // RebaseInProgress reports whether a rebase (merge- or apply-backed) is midway.
 func (r *Repo) RebaseInProgress(ctx context.Context) bool {
-	return r.gitPathExists(ctx, "rebase-merge") || r.gitPathExists(ctx, "rebase-apply")
+	for _, path := range r.gitPaths(ctx, "rebase-merge", "rebase-apply") {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// RebasingBranch is the branch a rebase in progress took HEAD off and puts it
+// back on when it ends (the head-name in its state): the branch the checkout
+// is on, for whoever looks while HEAD is detached. "" when no rebase is midway,
+// when it has not written its state yet, and when it rebases a detached HEAD.
+func (r *Repo) RebasingBranch(ctx context.Context) string {
+	for _, path := range r.gitPaths(ctx, "rebase-merge/head-name", "rebase-apply/head-name") {
+		name, err := os.ReadFile(path) // #nosec G304 -- a fixed name in the directory git names
+		if err != nil {
+			continue
+		}
+		branch, ok := strings.CutPrefix(strings.TrimSpace(string(name)), "refs/heads/")
+		if !ok {
+			return ""
+		}
+		return branch
+	}
+	return ""
+}
+
+// HasUnmerged reports whether the index holds unmerged entries, from the
+// index alone: ConflictedPaths names them, and compares the working tree to
+// do it.
+func (r *Repo) HasUnmerged(ctx context.Context) bool {
+	out, _, err := runGit(ctx, r.git, r.top, "ls-files", "--unmerged")
+	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // Change is one dirty path under a pathspec (from git status --porcelain): its
@@ -575,12 +602,21 @@ func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
 // entries between our fetch and our rebase, yielding `fatal: Cannot rebase onto
 // multiple branches`; rebasing onto @{u} sidesteps that class entirely.
 //
-// Fetch updates the remote-tracking refs. A co-writer's concurrent fetch can
+// Fetch updates the remote-tracking refs from remote: the one the branch
+// being synced pulls from (UpstreamConfig), which is what a plain `git fetch`
+// on that branch reads. It is named because HEAD need not be on the branch
+// when the fetch runs: another writer's rebase takes it off for a moment, and
+// a plain fetch then reads git's default remote, which may be another one.
+// With "" it is that plain fetch. A co-writer's concurrent fetch can
 // transiently lose a ref/index-lock race here, returned wrapped in
 // ErrTransientRace so app.Sync retries it; any other failure (offline, a
 // remote that is gone) is git-failed.
-func (r *Repo) Fetch(ctx context.Context) error {
-	if _, stderr, err := runGit(ctx, r.git, r.top, "fetch", "-q"); err != nil {
+func (r *Repo) Fetch(ctx context.Context, remote string) error {
+	args := []string{"fetch", "-q"}
+	if remote != "" {
+		args = append(args, "--", remote)
+	}
+	if _, stderr, err := runGit(ctx, r.git, r.top, args...); err != nil {
 		if isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
@@ -589,7 +625,13 @@ func (r *Repo) Fetch(ctx context.Context) error {
 	return nil
 }
 
-// RebaseUpstream replays the local commits onto @{u}, the ref Fetch moved.
+// RebaseUpstream replays the local commits onto upstream: the commit the
+// tracking ref named when the caller's turn began (UpstreamTip), and not
+// @{u} as it stands when git reads it. Another sync's fetch runs outside
+// the board lock and can move that ref after the caller has judged what the
+// rebase meets; the rebase then met something else (t-bwgg). An upstream given
+// by name or by commit is the same rebase to git: neither takes the fork point
+// from the reflog, which only a rebase with no upstream argument does.
 // --autostash keeps dirty files OUTSIDE the board (already excluded from the
 // sync commit) from stopping the rebase.
 //
@@ -625,8 +667,8 @@ func (r *Repo) Fetch(ctx context.Context) error {
 // archive/ that no read shows (t-pmz8). Without rename detection the two
 // sides meet as delete-vs-modify on tasks/<id>.json, which the resolver
 // reports as the conflict it is.
-func (r *Repo) RebaseUpstream(ctx context.Context) error {
-	if _, stderr, err := runGit(ctx, r.git, r.top, "rebase", "--autostash", "--strategy-option=no-renames", "-q", "@{u}"); err != nil {
+func (r *Repo) RebaseUpstream(ctx context.Context, upstream string) error {
+	if _, stderr, err := runGit(ctx, r.git, r.top, "rebase", "--autostash", "--strategy-option=no-renames", "-q", upstream); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && isRebaseRefusedToStart(exit.ExitCode(), stderr) {
 			return fmt.Errorf("%w: %s", ErrRebaseAlreadyInProgress, whyFailed(stderr, err))
@@ -896,14 +938,21 @@ func isNoCommits(stderr string) bool {
 // because a board without an upstream (every standalone board — git, no
 // remote — and any un-tracked branch) is a state to report, not a failure.
 func (r *Repo) AheadBehind(ctx context.Context) (ahead, behind int, hasUpstream bool, err error) {
-	// Left-right count over the symmetric difference: the left column is @{u}'s
-	// own commits (behind), the right is HEAD's (ahead).
-	out, stderr, err := runGit(ctx, r.git, r.top, "rev-list", "--left-right", "--count", "@{u}...HEAD")
+	return r.AheadBehindOf(ctx, "@{u}")
+}
+
+// AheadBehindOf is AheadBehind against upstream, a revision: a sync's pull
+// counts against the commit it pinned (UpstreamTip), where the tracking ref
+// may have moved since.
+func (r *Repo) AheadBehindOf(ctx context.Context, upstream string) (ahead, behind int, hasUpstream bool, err error) {
+	// Left-right count over the symmetric difference: the left column is
+	// upstream's own commits (behind), the right is HEAD's (ahead).
+	out, stderr, err := runGit(ctx, r.git, r.top, "rev-list", "--left-right", "--count", upstream+"...HEAD")
 	if err != nil {
 		if isNoUpstream(stderr) || r.upstreamNotPushedYet(ctx, stderr) {
 			return 0, 0, false, nil
 		}
-		return 0, 0, false, gitFailed("git rev-list @{u}...HEAD: %s", whyFailed(stderr, err))
+		return 0, 0, false, gitFailed("git rev-list %s...HEAD: %s", upstream, whyFailed(stderr, err))
 	}
 	fields := strings.Fields(out)
 	if len(fields) != 2 {
@@ -1013,6 +1062,41 @@ func (r *Repo) HasUpstream(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// UpstreamConfig reports the remote branch pulls from, and whether the branch
+// names an upstream at all (branch.<name>.remote and .merge). It reads the
+// configuration alone, so it answers for a branch HEAD is not on, for one with
+// no commit, and for one whose tracking ref no fetch has made yet — where
+// HasUpstream says no, and the next fetch may change that.
+func (r *Repo) UpstreamConfig(ctx context.Context, branch string) (remote string, tracks bool) {
+	// The keys are matched whole in Go: a branch name is no regular expression.
+	out, _, err := runGit(ctx, r.git, r.top, "config", "-z", "--get-regexp", `^branch\..*\.(remote|merge)$`)
+	if err != nil {
+		return "", false
+	}
+	var merge string
+	for _, entry := range strings.Split(out, "\x00") {
+		switch key, value, _ := strings.Cut(entry, "\n"); key {
+		case "branch." + branch + ".remote":
+			remote = value
+		case "branch." + branch + ".merge":
+			merge = value
+		}
+	}
+	return remote, remote != "" && merge != ""
+}
+
+// UpstreamTip is the commit branch's upstream tracking ref names now. A pull
+// reads it once, at the start of its turn, and judges and rebases by that one
+// commit: the ref itself is moved by every fetch in the checkout, and a
+// fetch waits for no turn.
+func (r *Repo) UpstreamTip(ctx context.Context, branch string) (string, error) {
+	out, stderr, err := runGit(ctx, r.git, r.top, "rev-parse", "--verify", branch+"@{u}^{commit}")
+	if err != nil {
+		return "", gitFailed("git rev-parse %s@{u}: %s", branch, whyFailed(stderr, err))
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // Remotes lists the repository's remote names as `git remote` prints them;
 // none for a repository that was never given one.
 func (r *Repo) Remotes(ctx context.Context) ([]string, error) {
@@ -1039,7 +1123,20 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 	return nil
 }
 
-// Push runs `git push`. A rejection because the remote moved ahead is returned
+// Push sends head, the commit a sync's turn at the board ended on, to the ref
+// a `git push` on branch writes: `git push <remote> <head>:<ref>` (pushTarget).
+// It names the commit because the branch can hold another one by the time git
+// reads it: a pull-only sync in the same checkout keeps this checkout's files
+// in a commit for the length of its rebase and takes it back afterwards
+// (app's hold), and a push that read the branch in between published that
+// commit (t-bwgg). Nor does it need HEAD on the branch, which another sync's
+// rebase detaches for a moment. What a co-writer committed since the turn is
+// left to that writer's own sync.
+//
+// Where git does not resolve the push of branch to that one ref, or head is
+// "", it runs a plain `git push`, as it did before.
+//
+// A rejection because the remote moved ahead is returned
 // as ErrNonFastForward (wrapped) so the caller can pull and push again;
 // everything else is an internal error whose one-line message carries
 // git's first error-ish stderr line and whose Details carry the FULL stderr.
@@ -1050,8 +1147,12 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 // so the scan lands on git's generic "failed to push some refs" and the WHY
 // used to die in runGit's buffer — the operator saw pushed=false and nothing
 // else (t-7kvj, measured).
-func (r *Repo) Push(ctx context.Context) error {
-	_, stderr, err := runGit(ctx, r.git, r.top, "push")
+func (r *Repo) Push(ctx context.Context, branch, head string) error {
+	args := []string{"push"}
+	if remote, ref, ok := r.pushTarget(ctx, branch); ok && head != "" {
+		args = append(args, remote, head+":"+ref)
+	}
+	_, stderr, err := runGit(ctx, r.git, r.top, args...)
 	if err == nil {
 		return nil
 	}
@@ -1073,6 +1174,55 @@ func (r *Repo) Push(ctx context.Context) error {
 	return e
 }
 
+// pushTarget is the one ref a `git push` on branch writes, and the remote it
+// is on, when that is the branch's upstream: git resolves the push to the
+// tracking ref the branch pulls from (%(push) is %(upstream)), on the same
+// remote. ok is false wherever a plain `git push` does anything else, so that
+// naming the ref changes what is sent and never where to:
+//
+//   - a pushRemote, a remote.pushDefault, or a push.default under which git
+//     names no single ref (nothing; simple on a branch named unlike its
+//     upstream): %(push) is then another ref, or none;
+//   - push.default=matching and a remote with push refspecs of its own, which
+//     push more than this branch, and a mirror, which takes no refspec.
+func (r *Repo) pushTarget(ctx context.Context, branch string) (remote, ref string, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref",
+		"--format=%(upstream)%00%(push)%00%(upstream:remotename)%00%(push:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
+	if err != nil {
+		return "", "", false
+	}
+	f := strings.Split(strings.TrimSuffix(out, "\n"), "\x00")
+	if len(f) != 5 || f[0] == "" || f[0] != f[1] || f[2] == "" || f[2] != f[3] || !strings.HasPrefix(f[4], "refs/heads/") {
+		return "", "", false
+	}
+	remote, ref = f[2], f[4]
+	// One call for the three keys. It exits 1 when none is set, which is the
+	// plain case; a key is printed in lower case but for the remote's name.
+	set, _, err := runGit(ctx, r.git, r.top, "config", "-z", "--get-regexp", `^(push\.default|remote\..*\.(push|mirror))$`)
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return "", "", false
+	}
+	for _, entry := range strings.Split(set, "\x00") {
+		key, value, _ := strings.Cut(entry, "\n")
+		switch key {
+		case "push.default":
+			switch strings.ToLower(value) {
+			case "simple", "current", "upstream", "tracking":
+			default:
+				return "", "", false
+			}
+		case "remote." + remote + ".push":
+			return "", "", false
+		case "remote." + remote + ".mirror":
+			if v := strings.ToLower(value); v != "false" && v != "no" && v != "off" && v != "0" {
+				return "", "", false
+			}
+		}
+	}
+	return remote, ref, true
+}
+
 // PushTargetFetched reports whether the last fetch read the very ref `git push`
 // writes, so that a branch with nothing ahead of its upstream has nothing to
 // push. The counts against the tracking ref do not say so by themselves:
@@ -1083,14 +1233,25 @@ func (r *Repo) Push(ctx context.Context) error {
 //     repository, or several;
 //   - the upstream branch may be gone from the remote: a fetch passes over that
 //     without a word and leaves the tracking ref where it was (unless
-//     fetch.prune is set). FETCH_HEAD tells, as it marks what the fetch found
-//     for this branch by the lack of a "not-for-merge".
+//     fetch.prune is set). FETCH_HEAD tells, as it names every branch the
+//     fetch found.
+//
+// The branch is looked for by its name, with or without git's "not-for-merge":
+// git leaves that out for the upstream of the branch HEAD is on as the fetch
+// starts, and HEAD is on none while another writer's rebase runs. It read the
+// mark once, and a sync that fetched during such a rebase did not know what
+// the remote had (t-bwgg).
 //
 // The tracking ref may be ahead of what the fetch found: a push from this
 // checkout that ended since has moved it, and shows that the branch is there.
 //
 // It answers true only when it is sure: what cannot be read is false, and so is
-// a FETCH_HEAD that somebody else's fetch has rewritten.
+// a FETCH_HEAD that a fetch since has emptied, or filled without the branch.
+// One thing it takes on trust, that the lines are of the branch's remote: the
+// caller's fetch named it (Fetch) and asks here before the checkout's next
+// sync fetches. A fetch of ANOTHER remote that some other git ran in that
+// instant, and that found a branch of this name there, behind the tracking
+// ref, reads as the caller's.
 func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref", "--format=%(upstream)%00%(push)%00%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
 	if err != nil {
@@ -1101,8 +1262,7 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 	upstream, remote := refs[0], refs[2]
-	// By name: a fetch marks every branch it was asked for, not only this one.
-	named := "\t\tbranch '" + strings.TrimPrefix(refs[3], "refs/heads/") + "' of "
+	named := "branch '" + strings.TrimPrefix(refs[3], "refs/heads/") + "' of "
 
 	from, _, err := runGit(ctx, r.git, r.top, "remote", "get-url", remote)
 	if err != nil {
@@ -1122,10 +1282,12 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 	return slices.ContainsFunc(strings.Split(string(fetched), "\n"), func(line string) bool {
-		sha, _, forMerge := strings.Cut(line, named)
-		if !forMerge {
+		// "<sha>", tab, "not-for-merge" or nothing, tab, what it is and where from.
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) != 3 || !strings.HasPrefix(f[2], named) {
 			return false
 		}
+		sha := f[0]
 		_, _, err := runGit(ctx, r.git, r.top, "merge-base", "--is-ancestor", sha, upstream)
 		return err == nil
 	})
@@ -1254,6 +1416,24 @@ func remoteWords(stderr string) string {
 		said = append(said[:most], fmt.Sprintf("… (%d more in details.stderr)", more))
 	}
 	return strings.Join(said, "; ")
+}
+
+// gitPaths resolves names inside the git directory to absolute paths, in one
+// call of git; nil when git does not answer for each.
+func (r *Repo) gitPaths(ctx context.Context, names ...string) []string {
+	args := []string{"rev-parse"}
+	for _, name := range names {
+		args = append(args, "--git-path", name)
+	}
+	out, _, err := runGit(ctx, r.git, r.top, args...)
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if err != nil || len(lines) != len(names) {
+		return nil
+	}
+	for i, line := range lines {
+		lines[i] = r.absGitPath(line)
+	}
+	return lines
 }
 
 // absGitPath resolves `git rev-parse --git-path` output (relative to the

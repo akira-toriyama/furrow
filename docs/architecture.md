@@ -426,8 +426,11 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
 - **`sync`** holds it from its pre-flight until the pull has rebased: a write
   landing under the rebase was lost, and one between the commit and the
   rebase could leave conflict markers in a shard. The fetch comes before and
-  the push after, so no write waits for the network. The fetches of one
-  checkout take turns on `.local/`: a running fetch empties `FETCH_HEAD`.
+  the push after, so no write waits for the network. Both name commits, as
+  another sync moves the refs meanwhile: the pull rebases onto the upstream
+  commit it read when its turn began, and the push sends the commit that turn
+  ended on. The fetches of one checkout take turns on `.local/`: a running
+  fetch empties `FETCH_HEAD`.
 - **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
   that turn, stdin kept. So is a write while a rebase is in progress in the
   checkout — `git rebase --abort` would take it — and a read no pull left
