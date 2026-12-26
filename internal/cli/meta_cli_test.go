@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -49,6 +50,14 @@ func TestMetaFromDefinitionToJq(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "ls")), &rows); err != nil {
 		t.Fatal(err)
 	}
+	// The output is indented; a value compared as text is compacted first.
+	compact := func(v json.RawMessage) string {
+		var b bytes.Buffer
+		if err := json.Compact(&b, v); err != nil {
+			return string(v)
+		}
+		return b.String()
+	}
 	byTitle := map[string]map[string]json.RawMessage{}
 	for _, r := range rows {
 		if r.Meta == nil {
@@ -56,13 +65,13 @@ func TestMetaFromDefinitionToJq(t *testing.T) {
 		}
 		byTitle[r.Title] = r.Meta
 	}
-	if len(byTitle["plain"]) != 0 || string(byTitle["batched"]["paths"]) != `["cmd"]` || string(byTitle["batched"]["天気"]) != `"snow"` {
+	if len(byTitle["plain"]) != 0 || compact(byTitle["batched"]["paths"]) != `["cmd"]` || compact(byTitle["batched"]["天気"]) != `"snow"` {
 		t.Errorf("rows: %v", byTitle)
 	}
 	// jq '.[] | select(.meta.天気 == "rain, then sun")'
 	var hits []string
 	for _, r := range rows {
-		if string(r.Meta["天気"]) == `"rain, then sun"` {
+		if compact(r.Meta["天気"]) == `"rain, then sun"` {
 			hits = append(hits, r.ID)
 		}
 	}
