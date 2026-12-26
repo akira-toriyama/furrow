@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
@@ -229,7 +230,7 @@ func TestMergeBodyAgreesWithEveryMergeGitMakesWithoutAConflict(t *testing.T) {
 			at := 1 + rng.IntN(len(lines))
 			side = strings.Join(slices.Insert(lines, at, "", fmt.Sprintf("in %d", n), ""), "\n")
 		case pick == 1 || side == base:
-			side = appendParagraph(side, fmt.Sprintf("note %d\n\nits second paragraph", n))
+			side = core.AppendParagraph(side, fmt.Sprintf("note %d\n\nits second paragraph", n))
 		}
 		return side
 	}
@@ -403,7 +404,7 @@ func TestSyncKeepsABlankLineBetweenTheNotesOfTwoClones(t *testing.T) {
 			}
 			syncBodies(t, cloneB, task.ID)
 
-			want := appendParagraph(appendParagraph(before, "from a"), "from b")
+			want := core.AppendParagraph(core.AppendParagraph(before, "from a"), "from b")
 			if got := bodyOf(t, cloneB, task.ID); got != want {
 				t.Fatalf("body = %q; want %q", got, want)
 			}

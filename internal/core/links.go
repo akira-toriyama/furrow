@@ -83,8 +83,8 @@ func stripCode(md string) string {
 
 // eachProseLine calls fn with every line of md that is OUTSIDE a fenced code
 // block, with its 0-based index; the fence delimiter lines themselves are not
-// prose either. ExtractLinks, RewriteLinks, ConflictMarkerLines and
-// bodyHeadings all read fences through it, and TextParts through the same
+// prose either. ExtractLinks, RewriteLinks and ConflictMarkerLines read fences
+// through it, and TextParts (and bodyHeadings through it) through the same
 // fenceScan, so no two readers of a text can disagree on what a fence hides
 // (three hand-copied toggles did, t-q5fk).
 func eachProseLine(md string, fn func(i int, line string)) {

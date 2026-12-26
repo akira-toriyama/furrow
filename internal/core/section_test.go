@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const sectionedBody = "# the title\n" +
@@ -53,7 +55,7 @@ func TestBodySections(t *testing.T) {
 			t.Errorf("crlf %v: BodySections =\n%+v\nwant\n%+v", crlf, got, want)
 		}
 	}
-	for _, body := range []string{"", "# only a title\n", "# a title\n\ntext\n```\n## in a fence\n```\n"} {
+	for _, body := range []string{"", "# only a title\n", "# a title\n\ntext\n```\n## in a fence\n```\n", "# a title\n\n<!--\n## in a comment\n-->\n", "<!-- ## on the comment's line -->\n"} {
 		if got := BodySections(body); len(got) != 0 {
 			t.Errorf("BodySections(%q) = %+v, want none", body, got)
 		}
@@ -110,6 +112,31 @@ func TestFindSection(t *testing.T) {
 			t.Errorf("%s: FindSection(%q) refused with %+v, want %s and candidates %q", c.name, c.ref, fe, kind, c.candidates)
 		}
 	}
+	// A heading is compared in NFC: a file that holds it decomposed (NFD) is
+	// named by the text typed precomposed, and the reverse; the candidates are
+	// the headings as the body holds them.
+	nfc, nfd := "## 結果のガイド", norm.NFD.String("## 結果のガイド")
+	for _, c := range []struct{ name, body, ref string }{
+		{"an NFD heading, the text in NFC", nfd, "結果のガイド"},
+		{"an NFD heading, the line in NFC", nfd, "## 結果のガイド"},
+		{"an NFD heading, how it begins in NFC", nfd, "結果の"},
+		{"an NFC heading, the text in NFD", nfc, norm.NFD.String("結果のガイド")},
+	} {
+		body := "# t\n\n" + c.body + "\n\nx\n"
+		if s, err := FindSection("t-1", body, c.ref); err != nil || s.Heading != c.body {
+			t.Errorf("%s: FindSection(%q) = %q, %v; want %q", c.name, c.ref, s.Heading, err, c.body)
+		}
+	}
+	// Both forms of one heading: writing a candidate in full names both again.
+	if _, err := FindSection("t-1", "# t\n\n"+nfc+"\n\n"+nfd+"\n", "## 結果のガイド"); AsError(err) == nil || !strings.Contains(AsError(err).Msg, "no heading tells them apart") {
+		t.Errorf("a heading in NFC and in NFD: %v; want the two read as one heading", err)
+	}
+	// A heading in an HTML comment is no heading, as `apply` reads none there.
+	commented := "# t\n\n<!--\n## 結果\n-->\n\n## 結果\n\nreal\n"
+	if s, err := FindSection("t-1", commented, "結果"); err != nil || commented[s.Start:s.End] != "## 結果\n\nreal\n" {
+		t.Errorf("a heading in a comment beside the real one: %q, %v", commented[s.Start:s.End], err)
+	}
+
 	_, err := FindSection("t-1", "# a title\n\ntext\n", "text")
 	if fe := AsError(err); fe == nil || fe.Kind != KindSectionNotFound || fe.Candidates != nil || !strings.Contains(fe.Msg, "has no headings") {
 		t.Errorf("a body with no headings: %+v", fe)
@@ -236,6 +263,9 @@ func TestReplaceSection(t *testing.T) {
 		{"a second section, the heading reworded", "A", "## A (done)\nx\n# C", KindValidation, "`furrow note t-1 --section '## A' -`"},
 		{"the whole body, as `show` without --section prints it", "A", "t-1  t\nlane: inbox\n\n" + body, KindValidation, "the part `furrow show t-1 --section '## A'` prints"},
 		{"a fence left open", "A", "```\nx", KindValidation, "code fence open"},
+		{"a comment left open", "A", "<!--\nx", KindValidation, "HTML comment open"},
+		{"a heading the body holds, as the section's", "A", "## B\n\nx", KindSectionAmbiguous, `the heading "## B" a second time: nothing was written`},
+		{"a heading the body holds, below the section's", "B", "### A1\n\nx", KindSectionAmbiguous, `the heading "### A1" a second time`},
 		{"no such section", "C", "x", KindSectionNotFound, "`furrow note t-1 -`"},
 		{"two sections", "## ", "x", KindSectionNotFound, "`furrow note t-1 -`"},
 	} {
@@ -280,6 +310,23 @@ func TestSectionWriteRefusals(t *testing.T) {
 	}
 }
 
+// A note is one blank line below the body, which a body in CRLF already ends
+// with as one in LF does.
+func TestAppendParagraphAddsOneBlankLine(t *testing.T) {
+	for body, want := range map[string]string{
+		"":                        "new\n",
+		"# t\n":                   "# t\n\nnew\n",
+		"# t\n\npara":             "# t\n\npara\n\nnew\n",
+		"# t\n\npara\n\n":         "# t\n\npara\n\nnew\n",
+		"# t\r\n\r\npara\r\n":     "# t\r\n\r\npara\r\n\r\nnew\r\n",
+		"# t\r\n\r\npara\r\n\r\n": "# t\r\n\r\npara\r\n\r\nnew\r\n",
+	} {
+		if got := AppendParagraph(body, "new\n"); got != want {
+			t.Errorf("AppendParagraph(%q) = %q, want %q", body, got, want)
+		}
+	}
+}
+
 func TestParagraphBreak(t *testing.T) {
 	for text, want := range map[string]string{
 		"x": "\n\n", "x\n": "\n", "x\n\n": "", "x\n\n\n": "", "x\n  \n": "",
@@ -290,6 +337,87 @@ func TestParagraphBreak(t *testing.T) {
 			if got := ParagraphBreak(lines(text), eol); got != lines(want) {
 				t.Errorf("ParagraphBreak(%q) = %q, want %q", lines(text), got, lines(want))
 			}
+		}
+	}
+}
+
+// A write to a section never leaves the body a heading twice that it held
+// once or not at all: --section could name neither of the two after it. A
+// heading the body already held twice is no write's doing, and stays.
+func TestSectionWriteRefusesADoubledHeading(t *testing.T) {
+	const body = "# t\n\n## A\n\na\n\n### x\n\n## B\n\nb\n"
+	for _, c := range []struct {
+		name, ref, text string
+		append          bool
+		candidates      []string
+	}{
+		{"the section's heading reworded to another's", "A", "## B\n\nr", false, []string{"## B"}},
+		{"a heading below it that another section holds", "B", "### x\n\nr", false, []string{"### x"}},
+		{"two at once, each named once", "B", "### x\n\n### x\n\n#### y\n\n#### y", false, []string{"### x", "#### y"}},
+		{"the same words in NFD", "A", norm.NFD.String("## B") + "\n\nr", false, []string{"## B"}},
+		{"a note that opens a section the body holds", "A", "## B\n\nr", true, []string{"## B"}},
+		{"a note with a heading the body holds", "B", "### x\n\nr", true, []string{"### x"}},
+	} {
+		write := ReplaceSection
+		if c.append {
+			write = AppendToSection
+		}
+		next, _, err := write("t-1", body, c.ref, c.text)
+		fe := AsError(err)
+		if next != "" || fe == nil || fe.Kind != KindSectionAmbiguous || fe.Subject != "t-1" || !slices.Equal(fe.Candidates, c.candidates) || !strings.Contains(fe.Msg, "nothing was written") {
+			t.Errorf("%s: = %q, %+v; want section-ambiguous with candidates %q", c.name, next, fe, c.candidates)
+		}
+	}
+
+	// What the write does not double is written.
+	for _, c := range []struct {
+		name, body, ref, text string
+		append                bool
+	}{
+		{"the section's own heading kept", body, "A", "## A\n\nr\n\n### x", false},
+		{"another level", body, "A", "### B\n\nr", false},
+		{"another case", body, "A", "## b\n\nr", false},
+		{"a heading held twice before, kept", "## A\n\n### x\n\n## B\n\n### x\n", "A", "r\n\n### x\n\nr", false},
+		{"a heading held twice before, a note beside it", "## A\n\n### x\n\n## B\n\n### x\n", "B", "### y\n\nr", true},
+	} {
+		write := ReplaceSection
+		if c.append {
+			write = AppendToSection
+		}
+		if _, _, err := write("t-1", c.body, c.ref, c.text); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// A note goes at the end of the body as it is, unless the body ends in a
+// fence or a comment that would take a heading of the note into it.
+func TestAppendNote(t *testing.T) {
+	for _, c := range []struct{ name, body, text string }{
+		{"no heading in the note", "# t\n\nx\n```\nopen\n", "more code"},
+		{"a heading, the body closed", "# t\n\n```\nx\n```\n", "## C\n\nc"},
+		{"a heading, the fence closed first", "# t\n\n```\nx\n", "```\n\n## C\n\nc"},
+		{"a heading, the comment closed first", "# t\n\n<!--\nx\n", "-->\n\n## C\n\nc"},
+		{"an empty body", "", "## C\n\nc"},
+	} {
+		next, err := AppendNote("t-1", c.body, c.text)
+		if err != nil || next != AppendParagraph(c.body, c.text) {
+			t.Errorf("%s: AppendNote = %q, %v; want the paragraph appended", c.name, next, err)
+		}
+	}
+	for _, c := range []struct{ name, body, text, says string }{
+		{"a fence", "# t\n\nx\n```\nopen\n", "## C\n\nc", "ends in a code fence that nothing closes, opened on its line 4, so the heading \"## C\""},
+		{"a longer fence", "# t\n\n~~~~md\nopen", "c\n\n### C", "Start the note with a line of ~~~~ alone"},
+		{"a comment", "# t\n\n<!--\nopen\n", "## C", "ends in an HTML comment that nothing closes, opened on its line 3"},
+		{"a comment, how to close it", "# t\n\n<!--\nopen\n", "## C", "Start the note with a line of --> alone"},
+	} {
+		next, err := AppendNote("t-1", c.body, c.text)
+		// The last section ends where the body does: a note to it is the same.
+		if fe := AsError(func() error { _, _, err := AppendToSection("t-1", "## A\n\n"+c.body, "# t", c.text); return err }()); fe == nil || !strings.Contains(fe.Msg, "nothing closes") {
+			t.Errorf("%s: AppendToSection to the last section: %+v; want the same refusal", c.name, fe)
+		}
+		if fe := AsError(err); next != "" || fe == nil || fe.Code != CodeValidation || fe.Subject != "t-1" || !strings.Contains(fe.Msg, c.says) || !strings.Contains(fe.Msg, "nothing was written") {
+			t.Errorf("%s: AppendNote = %q, %+v; want a refusal that says %q", c.name, next, fe, c.says)
 		}
 	}
 }
