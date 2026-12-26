@@ -14,8 +14,10 @@ import (
 // The t-5xp5 repro, end to end: a hand-copied shard carrying the same inner id
 // under another filename made the next ordinary write keep one task, delete
 // the other's file, and exit 0. The write must instead refuse at exit 2,
-// naming the id and the lint remedy, with both files intact — while reads stay
-// open so the operator can diagnose what to repair.
+// naming the id, both files and the copy to repair (t-knwc: it named lint,
+// which an older board's `upgrade` asks this of and lint refuses), with both
+// files intact — while reads stay open so the operator can diagnose what to
+// repair.
 func TestCLIWriteRefusesDuplicateIDBoard(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "original")
@@ -35,7 +37,7 @@ func TestCLIWriteRefusesDuplicateIDBoard(t *testing.T) {
 	if fe == nil || fe.Code != core.CodeValidation || fe.Subject != id {
 		t.Fatalf("add on a duplicate-id board = %+v, want exit 2 about %s", fe, id)
 	}
-	for _, want := range []string{id, "furrow lint"} {
+	for _, want := range []string{"duplicate task id " + id + " in tasks/" + id + ".json and tasks/t-zzzzz.json (id " + id + ")", "remove tasks/t-zzzzz.json"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message %q should mention %q", fe.Msg, want)
 		}

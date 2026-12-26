@@ -1083,7 +1083,7 @@ func (a *App) routeRef(ref string) (epic bool, miss *core.Error, err error) {
 	if err != nil {
 		return false, nil, err
 	}
-	if idx.Has(ref) {
+	if idx.Has(idx.ResolveID(ref)) {
 		return false, nil, nil
 	}
 	epics, err := a.Store.LoadEpics()

@@ -133,12 +133,13 @@ func TestArchiveMoveRefusalIsTotal(t *testing.T) {
 	}
 }
 
-// The duplicate-id refusal tells the operator to repair the extra shard by
-// hand and that `furrow lint` flags every duplicate. For a duplicate inside
-// archive/ that pointer led nowhere — lint judged archive/ for open tasks,
-// parked keys and its layout, never for a duplicate — so lint names it there
-// as it does on the hot board, as errors: the id once however many copies
-// carry it, and each misnamed file to fix.
+// The duplicate-id refusal names the files that hold the id and the extra
+// ones to repair by hand (t-knwc; it pointed at `furrow lint`, which a board
+// on an older layout does not read). A duplicate inside archive/ is named as
+// archive/'s, and lint names it there as it does on the hot board, as errors:
+// the id once however many copies carry it, and each misnamed file to fix.
+// Lint once judged archive/ for open tasks, parked keys and its layout, never
+// for a duplicate.
 func TestLintFlagsADuplicateInTheArchive(t *testing.T) {
 	b := newMoveBoard(t)
 	arc := filepath.Join(b.a.Dir, "archive")
@@ -146,8 +147,14 @@ func TestLintFlagsADuplicateInTheArchive(t *testing.T) {
 	copyShard(t, arc, b.stayArchived, "t-zzzzz")
 
 	_, err := b.a.Unarchive([]string{b.archived})
-	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "furrow lint") {
-		t.Fatalf("unarchive = %v; want the duplicate-id refusal pointing at furrow lint", err)
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindValidation || !strings.HasPrefix(fe.Msg, "archive store: duplicate task id "+b.stayArchived+" in ") {
+		t.Fatalf("unarchive = %v; want the archive's duplicate-id refusal", err)
+	}
+	for _, stem := range []string{"t-zzzzy", "t-zzzzz"} {
+		if want := "remove each of"; !strings.Contains(fe.Msg, core.TaskPath(stem)) || !strings.Contains(fe.Msg, want) {
+			t.Errorf("the refusal does not name %s as a file to repair: %s", core.TaskPath(stem), fe.Msg)
+		}
 	}
 	ps := mustLint(t, b.a)
 	dup := problemsWithCode(ps, "duplicate-id")

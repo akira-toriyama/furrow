@@ -41,6 +41,7 @@ func (a *App) EditPath(ref string) (string, error) {
 		if lerr != nil {
 			return "", lerr
 		}
+		id = idx.ResolveID(id)
 		if _, i := idx.Find(id); i < 0 {
 			return "", a.notFoundTask(id)
 		}
@@ -135,6 +136,7 @@ func (a *App) editProse(id string, expectUpdated *time.Time, edit bodyEdit) (tas
 	if err != nil {
 		return nil, core.Section{}, false, err
 	}
+	id = idx.ResolveID(id)
 	task, wrote, err = a.mutateProse(idx, id, func(t *core.Task) (string, bool, error) {
 		cur, err := a.Store.LoadBody(id)
 		if err != nil {

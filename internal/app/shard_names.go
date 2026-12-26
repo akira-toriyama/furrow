@@ -112,10 +112,8 @@ func (a *App) resolveEpicRecord(ref string) (*core.Epic, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range epics {
-		if epics[i].ID == id {
-			return &epics[i], nil
-		}
+	if e := findEpic(epics, id); e != nil {
+		return e, nil
 	}
 	return nil, core.NotFound(id)
 }

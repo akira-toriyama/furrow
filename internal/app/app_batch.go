@@ -25,6 +25,7 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	if err != nil {
 		return nil, nil, err
 	}
+	ids = idx.ResolveIDs(ids)
 	// Before the lane: an epic's lanes are not the tasks', so `move <epic>
 	// active` was refused as a mistyped lane and never told of `epic move`.
 	if err := a.epicMovedErr(idx, ids, lane, "moved"); err != nil {
@@ -345,6 +346,7 @@ func (a *App) Set(id string, o SetOpts) (*core.Task, []core.PriorityChange, *Rep
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	id, o = idx.ResolveID(id), resolveSetRefs(idx, o)
 	if err := a.epicSetLaneErr(idx, []string{id}, o); err != nil {
 		return nil, nil, nil, err
 	}
@@ -591,6 +593,7 @@ func (a *App) SetMany(ids []string, o SetOpts) ([]*core.Task, []*RepeatReport, e
 	if err != nil {
 		return nil, nil, err
 	}
+	ids, o = idx.ResolveIDs(ids), resolveSetRefs(idx, o)
 	if err := a.epicSetLaneErr(idx, ids, o); err != nil {
 		return nil, nil, err
 	}
@@ -909,9 +912,16 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 // nothing behind: the index is saved only after every row passed.
 func applySetDeps(idx *core.Index, t *core.Task, o SetOpts) error {
 	if len(o.RmDeps) > 0 {
+		// A dep no task holds any more (resolveSetRefs left it as typed) is
+		// named in any letter case too, unless the task holds that spelling.
+		rm := func(d string) bool {
+			return slices.ContainsFunc(o.RmDeps, func(r string) bool {
+				return r == d || !slices.Contains(t.Deps, r) && strings.EqualFold(r, d)
+			})
+		}
 		kept := make([]string, 0, len(t.Deps))
 		for _, d := range t.Deps {
-			if !slices.Contains(o.RmDeps, d) {
+			if !rm(d) {
 				kept = append(kept, d)
 			}
 		}
@@ -962,6 +972,21 @@ func relativeRef(o SetOpts) (ref string, before bool) {
 		return o.Before, true
 	}
 	return o.After, false
+}
+
+// resolveSetRefs is o with each task it names — a dep to add or to drop, the
+// task --before/--after positions against — spelled as that task's id
+// (Index.ResolveID), so an edge typed in upper case lands as the task's own
+// id, and is refused or matched as that id is.
+func resolveSetRefs(idx *core.Index, o SetOpts) SetOpts {
+	o.AddDeps, o.RmDeps = idx.ResolveIDs(o.AddDeps), idx.ResolveIDs(o.RmDeps)
+	if o.Before != "" {
+		o.Before = idx.ResolveID(o.Before)
+	}
+	if o.After != "" {
+		o.After = idx.ResolveID(o.After)
+	}
+	return o
 }
 
 // checkRelativeTarget is applySet's pre-flight on `--before/--after`: the
@@ -1201,6 +1226,7 @@ func (a *App) resolveBatch(idx *core.Index, ids []string, verb string) ([]string
 	order, missing := []string{}, []string{}
 	seen := map[string]bool{}
 	for _, id := range ids {
+		id = idx.ResolveID(id)
 		if seen[id] {
 			continue
 		}

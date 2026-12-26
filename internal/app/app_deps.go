@@ -29,6 +29,7 @@ func (a *App) Check(id string, item int, done bool) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	id = idx.ResolveID(id)
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)
@@ -47,6 +48,7 @@ func (a *App) RemoveCheck(id string, item int) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	id = idx.ResolveID(id)
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)
@@ -71,6 +73,7 @@ func (a *App) RewordCheck(id string, item int, text string) (*core.Task, error) 
 	if err != nil {
 		return nil, err
 	}
+	id = idx.ResolveID(id)
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)

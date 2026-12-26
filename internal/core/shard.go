@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // A store files two kinds of record one per shard: a task under
@@ -39,9 +41,10 @@ type Shards[T any] struct {
 	// it is read in does not show, for the readers that must see it (read
 	// true, the decoder), and forgets it once the record is encoded (read
 	// false); nil for a kind with nothing to keep.
-	note   func(rec *T, read bool)
-	extras func(*T) *extras // the record's parked keys (passthrough.go)
-	known  []string         // the keys this binary knows
+	note     func(rec *T, read bool)
+	extras   func(*T) *extras // the record's parked keys (passthrough.go)
+	misfiled func(*T) *bool   // read from a shard named for another id (NoteFile)
+	known    []string         // the keys this binary knows
 }
 
 // TaskShards and EpicShards are the two kinds. ShardDirs names the directory
@@ -49,20 +52,22 @@ type Shards[T any] struct {
 var (
 	TaskShards = Shards[Task]{
 		Dir: "tasks", Noun: "task",
-		ID:     func(t *Task) string { return t.ID },
-		Title:  func(t *Task) string { return t.Title },
-		canon:  canonicalizeTask,
-		note:   noteTaskShard,
-		extras: func(t *Task) *extras { return &t.extras },
-		known:  taskKnownKeys,
+		ID:       func(t *Task) string { return t.ID },
+		Title:    func(t *Task) string { return t.Title },
+		canon:    canonicalizeTask,
+		note:     noteTaskShard,
+		extras:   func(t *Task) *extras { return &t.extras },
+		misfiled: func(t *Task) *bool { return &t.misfiled },
+		known:    taskKnownKeys,
 	}
 	EpicShards = Shards[Epic]{
 		Dir: "epics", Noun: "epic",
-		ID:     func(e *Epic) string { return e.ID },
-		Title:  func(e *Epic) string { return e.Title },
-		canon:  canonicalizeEpic,
-		extras: func(e *Epic) *extras { return &e.extras },
-		known:  epicKnownKeys,
+		ID:       func(e *Epic) string { return e.ID },
+		Title:    func(e *Epic) string { return e.Title },
+		canon:    canonicalizeEpic,
+		extras:   func(e *Epic) *extras { return &e.extras },
+		misfiled: func(e *Epic) *bool { return &e.misfiled },
+		known:    epicKnownKeys,
 	}
 	ShardDirs = []string{TaskShards.Dir, EpicShards.Dir}
 )
@@ -70,6 +75,20 @@ var (
 // Path returns the store-relative path of the shard named stem:
 // <Dir>/<stem>.json. The store owns this path; callers never assemble it.
 func (k Shards[T]) Path(stem string) string { return k.Dir + "/" + stem + ".json" }
+
+// NoteFile keeps on rec, read from the shard named stem, whether that shard is
+// named for another id than rec's (Misfiled). Not on disk.
+func (k Shards[T]) NoteFile(rec *T, stem string) { *k.misfiled(rec) = k.ID(rec) != stem }
+
+// Misfiled reports that rec was read from a shard named for another id (false
+// for a record no shard was read for). It is what the one rule of every lookup
+// by id asks where several records hold the id — a hand copy of a shard, which
+// lint reports as duplicate-id and every save refuses: the last record that is
+// not misfiled — of a store's, the one in the shard named for the id — else
+// the last of them. A task read and an epic read handed out different copies,
+// the first file by name and the last, and neither was the file named for the
+// id, the one a reader opens (t-knwc).
+func (k Shards[T]) Misfiled(rec *T) bool { return *k.misfiled(rec) }
 
 // ShardName is one shard as a store holds it: the name of its file without
 // .json, and the id of the record in it.
@@ -133,9 +152,9 @@ func (k Shards[T]) CheckHeld(held []ShardName) error {
 // at an index, for a refusal that no shard held names a file for.
 func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() ([]ShardName, error)) error {
 	var titles, paths []string
-	count := make(map[string]int, len(ids))
+	count := make(map[string]int, len(ids)) // by foldID: two spellings of one id are one id
 	for i, id := range ids {
-		count[id]++
+		count[foldID(id)]++
 		switch {
 		case id == "":
 			if title != nil {
@@ -146,8 +165,10 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 		}
 	}
 	// The shards the save met that hold such an id are the files to repair,
-	// and the refusal names them. A save that met none — of an index never
-	// loaded, of one new record — names the record instead.
+	// and the refusal names them, every one, and no `furrow lint`: `upgrade`
+	// asks this of a board lint refuses to read until it is upgraded (t-knwc).
+	// A save that met none — of an index never loaded, of one new record —
+	// names the record instead.
 	holding := func(bad func(id string) bool) ([]ShardName, error) {
 		names, err := held()
 		if err != nil {
@@ -175,7 +196,7 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 			hint = ""
 		}
 		return Validationf(at[0].Stem,
-			"%s shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it — `furrow lint` reports each one",
+			"%s shard with no id: %s — %s; repair each file by hand: write its `id`%s, or remove it",
 			k.Noun, strings.Join(files, ", "), why, hint)
 	}
 	if len(paths) > 0 {
@@ -193,26 +214,137 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 			files[i] = fmt.Sprintf("%s (id %s)", k.Path(n.Stem), n.ID)
 		}
 		return Validationf(at[0].Stem,
-			"%s shard whose id names a path: %s — %s; repair each file by hand: correct its `id`, or remove it — `furrow lint` reports each one",
+			"%s shard whose id names a path: %s — %s; repair each file by hand: correct its `id`, or remove it",
 			k.Noun, strings.Join(files, ", "), why)
 	}
+	dup := func(id string) bool { return count[foldID(id)] > 1 }
 	var dups []string
-	for id, n := range count {
-		if n > 1 {
+	cased := false // two spellings of one of them
+	for _, id := range ids {
+		if !dup(id) {
+			continue
+		}
+		if i := slices.IndexFunc(dups, func(d string) bool { return foldID(d) == foldID(id) }); i < 0 {
 			dups = append(dups, id)
+		} else {
+			cased = cased || dups[i] != id
 		}
 	}
 	if len(dups) == 0 {
 		return nil
 	}
-	sort.Strings(dups)
+	at, err := holding(dup)
+	if err != nil {
+		return err
+	}
+	return k.duplicateErr(dups, at, cased)
+}
+
+// duplicateErr is checkIDs' refusal of an id two records hold: dups is one
+// spelling of each such id, at the shards that hold them, as the save met
+// them, and cased whether an id is held in two letter cases. The refusal names every file and what to do by hand to each one that
+// is not named for its id — and nothing else: `furrow upgrade` asks this of a
+// board that `furrow lint` refuses to read until it is upgraded, where a
+// pointer to lint led back to the refusal (t-knwc).
+func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error {
+	why := "a save keeps one shard per id and DELETES the rest, so nothing was written"
+	if cased {
+		// Two files on a disk that tells case apart, and one on macOS's
+		// default disk, where a save of either writes over the other.
+		why = "an id is the same id in any letter case, and " + why
+	}
+	// One spelling of each id, the one a shard is named for where one is, and
+	// the files that hold it: those named for their id first, then by name.
+	slices.SortStableFunc(at, func(a, b ShardName) int {
+		if a.Misnamed() != b.Misnamed() {
+			if a.Misnamed() {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(a.Stem, b.Stem)
+	})
+	type group struct {
+		id    string
+		files []ShardName
+	}
+	var groups []group
+	for _, n := range at {
+		i := slices.IndexFunc(groups, func(g group) bool { return foldID(g.id) == foldID(n.ID) })
+		if i < 0 {
+			groups = append(groups, group{id: n.ID})
+			i = len(groups) - 1
+		}
+		groups[i].files = append(groups[i].files, n)
+	}
+	if len(groups) < len(dups) || slices.ContainsFunc(groups, func(g group) bool { return len(g.files) < 2 }) {
+		// A record the save files is one of the two, and no shard holds it
+		// yet: there is no pair of files to name. Lint names the shards that
+		// hold an id twice once the store holds them.
+		sort.Strings(dups)
+		plural := ""
+		if len(dups) > 1 {
+			plural = "s"
+		}
+		return Validationf(dups[0],
+			"duplicate %s id%s %s — %s; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
+			k.Noun, plural, strings.Join(dups, ", "), why)
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].id < groups[j].id })
+	var held, extra []string
+	for _, g := range groups {
+		files := make([]string, len(g.files))
+		for i, n := range g.files {
+			files[i] = k.Path(n.Stem)
+			if n.Misnamed() {
+				files[i] += " (id " + n.ID + ")"
+				extra = append(extra, k.Path(n.Stem))
+			}
+		}
+		held = append(held, g.id+" in "+joinAnd(files))
+	}
 	plural := ""
-	if len(dups) > 1 {
+	if len(groups) > 1 {
 		plural = "s"
 	}
-	return Validationf(dups[0],
-		"duplicate %s id%s %s — a save keeps one shard per id and DELETES the rest, so nothing was written; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
-		k.Noun, plural, strings.Join(dups, ", "))
+	fix := "remove one of them, or write an id of its own in it"
+	if len(extra) == 1 {
+		fix = "remove " + extra[0] + ", or write an id of its own in it"
+	} else if len(extra) > 1 {
+		fix = "remove each of " + joinAnd(extra) + ", or write an id of its own in it"
+	}
+	return Validationf(groups[0].id, "duplicate %s id%s %s — %s; repair by hand: %s",
+		k.Noun, plural, strings.Join(held, "; "), why, fix)
+}
+
+// joinAnd joins items as a sentence lists them: "a", "a and b", "a, b and c".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// foldID is the key two ids share when they differ only in letter case — the
+// relation strings.EqualFold decides, as a string to count by: each rune is
+// the least of its simple case-fold orbit, an ASCII capital lowered, so an id
+// in lower case is its own key. Ids are case-insensitive: a case-folding disk
+// (macOS's default) files t-abc and T-ABC as one shard, so a save of the one
+// wrote over the other, a record with no part in the write lost at exit 0
+// (t-knwc), and a reference reads either spelling as the id (Index.ResolveID,
+// the epic resolver).
+func foldID(id string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= utf8.RuneSelf {
+			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+				r = min(r, f)
+			}
+		}
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, id)
 }
 
 // idNamesPath reports an id that holds a path separator. A store joins the id
@@ -229,15 +361,21 @@ func idNamesPath(id string) bool { return strings.ContainsAny(id, `/\`) }
 //     called <Dir>/.json is not even misnamed). Every other finding about
 //     such a record waits for the id (DropIDless).
 //   - id-pattern: an id that pattern does not match (nil skips the check).
-//   - duplicate-id: an id held by two records, once per id.
+//   - duplicate-id: an id held by two records, once per id — in any letter
+//     case, as CheckSave counts it.
 //
 // held is asked only for a record with no id; nil names no file.
 func (k Shards[T]) IDProblems(recs []*T, pattern *regexp.Regexp, held func() []ShardName) []Problem {
 	var out []Problem
-	seen := make(map[string]int, len(recs))
+	seen := make(map[string]int, len(recs)) // by foldID, as CheckSave counts
+	first := make(map[string]string, len(recs))
 	for _, rec := range recs {
 		id := k.ID(rec)
-		seen[id]++
+		key := foldID(id)
+		seen[key]++
+		if seen[key] == 1 {
+			first[key] = id
+		}
 		switch {
 		case id == "" && seen[id] == 1:
 			msg := k.Noun + " has an empty id"
@@ -253,9 +391,13 @@ func (k Shards[T]) IDProblems(recs []*T, pattern *regexp.Regexp, held func() []S
 				msg += " (" + strings.Join(files, ", ") + ")"
 			}
 			out = append(out, Problem{SevError, "empty-id", id, msg})
-		case id != "" && seen[id] == 2:
-			out = append(out, Problem{SevError, "duplicate-id", id, fmt.Sprintf("duplicate %s id: %s", k.Noun, id)})
-		case id != "" && seen[id] == 1 && pattern != nil && !pattern.MatchString(id):
+		case id != "" && seen[key] == 2:
+			msg := fmt.Sprintf("duplicate %s id: %s", k.Noun, first[key])
+			if id != first[key] {
+				msg += fmt.Sprintf(", also held as %s (an id is the same id in any letter case)", id)
+			}
+			out = append(out, Problem{SevError, "duplicate-id", first[key], msg})
+		case id != "" && seen[key] == 1 && pattern != nil && !pattern.MatchString(id):
 			out = append(out, Problem{SevError, "id-pattern", id, fmt.Sprintf("%s id %q does not match the configured %s id pattern", k.Noun, id, k.Noun)})
 		}
 	}

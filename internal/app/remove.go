@@ -222,6 +222,7 @@ func (a *App) RemoveTasks(ids []string, o RemoveOpts) (*RemoveTasksReport, error
 	var missing []string
 	targetSet := map[string]bool{}
 	for _, id := range ids {
+		id = idx.ResolveID(id)
 		if targetSet[id] || slices.Contains(missing, id) {
 			continue
 		}
