@@ -43,6 +43,9 @@ type Store struct {
 	// named remembers, by kind, that every shard was found named for the id
 	// it holds (writeRecord). A map, so the ForUpgrade twin shares it.
 	named map[string]bool
+	// board, when set, is the directory of the board this store lies in
+	// (Inside): the store's own directory is then reached through it.
+	board string
 }
 
 // compile-time proof fsstore satisfies the port.
@@ -53,24 +56,31 @@ func New(root string, laneOrder []string, idPrefix, epicPrefix string, idLen int
 	return &Store{root: root, laneOrder: laneOrder, idPrefix: idPrefix, epicPrefix: epicPrefix, idLen: idLen, guard: &writeGuard{}, named: map[string]bool{}}
 }
 
-func (s *Store) tasksDir() string          { return s.shardDir(core.TaskShards.Dir) }
-func (s *Store) taskPath(id string) string { return s.shardPath(core.TaskShards.Dir, id) }
-func (s *Store) metaPath() string          { return filepath.Join(s.root, "meta.json") }
-func (s *Store) bodiesDir() string         { return filepath.Join(s.root, "bodies") }
-func (s *Store) bodyPath(id string) string {
-	return filepath.Join(s.bodiesDir(), id+".md")
-}
-func (s *Store) assetsDir() string         { return filepath.Join(s.bodiesDir(), "assets") }
-func (s *Store) epicsDir() string          { return s.shardDir(core.EpicShards.Dir) }
-func (s *Store) epicPath(id string) string { return s.shardPath(core.EpicShards.Dir, id) }
+// Inside says the store's directory lies in board, the directory of the board
+// that holds it (a board's archive/), and makes every call reach it through
+// that board: an archive/ that is a symbolic link out of the board is refused
+// like any other name that leaves it (root.go).
+func (s *Store) Inside(board string) { s.board = board }
+
+// The names of the store's files, relative to its directory and
+// slash-separated: what the store's root takes (root.go).
+const (
+	metaFile  = "meta.json"
+	bodiesDir = "bodies"
+	assetsDir = bodiesDir + "/assets"
+)
+
+func (s *Store) taskRel(id string) string { return s.shardRel(core.TaskShards.Dir, id) }
+func (s *Store) bodyRel(id string) string { return join(bodiesDir, id+".md") }
 
 // BodyFile returns the absolute path of bodies/<id>.md for the CLI to hand to
 // $EDITOR. It does not create the file.
 func (s *Store) BodyFile(id string) string {
-	if abs, err := filepath.Abs(s.bodyPath(id)); err == nil {
+	p := filepath.Join(s.root, bodiesDir, id+".md")
+	if abs, err := filepath.Abs(p); err == nil {
 		return abs
 	}
-	return s.bodyPath(id)
+	return p
 }
 
 // Load folds every tasks/<id>.json shard into one in-memory Index (meta.json is
@@ -170,13 +180,12 @@ func (s *Store) BoardVersion() (int, error) {
 // version this binary is" — the fallback that silently disabled the gate on
 // 2026-07-13.
 func (s *Store) LoadMeta() (*core.Meta, error) {
-	// #nosec G304 -- metaPath is a furrow-internal store path, not attacker-supplied.
-	b, err := os.ReadFile(s.metaPath())
+	b, err := s.readFile(metaFile)
 	if os.IsNotExist(err) {
 		return &core.Meta{}, nil
 	}
 	if err != nil {
-		return nil, core.Internalf("meta", "read meta.json: %v", err)
+		return nil, failed(err, "meta", "read meta.json: %v", err)
 	}
 	m, err := core.UnmarshalMeta(b)
 	if err != nil {
@@ -244,8 +253,8 @@ func (s *Store) gateWrite() error {
 		return err
 	}
 	if v == 0 {
-		if err := os.MkdirAll(s.root, 0o755); err != nil {
-			return core.Internalf("meta", "create %s: %v", s.root, err)
+		if err := s.makeDir(); err != nil {
+			return failed(err, "meta", "create %s: %v", s.root, err)
 		}
 		return s.SetBoardVersion(core.SchemaVersion)
 	}
@@ -277,7 +286,7 @@ func (s *Store) SetBoardVersion(v int) error {
 	if err != nil {
 		return err
 	}
-	return s.writeIfChanged(s.metaPath(), b)
+	return s.writeIfChanged(metaFile, b)
 }
 
 // PruneMetaExtras drops meta.json's unknown keys — the tidy prune's meta arm.
@@ -301,7 +310,7 @@ func (s *Store) PruneMetaExtras() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.writeIfChanged(s.metaPath(), b); err != nil {
+	if err := s.writeIfChanged(metaFile, b); err != nil {
 		return nil, err
 	}
 	return keys, nil
@@ -380,14 +389,11 @@ func (s *Store) several(n int, write func() error) error {
 // writeIfChanged writes data atomically only when it differs from what is on
 // disk. Comparing bytes first is what makes a no-op Save produce zero git churn:
 // an unchanged shard keeps its exact contents and mtime.
-func (s *Store) writeIfChanged(path string, data []byte) error {
-	// #nosec G304 -- path is a furrow-internal store path (store dir joined
-	// with a validated id), read back only to compare against what we are
-	// about to write; not attacker-influenced.
-	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
+func (s *Store) writeIfChanged(name string, data []byte) error {
+	if cur, err := s.readFile(name); err == nil && bytes.Equal(cur, data) {
 		return nil
 	}
-	return s.atomicWrite(path, data)
+	return s.atomicWrite(name, data)
 }
 
 // LoadEpic returns the epic with this id, or ok=false when no shard exists. The
@@ -445,7 +451,7 @@ func (s *Store) DeleteEpic(id string) error {
 // ListEpicIDs returns the filename stems of epics/<id>.json, sorted — the
 // epics/ twin of ListTaskIDs. A missing epics/ dir yields nil, not an error.
 func (s *Store) ListEpicIDs() ([]string, error) {
-	return s.listStems(s.epicsDir(), ".json")
+	return s.listStems(core.EpicShards.Dir, ".json")
 }
 
 // StaleEpicShards names the epics whose shard differs from what MarshalEpic
@@ -483,12 +489,12 @@ func (s *Store) NextEpicID() (string, error) {
 // LoadBody returns bodies/<id>.md, or "" when absent (a task may legitimately
 // have an empty body until someone writes one).
 func (s *Store) LoadBody(id string) (string, error) {
-	b, err := os.ReadFile(s.bodyPath(id))
+	b, err := s.readFile(s.bodyRel(id))
 	if os.IsNotExist(err) {
 		return "", nil
 	}
 	if err != nil {
-		return "", core.Internalf(id, "read body: %v", err)
+		return "", failed(err, id, "read body: %v", err)
 	}
 	return string(b), nil
 }
@@ -499,10 +505,10 @@ func (s *Store) SaveBody(id, content string) error {
 		return err
 	}
 
-	if err := os.MkdirAll(s.bodiesDir(), 0o755); err != nil {
-		return core.Internalf(id, "create bodies/: %v", err)
+	if err := s.mkdirAll(bodiesDir); err != nil {
+		return failed(err, id, "create bodies/: %v", err)
 	}
-	return s.atomicWrite(s.bodyPath(id), []byte(content))
+	return s.atomicWrite(s.bodyRel(id), []byte(content))
 }
 
 // SaveBodies writes every body in two phases — stage each one to a temp file
@@ -518,8 +524,8 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 	if err := s.gateWrite(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.bodiesDir(), 0o755); err != nil {
-		return core.Internalf("", "create bodies/: %v", err)
+	if err := s.mkdirAll(bodiesDir); err != nil {
+		return failed(err, "", "create bodies/: %v", err)
 	}
 	ids := make([]string, 0, len(bodies))
 	for id := range bodies {
@@ -529,33 +535,38 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 	return s.several(len(ids), func() error {
 		noted := make([]change, 0, len(ids))
 		for _, id := range ids {
-			noted = append(noted, change{path: s.bodyPath(id), data: []byte(bodies[id])})
+			noted = append(noted, change{path: s.bodyRel(id), data: []byte(bodies[id])})
 		}
 		if err := s.recordBefore(noted...); err != nil {
 			return err
 		}
+		t, err := s.open()
+		if err != nil {
+			return failed(err, "", "open %s: %v", s.root, err)
+		}
+		defer t.close()
 		staged := make([]stagedFile, 0, len(ids))
 		committed := false
 		defer func() {
 			if !committed {
 				for _, f := range staged {
-					_ = os.Remove(f.tmp)
+					_ = t.root.Remove(f.tmp)
 				}
 			}
 		}()
 		for _, id := range ids {
-			f, err := stage(s.bodyPath(id), []byte(bodies[id]))
+			tmp, err := t.stage(s.bodyRel(id), []byte(bodies[id]))
 			if err != nil {
 				return err
 			}
-			staged = append(staged, f)
+			staged = append(staged, stagedFile{tmp: tmp, path: s.bodyRel(id)})
 		}
 		for _, f := range staged {
 			if err := s.reach(f.path); err != nil {
 				return err
 			}
-			if err := os.Rename(f.tmp, f.path); err != nil {
-				return core.Internalf("", "rename temp -> %s: %v", f.path, err)
+			if err := t.rename(f.tmp, f.path); err != nil {
+				return failed(err, "", "rename temp -> %s: %v", t.abs(f.path), err)
 			}
 		}
 		committed = true
@@ -565,7 +576,7 @@ func (s *Store) SaveBodies(bodies map[string]string) error {
 
 // BodyExists reports whether bodies/<id>.md is present.
 func (s *Store) BodyExists(id string) bool {
-	_, err := os.Stat(s.bodyPath(id))
+	_, err := s.stat(s.bodyRel(id))
 	return err == nil
 }
 
@@ -577,14 +588,14 @@ func (s *Store) BodyExists(id string) bool {
 // archive/?" (App.uniqueIDExcluding); a misnamed shard is invisible to it, and
 // lint's shard-misnamed and duplicate-id cover that case.
 func (s *Store) HasTaskShard(id string) (bool, error) {
-	_, err := os.Stat(s.taskPath(id))
+	_, err := s.stat(s.taskRel(id))
 	switch {
 	case err == nil:
 		return true, nil
 	case os.IsNotExist(err), errors.Is(err, syscall.ENOTDIR): // no directory, so no shard under it
 		return false, nil
 	default:
-		return false, core.Internalf(id, "stat task shard: %v", err)
+		return false, failed(err, id, "stat task shard: %v", err)
 	}
 }
 
@@ -596,12 +607,12 @@ func (s *Store) SaveAsset(id, srcName string, data []byte) (string, error) {
 		return "", err
 	}
 
-	if err := os.MkdirAll(s.assetsDir(), 0o755); err != nil {
-		return "", core.Internalf(id, "create bodies/assets/: %v", err)
+	if err := s.mkdirAll(assetsDir); err != nil {
+		return "", failed(err, id, "create bodies/assets/: %v", err)
 	}
-	there, err := os.ReadDir(s.assetsDir())
+	there, err := s.readDir(assetsDir)
 	if err != nil {
-		return "", core.Internalf(id, "read bodies/assets/: %v", err)
+		return "", failed(err, id, "read bodies/assets/: %v", err)
 	}
 	base := id + "-" + core.SanitizeAssetName(srcName)
 	taken := make(map[string]bool, len(there))
@@ -609,7 +620,7 @@ func (s *Store) SaveAsset(id, srcName string, data []byte) (string, error) {
 		taken[core.FoldAssetName(e.Name())] = true
 	}
 	name := core.NextAssetName(base, func(cand string) bool { return taken[core.FoldAssetName(cand)] })
-	if err := s.atomicWrite(filepath.Join(s.assetsDir(), name), data); err != nil {
+	if err := s.atomicWrite(join(assetsDir, name), data); err != nil {
 		return "", err
 	}
 	return name, nil
@@ -618,14 +629,12 @@ func (s *Store) SaveAsset(id, srcName string, data []byte) (string, error) {
 // LoadAsset returns the bytes of bodies/assets/<name>. Missing is a NotFound
 // error (archive lists first, so absence here is unexpected).
 func (s *Store) LoadAsset(name string) ([]byte, error) {
-	// #nosec G304 -- name is a store-internal asset name under assetsDir; the
-	// path stays within furrow's own store, not attacker-supplied.
-	data, err := os.ReadFile(filepath.Join(s.assetsDir(), name))
+	data, err := s.readFile(join(assetsDir, name))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, core.NotFound(name)
 		}
-		return nil, core.Internalf(name, "read asset: %v", err)
+		return nil, failed(err, name, "read asset: %v", err)
 	}
 	return data, nil
 }
@@ -639,10 +648,10 @@ func (s *Store) SaveAssetRaw(name string, data []byte) error {
 		return err
 	}
 
-	if err := os.MkdirAll(s.assetsDir(), 0o755); err != nil {
-		return core.Internalf(name, "create bodies/assets/: %v", err)
+	if err := s.mkdirAll(assetsDir); err != nil {
+		return failed(err, name, "create bodies/assets/: %v", err)
 	}
-	return s.atomicWrite(filepath.Join(s.assetsDir(), name), data)
+	return s.atomicWrite(join(assetsDir, name), data)
 }
 
 // DeleteAsset removes bodies/assets/<name>. Absent is not an error (mirrors
@@ -652,8 +661,8 @@ func (s *Store) DeleteAsset(name string) error {
 		return err
 	}
 
-	if err := s.remove(filepath.Join(s.assetsDir(), name)); err != nil {
-		return core.Internalf(name, "delete asset: %v", err)
+	if err := s.remove(join(assetsDir, name)); err != nil {
+		return failed(err, name, "delete asset: %v", err)
 	}
 	return nil
 }
@@ -664,8 +673,8 @@ func (s *Store) DeleteBody(id string) error {
 		return err
 	}
 
-	if err := s.remove(s.bodyPath(id)); err != nil {
-		return core.Internalf(id, "delete body: %v", err)
+	if err := s.remove(s.bodyRel(id)); err != nil {
+		return failed(err, id, "delete body: %v", err)
 	}
 	return nil
 }
@@ -673,7 +682,7 @@ func (s *Store) DeleteBody(id string) error {
 // ListBodyIDs returns the ids of every bodies/<id>.md, sorted, for the
 // tasks<->body 1:1 lint check.
 func (s *Store) ListBodyIDs() ([]string, error) {
-	return s.listStems(s.bodiesDir(), ".md")
+	return s.listStems(bodiesDir, ".md")
 }
 
 // ListTaskIDs returns the id of every tasks/<id>.json shard, sorted. lint uses
@@ -681,25 +690,42 @@ func (s *Store) ListBodyIDs() ([]string, error) {
 // confirm each shard's filename matches the id it carries — both by pure
 // directory enumeration, no parse.
 func (s *Store) ListTaskIDs() ([]string, error) {
-	return s.listStems(s.tasksDir(), ".json")
+	return s.listStems(core.TaskShards.Dir, ".json")
 }
 
 // ListAssets returns every file under bodies/assets/ as name+size, sorted by
 // name, for lint's orphan/oversized checks. Enumeration only — contents are not
 // read. A missing bodies/assets/ dir yields nil and no error, so lint works on a
 // board that never attached anything (mirroring listStems).
+//
+// A file that is a symbolic link out of the store fails the listing as it
+// fails a read (symlink-escape): nothing else reads an attached file until an
+// archive moves it, so this is where lint comes to say one is there.
 func (s *Store) ListAssets() ([]core.AssetInfo, error) {
-	entries, err := os.ReadDir(s.assetsDir())
+	t, err := s.open()
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, core.Internalf("assets", "read bodies/assets: %v", err)
+		return nil, failed(err, "assets", "read bodies/assets: %v", err)
+	}
+	defer t.close()
+	entries, err := t.readDir(assetsDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, failed(err, "assets", "read bodies/assets: %v", err)
 	}
 	var assets []core.AssetInfo
 	for _, e := range entries {
 		if e.IsDir() || strings.HasPrefix(e.Name(), tempPrefix) {
 			continue // a crashed write's staging file is not an asset (t-rns9)
+		}
+		if e.Type()&os.ModeSymlink != 0 {
+			if _, err := t.stat(join(assetsDir, e.Name())); core.AsError(err) != nil {
+				return nil, err
+			}
 		}
 		fi, err := e.Info()
 		if err != nil {
@@ -712,14 +738,15 @@ func (s *Store) ListAssets() ([]core.AssetInfo, error) {
 }
 
 // listStems returns the sorted filename stems (name minus ext) of the files in
-// dir with the given extension. A missing dir yields no ids and no error.
+// dir, a directory of the store, with the given extension. A missing dir
+// yields no ids and no error.
 func (s *Store) listStems(dir, ext string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := s.readDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, core.Internalf(filepath.Base(dir), "read %s: %v", filepath.Base(dir), err)
+		return nil, failed(err, dir, "read %s: %v", dir, err)
 	}
 	var ids []string
 	for _, e := range entries {
@@ -742,27 +769,40 @@ func (s *Store) NextID() (string, error) {
 	return core.RandomID(s.idPrefix, s.idLen, rand.Reader)
 }
 
-// atomicWrite writes data to a temp file in the destination directory, fsyncs,
-// and renames over the target — atomic on a single filesystem. Inside a
-// recorded write it first records what path holds (recordBefore).
-func (s *Store) atomicWrite(path string, data []byte) error {
-	if err := s.recordBefore(change{path: path, data: data}); err != nil {
+// atomicWrite writes data to a temp file beside name, a file of the store,
+// fsyncs, and renames over the target — atomic on a single filesystem. Inside
+// a recorded write it first records what name holds (recordBefore).
+func (s *Store) atomicWrite(name string, data []byte) error {
+	if err := s.recordBefore(change{path: name, data: data}); err != nil {
 		return err
 	}
-	if err := s.reach(path); err != nil {
+	if err := s.reach(name); err != nil {
 		return err
 	}
-	return WriteFileAtomic(path, data)
+	return s.write(name, data)
 }
 
-// WriteFileAtomic is the store's tmp+fsync+rename write for the files that
-// live beside the shards but are not shards — config.toml, .gitattributes,
-// the user-level config — and for the one shard write that does not go
-// through Save: sync's field-wise merge of a conflicted shard, whose bytes
-// core already canonicalised. They were written with os.WriteFile, which truncates
-// first: a crash between truncate and write left a half TOML that config.Load
-// refuses outright, so `furrow board` could not even open the board that had
-// just been edited (t-ge22).
+// write is tree.write on the store's directory, opened for this call.
+func (s *Store) write(name string, data []byte) error {
+	t, err := s.open()
+	if err != nil {
+		return failed(err, "", "open %s: %v", s.root, err)
+	}
+	defer t.close()
+	return t.write(name, data)
+}
+
+// WriteFileAtomic is the tmp+fsync+rename write for the files that live
+// beside the shards but are not the store's — config.toml, .gitattributes,
+// the user-level config, what the app keeps in .local/. They were written
+// with os.WriteFile, which truncates first: a crash between truncate and
+// write left a half TOML that config.Load refuses outright, so `furrow board`
+// could not even open the board that had just been edited (t-ge22).
+//
+// It takes a path and follows it, a symbolic link included (below), so it is
+// not for a shard, a body or an asset: those are the store's and go through
+// its root (root.go), and the one outside the store that writes one — sync,
+// for a shard or a body git left it to merge — calls WriteFileIn.
 func WriteFileAtomic(path string, data []byte) error {
 	// A rename replaces the directory entry, so a path that is a SYMLINK would
 	// become a regular file and the link's target would keep the old bytes —
@@ -774,18 +814,59 @@ func WriteFileAtomic(path string, data []byte) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		target = resolved
 	}
-	f, err := stage(target, data)
+	dir := filepath.Dir(target)
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return core.Internalf("", "create temp in %s: %v", dir, err)
+	}
+	t := &tree{root: r, dir: dir}
+	defer t.close()
+	// The mode is the target's, read by its path as the target was found: the
+	// root here is only where the temp is made.
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(target); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	name := filepath.Base(target)
+	tmp, err := t.stageAs(name, data, mode)
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(f.tmp, f.path); err != nil {
-		_ = os.Remove(f.tmp)
+	if err := t.root.Rename(tmp, name); err != nil {
+		_ = t.root.Remove(tmp)
 		if target != path {
 			return core.Internalf("", "rename temp -> %s (the target of the symlink %s): %v", target, path, err)
 		}
 		return core.Internalf("", "rename temp -> %s: %v", path, err)
 	}
 	return nil
+}
+
+// WriteFileIn writes data atomically to name, a slash-separated path under
+// the directory dir, and refuses a name that leaves dir as the store refuses
+// one that leaves the board (kind symlink-escape, root.go). It is for the
+// writer of a store's file that holds no Store: sync, which has the path git
+// names.
+func WriteFileIn(dir, name string, data []byte) error {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return core.Internalf("", "open %s: %v", dir, err)
+	}
+	t := &tree{root: r, dir: dir}
+	defer t.close()
+	return t.write(name, data)
+}
+
+// ReadFileIn reads name, a slash-separated path under the directory dir, and
+// refuses a name that leaves dir: WriteFileIn's read.
+func ReadFileIn(dir, name string) ([]byte, error) {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	t := &tree{root: r, dir: dir}
+	defer t.close()
+	return t.readFile(name)
 }
 
 // tempPrefix names a staging file — what stage creates and what a crash can
@@ -795,43 +876,5 @@ const tempPrefix = ".tmp-"
 // stagedFile is a fully written, fsynced temp file waiting to be renamed over
 // its target — the half of an atomic write that can fail, split from the half
 // that practically cannot, so SaveBodies can do all of the first before any of
-// the second.
+// the second. Both names are relative to the store's directory.
 type stagedFile struct{ tmp, path string }
-
-// stage writes data to a temp file beside path and fsyncs it. The temp is the
-// caller's to rename or remove.
-func stage(path string, data []byte) (stagedFile, error) {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, tempPrefix+"*")
-	if err != nil {
-		return stagedFile{}, core.Internalf("", "create temp in %s: %v", dir, err)
-	}
-	tmp := f.Name()
-	fail := func(what string, err error) (stagedFile, error) {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return stagedFile{}, core.Internalf("", "%s temp: %v", what, err)
-	}
-	if _, err := f.Write(data); err != nil {
-		return fail("write", err)
-	}
-	if err := f.Sync(); err != nil {
-		return fail("fsync", err)
-	}
-	// CreateTemp opens 0600 and the rename carries that over, so every shard
-	// and body a board holds was owner-only — unreadable the moment a board is
-	// shared between users, while the directories above were 0755 (t-rns9).
-	// A file being replaced keeps the mode it has; a new one gets 0644.
-	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(path); err == nil {
-		mode = fi.Mode().Perm()
-	}
-	if err := f.Chmod(mode); err != nil {
-		return fail("chmod", err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return stagedFile{}, core.Internalf("", "close temp: %v", err)
-	}
-	return stagedFile{tmp: tmp, path: path}, nil
-}
