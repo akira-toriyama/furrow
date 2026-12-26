@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +42,10 @@ func newBoardCmd() *cobra.Command {
 			"A lane with none of these roles is open, and nothing more. When [epic.lanes]\n" +
 			"has a mistake these are the defaults, and `furrow lint` names the key at fault.\n" +
 			"epic_max_active_per_repo is how many epics of the active lane may use one repo\n" +
-			"([epic].max_active_per_repo; 0 = no limit).\n\n" +
+			"([epic].max_active_per_repo; 0 = no limit).\n" +
+			"meta_keys is the keys a task's or an epic's meta may hold, each with the JSON\n" +
+			"type of its value and what it holds: {\"paths\": {\"type\": \"array\",\n" +
+			"\"description\": \"...\"}} ([meta.<key>]; {} = none, so every --meta is refused).\n\n" +
 			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
 			"provoking an error:\n" +
 			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
@@ -126,6 +132,7 @@ func printBoardHuman(b app.BoardInfo) {
 		limit = "(none)"
 	}
 	fmt.Fprintf(out, "epic limit:    %s\n", limit)
+	fmt.Fprintf(out, "meta keys: %s\n", metaKeysLine(b.MetaKeys))
 	fmt.Fprintf(out, "schema:   %s\n", schemaLine(b))
 	if line := boardGitLine(b.Git); line != "" {
 		fmt.Fprintf(out, "git:      %s\n", line)
@@ -136,6 +143,19 @@ func printBoardHuman(b app.BoardInfo) {
 	}
 	fmt.Fprintf(out, "stale_days: %d, archive_older_than_days: %d, timezone: %s\n",
 		b.StaleDays, b.ArchiveOlderThanDays, tz)
+}
+
+// metaKeysLine is the board's meta keys on one line, each with its type:
+// "paths (array), weather (string)", or "(none)".
+func metaKeysLine(keys map[string]config.MetaKey) string {
+	if len(keys) == 0 {
+		return "(none)"
+	}
+	parts := make([]string, 0, len(keys))
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		parts = append(parts, k+" ("+keys[k].Type+")")
+	}
+	return strings.Join(parts, ", ")
 }
 
 // boardGitLine renders the board's git state for humans (doctor's gitLine is the

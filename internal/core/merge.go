@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -125,6 +126,7 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 		return nil, nil, Validationf("", "merge: one side is not a JSON object: %v", err)
 	}
 	repeating := repeatCloseConflict(o, t) || !added && repeatCloseConflict(b)
+	expandMeta(b, o, t)
 
 	keys := map[string]bool{}
 	for _, m := range []map[string]json.RawMessage{b, o, t} {
@@ -171,6 +173,9 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 	if len(conflicts) > 0 {
 		sort.Strings(conflicts)
 		return nil, conflicts, nil
+	}
+	if err := foldMeta(out); err != nil {
+		return nil, nil, Internalf("", "merge: compose: %v", err)
 	}
 	compact, err := composeObject(out)
 	if err != nil {
@@ -240,6 +245,7 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 	if err != nil {
 		return nil, false, Validationf("", "merge: the local tip is not a JSON object: %v", err)
 	}
+	expandMeta(o, t, p)
 	for _, k := range fields {
 		if !bytes.Equal(compactValue(o[k]), compactValue(p[k])) {
 			return nil, false, nil
@@ -249,6 +255,9 @@ func SettleFromTip(ours, theirs, tip []byte, fields []string) (settledTheirs []b
 		} else {
 			delete(t, k)
 		}
+	}
+	if err := foldMeta(t); err != nil {
+		return nil, false, err
 	}
 	out, err := composeObject(t)
 	if err != nil {
@@ -267,6 +276,7 @@ func ShardFieldValues(data []byte, fields []string) (map[string]string, error) {
 	if err != nil {
 		return nil, Validationf("", "shard is not a JSON object: %v", err)
 	}
+	expandMeta(o)
 	out := make(map[string]string, len(fields))
 	for _, k := range fields {
 		if v, ok := o[k]; ok {
@@ -291,6 +301,7 @@ func ChangedShardFields(from, to []byte) ([]string, error) {
 	if err != nil {
 		return nil, Validationf("", "shard is not a JSON object: %v", err)
 	}
+	expandMeta(f, t)
 	var changed []string
 	for k := range t {
 		if !bytes.Equal(compactValue(f[k]), compactValue(t[k])) {
@@ -304,6 +315,74 @@ func ChangedShardFields(from, to []byte) ([]string, error) {
 	}
 	sort.Strings(changed)
 	return changed, nil
+}
+
+// metaField is the key of a record's meta (Task.Meta, Epic.Meta), and
+// metaItem the prefix of one item of it opened by expandMeta.
+const (
+	metaField = "meta"
+	metaItem  = metaField + "."
+)
+
+// expandMeta opens the `meta` object of each of sides, in place, into one key
+// per item, meta.<key>, so that the four readers of a shard's fields above
+// take an item as their unit, as they take a field: two clones that set two
+// different keys both land, and only one key set to two values is a conflict,
+// named meta.<key>. The unit is still the whole value: an array is one value,
+// and its elements are not merged. foldMeta closes the object again.
+//
+// It opens none when a side's meta is not an object (a hand edit), or when a
+// side carries a top-level key that already reads meta.<...>: there the
+// object stays one field, as before.
+func expandMeta(sides ...map[string]json.RawMessage) {
+	items := make([]map[string]json.RawMessage, len(sides))
+	for i, m := range sides {
+		for k := range m {
+			if strings.HasPrefix(k, metaItem) {
+				return
+			}
+		}
+		v, ok := m[metaField]
+		if !ok {
+			continue
+		}
+		obj, err := rawObject(v)
+		if MetaType(v) != JSONObject || err != nil {
+			return
+		}
+		items[i] = obj
+	}
+	for i, m := range sides {
+		if _, ok := m[metaField]; !ok {
+			continue
+		}
+		delete(m, metaField)
+		for k, v := range items[i] {
+			m[metaItem+k] = v
+		}
+	}
+}
+
+// foldMeta is expandMeta undone: the meta.<key> entries of m become one
+// `meta` object again. With none left, m has no `meta`, and the decoder reads
+// the record's as {}.
+func foldMeta(m map[string]json.RawMessage) error {
+	items := map[string]json.RawMessage{}
+	for k, v := range m {
+		if name, ok := strings.CutPrefix(k, metaItem); ok {
+			items[name] = v
+			delete(m, k)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	obj, err := composeObject(items)
+	if err != nil {
+		return err
+	}
+	m[metaField] = obj
+	return nil
 }
 
 // compactValue normalises a raw value for comparison: a hand-edit's whitespace

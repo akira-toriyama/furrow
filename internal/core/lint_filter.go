@@ -84,6 +84,7 @@ var lintCodes = map[string]bool{
 	"epic-successor-standing": true,
 	"epic-unknown-lane":       true,
 	"id-pattern":              true,
+	"meta-type":               true,
 	"missing-body":            true,
 	"orphan-asset":            true,
 	"orphan-body":             true,
@@ -103,6 +104,7 @@ var lintCodes = map[string]bool{
 	"stale-inbox":             true,
 	"start-passed":            true,
 	"unknown-lane":            true,
+	"unknown-meta-key":        true,
 	"unknown-shard-key":       true,
 	"value-range":             true,
 }

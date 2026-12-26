@@ -66,6 +66,27 @@ func renamedEpicLanes() appOpt {
 	})
 }
 
+// metaKeys defines string meta keys ([meta.<key>]) on the board, and
+// metaTypes keys of the types it names.
+func metaKeys(keys ...string) appOpt {
+	types := map[string]string{}
+	for _, k := range keys {
+		types[k] = config.MetaString
+	}
+	return metaTypes(types)
+}
+
+func metaTypes(types map[string]string) appOpt {
+	return withCfg(func(c *config.Config) {
+		if c.MetaKeys == nil {
+			c.MetaKeys = map[string]config.MetaKey{}
+		}
+		for k, typ := range types {
+			c.MetaKeys[k] = config.MetaKey{Type: typ}
+		}
+	})
+}
+
 // activeLimit sets [epic].max_active_per_repo.
 func activeLimit(n int) appOpt {
 	return withCfg(func(c *config.Config) { c.EpicMaxActivePerRepo = n })

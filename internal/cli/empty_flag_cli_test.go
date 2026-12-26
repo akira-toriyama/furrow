@@ -17,7 +17,7 @@ import (
 // board). An empty value means something on none of them; a flag where it does
 // goes in a table of its own here, with the reason.
 var valueFlags = map[string]struct{ call, flags string }{
-	"add":         {"new", "assignee-repo batch body body-file check dep due effort epic follows label lane priority ref repeat repo start value"},
+	"add":         {"new", "assignee-repo batch body body-file check dep due effort epic follows label lane meta priority ref repeat repo start value"},
 	"ls":          {"", "epic label lane limit query repo sort"},
 	"show":        {"T", "section"},
 	"next":        {"", "epic label lanes limit query repo"},
@@ -29,7 +29,7 @@ var valueFlags = map[string]struct{ call, flags string }{
 	"note":        {"T x", "file section"},
 	"done":        {"", "note query"},
 	"move":        {"backlog", "note query"},
-	"set":         {"--value 3", "add-dep add-label add-ref add-repo after assignee-repo before due due-shift effort epic follows lane note priority query repeat rm-dep rm-label rm-ref rm-repo start title value"},
+	"set":         {"--value 3", "add-dep add-label add-ref add-repo after assignee-repo before due due-shift effort epic follows lane meta note priority query repeat rm-dep rm-label rm-meta rm-ref rm-repo start title value"},
 	"check":       {"T 0", "add reword"},
 	"epic add":    {"new", "anchor body body-file goal label lane meta"},
 	"epic ls":     {"", "label lane limit repo"},

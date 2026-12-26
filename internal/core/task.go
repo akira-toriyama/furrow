@@ -56,6 +56,12 @@ import (
 //     reads that named the holder. `upgrade` drops the key and reports how many
 //     tasks held one. A binary that preserved the key would go on naming a
 //     holder that no command can replace or release.
+//   - a task gains `meta`, the board's own items, and an epic's `meta` holds
+//     any JSON value in place of a string. The keys a value may have are the
+//     board's [meta.<key>] tables in config.toml, each with the value's type,
+//     and `sync` merges the object key by key. A binary that preserved the
+//     key would let any key and any type in, and merge two keys set on two
+//     clones into a conflict.
 //
 // v13 = furrow v11's layout. It is also the first layout `furrow upgrade`
 // does not reach from every older one — see UpgradeFloor.
@@ -481,6 +487,14 @@ type Task struct {
 	// shard-shape rule.
 	Start *time.Time `json:"start,omitempty"`
 
+	// Meta is the board's own items on this task (schema v14): key -> a JSON
+	// value of the type the board's [meta.<key>] defines (MetaValues). The
+	// write path refuses a key the board does not define and a value of
+	// another type; furrow reads nothing else into it. Always present, {} when
+	// there is none, as on an epic. It lives at the END of the struct per the
+	// shard-shape rule.
+	Meta MetaValues `json:"meta"`
+
 	// extras: the unknown-key passthrough's carrier (passthrough.go states the
 	// contract once). *** Task must NEVER grow a MarshalJSON method *** — the
 	// cli's --json views embed Task, and a promoted MarshalJSON would drop
@@ -584,6 +598,7 @@ func CloneTask(t Task) Task {
 	t.Due = cloneTime(t.Due)
 	t.Start = cloneTime(t.Start)
 	t.RepeatAnchor = cloneTime(t.RepeatAnchor)
+	t.Meta = t.Meta.Clone()
 	t.extras = cloneExtras(t.extras)
 	return t
 }

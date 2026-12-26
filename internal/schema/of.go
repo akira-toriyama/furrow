@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -56,6 +57,12 @@ func Of(t reflect.Type, refine func(owner reflect.Type, key string, n *Node)) *N
 	}
 	if t == reflect.TypeFor[time.Time]() {
 		return &Node{Types: []string{"string"}, Format: "date-time"}
+	}
+	if t == reflect.TypeFor[json.RawMessage]() {
+		// A value kept as the JSON it was written as: a meta value, whose type
+		// is the board's config.toml's to say (core.MetaValues). Any type but
+		// null, which no write puts there.
+		return &Node{Types: []string{"string", "number", "boolean", "array", "object"}}
 	}
 	if p := reflect.PointerTo(t); p.Implements(reflect.TypeFor[jsonMarshaler]()) || p.Implements(reflect.TypeFor[encoding.TextMarshaler]()) {
 		panic(fmt.Sprintf("schema: %s encodes itself, so its fields do not say what to", t))

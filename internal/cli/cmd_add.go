@@ -35,6 +35,7 @@ func newAddCmd() *cobra.Command {
 		followsRef string
 		unfiled    bool
 		assignee   string
+		meta       []string
 	)
 	cmd := &cobra.Command{
 		Use:   "add <title>...",
@@ -47,8 +48,8 @@ func newAddCmd() *cobra.Command {
 			"  furrow add --batch plan.ndjson --json    # one JSON object per task\n" +
 			"\n" +
 			"The paragraphs go in this order: where the task belongs, its epic, its body,\n" +
-			"its estimates and place; the bulk form, --batch; then the dates, due, start\n" +
-			"and repeat.\n" +
+			"its meta, its estimates and place; the bulk form, --batch; then the dates,\n" +
+			"due, start and repeat.\n" +
 			"\n" +
 			"Where a task belongs: with no -r it belongs to the board repo (the repo of the\n" +
 			"checkout the add runs in; `furrow board` prints it as the scope), and with no\n" +
@@ -82,6 +83,10 @@ func newAddCmd() *cobra.Command {
 			"--body naming an existing file is exit 2 with the spellings that work in\n" +
 			"candidates — never a task whose body is the path.\n" +
 			"\n" +
+			"Meta: --meta key=value writes one of the board's own items, a key config.toml\n" +
+			"defines in a [meta.<key>] table, with a value of its type (`furrow set\n" +
+			"--help`). A key it does not define is exit 2, and nothing is created.\n" +
+			"\n" +
 			"Estimates and place: --value and --effort are whole numbers from 1 to 5; leave\n" +
 			"one out to record no estimate. A task goes to the end of its lane unless\n" +
 			"--priority gives its place, a whole number from -1000000000 to 1000000000. A\n" +
@@ -91,11 +96,13 @@ func newAddCmd() *cobra.Command {
 			"and create them all in a single write with per-task fields: title (required),\n" +
 			"lane, priority, value, effort, labels, repos, draft, assignee_repo, epic,\n" +
 			"unfiled (true = no epic, on purpose), deps, refs, body, checklist, start, due,\n" +
-			"repeat, follows (the epic whose day start and due follow) and key. An unknown\n" +
+			"repeat, follows (the epic whose day start and due follow), meta (an object of\n" +
+			"the board's own items, each value JSON of its key's type) and key. An unknown\n" +
 			"field is exit 2 with the vocabulary in candidates; a field written twice on a\n" +
 			"line, one of the wrong type and an empty string are exit 2 too. The shared\n" +
 			"flags are the defaults: a scalar field on the line replaces the flag's value,\n" +
-			"a list field (labels, repos, deps, refs, checklist) unions with it. A\n" +
+			"a list field (labels, repos, deps, refs, checklist) unions with it, and a\n" +
+			"meta key replaces the same key of --meta. A\n" +
 			"checklist entry is a string (an unticked item) or the shard's own item object\n" +
 			"{\"text\": \"...\", \"done\": true}, so a board exported with its ticks reads\n" +
 			"back with them; a key the object does not have is exit 2, like an unknown\n" +
@@ -178,6 +185,10 @@ func newAddCmd() *cobra.Command {
 			case batch == "" && len(args) == 0:
 				return core.Validationf("", "provide a title, or --batch <file|-> for NDJSON")
 			}
+			m, err := parseMetaPairs(meta)
+			if err != nil {
+				return err
+			}
 			// Resolved ONCE, for every add path: the body is a shared flag, so the
 			// bulk paths must get the file's or stdin's text too, never the flag's
 			// raw spelling. The conflict checks above left stdin free whenever this
@@ -187,6 +198,7 @@ func newAddCmd() *cobra.Command {
 				return err
 			}
 			opts := app.AddOpts{
+				Meta: m,
 				Lane: lane, Labels: labels, Repos: repos, Draft: draft, AssigneeRepo: assignee,
 				Deps: deps, Refs: refs, Body: bodyText, Checklist: app.UncheckedItems(checks),
 				Epic: epicRef, Start: start, Due: due, Repeat: repeatSpec, Follows: followsRef,
@@ -245,6 +257,7 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&refs, "ref", nil, "reference (file:line or URL; verbatim; repeatable)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringArrayVar(&checks, "check", nil, "seed an unchecked checklist item (repeatable; text verbatim)")
+	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
 	cmd.Flags().StringVar(&batch, "batch", "", "read NDJSON (one task object per line; '-' = stdin) with per-task fields and batch-local keys for deps and [[links]]; create all in one write")
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		// --batch brings the titles itself, so beside it an unknown flag is

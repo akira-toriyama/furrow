@@ -1,6 +1,7 @@
 package memstore
 
 import (
+	"encoding/json"
 	"reflect"
 	"sort"
 	"testing"
@@ -96,7 +97,7 @@ func TestSaveIsDeeplyIsolated(t *testing.T) {
 func TestEpicLoadsAreDeeplyIsolated(t *testing.T) {
 	s := New("t-", "e-", 5)
 	e := &core.Epic{ID: "e-00001", Title: "epic", Labels: []string{"l"},
-		Deps: []string{"e-00002"}, Meta: map[string]string{"k": "v"}}
+		Deps: []string{"e-00002"}, Meta: core.MetaValues{"k": json.RawMessage(`"v"`)}}
 	if err := s.SaveEpic(e); err != nil {
 		t.Fatal(err)
 	}
@@ -106,13 +107,13 @@ func TestEpicLoadsAreDeeplyIsolated(t *testing.T) {
 		t.Fatalf("LoadEpic: %v ok=%v", err, ok)
 	}
 	one.Labels[0] = "evil"
-	one.Meta["k"] = "evil"
+	one.Meta["k"] = json.RawMessage(`"evil"`)
 
 	all, err := s.LoadEpics()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all[0].Labels[0] != "l" || all[0].Meta["k"] != "v" {
+	if all[0].Labels[0] != "l" || string(all[0].Meta["k"]) != `"v"` {
 		t.Errorf("epic mutation leaked into the store: %+v", all[0])
 	}
 	all[0].Deps[0] = "evil"

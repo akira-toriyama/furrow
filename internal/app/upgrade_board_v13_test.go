@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -95,7 +96,13 @@ func TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard(t *testing.T) {
 	if got, want := rep.Stores[0].EpicsByLane, []UpgradeLaneCount{{"active", 1}, {"someday", 1}, {"standing", 1}, {"achieved", 1}, {"dropped", 1}}; !slices.Equal(got, want) {
 		t.Errorf("epic lanes = %v, want %v", got, want)
 	}
-	if again, err := a.Upgrade(true); err != nil || again.Pending || again.Applied || len(again.Stores) != 0 {
+	// Until v14 an epic's meta took any key. e-frzn1's two are defined by no
+	// [meta.<key>] table of this board: the upgrade names them and goes on,
+	// and the values stay.
+	if got, want := fmt.Sprint(rep.UndefinedMeta), "[{place [e-frzn1]} {span [e-frzn1]}]"; got != want {
+		t.Errorf("undefined meta = %s, want %s", got, want)
+	}
+	if again, err := a.Upgrade(true); err != nil || again.Pending || again.Applied || len(again.Stores) != 0 || again.UndefinedMeta == nil || len(again.UndefinedMeta) != 0 {
 		t.Errorf("a second upgrade = %+v (%v), want a clean no-op", again, err)
 	}
 	got := boardFiles(t, store)

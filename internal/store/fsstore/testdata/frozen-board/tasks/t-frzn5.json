@@ -14,5 +14,6 @@
   "updated": "2026-12-15T09:00:00Z",
   "closed": null,
   "epic": "e-frzn2",
-  "assignee_repo": "akira-toriyama/furrow"
+  "assignee_repo": "akira-toriyama/furrow",
+  "meta": {}
 }

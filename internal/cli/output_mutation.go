@@ -130,6 +130,9 @@ func changedFields(before, after *core.Task) []string {
 	if !timeEq(before.Start, after.Start) {
 		ch = append(ch, "start")
 	}
+	if !before.Meta.Equal(after.Meta) {
+		ch = append(ch, "meta")
+	}
 	return ch
 }
 

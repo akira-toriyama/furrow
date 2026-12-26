@@ -27,6 +27,14 @@ func TestTemplateCoversEveryShippedKey(t *testing.T) {
 			continue
 		}
 		lines := strings.Split(Template, "\n")
+		// A named table's name is the operator's too, so the template shows
+		// one of them, [section.<name>], with each of its keys.
+		if k.Named {
+			if !namedKeyAppears(lines, k.Section, k.Name) {
+				t.Errorf("template is missing key %q (live or commented, in a [%s.<name>] table)", k.dotted(), k.Section)
+			}
+			continue
+		}
 		start, end, ok := sectionSpan(lines, k.Section)
 		if !ok {
 			t.Errorf("template is missing section [%s]", k.Section)
@@ -51,4 +59,25 @@ func keyAppears(template, key string) bool {
 func headerAppears(template, dotted string) bool {
 	re := regexp.MustCompile(`(?m)^(# )?\[` + regexp.QuoteMeta(dotted) + `\]`)
 	return re.MatchString(template)
+}
+
+// namedKeyAppears reports whether the template shows a table [section.<name>]
+// (live or commented) with key in it: from its header to the next header, live
+// or commented.
+func namedKeyAppears(lines []string, section, key string) bool {
+	header := regexp.MustCompile(`^(# )?\[` + regexp.QuoteMeta(section) + `\.[^\]]+\]`)
+	anyHeader := regexp.MustCompile(`^(# )?\[`)
+	for i, l := range lines {
+		if !header.MatchString(l) {
+			continue
+		}
+		end := i + 1
+		for end < len(lines) && !anyHeader.MatchString(lines[end]) {
+			end++
+		}
+		if keyAppears(strings.Join(lines[i+1:end], "\n"), key) {
+			return true
+		}
+	}
+	return false
 }

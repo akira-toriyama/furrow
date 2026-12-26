@@ -83,10 +83,15 @@ func exactKeys(data []byte, t reflect.Type) []byte {
 
 // fieldFor finds the field of t that go-toml decodes the key name into, and
 // says whether name is its exact spelling. ok is false when t has none: name is
-// unknown, or t is no table with fixed keys ([lint.severity] is a map).
+// unknown, or t is no table with fixed keys ([lint.severity] is a map). In a
+// map, any name is exact: the operator chose it, and what is inside a table
+// it names ([meta.<name>]) is looked up in the map's value.
 func fieldFor(t reflect.Type, name string) (field reflect.Type, exact, ok bool) {
 	for t != nil && (t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice) {
 		t = t.Elem()
+	}
+	if t != nil && t.Kind() == reflect.Map && t.Elem().Kind() == reflect.Struct {
+		return t.Elem(), true, true
 	}
 	if t == nil || t.Kind() != reflect.Struct {
 		return nil, false, false

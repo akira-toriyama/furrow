@@ -145,13 +145,7 @@ func (s *Store) load() (*core.Index, error) {
 func cloneEpic(e core.Epic) core.Epic {
 	e.Labels = cloneStrings(e.Labels)
 	e.Deps = cloneStrings(e.Deps)
-	if e.Meta != nil {
-		m := make(map[string]string, len(e.Meta))
-		for k, v := range e.Meta {
-			m[k] = v
-		}
-		e.Meta = m
-	}
+	e.Meta = e.Meta.Clone()
 	e.Closed = cloneTime(e.Closed)
 	e.Activated = cloneTime(e.Activated)
 	return e

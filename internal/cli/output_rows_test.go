@@ -133,6 +133,7 @@ func newRowsBoard(t *testing.T) rowsBoard {
 	t.Helper()
 	freezeClock(t)
 	initStore(t)
+	mustRun(t, "config", "set", "meta.k.type", "string")
 	bareEpic := addEpic(t, "row: a bare epic")
 	dep := addEpic(t, "row: an epic to wait on")
 	fullEpic := addEpic(t, "row: a full epic", "--goal", "g", "--anchor", dayOffset(t, 30), "-l", "x", "--meta", "k=v")
@@ -144,7 +145,7 @@ func newRowsBoard(t *testing.T) rowsBoard {
 	bare := addTask(t, "row: a bare task", "--unfiled", "--draft", "--lane", "ready")
 	blocker := addTask(t, "row: a blocker", "-e", bareEpic, "-r", "me/r1", "--lane", "ready", "--start", dayOffset(t, 20))
 	full := addTask(t, "row: a full task", "-e", fullEpic, "-r", "me/r1", "--assignee-repo", "me/r2", "--lane", "ready",
-		"--value", "3", "--effort", "2", "-l", "x", "--ref", "a.go:1", "--check", "c", "--start", dayOffset(t, -3), "--due", dayOffset(t, -1), "--repeat", "weekly")
+		"--value", "3", "--effort", "2", "-l", "x", "--ref", "a.go:1", "--check", "c", "--start", dayOffset(t, -3), "--due", dayOffset(t, -1), "--repeat", "weekly", "--meta", "k=v")
 	mustRun(t, "add", "row: a follower", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--due", dayOffset(t, 20), "--follows", fullEpic)
 	mustRun(t, "add", "row: a blocked task", "-e", fullEpic, "-r", "me/r1", "--lane", "ready", "--dep", blocker)
 	return rowsBoard{bare: bare, full: full, bareEpic: bareEpic, fullEpic: fullEpic, dep: dep, itsTurn: itsTurn}

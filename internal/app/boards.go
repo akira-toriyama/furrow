@@ -100,5 +100,6 @@ func emptyVocab() BoardVocab {
 		DueIgnoreLanes:   []string{},
 		EpicLanes:        []string{},
 		EpicClosedLanes:  []string{},
+		MetaKeys:         map[string]config.MetaKey{},
 	}
 }

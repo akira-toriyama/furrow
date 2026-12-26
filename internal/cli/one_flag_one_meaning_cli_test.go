@@ -84,7 +84,6 @@ var sharedFlagWordings = map[string]int{
 	"label":   2, // attach / filter
 	"lane":    5, // add, epic add, set, the filter, the filter over epic lanes
 	"limit":   3, // rows; ls's top N under --sort; brief's picks
-	"meta":    2, // epic add / epic set
 	"note":    4, // what the note records: a close, a move, a set's lane move, an epic's move
 	"query":   2, // narrows a read / names what a write writes
 	"repo":    3, // add, the read scope, archive's sweep

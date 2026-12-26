@@ -150,6 +150,7 @@ func TestBatchFieldTypeErrorsNameNoGoType(t *testing.T) {
 		"priority": whole, "value": whole, "effort": whole,
 		"draft": flag, "unfiled": flag,
 		"labels": list, "repos": list, "deps": list, "refs": list, "checklist": list,
+		"meta": "an object",
 	}
 	for _, f := range batchFields {
 		if want[f] == "" {
@@ -157,8 +158,11 @@ func TestBatchFieldTypeErrorsNameNoGoType(t *testing.T) {
 			continue
 		}
 		line := `{"title":"a","` + f + `":{"x":1}}`
-		if f == "title" {
+		switch f {
+		case "title":
 			line = `{"title":{"x":1}}`
+		case "meta": // an object is meta's own type
+			line = `{"title":"a","meta":["x"]}`
 		}
 		fe, _ := runErrIn(t, line, "add", "--batch", "-")
 		if fe == nil || fe.Code != core.CodeValidation || !strings.HasPrefix(fe.Msg, `--batch line 1: "`+f+`" must be `+want[f]) || strings.Contains(fe.Msg, "Go ") {

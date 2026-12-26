@@ -39,6 +39,10 @@ type batchLine struct {
 	Due       *string      `json:"due"`
 	Repeat    *string      `json:"repeat"`
 	Follows   *string      `json:"follows"`
+	// Meta is the line's meta object: key -> JSON of the key's type, which
+	// the app checks against the board's definitions. Its keys replace the
+	// --meta flag's.
+	Meta map[string]json.RawMessage `json:"meta"`
 }
 
 // batchCheck is one checklist entry of a batch line: a JSON string is an
@@ -90,7 +94,7 @@ func (c *batchCheck) UnmarshalJSON(data []byte) error {
 // batchFields is the closed field vocabulary — the JSON names of batchLine.
 // An unknown field is exit 2 with this list in candidates (config set's
 // rule: a typo must not silently create a task without the field).
-var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "start", "due", "repeat", "follows"}
+var batchFields = []string{"key", "title", "lane", "priority", "value", "effort", "labels", "repos", "draft", "assignee_repo", "epic", "unfiled", "deps", "refs", "body", "checklist", "start", "due", "repeat", "follows", "meta"}
 
 // batchWants is what the value of a batch field must be, in JSON's words.
 func batchWants(field string) string {
@@ -103,6 +107,8 @@ func batchWants(field string) string {
 		return "a list of strings"
 	case "checklist":
 		return "a list of strings and {\"text\": ..., \"done\": true|false} objects"
+	case "meta":
+		return "an object"
 	}
 	return "a string"
 }
@@ -338,6 +344,9 @@ func (l batchLine) merge(shared app.AddOpts) app.AddOpts {
 	o.Deps = unionStrings(shared.Deps, l.Deps)
 	o.Refs = unionStrings(shared.Refs, l.Refs)
 	o.Checklist = unionChecks(shared.Checklist, l.Checklist)
+	if l.Meta != nil {
+		o.MetaValues = core.MetaValues(l.Meta)
+	}
 	return o
 }
 

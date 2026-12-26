@@ -231,6 +231,12 @@ type SetOpts struct {
 	// are refused.
 	AssigneeRepo      *string
 	ClearAssigneeRepo bool
+	// SetMeta is the raw `--meta key=value` flags (AddOpts.Meta), and RmMeta
+	// the keys `--rm-meta` removes. The removals land first, so a key in both
+	// ends with the value it was given. A removal is not checked against the
+	// board's definitions: a key no longer defined must still come off.
+	SetMeta map[string]string
+	RmMeta  []string
 }
 
 // optFlag pairs a flag as the operator spells it with whether the options
@@ -296,6 +302,8 @@ func (o SetOpts) requested() []optFlag {
 		{"--clear-follows", o.ClearFollows},
 		{"--assignee-repo", o.AssigneeRepo != nil},
 		{"--clear-assignee-repo", o.ClearAssigneeRepo},
+		{"--meta", len(o.SetMeta) > 0},
+		{"--rm-meta", len(o.RmMeta) > 0},
 	}
 }
 
@@ -457,6 +465,9 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 	}
 	if o.empty() {
 		return core.Validationf(id, "set needs at least one change (%s)", flagNames(o.requested()))
+	}
+	if _, err := a.metaFromFlags(id, o.SetMeta); err != nil {
+		return err
 	}
 	if err := requireNonBlank(id, "--add-label", o.AddLabels); err != nil {
 		return err
@@ -752,6 +763,13 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 	}
 	if len(o.AddRefs) > 0 || len(o.RmRefs) > 0 {
 		t.Refs = labelDelta(t.Refs, o.AddRefs, o.RmRefs)
+	}
+	if len(o.SetMeta) > 0 || len(o.RmMeta) > 0 {
+		meta, err := a.metaFromFlags(id, o.SetMeta)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		t.Meta = applyMeta(t.Meta, meta, o.RmMeta)
 	}
 	if err := applySetDeps(idx, t, o); err != nil {
 		return nil, nil, nil, err

@@ -278,7 +278,7 @@ func epicTexts(e *Epic) iter.Seq2[string, string] {
 			return
 		}
 		for _, k := range slices.Sorted(maps.Keys(e.Meta)) {
-			if !yield(FieldMeta, k+"="+e.Meta[k]) {
+			if !yield(FieldMeta, k+"="+MetaText(e.Meta[k])) {
 				return
 			}
 		}

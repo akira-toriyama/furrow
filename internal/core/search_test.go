@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -225,7 +226,7 @@ func TestFindEpicText(t *testing.T) {
 	e := &Epic{
 		Title:  "ship the fox",
 		Goal:   "the fox and the hound are both out",
-		Meta:   map[string]string{"zeta": "hound fox", "alpha": "fox den"},
+		Meta:   strMeta(map[string]string{"zeta": "hound fox", "alpha": "fox den"}),
 		Labels: []string{"cub"},
 	}
 	body := func() (string, error) { return "# ship the fox\n\nthe hound sleeps; a cub waits\n", nil }
@@ -257,9 +258,9 @@ func TestFindEpicText(t *testing.T) {
 	}
 	// Several entries hold the term: the first key in sorted order is the hit,
 	// on every call — a map's own order differs from call to call.
-	many := &Epic{Title: "t", Meta: map[string]string{}}
+	many := &Epic{Title: "t", Meta: MetaValues{}}
 	for _, k := range []string{"hotel", "echo", "charlie", "golf", "alpha", "delta", "foxtrot", "bravo"} {
-		many.Meta[k] = "v"
+		many.Meta[k] = json.RawMessage(`"v"`)
 	}
 	for range 20 {
 		if _, text, _ := FindEpicText(many, SubstringNeedle("=v"), body); text != "alpha=v" {
@@ -282,7 +283,7 @@ func TestFindEpicTextBodyError(t *testing.T) {
 		t.Errorf("a body load failure must surface, got %v", err)
 	}
 	// A shard-field hit never calls body, so a broken body cannot fail it.
-	e.Meta = map[string]string{"k": "zz"}
+	e.Meta = strMeta(map[string]string{"k": "zz"})
 	if f, _, err := FindEpicText(e, SubstringNeedle("zz"), func() (string, error) { return "", boom }); err != nil || f != FieldMeta {
 		t.Errorf("a meta hit must not read the body: field=%q err=%v", f, err)
 	}
@@ -508,7 +509,7 @@ func TestFindAllEpicText(t *testing.T) {
 	e := &Epic{
 		Title:  "the fox epic",
 		Goal:   "every fox is home",
-		Meta:   map[string]string{"zeta": "fox den", "alpha": "fox run", "mid": "hound"},
+		Meta:   strMeta(map[string]string{"zeta": "fox den", "alpha": "fox run", "mid": "hound"}),
 		Labels: []string{"fox"},
 	}
 	body := func() (string, error) { return "# the fox epic\n## Log\na fox came\n", nil }

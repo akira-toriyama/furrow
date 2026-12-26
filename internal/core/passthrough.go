@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"reflect"
 	"slices"
@@ -210,6 +211,24 @@ func encodeCompactNoHTML(v any) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
+// CanonicalMetaValue gives one JSON value in the form a shard holds it:
+// compact, an object's keys sorted, at every depth, and every number spelled
+// as it was written. It is an error for data that is not exactly one JSON
+// value. It decodes here, with the other decoders of shard bytes
+// (check-marshal-singlepath.sh): a meta value is persisted as it reads.
+func CanonicalMetaValue(data []byte) (json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("more than one JSON value")
+	}
+	return encodeCompactNoHTML(v)
 }
 
 // spliceExtras appends the unknown keys to a compact JSON object, sorted by key.

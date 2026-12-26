@@ -214,9 +214,12 @@ func TestFrozenBoardParksUnknownKeys(t *testing.T) {
 	if j < 0 || delegated.AssigneeRepo != "akira-toriyama/furrow" || !delegated.Delegated() || len(delegated.ExtraKeys()) != 0 {
 		t.Fatalf("t-frzn5's assignee_repo must read as the field: %+v", delegated)
 	}
-	// The one v14 added to a task.
+	// The two v14 added to a task: a start, and a meta with a value of every
+	// type, whose numbers keep their spelling.
 	if dated, j := idx.Find("t-frzn7"); j < 0 || dated.Start == nil || !dated.Start.Equal(time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)) || len(dated.ExtraKeys()) != 0 {
 		t.Errorf("t-frzn7's start must read as the field: %+v", dated)
+	} else if len(dated.Meta) != 6 || string(dated.Meta["estimate"]) != "1.10" || string(dated.Meta["id"]) != "1234567890123456789" {
+		t.Errorf("t-frzn7's meta must read as the field, as written: %v", dated.Meta)
 	}
 	meta, err := s.LoadMeta()
 	if err != nil {

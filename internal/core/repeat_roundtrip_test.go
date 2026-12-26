@@ -27,6 +27,7 @@ func TestARepeatingShardRoundTripsByteIdentical(t *testing.T) {
   "due": "2026-03-01T14:59:59Z",
   "repeat": "FREQ=MONTHLY;BYMONTHDAY=-1",
   "repeat_anchor": "2026-03-01T14:59:59Z",
+  "meta": {},
   "sprint": "a key written by a newer furrow"
 }
 `

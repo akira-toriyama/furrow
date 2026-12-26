@@ -89,6 +89,12 @@ type raw struct {
 	Start struct {
 		IgnoreLanes []string `toml:"ignore_lanes"`
 	} `toml:"start"`
+	// Meta is the [meta.<key>] tables: the board's own items on a task or an
+	// epic, one table per key, holding the JSON type of its value and what it
+	// holds. The key names are the operator's, so it is a map; what a table
+	// holds is this package's, so the map's values are a struct, and a stray
+	// key inside a table is an unknown key like any other.
+	Meta map[string]rawMetaKey `toml:"meta"`
 	// Mode is the board's MODE axis (ModeShared | ModeStandalone): does this
 	// board have a remote and co-writers? A string enum, not a bool, so BOTH
 	// poles have a name — the nameless half of the old `standalone` switch is
@@ -107,6 +113,13 @@ type raw struct {
 	// app layer, which owns core.IsRepoShaped, exactly like [lint].ignore_codes
 	// defers the code vocabulary. config stays core-free.
 	DefaultRepo string `toml:"default_repo"`
+}
+
+// rawMetaKey is one [meta.<key>] table. Type is a pointer so that an absent
+// type (a string) is told apart from `type = ""` (not a type).
+type rawMetaKey struct {
+	Type        *string `toml:"type"`
+	Description string  `toml:"description"`
 }
 
 // Load reads config.toml at path and returns the effective config plus any
@@ -735,8 +748,40 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	// same clamp-don't-reject terms as every value clamped here.
 	c.DefaultRepo = strings.TrimSpace(r.DefaultRepo)
 
+	c.MetaKeys = metaKeys(r.Meta, &warn)
+
 	c.compile()
 	return c, warn, nil
+}
+
+// metaKeys reads the [meta.<key>] tables. A key that `--meta key=value`
+// cannot spell (empty, or holding "=" or ".") and a type that is not a JSON
+// type are warned about, and the key is left undefined: a write of it is then
+// refused, and a value already on the board reads as it is. nil when the board
+// defines none.
+func metaKeys(written map[string]rawMetaKey, warn *[]string) map[string]MetaKey {
+	var keys map[string]MetaKey
+	for _, name := range slices.Sorted(maps.Keys(written)) {
+		d := written[name]
+		if name == "" || strings.ContainsAny(name, "=.") {
+			*warn = append(*warn, fmt.Sprintf("meta key %q cannot be written as --meta key=value (it is empty, or holds \"=\" or \".\"); ignored", name))
+			continue
+		}
+		typ := MetaString
+		if d.Type != nil {
+			typ = strings.TrimSpace(*d.Type)
+			if !slices.Contains(MetaTypes(), typ) {
+				*warn = append(*warn, fmt.Sprintf("meta.%s.type %q is not a JSON type (%s); the key is ignored, as if it were not defined",
+					name, *d.Type, strings.Join(MetaTypes(), "|")))
+				continue
+			}
+		}
+		if keys == nil {
+			keys = map[string]MetaKey{}
+		}
+		keys[name] = MetaKey{Type: typ, Description: d.Description}
+	}
+	return keys
 }
 
 // laneSet reads a key that lists task lanes, kept to the lanes the board has

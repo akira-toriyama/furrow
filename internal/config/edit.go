@@ -54,22 +54,30 @@ func (k KeyKind) words() (takes, example string) {
 // Key is one settable config key: Section "" means a top-level key, and a table
 // inside a section is its dotted header ("epic.lanes"); Dynamic marks a table
 // whose key names are operator-chosen ([lint.severity]), where Name is the
-// table itself.
+// table itself. Named marks a table of tables whose names are
+// operator-chosen ([meta.<name>]): Section is the outer table and Name a key
+// of each inner one. ResolveKey gives such a key back with Section set to the
+// inner table it names ("meta.paths").
 type Key struct {
 	Section string
 	Name    string
 	Kind    KeyKind
 	Dynamic bool
+	Named   bool
 }
 
 // dotted is the spelling `config set` takes: section.name, or the bare name
-// for a top-level key. A dynamic section renders as section.<name>.
+// for a top-level key. A dynamic section renders as section.<name>, and a key
+// of a named table as section.<name>.key.
 func (k Key) dotted() string {
 	if k.Section == "" {
 		return k.Name
 	}
 	if k.Dynamic {
 		return k.Section + ".<name>"
+	}
+	if k.Named {
+		return k.Section + ".<name>." + k.Name
 	}
 	return k.Section + "." + k.Name
 }
@@ -107,6 +115,13 @@ func tableKeys(t reflect.Type, table string) []Key {
 			// an array of tables ([[board]]) is edited per entry
 		case ft.Kind() == reflect.Struct:
 			keys = append(keys, tableKeys(ft, dotted)...)
+		case ft.Kind() == reflect.Map && ft.Elem().Kind() == reflect.Struct:
+			// A table of named tables ([meta.<name>]): each key of the inner
+			// table, which ResolveKey finds after the name.
+			for _, k := range tableKeys(ft.Elem(), dotted) {
+				k.Named = true
+				keys = append(keys, k)
+			}
 		case ft.Kind() == reflect.Map:
 			// A dynamic table ([lint.severity]): ResolveKey's prefix match
 			// peels the operator-chosen key off the end.
@@ -139,8 +154,22 @@ func kindOf(t reflect.Type) KeyKind {
 // itself be dotted ([lint.severity]), so a dynamic key is matched by PREFIX
 // rather than by splitting the input at its first dot. A miss returns the full
 // vocabulary for the caller's candidates array.
+//
+// A key of a named table ([meta.<name>]) is matched by the same prefix, and
+// the rest is cut at its LAST dot: the name is what stands before it, and the
+// key of the inner table what stands after. The key comes back with Section
+// set to that inner table, the block SetInSection edits.
 func ResolveKey(keys []Key, dotted string) (Key, string, bool) {
 	for _, k := range keys {
+		if k.Named {
+			rest, ok := strings.CutPrefix(dotted, k.Section+".")
+			i := strings.LastIndexByte(rest, '.')
+			if ok && i > 0 && rest[i+1:] == k.Name {
+				k.Section += "." + rest[:i]
+				return k, k.Name, true
+			}
+			continue
+		}
 		if k.Dynamic {
 			if name, ok := strings.CutPrefix(dotted, k.Section+"."); ok && name != "" {
 				return k, name, true
@@ -282,7 +311,7 @@ func SetInSection(doc, section, key, rendered string) (SetResult, error) {
 		if out != "" {
 			out += "\n\n"
 		}
-		out += "[" + section + "]\n" + renderKey(key) + " = " + rendered + "\n"
+		out += "[" + renderHeader(section) + "]\n" + renderKey(key) + " = " + rendered + "\n"
 		return SetResult{Doc: out}, nil
 	}
 	return setInSpan(lines, start, end, key, rendered)
@@ -473,6 +502,18 @@ func renderKey(key string) string {
 		return key
 	}
 	return renderTOMLString(key)
+}
+
+// renderHeader spells a table's dotted name for a header the editor writes,
+// each part as renderKey spells a key: a name the operator chose, such as
+// [meta."天気"], has to be quoted where TOML wants it. headerName reads it
+// back to the same name.
+func renderHeader(section string) string {
+	parts := strings.Split(section, ".")
+	for i, p := range parts {
+		parts[i] = renderKey(p)
+	}
+	return strings.Join(parts, ".")
 }
 
 // unquoteKey reads a key as written — bare, or a basic/literal string — back

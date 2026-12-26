@@ -18,8 +18,8 @@ func newEpicCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "epic",
 		Short: "Manage epics: add, ls, show, search, set, move, done, rm",
-		Long: "An epic is a body of work: a first-class entity with a goal, free-form\n" +
-			"meta, and member tasks.\n\n" +
+		Long: "An epic is a body of work: a first-class entity with a goal, the board's\n" +
+			"own items in its meta (as a task has), and member tasks.\n\n" +
 			"An ACTIVE epic is a declaration: \"this epic is changing these repos now\".\n" +
 			"How many epics may declare that for one repo at the same time is the\n" +
 			"board's [epic].max_active_per_repo (1 gives the repo to one epic alone; 0 =\n" +
@@ -117,8 +117,9 @@ func newEpicAddCmd() *cobra.Command {
 			"--goal is the closing condition in one line, and is OPTIONAL: an epic whose\n" +
 			"title already says it (\"make curry\") gains nothing from restating it, so\n" +
 			"furrow neither requires a goal nor lints its absence.\n\n" +
-			"--meta k=v is free-form: furrow stores it, round-trips it, and never\n" +
-			"interprets or indexes it. Read it back with `epic show --json | jq`.\n\n" +
+			"--meta key=value writes one of the board's own items: a key config.toml\n" +
+			"defines in a [meta.<key>] table, a value of its type (`furrow set --help`).\n" +
+			"furrow reads nothing else into it. Read it back with `epic show --json | jq`.\n\n" +
 			"--anchor YYYY-MM-DD is the epic's own calendar day — the event, the\n" +
 			"release, the deadline its members' dates count back from. Tasks whose\n" +
 			"dates follow it are marked with `set --follows <this epic>`; when the day\n" +
@@ -163,7 +164,7 @@ func newEpicAddCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&goal, "goal", "", "the closing condition, in one line (optional)")
-	cmd.Flags().StringArrayVar(&meta, "meta", nil, "free-form key=value furrow never interprets (repeatable)")
+	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
 	cmd.Flags().StringSliceVarP(&labels, "label", "l", nil, "label (repeatable; comma-separated)")
 	body.register(cmd, "initial body markdown itself, never a path ('-' reads stdin; default: a heading from the title)")
 	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dates are derived from")
@@ -531,8 +532,9 @@ func newEpicSetCmd() *cobra.Command {
 			"(`furrow edit <epic>`) — as is a body with no leading heading. A task's\n" +
 			"`set --title` differs: it rewrites the heading whatever it says.\n\n" +
 			"--goal sets the closing condition, kept on one line (a newline becomes a\n" +
-			"space), and --clear-goal removes it. A key in both --rm-meta and --meta ends\n" +
-			"with the new value.\n\n" +
+			"space), and --clear-goal removes it. --meta and --rm-meta are a task's\n" +
+			"(`furrow set --help`): a key config.toml defines, a value of its type, and a\n" +
+			"key in both ends with the new value.\n\n" +
 			"--add-dep <epic> makes the epic wait on another: \"open this epic after that\n" +
 			"one closes\". --rm-dep drops the edge. Both repeat, the write is\n" +
 			"all-or-nothing, and each argument resolves like any epic reference\n" +
@@ -707,8 +709,8 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&title, "title", "", "rename the epic (the body's leading heading follows while it still reads the old title)")
 	cmd.Flags().StringVar(&goal, "goal", "", "set the closing condition, in one line")
 	cmd.Flags().BoolVar(&clearGoal, "clear-goal", false, "remove the closing condition")
-	cmd.Flags().StringArrayVar(&meta, "meta", nil, "set a free-form key=value (repeatable)")
-	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, "remove a meta key (repeatable)")
+	cmd.Flags().StringArrayVar(&meta, "meta", nil, metaFlagUsage)
+	cmd.Flags().StringArrayVar(&rmMeta, "rm-meta", nil, rmMetaFlagUsage)
 	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add a label (repeatable; comma-separated)")
 	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove a label (repeatable; comma-separated)")
 	// StringArray: an epic reference may be a title substring, and a title may
@@ -735,6 +737,14 @@ func newEpicSetCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")
 	return cmd
 }
+
+// metaFlagUsage and rmMetaFlagUsage are the usage lines of --meta and
+// --rm-meta, the same on every command that takes them: a task's and an
+// epic's meta are one thing (TestASharedFlagNameHasOneMeaning).
+const (
+	metaFlagUsage   = "set one of the board's own items, key=value: a key config.toml defines in [meta.<key>], a value of its type, JSON for any but a string (repeatable)"
+	rmMetaFlagUsage = "remove one of the board's own items by its key, defined or not (repeatable)"
+)
 
 // parseMetaPairs turns repeated --meta k=v flags into a map. A pair with no "="
 // is bad usage, never a key with an empty value: silently storing `--meta place`

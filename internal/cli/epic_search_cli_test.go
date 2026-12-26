@@ -23,6 +23,7 @@ func epicSearchRows(t *testing.T, s string) []map[string]any {
 // value, plus matched_field and snippet — the shape the help promises.
 func TestEpicSearchJSONIsTheEpicLsRowPlusTwoKeys(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "meta.origin.type", "string")
 	id := addEpic(t, "epic a", "--goal", "land the otter", "--meta", "origin=e-zz", "-l", "river")
 	addEpic(t, "epic b")
 
@@ -243,6 +244,7 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 // its own entry, and the shared text view.
 func TestEpicSearchAllMatches(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "meta.origin.type", "string")
 	id := addEpic(t, "otter epic", "--goal", "land the otter", "--meta", "origin=otter-triage", "--body", "# otter epic\nan otter, no section yet\n## Log\nan otter came\n")
 
 	plain := epicSearchRows(t, mustRun(t, "--json", "epic", "search", "otter"))

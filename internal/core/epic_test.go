@@ -18,10 +18,10 @@ func sampleEpic() *Epic {
 		Title:  "旅行の準備",
 		Goal:   "旅行前の準備をして <b>パンフレット</b> を作る",
 		Labels: []string{"travel", "aug", "travel"}, // unsorted + duplicated
-		Meta: map[string]string{
+		Meta: strMeta(map[string]string{
 			"場所": "北海道",
 			"期間": "2026/08/10 ~ 2026/08/15", // inserted before 場所? map order is random either way
-		},
+		}),
 		Created:   created,
 		Updated:   created,
 		Closed:    nil,

@@ -15,7 +15,7 @@ import (
 func TestTopLevelKeysFrozen(t *testing.T) {
 	want := []string{
 		"lanes", "epic", "priority", "ids", "archive", "next",
-		"revisit", "lint", "due", "start", "mode", "default_repo",
+		"revisit", "lint", "due", "start", "meta", "mode", "default_repo",
 	}
 	got := TopLevelKeys()
 	if !reflect.DeepEqual(got, want) {

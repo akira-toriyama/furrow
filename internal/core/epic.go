@@ -46,20 +46,15 @@ type Epic struct {
 	Goal string `json:"goal"`
 	// Labels are pure free-form tags, exactly as on a task.
 	Labels []string `json:"labels"`
-	// Meta is the deliberate escape hatch: free-form key/value that furrow stores,
-	// round-trips, and NEVER interprets. It is flat (map[string]string) rather than
-	// arbitrary nested JSON so the determinism recipe still holds for free —
-	// encoding/json sorts map keys, and a string value cannot reintroduce the
-	// float-precision churn an `any` would.
-	//
-	// It has no query grammar, and that is a scoping decision, not an
-	// oversight: a board carries a handful of epics, so
-	// `furrow epic ls --json | jq` is the access path to a value, and a query
-	// grammar for it would be machinery in service of a dozen rows.
-	// `epic search` reads each entry only as text, its key=value line.
-	// Promoting a meta key to a first-class field later is a schema bump — so
-	// anything load-bearing belongs in a real field from the start.
-	Meta map[string]string `json:"meta"`
+	// Meta is the board's own items on this epic, exactly as on a task
+	// (Task.Meta, MetaValues): key -> a JSON value of the type the board's
+	// [meta.<key>] defines. furrow checks the key and the type on a write and
+	// reads nothing else into a value: `furrow epic ls --json | jq` is the
+	// access path, and `epic search` reads each entry only as text, its
+	// key=value line. Promoting a meta key to a first-class field later is a
+	// schema bump — so anything load-bearing belongs in a real field from the
+	// start.
+	Meta MetaValues `json:"meta"`
 
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`

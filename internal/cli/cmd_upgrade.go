@@ -57,6 +57,12 @@ func newUpgradeCmd() *cobra.Command {
 			"does not stop on that. It lists each repo over the limit with its active\n" +
 			"epics (--json `active_over_limit`: [{repo, limit, epics}]), and `furrow\n" +
 			"lint` warns epic-multi-active until enough of them leave the active lane.\n\n" +
+			"An epic's meta took any key until now; from this layout a key works once\n" +
+			"config.toml defines it in a [meta.<key>] table. The upgrade lists each key\n" +
+			"no table defines with the epics that hold it (--json `undefined_meta`:\n" +
+			"[{key, epics}]) and does not stop: the values stay and read as they are,\n" +
+			"`--meta` refuses the key, and `furrow lint` warns unknown-meta-key, until it\n" +
+			"is defined or removed.\n\n" +
 			"An epic's `active` and `standing` go too, and the epic gets a `lane`. It\n" +
 			"is written by ROLE, from the board's [epic.lanes] — so a board that wants\n" +
 			"its own lane names sets them with `furrow config set` before upgrading\n" +
@@ -122,7 +128,7 @@ func newUpgradeCmd() *cobra.Command {
 			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
 			"one as the error shard-outdated until then.\n\n" +
 			"--json is one report, {from_schema, to_schema, dry_run, pending, applied,\n" +
-			"stores, active_over_limit}: `dry_run` says this run is a preview (no --yes),\n" +
+			"stores, active_over_limit, undefined_meta}: `dry_run` says this run is a preview (no --yes),\n" +
 			"`pending` that a store is behind and this run did not convert it (re-run with\n" +
 			"--yes), `applied` that this run converted the stores it lists. A store\n" +
 			"that declares the layout and holds leftover shards is listed with\n" +
@@ -205,6 +211,16 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "The upgrade does not stop on this. `furrow lint` warns epic-multi-active until\n")
 		fmt.Fprint(out, "enough of them leave the active lane (`furrow epic move <id>... <lane>`) or the\n")
 		fmt.Fprint(out, "limit is raised (`furrow config set epic.max_active_per_repo <n>`).\n")
+	}
+	if undefined := rep.UndefinedMeta; len(undefined) > 0 {
+		fmt.Fprint(out, "\nmeta keys config.toml does not define, on the epics that hold them:\n")
+		for _, u := range undefined {
+			fmt.Fprintf(out, "  %s  %d: %s\n", u.Key, len(u.Epics), strings.Join(u.Epics, ", "))
+		}
+		fmt.Fprint(out, "The upgrade does not stop on this, and the values stay. `--meta` refuses such\n")
+		fmt.Fprint(out, "a key and `furrow lint` warns unknown-meta-key until config.toml defines it\n")
+		fmt.Fprint(out, "(`furrow config set meta.<key>.type string`) or it is removed\n")
+		fmt.Fprint(out, "(`furrow epic set <id> --rm-meta <key>`).\n")
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")

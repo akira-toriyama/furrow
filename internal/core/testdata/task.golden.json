@@ -38,5 +38,17 @@
   "repeat_anchor": "2026-07-01T14:59:59Z",
   "follows": "e-k3m9p",
   "assignee_repo": "akira-toriyama/projects",
-  "start": "2026-06-29T15:00:00Z"
+  "start": "2026-06-29T15:00:00Z",
+  "meta": {
+    "estimate": 1.10,
+    "obj": {
+      "a": 2,
+      "z": 1
+    },
+    "paths": [
+      "docs",
+      "internal/app"
+    ],
+    "weather": "rain"
+  }
 }

@@ -6,6 +6,8 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -398,6 +400,9 @@ func printTaskDetail(a *app.App, it *app.ShowItem, body string) {
 	}
 	if t.Follows != "" {
 		fmt.Fprintf(out, "follows:  %s\n", anchorDetailLine(a, t, it.AnchorRef))
+	}
+	for _, k := range slices.Sorted(maps.Keys(t.Meta)) {
+		fmt.Fprintf(out, "meta:     %s = %s\n", k, core.MetaText(t.Meta[k]))
 	}
 	fmt.Fprintf(out, "created:  %s\n", humanTime(t.Created))
 	fmt.Fprintf(out, "updated:  %s\n", humanTime(t.Updated))

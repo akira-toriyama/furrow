@@ -24,6 +24,7 @@ Task
   follows string (omitempty)
   assignee_repo string (omitempty)
   start *time.Time (omitempty)
+  meta core.MetaValues
 
 Meta
   schema_version int
@@ -33,7 +34,7 @@ Epic
   title string
   goal string
   labels []string
-  meta map[string]string
+  meta core.MetaValues
   created time.Time
   updated time.Time
   closed *time.Time
