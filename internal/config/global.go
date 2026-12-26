@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -105,12 +106,6 @@ func inFileOrder(boards []rawBoard) []fileBoard {
 //     no scopes once blank strings are pruned, is dropped with a warning.
 //   - if every entry is dropped the result is no board, with the warnings.
 //
-// A legacy single [board] table decodes (via go-toml/v2) into a one-element
-// slice; its old `scope` key now WARNS as unknown, and with no `scopes` the
-// entry clamps away here — the accepted rollout-window degradation (a v2 binary
-// on a v1 config simply runs without a central board until the config is
-// migrated).
-//
 // Resolving each board path, selecting the most specific scope, and checking
 // that the chosen board exists are the caller's job (only the app layer knows
 // cwd and the config file's directory).
@@ -143,11 +138,11 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 			return nil, nil, atLine(path, salvageErr)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
-		return &Global{Boards: boards, Entries: userEntries(entries)}, append(warn, clampWarn...), nil
+		return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(warn, clampWarn...), nil
 	}
 	entries := inFileOrder(r.Boards)
 	boards, warn := clampGlobalBoards(entries, path)
-	return &Global{Boards: boards, Entries: userEntries(entries)}, append(unknown, warn...), nil
+	return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
@@ -185,8 +180,6 @@ func salvageBoards(v any, path string) ([]fileBoard, []string) {
 		for _, m := range v {
 			items = append(items, m)
 		}
-	case map[string]any: // legacy single [board] table
-		items = []any{v}
 	default:
 		return nil, []string{fmt.Sprintf("%s: `board` is not a [[board]] table; ignoring it", path)}
 	}
@@ -308,6 +301,9 @@ type UserBoardEntry struct {
 	Path   string
 	Scopes []string
 	Repo   string
+	// RepoLine is the line the entry's repo key is on, from 1: 0 where the
+	// entry has none, or holds it in an inline table.
+	RepoLine int
 }
 
 // UserBoardEntries parses the user config's [[board]] entries for the writer:
@@ -318,13 +314,21 @@ func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	if _, err := decodeWhole(data, &r, path); err != nil {
 		return nil, err
 	}
-	return userEntries(inFileOrder(r.Boards)), nil
+	return userEntries(inFileOrder(r.Boards), data), nil
 }
 
-func userEntries(boards []fileBoard) []UserBoardEntry {
+// userEntries projects the decoded entries of data.
+func userEntries(boards []fileBoard, data []byte) []UserBoardEntry {
+	lines := strings.Split(string(data), "\n")
 	out := make([]UserBoardEntry, 0, len(boards))
 	for _, b := range boards {
-		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo})
+		e := UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo}
+		if start, end, ok := arrayTableSpan(lines, boardTable, b.entry-1); ok {
+			if n, ok := findKeyLine(lines, start, end, "repo"); ok {
+				e.RepoLine = n + 1
+			}
+		}
+		out = append(out, e)
 	}
 	return out
 }

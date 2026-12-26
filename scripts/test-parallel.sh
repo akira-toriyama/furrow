@@ -20,10 +20,13 @@
 #                 the CPUs, since other sessions test on the same machine).
 #                 Lower it when the machine is busy: at a load average of 150,
 #                 tests failed on their lock timeouts (t-xgca).
+#   TEST_TIMEOUT=D  go test's -timeout for each piece, such as 90m (default:
+#                 180/N minutes, at least 30: a lower TEST_JOBS raises it).
 #
-# A failure prints the output of the tests that failed, and where the full logs
-# are. The logs are removed only when everything passed. A pass names the tests
-# that were skipped, each with its reason: a sandboxed session skips some.
+# The run starts by naming the folder of its logs. A failure prints the output
+# of the tests that failed, and that folder again. The logs are removed only
+# when everything passed. A pass names the tests that were skipped, each with
+# its reason: a sandboxed session skips some.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -37,6 +40,14 @@ case "$jobs" in
     exit 2
     ;;
 esac
+# go test cuts a test binary after 10 minutes unless told otherwise. A piece runs
+# one test at a time, and a busy machine slows it more: at TEST_JOBS=3 and a load
+# average of 25 on 8 CPUs, every internal/app piece was cut at 10 minutes with no
+# test failed, and the slowest took 19 when given longer (t-5zar). A piece holds
+# 1/N of its package's tests, so it gets 180/N minutes: three times that at N=3.
+timeout=$(( 180 / jobs ))
+[ "$timeout" -ge 30 ] || timeout=30
+timeout="${TEST_TIMEOUT:-${timeout}m}"
 
 # Under $TMPDIR: a bare `mktemp -d` on macOS ignores it, and the folder it picks
 # is closed to a sandboxed session.
@@ -45,6 +56,8 @@ keep=""
 trap '[ -n "$keep" ] || rm -rf "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Other sessions on the same machine leave folders of the same name beside it.
+echo "  logs: $work"
 
 # Both print "package<TAB>test" lines. `go test` names the package on the line
 # that closes its output. Only a subtest has a slash in its name, and a result
@@ -63,9 +76,10 @@ reported() {
 }
 
 # Listing compiles every test, so the pieces find the build cache warm, and a
-# package that does not build stops the run here.
+# package that does not build stops the run here, as does a TEST_TIMEOUT that is
+# not a duration.
 echo "  building and listing the tests"
-if ! go test -race -p "$jobs" -list . ./... >"$work/list.out" 2>&1; then
+if ! go test -race -p "$jobs" -timeout "$timeout" -list . ./... >"$work/list.out" 2>&1; then
   grep -vE '^((Test|Fuzz|Example|Benchmark)[^ ]*$|ok |\? )' "$work/list.out" >&2 || true
   echo "✖ the tests did not build or could not be listed (above); nothing ran" >&2
   exit 1
@@ -94,14 +108,14 @@ printf '.\n%s\n' "$rest" >"$work/1-rest.piece"
 # go test's own exit code is dropped on purpose: each piece leaves a .failed
 # file instead, so one failure does not stop the pieces still waiting.
 cat >"$work/run.sh" <<'EOF'
-piece="$1"
+timeout="$1" piece="$2"
 { read -r run; pkgs="$(cat)"; } <"$piece"
 # $pkgs is a list of import paths: split it.
 # shellcheck disable=SC2086
-go test -race -v -p 1 -parallel 1 -run "$run" $pkgs >"${piece%.piece}.log" 2>&1 || : >"${piece%.piece}.failed"
+go test -race -v -p 1 -parallel 1 -timeout "$timeout" -run "$run" $pkgs >"${piece%.piece}.log" 2>&1 || : >"${piece%.piece}.failed"
 EOF
-echo "  running $(wc -l <"$work/listed" | tr -d ' ') tests, at most $jobs at once (TEST_JOBS)"
-find "$work" -name '*.piece' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 -n 1 -P "$jobs" sh "$work/run.sh"
+echo "  running $(wc -l <"$work/listed" | tr -d ' ') tests, at most $jobs at once (TEST_JOBS), each piece cut after $timeout (TEST_TIMEOUT)"
+find "$work" -name '*.piece' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 -n 1 -P "$jobs" sh "$work/run.sh" "$timeout"
 
 reported "$work"/*.log | LC_ALL=C sort -u >"$work/reported"
 LC_ALL=C comm -23 "$work/listed" "$work/reported" >"$work/no-result"
@@ -143,6 +157,9 @@ if [ -s "$work/no-result" ]; then
 fi
 if [ -n "$keep" ]; then
   find "$work" -type f ! -name '*.log' -exec rm -f {} +
+  if grep -q '^panic: test timed out' "$work"/*.log; then
+    echo "✖ a piece ran past its $timeout: give it longer with TEST_TIMEOUT, or lower TEST_JOBS" >&2
+  fi
   echo "✖ go test failed; full logs: $work" >&2
   exit 1
 fi

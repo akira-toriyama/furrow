@@ -79,7 +79,11 @@ func userRepoWarnings(global *config.Global, path string) []string {
 	var warn []string
 	for _, e := range global.Entries {
 		if !usableRepoMode(e.Repo) {
-			warn = append(warn, fmt.Sprintf("%s: repo %q of [[board]] %q is not owner/repo-shaped; ignored (write \"auto\", \"\", or owner/repo)", path, e.Repo, e.Path))
+			at := path
+			if e.RepoLine > 0 {
+				at = fmt.Sprintf("%s:%d", path, e.RepoLine)
+			}
+			warn = append(warn, fmt.Sprintf("%s: repo %q of [[board]] %q is not owner/repo-shaped; ignored (write \"auto\", \"\", or owner/repo)", at, e.Repo, e.Path))
 		}
 	}
 	return warn

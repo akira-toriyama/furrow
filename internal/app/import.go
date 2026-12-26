@@ -220,8 +220,8 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if lane == "" {
 		lane = a.Cfg.DefaultLane
 	}
-	if !a.Cfg.IsLane(lane) {
-		return specf(a.unknownLaneErr("", lane))
+	if err := a.laneWritable("", lane); err != nil {
+		return specf(err)
 	}
 	if err := checkRanges("", s.Priority, s.Value, s.Effort, "leave %s out to record no estimate"); err != nil {
 		return specf(err)
