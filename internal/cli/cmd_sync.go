@@ -335,6 +335,14 @@ func newSyncCmd() *cobra.Command {
 			"this checkout's under the next free one (-2), linked from the body, with one\n" +
 			"stderr note that says so.\n" +
 			"\n" +
+			"A body both sides wrote is merged by git, line by line (merge=union). Where\n" +
+			"that leaves an old title line beside the new one, or runs two notes written at\n" +
+			"one place into one paragraph, sync rewrites the body after the rebase as one\n" +
+			"side's body with the other's title and added text. It removes no other line,\n" +
+			"leaves a body with an uncommitted change as git merged it, commits the rewrite\n" +
+			"with a plain sync (a --pull-only sync leaves it uncommitted, for the plain sync\n" +
+			"that follows) and names the body on stderr.\n" +
+			"\n" +
 			"A sync-conflict: any other conflict (a field both sides set differently, a\n" +
 			"`closed` change on a task that repeats on either side, a file one side removed\n" +
 			"and the other wrote to, config.toml set differently) aborts the rebase\n" +
@@ -379,7 +387,16 @@ func newSyncCmd() *cobra.Command {
 			"the shard whole) — and a sync run with the steps half done stops there again\n" +
 			"instead of publishing both. The steps settle the FORK: a field disputed on\n" +
 			"another task is found only by the rebase, and stops the next sync with its own\n" +
-			"message. The check reads the `previous:` line furrow writes atop each minted\n" +
+			"message. The same check stops a sync whose checkout minted an occurrence from\n" +
+			"a task that repeated where the two diverged and that upstream closed minting\n" +
+			"none — a series upstream ended (`set --lane done --clear-repeat`): published,\n" +
+			"the occurrence would carry that series on. details.occurrences then lists it\n" +
+			"under \"local\" beside an empty \"upstream\", and the steps are the ones above.\n" +
+			"A series THIS checkout ended while upstream closed the task the usual way is\n" +
+			"not stopped, as the occurrence is upstream's and published: where both sides\n" +
+			"archived the task, sync says on stderr that the series goes on, and names the\n" +
+			"task that carries it.\n" +
+			"The check reads the `previous:` line furrow writes atop each minted\n" +
 			"body, since the two sides' merge base — under --pull-only in the working tree\n" +
 			"too, where a close nothing committed sits: it cannot see a chain cut by\n" +
 			"`rm --force`, an occurrence with no such line, or what a third clone pushes\n" +

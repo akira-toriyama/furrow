@@ -346,8 +346,10 @@ type syncRun struct {
 	held      int
 	heldPaths []string
 	// start is the pull whose rebase is running (beginPull), nil outside one
-	// and for a rebase that writes no file.
+	// and for a rebase that writes no file. fork is the commit that pull's two
+	// ends share, "" when upstream has nothing new.
 	start *gitrepo.PullStart
+	fork  string
 	// stashBefore is the autostash entries the stash held when the pull
 	// began (autostashCommits): none of them is this sync's (recordStranded).
 	stashBefore map[string]bool
@@ -1129,7 +1131,8 @@ func (s *syncRun) pullOnce() error {
 // The rebase runs between beginPull and endPull (sync_unfinished.go): what it
 // leaves of upstream's in the working tree when git ends it half-way is put
 // back before the board lock is given up. After one that went through,
-// keepUncommitted looks for what was uncommitted.
+// mergePulledBodies looks at the bodies both sides wrote (sync_bodies.go), and
+// keepUncommitted for what was uncommitted.
 func (s *syncRun) rebase(before map[string]bool) error {
 	mine := s.r.UpstreamRebaseEnds(s.ctx, s.upstream)
 	start, err := s.beginPull(mine)
@@ -1141,7 +1144,20 @@ func (s *syncRun) rebase(before map[string]bool) error {
 		s.snapshot = start.Snapshot
 	}
 	defer func() { s.start = nil }()
-	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
+	err = s.rebaseFrom(before, mine)
+	// While the pull's record stands: a sync killed from here on leaves it, and
+	// the next writer looks at the bodies in its place (settlePullOf).
+	var bodies error
+	if err == nil && start != nil && s.fork != "" {
+		bodies = s.mergePulledBodies(*start)
+	}
+	if bodies != nil {
+		if err := s.keepUncommitted(*start, before); err != nil {
+			return err
+		}
+		return bodies
+	}
+	if err := s.endPull(start, err); err != nil || start == nil {
 		return err
 	}
 	return s.keepUncommitted(*start, before)
@@ -1182,7 +1198,8 @@ func (s *syncRun) rebaseFrom(before map[string]bool, mine gitrepo.RebaseEnds) er
 }
 
 // refuseSeriesFork stops the pull between its fetch and its rebase when this
-// checkout and upstream each minted a different occurrence from one task
+// checkout and upstream each minted a different occurrence from one task, or
+// this checkout minted one from a task whose series upstream ended
 // (seriesForks): sync-conflict, with the remedy closeRemedy words for either
 // stop and details in resolveRebaseStop's shape — paths (the forked tasks'
 // shards), fields (every field the two tips dispute on one) and occurrences.
@@ -1208,7 +1225,11 @@ func (s *syncRun) refuseSeriesFork() error {
 	for i, d := range ds {
 		paths[i] = d.Path
 		minted[i] = d.ID
-		if read {
+		switch {
+		case !read:
+		case d.Ended:
+			minted[i] = fmt.Sprintf("%s: %s here", d.ID, strings.Join(d.Local, ", "))
+		default:
 			minted[i] = fmt.Sprintf("%s: %s here, %s upstream", d.ID, strings.Join(d.Local, ", "), strings.Join(d.Upstream, ", "))
 		}
 		if len(d.Fields) == 0 {
@@ -1224,8 +1245,29 @@ func (s *syncRun) refuseSeriesFork() error {
 	}
 	sort.Strings(paths)
 	details := map[string]any{"paths": paths}
-	msg := "this checkout and upstream each minted an occurrence from the same task (" + strings.Join(minted, "; ") +
-		"), and the rebase would publish both as open carriers of one series, so sync stopped before it"
+	// The two findings, each in its own words: a fork of one series, and a
+	// series upstream ended that this checkout's close would carry on.
+	var forked, ended []string
+	for i, d := range ds {
+		if d.Ended {
+			ended = append(ended, minted[i])
+		} else {
+			forked = append(forked, minted[i])
+		}
+	}
+	var found []string
+	settles := "that"
+	if len(forked) > 0 {
+		settles = "the fork"
+		found = append(found, "this checkout and upstream each minted an occurrence from the same task ("+
+			strings.Join(forked, "; ")+"), and the rebase would publish both as open carriers of one series")
+	}
+	if len(ended) > 0 {
+		found = append(found, "upstream closed a task and holds no occurrence minted from it, which is how a series is "+
+			"ended, while this checkout's close of the same task minted one ("+strings.Join(ended, "; ")+
+			"), and the rebase would publish it as that series going on")
+	}
+	msg := strings.Join(found, "; and ") + ", so sync stopped before it"
 	if fields != nil {
 		details["fields"] = fields
 		msg += " (the two sides also dispute " + describeConflictFields(fields) + ")"
@@ -1234,7 +1276,7 @@ func (s *syncRun) refuseSeriesFork() error {
 		details["occurrences"] = occurrencesDetail(ds)
 	}
 	msg += "; no rebase is in progress and nothing is stashed, and " + s.intactBeforeRebase() + ". The steps settle " +
-		"the fork: a field the two sides set differently on another task is found only by the rebase, and stops the " +
+		settles + ": a field the two sides set differently on another task is found only by the rebase, and stops the " +
 		"next sync with its own message. "
 	if len(settable) > 0 {
 		msg += decideFirst(s.r.Toplevel(), s.spec, settable)

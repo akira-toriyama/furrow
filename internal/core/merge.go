@@ -99,10 +99,13 @@ func MergeShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, confl
 // none): each side moved the task between the board and archive/, or took it
 // away and put it back. A repeat rule only base carries does not make `closed`
 // a conflict here. Two closes of a repeating task are stopped before the
-// rebase, on the occurrences they minted (app's seriesForks), and the steps
-// that stop and the removed-against-written one print end in this merge: a
-// conflict here would be a stop after the last step, on a stamp no command
-// sets. A rule on either side keeps the conflict.
+// rebase, on the occurrences they minted — one from each, or one from the
+// local close alone where upstream's ended the series (app's seriesForks) —
+// and the steps that stop and the removed-against-written one print end in
+// this merge: a conflict here would be a stop after the last step, on a stamp
+// no command sets. What is left is a series the local close ended and
+// upstream's carries on, which the app says (noteSeriesGoingOn). A rule on
+// either side keeps the conflict.
 func MergeAddedShard(kind ShardKind, base, ours, theirs []byte) (merged []byte, conflicts []string, err error) {
 	return mergeShard(kind, base, ours, theirs, true)
 }
