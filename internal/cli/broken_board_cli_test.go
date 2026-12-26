@@ -203,17 +203,6 @@ func TestArchiveAloneBelowTheFloorIsRaisedByItself(t *testing.T) {
 	}
 }
 
-// `epic set` tells what became of each flag v12 removed.
-func TestEpicSetNamesWhatReplacedPinned(t *testing.T) {
-	initStore(t)
-	e := addEpic(t, "E")
-	for _, flag := range []string{"--pinned", "--pinned=false"} {
-		if fe, _ := runErr(t, "epic", "set", e, flag); fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, "it was removed: ") || !strings.Contains(fe.Msg, "`furrow epic move <epic> active`") {
-			t.Errorf("epic set %s = %+v, want what replaced it", flag, fe)
-		}
-	}
-}
-
 // A batch that names archived ids hands back commands that can be pasted.
 func TestBatchMissNamesTheArchivedIDsInItsCommands(t *testing.T) {
 	initStore(t)

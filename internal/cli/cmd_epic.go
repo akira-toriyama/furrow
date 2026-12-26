@@ -86,10 +86,7 @@ func newEpicCmd() *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newEpicAddCmd(), newEpicLsCmd(), newEpicShowCmd(), newEpicSearchCmd(), newEpicSetCmd(),
-		newEpicMoveCmd(), newEpicDoneCmd(), newEpicRmCmd(),
-		newRetiredEpicCmd("activate", func(l core.EpicLanes) string { return l.Active }),
-		newRetiredEpicCmd("deactivate", func(l core.EpicLanes) string { return l.Default }),
-		newRetiredEpicCmd("reopen", func(l core.EpicLanes) string { return l.Default }))
+		newEpicMoveCmd(), newEpicDoneCmd(), newEpicRmCmd())
 	return cmd
 }
 
@@ -170,13 +167,6 @@ func newEpicAddCmd() *cobra.Command {
 	cmd.Flags().StringVar(&anchor, "anchor", "", "the epic's calendar day (YYYY-MM-DD) that its followers' dates are derived from")
 	cmd.Flags().StringVar(&lane, "lane", "", "the lane it starts in, neither the active lane nor a closed one (default: the lane new epics enter)")
 	hintDashText(cmd, 0, "a title starting with '-' needs a `--` separator: furrow epic add -- \"<title>\"")
-	dashText := cmd.FlagErrorFunc()
-	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if retired := retiredEpicRepoErr(err); retired != nil {
-			return retired
-		}
-		return dashText(c, err)
-	})
 	return cmd
 }
 
@@ -726,12 +716,6 @@ func newEpicSetCmd() *cobra.Command {
 	// Only an --anchor move previews here, so the shared usage line ("the
 	// previewed write") left --yes reading as a confirmation for any edit.
 	cmd.Flags().Lookup("yes").Usage = "apply a previewed --anchor move (only for an --anchor move: no other edit previews, and --yes without --anchor is refused)"
-	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
-		if retired := retiredEpicRepoErr(err); retired != nil {
-			return retired
-		}
-		return retiredStandingErr(c, err)
-	})
 	cmd.MarkFlagsMutuallyExclusive("goal", "clear-goal")
 	cmd.MarkFlagsMutuallyExclusive("anchor", "clear-anchor")
 	cmd.MarkFlagsMutuallyExclusive("successor", "clear-successor")
