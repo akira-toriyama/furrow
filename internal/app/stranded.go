@@ -35,7 +35,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,7 +42,6 @@ import (
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // strandedStashRecord is the record's name under localDir.
@@ -74,11 +72,7 @@ func (s *syncRun) recordStranded() {
 	if b.Len() == 0 || len(s.r.ConflictedPaths(ctx)) > 0 {
 		return
 	}
-	err := ensureLocalDir(filepath.Join(s.a.Dir, localDir))
-	if err == nil {
-		err = fsstore.WriteFileAtomic(strandedPath(s.a.Dir), []byte(strandedHeader+b.String()))
-	}
-	if err != nil {
+	if err := writeLocal(s.a.Dir, strandedStashRecord, []byte(strandedHeader+b.String())); err != nil {
 		s.a.note("could not record that this checkout's uncommitted changes are in the stash (%v): until `git stash pop`, "+
 			"a furrow write here is made on the board without them, and is not refused", err)
 	}
@@ -92,8 +86,11 @@ func (a *App) refuseStranded(ctx context.Context, outcome func() string) error {
 		return nil
 	}
 	path := strandedPath(a.Dir)
-	data, err := os.ReadFile(path) // #nosec G304 -- a fixed name inside the store directory
+	data, err := readLocal(a.Dir, strandedStashRecord)
 	if err != nil {
+		if refusal := escapedLocal(err, outcome); refusal != nil {
+			return refusal
+		}
 		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			a.note("could not read %s (%v), so this command did not check whether this checkout's uncommitted changes are "+
 				"still in the stash", path, err)
@@ -120,7 +117,7 @@ func (a *App) refuseStranded(ctx context.Context, outcome func() string) error {
 		}
 	}
 	if len(left) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := removeLocal(a.Dir, strandedStashRecord); err != nil {
 			a.note("could not remove %s (%v): it names a stash entry that is gone", path, err)
 		}
 		return nil

@@ -19,7 +19,6 @@ import (
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // BoardLockWait is how long a writer waits for the board lock before giving
@@ -107,11 +106,16 @@ func (a *App) KeepStdin(data []byte) (string, error) {
 	if storeToBe(a.Dir) {
 		return "", fmt.Errorf("%s holds no board yet", a.Dir)
 	}
-	path := filepath.Join(a.Dir, localDir, fmt.Sprintf("stdin-%.6x", sha256.Sum256(data)))
-	if err := ensureLocalDir(filepath.Dir(path)); err != nil {
+	name := fmt.Sprintf("stdin-%.6x", sha256.Sum256(data))
+	if err := writeLocal(a.Dir, name, data); err != nil {
+		// Said in a clause of another refusal: the whole symlink-escape would
+		// repeat the one it is part of.
+		if fe := core.AsError(err); fe != nil && fe.Kind == core.KindSymlinkEscape {
+			return "", fmt.Errorf("%s leads out of the board", fe.Subject)
+		}
 		return "", err
 	}
-	return path, fsstore.WriteFileAtomic(path, data)
+	return filepath.Join(a.Dir, localDir, name), nil
 }
 
 // lockBoard is LockBoard for a caller that says itself what a failed wait
@@ -191,15 +195,19 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 //
 // Where it cannot be had, the fetch goes on without it: two fetches at once
 // cost a lock race that sync retries, and at most a push that had nothing to
-// send.
+// send. A local directory that leads out of the board is refused instead
+// (symlink-escape), as every write of the sync after the fetch would be.
 func (a *App) lockFetch(ctx context.Context, busy func() string) (unlock func(), err error) {
 	if a.Dir == "" {
 		return func() {}, nil
 	}
-	dir := filepath.Join(a.Dir, localDir)
-	if err := ensureLocalDir(dir); err != nil {
+	if err := ensureLocalDir(a.Dir); err != nil {
+		if refusal := escapedLocal(err, busy); refusal != nil {
+			return nil, refusal
+		}
 		return func() {}, nil
 	}
+	dir := filepath.Join(a.Dir, localDir)
 	waited := a.waitNote(fmt.Sprintf("another furrow sync in this checkout to finish its fetch; the wait ends at %s", core.SpokenDuration(BoardLockWait)))
 	l, err := dirlock.Acquire(ctx, dir, BoardLockWait)
 	waited()

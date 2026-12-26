@@ -167,7 +167,7 @@ func TestAReadSaysWhatTheBoardWasLeftIn(t *testing.T) {
 		if got := notesOf(t, dir); got != "" {
 			t.Errorf("notes on a board at rest = %q; want none", got)
 		}
-		if err := ensureLocalDir(filepath.Join(dir, DirName, localDir)); err != nil {
+		if err := ensureLocalDir(filepath.Join(dir, DirName)); err != nil {
 			t.Fatal(err)
 		}
 		writeFiles(t, dir, map[string]string{DirName + "/" + localDir + "/" + unfinishedWrite: "furrow unfinished write v1\n"})
@@ -303,7 +303,7 @@ func TestSyncMarksItsPullForReads(t *testing.T) {
 	store := filepath.Join(cloneB, DirName)
 	// git runs this hook once it has begun to write: the mark must say so then.
 	seen := filepath.ToSlash(filepath.Join(cloneB, ".git", "seen"))
-	hook := "#!/bin/sh\ncat '" + filepath.ToSlash(pullMarkPath(store)) + "' >> '" + seen + "'\n"
+	hook := "#!/bin/sh\ncat '" + filepath.ToSlash(filepath.Join(store, localDir, pullMark)) + "' >> '" + seen + "'\n"
 	if err := os.WriteFile(filepath.Join(cloneB, ".git", "hooks", "post-checkout"), []byte(hook), 0o755); err != nil { //nolint:gosec // a hook must be executable
 		t.Fatal(err)
 	}

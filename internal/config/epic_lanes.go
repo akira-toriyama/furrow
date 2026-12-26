@@ -127,6 +127,15 @@ func resolveEpicLanes(r rawEpicLanes, mistyped []string) (lanes EpicLanes, warn,
 		if order = dedupeNonEmpty(r.Order); len(order) == 0 {
 			fail(epicLanesOrderKey+" names no lane", epicLanesOrderKey)
 		}
+		// A lane with a comma is no lane, as in [lanes]: a role naming it is not
+		// in the order either.
+		order = slices.DeleteFunc(order, func(l string) bool {
+			if strings.Contains(l, ",") {
+				fail(commaLane(epicLanesOrderKey, l), epicLanesOrderKey)
+				return true
+			}
+			return false
+		})
 	}
 	isLane := func(l string) bool {
 		return len(order) == 0 || unread(epicLanesOrderKey) || slices.Contains(order, l)

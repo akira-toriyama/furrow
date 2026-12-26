@@ -30,8 +30,8 @@ func (a *App) moveMany(ids []string, lane, note string) ([]*core.Task, []*Repeat
 	if err := a.epicMovedErr(idx, ids, lane, "moved"); err != nil {
 		return nil, nil, err
 	}
-	if !a.Cfg.IsLane(lane) {
-		return nil, nil, a.unknownLaneErr("", lane)
+	if err := a.laneWritable("", lane); err != nil {
+		return nil, nil, err
 	}
 	order, err := a.resolveBatch(idx, ids, "moved")
 	if err != nil {
@@ -403,8 +403,10 @@ func (a *App) validateSetOpts(id string, o SetOpts) error {
 			return core.Validationf(id, "%s", why)
 		}
 	}
-	if o.Lane != nil && !a.Cfg.IsLane(*o.Lane) {
-		return a.unknownLaneErr(id, *o.Lane)
+	if o.Lane != nil {
+		if err := a.laneWritable(id, *o.Lane); err != nil {
+			return err
+		}
 	}
 	if err := checkRanges(id, o.Priority, o.Value, o.Effort, "--clear-%s removes the estimate"); err != nil {
 		return err

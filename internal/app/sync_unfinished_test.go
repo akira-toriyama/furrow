@@ -409,7 +409,7 @@ func TestAPullRecordOfAnotherFurrowRefusesTheWrite(t *testing.T) {
 	t.Parallel()
 	_, _, cloneB := setupClones(t)
 	dir := filepath.Join(cloneB, DirName)
-	if err := ensureLocalDir(filepath.Join(dir, localDir)); err != nil {
+	if err := ensureLocalDir(dir); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(pullRecordPath(dir), []byte("furrow unfinished pull v2\nhead abc\n"), 0o600); err != nil {

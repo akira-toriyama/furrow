@@ -47,14 +47,17 @@ import (
 // by the re-run its caller owes it anyway.
 //
 // The record belongs to one checkout: the app keeps it in .local/, which git
-// ignores. It needs no reader in another clone, because the half-written
-// board does not leave the checkout through furrow: `sync` takes the board
-// lock as every writer does, so it undoes first and commits the board the
-// write found. Whoever runs the command again after that sync, here or in
-// another clone, starts from that board. A mark the board tracks instead (a
-// line in a body, a file beside the shards) would be seen everywhere, and
-// would be one more thing every binary has to read the same way. What the
-// record does not cover:
+// ignores. It is reached through the store's root like every file of the
+// store (root.go): a .local/ that a pull brought in as a link out of the board
+// had the record read from there, files put back from what it said, and the
+// record written there (t-nn87). It needs no reader in another clone, because
+// the half-written board does not leave the checkout through furrow: `sync`
+// takes the board lock as every writer does, so it undoes first and commits
+// the board the write found. Whoever runs the command again after that sync,
+// here or in another clone, starts from that board. A mark the board tracks
+// instead (a line in a body, a file beside the shards) would be seen
+// everywhere, and would be one more thing every binary has to read the same
+// way. What the record does not cover:
 //   - a half-written board committed by hand (`git commit`, `git push`) is
 //     what other clones get, with nothing to say what it is;
 //   - a store whose lock cannot be had is not guarded: without the lock, a
@@ -74,7 +77,7 @@ import (
 
 // writeGuard is the record a store keeps while it is guarded.
 type writeGuard struct {
-	record  string       // the record's path; "" = not guarded
+	record  string       // the record's name in the store; "" = not guarded
 	prepare func() error // makes the record's directory, before the record
 	rec     *recording   // the write being recorded; nil between writes
 }
@@ -100,7 +103,8 @@ const recordHeader = "furrow unfinished write v1\n"
 
 // GuardWrites makes every write of more than one file a recorded one: a call
 // that changes several files (Save, SaveBodies), and whatever runs inside
-// Whole. record is where the record goes and prepare makes its directory.
+// Whole. record is where the record goes, a slash-separated name under the
+// store's directory, and prepare makes its directory.
 //
 // The caller must hold the board lock from here until Unguard, and must have
 // called UndoUnfinished first: a record at this path is then this process's
@@ -160,7 +164,7 @@ func (s *Store) Whole(write func() error) error {
 		}
 		return err
 	}
-	kept := os.Remove(g.record)
+	kept := s.unlink(g.record)
 	if kept == nil {
 		return nil
 	}
@@ -236,19 +240,19 @@ func (s *Store) recordBefore(changes ...change) error {
 		// lands whole, and without the record a stop part-way is the silent
 		// half-write again.
 		unrecorded := func(err error) error {
-			return core.Internalf("", "a write of several files is recorded at %s while it runs, and that record could not be written (%v) — nothing was changed; furrow has to be able to write there", g.record, err)
+			if fe := core.AsError(err); fe != nil && fe.Kind == core.KindSymlinkEscape {
+				return fe
+			}
+			return core.Internalf("", "a write of several files is recorded at %s while it runs, and that record could not be written (%v) — nothing was changed; furrow has to be able to write there", s.abs(g.record), err)
 		}
 		if g.prepare != nil {
 			if err := g.prepare(); err != nil {
 				return unrecorded(err)
 			}
 		}
-		// O_EXCL: a record already there is an unfinished write nobody undid,
-		// and writing over it would lose what it holds.
-		// #nosec G304 G302 -- the record's path is the app's, inside the store directory.
-		f, err := os.OpenFile(g.record, os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0o644)
+		f, err := s.createRecord(g.record)
 		if os.IsExist(err) {
-			return core.Internalf("", "a write to this board that could not be undone is still on record at %s — nothing was changed; the next furrow command that writes the board undoes it first, so run this one again", g.record)
+			return core.Internalf("", "a write to this board that could not be undone is still on record at %s — nothing was changed; the next furrow command that writes the board undoes it first, so run this one again", s.abs(g.record))
 		}
 		if err != nil {
 			return unrecorded(err)
@@ -309,6 +313,24 @@ func (s *Store) remove(path string) error {
 	return s.unlink(path)
 }
 
+// createRecord creates the record of a write, name under the store's
+// directory, for appending. O_EXCL: a record already there is an unfinished
+// write nobody undid, and writing over it would lose what it holds — the
+// caller tells that error by os.IsExist. The file outlives the root it was
+// opened through.
+func (s *Store) createRecord(name string) (*os.File, error) {
+	return in(s, func(t *tree) (*os.File, error) {
+		// #nosec G304 G302 -- a name under the store's root, which refuses any other.
+		f, err := t.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL|os.O_APPEND, 0o644)
+		return f, t.leaves(name, err)
+	})
+}
+
+// abs is name, a file of the store, as a path: for a message.
+func (s *Store) abs(name string) string {
+	return filepath.Join(s.root, filepath.FromSlash(name))
+}
+
 // unlink is tree.remove on the store's directory, opened for this call. A
 // store with no directory holds no file to remove.
 func (s *Store) unlink(path string) error {
@@ -335,7 +357,7 @@ func (s *Store) reach(path string) error {
 	if s.cut == nil {
 		return nil
 	}
-	return s.cut(filepath.Join(s.root, filepath.FromSlash(path)))
+	return s.cut(s.abs(path))
 }
 
 // Unfinished is what UndoUnfinished found and did. The paths are relative to
@@ -358,9 +380,10 @@ type entry struct {
 	after  string // digest of what the write put there, "-" for a removal
 }
 
-// UndoUnfinished puts back every file the record at record names and removes
-// the record. It returns nil when there is no record. The caller holds the
-// board lock: only then is a record nobody is writing under.
+// UndoUnfinished puts back every file the record at record (its name in the
+// store, as GuardWrites takes it) names and removes the record. It returns nil
+// when there is no record. The caller holds the board lock: only then is a
+// record nobody is writing under.
 //
 // A file is put back only while it holds what the write put there; one that
 // already holds what the record found is done, and any other content is kept
@@ -368,22 +391,21 @@ type entry struct {
 // record that is older than a later change of the same file takes nothing
 // from that change.
 func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
-	// #nosec G304 -- the record's path is the app's, inside the store directory.
-	data, err := os.ReadFile(record)
+	data, err := s.readFile(record)
 	// ENOTDIR: a file stands where the record's directory would be, so no
 	// record was ever kept there.
 	if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, core.Internalf("", "read the record of an unfinished write at %s: %v", record, err)
+		return nil, failed(err, "", "read the record of an unfinished write at %s: %v", s.abs(record), err)
 	}
 	entries, ok := parseRecord(data)
 	if !ok {
-		return nil, core.Internalf("", "%s is not a record this furrow can read, so an unfinished write on this board cannot be undone here — a newer furrow wrote it; run that furrow, or remove the file to keep the board as it is", record)
+		return nil, core.Internalf("", "%s is not a record this furrow can read, so an unfinished write on this board cannot be undone here — a newer furrow wrote it; run that furrow, or remove the file to keep the board as it is", s.abs(record))
 	}
 	out := &Unfinished{}
-	if fi, err := os.Stat(record); err == nil {
+	if fi, err := s.stat(record); err == nil {
 		out.At = fi.ModTime()
 	}
 	// A file the write changed twice has two entries: the first holds what
@@ -442,8 +464,8 @@ func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
 		}
 		out.Restored = append(out.Restored, rel)
 	}
-	if err := os.Remove(record); err != nil && !os.IsNotExist(err) {
-		return nil, core.Internalf("", "remove the record of an unfinished write at %s: %v", record, err)
+	if err := s.unlink(record); err != nil {
+		return nil, failed(err, "", "remove the record of an unfinished write at %s: %v", s.abs(record), err)
 	}
 	reverse(out.Restored)
 	reverse(out.Kept)

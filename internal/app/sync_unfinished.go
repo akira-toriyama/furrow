@@ -38,7 +38,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -46,7 +45,6 @@ import (
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
-	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // unfinishedPull is the record's name under localDir.
@@ -60,9 +58,6 @@ func pullRecordPath(dir string) string { return filepath.Join(dir, localDir, unf
 
 // writePullRecord makes the record durable before the rebase it describes.
 func writePullRecord(dir string, start gitrepo.PullStart, at time.Time) error {
-	if err := ensureLocalDir(filepath.Join(dir, localDir)); err != nil {
-		return err
-	}
 	var b strings.Builder
 	b.WriteString(pullRecordHeader)
 	for _, line := range [][2]string{
@@ -77,17 +72,20 @@ func writePullRecord(dir string, start gitrepo.PullStart, at time.Time) error {
 			fmt.Fprintf(&b, "%s %s\n", line[0], line[1])
 		}
 	}
-	return fsstore.WriteFileAtomic(pullRecordPath(dir), []byte(b.String()))
+	return writeLocal(dir, unfinishedPull, []byte(b.String()))
 }
 
 // readPullRecord reads the record. found is false when there is none; an
 // error is a record that is there and cannot be read.
 func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bool, err error) {
 	path := pullRecordPath(dir)
-	data, err := os.ReadFile(path) // #nosec G304 -- a fixed name inside the store directory
+	data, err := readLocal(dir, unfinishedPull)
 	// ENOTDIR: a file stands where the record's directory would be.
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return start, at, false, nil
+	}
+	if core.AsError(err) != nil {
+		return start, at, true, err // it leads out of the board (readLocal)
 	}
 	if err != nil {
 		return start, at, true, core.Internalf("", "read the record of an unfinished pull at %s: %v", path, err)
@@ -119,10 +117,7 @@ func readPullRecord(dir string) (start gitrepo.PullStart, at time.Time, found bo
 }
 
 func removePullRecord(dir string) error {
-	if err := os.Remove(pullRecordPath(dir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return removeLocal(dir, unfinishedPull)
 }
 
 // beginPull takes down the checkout as the rebase about to run finds it, and
@@ -322,6 +317,9 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 	start, at, found, err := readPullRecord(a.Dir)
 	if !found {
 		return nil
+	}
+	if refusal := escapedLocal(err, outcome); refusal != nil {
+		return refusal
 	}
 	refuse := func(err error) error {
 		why := err.Error()

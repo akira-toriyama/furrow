@@ -50,7 +50,8 @@ func newLintCmd() *cobra.Command {
 			"file:line or URL — and are NEVER checked for existence), a meta key\n" +
 			"config.toml does not define (unknown-meta-key, warn) or a meta value not of\n" +
 			"its key's type (meta-type, warn) — each ONE finding per key, on the board's\n" +
-			"tasks and epics but not archive/'s — and config clamp warnings.\n" +
+			"tasks and epics but not archive/'s — and config clamp warnings (config-clamp;\n" +
+			"an error for a lanes.done the order lacks or a lane name with a comma).\n" +
 			"Exits 1 (kind lint-errors) if any errors are found; warnings alone exit 0.\n" +
 			"Exit 2 is a lint that did not run: an unknown --code, a board that needs\n" +
 			"`furrow upgrade`. --json prints the\n" +

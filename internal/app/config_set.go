@@ -46,6 +46,12 @@ type ConfigEdit struct {
 // only core knows that vocabulary, and lint, not the loader, warns about one
 // that names nothing.
 //
+// The file is read and written through a root on the board's directory, like
+// every file of the board: a config.toml that a pull brought in as a link out
+// of the board had the file it leads to edited (t-nn87), and is refused
+// instead (symlink-escape) with nothing read or written. The user-level config
+// is written through its link (ConfigSetUser).
+//
 // It writes config.toml and never a shard. A due.timezone change therefore
 // re-reads every stored date in another calendar, and the edit lists the series
 // whose bare dates that moves (ConfigEdit.RepeatWarnings) instead of rewriting
@@ -68,10 +74,11 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 	if err := checkConfigLintCodes(k, name, typed); err != nil {
 		return nil, err.WithPrefixf("%s: ", dotted)
 	}
-	path := filepath.Join(a.Dir, "config.toml")
-	// #nosec G304 -- the board's own config path, derived from the resolved
-	// store dir, never caller-supplied.
-	data, rerr := os.ReadFile(path)
+	path := filepath.Join(a.Dir, boardConfigFile)
+	data, rerr := fsstore.ReadFileIn(a.Dir, boardConfigFile)
+	if fe := core.AsError(rerr); fe != nil {
+		return nil, fe
+	}
 	if rerr != nil && !os.IsNotExist(rerr) {
 		return nil, core.Internalf("config", "read %s: %v", path, rerr)
 	}
@@ -95,7 +102,9 @@ func (a *App) ConfigSetBoard(dotted, value string) (*ConfigEdit, error) {
 		warns = a.calendarChangeWarnings(next)
 		limit = a.limitChangeNotes(next.EpicMaxActivePerRepo)
 	}
-	edit, err := finishConfigEdit(path, dotted, typed, res)
+	edit, err := finishConfigEdit(path, dotted, typed, res, func(doc []byte) error {
+		return fsstore.WriteFileIn(a.Dir, boardConfigFile, doc)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +199,10 @@ func ConfigSetUser(boardRef, dotted, value string) (*ConfigEdit, error) {
 	if err := guardConfigRegression(path, data, []byte(baseline), []byte(res.Doc), userWarnings); err != nil {
 		return nil, err
 	}
-	return finishConfigEdit(path, dotted, typed, res)
+	// Through the link a dotfiles setup keeps it as (WriteFileAtomic).
+	return finishConfigEdit(path, dotted, typed, res, func(doc []byte) error {
+		return fsstore.WriteFileAtomic(path, doc)
+	})
 }
 
 // checkConfigLintCodes refuses a lint code that names no check, in the two keys
@@ -222,7 +234,7 @@ func boardWarnings(data []byte, path string) ([]string, error) {
 	}
 	if cfg.DefaultRepo != "" {
 		if w := defaultRepoWarning(cfg.DefaultRepo); w != "" {
-			warn = append(warn, w)
+			warn = append(warn, config.Located(data, path, w))
 		}
 	}
 	return warn, nil
@@ -315,9 +327,10 @@ func warningSubject(w string) string {
 	return w
 }
 
-// finishConfigEdit writes the document (skipping a no-op byte-identically, the
-// Save discipline) and shapes the envelope.
-func finishConfigEdit(path, dotted string, typed any, res config.SetResult) (*ConfigEdit, error) {
+// finishConfigEdit writes the document with write (skipping a no-op
+// byte-identically, the Save discipline) and shapes the envelope; path is the
+// file's, for the envelope.
+func finishConfigEdit(path, dotted string, typed any, res config.SetResult, write func(doc []byte) error) (*ConfigEdit, error) {
 	edit := &ConfigEdit{File: path, Key: dotted, After: typed, Changed: []string{}}
 	if res.Existed {
 		edit.Before = config.ParseTOMLValueText(res.OldText)
@@ -325,7 +338,7 @@ func finishConfigEdit(path, dotted string, typed any, res config.SetResult) (*Co
 	if res.Unchanged {
 		return edit, nil
 	}
-	if err := fsstore.WriteFileAtomic(path, []byte(res.Doc)); err != nil {
+	if err := write([]byte(res.Doc)); err != nil {
 		return nil, err
 	}
 	edit.Changed = []string{dotted}
