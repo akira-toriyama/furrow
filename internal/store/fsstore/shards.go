@@ -195,9 +195,10 @@ func noShards() ([]core.ShardName, error) { return nil, nil }
 // records the store holds after the write are every one shards holds — put in
 // place of the ones holding its id, none under drop — and the ones it files
 // are put and each read from a misnamed shard, which is marked met so that
-// saveShards drops it once the record is under its id.
+// saveShards drops it once the record is under its id. Two shards that hold
+// put's id, or drop's, are refused as a Save refuses an id held twice.
 func writeAll[T any](s *Store, k core.Shards[T], shards []met[T], names []core.ShardName, put *T, drop string) error {
-	var all, files []*T
+	var all, files, dropped []*T
 	m := &core.Index{} // what this write meets: the shards it replaces or drops
 	putIn := false
 	for _, sh := range shards {
@@ -211,6 +212,7 @@ func writeAll[T any](s *Store, k core.Shards[T], shards []met[T], names []core.S
 			}
 		case put == nil && id == drop:
 			m.MarkSeen(sh.stem, sh.data)
+			dropped = append(dropped, sh.rec) // asked below: two shards of one id are refused
 		case id != sh.stem || id == "":
 			m.MarkSeen(sh.stem, sh.data)
 			all = append(all, sh.rec)
@@ -223,7 +225,7 @@ func writeAll[T any](s *Store, k core.Shards[T], shards []met[T], names []core.S
 		all = append(all, put)
 		files = append(files, put)
 	}
-	if err := k.CheckSave(all, func() ([]core.ShardName, error) { return names, nil }); err != nil {
+	if err := k.CheckSave(slices.Concat(all, dropped), func() ([]core.ShardName, error) { return names, nil }); err != nil {
 		return err
 	}
 	if err := saveShards(s, k, files, m); err != nil {

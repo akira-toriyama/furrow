@@ -283,10 +283,16 @@ func (k Shards[T]) MisnamedProblems(stems []string, isID func(id string) bool, d
 // DropIDless leaves out of ps every finding about a record with no id but
 // the one that says so (empty-id, IDProblems). The others would name the
 // record by its blank id, and the command one names would not reach it
-// (`furrow set  -e <epic>`): they are made again once the id is back.
+// (`furrow set  -e <epic>`): they are made again once the id is back. A
+// finding about a file is kept (fileFindings): its ID is the file's name, and
+// a file called .json or .md is no record with no id.
 func DropIDless(ps []Problem) []Problem {
-	return slices.DeleteFunc(ps, func(p Problem) bool { return p.ID == "" && p.Code != "empty-id" })
+	return slices.DeleteFunc(ps, func(p Problem) bool { return p.ID == "" && p.Code != "empty-id" && !fileFindings[p.Code] })
 }
+
+// fileFindings are lint's codes whose ID is the name of the file they are
+// about: a shard's (shard-misnamed) or a body's.
+var fileFindings = map[string]bool{"shard-misnamed": true, "orphan-body": true, "conflict-marker": true, "dangling-link": true, "asset-missing": true}
 
 // ShardNames is the shards this index met, each with the id it holds, in name
 // order: what a save of the index knows of the store (CheckSave's held). A

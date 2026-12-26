@@ -244,6 +244,27 @@ func TestEpicWritesFileAMisnamedEpicShardUnderItsID(t *testing.T) {
 	}
 }
 
+// A file named .json or .md is no record with no id, so lint names it as it
+// names any other file: a shard there that holds an id (shard-misnamed; the
+// next write of its kind files it under the id) and a body there (orphan-body).
+func TestLintNamesAFileWithAnEmptyName(t *testing.T) {
+	a := newFSApp(t)
+	for _, p := range []string{core.TaskPath(mustAdd(t, a, "a task", AddOpts{}).ID), core.EpicPath(mustEpic(t, a, "an epic", EpicAddOpts{}))} {
+		rewriteShard(t, a.Dir, p, filepath.Dir(p)+"/.json", func(map[string]any) {})
+		if err := os.Remove(filepath.Join(a.Dir, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeStoreFile(t, a.Dir, "bodies/.md", "stray\n")
+	ps := mustLint(t, openBoard(t, a.Dir))
+	if got := problemsWithCode(ps, "shard-misnamed"); len(got) != 2 {
+		t.Errorf("shard-misnamed = %+v, want tasks/.json and epics/.json", got)
+	}
+	if got := problemsWithCode(ps, "orphan-body"); len(got) != 1 || !strings.Contains(got[0].Msg, "bodies/.md") {
+		t.Errorf("orphan-body = %+v, want bodies/.md", got)
+	}
+}
+
 // A task shard with no id was filed as tasks/.json by the next write of any
 // task — an `add` of another one, at exit 0 — and its own shard removed, which
 // left the body under a name no task had (t-ayx8). The write is refused as a

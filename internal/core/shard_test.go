@@ -174,8 +174,10 @@ func TestIDProblemsAreTheSameForBothKinds(t *testing.T) {
 	check("tasks", "task", TaskShards.IDProblems(tasks, pattern, held))
 	check("epics", "epic", EpicShards.IDProblems(epics, pattern, held))
 
-	ps := DropIDless([]Problem{{SevError, "empty-id", "", "x"}, {SevError, "epic-required", "", "`furrow set  -e <epic>`"}, {SevError, "epic-required", "x-a", "y"}})
-	if len(ps) != 2 || ps[0].Code != "empty-id" || ps[1].ID != "x-a" {
+	// A file called .json or .md is no record with no id: its finding stays.
+	ps := DropIDless([]Problem{{SevError, "empty-id", "", "x"}, {SevError, "epic-required", "", "`furrow set  -e <epic>`"}, {SevError, "epic-required", "x-a", "y"},
+		{SevError, "shard-misnamed", "", "tasks/.json"}, {SevWarn, "orphan-body", "", "bodies/.md"}})
+	if len(ps) != 4 || ps[0].Code != "empty-id" || ps[1].ID != "x-a" || ps[2].Code != "shard-misnamed" || ps[3].Code != "orphan-body" {
 		t.Errorf("DropIDless kept %+v", ps)
 	}
 }

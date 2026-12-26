@@ -436,7 +436,8 @@ func (s *Store) SaveEpic(e *core.Epic) error { return writeRecord(s, core.EpicSh
 // contract), so a re-run after a partial removal is idempotent. It is
 // SaveEpic's write with the epic left out, and so files the store's misnamed
 // epic shards under their ids too, and removes the epic from a shard under
-// another name.
+// another name. Two shards that hold the id are refused, as SaveEpic refuses
+// them: removing both took the copy, and whatever a hand edit put in it.
 func (s *Store) DeleteEpic(id string) error {
 	return writeRecord[core.Epic](s, core.EpicShards, nil, id)
 }

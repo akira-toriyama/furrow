@@ -358,6 +358,18 @@ func TestAnEpicWriteFilesTheMisnamedShardsAndLeavesTheRestAsFound(t *testing.T) 
 	if e, ok, err := New(root, lanes, "t-", "e-", 5).LoadEpic("e-a"); err != nil || !ok || e.ID != "e-a" {
 		t.Errorf("e-a after the write: %v %v %+v", ok, err, e)
 	}
+
+	// A delete of an id two shards hold is refused, as a write of it is: it
+	// removed both, the copy with whatever a hand edit put in it.
+	copyFile(t, filepath.Join(dir, "e-a.json"), filepath.Join(dir, "e-copy.json"))
+	before := storeFiles(t, root)
+	err = New(root, lanes, "t-", "e-", 5).DeleteEpic("e-a")
+	if fe := core.AsError(err); fe == nil || fe.Kind != core.KindValidation || !strings.Contains(fe.Msg, "duplicate epic id e-a") {
+		t.Errorf("DeleteEpic of an id two shards hold = %v, want the refusal of a duplicate epic id", err)
+	}
+	if !mapsEqual(storeFiles(t, root), before) {
+		t.Error("the refused delete changed the store")
+	}
 }
 
 // retitled is a seeded shard's bytes with the title the row's write gave it.
