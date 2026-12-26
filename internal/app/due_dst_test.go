@@ -63,8 +63,8 @@ func TestATypedClockTheZoneSkipsLandsLater(t *testing.T) {
 		{"America/Santiago", "2027-09-05T00:00", "2027-09-05T01:00:00-03:00"},
 		{"Europe/London", "2027-03-28T01:30", "2027-03-28T02:30:00+01:00"},
 		{"America/Nuuk", "2027-03-27T23:59:59", "2027-03-27T22:59:59-02:00"}, // the end of a day keeps its day
-		// The clocks either side of the gap, and an hour shown twice, are the
-		// zone's own.
+		// The clocks either side of the gap are the zone's own, and an hour shown
+		// twice is its first pass (TestATypedClockTheZoneRepeatsIsTheFirstPass).
 		{"America/New_York", "2027-03-14T01:59", "2027-03-14T01:59:00-05:00"},
 		{"America/New_York", "2027-03-14T03:00", "2027-03-14T03:00:00-04:00"},
 		{"America/New_York", "2027-11-07T01:30", "2027-11-07T01:30:00-04:00"},
@@ -81,6 +81,53 @@ func TestATypedClockTheZoneSkipsLandsLater(t *testing.T) {
 		}
 		if got := start.Start.In(loc).Format(time.RFC3339); got != c.want {
 			t.Errorf("%s: --start %s binds %s, want %s", c.zone, c.typed, got, c.want)
+		}
+	}
+}
+
+// A clock the zone shows twice, typed at `--due` or `--start`, is its FIRST
+// pass in every zone (RFC 5545 §3.3.5). time.Date took the first west of UTC and
+// the second east of it, so the same typed 01:30 was 01:30 EDT on a New York
+// board and 01:30 GMT on a London one (t-ha50). A `--due-shift` onto such a
+// clock lands at the first pass too.
+func TestATypedClockTheZoneRepeatsIsTheFirstPass(t *testing.T) {
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct{ zone, typed, want string }{
+		{"America/New_York", "2027-11-07T01:30", "2027-11-07T01:30:00-04:00"},
+		{"America/Santiago", "2027-04-03T23:30", "2027-04-03T23:30:00-03:00"},
+		{"Europe/London", "2027-10-31T01:30", "2027-10-31T01:30:00+01:00"},
+		{"Europe/Berlin", "2027-10-31 02:30:15", "2027-10-31T02:30:15+02:00"},
+		{"Australia/Sydney", "2027-04-04T02:30", "2027-04-04T02:30:00+11:00"},
+		{"Australia/Lord_Howe", "2027-04-04T01:45", "2027-04-04T01:45:00+11:00"},
+		{"Pacific/Auckland", "2027-04-04T02:30", "2027-04-04T02:30:00+13:00"},
+	} {
+		loc, err := time.LoadLocation(c.zone)
+		if err != nil {
+			t.Skipf("no tzdata for %s: %v", c.zone, err)
+		}
+		a, _ := newAppWith(at(now), zone(loc))
+		due := mustAdd(t, a, "due", AddOpts{Due: c.typed})
+		start := mustAdd(t, a, "start", AddOpts{Start: c.typed})
+		if got := due.Due.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: --due %s binds %s, want %s", c.zone, c.typed, got, c.want)
+		}
+		if got := start.Start.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: --start %s binds %s, want %s", c.zone, c.typed, got, c.want)
+		}
+		// The day before at the same clock, shifted onto it.
+		day, err := time.Parse(time.RFC3339, c.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := day.AddDate(0, 0, -1).Format("2006-01-02T15:04:05")
+		shifted := mustAdd(t, a, "shifted", AddOpts{Due: before})
+		shift := "+1d"
+		moved, _, _, err := a.Set(shifted.ID, SetOpts{DueShift: &shift})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := moved.Due.In(loc).Format(time.RFC3339); got != c.want {
+			t.Errorf("%s: --due %s shifted +1d binds %s, want %s", c.zone, before, got, c.want)
 		}
 	}
 }

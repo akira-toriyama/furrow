@@ -99,25 +99,18 @@ func MachineZone() string {
 // dayStart is the first instant of a calendar day in loc — the lower bound of
 // "that whole day", what a bare `--start` binds, and the twin of dayEnd.
 //
-// It is NOT time.Date(y, mo, d, 0, 0, 0, 0, loc). Where a zone SKIPS its own
-// midnight — America/Santiago, America/Havana, Atlantic/Azores, Asia/Beirut and
-// Africa/Cairo each do, once a year, through 2036 — time.Date takes a side by
-// the zone's offset (recur.Wall's doc). From UTC east (Beirut, Cairo) it lands
-// on the transition itself, 01:00 that day, which is the day's first instant.
-// West of UTC (Santiago, Havana, the Azores) it resolves BACKWARD onto 23:00
-// the day BEFORE, so a window built from it starts an hour early and admits the
-// previous day's 23:59:59, which is exactly where a bare `--due` lands. On such
-// a day the day begins at the transition,
-// and the zone's offsets on either side of it name that instant: noon always
-// exists, so its offset is the one in force after the transition.
+// It is NOT time.Date(y, mo, d, 0, 0, 0, 0, loc), which takes a side by the
+// zone's offset (recur.Wall's doc). Where a zone SKIPS its own midnight —
+// America/Santiago, America/Havana, Atlantic/Azores, Asia/Beirut and
+// Africa/Cairo each do, once a year, through 2036 — it resolves BACKWARD west
+// of UTC onto 23:00 the day BEFORE, so a window built from it started an hour
+// early and admitted the previous day's 23:59:59, which is exactly where a bare
+// `--due` lands. Where a zone shows its midnight TWICE (Asia/Amman's
+// 2021-10-29), east of UTC it names the second pass, an hour into the day.
+// recur.Wall reads both as the day's first instant: the transition itself, and
+// the first pass.
 func dayStart(y int, mo time.Month, d int, loc *time.Location) time.Time {
-	start := time.Date(y, mo, d, 0, 0, 0, 0, loc)
-	if sy, smo, sd := start.Date(); sy == y && smo == mo && sd == d {
-		return start
-	}
-	_, before := start.Zone()
-	_, after := time.Date(y, mo, d, 12, 0, 0, 0, loc).Zone()
-	return start.Add(time.Duration(after-before) * time.Second)
+	return recur.Wall(y, mo, d, 0, 0, 0, 0, loc)
 }
 
 // Calendar is loc() for the presentation layer: the zone a CALENDAR-BOUND value
@@ -523,13 +516,22 @@ func (a *App) resolveDates(o SetOpts) (setDates, error) {
 // startAfterDueErr refuses a write that would leave t to begin only after its
 // deadline. A task no id names yet is an add's, which carries both dates itself;
 // a set may have met one it did not write, so its remedy is the write of both.
+//
+// The two dates are printed to the minute, as everywhere, unless either has
+// seconds: then both are printed to the second, or a start a second after its
+// due read as the same minute twice (t-ha50).
 func (a *App) startAfterDueErr(t *core.Task) *core.Error {
 	remedy := "`--start` has to be the earlier of the two, or the same instant"
 	if t.ID != "" {
 		remedy = fmt.Sprintf("write the two dates at once: `furrow set %s --start <date> --due <date>`", t.ID)
 	}
+	start, due := t.Start.In(a.loc()), t.Due.In(a.loc())
+	layout := core.TimeLayout
+	if start.Second() != 0 || due.Second() != 0 {
+		layout = strings.Replace(layout, "15:04", "15:04:05", 1)
+	}
 	return core.Validationf(t.ID, "start %s is after due %s, so the task could only begin once its deadline has passed — %s",
-		t.Start.In(a.loc()).Format(core.TimeLayout), t.Due.In(a.loc()).Format(core.TimeLayout), remedy)
+		start.Format(layout), due.Format(layout), remedy)
 }
 
 // startAfterDueBatchErr is startAfterDueErr for a write of several tasks: every

@@ -109,6 +109,26 @@ func TestCLIStartRefusals(t *testing.T) {
 	}
 }
 
+// A start a second after its due is refused with both dates to the second: to
+// the minute, the two read the same, `start 2027-01-10 00:00 -05:00 is after
+// due 2027-01-10 00:00 -05:00` (t-ha50). Dates with no seconds keep the minute.
+func TestCLIStartAfterDuePrintsTheSecondsThatTellThemApart(t *testing.T) {
+	initStore(t)
+	mustRun(t, "config", "set", "due.timezone", "America/New_York")
+	for _, c := range []struct {
+		start, due, want string
+	}{
+		{"2027-01-10T05:00:01Z", "2027-01-10T00:00:00-05:00", "start 2027-01-10 00:00:01 -05:00 is after due 2027-01-10 00:00:00 -05:00"},
+		{"2027-01-10T00:00:30-05:00", "2027-01-10T00:00:00-05:00", "start 2027-01-10 00:00:30 -05:00 is after due 2027-01-10 00:00:00 -05:00"},
+		{"2027-01-10T00:01", "2027-01-10T00:00", "start 2027-01-10 00:01 -05:00 is after due 2027-01-10 00:00 -05:00"},
+	} {
+		fe, _ := runErr(t, "add", "x", "--start", c.start, "--due", c.due)
+		if fe == nil || fe.Code != core.CodeValidation || !strings.Contains(fe.Msg, c.want) {
+			t.Errorf("add --start %s --due %s = %v, want exit 2 saying %q", c.start, c.due, fe, c.want)
+		}
+	}
+}
+
 // A row and `show` print the start in the board's calendar, before the due, and
 // show says when the date is what holds the task.
 func TestCLIStartIsPrinted(t *testing.T) {
