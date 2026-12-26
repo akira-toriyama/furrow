@@ -18,7 +18,11 @@ jobs:
   # SHA-pinned once in the hub. Adopting it closes furrow's drift: it gains -race and
   # SHA-pinned actions, and tests on macOS too (a shipped brew-cask target). go.mod
   # is floor-only, so go-version: stable builds on the current release and
-  # gotoolchain: local pins it (furrow's deliberate toolchain strategy).
+  # gotoolchain: local pins it (furrow's deliberate toolchain strategy). The
+  # floor and the nix build's Go (flake.lock) are both 1.27, stable's minor:
+  # when the floor sat at 1.26 and nix built on it, a stray byte in a ref was
+  # filed differently by the nix and the CI-built binaries (t-s6qr). When
+  # stable moves to a new minor, move the floor and flake.lock with it.
   ci:
     uses: akira-toriyama/.github/.github/workflows/go-ci.yml@v2
     with:
@@ -49,10 +53,10 @@ jobs:
     uses: akira-toriyama/.github/.github/workflows/go-bite.yml@v2
     with:
       # The same Go as the ci job and govulncheck.yml: go-version-file would
-      # run the gate on go.mod's floor (1.26) while ci tests on stable (1.27),
-      # and a test that bites on one Go and not the other is a gate on a
-      # toolchain nothing else here uses (measured 2026-10-13, job logs
-      # 115187086287 vs 115187086168).
+      # run the gate on go.mod's floor, which lags stable once a new Go is out
+      # (1.26 against 1.27 until t-s6qr), and a test that bites on one Go and
+      # not the other is a gate on a toolchain nothing else here uses
+      # (measured 2026-10-13, job logs 115187086287 vs 115187086168).
       go-version: stable
       go-version-file: ''
 

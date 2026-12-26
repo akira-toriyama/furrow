@@ -25,7 +25,7 @@ furrow is a task tracker kept as plain text in a git repo and driven from the co
 
 ```sh
 brew install akira-toriyama/tap/furrow                              # Homebrew
-go install github.com/akira-toriyama/furrow/v11/cmd/furrow@latest   # Go 1.26 or newer
+go install github.com/akira-toriyama/furrow/v11/cmd/furrow@latest   # Go 1.27 or newer
 nix run github:akira-toriyama/furrow -- version                     # Nix, without installing it
 
 furrow version                                                      # confirms that it is on PATH

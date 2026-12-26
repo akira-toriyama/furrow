@@ -38,7 +38,7 @@
           pname = "furrow";
           inherit version;
           src = ./.;
-          vendorHash = "sha256-BKunjtYLS09UfDi93IE9FqiPOG7Qfc2GoA26dU+7ml0=";
+          vendorHash = "sha256-UWEhXoJLFO+XZhcNrsDQtVK+5sBQLC2PjmXrl4/7H0A=";
           ldflags = [
             "-s" "-w"
             "-X github.com/akira-toriyama/furrow/v11/internal/version.Version=${version}"
@@ -60,7 +60,8 @@
 
         devShells.default = pkgs.mkShell {
           # go (not a pinned go_1_xx): nixpkgs removed EOL go versions; go.mod's
-          # 1.26.0 floor is satisfied by any current toolchain (GOTOOLCHAIN=local).
+          # 1.27.0 floor is met by the go of the nixpkgs flake.lock pins
+          # (1.27.5), which also builds the package above (GOTOOLCHAIN=local).
           packages = [ pkgs.go pkgs.golangci-lint pkgs.goreleaser pkgs.git-cliff ];
         };
       });
