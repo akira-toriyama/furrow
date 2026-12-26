@@ -291,7 +291,13 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 		case d.Unreadable:
 			fail(&out, core.Validationf("", "%q is not a directive and moved no task: a directive is `%s: <body URL or id> [<lane>]`", d.Raw, DirectiveKeyword))
 		case i < 0:
-			fail(&out, a.notFoundTask(d.ID))
+			// An epic's id names the epic command, as `move <epic> <lane>`
+			// does (epicMovedErr): the lane a merge moves to.
+			u := epicUse{}
+			if mode == OnMerge && d.Lane != "" {
+				u = epicUse{cmd: "move", lane: d.Lane}
+			}
+			fail(&out, a.notFoundTaskAs(d.ID, u))
 		case d.Lane != "" && !a.Cfg.IsLane(d.Lane):
 			fail(&out, a.unknownLaneErr(d.ID, d.Lane))
 		default:
