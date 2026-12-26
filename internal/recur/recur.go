@@ -878,6 +878,11 @@ func (s series) Iterator() rrule.Next {
 // week's first is Monday 02-28, before the anchor, and its last Friday 03-03.
 // MONTHLY and YEARLY build their whole period, and DAILY's is one day.
 //
+// A rule that names no day takes its DTSTART's weekday (RFC 5545 §3.3.10; the
+// library's NewRRule does), so that day is written out before DTSTART moves: a
+// `FREQ=WEEKLY;BYSETPOS=1` anchored on a Wednesday is every Wednesday, and
+// with the widened DTSTART alone it became every Monday.
+//
 // A COUNT counts from the anchor (Count), so it grows by the points the
 // widened days hold.
 func widenFirstWeek(opt *rrule.ROption) (time.Time, error) {
@@ -889,6 +894,10 @@ func widenFirstWeek(opt *rrule.ROption) (time.Time, error) {
 	back := (day - opt.Wkst.Day() + 7) % 7
 	if back == 0 {
 		return time.Time{}, nil
+	}
+	if len(opt.Byweekday) == 0 && len(opt.Bymonthday) == 0 && len(opt.Byyearday) == 0 &&
+		len(opt.Byweekno) == 0 && len(opt.Byeaster) == 0 {
+		opt.Byweekday = []rrule.Weekday{[]rrule.Weekday{rrule.MO, rrule.TU, rrule.WE, rrule.TH, rrule.FR, rrule.SA, rrule.SU}[day]}
 	}
 	opt.Dtstart = from.AddDate(0, 0, -back)
 	if opt.Count > 0 {

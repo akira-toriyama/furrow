@@ -1367,11 +1367,19 @@ func TestWeeklyBysetposPicksFromTheWholeWeek(t *testing.T) {
 		{"FREQ=WEEKLY;BYDAY=SA,SU;BYSETPOS=1;WKST=SU", []time.Weekday{time.Saturday, time.Sunday}, []int{1}, time.Sunday, 1, 0},
 		{"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1,3", []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}, []int{1, 3}, time.Monday, 2, 0},
 		{"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR;BYSETPOS=-1;COUNT=2;WKST=TH", mwf, []int{-1}, time.Thursday, 2, 2},
+		// No BYDAY: the anchor's weekday (nil days), as RFC 5545 §3.3.10 takes it
+		// from DTSTART. Starting the rule on the week's first day must not turn it
+		// into that day's rule.
+		{"FREQ=WEEKLY;BYSETPOS=1", nil, []int{1}, time.Monday, 1, 0},
+		{"FREQ=WEEKLY;INTERVAL=2;BYSETPOS=-1;COUNT=3;WKST=SU", nil, []int{-1}, time.Sunday, 2, 3},
 	}
 	const n = 8
 	// The model: the picks of each whole week from the one the anchor is in,
 	// from the anchor's day on.
 	model := func(r rule, anchor time.Time) []string {
+		if r.days == nil {
+			r.days = []time.Weekday{anchor.Weekday()}
+		}
 		ws := anchor.AddDate(0, 0, -((int(anchor.Weekday()) - int(r.wkst) + 7) % 7))
 		var picks []string
 		for w := 0; len(picks) < n+3; w++ {
