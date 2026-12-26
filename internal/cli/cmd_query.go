@@ -106,9 +106,9 @@ func newLsCmd() *cobra.Command {
 			"  lane: label: repo: assignee-repo: id: title: body:\n" +
 			"      repo and assignee-repo resolve as -r does, and take the comma that -r\n" +
 			"      does not (repo:a,b). label takes `*` as a wildcard (label:area/*), and\n" +
-			"      an unknown label matches nothing. id is a prefix, and a stderr note names\n" +
-			"      each value that begins no task's id. title and body are case-insensitive\n" +
-			"      substrings.\n" +
+			"      an unknown label matches nothing. id is a prefix, in any letter case,\n" +
+			"      and a stderr note names each value that begins no task's id. title and\n" +
+			"      body are case-insensitive substrings.\n" +
 			"  epic: follows:\n" +
 			"      an epic's members, and the tasks whose dates follow its day. The epic\n" +
 			"      resolves as -e does.\n" +
@@ -352,9 +352,10 @@ func newShowCmd() *cobra.Command {
 			"command that handles one thing answers with one thing. A second id is bad\n" +
 			"usage (exit 2); to read several tasks at once, `furrow ls --all-repos -q\n" +
 			"'id:a,b,c' --json` returns their rows (no body), and `furrow brief` the next\n" +
-			"picks with their bodies. An id that names no task is exit 1 (kind not-found),\n" +
-			"with nothing on stdout; when the archive holds it the message says so and\n" +
-			"details.archived names it.\n" +
+			"picks with their bodies. A task's id names it in any letter case, as an\n" +
+			"epic's does, here and in every command. An id that names no task is exit 1\n" +
+			"(kind not-found), with nothing on stdout; when the archive holds it the\n" +
+			"message says so and details.archived names it.\n" +
 			"\n" +
 			"Checklist: a checklist prints its tally (checklist: N/M) and then one row per\n" +
 			"item, each led by its zero-based index — the position `furrow check` takes, so\n" +

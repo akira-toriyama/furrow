@@ -419,7 +419,9 @@ func (s *Store) LoadEpics() ([]core.Epic, error) {
 	for _, m := range shards {
 		epics = append(epics, *m.rec)
 	}
-	sort.Slice(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
+	// Stable: two shards of one id stay in the order of their names, the
+	// "later" a lookup falls back to (core.Shards.Misfiled).
+	sort.SliceStable(epics, func(i, j int) bool { return epics[i].ID < epics[j].ID })
 	return epics, nil
 }
 

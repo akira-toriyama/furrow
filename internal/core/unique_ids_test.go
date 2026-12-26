@@ -82,10 +82,15 @@ func TestCheckUniqueIDsRefusesATaskWithNoID(t *testing.T) {
 	if fe.Subject != "t-b" {
 		t.Errorf("subject = %q, want the first id-less shard's name t-b", fe.Subject)
 	}
-	for _, want := range []string{"task shard with no id: tasks/t-b.json, tasks/t-zz.json ", "nothing was written", "(the file's name without .json)", "furrow lint"} {
+	for _, want := range []string{"task shard with no id: tasks/t-b.json, tasks/t-zz.json ", "nothing was written", "(the file's name without .json)"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("message %q should say %q", fe.Msg, want)
 		}
+	}
+	// It names every file, and no lint, which an older board's `upgrade`
+	// asks this of and refuses to read (t-knwc).
+	if strings.Contains(fe.Msg, "furrow lint") {
+		t.Errorf("message %q points at lint", fe.Msg)
 	}
 	if strings.Contains(fe.Msg, "t-a") {
 		t.Errorf("message %q must not name the shard that has its id", fe.Msg)
@@ -122,7 +127,10 @@ func TestCheckUniqueIDsRefusesAnIDThatNamesAPath(t *testing.T) {
 		if !errors.As(err, &fe) || fe.Code != CodeValidation || fe.Kind != KindValidation || fe.Subject != "t-b" {
 			t.Fatalf("%q: want a validation error about the shard t-b, got %v", id, err)
 		}
-		for _, want := range []string{"tasks/t-b.json (id " + id + ")", "nothing was written", "furrow lint"} {
+		if strings.Contains(fe.Msg, "furrow lint") {
+			t.Errorf("%q: message %q points at lint", id, fe.Msg)
+		}
+		for _, want := range []string{"tasks/t-b.json (id " + id + ")", "nothing was written"} {
 			if !strings.Contains(fe.Msg, want) {
 				t.Errorf("%q: message %q should say %q", id, fe.Msg, want)
 			}

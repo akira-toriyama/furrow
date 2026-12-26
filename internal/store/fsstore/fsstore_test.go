@@ -542,7 +542,10 @@ func TestSaveRefusesATaskShardWithNoID(t *testing.T) {
 	if !errors.As(saveErr, &fe) || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || fe.Subject != "t-loses" {
 		t.Fatalf("Save = %v, want a validation refusal about t-loses", saveErr)
 	}
-	for _, want := range []string{"task shard with no id: tasks/t-loses.json", "nothing was written", "furrow lint"} {
+	if strings.Contains(fe.Msg, "furrow lint") {
+		t.Errorf("the refusal points at lint, which an older board refuses to read: %s", fe.Msg)
+	}
+	for _, want := range []string{"task shard with no id: tasks/t-loses.json", "nothing was written"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the refusal does not say %q: %s", want, fe.Msg)
 		}

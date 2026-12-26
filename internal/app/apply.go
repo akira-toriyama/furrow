@@ -277,6 +277,7 @@ func (a *App) applyDirectives(text, ref string, mode ApplyMode, openLane string)
 			res.Unread = append(res.Unread, UnreadLine{Line: d.Line, Text: d.Raw, Inside: d.In})
 			continue
 		}
+		d.ID = idx.ResolveID(d.ID)
 		out := ApplyOutcome{ID: d.ID, Lane: d.Lane, Action: "skipped"}
 
 		t, i := idx.Find(d.ID)

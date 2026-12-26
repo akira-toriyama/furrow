@@ -587,13 +587,13 @@ func (a *App) Unarchive(ids []string) (*UnarchiveReport, error) {
 	var missing []string
 	seen := map[string]bool{}
 	for _, id := range ids {
-		if seen[id] {
+		if id = arcIdx.ResolveID(id); seen[id] {
 			continue
 		}
 		seen[id] = true
 		t, i := arcIdx.Find(id)
 		if i < 0 {
-			if idx.Has(id) {
+			if id = idx.ResolveID(id); idx.Has(id) {
 				return nil, core.Validationf(id, "%s is not archived — it is already on the hot board", id)
 			}
 			missing = append(missing, id)

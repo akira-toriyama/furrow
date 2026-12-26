@@ -214,7 +214,7 @@ func (a *App) mutate(id string, fn func(*core.Task)) (*core.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.mutateIn(idx, id, fn)
+	return a.mutateIn(idx, idx.ResolveID(id), fn)
 }
 
 // mutateIn is mutate minus the load: it applies fn to a task in an index the

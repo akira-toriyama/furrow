@@ -12,14 +12,67 @@ import (
 
 // Find returns a pointer to the task with the given id and its slice position,
 // or (nil, -1). The pointer is into idx.Tasks, so mutating it mutates the index
-// (callers re-Save afterward).
+// (callers re-Save afterward). Where two tasks hold the id, it is the one read
+// from the shard named for it, else the later (Shards.Misfiled).
 func (idx *Index) Find(id string) (*Task, int) {
-	for i := range idx.Tasks {
-		if idx.Tasks[i].ID == id {
-			return &idx.Tasks[i], i
+	at := -1
+	for i := len(idx.Tasks) - 1; i >= 0; i-- {
+		if idx.Tasks[i].ID != id {
+			continue
+		}
+		if named := !TaskShards.Misfiled(&idx.Tasks[i]); at < 0 || named {
+			if at = i; named {
+				break
+			}
 		}
 	}
-	return nil, -1
+	if at < 0 {
+		return nil, -1
+	}
+	return &idx.Tasks[at], at
+}
+
+// ResolveID is the id of the task ref names: ref itself when a task holds it
+// as written, else the one task whose id is ref in another letter case — an
+// id is the same id in any letter case (CheckSave refuses a second spelling
+// of one, which a case-folding disk files as one shard), so `show T-ABC`
+// reads t-abc, as an epic's id typed in upper case names that epic (t-ywmf).
+// ref comes back as written when no task holds it, or when two spellings of
+// it are held (a hand edit lint reports as duplicate-id), so that a miss
+// names what was typed.
+//
+// A command resolves what it was given here, once, before the id keys
+// anything — a body, a dep edge, an envelope — so the board only ever holds
+// the id as the task does.
+func (idx *Index) ResolveID(ref string) string {
+	if _, i := idx.Find(ref); i >= 0 {
+		return ref
+	}
+	found := ""
+	for i := range idx.Tasks {
+		if id := idx.Tasks[i].ID; strings.EqualFold(id, ref) {
+			if found != "" && found != id {
+				return ref
+			}
+			found = id
+		}
+	}
+	if found == "" {
+		return ref
+	}
+	return found
+}
+
+// ResolveIDs is ResolveID over each of refs, in a new slice (nil for nil).
+func (idx *Index) ResolveIDs(refs []string) []string {
+	if refs == nil {
+		return nil
+	}
+	out := make([]string, len(refs))
+	for i, ref := range refs {
+		out[i] = idx.ResolveID(ref)
+	}
+	return out
 }
 
 // Has reports whether an id is present.
@@ -30,11 +83,14 @@ func (idx *Index) Has(id string) bool {
 
 // TasksByID maps each id to its task. The pointers are into idx.Tasks, so the
 // map is valid only until the slice is next grown or reordered; on a duplicate
-// id the later task wins.
+// id it holds the task Find hands out (Shards.Misfiled).
 func (idx *Index) TasksByID() map[string]*Task {
 	byID := make(map[string]*Task, len(idx.Tasks))
 	for i := range idx.Tasks {
-		byID[idx.Tasks[i].ID] = &idx.Tasks[i]
+		t := &idx.Tasks[i]
+		if held, ok := byID[t.ID]; !ok || !TaskShards.Misfiled(t) || TaskShards.Misfiled(held) {
+			byID[t.ID] = t
+		}
 	}
 	return byID
 }

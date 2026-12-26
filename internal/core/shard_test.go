@@ -41,6 +41,14 @@ func TestCheckSaveRefusesTheSameForBothKinds(t *testing.T) {
 			held: []ShardName{{"x-b", "x-b"}, {"x-stray", "x-a"}}},
 		{name: "two shards that hold each other's id", ids: []string{"x-a", "x-b"},
 			held: []ShardName{{"x-a", "x-b"}, {"x-b", "x-a"}}},
+		// A case-folding disk (macOS's default) files the two as one shard: a
+		// save of one wrote over the other, at exit 0 (t-knwc).
+		{name: "one id in two letter cases", ids: []string{"x-a", "X-A", "x-c"},
+			held:    []ShardName{{"x-a", "x-a"}, {"x-b", "X-A"}, {"x-c", "x-c"}},
+			refused: true, subject: "x-a",
+			names: "duplicate %noun id x-a in %dir/x-a.json and %dir/x-b.json (id X-A) — an id is the same id in any letter case"},
+		{name: "one id in two letter cases, no shard read", ids: []string{"x-a", "X-A"},
+			refused: true, subject: "x-a", names: "duplicate %noun id x-a — an id is the same id in any letter case"},
 	}
 	run(t, TaskShards, func(id string) *Task { return &Task{ID: id, Title: "titled " + id} }, rows)
 	run(t, EpicShards, func(id string) *Epic { return &Epic{ID: id, Title: "titled " + id} }, rows)
@@ -95,6 +103,13 @@ func TestCheckHeldRefusesWhatEverySaveRefuses(t *testing.T) {
 	}{
 		{held: []ShardName{{"x-a", "x-a"}, {"x-stray", "x-b"}}},
 		{held: []ShardName{{"x-a", "x-a"}, {"x-copy", "x-a"}}, names: "duplicate %noun id x-a"},
+		// The refusal names the copy and the repair a board on an older
+		// layout, which lint refuses to read, takes: `upgrade` asks this of
+		// one, and its pointer to lint led back to itself (t-knwc).
+		{held: []ShardName{{"x-a", "x-a"}, {"x-copy", "x-a"}},
+			names: "x-a in %dir/x-a.json and %dir/x-copy.json (id x-a) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove %dir/x-copy.json, or write an id of its own in it"},
+		{held: []ShardName{{"x-copy", "x-a"}, {"x-a", "x-a"}, {"x-b", "X-A"}},
+			names: "repair by hand: remove each of %dir/x-b.json and %dir/x-copy.json, or"},
 		{held: []ShardName{{"x-a", ""}}, names: "%noun shard with no id: %dir/x-a.json"},
 		{held: []ShardName{{"x-a", "../x"}}, names: "%noun shard whose id names a path: %dir/x-a.json (id ../x)"},
 	} {
@@ -144,11 +159,13 @@ func TestCheckSaveAsksForTheHeldShardsOnlyWhenItNeedsThem(t *testing.T) {
 func TestIDProblemsAreTheSameForBothKinds(t *testing.T) {
 	pattern := regexp.MustCompile(`^x-[a-z]+$`)
 	held := func() []ShardName { return []ShardName{{"x-gone", ""}, {"x-a", "x-a"}} }
-	ids := []string{"x-a", "", "X-BAD", "x-a", "x-a"}
+	ids := []string{"x-a", "", "X-BAD", "x-a", "x-a", "x-b", "X-B"}
 	want := []string{
 		"empty-id||%noun has an empty id (%dir/x-gone.json)",
 		`id-pattern|X-BAD|%noun id "X-BAD" does not match the configured %noun id pattern`,
 		"duplicate-id|x-a|duplicate %noun id: x-a",
+		// What a save refuses (CheckSave): one id in two letter cases.
+		"duplicate-id|x-b|duplicate %noun id: x-b, also held as X-B (an id is the same id in any letter case)",
 	}
 	check := func(dir, noun string, ps []Problem) {
 		t.Helper()

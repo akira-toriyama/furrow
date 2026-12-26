@@ -172,8 +172,8 @@ func (a *App) uniqueIDExcluding(idx *core.Index, reserved map[string]bool) (stri
 		if err != nil {
 			return "", err
 		}
-		if idx.Has(id) || reserved[id] {
-			continue
+		if idx.Has(idx.ResolveID(id)) || reserved[id] {
+			continue // held in any letter case: one shard on a case-folding disk
 		}
 		retired, err := a.isRetiredID(id)
 		if err != nil {

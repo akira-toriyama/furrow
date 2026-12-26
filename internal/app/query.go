@@ -157,7 +157,7 @@ func unmatchedIDs(o QueryOpts, index func(archived bool) (*core.Index, error)) (
 			return vals
 		}
 		return slices.DeleteFunc(slices.Clone(vals), func(v string) bool {
-			return slices.ContainsFunc(idx.Tasks, func(t core.Task) bool { return strings.HasPrefix(t.ID, v) })
+			return slices.ContainsFunc(idx.Tasks, func(t core.Task) bool { return idPrefix(t.ID, v) })
 		})
 	}
 	if len(ids) == 0 {
@@ -524,7 +524,12 @@ func (c *queryCompiler) resolveTaskRefs(term query.Term) ([]taskRef, error) {
 	refs := make([]taskRef, 0, len(term.Values))
 	var missing []string
 	for _, v := range term.Values {
-		id := v.Text
+		// An id in any letter case (Index.ResolveID), in this snapshot or,
+		// in a union read, the other one.
+		id := c.idx.ResolveID(v.Text)
+		if c.wider != nil && !c.idx.Has(id) {
+			id = c.wider.ResolveID(id)
+		}
 		switch {
 		case c.idx.Has(id):
 			refs = append(refs, taskRef{id: id, here: true})
@@ -617,6 +622,13 @@ func (c *queryCompiler) other() *core.Index {
 		c.otherIdx = c.loadOther()
 	}
 	return c.otherIdx
+}
+
+// idPrefix reports whether v is the id, or the start of it, in any letter
+// case: an id is the same id in any case (core.Index.ResolveID), so `id:T-AB`
+// reads t-abc as `show T-ABC` does.
+func idPrefix(id, v string) bool {
+	return len(id) >= len(v) && strings.EqualFold(id[:len(v)], v)
 }
 
 // findTask is Index.Find over the snapshot and, in a union read, the other
@@ -1003,7 +1015,7 @@ func (c *queryCompiler) compileQualifier(term query.Term, neg func(func(*core.Ta
 		vals := valTexts(term.Values)
 		return neg(func(t *core.Task) bool {
 			for _, v := range vals {
-				if t.ID == v || strings.HasPrefix(t.ID, v) {
+				if idPrefix(t.ID, v) {
 					return true
 				}
 			}
