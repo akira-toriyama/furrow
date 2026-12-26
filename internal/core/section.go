@@ -90,7 +90,7 @@ func FindSection(id, body, ref string) (Section, error) {
 		return Section{}, sectionErr(id, KindSectionNotFound, secs, "no section %q in the body of %s — candidates holds its headings", ref, id)
 	}
 	for _, s := range found[1:] {
-		if s.Heading != found[0].Heading {
+		if norm.NFC.String(s.Heading) != norm.NFC.String(found[0].Heading) {
 			return Section{}, sectionErr(id, KindSectionAmbiguous, found, "%q matches %d headings in the body of %s — write one of the candidates in full", ref, len(found), id)
 		}
 	}

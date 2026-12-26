@@ -127,6 +127,10 @@ func TestFindSection(t *testing.T) {
 			t.Errorf("%s: FindSection(%q) = %q, %v; want %q", c.name, c.ref, s.Heading, err, c.body)
 		}
 	}
+	// Both forms of one heading: writing a candidate in full names both again.
+	if _, err := FindSection("t-1", "# t\n\n"+nfc+"\n\n"+nfd+"\n", "## 結果のガイド"); AsError(err) == nil || !strings.Contains(AsError(err).Msg, "no heading tells them apart") {
+		t.Errorf("a heading in NFC and in NFD: %v; want the two read as one heading", err)
+	}
 	// A heading in an HTML comment is no heading, as `apply` reads none there.
 	commented := "# t\n\n<!--\n## 結果\n-->\n\n## 結果\n\nreal\n"
 	if s, err := FindSection("t-1", commented, "結果"); err != nil || commented[s.Start:s.End] != "## 結果\n\nreal\n" {
