@@ -50,12 +50,36 @@ func shardKindOf(spec, path string) (core.ShardKind, bool) {
 // both sides changed differently (the keys, sorted; empty for the first two).
 // Upstream and Local hold what each side carries in those fields
 // (core.ShardFieldValues; Local is the local branch's tip, the value this
-// checkout shows), nil when unread.
+// checkout shows), nil when unread. Outdated names the keys of the layout
+// before this one that upstream's side of such a shard still carries
+// (outdatedKeys), nil for none.
 type shardConflict struct {
 	Path            string
 	Fields          []string
 	Upstream, Local map[string]string
+	Outdated        []string
 	Gone            goneSide
+}
+
+// outdatedKeys names the keys a shard carries in the spelling of the layout
+// before this one (core's V13Keys, the ones `furrow upgrade` converts), nil
+// for a shard in this layout's shape or one that does not decode. Upstream
+// holds such a shard when an older furrow wrote to it after this checkout
+// pulled for its upgrade: a field of it both sides set has no command that
+// writes it here (`active` is gone), so the way on is the upgrade again, on
+// top of upstream (outdatedRemedy).
+func outdatedKeys(kind core.ShardKind, data []byte) []string {
+	switch kind {
+	case core.ShardTask:
+		if t, err := core.UnmarshalTask(data); err == nil {
+			return t.V13Keys()
+		}
+	case core.ShardEpic:
+		if e, err := core.UnmarshalEpic(data); err == nil {
+			return e.V13Keys()
+		}
+	}
+	return nil
 }
 
 // goneSide is the side of a stop that has no file at a path the other side
@@ -297,6 +321,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				c := shardConflict{Path: p, Fields: fields}
 				c.Upstream, _ = core.ShardFieldValues(ours, fields)
 				c.Local, _ = core.ShardFieldValues(local, fields)
+				c.Outdated = outdatedKeys(kind, ours)
 				unresolved = append(unresolved, c)
 				continue
 			}
