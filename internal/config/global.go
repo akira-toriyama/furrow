@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -137,11 +138,11 @@ func LoadGlobalBytes(data []byte, path string) (*Global, []string, error) {
 			return nil, nil, atLine(path, salvageErr)
 		}
 		boards, clampWarn := clampGlobalBoards(entries, path)
-		return &Global{Boards: boards, Entries: userEntries(entries)}, append(warn, clampWarn...), nil
+		return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(warn, clampWarn...), nil
 	}
 	entries := inFileOrder(r.Boards)
 	boards, warn := clampGlobalBoards(entries, path)
-	return &Global{Boards: boards, Entries: userEntries(entries)}, append(unknown, warn...), nil
+	return &Global{Boards: boards, Entries: userEntries(entries, data)}, append(unknown, warn...), nil
 }
 
 // salvageGlobal is the lenient second pass behind LoadGlobal: it re-reads the
@@ -300,6 +301,9 @@ type UserBoardEntry struct {
 	Path   string
 	Scopes []string
 	Repo   string
+	// RepoLine is the line the entry's repo key is on, from 1: 0 where the
+	// entry has none, or holds it in an inline table.
+	RepoLine int
 }
 
 // UserBoardEntries parses the user config's [[board]] entries for the writer:
@@ -310,13 +314,21 @@ func UserBoardEntries(data []byte, path string) ([]UserBoardEntry, error) {
 	if _, err := decodeWhole(data, &r, path); err != nil {
 		return nil, err
 	}
-	return userEntries(inFileOrder(r.Boards)), nil
+	return userEntries(inFileOrder(r.Boards), data), nil
 }
 
-func userEntries(boards []fileBoard) []UserBoardEntry {
+// userEntries projects the decoded entries of data.
+func userEntries(boards []fileBoard, data []byte) []UserBoardEntry {
+	lines := strings.Split(string(data), "\n")
 	out := make([]UserBoardEntry, 0, len(boards))
 	for _, b := range boards {
-		out = append(out, UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo})
+		e := UserBoardEntry{Path: b.Path, Scopes: b.Scopes, Repo: b.Repo}
+		if start, end, ok := arrayTableSpan(lines, boardTable, b.entry-1); ok {
+			if n, ok := findKeyLine(lines, start, end, "repo"); ok {
+				e.RepoLine = n + 1
+			}
+		}
+		out = append(out, e)
 	}
 	return out
 }

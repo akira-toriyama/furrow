@@ -97,6 +97,12 @@ type Config struct {
 	Terminal    map[string]bool // membership set built from the terminal lane list
 	NextLanes   []string        // lanes `furrow next` considers (besides deps-done)
 
+	// DoneLaneMissing is the lanes.done the file writes when lanes.order does
+	// not have it, "" otherwise. DoneLane is then another lane of the board, a
+	// stand-in for reads: a write that closes a task must refuse, or the task
+	// lands in that lane (the init template's last lane is bin).
+	DoneLaneMissing string
+
 	// EpicLanes is [epic.lanes]. EpicLanesBroken names the keys (dotted) of a
 	// table that could not be read; EpicLanes is then the defaults and NOT what
 	// the board declared. Reads carry on with them, and a command that writes an
@@ -104,6 +110,11 @@ type Config struct {
 	// table may not have.
 	EpicLanes       EpicLanes
 	EpicLanesBroken []string
+
+	// Errors are the warnings of Load that lint reports as errors, each exactly
+	// as it is among them: a lane that has no done lane behind it
+	// (DoneLaneMissing), or a lane name that a lane argument cannot spell.
+	Errors []string
 
 	// EpicMaxActivePerRepo is the [epic].max_active_per_repo: how many epics of
 	// the active lane may use one repo. 0 = no limit.

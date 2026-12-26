@@ -71,7 +71,7 @@ func SetWrite(o SetOpts) Write {
 
 // MoveWrite is `move <lane>` over a selection.
 func MoveWrite(lane string, note *string) Write {
-	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.laneWritable("", lane) }, run: func(a *App, ids []string) (WriteResult, error) {
 		ts, reps, err := a.MoveMany(ids, lane, note)
 		if err != nil {
 			return WriteResult{}, err
@@ -82,7 +82,7 @@ func MoveWrite(lane string, note *string) Write {
 
 // DoneWrite is `done` over a selection.
 func DoneWrite(note *string) Write {
-	return Write{run: func(a *App, ids []string) (WriteResult, error) {
+	return Write{vet: func(a *App) error { return a.laneWritable("", a.Cfg.DoneLane) }, run: func(a *App, ids []string) (WriteResult, error) {
 		ts, reps, err := a.DoneMany(ids, note)
 		if err != nil {
 			return WriteResult{}, err
