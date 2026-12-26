@@ -1,5 +1,5 @@
 // `epic move` and `epic done`: the two commands that change an epic's lane,
-// what they print, and the answer the verbs they replaced give.
+// and what they print.
 
 package cli
 
