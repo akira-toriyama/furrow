@@ -136,6 +136,13 @@ type App struct {
 	// notes are the one-line disclosures bound for stderr that are not
 	// errors. Drained by TakeNotes.
 	notes []string
+
+	// Waiting, when set, is told in one line what a sync waits for, once it
+	// has waited WaitNoteAfter (waitNote). A note is printed after the
+	// command; this is said while the wait goes on, from another goroutine,
+	// and never after the wait has ended. The CLI sets it for `sync` alone.
+	Waiting func(note string)
+
 	// writeNotes are the notes that say what a write DID (a priority relocated
 	// on a lane change, an explicit priority that landed on a tie). Each waits
 	// here, with the index it describes, until saveIndex writes that index:

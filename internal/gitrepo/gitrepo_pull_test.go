@@ -58,7 +58,7 @@ func TestRebaseUpstreamRefusesOverAForeignOperation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.Fetch(ctx, ""); err != nil {
+			if err := r.Fetch(ctx, "", 0); err != nil {
 				t.Fatal(err)
 			}
 			write := func(file, content string) {
@@ -127,7 +127,7 @@ func TestFetchMovesOnlyTheTrackingRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Fetch(ctx, ""); err != nil {
+	if err := r.Fetch(ctx, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := state(); got != before {
@@ -169,7 +169,7 @@ func TestFetchClassifiesItsFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Fetch(ctx, ""); !errors.Is(err, ErrTransientRace) {
+		if err := r.Fetch(ctx, "", 0); !errors.Is(err, ErrTransientRace) {
 			t.Errorf("Fetch against a locked ref = %v, want ErrTransientRace", err)
 		}
 	})
@@ -181,7 +181,7 @@ func TestFetchClassifiesItsFailures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = r.Fetch(ctx, "")
+		err = r.Fetch(ctx, "", 0)
 		fe := core.AsError(err)
 		if fe == nil || fe.Kind != core.KindGitFailed || !strings.HasPrefix(fe.Msg, "git fetch: ") || errors.Is(err, ErrTransientRace) {
 			t.Errorf("Fetch from a remote that is gone = %v, want a terminal git-failed naming the fetch", err)

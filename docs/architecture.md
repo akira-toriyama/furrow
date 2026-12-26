@@ -430,7 +430,8 @@ from a stale read and the later `Save` undid the earlier at exit 0 (t-fvk0:
   another sync moves the refs meanwhile: the pull rebases onto the upstream
   commit it read when its turn began, and the push sends the commit that turn
   ended on. The fetches of one checkout take turns on `.local/`: a running
-  fetch empties `FETCH_HEAD`.
+  fetch empties `FETCH_HEAD`. A wait that lasts says on stderr what it waits
+  for, and the fetch and the push stop at a limit (`sync --help`).
 - **A wait that runs out** (30s) is retryable: `board-busy`, nothing done
   that turn, stdin kept. So is a write while a rebase is in progress in the
   checkout — `git rebase --abort` would take it — and a read no pull left

@@ -133,14 +133,14 @@ func TestFetchNamesTheRemoteOfABranchHEADIsNotOn(t *testing.T) {
 		return strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "refs/remotes/second/main"))
 	}
 	gittest.RunGit(t, git, dir, "checkout", "-q", "--detach")
-	if err := r.Fetch(ctx, ""); err != nil {
+	if err := r.Fetch(ctx, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if tracking() == theirs {
 		t.Fatalf("a plain fetch on a detached HEAD read the branch's remote, not git's default (%s): nothing to tell apart", origin)
 	}
 	remote, _ := r.UpstreamConfig(ctx, "main")
-	if err := r.Fetch(ctx, remote); err != nil {
+	if err := r.Fetch(ctx, remote, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := tracking(); got != theirs {
