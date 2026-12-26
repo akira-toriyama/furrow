@@ -89,8 +89,9 @@ func (a *App) AddNote(id, text string) (*core.Task, error) {
 // names one.
 type notePlace func(id, body, text string) (next string, sec core.Section, err error)
 
-func noteLast(_, body, text string) (string, core.Section, error) {
-	return appendParagraph(body, text), core.Section{}, nil
+func noteLast(id, body, text string) (string, core.Section, error) {
+	next, err := core.AppendNote(id, body, text)
+	return next, core.Section{}, err
 }
 
 func noteFirst(_, body, text string) (string, core.Section, error) {
@@ -357,17 +358,7 @@ func (a *App) appendedBody(id, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return appendParagraph(body, text), nil
-}
-
-// appendParagraph is body with text as a new last paragraph: one blank line
-// between them, one line ending at the end, each as body ends its lines.
-func appendParagraph(body, text string) string {
-	eol := core.BodyEOL(body)
-	if body != "" {
-		body += core.ParagraphBreak(body, eol)
-	}
-	return body + strings.TrimRight(text, "\r\n") + eol
+	return core.AppendParagraph(body, text), nil
 }
 
 // prependedBody composes body with text as its first paragraph: after the

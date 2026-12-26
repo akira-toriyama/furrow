@@ -45,9 +45,29 @@ const (
 //   - `<!--` in an inline code span or a fence opens nothing.
 //
 // Only a fence or a comment at the start of a line can be left unclosed.
-func TextParts(md string) []TextPart {
+func TextParts(md string) []TextPart { return scanText(md).parts }
+
+// textScan is TextParts' reading of a text, with what a reader of its lines
+// needs besides the parts.
+type textScan struct {
+	parts []TextPart
+	// starts[i] is the region line i (0-based) starts in: RegionCode for a
+	// line of a fence, its fences included, RegionComment for a line that an
+	// HTML comment opened above runs into, RegionProse for any other. Only a
+	// line that starts in prose can be a heading (bodyHeadings).
+	starts []Region
+	// fence is the run of the fence the text ends in, "" for none; comment
+	// says whether it ends in an HTML comment; opened is the 1-based line
+	// that opened what it ends in, 0 when it ends in prose.
+	fence   string
+	comment bool
+	opened  int
+}
+
+func scanText(md string) textScan {
 	var (
 		parts   []TextPart
+		starts  []Region
 		fence   fenceScan
 		comment bool
 		opened  int // the line that opened the region the scan is in
@@ -55,15 +75,19 @@ func TextParts(md string) []TextPart {
 	lines := strings.Split(md, "\n")
 	for i, line := range lines {
 		n := i + 1
-		if !comment {
+		if comment {
+			starts = append(starts, RegionComment)
+		} else {
 			inFence := fence.open != ""
 			if !fence.prose(line) {
 				if !inFence {
 					opened = n
 				}
+				starts = append(starts, RegionCode)
 				parts = append(parts, TextPart{Line: n, Text: line, Region: RegionCode, OpenedAt: opened})
 				continue
 			}
+			starts = append(starts, RegionProse)
 		}
 		var prose strings.Builder
 		for rest := line; ; {
@@ -78,7 +102,7 @@ func TextParts(md string) []TextPart {
 				continue
 			}
 			at := commentStart(rest)
-			if at < 0 || (strings.TrimSpace(line[:len(line)-len(rest)+at]) != "" && !closesInParagraph(rest[at:], lines[i+1:])) {
+			if at < 0 || (strings.TrimSpace(line[:len(line)-len(rest)+at]) != "" && !closesInParagraph(rest[at:], paragraphAfter(line, lines[i+1:]))) {
 				prose.WriteString(rest)
 				break
 			}
@@ -100,7 +124,19 @@ func TextParts(md string) []TextPart {
 			parts[i].OpenedAt = 0
 		}
 	}
-	return parts
+	if !unclosed {
+		opened = 0
+	}
+	return textScan{parts: parts, starts: starts, fence: fence.open, comment: comment, opened: opened}
+}
+
+// paragraphAfter is the lines after line that its paragraph can run on to:
+// none when line is a heading, which is a paragraph of one line.
+func paragraphAfter(line string, after []string) []string {
+	if level, _ := atxHeading(line); level > 0 {
+		return nil
+	}
+	return after
 }
 
 // commentStart is the index of the first `<!--` of s outside an inline code
@@ -121,14 +157,14 @@ func commentStart(s string) int {
 }
 
 // closesInParagraph reports whether the comment that s starts with closes on
-// its own line or on one of the lines after it, before a blank line or a fence
-// ends the paragraph.
+// its own line or on one of the lines after it, before a blank line, a fence
+// or a heading ends the paragraph.
 func closesInParagraph(s string, after []string) bool {
 	if strings.Contains(s[len("<!"):], commentClose) {
 		return true
 	}
 	for _, line := range after {
-		if strings.TrimSpace(line) == "" || !new(fenceScan).prose(line) {
+		if level, _ := atxHeading(line); level > 0 || strings.TrimSpace(line) == "" || !new(fenceScan).prose(line) {
 			return false
 		}
 		if strings.Contains(line, commentClose) {

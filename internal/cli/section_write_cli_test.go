@@ -110,6 +110,32 @@ func TestNoteSectionRefusalsWriteNothing(t *testing.T) {
 		if r := unwritten(t, id, "", note("--section", "Findings", "```\nx")...); r.Kind != "validation" || !strings.Contains(r.Msg, "code fence open") {
 			t.Errorf("%s: a fence left open ahead of a heading: %+v", id, r)
 		}
+		if r := unwritten(t, id, "", note("--section", "Findings", "## Result\n\nr")...); r.Kind != "section-ambiguous" || !slices.Equal(r.Candidates, []string{"## Result"}) || !strings.Contains(r.Msg, "a second time") {
+			t.Errorf("%s: a note that gives the body a heading it holds a second time: %+v", id, r)
+		}
+	}
+}
+
+// A note with a heading is refused where the body ends in a fence or a
+// comment nothing closes: the heading would land in it, and neither
+// --outline nor --section would find it. The note that closes it goes in.
+func TestNoteRefusesAHeadingIntoAnOpenFence(t *testing.T) {
+	initStore(t)
+	for open, closer := range map[string]string{"```": "```", "<!--": "-->"} {
+		body := "# open\n\nx\n\n" + open + "\nopen\n"
+		for _, id := range []string{addTask(t, "open", "--body", body), addEpic(t, "open", "--body", body)} {
+			r := unwritten(t, id, "", "note", id, "## C\n\nc")
+			if r.Kind != "validation" || r.Subject != id || !strings.Contains(r.Msg, "opened on its line 5") || !strings.Contains(r.Msg, "a line of "+closer+" alone") {
+				t.Errorf("%s %s: a heading into an open %s: %+v", id, open, open, r)
+			}
+			mustRun(t, "note", id, "a line without a heading")
+			if out, code := runIn(t, closer+"\n\n## C\n\nc\n", "note", id, "-"); code != 0 {
+				t.Fatalf("%s %s: the note that closes it: exit %d\n%s", id, open, code, out)
+			}
+			if got := mustRun(t, "show", id, "--outline"); !strings.HasSuffix(got, "  ## C\n") {
+				t.Errorf("%s %s: the note that closes it: --outline = %q, want ## C", id, open, got)
+			}
+		}
 	}
 }
 
@@ -213,6 +239,10 @@ func TestEditSectionRefusalsWriteNothing(t *testing.T) {
 		}
 		if r := unwritten(t, id, "", edit("--section", "Detail", "--body", "z\n\n## Next\n\nx")...); r.Kind != "validation" || !strings.Contains(r.Msg, `"## Next"`) {
 			t.Errorf("%s: a replacement that holds a second section: %+v", id, r)
+		}
+		// A heading reworded to one the body holds: neither could be named after it.
+		if r := unwritten(t, id, "", edit("--section", "Findings", "--body", "## Result\n\nr")...); r.Kind != "section-ambiguous" || r.Subject != id || !slices.Equal(r.Candidates, []string{"## Result"}) || !strings.Contains(r.Msg, `"## Result" a second time`) {
+			t.Errorf("%s: a replacement that gives the body a heading it holds a second time: %+v", id, r)
 		}
 		if r := unwritten(t, id, "", edit("--section", "Findings")...); !strings.Contains(r.Msg, "--body / --body-file") {
 			t.Errorf("%s: --section with no replacement: %q", id, r.Msg)

@@ -45,23 +45,6 @@ func TestPrependedBodyPlacement(t *testing.T) {
 	}
 }
 
-// A note is one blank line below the body, which a body in CRLF already ends
-// with as one in LF does.
-func TestAppendParagraphAddsOneBlankLine(t *testing.T) {
-	for body, want := range map[string]string{
-		"":                        "new\n",
-		"# t\n":                   "# t\n\nnew\n",
-		"# t\n\npara":             "# t\n\npara\n\nnew\n",
-		"# t\n\npara\n\n":         "# t\n\npara\n\nnew\n",
-		"# t\r\n\r\npara\r\n":     "# t\r\n\r\npara\r\n\r\nnew\r\n",
-		"# t\r\n\r\npara\r\n\r\n": "# t\r\n\r\npara\r\n\r\nnew\r\n",
-	} {
-		if got := appendParagraph(body, "new\n"); got != want {
-			t.Errorf("appendParagraph(%q) = %q, want %q", body, got, want)
-		}
-	}
-}
-
 // PrependNote is AddNote in every respect but placement: the body is written,
 // Updated moves to the clock, a repeat is not deduped (newest first), and an
 // empty note is bad usage.

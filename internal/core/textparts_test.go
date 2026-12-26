@@ -32,6 +32,8 @@ func TestTextParts(t *testing.T) {
 		{"mid-line, unclosed, is text", "a <!-- b\nc", []TextPart{prose(1, "a <!-- b"), prose(2, "c")}},
 		{"mid-line, a blank line ends the search", "a <!-- b\n\nc -->", []TextPart{prose(1, "a <!-- b"), prose(2, ""), prose(3, "c -->")}},
 		{"mid-line, a fence ends the search", "a <!-- b\n```\n-->\n```", []TextPart{prose(1, "a <!-- b"), code(2, "```"), code(3, "-->"), code(4, "```")}},
+		{"mid-line, a heading ends the search", "a <!-- b\n## c -->", []TextPart{prose(1, "a <!-- b"), prose(2, "## c -->")}},
+		{"mid-line on a heading, its line ends the search", "## a <!-- b\nc -->", []TextPart{prose(1, "## a <!-- b"), prose(2, "c -->")}},
 		{"the shortest comments", "<!-->a\n<!--->b", []TextPart{prose(1, "a"), prose(2, "b")}},
 		{"CRLF", "```\r\na\r\n```\r\n<!--\r\nb\r\n-->\r\nc", []TextPart{code(1, "```\r"), code(2, "a\r"), code(3, "```\r"), comment(4, "\r"), comment(5, "b\r"), comment(6, ""), prose(6, "\r"), prose(7, "c")}},
 	}
@@ -66,6 +68,34 @@ func TestTextPartsReadsFencesAsEachProseLineDoes(t *testing.T) {
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q: prose lines %v, eachProseLine %v", md, got, want)
+		}
+	}
+}
+
+// The region each line starts in, and what the text ends in: what a reader of
+// headings and a note's check ask of TextParts' reading.
+func TestScanTextLineStarts(t *testing.T) {
+	const P, C, H = RegionProse, RegionCode, RegionComment
+	cases := []struct {
+		name, md string
+		starts   []Region
+		fence    string
+		comment  bool
+		opened   int
+	}{
+		{"prose", "a\nb", []Region{P, P}, "", false, 0},
+		{"a closed fence", "a\n```\nb\n```\nc", []Region{P, C, C, C, P}, "", false, 0},
+		{"an unclosed fence", "a\n````md\nb", []Region{P, C, C}, "````", false, 2},
+		{"a closed comment", "<!--\n## a\n-->\n## b", []Region{P, H, H, P}, "", false, 0},
+		{"an unclosed comment", "a\n<!--\n## b", []Region{P, P, H}, "", true, 2},
+		{"a comment in one line", "<!-- a -->\n## b", []Region{P, P}, "", false, 0},
+		{"a fence in a comment", "<!--\n```\n-->\n## b", []Region{P, H, H, P}, "", false, 0},
+	}
+	for _, c := range cases {
+		got := scanText(c.md)
+		if !slices.Equal(got.starts, c.starts) || got.fence != c.fence || got.comment != c.comment || got.opened != c.opened {
+			t.Errorf("%s: %q: starts %q, fence %q, comment %v, opened %d; want %q, %q, %v, %d",
+				c.name, c.md, got.starts, got.fence, got.comment, got.opened, c.starts, c.fence, c.comment, c.opened)
 		}
 	}
 }
