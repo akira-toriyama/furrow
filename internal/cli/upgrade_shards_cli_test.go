@@ -495,6 +495,7 @@ func TestUpgradePreviewNamesTheCommandsForAnUndefinedMetaKey(t *testing.T) {
 
 	preview := mustRun(t, "upgrade")
 	quoted := `'it'\''s my key'`
+	slices.Sort(epics) // the preview lists them by id
 	for _, want := range []string{
 		"    define it: furrow config set 'meta.it'\\''s my key.type' string\n",
 		"    or remove it: for e in " + strings.Join(epics, " ") + `; do furrow epic set "$e" --rm-meta ` + quoted + "; done\n",
