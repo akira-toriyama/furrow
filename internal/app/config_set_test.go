@@ -97,6 +97,9 @@ closed = ["abandoned"]
 		{"epic.lanes.order, a role read from its default", `[epic.lanes]
 order = ["active", "someday", "achieved"]
 `, "epic.lanes.order", "active,achieved", []string{"epic.lanes.default"}},
+		{"lanes.order, the done lane lanes.done names by default", `[lanes]
+order = ["inbox", "done", "bin"]
+`, "lanes.order", "inbox,完了,bin", []string{`lanes.done is unset, and its default "done" is not in lanes.order`}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,9 +150,13 @@ closed = ["gone"]
 			[]set{{"epic.lanes.default", "someday"}, {"epic.lanes.standing", "standing"}}},
 		{"an epic role missing from the order, then closed", "[epic.lanes]\norder = [\"active\", \"achieved\"]\ndefault = \"x\"\nclosed = [\"x\"]\n",
 			[]set{{"epic.lanes.order", "active,x,achieved"}, {"epic.lanes.closed", "achieved"}}},
-		{"the task order, then the default lane whose fallback it moved", "[lanes]\norder = [\"a\", \"b\"]\ndefault = \"x\"\nterminal = [\"b\", \"c\"]\n",
+		{"the task order, then the default lane whose fallback it moved", "[lanes]\norder = [\"a\", \"b\"]\ndefault = \"x\"\ndone = \"b\"\nterminal = [\"b\", \"c\"]\n",
 			[]set{{"lanes.order", "b,c"}, {"lanes.default", "b"}}},
-		{"the task order, then terminal, for one watched lane", "[lanes]\norder = [\"a\", \"b\"]\nterminal = [\"b\"]\n[revisit]\nwatch_lanes = [\"w\"]\n",
+		{"no done lane while lanes.done is unset, then the default lane", "[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndefault = \"x\"\n",
+			[]set{{"lanes.done", "完了"}, {"lanes.default", "inbox"}}},
+		{"the default lane, then no done lane while lanes.done is unset", "[lanes]\norder = [\"inbox\", \"完了\", \"bin\"]\ndefault = \"x\"\n",
+			[]set{{"lanes.default", "inbox"}, {"lanes.order", "inbox,完了,done,bin"}}},
+		{"the task order, then terminal, for one watched lane", "[lanes]\norder = [\"a\", \"b\"]\ndone = \"b\"\nterminal = [\"b\"]\n[revisit]\nwatch_lanes = [\"w\"]\n",
 			[]set{{"lanes.order", "a,w,b"}, {"lanes.terminal", "b,w"}}},
 	}
 	for _, tc := range cases {
