@@ -12,7 +12,10 @@ import "time"
 // Store persists the tasks (one metadata shard per id) and the per-task body
 // files. Implementations own all path construction (callers never assemble
 // ".furrow/tasks/<id>.json" by hand) and all atomicity guarantees (Save must
-// never leave a half-written shard).
+// never leave a half-written shard). A store on disk reads and writes only
+// inside its directory: a file or a directory of it that is a symbolic link
+// out of the board is refused by the call that meets it, a read as well as a
+// write (KindSymlinkEscape; fsstore's root.go has why).
 type Store interface {
 	// Load folds every task shard into one Index. A fresh store returns an
 	// empty, well-formed Index (Tasks == [], nothing Seen) rather than an error,

@@ -102,14 +102,18 @@ func keepAssetTwice(ctx context.Context, r *gitrepo.Repo, p string, st gitrepo.S
 		if !strings.Contains(own, link) {
 			continue
 		}
-		abs := filepath.Join(r.Toplevel(), filepath.FromSlash(body))
-		merged, err := os.ReadFile(abs) // #nosec G304 -- a body of the board this sync is rebasing
+		// Read and written inside the checkout, as the store reads a body
+		// inside the board: a body the pull made a link out of it is refused.
+		merged, err := fsstore.ReadFileIn(r.Toplevel(), body)
+		if core.AsError(err) != nil {
+			return nil, err
+		}
 		if err != nil {
 			break // the stop left no such body: the file stays, unlinked, for lint to name
 		}
 		relinked := relinkAsset(string(merged), string(r.FileAt(ctx, "HEAD", body)), own, name, as)
 		if relinked != string(merged) {
-			if err := fsstore.WriteFileAtomic(abs, []byte(relinked)); err != nil {
+			if err := fsstore.WriteFileIn(r.Toplevel(), body, []byte(relinked)); err != nil {
 				return nil, err
 			}
 			if err := r.Stage(ctx, body); err != nil {

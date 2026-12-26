@@ -20,6 +20,7 @@ func (a *App) archiveStore() (*fsstore.Store, error) {
 		return nil, core.Validationf("", "no archive: this store is not file-backed")
 	}
 	arc := fsstore.New(filepath.Join(a.Dir, "archive"), a.Cfg.Lanes, a.Cfg.IDPrefix, a.Cfg.EpicIDPrefix, a.Cfg.IDWidth)
+	arc.Inside(a.Dir) // an archive/ that links out of the board is refused, not followed
 	if a.CopyOf != "" {
 		arc.RefuseWrites(worktreeCopyErr("write", a.Dir, a.CopyOf))
 	}
@@ -43,6 +44,10 @@ func (a *App) isRetiredID(id string) (bool, error) {
 		return false, err
 	}
 	retired, err := arc.HasTaskShard(id)
+	if ce := core.AsError(err); ce != nil && ce.Kind == core.KindSymlinkEscape {
+		// A refusal with a remedy of its own: it keeps its kind and its link.
+		return false, ce.WithPrefixf("cannot check archive/ for retired ids, so no new id was minted: ")
+	}
 	if err != nil { // the drawn id is a discarded candidate, so the failure's subject is the store
 		return false, core.Internalf("archive", "cannot check archive/ for retired ids, so no new id was minted: %v", err)
 	}
