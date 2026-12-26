@@ -1449,7 +1449,12 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 		for _, d := range disputes {
 			delete(settable, d.Path)
 		}
-		switch {
+		switch outdated := outdatedRemedy(r.Toplevel(), unresolved); {
+		case outdated != "":
+			// Taking upstream whole settles every other path too: no other
+			// steps are named.
+			msg += outdated
+			rest = ""
 		case len(disputes) == 0:
 			msg += "Decide those fields: to take the other side's value, set it with a furrow command on this checkout " +
 				"(" + showUpstream(r.Toplevel(), fields) + " prints it) and re-run furrow sync — the merge then keeps your " +
@@ -1645,6 +1650,34 @@ func showUpstream(top string, fields map[string][]string) string {
 		paths[i] = fmt.Sprintf("`git -C %s show @{u}:%s`", core.ShellQuote(top), core.ShellQuote(p))
 	}
 	return strings.Join(paths, ", ")
+}
+
+// outdatedRemedy is the way on from a stop on a shard whose upstream side is
+// in the shape of the layout before this one (shardConflict.Outdated): this
+// checkout ran `furrow upgrade` after its pull, and an older furrow wrote to
+// that shard upstream meanwhile. The field-wise steps cannot be followed —
+// no command here writes `active`, and an epic moved to upstream's lane still
+// differs from it in that key (t-rbvq) — so the steps take upstream and run
+// the upgrade again on top of it, as the flag day's own way back does. ""
+// when no conflict is such a shard.
+func outdatedRemedy(top string, cs []shardConflict) string {
+	var shards []string
+	for _, c := range cs {
+		if len(c.Outdated) > 0 {
+			shards = append(shards, fmt.Sprintf("%s (%s)", c.Path, strings.Join(c.Outdated, ", ")))
+		}
+	}
+	if len(shards) == 0 {
+		return ""
+	}
+	sort.Strings(shards)
+	q := core.ShellQuote(top)
+	return fmt.Sprintf("Upstream holds %s in the shape of the layout before this one: an older furrow wrote it after "+
+		"this checkout pulled for `furrow upgrade`, and no furrow command here writes those keys. Take upstream and "+
+		"upgrade again: `git -C %s reset --hard @{u}` (it drops every commit of this checkout "+
+		"that upstream lacks, the upgrade's among them — `git -C %s log --oneline @{u}..` lists them — and every "+
+		"uncommitted change), then `furrow upgrade --yes` and `furrow sync`; a write of yours other than the upgrade "+
+		"is made again after that sync", strings.Join(shards, ", "), q, q)
 }
 
 // describeConflictValues is describeConflictFields with the two values beside

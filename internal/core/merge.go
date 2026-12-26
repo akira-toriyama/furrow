@@ -46,13 +46,41 @@ const (
 // epic was LAST activated, so two activations are one, the later); `closed` set by
 // both sides means both closed it, and the first close is when it was closed
 // (the double-`done` of a PR footer and a session closing the same task).
-// Anything else that both sides set to different values is a real conflict —
-// and so is ANY `closed` difference on a shard any side of which carries a
+// Anything else that both sides set to different values is a real conflict
+// (but for the priority of a shard both closed, closedOrderField) — and so is
+// ANY `closed` difference on a shard any side of which carries a
 // `repeat` rule (see repeatCloseConflict).
 var mergeTimestamps = map[string]func(a, b time.Time) time.Time{
 	"updated":   latestStamp,
 	"closed":    earliestStamp,
 	"activated": latestStamp,
+}
+
+// closedOrderField is the key whose both-sides-changed case is no dispute
+// where both sides CLOSED the shard into one lane: a close keeps the task's
+// priority, or gives it the lane's tail when that number is taken there, and
+// each side counted the tail among the tasks it had closed — the second close
+// of one task stopped the sync on two free numbers nobody chose (t-rbvq). No
+// one orders a closed lane either: `done` says nothing of the number it took,
+// and lint leaves closed tasks out of priority-duplicate. The merge takes the
+// first close's number with its `closed` (firstClose).
+const closedOrderField = "priority"
+
+// firstClose is the side whose close came first, of two that both closed the
+// shard into one lane — ours (upstream) when the two stamps agree — and nil
+// when either side is open or the two lanes differ (that difference is the
+// dispute, and lane names it).
+func firstClose(ours, theirs map[string]json.RawMessage) map[string]json.RawMessage {
+	ot, oOK := timestampValue(ours["closed"])
+	tt, tOK := timestampValue(theirs["closed"])
+	lane := compactValue(ours["lane"])
+	if !oOK || !tOK || lane == nil || !bytes.Equal(lane, compactValue(theirs["lane"])) {
+		return nil
+	}
+	if tt.Before(ot) {
+		return theirs
+	}
+	return ours
 }
 
 func latestStamp(a, b time.Time) time.Time {
@@ -76,7 +104,8 @@ func earliestStamp(a, b time.Time) time.Time {
 // Per key: unchanged on one side takes the other side's value (set, changed,
 // or removed); the same change on both sides is kept once; a key both sides
 // changed differently is a conflict — except the timestamps mergeTimestamps
-// names. conflicts lists those keys, sorted; when it is non-empty merged is nil
+// names and the priority of a shard both sides closed (closedOrderField).
+// conflicts lists those keys, sorted; when it is non-empty merged is nil
 // and the caller keeps the shard as it was (the sync aborts its rebase).
 //
 // A shard both sides created is merged against the kind's EMPTY shard, so a
@@ -152,6 +181,14 @@ func mergeShard(kind ShardKind, base, ours, theirs []byte, added bool) (merged [
 		case bytes.Equal(tv, bv): // only ours changed
 			v = ov
 		default:
+			if k == closedOrderField {
+				if first := firstClose(o, t); first != nil {
+					v = compactValue(first[k])
+					break
+				}
+				conflicts = append(conflicts, k)
+				continue
+			}
 			pick, ok := mergeTimestamps[k]
 			if !ok {
 				conflicts = append(conflicts, k)
