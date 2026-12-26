@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -35,9 +34,15 @@ func (a *App) guardWrites(outcome func() string) error {
 	if !ok {
 		return nil
 	}
-	record := filepath.Join(a.Dir, localDir, unfinishedWrite)
+	record := localName(unfinishedWrite)
 	undone, err := st.UndoUnfinished(record)
 	if err != nil {
+		// A link out of the board, at the record or at a file it names, is
+		// refused as such a link is anywhere (symlink-escape): no record is
+		// read through it, nor a file put back (bodyjournal.go has why).
+		if refusal := escapedLocal(err, outcome); refusal != nil {
+			return refusal
+		}
 		why := err.Error()
 		if fe := core.AsError(err); fe != nil {
 			why = fe.Msg
@@ -53,7 +58,7 @@ func (a *App) guardWrites(outcome func() string) error {
 		if storeToBe(a.Dir) {
 			return fmt.Errorf("%s holds no board yet", a.Dir)
 		}
-		return ensureLocalDir(filepath.Join(a.Dir, localDir))
+		return ensureLocalDir(a.Dir)
 	})
 	return nil
 }

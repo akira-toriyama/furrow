@@ -794,17 +794,19 @@ func (s *Store) write(name string, data []byte) error {
 	return t.write(name, data)
 }
 
-// WriteFileAtomic is the tmp+fsync+rename write for the files that live
-// beside the shards but are not the store's — config.toml, .gitattributes,
-// the user-level config, what the app keeps in .local/. They were written
-// with os.WriteFile, which truncates first: a crash between truncate and
-// write left a half TOML that config.Load refuses outright, so `furrow board`
-// could not even open the board that had just been edited (t-ge22).
+// WriteFileAtomic is the tmp+fsync+rename write of the user-level config. It
+// was os.WriteFile, which truncates first: a crash between truncate and write
+// left a half TOML that config.Load refuses outright, so `furrow board` could
+// not even open the board that had just been edited (t-ge22).
 //
 // It takes a path and follows it, a symbolic link included (below), so it is
-// not for a shard, a body or an asset: those are the store's and go through
-// its root (root.go), and the one outside the store that writes one — sync,
-// for a shard or a body git left it to merge — calls WriteFileIn.
+// for no file in a board. The board's own files go through its root: the
+// store's through the store (root.go), and the ones beside the shards —
+// config.toml, .gitattributes, .local/ — and sync's merged shards and bodies
+// through WriteFileIn. A board's config.toml linked out of the board was
+// written there by `config set`, and a linked .local/ had its records written
+// there (t-nn87): what is in a board came with a pull, and a link out of it
+// leads to another clone's files.
 func WriteFileAtomic(path string, data []byte) error {
 	// A rename replaces the directory entry, so a path that is a SYMLINK would
 	// become a regular file and the link's target would keep the old bytes —
@@ -846,29 +848,90 @@ func WriteFileAtomic(path string, data []byte) error {
 
 // WriteFileIn writes data atomically to name, a slash-separated path under
 // the directory dir, and refuses a name that leaves dir as the store refuses
-// one that leaves the board (kind symlink-escape, root.go). It is for the
-// writer of a store's file that holds no Store: sync, which has the path git
-// names.
+// one that leaves the board (kind symlink-escape, root.go). It is for a file
+// of a board that holds no Store: the app's config.toml, .gitattributes and
+// .local/, and sync's merged shards and bodies, which have the path git names.
+// A link at name that stays inside dir is replaced by the file, as the store
+// replaces one.
 func WriteFileIn(dir, name string, data []byte) error {
-	r, err := os.OpenRoot(dir)
+	t, err := openIn(dir)
 	if err != nil {
 		return core.Internalf("", "open %s: %v", dir, err)
 	}
-	t := &tree{root: r, dir: dir}
 	defer t.close()
-	return t.write(name, data)
+	return t.named(t.write(name, data))
 }
 
 // ReadFileIn reads name, a slash-separated path under the directory dir, and
 // refuses a name that leaves dir: WriteFileIn's read.
 func ReadFileIn(dir, name string) ([]byte, error) {
+	t, err := openIn(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer t.close()
+	b, err := t.readFile(name)
+	return b, t.named(err)
+}
+
+// StatIn is WriteFileIn's stat: it follows a link that stays inside dir and
+// refuses a name that leaves it.
+func StatIn(dir, name string) (os.FileInfo, error) {
+	t, err := openIn(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer t.close()
+	fi, err := t.stat(name)
+	return fi, t.named(err)
+}
+
+// MkdirAllIn is WriteFileIn's mkdir -p: it makes the directory name under
+// dir, and refuses a name that leaves dir.
+func MkdirAllIn(dir, name string) error {
+	t, err := openIn(dir)
+	if err != nil {
+		return err
+	}
+	defer t.close()
+	return t.named(t.mkdirAll(name))
+}
+
+// RemoveIn is WriteFileIn's remove: a file that is not there is not an
+// error, and a name that leaves dir — a link out of it included — is refused
+// and left as it is (tree.remove).
+func RemoveIn(dir, name string) error {
+	t, err := openIn(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer t.close()
+	return t.named(t.remove(name))
+}
+
+// named is err, an error of the ...In functions, with the name in an
+// *os.PathError the root returned made the path it is (the root names a file
+// relative to dir): a caller's message then says where.
+func (t *tree) named(err error) error {
+	pe, ok := err.(*os.PathError)
+	if !ok || filepath.IsAbs(pe.Path) {
+		return err
+	}
+	c := *pe
+	c.Path = t.abs(filepath.ToSlash(pe.Path))
+	return &c
+}
+
+// openIn opens dir as the root of the ...In functions.
+func openIn(dir string) (*tree, error) {
 	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	t := &tree{root: r, dir: dir}
-	defer t.close()
-	return t.readFile(name)
+	return &tree{root: r, dir: dir}, nil
 }
 
 // tempPrefix names a staging file — what stage creates and what a crash can

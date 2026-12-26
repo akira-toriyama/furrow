@@ -16,7 +16,10 @@ import (
 func mkRemovedBoard(t *testing.T, dir string) string {
 	t.Helper()
 	store := filepath.Join(dir, DirName)
-	if err := ensureLocalDir(filepath.Join(store, localDir)); err != nil {
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureLocalDir(store); err != nil {
 		t.Fatal(err)
 	}
 	return store
@@ -181,7 +184,10 @@ func TestConfiguredPathAtARemovedBoardIsRefused(t *testing.T) {
 		testutil.UserConfig(t, "")
 		t.Setenv(EnvBoard, "")
 		named := filepath.Join(t.TempDir(), "boardstore")
-		if err := ensureLocalDir(filepath.Join(named, localDir)); err != nil {
+		if err := os.Mkdir(named, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureLocalDir(named); err != nil {
 			t.Fatal(err)
 		}
 		t.Setenv(EnvDir, named)
