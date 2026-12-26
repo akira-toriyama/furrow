@@ -409,7 +409,7 @@ func TestSyncConflictOnAnOutdatedUpstreamShardNamesTheUpgradeAgain(t *testing.T)
 	if fe == nil || fe.Kind != core.KindSyncConflict {
 		t.Fatalf("sync = %v, want sync-conflict", err)
 	}
-	for _, want := range []string{"epics/" + id + ".json (active", "layout before this one", "reset --hard @{u}`", "log --oneline @{u}..`", "then `furrow upgrade --yes` and `furrow sync`"} {
+	for _, want := range []string{"epics/" + id + ".json (active", "layout before this one", "reset --hard @{u}`", "log --oneline @{u}..`", "then `furrow upgrade --yes` and `furrow sync`", "make again any write of yours"} {
 		if !strings.Contains(fe.Msg, want) {
 			t.Errorf("the conflict must say %q, got %q", want, fe.Msg)
 		}

@@ -1676,8 +1676,8 @@ func outdatedRemedy(top string, cs []shardConflict) string {
 		"this checkout pulled for `furrow upgrade`, and no furrow command here writes those keys. Take upstream and "+
 		"upgrade again: `git -C %s reset --hard @{u}` (it drops every commit of this checkout "+
 		"that upstream lacks, the upgrade's among them — `git -C %s log --oneline @{u}..` lists them — and every "+
-		"uncommitted change), then `furrow upgrade --yes` and `furrow sync`; a write of yours other than the upgrade "+
-		"is made again after that sync", strings.Join(shards, ", "), q, q)
+		"uncommitted change), then `furrow upgrade --yes` and `furrow sync`; after that sync, make again any write of "+
+		"yours other than the upgrade — no step redoes it", strings.Join(shards, ", "), q, q)
 }
 
 // describeConflictValues is describeConflictFields with the two values beside
