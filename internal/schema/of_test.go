@@ -70,6 +70,26 @@ func TestOfListsTheKeysJSONWrites(t *testing.T) {
 	}
 }
 
+// A struct embedded through a pointer is written as encoding/json writes one
+// that is not nil: its keys in its place (`sync --json` embeds its progress so).
+func TestOfWritesAStructEmbeddedThroughAPointer(t *testing.T) {
+	type report struct {
+		*stored
+		Note string `json:"note"`
+	}
+	raw, err := json.Marshal(report{stored: &stored{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"id":"","tags":null,"note":""}`; string(raw) != want {
+		t.Fatalf("encoding/json wrote %s, want %s", raw, want)
+	}
+	n := Of(reflect.TypeFor[report](), noRefine)
+	if got := names(n, func(Property) bool { return true }); !slices.Equal(got, []string{"id", "due", "tags", "note"}) {
+		t.Errorf("keys = %v, want the pointed-to struct's in its place", got)
+	}
+}
+
 func TestUnionRequiresWhatEveryShapeHas(t *testing.T) {
 	type nullable struct {
 		ID   *string  `json:"id"`

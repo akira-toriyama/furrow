@@ -262,10 +262,20 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	// calling here) — a dangling one would silently drop the task out of
 	// `next`. Checked after repo resolution so the error precedence matches
 	// single Add.
+	// An existing task's id in any letter case is stored as the task's own
+	// (core.Index.ResolveID); a new slice, as the spec's lists are the caller's.
+	deps := make([]string, 0, len(s.Deps))
 	for _, dep := range s.Deps {
+		if !b.preminted[dep] {
+			dep = b.idx.ResolveID(dep)
+		}
 		if !b.idx.Has(dep) && !b.preminted[dep] {
 			return specf(core.Validationf("", "dependency %q does not exist", dep))
 		}
+		deps = append(deps, dep)
+	}
+	if s.Deps != nil {
+		s.Deps = deps
 	}
 	// Mirror single Add's epic resolution. Without this the bulk path would
 	// store the raw REFERENCE (a title substring, an id prefix) as if it were an

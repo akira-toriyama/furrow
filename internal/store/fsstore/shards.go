@@ -70,7 +70,9 @@ func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 		if err != nil {
 			return nil, shardErr(k.Dir, e.Name(), err)
 		}
-		out = append(out, met[T]{stem: strings.TrimSuffix(e.Name(), ".json"), data: b, rec: rec})
+		stem := strings.TrimSuffix(e.Name(), ".json")
+		k.NoteFile(rec, stem)
+		out = append(out, met[T]{stem: stem, data: b, rec: rec})
 	}
 	return out, nil
 }
@@ -88,6 +90,7 @@ func readShard[T any](s *Store, k core.Shards[T], stem string) (*T, bool, error)
 	if err != nil {
 		return nil, false, shardErr(k.Dir, stem+".json", err)
 	}
+	k.NoteFile(rec, stem)
 	return rec, true, nil
 }
 
