@@ -301,29 +301,33 @@ func lintRows(t *testing.T, code string) []string {
 	return rows
 }
 
-// Every state in which the epic writes refuse the board over a shard's name is
-// one lint reports, by file, and it reports nothing where they pass.
-func TestLintNamesTheEpicShardThatStopsEveryEpicWrite(t *testing.T) {
+// lint names, by file, an epic shard whose name is no epic's id, as it names
+// a task's (shard-misnamed). The next epic write files a shard under its id;
+// what it refuses is an id held twice or none, each with its own finding. Two
+// shards that hold each other's id are no finding: each is read under its
+// id, and the next write puts both right.
+func TestLintNamesAnEpicShardThatIsNoEpicsID(t *testing.T) {
 	for name, c := range map[string]struct {
-		brk  func(a, b string)
-		want func(a, b string) []string // the files' stems, in order
+		brk     func(a, b string)
+		want    func(a, b string) []string // the files' stems, in order
+		refused bool                       // does `epic add` refuse the board
 	}{
-		"sound": {func(a, b string) {}, func(a, b string) []string { return nil }},
+		"sound": {func(a, b string) {}, func(a, b string) []string { return nil }, false},
 		"copy": {
 			func(a, _ string) {
 				rewriteShard(t, onBoard("epics", a+".json"), onBoard("epics", "e-99999.json"), func(map[string]any) {})
 			},
-			func(a, b string) []string { return []string{"e-99999"} },
+			func(a, b string) []string { return []string{"e-99999"} }, true,
 		},
 		"renamed": {
 			func(a, _ string) { moveFile(t, onBoard("epics", a+".json"), onBoard("epics", "e-99999.json")) },
-			func(a, b string) []string { return []string{"e-99999"} },
+			func(a, b string) []string { return []string{"e-99999"} }, false,
 		},
 		"no id": {
 			func(a, _ string) {
 				rewriteShard(t, onBoard("epics", a+".json"), "", func(m map[string]any) { delete(m, "id") })
 			},
-			func(a, b string) []string { return []string{a} },
+			func(a, b string) []string { return []string{a} }, true,
 		},
 		"swapped": {
 			func(a, b string) {
@@ -331,7 +335,7 @@ func TestLintNamesTheEpicShardThatStopsEveryEpicWrite(t *testing.T) {
 				moveFile(t, onBoard("epics", b+".json"), onBoard("epics", a+".json"))
 				moveFile(t, onBoard("x"), onBoard("epics", b+".json"))
 			},
-			func(a, b string) []string { s := []string{a, b}; slices.Sort(s); return s },
+			func(a, b string) []string { return nil }, false,
 		},
 	} {
 		initStore(t)
@@ -343,12 +347,26 @@ func TestLintNamesTheEpicShardThatStopsEveryEpicWrite(t *testing.T) {
 			t.Fatalf("%s: shard-misnamed = %q, want %q", name, rows, want)
 		}
 		for i, stem := range want {
-			if !strings.HasPrefix(rows[i], stem+" epic shard epics/"+stem+".json (") || !strings.Contains(rows[i], "correct its `id`") {
-				t.Errorf("%s: finding %q, want the file of %s and the repair", name, rows[i], stem)
+			if rows[i] != stem+" epic shard epics/"+stem+".json's filename does not match the id it carries" {
+				t.Errorf("%s: finding %q, want the file of %s", name, rows[i], stem)
 			}
 		}
-		if fe, _ := runErr(t, "epic", "add", "another"); (fe != nil) != (len(want) > 0) {
-			t.Errorf("%s: lint says %q and `epic add` answers %+v", name, rows, fe)
+		if fe, _ := runErr(t, "epic", "add", "another"); (fe != nil) != c.refused {
+			t.Errorf("%s: `epic add` answers %+v, want refused %t", name, fe, c.refused)
+		}
+		if c.refused {
+			continue
+		}
+		if rows := lintRows(t, "shard-misnamed"); len(rows) != 0 {
+			t.Errorf("%s: shard-misnamed after an epic write = %q", name, rows)
+		}
+		for _, id := range []string{a, b} {
+			if out, _ := run(t, "epic", "show", id, "--json"); !strings.Contains(out, `"id": "`+id+`"`) {
+				t.Errorf("%s: epic show %s after the write:\n%s", name, id, out)
+			}
+			if _, err := os.Stat(onBoard("epics", id+".json")); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
 		}
 	}
 
@@ -359,7 +377,7 @@ func TestLintNamesTheEpicShardThatStopsEveryEpicWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	moveFile(t, onBoard("epics", e+".json"), onBoard("archive", "epics", "e-99999.json"))
-	if rows := lintRows(t, "shard-misnamed"); len(rows) != 1 || !strings.Contains(rows[0], "archive/epics/e-99999.json (id "+e+")") {
+	if rows := lintRows(t, "shard-misnamed"); len(rows) != 1 || rows[0] != "e-99999 epic shard archive/epics/e-99999.json's filename does not match the id it carries" {
 		t.Errorf("archive/: shard-misnamed = %q, want the file under archive/", rows)
 	}
 }

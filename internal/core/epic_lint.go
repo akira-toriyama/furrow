@@ -23,7 +23,6 @@ import (
 //     the board's limit lets in
 //   - epic-unknown-lane (warn) an epic in a lane the board does not name
 //   - epic-open-closed  (warn) an epic in an open lane with a closed timestamp
-//   - epic-id-pattern / epic-duplicate-id (error) the id-shape backstops
 //   - epic-dep-missing / epic-dep-cycle (error), epic-dep-open (warn) — the
 //     epic dep graph rules (epic_deps.go)
 //   - epic-successor-missing / epic-successor-dep (error),
@@ -41,24 +40,14 @@ import (
 // using from its tasks. lanes is the board's epic lane roles: every rule that asks
 // whether an epic is open, active or standing reads them, never a lane's name.
 // maxActive is the board's [epic].max_active_per_repo (0 = no limit).
-// epicIDPattern may be nil (skip the shape check). requireEpic is the board's
-// [lint].epic_required switch.
-func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, lanes EpicLanes, maxActive int, epicIDPattern *regexp.Regexp, requireEpic bool) []Problem {
+// requireEpic is the board's [lint].epic_required switch. The ids of the epics
+// are judged as a task's are, by the one rule for both kinds (EpicIDProblems).
+func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, lanes EpicLanes, maxActive int, requireEpic bool) []Problem {
 	var out []Problem
 
 	byID := make(map[string]*Epic, len(epics))
-	seen := map[string]int{}
 	for i := range epics {
-		e := &epics[i]
-		byID[e.ID] = e
-
-		seen[e.ID]++
-		if seen[e.ID] == 2 {
-			out = append(out, Problem{SevError, "epic-duplicate-id", e.ID, fmt.Sprintf("duplicate epic id: %s", e.ID)})
-		}
-		if epicIDPattern != nil && !epicIDPattern.MatchString(e.ID) {
-			out = append(out, Problem{SevError, "epic-id-pattern", e.ID, fmt.Sprintf("epic id %q does not match the configured epic id pattern", e.ID)})
-		}
+		byID[epics[i].ID] = &epics[i]
 	}
 
 	// epic-required is the board's to switch on ([lint].epic_required), because
@@ -76,6 +65,18 @@ func EpicProblems(idx *Index, epics []Epic, terminal, noSlot map[string]bool, la
 
 	sortProblems(out)
 	return out
+}
+
+// EpicIDProblems is the id findings of a store's epics (Shards.IDProblems):
+// empty-id, id-pattern (epicIDPattern nil skips it) and duplicate-id, the
+// codes a task's ids have. held names the store's epic shards, for the
+// empty-id finding; nil names no file.
+func EpicIDProblems(epics []Epic, epicIDPattern *regexp.Regexp, held func() []ShardName) []Problem {
+	recs := make([]*Epic, len(epics))
+	for i := range epics {
+		recs[i] = &epics[i]
+	}
+	return EpicShards.IDProblems(recs, epicIDPattern, held)
 }
 
 // epicMembershipProblems covers the task->epic edge: unfiled, dangling, and

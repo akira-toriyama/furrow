@@ -20,7 +20,7 @@ func newLintCmd() *cobra.Command {
 		Short: "Check index<->body consistency, lanes, deps, links, assets, and config",
 		Long: "Validate the store: id shape, id uniqueness within each store and across\n" +
 			"the hot board and archive/, a shard not named for the id it holds —\n" +
-			"shard-misnamed (error; while an epic's is, no command writes an epic), a\n" +
+			"shard-misnamed (error; the next write of its kind files it under its id), a\n" +
 			"shard still in an older layout's shape on a board that declares this one —\n" +
 			"shard-outdated (error: its older keys are not read until\n" +
 			"`furrow upgrade --yes` converts it), lanes, the index<->body\n" +

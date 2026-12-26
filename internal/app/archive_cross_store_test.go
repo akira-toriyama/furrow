@@ -579,7 +579,7 @@ func TestLintReportsAnIDInBothStoresOnce(t *testing.T) {
 		case p.ID != b.archived:
 		case strings.Contains(p.Msg, "across the hot board"):
 			across++
-		case strings.Contains(p.Msg, "duplicate id in archive/"):
+		case strings.Contains(p.Msg, "archive/: duplicate task id"):
 			inArchive++
 		}
 	}

@@ -31,16 +31,11 @@ func (a *App) EditPath(ref string) (string, error) {
 		return "", err
 	}
 	if epic {
-		if id, err = a.ResolveEpic(ref); err != nil {
-			return "", err
-		}
-		_, ok, err := a.Store.LoadEpic(id)
+		e, err := a.resolveEpicRecord(ref)
 		if err != nil {
 			return "", err
 		}
-		if !ok {
-			return "", core.NotFound(id)
-		}
+		id = e.ID
 	} else {
 		idx, lerr := a.load()
 		if lerr != nil {

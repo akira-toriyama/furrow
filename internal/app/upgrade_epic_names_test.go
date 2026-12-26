@@ -18,51 +18,47 @@ func v13EpicShard(id, title string) string {
 	return `{` + id + `"title": "` + title + `", "goal": "goal of ` + title + `", "active": false, "standing": false, "pinned": false, "repos": [], "deps": [], "labels": [], "closed": null, "created": "2026-07-16T08:36:29Z", "updated": "2026-07-16T08:36:29Z"}` + "\n"
 }
 
-// The upgrade writes every epic to the path its id names, so a shard under
-// another name was written over the epic it was copied from: that epic was gone
-// from the board at exit 0, with the preview silent. Such a shard is refused
-// before the first write, in the preview as with --yes, and the refusal names
-// each file and the id it holds.
-func TestUpgradeRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
+// The upgrade writes every epic to the path its id names, so a copy of a shard
+// under another name was written over the epic it was copied from: that epic
+// was gone from the board at exit 0, with the preview silent. An id every
+// write refuses — held twice, none, one that names a path — is refused before
+// the first write, in the preview as with --yes, and the refusal names the id
+// or each file.
+func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 	cases := []struct {
 		name    string
-		meta    string
 		shards  map[string]string
 		subject string
-		want    []string
+		want    string
 	}{
-		{"a copy that kept its id", v13MetaJSON, map[string]string{
+		{"a copy that kept its id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0009", []string{"epics/e-0009.json (id e-0001)"}},
-		{"no id", v13MetaJSON, map[string]string{
+		}, "e-0001", "duplicate epic id e-0001"},
+		{"no id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("", "first"),
-		}, "e-0001", []string{"epics/e-0001.json (no id)"}},
-		{"no id and no name", v13MetaJSON, map[string]string{
+		}, "e-0001", "epic shard with no id: epics/e-0001.json"},
+		{"no id and no name", map[string]string{
 			"epics/.json": v13EpicShard("", "first"),
-		}, "", []string{"epics/.json (no id)"}},
-		{"another name, the id held once", v13MetaJSON, map[string]string{
-			"epics/e-0009.json": v13EpicShard("e-0001", "first"),
-		}, "e-0009", []string{"epics/e-0009.json (id e-0001)"}},
-		{"several", v13MetaJSON, map[string]string{
+		}, "", "epic shard with no id: epics/.json"},
+		{"an id that names a path", map[string]string{
+			"epics/e-0001.json": v13EpicShard("../escaped", "first"),
+		}, "e-0001", "epic shard whose id names a path: epics/e-0001.json (id ../escaped)"},
+		{"several", map[string]string{
 			"epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"epics/e-0008.json": v13EpicShard("e-0001", "second"),
 			"epics/e-0009.json": v13EpicShard("", "third"),
-		}, "e-0008", []string{"epics/e-0008.json (id e-0001), epics/e-0009.json (no id)"}},
-		{"in the archive", v13MetaJSON, map[string]string{
+		}, "e-0009", "epic shard with no id: epics/e-0009.json"},
+		{"in the archive", map[string]string{
 			"archive/meta.json":         v13MetaJSON,
 			"archive/epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"archive/epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0009", []string{": archive/epics/e-0009.json (id e-0001)"}},
-		// A v13 copy that git brought to a board already on this layout.
-		{"on a board that declares this layout", string(metaAt(core.SchemaVersion)), map[string]string{
-			"epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0009", []string{"epics/e-0009.json (id e-0001)"}},
+		}, "e-0001", "archive store: duplicate epic id e-0001"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a := newFSApp(t)
-			writeStoreFile(t, a.Dir, "meta.json", c.meta)
+			writeStoreFile(t, a.Dir, "meta.json", v13MetaJSON)
 			for rel, data := range c.shards {
 				writeStoreFile(t, a.Dir, rel, data)
 			}
@@ -73,7 +69,7 @@ func TestUpgradeRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 				if fe == nil || fe.Kind != core.KindValidation || fe.Code != core.CodeValidation || fe.Subject != c.subject {
 					t.Fatalf("apply=%t: upgrade = %+v, want validation, exit 2, about %q", apply, err, c.subject)
 				}
-				for _, w := range append(c.want, "nothing was written") {
+				for _, w := range []string{c.want, "nothing was written"} {
 					if !strings.Contains(fe.Msg, w) {
 						t.Errorf("apply=%t: the refusal does not say %q: %s", apply, w, fe.Msg)
 					}
@@ -83,8 +79,8 @@ func TestUpgradeRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 		})
 	}
 
-	// With nothing to convert no epic is written, so the misnamed shard stops
-	// nothing: the run is the no-op it is on any current board.
+	// With nothing to convert no epic is written, so the copy stops nothing:
+	// the run is the no-op it is on any current board.
 	t.Run("not asked of a current board", func(t *testing.T) {
 		a := newFSApp(t)
 		id := mustEpic(t, a, "an epic", EpicAddOpts{})
@@ -100,6 +96,39 @@ func TestUpgradeRefusesAnEpicShardNotNamedForItsID(t *testing.T) {
 		}
 		wantSameStore(t, "after the no-op", storeFiles(t, a.Dir), before)
 	})
+}
+
+// A shard under another name whose id is held once is converted and filed
+// under its id, as the upgrade does with a task's (t-z4b1) — also a v13 copy
+// that git brought to a board already on this layout. The preview writes
+// nothing.
+func TestUpgradeFilesAMisnamedEpicShardUnderItsID(t *testing.T) {
+	for _, c := range []struct{ name, meta string }{
+		{"an older board", v13MetaJSON},
+		{"on a board that declares this layout", string(metaAt(core.SchemaVersion))},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newFSApp(t)
+			writeStoreFile(t, a.Dir, "meta.json", c.meta)
+			writeStoreFile(t, a.Dir, "epics/e-0009.json", v13EpicShard("e-0001", "first"))
+			before := storeFiles(t, a.Dir)
+			if _, err := a.Upgrade(false); err != nil {
+				t.Fatal(err)
+			}
+			wantSameStore(t, "after the preview", storeFiles(t, a.Dir), before)
+			if _, err := openBoard(t, a.Dir).Upgrade(true); err != nil {
+				t.Fatal(err)
+			}
+			after := storeFiles(t, a.Dir)
+			if _, ok := after["epics/e-0009.json"]; ok {
+				t.Error("epics/e-0009.json is still there")
+			}
+			e, ok, err := openBoard(t, a.Dir).Store.LoadEpic("e-0001")
+			if err != nil || !ok || e.Title != "first" || e.Lane == "" {
+				t.Fatalf("LoadEpic(e-0001) = %+v, %v, %v; want the epic converted under its id", e, ok, err)
+			}
+		})
+	}
 }
 
 // A refusal about the archive says so in a form that reads: a shard that does

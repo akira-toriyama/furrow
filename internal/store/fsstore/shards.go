@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,20 +19,6 @@ import (
 // alone is how the epics came to lack three guards the tasks had (core's
 // shard.go).
 
-// kind is a kind of shard as this store files it: core's description, and the
-// words this store's own failures have for it.
-type kind[T any] struct {
-	core.Shards[T]
-	// subject is the subject of a failure to read the kind's directory or a
-	// file in it, and shard what that failure calls the file.
-	subject, shard string
-}
-
-var (
-	taskKind = kind[core.Task]{core.TaskShards, "index", "shard"}
-	epicKind = kind[core.Epic]{core.EpicShards, "epics", "epic shard"}
-)
-
 func (s *Store) shardDir(dir string) string { return filepath.Join(s.root, dir) }
 func (s *Store) shardPath(dir, stem string) string {
 	return filepath.Join(s.root, dir, stem+".json")
@@ -45,19 +32,25 @@ type met[T any] struct {
 	rec  *T
 }
 
+// readErr is a failure to read the shard file of a kind: its subject is the
+// file's stem, the id the shard is filed under.
+func readErr[T any](k core.Shards[T], file string, err error) error {
+	return core.Internalf(strings.TrimSuffix(file, ".json"), "read %s shard %s: %v", k.Noun, file, err)
+}
+
 // readShards reads every shard of a kind, in filename order (== id order),
 // which is deterministic. A missing directory is not an error: it holds no
 // shard. Each shard is its own entry, so two that hold one id (a hand copy)
 // both come back, for lint to report and a save to refuse, and are not merged.
 // A shard that does not parse fails the read and is named (shardErr).
-func readShards[T any](s *Store, k kind[T]) ([]met[T], error) {
+func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 	dir := s.shardDir(k.Dir)
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, core.Internalf(k.subject, "read %s/: %v", k.Dir, err)
+		return nil, core.Internalf(k.Dir, "read %s/: %v", k.Dir, err)
 	}
 	out := make([]met[T], 0, len(entries))
 	for _, e := range entries {
@@ -67,7 +60,7 @@ func readShards[T any](s *Store, k kind[T]) ([]met[T], error) {
 		// #nosec G304 -- a store-internal shard path, not attacker-supplied.
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return nil, core.Internalf(k.subject, "read %s %s: %v", k.shard, e.Name(), err)
+			return nil, readErr(k, e.Name(), err)
 		}
 		rec, err := k.Unmarshal(b)
 		if err != nil {
@@ -79,7 +72,7 @@ func readShards[T any](s *Store, k kind[T]) ([]met[T], error) {
 }
 
 // readShard reads the shard named stem, or ok=false when there is none.
-func readShard[T any](s *Store, k kind[T], stem string) (*T, bool, error) {
+func readShard[T any](s *Store, k core.Shards[T], stem string) (*T, bool, error) {
 	// #nosec G304 -- a store-internal shard path (the kind's directory joined
 	// with an id), not attacker-supplied.
 	b, err := os.ReadFile(s.shardPath(k.Dir, stem))
@@ -87,7 +80,7 @@ func readShard[T any](s *Store, k kind[T], stem string) (*T, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, core.Internalf(stem, "read %s: %v", k.shard, err)
+		return nil, false, readErr(k, stem+".json", err)
 	}
 	rec, err := k.Unmarshal(b)
 	if err != nil {
@@ -98,9 +91,9 @@ func readShard[T any](s *Store, k kind[T], stem string) (*T, bool, error) {
 
 // staleShards returns the id of each shard of a kind whose bytes differ from
 // what the kind's encoder writes for the record it decodes to. A shard whose
-// filename is not the id it holds is left out: its content would be saved
-// under another name.
-func staleShards[T any](s *Store, k kind[T]) ([]string, error) {
+// filename is not the id it holds is left out: the first write of the kind
+// files it under its id anyway (writeRecord).
+func staleShards[T any](s *Store, k core.Shards[T]) ([]string, error) {
 	shards, err := readShards(s, k)
 	if err != nil {
 		return nil, err
@@ -137,29 +130,109 @@ func (s *Store) holdsShards() (bool, error) {
 	return false, nil
 }
 
-// heldNames is the shards of a kind that this store holds, each with the id in
-// it: what core's refusals ask of a kind whose save knows no shard but the
-// one it writes (core.Shards.CheckSave). Once it has found every shard named
-// for its id it answers nothing more, for as long as the store value lives:
-// from then on this process writes the kind's shards under their ids alone.
-func heldNames[T any](s *Store, k kind[T]) func() ([]core.ShardName, error) {
-	return func() ([]core.ShardName, error) {
-		if s.named[k.Dir] {
-			return nil, nil
-		}
+// shardNames is the shards a read met, each with the id it holds: what core's
+// refusals name a file to repair by.
+func shardNames[T any](k core.Shards[T], shards []met[T]) []core.ShardName {
+	names := make([]core.ShardName, len(shards))
+	for i, m := range shards {
+		names[i] = core.ShardName{Stem: m.stem, ID: k.ID(m.rec)}
+	}
+	return names
+}
+
+// writeRecord files one record of a kind (put), or drops the record with the
+// id drop, for a kind a store writes a record at a time: the epics. A task
+// Save is of the whole index, and that is what this is wherever it has to be.
+//
+// On a store whose every shard is named for the id it holds — once this store
+// value has read that, it does not read the directory again (s.named) — it
+// writes put's shard, or removes drop's, and touches nothing else. On any
+// other store it writes the kind as a task Save writes the tasks: it reads
+// every shard, refuses what a Save refuses of the ids of all of them
+// (core.Shards.CheckSave: one with no id, one that names a path, one held
+// twice), and files each record read from a shard not named for its id under
+// that id, dropping the shard it was read from (saveShards). A shard named
+// for its id that the write is not about is left as found, as a write of one
+// epic always left the others.
+//
+// That repair is what makes a write by id safe: the shard under put's id may
+// hold another record, which the write would otherwise go over, and the
+// record put replaces may sit under another name, which it would leave beside
+// it, its id held twice. Until a store refused every write of an epic while
+// it held such a shard.
+func writeRecord[T any](s *Store, k core.Shards[T], put *T, drop string) error {
+	if err := s.gateWrite(); err != nil {
+		return err
+	}
+	if !s.named[k.Dir] {
 		shards, err := readShards(s, k)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		names := make([]core.ShardName, len(shards))
-		for i, m := range shards {
-			names[i] = core.ShardName{Stem: m.stem, ID: k.ID(m.rec)}
+		names := shardNames(k, shards)
+		if slices.ContainsFunc(names, core.ShardName.Misnamed) || k.CheckHeld(names) != nil {
+			return writeAll(s, k, shards, names, put, drop)
 		}
-		if len(core.Misnamed(names)) == 0 {
-			s.named[k.Dir] = true
-		}
-		return names, nil
+		s.named[k.Dir] = true
 	}
+	if put == nil {
+		if err := s.remove(s.shardPath(k.Dir, drop)); err != nil {
+			return core.Internalf(drop, "delete %s shard: %v", k.Noun, err)
+		}
+		return nil
+	}
+	if err := k.CheckSave([]*T{put}, noShards); err != nil {
+		return err
+	}
+	return saveShards(s, k, []*T{put}, unmet{})
+}
+
+// noShards is the shards that hold a bad id on a store where every shard is
+// named for the id it holds: none.
+func noShards() ([]core.ShardName, error) { return nil, nil }
+
+// writeAll is writeRecord on a store with a shard not named for its id: the
+// records the store holds after the write are every one shards holds — put in
+// place of the ones holding its id, none under drop — and the ones it files
+// are put and each read from a misnamed shard, which is marked met so that
+// saveShards drops it once the record is under its id. Two shards that hold
+// put's id, or drop's, are refused as a Save refuses an id held twice.
+func writeAll[T any](s *Store, k core.Shards[T], shards []met[T], names []core.ShardName, put *T, drop string) error {
+	var all, files, dropped []*T
+	m := &core.Index{} // what this write meets: the shards it replaces or drops
+	putIn := false
+	for _, sh := range shards {
+		id := k.ID(sh.rec)
+		switch {
+		case put != nil && id == k.ID(put):
+			m.MarkSeen(sh.stem, sh.data)
+			all = append(all, put) // once a shard: two shards of one id are refused
+			if !putIn {
+				files, putIn = append(files, put), true
+			}
+		case put == nil && id == drop:
+			m.MarkSeen(sh.stem, sh.data)
+			dropped = append(dropped, sh.rec) // asked below: two shards of one id are refused
+		case id != sh.stem || id == "":
+			m.MarkSeen(sh.stem, sh.data)
+			all = append(all, sh.rec)
+			files = append(files, sh.rec)
+		default:
+			all = append(all, sh.rec)
+		}
+	}
+	if put != nil && !putIn {
+		all = append(all, put)
+		files = append(files, put)
+	}
+	if err := k.CheckSave(slices.Concat(all, dropped), func() ([]core.ShardName, error) { return names, nil }); err != nil {
+		return err
+	}
+	if err := saveShards(s, k, files, m); err != nil {
+		return err
+	}
+	s.named[k.Dir] = true
+	return nil
 }
 
 // marks is what a save and the store agree on, shard by shard: the bytes at
@@ -184,9 +257,9 @@ func (unmet) SeenStems() []string        { return nil }
 
 // saveShards files recs as shards of a kind and deletes the shards m met that
 // recs no longer hold. It is the one write of a shard: Save gives it the
-// index's tasks and the index as m, SaveEpic one epic and nothing met. The
-// caller has passed the write gate and core's refusals. subject is the
-// subject of a failure to create the kind's directory.
+// index's tasks and the index as m, an epic write the epics it files and the
+// shards it replaces (writeRecord). The caller has passed the write gate and
+// core's refusals.
 //
 // Five properties matter, and Save's doc tells what each one cost to learn:
 //   - No churn: a record is written only when its bytes differ from the
@@ -203,9 +276,9 @@ func (unmet) SeenStems() []string        { return nil }
 //   - A misnamed shard m met is refiled: its record is written under its id
 //     and the shard it was read from is dropped, or respelled where the two
 //     names are one file (caseAliasOf).
-func saveShards[T any](s *Store, k kind[T], subject string, recs []*T, m marks) error {
+func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
 	if err := os.MkdirAll(s.shardDir(k.Dir), 0o755); err != nil {
-		return core.Internalf(subject, "create %s/: %v", k.Dir, err)
+		return core.Internalf(k.Dir, "create %s/: %v", k.Dir, err)
 	}
 	path := func(stem string) string { return s.shardPath(k.Dir, stem) }
 

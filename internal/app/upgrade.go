@@ -178,9 +178,9 @@ func (p pendingUpgrade) epicsRewritten() int {
 //
 // The run is three steps so that what can be refused is refused before the
 // first byte moves: gate every store, then load and convert every outdated one
-// in memory (a shard that does not parse, a task id held twice, a task shard
-// with no id, an epic shard not named for its id, or an epic that needs a lane
-// on a board whose [epic.lanes] cannot be read stops here), then write them. A
+// in memory (a shard that does not parse, an id held twice, a shard with no
+// id, or an epic that needs a lane on a board whose [epic.lanes] cannot be
+// read stops here), then write them. A
 // write that fails part-way puts that store's version back (upgradeStopped),
 // so the next run converts what this one did not reach.
 //
@@ -312,7 +312,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		// The epics' half of the duplicate-id refusal above, and like it asked
 		// only of a store whose epics are about to be written.
 		if !l.leftover || len(conv.changed) > 0 {
-			if err := epicShardNames(l.view, l.sv.Path != a.Dir); err != nil {
+			if err := epicIDs(l.view, l.sv.Path != a.Dir); err != nil {
 				return nil, err
 			}
 		}
@@ -385,9 +385,9 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // shape though it names no v13 key: one a killed run put back (writeUpgrade),
 // or one from a branch cut before the upgrade. It reads as a task with no
 // meta, so nothing waits on it; the Save of a run that finishes the upgrade
-// gives it the key. The upgrade reads the shards as they are (Shards.ReadsRaw),
-// so a nil Meta is a shard without the key, or with a null one.
-func lacksMeta(t *core.Task) bool { return t.Meta == nil }
+// gives it the key. A task reads with an empty Meta all the same, and its
+// decoder notes that the shard has none (Task.ShardLacksMeta).
+func lacksMeta(t *core.Task) bool { return t.ShardLacksMeta() }
 
 // writeUpgrade writes one store's conversion. The version is raised first: it
 // is what unblocks this binary's writes to the store. Then the tasks, the
