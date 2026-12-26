@@ -1,17 +1,21 @@
 #!/bin/sh
-# pre-push board hook: gate — refuse to publish a board with lint ERRORS.
+# pre-push board hook: gate — refuse to publish a board with lint ERRORS, or one
+# furrow cannot read.
 #
-# `furrow lint` exit codes ARE the policy:
+# `furrow lint`'s exit code, and the kind of its error, ARE the policy:
+#   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
+#          by the post-merge / post-rewrite hooks, not here).
 #   1   -> lint ran and the board has ERRORS (kind lint-errors: missing body,
 #          duplicate/misnamed shard, dep cycle, ...):
 #          BLOCK the push.
-#   0   -> clean, or warnings only: allow (warnings are surfaced non-blockingly
-#          by the post-merge / post-rewrite hooks, not here).
-#   2+  -> furrow could NOT evaluate the board (2: its layout is older than
-#          this binary and wants `furrow upgrade`; 3+: its layout is newer, or
-#          an IO error): a version or environment problem, not broken board
-#          content — surface it but DO NOT block. Blocking here would wedge every
-#          push (even branches that never touch .furrow/) over a version skew.
+#   2+  -> lint could not read the board: BLOCK the push too. A meta.json that
+#          does not parse or is gone, a shard that does not decode: every clone
+#          that pulled the board would be refused by every read, as this
+#          machine's is. The one exception is a board on another layout than
+#          this furrow's (kind schema-upgrade-required, schema-too-old or
+#          schema-too-new): a version skew, not broken content. It is surfaced
+#          and NOT blocked — blocking there would wedge every push (even
+#          branches that never touch .furrow/) over a version skew.
 #
 # git passes "<remote> <url>" as $1 $2 and feeds ref-update lines on stdin; a
 # whole-board lint needs neither, so they are ignored. Bypass in a genuine
@@ -36,16 +40,20 @@ command -v furrow >/dev/null 2>&1 || exit 0
 # It keeps its level everywhere it is REPORTED — `furrow brief` leads with it,
 # `furrow lint` by hand names it, and a scheduled board-lint goes red on the day.
 #
-# `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both.
+# `report=$(...)` sets $? to furrow lint's exit status (POSIX); capture both. A
+# refusal's last line on stderr is its JSON envelope, whose "kind" the skew test
+# reads (one line when stderr is not a terminal, as here).
 report="$(furrow lint --exclude-code due-overdue,start-passed 2>&1)"
 rc=$?
+[ "$rc" -eq 0 ] && exit 0
+printf '%s\n' "$report" >&2
 if [ "$rc" -eq 1 ]; then
-	printf '%s\n' "$report" >&2
 	echo "pre-push: furrow lint found errors — refusing to publish a broken board." >&2
-	echo "          fix them, or bypass in an emergency with: git push --no-verify" >&2
-	exit 1
-elif [ "$rc" -ne 0 ]; then
-	printf '%s\n' "$report" >&2
-	echo "pre-push: furrow lint could not evaluate the board (exit $rc) — not blocking; check your furrow version." >&2
+elif printf '%s\n' "$report" | grep -Eq '"kind": *"schema-(upgrade-required|too-old|too-new)"'; then
+	echo "pre-push: the board is on another layout than this furrow's (exit $rc) — not blocking; check your furrow version." >&2
+	exit 0
+else
+	echo "pre-push: furrow cannot read the board (exit $rc) — refusing to publish it; the error above names the file." >&2
 fi
-exit 0
+echo "          fix it, or bypass in an emergency with: git push --no-verify" >&2
+exit 1

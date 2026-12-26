@@ -520,6 +520,9 @@ func newRootCmd() *cobra.Command {
 			"                                    furrow (in CI: bump the pin)\n" +
 			"  schema-too-old          (exit 2)  the board is below the layout `furrow\n" +
 			"                                    upgrade` starts from\n" +
+			"Shards beside no meta.json, or beside one that declares no version, are\n" +
+			"meta-missing (exit 2): no furrow knows their layout — restore the file\n" +
+			"from git.\n" +
 			"`furrow board --json` reports the state (schema_state / writable) without\n" +
 			"failing: read it as a pre-flight.",
 		SilenceUsage:  true,

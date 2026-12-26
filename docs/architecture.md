@@ -224,9 +224,10 @@ Their doc comments (`internal/core/task.go`) carry the reasoning and the
 `details`. Both adapters gate every load of a shard and every write;
 `Store.ForUpgrade` is the one view that reads an older board, for
 `App.Upgrade`. `furrow sync` still pulls and pushes a stale board (another
-machine's upgrade arrives that way). **No ordinary write raises `meta.json`'s version**:
-only a fresh, empty store is stamped; beside shards, a garbled or missing
-`meta.json` is an error, never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
+machine's upgrade arrives that way), and refuses any other board its reads refuse.
+**No ordinary write raises `meta.json`'s version**:
+only a fresh, empty store is stamped; beside shards, a garbled `meta.json` is
+an error and a missing one **`meta-missing`** (exit 2), never a fallback to the binary's version (`fsstore.Store.LoadMeta` /
 `BoardVersion` say why). This is the fix for the 2026-07-13 outage recorded in
 [`non-goals.md`](non-goals.md#no-automatic-schema-migration), and
 `scripts/check-schema-write-guard.sh` makes the regression un-writable. The

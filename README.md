@@ -205,7 +205,7 @@ The scope repo is what `add` attaches to a task and what reads filter by. It dep
 
 ### Board git hooks
 
-Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue` and `start-passed`; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
+Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue` and `start-passed`, and on a board that furrow cannot read, except one on another layout than furrow's; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
 
 ```sh
 git config core.hooksPath <that directory>

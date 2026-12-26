@@ -332,8 +332,13 @@ func CheckUpgradable(v int) error {
 // so its absence says that the file was lost and nothing about the layout. Read
 // as "older than the floor", it sent the operator down through one old release
 // after another, each of which refused the board the same way (t-mh2d).
+//
+// It is meta-missing, exit 2: the board is not broken in a way a re-run or a
+// report fixes, and the way out is the operator's — the file is in git. It was
+// internal, exit 3, the class of an unexplained failure.
 func undeclaredLayout() *Error {
-	return Internalf("meta", "meta.json is missing or declares no schema version, so the layout of this board's shards is unknown — restore it from git")
+	return &Error{Code: CodeValidation, Kind: KindMetaMissing, Subject: "meta",
+		Msg: "meta.json is missing or declares no schema version, so the layout of this board's shards is unknown — restore it from git"}
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in

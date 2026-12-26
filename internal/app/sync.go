@@ -842,6 +842,9 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	if err := s.refuseLostMeta(); err != nil {
 		return err
 	}
+	if err := s.refuseUnreadable(); err != nil {
+		return err
+	}
 
 	// The branch pre-flights run BEFORE the auto-commit, like the operation
 	// pre-flights above: a commit made on a detached HEAD is orphaned the moment
@@ -928,8 +931,8 @@ const keepStandalone = "To keep it on this machine alone, `furrow config set mod
 // archive's, is deleted in the working tree. The commit took the removal like
 // any machine-written file's and the push published it, and then no clone that
 // pulled could read the board (t-mh2d). Refused before anything is committed,
-// in the words every command has for a board without it (core's
-// undeclaredLayout).
+// with the kind every command has for a board without it (core's
+// undeclaredLayout), and the command that restores it.
 func (s *syncRun) refuseLostMeta() error {
 	spec := s.r.DirSpec()
 	for _, rel := range []string{"meta.json", "archive/meta.json"} {
@@ -942,12 +945,53 @@ func (s *syncRun) refuseLostMeta() error {
 			continue
 		}
 		top := s.r.Toplevel()
-		return core.Internalf("meta", "%s is missing in %s, and a sync would publish its removal, after which no clone "+
-			"could read the board, so nothing was committed, pulled or pushed — restore it from git (`git -C %s restore "+
-			"--source=HEAD --staged --worktree -- %s`), then re-run furrow sync",
-			path, top, core.ShellQuote(top), core.ShellQuote(path))
+		return &core.Error{Code: core.CodeValidation, Kind: core.KindMetaMissing, Subject: "meta",
+			Msg: fmt.Sprintf("%s is missing in %s, and a sync would publish its removal, after which no clone "+
+				"could read the board, so nothing was committed, pulled or pushed — restore it from git (`git -C %s restore "+
+				"--source=HEAD --staged --worktree -- %s`), then re-run furrow sync",
+				path, top, core.ShellQuote(top), core.ShellQuote(path))}
 	}
 	return nil
+}
+
+// refuseUnreadable refuses a sync of a board that this binary's reads refuse:
+// a meta.json that does not parse, declares no version or a newer one than
+// this binary, or a task or epic shard that does not decode — of the board or
+// of its archive. The commit took such a file like any other and the push
+// published it, and then every clone that pulled was refused the same way
+// (t-p6p3). config.toml was refused already: every command reads it as it
+// opens the board. A refused sync has the kind and the exit of the read it
+// answers for, and has committed nothing in this turn.
+//
+// A store behind this binary passes: sync is how another machine's upgrade
+// arrives (upgradeArrived), and its shards are the upgrade's to read.
+func (s *syncRun) refuseUnreadable() error {
+	for _, st := range s.a.boardStores() {
+		err := st.loadRefusal()
+		if err == nil || behind(err) {
+			continue
+		}
+		outcome := "nothing was committed, pulled or pushed"
+		if s.turned {
+			outcome = "this sync stopped before its push, and what it committed is intact in this checkout"
+		}
+		const why = ". Sync refuses a board that its reads refuse, so that no commit or push of it reaches another clone: "
+		if ce := core.AsError(err); ce != nil {
+			c := *ce
+			c.Msg += why + outcome
+			return &c
+		}
+		return core.Internalf("", "%v%s%s", err, why, outcome)
+	}
+	return nil
+}
+
+// behind reports a refusal of a store on an older layout than this binary's:
+// one `furrow upgrade` raises (schema-upgrade-required) or an older furrow
+// first (schema-too-old).
+func behind(err error) bool {
+	ce := core.AsError(err)
+	return ce != nil && (ce.Kind == core.KindSchemaUpgradeRequired || ce.Kind == core.KindSchemaTooOld)
 }
 
 // autocommit is the local half of a sync: partition the dirty paths under the

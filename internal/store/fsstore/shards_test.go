@@ -449,8 +449,8 @@ func TestAShardOfEitherKindMakesAStoreWithoutMetaAnUnknownBoard(t *testing.T) {
 			s := New(root, lanes, "t-", "e-", 5)
 			aboutMeta := func(what string, err error) {
 				t.Helper()
-				if fe := core.AsError(err); fe == nil || fe.Kind != core.KindInternal || fe.Subject != "meta" || !strings.Contains(fe.Msg, "restore it from git") {
-					t.Errorf("%s = %v, want the internal refusal that asks for meta.json back from git", what, err)
+				if fe := core.AsError(err); fe == nil || fe.Kind != core.KindMetaMissing || fe.Subject != "meta" || !strings.Contains(fe.Msg, "restore it from git") {
+					t.Errorf("%s = %v, want the meta-missing refusal that asks for meta.json back from git", what, err)
 				}
 			}
 			aboutMeta("Writable", s.Writable())

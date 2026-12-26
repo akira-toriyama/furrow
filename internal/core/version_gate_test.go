@@ -109,13 +109,13 @@ func TestCheckUpgradableIsTheFloor(t *testing.T) {
 }
 
 // Shards beside no version (meta.json gone, or without the key) are not an old
-// board: no furrow, older or newer, can say what they are. Every gate answers as
-// for a meta.json that does not parse, and none names another furrow release.
+// board: no furrow, older or newer, can say what they are. Every gate answers
+// meta-missing, exit 2, and none names another furrow release.
 func TestNoGateCallsAnUndeclaredLayoutOld(t *testing.T) {
 	for name, gate := range map[string]func(int) error{"CheckReadable": CheckReadable, "CheckWritable": CheckWritable, "CheckUpgradable": CheckUpgradable} {
 		fe := AsError(gate(0))
-		if fe == nil || fe.Kind != KindInternal || !strings.Contains(fe.Msg, "restore it from git") || strings.Contains(fe.Msg, "release") {
-			t.Errorf("%s(0) = %+v, want kind %s asking for meta.json back from git", name, fe, KindInternal)
+		if fe == nil || fe.Kind != KindMetaMissing || fe.Code != CodeValidation || fe.Subject != "meta" || !strings.Contains(fe.Msg, "restore it from git") || strings.Contains(fe.Msg, "release") {
+			t.Errorf("%s(0) = %+v, want kind %s, exit 2, asking for meta.json back from git", name, fe, KindMetaMissing)
 		}
 	}
 }
