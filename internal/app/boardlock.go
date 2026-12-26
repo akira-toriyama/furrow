@@ -124,7 +124,9 @@ func (a *App) lockBoard(ctx context.Context, outcome func() string) (unlock func
 	if a.boardLock != nil {
 		return func() {}, nil
 	}
+	waited := a.waitNote(fmt.Sprintf("the board's write lock, which another furrow process holds; the wait ends at %s", core.SpokenDuration(BoardLockWait)))
 	l, err := dirlock.Acquire(ctx, a.Dir, BoardLockWait)
+	waited()
 	switch {
 	case err == nil:
 	case errors.Is(err, dirlock.ErrTimeout):
@@ -198,7 +200,9 @@ func (a *App) lockFetch(ctx context.Context, busy func() string) (unlock func(),
 	if err := ensureLocalDir(dir); err != nil {
 		return func() {}, nil
 	}
+	waited := a.waitNote(fmt.Sprintf("another furrow sync in this checkout to finish its fetch; the wait ends at %s", core.SpokenDuration(BoardLockWait)))
 	l, err := dirlock.Acquire(ctx, dir, BoardLockWait)
+	waited()
 	switch {
 	case err == nil:
 		return l.Release, nil

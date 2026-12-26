@@ -1,0 +1,184 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/dirlock"
+	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
+	"github.com/akira-toriyama/furrow/v11/internal/gittest"
+)
+
+// A sync that waits says what for, once the wait has lasted, and its fetch and
+// push end at a limit (t-es53). A sync once waited minutes and printed nothing.
+// Serial, all of them: the waits and the limits are package vars.
+
+// heard collects what a sync told App.Waiting.
+type heard struct {
+	mu    sync.Mutex
+	notes []string
+}
+
+func (h *heard) say(note string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.notes = append(h.notes, note)
+}
+
+func (h *heard) all() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.notes...)
+}
+
+// shortSyncWaits makes every wait of a sync short: the note after 30ms, a turn
+// not had after 400ms, the fetch and the push stopped after 400ms.
+func shortSyncWaits(t *testing.T) {
+	t.Helper()
+	savedNote, savedLock, savedFetch, savedPush := WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit
+	WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit = 30*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond
+	t.Cleanup(func() {
+		WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit = savedNote, savedLock, savedFetch, savedPush
+	})
+}
+
+// waitingBoard is a synced clone with one task written since, whose sync
+// tells h what it waits for.
+func waitingBoard(t *testing.T) (git, clone string, a *App, h *heard) {
+	t.Helper()
+	git, clone, _ = setupClones(t)
+	a = openBoard(t, clone)
+	a.sleep = func(time.Duration) {}
+	if _, err := a.Add("a task", AddOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	h = &heard{}
+	a.Waiting = h.say
+	return git, clone, a, h
+}
+
+// assertHeard checks that the sync said, once, that it has waited for what.
+// It may have said so of another wait too: on a loaded machine a local fetch
+// can last the test's 30ms.
+func assertHeard(t *testing.T, h *heard, what string) {
+	t.Helper()
+	notes, n := h.all(), 0
+	for _, note := range notes {
+		if !strings.HasPrefix(note, "sync has waited ") {
+			t.Errorf("the sync said %q, want every note to begin \"sync has waited \"", note)
+		}
+		if strings.HasSuffix(note, " for "+what) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the sync said %q, want one note that it has waited for %s", notes, what)
+	}
+}
+
+func TestSyncSaysWhatItWaitsFor(t *testing.T) {
+	shortSyncWaits(t)
+
+	t.Run("the board lock", func(t *testing.T) {
+		_, _, a, h := waitingBoard(t)
+		holdBoard(t, a)
+		_, err := a.Sync(context.Background(), SyncOpts{})
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy {
+			t.Fatalf("Sync behind a held board lock = %v, want board-busy", err)
+		}
+		assertHeard(t, h, "the board's write lock, which another furrow process holds; the wait ends at 400ms")
+	})
+
+	t.Run("the fetch lock", func(t *testing.T) {
+		_, _, a, h := waitingBoard(t)
+		local := filepath.Join(a.Dir, localDir)
+		if err := ensureLocalDir(local); err != nil {
+			t.Fatal(err)
+		}
+		l, err := dirlock.Acquire(context.Background(), local, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(l.Release)
+		_, err = a.Sync(context.Background(), SyncOpts{})
+		if fe := core.AsError(err); fe == nil || fe.Kind != core.KindBoardBusy {
+			t.Fatalf("Sync behind a held fetch lock = %v, want board-busy", err)
+		}
+		assertHeard(t, h, "another furrow sync in this checkout to finish its fetch; the wait ends at 400ms")
+	})
+
+	// The remote is a program that sleeps, as an ssh that stopped answering
+	// does; it lets go of git's stderr, which gitrepo's own test holds. What
+	// the sync wrote is committed all the same.
+	t.Run("the fetch", func(t *testing.T) {
+		git, clone, a, h := waitingBoard(t)
+		gittest.RunGit(t, git, clone, "config", "protocol.ext.allow", "always")
+		gittest.RunGit(t, git, clone, "remote", "set-url", "origin", "ext::sh -c exec% sleep% 30% 2>/dev/null")
+		p, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if !errors.Is(err, gitrepo.ErrStopped) || fe == nil || fe.Kind != core.KindGitFailed || !fe.Retryable ||
+			!strings.HasPrefix(fe.Msg, "git fetch from origin was stopped after 400ms") || !strings.HasSuffix(fe.Msg, "Nothing is lost: re-run 'furrow sync'") {
+			t.Fatalf("Sync with a remote that never answers = %v (%+v), want a retryable git-failed: the fetch stopped, and the way on", err, fe)
+		}
+		if !p.Committed || p.Pulled || p.Pushed {
+			t.Errorf("progress = %+v, want committed and nothing pulled or pushed", p)
+		}
+		assertHeard(t, h, "git fetch from origin; it is stopped at 400ms")
+	})
+
+	// A push stopped at its limit is not pushed again in the same sync: what
+	// stopped answering would keep the next one as long.
+	t.Run("the push", func(t *testing.T) {
+		_, clone, a, h := waitingBoard(t)
+		pushes := writePrePush(t, clone, "exec sleep 30 </dev/null >/dev/null 2>&1\n")
+		p, err := a.Sync(context.Background(), SyncOpts{})
+		fe := core.AsError(err)
+		if !errors.Is(err, gitrepo.ErrStopped) || fe == nil || fe.Kind != core.KindGitFailed || !fe.Retryable ||
+			!strings.HasPrefix(fe.Msg, "git push to origin was stopped after 400ms") || !strings.Contains(fe.Msg, "This sync's commit is intact here") {
+			t.Fatalf("Sync whose pre-push hook never ends = %v (%+v), want a retryable git-failed: the push stopped, and the way on", err, fe)
+		}
+		if !p.Committed || !p.Pulled || p.Pushed {
+			t.Errorf("progress = %+v, want committed and pulled, not pushed", p)
+		}
+		if n := pushes(); n != 1 {
+			t.Errorf("the hook ran for %d pushes, want 1", n)
+		}
+		assertHeard(t, h, "git push, its pre-push hook included; it is stopped at 400ms")
+	})
+}
+
+// A sync that waits for nothing long says nothing.
+func TestAFastSyncSaysNothingOfWaiting(t *testing.T) {
+	_, _, a, h := waitingBoard(t)
+	if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if notes := h.all(); len(notes) != 0 {
+		t.Errorf("a fast sync said %q, want nothing", notes)
+	}
+}
+
+// Nothing is said once the wait is over: the next line on stderr is the
+// caller's.
+func TestAWaitNoteIsNeverSaidAfterItsWait(t *testing.T) {
+	saved := WaitNoteAfter
+	WaitNoteAfter = time.Millisecond
+	t.Cleanup(func() { WaitNoteAfter = saved })
+	h := &heard{}
+	a := &App{Waiting: h.say}
+	for range 200 {
+		stop := a.waitNote("x")
+		stop()
+		n := len(h.all())
+		time.Sleep(2 * time.Millisecond)
+		if after := len(h.all()); after != n {
+			t.Fatalf("a note came %d after its wait had ended", after-n)
+		}
+	}
+}
