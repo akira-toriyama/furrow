@@ -16,9 +16,9 @@ import (
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
 )
 
-// The two writes furrow makes most, a new title line and a note at the end,
-// are written onto the other side's body; every other meeting of two writes is
-// not for mergeBody.
+// The writes furrow makes most — a new title line, a note at the end, a note
+// into a section or at the top — are written onto the other side's body;
+// every other meeting of two writes is not for mergeBody.
 func TestMergeBodyWritesATitleAndANoteOntoTheOtherSide(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -79,7 +79,30 @@ func TestMergeBodyWritesATitleAndANoteOntoTheOtherSide(t *testing.T) {
 			base: "# one\n\n\n", upstream: "# one\n\n\nfrom a\n", local: "# one\n\n\n\nfrom b\n",
 			want: "# one\n\n\nfrom a\n\n\n\nfrom b\n"},
 
+		{name: "a note into one section on each side",
+			base: "# one\n\n## Log\n\nentry 0\n\n## After\n\ntail\n", upstream: "# one\n\n## Log\n\nentry 0\n\nentry a\n\n## After\n\ntail\n",
+			local: "# one\n\n## Log\n\nentry 0\n\nentry b\n\n## After\n\ntail\n",
+			want:  "# one\n\n## Log\n\nentry 0\n\nentry a\n\nentry b\n\n## After\n\ntail\n"},
+		{name: "a note at the top on each side, and a new title here",
+			base: "# one\n\npara\n", upstream: "# one\n\nfirst a\n\npara\n", local: "# two\n\nfirst b\n\npara\n",
+			want: "# two\n\nfirst a\n\nfirst b\n\npara\n", replaced: "# one"},
+		{name: "paragraphs written in between two lines of one paragraph",
+			base: "# one\n\nline 1\nline 2\n", upstream: "# one\n\nline 1\n\nin a\n\nline 2\n", local: "# one\n\nline 1\n\nin b\n\nline 2\n",
+			want: "# one\n\nline 1\n\nin a\n\nin b\n\nline 2\n"},
+		{name: "a note into one section of a CRLF body",
+			base: "# one\r\n\r\n## Log\r\n\r\n## After\r\n", upstream: "# one\r\n\r\n## Log\r\n\r\nentry a\r\n\r\n## After\r\n",
+			local: "# one\r\n\r\n## Log\r\n\r\nentry b\r\n\r\n## After\r\n",
+			want:  "# one\r\n\r\n## Log\r\n\r\nentry a\r\n\r\nentry b\r\n\r\n## After\r\n"},
+
 		{name: "both sides hold the same text", base: "# one\n", upstream: "# one\n\nsame\n", local: "# one\n\nsame\n", refused: true},
+		{name: "notes into two sections", refused: true,
+			base: "# one\n\n## Log\n\n## Mid\n\n## After\n", upstream: "# one\n\n## Log\n\nentry a\n\n## Mid\n\n## After\n",
+			local: "# one\n\n## Log\n\n## Mid\n\nin mid\n\n## After\n"},
+		{name: "lines that go on with the paragraph above, at one place", refused: true,
+			base: "# one\n\npara\n\n## After\n", upstream: "# one\n\npara\nmore a\n\n## After\n", local: "# one\n\npara\nmore b\n\n## After\n"},
+		{name: "a note into a section here, the section rewritten upstream", refused: true,
+			base: "# one\n\n## Log\n\nentry 0\n\n## After\n", upstream: "# one\n\n## Log\n\nentry zero\n\n## After\n",
+			local: "# one\n\n## Log\n\nentry 0\n\nentry b\n\n## After\n"},
 		{name: "only upstream changed", base: "# one\n", upstream: "# one\n\nfrom a\n", local: "# one\n", refused: true},
 		{name: "only this side changed", base: "# one\n", upstream: "# one\n", local: "# two\n", refused: true},
 		{name: "both sides rewrote a section",
@@ -134,8 +157,8 @@ func TestKeepsEveryLineCountsEachLineOfText(t *testing.T) {
 }
 
 // Two bodies are the same paragraphs when only the number of blank lines
-// between two lines of text, or at the end, differs.
-func TestSameParagraphsIgnoresHowManyBlankLinesStand(t *testing.T) {
+// between two paragraphs, or the order of the paragraphs, differs.
+func TestSameParagraphsIgnoresBlankLinesAndOrder(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		a, b string
@@ -149,6 +172,9 @@ func TestSameParagraphsIgnoresHowManyBlankLinesStand(t *testing.T) {
 		{"# one\n\nx\n", "# one\n\nx\n\ny\n", false},
 		{"# one\n\nx\n", "# one\n\ny\n", false},
 		{"\n# one\n", "# one\n", true},
+		{"# one\n\nx\n\ny\n", "# one\n\ny\n\nx\n", true},
+		{"# one\n\nx\n\nx\n", "# one\n\nx\n", false},
+		{"# one\r\n\r\nx\r\n", "# one\r\n\r\n\r\nx\r\n", true},
 		{"\nx\ny\n", "x\n\ny\n", false},
 	}
 	for _, c := range cases {
@@ -161,10 +187,10 @@ func TestSameParagraphsIgnoresHowManyBlankLinesStand(t *testing.T) {
 	}
 }
 
-// A body git merges without a conflict is never rewritten: mergeBody says
-// what git said, paragraph for paragraph (sameParagraphs), so the rewrite
-// touches only what `merge=union` had to settle. Checked on random bodies
-// against git's own three-way merge.
+// A body git merges without a conflict is never rewritten: mergeBody has the
+// paragraphs git's merge has (sameParagraphs), so the rewrite touches only
+// what `merge=union` had to settle. Checked on random bodies against git's own
+// three-way merge.
 func TestMergeBodyAgreesWithEveryMergeGitMakesWithoutAConflict(t *testing.T) {
 	t.Parallel()
 	git := gittest.GitOrSkip(t)
@@ -196,13 +222,19 @@ func TestMergeBodyAgreesWithEveryMergeGitMakesWithoutAConflict(t *testing.T) {
 		if rng.IntN(2) == 0 {
 			side = strings.Replace(side, "# one", fmt.Sprintf("# title %d", n), 1)
 		}
-		if side == base || rng.IntN(2) == 0 {
+		switch pick := rng.IntN(4); {
+		case pick == 0:
+			// A paragraph written in before a line, as a note into a section is.
+			lines := strings.Split(side, "\n")
+			at := 1 + rng.IntN(len(lines))
+			side = strings.Join(slices.Insert(lines, at, "", fmt.Sprintf("in %d", n), ""), "\n")
+		case pick == 1 || side == base:
 			side = appendParagraph(side, fmt.Sprintf("note %d\n\nits second paragraph", n))
 		}
 		return side
 	}
 	clean, rewritten := 0, 0
-	for n := range 250 {
+	for n := range 400 {
 		base := body()
 		upstream, local := plain(base, n), plain(base, n+1000)
 		switch rng.IntN(3) {
@@ -372,6 +404,65 @@ func TestSyncKeepsABlankLineBetweenTheNotesOfTwoClones(t *testing.T) {
 			syncBodies(t, cloneB, task.ID)
 
 			want := appendParagraph(appendParagraph(before, "from a"), "from b")
+			if got := bodyOf(t, cloneB, task.ID); got != want {
+				t.Fatalf("body = %q; want %q", got, want)
+			}
+			syncBodies(t, cloneA)
+			if got := bodyOf(t, cloneA, task.ID); got != want {
+				t.Errorf("body in the other clone = %q; want %q", got, want)
+			}
+		})
+	}
+}
+
+// The second shape away from the end: two clones each note into one section,
+// or each at the top. git writes the blank line the two notes end with once,
+// as it does at the end.
+func TestSyncKeepsABlankLineBetweenTwoNotesWrittenInAtOnePlace(t *testing.T) {
+	t.Parallel()
+	const seeded = "# one\n\n## Log\n\nentry 0\n\n## After\n\ntail\n"
+	for _, place := range []struct {
+		name string
+		note func(b *App, id, text string) error
+		want func(first, second string) string
+	}{
+		{"into one section", func(b *App, id, text string) error {
+			_, _, err := b.AddNoteToSection(id, "Log", text)
+			return err
+		}, func(first, second string) string {
+			return "# one\n\n## Log\n\nentry 0\n\n" + first + "\n\n" + second + "\n\n## After\n\ntail\n"
+		}},
+		{"at the top", func(b *App, id, text string) error {
+			_, err := b.PrependNote(id, text)
+			return err
+		}, func(first, second string) string {
+			return "# one\n\n" + first + "\n\n" + second + "\n\n" + strings.TrimPrefix(seeded, "# one\n\n")
+		}},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			t.Parallel()
+			_, cloneA, cloneB := setupClones(t)
+			task, err := openBoard(t, cloneA).Add("one", AddOpts{Body: seeded})
+			if err != nil {
+				t.Fatal(err)
+			}
+			syncBodies(t, cloneA)
+			syncBodies(t, cloneB)
+			if got := bodyOf(t, cloneB, task.ID); got != seeded {
+				t.Fatalf("the seeded body = %q; want %q", got, seeded)
+			}
+			if err := place.note(openBoard(t, cloneA), task.ID, "from a"); err != nil {
+				t.Fatal(err)
+			}
+			syncBodies(t, cloneA, task.ID)
+			if err := place.note(openBoard(t, cloneB), task.ID, "from b"); err != nil {
+				t.Fatal(err)
+			}
+			if _, notes := syncBodies(t, cloneB, task.ID); !strings.Contains(notes, "both sides had written the body of "+task.ID) {
+				t.Errorf("the sync did not say it rewrote the body: %q", notes)
+			}
+
+			want := place.want("from a", "from b")
 			if got := bodyOf(t, cloneB, task.ID); got != want {
 				t.Fatalf("body = %q; want %q", got, want)
 			}
@@ -620,13 +711,13 @@ func TestTheNextWriterRewritesTheBodiesOfASyncKilledAfterItsRebase(t *testing.T)
 // every note is a block of its own.
 func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 	t.Parallel()
-	rounds := 5
+	rounds, more := 5, 1
 	if os.Getenv("FURROW_SOAK") != "" {
-		rounds = 40
+		rounds, more = 40, 2
 	}
 	git, first, second := setupClones(t)
 	clones := []string{first, second}
-	for range 1 {
+	for range more {
 		clone := filepath.Join(t.TempDir(), "c")
 		gittest.RunGit(t, git, filepath.Dir(clone), "clone", "-q", strings.TrimSpace(gittest.RunGit(t, git, first, "remote", "get-url", "origin")), clone)
 		for _, kv := range [][2]string{{"user.name", "t"}, {"user.email", "t@e"}} {
@@ -735,5 +826,11 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 	if notes < rounds || retitles == 0 {
 		t.Fatalf("%d notes and %d new titles: too few for the run to mean anything", notes, retitles)
 	}
-	t.Logf("%d clones, %d rounds: %d notes and %d new titles on %d tasks", len(clones), rounds, notes, retitles, len(ids))
+	lines := 0
+	for _, of := range written {
+		for _, note := range of {
+			lines += len(note) - strings.Count(strings.Join(note, "\n"), "\n\n")
+		}
+	}
+	t.Logf("%d clones, %d rounds: %d notes (%d lines of text) and %d new titles on %d tasks", len(clones), rounds, notes, lines, retitles, len(ids))
 }

@@ -13,6 +13,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -195,6 +196,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 	// The commit the two branches share (ancestorShard), read at the first
 	// stop that needs it.
 	fork, forkRead := "", false
+	// The tasks whose two closes this merges where both sides archived them,
+	// and which repeated where the two diverged (noteSeriesGoingOn).
+	var closedTwice []string
 	for first := true; r.RebaseInProgress(ctx); first = false {
 		if ctx.Err() != nil {
 			return merged, nil, ctx.Err()
@@ -259,6 +263,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				continue
 			}
 			merge := core.MergeShard
+			repeated := ""
 			if len(base) == 0 {
 				if !forkRead && ontoRev != "" {
 					fork = r.MergeBase(ctx, tipRev, ontoRev)
@@ -268,6 +273,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 					return merged, nil, rerr
 				}
 				merge = core.MergeAddedShard
+				if was, derr := core.UnmarshalTask(base); kind == core.ShardTask && len(base) > 0 && derr == nil && was.Repeat != "" {
+					repeated = was.ID
+				}
 			}
 			data, fields, merr := merge(kind, base, ours, theirs)
 			local := theirs
@@ -294,6 +302,9 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 				continue
 			}
 			resolved = append(resolved, resolution{p, data})
+			if repeated != "" && !slices.Contains(closedTwice, repeated) {
+				closedTwice = append(closedTwice, repeated)
+			}
 		}
 		if len(unresolved) > 0 {
 			return merged, unresolved, nil
@@ -343,6 +354,7 @@ func (a *App) resolveShardConflicts(ctx context.Context, r *gitrepo.Repo, spec s
 		}
 	}
 	sort.Strings(merged)
+	a.noteSeriesGoingOn(ctx, r, spec, fork, ontoRev, closedTwice)
 	return merged, nil, nil
 }
 

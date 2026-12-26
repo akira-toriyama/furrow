@@ -28,6 +28,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -161,6 +162,50 @@ func forkedFrom(local, upstream map[string][]string) []string {
 	return out
 }
 
+// endedUpstream lists the tasks this checkout minted an occurrence from that
+// upstream closed since base and minted none from: a close that ended the
+// series (`furrow set <id> --lane done --clear-repeat`), or one whose
+// occurrence upstream has removed since. local is ownMints, upstream every
+// mint since base. Sorted.
+//
+// It is no fork, and the rebase says as little: the occurrence is a shard
+// upstream never held, and the two closes of the task merge — the same stamp
+// from two closes in one second, core.MergeAddedShard where both sides
+// archived it. Published, the occurrence carries on the series upstream ended.
+//
+// A task upstream holds closed as base did is not listed: upstream did
+// nothing to it, and reopening and closing it here is this checkout's work
+// alone. Nor is one whose shard does not decode upstream (not known closed).
+func endedUpstream(ctx context.Context, r *gitrepo.Repo, spec, base, upstream string, local, minted map[string][]string) []string {
+	closedAt := func(rev, id string) (closed *time.Time, ok bool) {
+		data, _ := taskShardAt(ctx, r, spec, rev, id)
+		if data == nil {
+			return nil, true
+		}
+		t, err := core.UnmarshalTask(data)
+		if err != nil {
+			return nil, false
+		}
+		return t.Closed, true
+	}
+	var out []string
+	for from, mine := range local {
+		if len(mine) == 0 || len(minted[from]) > 0 {
+			continue
+		}
+		now, ok := closedAt(upstream, from)
+		if !ok || now == nil {
+			continue
+		}
+		if was, ok := closedAt(base, from); !ok || was != nil && was.Equal(*now) {
+			continue
+		}
+		out = append(out, from)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // taskShardAt returns id's shard as rev holds it — the hot one, else the
 // archive's copy — and whether it is the hot one; nil when rev holds neither.
 func taskShardAt(ctx context.Context, r *gitrepo.Repo, spec, rev, id string) (data []byte, hot bool) {
@@ -224,6 +269,11 @@ type closeDispute struct {
 	// upstream's shard; without one they are the operator's to set first —
 	// the removal and the sync alone would stop again, on them.
 	Fields []string
+	// Ended says only this checkout's close minted: upstream closed the task
+	// too and holds no occurrence from it, which is how a series ends
+	// (endedUpstream). No fork, and the same stop: published, this checkout's
+	// occurrence is that series going on.
+	Ended bool
 
 	Local    []string // lineageOf on this checkout's side, ownMints only: what `furrow rm` must be given
 	Archived []string // those of Local sitting in archive/: `furrow rm` refuses them until restored
@@ -291,7 +341,10 @@ func closeDisputes(ctx context.Context, r *gitrepo.Repo, spec, local, upstream s
 // since the two diverged, as disputes closeRemedy words. The rebase would
 // replay them into two open carriers of one series, and say nothing: the
 // occurrences are separate shards, and two closes in the same second leave the
-// closed task's own shard identical on both sides.
+// closed task's own shard identical on both sides. With them, marked Ended,
+// the tasks only this checkout minted from while upstream's close ended the
+// series (endedUpstream): the rebase would publish that occurrence, and say
+// as little.
 //
 // It only reads; nothing is written, stashed or started. And it costs one
 // rev-list when either side has nothing new: a fork takes a mint on each, so
@@ -335,8 +388,9 @@ func seriesForks(ctx context.Context, r *gitrepo.Repo, spec, upstream string, wo
 		return nil, false, nil, nil
 	}
 	mintedUpstream := mintedSince(ctx, r, spec, base, upstream)
-	for _, id := range forkedFrom(mintedLocal, mintedUpstream) {
-		d := closeDispute{ID: id, Path: specJoin(spec, core.TaskPath(id))}
+	ended := endedUpstream(ctx, r, spec, base, upstream, ownMints(ctx, r, spec, upstream, mintedLocal), mintedUpstream)
+	for _, id := range slices.Concat(forkedFrom(mintedLocal, mintedUpstream), ended) {
+		d := closeDispute{ID: id, Path: specJoin(spec, core.TaskPath(id)), Ended: slices.Contains(ended, id)}
 		mine, mineHot := taskShardAt(ctx, r, spec, local, id)
 		theirs, theirsHot := taskShardAt(ctx, r, spec, upstream, id)
 		switch {
@@ -418,7 +472,7 @@ func readDisputes(ctx context.Context, r *gitrepo.Repo, spec, base, local, upstr
 	}
 	if !read {
 		for i := range ds {
-			ds[i] = closeDispute{ID: ds[i].ID, Path: ds[i].Path, Take: ds[i].Take, Apart: ds[i].Apart, Fields: ds[i].Fields}
+			ds[i] = closeDispute{ID: ds[i].ID, Path: ds[i].Path, Take: ds[i].Take, Apart: ds[i].Apart, Fields: ds[i].Fields, Ended: ds[i].Ended}
 		}
 	}
 	return read, undecoded
@@ -495,9 +549,10 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 	}
 
 	take := checkout + " puts upstream's shard in place of yours"
-	forked := false
+	forked, ended := false, false
 	for _, d := range ds {
 		forked = forked || len(d.Local) > 0 && len(d.Upstream) > 0
+		ended = ended || d.Ended
 		switch {
 		case !d.Take:
 		case !d.RevertsRead:
@@ -521,32 +576,44 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 			"which the removal refuses while they are archived")
 	}
 	// What a sync between the checkout and the removal does. With an occurrence
-	// minted on both sides seriesForks stops it; with upstream's side minting
-	// none there is no fork to see, and the local one is published.
+	// minted on both sides seriesForks stops it, and so it does where it found
+	// that upstream ended the series (Ended). With upstream's side minting none
+	// and no such finding — the rebase's own stop — the local one is published.
 	unit := ""
 	switch {
 	case len(taken) == 0 || len(minted) == 0:
 	case forked:
 		unit = "The steps are one unit, and sync holds to it: run after the checkout alone it stops again before " +
 			"rebasing, on the occurrences both sides still hold, and publishes nothing. "
+	case ended:
+		unit = "The steps are one unit, and sync holds to it: run after the checkout alone it stops again before " +
+			"rebasing, on the occurrences this checkout still holds, and publishes nothing. "
 	default:
 		unit = "The steps are one unit: a sync run after the checkout alone publishes the occurrences your own close " +
 			"minted, still open, and nothing stops it. "
 	}
 	if len(minted) > 0 {
+		// Where upstream ended every series here, there is no carrier to set a
+		// rule on.
+		carrier := " (the carrier upstream keeps its own rule: set it there if the change was meant)"
+		if !slices.ContainsFunc(ds, func(d closeDispute) bool { return !d.Ended }) {
+			carrier = ""
+		}
 		steps = append(steps, "`furrow rm "+strings.Join(minted, " ")+" --yes` deletes every occurrence your own "+
 			"close minted, along with anything edited or noted on them and any change this checkout made to the "+
-			"repeat rule before closing (the carrier upstream keeps its own rule: set it there if the change was "+
-			"meant) — work sync cannot see, which is why it "+
+			"repeat rule before closing"+carrier+" — work sync cannot see, which is why it "+
 			"leaves this step to you")
 	}
 	steps = append(steps, sync)
 	redo := make([]string, len(ds))
 	for i, d := range ds {
-		switch len(d.Carriers) {
-		case 0:
+		switch {
+		case d.Ended && len(d.Carriers) == 0:
+			redo[i] = fmt.Sprintf("upstream ended %s's series, so there is no task to redo the work on: a series that is to "+
+				"go on is added again after the sync, by furrow add with --repeat", d.ID)
+		case len(d.Carriers) == 0:
 			redo[i] = fmt.Sprintf("upstream links no occurrence to %s that still repeats, so there is no task to redo the work on", d.ID)
-		case 1:
+		case len(d.Carriers) == 1:
 			redo[i] = fmt.Sprintf("redo the work on %s, the live task that carries %s's series upstream", d.Carriers[0], d.ID)
 		default:
 			redo[i] = fmt.Sprintf("redo the work on %s, the live tasks that carry %s's series upstream", strings.Join(d.Carriers, ", "), d.ID)
@@ -557,4 +624,43 @@ func closeRemedy(top string, ds []closeDispute, read, pullOnly bool) string {
 		steps[i] = fmt.Sprintf("(%d) %s", i+1, steps[i])
 	}
 	return intro + ". " + unit + "In this order: " + strings.Join(steps, "; ")
+}
+
+// noteSeriesGoingOn says, for each of ids, that upstream holds an open task
+// that still repeats in the series minted from it. ids are the tasks whose two
+// closes a pull has just merged where both sides archived them
+// (core.MergeAddedShard) and whose shard repeated where the two diverged; fork
+// is that commit, upstream the one the pull was made onto.
+//
+// It is what is left to say of a series this checkout ENDED (`furrow set <id>
+// --lane done --clear-repeat` mints nothing) while upstream closed the task
+// the usual way: no stop settles it, as the occurrence is upstream's and
+// published, and merged in silence the end is simply gone. The other
+// direction is stopped before the rebase (endedUpstream). The same lines
+// follow the steps of that stop and of a fork's, where they repeat the last
+// one: this checkout's occurrence is removed by then, and upstream's carries
+// the series.
+//
+// Best-effort, as mintedSince is: a read git cannot make says nothing.
+func (a *App) noteSeriesGoingOn(ctx context.Context, r *gitrepo.Repo, spec, fork, upstream string, ids []string) {
+	if len(ids) == 0 || fork == "" || upstream == "" {
+		return
+	}
+	minted := mintedSince(ctx, r, spec, fork, upstream)
+	for _, id := range ids {
+		var carriers []string
+		for _, next := range lineageOf(minted, id) {
+			data, _ := taskShardAt(ctx, r, spec, upstream, next)
+			if t, err := core.UnmarshalTask(data); data != nil && err == nil && t.Repeat != "" && t.Closed == nil {
+				carriers = append(carriers, next)
+			}
+		}
+		if len(carriers) == 0 {
+			continue
+		}
+		a.note("%s was closed in this checkout and upstream, and its series goes on: upstream's close minted %s, which "+
+			"still repeats, and this checkout holds no occurrence of its own. If this checkout's close was to end the "+
+			"series (--clear-repeat), end it there: `furrow set %s --clear-repeat` takes the rule off",
+			id, strings.Join(carriers, ", "), carriers[len(carriers)-1])
+	}
 }
