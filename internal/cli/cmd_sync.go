@@ -22,79 +22,12 @@ type syncOutput struct {
 }
 
 // boardScopeRepo is the board's auto scope repo (owner/repo) when auto-filtering
-// is on, else "" (whole board). Shared by the sync summary's scope and its label.
+// is on, else "" (whole board): the scope of the JSON's revisit summary.
 func boardScopeRepo(a *app.App) string {
 	if a.DefaultRepo != "" && a.AutoFilter {
 		return a.DefaultRepo
 	}
 	return ""
-}
-
-// revisitScopeLabel is the tag shown after the counts: the auto repo's short
-// name (segment after the last "/"), or "board" when the sync ran board-wide.
-func revisitScopeLabel(a *app.App) string {
-	repo := boardScopeRepo(a)
-	if repo == "" {
-		return "board"
-	}
-	if i := strings.LastIndex(repo, "/"); i >= 0 && i+1 < len(repo) {
-		return repo[i+1:]
-	}
-	return repo
-}
-
-// revisitLine is the human nudge appended after the sync summary: one line per
-// entity, each ending with the command that answers it — the task signals
-// point at the read `furrow revisit`, the epic signals at the read `furrow
-// revisit --epics`. A line prints only when its own counts are non-zero (a nudge
-// whose read would come back empty teaches the reader to skip it: the epic
-// counts once rode the task line and pointed at a read that never listed an
-// epic, t-3f5t). Empty summary -> "" (the caller prints nothing, so a clean
-// board stays quiet).
-func revisitLine(sum app.RevisitSummary, scope string) string {
-	if sum.Empty() {
-		return ""
-	}
-	var lines []string
-	// dep-done is not in the summary: it stays on a task until the task closes,
-	// however often the task was re-judged, so its count never fell to zero and
-	// the line never went quiet (app.RevisitSummary).
-	if len(sum.Stale) > 0 {
-		lines = append(lines, fmt.Sprintf("revisit: %d stale (%s%s) — furrow revisit", len(sum.Stale), scope, staleWaitingNote("; ", sum)))
-	}
-	if b := epicCountsLine(sum); b != "" {
-		lines = append(lines, fmt.Sprintf("%s (%s) — furrow revisit --epics", b, scope))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// staleWaitingNote says how many stale tasks the nudge's count leaves out, led
-// by sep; "" when it leaves out none. The line points at `furrow revisit`,
-// which lists those tasks too: without the note the two counts cannot be
-// reconciled (measured: `36 stale` on the line, 89 in the read).
-func staleWaitingNote(sep string, sum app.RevisitSummary) string {
-	if sum.StaleWaiting == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%s%d more in epics waiting their turn", sep, sum.StaleWaiting)
-}
-
-// epicCountsLine is the `epics: N epic-all-done, M epic-stuck` counts, in the
-// summary's key order and only the non-zero keys; "" when no epic signal fired.
-// EVERY epic key the summary counts must be in epicRevisitCounts: Empty() gates
-// the nudges, so a key counted but not rendered would print a nudge that names
-// nothing (measured once, with a key since removed).
-func epicCountsLine(sum app.RevisitSummary) string {
-	var parts []string
-	for _, c := range epicRevisitCounts(sum) {
-		if len(c.ids) > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", len(c.ids), c.label))
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "epics: " + strings.Join(parts, ", ")
 }
 
 // pendingBodiesNote is the stderr nudge when a sync deliberately left modified
@@ -122,8 +55,8 @@ func unpublishedNote(u app.Unpublished) string {
 		strings.Join(parts, " and "))
 }
 
-// syncScope builds the strict repo scope for the post-sync summary: the board's
-// auto repo when auto-filtering, else the whole board.
+// syncScope builds the strict repo scope for the JSON's revisit summary: the
+// board's auto repo when auto-filtering, else the whole board.
 func syncScope(a *app.App) app.QueryOpts {
 	return app.QueryOpts{ScopeRepo: boardScopeRepo(a)}
 }
@@ -260,18 +193,20 @@ func newSyncCmd() *cobra.Command {
 			"as one \"incoming:\" line, so the CI that closed your in-progress task surfaces\n" +
 			"in the sync that pulled it, not on a later re-read.\n" +
 			"\n" +
-			"What rides along: after a successful sync it also reports a revisit summary\n" +
-			"(repo-scoped counts of the tasks gone stale, the members of an epic waiting\n" +
-			"its turn left out and counted beside it, `N more in epics waiting their turn`\n" +
-			"— `furrow revisit` lists them all; of epics with a signal, on an `epics:` line\n" +
-			"— `furrow revisit --epics` lists them) so freshly-pulled staleness surfaces in\n" +
-			"the loop; the JSON gains a \"revisit\" key when non-empty. Two more ride-alongs\n" +
-			"share that contract: a lint ERROR count by code (a \"lint\" key / one terse\n" +
-			"line; detail via `furrow lint` — lint never changes sync's exit code), and the\n" +
-			"epic activations this sync publishes — each epic whose `activated` the pushed\n" +
-			"commits moved (a \"switches\" key / one \"epic: activated …\" line each; none in\n" +
-			"the sync that publishes a `furrow upgrade`, whose conversion fills the field)\n" +
-			"— so a focus switch surfaces in the same session that made it.\n" +
+			"What rides along: after a successful sync, the JSON gains a \"revisit\" key\n" +
+			"when non-empty — the repo-scoped ids of the tasks gone stale (the members of\n" +
+			"an epic waiting its turn left out) and of the epics with a signal. It prints\n" +
+			"no human line: `furrow revisit` and `furrow revisit --epics` list them, and\n" +
+			"`furrow brief` counts them. Two more ride-alongs print in both modes: a lint\n" +
+			"ERROR count by code (a \"lint\" key / one terse line, after a successful sync\n" +
+			"and after a push the remote or a pre-push hook refused; detail via `furrow\n" +
+			"lint` — lint never changes sync's exit code or kind), and the epic activations\n" +
+			"this sync publishes — each epic whose `activated` the pushed commits moved (a\n" +
+			"\"switches\" key / one \"epic: activated …\" line each; none in the sync that\n" +
+			"publishes a `furrow upgrade`, whose conversion fills the field) — so a focus\n" +
+			"switch surfaces in the same session that made it. A sync that takes in no\n" +
+			"other writer's work, publishes no activation and meets no lint error prints\n" +
+			"its result line alone.\n" +
 			"\n" +
 			"A push that is refused: two refusals are a co-writer's doing, and sync works\n" +
 			"through them. The remote moved (the push race), or a pre-push hook refused\n" +
@@ -475,21 +410,30 @@ func newSyncCmd() *cobra.Command {
 			a.Waiting = stderrNote
 			prog, syncErr := a.Sync(cmd.Context(), app.SyncOpts{Message: message, Bodies: bodies, AllBodies: allBodies, PullOnly: pullOnly})
 
-			// Compute the revisit + lint summaries only on a fully-successful sync
-			// (a fresh, consistent, freshly-pulled board). On failure, skip them.
+			// The revisit summary rides on a fully-successful sync (a fresh,
+			// consistent, freshly-pulled board), and in the JSON alone: as two
+			// more human lines it came with nearly every sync of a central board,
+			// so callers cut the output and a `| tail -1` cut the result line
+			// away. `furrow revisit`, `revisit --epics` and `brief` print the
+			// counts (t-nn7f).
 			var sum app.RevisitSummary
 			var lint app.LintErrorSummary
-			if syncErr == nil {
+			if syncErr == nil && jsonMode() {
 				if s, err := a.RevisitSummary(syncScope(a), a.Cfg.RevisitStaleDays); err == nil {
 					sum = s
 				} else {
 					stderrNote(fmt.Sprintf("revisit summary skipped: %v", err))
 				}
-				// The lint ride-along: sync is the one loop that always runs, so an
-				// ERROR count surfaces here (codes only; the detail is `furrow lint`).
-				// It never changes sync's exit code — sync's job is publishing the
-				// board, and "lint is red so the board cannot sync" is the worst
-				// possible coupling.
+			}
+			// The lint ride-along: sync is the one loop that always runs, so an
+			// ERROR count surfaces here (codes only; the detail is `furrow lint`).
+			// It never changes sync's exit code — sync's job is publishing the
+			// board, and "lint is red so the board cannot sync" is the worst
+			// possible coupling. A push the remote or a pre-push hook refused
+			// counts too: the hook furrow ships refuses a push over a lint error,
+			// so that is the likeliest reason, and it was otherwise only in the
+			// words of details.stderr.
+			if syncErr == nil || pushStderr(syncErr) != "" {
 				if ls, err := a.LintErrorCounts(); err == nil {
 					lint = ls
 				}
@@ -504,13 +448,10 @@ func newSyncCmd() *cobra.Command {
 				if line := mergedLine(prog.MergedShards); line != "" {
 					fmt.Fprintln(out, line)
 				}
-				// What the pull brought in, before the board-state ride-alongs:
-				// revisit/lint describe where the board IS, incoming says what
-				// just MOVED it — the order a reader reconstructs events in.
+				// What the pull brought in, before the board-state ride-along:
+				// lint describes where the board IS, incoming says what just
+				// MOVED it — the order a reader reconstructs events in.
 				if line := incomingLine(prog.Incoming); line != "" {
-					fmt.Fprintln(out, line)
-				}
-				if line := revisitLine(sum, revisitScopeLabel(a)); line != "" {
 					fmt.Fprintln(out, line)
 				}
 				if lint.Errors > 0 {
