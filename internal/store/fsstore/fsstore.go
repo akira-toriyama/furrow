@@ -105,8 +105,9 @@ func (s *Store) Load() (*core.Index, error) {
 // answer on a board below this binary's layout (a newer one is still
 // refused). What they return is in the OLDER shape wherever that shape
 // differs — a key this layout no longer has is parked in the record's extras —
-// so nothing but the upgrade's conversion may read through it. Writes are
-// gated as ever.
+// so nothing but the upgrade's conversion may read through it. Its writes take
+// such a board too (gateWrite): the upgrade writes the converted shards
+// through it, and raises the version last.
 func (s *Store) ForUpgrade() core.Store {
 	c := *s
 	c.upgrading = true
@@ -240,10 +241,24 @@ func (s *Store) RefuseWrites(err error) { s.refuse = err }
 // while its shard write was refused would leave an orphan behind, so a refusal
 // would not be total.
 //
-// SetBoardVersion is the sole exemption from this gate; it is the raiser.
+// SetBoardVersion is exempt from this gate; it is the raiser. The ForUpgrade
+// view is let through on a board `furrow upgrade` converts from
+// (core.CheckUpgradable): the upgrade writes the converted shards before it
+// raises the version, so a run killed part-way leaves the board declaring
+// the older layout, which every read refuses until the upgrade is run again,
+// instead of one that declares this layout over shards that are not in it.
 func (s *Store) gateWrite() error {
 	if s.refuse != nil {
 		return s.refuse
+	}
+	if s.upgrading {
+		v, err := s.BoardVersion()
+		if err != nil {
+			return err
+		}
+		if v > 0 && v < core.SchemaVersion && core.CheckUpgradable(v) == nil {
+			return nil
+		}
 	}
 	if err := s.Writable(); err != nil {
 		return err

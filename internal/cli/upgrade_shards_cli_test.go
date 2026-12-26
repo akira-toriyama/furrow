@@ -263,7 +263,7 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 		"It starts from schema v13, the layout every furrow v11 release writes",
 		"`furrow lint` still calls shard-outdated: this furrow converts only v13\nshards",
 		"a clone that still holds unpushed board\nwork runs `furrow upgrade --yes` itself before its next `furrow sync`",
-		"still checked for shards left\nin the older shape", "an upgrade killed part-way\n(run `furrow upgrade --yes` again to finish it)",
+		"still checked for shards left\nin the older shape", "An upgrade stopped part-way has not\nraised the version yet (it is written last)",
 		"shard-outdated", "preview and --yes alike (worktree-copy, exit 2)"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("upgrade --help lacks %q:\n%s", want, help)
@@ -459,5 +459,54 @@ func TestEpicSetHasNoPinnedFlag(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(shard); string(after) != string(before) {
 		t.Errorf("a refused flag wrote the shard:\n%s", after)
+	}
+}
+
+// The preview names, under each meta key config.toml does not define, the
+// commands that define it and that remove it from the epics holding it, the
+// key one shell word: it said `meta.<key>` and `--rm-meta <key>`, and a key
+// with a space or a quote, put there by hand, came out of the reader's
+// replacement split by the shell (t-2jx4).
+func TestUpgradePreviewNamesTheCommandsForAnUndefinedMetaKey(t *testing.T) {
+	initStore(t)
+	root := os.Getenv(app.EnvDir)
+	const key = "it's my key"
+	epics := []string{addEpic(t, "first"), addEpic(t, "second")}
+	mustRun(t, "config", "set", "meta."+key+".type", "string")
+	for _, e := range epics {
+		mustRun(t, "epic", "set", e, "--meta", key+"=w")
+	}
+	config := filepath.Join(root, "config.toml")
+	b, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := "[meta.\"it's my key\"]\ntype = \"string\"\n"
+	if !strings.Contains(string(b), table) {
+		t.Fatalf("config.toml lacks %q:\n%s", table, b)
+	}
+	if err := os.WriteFile(config, []byte(strings.Replace(string(b), table, "", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	behind := "{\n  \"schema_version\": " + strconv.Itoa(core.SchemaVersion-1) + "\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "meta.json"), []byte(behind), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	preview := mustRun(t, "upgrade")
+	quoted := `'it'\''s my key'`
+	for _, want := range []string{
+		"    define it: furrow config set 'meta.it'\\''s my key.type' string\n",
+		"    or remove it: for e in " + strings.Join(epics, " ") + `; do furrow epic set "$e" --rm-meta ` + quoted + "; done\n",
+	} {
+		if !strings.Contains(preview, want) {
+			t.Errorf("the preview lacks %q:\n%s", want, preview)
+		}
+	}
+	mustRun(t, "upgrade", "--yes")
+	remove := strings.TrimSpace(strings.SplitAfter(preview, "or remove it: ")[1])
+	runInAShell(t, strings.SplitN(remove, "\n", 2)[0])
+	if ps, _ := lintProblems(t, "--code", "unknown-meta-key"); len(ps) != 0 {
+		t.Errorf("the key removed as the preview says, unknown-meta-key stays: %+v", ps)
 	}
 }

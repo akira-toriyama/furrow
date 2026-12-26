@@ -206,26 +206,40 @@ func boardFiles(t *testing.T, root string) map[string][]byte {
 	return out
 }
 
-// failingEpicStore fails SaveEpic while failures is above zero.
+// failingEpicStore fails SaveEpic while failures is above zero, on the store
+// and on its ForUpgrade view, which is what the upgrade writes through.
 type failingEpicStore struct {
 	Store
 	failures int
 }
 
-func (s *failingEpicStore) SaveEpic(e *core.Epic) error {
+func (s *failingEpicStore) SaveEpic(e *core.Epic) error { return s.save(s.Store, e) }
+
+func (s *failingEpicStore) ForUpgrade() core.Store {
+	return failingUpgradeView{Store: s.Store.ForUpgrade(), of: s}
+}
+
+func (s *failingEpicStore) save(to core.Store, e *core.Epic) error {
 	if s.failures > 0 {
 		s.failures--
 		return core.Internalf(e.ID, "write epic: disk full")
 	}
-	return s.Store.SaveEpic(e)
+	return to.SaveEpic(e)
 }
+
+type failingUpgradeView struct {
+	core.Store
+	of *failingEpicStore
+}
+
+func (v failingUpgradeView) SaveEpic(e *core.Epic) error { return v.of.save(v.Store, e) }
 
 // An upgrade whose write fails part-way must not leave the store declaring
 // v14: the next run re-spells no epic shard of a store that does, and the one
 // this run had not reached — here an epic without `deps`, a key the schema
-// requires — would stay as it was with nothing to say so. The store is
-// declared v13 again, the error says to run the upgrade again, and that run
-// ends on the same bytes as an upgrade that never failed.
+// requires — would stay as it was with nothing to say so. The store still
+// declares v13, the error says to run the upgrade again, and that run ends on
+// the same bytes as an upgrade that never failed.
 func TestUpgradeThatStopsPartWayCanBeRunAgain(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Init(dir); err != nil {

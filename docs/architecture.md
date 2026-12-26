@@ -243,10 +243,10 @@ It starts from `core.UpgradeFloor`, the layout the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 **`schema-too-old`**, exit 2), and a hop's one conversion is `convertV14`.
 `TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` holds it to committed bytes: a
-v13 board, upgraded, must be the frozen board. A run killed outright, or git
-afterwards, can leave v13-shaped shards on a board that declares v14, so
-`App.Upgrade` asks the shards too: a record `Task.V13Keys` / `Epic.V13Keys`
-names is converted by the same steps on the next run.
+v13 board, upgraded, must be the frozen board. It raises the version last, so
+a killed run leaves v13 declared. Git can bring v13-shaped shards onto a board
+that declares v14, so `App.Upgrade` asks the shards too: a record
+`Task.V13Keys` / `Epic.V13Keys` names is converted by the same steps.
 Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
 [Raise a board's layout](../README.md#raise-a-boards-layout-furrow-upgrade)
