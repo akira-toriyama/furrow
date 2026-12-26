@@ -193,15 +193,42 @@ func refuseSwallowed(id, before, text, next string, first int) error {
 		if read[first+h.line] {
 			continue
 		}
-		open, closer := "a code fence", end.fence
-		if end.comment {
-			open, closer = "an HTML comment", commentClose
-		}
+		open, closer := end.unclosed()
 		return Validationf(id, "the body of %s ends in %s that nothing closes, opened on its line %d, so the heading %q of the note would be read as part of it, not as a heading: nothing was written. "+
 			"Start the note with a line of %s alone, which closes it (the body is not closed for you: that would change what it says)",
 			id, open, end.opened, h.text, closer)
 	}
 	return nil
+}
+
+// RefuseLeftOpen refuses text, a note written where more of id's body follows
+// it (`note --prepend`), when text ends in a code fence or an HTML comment of
+// its own that nothing in it closes: everything after the note would be read
+// as part of it, and a heading there would be out of the reach of `--outline`
+// and every `--section`. A note at the end of a body is refuseSwallowed's,
+// since nothing follows it for it to take.
+func RefuseLeftOpen(id, text string) error {
+	end := scanText(strings.TrimRight(text, "\r\n"))
+	if end.opened == 0 {
+		return nil
+	}
+	open, closer := end.unclosed()
+	return Validationf(id, "the note leaves %s open, opened on its line %d, which would take the rest of the body of %s into it, and a heading there out of the reach of `--outline` and every `--section`: nothing was written. "+
+		"End the note with a line of %s alone, which closes it", open, end.opened, id, closer)
+}
+
+// RepeatedHeadings is the headings, in their one-line form and each once,
+// that next holds at least twice and more often than body did: a note that
+// does not name a section can leave the body so, and `--section` can then name
+// neither of the two. Such a note is written, and said (furrow's own record
+// adds a section of the same heading again and again); a write that names a
+// section is refused instead (refuseDoubled).
+func RepeatedHeadings(body, next string) []string {
+	var headings []string
+	for _, s := range doubledSections(body, BodySections(next)) {
+		headings = append(headings, s.Heading)
+	}
+	return headings
 }
 
 // AppendToSection is body, id's body, with text as the last paragraph of the
@@ -325,6 +352,23 @@ func ReplaceSection(id, body, ref, text string) (string, Section, error) {
 // kind and the headings in candidates, each once. secs is the sections of
 // the body the write would leave.
 func refuseDoubled(id, body string, secs []Section, what string) error {
+	doubled := doubledSections(body, secs)
+	if len(doubled) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(doubled))
+	for i, s := range doubled {
+		quoted[i] = fmt.Sprintf("%q", s.Heading)
+	}
+	return sectionErr(id, KindSectionAmbiguous, doubled, "the %s would leave the body of %s with the heading %s a second time: nothing was written. "+
+		"A section is named by its heading, and of two that read the same neither could be named — word the new heading otherwise",
+		what, id, strings.Join(quoted, ", "))
+}
+
+// doubledSections is the sections of secs, the sections of a body a write
+// leaves, whose heading secs holds at least twice and more often than body
+// held it, one for each such heading (refuseDoubled's rule).
+func doubledSections(body string, secs []Section) []Section {
 	had := map[string]int{}
 	for _, s := range BodySections(body) {
 		had[norm.NFC.String(s.Heading)]++
@@ -341,16 +385,7 @@ func refuseDoubled(id, body string, secs []Section, what string) error {
 			has[key] = 0 // once
 		}
 	}
-	if len(doubled) == 0 {
-		return nil
-	}
-	quoted := make([]string, len(doubled))
-	for i, s := range doubled {
-		quoted[i] = fmt.Sprintf("%q", s.Heading)
-	}
-	return sectionErr(id, KindSectionAmbiguous, doubled, "the %s would leave the body of %s with the heading %s a second time: nothing was written. "+
-		"A section is named by its heading, and of two that read the same neither could be named — word the new heading otherwise",
-		what, id, strings.Join(quoted, ", "))
+	return doubled
 }
 
 // closeSection ends a section rewritten into b, which holds body up to the
