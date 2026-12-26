@@ -133,6 +133,7 @@ func TestAMetaValueOfAnotherTypeIsRefused(t *testing.T) {
 	for flag, msg := range map[string]string{
 		"paths=docs":         `meta key "paths" is an array: write it as JSON — --meta 'paths=["docs"]'`,
 		"paths=":             `meta key "paths" is an array: write it as JSON — --meta 'paths=["docs"]'`,
+		"paths=it's":         `meta key "paths" is an array: write it as JSON — --meta 'paths=["it'\''s"]'`,
 		`paths={"a":1}`:      `meta key "paths" is an array: write it as JSON`,
 		"estimate=about 3":   `meta key "estimate" is a number: write it as JSON — --meta estimate=1.5`,
 		`estimate="3"`:       `meta key "estimate" is a number`,

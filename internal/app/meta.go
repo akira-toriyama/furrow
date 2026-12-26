@@ -127,10 +127,7 @@ func flagExample(key, typ, text string) string {
 		}
 		v = "[" + string(one) + "]"
 	}
-	if typ == "number" || typ == "boolean" {
-		return "--meta " + key + "=" + v
-	}
-	return "--meta '" + key + "=" + v + "'"
+	return "--meta " + core.ShellQuote(key+"="+v)
 }
 
 // jsonExample is flagExample for a batch line's "meta" object.
