@@ -448,7 +448,7 @@ func TestRefuseLeftOpen(t *testing.T) {
 // is written; RepeatedHeadings names each such heading once, for the note
 // that says so.
 func TestRepeatedHeadings(t *testing.T) {
-	const body = "# t\n\n## A\n\na\n\n### x\n\n## B\n\n### x\n"
+	const body = "# t\n\n## A\n\na\n\n### x\n\n## B\n\n### x\n\n## caf\u00e9\n"
 	for _, c := range []struct {
 		name, note string
 		want       []string
@@ -456,7 +456,7 @@ func TestRepeatedHeadings(t *testing.T) {
 		{"no heading", "plain", nil},
 		{"a new heading", "## C\n\nc", nil},
 		{"a heading the body holds", "## A\n\nmore", []string{"## A"}},
-		{"in NFD", norm.NFD.String("## B") + "\n\nr", []string{"## B"}},
+		{"in NFD", norm.NFD.String("## caf\u00e9") + "\n\nr", []string{"## caf\u00e9"}},
 		{"twice, named once", "## A\n\n## A", []string{"## A"}},
 		{"a heading held twice already", "### x\n\nr", []string{"### x"}},
 		{"another level", "### A", nil},
