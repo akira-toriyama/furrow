@@ -500,6 +500,12 @@ func newRootCmd() *cobra.Command {
 			"                 are refused, and the error names the FURROW_DIR=<path>\n" +
 			"                 that reaches the board.\n" +
 			"\n" +
+			"A board is the files inside its directory. A file or a directory of the\n" +
+			"board that is a symbolic link out of it, or an absolute one, is refused by\n" +
+			"every read and write that meets it (kind symlink-escape, exit 2), with\n" +
+			"nothing read or written through it: a pull can bring such a link in.\n" +
+			"subject names the link — remove it, or restore the file from git.\n" +
+			"\n" +
 			"Layout version: a furrow reads and writes only a board on its own layout,\n" +
 			"and an ordinary write never raises a board's version. Only `furrow upgrade`\n" +
 			"does, and that is a flag day — afterwards no older furrow, pinned CI\n" +

@@ -3,7 +3,6 @@ package fsstore
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -19,10 +18,9 @@ import (
 // alone is how the epics came to lack three guards the tasks had (core's
 // shard.go).
 
-func (s *Store) shardDir(dir string) string { return filepath.Join(s.root, dir) }
-func (s *Store) shardPath(dir, stem string) string {
-	return filepath.Join(s.root, dir, stem+".json")
-}
+// shardRel is the name of the shard stem of the kind filed under dir,
+// relative to the store's directory.
+func (s *Store) shardRel(dir, stem string) string { return join(dir, stem+".json") }
 
 // met is one shard as a read found it: its file's name without .json, the
 // bytes in it, and the record they decode to.
@@ -35,7 +33,7 @@ type met[T any] struct {
 // readErr is a failure to read the shard file of a kind: its subject is the
 // file's stem, the id the shard is filed under.
 func readErr[T any](k core.Shards[T], file string, err error) error {
-	return core.Internalf(strings.TrimSuffix(file, ".json"), "read %s shard %s: %v", k.Noun, file, err)
+	return failed(err, strings.TrimSuffix(file, ".json"), "read %s shard %s: %v", k.Noun, file, err)
 }
 
 // readShards reads every shard of a kind, in filename order (== id order),
@@ -44,21 +42,27 @@ func readErr[T any](k core.Shards[T], file string, err error) error {
 // both come back, for lint to report and a save to refuse, and are not merged.
 // A shard that does not parse fails the read and is named (shardErr).
 func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
-	dir := s.shardDir(k.Dir)
-	entries, err := os.ReadDir(dir)
+	t, err := s.open()
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, core.Internalf(k.Dir, "read %s/: %v", k.Dir, err)
+		return nil, failed(err, k.Dir, "read %s/: %v", k.Dir, err)
+	}
+	defer t.close()
+	entries, err := t.readDir(k.Dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, failed(err, k.Dir, "read %s/: %v", k.Dir, err)
 	}
 	out := make([]met[T], 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		// #nosec G304 -- a store-internal shard path, not attacker-supplied.
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		b, err := t.readFile(join(k.Dir, e.Name()))
 		if err != nil {
 			return nil, readErr(k, e.Name(), err)
 		}
@@ -73,9 +77,7 @@ func readShards[T any](s *Store, k core.Shards[T]) ([]met[T], error) {
 
 // readShard reads the shard named stem, or ok=false when there is none.
 func readShard[T any](s *Store, k core.Shards[T], stem string) (*T, bool, error) {
-	// #nosec G304 -- a store-internal shard path (the kind's directory joined
-	// with an id), not attacker-supplied.
-	b, err := os.ReadFile(s.shardPath(k.Dir, stem))
+	b, err := s.readFile(s.shardRel(k.Dir, stem))
 	if os.IsNotExist(err) {
 		return nil, false, nil
 	}
@@ -122,7 +124,7 @@ func staleShards[T any](s *Store, k core.Shards[T]) ([]string, error) {
 // and its next write stamped a meta.json over the layout it really had.
 func (s *Store) holdsShards() (bool, error) {
 	for _, dir := range core.ShardDirs {
-		stems, err := s.listStems(s.shardDir(dir), ".json")
+		stems, err := s.listStems(dir, ".json")
 		if err != nil || len(stems) > 0 {
 			return len(stems) > 0, err
 		}
@@ -176,8 +178,8 @@ func writeRecord[T any](s *Store, k core.Shards[T], put *T, drop string) error {
 		s.named[k.Dir] = true
 	}
 	if put == nil {
-		if err := s.remove(s.shardPath(k.Dir, drop)); err != nil {
-			return core.Internalf(drop, "delete %s shard: %v", k.Noun, err)
+		if err := s.remove(s.shardRel(k.Dir, drop)); err != nil {
+			return failed(err, drop, "delete %s shard: %v", k.Noun, err)
 		}
 		return nil
 	}
@@ -277,10 +279,10 @@ func (unmet) SeenStems() []string        { return nil }
 //     and the shard it was read from is dropped, or respelled where the two
 //     names are one file (caseAliasOf).
 func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
-	if err := os.MkdirAll(s.shardDir(k.Dir), 0o755); err != nil {
-		return core.Internalf(k.Dir, "create %s/: %v", k.Dir, err)
+	if err := s.mkdirAll(k.Dir); err != nil {
+		return failed(err, k.Dir, "create %s/: %v", k.Dir, err)
 	}
-	path := func(stem string) string { return s.shardPath(k.Dir, stem) }
+	path := func(stem string) string { return s.shardRel(k.Dir, stem) }
 
 	// Decide the whole change before any of it is written: a write that is
 	// recorded names every file ahead of the first one.
@@ -303,8 +305,7 @@ func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
 		}
 		// Comparing with the disk first is what makes a no-op save produce
 		// zero git churn: an unchanged shard keeps its contents and mtime.
-		// #nosec G304 -- a store path built from a validated id.
-		if cur, err := os.ReadFile(path(id)); err == nil && bytes.Equal(cur, data) {
+		if cur, err := s.readFile(path(id)); err == nil && bytes.Equal(cur, data) {
 			m.MarkSeen(id, data)
 			continue
 		}
@@ -365,7 +366,7 @@ func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
 			if err := s.reach(path(w.id)); err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(path(w.id), w.data); err != nil {
+			if err := s.write(path(w.id), w.data); err != nil {
 				return err
 			}
 			s.remark(m, w.id, w.data)
@@ -374,8 +375,8 @@ func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
 			if err := s.reach(path(stem)); err != nil {
 				return err
 			}
-			if err := os.Remove(path(stem)); err != nil && !os.IsNotExist(err) {
-				return core.Internalf(stem, "delete stale shard: %v", err)
+			if err := s.unlink(path(stem)); err != nil {
+				return failed(err, stem, "delete stale shard: %v", err)
 			}
 			s.remark(m, stem, nil)
 		}
@@ -389,7 +390,7 @@ func saveShards[T any](s *Store, k core.Shards[T], recs []*T, m marks) error {
 // case), or "" when stem's file is its own. Ids are ASCII, so a case fold is
 // the only alias a filesystem can create between two distinct stems.
 func (s *Store) caseAliasOf(dir, stem string, want map[string]bool) string {
-	stemInfo, err := os.Stat(s.shardPath(dir, stem))
+	stemInfo, err := s.stat(s.shardRel(dir, stem))
 	if err != nil {
 		return ""
 	}
@@ -397,7 +398,7 @@ func (s *Store) caseAliasOf(dir, stem string, want map[string]bool) string {
 		if id == stem || !strings.EqualFold(id, stem) {
 			continue
 		}
-		if idInfo, err := os.Stat(s.shardPath(dir, id)); err == nil && os.SameFile(stemInfo, idInfo) {
+		if idInfo, err := s.stat(s.shardRel(dir, id)); err == nil && os.SameFile(stemInfo, idInfo) {
 			return id
 		}
 	}
@@ -414,15 +415,20 @@ func (s *Store) caseAliasOf(dir, stem string, want map[string]bool) string {
 // used to be one no read looks at (.tmp-respell-<id>), and a stop there left
 // a board without the task and nothing to say so (t-ayx8).
 func (s *Store) respellShard(dir, stem, id string) error {
-	via := s.shardPath(dir, id+".respell")
-	if err := os.Rename(s.shardPath(dir, stem), via); err != nil {
-		return core.Internalf(stem, "respell shard: %v", err)
+	t, err := s.open()
+	if err != nil {
+		return failed(err, stem, "respell shard: %v", err)
 	}
-	if err := s.reach(s.shardPath(dir, id)); err != nil {
+	defer t.close()
+	via := s.shardRel(dir, id+".respell")
+	if err := t.rename(s.shardRel(dir, stem), via); err != nil {
+		return failed(err, stem, "respell shard: %v", err)
+	}
+	if err := s.reach(s.shardRel(dir, id)); err != nil {
 		return err
 	}
-	if err := os.Rename(via, s.shardPath(dir, id)); err != nil {
-		return core.Internalf(id, "respell shard: %v", err)
+	if err := t.rename(via, s.shardRel(dir, id)); err != nil {
+		return failed(err, id, "respell shard: %v", err)
 	}
 	return nil
 }
