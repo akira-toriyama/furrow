@@ -804,11 +804,12 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	}
 	s.branch = branch
 	tracked, err := r.HasUpstream(ctx)
-	if err != nil {
-		return err
-	}
 	if !tracked && beforeFetch {
+		// Its error too: rev-parse fails where the remote has other refs.
 		_, tracked = r.UpstreamConfig(ctx, branch)
+	}
+	if err != nil && !tracked {
+		return err
 	}
 	if !tracked {
 		// A branch with no commits has no upstream either, and `git push -u`

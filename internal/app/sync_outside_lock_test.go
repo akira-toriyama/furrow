@@ -445,6 +445,8 @@ func TestSyncFetchesForABranchWhoseTrackingRefIsNotThereYet(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(a.Dir, "archive"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// With another ref of the remote's, git says the tracking ref is unknown.
+	gittest.RunGit(t, git, clone, "update-ref", "refs/remotes/origin/other", "HEAD")
 	gittest.RunGit(t, git, clone, "update-ref", "-d", "refs/remotes/origin/main")
 	_, _, fetched := heldFetch(t, git, clone)
 
