@@ -249,3 +249,57 @@ func TestSyncPublishesAnOccurrenceOfATaskUpstreamDidNotClose(t *testing.T) {
 		t.Errorf("open and repeating = %v; want this checkout's occurrence %s published", open, mine)
 	}
 }
+
+// A series this checkout began is no series upstream ended: the task had no
+// rule where the two diverged, and upstream's close of it ended nothing. The
+// sync publishes the occurrence, as it did before there was a stop for an
+// ended series, and says nothing of a series going on.
+func TestSyncPublishesTheOccurrenceOfASeriesThisCheckoutBegan(t *testing.T) {
+	t.Parallel()
+	for _, shape := range []struct {
+		name     string
+		apart    time.Duration // between the two closes
+		archived bool
+	}{
+		{"both sides archived it", time.Second, true},
+		{"closed in one second", 0, false},
+	} {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB := setupClones(t)
+			t1 := time.Date(2026, 10, 5, 4, 47, 41, 0, time.UTC)
+			task, err := boardAt(t, cloneA, t1).Add("a plain task", AddOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			syncGoesOn(t, git, cloneA)
+			syncGoesOn(t, git, cloneB)
+
+			a := boardAt(t, cloneA, t1.Add(time.Minute))
+			if _, err := a.Done(task.ID); err != nil {
+				t.Fatal(err)
+			}
+			b := boardAt(t, cloneB, t1.Add(time.Minute+shape.apart))
+			due, rule := "2026-10-06", "weekly"
+			if _, _, _, err := b.Set(task.ID, SetOpts{Due: &due, Repeat: &rule}); err != nil {
+				t.Fatal(err)
+			}
+			mine := closeMinting(t, b, task.ID)
+			if shape.archived {
+				for _, board := range []*App{a, b} {
+					if _, err := board.ArchiveIDs([]string{task.ID}, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			syncGoesOn(t, git, cloneA)
+
+			if notes := syncGoesOn(t, git, cloneB).TakeNotes(); slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "series goes on") }) {
+				t.Errorf("the sync says a series goes on that upstream never had: %q", notes)
+			}
+			if open := openCarriers(t, cloneB); !slices.Equal(open, []string{mine}) {
+				t.Errorf("open and repeating = %v; want this checkout's occurrence %s published", open, mine)
+			}
+		})
+	}
+}

@@ -28,7 +28,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
@@ -173,31 +172,31 @@ func forkedFrom(local, upstream map[string][]string) []string {
 // from two closes in one second, core.MergeAddedShard where both sides
 // archived it. Published, the occurrence carries on the series upstream ended.
 //
-// A task upstream holds closed as base did is not listed: upstream did
-// nothing to it, and reopening and closing it here is this checkout's work
-// alone. Nor is one whose shard does not decode upstream (not known closed).
+// Only a task that carried a rule at base is listed: a series is ended where
+// it was going on. One that got its rule here is a series this checkout
+// began, and upstream's close of it ended nothing. A task upstream holds
+// closed as base did is not listed either: upstream did nothing to it. Nor is
+// one whose shard does not decode upstream (not known closed).
 func endedUpstream(ctx context.Context, r *gitrepo.Repo, spec, base, upstream string, local, minted map[string][]string) []string {
-	closedAt := func(rev, id string) (closed *time.Time, ok bool) {
+	taskAt := func(rev, id string) (t *core.Task, ok bool) {
 		data, _ := taskShardAt(ctx, r, spec, rev, id)
 		if data == nil {
 			return nil, true
 		}
 		t, err := core.UnmarshalTask(data)
-		if err != nil {
-			return nil, false
-		}
-		return t.Closed, true
+		return t, err == nil
 	}
 	var out []string
 	for from, mine := range local {
 		if len(mine) == 0 || len(minted[from]) > 0 {
 			continue
 		}
-		now, ok := closedAt(upstream, from)
-		if !ok || now == nil {
+		now, ok := taskAt(upstream, from)
+		if !ok || now == nil || now.Closed == nil {
 			continue
 		}
-		if was, ok := closedAt(base, from); !ok || was != nil && was.Equal(*now) {
+		was, ok := taskAt(base, from)
+		if !ok || was == nil || was.Repeat == "" || was.Closed != nil && was.Closed.Equal(*now.Closed) {
 			continue
 		}
 		out = append(out, from)
