@@ -149,7 +149,12 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 	if s.holding {
 		start.Released = r.Parent(ctx, ends.Tip)
 	}
-	if ends.Tip == ends.Onto || r.MergeBase(ctx, ends.Tip, ends.Onto) == ends.Onto {
+	s.fork = ""
+	fork := ends.Tip
+	if ends.Tip != ends.Onto {
+		fork = r.MergeBase(ctx, ends.Tip, ends.Onto)
+	}
+	if ends.Tip == ends.Onto || fork == ends.Onto {
 		if snapshot == "" {
 			return nil, nil // upstream has nothing new, and no file is dirty
 		}
@@ -165,6 +170,7 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 				"progress, and %s. furrow keeps that record in the board directory's %s/ and has to be able to write there",
 				why, s.intactBeforeRebase(), localDir)}
 	}
+	s.fork = fork
 	return start, nil
 }
 
@@ -354,6 +360,9 @@ func (a *App) settlePullOf(ctx context.Context, whose, next string, outcome func
 			return midRebase(r.Toplevel(), whose+" stopped in the middle of its pull, and its git rebase is still in progress", outcome())
 		}
 		return nil
+	}
+	if len(put.Restored)+len(put.Kept) == 0 {
+		a.mergeBodiesLeft(ctx, r, start, whose)
 	}
 	if err := removePullRecord(a.Dir); err != nil {
 		return refuse(err)

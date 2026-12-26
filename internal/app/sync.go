@@ -346,8 +346,10 @@ type syncRun struct {
 	held      int
 	heldPaths []string
 	// start is the pull whose rebase is running (beginPull), nil outside one
-	// and for a rebase that writes no file.
+	// and for a rebase that writes no file. fork is the commit that pull's two
+	// ends share, "" when upstream has nothing new.
 	start *gitrepo.PullStart
+	fork  string
 	// stashBefore is the autostash entries the stash held when the pull
 	// began (autostashCommits): none of them is this sync's (recordStranded).
 	stashBefore map[string]bool
@@ -1129,7 +1131,8 @@ func (s *syncRun) pullOnce() error {
 // The rebase runs between beginPull and endPull (sync_unfinished.go): what it
 // leaves of upstream's in the working tree when git ends it half-way is put
 // back before the board lock is given up. After one that went through,
-// keepUncommitted looks for what was uncommitted.
+// mergePulledBodies looks at the bodies both sides wrote (sync_bodies.go), and
+// keepUncommitted for what was uncommitted.
 func (s *syncRun) rebase(before map[string]bool) error {
 	mine := s.r.UpstreamRebaseEnds(s.ctx, s.upstream)
 	start, err := s.beginPull(mine)
@@ -1141,7 +1144,20 @@ func (s *syncRun) rebase(before map[string]bool) error {
 		s.snapshot = start.Snapshot
 	}
 	defer func() { s.start = nil }()
-	if err := s.endPull(start, s.rebaseFrom(before, mine)); err != nil || start == nil {
+	err = s.rebaseFrom(before, mine)
+	// While the pull's record stands: a sync killed from here on leaves it, and
+	// the next writer looks at the bodies in its place (settlePullOf).
+	var bodies error
+	if err == nil && start != nil && s.fork != "" {
+		bodies = s.mergePulledBodies(*start)
+	}
+	if bodies != nil {
+		if err := s.keepUncommitted(*start, before); err != nil {
+			return err
+		}
+		return bodies
+	}
+	if err := s.endPull(start, err); err != nil || start == nil {
 		return err
 	}
 	return s.keepUncommitted(*start, before)
