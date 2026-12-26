@@ -97,11 +97,14 @@ type Config struct {
 	Terminal    map[string]bool // membership set built from the terminal lane list
 	NextLanes   []string        // lanes `furrow next` considers (besides deps-done)
 
-	// DoneLaneMissing is the lanes.done the file writes when lanes.order does
-	// not have it, "" otherwise. DoneLane is then another lane of the board, a
-	// stand-in for reads: a write that closes a task must refuse, or the task
-	// lands in that lane (the init template's last lane is bin).
+	// DoneLaneMissing is the lanes.done when lanes.order does not have it, ""
+	// otherwise; DoneLaneUnset says the file does not write it, and it is the
+	// default "done". DoneLane is then another lane of the board, a stand-in
+	// for reads: a write that closes or archives a task must refuse, or the
+	// task lands in that lane (the init template's last lane is bin), or that
+	// lane's tasks leave as done ones.
 	DoneLaneMissing string
+	DoneLaneUnset   bool
 
 	// EpicLanes is [epic.lanes]. EpicLanesBroken names the keys (dotted) of a
 	// table that could not be read; EpicLanes is then the defaults and NOT what

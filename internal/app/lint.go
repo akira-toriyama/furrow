@@ -781,7 +781,8 @@ func (a *App) lintBoardRules(idx *core.Index) []core.Problem {
 	// pile of archivable done tasks (closed before the archive cutoff) reaches the
 	// threshold — a prompt to run `furrow archive` so the hot board stays legible.
 	// Visualization only; the pressure valve (archive) already exists.
-	if a.Cfg.LintArchiveDone > 0 {
+	// No nudge while the board has no done lane: archive refuses then.
+	if a.Cfg.LintArchiveDone > 0 && a.Cfg.DoneLaneMissing == "" {
 		cutoff := a.Clock.Now().AddDate(0, 0, -a.Cfg.ArchiveOlderThanDays)
 		if n := len(archivable(idx, a.Cfg.DoneLane, cutoff)); n >= a.Cfg.LintArchiveDone {
 			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "archive-backlog", ID: "archive", Msg: fmt.Sprintf("%d done task(s) closed over %dd ago are ready to archive (>= [lint].archive_done=%d) — run `furrow archive --yes`", n, a.Cfg.ArchiveOlderThanDays, a.Cfg.LintArchiveDone)})

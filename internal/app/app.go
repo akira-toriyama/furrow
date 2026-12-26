@@ -406,18 +406,34 @@ func (a *App) unknownLaneErr(id, lane string) *core.Error {
 }
 
 // laneWritable is the gate of every write that puts a task in lane: the lane
-// must be the board's, and it must not be the done lane while lanes.done names
-// a lane the order does not have (config.Config.DoneLaneMissing). The done lane
-// in force is then a stand-in, another of the board's lanes (the init
-// template's last one is bin), and a close would leave the task there.
+// must be the board's, and it must not be the done lane while the board has
+// none (noDoneLane).
 func (a *App) laneWritable(id, lane string) error {
 	if !a.Cfg.IsLane(lane) {
 		return a.unknownLaneErr(id, lane)
 	}
-	if missing := a.Cfg.DoneLaneMissing; missing != "" && lane == a.Cfg.DoneLane {
-		return core.Validationf(id, "lanes.done %q in the board's config.toml is not in lanes.order, so %q only stands in for the done lane, and no task is closed there. Nothing was written: name the done lane (`furrow config set lanes.done <lane>`), or add %q to lanes.order", missing, lane, missing)
+	if lane == a.Cfg.DoneLane {
+		return a.noDoneLane(id)
 	}
 	return nil
+}
+
+// noDoneLane refuses a write that needs the board's done lane while lanes.done,
+// written or the default "done", names a lane the order does not have
+// (config.Config.DoneLaneMissing); nil otherwise. The done lane in force is
+// then a stand-in, another of the board's lanes (the init template's last one
+// is bin): a close would leave the task there, and an archive would take that
+// lane's tasks for done ones.
+func (a *App) noDoneLane(id string) error {
+	missing := a.Cfg.DoneLaneMissing
+	if missing == "" {
+		return nil
+	}
+	said := fmt.Sprintf("lanes.done %q in the board's config.toml is", missing)
+	if a.Cfg.DoneLaneUnset {
+		said = fmt.Sprintf("lanes.done is unset in the board's config.toml, and its default %q is", missing)
+	}
+	return core.Validationf(id, "%s not in lanes.order, so %q only stands in for the done lane: no task is closed there or archived from it. Nothing was written: name the done lane (`furrow config set lanes.done <lane>`), or add %q to lanes.order", said, a.Cfg.DoneLane, missing)
 }
 
 // validateLaneFilter checks each comma token of a --lane filter against the
