@@ -55,6 +55,7 @@ const (
 	KindSectionAmbiguous      = "section-ambiguous"       // `--section` matched several headings of the body, or one it holds twice; candidates carries them (exit 2)
 	KindSectionNotFound       = "section-not-found"       // `--section` matched no heading of the body; candidates carries its headings, and a write never makes the section (exit 2)
 	KindStaleRead             = "stale-read"              // `edit --expect-updated`: the task's or epic's `updated` is not the stamp the caller read; nothing was written — read it again and redo the edit; details carries {expected, actual} (exit 2)
+	KindSymlinkEscape         = "symlink-escape"          // a file or a directory of the board is a symbolic link that leads out of it (or an absolute one); nothing was read or written through it, and subject names the link — remove it, or restore the file from git (exit 2)
 	KindSyncBusy              = "sync-busy"               // a rebase or git am sync did not start is in progress (a concurrent writer's, mostly), or the checkout's branch changed while sync fetched — retryable
 	KindSyncConflict          = "sync-conflict"           // the pull rebase hit real conflicts; details.paths names them
 	KindSyncDetachedHead      = "sync-detached-head"      // HEAD is not on a branch: a sync commit would be orphaned; check one out
@@ -103,6 +104,7 @@ var errorKinds = map[string]bool{
 	KindSectionAmbiguous:      true,
 	KindSectionNotFound:       true,
 	KindStaleRead:             true,
+	KindSymlinkEscape:         true,
 	KindSyncBusy:              true,
 	KindSyncConflict:          true,
 	KindSyncDetachedHead:      true,

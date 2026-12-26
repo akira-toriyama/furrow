@@ -188,7 +188,8 @@ func notUndone(err, undoErr error) error {
 }
 
 // change is one file a write is about to change: the bytes it puts at path,
-// or gone when it removes the file.
+// or gone when it removes the file. path is the file's name in the store,
+// relative to its directory and slash-separated.
 type change struct {
 	path string
 	data []byte
@@ -209,24 +210,22 @@ func (s *Store) recordBefore(changes ...change) error {
 		buf.WriteString(recordHeader)
 	}
 	for _, c := range changes {
-		rel, err := filepath.Rel(s.root, c.path)
-		if err != nil || !recordable(filepath.ToSlash(rel)) {
+		if !recordable(c.path) {
 			return core.Internalf("", "cannot record a write to %s: not a file of the store at %s", c.path, s.root)
 		}
 		had := "-"
-		// #nosec G304 -- a store path this store is about to write.
-		before, err := os.ReadFile(c.path)
+		before, err := s.readFile(c.path)
 		switch {
 		case err == nil:
 			had = strconv.Itoa(len(before))
 		case !os.IsNotExist(err):
-			return core.Internalf("", "read %s before changing it: %v", c.path, err)
+			return failed(err, "", "read %s before changing it: %v", c.path, err)
 		}
 		after := "-"
 		if !c.gone {
 			after = digest(c.data)
 		}
-		buf.WriteString(filepath.ToSlash(rel) + "\t" + had + "\t" + after + "\n")
+		buf.WriteString(c.path + "\t" + had + "\t" + after + "\n")
 		if had != "-" {
 			buf.Write(before)
 			buf.WriteByte('\n')
@@ -307,10 +306,21 @@ func (s *Store) remove(path string) error {
 	if err := s.reach(path); err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	return s.unlink(path)
+}
+
+// unlink is tree.remove on the store's directory, opened for this call. A
+// store with no directory holds no file to remove.
+func (s *Store) unlink(path string) error {
+	t, err := s.open()
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	return nil
+	defer t.close()
+	return t.remove(path)
 }
 
 // CutWrites has the store ask cut before it changes each file, which is how a
@@ -319,12 +329,13 @@ func (s *Store) remove(path string) error {
 // it.
 func (s *Store) CutWrites(cut func(path string) error) { s.cut = cut }
 
-// reach is called with each file the store is about to change.
+// reach is called with each file the store is about to change, by its name in
+// the store; cut is given the file's path.
 func (s *Store) reach(path string) error {
 	if s.cut == nil {
 		return nil
 	}
-	return s.cut(path)
+	return s.cut(filepath.Join(s.root, filepath.FromSlash(path)))
 }
 
 // Unfinished is what UndoUnfinished found and did. The paths are relative to
@@ -388,15 +399,23 @@ func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
 		}
 		afters[e.path][e.after] = true
 	}
+	var t *tree
+	if len(order) > 0 {
+		// The store's own root, not the record's word, is what keeps a path
+		// the record names inside the store.
+		if t, err = s.open(); err != nil {
+			return nil, failed(err, "", "open %s to undo an unfinished write: %v", s.root, err)
+		}
+		defer t.close()
+	}
 	for i := len(order) - 1; i >= 0; i-- {
 		rel := order[i]
 		e := first[rel]
-		path := filepath.Join(s.root, filepath.FromSlash(rel))
-		// #nosec G304 -- recordable() held the path inside the store.
-		cur, err := os.ReadFile(path)
+		path := t.abs(rel)
+		cur, err := t.readFile(rel)
 		exists := err == nil
 		if err != nil && !os.IsNotExist(err) {
-			return nil, core.Internalf("", "read %s to undo an unfinished write: %v", path, err)
+			return nil, failed(err, "", "read %s to undo an unfinished write: %v", path, err)
 		}
 		if exists == e.had && bytes.Equal(cur, e.before) {
 			continue
@@ -410,14 +429,16 @@ func (s *Store) UndoUnfinished(record string) (*Unfinished, error) {
 			continue
 		}
 		if e.had {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return nil, core.Internalf("", "put %s back: %v", path, err)
+			if dir := dirOf(rel); dir != "." {
+				if err := t.mkdirAll(dir); err != nil {
+					return nil, failed(err, "", "put %s back: %v", path, err)
+				}
 			}
-			if err := WriteFileAtomic(path, e.before); err != nil {
+			if err := t.write(rel, e.before); err != nil {
 				return nil, err
 			}
-		} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return nil, core.Internalf("", "remove %s to undo an unfinished write: %v", path, err)
+		} else if err := t.remove(rel); err != nil {
+			return nil, failed(err, "", "remove %s to undo an unfinished write: %v", path, err)
 		}
 		out.Restored = append(out.Restored, rel)
 	}

@@ -2,7 +2,7 @@
 
 furrow is a clonable, git-native, plain-text task tracker — an alternative to
 GitHub Projects/Issues — written in Go (module
-`github.com/akira-toriyama/furrow/v11`, Go 1.26+). One board can live outside the
+`github.com/akira-toriyama/furrow/v11`, Go 1.27+). One board can live outside the
 repos it backs and be reached by configuration (a central board — each task
 carries its repos as first-class `owner/repo` identifiers, so one board can back
 many) or sit repo-local in a single repo's `.furrow/`. This document describes
@@ -107,11 +107,14 @@ The seams between the pure core and the outside world are interfaces declared in
   canonicalizing the caller's index in place, the ungated `BoardVersion`, the
   one raiser `SetBoardVersion`) are the doc comments in
   [`internal/core/ports.go`](../internal/core/ports.go) — read them there.
+  `fsstore` reaches every file through an `os.Root` on the store's directory, so
+  a symbolic link out of the board is refused (`symlink-escape`), never followed
+  ([`root.go`](../internal/store/fsstore/root.go)).
 - **`Clock`** — supplies `Now()`; injected so tests are deterministic
   (`core.SystemClock()` in production).
 
 Both adapters carry `var _ core.Store = (*Store)(nil)`; `cli` never imports a store
-adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic`. `internal/app` widens it slightly as
+adapter; `app` also imports `fsstore` to build its stores and for `WriteFileAtomic` and `WriteFileIn`. `internal/app` widens it slightly as
 `app.Store` (`DeleteBody`, `BodyFile` for the `$EDITOR` shell-out).
 
 ### "Crossing a layer means a missing port"
