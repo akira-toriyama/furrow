@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
@@ -334,6 +336,14 @@ func finishConfigEdit(path, dotted string, typed any, res config.SetResult) (*Co
 // order: exact match on path or a scope wins, else a unique substring over
 // both; "" resolves only when one entry exists. A miss or ambiguity is exit 2
 // with the entry paths in candidates — the did-you-mean contract.
+//
+// Both sides are folded to NFC first. An editor types a [[board]] precomposed
+// while a path tab-completed from a directory Finder wrote arrives decomposed,
+// and the two spellings matched nothing, the candidates printing the ref back
+// (t-gce1). The fold is textual, not the disk's (canonicalPath): the ref picks
+// an entry and opens no file, it may be a substring, and the entry most worth
+// editing may name a directory that is gone. Two entries that differ only in
+// the spelling are both exact, so they are named, never one edited silently.
 func resolveUserBoard(entries []config.UserBoardEntry, ref, path string) (int, error) {
 	paths := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -355,20 +365,18 @@ func resolveUserBoard(entries []config.UserBoardEntry, ref, path string) (int, e
 	// Exact first — but two entries that declare the same path (or scope) are
 	// both exact, and the first used to win silently; name them instead.
 	var exact, hits []int
+	folded := norm.NFC.String(ref)
 	for i, e := range entries {
-		if e.Path == ref || slices.Contains(e.Scopes, ref) {
+		p, scopes := norm.NFC.String(e.Path), make([]string, len(e.Scopes))
+		for j, s := range e.Scopes {
+			scopes[j] = norm.NFC.String(s)
+		}
+		if p == folded || slices.Contains(scopes, folded) {
 			exact = append(exact, i)
 			continue
 		}
-		if strings.Contains(e.Path, ref) {
+		if strings.Contains(p, folded) || slices.ContainsFunc(scopes, func(s string) bool { return strings.Contains(s, folded) }) {
 			hits = append(hits, i)
-			continue
-		}
-		for _, s := range e.Scopes {
-			if strings.Contains(s, ref) {
-				hits = append(hits, i)
-				break
-			}
 		}
 	}
 	if len(exact) == 1 {

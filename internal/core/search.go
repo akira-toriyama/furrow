@@ -416,20 +416,22 @@ type bodyHeading struct {
 	text        string // the heading in its one-line `## text` form
 }
 
-// bodyHeadings lists body's ATX headings in line order. Fences are read
-// through eachProseLine, so a `## ` line inside a code block is not one, and
-// the title H1 (line title, -1 for none) is left out: every path would repeat
-// it.
+// bodyHeadings lists body's ATX headings in line order. A line is read as
+// TextParts reads it, so a `## ` line inside a code block or an HTML comment is
+// not one: the page shows it as code or not at all, and `apply` does not read
+// a footer there either. The title H1 (line title, -1 for none) is left out:
+// every path would repeat it.
 func bodyHeadings(body string, title int) []bodyHeading {
 	var hs []bodyHeading
-	eachProseLine(body, func(i int, line string) {
-		if i == title {
-			return
+	starts := scanText(body).starts
+	for i, line := range strings.Split(body, "\n") {
+		if i == title || starts[i] != RegionProse {
+			continue
 		}
 		if level, text := atxHeading(line); level > 0 {
 			hs = append(hs, bodyHeading{line: i, level: level, text: text})
 		}
-	})
+	}
 	return hs
 }
 

@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Section is one section of a body: a heading and everything under it, up to
@@ -19,8 +21,9 @@ func (s Section) text() string {
 }
 
 // BodySections lists body's sections in line order. bodyHeadings says what a
-// heading is, so a `## ` line inside a code fence starts no section, and
-// neither does the title H1. What stands above the first heading is in none.
+// heading is, so a `## ` line inside a code fence or an HTML comment starts no
+// section, and neither does the title H1. What stands above the first heading
+// is in none.
 func BodySections(body string) []Section {
 	title, _ := TitleLine(body)
 	headings := bodyHeadings(body, title)
@@ -46,7 +49,9 @@ func BodySections(body string) []Section {
 // FindSection is the one section of body, id's body, that ref names. ref is a
 // heading's text, or `## text`, which names a heading of that level alone. A
 // heading that says exactly ref is the answer; when there is none, ref may be
-// how just one heading begins.
+// how just one heading begins. Both sides are compared in NFC, so a heading a
+// file holds decomposed (NFD, as some macOS tools save it) is named by the
+// text typed precomposed, and the reverse.
 //
 // Anything else is refused, with the headings in Candidates: every heading
 // under KindSectionNotFound when none matches, the matching ones under
@@ -58,15 +63,16 @@ func FindSection(id, body, ref string) (Section, error) {
 	} else {
 		want = strings.Join(strings.Fields(ref), " ") // as atxHeading spaces a heading
 	}
+	want = norm.NFC.String(want)
 	secs := BodySections(body)
 	var exact, begins []Section
 	for _, s := range secs {
 		if level > 0 && s.Level != level {
 			continue
 		}
-		if s.text() == want {
+		if text := norm.NFC.String(s.text()); text == want {
 			exact = append(exact, s)
-		} else if want != "" && strings.HasPrefix(s.text(), want) {
+		} else if want != "" && strings.HasPrefix(text, want) {
 			begins = append(begins, s)
 		}
 	}
@@ -84,7 +90,7 @@ func FindSection(id, body, ref string) (Section, error) {
 		return Section{}, sectionErr(id, KindSectionNotFound, secs, "no section %q in the body of %s — candidates holds its headings", ref, id)
 	}
 	for _, s := range found[1:] {
-		if s.Heading != found[0].Heading {
+		if norm.NFC.String(s.Heading) != norm.NFC.String(found[0].Heading) {
 			return Section{}, sectionErr(id, KindSectionAmbiguous, found, "%q matches %d headings in the body of %s — write one of the candidates in full", ref, len(found), id)
 		}
 	}
@@ -139,6 +145,65 @@ func ParagraphBreak(text, eol string) string {
 	return missing
 }
 
+// AppendParagraph is body with text as a new last paragraph: one blank line
+// between them, one line ending at the end, each as body ends its lines.
+func AppendParagraph(body, text string) string {
+	eol := BodyEOL(body)
+	if body != "" {
+		body += ParagraphBreak(body, eol)
+	}
+	return body + strings.TrimRight(text, "\r\n") + eol
+}
+
+// AppendNote is AppendParagraph for `furrow note`, which refuses a note whose
+// heading the body would not read as one (refuseSwallowed).
+func AppendNote(id, body, text string) (string, error) {
+	next := AppendParagraph(body, text)
+	first := strings.Count(next, "\n") - strings.Count(strings.TrimRight(text, "\r\n"), "\n") - 1
+	if err := refuseSwallowed(id, body, text, next, first); err != nil {
+		return "", err
+	}
+	return next, nil
+}
+
+// refuseSwallowed refuses a note written after before, the body up to where
+// the note goes, that next, the body with the note in it from its 0-based line
+// first, would not read a heading of as one: a body that ends in a code fence
+// or an HTML comment nothing closes takes the note into it, and a heading
+// there is out of the reach of `--outline` and every `--section`. The body is
+// not closed for the caller, since that changes what it says; the refusal
+// says how a note closes it. A note without a heading, or one that closes
+// what is open ahead of its headings, is written as it is. Only the end of a
+// body can be open: a fence or a comment open where a section ends would have
+// taken the heading after it.
+func refuseSwallowed(id, before, text, next string, first int) error {
+	own := bodyHeadings(text, -1)
+	if len(own) == 0 {
+		return nil
+	}
+	end := scanText(before)
+	if end.opened == 0 {
+		return nil
+	}
+	read := map[int]bool{}
+	for _, h := range bodyHeadings(next, -1) {
+		read[h.line] = true
+	}
+	for _, h := range own {
+		if read[first+h.line] {
+			continue
+		}
+		open, closer := "a code fence", end.fence
+		if end.comment {
+			open, closer = "an HTML comment", commentClose
+		}
+		return Validationf(id, "the body of %s ends in %s that nothing closes, opened on its line %d, so the heading %q of the note would be read as part of it, not as a heading: nothing was written. "+
+			"Start the note with a line of %s alone, which closes it (the body is not closed for you: that would change what it says)",
+			id, open, end.opened, h.text, closer)
+	}
+	return nil
+}
+
 // AppendToSection is body, id's body, with text as the last paragraph of the
 // section ref names (FindSection's rule), and that section as the result
 // holds it. The paragraph lands where the section ends — after the sections
@@ -147,6 +212,8 @@ func ParagraphBreak(text, eol string) string {
 //
 // It is one insertion: no byte of body is removed, and none outside the
 // section moves. text is written as given, without its own closing newlines.
+// A text whose heading would then not read as one (refuseSwallowed), or that
+// leaves the body a heading twice (refuseDoubled), is refused.
 func AppendToSection(id, body, ref, text string) (string, Section, error) {
 	s, err := sectionToWrite(id, body, ref)
 	if err != nil {
@@ -154,12 +221,20 @@ func AppendToSection(id, body, ref, text string) (string, Section, error) {
 	}
 	eol := BodyEOL(body)
 	var b strings.Builder
-	b.WriteString(body[:s.End])
+	before := body[:s.End]
+	b.WriteString(before)
 	b.WriteString(ParagraphBreak(body[s.Start:s.End], eol))
+	at := b.Len()
 	b.WriteString(strings.TrimRight(text, "\r\n"))
 	b.WriteString(eol)
 	next, s, secs, err := closeSection(&b, id, s, body, eol, "note")
 	if err != nil {
+		return "", Section{}, err
+	}
+	if err := refuseSwallowed(id, before, text, next, strings.Count(next[:at], "\n")); err != nil {
+		return "", Section{}, err
+	}
+	if err := refuseDoubled(id, body, secs, "note"); err != nil {
 		return "", Section{}, err
 	}
 	s, _ = sectionAt(secs, s.Start) // a heading in text may end it before the text does
@@ -180,8 +255,9 @@ func AppendToSection(id, body, ref, text string) (string, Section, error) {
 // A heading at or above the section's level anywhere else in text is refused,
 // as is a first line above it. The section written would end at that heading,
 // short of the text: the same command run again would then replace less than
-// it wrote and leave the rest a second time. The lines of text are otherwise
-// written as given.
+// it wrote and leave the rest a second time. So is a heading the body would
+// then hold once more than it did, and at least twice (refuseDoubled). The
+// lines of text are otherwise written as given.
 //
 // Nothing outside the section changes. Inside, text loses the blank lines
 // around it and is set off by one blank line from a kept heading and from the
@@ -233,7 +309,48 @@ func ReplaceSection(id, body, ref, text string) (string, Section, error) {
 			"A replacement is that one section, with the headings below its level — the part `furrow show %s --section %s` prints. To add a section after it, append the new one where this one ends: `furrow note %s --section %s -`",
 			ends.Heading, named, id, ShellQuote(named), id, ShellQuote(named))
 	}
+	if err := refuseDoubled(id, body, secs, "replacement"); err != nil {
+		return "", Section{}, err
+	}
 	return next, s, nil
+}
+
+// refuseDoubled refuses a write to a section that leaves a heading in the body
+// more often than body held it, and at least twice: after it, `--section`
+// could name neither of the two, and only a rewrite of the whole body would
+// tell them apart again. A heading body already holds twice is left alone,
+// so a section that keeps one of them can still be written. Two headings are
+// the same when their one-line forms read the same in NFC, which is when
+// FindSection cannot tell them apart. The refusal has section-ambiguous's
+// kind and the headings in candidates, each once. secs is the sections of
+// the body the write would leave.
+func refuseDoubled(id, body string, secs []Section, what string) error {
+	had := map[string]int{}
+	for _, s := range BodySections(body) {
+		had[norm.NFC.String(s.Heading)]++
+	}
+	has := map[string]int{}
+	for _, s := range secs {
+		has[norm.NFC.String(s.Heading)]++
+	}
+	var doubled []Section
+	for _, s := range secs {
+		key := norm.NFC.String(s.Heading)
+		if has[key] >= 2 && has[key] > had[key] {
+			doubled = append(doubled, s)
+			has[key] = 0 // once
+		}
+	}
+	if len(doubled) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(doubled))
+	for i, s := range doubled {
+		quoted[i] = fmt.Sprintf("%q", s.Heading)
+	}
+	return sectionErr(id, KindSectionAmbiguous, doubled, "the %s would leave the body of %s with the heading %s a second time: nothing was written. "+
+		"A section is named by its heading, and of two that read the same neither could be named — word the new heading otherwise",
+		what, id, strings.Join(quoted, ", "))
 }
 
 // closeSection ends a section rewritten into b, which holds body up to the
@@ -242,8 +359,9 @@ func ReplaceSection(id, body, ref, text string) (string, Section, error) {
 // new body's sections.
 //
 // The heading that follows must still read as one. Text that leaves a code
-// fence open takes it, and every section after it, into the fence; the next
-// write to this section would then replace them all.
+// fence or an HTML comment open takes it, and every section after it, into
+// the fence or the comment; the next write to this section would then replace
+// them all.
 func closeSection(b *strings.Builder, id string, s Section, body, eol, what string) (string, Section, []Section, error) {
 	rest := body[s.End:]
 	if rest != "" {
@@ -254,7 +372,11 @@ func closeSection(b *strings.Builder, id string, s Section, body, eol, what stri
 	next := b.String()
 	secs := BodySections(next)
 	if _, follows := sectionAt(secs, s.End); rest != "" && !follows {
-		return "", Section{}, nil, Validationf(id, "the %s leaves a code fence open, which would take the sections after %q into the fence: nothing was written. Close the fence", what, s.Heading)
+		open := "a code fence"
+		if scanText(next).starts[strings.Count(next[:s.End], "\n")] == RegionComment {
+			open = "an HTML comment"
+		}
+		return "", Section{}, nil, Validationf(id, "the %s leaves %s open, which would take the sections after %q into it: nothing was written. Close it in the %s", what, open, s.Heading, what)
 	}
 	return next, s, secs, nil
 }

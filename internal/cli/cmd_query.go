@@ -394,10 +394,11 @@ func newShowCmd() *cobra.Command {
 			"heading's line to the next heading of its level or above, so the sections\n" +
 			"below it are included. Write the heading's text, or `## text` for a heading of\n" +
 			"that level alone. A heading that says exactly that is the one read; when there\n" +
-			"is none, the text may be how just one heading begins. No such heading (kind\n" +
-			"section-not-found), or several (section-ambiguous), is exit 2 with nothing on\n" +
-			"stdout and the headings in candidates. `furrow note --section` and `furrow\n" +
-			"edit --section` write to a section named the same way.\n" +
+			"is none, the text may be how just one heading begins. Both are compared in\n" +
+			"NFC, so text typed precomposed names a heading saved decomposed (NFD). No\n" +
+			"such heading (kind section-not-found), or several (section-ambiguous), is\n" +
+			"exit 2 with nothing on stdout and the headings in candidates. `furrow note\n" +
+			"--section` and `furrow edit --section` write to a section named the same way.\n" +
 			"Repeat the flag to read several sections, printed in the order you wrote them\n" +
 			"with a blank line between two. Under --json the object is the usual one and\n" +
 			"`body` holds the sections.\n" +
@@ -406,10 +407,11 @@ func newShowCmd() *cobra.Command {
 			"the bytes of the heading's section, then the heading as `## text`. --json\n" +
 			"leaves out what --no-body leaves out and adds `outline`, an array of {level,\n" +
 			"heading, bytes} ([] for a body with no heading). For both flags a `## ` line\n" +
-			"in a code fence is not a heading, and neither is the body's title, the `# `\n" +
-			"line it opens with; text above the first heading is in no section. --no-body,\n" +
-			"--section and --outline exclude each other (exit 2). Each works with\n" +
-			"--archived, and with --backlinks, whose list then follows what they print.\n" +
+			"in a code fence or an HTML comment is not a heading, and neither is the\n" +
+			"body's title, the `# ` line it opens with; text above the first heading is in\n" +
+			"no section. --no-body, --section and --outline exclude each other (exit 2).\n" +
+			"Each works with --archived, and with --backlinks, whose list then follows\n" +
+			"what they print.\n" +
 			"\n" +
 			"An epic's id: the id may name an EPIC: store membership routes it (never the\n" +
 			"id's prefix), and the answer is `furrow epic show`'s own, byte for byte — the\n" +
@@ -1093,11 +1095,12 @@ func newSearchCmd() *cobra.Command {
 			"path. When that heading reads `# <title>` and the title holds the term, a\n" +
 			"match on the heading line is not listed, because the title's match shows\n" +
 			"the same text; a match whose text runs on into the next line is still\n" +
-			"listed. A `#` line inside a code fence is not a heading. A hit prints its\n" +
-			"id and title, then its matches, under one `field › path` line for each run\n" +
-			"of matches that share both; --json/--ndjson add a matches array of {field,\n" +
-			"headings, snippet}, headings always an array. The body is read even for a\n" +
-			"title hit. -n still counts tasks, not matches.\n\n" +
+			"listed. A `#` line inside a code fence or an HTML comment is not a\n" +
+			"heading. A hit prints its id and title, then its matches, under one\n" +
+			"`field › path` line for each run of matches that share both;\n" +
+			"--json/--ndjson add a matches array of {field, headings, snippet},\n" +
+			"headings always an array. The body is read even for a title hit. -n still\n" +
+			"counts tasks, not matches.\n\n" +
 			"--regex reads the term as an RE2 pattern over the same fields, still\n" +
 			"case-insensitive unless the pattern clears it with (?-i): `\\bB\\b` finds B\n" +
 			"standing alone rather than inside BGM (\\b is ASCII — beside kana, kanji or a\n" +

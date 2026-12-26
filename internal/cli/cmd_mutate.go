@@ -643,8 +643,14 @@ func newNoteCmd() *cobra.Command {
 			"is exit 2 with the headings in candidates, and nothing is written. A new\n" +
 			"section goes in with its heading as the note's first line, at the end of the\n" +
 			"body (`furrow note <id> -`) or where a section ends (--section). A text that\n" +
-			"leaves a code fence open ahead of a later heading is exit 2, and so is\n" +
-			"--section with --prepend.\n\n" +
+			"leaves a code fence or an HTML comment open ahead of a later heading is\n" +
+			"exit 2, and so is --section with --prepend. So is a --section note that\n" +
+			"leaves the body a heading it already holds a second time: section-ambiguous,\n" +
+			"that heading in candidates, as no --section could name either one after it.\n" +
+			"A note with a heading, added to a body that ends in a code fence or an HTML\n" +
+			"comment nothing closes, is exit 2 and says how to start the note to close\n" +
+			"it: there the heading would not be read as one. The body is not closed for\n" +
+			"you.\n\n" +
 			"<id> may name a TASK or an EPIC — the two share the bodies/ directory, so an\n" +
 			"epic's progress record is the same operation on the same file, and only the\n" +
 			"shard that stamps `updated` differs. MEMBERSHIP routes it, not the id's\n" +

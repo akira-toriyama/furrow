@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const longBody = "# a long one\n\nintro\n\n## Findings\n\n- x\n\n### Detail\n\ny\n\n\n## Result (review)\n\nok\n"
@@ -135,5 +137,24 @@ func TestShowSectionRefusals(t *testing.T) {
 	fe, stdout := runErr(t, "show", two, "--section", "Res")
 	if fe == nil || fe.Code != 2 || fe.Kind != "section-ambiguous" || stdout != "" || !slices.Equal(fe.Candidates, []string{"## Result", "## Result (review)"}) {
 		t.Errorf("show --section Res: %+v, stdout %q; want section-ambiguous with the two headings", fe, stdout)
+	}
+}
+
+// A heading in an HTML comment is no heading, as `apply` reads no footer
+// there, and a heading is named in NFC whatever form the file holds it in.
+func TestShowSectionReadsCommentsAndNFC(t *testing.T) {
+	initStore(t)
+	body := "# t\n\n<!--\n## 結果\n-->\n\n## 結果\n\nreal\n\n" + norm.NFD.String("## ガイド") + "\n\nnfd\n"
+	for _, read := range [][]string{{"show", addTask(t, "t", "--body", body)}, {"epic", "show", addEpic(t, "t", "--body", body)}} {
+		with := func(args ...string) []string { return append(slices.Clone(read), args...) }
+		if got, want := mustRun(t, with("--section", "結果")...), "## 結果\n\nreal\n"; got != want {
+			t.Errorf("%v --section 結果 = %q, want %q", read, got, want)
+		}
+		if got, want := mustRun(t, with("--section", "ガイド")...), norm.NFD.String("## ガイド")+"\n\nnfd\n"; got != want {
+			t.Errorf("%v --section ガイド (NFC) = %q, want %q", read, got, want)
+		}
+		if got := mustRun(t, with("--outline")...); strings.Count(got, "## ") != 2 {
+			t.Errorf("%v --outline = %q, want the two headings outside the comment", read, got)
+		}
 	}
 }
