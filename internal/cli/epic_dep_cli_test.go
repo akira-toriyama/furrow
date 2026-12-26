@@ -369,6 +369,7 @@ func TestEpicSetDepIgnoresAClosedDeclarer(t *testing.T) {
 // title's is; and a meta key both removed and set ends with its new value.
 func TestEpicGoalStaysOneLineAndMetaSetWins(t *testing.T) {
 	initStore(t)
+	mustRun(t, "config", "set", "meta.k.type", "string")
 	added := addEpic(t, "added", "--goal", "first\nsecond\tthird")
 	set := addEpic(t, "set", "--meta", "k=old")
 	mustRun(t, "epic", "set", set, "--goal", "first\r\nsecond", "--rm-meta", "k", "--meta", "k=new")

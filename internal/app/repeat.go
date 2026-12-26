@@ -110,7 +110,7 @@ func (a *App) planRepeat(idx *core.Index, t *core.Task, was, lane string, now ti
 		Created:   now, Updated: now,
 		Epic: t.Epic, Start: step.start, Due: step.due,
 		Repeat: rule, RepeatAnchor: &anchorUTC,
-		AssigneeRepo: t.AssigneeRepo,
+		AssigneeRepo: t.AssigneeRepo, Meta: t.Meta.Clone(),
 	}
 	// The copied prose keeps pointing at the PREDECESSOR's attachments. Copying
 	// them per cycle was the obvious answer and the wrong one: it duplicates

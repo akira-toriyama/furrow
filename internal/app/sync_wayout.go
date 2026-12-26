@@ -199,9 +199,13 @@ func (s *syncRun) wayOut(cs []shardConflict) string {
 		steps = append(steps, again)
 	}
 	if hasConfig {
+		// Upstream's whole file, not its value of each key: when the two sides
+		// added different keys ([meta.<key>] tables, [lint.severity] codes),
+		// setting a key to upstream's value leaves the file unlike upstream's,
+		// and the next sync stops on it again (t-jqty).
 		steps = append(steps, fmt.Sprintf("Both sides changed the same lines of %s: `git -C %s diff HEAD @{u} -- %s` prints what differs. "+
-			"Set each of those keys to upstream's value with furrow config set, re-run furrow sync, then set yours again.",
-			config, top, core.ShellQuote(config)))
+			"Take upstream's file with `git -C %s checkout @{u} -- %s`, re-run furrow sync, then set yours again with furrow config set.",
+			config, top, core.ShellQuote(config), top, core.ShellQuote(config)))
 	}
 	if len(other) > 0 {
 		sort.Strings(other)

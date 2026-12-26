@@ -24,8 +24,8 @@ func TestAssigneeRepoIsAnOptionalLastKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(string(got), "  \"follows\": \"e-epic\",\n  \"assignee_repo\": \"o/worker\"\n}\n") {
-		t.Fatalf("assignee_repo must be the last key, after follows:\n%s", got)
+	if !strings.HasSuffix(string(got), "  \"follows\": \"e-epic\",\n  \"assignee_repo\": \"o/worker\",\n  \"meta\": {}\n}\n") {
+		t.Fatalf("assignee_repo must come after follows, and only meta after it:\n%s", got)
 	}
 	back, err := UnmarshalTask(got)
 	if err != nil {

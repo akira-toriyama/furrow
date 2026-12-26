@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -71,8 +72,8 @@ func setField(t *testing.T, name string, v reflect.Value) {
 		v.Set(reflect.ValueOf(&n))
 	case []string:
 		v.Set(reflect.ValueOf([]string{"x"}))
-	case map[string]string:
-		v.Set(reflect.ValueOf(map[string]string{"x": "y"}))
+	case core.MetaValues:
+		v.Set(reflect.ValueOf(core.MetaValues{"x": json.RawMessage(`"y"`)}))
 	case []core.ChecklistItem:
 		v.Set(reflect.ValueOf([]core.ChecklistItem{{Text: "x"}}))
 	case time.Time:

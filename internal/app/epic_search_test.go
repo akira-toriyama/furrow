@@ -25,7 +25,7 @@ func epicSearchIDs(t *testing.T, a *App, o EpicSearchOpts, term string, regex bo
 // Each field is reached and reported, a closed epic included (an epic is never
 // archived). TestSearchesWindowABodyHitOnly pins the snippet shapes.
 func TestEpicSearchFields(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("origin"))
 	title := mustEpic(t, a, "ship the otter", EpicAddOpts{})
 	goal := mustEpic(t, a, "epic b", EpicAddOpts{Goal: "every otter is home"})
 	meta := mustEpic(t, a, "epic c", EpicAddOpts{Meta: map[string]string{"origin": "otter-triage"}})
@@ -208,7 +208,7 @@ func TestSearchesWindowABodyHitOnly(t *testing.T) {
 // AllMatches on epics: each field in FindAllEpicText's order, each meta line on
 // its own; the scope re-read and -n count epics, not matches.
 func TestEpicSearchAllMatches(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("origin", "kind"))
 	id := mustEpic(t, a, "otter epic", EpicAddOpts{
 		Goal: "every otter is home",
 		Meta: map[string]string{"origin": "otter-triage", "kind": "otter"},

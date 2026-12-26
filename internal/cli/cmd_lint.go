@@ -47,8 +47,10 @@ func newLintCmd() *cobra.Command {
 			"asset reference whose file is missing (asset-missing), two files whose names\n" +
 			"differ only in case (asset-case-clash), orphan and\n" +
 			"oversized assets (warn; a task's `refs` entries are verbatim pointers —\n" +
-			"file:line or URL — and are NEVER checked for existence), and\n" +
-			"config clamp warnings.\n" +
+			"file:line or URL — and are NEVER checked for existence), a meta key\n" +
+			"config.toml does not define (unknown-meta-key, warn) or a meta value not of\n" +
+			"its key's type (meta-type, warn) — each ONE finding per key, on the board's\n" +
+			"tasks and epics but not archive/'s — and config clamp warnings.\n" +
 			"Exits 1 (kind lint-errors) if any errors are found; warnings alone exit 0.\n" +
 			"Exit 2 is a lint that did not run: an unknown --code, a board that needs\n" +
 			"`furrow upgrade`. --json prints the\n" +
@@ -61,7 +63,8 @@ func newLintCmd() *cobra.Command {
 			"filename stem (shard-misnamed), an asset name, an `owner/repo`, `meta`,\n" +
 			"`archive`, `config`, `global-config`, or `board` — the id of a folded\n" +
 			"row: epic-no-active naming several idle repos, archived-not-done several\n" +
-			"finished tasks, epic-unknown-lane or epic-open-closed several epics).\n\n" +
+			"finished tasks, epic-unknown-lane or epic-open-closed several epics,\n" +
+			"unknown-meta-key or meta-type several tasks and epics).\n\n" +
 			"Narrow the output with --code (allow-list), --exclude-code (deny-list; wins\n" +
 			"over --code), and --severity error|warn (exact level). An unknown --code /\n" +
 			"--exclude-code token is exit 2 with the known codes as candidates (a closed\n" +

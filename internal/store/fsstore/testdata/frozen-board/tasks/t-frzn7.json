@@ -15,5 +15,19 @@
   "closed": null,
   "epic": "e-frzn2",
   "due": "2026-12-31T14:59:59Z",
-  "start": "2026-12-29T15:00:00Z"
+  "start": "2026-12-29T15:00:00Z",
+  "meta": {
+    "estimate": 1.10,
+    "id": 1234567890123456789,
+    "paths": [
+      "docs",
+      "internal/app"
+    ],
+    "review": {
+      "by": "akira-toriyama",
+      "done": false
+    },
+    "urgent": true,
+    "weather": "rain, then sun"
+  }
 }

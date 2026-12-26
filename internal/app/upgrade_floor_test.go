@@ -171,7 +171,9 @@ func TestUpgradeLeavesTheKeysOfARetiredConversionParked(t *testing.T) {
 	if _, err := a.Upgrade(true); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(shard); string(got) != raw {
+	// The one change is v14's own: the shard gains an empty meta, before the
+	// keys it parks.
+	if got, want := readFile(t, fdir, "tasks/t-old01.json"), strings.Replace(raw, `"closed": null,`, `"closed": null,`+"\n  \"meta\": {},", 1); got != want {
 		t.Errorf("upgrade changed a shard carrying retired keys:\n%s", got)
 	}
 	epics, err := a.Store.LoadEpics()

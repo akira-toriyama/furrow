@@ -216,3 +216,21 @@ prefix = "t-"
 width = 5
 # The prefix of an epic's id. It must differ from the prefix of a task's.
 epic_prefix = "e-"
+
+# Items of your own on a task or an epic, such as the weather. A key works once
+# it has a table here, so a typo is refused:
+#      furrow config set meta.weather.type string
+#      furrow set <id> --meta weather=rain
+# `type` is string, number, boolean, array or object; unset, string. Every type
+# but string is written as JSON:
+#      furrow set <id> --meta 'paths=["internal/app","docs"]'
+# `description` says what the key holds, for whoever reads the board. furrow
+# checks the type and reads nothing else into a value: no query and no order.
+# Read it with jq:
+#      furrow ls --json | jq '.[] | select(.meta.weather == "rain")'
+# To rename a key, define the new name, move the values (--rm-meta <old> and
+# --meta <new>=<value> in one `furrow set`), then delete the old table here.
+# `furrow lint` names a key that is still in use and no longer defined.
+# [meta.weather]
+# type = "string"
+# description = "the weather that day, one word"

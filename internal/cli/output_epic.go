@@ -361,7 +361,7 @@ func printEpicDetail(a *app.App, d *app.EpicDetail) {
 		fmt.Fprintf(out, "successor: %s (%s)\n", s.ID, state)
 	}
 	for _, k := range slices.Sorted(maps.Keys(d.Epic.Meta)) {
-		fmt.Fprintf(out, "meta:     %s = %s\n", k, d.Epic.Meta[k])
+		fmt.Fprintf(out, "meta:     %s = %s\n", k, core.MetaText(d.Epic.Meta[k]))
 	}
 	if d.Epic.Activated != nil {
 		fmt.Fprintf(out, "activated: %s\n", humanTime(*d.Epic.Activated))
@@ -519,7 +519,7 @@ func changedEpicFields(before, after *core.Epic) []string {
 	if !strsEq(before.Labels, after.Labels) {
 		ch = append(ch, "labels")
 	}
-	if !metaEq(before.Meta, after.Meta) {
+	if !before.Meta.Equal(after.Meta) {
 		ch = append(ch, "meta")
 	}
 	if !strsEq(before.Deps, after.Deps) {
@@ -649,16 +649,4 @@ func printAnchorKept(p *app.AnchorPlan) {
 	if n := len(p.Kept); n > 0 {
 		fmt.Fprintf(out, "  %d done follower(s) keep their dates (history): %s\n", n, strings.Join(p.Kept, ", "))
 	}
-}
-
-func metaEq(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }

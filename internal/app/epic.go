@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -190,10 +189,9 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	if err := requireNonBlank("", "--label", o.Labels); err != nil {
 		return nil, err
 	}
-	for k := range o.Meta {
-		if strings.TrimSpace(k) == "" {
-			return nil, core.Validationf("", "--meta key must not be empty")
-		}
+	meta, err := a.metaFromFlags("", o.Meta)
+	if err != nil {
+		return nil, err
 	}
 	anchor := ""
 	if o.Anchor != "" {
@@ -215,7 +213,7 @@ func (a *App) EpicAdd(title string, o EpicAddOpts) (*core.Epic, error) {
 	now := a.Clock.Now()
 	e := core.Epic{
 		ID: id, Title: title, Goal: core.NormalizeTitle(o.Goal),
-		Labels: o.Labels, Meta: o.Meta, Anchor: anchor,
+		Labels: o.Labels, Meta: meta, Anchor: anchor,
 		Created: now, Updated: now, Lane: lane,
 	}
 
@@ -486,8 +484,11 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 			return nil, nil, nil, nil, err
 		}
 	}
+	meta, err := a.metaFromFlags(ref, o.SetMeta)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	var (
-		err  error
 		idx  *core.Index
 		plan *AnchorPlan
 	)
@@ -537,7 +538,7 @@ func (a *App) epicSetSpliced(ref string, o EpicSetOpts) (*core.Epic, *core.Epic,
 	before, after, err := a.mutateEpicStamping(ref, false, func(e *core.Epic) error {
 		boxID, titleWas = e.ID, e.Title
 		handOver := e.Successor
-		refs := epicFieldRefs{successor: successor, epics: epics, lanes: a.EpicLanes()}
+		refs := epicFieldRefs{successor: successor, epics: epics, lanes: a.EpicLanes(), meta: meta}
 		if depEdit {
 			add, rm, err := a.resolveEpicDepArgs(e, o, epics)
 			if err != nil {
@@ -725,6 +726,7 @@ type epicFieldRefs struct {
 	addDeps   []string    // the resolved --add-dep
 	rmDeps    []string    // the resolved --rm-dep
 	lanes     core.EpicLanes
+	meta      core.MetaValues // the --meta values, of the board's types (metaFromFlags)
 }
 
 // applyEpicFields is the field half of EpicSet's mutate: title, goal, successor,
@@ -771,17 +773,8 @@ func applyEpicFields(e *core.Epic, o EpicSetOpts, refs epicFieldRefs) error {
 		}
 		e.Successor = refs.successor
 	}
-	if len(o.SetMeta) > 0 && e.Meta == nil {
-		e.Meta = map[string]string{}
-	}
-	for _, k := range o.RmMeta {
-		delete(e.Meta, k)
-	}
-	for k, v := range o.SetMeta {
-		if strings.TrimSpace(k) == "" {
-			return core.Validationf(e.ID, "--meta key must not be empty")
-		}
-		e.Meta[k] = v
+	if len(refs.meta) > 0 || len(o.RmMeta) > 0 {
+		e.Meta = applyMeta(e.Meta, refs.meta, o.RmMeta)
 	}
 	// labelDelta is the task-side set editor; reusing it keeps add/remove
 	// semantics (and their edge cases) identical across the two entities.
@@ -1327,7 +1320,7 @@ func (a *App) mutateEpicLoaded(e *core.Epic, alwaysStamp bool, fn func(*core.Epi
 	// every reference field.
 	before := *e
 	before.Labels = slices.Clone(e.Labels)
-	before.Meta = maps.Clone(e.Meta)
+	before.Meta = e.Meta.Clone()
 	before.Deps = slices.Clone(e.Deps)
 	snap, err := core.MarshalEpic(e)
 	if err != nil {

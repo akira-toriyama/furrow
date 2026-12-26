@@ -230,7 +230,7 @@ func TestEpicIDsThatDifferOnlyInCaseStayApart(t *testing.T) {
 // EpicSet edits metadata and refuses a no-op, so a caller never gets a silent
 // `updated` bump it did not ask for.
 func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("place", "span"))
 	box := mustEpic(t, a, "epic", EpicAddOpts{Meta: map[string]string{"place": "here"}})
 
 	goal := "done when the pamphlet is printed"
@@ -245,7 +245,7 @@ func TestEpicSetEditsAndRefusesNoOp(t *testing.T) {
 	if after.Goal != goal {
 		t.Errorf("goal = %q", after.Goal)
 	}
-	if after.Meta["span"] != "aug" {
+	if string(after.Meta["span"]) != `"aug"` {
 		t.Errorf("meta not set: %v", after.Meta)
 	}
 	if _, ok := after.Meta["place"]; ok {

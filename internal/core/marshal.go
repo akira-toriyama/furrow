@@ -91,15 +91,14 @@ func MarshalEpic(e *Epic) ([]byte, error) { return EpicShards.Marshal(e) }
 // Meta is emptied to {} rather than left nil for the same reason Labels becomes
 // []: the on-disk shape must not flip between null and an empty container
 // depending on how the value reached the marshaller. Its KEYS need no sorting —
-// encoding/json already emits a map's keys in sorted order, which is precisely
-// why Meta is a flat map[string]string and not an arbitrary nested value.
+// encoding/json already emits a map's keys in sorted order — and each value is
+// put in its canonical form (CanonicalMetaValue), so a hand edit's spacing or
+// key order is not a change.
 func canonicalizeEpic(e *Epic) {
 	if e.Labels == nil {
 		e.Labels = []string{}
 	}
-	if e.Meta == nil {
-		e.Meta = map[string]string{}
-	}
+	e.Meta = canonicalMeta(e.Meta)
 	if e.Deps == nil {
 		e.Deps = []string{}
 	}
@@ -192,6 +191,7 @@ func canonicalizeTask(t *Task) {
 	if t.Checklist == nil {
 		t.Checklist = []ChecklistItem{}
 	}
+	t.Meta = canonicalMeta(t.Meta)
 	// Labels, repos, and deps are sets — sort AND dedupe them so reordering or
 	// repeating inputs (e.g. `add -l x -l x`) can't churn the diff and a
 	// furrow-written set equals a hand-written one byte-for-byte. Refs and
@@ -212,6 +212,16 @@ func canonicalizeTask(t *Task) {
 	// (EstimateProblems, run on the pre-clamp bytes) surfaces it first.
 	clampEstimate(t.Value)
 	clampEstimate(t.Effort)
+}
+
+// canonicalMeta is a record's meta as its shard holds it: {} for none, each
+// value in its canonical form (MetaValues.canonical).
+func canonicalMeta(m MetaValues) MetaValues {
+	if m == nil {
+		return MetaValues{}
+	}
+	m.canonical()
+	return m
 }
 
 // normTime coerces a timestamp to the on-disk contract: UTC, whole seconds. A

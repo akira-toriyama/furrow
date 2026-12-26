@@ -109,6 +109,13 @@ type AddOpts struct {
 	// the task is not to be started. "" leaves it free to begin at any time. A
 	// start after the due is refused.
 	Start string
+	// Meta is the raw `--meta key=value` flags, key -> the text after the
+	// first "=", read into values of the types the board defines
+	// (metaFromFlags). MetaValues is a batch line's "meta" object, JSON
+	// already, and wins over Meta key by key. A key the board does not define
+	// is refused in either.
+	Meta       map[string]string
+	MetaValues core.MetaValues
 }
 
 // requireNonBlankValues applies the blank rule to every list-valued creation

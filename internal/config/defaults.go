@@ -233,6 +233,12 @@ type Config struct {
 	// (empty = undeclared); app.applyBoardScope decides whether it is usable.
 	DefaultRepo string
 
+	// MetaKeys is the [meta.<key>] tables: the keys a task or an epic may hold
+	// in its meta, each with the JSON type of its value. A write of a key not
+	// here, or of a value of another type, is refused; furrow reads nothing
+	// else into a value. nil (default) = none, so every --meta is refused.
+	MetaKeys map[string]MetaKey
+
 	idPattern     *regexp.Regexp  // compiled from IDPrefix, cached
 	epicIDPattern *regexp.Regexp  // compiled from EpicIDPrefix, cached
 	nextSet       map[string]bool // membership set built from NextLanes
@@ -366,3 +372,18 @@ const defaultMode = ModeShared
 // Modes returns the mode vocabulary in declaration order — the machine source
 // behind `furrow vocab modes` and the candidates list a rejected value shows.
 func Modes() []string { return []string{ModeShared, ModeStandalone} }
+
+// MetaKey is one key the board defines for a task's or an epic's meta: the
+// JSON type of its value (one of MetaTypes) and, for whoever reads the board,
+// what it holds ("" when the table says nothing).
+type MetaKey struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+// MetaString is the type of a key whose table names none.
+const MetaString = "string"
+
+// MetaTypes is the vocabulary of a [meta.<key>] table's type: the JSON types
+// but null (a key that is not there says that there is no value).
+func MetaTypes() []string { return []string{MetaString, "number", "boolean", "array", "object"} }

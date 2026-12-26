@@ -1,6 +1,7 @@
 package fsstore
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ func epicNamed(id, title string) *core.Epic {
 		Title:   title,
 		Goal:    "done when the pamphlet is printed",
 		Labels:  []string{"travel"},
-		Meta:    map[string]string{"place": "Hokkaido"},
+		Meta:    core.MetaValues{"place": json.RawMessage(`"Hokkaido"`)},
 		Created: now,
 		Updated: now,
 	}
@@ -48,7 +49,7 @@ func TestSaveAndLoadEpic(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("LoadEpic ok=%v err=%v", ok, err)
 	}
-	if got.Title != "旅行の準備" || got.Goal != want.Goal || got.Meta["place"] != "Hokkaido" {
+	if got.Title != "旅行の準備" || got.Goal != want.Goal || string(got.Meta["place"]) != `"Hokkaido"` {
 		t.Errorf("round-trip lost data: %+v", got)
 	}
 }

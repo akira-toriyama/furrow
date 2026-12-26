@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
@@ -113,6 +115,10 @@ type BoardVocab struct {
 	// Empty = undeclared, i.e. the zone of whatever process runs the command —
 	// which is the one thing an operator could not otherwise read anywhere.
 	Timezone string `json:"timezone"`
+	// MetaKeys is the keys a task's or an epic's meta may hold ([meta.<key>]),
+	// each with the JSON type of its value and what it holds: what a reader
+	// needs to write one, and to know what one it reads means. {} for none.
+	MetaKeys map[string]config.MetaKey `json:"meta_keys"`
 }
 
 // SchemaTriple is the write-gate answer: what the BOARD declares, what this
@@ -313,7 +319,17 @@ func (a *App) boardVocab() BoardVocab {
 		StaleDays:            a.Cfg.RevisitStaleDays,
 		ArchiveOlderThanDays: a.Cfg.ArchiveOlderThanDays,
 		Timezone:             a.Cfg.DueTimezoneName,
+		MetaKeys:             metaKeysView(a.Cfg.MetaKeys),
 	}
+}
+
+// metaKeysView is the board's meta keys as `board --json` prints them: {} for
+// none, never null.
+func metaKeysView(keys map[string]config.MetaKey) map[string]config.MetaKey {
+	if keys == nil {
+		return map[string]config.MetaKey{}
+	}
+	return maps.Clone(keys)
 }
 
 // inLaneOrder lists the lanes of a membership set in canonical (lane-order)

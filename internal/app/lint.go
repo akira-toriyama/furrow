@@ -249,6 +249,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	ps = append(ps, core.DueInversionProblems(idx, a.loc(), a.dueSkipLanes())...)
 	ps = append(ps, a.lintBoardRules(idx)...)
 	ps = append(ps, a.lintHygieneProblems(idx)...)
+	ps = append(ps, a.lintMeta(idx, epics)...)
 	return ps
 }
 

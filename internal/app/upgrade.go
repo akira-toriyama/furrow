@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -104,6 +105,21 @@ type UpgradeReport struct {
 	// and `furrow lint` reports the same repos afterwards. The same in preview
 	// and apply, always present, and empty when there is nothing to convert.
 	ActiveOverLimit []UpgradeActiveRepo `json:"active_over_limit"`
+	// UndefinedMeta is the meta keys the board's epics hold and its
+	// config.toml does not define ([meta.<key>]), each with the epics that hold
+	// it, sorted by key. Until v14 an epic's meta took any key; from v14 a key
+	// has to be defined to be written. The upgrade changes no config and drops
+	// no value: the values stay and read as they are, `--meta` refuses the key
+	// until it is defined, and `furrow lint` reports it (unknown-meta-key).
+	// Always present, and empty when there is nothing to convert.
+	UndefinedMeta []UpgradeUndefinedMeta `json:"undefined_meta"`
+}
+
+// UpgradeUndefinedMeta is one meta key no [meta.<key>] defines, and the ids of
+// the epics, in any store, that hold it.
+type UpgradeUndefinedMeta struct {
+	Key   string   `json:"key"`
+	Epics []string `json:"epics"`
 }
 
 // pendingUpgrade is one outdated store, loaded and converted in memory but not
@@ -184,7 +200,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		return nil, core.Internalf("", "upgrade requires a file-backed store")
 	}
 
-	rep := &UpgradeReport{DryRun: !apply, To: core.SchemaVersion, Stores: []UpgradeStore{}, ActiveOverLimit: []UpgradeActiveRepo{}}
+	rep := &UpgradeReport{DryRun: !apply, To: core.SchemaVersion, Stores: []UpgradeStore{}, ActiveOverLimit: []UpgradeActiveRepo{}, UndefinedMeta: []UpgradeUndefinedMeta{}}
 	// `from` is the OLDEST store's version, not the hot one's. Taking it from the
 	// hot store alone made a board whose only outdated store was the archive report
 	// from 4, to 4 and "something to do" — keys contradicting each other, and a
@@ -243,7 +259,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		if l.leftover {
 			l.tasks = 0
 			for i := range idx.Tasks {
-				if len(idx.Tasks[i].V13Keys()) > 0 {
+				if len(idx.Tasks[i].V13Keys()) > 0 || lacksMeta(&idx.Tasks[i]) {
 					l.tasks++
 				}
 			}
@@ -285,6 +301,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	var pend []pendingUpgrade
 	placedAny := false
 	var overLimit []UpgradeActiveRepo
+	undefined := map[string][]string{} // meta key -> the epics holding it
 	for _, l := range loaded {
 		// After the listing of stale shards: it names a shard that does not
 		// parse by its path, which this load would not.
@@ -301,6 +318,13 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 		if l.sv.Path == a.Dir {
 			overLimit = activeOverLimit(conv.all, a.epicRepos(l.idx), a.EpicLanes(), a.Cfg.EpicMaxActivePerRepo)
+		}
+		for i := range conv.all {
+			for k := range conv.all[i].Meta {
+				if _, ok := a.Cfg.MetaKeys[k]; !ok {
+					undefined[k] = append(undefined[k], conv.all[i].ID)
+				}
+			}
 		}
 		if l.leftover && l.tasks == 0 && len(conv.changed) == 0 {
 			continue
@@ -329,6 +353,9 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 			return nil, err
 		}
 		rep.ActiveOverLimit = overLimit
+		for _, k := range slices.Sorted(maps.Keys(undefined)) {
+			rep.UndefinedMeta = append(rep.UndefinedMeta, UpgradeUndefinedMeta{Key: k, Epics: slices.Sorted(slices.Values(undefined[k]))})
+		}
 	}
 
 	// Write each store.
@@ -353,6 +380,15 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 	return rep, nil
 }
 
+// lacksMeta says that a task's shard has no `meta`, the key v14 gives every
+// task shard (an empty one for a task with none). The shard is in the v13
+// shape though it names no v13 key: one a killed run put back (writeUpgrade),
+// or one from a branch cut before the upgrade. It reads as a task with no
+// meta, so nothing waits on it; the Save of a run that finishes the upgrade
+// gives it the key. The upgrade reads the shards as they are (Shards.ReadsRaw),
+// so a nil Meta is a shard without the key, or with a null one.
+func lacksMeta(t *core.Task) bool { return t.Meta == nil }
+
 // writeUpgrade writes one store's conversion. The version is raised first: it
 // is what unblocks this binary's writes to the store. Then the tasks, the
 // epics a step changed, and the epics/ shards that are only re-spelled.
@@ -361,8 +397,9 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 // task shards is recorded by itself (fsstore's unfinished.go): a run killed
 // inside it has those shards put back by the board's next writer, and the
 // version stays raised. Nothing is lost by that: the one task key v14 moves is
-// `claim`, a shard put back with it still names itself (Task.V13Keys), and the
-// next upgrade converts it as a leftover. A step whose shard does NOT name
+// `claim`, a shard put back with it still names itself (Task.V13Keys), the
+// one it adds is `meta`, a shard put back without it shows that too
+// (lacksMeta), and the next upgrade converts either as a leftover. A step whose shard does NOT name
 // itself (a value read differently under the same key) needs these calls to be
 // one write (fsstore.Store.Whole), which puts the version back with the shards.
 func writeUpgrade(p pendingUpgrade) error {

@@ -6,7 +6,7 @@
   "items": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start","actionable","blocked_by"],
+    "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","meta","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start","actionable","blocked_by"],
     "properties": {
       "id": { "type": "string" },
       "title": { "type": "string" },
@@ -31,6 +31,7 @@
       "created": { "type": "string", "format": "date-time" },
       "updated": { "type": "string", "format": "date-time" },
       "closed": { "type": ["string","null"], "format": "date-time" },
+      "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
       "value": { "type": ["integer","null"] },
       "effort": { "type": ["integer","null"] },
       "epic": { "type": ["string","null"] },

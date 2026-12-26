@@ -12,7 +12,7 @@
       "title": { "type": "string" },
       "goal": { "type": "string" },
       "labels": { "type": "array", "items": { "type": "string" } },
-      "meta": { "type": "object", "additionalProperties": { "type": "string" } },
+      "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
       "created": { "type": "string", "format": "date-time" },
       "updated": { "type": "string", "format": "date-time" },
       "closed": { "type": ["string","null"], "format": "date-time" },

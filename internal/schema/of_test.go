@@ -99,7 +99,7 @@ func TestOfRefusesWhatItCannotTell(t *testing.T) {
 	}
 	for name, make := range map[string]func(){
 		"an interface":          func() { Of(reflect.TypeFor[struct{ V any }](), noRefine) },
-		"a type's own encoding": func() { Of(reflect.TypeFor[json.RawMessage](), noRefine) },
+		"a type's own encoding": func() { Of(reflect.TypeFor[selfEncoding](), noRefine) },
 		"shapes that contradict": func() {
 			Union(Of(reflect.TypeFor[one](), noRefine), Of(reflect.TypeFor[struct {
 				Key int `json:"key"`
@@ -116,3 +116,9 @@ func TestOfRefusesWhatItCannotTell(t *testing.T) {
 		}()
 	}
 }
+
+// selfEncoding is a type with a MarshalJSON of its own, whose fields do not
+// say what it writes.
+type selfEncoding struct{ V int }
+
+func (selfEncoding) MarshalJSON() ([]byte, error) { return []byte(`"x"`), nil }

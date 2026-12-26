@@ -27,6 +27,9 @@ type AddSpec struct {
 	// own AssigneeRepo resolved, else what placeAdd derived (the scope repo,
 	// when the spec's repos leave it out). Set by validation.
 	assigneeRepo string
+	// meta is the task's meta: the spec's Meta flags read into values of the
+	// board's types, with its MetaValues over them. Set by validation.
+	meta core.MetaValues
 }
 
 // AddMany creates several tasks in ONE write: every body, then the index.
@@ -229,6 +232,14 @@ func (a *App) validateAddSpec(b *addBatch, i int, s *AddSpec, source string) err
 	if err := s.requireNonBlankValues(""); err != nil {
 		return specf(err)
 	}
+	meta, err := a.metaFromFlags("", s.Meta)
+	if err != nil {
+		return specf(err)
+	}
+	if err := a.checkMetaValues("", s.MetaValues); err != nil {
+		return specf(err)
+	}
+	s.meta = applyMeta(meta, s.MetaValues, nil)
 	repos, err := resolveRepoArgs(s.Repos, "", b.universe)
 	if err != nil {
 		return specf(err)
@@ -355,7 +366,7 @@ func (a *App) composeAddTask(b *addBatch, i int, s *AddSpec, source string) (cor
 		Checklist: seedChecklist(s.Checklist),
 		Created:   b.now, Updated: b.now,
 		Epic: s.Epic, Start: b.dates[i].start, Due: b.dates[i].due, Follows: s.Follows,
-		AssigneeRepo: s.assigneeRepo,
+		AssigneeRepo: s.assigneeRepo, Meta: s.meta,
 	}
 	if s.Priority != nil {
 		a.noteSharedPriority(b.idx, &t)

@@ -363,7 +363,7 @@ func TestUpgradeFinishesAShardLeftInTheOlderShape(t *testing.T) {
 		if err := json.Unmarshal([]byte(mustRun(t, args...)), &rep); err != nil {
 			t.Fatal(err)
 		}
-		if got := keys(rep); got != "active_over_limit,applied,dry_run,from_schema,pending,stores,to_schema" {
+		if got := keys(rep); got != "active_over_limit,applied,dry_run,from_schema,pending,stores,to_schema,undefined_meta" {
 			t.Errorf("%s: report keys = %s", label, got)
 		}
 		return rep

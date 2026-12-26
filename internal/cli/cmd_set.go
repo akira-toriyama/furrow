@@ -15,7 +15,7 @@ func newSetCmd() *cobra.Command {
 	var f setFlags
 	cmd := &cobra.Command{
 		Use:   "set [<id>...]",
-		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows)",
+		Short: "Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows, meta)",
 		Long: "Edit a task's fields — `set` is the one command that does, and several edits\n" +
 			"ride a single write. At least one change is required. It takes one id, several\n" +
 			"ids, or a -q selection:\n" +
@@ -187,6 +187,19 @@ func newSetCmd() *cobra.Command {
 			"`has:follows` select the followers, `has:due no:follows` and `has:start\n" +
 			"no:follows` the dates the other side or the calendar fixed.\n" +
 			"\n" +
+			"Meta (--meta key=value, --rm-meta key): the board's own items, such as the\n" +
+			"weather. A key works once config.toml defines it in a [meta.<key>] table\n" +
+			"(`furrow config set meta.weather.type string`); one it does not define is\n" +
+			"exit 2, with the keys it does in candidates, and nothing is written. The value\n" +
+			"is read as the key's type: a string takes the text after the first = as it\n" +
+			"is (commas, spaces and an empty text too); number, boolean, array and object\n" +
+			"take JSON: --meta estimate=1.5, --meta 'paths=[\"internal/app\",\"docs\"]'. A\n" +
+			"value of another type is exit 2. --meta writes the whole value: no flag adds\n" +
+			"to a list. --rm-meta takes a key the board no longer defines too. furrow\n" +
+			"reads nothing else into a value — no -q word, no sort, no search. jq does:\n" +
+			"  furrow ls --json | jq '.[] | select(.meta.weather == \"rain\")'\n" +
+			"  furrow ls --json | jq '.[] | select(.meta.paths // [] | index(\"docs\"))'\n" +
+			"\n" +
 			"Several ids apply the SAME edits to all of them in ONE all-or-nothing write\n" +
 			"(bulk triage): a miss sets NOTHING and exits 1 with every miss in\n" +
 			"details.missing, and --json is ALWAYS an array of envelopes, one per id (a\n" +
@@ -242,6 +255,7 @@ func newSetCmd() *cobra.Command {
 			"  furrow set -q 'epic:e-v0zdq has:due no:repeat' --follows e-v0zdq   # preview: mark the dates that follow the epic's day\n" +
 			"  furrow ls -q 'has:due no:follows'        # the dates the other side (or the calendar) fixed\n" +
 			"  furrow set t-k3m9p --clear-value --rm-label wip\n" +
+			"  furrow set t-k3m9p --meta weather=rain --meta 'paths=[\"docs\"]'   # keys config.toml defines\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq        # preview\n" +
 			"  furrow set -q 'lane:inbox label:bug' -e e-v0zdq --yes  # one write",
 		Args: f.sel.args,
@@ -289,6 +303,8 @@ func newSetCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&f.rmDeps, "rm-dep", nil, "remove a dependency (repeatable; comma-separated)")
 	cmd.Flags().StringVar(&f.assigneeRepo, "assignee-repo", "", "name the one repo that works the task (owner/repo or a unique short name; it need not be one of the task's repos)")
 	cmd.Flags().BoolVar(&f.clearAssigneeRepo, "clear-assignee-repo", false, "remove the assignee repo (the task then names no repo that works it)")
+	cmd.Flags().StringArrayVar(&f.meta, "meta", nil, metaFlagUsage)
+	cmd.Flags().StringArrayVar(&f.rmMeta, "rm-meta", nil, rmMetaFlagUsage)
 	cmd.MarkFlagsMutuallyExclusive("assignee-repo", "clear-assignee-repo")
 	cmd.MarkFlagsMutuallyExclusive("epic", "clear-epic")
 	cmd.MarkFlagsMutuallyExclusive("value", "clear-value")
@@ -337,6 +353,8 @@ type setFlags struct {
 
 	assigneeRepo      string
 	clearAssigneeRepo bool
+	meta              []string
+	rmMeta            []string
 }
 
 // opts is the edit the flags describe. A pointer field is set only when its
@@ -362,6 +380,7 @@ func (f *setFlags) opts(cmd *cobra.Command) app.SetOpts {
 		ClearFollows: f.clearFollows,
 
 		ClearAssigneeRepo: f.clearAssigneeRepo,
+		RmMeta:            f.rmMeta,
 	}
 	changed := cmd.Flags().Changed
 	if changed("repeat") {
@@ -420,7 +439,8 @@ func setHasEdit(o app.SetOpts) bool {
 		o.AssigneeRepo != nil || o.ClearAssigneeRepo ||
 		o.ClearValue || o.ClearEffort || o.ClearDue || o.ClearRepeat || o.Repeat != nil ||
 		len(o.AddLabels) > 0 || len(o.RmLabels) > 0 ||
-		len(o.AddRepos) > 0 || len(o.RmRepos) > 0
+		len(o.AddRepos) > 0 || len(o.RmRepos) > 0 ||
+		len(o.SetMeta) > 0 || len(o.RmMeta) > 0
 }
 
 // runSet is `set`'s RunE: vet the flags, turn a selection into ids (or stop
@@ -437,6 +457,9 @@ func runSet(cmd *cobra.Command, args []string, f *setFlags) error {
 	}
 	o := f.opts(cmd)
 	o.Note = notePtr
+	if o.SetMeta, err = parseMetaPairs(f.meta); err != nil {
+		return err
+	}
 	if err := f.sel.guard(cmd, args); err != nil {
 		return err
 	}

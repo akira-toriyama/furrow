@@ -70,13 +70,13 @@ func TestEpicSetAnchorRefusedBoxSaveRevertsTheFollowers(t *testing.T) {
 // slices with the edit: --meta showed the new map on both sides and `changed`
 // omitted it.
 func TestEpicSetBeforeSnapshotDoesNotShareMeta(t *testing.T) {
-	a := newApp()
+	a, _ := newAppWith(metaKeys("place"))
 	box := mustEpic(t, a, "epic", EpicAddOpts{Meta: map[string]string{"place": "here"}})
 	before, after, _, err := a.EpicSet(box, EpicSetOpts{SetMeta: map[string]string{"place": "there"}, AddLabels: []string{"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.Meta["place"] != "here" || after.Meta["place"] != "there" {
+	if string(before.Meta["place"]) != `"here"` || string(after.Meta["place"]) != `"there"` {
 		t.Fatalf("before.meta=%v after.meta=%v: before must keep the old map", before.Meta, after.Meta)
 	}
 	if len(before.Labels) != 0 || len(after.Labels) != 1 {
