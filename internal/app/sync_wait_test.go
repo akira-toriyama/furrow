@@ -123,7 +123,7 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 		p, err := a.Sync(context.Background(), SyncOpts{})
 		fe := core.AsError(err)
 		if !errors.Is(err, gitrepo.ErrStopped) || fe == nil || fe.Kind != core.KindGitFailed || !fe.Retryable ||
-			!strings.HasPrefix(fe.Msg, "git fetch from origin was stopped after 400ms") || !strings.HasSuffix(fe.Msg, "Nothing is lost: re-run 'furrow sync'") {
+			!strings.HasPrefix(fe.Msg, "git fetch from origin was stopped after 400ms") || !strings.Contains(fe.Msg, "Nothing is lost: re-run 'furrow sync'") || !strings.HasSuffix(fe.Msg, " fetch origin`, with no limit, first") {
 			t.Fatalf("Sync with a remote that never answers = %v (%+v), want a retryable git-failed: the fetch stopped, and the way on", err, fe)
 		}
 		if !p.Committed || p.Pulled || p.Pushed {

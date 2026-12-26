@@ -572,7 +572,9 @@ func (s *syncRun) fetch(busy func() string) error {
 	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx, remote, FetchLimit) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
 	waited()
 	if errors.Is(s.fetchErr, gitrepo.ErrStopped) {
-		s.fetchErr = afterStop(s.fetchErr, "Nothing is lost: re-run 'furrow sync'")
+		// A slow fetch starts over on each re-run and is stopped again.
+		s.fetchErr = afterStop(s.fetchErr, "Nothing is lost: re-run 'furrow sync'. A fetch that is only slow is stopped "+
+			"again: run `"+strings.TrimSpace("git -C "+core.ShellQuote(s.r.Toplevel())+" fetch "+remote)+"`, with no limit, first")
 	}
 	if s.fetchErr == nil {
 		s.fetchedOn, s.fetched = branch, remote != "" && s.r.PushTargetFetched(s.ctx, branch)
