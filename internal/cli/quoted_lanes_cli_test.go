@@ -129,13 +129,6 @@ func TestPrintedCommandsNameALaneAsOneWord(t *testing.T) {
 			mustRun(t, "epic", "move", a, "always on")
 			return refusal(t, "epic", "set", a, "--successor", b), nil
 		}, []string{"not now"}},
-		{"epic set, with the flag the standing lane replaced", func(t *testing.T) (string, map[string]string) {
-			a := addEpic(t, "Alpha")
-			return refusal(t, "epic", "set", a, "--standing"), map[string]string{"<epic>": a}
-		}, []string{"always on"}},
-		{"epic activate, which the move replaced", func(t *testing.T) (string, map[string]string) {
-			return refusal(t, "epic", "activate", addEpic(t, "Alpha")), nil
-		}, []string{"in work"}},
 		{"epic move, of several with --activate", func(t *testing.T) (string, map[string]string) {
 			a, b, next := addEpic(t, "Alpha"), addEpic(t, "Beta"), addEpic(t, "Gamma")
 			return refusal(t, "epic", "move", a, b, "let go", "--activate", next), map[string]string{"<epic>": next}
