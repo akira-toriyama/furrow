@@ -119,7 +119,7 @@ func TestPushSendsTheCommitItIsGiven(t *testing.T) {
 	}
 	gittest.RunGit(t, git, dir, "commit", "-q", "--allow-empty", "-m", "a co-writer's, made after the turn")
 	later := r.Head(ctx)
-	if err := r.Push(ctx, "main", prepared); err != nil {
+	if err := r.Push(ctx, "main", prepared, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := remoteMain(); got != prepared {
@@ -130,7 +130,7 @@ func TestPushSendsTheCommitItIsGiven(t *testing.T) {
 	}
 
 	gittest.RunGit(t, git, dir, "checkout", "-q", "--detach")
-	if err := r.Push(ctx, "main", later); err != nil {
+	if err := r.Push(ctx, "main", later, 0); err != nil {
 		t.Fatalf("a push while HEAD is on no branch, as during another sync's rebase: %v", err)
 	}
 	if got := remoteMain(); got != later {
@@ -154,7 +154,7 @@ func TestPushFallsBackToAPlainPush(t *testing.T) {
 	}
 	ctx := context.Background()
 	head := r.Head(ctx)
-	if err := r.Push(ctx, "main", head); err != nil {
+	if err := r.Push(ctx, "main", head, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.TrimSpace(gittest.RunGit(t, git, elsewhere, "rev-parse", "main")); got != head {

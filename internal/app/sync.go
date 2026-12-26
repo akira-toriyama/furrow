@@ -306,7 +306,10 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	}
 	unlock()
 	if err := pushWithRetry(pushSteps{
-		push:   func() error { return r.Push(ctx, s.branch, s.head) },
+		push: func() error {
+			defer s.a.waitNote(fmt.Sprintf("git push, its pre-push hook included; it is stopped at %s", core.SpokenDuration(PushLimit)))()
+			return r.Push(ctx, s.branch, s.head, PushLimit)
+		},
 		landed: s.landed,
 		moved:  s.moved,
 		again:  s.pushAgain,
@@ -547,6 +550,9 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // one starts. A fetch that fails is told after the pre-flight (turn), whose
 // refusals say more about a checkout that cannot pull. busy is the clause of a
 // board-busy for a wait that runs out.
+//
+// A fetch still running at FetchLimit is stopped, and a wait for it or for its
+// lock that lasts is said on stderr as it goes on (waitNote).
 func (s *syncRun) fetch(busy func() string) error {
 	s.fetchedOn, s.fetched, s.fetchErr = "", false, nil
 	branch, remote, err := s.lookAhead(busy)
@@ -558,7 +564,18 @@ func (s *syncRun) fetch(busy func() string) error {
 		return err
 	}
 	defer unlock()
-	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx, remote) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	from := ""
+	if remote != "" {
+		from = " from " + remote
+	}
+	waited := s.a.waitNote(fmt.Sprintf("git fetch%s; it is stopped at %s", from, core.SpokenDuration(FetchLimit)))
+	s.fetchErr = retryTransient(func() error { return s.r.Fetch(s.ctx, remote, FetchLimit) }, s.sleep, defaultConcurrentWait, s.r.Toplevel())
+	waited()
+	if errors.Is(s.fetchErr, gitrepo.ErrStopped) {
+		// A slow fetch starts over on each re-run and is stopped again.
+		s.fetchErr = afterStop(s.fetchErr, "Nothing is lost: re-run 'furrow sync'. A fetch that is only slow is stopped "+
+			"again: run `"+strings.TrimSpace("git -C "+core.ShellQuote(s.r.Toplevel())+" fetch "+remote)+"`, with no limit, first")
+	}
 	if s.fetchErr == nil {
 		s.fetchedOn, s.fetched = branch, remote != "" && s.r.PushTargetFetched(s.ctx, branch)
 	}

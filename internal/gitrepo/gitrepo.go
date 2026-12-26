@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -61,6 +62,11 @@ var ErrRebaseAlreadyInProgress = errors.New("git: another rebase or am is alread
 // committed=false and carries on; git's own exit 1 for it carries no stderr,
 // which the transient-race classifier could never match (t-4jcj).
 var ErrNothingToCommit = errors.New("git: nothing to commit for these paths")
+
+// ErrStopped marks a fetch or a push that ran past the limit its caller gave
+// and was stopped (runGitLimited). What a stopped push sent is unknown: the
+// remote may have taken it before it stopped answering.
+var ErrStopped = errors.New("git: stopped at its time limit")
 
 // gitFailed classifies a failed git invocation (KindGitFailed, exit 3). The
 // message names the command and relays git's own words; there is no finer
@@ -610,13 +616,21 @@ func (r *Repo) cleanAgainstHead(ctx context.Context, pathspecs []string) bool {
 // With "" it is that plain fetch. A co-writer's concurrent fetch can
 // transiently lose a ref/index-lock race here, returned wrapped in
 // ErrTransientRace so app.Sync retries it; any other failure (offline, a
-// remote that is gone) is git-failed.
-func (r *Repo) Fetch(ctx context.Context, remote string) error {
+// remote that is gone) is git-failed. A fetch still running after limit is
+// stopped (runGitLimited); 0 is no limit.
+func (r *Repo) Fetch(ctx context.Context, remote string, limit time.Duration) error {
 	args := []string{"fetch", "-q"}
 	if remote != "" {
 		args = append(args, "--", remote)
 	}
-	if _, stderr, err := runGit(ctx, r.git, r.top, args...); err != nil {
+	if _, stderr, err := runGitLimited(ctx, r.git, r.top, limit, args...); err != nil {
+		if errors.Is(err, ErrStopped) {
+			from := ""
+			if remote != "" {
+				from = " from " + remote
+			}
+			return stopped("git fetch"+from, limit, "the remote, or the connection to it, stopped answering")
+		}
 		if isTransientRace(stderr) {
 			return fmt.Errorf("%w: %s", ErrTransientRace, whyFailed(stderr, err))
 		}
@@ -742,11 +756,11 @@ func itOrThem(n int) string {
 // "cannot rebase onto multiple branches" (rebasing onto @{u} makes this rare, but
 // classify it defensively). A real conflict ("CONFLICT", "could not apply") and
 // a plain failure are deliberately NOT matched — retrying those spins forever.
-// Nor is a lock that is not contended but impossible (lockImpossible), whatever
-// else the stderr says.
+// Nor is a lock that is not contended but impossible (lockImpossible), or a
+// disk that is full (diskFull), whatever else the stderr says.
 func isTransientRace(stderr string) bool {
 	s := strings.ToLower(stderr)
-	if lockImpossible(s) {
+	if lockImpossible(s) || diskFull(s) {
 		return false
 	}
 	return strings.Contains(s, "cannot rebase onto multiple branches") ||
@@ -772,6 +786,19 @@ func lockImpossible(lowered string) bool {
 		}
 	}
 	return false
+}
+
+// diskFull reports whether git, in a lower-cased stderr, ran out of disk:
+// ENOSPC ("No space left on device"), a quota ("Disc quota exceeded" on macOS,
+// "Disk quota exceeded" on Linux), or git's own words for a short write. On
+// HFS+ git creates the lock file and fails to write it: "fatal: sha1 file
+// '<path>/index.lock' write error. Out of diskspace", which names the lock
+// and was retried as a race until sync named a stale lock that was not there
+// (measured on an HFS+ image with 500 KB free, git 2.54).
+func diskFull(lowered string) bool {
+	return strings.Contains(lowered, "no space left on device") ||
+		strings.Contains(lowered, "quota exceeded") ||
+		strings.Contains(lowered, "out of diskspace")
 }
 
 // isRebaseRefusedToStart classifies a failed rebase as git's refusal to begin
@@ -1147,14 +1174,21 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 // so the scan lands on git's generic "failed to push some refs" and the WHY
 // used to die in runGit's buffer — the operator saw pushed=false and nothing
 // else (t-7kvj, measured).
-func (r *Repo) Push(ctx context.Context, branch, head string) error {
-	args := []string{"push"}
+//
+// A push still running after limit is stopped like a fetch (runGitLimited); 0
+// is no limit. The limit covers the pre-push hook, which git runs inside the
+// push.
+func (r *Repo) Push(ctx context.Context, branch, head string, limit time.Duration) error {
+	args, to := []string{"push"}, ""
 	if remote, ref, ok := r.pushTarget(ctx, branch); ok && head != "" {
-		args = append(args, remote, head+":"+ref)
+		args, to = append(args, remote, head+":"+ref), " to "+remote
 	}
-	_, stderr, err := runGit(ctx, r.git, r.top, args...)
+	_, stderr, err := runGitLimited(ctx, r.git, r.top, limit, args...)
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrStopped) {
+		return stopped("git push"+to, limit, "the remote, the connection to it or a pre-push hook stopped answering")
 	}
 	verdict, status := classifyPush(stderr)
 	if verdict == pushRaced {
@@ -1470,6 +1504,60 @@ func runGitStdin(ctx context.Context, git, dir, stdin string, args ...string) (s
 }
 
 func runGitWith(ctx context.Context, git, dir string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
+	return run(gitCommand(ctx, git, dir, env, stdin, args...))
+}
+
+// gitStopGrace is how long a git that runGitLimited stopped has to end after
+// SIGTERM, before it is killed and its output is closed. What git started
+// holds that output too, and can outlive it: a pre-push hook asleep, and the
+// program an ext:: remote runs, kept the wait for a killed `git push` and
+// `git fetch` going for as long as they slept (measured on git 2.54). A var
+// so tests can shorten it.
+var gitStopGrace = 5 * time.Second
+
+// errLimit is why runGitLimited's context ends at the limit.
+var errLimit = errors.New("git ran past its limit")
+
+// runGitLimited is runGit for a git that waits on the network, which can stop
+// answering with no end (`git fetch -q` and `git push` print nothing while
+// they wait): once limit has passed, git is stopped and the error wraps
+// ErrStopped. 0 is no limit. It is stopped with SIGTERM, on which git removes
+// the lock files it holds (tempfile.c) — a kill leaves them, and the next git
+// takes them for another git's — and killed after gitStopGrace.
+//
+// A git that ended well while something it started keeps its output open is a
+// success after gitStopGrace, where runGit would wait for that process.
+func runGitLimited(ctx context.Context, git, dir string, limit time.Duration, args ...string) (stdout, stderr string, err error) {
+	if limit <= 0 {
+		return runGit(ctx, git, dir, args...)
+	}
+	lctx, cancel := context.WithTimeoutCause(ctx, limit, errLimit)
+	defer cancel()
+	cmd := gitCommand(lctx, git, dir, nil, "", args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = gitStopGrace
+	stdout, stderr, err = run(cmd)
+	switch {
+	case errors.Is(err, exec.ErrWaitDelay):
+		err = nil
+	case err != nil && context.Cause(lctx) == errLimit:
+		err = fmt.Errorf("%w (%v)", ErrStopped, err)
+	}
+	return stdout, stderr, err
+}
+
+// stopped is the error of a fetch or a push that runGitLimited stopped:
+// git-failed and retryable, wrapping ErrStopped. what names the command, why
+// the likely reason.
+func stopped(what string, limit time.Duration, why string) error {
+	e := gitFailed("%s was stopped after %s, still running: %s", what, core.SpokenDuration(limit), why)
+	e.Retryable = true
+	return fmt.Errorf("%w: %w", ErrStopped, e)
+}
+
+// gitCommand is the git subprocess runGitWith runs: the pinned config and
+// environment (gitConfig, gitEnv) and env's overrides, in dir, fed stdin.
+func gitCommand(ctx context.Context, git, dir string, env []string, stdin string, args ...string) *exec.Cmd {
 	// #nosec G204 -- git is resolved from PATH; args are furrow-built git
 	// subcommands and refs/paths, never an unescaped user shell string.
 	cmd := exec.CommandContext(ctx, git, append(gitConfig(), args...)...)
@@ -1478,6 +1566,12 @@ func runGitWith(ctx context.Context, git, dir string, env []string, stdin string
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
+	return cmd
+}
+
+// run runs a gitCommand and returns what it printed. A git that failed with
+// nothing on stderr has its reason taken from stdout (saidOnStdout).
+func run(cmd *exec.Cmd) (stdout, stderr string, err error) {
 	var so, se strings.Builder
 	cmd.Stdout = &so
 	cmd.Stderr = &se

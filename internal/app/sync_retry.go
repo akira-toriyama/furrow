@@ -187,7 +187,9 @@ type pushSteps struct {
 // (gitrepo.ErrRemoteRefused): it judged the commits it was sent, not this
 // working tree.
 //
-// A race is given up early when nobody else is in it (maxUnexplained).
+// A race is given up early when nobody else is in it (maxUnexplained). A push
+// stopped at PushLimit (gitrepo.ErrStopped) is not tried again at all: what
+// stopped answering would most likely keep the next one waiting as long.
 //
 // What the remote has is asked before anything is tried again: the writers of
 // one checkout push the same branch, so the push that won the race usually
@@ -207,6 +209,10 @@ func pushWithRetry(st pushSteps, sleep func(time.Duration) error, pol retryPolic
 		err := st.push()
 		if err == nil {
 			return nil
+		}
+		if errors.Is(err, gitrepo.ErrStopped) {
+			return afterStop(err, "This sync's commit is intact here, and the remote may have taken it before it stopped answering: "+
+				"re-run 'furrow sync', which pushes it unless its fetch finds it there")
 		}
 		refused := errors.Is(err, gitrepo.ErrRemoteRefused)
 		if !refused && !errors.Is(err, gitrepo.ErrNonFastForward) && !st.moved() {

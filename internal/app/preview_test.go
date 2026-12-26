@@ -485,13 +485,13 @@ func TestRefusedRowsInSelectionOrder(t *testing.T) {
 func TestPreviewForkFieldsClassified(t *testing.T) {
 	replaced := []string{"Store", "Clock"}
 	copied := []string{"Cfg", "Dir", "Warnings", "Loc", "DefaultRepo", "AutoFilter", "ScopeWarnings", "BoardRepos", "Source", "ScopeDeclared", "DraftExits", "CopyOf", "As", "sleep"}
-	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "stdinKept", "syncing", "reading", "readMark"}
+	zeroed := []string{"AutoCommit", "notes", "writeNotes", "bodiesTouched", "bodyBefore", "preWrite", "postWrite", "preEpics", "postEpics", "epicsWritten", "boardLock", "stdinKept", "syncing", "Waiting", "reading", "readMark"}
 
 	a := newApp()
 	a.Dir, a.Warnings, a.Loc = "/board/.furrow", []string{"clamped"}, jst
 	a.DefaultRepo, a.AutoFilter, a.ScopeWarnings, a.BoardRepos = "o/r", true, []string{"scoped"}, []string{"o/r"}
 	a.Source, a.CopyOf, a.sleep, a.AutoCommit = SourceLocal, "/main/.furrow", func(time.Duration) {}, true
-	a.ScopeDeclared, a.DraftExits = true, "pass -r"
+	a.ScopeDeclared, a.DraftExits, a.Waiting = true, "pass -r", func(string) {}
 	mustAdd(t, a, "dirty the per-process state", AddOpts{Repos: []string{"o/glyph"}})
 	a.note("queued")
 	a.noteWrite(&core.Index{}, "waiting for its save")

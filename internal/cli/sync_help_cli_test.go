@@ -39,3 +39,20 @@ func TestSyncHelpStatesHowLongARefusedPushIsRetried(t *testing.T) {
 		t.Errorf("sync --help does not say %q", want)
 	}
 }
+
+// The help says what a sync prints while it waits and where it stops waiting,
+// as the values have them (t-es53).
+func TestSyncHelpStatesTheWaitNoteAndTheLimits(t *testing.T) {
+	initStore(t)
+	help := strings.Join(strings.Fields(mustRun(t, "sync", "--help")), " ")
+	for _, want := range []string{
+		fmt.Sprintf("A wait that lasts %s", core.SpokenDuration(app.WaitNoteAfter)),
+		fmt.Sprintf("`sync has waited %s for …`", core.SpokenDuration(app.WaitNoteAfter)),
+		fmt.Sprintf("The fetch is stopped after %s and the push after %s, its pre-push hook included", core.SpokenDuration(app.FetchLimit), core.SpokenDuration(app.PushLimit)),
+		"`meta.<key>` in details.fields",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("sync --help does not say %q", want)
+		}
+	}
+}

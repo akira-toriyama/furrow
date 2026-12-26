@@ -135,6 +135,21 @@ func pushRetryBounds() string {
 	return fmt.Sprintf("up to %d more times, with waits of %s in all", retries, wait)
 }
 
+// syncWaits is the help's paragraph on what a sync says while it waits and
+// where it stops waiting, read from the values themselves so that the two
+// cannot drift.
+func syncWaits() string {
+	return fmt.Sprintf("A wait that lasts %s — for either turn, the fetch or the push — says so on\n"+
+		"stderr while it goes on, in one note line, `sync has waited %s for …`, that\n"+
+		"names what it waits for; a fast sync prints no such line. The fetch is stopped\n"+
+		"after %s and the push after %s, its pre-push hook included: an ssh that stopped\n"+
+		"answering once held syncs for minutes in silence. Either is git-failed with\n"+
+		"`retryable` true and what sync committed intact, and a stopped push is not\n"+
+		"tried again in that sync.",
+		core.SpokenDuration(app.WaitNoteAfter), core.SpokenDuration(app.WaitNoteAfter),
+		core.SpokenDuration(app.FetchLimit), core.SpokenDuration(app.PushLimit))
+}
+
 // newSyncCmd wires `furrow sync` — the multi-machine ritual (commit the board,
 // pull --rebase, push) as one non-interactive command. The progress object is
 // printed to stdout on success AND failure (the error envelope still goes to
@@ -297,11 +312,13 @@ func newSyncCmd() *cobra.Command {
 			"fails terminally naming it (kind \"sync-lock-stale\"; a pre-flight foreign\n" +
 			"rebase or git am that stays stuck instead exits with the retryable kind\n" +
 			"\"sync-busy\", as does one that begins while sync pulls: sync settles or aborts\n" +
-			"only a rebase it started, and leaves another as it stopped). A lock git cannot\n" +
-			"create at all, on a full disk or in a .git that is not writable, is git-failed\n" +
-			"at once, in git's words. A checkout whose branch was switched while sync\n" +
+			"only a rebase it started, and leaves another as it stopped). A full disk, and\n" +
+			"a lock git cannot create in a .git that is not writable, are git-failed at\n" +
+			"once, in git's words. A checkout whose branch was switched while sync\n" +
 			"fetched is \"sync-busy\" too, before anything is committed: what was fetched\n" +
 			"is the other branch's.\n" +
+			"\n" +
+			syncWaits() + "\n" +
 			"\n" +
 			"One rebase sync does clear, its own or a foreign one: one that died before it\n" +
 			"had begun, so that it can be neither continued nor aborted. What it stashed of\n" +
@@ -372,7 +389,8 @@ func newSyncCmd() *cobra.Command {
 			"and an epic's `activated` take the later stamp, `closed` the first close, and\n" +
 			"a shard both sides created merges the same way (a field one side left null is\n" +
 			"unset there) — and the rebase continues; the shards are listed in\n" +
-			"merged_shards and one \"merged:\" line.\n" +
+			"merged_shards and one \"merged:\" line. Each key of `meta` is a field of its\n" +
+			"own here, `meta.<key>` in details.fields.\n" +
 			"\n" +
 			"Two more stops go on without a merge. A board file that this checkout's\n" +
 			"branch and upstream END UP holding alike — a task both removed or archived,\n" +
@@ -452,6 +470,9 @@ func newSyncCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Said while the sync waits, where every other note is printed
+			// after it: a wait of minutes once printed nothing at all.
+			a.Waiting = stderrNote
 			prog, syncErr := a.Sync(cmd.Context(), app.SyncOpts{Message: message, Bodies: bodies, AllBodies: allBodies, PullOnly: pullOnly})
 
 			// Compute the revisit + lint summaries only on a fully-successful sync

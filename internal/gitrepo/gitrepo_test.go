@@ -231,7 +231,7 @@ func TestPushClassifiesNonFastForward(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.Push(context.Background(), "main", r.Head(context.Background()))
+	err = r.Push(context.Background(), "main", r.Head(context.Background()), 0)
 	if err == nil {
 		t.Fatal("push from a behind clone must fail")
 	}
@@ -512,7 +512,7 @@ func TestPushCarriesHookStderrInDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushErr := r.Push(context.Background(), "main", r.Head(context.Background()))
+	pushErr := r.Push(context.Background(), "main", r.Head(context.Background()), 0)
 	var fe *core.Error
 	if !errors.As(pushErr, &fe) || fe.Kind != core.KindGitFailed {
 		t.Fatalf("push = %v, want kind git-failed", pushErr)
@@ -599,7 +599,7 @@ func TestPushQuotesTheRemoteThatRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := r.Head(context.Background())
-	pushErr := r.Push(context.Background(), "main", head)
+	pushErr := r.Push(context.Background(), "main", head, 0)
 	fe := core.AsError(pushErr)
 	if !errors.Is(pushErr, ErrRemoteRefused) || errors.Is(pushErr, ErrNonFastForward) || fe == nil || fe.Kind != core.KindGitFailed || fe.Retryable {
 		t.Fatalf("push = %+v; want ErrRemoteRefused around a git-failed that is not retryable", pushErr)
@@ -638,7 +638,7 @@ func TestPushTargetFetched(t *testing.T) {
 	}
 	fetch := func() {
 		t.Helper()
-		if err := r.Fetch(context.Background(), ""); err != nil {
+		if err := r.Fetch(context.Background(), "", 0); err != nil {
 			t.Fatal(err)
 		}
 	}

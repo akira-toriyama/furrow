@@ -59,7 +59,7 @@ func tornClone(t *testing.T) (git, clone string, r *Repo, start PullStart) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Fetch(ctx, ""); err != nil {
+	if err := r.Fetch(ctx, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	ends := r.UpstreamRebaseEnds(ctx, "@{u}")
