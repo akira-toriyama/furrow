@@ -301,6 +301,139 @@ func TestSyncMergesDoubleClose(t *testing.T) {
 	}
 }
 
+// A task closed on both sides lands at two done numbers when another task
+// closed first on one of them: a close gives a task the lane's tail where its
+// number is taken there, and each side counted the tasks it had closed. Nobody
+// orders the done lane, so the two closes merge, at the first close's number
+// with its stamp (t-rbvq: the sync stopped on `priority`, upstream 110, yours
+// 120).
+func TestSyncMergesTwoClosesAtTwoDoneNumbers(t *testing.T) {
+	t.Parallel()
+	_, cloneA, cloneB := setupClones(t)
+	ctx := context.Background()
+	t1 := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	a := openBoard(t, cloneA)
+	add := func(title, lane string) string {
+		t.Helper()
+		tk, err := a.Add(title, AddOpts{Lane: lane})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk.ID
+	}
+	closedFirst := add("d", "in-progress")
+	if _, err := a.Done(closedFirst); err != nil {
+		t.Fatal(err)
+	}
+	other, id := add("m", "ready"), add("t", "in-progress")
+	for _, dir := range []string{cloneA, cloneB} {
+		if _, err := openBoard(t, dir).Sync(ctx, SyncOpts{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upstream, err := boardAt(t, cloneB, t1).Done(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	later := boardAt(t, cloneA, t1.Add(time.Second))
+	if _, err := later.Done(other); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := later.Done(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.Priority == upstream.Priority {
+		t.Fatalf("both closes took priority %d: the stop this test is about needs two", mine.Priority)
+	}
+
+	p, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{})
+	if err != nil {
+		t.Fatalf("two closes of one task must merge whatever done number each took: %v", err)
+	}
+	if !p.Pushed || len(p.MergedShards) != 1 {
+		t.Errorf("progress = %+v; want pushed with one merged shard", p)
+	}
+	tk, _, err := openBoard(t, cloneA).Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Priority != upstream.Priority || tk.Closed == nil || !tk.Closed.Equal(t1) {
+		t.Errorf("priority %d closed %v; want the first close's, %d at %v", tk.Priority, tk.Closed, upstream.Priority, t1)
+	}
+}
+
+// An older furrow's write to an epic upstream, made after this checkout
+// pulled for its upgrade, is in the layout before this one: the field both
+// sides set is `active`, which no command here writes, and an epic moved to
+// upstream's lane still differs from it in that key. The stop names the way
+// back instead — take upstream, upgrade again, sync — and those steps land
+// (t-rbvq).
+func TestSyncConflictOnAnOutdatedUpstreamShardNamesTheUpgradeAgain(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB := setupClones(t)
+	ctx := context.Background()
+	const id = "e-0001"
+	put := func(dir, name, data string) {
+		t.Helper()
+		p := filepath.Join(dir, DirName, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shard := v13EpicShard(id, "one")
+	put(cloneA, "meta.json", string(floorMeta))
+	put(cloneA, "epics/"+id+".json", strings.Replace(shard, `"active": false`, `"active": true`, 1))
+	gittest.RunGit(t, git, cloneA, "add", "-A")
+	gittest.RunGit(t, git, cloneA, "commit", "-q", "-m", "an active epic before the flag day")
+	gittest.RunGit(t, git, cloneA, "push", "-q")
+	gittest.RunGit(t, git, cloneB, "pull", "-q")
+
+	// This checkout pulls and upgrades; before its sync, an older furrow on
+	// the other deactivates the epic and pushes.
+	if _, err := openBoard(t, cloneA).Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	put(cloneB, "epics/"+id+".json", strings.Replace(shard, `"updated": "2026-07-16T08:36:29Z"`, `"updated": "2026-07-17T08:36:29Z"`, 1))
+	gittest.RunGit(t, git, cloneB, "commit", "-q", "-am", "an older furrow's epic deactivate")
+	gittest.RunGit(t, git, cloneB, "push", "-q")
+
+	_, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("sync = %v, want sync-conflict", err)
+	}
+	for _, want := range []string{"epics/" + id + ".json (active", "layout before this one", "reset --hard @{u}`", "log --oneline @{u}..`", "then `furrow upgrade --yes` and `furrow sync`", "make again any write of yours"} {
+		if !strings.Contains(fe.Msg, want) {
+			t.Errorf("the conflict must say %q, got %q", want, fe.Msg)
+		}
+	}
+	if strings.Contains(fe.Msg, "set it with a furrow command") {
+		t.Errorf("no furrow command writes `active`, and the message sends the reader to one: %q", fe.Msg)
+	}
+
+	gittest.RunGit(t, git, cloneA, "reset", "-q", "--hard", "@{u}")
+	if _, err := openBoard(t, cloneA).Upgrade(true); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := openBoard(t, cloneA).Sync(ctx, SyncOpts{}); err != nil || !p.Pushed {
+		t.Fatalf("the steps the stop names must land: %+v (%v)", p, err)
+	}
+	d, err := openBoard(t, cloneA).EpicShow(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := d.Epic; e.Lane == "active" || len(e.V13Keys()) > 0 {
+		t.Errorf("epic lane %q, v13 keys %v: want upstream's deactivate, upgraded", e.Lane, e.V13Keys())
+	}
+}
+
 // A real disagreement — the same field set differently on both sides — still
 // aborts, restores the board, and now names the field in details.fields; a
 // mergeable shard in the same stop is NOT half-applied.
