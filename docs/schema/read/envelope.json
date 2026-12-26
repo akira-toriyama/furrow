@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "the envelope that a write to a task prints with --json",
+  "description": "What a write to a task prints with --json: {before, after, changed}, the task before and after the write and the keys of the fields it changed. A command whose Use says <id>... prints an array of them, and --ndjson one on each line; one that takes one id prints one. Instead of it, a -q selection without --yes prints {dry_run, tasks}. It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. The keys named here are always there, and null means no value; what a row's keys hold: `furrow schema task`. Beside them a write prints the keys of the events it reports (`appended`, `unblocked`), each there only when its event happened, as the write's --help says.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["before","after","changed"],
+  "properties": {
+    "before": {
+      "type": ["object","null"],
+      "additionalProperties": false,
+      "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","meta","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] },
+        "priority": { "type": "integer" },
+        "labels": { "type": "array", "items": { "type": "string" } },
+        "repos": { "type": "array", "items": { "type": "string" } },
+        "deps": { "type": "array", "items": { "type": "string" } },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text","done"],
+            "properties": {
+              "text": { "type": "string" },
+              "done": { "type": "boolean" }
+            }
+          }
+        },
+        "created": { "type": "string", "format": "date-time" },
+        "updated": { "type": "string", "format": "date-time" },
+        "closed": { "type": ["string","null"], "format": "date-time" },
+        "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+        "value": { "type": ["integer","null"] },
+        "effort": { "type": ["integer","null"] },
+        "epic": { "type": ["string","null"] },
+        "due": { "type": ["string","null"], "format": "date-time" },
+        "repeat": { "type": ["string","null"] },
+        "repeat_anchor": { "type": ["string","null"], "format": "date-time" },
+        "follows": { "type": ["string","null"] },
+        "assignee_repo": { "type": ["string","null"] },
+        "start": { "type": ["string","null"], "format": "date-time" }
+      }
+    },
+    "after": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","title","lane","priority","labels","repos","deps","refs","checklist","created","updated","closed","meta","value","effort","epic","due","repeat","repeat_anchor","follows","assignee_repo","start"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "lane": { "type": "string", "enum": ["inbox","backlog","ready","in-progress","waiting","done","icebox","bin"] },
+        "priority": { "type": "integer" },
+        "labels": { "type": "array", "items": { "type": "string" } },
+        "repos": { "type": "array", "items": { "type": "string" } },
+        "deps": { "type": "array", "items": { "type": "string" } },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text","done"],
+            "properties": {
+              "text": { "type": "string" },
+              "done": { "type": "boolean" }
+            }
+          }
+        },
+        "created": { "type": "string", "format": "date-time" },
+        "updated": { "type": "string", "format": "date-time" },
+        "closed": { "type": ["string","null"], "format": "date-time" },
+        "meta": { "type": "object", "additionalProperties": { "type": ["string","number","boolean","array","object"] } },
+        "value": { "type": ["integer","null"] },
+        "effort": { "type": ["integer","null"] },
+        "epic": { "type": ["string","null"] },
+        "due": { "type": ["string","null"], "format": "date-time" },
+        "repeat": { "type": ["string","null"] },
+        "repeat_anchor": { "type": ["string","null"], "format": "date-time" },
+        "follows": { "type": ["string","null"] },
+        "assignee_repo": { "type": ["string","null"] },
+        "start": { "type": ["string","null"], "format": "date-time" }
+      }
+    },
+    "changed": { "type": "array", "items": { "type": "string" } }
+  }
+}

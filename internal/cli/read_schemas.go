@@ -1,6 +1,6 @@
-// The JSON Schemas of what the reads print, for `furrow schema <read>`. They
-// are derived from the view types, so a key cannot be printed and be missing
-// here; this file adds what a type cannot say.
+// The JSON Schemas of what the commands print with --json, for `furrow schema
+// <command>`. They are derived from the view types, so a key cannot be printed
+// and be missing here; this file adds what a type cannot say.
 
 package cli
 
@@ -11,24 +11,45 @@ import (
 	"strings"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/schema"
 )
 
-// readSchema is one read that `furrow schema` describes.
+// readSchema is one command's output that `furrow schema` describes.
 type readSchema struct {
-	// name is the read as it is typed after `furrow`. A flag is in it when it
+	// name is the command as it is typed after `furrow`. A flag is in it when it
 	// prints another kind of row; a flag that adds or drops keys is not, and has a
-	// view of its own below.
+	// view of its own below. A write's envelope is named for what it is written
+	// to, as no one command prints it.
 	name string
 	// list says that --json prints an array of the views.
 	list bool
-	// views holds the zero value of every type the read prints.
+	// views holds the zero value of every type the command prints.
 	views []any
 	// when says, for each key that is not always there, when it is. A key inside
 	// another is written with a dot. readSchemaText panics when this list and the
 	// keys that are not required differ.
 	when map[string]string
+	// envelope says that the views are the keys every write prints (envelope),
+	// beside which a write prints the events it reports.
+	envelope bool
+}
+
+// taskEnvelope and epicEnvelope are the keys that envelope (output_mutation.go)
+// prints for every write to a task and to an epic. The `before` of a task is
+// null where the hot board did not hold it (unarchive). TestEveryWriteFitsItsEnvelope
+// holds the two to what the writes print.
+type taskEnvelope struct {
+	Before  *taskRow `json:"before"`
+	After   taskRow  `json:"after"`
+	Changed []string `json:"changed"`
+}
+
+type epicEnvelope struct {
+	Before  epicRow  `json:"before"`
+	After   epicRow  `json:"after"`
+	Changed []string `json:"changed"`
 }
 
 var readSchemas = []readSchema{
@@ -65,10 +86,45 @@ var readSchemas = []readSchema{
 		"body":    "left out by --no-body and --outline",
 		"outline": "there only with --outline",
 	}},
+	{name: "board", views: []any{app.BoardInfo{}}, when: map[string]string{
+		"git.commit":      "there only when the board's repo has a commit",
+		"git.commit_time": "there only when the board's repo has a commit",
+		"git.subject":     "there only when the board's repo has a commit with a message",
+	}},
+	// A change to what sync prints changes this schema with it: write the
+	// copy again, `go test ./internal/cli -run TestReadSchemasMatchTheCommittedCopies
+	// -update-schemas`, and say in `when` when a new key that is left out is there.
+	{name: "sync", views: []any{syncOutput{}}, when: map[string]string{
+		"local_only":               "there only when the board is standalone and its branch tracks no upstream, so nothing was pulled or pushed",
+		"committed_bodies":         "there only when the sync committed a body",
+		"pending_bodies":           "there only when the sync left a changed body uncommitted",
+		"pending_stash":            "there only when a stash the sync made could not be put back",
+		"cleared_rebase":           "there only when the sync cleared a dead rebase",
+		"cleared_rebase.autostash": "there only when the dead rebase held an autostash",
+		"foreign_files":            "there only when .furrow/ holds a changed file that furrow does not own",
+		"switches":                 "there only when the sync publishes an epic's activation",
+		"incoming":                 "there only when the pull brought in a change to a task",
+		"incoming.title":           "left out only for a shard with no title, which furrow does not write",
+		"incoming.from":            "there only for kind moved (the lane it left) and refiled (the epic it left, left out for none)",
+		"incoming.to":              "there only for kind moved (the lane it entered) and refiled (the epic it entered, left out for none)",
+		"merged_shards":            "there only when the pull merged a shard that both sides had written",
+		"unpublished":              "there only with --pull-only, when this checkout holds what the remote lacks",
+		"revisit":                  "there only when the sync succeeded and a revisit signal fired",
+		"revisit.stale":            "there only when it holds an id",
+		"revisit.epic-all-done":    "there only when it holds an id",
+		"revisit.epic-stuck":       "there only when it holds an id",
+		"revisit.epic-stale":       "there only when it holds an id",
+		"revisit.epic-dep-done":    "there only when it holds an id",
+		"lint":                     "there only when the board has a lint error, after a sync that succeeded or whose push was refused",
+	}},
+	{name: "doctor", views: []any{app.DoctorReport{}}},
+	{name: "lint", list: true, views: []any{core.Problem{}}},
+	{name: "envelope", views: []any{taskEnvelope{}}, envelope: true},
+	{name: "epic envelope", views: []any{epicEnvelope{}}, envelope: true},
 }
 
 // schemaNames is what `furrow schema` takes: the three stored files, then the
-// reads.
+// commands.
 func schemaNames() []string {
 	names := []string{"task", "meta", "epic"}
 	for _, r := range readSchemas {
@@ -77,29 +133,87 @@ func schemaNames() []string {
 	return names
 }
 
+// laneValues is what a lane can be on the board a schema is printed for: the
+// lanes in its config.toml, then those its tasks and epics are in that
+// config.toml does not name (app.StrayLanes), which a read prints all the same.
+type laneValues struct {
+	tasks, strayTasks []string
+	epics, strayEpics []string
+}
+
+// boardLanes is the laneValues of a, read off its tasks and epics where there is
+// a board. A board whose tasks do not load gives its config's lanes: no read
+// prints a row from it either.
+func boardLanes(a *app.App, found bool) laneValues {
+	v := laneValues{tasks: a.Cfg.Lanes, epics: a.EpicLanes().Order}
+	if found {
+		v.strayTasks, v.strayEpics, _ = a.StrayLanes()
+	}
+	return v
+}
+
+// refineLane gives n the values of a lane, and names the ones lint reports.
+func refineLane(n *schema.Node, lanes, stray []string, which, code string) {
+	n.Enum = append(slices.Clip(lanes), stray...)
+	if len(stray) > 0 {
+		n.Description = fmt.Sprintf("%s here is in a lane that config.toml does not name (%s): furrow lint reports it as %s", which, strings.Join(stray, ", "), code)
+	}
+}
+
 // refineRead adds to the derived keys what holds on the board of a, the lanes a
-// lane can be, and tells an epic's two sets of repos apart. A new struct with a
-// `lane` panics here until it is listed, so that no lane is printed without its
-// values. epics says that the read's signals are an epic's: a task never has one
-// of those, nor an epic a task's.
-func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *schema.Node) {
+// lane can be, and the values of the other closed vocabularies, and tells an
+// epic's two sets of repos apart. A new struct with a `lane` panics here until it
+// is listed, so that no lane is printed without its values. read is the name of
+// the schema: a problem's codes are doctor's or lint's, and the signals of
+// `revisit --epics` are an epic's, which a task never has, nor an epic a task's.
+func refineRead(a *app.App, lanes laneValues, read string) func(owner reflect.Type, key string, n *schema.Node) {
 	return func(owner reflect.Type, key string, n *schema.Node) {
 		switch key {
 		case "lane":
 			switch owner {
 			case reflect.TypeFor[core.Task](), reflect.TypeFor[mentionRef](), reflect.TypeFor[hiddenLaneView](), reflect.TypeFor[laneCountView]():
-				n.Enum = a.Cfg.Lanes
+				refineLane(n, lanes.tasks, lanes.strayTasks, "a task", "unknown-lane")
 			case reflect.TypeFor[core.Epic](), reflect.TypeFor[unfiledGroupView]():
-				n.Enum = a.EpicLanes().Order
+				refineLane(n, lanes.epics, lanes.strayEpics, "an epic", "epic-unknown-lane")
 			default:
 				panic(fmt.Sprintf("read schemas: is the lane of %s a task's or an epic's?", owner))
 			}
 		case "in_next_lane":
 			n.Enum = a.Cfg.Lanes
 		case "code":
-			n.Enum = slices.DeleteFunc(core.RevisitCodeList(), func(code string) bool {
-				return strings.HasPrefix(code, "epic-") != epics
-			})
+			switch {
+			case owner == reflect.TypeFor[core.Problem]() && read == "doctor":
+				n.Enum = app.Vocabularies()["doctor-codes"]
+			case owner == reflect.TypeFor[core.Problem]():
+				n.Enum = core.LintCodeList()
+			default:
+				n.Enum = slices.DeleteFunc(core.RevisitCodeList(), func(code string) bool {
+					return strings.HasPrefix(code, "epic-") != (read == "revisit --epics")
+				})
+			}
+		case "severity":
+			if owner == reflect.TypeFor[core.Problem]() {
+				n.Enum = []string{core.SevError, core.SevWarn}
+				if read == "doctor" {
+					n.Enum = append(n.Enum, app.SevInfo)
+				}
+			}
+		case "kind":
+			if owner == reflect.TypeFor[app.IncomingChange]() {
+				n.Enum = app.IncomingKindList()
+			}
+		case "mode":
+			if owner == reflect.TypeFor[app.BoardInfo]() {
+				n.Enum = config.Modes()
+			}
+		case "layout":
+			if owner == reflect.TypeFor[app.BoardInfo]() {
+				n.Enum = app.Layouts()
+			}
+		case "type":
+			if owner == reflect.TypeFor[config.MetaKey]() {
+				n.Enum = config.MetaTypes()
+			}
 		case "anchor":
 			n.Format = "date"
 		case "repos":
@@ -112,11 +226,15 @@ func refineRead(a *app.App, epics bool) func(owner reflect.Type, key string, n *
 	}
 }
 
-// readSchemaText is the document `furrow schema <read>` prints.
-func readSchemaText(a *app.App, r readSchema) string {
+// readSchemaText is the document `furrow schema <command>` prints.
+func readSchemaText(a *app.App, lanes laneValues, r readSchema) string {
 	shapes := make([]*schema.Node, 0, len(r.views))
+	laned, refine := false, refineRead(a, lanes, r.name)
 	for _, v := range r.views {
-		shapes = append(shapes, schema.Of(reflect.TypeOf(v), refineRead(a, r.name == "revisit --epics")))
+		shapes = append(shapes, schema.Of(reflect.TypeOf(v), func(owner reflect.Type, key string, n *schema.Node) {
+			laned = laned || key == "lane"
+			refine(owner, key, n)
+		}))
 	}
 	n := schema.Union(shapes...)
 	noted := noteOptional(n, "", r.when)
@@ -124,22 +242,52 @@ func readSchemaText(a *app.App, r readSchema) string {
 		panic(fmt.Sprintf("read schemas: %s: `when` names %d keys, and %d of them are there and not required", r.name, len(r.when), noted))
 	}
 
-	command := "furrow " + r.name
-	help := "furrow " + strings.SplitN(r.name, " --", 2)[0] + " --help"
-	about := "What `" + command + " --json` prints; --ndjson prints it on one line."
-	if r.list {
-		about = "What `" + command + " --json` prints; --ndjson prints each element of the array on a line of its own."
+	title := "furrow " + r.name + " --json"
+	var about string
+	switch {
+	case r.envelope:
+		title, about = envelopeAbout(r.name)
+		n.Open = true
+	case r.list:
+		about = "What `" + title + "` prints; --ndjson prints each element of the array on a line of its own."
 		n = &schema.Node{Types: []string{"array"}, Items: n}
+	default:
+		about = "What `" + title + "` prints; --ndjson prints it on one line."
 	}
-	about += " It describes this version of furrow, on the board it was printed for: the values of a lane are the lanes in that board's config.toml. Every key is always there but those whose description says when, and null means no value. What the keys hold: `" + help + "`, and `furrow schema task` and `furrow schema epic` for the stored ones."
+	if !r.envelope {
+		about += " It describes this version of furrow"
+		if laned {
+			about += ", on the board it was printed for: the values of a lane are that board's lanes"
+		}
+		about += ". Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow " + strings.SplitN(r.name, " --", 2)[0] + " --help`"
+		if laned {
+			about += ", and `furrow schema task` and `furrow schema epic` for the stored ones"
+		}
+		about += "."
+	}
 	if r.name == "show" {
 		about += " Given an epic, show prints what `furrow schema epic show` describes."
 	}
 	return schemaText(n, []member{
 		{"$schema", jsonLine("https://json-schema.org/draft/2020-12/schema")},
-		{"title", jsonLine(command + " --json")},
+		{"title", jsonLine(title)},
 		{"description", jsonLine(about)},
 	}, "") + "\n"
+}
+
+// envelopeAbout is the title and the description of the envelope that a write
+// to a task (`envelope`) or to an epic (`epic envelope`) prints.
+func envelopeAbout(name string) (title, about string) {
+	entity, row, preview, events := "a task", "task", "a -q selection without --yes prints {dry_run, tasks}", "`appended`, `unblocked`"
+	if strings.HasPrefix(name, "epic ") {
+		entity, row, preview, events = "an epic", "epic", "`epic set --anchor` that re-dates a follower prints {dry_run, anchor_move} until --yes", "`appended`, `opened`"
+	}
+	return "the envelope that a write to " + entity + " prints with --json",
+		"What a write to " + entity + " prints with --json: {before, after, changed}, the " + row + " before and after the write and the keys of the fields it changed. " +
+			"A command whose Use says <id>... prints an array of them, and --ndjson one on each line; one that takes one id prints one. Instead of it, " + preview + ". " +
+			"It describes this version of furrow, on the board it was printed for: the values of a lane are that board's lanes. " +
+			"The keys named here are always there, and null means no value; what a row's keys hold: `furrow schema " + row + "`. " +
+			"Beside them a write prints the keys of the events it reports (" + events + "), each there only when its event happened, as the write's --help says."
 }
 
 // noteOptional writes when's text on each key that is not required, and
@@ -201,7 +349,7 @@ func schemaText(n *schema.Node, head []member, indent string) string {
 		add("additionalProperties", schemaText(n.Values, nil, inner))
 	}
 	if n.Properties != nil {
-		add("additionalProperties", "false")
+		add("additionalProperties", map[bool]string{false: "false", true: "true"}[n.Open])
 		required := []string{}
 		properties := make([]member, 0, len(n.Properties))
 		for _, p := range n.Properties {

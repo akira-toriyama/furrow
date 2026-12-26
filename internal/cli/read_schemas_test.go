@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/akira-toriyama/furrow/v11/internal/core"
 )
 
 var updateSchemas = flag.Bool("update-schemas", false, "rewrite docs/schema/read/")
@@ -122,7 +124,7 @@ func (c *schemaChecker) check(at string, schema map[string]any, v any) {
 				}
 				if values, ok := arg.(map[string]any); ok {
 					c.check(at+".*", values, object[k])
-				} else {
+				} else if arg != true {
 					c.failf(at, "has the key %q, which the schema does not know", k)
 				}
 			}
@@ -169,19 +171,35 @@ type schemaReads struct {
 
 func (r schemaReads) see(name string, args ...string) {
 	r.t.Helper()
+	r.hold(name, mustRun(r.t, append([]string{"--json"}, args...)...), mustRun(r.t, append([]string{"--ndjson"}, args...)...), args)
+}
+
+// hold holds what args printed with --json, and with --ndjson, to the schema
+// of name; "" is a mode the caller did not run. A write prints one envelope or
+// an array of them.
+func (r schemaReads) hold(name, indented, ndjson string, args []string) {
+	r.t.Helper()
 	r.held[name] = true
 	c, doc := &schemaChecker{seen: r.seen}, schemaFor(r.t, name)
-	var whole any
-	if err := json.Unmarshal([]byte(mustRun(r.t, append([]string{"--json"}, args...)...)), &whole); err != nil {
-		r.t.Fatalf("%v: %v", args, err)
-	}
-	c.check("", doc, whole)
 	// --ndjson prints one element per line, or the one object.
 	row := doc
 	if items, list := doc["items"].(map[string]any); list {
 		row = items
 	}
-	for line := range strings.Lines(mustRun(r.t, append([]string{"--ndjson"}, args...)...)) {
+	if indented != "" {
+		var whole any
+		if err := json.Unmarshal([]byte(indented), &whole); err != nil {
+			r.t.Fatalf("%v: %v\n%s", args, err, indented)
+		}
+		if envelopes, many := whole.([]any); many && doc["type"] == "object" {
+			for _, e := range envelopes {
+				c.check("", doc, e)
+			}
+		} else {
+			c.check("", doc, whole)
+		}
+	}
+	for line := range strings.Lines(ndjson) {
 		var v any
 		if err := json.Unmarshal([]byte(line), &v); err != nil {
 			r.t.Fatalf("%v --ndjson: %v", args, err)
@@ -190,6 +208,24 @@ func (r schemaReads) see(name string, args ...string) {
 	}
 	for _, bad := range c.bad {
 		r.t.Errorf("%v does not fit `furrow schema %s`: %s", args, name, bad)
+	}
+}
+
+// heldElsewhere is the schemas of the commands that are not reads, which
+// TestEveryReportFitsItsSchema and TestEveryWriteFitsItsEnvelope hold.
+var heldElsewhere = []string{"board", "sync", "doctor", "lint", "envelope", "epic envelope"}
+
+// allHeld fails while a schema of names allows what no command printed.
+func (r schemaReads) allHeld(names []string) {
+	r.t.Helper()
+	for _, name := range names {
+		if !r.held[name] {
+			r.t.Errorf("no command was held to `furrow schema %s`", name)
+			continue
+		}
+		if missing := (&schemaChecker{seen: r.seen}).unseen("", schemaFor(r.t, name)); len(missing) > 0 {
+			r.t.Errorf("`furrow schema %s` allows what no command printed:\n  %s", name, strings.Join(missing, "\n  "))
+		}
 	}
 }
 
@@ -263,15 +299,13 @@ func TestEveryReadFitsItsSchema(t *testing.T) {
 	mustRun(t, "add", "not yet", "-e", to, "-r", "me/r1", "--lane", "backlog")
 	r.see("brief", "brief")
 
+	var reads []string
 	for _, s := range readSchemas {
-		if !r.held[s.name] {
-			t.Errorf("no read was held to `furrow schema %s`", s.name)
-			continue
-		}
-		if missing := (&schemaChecker{seen: r.seen}).unseen("", schemaFor(t, s.name)); len(missing) > 0 {
-			t.Errorf("`furrow schema %s` allows what no read printed:\n  %s", s.name, strings.Join(missing, "\n  "))
+		if !slices.Contains(heldElsewhere, s.name) {
+			reads = append(reads, s.name)
 		}
 	}
+	r.allHeld(reads)
 }
 
 // A lane the board does not have fits no schema: that is what tells a mistyped
@@ -322,6 +356,70 @@ func TestReadSchemasRefuseALaneTheBoardDoesNotHave(t *testing.T) {
 	}
 }
 
+// A task or an epic in a lane that its board's config.toml does not name
+// (lint's unknown-lane and epic-unknown-lane) is printed as it is, so the
+// schema lets that lane through, after the configured ones, and says why. Those
+// of archive/ count, as `ls --archived` prints them.
+func TestReadSchemasHoldTheLanesTheBoardIsIn(t *testing.T) {
+	initStore(t)
+	epic := addEpic(t, "epic")
+	mustRun(t, "epic", "move", epic, "shortlist")
+	addTask(t, "waiting", "-e", epic, "-r", "me/r1", "--lane", "waiting")
+	archived := addTask(t, "archived", "-e", epic, "-r", "me/r1")
+	mustRun(t, "done", archived)
+	mustRun(t, "archive", archived, "--yes")
+	writeConfig(t, strings.NewReplacer(`"waiting", `, "", `, "waiting"`, "", `["waiting"]`, "[]", `"done"`, `"finished"`, `"shortlist", `, "").Replace(readConfig(t)))
+
+	for name, args := range map[string][]string{"ls": {"ls", "--all"}, "ls --archived": {"ls", "--archived"}, "epic ls": {"epic", "ls", "--all"}} {
+		schema := strings.Fields(name)[0]
+		if name == "epic ls" {
+			schema = name
+		}
+		var v any
+		if err := json.Unmarshal([]byte(mustRun(t, append([]string{"--json"}, args...)...)), &v); err != nil {
+			t.Fatal(err)
+		}
+		if len(v.([]any)) != 1 {
+			t.Fatalf("%v printed %d rows, want the one in a lane the config does not name", args, len(v.([]any)))
+		}
+		c := &schemaChecker{seen: map[string]bool{}}
+		c.check("", schemaFor(t, schema), v)
+		if len(c.bad) > 0 {
+			t.Errorf("%v does not fit `furrow schema %s`: %v", args, schema, c.bad)
+		}
+	}
+
+	lane := func(name string) map[string]any {
+		return schemaFor(t, name)["items"].(map[string]any)["properties"].(map[string]any)["lane"].(map[string]any)
+	}
+	for name, want := range map[string]string{
+		"ls":      "[inbox backlog ready in-progress finished icebox bin done waiting] a task here is in a lane that config.toml does not name (done, waiting): furrow lint reports it as unknown-lane",
+		"epic ls": "[active someday standing achieved dropped shortlist] an epic here is in a lane that config.toml does not name (shortlist): furrow lint reports it as epic-unknown-lane",
+	} {
+		if got := fmt.Sprint(lane(name)["enum"], " ", lane(name)["description"]); got != want {
+			t.Errorf("the lane of `furrow schema %s` = %s\nwant %s", name, got, want)
+		}
+	}
+	codes := map[string]bool{}
+	for _, p := range lintOf(t) {
+		codes[p.Code] = true
+	}
+	if !codes["unknown-lane"] || !codes["epic-unknown-lane"] {
+		t.Errorf("lint reports %v, want the unknown-lane and epic-unknown-lane the schemas name", codes)
+	}
+}
+
+// lintOf is what `lint --json` finds, whatever its exit code.
+func lintOf(t *testing.T) []core.Problem {
+	t.Helper()
+	out, _ := run(t, "--json", "lint")
+	var ps []core.Problem
+	if err := json.Unmarshal([]byte(out), &ps); err != nil {
+		t.Fatalf("lint --json: %v\n%s", err, out)
+	}
+	return ps
+}
+
 // Where no board is found the lanes are furrow's own, and stderr says so: a
 // schema with another board's lanes would refuse good rows. A board that is
 // named and broken is an error, as in every read.
@@ -353,9 +451,13 @@ func TestSchemaTakesAReadAsItIsTyped(t *testing.T) {
 	if got, want := mustRun(t, "vocab", "schemas"), strings.Join(schemaNames(), "\n")+"\n"; got != want {
 		t.Errorf("vocab schemas = %q, want %q", got, want)
 	}
-	for _, name := range schemaNames()[3:] {
-		if title := schemaFor(t, name)["title"]; title != "furrow "+name+" --json" {
-			t.Errorf("schema %s: title = %v", name, title)
+	for _, r := range readSchemas {
+		want := "furrow " + r.name + " --json"
+		if r.envelope {
+			want = map[string]string{"envelope": "the envelope that a write to a task prints with --json", "epic envelope": "the envelope that a write to an epic prints with --json"}[r.name]
+		}
+		if title := schemaFor(t, r.name)["title"]; title != want {
+			t.Errorf("schema %s: title = %v, want %q", r.name, title, want)
 		}
 	}
 	for _, args := range [][]string{{"bogus"}, {"epic", "bogus"}, {"ls", "ls"}, {"next", "--tree"}, {"--tree"}, {"ls", "--epics"}} {
