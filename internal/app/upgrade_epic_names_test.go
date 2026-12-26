@@ -23,7 +23,8 @@ func v13EpicShard(id, title string) string {
 // was gone from the board at exit 0, with the preview silent. An id every
 // write refuses — held twice, none, one that names a path — is refused before
 // the first write, in the preview as with --yes, and the refusal names the id
-// or each file.
+// or each file. An id held twice names the copy to remove and no `furrow
+// lint`, which refuses the board until it is upgraded (t-knwc).
 func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -34,7 +35,7 @@ func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 		{"a copy that kept its id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0001", "duplicate epic id e-0001"},
+		}, "e-0001", "duplicate epic id e-0001 in epics/e-0001.json and epics/e-0009.json (id e-0001) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove epics/e-0009.json, or write an id of its own in it"},
 		{"no id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("", "first"),
 		}, "e-0001", "epic shard with no id: epics/e-0001.json"},
@@ -53,7 +54,7 @@ func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 			"archive/meta.json":         v13MetaJSON,
 			"archive/epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"archive/epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0001", "archive store: duplicate epic id e-0001"},
+		}, "e-0001", "archive store: duplicate epic id e-0001 in epics/e-0001.json and epics/e-0009.json (id e-0001) — "},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -73,6 +74,9 @@ func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 					if !strings.Contains(fe.Msg, w) {
 						t.Errorf("apply=%t: the refusal does not say %q: %s", apply, w, fe.Msg)
 					}
+				}
+				if strings.Contains(c.want, "duplicate") && strings.Contains(fe.Msg, "furrow lint") {
+					t.Errorf("apply=%t: the refusal points at lint, which refuses this board: %s", apply, fe.Msg)
 				}
 				wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
 			}

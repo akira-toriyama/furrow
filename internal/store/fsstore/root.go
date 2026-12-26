@@ -35,9 +35,11 @@ import (
 // no descriptor, so it needs no Close, and a directory that is replaced
 // between two calls is reached where it now is.
 //
-// What the root does not cover is what the store does not hold: config.toml,
-// .gitattributes and .local/ lie beside the shards and are read and written
-// by path, a link followed (WriteFileAtomic has why a config.toml is).
+// The files beside the shards that the store does not hold — config.toml,
+// .gitattributes, .local/ — are the app's, and it reaches them the same way,
+// through a root on the board's directory (WriteFileIn and the rest). The one
+// file furrow writes through a link is the user-level config.toml, which is in
+// no board (WriteFileAtomic has why).
 
 // tree is a store's directory, open. Its methods take names relative to it,
 // slash-separated, and return either the refusal of a name that leaves the

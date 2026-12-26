@@ -451,8 +451,9 @@ func newRootCmd() *cobra.Command {
 			"key on every row: null where there is no value, [] for an empty list (an\n" +
 			"empty `goal` or `body` stays \"\"). Beside a row, a key that reports an event\n" +
 			"(`appended`, `unblocked`) is there only when the event happened. `furrow\n" +
-			"schema <read>` prints a read's keys and the board's lanes as a JSON Schema,\n" +
-			"which tells a misspelled key from an empty one. Keys are\n" +
+			"schema <command>` prints a command's keys and the board's lanes as a JSON\n" +
+			"Schema (`furrow schema envelope` a write's), which tells a misspelled key\n" +
+			"from an empty one. Keys are\n" +
 			"snake_case; the values of a closed vocabulary (kinds, codes) are\n" +
 			"kebab-case, and so is an object keyed by them. An instant is RFC 3339 in\n" +
 			"UTC, a calendar day YYYY-MM-DD.\n" +
@@ -504,7 +505,9 @@ func newRootCmd() *cobra.Command {
 			"board that is a symbolic link out of it, or an absolute one, is refused by\n" +
 			"every read and write that meets it (kind symlink-escape, exit 2), with\n" +
 			"nothing read or written through it: a pull can bring such a link in.\n" +
-			"subject names the link — remove it, or restore the file from git.\n" +
+			"subject names the link — remove it, or restore the file from git. A read\n" +
+			"needs nothing in .local/ (this checkout's own records), and takes a link\n" +
+			"there for no record.\n" +
 			"\n" +
 			"Layout version: a furrow reads and writes only a board on its own layout,\n" +
 			"and an ordinary write never raises a board's version. Only `furrow upgrade`\n" +

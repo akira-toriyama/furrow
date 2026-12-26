@@ -503,6 +503,9 @@ type Task struct {
 	// asRead is what the shard this task was read from held that its
 	// canonical form does not show (noteTaskShard). Not on disk.
 	asRead taskAsRead
+	// misfiled: the shard this task was read from is named for another id
+	// (Shards.NoteFile). Not on disk.
+	misfiled bool
 }
 
 // taskAsRead is a task's shard as read, where it differs from the task's

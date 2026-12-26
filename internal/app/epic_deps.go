@@ -20,17 +20,25 @@ type EpicRef struct {
 // findEpic is the one exact-id lookup over a loaded epic set — nil when no epic
 // carries id. Every caller that holds the set as a slice and needs ONE epic goes
 // through here (a map build is for callers that look up many). On a duplicate
-// id (lint's duplicate-id; two shards, one id) the LATER shard wins, the
-// same copy core.EpicsByID hands out, so `epic show` and `epic move` never
-// act on different copies. The eight loops this replaced split four-and-four
-// between first and last (t-bt89's refutation pass caught the split).
+// id (lint's duplicate-id; two shards, one id) it is the copy core.EpicsByID
+// hands out — the one read from the shard named for the id, else the later
+// (core.Shards.Misfiled, the rule of a task's lookup too) — so `epic show` and
+// `epic move` never act on different copies. The eight loops this replaced
+// split four-and-four between first and last (t-bt89's refutation pass caught
+// the split).
 func findEpic(epics []core.Epic, id string) *core.Epic {
+	var pick *core.Epic
 	for i := len(epics) - 1; i >= 0; i-- {
-		if epics[i].ID == id {
-			return &epics[i]
+		if epics[i].ID != id {
+			continue
+		}
+		if named := !core.EpicShards.Misfiled(&epics[i]); pick == nil || named {
+			if pick = &epics[i]; named {
+				break
+			}
 		}
 	}
-	return nil
+	return pick
 }
 
 // epicRefOf renders e as an edge endpoint (id+title+state). e is nil for a

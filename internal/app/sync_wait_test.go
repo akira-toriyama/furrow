@@ -98,7 +98,7 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 	t.Run("the fetch lock", func(t *testing.T) {
 		_, _, a, h := waitingBoard(t)
 		local := filepath.Join(a.Dir, localDir)
-		if err := ensureLocalDir(local); err != nil {
+		if err := ensureLocalDir(a.Dir); err != nil {
 			t.Fatal(err)
 		}
 		l, err := dirlock.Acquire(context.Background(), local, 0)

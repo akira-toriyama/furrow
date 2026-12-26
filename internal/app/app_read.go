@@ -19,6 +19,7 @@ func (a *App) Get(id string) (*core.Task, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	id = idx.ResolveID(id)
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, "", a.notFoundTask(id)
@@ -118,6 +119,7 @@ func (a *App) getBatchFrom(findIdx, resolveIdx *core.Index, loadBody func(string
 	seen := map[string]bool{}
 	doneIDs, now := a.doneSet(resolveIdx), a.Clock.Now()
 	for _, id := range ids {
+		id = findIdx.ResolveID(id)
 		if seen[id] {
 			continue
 		}
@@ -218,7 +220,7 @@ func (a *App) ShowBatch(refs []string, withBody bool) ([]ShowEntry, []string, er
 			continue
 		}
 		seenRef[ref] = true
-		if t, i := idx.Find(ref); i >= 0 {
+		if t, i := idx.Find(idx.ResolveID(ref)); i >= 0 {
 			if seenID[t.ID] {
 				continue
 			}

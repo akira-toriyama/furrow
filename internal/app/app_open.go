@@ -992,10 +992,18 @@ archive/bodies/*.md merge=union
 // in the file's own line ending (t-tsds: init used to replace it whole,
 // silently, at exit 0). Read before anything is written, so an unreadable one
 // fails init cleanly.
-func gitAttributes(path string) ([]byte, error) {
-	old, err := os.ReadFile(path) // #nosec G304 -- the .gitattributes of the store init was told to create
+//
+// It is read, and written, through a root on fdir: a link there that leads out
+// of the directory is refused (symlink-escape), not merged into the board's
+// own .gitattributes, which is committed (t-nn87).
+func gitAttributes(fdir string) ([]byte, error) {
+	path := filepath.Join(fdir, ".gitattributes")
+	old, err := fsstore.ReadFileIn(fdir, ".gitattributes")
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return []byte(gitAttributesTemplate), nil // nothing there yet; MkdirAll reports a bad target itself
+	}
+	if fe := core.AsError(err); fe != nil {
+		return nil, fe
 	}
 	if err != nil {
 		return nil, core.Validationf("", "cannot read %s: %v — init merges its union-merge rules into it; make it a readable file first", path, err)
@@ -1077,7 +1085,7 @@ func InitAt(fdir, timezone string) (*App, error) {
 		return nil, core.Validationf("", "%q would nest a store inside the store at %q — run init in a repo, not in a board", fdir, parent)
 	}
 	// Before any write: a failure must leave no marker behind.
-	attrs, err := gitAttributes(filepath.Join(fdir, ".gitattributes"))
+	attrs, err := gitAttributes(fdir)
 	if err != nil {
 		return nil, err
 	}
@@ -1092,11 +1100,11 @@ func InitAt(fdir, timezone string) (*App, error) {
 	if err := os.MkdirAll(filepath.Join(fdir, "bodies"), 0o755); err != nil {
 		return nil, core.Internalf("", "create %s: %v", fdir, err)
 	}
-	if err := fsstore.WriteFileAtomic(filepath.Join(fdir, "config.toml"), []byte(cfg)); err != nil {
+	if err := fsstore.WriteFileIn(fdir, boardConfigFile, []byte(cfg)); err != nil {
 		return nil, err
 	}
 	if attrs != nil {
-		if err := fsstore.WriteFileAtomic(filepath.Join(fdir, ".gitattributes"), attrs); err != nil {
+		if err := fsstore.WriteFileIn(fdir, ".gitattributes", attrs); err != nil {
 			return nil, err
 		}
 	}

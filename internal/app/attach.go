@@ -40,6 +40,7 @@ func (a *App) Attach(id, srcName string, data []byte) (*AttachResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	id = idx.ResolveID(id)
 	t, i := idx.Find(id)
 	if i < 0 {
 		return nil, a.notFoundTask(id)
