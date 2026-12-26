@@ -500,8 +500,8 @@ defined twice included. One mistake in `[epic.lanes]` drops the whole table
 
 Sections and their defaults:
 `[lanes]`, `[epic]`, `[epic.lanes]`, `[next]`, `[priority]`, `[ids]`, `[archive]`, `[lint]`,
-`[due]`, `[start]`, `[revisit]`, and the top-level
-`mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
+`[due]`, `[start]`, `[revisit]`, one `[meta.<key>]` table per key of the board's
+own items on a task or an epic, and the top-level `mode` and `default_repo`. The keys and per-key reasoning live in the repo-root
 [`config.toml`](../config.toml), which `furrow init` writes with the machine's
 `[due].timezone` added and check.sh diffs; `scripts/check-docs-vocab.sh` holds
 this list to `config.TopLevelKeys()`.

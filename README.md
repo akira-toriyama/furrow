@@ -384,7 +384,7 @@ furrow alone writes `meta.json`, `tasks/` and `epics/`. Two people adding tasks 
 
 | File | Holds | Every key explained in |
 |---|---|---|
-| `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates. Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes with one line more: the machine's `[due].timezone` |
+| `.furrow/config.toml` | the board's rules: the lanes of tasks and of epics, what `next` reads, ids, lint, due dates, and the board's own items (`[meta.<key>]`, written with `--meta`). Committed with the board | [`config.toml`](config.toml), the file `furrow init` writes with one line more: the machine's `[due].timezone` |
 | `~/.config/furrow/config.toml` | this machine's central boards | [`config.global.toml`](config.global.toml), the file `furrow config init` writes |
 
 The board's file starts out with the settings furrow recommends, and works unedited. The names of the lanes are the board's to choose; the comments on `[lanes]` and `[epic.lanes]` give the steps to rename one.
@@ -399,7 +399,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | Command | What it does | Flags |
 |---|---|---|
 | `init [dir]` | Create a .furrow store (at FURROW_DIR/FURROW_BOARD if set, else in dir or the current directory) | — |
-| `add <title>...` | Add a task (or many with --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--unfiled`, `--value` |
+| `add <title>...` | Add a task (or many with --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `--meta`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--unfiled`, `--value` |
 | `ls` | List tasks (open only by default; canonical lane->priority->id order), or group them by epic with --tree | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with metadata and markdown body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
 | `next` | Show actionable tasks (in the next-lanes, all deps done, in an active epic) | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
@@ -415,7 +415,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `attach <id> <file>` | Attach a file of any kind to a task (copies into bodies/assets/, links it from the body) | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--note`, `-q/--query`, `--yes` |
 | `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--note`, `-q/--query`, `--yes` |
-| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-start`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--follows`, `--lane`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-ref`, `--rm-repo`, `--start`, `--title`, `--value`, `--yes` |
+| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows, meta) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-start`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--follows`, `--lane`, `--meta`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-ref`, `--rm-repo`, `--start`, `--title`, `--value`, `--yes` |
 | `check <id> [item-index]` | Check, uncheck, add, remove, or reword a checklist item | `--add`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic move`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--lane`, `--meta` |
 | `epic ls` | List epics (open only by default), in the board's epic lane order | `--all`, `--all-repos`, `-l/--label`, `--lane`, `-n/--limit`, `-r/--repo` |

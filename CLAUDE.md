@@ -115,7 +115,7 @@ id（`t-k3m9p`）は**凍結**されている: 決して再利用せず、決し
 `furrow lint` が出す警告になる。読むときは `internal/config` を通す。**唯一の書き手は `furrow config set`** で、
 必要な箇所だけを書き換え、読み取りが寛容なのに対して**厳格**である（`furrow config set --help`）。ほかの
 コマンドは読むだけで、例外は、新しいテンプレートを書く `init` と `config init` である。
-出荷している section は `[lanes]`、`[epic]`、`[epic.lanes]`、`[next]`、`[priority]`、`[ids]`、`[archive]`、`[lint]`、`[due]`、`[start]`、`[revisit]` と、
+出荷している section は `[lanes]`、`[epic]`、`[epic.lanes]`、`[next]`、`[priority]`、`[ids]`、`[archive]`、`[lint]`、`[due]`、`[start]`、`[revisit]`、key ごとの `[meta.<key>]` と、
 トップレベルの `mode` と `default_repo` である。
 注釈付きの正本の写しは、repo の root の `config.toml` である。`furrow init` は、これに PC の `[due].timezone` の
 1 行だけを足して書き、check.sh が残りを 1 byte ずつ照合する。

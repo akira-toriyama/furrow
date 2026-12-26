@@ -165,21 +165,18 @@ preference: a session acting on a cancelled dependency as if it had landed. The
 shape then is GitHub's — a close reason the done task carries, read by
 `revisit`'s `dep-done` and by `N/M` — never a lane that closes.
 
-### No free-form meta on a task
-An epic takes `--meta key=value` that furrow never interprets; a task does not,
-and the asymmetry is deliberate. An epic's meta labels the epic for whoever reads
-it: nothing ranks or filters epics by it, and `epic search` reads it only as
-text. A task shard is the other kind of record: each field on it
-is something `next`, `ls`, a `-q` qualifier or `lint` reads — which is why a new
-one is a schema bump — and a key/value bag furrow never reads would be a second
-body with a key syntax. The case that asked for one does not need it: two tasks
-quoting different budget splits stay exactly as invisible to `lint` as meta
-values as they are as prose, because nothing interprets either. An owner, an
-amount or a time actual goes in the body. What would reopen this is a reader,
-not a writer — a query, sort or lint rule that needs a value no field carries —
-and that value then gets a field of its own, with the bump. A per-person
-**assignee** is that kind of field; it does not exist today (see *Built and not
-built* below).
+### furrow reads no meta value
+A task or an epic carries the board's own items in `meta`: each key is one
+config.toml defines (`[meta.<key>]`), with a JSON type. furrow checks the type
+and reads nothing else into a value — no `-q` qualifier, no sort, no lint rule
+on what it says; jq reads it. A value something has to act on (rank, filter,
+hold back) gets a field of its own, with the schema bump.
+
+### No claim on a task
+v13's `claim` marked a task as taken, and v14 drops it: nothing contends for a
+task. Whoever hands work out names the task by id, and the `in-progress` lane
+says that it is being worked. A marker can come back in a minor release, if a
+measured case of two sessions starting one task asks for it.
 
 ### No nested epics, no subtasks
 
