@@ -791,11 +791,16 @@ func (a *App) lintBoardRules(idx *core.Index) []core.Problem {
 }
 
 // lintConfigProblems collects every config clamp warning: the board config,
-// [lint].ignore_codes and [lint.severity] typos, and the user-level config.
+// [lint].ignore_codes and [lint.severity] typos, and the user-level config. A
+// warning of the board config is an error where config.Config.Errors says so.
 func (a *App) lintConfigProblems() []core.Problem {
 	var ps []core.Problem
 	for _, w := range a.Warnings {
-		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "config-clamp", ID: "config", Msg: w})
+		sev := core.SevWarn
+		if slices.Contains(a.Cfg.Errors, w) {
+			sev = core.SevError
+		}
+		ps = append(ps, core.Problem{Severity: sev, Code: "config-clamp", ID: "config", Msg: w})
 	}
 
 	// [lint].ignore_codes clamp: config stays core-free, so it cannot tell a typo'd

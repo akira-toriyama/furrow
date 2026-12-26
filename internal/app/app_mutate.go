@@ -18,8 +18,8 @@ import (
 // the task carries a repeat rule (nil for every other move) — `apply`'s
 // per-directive close.
 func (a *App) moveOne(id, lane string) (*core.Task, *RepeatReport, error) {
-	if !a.Cfg.IsLane(lane) {
-		return nil, nil, a.unknownLaneErr(id, lane)
+	if err := a.laneWritable(id, lane); err != nil {
+		return nil, nil, err
 	}
 	idx, err := a.load()
 	if err != nil {
@@ -155,10 +155,7 @@ func (a *App) noteSharedPriority(idx *core.Index, t *core.Task) {
 // the lane BEFORE other work (the CLI's selection preview: previewing a write
 // against a lane the apply would refuse would be a lie).
 func (a *App) CheckLane(lane string) error {
-	if !a.Cfg.IsLane(lane) {
-		return a.unknownLaneErr("", lane)
-	}
-	return nil
+	return a.laneWritable("", lane)
 }
 
 // retitleHeading rewrites body's leading ATX H1 heading to `# <title>`, returning

@@ -152,6 +152,14 @@ func LoadBytes(data []byte, path string) (*Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// fromRaw words what a value means, and has no lines: the decode's own
+	// warnings (unknown, mistyped) carry theirs already.
+	lines := keyLines(data)
+	for _, ws := range [][]string{warn, c.Errors} {
+		for i := range ws {
+			ws[i] = located(path, lines, ws[i])
+		}
+	}
 	return c, append(unknown, warn...), nil
 }
 
@@ -418,9 +426,14 @@ func malformed(data []byte, path string, err error) error {
 	row, _ := de.Position()
 	lines := strings.Split(string(data), "\n")
 	at := row - 1
-	if name, _, ok := headerName(lines[at]); ok {
-		if start, _, found := sectionSpan(lines, name); found && start < at {
-			return tableTwice(path, err, lines[at])
+	if name, many, ok := headerName(lines[at]); ok {
+		for first := range at {
+			if n, firstMany, ok := headerName(lines[first]); ok && n == name {
+				if firstMany != many {
+					return twoShapes(path, lines, name, first, at, firstMany)
+				}
+				return tableTwice(path, err, lines[at])
+			}
 		}
 		return fmt.Errorf("%w; keep one of the two", atLine(path, err))
 	}
@@ -439,6 +452,24 @@ func malformed(data []byte, path string, err error) error {
 // tableTwice words the error of a second header for one table.
 func tableTwice(path string, err error, header string) error {
 	return fmt.Errorf("%w — a table defined twice cannot be salvaged; merge the two %s sections", atLine(path, err), strings.TrimSpace(header))
+}
+
+// twoShapes words the error of two headers for name, one a table and the other
+// an array of tables, on lines a and b (0-based, a first; aMany is a's shape).
+// The error is put on the header of the wrong shape, wherever it stands: go-toml
+// stops at the second, and its text says what the first made of the name.
+func twoShapes(path string, lines []string, name string, a, b int, aMany bool) error {
+	want := tableHeader(name)
+	wantMany := want != "["+name+"]"
+	wrong, right := b, a
+	if aMany != wantMany {
+		wrong, right = a, b
+	}
+	header := trimComment(strings.TrimSpace(lines[wrong]))
+	if wantMany {
+		return fmt.Errorf("%s:%d: %s is one table, but %s is an array of tables; write %s", path, wrong+1, header, name, want)
+	}
+	return fmt.Errorf("%s:%d: %s is an array of tables, but %s is one table; move its keys under %s on line %d", path, wrong+1, header, name, want, right+1)
 }
 
 // atLine words an error that stops a document the way the warnings are worded,
@@ -460,7 +491,15 @@ func atLine(path string, err error) error {
 // finishes the decode — so the caller can proceed exactly as if the keys were
 // absent, which is what clamp-don't-reject promises.
 func decodeStrict(data []byte, v any, path string) ([]string, error) {
-	dec := toml.NewDecoder(bytes.NewReader(exactKeys(data, reflect.TypeOf(v).Elem())))
+	work := exactKeys(data, reflect.TypeOf(v).Elem())
+	if !bytes.Equal(work, data) {
+		// A rename can make TOML of a document that is not: [board] beside
+		// [[board]] is one name twice, and renamed it is two names.
+		if err := toml.Unmarshal(data, &struct{}{}); err != nil {
+			return nil, err
+		}
+	}
+	dec := toml.NewDecoder(bytes.NewReader(work))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {
@@ -490,9 +529,17 @@ func decodeStrict(data []byte, v any, path string) ([]string, error) {
 func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	c := Default()
 	var warn []string
+	var errs []int // the warnings lint reports as errors (Config.Errors), by index
 
 	if len(r.Lanes.Order) > 0 {
-		c.Lanes = dedupeNonEmpty(r.Lanes.Order)
+		c.Lanes = slices.DeleteFunc(dedupeNonEmpty(r.Lanes.Order), func(l string) bool {
+			if !strings.Contains(l, ",") {
+				return false
+			}
+			errs = append(errs, len(warn))
+			warn = append(warn, commaLane("lanes.order", l)+"; ignored")
+			return true
+		})
 		if len(c.Lanes) == 0 {
 			c.Lanes = append([]string(nil), defaultLanes...)
 			warn = append(warn, "lanes.order was empty after cleaning; using defaults")
@@ -505,12 +552,23 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 		defaultFallback = c.Lanes[0]
 	}
 	c.DefaultLane = clampLane(r.Lanes.Default, defaultFallback, c.Lanes, "lanes.default", &warn)
-	// done lane: prefer config, else "done" if present, else the last lane.
+	// done lane: prefer config, else "done" if present, else the last lane. A
+	// written one the order does not have is no done lane at all: the stand-in
+	// keeps reads going, and every close is refused (DoneLaneMissing).
 	doneFallback := defaultDoneLane
 	if !slices.Contains(c.Lanes, doneFallback) {
 		doneFallback = c.Lanes[len(c.Lanes)-1]
 	}
-	c.DoneLane = clampLane(r.Lanes.Done, doneFallback, c.Lanes, "lanes.done", &warn)
+	c.DoneLane = doneFallback
+	switch {
+	case r.Lanes.Done == "":
+	case slices.Contains(c.Lanes, r.Lanes.Done):
+		c.DoneLane = r.Lanes.Done
+	default:
+		c.DoneLaneMissing = r.Lanes.Done
+		errs = append(errs, len(warn))
+		warn = append(warn, fmt.Sprintf("lanes.done %q is not in lanes.order, so the board has no done lane: a write that closes a task is refused, and reads take %q for it", r.Lanes.Done, c.DoneLane))
+	}
 
 	if r.Lanes.Terminal != nil {
 		var keep []string
@@ -535,7 +593,12 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 	// [epic.lanes]: all or nothing, unlike every table around it.
 	epicLanes, epicWarn, broken := resolveEpicLanes(r.Epic.Lanes, slices.DeleteFunc(slices.Clone(mistyped), func(k string) bool { return !isEpicLanesKey(k) }))
 	c.EpicLanes, c.EpicLanesBroken = epicLanes, broken
-	warn = append(warn, epicWarn...)
+	for _, w := range epicWarn {
+		if strings.Contains(w, commaClause) {
+			errs = append(errs, len(warn))
+		}
+		warn = append(warn, w)
+	}
 
 	// [epic].max_active_per_repo: 0 is an answer (no limit), as in the "days"
 	// knobs. A negative one clamps to 1, not to the default: whoever wrote it
@@ -750,6 +813,9 @@ func fromRaw(r raw, mistyped []string) (*Config, []string, error) {
 
 	c.MetaKeys = metaKeys(r.Meta, &warn)
 
+	for _, i := range errs {
+		c.Errors = append(c.Errors, warn[i])
+	}
 	c.compile()
 	return c, warn, nil
 }
@@ -828,6 +894,15 @@ func parkedLaneSet(written []string, c *Config, key, whyNotDone, whyNotOpen stri
 		}
 	}
 	return setOf(keep)
+}
+
+// commaClause is why a lane name may not hold a comma: --lane, `ls -q
+// lane:a,b` and `config set` split a list at it, so the lane cannot be named.
+const commaClause = "holds a comma, and a lane argument reads it as two lanes"
+
+// commaLane words the mistake of a lane named with a comma in the list key.
+func commaLane(key, lane string) string {
+	return fmt.Sprintf("%s entry %q %s", key, lane, commaClause)
 }
 
 func clampLane(v, fallback string, lanes []string, key string, warn *[]string) string {

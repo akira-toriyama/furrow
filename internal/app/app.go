@@ -226,7 +226,16 @@ func Open(startDir string) (*App, error) {
 	// discover() reads no config file, so the board's own scope declaration can
 	// only be applied here, once openAt has loaded it. It is a fallback: a
 	// pointer's / a [[board]]'s repo is nearer and already in res.
-	a.Warnings = append(a.Warnings, applyBoardScope(&res, a.Cfg)...)
+	if warn := applyBoardScope(&res, a.Cfg); len(warn) > 0 {
+		// On the line of the key, as config.toml's own warnings are: read again,
+		// as only a mistake gets here.
+		path := filepath.Join(a.Dir, "config.toml")
+		// #nosec G304 -- the board's own config, which openAt has just read.
+		data, _ := os.ReadFile(path)
+		for _, w := range warn {
+			a.Warnings = append(a.Warnings, config.Located(data, path, w))
+		}
+	}
 	// Likewise autocommit: it is the store's per-machine property, read off
 	// the user-config entry naming the store, whatever arm reached it.
 	applyStoreAutoCommit(&res)
@@ -370,6 +379,21 @@ func (a *App) unknownLaneErr(id, lane string) *core.Error {
 		Msg:        fmt.Sprintf("unknown lane %q (configured: %s)", lane, strings.Join(a.Cfg.Lanes, ", ")),
 		Candidates: append([]string(nil), a.Cfg.Lanes...),
 	}
+}
+
+// laneWritable is the gate of every write that puts a task in lane: the lane
+// must be the board's, and it must not be the done lane while lanes.done names
+// a lane the order does not have (config.Config.DoneLaneMissing). The done lane
+// in force is then a stand-in, another of the board's lanes (the init
+// template's last one is bin), and a close would leave the task there.
+func (a *App) laneWritable(id, lane string) error {
+	if !a.Cfg.IsLane(lane) {
+		return a.unknownLaneErr(id, lane)
+	}
+	if missing := a.Cfg.DoneLaneMissing; missing != "" && lane == a.Cfg.DoneLane {
+		return core.Validationf(id, "lanes.done %q in the board's config.toml is not in lanes.order, so %q only stands in for the done lane, and no task is closed there. Nothing was written: name the done lane (`furrow config set lanes.done <lane>`), or add %q to lanes.order", missing, lane, missing)
+	}
+	return nil
 }
 
 // validateLaneFilter checks each comma token of a --lane filter against the

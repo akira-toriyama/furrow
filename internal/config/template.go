@@ -49,7 +49,8 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 #   done         finished
 #   icebox       shelved: it may come back
 #   bin          will not be done
-# The names are yours: furrow reads a lane by the keys that name it.
+# The names are yours, without a comma: furrow reads a lane by the keys that
+# name it.
 #
 # To rename a lane, in this order:
 #   1. Add the new name to ` + "`order`" + `, and to ` + "`terminal`" + ` if the old one is there.
@@ -70,7 +71,8 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 order = ["inbox", "backlog", "ready", "in-progress", "waiting", "done", "icebox", "bin"]
 # Where ` + "`furrow add`" + ` puts a task when --lane is left out.
 default = "inbox"
-# Where ` + "`furrow done`" + ` puts a task. No other lane closes one.
+# Where ` + "`furrow done`" + ` puts a task. No other lane closes one, and while
+# this one is not in ` + "`order`" + `, no task is closed.
 done = "done"
 # The lanes ` + "`furrow next`" + ` never hands a task out of: the done lane, and the
 # parked ones. A parked task is still open.
@@ -151,8 +153,9 @@ ignore_task_lanes = ["icebox"]
 dropped_task_lanes = ["bin"]
 
 [epic.lanes]
-# The lanes of EPICS. Their names, their number and their order are yours:
-# furrow reads only the five roles that the keys below give to a lane.
+# The lanes of EPICS. Their names (without a comma), their number and their
+# order are yours: furrow reads only the five roles that the keys below give to
+# a lane.
 #   default   where ` + "`furrow epic add`" + ` puts a new epic
 #   active    the epics being worked on. ` + "`furrow next`" + ` keeps to their tasks
 #   standing  the permanent epics (an inbox, a parking lot), which nothing

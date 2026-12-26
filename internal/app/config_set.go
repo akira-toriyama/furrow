@@ -222,7 +222,7 @@ func boardWarnings(data []byte, path string) ([]string, error) {
 	}
 	if cfg.DefaultRepo != "" {
 		if w := defaultRepoWarning(cfg.DefaultRepo); w != "" {
-			warn = append(warn, w)
+			warn = append(warn, config.Located(data, path, w))
 		}
 	}
 	return warn, nil
