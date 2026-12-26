@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/akira-toriyama/furrow/v11/internal/config"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gitrepo"
 )
@@ -61,6 +62,13 @@ type SyncProgress struct {
 	// stale lock, a refused body) is never complete however empty its pending
 	// lists are. Computed from the final state (see Sync's defer).
 	Complete bool `json:"complete"`
+	// LocalOnly is true for the sync of a standalone board whose branch tracks
+	// no upstream (syncRun.local): it committed here, by the rules of any
+	// sync, and fetched, pulled and pushed nothing, as there is no remote to
+	// ask. pulled and pushed are false then at exit 0, and this says why.
+	// Such a board used to refuse every sync as sync-no-upstream, which left
+	// a hand-edited body to `git commit` by hand (t-jetx). Omitted when false.
+	LocalOnly bool `json:"local_only,omitempty"`
 	// CommittedBodies lists the ids whose bodies/<id>.md this sync committed
 	// (new/seeded bodies, or ones named via --include-body/--all-bodies). PendingBodies lists
 	// modified bodies deliberately LEFT uncommitted on a shared board — rerun with
@@ -196,6 +204,13 @@ func interruptError(err error, ctxErr error) error {
 // which has nothing to push. What the checkout then still holds is counted in
 // Unpublished.
 //
+// A standalone board whose branch tracks no upstream keeps the first step
+// alone (syncRun.local): the pre-flights and the commit, by the same rules,
+// and no fetch, rebase or push — there is no remote to ask. A pull-only sync
+// there is its pre-flights alone. On a shared board the same branch is
+// sync-no-upstream, since a shared board without an upstream is one whose
+// `git push -u` was forgotten.
+//
 // Failure contract: a rebase conflict is first offered to the shard resolver
 // (resolveShardConflicts) — machine-written shards both sides changed in
 // DIFFERENT fields are merged field by field and the rebase continues,
@@ -292,6 +307,15 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err := s.turn(opts, readWroteNothing); err != nil {
 		return p, err
 	}
+	if s.local {
+		// The commit was the whole sync. A pull-only one made none, and counts
+		// what a plain sync would commit, as it counts what one would publish.
+		p.LocalOnly = true
+		if opts.PullOnly {
+			p.Unpublished, err = s.unpublished()
+		}
+		return p, err
+	}
 	if opts.PullOnly {
 		// Counted under the lock the pull ran in, so a write in this checkout
 		// cannot land between the rebase and the count.
@@ -363,6 +387,12 @@ type syncRun struct {
 	snapshot string
 	// branch is the checked-out branch, as preflight found it.
 	branch string
+	// local is what preflight found of a standalone board whose branch tracks
+	// no upstream: the sync is its commit alone, with no fetch, pull or push
+	// (SyncProgress.LocalOnly). A shared board's branch with no upstream is
+	// sync-no-upstream, and a standalone board's that tracks one syncs as a
+	// shared board's does.
+	local bool
 	// head is HEAD at the end of the last turn under the board lock: what the
 	// push was prepared from, and what moved compares with.
 	head string
@@ -556,10 +586,16 @@ func (s *syncRun) pushAgain() (landed bool, err error) {
 // A fetch still running at FetchLimit is stopped, and a wait for it or for its
 // lock that lasts is said on stderr as it goes on (waitNote).
 func (s *syncRun) fetch(busy func() string) error {
-	s.fetchedOn, s.fetched, s.fetchErr = "", false, nil
+	s.fetchedOn, s.fetched, s.fetchErr, s.local = "", false, nil, false
 	branch, remote, err := s.lookAhead(busy)
 	if err != nil {
 		return err
+	}
+	if s.local {
+		// No upstream to fetch from: the turn is the commit alone. The branch
+		// is the one the turn's pre-flight is to find (branchChanged).
+		s.fetchedOn = branch
+		return nil
 	}
 	unlock, err := s.a.lockFetch(s.ctx, busy)
 	if err != nil {
@@ -684,6 +720,9 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 		if err := s.autocommit(opts); err != nil {
 			return err
 		}
+	}
+	if s.local {
+		return nil // nothing to pull from (syncRun.local)
 	}
 	// After the commit, as when the fetch was part of the pull: a checkout
 	// that cannot reach its remote has still committed what it wrote.
@@ -822,6 +861,7 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 		}
 	}
 	s.branch = branch
+	s.local = false
 	tracked, err := r.HasUpstream(ctx)
 	if !tracked && beforeFetch {
 		// Its error too: rev-parse fails where the remote has other refs.
@@ -829,6 +869,13 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 	}
 	if err != nil && !tracked {
 		return err
+	}
+	if !tracked && s.a.Cfg.Mode == config.ModeStandalone {
+		// A standalone board has no remote to pull from or push to, and its
+		// sync is the commit alone (syncRun.local) — on a branch with no
+		// commit too, where that commit is the first.
+		s.local = true
+		return nil
 	}
 	if !tracked {
 		// A branch with no commits has no upstream either, and `git push -u`
@@ -857,23 +904,25 @@ func (s *syncRun) preflight(beforeFetch bool) error {
 				Code: core.CodeValidation,
 				Kind: core.KindSyncNoUpstream,
 				Msg: fmt.Sprintf("branch %s in %s has no commits yet — nothing to pull from or push to, so nothing was committed. "+
-					"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, "+
-					"%smake the first commit and track a remote branch (`git -C %s commit --allow-empty -m 'first commit'`, then `git -C %s push -u %s %s`), "+
-					"then re-run furrow sync", branch, r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()), core.ShellQuote(r.Toplevel()),
-					core.ShellQuote(remote), core.ShellQuote(branch)),
+					"To share this board, %smake the first commit and track a remote branch (`git -C %s commit --allow-empty -m 'first commit'`, "+
+					"then `git -C %s push -u %s %s`), then re-run furrow sync. %s", branch, r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()),
+					core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), keepStandalone),
 			}
 		}
 		return &core.Error{
 			Code: core.CodeValidation,
 			Kind: core.KindSyncNoUpstream,
 			Msg: fmt.Sprintf("branch %s in %s tracks no upstream — nothing to pull from or push to, so nothing was committed. "+
-				"sync is the shared-board ritual; a standalone board is backed up by autocommit, not sync. To share this board, "+
-				"%strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync", branch, r.Toplevel(), addRemote,
-				core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch)),
+				"To share this board, %strack a remote branch (`git -C %s push -u %s %s`), then re-run furrow sync. %s", branch,
+				r.Toplevel(), addRemote, core.ShellQuote(r.Toplevel()), core.ShellQuote(remote), core.ShellQuote(branch), keepStandalone),
 		}
 	}
 	return nil
 }
+
+// keepStandalone is sync-no-upstream's other way on, for a board that is to
+// stay on one machine: the mode whose sync is the commit alone.
+const keepStandalone = "To keep it on this machine alone, `furrow config set mode standalone` makes sync commit it here, with no remote"
 
 // refuseLostMeta refuses a sync while the board's meta.json, or its
 // archive's, is deleted in the working tree. The commit took the removal like
@@ -992,9 +1041,14 @@ func (s *syncRun) autocommit(opts SyncOpts) error {
 // files are split by partitionSync, the rule the auto-commit itself uses, so
 // the count cannot drift from what a plain sync would then take or hold back.
 func (s *syncRun) unpublished() (*Unpublished, error) {
-	ahead, _, _, err := s.r.AheadBehind(s.ctx)
-	if err != nil {
-		return nil, err
+	// A board with no upstream (syncRun.local) has no commit to send, and a
+	// plain sync's whole work there is the commit of the files.
+	ahead := 0
+	if !s.local {
+		var err error
+		if ahead, _, _, err = s.r.AheadBehind(s.ctx); err != nil {
+			return nil, err
+		}
 	}
 	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
 	if err != nil {
@@ -1519,6 +1573,10 @@ func (a *App) guardBodyIDs(spec string, changes []gitrepo.Change, ids []string) 
 func (p *SyncProgress) SyncSummary() string {
 	s := fmt.Sprintf("sync: committed=%v pulled=%v pushed=%v conflict=%v",
 		p.Committed, p.Pulled, p.Pushed, p.Conflict)
+	// Why pulled and pushed are false at exit 0, on the line that says so.
+	if p.LocalOnly {
+		s += " local_only=true"
+	}
 	// Name incompleteness on the SAME stream/line that claims success: a sync
 	// that pushed but deliberately left a modified body uncommitted is not done,
 	// and that fact must not live only in a stderr nag (t-5f43).
