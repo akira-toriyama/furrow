@@ -33,9 +33,9 @@ const Template = `# furrow — board configuration (.furrow/config.toml).
 # default_repo = "owner/repo"
 #
 # "shared" is a board with a git remote and other writers. "standalone" is a
-# board on one machine, with no remote and no ` + "`furrow sync`" + `. It changes only
-# what messages say (` + "`furrow upgrade`" + ` leaves out the steps for the other
-# writers). Unset: shared.
+# board on one machine, with no remote: there ` + "`furrow sync`" + ` only commits the
+# board, where a shared board with no upstream is refused, and ` + "`furrow upgrade`" + `
+# leaves out the steps for the other writers. Unset: shared.
 # mode = "shared"
 
 [lanes]

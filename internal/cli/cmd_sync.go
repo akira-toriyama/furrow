@@ -43,7 +43,13 @@ func pendingBodiesNote(ids []string) string {
 // unpublishedNote is the remedy line for what a --pull-only sync left in the
 // checkout (progress key `unpublished`): the JSON carries the two counts, and
 // this says what they are counts of and the one command that publishes them.
-func unpublishedNote(u app.Unpublished) string {
+// On a board with no remote (local_only) there are only files, and the plain
+// sync commits them.
+func unpublishedNote(u app.Unpublished, local bool) string {
+	if local {
+		return fmt.Sprintf("--pull-only committed nothing, and this checkout holds %d changed board file(s) — a plain `furrow sync` commits them",
+			u.Files)
+	}
 	var parts []string
 	if u.Commits > 0 {
 		parts = append(parts, fmt.Sprintf("%d commit(s)", u.Commits))
@@ -110,6 +116,13 @@ func newSyncCmd() *cobra.Command {
 			"  3. git push, when the branch has a commit the remote lacks, whoever made it\n" +
 			"     (tried again when a co-writer got it refused, as below)\n" +
 			"\n" +
+			"On a standalone board (`mode = \"standalone\"`) whose branch tracks no\n" +
+			"upstream, sync is step 1 alone, behind the same pre-flights: the same commit,\n" +
+			"and no remote asked. `local_only` is then true, with `pulled` and `pushed`\n" +
+			"false. --pull-only there is the pre-flights alone, and counts in\n" +
+			"`unpublished` what the plain sync would commit. A standalone board whose\n" +
+			"branch tracks an upstream syncs in all three steps.\n" +
+			"\n" +
 			"With nothing to send, step 3 is left out: no push, no pre-push hook, and no\n" +
 			"need of a key that may push. One case pushes all the same: git push goes\n" +
 			"somewhere else than the branch pulls from (a pushRemote, a push URL of its\n" +
@@ -167,22 +180,24 @@ func newSyncCmd() *cobra.Command {
 			"word), so a shared board's history says which execution wrote it.\n" +
 			"\n" +
 			"What sync prints: under --json, the progress object {committed, pulled,\n" +
-			"pushed, conflict, complete, committed_bodies, pending_bodies, pending_stash,\n" +
-			"cleared_rebase, foreign_files, switches, incoming, merged_shards,\n" +
-			"unpublished} on stdout, on failure too. `pushed` is true when the remote has\n" +
-			"every commit sync found on the branch, also when it had them all before and no\n" +
-			"push was run. `complete` is true only for a sync that succeeded with no body\n" +
-			"or stash left pending and nothing unpublished, so neither a\n" +
-			"pushed-but-incomplete sync nor a failed one reads as fully published. Without\n" +
-			"--json, stdout is one summary line in its place, `sync: committed=… pulled=…\n" +
-			"pushed=… conflict=…`. It has no `complete`: `pending_bodies=N`,\n" +
+			"pushed, conflict, complete, local_only, committed_bodies, pending_bodies,\n" +
+			"pending_stash, cleared_rebase, foreign_files, switches, incoming,\n" +
+			"merged_shards, unpublished} on stdout, on failure too. `pushed` is true when\n" +
+			"the remote has every commit sync found on the branch, also when it had them\n" +
+			"all before and no push was run. `complete` is true only for a sync that\n" +
+			"succeeded with no body or stash left pending and nothing unpublished, so\n" +
+			"neither a pushed-but-incomplete sync nor a failed one reads as fully\n" +
+			"published. Without --json, stdout is one summary line in its place, `sync:\n" +
+			"committed=… pulled=… pushed=… conflict=…`, with `local_only=true` after it\n" +
+			"for a local_only sync. It has no `complete`: `pending_bodies=N`,\n" +
 			"`pending_stash=N`, `unpublished_commits=N` and `unpublished_files=N` end the\n" +
 			"line when the sync left any, so after exit 0 a line with none of them is the\n" +
 			"complete one (`foreign_files=N` is appended the same way and does not make a\n" +
 			"sync incomplete).\n" +
 			"`unpublished` is --pull-only's alone ({commits, files}, absent when both are\n" +
-			"0): the branch's commits upstream lacks after the rebase, and the changed\n" +
-			"board files a plain sync would commit or list in pending_bodies.\n" +
+			"0): the branch's commits upstream lacks after the rebase (0 with no\n" +
+			"upstream), and the changed board files a plain sync would commit or list in\n" +
+			"pending_bodies.\n" +
 			"`foreign_files` names the non-furrow files left uncommitted and `switches` the\n" +
 			"epics this sync publishes an activation of ({epic, title, at}, at = the epic's\n" +
 			"`activated` in RFC3339; the human line shows it in local time with the\n" +
@@ -284,10 +299,10 @@ func newSyncCmd() *cobra.Command {
 			"  sync-unmerged (exit 2)        unmerged paths with no operation in progress\n" +
 			"  sync-detached-head (exit 2)   HEAD is not on a branch: a sync commit would be\n" +
 			"                                orphaned by the next checkout — check one out\n" +
-			"  sync-no-upstream (exit 2)     the branch tracks no upstream: nothing to pull\n" +
-			"                                from or push to (a standalone board is backed\n" +
-			"                                up by autocommit, not sync) — `git push -u`,\n" +
-			"                                after a first commit when the branch has none\n" +
+			"  sync-no-upstream (exit 2)     the branch of a shared board tracks no\n" +
+			"                                upstream: nothing to pull from or push to —\n" +
+			"                                `git push -u`, after a first commit when the\n" +
+			"                                branch has none, or `mode = \"standalone\"`\n" +
 			"                                (the message names each command)\n" +
 			"  internal (exit 3)             subject \"meta\": meta.json, or the archive's, is\n" +
 			"                                deleted here, and the commit would publish\n" +
@@ -493,7 +508,7 @@ func newSyncCmd() *cobra.Command {
 				stderrNote(pendingBodiesNote(prog.PendingBodies))
 			}
 			if prog.Unpublished != nil {
-				stderrNote(unpublishedNote(*prog.Unpublished))
+				stderrNote(unpublishedNote(*prog.Unpublished, prog.LocalOnly))
 			}
 			if len(prog.ForeignFiles) > 0 {
 				fmt.Fprintf(errOut, "note: %d foreign file(s) in .furrow/ left uncommitted (%s) — not furrow's to publish; delete them or move them out\n",
