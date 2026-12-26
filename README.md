@@ -434,7 +434,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `lint` | Check index<->body consistency, lanes, deps, links, assets, and config | `--code`, `--exclude-code`, `--severity` |
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
 | `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
-| `schema [task\|meta\|epic\|<read>]` | Print the JSON Schema of a stored file, or of what a read prints with --json | `--epics`, `--tree` |
+| `schema [task\|meta\|epic\|<command>\|envelope\|epic envelope]` | Print the JSON Schema of a stored file, or of what a command prints with --json | `--epics`, `--tree` |
 | `version` | Print the furrow version (with build commit/date when stamped) | — |
 | `vocab [name]` | Print a closed vocabulary (error kinds, lint codes, …), one member per line | — |
 <!-- commands:end -->

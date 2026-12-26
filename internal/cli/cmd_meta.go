@@ -39,24 +39,28 @@ func newVersionCmd() *cobra.Command {
 func newSchemaCmd() *cobra.Command {
 	var tree, epics bool
 	cmd := &cobra.Command{
-		Use:   "schema [task|meta|epic|<read>]",
-		Short: "Print the JSON Schema of a stored file, or of what a read prints with --json",
-		Long: "Print a JSON Schema (draft 2020-12): the keys, their types and, for a read,\n" +
-			"the lanes and the `revisit` codes that a value can be.\n\n" +
+		Use:   "schema [task|meta|epic|<command>|envelope|epic envelope]",
+		Short: "Print the JSON Schema of a stored file, or of what a command prints with --json",
+		Long: "Print a JSON Schema (draft 2020-12): the keys, their types and the values of\n" +
+			"a closed vocabulary, such as the lanes and the `revisit` codes.\n\n" +
 			"A stored file: `task` (the default) is one .furrow/tasks/<id>.json shard,\n" +
 			"`epic` one .furrow/epics/<id>.json, `meta` .furrow/meta.json.\n\n" +
-			"What a read prints with --json: write the read as you run it, without its\n" +
-			"filters (`furrow vocab schemas` lists every name, one per line):\n\n" +
-			"  " + strings.Join(schemaNames()[3:8], ", ") + ",\n" +
-			"  " + strings.Join(schemaNames()[8:], ", ") + "\n\n" +
-			"The schema names every key the read can print. Use it to check a filter\n" +
+			"What a command prints with --json: write the command as you run it, without\n" +
+			"its filters (`furrow vocab schemas` lists every name, one per line):\n\n" +
+			wrapNames(commandSchemaNames(), "  ", 78) + "\n\n" +
+			"What a write prints with --json: `envelope` is the {before, after, changed}\n" +
+			"of a write to a task, `epic envelope` of one to an epic. A write prints the\n" +
+			"keys of the events it reports beside them, as its --help says.\n\n" +
+			"The schema names every key the command can print. Use it to check a filter\n" +
 			"before you trust its answer: jq reads a key that does not exist as null and\n" +
 			"exits 0. A key in `required` is always there, null where it has no value;\n" +
 			"the `description` of any other says when it is there (`body` in `show` is\n" +
 			"left out by --no-body and --outline).\n\n" +
 			"The `enum` of a `lane` holds the lanes of THIS board, the ones `furrow board\n" +
-			"--json` lists as `lanes` and `epic_lanes`, so print the schema where you run\n" +
-			"the read. Where no board is found it holds the lanes `furrow init` writes,\n" +
+			"--json` lists as `lanes` and `epic_lanes`, and any other lane a task or an\n" +
+			"epic on it is in, which lint reports (unknown-lane, epic-unknown-lane) and\n" +
+			"the lane's `description` names. So print the schema where you run the\n" +
+			"command. Where no board is found it holds the lanes `furrow init` writes,\n" +
 			"and a stderr note says so.\n\n" +
 			"--json prints the same bytes, --ndjson compacts them to one line. The copies\n" +
 			"in furrow's repository, under docs/schema/, hold the lanes `furrow init`\n" +
@@ -66,6 +70,7 @@ func newSchemaCmd() *cobra.Command {
 			"  furrow schema ls | jq '.items.properties.lane.enum'     # the lanes it can hold\n" +
 			"  furrow schema epic show\n" +
 			"  furrow schema ls --tree\n" +
+			"  furrow schema board | jq '.properties | keys'           # what board --json holds\n" +
 			"  furrow schema task                                      # the stored shard",
 		Args: func(cmd *cobra.Command, args []string) error {
 			_, err := schemaName(args, tree, epics)
@@ -98,12 +103,12 @@ func newSchemaCmd() *cobra.Command {
 			case "epic":
 				doc = schema.EpicV2
 			default:
-				a, err := openForLanes()
+				a, found, err := openForLanes()
 				if err != nil {
 					return err
 				}
 				i := slices.IndexFunc(readSchemas, func(r readSchema) bool { return r.name == name })
-				doc = readSchemaText(a, readSchemas[i])
+				doc = readSchemaText(a, boardLanes(a, found), readSchemas[i])
 			}
 			if flagNDJSON {
 				var b bytes.Buffer
@@ -146,21 +151,53 @@ func schemaName(args []string, tree, epics bool) (string, error) {
 }
 
 // openForLanes opens the board for the names of its lanes, or the default config
-// where there is no board, and says on stderr when the lanes are not the
-// board's.
-func openForLanes() (*app.App, error) {
+// where there is no board (found is false), and says on stderr when the lanes
+// are not the board's.
+func openForLanes() (a *app.App, found bool, err error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return nil, core.Internalf("", "getwd: %v", err)
+		return nil, false, core.Internalf("", "getwd: %v", err)
 	}
-	a, found, err := app.OpenOrDefault(cwd)
+	a, found, err = app.OpenOrDefault(cwd)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !found {
 		stderrNote("no board here, so each `lane` lists the lanes that `furrow init` writes — run this where `furrow board` prints the board you read")
 	} else if mistake := a.EpicLanesMistake(); mistake != "" {
 		stderrNote(mistake + ", so an epic's `lane` lists furrow's default lanes and not this board's — " + fixEpicLanes)
 	}
-	return a, nil
+	return a, found, nil
+}
+
+// commandSchemaNames lists the commands whose --json `furrow schema` describes:
+// every schema but the stored files and the writes' envelopes.
+func commandSchemaNames() []string {
+	var names []string
+	for _, r := range readSchemas {
+		if !r.envelope {
+			names = append(names, r.name)
+		}
+	}
+	return names
+}
+
+// wrapNames joins names with ", " into lines that start with indent and are no
+// wider than width.
+func wrapNames(names []string, indent string, width int) string {
+	var lines []string
+	line := indent
+	for i, name := range names {
+		if i < len(names)-1 {
+			name += ","
+		}
+		if line != indent && len(line)+1+len(name) > width {
+			lines, line = append(lines, line), indent
+		}
+		if line != indent {
+			line += " "
+		}
+		line += name
+	}
+	return strings.Join(append(lines, line), "\n")
 }

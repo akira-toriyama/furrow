@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow doctor --json",
+  "description": "What `furrow doctor --json` prints; --ndjson prints it on one line. It describes this version of furrow. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow doctor --help`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["config","env_furrow_dir","env_furrow_board","boards","resolutions","problems","healthy"],
+  "properties": {
+    "config": { "type": "string" },
+    "env_furrow_dir": { "type": "string" },
+    "env_furrow_board": { "type": "string" },
+    "boards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["store","scopes","repo","exists","on_disk","lanes","next_lanes","default_lane","done_lane","terminal","start_ignore_lanes","due_ignore_lanes","epic_id_prefix","epic_lanes","epic_default_lane","epic_active_lane","epic_standing_lane","epic_done_lane","epic_closed_lanes","epic_max_active_per_repo","stale_days","archive_older_than_days","timezone","meta_keys","schema_version","binary_schema_version","schema_state","writable","git"],
+        "properties": {
+          "store": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "repo": { "type": "string" },
+          "exists": { "type": "boolean" },
+          "on_disk": { "type": "boolean" },
+          "lanes": { "type": "array", "items": { "type": "string" } },
+          "next_lanes": { "type": "array", "items": { "type": "string" } },
+          "default_lane": { "type": "string" },
+          "done_lane": { "type": "string" },
+          "terminal": { "type": "array", "items": { "type": "string" } },
+          "start_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+          "due_ignore_lanes": { "type": "array", "items": { "type": "string" } },
+          "epic_id_prefix": { "type": "string" },
+          "epic_lanes": { "type": "array", "items": { "type": "string" } },
+          "epic_default_lane": { "type": "string" },
+          "epic_active_lane": { "type": "string" },
+          "epic_standing_lane": { "type": "string" },
+          "epic_done_lane": { "type": "string" },
+          "epic_closed_lanes": { "type": "array", "items": { "type": "string" } },
+          "epic_max_active_per_repo": { "type": "integer" },
+          "stale_days": { "type": "integer" },
+          "archive_older_than_days": { "type": "integer" },
+          "timezone": { "type": "string" },
+          "meta_keys": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type","description"],
+              "properties": {
+                "type": { "type": "string", "enum": ["string","number","boolean","array","object"] },
+                "description": { "type": "string" }
+              }
+            }
+          },
+          "schema_version": { "type": "integer" },
+          "binary_schema_version": { "type": "integer" },
+          "schema_state": { "type": "string" },
+          "writable": { "type": "boolean" },
+          "git": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["state","ahead","behind"],
+            "properties": {
+              "state": { "type": "string" },
+              "ahead": { "type": "integer" },
+              "behind": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "resolutions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["dir","asserted","resolved","store","source","scope_repo"],
+        "properties": {
+          "dir": { "type": "string" },
+          "asserted": { "type": "boolean" },
+          "resolved": { "type": "boolean" },
+          "store": { "type": "string" },
+          "source": { "type": "string" },
+          "scope_repo": { "type": "string" }
+        }
+      }
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity","code","id","message"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["error","warn","info"] },
+          "code": { "type": "string", "enum": ["board-ahead","board-behind","board-duplicate-path","board-mid-operation","board-missing","board-unreadable","dir-unresolved","env-override","env-override-broken","global-config-clamp","global-config-unreadable","no-boards","no-body-union-merge","schema-outdated","schema-too-new","scope-missing","scope-shadowed"] },
+          "id": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "healthy": { "type": "boolean" }
+  }
+}

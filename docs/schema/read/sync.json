@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "furrow sync --json",
+  "description": "What `furrow sync --json` prints; --ndjson prints it on one line. It describes this version of furrow. Every key is always there but those whose description says when, and null means no value. What the keys hold: `furrow sync --help`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["committed","pulled","pushed","conflict","complete"],
+  "properties": {
+    "committed": { "type": "boolean" },
+    "pulled": { "type": "boolean" },
+    "pushed": { "type": "boolean" },
+    "conflict": { "type": "boolean" },
+    "complete": { "type": "boolean" },
+    "local_only": { "type": "boolean", "description": "there only when the board is standalone and its branch tracks no upstream, so nothing was pulled or pushed" },
+    "committed_bodies": { "type": "array", "description": "there only when the sync committed a body", "items": { "type": "string" } },
+    "pending_bodies": { "type": "array", "description": "there only when the sync left a changed body uncommitted", "items": { "type": "string" } },
+    "pending_stash": {
+      "type": "array",
+      "description": "there only when a stash the sync made could not be put back",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref","commit","paths"],
+        "properties": {
+          "ref": { "type": "string" },
+          "commit": { "type": "string" },
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "cleared_rebase": {
+      "type": "object",
+      "description": "there only when the sync cleared a dead rebase",
+      "additionalProperties": false,
+      "required": ["stashed"],
+      "properties": {
+        "autostash": { "type": "string", "description": "there only when the dead rebase held an autostash" },
+        "stashed": { "type": "boolean" }
+      }
+    },
+    "foreign_files": { "type": "array", "description": "there only when .furrow/ holds a changed file that furrow does not own", "items": { "type": "string" } },
+    "switches": {
+      "type": "array",
+      "description": "there only when the sync publishes an epic's activation",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["epic","title","at"],
+        "properties": {
+          "epic": { "type": "string" },
+          "title": { "type": "string" },
+          "at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "incoming": {
+      "type": "array",
+      "description": "there only when the pull brought in a change to a task",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id","kind"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string", "description": "left out only for a shard with no title, which furrow does not write" },
+          "kind": { "type": "string", "enum": ["created","closed","reopened","moved","refiled","archived","unarchived","removed","updated"] },
+          "from": { "type": "string", "description": "there only for kind moved (the lane it left) and refiled (the epic it left, left out for none)" },
+          "to": { "type": "string", "description": "there only for kind moved (the lane it entered) and refiled (the epic it entered, left out for none)" }
+        }
+      }
+    },
+    "merged_shards": { "type": "array", "description": "there only when the pull merged a shard that both sides had written", "items": { "type": "string" } },
+    "unpublished": {
+      "type": "object",
+      "description": "there only with --pull-only, when this checkout holds what the remote lacks",
+      "additionalProperties": false,
+      "required": ["commits","files"],
+      "properties": {
+        "commits": { "type": "integer" },
+        "files": { "type": "integer" }
+      }
+    },
+    "revisit": {
+      "type": "object",
+      "description": "there only when the sync succeeded and a revisit signal fired",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "stale": { "type": "array", "description": "there only when it holds an id", "items": { "type": "string" } },
+        "epic-all-done": { "type": "array", "description": "there only when it holds an id", "items": { "type": "string" } },
+        "epic-stuck": { "type": "array", "description": "there only when it holds an id", "items": { "type": "string" } },
+        "epic-stale": { "type": "array", "description": "there only when it holds an id", "items": { "type": "string" } },
+        "epic-dep-done": { "type": "array", "description": "there only when it holds an id", "items": { "type": "string" } }
+      }
+    },
+    "lint": {
+      "type": "object",
+      "description": "there only when the board has a lint error, after a sync that succeeded or whose push was refused",
+      "additionalProperties": false,
+      "required": ["errors","codes"],
+      "properties": {
+        "errors": { "type": "integer" },
+        "codes": { "type": "object", "additionalProperties": { "type": "integer" } }
+      }
+    }
+  }
+}
