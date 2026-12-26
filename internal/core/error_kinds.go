@@ -52,7 +52,7 @@ const (
 	KindSchemaTooNew          = "schema-too-new"          // the BOARD is ahead of this binary — update furrow (exit 3)
 	KindSchemaTooOld          = "schema-too-old"          // the board is below the layout `furrow upgrade` starts from — raise it with an older furrow first (exit 2)
 	KindSchemaUpgradeRequired = "schema-upgrade-required" // the board is behind this binary — run `furrow upgrade` (exit 2)
-	KindSectionAmbiguous      = "section-ambiguous"       // `--section` matched several headings of the body, or one it holds twice; candidates carries them (exit 2)
+	KindSectionAmbiguous      = "section-ambiguous"       // `--section` matched several headings of the body, or one it holds twice, or a write to a section would make the body hold a heading twice; candidates carries them (exit 2)
 	KindSectionNotFound       = "section-not-found"       // `--section` matched no heading of the body; candidates carries its headings, and a write never makes the section (exit 2)
 	KindStaleRead             = "stale-read"              // `edit --expect-updated`: the task's or epic's `updated` is not the stamp the caller read; nothing was written — read it again and redo the edit; details carries {expected, actual} (exit 2)
 	KindSyncBusy              = "sync-busy"               // a rebase or git am sync did not start is in progress (a concurrent writer's, mostly), or the checkout's branch changed while sync fetched — retryable

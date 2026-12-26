@@ -416,10 +416,13 @@ func newEditCmd() *cobra.Command {
 			"be reworded. Any other first line keeps the heading and replaces what is\n" +
 			"under it, the sections below it included. The other lines are written as\n" +
 			"they are, except that a heading at or above the section's level is exit 2,\n" +
-			"as is a first line above it and a code fence left open ahead of a later\n" +
-			"heading: the section written would not end where the replacement does. To\n" +
-			"add a section after this one, `furrow note <id> --section <heading>` with\n" +
-			"the new heading as the first line. Nothing outside the section changes by a\n" +
+			"as is a first line above it and a code fence or an HTML comment left open\n" +
+			"ahead of a later heading: the section written would not end where the\n" +
+			"replacement does. A replacement that leaves the body a heading it already\n" +
+			"holds, a second time, is exit 2 too, as section-ambiguous with that heading\n" +
+			"in candidates: no --section could name either one after it. To add a\n" +
+			"section after this one, `furrow note <id> --section <heading>` with the new\n" +
+			"heading as the first line. Nothing outside the section changes by a\n" +
 			"byte; inside it, one blank line sets the replacement off from a kept heading\n" +
 			"and from the heading that follows. A section is never made by naming it: a\n" +
 			"heading the body does not have (kind section-not-found) or has several of\n" +

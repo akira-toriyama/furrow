@@ -889,7 +889,7 @@ func (a *App) applySet(idx *core.Index, id string, o SetOpts, dates setDates, an
 				return renumbered, nil, nil, err
 			}
 		}
-		prose[id] = appendParagraph(body, note)
+		prose[id] = core.AppendParagraph(body, note)
 		t.Updated = now
 	}
 	if retitled {
