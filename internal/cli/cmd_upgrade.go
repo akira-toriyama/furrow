@@ -22,124 +22,76 @@ func newUpgradeCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes)",
-		Long: "Raise .furrow/meta.json's schema_version — and the archive store's, if there\n" +
-			"is one — to the layout this binary writes, re-serializing every task and\n" +
-			"epic shard through the current marshaller (a shard an older layout wrote\n" +
-			"gains the keys that have since become required; --json counts the shards it\n" +
-			"rewrites per store as tasks_rewritten / epics_rewritten, beside the store's\n" +
-			"from_schema and to_schema).\n\n" +
-			"No other command opens the shards of a board behind this binary, so the\n" +
-			"preview is also the one count of what such a board holds: in a store below\n" +
-			"this layout every task shard is rewritten, and on a board a v13 furrow\n" +
-			"wrote every epic shard too, so tasks_rewritten and epics_rewritten are\n" +
-			"that store's tasks and epics. The board and its archive store are counted\n" +
-			"apart.\n\n" +
-			"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\n" +
-			"goes. This layout has no such declaration: `next` and `brief` treat an\n" +
-			"epic that was pinned like any other, so its tasks lead them only once it\n" +
-			"is the active epic. The preview and the result count the epics that held\n" +
-			"true, per store (--json `dropped`: {pinned}).\n\n" +
-			"A task's `claim` goes: this furrow has no `claim` and no `release`, and\n" +
-			"what says that a task is being worked is its lane. The tasks that held one,\n" +
-			"run out or not, are counted per store (--json `dropped`: {claims}).\n\n" +
-			"An epic's `repos` goes: every read computes an epic's repos from its tasks\n" +
-			"(`furrow epic --help`). A repo the epic declared is lost when no task of\n" +
-			"the epic names it, on the board or in the archive, and the preview and the\n" +
-			"result list those per epic, the open epics first (--json `dropped`:\n" +
-			"{repos_declared, repos_lost: [{id, title, lane, repos}]}, repos_declared\n" +
-			"counting every declared repo). Read the list before --yes: several epics\n" +
-			"of one title may be told apart by their repo alone. An epic keeps a repo\n" +
-			"once a task that names it is filed there.\n\n" +
-			"The limit of active epics per repo ([epic].max_active_per_repo) counts an\n" +
-			"epic in the repos of its unfinished tasks, not in the ones it declared, so\n" +
-			"a board that kept to it can exceed it after the conversion. The upgrade\n" +
-			"does not stop on that. It lists each repo over the limit with its active\n" +
-			"epics (--json `active_over_limit`: [{repo, limit, epics}]), and `furrow\n" +
-			"lint` warns epic-multi-active until enough of them leave the active lane.\n\n" +
-			"An epic's meta took any key until now; from this layout a key works once\n" +
-			"config.toml defines it in a [meta.<key>] table. The upgrade lists each key\n" +
-			"no table defines with the epics that hold it (--json `undefined_meta`:\n" +
-			"[{key, epics}]) and does not stop: the values stay and read as they are,\n" +
-			"`--meta` refuses the key, and `furrow lint` warns unknown-meta-key, until it\n" +
-			"is defined or removed.\n\n" +
-			"An epic's `active` and `standing` go too, and the epic gets a `lane`. It\n" +
-			"is written by ROLE, from the board's [epic.lanes] — so a board that wants\n" +
-			"its own lane names sets them with `furrow config set` before upgrading\n" +
-			"(the upgrade never edits config.toml):\n" +
-			"  closed, with a task in the done lane  the `done` lane\n" +
-			"  closed, with none                     the first other lane of `order`\n" +
-			"                                        that is closed (the `done` lane\n" +
-			"                                        on a board with no other)\n" +
-			"  open and active                       the `active` lane\n" +
-			"  open and standing                     the `standing` lane (the\n" +
-			"                                        `default` lane on a board with\n" +
-			"                                        none)\n" +
-			"  open, neither                         the `default` lane\n" +
-			"A task counts where it lies, on the board or in the archive, and by the\n" +
-			"board's own [lanes].done. A missing key reads as false, `closed` stays as\n" +
-			"the record of when, and no epic lands in a lane without a role. The\n" +
-			"preview and the result count the epics per lane, per store (--json\n" +
-			"`epics_by_lane`: [{lane, count}]). On a board whose [epic.lanes] has a\n" +
-			"mistake, an upgrade with an epic to place is refused, preview and --yes\n" +
-			"alike (validation, exit 2, naming the keys involved): the lanes in force\n" +
-			"there are furrow's defaults, not the board's. An epic shard whose filename\n" +
-			"is not the id it holds (a hand copy that kept its id, a shard with no id)\n" +
-			"is refused the same way: each epic is written to epics/<id>.json, over any\n" +
-			"shard already there. So is a task shard whose id is missing or names a\n" +
-			"path, as a task id held twice is.\n\n" +
-			"This is the ONLY thing that moves a board's version: an ordinary write never\n" +
-			"raises it, so a flag day can never again happen as the side effect of a\n" +
-			"sync. A furrow reads and writes only a board on its own layout, and two\n" +
-			"kinds say which side is stale — branch on the kind:\n" +
-			"  schema-upgrade-required (exit 2) the BOARD is behind this binary. Nothing\n" +
-			"                                   reads or writes it until `furrow upgrade`\n" +
-			"                                   runs.\n" +
-			"  schema-too-new          (exit 3) the BINARY is behind the board — update\n" +
-			"                                   furrow (in CI: bump the pin). Note this is a\n" +
-			"                                   deliberate refusal that nonetheless exits 3:\n" +
-			"                                   the fix is the binary, not the input.\n" +
-			"Both carry details {board_schema, binary_schema}. Four commands still answer\n" +
-			"on a board behind the binary: `furrow board --json` reports the state\n" +
-			"(schema_state / writable) without failing, `furrow doctor` lists it as the\n" +
-			"problem schema-outdated, `furrow sync` still pulls and pushes (that is how\n" +
-			"the upgrade another machine ran arrives), and `furrow config set` is the\n" +
-			"one write that works on an older-layout board — it edits config.toml\n" +
-			"surgically and never writes the store — so a flag day can be prepared from\n" +
-			"any binary.\n\n" +
-			fmt.Sprintf("It starts from schema v%d, the layout every furrow %s release writes. An\n"+
-				"older board is refused whole (schema-too-old, exit 2, details\n"+
-				"{board_schema, binary_schema, upgrade_floor}): upgrade it with a furrow %s\n"+
-				"release first, then with this one. Finish there too what that release's\n"+
-				"`furrow lint` still calls shard-outdated: this furrow converts only v%d\n"+
-				"shards, and would carry an older one's keys along as unknown keys.\n\n",
-				core.UpgradeFloor, core.UpgradeFloorRelease, core.UpgradeFloorRelease, core.UpgradeFloor) +
-			"It is a FLAG DAY with no downgrade (the way back is a git revert on the\n" +
-			"board repo). Afterwards, no older furrow can use this board — including\n" +
-			"any CI pinned to an older release. furrow cannot see those pins, so the order\n" +
-			"is yours to keep: release the furrow that ships the schema, bump every\n" +
-			"pinned sync-task-lane.yml@vX.Y.Z caller, and only THEN `furrow upgrade --yes`.\n" +
-			"Once the upgrade is published, a clone that still holds unpushed board\n" +
-			"work runs `furrow upgrade --yes` itself before its next `furrow sync`.\n\n" +
-			"A board that already declares the layout is still checked for shards left\n" +
-			"in the older shape, and those are converted the same way. They get there\n" +
-			"after the flag day: an unpushed write an older furrow made, or a branch cut\n" +
-			"before the upgrade and merged after it. `furrow lint` reports each one as\n" +
-			"the error shard-outdated until then. An upgrade stopped part-way has not\n" +
-			"raised the version yet (it is written last), so every read refuses the\n" +
-			"board until `furrow upgrade --yes` is run again.\n\n" +
-			"--json is one report, {from_schema, to_schema, dry_run, pending, applied,\n" +
-			"stores, active_over_limit, undefined_meta}: `dry_run` says this run is a preview (no --yes),\n" +
-			"`pending` that a store is behind and this run did not convert it (re-run with\n" +
-			"--yes), `applied` that this run converted the stores it lists. A store\n" +
-			"that declares the layout and holds leftover shards is listed with\n" +
-			"from_schema equal to to_schema. A board already on the current layout is a\n" +
-			"clean no-op (`pending` and `applied` both false, no stores, exit 0).\n" +
-			"In a git worktree's copy of a configured board, a run with something to\n" +
-			"convert is refused, preview and --yes alike (worktree-copy, exit 2): upgrade\n" +
-			"the board itself.",
-		Example: "  furrow upgrade          # preview: what would change\n" +
-			"  furrow upgrade --yes    # apply, then `furrow sync` to publish it",
+		Short: "Raise the board to this furrow's schema (preview unless --yes)",
+		Long: "Raise a board to this furrow's schema. It is a flag day.\n" +
+			"\n" +
+			"  furrow upgrade          # preview: what changes, and what is lost\n" +
+			"  furrow upgrade --json   # the preview as one report\n" +
+			"  furrow upgrade --yes    # write it\n" +
+			"  furrow sync             # then publish it\n" +
+			"\n" +
+			"A FLAG DAY has no downgrade (the way back is a git revert on the board repo).\n" +
+			"Afterwards no older furrow can use the board, and that includes any CI pinned to\n" +
+			"an older release. furrow cannot see those pins, so the order is yours to keep:\n" +
+			"\n" +
+			"  1. Release the furrow that ships the schema.\n" +
+			"  2. Bump every pinned sync-task-lane.yml@vX.Y.Z caller.\n" +
+			"  3. Only THEN `furrow upgrade --yes`, and `furrow sync`.\n" +
+			"  4. In every other clone that holds unpushed board work, run `furrow upgrade\n" +
+			"     --yes` before its next `furrow sync`.\n" +
+			"\n" +
+			"On a standalone board only the third step applies, and its `sync` only commits.\n" +
+			"\n" +
+			"No other command raises a board. Every command that reads its shards refuses it\n" +
+			"until then (schema-upgrade-required, exit 2). `furrow board` and `furrow doctor`\n" +
+			"report it, `furrow sync` still pulls and pushes, so the upgrade another machine\n" +
+			"ran arrives, and `furrow config set` still edits its config.toml.\n" +
+			"\n" +
+			fmt.Sprintf("The start is schema v%d, which every furrow %s release writes. An older board\n", core.UpgradeFloor, core.UpgradeFloorRelease) +
+			fmt.Sprintf("is refused (schema-too-old, exit 2). Upgrade it with a %s release first, and\n", core.UpgradeFloorRelease) +
+			"convert there what that release's `furrow lint` calls shard-outdated.\n" +
+			"\n" +
+			"What v13 -> v14 changes, with the key that counts it per store in --json:\n" +
+			"\n" +
+			"  claim              A task's claim goes: its lane says that it is being worked.\n" +
+			"                     `dropped.claims`\n" +
+			"  pinned             An epic's pinned goes: `next` treats it like any other.\n" +
+			"                     `dropped.pinned`\n" +
+			"  repos              An epic's repos are now those of its tasks, so one that no\n" +
+			"                     task names is lost. Read the list before --yes, and file a\n" +
+			"                     task that names the repo under the epic afterwards.\n" +
+			"                     `dropped.repos_lost`: [{id, title, lane, repos}], out of\n" +
+			"                     the number in `dropped.repos_declared`\n" +
+			"  active, standing   An epic gets a `lane` instead, by its role in the board's\n" +
+			"                     [epic.lanes]. To name those lanes yourself, set them with\n" +
+			"                     `furrow config set` before the upgrade.\n" +
+			"                     `epics_by_lane`: [{lane, count}]\n" +
+			"\n" +
+			"  the epic was                    its lane is the board's\n" +
+			"  closed, with a done task        `done`\n" +
+			"  closed, with none               first other closed lane, or else `done`\n" +
+			"  open and active                 `active`\n" +
+			"  open and standing               `standing`, or else `default`\n" +
+			"  open, neither                   `default`\n" +
+			"\n" +
+			"Two things do not stop the upgrade, and it lists them:\n" +
+			"\n" +
+			"  active_over_limit   [{repo, limit, epics}]: more active epics in a repo than\n" +
+			"                      [epic].max_active_per_repo, since an epic now counts in\n" +
+			"                      the repos of its unfinished tasks.\n" +
+			"  undefined_meta      [{key, epics}]: a key of an epic's meta that config.toml\n" +
+			"                      does not define in [meta.<key>]. Its value stays, and\n" +
+			"                      `--meta` refuses the key until it is defined.\n" +
+			"\n" +
+			"--json is {from_schema, to_schema, dry_run, pending, applied, stores,\n" +
+			"active_over_limit, undefined_meta}. `stores` lists the board and its archive\n" +
+			"apart, and tasks_rewritten and epics_rewritten count every task and epic of a\n" +
+			"store on the older schema. `pending`: there is something to convert, and this\n" +
+			"run did not. `applied`: this run did. Both false: nothing to do.\n" +
+			"\n" +
+			"Run it again after one that stopped part-way, and when `furrow lint` reports\n" +
+			"shard-outdated. Such a shard came with an older furrow's unpushed write or an\n" +
+			"old branch, on a board already raised, and only those are converted.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

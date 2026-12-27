@@ -10,7 +10,7 @@ furrow is a task tracker kept as plain text in a git repo and driven from the co
 | move tasks from pull requests | [CI: auto-update a tracker from PRs](#ci-auto-update-a-tracker-from-prs) |
 | work on a board that exists | [Work on a board](#work-on-a-board) |
 | get past an error | [When a command fails](#when-a-command-fails) |
-| raise a board to a newer layout | [Raise a board's layout](#raise-a-boards-layout-furrow-upgrade) |
+| raise a board to a newer schema | [Raise a board's schema](#raise-a-boards-schema-furrow-upgrade) |
 | change furrow itself | [Change furrow itself](#change-furrow-itself) |
 
 **`furrow --help` is the contract, and `furrow <command> --help` is each command's.** The binary you run prints them; this page describes the `main` branch. Where the two differ, follow the help. This page holds what you need before there is a binary or a board, and what no single command's help says.
@@ -205,7 +205,7 @@ The scope repo is what `add` attaches to a task and what reads filter by. It dep
 
 ### Board git hooks
 
-Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue` and `start-passed`, and on a board that furrow cannot read, except one on another layout than furrow's; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
+Optional. Three hooks in [`scripts/board-hooks/`](scripts/board-hooks/) run `furrow lint` in the repo that holds the board. `pre-push` stops a push on a lint error, except `due-overdue` and `start-passed`, and on a board that furrow cannot read, except one on another schema than furrow's; `post-merge` and `post-rewrite` only print. Copy the three files into a directory of that repo, then once per clone:
 
 ```sh
 git config core.hooksPath <that directory>
@@ -255,9 +255,9 @@ The lane in the footer is where the task goes at the merge. When the pull reques
 |---|---|
 | green, with a warning and a comment on the pull request | A footer names an unknown task or lane, is misspelled, or is below a code block or an HTML comment that never ends. The valid footers were applied. Fix the pull request's body; the edit runs the job again |
 | the same, and the comment says that a task waits on an unfinished dep | Leave the footer as it is: `done` still closes the task at the merge. When the dep is done, run the `furrow move` that the comment names, then `furrow sync` |
-| red, `furrow schema mismatch` | The board's layout is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-layout-furrow-upgrade) and run the job again |
+| red, `furrow schema mismatch` | The board's schema is newer or older than the pinned furrow; the message says which. When it is newer, raise the `@vX.Y.Z` in the caller to the release that writes the board: on a machine where `furrow board` says `writable`, `furrow version` names it. Move the tasks of a pull request that merged in the meantime by hand, with `furrow move <id> <lane>` and `furrow sync`. When it is older, leave the pin, [raise the board](#raise-a-boards-schema-furrow-upgrade) and run the job again |
 | red, `furrow board unreadable` | `.furrow/meta.json` in the tracker is damaged. Restore it from the tracker's git history and run the job again |
-| red, `furrow board not writable` | The board cannot be written, and not because of its layout: a symbolic link that leads out of it, for one. Run `furrow doctor` in a clone of the tracker, which names the fix; push the fix and run the job again |
+| red, `furrow board not writable` | The board cannot be written, and not because of its schema: a symbolic link that leads out of it, for one. Run `furrow doctor` in a clone of the tracker, which names the fix; push the fix and run the job again |
 | red, `furrow apply failed` | furrow stopped before it could report on the footers, so the pull request's body is not the cause, and nothing was pushed. The error is in the step's log. Put right what it names and run the job again |
 | red, `furrow tracker write lost` | The change was not pushed. Run the job again; a footer already applied is not applied twice |
 
@@ -338,8 +338,8 @@ These need a decision that the message cannot make for you:
 | `kind` | Cause | Next step |
 |---|---|---|
 | `schema-too-new` | The furrow you run is older than the board. | Update furrow. In CI, raise the `@vX.Y.Z` pin in the caller workflow; the table under [CI](#ci-auto-update-a-tracker-from-prs) says to which release. Leave the board alone. |
-| `schema-upgrade-required` | The board is older than the furrow you run. | [Raise the board](#raise-a-boards-layout-furrow-upgrade) only when every other machine and CI pin is ready. Until then, use a furrow release that writes the board's layout. |
-| `schema-too-old` | The board is older than the layout `furrow upgrade` starts from. | Upgrade it with the furrow release the message names, then with this one. |
+| `schema-upgrade-required` | The board is older than the furrow you run. | [Raise the board](#raise-a-boards-schema-furrow-upgrade) only when every other machine and CI pin is ready. Until then, use a furrow release that writes the board's schema. |
+| `schema-too-old` | The board is older than the schema `furrow upgrade` starts from. | Upgrade it with the furrow release the message names, then with this one. |
 | `validation`, `no .furrow … found` | No board answers for this directory. | Run `furrow doctor .`: a central board may exist without this directory in its scope. Run `furrow init` only for a repo that gets a board of its own. |
 | `worktree-copy` | You are in a linked git worktree of the repo that holds the board. | Run the command with the `FURROW_DIR` the message names. |
 | `sync-no-upstream` | The branch that holds the board tracks no remote branch. | On a shared board, `git push -u origin <branch>` once. For a board on one machine alone, `furrow config set mode standalone`: its `furrow sync` commits and exits 0. |
@@ -349,13 +349,13 @@ These need a decision that the message cannot make for you:
 
 `furrow vocab error-kinds` lists every kind. `furrow lint` and `furrow revisit` report a board that is inconsistent or out of date; `furrow vocab lint-codes` lists what `lint` looks for.
 
-## Raise a board's layout: `furrow upgrade`
+## Raise a board's schema: `furrow upgrade`
 
-Each board declares a layout version, `{"schema_version": 14}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own layout (`furrow config set` alone edits the `config.toml` of a board on another), and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
+Each board declares a schema version, `{"schema_version": 14}` in `.furrow/meta.json`. A furrow reads and writes only boards on its own schema (`furrow config set` alone edits the `config.toml` of a board on another), and only `furrow upgrade` raises a board. `furrow board` prints both versions and never fails on a difference, so `furrow board --json | jq -e .writable` is the check to put before a job that writes.
 
 Afterwards no older furrow can use the board, pinned CI included, and there is no downgrade. furrow cannot see those pins, so the order is yours to keep:
 
-1. Release or install a furrow that writes the new layout.
+1. Release or install a furrow that writes the new schema.
 2. Raise the `sync-task-lane.yml@vX.Y.Z` pin in every repo that calls it.
 3. Run `furrow upgrade` for the preview, then `furrow upgrade --yes && furrow sync`.
 4. In every other clone with unpushed board work, run `furrow upgrade --yes` before its next `furrow sync`.
@@ -367,7 +367,7 @@ On a standalone board only step 3 applies, and its `sync` only commits. What the
 ```text
 .furrow/
 ├── config.toml      # the board's settings. Edit it by hand or with `furrow config set`
-├── meta.json        # the layout version
+├── meta.json        # the schema version
 ├── tasks/<id>.json  # one task's metadata
 ├── epics/<id>.json  # one epic's metadata
 ├── bodies/<id>.md   # the prose of a task or an epic. Edit it freely
@@ -408,7 +408,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `revisit` | List the tasks (or, with --epics, the epics) that need a second look | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Search every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Count the tasks by lane, repo and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
-| `board` | Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state | — |
+| `board` | Print the board in use: its store, mode, scope, lanes and schema | — |
 | `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
 | `edit <id>` | Edit a task's or epic's markdown body in $EDITOR, or replace it, or one --section of it, with --body, or strings in it with --replace | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to the body of a task or an epic | `--file`, `--prepend`, `--section` |
@@ -416,7 +416,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `attach <id> <file>` | Copy a file into the board and link it from a task's body | — |
 | `done [<id>...]` | Move tasks into the done lane (stamps closed) | `--all-repos`, `--note`, `-q/--query`, `--yes` |
 | `move [<id>...] <lane>` | Move tasks to a lane | `--all-repos`, `--note`, `-q/--query`, `--yes` |
-| `set [<id>...]` | Edit a task's fields, several in one write (title, lane, priority, value, effort, labels, repos, refs, deps, assignee repo, epic, start, due, repeat, follows, meta) | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-start`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--follows`, `--lane`, `--meta`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-ref`, `--rm-repo`, `--start`, `--title`, `--value`, `--yes` |
+| `set [<id>...]` | Edit a task's fields, several in one write | `--add-dep`, `--add-label`, `--add-ref`, `--add-repo`, `--after`, `--all-repos`, `--assignee-repo`, `--before`, `--clear-assignee-repo`, `--clear-due`, `--clear-effort`, `--clear-epic`, `--clear-follows`, `--clear-repeat`, `--clear-start`, `--clear-value`, `--due`, `--due-shift`, `--effort`, `-e/--epic`, `--follows`, `--lane`, `--meta`, `--note`, `-p/--priority`, `-q/--query`, `--repeat`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--rm-ref`, `--rm-repo`, `--start`, `--title`, `--value`, `--yes` |
 | `check <id> [item-index]` | Check, uncheck, add, remove, or reword a checklist item | `--add`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic move`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--lane`, `--meta` |
 | `epic ls` | List epics (open only by default), in the board's epic lane order | `--all`, `--all-repos`, `-l/--label`, `--lane`, `-n/--limit`, `-r/--repo` |
@@ -432,12 +432,12 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `unarchive <id>...` | Bring archived tasks back to the board | — |
 | `rm <id>...` | Delete tasks that should not have been filed (preview unless --yes) | `--force`, `--yes` |
 | `tidy` | Prune deps on done tasks and unknown shard keys (preview unless --yes) | `--done-deps`, `--unknown-keys`, `--yes` |
-| `upgrade` | Raise the board's on-disk layout to this furrow's schema (flag day; preview unless --yes) | `--yes` |
+| `upgrade` | Raise the board to this furrow's schema (preview unless --yes) | `--yes` |
 | `lint` | Check index<->body consistency, lanes, deps, links, assets, and config | `--code`, `--exclude-code`, `--severity` |
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
 | `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
-| `schema [task\|meta\|epic\|<command>\|envelope\|epic envelope]` | Print the JSON Schema of a stored file, or of what a command prints with --json | `--epics`, `--tree` |
-| `version` | Print the furrow version (with build commit/date when stamped) | — |
+| `schema [task\|meta\|epic\|<command>\|envelope\|epic envelope]` | Print the JSON Schema of a command's --json, or of a stored file | `--epics`, `--tree` |
+| `version` | Print the furrow version, with the commit and date of its build | — |
 | `vocab [name]` | Print a closed vocabulary (error kinds, lint codes, …), one member per line | — |
 <!-- commands:end -->
 
@@ -450,7 +450,7 @@ Read [CLAUDE.md](CLAUDE.md) first: it has the rules for a change here. Run `sh s
 | a flag, or a command's name or one-line summary | Run `sh scripts/gen-command-table.sh` and commit the table it writes into this file. Edit nothing between its markers by hand. That is the only part of this file a new flag needs |
 | what a command or a flag does | Its `--help`, in `internal/cli`. Change this file only when a reader needs the fact before there is a binary or a board |
 | a member of a closed vocabulary (a command, a config section, a `-q` term) | The regions that `scripts/check-docs-vocab.sh` names in its claims table |
-| a field of a task or an epic | The layout version, by the rules in CLAUDE.md under "Schema" |
+| a field of a task or an epic | The schema version, by the rules in CLAUDE.md under "Schema" |
 
 - [docs/architecture.md](docs/architecture.md): the layers, the one marshaller, the version gate, and how each is guarded.
 - [docs/glossary.md](docs/glossary.md): the word to use for each thing.

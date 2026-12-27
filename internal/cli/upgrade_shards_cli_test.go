@@ -255,16 +255,15 @@ func TestUpgradeSaysWhatAFlagDayTakes(t *testing.T) {
 			t.Errorf("the preview lacks %q:\n%s", want, preview)
 		}
 	}
-	help := mustRun(t, "upgrade", "--help")
-	for _, want := range []string{"What the v13 -> v14 conversion changes in a shard: an epic's `pinned`\ngoes.", "`dropped`: {pinned}",
-		"A task's `claim` goes", "`dropped`: {claims}",
-		"{repos_declared, repos_lost: [{id, title, lane, repos}]}", "`active_over_limit`: [{repo, limit, epics}]",
-		"An epic's `active` and `standing` go too, and the epic gets a `lane`", "`epics_by_lane`: [{lane, count}]",
-		"It starts from schema v13, the layout every furrow v11 release writes",
-		"`furrow lint` still calls shard-outdated: this furrow converts only v13\nshards",
-		"a clone that still holds unpushed board\nwork runs `furrow upgrade --yes` itself before its next `furrow sync`",
-		"still checked for shards left\nin the older shape", "An upgrade stopped part-way has not\nraised the version yet (it is written last)",
-		"shard-outdated", "preview and --yes alike (worktree-copy, exit 2)"} {
+	help := flatHelp(t, "upgrade")
+	for _, want := range []string{"What v13 -> v14 changes", "A task's claim goes", "`dropped.claims`",
+		"An epic's pinned goes", "`dropped.pinned`",
+		"one that no task names is lost", "`dropped.repos_lost`: [{id, title, lane, repos}]", "`dropped.repos_declared`",
+		"An epic gets a `lane` instead, by its role in the board's [epic.lanes]", "`epics_by_lane`: [{lane, count}]",
+		"active_over_limit [{repo, limit, epics}]", "undefined_meta [{key, epics}]",
+		"The start is schema v13, which every furrow v11 release writes", "(schema-too-old, exit 2)",
+		"In every other clone that holds unpushed board work, run `furrow upgrade --yes` before its next `furrow sync`",
+		"Run it again after one that stopped part-way, and when `furrow lint` reports shard-outdated"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("upgrade --help lacks %q:\n%s", want, help)
 		}

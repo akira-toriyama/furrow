@@ -163,7 +163,7 @@ the binary does not know in an unexported `extras` field, and the matching
 why a field added without a bump needs it, and its doc comments keep the two
 rules behind reproduced corruptions: "known?" is `strings.EqualFold`
 (`isKnown`), and **`Task` must never grow a `MarshalJSON` method**
-(`encodeCanonicalWithExtras`). **The gate stops a bumped layout from being
+(`encodeCanonicalWithExtras`). **The gate stops a bumped schema from being
 misread; the passthrough stops an unbumped one from being destroyed.**
 Preserved is not honoured, so `lint` warns `unknown-shard-key` over all four
 written file kinds — in `archive/` as in the board, the same set
@@ -206,18 +206,18 @@ against an old binary's re-emitted extras.
 A task carries a **first-class `repos` set** (`owner/repo`, 0..N, the same set
 semantics as labels; a repo is **not** a label; an empty set is a **draft**).
 Promoting it to a schema field is what motivated the **version gate**, whose
-governing idea is: `core.SchemaVersion` is the layout **this binary writes**;
+governing idea is: `core.SchemaVersion` is the schema **this binary writes**;
 `meta.json`'s `schema_version` is what **the board declares**. They are two
 different numbers, and the board's is an **INPUT to every read and write, never
 an output**. A binary reads and writes only a board declaring *exactly* its own
-layout:
+schema:
 
 - **A *newer* board** is refused (`core.CheckSchemaVersion`, kind
   **`schema-too-new`**, exit 3 — fix the binary): preserving (the passthrough)
   is not understanding.
 - **An *older* board** is refused too (kind
   **`schema-upgrade-required`**, exit 2 — run `furrow upgrade`): no code here
-  reads a layout this binary does not write. `core.CheckReadable` is the READ
+  reads a schema this binary does not write. `core.CheckReadable` is the READ
   gate, `core.CheckWritable` the WRITE gate.
 
 Their doc comments (`internal/core/task.go`) carry the reasoning and the
@@ -241,7 +241,7 @@ passthrough's (above).
 only caller of `SetBoardVersion`; its comments, `UpgradeReport` and
 `furrow upgrade --help` carry the contract (preview unless `--yes`, both
 stores, every task and epic shard re-serialized, idempotent, no downgrade).
-It starts from `core.UpgradeFloor`, the layout the previous major
+It starts from `core.UpgradeFloor`, the schema the previous major
 wrote; a board below it is refused whole (`core.CheckUpgradable`, kind
 **`schema-too-old`**, exit 2), and a hop's one conversion is `convertV14`.
 `TestUpgradeTurnsTheV13BoardIntoTheFrozenBoard` holds it to committed bytes: a
@@ -251,7 +251,7 @@ that declares v14, so `App.Upgrade` asks the shards too: a record
 `Task.V13Keys` / `Epic.V13Keys` names is converted by the same steps.
 Until then `lint` errors `shard-outdated`. It is a **flag day** whose order furrow
 cannot enforce, because it cannot see the fleet's pins; README's
-[Raise a board's layout](../README.md#raise-a-boards-layout-furrow-upgrade)
+[Raise a board's schema](../README.md#raise-a-boards-schema-furrow-upgrade)
 states that order. `sync-task-lane.yml` pre-flights
 `furrow board --json` and fails with one annotated error when
 `.writable != true`.
@@ -265,7 +265,7 @@ binary disagree, which makes it the CI pre-flight. A stale board
 refuses every read, a stale `archive/` only what opens it (`furrow lint`),
 and `writable` stays true. A worktree copy (`copy_of`) or a symbolic link out of
 the store that halts writes (`App.haltingLink`) makes it false; `schema_state`
-stays the layout's.
+stays the schema's.
 The same contract makes its `git` key a **state, never an error** — `BoardGit`
 and `boardGit` (same file) give the closed vocabulary and the probes.
 

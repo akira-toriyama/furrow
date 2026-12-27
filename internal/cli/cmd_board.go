@@ -19,57 +19,55 @@ import (
 func newBoardCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "board",
-		Short: "Print the active board: store path, mode/layout, scope, lane vocabulary, and schema state",
-		Long: "Print the resolved board furrow is acting on: the store path (where writes\n" +
-			"land), how it was discovered (env | local | pointer | user-config), the two\n" +
-			"board axes — mode (shared | standalone, from the board's config.toml) and\n" +
-			"layout (central | repo-local, derived from the source and never configured)\n" +
-			"— the repo scope that filters reads, and the lane vocabulary (lanes /\n" +
-			"next-lanes / default / done / terminal) plus the stale/archive windows. It is the\n" +
-			"introspection call for \"what lanes exist and what scope is active\" — so a\n" +
-			"typo'd `--lane`/`move` need not be provoked to learn the lanes. --json emits the\n" +
-			"object; --ndjson emits it as one compact line.\n\n" +
-			"start_ignore_lanes and due_ignore_lanes are the lanes where that date says\n" +
-			"nothing: [start].ignore_lanes and [due].ignore_lanes, and always the done lane.\n\n" +
-			"The lanes of EPICS are a second vocabulary, [epic.lanes] in config.toml. Each\n" +
-			"board picks the names, so read an epic lane by its ROLE here, never by its name:\n" +
-			"  epic_lanes          every epic lane, in listing order\n" +
-			"  epic_default_lane   where a new epic goes\n" +
-			"  epic_active_lane    the epics being worked\n" +
-			"  epic_standing_lane  the permanent epics (\"\" = the board has no such lane)\n" +
-			"  epic_done_lane      where a finished epic goes\n" +
-			"  epic_closed_lanes   every closed lane, epic_done_lane included\n" +
-			"A lane with none of these roles is open, and nothing more. When [epic.lanes]\n" +
-			"has a mistake these are the defaults, and `furrow lint` names the key at fault.\n" +
-			"epic_max_active_per_repo is how many epics of the active lane may use one repo\n" +
-			"([epic].max_active_per_repo; 0 = no limit).\n" +
-			"meta_keys is the keys a task's or an epic's meta may hold, each with the JSON\n" +
-			"type of its value and what it holds: {\"paths\": {\"type\": \"array\",\n" +
-			"\"description\": \"...\"}} ([meta.<key>]; {} = none, so every --meta is refused).\n\n" +
-			"It also answers \"can I write here, and if not, which side is stale?\" without\n" +
-			"provoking an error:\n" +
-			"  schema_version         the layout the BOARD declares (0 = unstamped)\n" +
-			"  binary_schema_version  the layout THIS furrow writes\n" +
-			"  schema_state           current | outdated | too-new | unreadable\n" +
-			"  writable               true only when the board is on this furrow's layout,\n" +
-			"                         copy_of is empty, and no symbolic link that leads\n" +
-			"                         out of the board halts its writes (`furrow doctor`)\n" +
-			"  copy_of                the board this store is a git worktree's copy of\n" +
-			"                         (\"\" = not a copy). Writes here are refused (kind\n" +
-			"                         worktree-copy); FURROW_DIR=<copy_of> reaches the board\n" +
-			"A board that has archived anything is TWO stores (.furrow/ and\n" +
-			".furrow/archive/), each with its own layout version. schema_version and\n" +
-			"schema_state give the worse of the two; writable is about .furrow/ alone. So\n" +
-			"writable true beside a schema_state that is not current means that archive/\n" +
-			"alone is at fault: what opens it (`ls --archived`, `lint`, `archive`, `rm`)\n" +
-			"is refused, and the rest works.\n\n" +
-			"This command NEVER fails on a version mismatch — it reports it, so it is the\n" +
-			"one thing that still answers when nothing else can. Read it as a pre-flight\n" +
-			"(`writable != true` -> stop) instead of watching every task read fail with\n" +
-			"\"task not found\".",
-		Example: "  furrow board            # human summary\n" +
-			"  furrow board --json     # {store, copy_of, source, mode, layout, scope_repo, lanes, writable, ...}\n" +
-			"  furrow board --json | jq -e '.writable'   # CI pre-flight: is this board writable?",
+		Short: "Print the board in use: its store, mode, scope, lanes and schema",
+		Long: "Print the board furrow uses here: its store, mode, scope, lanes and schema.\n" +
+			"\n" +
+			"  furrow board\n" +
+			"  furrow board --json | jq -e .writable          # a CI pre-flight\n" +
+			"  furrow board --json | jq -r '.lanes[]'\n" +
+			"  furrow schema board | jq '.properties | keys'  # every key of --json\n" +
+			"\n" +
+			"It never fails on a schema that is not this furrow's, so read it first where\n" +
+			"every other command may be refused.\n" +
+			"\n" +
+			"The board:\n" +
+			"  store        the directory that writes land in\n" +
+			"  source       how it was found: env, local, pointer or user-config\n" +
+			"  mode         shared or standalone, from the board's config.toml\n" +
+			"  layout       central (outside the repos it serves) or repo-local (inside one).\n" +
+			"               It follows from `source`, so no key sets it\n" +
+			"  scope_repo   the repo that reads keep to (\"\" = the whole board)\n" +
+			"\n" +
+			"The lanes of tasks: `lanes` is all of them, and next_lanes those that `furrow\n" +
+			"next` reads; it never takes a task from `terminal`. A start date says nothing\n" +
+			"in start_ignore_lanes, nor does a due date in due_ignore_lanes.\n" +
+			"\n" +
+			"The lanes of epics have other names on every board, so read one by its role:\n" +
+			"  epic_default_lane    where a new epic goes\n" +
+			"  epic_active_lane     the epics being worked\n" +
+			"  epic_standing_lane   the permanent epics (\"\" = the board has no such lane)\n" +
+			"  epic_done_lane       where a finished epic goes\n" +
+			"  epic_closed_lanes    every closed lane, epic_done_lane included\n" +
+			"A mistake in [epic.lanes] puts furrow's defaults here, and `furrow lint` names\n" +
+			"the key. epic_max_active_per_repo is how many epics of the active lane may use\n" +
+			"one repo (0 = no limit).\n" +
+			"\n" +
+			"meta_keys is what --meta takes: {\"<key>\": {\"type\", \"description\"}}.\n" +
+			"\n" +
+			"Can I write here, and if not, which side is behind?\n" +
+			"  writable                true when the store is on this furrow's schema, is no\n" +
+			"                          copy, and has no symbolic link that stops its writes\n" +
+			"                          (`furrow doctor`)\n" +
+			"  schema_version          the schema of the board (0 = none declared)\n" +
+			"  binary_schema_version   the schema this furrow writes\n" +
+			"  schema_state            current, outdated, too-new or unreadable\n" +
+			"  copy_of                 the board that this store is a git worktree's copy of\n" +
+			"                          (\"\" = no copy). Writes here are refused;\n" +
+			"                          FURROW_DIR=<copy_of> reaches the board\n" +
+			"An archive has a schema of its own, and schema_version and schema_state give the\n" +
+			"worse of the two. So `writable` true beside another state than current means\n" +
+			"that only what opens the archive is refused: `ls --archived`, `lint`, `archive`\n" +
+			"and `rm`.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := openApp()

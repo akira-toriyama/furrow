@@ -422,10 +422,8 @@ func TestUpgradePreviewCountsWhatAnOutdatedBoardHolds(t *testing.T) {
 
 	help := flatHelp(t, "upgrade")
 	for _, want := range []string{
-		"the preview is also the one count of what such a board holds",
-		"in a store below this layout every task shard is rewritten",
-		"tasks_rewritten and epics_rewritten are that store's tasks and epics",
-		"The board and its archive store are counted apart",
+		"tasks_rewritten and epics_rewritten count every task and epic of a store on the older schema",
+		"`stores` lists the board and its archive apart",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("furrow upgrade --help lacks %q", want)

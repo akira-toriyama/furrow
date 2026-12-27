@@ -19,7 +19,7 @@ import (
 func newVersionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
-		Short: "Print the furrow version (with build commit/date when stamped)",
+		Short: "Print the furrow version, with the commit and date of its build",
 		Example: "  furrow version\n" +
 			"  furrow version --json   # {version, commit, date, modified} as JSON",
 		Args: cobra.NoArgs,
@@ -41,40 +41,36 @@ func newSchemaCmd() *cobra.Command {
 	var tree, epics bool
 	cmd := &cobra.Command{
 		Use:   "schema [task|meta|epic|<command>|envelope|epic envelope]",
-		Short: "Print the JSON Schema of a stored file, or of what a command prints with --json",
-		Long: "Print a JSON Schema (draft 2020-12): the keys, their types and the values of\n" +
-			"a closed vocabulary, such as the lanes and the `revisit` codes.\n\n" +
-			"A stored file: `task` (the default) is one .furrow/tasks/<id>.json shard,\n" +
-			"`epic` one .furrow/epics/<id>.json, `meta` .furrow/meta.json.\n\n" +
-			"What a command prints with --json: write the command as you run it, without\n" +
-			"its filters (`furrow vocab schemas` lists every name, one per line):\n\n" +
-			wrapNames(commandSchemaNames(), "  ", 78) + "\n\n" +
-			"What a write prints with --json: `envelope` is the {before, after, changed}\n" +
-			"of a write to a task, `epic envelope` of one to an epic. A write prints the\n" +
-			"keys of the events it reports beside them, as its --help says. add and epic\n" +
-			"add print what they made instead, and rm, epic rm, archive, tidy and apply a\n" +
-			"report of their own.\n\n" +
-			"The schema names every key the command can print. Use it to check a filter\n" +
-			"before you trust its answer: jq reads a key that does not exist as null and\n" +
-			"exits 0. A key in `required` is always there, null where it has no value;\n" +
-			"the `description` of any other says when it is there (`body` in `show` is\n" +
-			"left out by --no-body and --outline).\n\n" +
-			"The `enum` of a `lane` holds the lanes of THIS board, the ones `furrow board\n" +
-			"--json` lists as `lanes` and `epic_lanes`, and any other lane a task or an\n" +
-			"epic on it is in, which lint reports (unknown-lane, epic-unknown-lane) and\n" +
-			"the lane's `description` names. So print the schema where you run the\n" +
-			"command. Where no board is found it holds the lanes `furrow init` writes,\n" +
-			"and a stderr note says so.\n\n" +
-			"--json prints the same bytes, --ndjson compacts them to one line. The copies\n" +
-			"in furrow's repository, under docs/schema/, hold the lanes `furrow init`\n" +
-			"writes; take the schema from this command, which knows your version of\n" +
-			"furrow and your board.",
-		Example: "  furrow schema ls | jq '.items.properties | keys'        # the keys of a row\n" +
-			"  furrow schema ls | jq '.items.properties.lane.enum'     # the lanes it can hold\n" +
+		Short: "Print the JSON Schema of a command's --json, or of a stored file",
+		Long: "Print the JSON Schema of what a command prints with --json, or of a stored file.\n" +
+			"\n" +
+			"  furrow schema ls | jq '.items.properties | keys'      # the keys of a row\n" +
+			"  furrow schema ls | jq '.items.properties.lane.enum'   # this board's lanes\n" +
+			"  furrow schema board | jq '.properties | keys'         # the keys of an object\n" +
 			"  furrow schema epic show\n" +
-			"  furrow schema ls --tree\n" +
-			"  furrow schema board | jq '.properties | keys'           # what board --json holds\n" +
-			"  furrow schema task                                      # the stored shard",
+			"  furrow schema envelope                                # what a write prints\n" +
+			"  furrow schema task                                    # tasks/<id>.json\n" +
+			"\n" +
+			"Check a jq filter against it before you trust the answer: jq reads a key that\n" +
+			"does not exist as null and exits 0.\n" +
+			"\n" +
+			"A read is named as you run it, without its filters:\n" +
+			wrapNames(commandSchemaNames(), "  ", 78) + "\n" +
+			"\n" +
+			"A write to a task is `envelope`, {before, after, changed}, and one to an epic is\n" +
+			"`epic envelope`. The --help of a write has the events it reports beside those\n" +
+			"keys. add, epic add and the writes that print a report have no schema here.\n" +
+			"\n" +
+			"A stored file is `task` (the default), `epic` or `meta`. `furrow vocab schemas`\n" +
+			"prints every name.\n" +
+			"\n" +
+			"A key in `required` is always there, null where it has no value. The\n" +
+			"`description` of any other says when it is there.\n" +
+			"\n" +
+			"The `enum` of a `lane` holds the lanes of THIS board, so run it where you run\n" +
+			"the command. Where no board is found it holds the lanes `furrow init` writes,\n" +
+			"and a stderr note says so. The copies under docs/schema/ in furrow's repository\n" +
+			"hold those too.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			_, err := schemaName(args, tree, epics)
 			return err
