@@ -38,6 +38,7 @@ var commandLines = map[string][]string{
 	"rename":      {"set <id> --title <title>"},
 	"dep":         {"set <id> --add-dep <id>"},
 	"link":        {"set <id> --add-dep <id>"},
+	"config get":  {"board"}, // the values in force; one letter off is `config set`, a write
 	"epic rename": {"epic set <epic> --title <title>"},
 	"epic edit":   {"edit <epic>"},
 	"epic note":   {"note <epic> <text>"},

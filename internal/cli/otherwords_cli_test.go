@@ -167,6 +167,7 @@ func TestARefusalPrintsTheLineToPaste(t *testing.T) {
 		{[]string{"epic", "show", epic, "--all-repos"}, "furrow epic show " + epic},
 		// move takes the lane last, and by no flag.
 		{[]string{"move", id, "--lane", "done", "--note", "it's"}, `furrow move ` + id + ` --note 'it'\''s' done`},
+		{[]string{"move", id, "-lane", "done"}, "furrow move " + id + " done"},
 		{[]string{"move", "--lane=done", id}, "furrow move " + id + " done"},
 		{[]string{"move", "-q", "lane:ready", "--lane", "done", "--yes"}, "furrow move -q lane:ready --yes done"},
 		{[]string{"epic", "move", epic, "--lane", "achieved"}, "furrow epic move " + epic + " achieved"},
