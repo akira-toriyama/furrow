@@ -140,7 +140,7 @@ func (s *Store) holdsShards() (bool, error) {
 func shardNames[T any](k core.Shards[T], shards []met[T]) []core.ShardName {
 	names := make([]core.ShardName, len(shards))
 	for i, m := range shards {
-		names[i] = core.ShardName{Stem: m.stem, ID: k.ID(m.rec)}
+		names[i] = core.ShardName{Stem: m.stem, ID: k.ID(m.rec), Data: m.data}
 	}
 	return names
 }

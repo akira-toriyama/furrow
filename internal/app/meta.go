@@ -81,9 +81,14 @@ func (a *App) metaKey(id, key string) (config.MetaKey, error) {
 		return config.MetaKey{}, core.Validationf(id, "--meta key must not be empty")
 	}
 	defined := slices.Sorted(maps.Keys(a.Cfg.MetaKeys))
+	if !config.MetaKeyDefinable(key) {
+		err := core.Validationf(id, `meta key %q cannot be defined: a key holds no "=" and no "." — use a name without them`, key)
+		err.Candidates = defined
+		return config.MetaKey{}, err
+	}
 	if len(defined) == 0 {
 		return config.MetaKey{}, core.Validationf(id,
-			"unknown meta key %q: this board defines none yet — define it first: `furrow config set meta.%s.type string`", key, key)
+			"unknown meta key %q: this board defines none yet — define it first: `%s`", key, MetaDefineCommand(key, config.MetaString))
 	}
 	return config.MetaKey{}, &core.Error{
 		Code: core.CodeValidation, Kind: core.KindValidation, Subject: id,
@@ -91,6 +96,48 @@ func (a *App) metaKey(id, key string) (config.MetaKey, error) {
 			key, strings.Join(defined, ", ")),
 		Candidates: defined,
 	}
+}
+
+// MetaDefineCommand is the command that defines key as typ (a type, or a
+// <placeholder>): `furrow config set meta.<key>.type <typ>`, the key's
+// setting one shell word, since a key may hold a space or a quote. It is for
+// a key that can be defined (config.MetaKeyDefinable): `config set` refuses
+// any other.
+func MetaDefineCommand(key, typ string) string {
+	return "furrow config set " + core.ShellQuote("meta."+key+".type") + " " + typ
+}
+
+// RmMetaFlag is `--rm-meta <key>`, the key one shell word.
+func RmMetaFlag(key string) string { return "--rm-meta " + core.ShellQuote(key) }
+
+// MetaWriteCommands is the commands that put flag (RmMetaFlag, or a --meta
+// flag) on each of tasks and epics: one `furrow set` for the tasks, and a
+// `furrow epic set` for each epic, which takes one id — a loop for several.
+func MetaWriteCommands(flag string, tasks, epics []string) []string {
+	words := func(ids []string) string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = core.ShellQuote(id)
+		}
+		return strings.Join(out, " ")
+	}
+	var cmds []string
+	if len(tasks) > 0 {
+		cmds = append(cmds, "furrow set "+words(tasks)+" "+flag)
+	}
+	switch len(epics) {
+	case 0:
+	case 1:
+		cmds = append(cmds, "furrow epic set "+words(epics)+" "+flag)
+	default:
+		cmds = append(cmds, "for e in "+words(epics)+`; do furrow epic set "$e" `+flag+"; done")
+	}
+	return cmds
+}
+
+// commandList joins MetaWriteCommands as a message names them: "`a` and `b`".
+func commandList(cmds []string) string {
+	return "`" + strings.Join(cmds, "` and `") + "`"
 }
 
 // metaTypeErr refuses a value that is not of its key's type, with a write
@@ -169,41 +216,70 @@ func applyMeta(cur core.MetaValues, set core.MetaValues, rm []string) core.MetaV
 //   - meta-type: a value whose type is not the one its key defines (the
 //     type changed after it was written). It reads as it is too.
 //
-// Neither stops a read or a write. archive/ is not looked at: a record there
-// cannot be written, so a finding about it could never go away.
+// Each names the commands that do it, keys quoted for a shell and every id in
+// them (MetaWriteCommands): a fix named by flag alone left the commands to be
+// spelled from the ids (t-2jx4). Neither stops a read or a write. archive/ is
+// not looked at: a record there cannot be written, so a finding about it could
+// never go away.
 func (a *App) lintMeta(idx *core.Index, epics []core.Epic) []core.Problem {
-	undefined := map[string][]string{} // key -> the ids holding it
-	mistyped := map[string][]string{}
-	visit := func(id string, m core.MetaValues) {
+	type holders struct{ tasks, epics []string }
+	undefined := map[string]*holders{} // key -> the records holding it
+	mistyped := map[string]*holders{}
+	visit := func(id string, epic bool, m core.MetaValues) {
 		for k, v := range m {
 			def, ok := a.Cfg.MetaKeys[k]
+			by := undefined
 			switch {
 			case !ok:
-				undefined[k] = append(undefined[k], id)
 			case core.MetaType(v) != def.Type:
-				mistyped[k] = append(mistyped[k], id)
+				by = mistyped
+			default:
+				continue
+			}
+			h := by[k]
+			if h == nil {
+				h = &holders{}
+				by[k] = h
+			}
+			if epic {
+				h.epics = append(h.epics, id)
+			} else {
+				h.tasks = append(h.tasks, id)
 			}
 		}
 	}
 	for i := range idx.Tasks {
-		visit(idx.Tasks[i].ID, idx.Tasks[i].Meta)
+		visit(idx.Tasks[i].ID, false, idx.Tasks[i].Meta)
 	}
 	for i := range epics {
-		visit(epics[i].ID, epics[i].Meta)
+		visit(epics[i].ID, true, epics[i].Meta)
+	}
+	// The ids in order, and the commands that write flag on each of them.
+	named := func(h *holders, flag string) (string, string) {
+		slices.Sort(h.tasks)
+		slices.Sort(h.epics)
+		return nameSome(slices.Sorted(slices.Values(slices.Concat(h.tasks, h.epics)))),
+			commandList(MetaWriteCommands(flag, h.tasks, h.epics))
 	}
 	var ps []core.Problem
 	for _, k := range slices.Sorted(maps.Keys(undefined)) {
-		ids := slices.Sorted(slices.Values(undefined[k]))
+		ids, rm := named(undefined[k], RmMetaFlag(k))
+		if !config.MetaKeyDefinable(k) {
+			ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "unknown-meta-key", ID: "board", Msg: fmt.Sprintf(
+				`meta key %q is on %s, and config.toml cannot define it (a key holds no "=" and no "."), so it can no longer be written — remove it from each (%s)`,
+				k, ids, rm)})
+			continue
+		}
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "unknown-meta-key", ID: "board", Msg: fmt.Sprintf(
-			"meta key %q is on %s, and config.toml does not define it, so it can no longer be written — define it (`furrow config set meta.%s.type <type>`) or remove it from each (`--rm-meta %s` on `furrow set` and `furrow epic set`)",
-			k, nameSome(ids), k, k)})
+			"meta key %q is on %s, and config.toml does not define it, so it can no longer be written — define it (`%s`) or remove it from each (%s)",
+			k, ids, MetaDefineCommand(k, "<type>"), rm)})
 	}
 	for _, k := range slices.Sorted(maps.Keys(mistyped)) {
-		ids := slices.Sorted(slices.Values(mistyped[k]))
 		typ := a.Cfg.MetaKeys[k].Type
+		ids, write := named(mistyped[k], "--meta "+core.ShellQuote(k+"=<"+typ+">"))
 		ps = append(ps, core.Problem{Severity: core.SevWarn, Code: "meta-type", ID: "board", Msg: fmt.Sprintf(
-			"meta key %q is %s %s in config.toml, and the value on %s is not — write it again as %s %s (`--meta`), or change the key's type",
-			k, article(typ), typ, nameSome(ids), article(typ), typ)})
+			"meta key %q is %s %s in config.toml, and the value on %s is not — write it again as %s %s (%s), or change the key's type (`%s`)",
+			k, article(typ), typ, ids, article(typ), typ, write, MetaDefineCommand(k, "<type>"))})
 	}
 	return ps
 }

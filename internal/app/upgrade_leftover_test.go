@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
+	"github.com/akira-toriyama/furrow/v11/internal/store/fsstore"
 )
 
 // storeFiles reads every file under a store, keyed by relative path.
@@ -264,11 +265,12 @@ func TestUpgradeLeavesACurrentBoardAlone(t *testing.T) {
 	}
 }
 
-// An upgrade killed outright cannot put the version back: it leaves meta.json
-// raised over whatever shards it had not reached. Each state below is one a
-// kill leaves — the converted files that had landed, over the v13 board — and
-// one more `upgrade --yes` must end on the bytes of an upgrade that was never
-// interrupted.
+// An upgrade killed outright cannot put anything back. It raises the version
+// last, so each state a kill leaves — the converted files that had landed,
+// over the v13 board — still declares v13: every read refuses it, naming the
+// upgrade, where a board raised first read its unconverted epics as epics in
+// no lane (t-2jx4). One more `upgrade --yes` must end on the bytes of an
+// upgrade that was never interrupted.
 func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 	v13 := boardFiles(t, boardV13Dir)
 	plant := func(files map[string][]byte) (*App, string) {
@@ -299,8 +301,8 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 	}
 	clean := boardFiles(t, wholeStore)
 
-	// The order writeUpgrade lands its files in: the version, the tasks, the
-	// epics.
+	// The order writeUpgrade lands its files in: the tasks, the epics, the
+	// version.
 	var order []string
 	for _, dir := range []string{"tasks/", "epics/"} {
 		var names []string
@@ -312,33 +314,105 @@ func TestUpgradeFinishesAnUpgradeKilledPartWay(t *testing.T) {
 		slices.Sort(names)
 		order = append(order, names...)
 	}
+	order = append(order, "meta.json")
 	for landed := 0; landed <= len(order); landed++ {
 		files := map[string][]byte{}
 		for name, data := range v13 {
 			files[name] = data
 		}
-		files["meta.json"] = clean["meta.json"]
 		for _, name := range order[:landed] {
 			files[name] = clean[name]
 		}
 		a, store := plant(files)
 
-		// The epics land last and each holds a v13 key until it does, so the
-		// board is unfinished until every shard has landed.
 		unfinished := landed < len(order)
+		if _, err := a.Store.LoadEpics(); unfinished && (core.AsError(err) == nil || core.AsError(err).Kind != core.KindSchemaUpgradeRequired) {
+			t.Errorf("killed after %d file(s): a read = %v, want schema-upgrade-required", landed, err)
+		}
 		rep, err := a.Upgrade(false)
 		if err != nil || rep.Pending != unfinished || (len(rep.Stores) == 1) != unfinished {
-			t.Fatalf("killed after %d shard(s): preview = %+v (%v), want pending %v", landed, rep, err, unfinished)
+			t.Fatalf("killed after %d file(s): preview = %+v (%v), want pending %v", landed, rep, err, unfinished)
 		}
-		if unfinished && rep.Stores[0].From != core.SchemaVersion {
-			t.Errorf("killed after %d shard(s): the store is listed from v%d, want v%d", landed, rep.Stores[0].From, core.SchemaVersion)
+		if unfinished && rep.Stores[0].From != core.SchemaVersion-1 {
+			t.Errorf("killed after %d file(s): the store is listed from v%d, want v%d", landed, rep.Stores[0].From, core.SchemaVersion-1)
 		}
 		if rep, err = a.Upgrade(true); err != nil || rep.Applied != unfinished {
-			t.Fatalf("killed after %d shard(s): the run after = %+v (%v)", landed, rep, err)
+			t.Fatalf("killed after %d file(s): the run after = %+v (%v)", landed, rep, err)
 		}
 		wantSameStore(t, "the run after a kill", boardFiles(t, store), clean)
 		if rep, err := a.Upgrade(true); err != nil || len(rep.Stores) != 0 {
-			t.Errorf("killed after %d shard(s): a third run = %+v (%v), want a clean no-op", landed, rep, err)
+			t.Errorf("killed after %d file(s): a third run = %+v (%v), want a clean no-op", landed, rep, err)
+		}
+	}
+}
+
+// The order above, asked of a real run: an upgrade killed just before each of
+// its files, with the board lock held (a Save of several shards is then
+// recorded, and the next writer puts them back) and without it. After every
+// kill the board still declares v13, so a read refuses it and names the
+// upgrade, and the next `upgrade --yes` ends on the bytes of one that was
+// never interrupted.
+func TestAKilledUpgradeLeavesTheBoardDeclaringItsOlderLayout(t *testing.T) {
+	plant := func() string {
+		t.Helper()
+		dir := t.TempDir()
+		if _, err := Init(dir); err != nil {
+			t.Fatal(err)
+		}
+		for name, data := range boardFiles(t, boardV13Dir) {
+			p := filepath.Join(dir, DirName, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	upgrade := func(a *App) error { _, err := a.Upgrade(true); return err }
+	whole := plant()
+	if _, _, err := asProcess(t, whole, nil, upgrade); err != nil {
+		t.Fatal(err)
+	}
+	clean := boardFiles(t, filepath.Join(whole, DirName))
+
+	for _, locked := range []bool{true, false} {
+		for n := 1; ; n++ {
+			dir := plant()
+			kill := beforeFile(n, func() error { panic(killedWrite{}) })
+			var killed bool
+			if locked {
+				killed, _, _ = asProcess(t, dir, kill, upgrade)
+			} else {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							if _, ok := r.(killedWrite); !ok {
+								panic(r)
+							}
+							killed = true
+						}
+					}()
+					a := openFixed(t, dir)
+					a.Store.(*fsstore.Store).CutWrites(kill)
+					_ = upgrade(a)
+				}()
+			}
+			if !killed {
+				if n == 1 {
+					t.Fatal("the upgrade wrote no file")
+				}
+				break
+			}
+			_, err := openFixed(t, dir).Store.LoadEpics()
+			if fe := core.AsError(err); fe == nil || fe.Kind != core.KindSchemaUpgradeRequired {
+				t.Errorf("locked %v, killed before file %d: a read = %v, want schema-upgrade-required", locked, n, err)
+			}
+			if _, _, err := asProcess(t, dir, nil, upgrade); err != nil {
+				t.Fatalf("locked %v, killed before file %d: the run after = %v", locked, n, err)
+			}
+			wantSameStore(t, "the run after a kill", boardFiles(t, filepath.Join(dir, DirName)), clean)
 		}
 	}
 }

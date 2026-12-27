@@ -53,6 +53,24 @@ func TestAnIDHeldInTwoLetterCasesIsRefused(t *testing.T) {
 			}
 		}
 		wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
+
+		// The repair it names keeps both: the other task is no copy, and
+		// removing its file, which the refusal said first, lost it (t-2jx4).
+		fix := `write the id "` + other.ID + `" (its file's name) in ` + core.TaskPath(other.ID)
+		if !strings.Contains(fe.Msg, fix) || strings.Contains(fe.Msg, "remove ") {
+			t.Errorf("the refusal must say %q, and not to remove a file: %s", fix, fe.Msg)
+		}
+		rewriteShardID(t, a.Dir, core.TaskPath(other.ID), strings.ToUpper(victim.ID), other.ID)
+		b := openBoard(t, a.Dir)
+		if _, err := b.Add("third", AddOpts{}); err != nil {
+			t.Fatalf("add after the repair: %v", err)
+		}
+		for id, title := range map[string]string{victim.ID: "victim", other.ID: "other"} {
+			if got, _, err := b.Get(id); err != nil || got.Title != title {
+				t.Errorf("after the repair, %s = %+v (%v), want %q", id, got, err, title)
+			}
+		}
+		noLintErrors(t, a.Dir)
 	})
 	t.Run("epics", func(t *testing.T) {
 		a := newFSApp(t)
@@ -70,6 +88,21 @@ func TestAnIDHeldInTwoLetterCasesIsRefused(t *testing.T) {
 			t.Errorf("the refusal does not say %q: %s", w, fe.Msg)
 		}
 		wantSameStore(t, "after the refusal", storeFiles(t, a.Dir), before)
+
+		fix := `write the id "` + other + `" (its file's name) in ` + core.EpicPath(other)
+		if !strings.Contains(fe.Msg, fix) || strings.Contains(fe.Msg, "remove ") {
+			t.Errorf("the refusal must say %q, and not to remove a file: %s", fix, fe.Msg)
+		}
+		rewriteShardID(t, a.Dir, core.EpicPath(other), strings.ToUpper(victim), other)
+		b := openBoard(t, a.Dir)
+		if _, err := b.EpicAdd("third", EpicAddOpts{}); err != nil {
+			t.Fatalf("epic add after the repair: %v", err)
+		}
+		epics, err := b.Store.LoadEpics()
+		if err != nil || len(epics) != 3 {
+			t.Fatalf("after the repair: %d epic(s) (%v), want 3", len(epics), err)
+		}
+		noLintErrors(t, a.Dir)
 	})
 }
 

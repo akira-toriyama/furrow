@@ -201,7 +201,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 	ps = append(ps, core.AnchorProblems(idx, epics, a.Cfg.DoneLane)...)
 	for i := range epics {
 		e := &epics[i]
-		ps = append(ps, parkedKeyProblems(e.ID, "epic shard "+core.EpicPath(e.ID), e.ExtraKeys(), e.V13Keys())...)
+		ps = append(ps, parkedKeyProblems(e.ID, "epic shard "+core.EpicShards.File(e), e.ExtraKeys(), e.V13Keys())...)
 	}
 
 	// One pass over the task shards: collect the done set and flag per-shard
@@ -258,7 +258,7 @@ func (a *App) lintIndex(idx *core.Index, epics []core.Epic) []core.Problem {
 // blank set entry, the done-lane and repeat-rule invariants). No cross-task
 // rule belongs here — those read the index and sit in lintIndex.
 func (a *App) lintTaskShard(t *core.Task) []core.Problem {
-	ps := parkedKeyProblems(t.ID, "task shard "+core.TaskPath(t.ID), t.ExtraKeys(), t.V13Keys())
+	ps := parkedKeyProblems(t.ID, "task shard "+core.TaskShards.File(t), t.ExtraKeys(), t.V13Keys())
 	// A title with an interior control character (newline/tab/…) injects
 	// structure into the body's "# " heading and splits table rows. Add and
 	// `set --title` now normalize it, but a bulk import or a hand-edited shard can
@@ -1026,7 +1026,7 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 		if h != nil && seen[t.ID] == 1 {
 			ps = append(ps, crossStoreDuplicate(h, t))
 		}
-		parked(t.ID, "task shard archive/"+core.TaskPath(t.ID), t.ExtraKeys(), t.V13Keys())
+		parked(t.ID, "task shard archive/"+core.TaskShards.File(t), t.ExtraKeys(), t.V13Keys())
 		if t.Lane == a.Cfg.DoneLane {
 			continue
 		}
@@ -1067,7 +1067,7 @@ func (a *App) lintArchive(idx *core.Index) (_ []core.Problem, archived []core.Ta
 	}
 	ps = append(ps, namePs...)
 	for i := range epics {
-		parked(epics[i].ID, "epic shard archive/"+core.EpicPath(epics[i].ID), epics[i].ExtraKeys(), epics[i].V13Keys())
+		parked(epics[i].ID, "epic shard archive/"+core.EpicShards.File(&epics[i]), epics[i].ExtraKeys(), epics[i].V13Keys())
 	}
 	meta, err := arc.LoadMeta()
 	if err != nil {

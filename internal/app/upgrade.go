@@ -125,8 +125,12 @@ type UpgradeUndefinedMeta struct {
 // pendingUpgrade is one outdated store, loaded and converted in memory but not
 // yet written.
 type pendingUpgrade struct {
-	sv  storeVersion
-	idx *core.Index
+	sv storeVersion
+	// view is the store as the upgrade reads it (Store.ForUpgrade), which is
+	// also what its shards are written through: the store declares its older
+	// layout until the last write.
+	view core.Store
+	idx  *core.Index
 	// tasks is how many task shards the conversion rewrites.
 	tasks int
 	// epics are the epics a convertEpicsV14 step changed, as they will be
@@ -180,18 +184,17 @@ func (p pendingUpgrade) epicsRewritten() int {
 // first byte moves: gate every store, then load and convert every outdated one
 // in memory (a shard that does not parse, an id held twice, a shard with no
 // id, or an epic that needs a lane on a board whose [epic.lanes] cannot be
-// read stops here), then write them. A
-// write that fails part-way puts that store's version back (upgradeStopped),
-// so the next run converts what this one did not reach.
+// read stops here), then write them. A store's version is raised after its
+// shards are written (writeUpgrade), so a write that fails or is killed
+// part-way leaves the store declaring its older layout, which every read
+// refuses until the next run converts what this one did not reach.
 //
 // Outdated is asked of the SHARDS as well as of meta.json. A store that
-// already declares this layout can still hold shards in the older shape: the
-// version is raised before the shards are written, so a run killed outright
-// leaves them, and git brings them in afterwards (a clone's unpushed write
-// from before the flag day, a branch cut before it). Such a store is loaded
-// like an older one and only its older-shaped records are converted (leftover),
-// through the same steps — each is a no-op on a record already converted — so
-// the run after a kill ends where an uninterrupted one does.
+// already declares this layout can still hold shards in the older shape: git
+// brings them in after the flag day (a clone's unpushed write from before it,
+// a branch cut before it). Such a store is loaded like an older one and only
+// its older-shaped records are converted (leftover), through the same steps —
+// each is a no-op on a record already converted.
 //
 // A board that is current in both senses is a clean no-op (Pending:false, zero
 // bytes written, exit 0), so this is safe to run at any time.
@@ -331,7 +334,7 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 		}
 		conv.dropped.Claims = l.claims
 		placedAny = placedAny || len(conv.placed) > 0
-		pend = append(pend, pendingUpgrade{sv: l.sv, idx: l.idx, tasks: l.tasks, epics: conv.changed,
+		pend = append(pend, pendingUpgrade{sv: l.sv, view: l.view, idx: l.idx, tasks: l.tasks, epics: conv.changed,
 			dropped: conv.dropped, placed: conv.placed, staleEpics: l.staleEpics})
 	}
 	// The lanes just assigned are furrow's defaults when the board's own table
@@ -382,60 +385,60 @@ func (a *App) Upgrade(apply bool) (*UpgradeReport, error) {
 
 // lacksMeta says that a task's shard has no `meta`, the key v14 gives every
 // task shard (an empty one for a task with none). The shard is in the v13
-// shape though it names no v13 key: one a killed run put back (writeUpgrade),
-// or one from a branch cut before the upgrade. It reads as a task with no
-// meta, so nothing waits on it; the Save of a run that finishes the upgrade
-// gives it the key. A task reads with an empty Meta all the same, and its
-// decoder notes that the shard has none (Task.ShardLacksMeta).
+// shape though it names no v13 key: one git brought in after the upgrade, as
+// from a branch cut before it. It reads as a task with no meta, so nothing
+// waits on it; the Save of the next upgrade gives it the key. A task reads
+// with an empty Meta all the same, and its decoder notes that the shard has
+// none (Task.ShardLacksMeta).
 func lacksMeta(t *core.Task) bool { return t.ShardLacksMeta() }
 
-// writeUpgrade writes one store's conversion. The version is raised first: it
-// is what unblocks this binary's writes to the store. Then the tasks, the
-// epics a step changed, and the epics/ shards that are only re-spelled.
+// writeUpgrade writes one store's conversion: the tasks, the epics a step
+// changed, and the epics/ shards that are only re-spelled, through the
+// upgrade's view of the store (its writes take the older layout), and the
+// version last. A run stopped or killed before the last write leaves the
+// store declaring its older layout: every read refuses it, naming `furrow
+// upgrade`, and the next run converts the rest, since each step is a no-op on
+// a shard this one already wrote. Raised first, as it was, the version had a
+// killed run leave a board that declared this layout over shards in the older
+// shape, which reads took at their word: an epic with no lane was listed in
+// none, and `next` said only that no epic was active (t-2jx4).
 //
 // The calls are not one write. Where the store is guarded, a Save of several
 // task shards is recorded by itself (fsstore's unfinished.go): a run killed
-// inside it has those shards put back by the board's next writer, and the
-// version stays raised. Nothing is lost by that: the one task key v14 moves is
-// `claim`, a shard put back with it still names itself (Task.V13Keys), the
-// one it adds is `meta`, a shard put back without it shows that too
-// (lacksMeta), and the next upgrade converts either as a leftover. A step whose shard does NOT name
-// itself (a value read differently under the same key) needs these calls to be
-// one write (fsstore.Store.Whole), which puts the version back with the shards.
+// inside it has those shards put back by the board's next writer, which finds
+// the store still declaring its older layout. A step that is NOT a no-op on a
+// shard it already wrote (a value read differently under the same key) would
+// convert such a shard twice, so it needs these calls to be one write
+// (fsstore.Store.Whole).
 func writeUpgrade(p pendingUpgrade) error {
-	s := p.sv.Store
-	if err := s.SetBoardVersion(core.SchemaVersion); err != nil {
-		return err
-	}
 	// A store that already declared this layout and has no task to convert
 	// takes no Save: it would respell shards the conversion has nothing to do
 	// with.
 	if p.sv.Version != core.SchemaVersion || p.tasks > 0 {
-		if err := s.Save(p.idx); err != nil {
+		if err := p.view.Save(p.idx); err != nil {
 			return err
 		}
 	}
 	for i := range p.epics {
-		if err := s.SaveEpic(&p.epics[i]); err != nil {
+		if err := p.view.SaveEpic(&p.epics[i]); err != nil {
 			return err
 		}
 	}
-	return resaveStaleShards(s, p.staleEpics)
+	if err := resaveStaleShards(p.view, p.staleEpics); err != nil {
+		return err
+	}
+	return p.sv.Store.SetBoardVersion(core.SchemaVersion)
 }
 
-// upgradeStopped answers a write that failed part-way through a store: it
-// puts the store's version back to the one it declared, and says so in err.
-// A store left declaring this layout is converted by the next `furrow upgrade`
-// only where a shard still carries a key of the older one (V13Keys), and a
-// shard the failed run did not reach that differs in any other way would stay
-// unconverted with nothing reporting it. Declared old again, the store is
-// refused by every read until the upgrade is run again, and that run converts
-// the rest: each step is a no-op on a shard the failed run already wrote.
+// upgradeStopped answers a write that failed part-way through a store, and
+// says in err what the store declares. The version is written last
+// (writeUpgrade), so a store that declared an older layout still declares it,
+// and the next run converts the rest. It is put back all the same: a failure
+// of that last write can come after its file has landed.
 //
-// A run killed outright cannot put anything back and leaves the version
-// raised; the next run finds the shards it did not reach by their shape
-// (Upgrade's leftover stores). A store that declared this layout before the
-// run has no version to put back either.
+// A store that declared this layout before the run has no version to put
+// back: the next run finds the shards this one did not reach by their shape
+// (Upgrade's leftover stores).
 func upgradeStopped(p pendingUpgrade, err error) error {
 	if p.sv.Version == 0 {
 		// A store the upgrade only stamps (no shard to convert): nothing to
@@ -449,9 +452,9 @@ func upgradeStopped(p pendingUpgrade, err error) error {
 		}
 		return core.Internalf("", "%s%v", prefix, err)
 	}
-	prefix := fmt.Sprintf("upgrade stopped part-way, and %s declares v%d again — run `furrow upgrade --yes` again to convert the rest: ", p.sv.Path, p.sv.Version)
+	prefix := fmt.Sprintf("upgrade stopped part-way, and %s still declares v%d — run `furrow upgrade --yes` again to convert the rest: ", p.sv.Path, p.sv.Version)
 	if back := p.sv.Store.SetBoardVersion(p.sv.Version); back != nil {
-		prefix = fmt.Sprintf("upgrade stopped part-way, and %s still declares v%d (its v%d could not be put back: %v) — restore the board with git before anything reads it, then upgrade again: ",
+		prefix = fmt.Sprintf("upgrade stopped part-way, and %s may declare v%d (its v%d could not be written back: %v) — restore the board with git before anything reads it, then upgrade again: ",
 			p.sv.Path, core.SchemaVersion, p.sv.Version, back)
 	}
 	if ce := core.AsError(err); ce != nil {
@@ -603,7 +606,7 @@ func (a *App) inStore(t storeVersion, err error) error {
 // that epic, so without this pass an epic made before a key became required
 // keeps lacking it across every upgrade and reads back as `"deps": null`. A
 // record gone since the listing is skipped.
-func resaveStaleShards(s Store, epics []string) error {
+func resaveStaleShards(s core.Store, epics []string) error {
 	for _, id := range epics {
 		e, ok, err := s.LoadEpic(id)
 		if err != nil {
