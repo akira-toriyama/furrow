@@ -12,6 +12,7 @@
 package gitrepo
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -380,20 +381,36 @@ func (r *Repo) Blobs(ctx context.Context, names []string) map[string][]byte {
 }
 
 // WorktreeBlobs returns, for each file that is there, the id of the blob a
-// commit of it would hold (`git hash-object`, which runs the path's clean
-// filter and end-of-line conversion, as `git add` does), keyed by the path as
-// given, relative to the work-tree toplevel. Hashing the bytes here would name
-// another blob than git under core.autocrlf or in a sha256 repository. Same
-// best-effort contract as ChangedFiles.
+// commit of it would hold, keyed by the path as given, relative to the
+// work-tree toplevel. Hashing the bytes here would name another blob than git
+// under core.autocrlf or in a sha256 repository. Same best-effort contract as
+// ChangedFiles. No object is written.
+//
+// `git hash-object` answers when no file holds a CR: it runs the path's clean
+// filter as `git add` does, and no end-of-line conversion changes such a file.
+// It reads no index, though, and whether git turns a CRLF into LF can depend
+// on the index: under core.autocrlf, a file whose blob there holds a CRLF is
+// committed as it is. hash-object named the converted blob for it, which no
+// commit of the file holds, so a body committed with CRLF read as changed in
+// a core.autocrlf clone while `git status` was empty: sync never rewrote a
+// body both sides wrote there, and the record of a body furrow wrote never
+// ended (t-x8t5). With a CR in any file, the index is asked (indexedBlobs).
 func (r *Repo) WorktreeBlobs(ctx context.Context, paths ...string) map[string]string {
 	var present []string
+	cr := false
 	for _, p := range paths {
-		if info, err := os.Stat(filepath.Join(r.top, filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
+		full := filepath.Join(r.top, filepath.FromSlash(p))
+		if info, err := os.Stat(full); err == nil && info.Mode().IsRegular() {
 			present = append(present, p)
+			cr = cr || holdsCR(full)
 		}
 	}
 	if len(present) == 0 {
 		return nil
+	}
+	if cr {
+		blobs, _ := r.indexedBlobs(ctx, present, false)
+		return blobs
 	}
 	out, _, err := runGit(ctx, r.git, r.top, append([]string{"hash-object", "--"}, present...)...)
 	ids := strings.Fields(out)
@@ -405,6 +422,120 @@ func (r *Repo) WorktreeBlobs(ctx context.Context, paths ...string) map[string]st
 		blobs[p] = ids[i]
 	}
 	return blobs
+}
+
+// WorktreeTexts returns, for each file that is there, the bytes a commit of it
+// would hold, keyed like WorktreeBlobs: the file as git stores it, which is
+// the form every blob of a commit is read in. A checkout under core.autocrlf
+// holds CRLF where the blob has LF, and a line of the file is then no line of
+// the blob. The objects are written, as the commit would write them.
+func (r *Repo) WorktreeTexts(ctx context.Context, paths ...string) map[string][]byte {
+	var present []string
+	for _, p := range paths {
+		if info, err := os.Stat(filepath.Join(r.top, filepath.FromSlash(p))); err == nil && info.Mode().IsRegular() {
+			present = append(present, p)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	_, texts := r.indexedBlobs(ctx, present, true)
+	return texts
+}
+
+// holdsCR reports whether the file at path holds a CR byte. A file that cannot
+// be read holds none: git says what it makes of that one.
+func holdsCR(path string) bool {
+	f, err := os.Open(path) // #nosec G304 -- a path of the working tree, which the caller named
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := f.Read(buf)
+		if bytes.IndexByte(buf[:n], '\r') >= 0 {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
+}
+
+// indexedBlobs is the blob `git add` would put into the index for each of
+// paths, files that are there: its id, and with store its bytes too. The
+// adding is done in a scratch copy of the index (scratchIndex), by `git
+// update-index`, which converts a file as `git add` does, with the index in
+// hand. Without store it writes no object (--info-only).
+func (r *Repo) indexedBlobs(ctx context.Context, paths []string, store bool) (ids map[string]string, texts map[string][]byte) {
+	env, done, ok := r.scratchIndex(ctx)
+	if !ok {
+		return nil, nil
+	}
+	defer done()
+	args := []string{"update-index", "--add"}
+	if !store {
+		args = append(args, "--info-only")
+	}
+	if _, _, err := runGitWith(ctx, r.git, r.top, env, nulList(paths)+"\x00", append(args, "-z", "--stdin")...); err != nil {
+		return nil, nil
+	}
+	out, _, err := runGitEnv(ctx, r.git, r.top, env, append([]string{"--literal-pathspecs", "ls-files", "-s", "-z", "--"}, paths...)...)
+	if err != nil {
+		return nil, nil
+	}
+	ids = make(map[string]string, len(paths))
+	for _, entry := range strings.Split(out, "\x00") {
+		// "<mode> <blob> <stage>", a tab, the path.
+		meta, path, found := strings.Cut(entry, "\t")
+		if f := strings.Fields(meta); found && len(f) == 3 && f[2] == "0" {
+			ids[filepath.ToSlash(path)] = f[1]
+		}
+	}
+	if !store {
+		return ids, nil
+	}
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, id)
+	}
+	blobs := r.Blobs(ctx, names)
+	texts = make(map[string][]byte, len(ids))
+	for p, id := range ids {
+		if data, read := blobs[id]; read {
+			texts[p] = data
+		}
+	}
+	return ids, texts
+}
+
+// scratchIndex copies the index to a file beside it, and returns the
+// environment that has git use the copy and the func that removes it: what git
+// then adds changes neither the index nor the working tree. Beside the index,
+// since a split index names its shared file relative to itself. ok is false
+// when there is no index to copy, or no copy can be written.
+func (r *Repo) scratchIndex(ctx context.Context) (env []string, done func(), ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return nil, nil, false
+	}
+	index := r.absGitPath(out)
+	current, err := os.ReadFile(index) // #nosec G304 -- the repository's own index
+	if err != nil {
+		return nil, nil, false
+	}
+	scratch, err := os.CreateTemp(filepath.Dir(index), "furrow-index-*")
+	if err != nil {
+		return nil, nil, false
+	}
+	done = func() { _ = os.Remove(scratch.Name()) }
+	_, werr := scratch.Write(current)
+	if cerr := scratch.Close(); werr != nil || cerr != nil {
+		done()
+		return nil, nil, false
+	}
+	return []string{"GIT_INDEX_FILE=" + scratch.Name()}, done, true
 }
 
 // TreeBlobs returns the id of the blob rev holds at each path it has one at
@@ -447,26 +578,11 @@ func (r *Repo) HadBlob(ctx context.Context, path, blob string) bool {
 // sees writes no commit holds. "" when git cannot build it (an index with
 // unmerged entries, no index to copy), which a caller takes as "ask HEAD".
 func (r *Repo) WorktreeTree(ctx context.Context, pathspec string) string {
-	out, _, err := runGit(ctx, r.git, r.top, "rev-parse", "--git-path", "index")
-	if err != nil {
+	env, done, ok := r.scratchIndex(ctx)
+	if !ok {
 		return ""
 	}
-	index := r.absGitPath(out)
-	current, err := os.ReadFile(index) // #nosec G304 -- the repository's own index
-	if err != nil {
-		return ""
-	}
-	// Beside the index: a split index names its shared file relative to it.
-	scratch, err := os.CreateTemp(filepath.Dir(index), "furrow-index-*")
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = os.Remove(scratch.Name()) }()
-	_, werr := scratch.Write(current)
-	if cerr := scratch.Close(); werr != nil || cerr != nil {
-		return ""
-	}
-	env := []string{"GIT_INDEX_FILE=" + scratch.Name()}
+	defer done()
 	if _, _, err := runGitEnv(ctx, r.git, r.top, env, "add", "-A", "--", pathspec); err != nil {
 		return ""
 	}

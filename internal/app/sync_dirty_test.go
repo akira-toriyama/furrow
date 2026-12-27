@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/akira-toriyama/furrow/v11/internal/core"
 	"github.com/akira-toriyama/furrow/v11/internal/gittest"
@@ -430,5 +431,195 @@ func TestSyncPullOnlyWhoseWriteUpstreamAlreadyHas(t *testing.T) {
 	}
 	if got, want := gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"), gittest.RunGit(t, git, cloneA, "rev-parse", "HEAD"); got != want {
 		t.Errorf("HEAD = %s, want upstream's %s", got, want)
+	}
+}
+
+// A task both clones closed and archived. This checkout's files of the archive
+// are in no commit, and git tracks none of them yet: a plain sync commits them
+// first, and a --pull-only sync left them to git, which begins no rebase onto
+// a commit that has a file where the working tree has an untracked one. The
+// sync stopped with git-failed, over files a plain one merges. They are held
+// through the rebase as the tracked ones are (hold), whether the archive is
+// new to this checkout or has other tasks in it already.
+func TestSyncPullOnlyMergesTheArchiveOfATaskBothClonesArchived(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		tracked bool // git tracks archive/ already: an older task is in it
+	}{
+		{"the archive is new to this checkout", false},
+		{"the archive holds another task already", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+			if c.tracked {
+				old, err := openBoard(t, cloneA).Add("old", AddOpts{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				archiveWith(t, boardAt(t, cloneA, t1.Add(-time.Hour)), old.ID, "long closed")
+				syncBodies(t, cloneA)
+				syncBodies(t, cloneB)
+			}
+			archiveWith(t, boardAt(t, cloneA, t1), id, "closed by a")
+			syncBodies(t, cloneA)
+			archiveWith(t, boardAt(t, cloneB, t2), id, "closed by b")
+			upstream := strings.TrimSpace(gittest.RunGit(t, git, cloneA, "rev-parse", "HEAD"))
+			body, shard := DirName+"/archive/bodies/"+id+".md", DirName+"/archive/tasks/"+id+".json"
+			if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall", "--", body, shard); out != "?? "+body+"\n?? "+shard+"\n" {
+				t.Fatalf("status before the pull = %q; want the archived files untracked", out)
+			}
+
+			b := openBoard(t, cloneB)
+			p, err := b.Sync(context.Background(), SyncOpts{PullOnly: true})
+			if err != nil || p.Committed || !p.Pulled || p.Pushed || p.Conflict {
+				t.Fatalf("Sync --pull-only = %+v, %v; want a pull that commits and pushes nothing", p, err)
+			}
+			const want = "# shared\n\nclosed by a\n\nclosed by b\n"
+			if got := readFile(t, cloneB, body); got != want {
+				t.Errorf("archived body = %q; want %q", got, want)
+			}
+			if got := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD")); got != upstream {
+				t.Errorf("HEAD = %s, want upstream's %s and no commit of this sync", got, upstream)
+			}
+			if out := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall"); out != " M "+body+"\n M "+shard+"\n" {
+				t.Errorf("status = %q; want the two files of the archive, changed and not staged", out)
+			}
+			if out := gittest.RunGit(t, git, cloneB, "stash", "list"); out != "" {
+				t.Errorf("stash = %q; want nothing stashed", out)
+			}
+			assertNoPullRecord(t, cloneB)
+
+			if p, _ := syncBodies(t, cloneB); !p.Complete {
+				t.Fatalf("plain sync = %+v; want it complete", p)
+			}
+			syncBodies(t, cloneA)
+			for _, path := range []string{body, shard} {
+				if a, b := readFile(t, cloneA, path), readFile(t, cloneB, path); a != b {
+					t.Errorf("%s differs between the clones: %q and %q", path, a, b)
+				}
+			}
+			if got := readFile(t, cloneA, body); got != want {
+				t.Errorf("archived body in the other clone = %q; want %q", got, want)
+			}
+		})
+	}
+}
+
+// The same archive, where the two shards do not merge: the rebase is aborted,
+// and the files are untracked again, as `furrow archive` left them.
+func TestSyncPullOnlyLeavesAnArchiveItCannotMergeUntracked(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+	retitle := func(a *App, title string) {
+		t.Helper()
+		if _, _, _, err := a.Set(id, SetOpts{Title: &title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retitle(boardAt(t, cloneA, t1), "a's title")
+	archiveWith(t, boardAt(t, cloneA, t1), id, "closed by a")
+	syncBodies(t, cloneA)
+	retitle(boardAt(t, cloneB, t2), "b's title")
+	archiveWith(t, boardAt(t, cloneB, t2), id, "closed by b")
+	head := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"))
+	before := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall")
+	body, shard := DirName+"/archive/bodies/"+id+".md", DirName+"/archive/tasks/"+id+".json"
+	if !strings.Contains(before, "?? "+shard+"\n") {
+		t.Fatalf("status before the pull = %q; want the archived shard untracked", before)
+	}
+	written := map[string]string{body: readFile(t, cloneB, body), shard: readFile(t, cloneB, shard)}
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindSyncConflict {
+		t.Fatalf("Sync = %+v, %v; want sync-conflict", p, err)
+	}
+	if paths := conflictDetail[[]string](fe, "paths"); !slices.Equal(paths, []string{shard}) {
+		t.Errorf("details.paths = %v, want [%s]", paths, shard)
+	}
+	if !strings.Contains(fe.Msg, "this checkout's uncommitted writes are as they were") {
+		t.Errorf("the message must say what became of the writes: %s", fe.Msg)
+	}
+	assertNothingBegun(t, git, cloneB, head)
+	if after := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall"); after != before {
+		t.Errorf("status = %q; want it as before the pull, %q", after, before)
+	}
+	for path, text := range written {
+		if got := readFile(t, cloneB, path); got != text {
+			t.Errorf("%s = %q, want it as it was written, %q", path, got, text)
+		}
+	}
+}
+
+// archiveWith closes id with a note and archives it.
+func archiveWith(t *testing.T, a *App, id, note string) {
+	t.Helper()
+	if _, err := a.DoneNote(id, note); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ArchiveIDs([]string{id}, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A file both clones attached to one task under one name is untracked here,
+// where upstream has a file. The rebase keeps both, this checkout's under a
+// second name, and writes that name into the link of the body its commit
+// holds. A --pull-only sync holds no body of the board, so held with the
+// archive's untracked files, the attached one went through with its link as
+// written: the autostash merged the line into upstream's, the body named
+// upstream's file alone, and this checkout's file was attached to nothing.
+// The file is left to git, which begins no rebase over it, and the plain sync
+// keeps both with a link each.
+func TestSyncPullOnlyHoldsNoAttachedFileOfATaskOnTheBoard(t *testing.T) {
+	t.Parallel()
+	git, cloneA, cloneB, id, t1, t2 := mergeClones(t)
+	if _, err := boardAt(t, cloneA, t1).Attach(id, "shot.txt", []byte("from a\n")); err != nil {
+		t.Fatal(err)
+	}
+	syncBodies(t, cloneA, id)
+	att, err := boardAt(t, cloneB, t2).Attach(id, "shot.txt", []byte("from b\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := DirName + "/bodies/assets/" + att.Name
+	head := strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "HEAD"))
+	before := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall")
+	if !strings.Contains(before, "?? "+asset+"\n") {
+		t.Fatalf("status before the pull = %q; want the attached file untracked", before)
+	}
+	body := bodyOf(t, cloneB, id)
+
+	p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: true})
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || !strings.Contains(fe.Msg, asset) || p.Pulled {
+		t.Fatalf("Sync --pull-only = %+v, %v; want git-failed that names %s", p, err, asset)
+	}
+	assertNothingBegun(t, git, cloneB, head)
+	assertNoPullRecord(t, cloneB)
+	if after := gittest.RunGit(t, git, cloneB, "status", "--porcelain", "-uall"); after != before {
+		t.Errorf("status = %q; want it as before the pull, %q", after, before)
+	}
+	if got := readFile(t, cloneB, asset); got != "from b\n" {
+		t.Errorf("%s = %q; want this checkout's file as it was attached", asset, got)
+	}
+	if got := bodyOf(t, cloneB, id); got != body {
+		t.Errorf("body = %q; want it as it was written, %q", got, body)
+	}
+
+	if p, _ := syncBodies(t, cloneB, id); !p.Complete {
+		t.Fatalf("plain sync = %+v; want it complete", p)
+	}
+	second := strings.TrimSuffix(att.Name, ".txt") + "-2.txt"
+	got := bodyOf(t, cloneB, id)
+	for _, name := range []string{att.Name, second} {
+		if !strings.Contains(got, "(assets/"+name+")") {
+			t.Errorf("body = %q; want a link to %s", got, name)
+		}
+	}
+	if got := readFile(t, cloneB, DirName+"/bodies/assets/"+second); got != "from b\n" {
+		t.Errorf("%s = %q; want this checkout's file", second, got)
 	}
 }

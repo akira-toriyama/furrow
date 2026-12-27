@@ -25,15 +25,30 @@ import (
 // this checkout's files in (hold), followed by a value no other commit has.
 const heldTrailer = "Furrow-held: "
 
-// dirtyMeetsUpstream lists the dirty tracked files under the board that
-// upstream changed too since the two sides parted: machine, the ones furrow
-// writes (machineSyncPath), and removed, every other one that upstream
-// deleted while this checkout still has it. Both sorted. An untracked file is
-// in neither, as the autostash leaves it where it is.
+// dirtyMeetsUpstream lists the uncommitted files under the board that meet a
+// change of upstream's since the two sides parted. machine is the ones furrow
+// writes (machineSyncPath): the tracked ones upstream changed too, and the
+// archive's ones nothing tracks yet where upstream has a file. removed is every
+// other tracked one that upstream deleted while this checkout still has it.
+// Both sorted.
 //
-// That is all the autostash can get wrong. It re-applies each dirty file onto
-// what the rebase made of it, and the rebase changes a file only where upstream
-// did: a file upstream left alone gets its edit back as it was.
+// That is all the autostash can get wrong, and all git refuses that a commit
+// settles. The autostash re-applies each dirty file onto what the rebase made
+// of it, and the rebase changes a file only where upstream did: a file
+// upstream left alone gets its edit back as it was. An untracked file stays
+// where it is, and git begins no rebase onto a commit that has a file there.
+// That is the archive of a task both clones archived: a plain sync commits its
+// files first, and a --pull-only sync stopped with git-failed and steps that
+// were not needed (hold).
+//
+// An untracked file outside the archive is left to git, which refuses as it
+// did. A file both clones attached under one name is one: the rebase keeps
+// both, this checkout's under a second name, and points the link at it in the
+// body its commit holds (keepAssetTwice). The body of a task on the board is
+// not held, so the link stayed as written, and the autostash merged it into
+// upstream's line: the body named upstream's file alone, and this checkout's
+// was attached to nothing (t-x8t5's review). In the archive the body is held
+// with the file.
 //
 // With no merge base there is no "since", and the pull goes on as before.
 func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
@@ -41,13 +56,16 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	dirty, gone := map[string]bool{}, map[string]bool{}
+	dirty, gone, untracked := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, ch := range changes {
-		if !ch.Untracked {
+		switch {
+		case !ch.Untracked:
 			dirty[ch.Path], gone[ch.Path] = true, ch.Deleted
+		case machineSyncPath(s.spec, ch.Path) && archivedPath(s.spec, ch.Path):
+			untracked[ch.Path] = true
 		}
 	}
-	if len(dirty) == 0 {
+	if len(dirty)+len(untracked) == 0 {
 		return nil, nil, nil
 	}
 	base := s.r.MergeBase(s.ctx, "HEAD", s.upstream)
@@ -56,6 +74,10 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	}
 	for _, up := range s.r.ChangedFiles(s.ctx, base, s.upstream, s.spec) {
 		switch {
+		case untracked[up.Path]:
+			if up.Status != 'D' {
+				machine = append(machine, up.Path)
+			}
 		case !dirty[up.Path]:
 		case machineSyncPath(s.spec, up.Path):
 			machine = append(machine, up.Path)
@@ -66,6 +88,12 @@ func (s *syncRun) dirtyMeetsUpstream() (machine, removed []string, err error) {
 	sort.Strings(machine)
 	sort.Strings(removed)
 	return machine, removed, nil
+}
+
+// archivedPath says whether path is under the archive of the board at spec.
+func archivedPath(spec, path string) bool {
+	rel, ok := underSpec(spec, path)
+	return ok && strings.HasPrefix(rel, "archive/")
 }
 
 // refuseEditOfRemoved stops the pull before its rebase when this checkout
@@ -145,11 +173,12 @@ func itOrThem(n int) string {
 }
 
 // hold commits the machine-written files a pull-only sync would otherwise
-// leave to the autostash (machine, from dirtyMeetsUpstream), so that the
-// rebase replays them as it replays the commit of a plain sync: shards merge
-// field by field, and what does not merge aborts the rebase and is reported.
-// letGo takes the commit back afterwards. The result is the mark that tells
-// the commit from every other, "" when nothing was committed.
+// leave to the autostash, or have git refuse the rebase over (machine, from
+// dirtyMeetsUpstream), so that the rebase replays them as it replays the
+// commit of a plain sync: shards merge field by field, a file both sides added
+// is merged as one both changed, and what does not merge aborts the rebase and
+// is reported. letGo takes the commit back afterwards. The result is the mark
+// that tells the commit from every other, "" when nothing was committed.
 //
 // As text, such a file never comes back: every write advances `updated`, so
 // the autostash conflicts on any shard both sides wrote, and git leaves the
@@ -160,7 +189,8 @@ func itOrThem(n int) string {
 // place here: a sync killed after this has left a commit of files a plain sync
 // would have committed anyway, under a plain sync's message. That is why only
 // machine-written files are held. A body is not: left behind, a commit of one
-// would publish prose its author has not finished.
+// would publish prose its author has not finished. A body in the archive is
+// machine-written: `furrow archive` alone moves one there.
 func (s *syncRun) hold(machine []string) (mark string, err error) {
 	if !s.pullOnly || len(machine) == 0 {
 		return "", nil

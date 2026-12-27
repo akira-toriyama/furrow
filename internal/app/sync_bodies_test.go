@@ -637,7 +637,9 @@ func TestSyncKeepsABlankLineBetweenTheNotesOfTwoClonesInTheArchive(t *testing.T)
 
 			const want = "# one\n\nclosed by a\n\nclosed by b\n"
 			if pullOnly {
-				// A pull-only sync rewrites what the rebase replayed: a commit.
+				// The archive, committed by hand: the rebase replays that commit. One
+				// that nothing committed is held through the rebase
+				// (TestSyncPullOnlyMergesTheArchiveOfATaskBothClonesArchived).
 				gittest.RunGit(t, git, cloneB, "add", "-A")
 				gittest.RunGit(t, git, cloneB, "commit", "-q", "-m", "closed and archived, committed by hand")
 				b := openBoard(t, cloneB)
@@ -1179,6 +1181,21 @@ func TestTheNextWriterLeavesABodyCommittedSinceTheKilledSync(t *testing.T) {
 // block of its own.
 func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 	t.Parallel()
+	manyClonesWrite(t, false)
+}
+
+// The same, as the CLI does it: every write is recorded as furrow's (the
+// journal), a plain sync is given no body to include, and now and then a
+// --pull-only sync runs before it. A note then meets upstream's writes in no
+// commit as often as in one, and no body is left pending.
+func TestSyncOfManyClonesKeepsEveryNoteThroughPullOnlySyncs(t *testing.T) {
+	t.Parallel()
+	manyClonesWrite(t, true)
+}
+
+// manyClonesWrite is the run of the two tests above; pullOnly makes it the
+// second.
+func manyClonesWrite(t *testing.T, pullOnly bool) {
 	rounds, more := 6, 1
 	if os.Getenv("FURROW_SOAK") != "" {
 		rounds, more = 60, 2
@@ -1207,7 +1224,23 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 
 	rng := rand.New(rand.NewPCG(7, uint64(rounds)))
 	written := map[string][][]string{} // per task, the notes written to it, line by line
-	notes, tops, retitles, byHand := 0, 0, 0, 0
+	notes, tops, retitles, byHand, pulls := 0, 0, 0, 0, 0
+	// wrote ends a write as the process of a furrow command ends it.
+	wrote := func(a *App) {
+		if pullOnly {
+			a.JournalTouchedBodies(context.Background())
+		}
+	}
+	sync := func(clone string) {
+		t.Helper()
+		if !pullOnly {
+			syncBodies(t, clone, ids...)
+			return
+		}
+		if p, _ := syncBodies(t, clone); len(p.PendingBodies) != 0 {
+			t.Fatalf("Sync(%s) = %+v; want no body left pending: furrow wrote them all", filepath.Base(clone), p)
+		}
+	}
 	for round := range rounds {
 		for c, clone := range clones {
 			// One clone gives titles, every other round: two that set one task's
@@ -1220,9 +1253,11 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 			id := ids[rng.IntN(len(ids))]
 			if retitle {
 				title := fmt.Sprintf("title %d of %s", round, id)
-				if _, _, _, err := openBoard(t, clone).Set(id, SetOpts{Title: &title}); err != nil {
+				a := openBoard(t, clone)
+				if _, _, _, err := a.Set(id, SetOpts{Title: &title}); err != nil {
 					t.Fatal(err)
 				}
+				wrote(a)
 				retitles++
 			}
 			atTop := rng.IntN(3) == 0
@@ -1234,13 +1269,15 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 				if rng.IntN(2) == 0 {
 					lines = append(lines, "", fmt.Sprintf("second paragraph of note %d.%d by clone %d", round, write, c))
 				}
-				note := openBoard(t, clone).AddNote
+				a := openBoard(t, clone)
+				note := a.AddNote
 				if atTop {
-					note, tops = openBoard(t, clone).PrependNote, tops+1
+					note, tops = a.PrependNote, tops+1
 				}
 				if _, err := note(id, strings.Join(lines, "\n")); err != nil {
 					t.Fatal(err)
 				}
+				wrote(a)
 				written[id] = append(written[id], lines)
 				notes++
 				if rng.IntN(3) == 0 {
@@ -1251,14 +1288,20 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 			}
 		}
 		for _, c := range rng.Perm(len(clones)) {
+			if pullOnly && rng.IntN(2) == 0 {
+				if p, err := openBoard(t, clones[c]).Sync(context.Background(), SyncOpts{PullOnly: true}); err != nil {
+					t.Fatalf("Sync --pull-only(%s) = %+v, %v", filepath.Base(clones[c]), p, err)
+				}
+				pulls++
+			}
 			if rng.IntN(3) > 0 {
-				syncBodies(t, clones[c], ids...)
+				sync(clones[c])
 			}
 		}
 	}
 	for range 2 {
 		for _, clone := range clones {
-			syncBodies(t, clone, ids...)
+			sync(clone)
 		}
 	}
 
@@ -1306,9 +1349,9 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 			t.Errorf("%s holds %d lines of text; want %d: the title line and every line written\n%s", id, count, want, body)
 		}
 	}
-	if notes < rounds || tops == 0 || retitles == 0 || byHand == 0 {
-		t.Fatalf("%d notes, %d of them at the top, %d new titles and %d commits by hand: too few for the run to mean anything",
-			notes, tops, retitles, byHand)
+	if notes < rounds || tops == 0 || retitles == 0 || byHand == 0 || pullOnly && pulls == 0 {
+		t.Fatalf("%d notes, %d of them at the top, %d new titles, %d commits by hand and %d pull-only syncs: too few for the run to mean anything",
+			notes, tops, retitles, byHand, pulls)
 	}
 	lines := 0
 	for _, of := range written {
@@ -1316,6 +1359,6 @@ func TestSyncOfManyClonesKeepsEveryNoteAndOneTitleLine(t *testing.T) {
 			lines += len(note) - strings.Count(strings.Join(note, "\n"), "\n\n")
 		}
 	}
-	t.Logf("%d clones, %d rounds: %d notes (%d lines of text), %d of them at the top, %d new titles and %d commits by hand on %d tasks",
-		len(clones), rounds, notes, lines, tops, retitles, byHand, len(ids))
+	t.Logf("%d clones, %d rounds: %d notes (%d lines of text), %d of them at the top, %d new titles, %d commits by hand and %d pull-only syncs on %d tasks",
+		len(clones), rounds, notes, lines, tops, retitles, byHand, pulls, len(ids))
 }

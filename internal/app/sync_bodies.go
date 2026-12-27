@@ -37,6 +37,14 @@
 // checkout does the rewrite before it reads the board (settlePullOf). A custom
 // merge driver would do it inside the rebase, and needs a `git config` in every
 // checkout, which a board that plain git also pulls cannot ask for.
+//
+// A write of furrow's that no commit holds goes through the rebase in git's
+// autostash, and meets upstream's there, line by line as well: a `note` before
+// a `sync --pull-only`. It is rewritten in the same way, and stays uncommitted
+// (mergeBodies).
+//
+// Whatever is rewritten, the rewrite rearranges the text it finds and does no
+// more (rewrite.rearranges): the one guard of every write this file makes.
 
 package app
 
@@ -292,17 +300,10 @@ func mergeBody(base, upstream, local string) (merged, replaced string, twice []s
 
 // keepsEveryLine reports whether merged holds every line of text current
 // holds, as often as current does. spare is the lines current may hold once
-// more each: what git's merge left there and the rewrite is meant to lose
-// (mergeBody, titlesGiven).
+// more each. Blank lines are no text.
 //
-// It is the rewrite's last check, on the body as it stands when the rewrite
-// would land. mergeBody answers from the three versions the pull began with,
-// and the body may hold more than those by then: the link the resolver wrote
-// for a file both sides attached under one name (keepAssetTwice), a line one
-// side removed and git kept beside the other's note, or, after a sync that was
-// killed, whatever was written since (mergeBodies spares that body its
-// replaced title line alone). A body with a line the rewrite would lose is
-// left as it is.
+// It is one half of the rewrite's guard, and with the two texts the other way
+// round, the other half (rewrite.rearranges).
 func keepsEveryLine(current, merged string, spare []string) bool {
 	left := map[string]int{}
 	for line := range strings.SplitSeq(merged, "\n") {
@@ -323,6 +324,95 @@ func keepsEveryLine(current, merged string, spare []string) bool {
 		left[line]--
 	}
 	return true
+}
+
+// rewrite is what mergeBodies would make of a body, from the three versions
+// its pull began with: merged, and the lines of text git's merge of the three
+// may hold once more than merged does (mergeBody's replaced and twice).
+//
+// oneSided says that this checkout's tip adds nothing to upstream's text: it
+// holds the body as the commit the two sides share does, or as upstream does.
+// merged is then upstream's text, and what git's merge holds beyond it is a
+// title an earlier commit of this checkout gave and a later one took back
+// (titlesGiven).
+type rewrite struct {
+	merged, replaced string
+	twice            []string
+	oneSided         bool
+}
+
+// rewriteOf is the rewrite of a body that base, upstream and local held when
+// the pull began. ok is false where mergeBody has no answer and this
+// checkout's tip is a text of its own.
+func rewriteOf(base, upstream, local string) (w rewrite, ok bool) {
+	if local == base || local == upstream {
+		w = rewrite{merged: upstream, oneSided: true}
+		_, title := core.TitleLine(upstream)
+		if _, was := core.TitleLine(base); was != title {
+			w.replaced = was
+		}
+		return w, true
+	}
+	w.merged, w.replaced, w.twice, ok = mergeBody(base, upstream, local)
+	return w, ok
+}
+
+// rearranges is the guard of every rewrite: it reports whether w.merged may
+// stand where a body holds current.
+//
+// w is computed from three versions the pull began with. current is read when
+// the rewrite would land: after the rebase and its resolver, and, for a pull
+// that is not the sync's own, after whatever was typed and committed since.
+// It may hold more than the three versions, or less: the link the resolver
+// wrote for a file both sides attached under one name (keepAssetTwice), a
+// line one side removed and git kept beside the other's note, a paragraph
+// somebody has deleted in the meantime. A rewrite is for lines git's merge
+// put in the wrong place, so all it may do to the body it finds is rearrange
+// it:
+//
+//   - it adds no line of text: every line of w.merged is in current, as
+//     often. A line it would add is one that was taken out of the body after
+//     the three versions were read, and the rewrite brought that paragraph
+//     back (t-ddwt's first review);
+//   - it drops no line of text but the ones git's merge wrote and nobody did:
+//     the title line w replaces, and for the sync's own pull (own) the lines
+//     git wrote twice and the titles this checkout gave on the way (given,
+//     which is asked only where the first two do not account for current).
+//     A pull that is not the sync's own spares the replaced title alone: a
+//     line committed since may read like either of the others.
+//
+// Where a blank line stands is what the rewrite changes, so a commit made
+// after a killed sync that moved nothing but blank lines is not told from
+// git's merge.
+//
+// The three uses in mergeBodies ask it of the text the rewrite replaces:
+// HEAD's where the working tree holds the same, the working tree's for a body
+// furrow had written and not committed, and HEAD's again, with own, for a
+// body found already rewritten (the take).
+func (w rewrite) rearranges(current string, own bool, given func() []string) bool {
+	if !keepsEveryLine(w.merged, current, nil) {
+		return false
+	}
+	var spare []string
+	if w.replaced != "" {
+		spare = []string{w.replaced}
+	}
+	if keepsEveryLine(current, w.merged, spare) {
+		return true
+	}
+	if !own {
+		return false
+	}
+	if spare = append(spare, w.twice...); keepsEveryLine(current, w.merged, spare) {
+		return true
+	}
+	_, title := core.TitleLine(w.merged)
+	for _, line := range given() {
+		if line != title && !slices.Contains(spare, line) {
+			spare = append(spare, line)
+		}
+	}
+	return keepsEveryLine(current, w.merged, spare)
 }
 
 // sameParagraphs reports whether two bodies hold the same paragraphs — the
@@ -417,177 +507,277 @@ func titlesGiven(ctx context.Context, r *gitrepo.Repo, fork, head string, ids []
 // that holds it (bodyAt).
 type rewritten struct{ id, half string }
 
+// heldAsWritten names the bodies this checkout held uncommitted when the pull
+// start describes began, each exactly as furrow had written it: the blob the
+// journal has for the write (bodyWrite) is the one the pull's snapshot holds.
+// By path, the body's id. One git process when the journal names a blob, none
+// otherwise.
+//
+// The journal is what tells furrow's own write from an edit by hand, and the
+// blob that nothing was typed into the file after it. A body with an edit over
+// the write is not listed: its text is partly its author's.
+func (a *App) heldAsWritten(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, spec string) map[string]string {
+	if start.Snapshot == "" {
+		return nil
+	}
+	wrote := map[string]bodyWrite{}
+	var paths []string
+	for _, w := range readBodyJournal(a.Dir) {
+		if w.Blob != "" {
+			path := specJoin(spec, core.BodyPath(w.ID))
+			wrote[path] = w
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	held := map[string]string{}
+	for path, blob := range r.TreeBlobs(ctx, start.Snapshot, paths...) {
+		if w := wrote[path]; blob == w.Blob {
+			held[path] = w.ID
+		}
+	}
+	return held
+}
+
 // mergeBodies rewrites the bodies that a pull which went through left as
 // git's line-wise merge has them where mergeBody has other paragraphs
 // (sameParagraphs), and returns them, sorted by id. start is the pull: the
 // commit this checkout was on and the upstream it replayed that onto. fork is
 // the commit the two share, "" for the caller that has not asked git.
 //
-// since says that the pull is not this sync's own (mergeBodiesLeft): HEAD may
-// hold what was committed after it. A line written since that reads as one git
-// wrote twice, or as a title this checkout gave on the way, is not told from
-// git's copy, so such a body loses its replaced title line and nothing else,
-// and one git left more than that in stays as git merged it. A body that HEAD
-// holds as no side does, and that the two tips did not each change in a way of
-// their own, is not rewritten, only taken where the killed sync had written
-// upstream's text (below): what made HEAD's so may be a commit since as well
-// as a title given on the way, and a commit's text is its author's.
-//
-// The bodies it looks at are the ones HEAD holds as neither side's tip and
-// not fork has them (gitrepo.MergedFiles): git merged those. Two kinds of them
-// are not two writes of one file:
+// It looks at two kinds of body. The first is one HEAD holds as neither side's
+// tip and not fork has it (gitrepo.MergedFiles): the rebase merged this
+// checkout's commits into upstream's text there. Two of those are not two
+// writes of one file:
 //
 //   - a body in the archive. Both sides closed and archived the task, each
 //     with a note of its own, and git merged the two files as it merges any
 //     body. The version the two share is the one fork holds in the other half
 //     of the board.
-//   - a body this checkout's tip holds as fork or as upstream does. Its
-//     commits on the way gave the task a title and took it back, and git kept
-//     that title line (titlesGiven). Upstream's text stands where the pull
-//     is this sync's own (since).
+//   - a body this checkout's tip holds as fork or as upstream does
+//     (rewrite.oneSided). Its commits on the way gave the task a title and
+//     took it back, and git kept that title line. Upstream's text stands.
 //
-// A body is rewritten only where HEAD and the working tree hold the same
-// text: an uncommitted change is its author's, and the rewrite would publish
-// it or lose it. The one such body it takes is the one that already reads as
-// the rewrite would leave it, which a sync killed between the write and its
-// commit left behind: it is returned again, so that the caller records it as
-// furrow's write.
+// The second is a body furrow had written and nothing had committed when the
+// pull began (heldAsWritten), which upstream wrote too. No commit holds that
+// write, so the rebase merged nothing: git put it back over upstream's text
+// from its autostash, line by line, and ran two notes into one paragraph as
+// it does in a commit. A --pull-only sync, which commits nothing first, meets
+// every body so that a `note` wrote before it. This checkout's side is then
+// the text the pull's snapshot holds, and the text to rewrite is the working
+// tree's, read as a commit would hold it (gitrepo.WorktreeTexts): the three
+// versions are blobs, and a checkout under core.autocrlf holds other line
+// ends than its blobs. The body stays uncommitted, as its write was, and
+// recorded as furrow's. carried says that the record of such a write is to be
+// written again (JournalTouchedBodies): the file holds git's merge of the
+// write and upstream's text, rewritten or not, and the record names the text
+// furrow left.
 //
-// With no body git merged it costs one git process, and none when either side
-// has no commit of its own. A body git merged as mergeBody would costs one
-// more, which reads the texts.
-func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, fork string, since bool) (wrote []rewritten, err error) {
+// What may be written is rewrite.rearranges's to say, for every body. Three
+// cases, by what the working tree holds:
+//
+//   - the same text as HEAD, or the body is one furrow held uncommitted: it is
+//     rewritten when the rewrite only rearranges it;
+//   - any other text: an uncommitted change is its author's, and the rewrite
+//     would publish it or lose it. The body is left alone, but for the one
+//     that reads exactly as the rewrite would leave it while HEAD's text is
+//     one the sync's own pull rewrites to that: a sync killed between the
+//     write and its commit left it behind. It is returned again, so that the
+//     caller records it as furrow's write;
+//   - since: the pull is not this sync's own (mergeBodiesLeft), and the text
+//     may hold what was committed after it. The rewrite then spares the
+//     replaced title line alone (rearranges), and a oneSided body is not
+//     rewritten at all: what makes its text another than upstream's may be a
+//     commit made since as well as a title given on the way, and a commit's
+//     text is its author's. It is still taken where the killed sync had
+//     written upstream's text.
+//
+// The take asks rearranges of HEAD's text for a reason of its own. After a
+// pull that is not the sync's own, a file that reads as the rewrite proves
+// nothing: a body committed by hand since, and then put back to upstream's
+// text in the working tree, read so too, and was published as furrow's write
+// (t-ddwt's third review). The killed sync wrote under the rule of its own
+// pull, so that rule is the one asked.
+//
+// There is no take for a body furrow held uncommitted, and it needs none. One
+// a killed sync had rewritten and not yet recorded reads as the rewrite, and
+// the journal still has the write before it, which no commit holds: that
+// record stands, and the next plain sync publishes the file as it publishes
+// whatever a body holds over such a write (written).
+//
+// With no body git merged it costs one git process, and none when this
+// checkout has no commit of its own. A journal that names a blob costs one
+// (heldAsWritten). A body of either kind costs one more, which reads the
+// texts. The working tree is asked for a body a commit holds only where
+// mergeBody has other paragraphs for it, and for every body furrow held
+// uncommitted that upstream wrote too.
+func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.PullStart, fork string, since bool) (wrote []rewritten, carried bool, err error) {
 	if a.Writable() != nil {
-		return nil, nil // a board this furrow does not write takes no merge from it either
+		return nil, false, nil // a board this furrow does not write takes no merge from it either
 	}
 	if fork == "" {
 		fork = r.MergeBase(ctx, start.Head, start.Onto)
 	}
-	// start.Released is the commit under the one a pull-only sync holds, which
-	// has no body in it (hold).
-	if fork == "" || fork == start.Head || fork == start.Onto || fork == start.Released {
-		return nil, nil
+	if fork == "" || fork == start.Onto {
+		return nil, false, nil
 	}
 	spec := r.DirSpec()
-	files, err := r.MergedFiles(ctx, "HEAD", fork, start.Onto, start.Head, specJoin(spec, "bodies"), specJoin(spec, "archive/bodies"))
-	if err != nil {
-		return nil, err
+	held := a.heldAsWritten(ctx, r, start, spec)
+	var files []gitrepo.MergedFile
+	if fork != start.Head {
+		files, err = r.MergedFiles(ctx, "HEAD", fork, start.Onto, start.Head, specJoin(spec, "bodies"), specJoin(spec, "archive/bodies"))
+		if err != nil {
+			return nil, false, err
+		}
 	}
+	// meeting is one body to look at. base, upstream, local and now name its
+	// three versions and the text HEAD holds (Repo.Blobs); tip names what this
+	// checkout's commit held of a body it also held uncommitted.
 	type meeting struct {
 		rewritten
-		path, fork string // fork names the version the two sides share: a blob, or fork's file in the other half
-		at         gitrepo.MergedFile
+		path                            string
+		base, upstream, local, now, tip string
+		uncommitted                     bool
 	}
 	var meets []meeting
-	var names, paths, ids []string
+	var names []string
 	for _, f := range files {
 		half, id, body := bodyAt(spec, f.Path)
 		if !body || f.Now == "" || f.Ours == "" || f.Theirs == "" {
 			continue // an attached file, which no line-wise merge touches, or a body a side has not got
 		}
-		m := meeting{rewritten: rewritten{id, half}, path: f.Path, fork: f.Fork, at: f}
-		if m.fork == "" {
+		m := meeting{rewritten: rewritten{id, half}, path: f.Path, base: f.Fork, upstream: f.Ours, local: f.Theirs, now: f.Now}
+		if m.base == "" {
 			other := map[string]string{"": "archive/", "archive/": ""}[half]
-			m.fork = fork + ":" + specJoin(spec, other+core.BodyPath(id))
+			m.base = fork + ":" + specJoin(spec, other+core.BodyPath(id))
 		}
 		meets = append(meets, m)
-		names = append(names, m.fork, f.Ours, f.Theirs, f.Now)
-		paths = append(paths, f.Path)
-		ids = append(ids, id)
+		names = append(names, m.base, m.upstream, m.local, m.now)
+	}
+	for path, id := range held {
+		m := meeting{rewritten: rewritten{id: id}, path: path, uncommitted: true, now: "HEAD:" + path,
+			base: fork + ":" + path, upstream: start.Onto + ":" + path, local: start.Snapshot + ":" + path, tip: start.Head + ":" + path}
+		meets = append(meets, m)
+		names = append(names, m.base, m.upstream, m.local, m.tip, m.now)
 	}
 	if len(meets) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	texts := r.Blobs(ctx, names)
-	var now map[string]string
-	var given map[string][]string
-	asked := false
-	// lost reports whether the rewrite of id would lose a line the body holds:
-	// one that is neither the title line it replaces, nor git's second copy of
-	// a line (twice), nor a title line this checkout gave on the way.
-	lost := func(id, current, merged, replaced string, twice []string) bool {
-		var spare []string
-		if replaced != "" {
-			spare = []string{replaced}
-		}
-		if keepsEveryLine(current, merged, spare) {
+	// A body is read once. The one furrow held uncommitted is read with that
+	// write as this checkout's side where upstream wrote the body too, unless a
+	// commit had the text by then: the journal's record of it was over, and the
+	// commit is what the rebase replayed.
+	uncommitted := map[string]bool{}
+	meets = slices.DeleteFunc(meets, func(m meeting) bool {
+		if !m.uncommitted {
 			return false
 		}
-		if since {
-			return true
-		}
-		if spare = append(spare, twice...); keepsEveryLine(current, merged, spare) {
-			return false
-		}
-		if !asked {
-			given, asked = titlesGiven(ctx, r, fork, start.Head, ids), true
-		}
-		_, title := core.TitleLine(merged)
-		for _, line := range given[id] {
-			if line != title && !slices.Contains(spare, line) {
-				spare = append(spare, line)
-			}
-		}
-		return !keepsEveryLine(current, merged, spare)
-	}
+		local, tip := texts[m.local], texts[m.tip]
+		uncommitted[m.path] = local != nil && tip != nil && string(local) != string(tip) &&
+			string(texts[m.base]) != string(texts[m.upstream])
+		return !uncommitted[m.path]
+	})
+	meets = slices.DeleteFunc(meets, func(m meeting) bool { return !m.uncommitted && uncommitted[m.path] })
+	sort.SliceStable(meets, func(i, j int) bool { return meets[i].id < meets[j].id })
+	var ids, committed, loose []string
 	for _, m := range meets {
-		if texts[m.fork] == nil || texts[m.at.Ours] == nil || texts[m.at.Theirs] == nil || texts[m.at.Now] == nil {
+		ids = append(ids, m.id)
+		if m.uncommitted {
+			loose = append(loose, m.path)
+		} else {
+			committed = append(committed, m.path)
+		}
+	}
+	var titles map[string][]string
+	asked := false
+	given := func(id string) func() []string {
+		return func() []string {
+			if !asked {
+				titles, asked = titlesGiven(ctx, r, fork, start.Head, ids), true
+			}
+			return titles[id]
+		}
+	}
+	var now map[string]string    // the working tree's blobs, of the bodies a commit holds
+	var inTree map[string][]byte // the working tree's texts, of the bodies furrow held uncommitted
+	for _, m := range meets {
+		if texts[m.base] == nil || texts[m.upstream] == nil || texts[m.local] == nil {
 			continue // unread, or a body the two sides share no version of
 		}
-		base, upstream, local, current := string(texts[m.fork]), string(texts[m.at.Ours]), string(texts[m.at.Theirs]), string(texts[m.at.Now])
-		merged, replaced, twice, ok := mergeBody(base, upstream, local)
-		oneSided := local == base || local == upstream
-		if oneSided {
-			// This checkout's tip adds nothing to upstream's text, which stands.
-			merged, replaced, twice, ok = upstream, "", nil, true
-			_, title := core.TitleLine(merged)
-			if _, was := core.TitleLine(base); was != title {
-				replaced = was
+		// current is the text the rewrite would replace.
+		current, read := texts[m.now]
+		if m.uncommitted {
+			if inTree == nil {
+				inTree = r.WorktreeTexts(ctx, loose...)
+			}
+			head := current
+			if current, read = inTree[m.path]; read && !since && string(current) != string(head) {
+				// The write came through this sync's own pull, and the file holds
+				// git's merge of it and upstream's text, which nobody typed: the
+				// record of the write follows it, rewritten here or not. Left with
+				// the blob of the text before the pull, the record took the next
+				// pull's merge for an edit by hand, and no commit of the body
+				// made by hand ended it (written).
+				if onDisk, lerr := a.Store.LoadBody(m.id); lerr == nil {
+					a.settleBodyTouched(m.id, bodyState{exists: true, content: onDisk})
+					carried = true
+				}
 			}
 		}
-		if !ok || sameParagraphs(current, merged) {
+		w, ok := rewriteOf(string(texts[m.base]), string(texts[m.upstream]), string(texts[m.local]))
+		if !ok || !read || current == nil || sameParagraphs(string(current), w.merged) {
 			continue
-		}
-		if now == nil {
-			now = r.WorktreeBlobs(ctx, paths...)
 		}
 		store := core.Store(a.Store)
 		if m.half != "" {
 			arc, aerr := a.archiveStore()
 			if aerr != nil {
-				return wrote, aerr
+				return wrote, carried, aerr
 			}
 			store = arc
 		}
-		switch {
-		case now[m.path] == "":
-		case now[m.path] != m.at.Now:
-			if onDisk, lerr := store.LoadBody(m.id); lerr == nil && onDisk == merged {
-				if m.half == "" {
-					a.settleBodyTouched(m.id, bodyState{exists: true, content: merged})
-				}
-				wrote = append(wrote, m.rewritten)
+		if !m.uncommitted {
+			if now == nil {
+				now = r.WorktreeBlobs(ctx, committed...)
 			}
-		case since && oneSided:
-			// After a pull that is not this sync's own, HEAD's text may be a
-			// commit made since, not git's merge: it stands.
-		case lost(m.id, current, merged, replaced, twice):
+			if now[m.path] == "" {
+				continue
+			}
+			if now[m.path] != m.now {
+				// Somebody's uncommitted text, or the rewrite a killed sync wrote.
+				if onDisk, lerr := store.LoadBody(m.id); lerr == nil && onDisk == w.merged && w.rearranges(string(current), true, given(m.id)) {
+					if m.half == "" {
+						a.settleBodyTouched(m.id, bodyState{exists: true, content: w.merged})
+					}
+					wrote = append(wrote, m.rewritten)
+				}
+				continue
+			}
+		}
+		switch {
+		case since && w.oneSided:
+			// After a pull that is not this sync's own, the text may be a commit
+			// made since, not git's merge: it stands.
+		case !w.rearranges(string(current), !since, given(m.id)):
 		case m.half == "":
-			if err := a.saveBody(m.id, merged); err != nil {
-				return wrote, err
+			if err := a.saveBody(m.id, w.merged); err != nil {
+				return wrote, carried, err
 			}
 			wrote = append(wrote, m.rewritten)
 		default:
 			// An archived body is a file furrow alone writes (machineSyncPath):
 			// the next sync commits it with nothing recorded.
-			if err := store.SaveBody(m.id, merged); err != nil {
-				return wrote, err
+			if err := store.SaveBody(m.id, w.merged); err != nil {
+				return wrote, carried, err
 			}
 			wrote = append(wrote, m.rewritten)
 		}
 	}
 	sort.Slice(wrote, func(i, j int) bool { return wrote[i].id < wrote[j].id })
-	return wrote, ctx.Err()
+	return wrote, carried, ctx.Err()
 }
 
 // mergePulledBodies is the pull's last step before its record goes (rebase):
@@ -595,15 +785,20 @@ func (a *App) mergeBodies(ctx context.Context, r *gitrepo.Repo, start gitrepo.Pu
 // each other (mergeBodies), and published with what the pull replayed.
 // A plain sync commits them, under its own message; a pull-only sync commits
 // nothing, and leaves them as it leaves every write of this checkout,
-// recorded as furrow's for the plain sync that follows.
+// recorded as furrow's for the plain sync that follows. So is a body furrow
+// had written that came through the pull uncommitted with nothing to rewrite
+// (mergeBodies's carried).
 //
 // An error leaves the pull's record where it is, and the bodies it has
 // written recorded: the next writer looks again, and the next sync commits
 // them.
 func (s *syncRun) mergePulledBodies(start gitrepo.PullStart) error {
 	a, ctx := s.a, s.ctx
-	wrote, err := a.mergeBodies(ctx, s.r, start, s.fork, false)
+	wrote, carried, err := a.mergeBodies(ctx, s.r, start, s.fork, false)
 	if len(wrote) == 0 {
+		if carried {
+			a.JournalTouchedBodies(context.WithoutCancel(ctx))
+		}
 		return err
 	}
 	var ids, hot, paths []string
@@ -659,7 +854,7 @@ func (a *App) mergeBodiesLeft(ctx context.Context, r *gitrepo.Repo, start gitrep
 	if head == "" || head == start.Head || head == start.Released || r.MergeBase(ctx, head, start.Onto) != start.Onto {
 		return
 	}
-	wrote, err := a.mergeBodies(ctx, r, start, "", true)
+	wrote, _, err := a.mergeBodies(ctx, r, start, "", true)
 	if len(wrote) > 0 {
 		ids := make([]string, len(wrote))
 		for i, w := range wrote {

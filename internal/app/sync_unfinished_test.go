@@ -1131,3 +1131,66 @@ func TestThePullRecordKeepsItsListOfPaths(t *testing.T) {
 		t.Errorf("readPullRecord of the older shape = %+v, %v; want it read as a pull with no list", got, err)
 	}
 }
+
+// A body committed with CRLF line ends, in a clone under core.autocrlf, where
+// git ends the pull half-way with upstream's text in the file. The file is
+// told from an edit by the blob a commit of it would hold, and `git
+// hash-object` named the blob of its converted text, which no commit holds:
+// the body was kept as somebody's, with upstream's text in it, and the note
+// this checkout had not committed was in the stash alone. The next plain sync
+// then listed the body as committed, and published it without the note.
+func TestSyncPutsBackABodyCommittedWithCRLFInACloneThatConvertsLineEnds(t *testing.T) {
+	t.Parallel()
+	git, cloneA, _ := setupClones(t)
+	ctx := context.Background()
+	gittest.RunGit(t, git, cloneA, "config", "core.autocrlf", "false")
+	task, err := openBoard(t, cloneA).Add("one", AddOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const windows = "# one\r\n\r\nwindows paragraph\r\n"
+	writeFiles(t, cloneA, map[string]string{DirName + "/bodies/" + task.ID + ".md": windows})
+	syncBodies(t, cloneA, task.ID)
+	cloneC := cloneOf(t, git, cloneA, "-c", "core.autocrlf=true")
+	// Each at a later second than the task's last stamp, so that the shards
+	// differ and git has one to write after the body.
+	note := func(clone, text string, after time.Duration) {
+		t.Helper()
+		a := boardAt(t, clone, time.Now().Add(after))
+		if _, err := a.AddNote(task.ID, text); err != nil {
+			t.Fatal(err)
+		}
+		a.JournalTouchedBodies(ctx)
+	}
+	note(cloneA, "from a", time.Hour)
+	syncBodies(t, cloneA)
+	note(cloneC, "from c", 2*time.Hour)
+	const held = windows + "\r\nfrom c\r\n"
+	if got := bodyOf(t, cloneC, task.ID); got != held {
+		t.Fatalf("body before the pull = %q; want %q", got, held)
+	}
+
+	restore := unwritable(t, filepath.Join(cloneC, DirName, "tasks"))
+	p, err := openBoard(t, cloneC).Sync(ctx, SyncOpts{PullOnly: true})
+	restore()
+	fe := core.AsError(err)
+	if fe == nil || fe.Kind != core.KindGitFailed || p.Pulled {
+		t.Fatalf("Sync --pull-only = %+v, %v; want git-failed", p, err)
+	}
+	if strings.Contains(fe.Msg, "neither side is known to have written") || !strings.Contains(fe.Msg, "back as this checkout had it") {
+		t.Errorf("the message must say that the body is back, and not that somebody wrote it: %s", fe.Msg)
+	}
+	if got := bodyOf(t, cloneC, task.ID); got != held {
+		t.Errorf("body after the pull that stopped = %q; want it as this checkout held it, %q", got, held)
+	}
+	assertNoPullRecord(t, cloneC)
+
+	if p, _ := syncBodies(t, cloneC); !p.Pushed || !slices.Contains(p.CommittedBodies, task.ID) {
+		t.Fatalf("plain sync = %+v; want the body published", p)
+	}
+	syncBodies(t, cloneA)
+	const want = windows + "\r\nfrom a\r\n\r\nfrom c\r\n"
+	if got := bodyOf(t, cloneA, task.ID); got != want {
+		t.Errorf("body in the other clone = %q; want both notes, %q", got, want)
+	}
+}
