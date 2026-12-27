@@ -1092,6 +1092,13 @@ func TestAPullRecordWithNoListKeepsEveryFileWhereUpstreamAddsOne(t *testing.T) {
 	if got := laneOf(t, cloneB, other); got != "done" {
 		t.Errorf("lane = %q; want the done this checkout committed", got)
 	}
+	// A pull with nothing new to bring takes no list either, and says so.
+	writeFiles(t, cloneB, map[string]string{DirName + "/tasks/" + other + ".json": "dirty\n"})
+	r, _ := gitrepo.Open(context.Background(), cloneB)
+	s := &syncRun{a: b, ctx: context.Background(), r: r, branch: "main"}
+	if start, err := s.beginPull(gitrepo.RebaseEnds{Tip: "HEAD", Onto: "HEAD"}); err != nil || start == nil || !start.Unlisted {
+		t.Errorf("beginPull = %+v, %v; want a pull with no list", start, err)
+	}
 }
 
 // The record carries its list through any path git can name, and one whose

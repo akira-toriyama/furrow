@@ -56,7 +56,7 @@ type PullStart struct {
 	// when the pull began (Repo.InTheWay): its own files, which no commit has.
 	InTheWay []string
 	// Unlisted is a pull whose InTheWay nobody took: the record of a furrow that
-	// had no such list. Every file where upstream adds one is then left alone.
+	// had no list, or nothing new upstream. A file where upstream adds one then stays.
 	Unlisted bool
 }
 

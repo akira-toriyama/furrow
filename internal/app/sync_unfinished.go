@@ -180,6 +180,7 @@ func (s *syncRun) beginPull(ends gitrepo.RebaseEnds) (*gitrepo.PullStart, error)
 		if snapshot == "" {
 			return nil, nil // upstream has nothing new, and no file is dirty
 		}
+		start.Unlisted = true // for an undo whose MergeBase fails, and that reads the two tips backwards
 		return start, nil
 	}
 	if start.InTheWay, err = r.InTheWay(ctx, start.Head, start.Onto); err != nil {
