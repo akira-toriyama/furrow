@@ -73,6 +73,9 @@ type PreviousPassed struct {
 //     the caller can say why instead of "no record".
 //   - An epic whose members are all done is passed over too: there is no work
 //     in it to return to, and `revisit --epics` asks for its close.
+//   - An epic the same command moved is no candidate (ReadEpics): the caller
+//     just said where it goes. Renaming the active lane moves its epics to the
+//     new name in one command, and each was offered a return to the old one.
 //   - Only OPEN epics are candidates: a closed one is finished or dropped, not
 //     a focus someone stepped away from.
 //   - Best-effort, never an error: an unreadable board is a silent nil —
@@ -133,7 +136,7 @@ func (r *EpicsRead) previousAmong(exceptID string, only []string) (prev *Previou
 	}
 	for i := range epics {
 		e := &epics[i]
-		if e.ID == exceptID || !e.IsOpen(lanes) || e.IsActive(lanes) || e.Activated == nil || !anyRepoMatch(repos[e.ID].Member, free) {
+		if e.ID == exceptID || r.moved[e.ID] || !e.IsOpen(lanes) || e.IsActive(lanes) || e.Activated == nil || !anyRepoMatch(repos[e.ID].Member, free) {
 			continue
 		}
 		at := *e.Activated

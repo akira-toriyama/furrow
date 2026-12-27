@@ -173,16 +173,9 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	}
 	noteHiddenByFocus(hidden)
 	for _, h := range focus.Halted {
-		var is string
-		switch {
-		case h.Waiting != nil:
+		is := h.Says
+		if h.Waiting != nil {
 			is = waitingUntil(a, h.Waiting) + " — nothing in it can start before that date"
-		case h.AllDone:
-			is = "finished — " + h.Says
-		case h.Empty:
-			is = "empty — " + h.Says
-		default:
-			is = "stuck — " + h.Says + "; `furrow ls -e " + h.Epic.ID + " --tree --all-repos` shows what is in the way"
 		}
 		stderrNote(fmt.Sprintf("focus %s %q is %s", h.Epic.ID, h.Epic.Title, is))
 	}

@@ -40,9 +40,12 @@ type BriefData struct {
 	// opens after A" off the board after A closed, since `epic done`'s
 	// proposal is printed once and the closed epic leaves the default
 	// `epic ls`. SuccessorPlanned is when its declarer closed, the zero time
-	// when it carries no stamp (core.Epic.Closed).
+	// when it carries no stamp (core.Epic.Closed). SuccessorWork is what gives it
+	// its work, in `next`'s words (planWork), where it is in no repo yet and
+	// opening it alone changes nothing; "" otherwise.
 	Successor        *ResolvedSuccessor
 	SuccessorPlanned time.Time
+	SuccessorWork    string
 	// Due is what has come DUE — overdue first, then today — and, after it, what
 	// is past its start date. It LEADS the read because a date is the one thing on
 	// this board that expires: everything else brief reports waits for you, a date
@@ -277,13 +280,16 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 	var successor *ResolvedSuccessor
 	var planned time.Time
-	unheld := ""
+	unheld, work := "", ""
 	if len(active) == 0 && o.Epic == "" {
 		idle, _ := core.IdleRepoOf(repoScope, idx.Tasks, all, repos, a.Cfg.Terminal, a.noSlotLanes(), lanes)
 		if len(idle.Openable) == 0 {
 			_, unheld = a.idleAdvice(idle, nil)
 		}
 		successor, planned = a.plannedSuccessor(all, members, repoScope)
+		if successor != nil && successor.Reason == "" && successor.followsDeclarer(repos) {
+			work = planWork(idle, successor.ID)
+		}
 	}
 
 	// Best-effort, exactly like sync's ride-along: orientation must not fail
@@ -309,6 +315,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		Unheld:           unheld,
 		Successor:        successor,
 		SuccessorPlanned: planned,
+		SuccessorWork:    work,
 		Due:              due,
 		Next:             picks,
 		NextTotal:        total,
