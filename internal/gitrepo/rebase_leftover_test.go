@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,9 +18,8 @@ import (
 func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 	git := gittest.GitOrSkip(t)
 	ctx := context.Background()
-	setup := func(t *testing.T, autostash string) (*Repo, string, RebaseLeftover) {
+	setupIn := func(t *testing.T, dir, autostash string) (*Repo, string, RebaseLeftover) {
 		t.Helper()
-		dir := initRepo(t, git)
 		state := filepath.Join(dir, ".git", "rebase-merge")
 		if autostash == "" {
 			if err := os.WriteFile(filepath.Join(dir, "README"), []byte("dirty\n"), 0o644); err != nil {
@@ -44,6 +44,10 @@ func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 		}
 		return r, state, left
 	}
+	setup := func(t *testing.T, autostash string) (*Repo, string, RebaseLeftover) {
+		t.Helper()
+		return setupIn(t, initRepo(t, git), autostash)
+	}
 
 	t.Run("the rebase went on", func(t *testing.T) {
 		r, state, left := setup(t, "")
@@ -62,15 +66,72 @@ func TestClearRebaseLeftoverLosesNothingWhenItFails(t *testing.T) {
 			t.Errorf("stash = %+v; want the autostash under git's own subject", es)
 		}
 	})
-	t.Run("the stash refuses it", func(t *testing.T) {
-		r, state, left := setup(t, strings.Repeat("0", 39)+"1")
-		if stashed, err := r.ClearRebaseLeftover(ctx, left); core.AsError(err) == nil || stashed {
-			t.Errorf("ClearRebaseLeftover = %v, %v; want git's refusal", stashed, err)
-		}
-		if _, err := os.Stat(filepath.Join(state, "autostash")); err != nil {
-			t.Errorf("the autostash's name is lost: %v", err)
-		}
-	})
+	// An autostash that names no stash: an object that is not there, and a
+	// commit that is one, but no stash (t-79qd). git's reason was all the
+	// error said, and the way out is one command.
+	for name, autostash := range map[string]func(t *testing.T, dir string) string{
+		"the stash refuses it": func(*testing.T, string) string { return strings.Repeat("0", 39) + "1" },
+		"the stash refuses a commit that is no stash": func(t *testing.T, dir string) string {
+			return strings.TrimSpace(gittest.RunGit(t, git, dir, "rev-parse", "HEAD"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := initRepo(t, git)
+			r, state, left := setupIn(t, dir, autostash(t, dir))
+			stashed, err := r.ClearRebaseLeftover(ctx, left)
+			fe := core.AsError(err)
+			if fe == nil || stashed {
+				t.Fatalf("ClearRebaseLeftover = %v, %v; want git's refusal", stashed, err)
+			}
+			if _, err := os.Stat(filepath.Join(state, "autostash")); err != nil {
+				t.Errorf("the autostash's name is lost: %v", err)
+			}
+			quit := "`git -C " + core.ShellQuote(r.Toplevel()) + " rebase --quit`"
+			if !strings.Contains(fe.Msg, quit) || !strings.Contains(fe.Msg, left.Autostash) {
+				t.Errorf("the message must name %s and the commit: %s", quit, fe.Msg)
+			}
+			// The way out it names: git says that it cannot store the commit, and
+			// exits 0 with the directory gone.
+			gittest.RunGit(t, git, dir, "rebase", "--quit")
+			if _, ok := r.RebaseLeftover(ctx); ok {
+				t.Error("the leftover is still there after the command the message names")
+			}
+		})
+	}
+}
+
+// git runs a hook file only when it is executable, so one that is not holds no
+// rebase (t-79qd): counted, it kept sync from clearing a rebase that had died.
+func TestHasHookIsWhatGitRuns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit: git runs any file of the name")
+	}
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	dir := initRepo(t, git)
+	r, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(dir, ".git", "hooks", "pre-rebase")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r.HasHook(ctx, "pre-rebase") {
+		t.Fatal("HasHook with no hook file = true")
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r.HasHook(ctx, "pre-rebase") {
+		t.Error("HasHook for a file that is not executable = true; git passes over it")
+	}
+	if err := os.Chmod(hook, 0o755); err != nil { //nolint:gosec // a hook must be executable
+		t.Fatal(err)
+	}
+	if !r.HasHook(ctx, "pre-rebase") {
+		t.Error("HasHook for an executable hook file = false")
+	}
 }
 
 // A leftover is what `git rebase --abort` refuses, and nothing else is: git's own

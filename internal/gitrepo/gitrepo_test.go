@@ -1144,6 +1144,13 @@ func TestUntrackedUnder(t *testing.T) {
 	if got := untrackedUnder("fatal: invalid upstream '@{u}'\n", "checkout"); got != nil {
 		t.Errorf("untrackedUnder(another failure) = %q, want none", got)
 	}
+	const both = checkout + "error: Updating the following directories would lose untracked files in them:\n\tdrafts\n\nAborting\n"
+	if got, want := untrackedDirs(both), []string{"drafts"}; !slices.Equal(got, want) {
+		t.Errorf("untrackedDirs = %q, want %q", got, want)
+	}
+	if got := untrackedDirs(checkout); got != nil {
+		t.Errorf("untrackedDirs(files only) = %q, want none", got)
+	}
 }
 
 // PushSplit is what makes a refused push final (sync-push-rejected with
