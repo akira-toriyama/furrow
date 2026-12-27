@@ -327,7 +327,7 @@ furrow done -q 'label:spike lane:waiting'                # a preview; --yes writ
 - Two writers who changed different fields of one task are merged. The same field changed on both sides is `sync-conflict`, and so is a task one side removed and the other wrote to.
 - A clone that only reads runs the same `furrow sync`. With nothing to send it runs no push, so the clone needs no key that may push. `--pull-only` is for a checkout whose own writes are not to go out yet.
 
-The rest, with every failure and its way out, is in `furrow sync --help`.
+The rest, with every kind of failure, is in `furrow sync --help`. The way out is in the error message.
 
 ## When a command fails
 

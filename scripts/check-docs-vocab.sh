@@ -494,15 +494,16 @@ self_test
 # CLAUDE.md is claimed for what it still enumerates (commands, config keys,
 # modes, layouts): it is the canon an agent reads INSTEAD of the code, so a
 # vocabulary that drifts there misinforms every session. The command-contract
-# vocabularies (revisit codes, incoming kinds, the -q terms) are claimed in the
-# source, in the help text or the comment that enumerates them. A claim
-# may also name a SOURCE file — a doc comment that enumerates a vocabulary is the
-# same defect with a shorter blast radius, and it is where the audit's worst
-# instance lived: core.Problem's comment called itself "the closed vocabulary"
-# while sitting three lint codes behind the registry one screen below it. Source
-# files take `complete` only: doc comments carry no backticks, so there is no
-# candidate token to check, and the guard refuses such a claim outright rather
-# than passing on nothing.
+# vocabularies (revisit codes, the sync progress keys, the -q terms) are
+# claimed in the source, in the help text or the comment that enumerates them.
+# The incoming kinds have no claim: `sync --help` names their registry and lists
+# none. A claim may also name a SOURCE file — a doc comment that enumerates a
+# vocabulary is the same defect with a shorter blast radius, and it is where the
+# audit's worst instance lived: core.Problem's comment called itself "the closed
+# vocabulary" while sitting three lint codes behind the registry one screen
+# below it. Source files take `complete` only: doc comments carry no backticks,
+# so there is no candidate token to check, and the guard refuses such a claim
+# outright rather than passing on nothing.
 status=0
 checked=0
 while IFS='|' read -r dir vocab shape file start end; do
@@ -524,8 +525,7 @@ complete|revisit-summary-keys||internal/app/revisit.go|^// RevisitSummary tallie
 complete|query-qualifiers||internal/cli/cmd_query.go|^.*"  lane: label: repo: |^.*"  has:<field> no:<field>
 complete|query-presence||internal/cli/cmd_query.go|^.*"  has:<field> no:<field>|^.*"  is:<state>
 complete|query-is||internal/cli/cmd_query.go|^.*"  is:<state>|^.*"  a word, or
-complete|incoming-kinds||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
-complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*progress object \{committed, pulled|^.*What rides along: after a successful sync
+complete|sync-progress-keys||internal/cli/cmd_sync.go|^.*"--json prints one object on stdout|^.*"Exit 0 is not yet
 subset|error-kinds|^[a-z]+(-[a-z]+)+$|README.md|^. `kind` . Cause|^`furrow vocab error-kinds`
 # doctor-codes is registered in `furrow vocab` but deliberately UNCLAIMED: every
 # doc region that names doctor codes also names `doctor-unhealthy` — an ERROR

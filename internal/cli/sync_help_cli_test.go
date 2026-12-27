@@ -49,7 +49,7 @@ func TestSyncHelpStatesTheWaitNoteAndTheLimits(t *testing.T) {
 		fmt.Sprintf("A wait that lasts %s", core.SpokenDuration(app.WaitNoteAfter)),
 		fmt.Sprintf("`sync has waited %s for …`", core.SpokenDuration(app.WaitNoteAfter)),
 		fmt.Sprintf("The fetch is stopped after %s and the push after %s, its pre-push hook included", core.SpokenDuration(app.FetchLimit), core.SpokenDuration(app.PushLimit)),
-		"`meta.<key>` in details.fields",
+		"details.fields the disputed fields of each shard (`meta.<key>` for a key of `meta`)",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("sync --help does not say %q", want)
