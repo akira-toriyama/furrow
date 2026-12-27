@@ -37,15 +37,14 @@ func (h *heard) all() []string {
 	return append([]string(nil), h.notes...)
 }
 
-// shortSyncWaits makes every wait of a sync short: the note after 30ms, a turn
-// not had after 400ms, the fetch and the push stopped after 400ms.
-func shortSyncWaits(t *testing.T) {
+// shortSyncWait makes one wait of a sync short, limit, and the note of any wait
+// come after 30ms. The other waits keep their length: with all four short, a
+// loaded machine cut the fetch of the test about the push (t-2dv4).
+func shortSyncWait(t *testing.T, limit *time.Duration, short time.Duration) {
 	t.Helper()
-	savedNote, savedLock, savedFetch, savedPush := WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit
-	WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit = 30*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond, 400*time.Millisecond
-	t.Cleanup(func() {
-		WaitNoteAfter, BoardLockWait, FetchLimit, PushLimit = savedNote, savedLock, savedFetch, savedPush
-	})
+	savedNote, saved := WaitNoteAfter, *limit
+	WaitNoteAfter, *limit = 30*time.Millisecond, short
+	t.Cleanup(func() { WaitNoteAfter, *limit = savedNote, saved })
 }
 
 // waitingBoard is a synced clone with one task written since, whose sync
@@ -83,9 +82,8 @@ func assertHeard(t *testing.T, h *heard, what string) {
 }
 
 func TestSyncSaysWhatItWaitsFor(t *testing.T) {
-	shortSyncWaits(t)
-
 	t.Run("the board lock", func(t *testing.T) {
+		shortSyncWait(t, &BoardLockWait, 400*time.Millisecond)
 		_, _, a, h := waitingBoard(t)
 		holdBoard(t, a)
 		_, err := a.Sync(context.Background(), SyncOpts{})
@@ -96,6 +94,7 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 	})
 
 	t.Run("the fetch lock", func(t *testing.T) {
+		shortSyncWait(t, &BoardLockWait, 400*time.Millisecond)
 		_, _, a, h := waitingBoard(t)
 		local := filepath.Join(a.Dir, localDir)
 		if err := ensureLocalDir(a.Dir); err != nil {
@@ -117,6 +116,7 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 	// does; it lets go of git's stderr, which gitrepo's own test holds. What
 	// the sync wrote is committed all the same.
 	t.Run("the fetch", func(t *testing.T) {
+		shortSyncWait(t, &FetchLimit, 400*time.Millisecond)
 		git, clone, a, h := waitingBoard(t)
 		gittest.RunGit(t, git, clone, "config", "protocol.ext.allow", "always")
 		gittest.RunGit(t, git, clone, "remote", "set-url", "origin", "ext::sh -c exec% sleep% 30% 2>/dev/null")
@@ -133,14 +133,17 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 	})
 
 	// A push stopped at its limit is not pushed again in the same sync: what
-	// stopped answering would keep the next one as long.
+	// stopped answering would keep the next one as long. The limit is what git
+	// has to start the hook in: at 400ms the hook had not always run when the
+	// push was stopped (t-6grc).
 	t.Run("the push", func(t *testing.T) {
+		shortSyncWait(t, &PushLimit, 5*time.Second)
 		_, clone, a, h := waitingBoard(t)
 		pushes := writePrePush(t, clone, "exec sleep 30 </dev/null >/dev/null 2>&1\n")
 		p, err := a.Sync(context.Background(), SyncOpts{})
 		fe := core.AsError(err)
 		if !errors.Is(err, gitrepo.ErrStopped) || fe == nil || fe.Kind != core.KindGitFailed || !fe.Retryable ||
-			!strings.HasPrefix(fe.Msg, "git push to origin was stopped after 400ms") || !strings.Contains(fe.Msg, "This sync's commit is intact here") {
+			!strings.HasPrefix(fe.Msg, "git push to origin was stopped after 5s") || !strings.Contains(fe.Msg, "This sync's commit is intact here") {
 			t.Fatalf("Sync whose pre-push hook never ends = %v (%+v), want a retryable git-failed: the push stopped, and the way on", err, fe)
 		}
 		if !p.Committed || !p.Pulled || p.Pushed {
@@ -149,7 +152,7 @@ func TestSyncSaysWhatItWaitsFor(t *testing.T) {
 		if n := pushes(); n != 1 {
 			t.Errorf("the hook ran for %d pushes, want 1", n)
 		}
-		assertHeard(t, h, "git push, its pre-push hook included; it is stopped at 400ms")
+		assertHeard(t, h, "git push, its pre-push hook included; it is stopped at 5s")
 	})
 }
 
