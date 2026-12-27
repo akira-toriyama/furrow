@@ -338,6 +338,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 		moved:  s.moved,
 		again:  s.pushAgain,
 		raced:  func() bool { return s.raced },
+		behind: s.pushBehind,
 		elsewhere: func() string {
 			split, ok := r.PushSplit(ctx, s.branch)
 			if !ok {
@@ -478,6 +479,34 @@ func (s *syncRun) moved() bool {
 		return false
 	}
 	return len(files) > 0 || s.r.Head(s.ctx) != s.head
+}
+
+// pushBehind reports whether the remote has a commit the push was not prepared
+// on, by a fetch of its own: the tracking ref is then no ancestor of the commit
+// that was pushed. It is asked of a push that failed with no ref rejected, on
+// a board that stood still (pushWithRetry).
+//
+// What it cannot ask is a no, which leaves the push's own failure standing: a
+// fetch that fails (the network that failed the push, most likely), a tracking
+// ref that does not stand for what the push writes (tracked, and
+// gitrepo.PushTargetFetched of this fetch), two ends with no commit in common.
+//
+// The turn that follows a yes fetches again (pushAgain). That fetch is kept
+// for what it may find by then: the backoff lies between the two.
+func (s *syncRun) pushBehind() bool {
+	if !s.tracked {
+		return false
+	}
+	// A fetch that is refused its turn is a no like any other, and says nothing.
+	if err := s.fetch(func() string { return "" }); err != nil || s.fetchErr != nil || !s.fetched || s.fetchedOn != s.branch {
+		return false
+	}
+	tip, err := s.r.UpstreamTip(s.ctx, s.branch)
+	if err != nil {
+		return false
+	}
+	base := s.r.MergeBase(s.ctx, s.head, tip)
+	return base != "" && base != tip
 }
 
 // uncommitted lists the board's changed files that a plain sync commits, the

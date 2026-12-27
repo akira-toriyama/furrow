@@ -39,6 +39,17 @@ var ErrNonFastForward = errors.New("push rejected")
 // answer. The *core.Error in its chain holds the remote's words.
 var ErrRemoteRefused = errors.New("push refused by a rule of the remote")
 
+// ErrRemoteUnpack marks a push the remote could not store: its "unpacker
+// error", which a repository it may not write gives, and a disk with no room
+// left. Pushing the same again gets the same answer until that is put right
+// there. The *core.Error in its chain holds what git and the remote said.
+var ErrRemoteUnpack = errors.New("push not stored by the remote")
+
+// ErrPushUnresolved marks a push git gave up before it asked the remote,
+// because its configuration names no branch to send to (simpleMismatch). The
+// *core.Error in its chain names the setting that changes that.
+var ErrPushUnresolved = errors.New("push names no branch to send to")
+
 // ErrTransientRace marks a git step that lost a concurrent writer's lock or
 // ref race in a shared checkout — a fetch or rebase clobbered by a co-writer's
 // fetch, or an add/commit refused while another process holds .git/index.lock.
@@ -485,7 +496,8 @@ func (r *Repo) MergeBase(ctx context.Context, a, b string) string {
 // into a sync commit. app.Sync passes an explicit, class-filtered path set
 // (machine-written shards always; hand-edited bodies only when new or opted in).
 // An empty pathspec set is a no-op (no empty commit). Both read the paths on
-// stdin (pathspecStdin).
+// stdin (pathspecStdin). A commit git or a hook refused carries all that was
+// printed in its details (said).
 func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) error {
 	if len(pathspecs) == 0 {
 		return nil
@@ -519,9 +531,34 @@ func (r *Repo) Commit(ctx context.Context, message string, pathspecs ...string) 
 		if r.cleanAgainstHead(ctx, pathspecs) {
 			return ErrNothingToCommit
 		}
-		return gitFailed("git commit: %s", whyFailed(stderr, err))
+		return said(CommandCommit, stderr, gitFailed("git commit: %s", whyFailed(stderr, err)))
 	}
 	return nil
+}
+
+// CommandCommit and CommandPush name the git command whose output a failure
+// carries in its details (said).
+const (
+	CommandCommit = "git commit"
+	CommandPush   = "git push"
+)
+
+// said puts all that a failed command printed into e's details, under "stderr",
+// beside the command's name: a hook's reason is as long as its author made it,
+// and the message holds one line. For a commit the message becomes the end of
+// it (lastWords): a hook of the repository refuses with words of its own, which
+// git sends to stderr whichever stream the hook wrote to, and the first line of
+// those was often only what the hook set out to check.
+func said(command, output string, e *core.Error) *core.Error {
+	all := strings.TrimSpace(output)
+	if all == "" {
+		return e
+	}
+	e.Details = map[string]any{"command": command, "stderr": all}
+	if command == CommandCommit {
+		e.Msg = command + ": " + lastWords(all)
+	}
+	return e
 }
 
 // pathspecStdin makes `git add` and `git commit` (both since git 2.25) read
@@ -1198,15 +1235,23 @@ func (r *Repo) AbortRebase(ctx context.Context) error {
 //
 // A rejection because the remote moved ahead is returned
 // as ErrNonFastForward (wrapped) so the caller can pull and push again;
-// everything else is an internal error whose one-line message carries
-// git's first error-ish stderr line and whose Details carry the FULL stderr.
-// One such error is wrapped in ErrRemoteRefused too, and quotes the remote.
-// The details half exists for the pre-push hook: on a board whose only gate is
+// everything else is an internal error whose Details carry ALL that the push
+// printed, on stdout as on stderr (runAsOne, said), and whose one-line message
+// carries the reason (pushWords). Three such errors are wrapped once more:
+//
+//   - ErrRemoteRefused, a rule of the remote's, and ErrRemoteUnpack, a remote
+//     that could not store the push: the message quotes the status line and
+//     the remote;
+//   - ErrPushUnresolved, a plain push git gave up before it asked the remote
+//     (simpleMismatch): the message names the way on.
+//
+// The details exist for the pre-push hook: on a board whose only gate is
 // client-side, the hook's block reason (which lint code fired, the
 // `--no-verify` escape) matches none of errorLine's error:/fatal:/! prefixes,
-// so the scan lands on git's generic "failed to push some refs" and the WHY
+// so the scan landed on git's generic "failed to push some refs" and the WHY
 // used to die in runGit's buffer — the operator saw pushed=false and nothing
-// else (t-7kvj, measured).
+// else (t-7kvj, measured). A hook that wrote its reason to stdout was heard
+// nowhere at all: git hands a pre-push hook its own stdout.
 //
 // A push still running after limit is stopped like a fetch (runGitLimited); 0
 // is no limit. The limit covers the pre-push hook, which git runs inside the
@@ -1216,27 +1261,42 @@ func (r *Repo) Push(ctx context.Context, branch, head string, limit time.Duratio
 	if remote, ref, ok := r.pushTarget(ctx, branch); ok && head != "" {
 		args, to = append(args, remote, head+":"+ref), " to "+remote
 	}
-	_, stderr, err := runGitLimited(ctx, r.git, r.top, limit, args...)
-	if err == nil {
+	cmd, settle := limitedCommand(ctx, r.git, r.top, limit, args...)
+	output, err := runAsOne(cmd)
+	if err = settle(err); err == nil {
 		return nil
 	}
 	if errors.Is(err, ErrStopped) {
 		return stopped("git push"+to, limit, "the remote, the connection to it or a pre-push hook stopped answering")
 	}
-	verdict, status := classifyPush(stderr)
+	verdict, status := classifyPush(output)
 	if verdict == pushRaced {
 		return fmt.Errorf("%w: %s", ErrNonFastForward, status)
 	}
-	e := gitFailed("git push: %s", errorLine(stderr, err))
-	if s := strings.TrimSpace(stderr); s != "" {
-		e.Details = map[string]any{"stderr": s}
-	}
-	if verdict == pushRefused {
+	e := said(CommandPush, output, gitFailed("git push: %s", pushWords(output, err)))
+	switch verdict {
+	case pushRefused, pushUnstored:
 		e.Msg = "git push: " + status
-		if words := remoteWords(stderr); words != "" {
+		if why := unpackFailure(output); verdict == pushUnstored && why != "" {
+			e.Msg += "; " + why
+		}
+		if words := remoteWords(output); words != "" {
 			e.Msg += "; the remote said: " + words
 		}
+		if verdict == pushUnstored {
+			return fmt.Errorf("%w: %w", ErrRemoteUnpack, e)
+		}
 		return fmt.Errorf("%w: %w", ErrRemoteRefused, e)
+	}
+	if to != "" {
+		return e
+	}
+	if remote, ref, ok := r.simpleMismatch(ctx, branch); ok {
+		e.Msg = fmt.Sprintf("git push: under push.default=simple, git's default, nothing is pushed from branch %s, because the "+
+			"branch it pulls from, %s on %s, has another name. `git -C %s config push.default upstream` makes the push go "+
+			"there, and so does renaming the branch to %s; then re-run furrow sync",
+			branch, ref, remote, core.ShellQuote(r.top), ref)
+		return fmt.Errorf("%w: %w", ErrPushUnresolved, e)
 	}
 	return e
 }
@@ -1263,31 +1323,69 @@ func (r *Repo) pushTarget(ctx context.Context, branch string) (remote, ref strin
 		return "", "", false
 	}
 	remote, ref = f[2], f[4]
+	switch def, own, ok := r.pushSettings(ctx, remote); {
+	case !ok || own:
+		return "", "", false
+	case def == "" || def == "simple" || def == "current" || def == "upstream" || def == "tracking":
+		return remote, ref, true
+	}
+	return "", "", false
+}
+
+// pushSettings reads the configuration that decides what a plain `git push` to
+// remote sends: push.default, in lower case and "" when it is unset (git then
+// takes simple), and own, whether the remote has push refspecs of its own or
+// is a mirror. ok is false when git config does not answer.
+func (r *Repo) pushSettings(ctx context.Context, remote string) (def string, own, ok bool) {
 	// One call for the three keys. It exits 1 when none is set, which is the
-	// plain case; a key is printed in lower case but for the remote's name.
+	// plain case; a key is printed in lower case but for the remote's name. A
+	// key set more than once is printed in git's own order, the last one being
+	// the one it goes by.
 	set, _, err := runGit(ctx, r.git, r.top, "config", "-z", "--get-regexp", `^(push\.default|remote\..*\.(push|mirror))$`)
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return "", "", false
+		return "", false, false
 	}
+	mirror := false
 	for _, entry := range strings.Split(set, "\x00") {
 		key, value, _ := strings.Cut(entry, "\n")
 		switch key {
 		case "push.default":
-			switch strings.ToLower(value) {
-			case "simple", "current", "upstream", "tracking":
-			default:
-				return "", "", false
-			}
+			def = strings.ToLower(value)
 		case "remote." + remote + ".push":
-			return "", "", false
+			own = true
 		case "remote." + remote + ".mirror":
-			if v := strings.ToLower(value); v != "false" && v != "no" && v != "off" && v != "0" {
-				return "", "", false
-			}
+			v := strings.ToLower(value)
+			mirror = v != "false" && v != "no" && v != "off" && v != "0"
 		}
 	}
-	return remote, ref, true
+	return def, own || mirror, true
+}
+
+// simpleMismatch reports a branch from which a plain `git push` sends nothing
+// and dies: under push.default=simple, git's default, the push goes to the
+// remote the branch pulls from, and the branch it pulls there has another name
+// (builtin/push.c, die_push_simple). remote and ref are that remote and that
+// name. A pushRemote, a push refspec of the remote's or a mirror takes the
+// push another way, and is no such branch.
+func (r *Repo) simpleMismatch(ctx context.Context, branch string) (remote, ref string, ok bool) {
+	out, _, err := runGit(ctx, r.git, r.top, "for-each-ref",
+		"--format=%(upstream)%00%(push)%00%(upstream:remotename)%00%(push:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
+	if err != nil {
+		return "", "", false
+	}
+	f := strings.Split(strings.TrimSuffix(out, "\n"), "\x00")
+	if len(f) != 5 || f[0] == "" || f[1] != "" || f[2] == "" || f[2] != f[3] {
+		return "", "", false
+	}
+	ref, named := strings.CutPrefix(f[4], "refs/heads/")
+	if !named || ref == branch {
+		return "", "", false
+	}
+	if def, own, ok := r.pushSettings(ctx, f[2]); !ok || own || def != "" && def != "simple" {
+		return "", "", false
+	}
+	return f[2], ref, true
 }
 
 // PushTargetFetched reports whether the last fetch read the very ref `git push`
@@ -1312,6 +1410,11 @@ func (r *Repo) pushTarget(ctx context.Context, branch string) (remote, ref strin
 // The tracking ref may be ahead of what the fetch found: a push from this
 // checkout that ended since has moved it, and shows that the branch is there.
 //
+// One branch has no ref a push writes, and is answered for all the same: one
+// that git refuses to push at all (simpleMismatch). Nothing of it reaches any
+// other place, so what its upstream has is all there is to know, and a sync
+// with nothing to send ran a `git push` there only to have git refuse it.
+//
 // It answers true only when it is sure: what cannot be read is false, and so is
 // a FETCH_HEAD that a fetch since has emptied, or filled without the branch.
 // One thing it takes on trust, that the lines are of the branch's remote: the
@@ -1325,8 +1428,13 @@ func (r *Repo) PushTargetFetched(ctx context.Context, branch string) bool {
 		return false
 	}
 	refs := strings.Split(strings.TrimSpace(out), "\x00")
-	if len(refs) != 4 || refs[0] == "" || refs[0] != refs[1] || refs[2] == "" {
+	if len(refs) != 4 || refs[0] == "" || refs[2] == "" {
 		return false
+	}
+	if refs[0] != refs[1] {
+		if _, _, nowhere := r.simpleMismatch(ctx, branch); !nowhere {
+			return false
+		}
 	}
 	upstream, remote := refs[0], refs[2]
 	named := "branch '" + strings.TrimPrefix(refs[3], "refs/heads/") + "' of "
@@ -1416,9 +1524,10 @@ func (r *Repo) PushSplit(ctx context.Context, branch string) (split PushSplit, o
 type pushVerdict int
 
 const (
-	pushFailed  pushVerdict = iota // no ref was rejected: it did not get that far (a pre-push hook, the network)
-	pushRaced                      // the remote moved, or refused for a reason furrow does not know
-	pushRefused                    // the remote refused by a rule of its own (isRemoteRule)
+	pushFailed   pushVerdict = iota // no ref was rejected: it did not get that far (a pre-push hook, the network)
+	pushRaced                       // the remote moved, or refused for a reason furrow does not know
+	pushRefused                     // the remote refused by a rule of its own (isRemoteRule)
+	pushUnstored                    // the remote could not store what was sent (unpackerError)
 )
 
 // classifyPush reads a failed push off git's status lines, such as
@@ -1434,6 +1543,10 @@ const (
 // holds the ref's lock, older ones "failed to update ref", and GitHub "cannot
 // lock ref …". So the rules are what is listed, and any other reason is a race,
 // which app.Sync gives up soon when nobody else is in it.
+//
+// One more reason is no race, and no rule either: unpackerError. No co-writer
+// is behind it, and it was pushed again like a race, three times, and then
+// called one a re-run settles.
 func classifyPush(stderr string) (verdict pushVerdict, status string) {
 	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(line)
@@ -1443,14 +1556,36 @@ func classifyPush(stderr string) (verdict pushVerdict, status string) {
 		}
 		// The reason ends the line in parentheses; a ref name has no space in it.
 		_, reason, _ := strings.Cut(line, " (")
-		if !byRemote || !isRemoteRule(strings.TrimSuffix(reason, ")")) {
+		reason = strings.TrimSuffix(reason, ")")
+		final := pushRefused
+		switch {
+		case byRemote && reason == unpackerError:
+			final = pushUnstored
+		case !byRemote || !isRemoteRule(reason):
 			return pushRaced, line
 		}
 		if verdict == pushFailed {
-			verdict, status = pushRefused, line
+			verdict, status = final, line
 		}
 	}
 	return verdict, status
+}
+
+// unpackerError is the reason git gives every ref of a push whose objects the
+// remote could not store (receive-pack.c): its repository is one the push may
+// not write, or the disk under it is full.
+const unpackerError = "unpacker error"
+
+// unpackFailure is the line in which git says how the remote's unpacking ended
+// ("error: remote unpack failed: unable to create temporary object
+// directory"), "" when it printed none.
+func unpackFailure(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, "error: remote unpack failed") {
+			return line
+		}
+	}
+	return ""
 }
 
 // isRemoteRule reports whether a "[remote rejected]" reason is a rule of the
@@ -1561,22 +1696,32 @@ var errLimit = errors.New("git ran past its limit")
 // A git that ended well while something it started keeps its output open is a
 // success after gitStopGrace, where runGit would wait for that process.
 func runGitLimited(ctx context.Context, git, dir string, limit time.Duration, args ...string) (stdout, stderr string, err error) {
+	cmd, settle := limitedCommand(ctx, git, dir, limit, args...)
+	stdout, stderr, err = run(cmd)
+	return stdout, stderr, settle(err)
+}
+
+// limitedCommand is the gitCommand runGitLimited runs, for a caller that reads
+// its output another way. settle takes the error the command ended with and
+// returns the one to report; it is called once, after the command has ended.
+func limitedCommand(ctx context.Context, git, dir string, limit time.Duration, args ...string) (cmd *exec.Cmd, settle func(error) error) {
 	if limit <= 0 {
-		return runGit(ctx, git, dir, args...)
+		return gitCommand(ctx, git, dir, nil, "", args...), func(err error) error { return err }
 	}
 	lctx, cancel := context.WithTimeoutCause(ctx, limit, errLimit)
-	defer cancel()
-	cmd := gitCommand(lctx, git, dir, nil, "", args...)
+	cmd = gitCommand(lctx, git, dir, nil, "", args...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = gitStopGrace
-	stdout, stderr, err = run(cmd)
-	switch {
-	case errors.Is(err, exec.ErrWaitDelay):
-		err = nil
-	case err != nil && context.Cause(lctx) == errLimit:
-		err = fmt.Errorf("%w (%v)", ErrStopped, err)
+	return cmd, func(err error) error {
+		defer cancel()
+		switch {
+		case errors.Is(err, exec.ErrWaitDelay):
+			return nil
+		case err != nil && context.Cause(lctx) == errLimit:
+			return fmt.Errorf("%w (%v)", ErrStopped, err)
+		}
+		return err
 	}
-	return stdout, stderr, err
 }
 
 // stopped is the error of a fetch or a push that runGitLimited stopped:
@@ -1614,6 +1759,19 @@ func run(cmd *exec.Cmd) (stdout, stderr string, err error) {
 		}
 	}
 	return so.String(), se.String(), err
+}
+
+// runAsOne runs a gitCommand and returns its stdout and stderr as one text, in
+// the order they were written. It is for `git push`: git writes a push's
+// progress and result to stderr, and stdout is the pre-push hook's, which says
+// why it refused on either. (The hooks of a commit have their stdout sent to
+// stderr by git itself.)
+func runAsOne(cmd *exec.Cmd) (said string, err error) {
+	var out strings.Builder
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err = cmd.Run()
+	return out.String(), err
 }
 
 // saidOnStdout is the failure of a git that gave its reason on stdout and left
@@ -1730,6 +1888,42 @@ func firstLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// lastWords is the end of what a failed git printed, as one line for an error
+// message: its last three lines, and how many came before them. A hook ends on
+// why it refused and on the way round it, after everything it checked. The
+// details hold all of it.
+func lastWords(said string) string {
+	const most = 3
+	var lines []string
+	for _, line := range strings.FieldsFunc(said, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if more := len(lines) - most; more > 0 {
+		return fmt.Sprintf("… (%d more before these); %s", more, strings.Join(lines[more:], "; "))
+	}
+	return strings.Join(lines, "; ")
+}
+
+// pushClosing starts the line git ends a push on that it began and gave up:
+// the pre-push hook refused, or the remote did.
+const pushClosing = "error: failed to push some refs to "
+
+// pushWords is why a push failed that no ref's status line explains, for an
+// error message. Before pushClosing the words are the refuser's, a pre-push
+// hook's most often, and the reason is where they end (lastWords). A git that
+// died before it began says why in one "fatal:" line and puts its advice after
+// it (errorLine): the last lines of that are the advice alone.
+func pushWords(said string, err error) string {
+	if i := strings.LastIndex("\n"+said, "\n"+pushClosing); i >= 0 {
+		if words := lastWords(said[:i]); words != "" {
+			return words
+		}
+	}
+	return errorLine(said, err)
 }
 
 // errorLine picks the most diagnostic line of a git stderr blob: push failures
