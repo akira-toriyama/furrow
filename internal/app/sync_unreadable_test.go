@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +143,69 @@ func TestSyncRefusesABoardWhoseMetaJSONWasCommittedAway(t *testing.T) {
 	origin := strings.TrimSpace(gittest.RunGit(t, git, clone, "remote", "get-url", "origin"))
 	if tree := gittest.RunGit(t, git, origin, "ls-tree", "-r", "--name-only", "main"); !strings.Contains(tree, ".furrow/meta.json") {
 		t.Errorf("origin's main lost meta.json: %q", tree)
+	}
+}
+
+// Damage that reached upstream some other way (a hand commit, a web edit) is
+// on every clone that pulled it, and the repair arrives there as every change
+// does, by a sync. So a sync that sends nothing goes on where reads refuse,
+// and one with a file to commit is refused.
+func TestSyncBringsTheRepairOfABoardItsReadsRefuse(t *testing.T) {
+	t.Parallel()
+	for _, pullOnly := range []bool{false, true} {
+		for _, damaged := range []string{"meta.json", "tasks/<task>.json"} {
+			t.Run(fmt.Sprintf("%s pull-only=%v", damaged, pullOnly), func(t *testing.T) {
+				t.Parallel()
+				git, cloneA, cloneB := setupClones(t)
+				a := openBoard(t, cloneA)
+				task, err := a.Add("on the board", AddOpts{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.Sync(context.Background(), SyncOpts{}); err != nil {
+					t.Fatal(err)
+				}
+				rel := strings.Replace(damaged, "<task>", task.ID, 1)
+				if err := os.WriteFile(filepath.Join(a.Dir, filepath.FromSlash(rel)), []byte("{\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				gittest.RunGit(t, git, cloneA, "commit", "-qam", "damage")
+				gittest.RunGit(t, git, cloneA, "push", "-q")
+
+				sync := func(when string) {
+					t.Helper()
+					if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{PullOnly: pullOnly}); err != nil || !p.Pulled {
+						t.Fatalf("the sync %s: %v (progress %+v)", when, err, p)
+					}
+				}
+				sync("that brings the damage")
+				want := core.AsError(listHot(openBoard(t, cloneB)))
+				if want == nil {
+					t.Fatalf("the read of a board with a damaged %s did not refuse", rel)
+				}
+				sync("before the repair is there")
+
+				config := filepath.Join(cloneB, ".furrow", "config.toml")
+				before, err := os.ReadFile(config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(config, append([]byte("# a line to commit\n"), before...), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); core.AsError(err) == nil ||
+					core.AsError(err).Kind != want.Kind || p.Committed || p.Pulled || p.Pushed {
+					t.Fatalf("a sync with a file to commit = %v (progress %+v), want the read's refusal %v", err, p, want)
+				}
+				gittest.RunGit(t, git, cloneB, "checkout", "--", ".furrow/config.toml")
+
+				gittest.RunGit(t, git, cloneA, "revert", "--no-edit", "HEAD")
+				gittest.RunGit(t, git, cloneA, "push", "-q")
+				sync("that brings the repair")
+				if err := listHot(openBoard(t, cloneB)); err != nil {
+					t.Errorf("the read after the repair: %v", err)
+				}
+			})
+		}
 	}
 }

@@ -262,7 +262,7 @@ func (a *App) Sync(ctx context.Context, opts SyncOpts) (p *SyncProgress, err err
 	if err != nil {
 		return p, err // non-git board = validation (exit 2), from the adapter
 	}
-	s := &syncRun{a: a, ctx: ctx, r: r, p: p, pullOnly: opts.PullOnly,
+	s := &syncRun{a: a, ctx: ctx, r: r, p: p, spec: r.DirSpec(), pullOnly: opts.PullOnly,
 		// sleep is the cancellable backoff the retry loops share: it waits out
 		// a transient concurrent-writer condition but returns early if ctx is
 		// cancelled, so a Ctrl-C during a backoff doesn't have to ride out the
@@ -473,15 +473,37 @@ func (s *syncRun) moved() bool {
 		return true
 	}
 	defer unlock()
-	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
+	files, err := s.uncommitted()
 	if err != nil {
 		return false
 	}
+	return len(files) > 0 || s.r.Head(s.ctx) != s.head
+}
+
+// uncommitted lists the board's changed files that a plain sync commits, the
+// bodies furrow wrote among them.
+func (s *syncRun) uncommitted() ([]string, error) {
+	changes, err := s.r.DirtyChanges(s.ctx, s.spec)
+	if err != nil {
+		return nil, err
+	}
 	written := SyncOpts{Bodies: s.written(readBodyJournal(s.a.Dir), changes)}
-	if commitPaths, _, _, _ := partitionSync(s.spec, changes, written); len(commitPaths) > 0 {
+	files, _, _, _ := partitionSync(s.spec, changes, written)
+	return files, nil
+}
+
+// sendsNothing reports whether nothing of this checkout reaches another clone
+// by this sync: it only pulls, or there is no file for it to commit and no
+// commit that upstream lacks. A question that fails is a no.
+func (s *syncRun) sendsNothing() bool {
+	if s.pullOnly {
 		return true
 	}
-	return s.r.Head(s.ctx) != s.head
+	if files, err := s.uncommitted(); err != nil || len(files) > 0 {
+		return false
+	}
+	ahead, _, tracked, err := s.r.AheadBehind(s.ctx)
+	return err == nil && tracked && ahead == 0
 }
 
 // landed reports whether the remote has every commit this sync set out to
@@ -656,6 +678,9 @@ func (s *syncRun) lookAhead(busy func() string) (branch, remote string, err erro
 // A rebase in progress is no such thing: most often it is another sync's,
 // over within the second, and the turn waits for it while this sync fetches.
 // The branch is then the one that rebase puts HEAD back on.
+//
+// A board refuseUnreadable refuses is not looked for: that loads every shard,
+// so it is left to the turn, after the fetch.
 func (s *syncRun) glance() (branch, remote string, ok bool) {
 	ctx, r := s.ctx, s.r
 	op, busy := r.MidOperation(ctx)
@@ -694,8 +719,7 @@ func (s *syncRun) metaGone() bool {
 // push; both have fetched before it. busy is what their lock's board-busy
 // says.
 //
-// The first also finds the board's path in the repository, after the
-// pre-flight, and baseHead, after the commit.
+// The first also finds baseHead, after the commit.
 //
 // Nothing here asks the network: a writer in this checkout waits for as long
 // as the turn takes. A turn once fetched again when it found its fetch made for
@@ -713,9 +737,6 @@ func (s *syncRun) turn(opts SyncOpts, busy func() string) error {
 	}
 	first := !s.turned
 	s.turned = true
-	if first {
-		s.spec = s.r.DirSpec()
-	}
 	if !s.pullOnly {
 		if err := s.autocommit(opts); err != nil {
 			return err
@@ -964,12 +985,18 @@ func (s *syncRun) refuseLostMeta() error {
 // answers for, and has committed nothing in this turn.
 //
 // A store behind this binary passes: sync is how another machine's upgrade
-// arrives (upgradeArrived), and its shards are the upgrade's to read.
+// arrives (upgradeArrived), and its shards are the upgrade's to read. So does a
+// sync that sends nothing (sendsNothing): the damage came from upstream, and
+// sync is how the repair another clone pushes arrives. Refused, that checkout
+// was told to restore from git a file whose last commit is the damaged one.
 func (s *syncRun) refuseUnreadable() error {
 	for _, st := range s.a.boardStores() {
 		err := st.loadRefusal()
 		if err == nil || behind(err) {
 			continue
+		}
+		if s.sendsNothing() {
+			return nil
 		}
 		outcome := "nothing was committed, pulled or pushed"
 		if s.turned {

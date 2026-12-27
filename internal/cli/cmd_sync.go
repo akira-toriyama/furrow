@@ -307,12 +307,14 @@ func newSyncCmd() *cobra.Command {
 			"  meta-missing (exit 2)         meta.json, or the archive's, is deleted here,\n" +
 			"                                and the commit would publish that — restore it\n" +
 			"                                from git (the message names the command)\n" +
-			"  a read's kind and exit        every read refuses the board or its archive —\n" +
+			"  a read's kind and exit        furrow's reads refuse the board or its archive —\n" +
 			"                                a meta.json that does not parse, declares no\n" +
 			"                                version or a newer one, a shard that does not\n" +
-			"                                decode — so sync does not publish it either.\n" +
-			"                                One behind this furrow is synced: another\n" +
-			"                                machine's upgrade arrives that way\n" +
+			"                                decode — and this sync has something to commit\n" +
+			"                                or push. With nothing to send, with --pull-only,\n" +
+			"                                and on a board behind this furrow it goes on:\n" +
+			"                                another machine's repair or upgrade arrives\n" +
+			"                                that way\n" +
 			"  body-conflict-marker (exit 2) a body to commit still carries conflict markers\n" +
 			"  validation (exit 2)           --include-body names no task or epic on the\n" +
 			"                                board; candidates lists the modified bodies\n" +
