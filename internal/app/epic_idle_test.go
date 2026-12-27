@@ -93,7 +93,7 @@ func TestEpicNoActiveCountsNoShelvedTask(t *testing.T) {
 	}
 	mustAdd(t, a, "work", AddOpts{Lane: "ready", Repos: []string{"o/r"}, NoEpic: true})
 	got := idle()
-	if len(got) != 1 || !strings.Contains(got[0].Msg, e+" is active: 1 open member but none actionable") ||
+	if len(got) != 1 || !strings.Contains(got[0].Msg, e+" \"shelved\" is stuck — 1 open member but none actionable") ||
 		!strings.Contains(got[0].Msg, "or file the repo's open tasks under another epic (`furrow set t-") {
 		t.Errorf("work no epic holds beside a stuck epic: got %+v", got)
 	}
@@ -123,7 +123,7 @@ func TestAWriteIsToldOfARaisedEpicNoActive(t *testing.T) {
 	if strings.Contains(ps[0].Msg, "archived") {
 		t.Errorf("the write read the archive: %s", ps[0].Msg)
 	}
-	if ps := problemsWithCode(mustLint(t, b), "epic-no-active"); len(ps) != 1 || !strings.Contains(ps[0].Msg, focus+" is active: its one member is done and archived") {
+	if ps := problemsWithCode(mustLint(t, b), "epic-no-active"); len(ps) != 1 || !strings.Contains(ps[0].Msg, focus+" \"finished\" is finished — its one member is done and archived") {
 		t.Errorf("lint must name the finished epic: %+v", ps)
 	}
 }

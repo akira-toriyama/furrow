@@ -77,7 +77,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 			fmt.Fprintln(out, "(no epics)")
 			return
 		}
-		for _, v := range views {
+		for i, v := range views {
 			mark := " "
 			if v.IsActive(lanes) {
 				mark = "▶"
@@ -93,7 +93,7 @@ func emitEpicList(a *app.App, items []app.EpicItem) error {
 			if v.Waiting != nil {
 				line += "  " + waitingUntil(a, v.Waiting)
 			}
-			line = withTags(line, anchorTag(&v.Epic), successorTag(&v.Epic))
+			line = withTags(line, anchorTag(&v.Epic), successorTag(items[i].Successor))
 			if v.Goal != "" {
 				line += "\n    goal: " + v.Goal
 			}
@@ -553,13 +553,15 @@ func anchorTag(e *core.Epic) string {
 	return "anchor " + e.Anchor
 }
 
-// successorTag marks an epic row with the plan it carries — what `epic done`
-// will propose — beside the day, so a session reads the queue off `epic ls`.
-func successorTag(e *core.Epic) string {
-	if e.Successor == "" {
+// successorTag marks an epic row with the epic that comes after it — the one
+// `epic done` will name, past the closed ones — beside the day, so a session reads
+// the queue off `epic ls`. A plan that leads to no work gets no tag: `epic done`
+// proposes nothing there either.
+func successorTag(s *app.ResolvedSuccessor) string {
+	if !s.Ahead() {
 		return ""
 	}
-	return "→ then " + e.Successor
+	return "→ then " + s.ID
 }
 
 // anchorMoveRow is one follower's line in a move's preview and report: the

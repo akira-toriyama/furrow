@@ -140,6 +140,14 @@ func (s *ResolvedSuccessor) Proposed() bool {
 	return s != nil && (s.Reason == "" || s.Reason == SuccessorActive)
 }
 
+// Ahead reports whether the plan still leads to an epic with work in it: one to
+// open, one open already, or one whose slot is held for now. The slot is judged on
+// today's board, so in a chain it is held by the epic being worked, and the plan
+// stands all the same. An all-done, a closed and a missing one are no plan.
+func (s *ResolvedSuccessor) Ahead() bool {
+	return s.Proposed() || s != nil && s.Reason == SuccessorSlotHeld
+}
+
 // uncoveredRepos is the subset of `repos` (the closed epic's) the proposed
 // successor does not belong to — the freed repos the declaration says nothing
 // about, which the computed previous answers for. Every repo when nothing is
