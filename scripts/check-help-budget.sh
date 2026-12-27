@@ -53,7 +53,7 @@ cat >"$dir/caps" <<'BUDGET'
 290 furrow doctor
 720 furrow done
 700 furrow edit
-# The epic lanes and `slot_repos`: the other epic helps send their reader here.
+# The epic lanes and `slot_repos`: `epic move` and `epic show` send their reader here.
 540 furrow epic
 # Its usage and flags alone are half of it.
 320 furrow epic add
@@ -64,7 +64,7 @@ cat >"$dir/caps" <<'BUDGET'
 # Its usage and flags alone are half of it.
 340 furrow epic search
 700 furrow epic set
-# The dep stages: `revisit --help` and the glossary send their reader here.
+# The dep stages: the glossary sends its reader here.
 410 furrow epic show
 240 furrow init
 350 furrow lint
@@ -118,7 +118,7 @@ while read -r command; do
     [ "$room" -ge 40 ] || room=40
     echo "✖ \`$command --help\` has $words words and no cap: add the row \"$(((words + room + 9) / 10 * 10)) $command\" to $self" >&2
     status=1
-  elif [ "$words" -gt "$cap" ]; then
+  elif ! [ "$words" -le "$cap" ]; then # fails on two rows too, which -gt lets pass
     echo "✖ \`$command --help\` has $words words, over its cap of $cap: shorten it, or raise the cap in $self with a reason" >&2
     status=1
   fi
