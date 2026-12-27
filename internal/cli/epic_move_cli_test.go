@@ -333,7 +333,7 @@ func TestABrokenEpicLaneTableStopsOnlyLaneWrites(t *testing.T) {
 	mustRun(t, "epic", "set", epic, "--title", "renamed")
 }
 
-// Renaming a lane, as `epic move --help` lays it out: add the new name to the
+// Renaming a lane, as the comments on [epic.lanes] in config.toml lay it out: add the new name to the
 // order (and to `closed` for a closed lane), move the epics, point the role at
 // it, remove the old one. No epic loses a stamp on the way, and the board has
 // no lint finding at the end. The active lane is renamed on a board whose repo

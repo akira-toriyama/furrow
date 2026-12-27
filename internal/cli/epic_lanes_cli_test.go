@@ -141,7 +141,7 @@ func TestConfigSetEpicLanes(t *testing.T) {
 		t.Error("a refused set must write nothing")
 	}
 
-	// The whole rename the help describes: widen the order, move the key,
+	// The whole rename config.toml's comments describe: widen the order, move the key,
 	// narrow the order. And the standing lane, given up in two sets.
 	mustRun(t, "config", "set", "epic.lanes.order", "active,doing,shortlist,someday,standing,achieved,dropped")
 	mustRun(t, "config", "set", "epic.lanes.active", "doing")

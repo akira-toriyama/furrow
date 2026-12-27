@@ -422,7 +422,7 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `--regex`, `-r/--repo` |
 | `epic set <epic>` | Edit an epic's title, goal, meta, labels, deps, anchor day or successor | `--add-dep`, `--add-label`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--splice`, `--successor`, `--title`, `--yes` |
 | `epic move <epic>... <lane>` | Move epics to a lane: open one for work, park it, close it, reopen it | `--activate`, `--note` |
-| `epic done <epic>` | Close an epic: move it to the done lane (proposes the declared successor, else the previous active; --activate opens the epic you name) | `--activate`, `--note` |
+| `epic done <epic>` | Close an epic: move it to the done lane, and propose the epic to open next | `--activate`, `--note` |
 | `epic rm <epic>` | Delete an epic that should not have been filed (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
 | `sync` | Commit the board, pull --rebase, push (thin git wrapper) | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |
