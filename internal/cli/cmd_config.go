@@ -16,7 +16,7 @@ import (
 func newConfigCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
-		Short: "Inspect and write furrow's config files (board rules and central boards)",
+		Short: "Create or change furrow's config files (a board's, this machine's)",
 		Long: "Create or change furrow's two config files.\n\n" +
 			"  furrow config set next.lanes ready,in-progress\n" +
 			"  furrow config set --user --board projects autocommit true\n" +
@@ -47,7 +47,7 @@ func newConfigSetCmd() *cobra.Command {
 	var board string
 	cmd := &cobra.Command{
 		Use:   "set <key> <value>",
-		Short: "Set one config key — the board's config.toml, or --user for the user-level file",
+		Short: "Set one config key of the board, or (--user) of this machine",
 		Long: "Set one key of a config file. Comments, order and every other byte stay.\n\n" +
 			"  furrow config set due.timezone Asia/Tokyo\n" +
 			"  furrow config set next.lanes ready,in-progress      # a list\n" +

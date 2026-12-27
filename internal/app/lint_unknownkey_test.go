@@ -165,9 +165,9 @@ func TestLintTellsAnOlderLayoutsKeysFromUnknownOnes(t *testing.T) {
 		unknown   string
 	}{
 		{"both kinds", []string{"old_a", "old_b", "parent"}, []string{"old_a", "old_b"},
-			what + " is in an older layout's shape (old_a, old_b)", what + " carries 1 key(s) this furrow does not know (parent)"},
+			what + " is in an older schema's shape (old_a, old_b)", what + " carries 1 key(s) this furrow does not know (parent)"},
 		{"an older layout's alone", []string{"old_a"}, []string{"old_a"},
-			what + " is in an older layout's shape (old_a)", ""},
+			what + " is in an older schema's shape (old_a)", ""},
 		{"unknown alone", []string{"parent"}, nil,
 			"", what + " carries 1 key(s) this furrow does not know (parent)"},
 		{"nothing parked", nil, nil, "", ""},
@@ -219,10 +219,10 @@ func TestLintReportsAV13ShapedShardAsAnError(t *testing.T) {
 		t.Errorf("shard-outdated = %v, want one on each of %s, %s, %s and %s", found, epic, archived, task, archivedTask)
 	}
 	for id, open := range map[string]string{
-		epic:         "epic shard epics/" + epic + ".json is in an older layout's shape (active, pinned, standing)",
-		archived:     "epic shard archive/epics/" + archived + ".json is in an older layout's shape (pinned)",
-		task:         "task shard tasks/" + task + ".json is in an older layout's shape (claim)",
-		archivedTask: "task shard archive/tasks/" + archivedTask + ".json is in an older layout's shape (claim)",
+		epic:         "epic shard epics/" + epic + ".json is in an older schema's shape (active, pinned, standing)",
+		archived:     "epic shard archive/epics/" + archived + ".json is in an older schema's shape (pinned)",
+		task:         "task shard tasks/" + task + ".json is in an older schema's shape (claim)",
+		archivedTask: "task shard archive/tasks/" + archivedTask + ".json is in an older schema's shape (claim)",
 	} {
 		if p := found[id]; p.Severity != core.SevError || !strings.HasPrefix(p.Msg, open) || !strings.Contains(p.Msg, "`furrow upgrade --yes`") {
 			t.Errorf("shard-outdated on %s = %s %q, want an error that opens %q and names `furrow upgrade --yes`", id, p.Severity, p.Msg, open)

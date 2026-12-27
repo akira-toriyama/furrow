@@ -1120,8 +1120,8 @@ func (s *syncRun) refuseHalfUpgraded(st storeVersion, behindErr error, outcome s
 		meta = "archive/meta.json"
 	}
 	c := *ce
-	c.Msg = fmt.Sprintf("a `furrow upgrade` of this board stopped part-way: %s still declares layout v%d, and this sync would "+
-		"send %s it had already converted (%s), which a furrow of the older layout misreads, so %s. Run `furrow upgrade "+
+	c.Msg = fmt.Sprintf("a `furrow upgrade` of this board stopped part-way: %s still declares schema v%d, and this sync would "+
+		"send %s it had already converted (%s), which a furrow of the older schema misreads, so %s. Run `furrow upgrade "+
 		"--yes` to convert the rest, then re-run furrow sync", specJoin(s.spec, meta), st.Version,
 		plural(len(converted), "a shard", "%d shards"), nameSome(converted), outcome)
 	return &c
@@ -1692,7 +1692,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 	// which that is `furrow upgrade` here; elsewhere it would start a flag day).
 	rest := s.wayOut(unresolved)
 	if len(unresolved) == 0 {
-		rest = "This furrow does not write the board's layout and merges nothing on it: run the sync with the furrow release that does"
+		rest = "This furrow does not write the board's schema and merges nothing on it: run the sync with the furrow release that does"
 	}
 	msg := "pull --rebase hit conflicts; the rebase was aborted and the board restored " +
 		"(" + s.intact() + "). " + rest
@@ -1738,7 +1738,7 @@ func (s *syncRun) resolveRebaseStop(before map[string]bool, stop error) error {
 			msg += " (" + describeConflictFields(fields) + ")"
 		}
 		msg += "; the rebase was aborted and the board restored (" + s.intact() + "). " +
-			"Upstream's board has been upgraded to this furrow's layout and this checkout's has not, so no furrow " +
+			"Upstream's board has been upgraded to this furrow's schema and this checkout's has not, so no furrow " +
 			"command can write here yet: run `furrow upgrade --yes` on this checkout, then `furrow sync` again. " +
 			"That sync merges the shards that differ in other fields, and stops with its own steps if both sides " +
 			"still set one field differently"
@@ -1938,7 +1938,7 @@ func outdatedRemedy(top string, cs []shardConflict) string {
 	}
 	sort.Strings(shards)
 	q := core.ShellQuote(top)
-	return fmt.Sprintf("Upstream holds %s in the shape of the layout before this one: an older furrow wrote it after "+
+	return fmt.Sprintf("Upstream holds %s in the shape of the schema before this one: an older furrow wrote it after "+
 		"this checkout pulled for `furrow upgrade`, and no furrow command here writes those keys. Take upstream and "+
 		"upgrade again: `git -C %s reset --hard @{u}` (it drops every commit of this checkout "+
 		"that upstream lacks, the upgrade's among them — `git -C %s log --oneline @{u}..` lists them — and every "+

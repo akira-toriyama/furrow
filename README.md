@@ -401,16 +401,16 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 |---|---|---|
 | `init [dir]` | Create a board: a .furrow store in [dir] or the current directory | — |
 | `add <title>...` | Add a task (or many with --batch) | `--assignee-repo`, `--batch`, `--body`, `--body-file`, `--check`, `--dep`, `--draft`, `--due`, `--effort`, `-e/--epic`, `--follows`, `-l/--label`, `--lane`, `--meta`, `-p/--priority`, `--ref`, `--repeat`, `-r/--repo`, `--start`, `--unfiled`, `--value` |
-| `ls` | List tasks, the open ones by default, or group them by epic (--tree) | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
+| `ls` | List tasks (open ones by default), or group them by epic (--tree) | `--all`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--reverse`, `--sort`, `--tree` |
 | `show <id>` | Show one task or epic with its metadata and body | `--archived`, `--backlinks`, `--no-body`, `--outline`, `--section` |
 | `next` | List the tasks to pick up now | `--all-epics`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lanes`, `-n/--limit`, `-q/--query`, `-r/--repo` |
-| `brief` | Show where a session starts: due dates, active epics, next picks, blocked tasks | `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
-| `revisit` | List the tasks (or, with --epics, the epics) that need a second look | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
+| `brief` | Show where a session starts: due, active epics, next picks, blocked | `--all-repos`, `-e/--epic`, `-l/--label`, `-n/--limit`, `-r/--repo`, `--stale-days` |
+| `revisit` | List the tasks (or, with --epics, epics) that need a second look | `--all-repos`, `-e/--epic`, `--epics`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `-r/--repo`, `--stale-days` |
 | `search <term>` | Search every task's title, checklist, refs and body | `--all-matches`, `--all-repos`, `--archived`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `-q/--query`, `--regex`, `-r/--repo` |
 | `stats` | Count the tasks by lane, repo and label | `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-q/--query`, `-r/--repo`, `--since`, `--until` |
 | `board` | Print the board in use: its store, mode, scope, lanes and schema | — |
-| `doctor [dir...]` | Diagnose this machine's board setup: config, boards, scopes, git freshness | — |
-| `edit <id>` | Edit the body of a task or an epic: the whole, one section, or some strings | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
+| `doctor [dir...]` | Check this machine's setup: config, boards, scopes, git freshness | — |
+| `edit <id>` | Edit a task's or an epic's body: all, one section, or some strings | `--body`, `--body-file`, `--expect-updated`, `--replace`, `--section` |
 | `note <id> [<text>]` | Append a paragraph to the body of a task or an epic | `--file`, `--prepend`, `--section` |
 | `reconcile <id>...` | Record that a task was re-read after a dep closed and is unchanged | — |
 | `attach <id> <file>` | Copy a file into the board and link it from a task's body | — |
@@ -420,25 +420,25 @@ A bad key or value never stops a command: it falls back to the default, and `fur
 | `check <id> [item-index]` | Check, uncheck, add, remove, or reword a checklist item | `--add`, `--off`, `--reword`, `--rm` |
 | `epic add <title>` | Create an epic (never active — open it with `epic move`) | `--anchor`, `--body`, `--body-file`, `--goal`, `-l/--label`, `--lane`, `--meta` |
 | `epic ls` | List epics (open only by default), in the board's epic lane order | `--all`, `--all-repos`, `-l/--label`, `--lane`, `-n/--limit`, `-r/--repo` |
-| `epic show <epic>` | Show one epic: goal, meta, progress, member tasks by dep stage, and its body | `--no-body`, `--outline`, `--section` |
+| `epic show <epic>` | Show one epic: goal, meta, progress, tasks by dep stage, and body | `--no-body`, `--outline`, `--section` |
 | `epic search <term>` | Full-text search over every epic's title, goal, meta and body | `--all-matches`, `--all-repos`, `-e/--epic`, `-l/--label`, `--lane`, `-n/--limit`, `--regex`, `-r/--repo` |
-| `epic set <epic>` | Edit an epic's title, goal, meta, labels, deps, anchor day or successor | `--add-dep`, `--add-label`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--splice`, `--successor`, `--title`, `--yes` |
-| `epic move <epic>... <lane>` | Move epics to a lane: open one for work, park it, close it, reopen it | `--activate`, `--note` |
-| `epic done <epic>` | Close an epic: move it to the done lane, and propose the epic to open next | `--activate`, `--note` |
-| `epic rm <epic>` | Delete an epic that should not have been filed (preview unless --yes) | `--force`, `--yes` |
+| `epic set <epic>` | Edit an epic's title, goal, meta, labels, deps, successor, anchor | `--add-dep`, `--add-label`, `--anchor`, `--clear-anchor`, `--clear-goal`, `--clear-successor`, `--goal`, `--meta`, `--rm-dep`, `--rm-label`, `--rm-meta`, `--splice`, `--successor`, `--title`, `--yes` |
+| `epic move <epic>... <lane>` | Move epics to a lane: open one, park it, close it, reopen it | `--activate`, `--note` |
+| `epic done <epic>` | Close an epic: move it to the done lane, and propose the next one | `--activate`, `--note` |
+| `epic rm <epic>` | Delete an epic filed by mistake (preview unless --yes) | `--force`, `--yes` |
 | `apply --on <open\|merge> [--source <src>] [--text-file <path>] [--dry-run]` | Apply SetLane-task directives parsed from PR/commit text | `--dry-run`, `--on`, `--open-lane`, `--source`, `--text-file` |
 | `sync` | Commit the board, pull --rebase, push | `--all-bodies`, `--include-body`, `-m/--message`, `--pull-only` |
 | `archive [<id>...]` | Move done tasks to .furrow/archive/ (preview unless --yes) | `--all-repos`, `--older-than`, `-r/--repo`, `--yes` |
 | `unarchive <id>...` | Bring archived tasks back to the board | — |
 | `rm <id>...` | Delete tasks that should not have been filed (preview unless --yes) | `--force`, `--yes` |
-| `tidy` | Prune deps on done tasks and unknown shard keys (preview unless --yes) | `--done-deps`, `--unknown-keys`, `--yes` |
+| `tidy` | Prune deps on done tasks and unknown keys (preview unless --yes) | `--done-deps`, `--unknown-keys`, `--yes` |
 | `upgrade` | Raise the board to this furrow's schema (preview unless --yes) | `--yes` |
-| `lint` | Check index<->body consistency, lanes, deps, links, assets, and config | `--code`, `--exclude-code`, `--severity` |
+| `lint` | Check index<->body consistency, lanes, deps, links, assets, config | `--code`, `--exclude-code`, `--severity` |
 | `config init` | Write the user-level furrow config (central-board template) | `--path`, `--scope` |
-| `config set <key> <value>` | Set one config key — the board's config.toml, or --user for the user-level file | `--board`, `--user` |
+| `config set <key> <value>` | Set one config key of the board, or (--user) of this machine | `--board`, `--user` |
 | `schema [task\|meta\|epic\|<command>\|envelope\|epic envelope]` | Print the JSON Schema of a command's --json, or of a stored file | `--epics`, `--tree` |
 | `version` | Print the furrow version, with the commit and date of its build | — |
-| `vocab [name]` | Print a closed vocabulary (error kinds, lint codes, …), one member per line | — |
+| `vocab [name]` | List a closed vocabulary (error kinds, lint codes, …), one per line | — |
 <!-- commands:end -->
 
 ## Change furrow itself

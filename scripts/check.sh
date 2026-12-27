@@ -35,7 +35,7 @@ export GOTOOLCHAIN=local
 echo "→ marshaller single-path guard"
 sh scripts/check-marshal-singlepath.sh
 
-echo "→ schema write guard (no ordinary write may raise a board's layout)"
+echo "→ schema write guard (no ordinary write may raise a board's schema)"
 sh scripts/check-schema-write-guard.sh
 
 echo "→ board-hook template syntax guard (POSIX sh -n)"

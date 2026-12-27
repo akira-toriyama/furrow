@@ -25,7 +25,7 @@ import (
 func newVocabCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "vocab [name]",
-		Short: "Print a closed vocabulary (error kinds, lint codes, …), one member per line",
+		Short: "List a closed vocabulary (error kinds, lint codes, …), one per line",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			vocabs := app.Vocabularies()

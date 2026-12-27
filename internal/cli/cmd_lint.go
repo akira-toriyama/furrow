@@ -17,7 +17,7 @@ func newLintCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "lint",
-		Short: "Check index<->body consistency, lanes, deps, links, assets, and config",
+		Short: "Check index<->body consistency, lanes, deps, links, assets, config",
 		Long: "Check the board: its ids, lanes, dates, deps, epics, bodies, assets and config.\n\n" +
 			"  furrow lint\n" +
 			"  furrow lint --severity error              # errors only (a CI gate)\n" +

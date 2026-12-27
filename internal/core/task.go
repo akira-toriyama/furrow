@@ -300,7 +300,7 @@ func CheckWritable(v int) error {
 			// specific CI workflow. It just points at `furrow upgrade`, which is
 			// where the standalone-vs-shared guidance (flag-day checklist vs a plain
 			// apply) actually differs — the presentation layer reads config there.
-			Msg: fmt.Sprintf("board is schema v%d but this furrow writes v%d; an ordinary write never raises a board's layout — run `furrow upgrade`",
+			Msg: fmt.Sprintf("board is schema v%d but this furrow writes v%d; an ordinary write never raises a board's schema — run `furrow upgrade`",
 				v, SchemaVersion),
 			Details: map[string]any{"board_schema": v, "binary_schema": SchemaVersion},
 		}
@@ -342,7 +342,7 @@ func CheckUpgradable(v int) error {
 // internal, exit 3, the class of an unexplained failure.
 func undeclaredLayout() *Error {
 	return &Error{Code: CodeValidation, Kind: KindMetaMissing, Subject: "meta",
-		Msg: "meta.json is missing or declares no schema version, so the layout of this board's shards is unknown — restore it from git"}
+		Msg: "meta.json is missing or declares no schema version, so the schema of this board's shards is unknown — restore it from git"}
 }
 
 // Task is one tracked item. Metadata only: the long-form prose lives in

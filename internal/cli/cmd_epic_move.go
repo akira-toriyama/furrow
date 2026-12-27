@@ -18,7 +18,7 @@ func newEpicMoveCmd() *cobra.Command {
 	var next, note string
 	cmd := &cobra.Command{
 		Use:   "move <epic>... <lane>",
-		Short: "Move epics to a lane: open one for work, park it, close it, reopen it",
+		Short: "Move epics to a lane: open one, park it, close it, reopen it",
 		Long: "Move epics to <lane>, the last argument.\n\n" +
 			"  furrow epic move e-k3m9p active --note \"user: start k3m9p\"\n" +
 			"  furrow epic move e-k3m9p someday                     # park or reopen it\n" +
@@ -82,7 +82,7 @@ func newEpicDoneCmd() *cobra.Command {
 	var next, note string
 	cmd := &cobra.Command{
 		Use:   "done <epic>",
-		Short: "Close an epic: move it to the done lane, and propose the epic to open next",
+		Short: "Close an epic: move it to the done lane, and propose the next one",
 		Long: "Close an epic: move it to the board's done lane.\n\n" +
 			"  furrow epic done e-k3m9p\n" +
 			"  furrow epic done e-k3m9p --note \"user: k3m9p is finished\"\n" +

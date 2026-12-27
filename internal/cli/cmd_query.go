@@ -32,7 +32,7 @@ func newLsCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List tasks, the open ones by default, or group them by epic (--tree)",
+		Short: "List tasks (open ones by default), or group them by epic (--tree)",
 		Long: "List tasks: the open ones in the repo scope, in lane->priority->id order.\n" +
 			"\n" +
 			"  furrow ls                                   # this repo's open tasks\n" +
@@ -556,7 +556,7 @@ func newBriefCmd() *cobra.Command {
 	f.limit = 3 // the registrar takes the field's current value as the default
 	cmd := &cobra.Command{
 		Use:   "brief",
-		Short: "Show where a session starts: due dates, active epics, next picks, blocked tasks",
+		Short: "Show where a session starts: due, active epics, next picks, blocked",
 		Long: "Answer \"where am I?\" at the start of a session, in one read.\n" +
 			"\n" +
 			"  furrow sync && furrow brief   # on a shared board: brief never touches git\n" +
@@ -650,7 +650,7 @@ func newRevisitCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "revisit",
-		Short: "List the tasks (or, with --epics, the epics) that need a second look",
+		Short: "List the tasks (or, with --epics, epics) that need a second look",
 		Long: "List the tasks that need a second look, each with the signals that say why.\n" +
 			"\n" +
 			"  furrow revisit                  # every open task with a signal\n" +
