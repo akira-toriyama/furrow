@@ -224,7 +224,7 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "-q 'repo:o/a,o/b'"},
+		{[]string{"ls", "-r", "o/a", "-r", "o/b"}, "--all-repos -q 'repo:o/a,o/b'"},
 		{[]string{"brief", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
 		{[]string{"epic", "ls", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
 		{[]string{"epic", "search", "x", "-r", "o/a", "-r", "o/b"}, "--all-repos reads the whole board"},
@@ -234,7 +234,7 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 			t.Errorf("%v: want exit 2 naming %q, got %+v", c.args, c.want, fe)
 			continue
 		}
-		if c.want != "-q 'repo:o/a,o/b'" && strings.Contains(fe.Msg, "-q") {
+		if !strings.Contains(c.want, "-q") && strings.Contains(fe.Msg, "-q") {
 			t.Errorf("%v: the remedy names -q, which this command does not have: %s", c.args, fe.Msg)
 		}
 	}
@@ -245,24 +245,29 @@ func TestRepeatedRepoRemedyFitsTheCommand(t *testing.T) {
 // candidates are the plain miss's.
 func TestCommaListOnAOneValueFlagNamesTheWayToReadSeveral(t *testing.T) {
 	initStore(t)
-	addTask(t, "one", "-r", "o/a")
-	addTask(t, "two", "-r", "o/b")
 	one, two := addEpic(t, "alpha trip"), addEpic(t, "beta work")
 	comma := addEpic(t, "gamma, with comma")
+	addTask(t, "one", "-r", "o/a", "-e", one, "--lane", "ready")
+	addTask(t, "two", "-r", "o/b", "-e", two, "--lane", "ready")
 	for _, c := range []struct {
 		args       []string
 		kind, want string
 	}{
-		{[]string{"ls", "-r", "o/a,o/b"}, core.KindRepoUnknown, "-q 'repo:o/a,o/b'"},
-		{[]string{"ls", "-r", "a, b"}, core.KindRepoUnknown, "-q 'repo:a,b'"},
-		{[]string{"next", "-r", "o/a,o/b"}, core.KindRepoUnknown, "-q 'repo:o/a,o/b'"},
+		// -r reads instead of the board's repo scope, where -q reads inside it.
+		{[]string{"ls", "-r", "o/a,o/b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:o/a,o/b'"},
+		{[]string{"ls", "-r", "a, b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:a,b'"},
+		{[]string{"next", "-r", "o/a,o/b"}, core.KindRepoUnknown, "use --all-repos -q 'repo:o/a,o/b'"},
 		{[]string{"brief", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
 		{[]string{"epic", "ls", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
 		{[]string{"epic", "search", "x", "-r", "o/a,o/b"}, core.KindRepoUnknown, "--all-repos reads the whole board"},
-		{[]string{"ls", "-e", one + "," + two}, core.KindEpicNotFound, "-q 'epic:" + one + "," + two + "'"},
+		{[]string{"ls", "-e", one + "," + two}, core.KindEpicNotFound, "use -q 'epic:" + one + "," + two + "'"},
+		// next's -e reads instead of the active epics, where -q reads inside them.
+		{[]string{"next", "-e", "alpha,beta"}, core.KindEpicNotFound, "use --all-epics -q 'epic:alpha,beta'"},
 		{[]string{"revisit", "-e", "alpha,beta"}, core.KindEpicNotFound, "-q 'epic:alpha,beta'"},
 		// In -q a value with a space is quoted, and a quoted epic is a whole title.
 		{[]string{"ls", "-e", "alpha trip,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
+		{[]string{"ls", "-e", "旅　行,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
+		{[]string{"ls", "-e", "alpha..,beta"}, core.KindEpicNotFound, "-q 'epic:<id>,<id>'"},
 		{[]string{"brief", "-e", "alpha,beta"}, core.KindEpicNotFound, "a read scopes to one epic"},
 		{[]string{"epic", "search", "a", "-e", comma, "-e", "alpha,beta work"}, core.KindEpicNotFound, "repeat -e to read several: -e alpha -e 'beta work'"},
 	} {
@@ -276,8 +281,11 @@ func TestCommaListOnAOneValueFlagNamesTheWayToReadSeveral(t *testing.T) {
 		}
 	}
 	// What the refusals print runs.
-	if ids := qIDs2(t, "ls", "-q", "repo:o/a,o/b"); len(ids) != 2 {
-		t.Errorf("-q 'repo:o/a,o/b' = %v, want both tasks", ids)
+	if ids := qIDs2(t, "ls", "--all-repos", "-q", "repo:o/a,o/b"); len(ids) != 2 {
+		t.Errorf("--all-repos -q 'repo:o/a,o/b' = %v, want both tasks", ids)
+	}
+	if ids := qIDs2(t, "next", "--all-epics", "-q", "epic:alpha,beta"); len(ids) != 2 {
+		t.Errorf("--all-epics -q 'epic:alpha,beta' = %v, want the tasks of both epics, neither active", ids)
 	}
 	mustRun(t, "ls", "-q", "epic:alpha,beta")
 	mustRun(t, "epic", "search", "a", "-e", "alpha", "-e", "beta work")
@@ -285,7 +293,7 @@ func TestCommaListOnAOneValueFlagNamesTheWayToReadSeveral(t *testing.T) {
 	// comma is a plain miss.
 	mustRun(t, "ls", "-e", "gamma, with")
 	mustRun(t, "epic", "search", "a", "-e", "gamma, with")
-	for _, args := range [][]string{{"ls", "-r", "zzz,"}, {"epic", "search", "a", "-e", "gamma, with", "-e", "zzz"}} {
+	for _, args := range [][]string{{"ls", "-r", "zzz,"}, {"epic", "search", "a", "-e", "gamma, with", "-e", "zzz"}, {"epic", "search", "a", "-e", "zzz", "-e", "alpha,beta"}} {
 		if fe, _ := runErr(t, args...); fe == nil || strings.Contains(fe.Msg, "several") {
 			t.Errorf("%v: want the plain miss, got %+v", args, fe)
 		}

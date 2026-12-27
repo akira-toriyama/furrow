@@ -90,4 +90,9 @@ func TestCLIBriefEpic(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustRun(t, "--json", "brief", "-e", focus)), &b); err != nil || !slices.Equal(b.Revisit["epic-stuck"], []string{focus}) {
 		t.Errorf("brief -e %s: epic-stuck = %v (%v), want it", focus, b.Revisit["epic-stuck"], err)
 	}
+	// Like the header, they are of the epic named, whatever repo it belongs to.
+	addTask(t, "elsewhere", "-r", "o/other", "--unfiled")
+	if s := mustRun(t, "brief", "-e", focus, "-r", "o/other"); !strings.Contains(s, "1 epic-stuck") {
+		t.Errorf("brief -e lost the named epic's signal to the repo scope:\n%s", s)
+	}
 }

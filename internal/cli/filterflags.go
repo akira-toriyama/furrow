@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/akira-toriyama/furrow/v11/internal/app"
 	"github.com/akira-toriyama/furrow/v11/internal/core"
@@ -89,16 +90,31 @@ func severalRemedy(cmd *cobra.Command, name string, vals []string) string {
 	says := "a read scopes to one " + name
 	switch {
 	case cmd.Flags().Lookup("query") != nil:
+		// -q filters inside the scope that -r, and next's -e, read instead of,
+		// so the line lifts that scope.
+		lift, placeholder := "", "<id>"
+		switch {
+		case name == "repo":
+			lift, placeholder = "--all-repos ", "<repo>"
+		case cmd.Flags().Lookup("all-epics") != nil:
+			lift = "--all-epics "
+		}
 		// A quoted -q value is an epic's whole title, not the part of one that
 		// -e takes, so a value -q reads only in quotes is named by its id.
-		if slices.ContainsFunc(vals, func(v string) bool { return strings.ContainsAny(v, " \t\"':") }) {
-			vals = []string{"<id>", "<id>"}
+		if slices.ContainsFunc(vals, quotedInQuery) {
+			vals = []string{placeholder, placeholder}
 		}
-		says += fmt.Sprintf("; for an OR over several use -q '%s:%s'", name, strings.Join(vals, ","))
+		says += fmt.Sprintf("; for an OR over several use %s-q '%s:%s'", lift, name, strings.Join(vals, ","))
 	case name == "repo":
 		says += "; --all-repos reads the whole board"
 	}
 	return says
+}
+
+// quotedInQuery reports whether v is a value -q reads only in quotes: one with
+// a space of any kind, a quote, or what -q reads as a comparison or a range.
+func quotedInQuery(v string) bool {
+	return strings.ContainsAny(v, "\"'<>") || strings.Contains(v, "..") || strings.ContainsFunc(v, unicode.IsSpace)
 }
 
 // filterFlag selects one shared flag, optionally overriding the canonical

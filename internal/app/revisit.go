@@ -205,11 +205,14 @@ func (a *App) revisitEpicsIn(idx *core.Index, o QueryOpts, staleDays int) ([]Epi
 // revisitEpicsFrom is revisitEpicsIn over epics, and their members, the caller
 // already holds.
 func (a *App) revisitEpicsFrom(epics []core.Epic, members epicMembers, o QueryOpts, staleDays int) []EpicRevisitItem {
+	if o.Epic != "" { // brief -e names its epic, whatever repo it belongs to, as brief's header does
+		o.Repo, o.ScopeRepo = "", ""
+	}
 	now := a.Clock.Now()
 	var out []EpicRevisitItem
 	for i := range epics {
 		e := &epics[i]
-		if o.Epic != "" && e.ID != o.Epic { // brief -e
+		if o.Epic != "" && e.ID != o.Epic {
 			continue
 		}
 		// The scope asks which epics BELONG to the repo (core.EpicRepos.Member),

@@ -508,8 +508,8 @@ func severalEpicsMiss(a *app.App, refs []string, err error) error {
 		if len(vals) < 2 {
 			continue
 		}
-		if _, rerr := a.ResolveEpic(ref); rerr == nil {
-			continue // a title that holds a comma; another ref missed
+		if _, rerr := a.ResolveEpic(ref); rerr == nil || rerr.Error() != err.Error() {
+			continue // a title that holds a comma, or another ref's miss
 		}
 		worded := *miss
 		worded.Msg += " — repeat -e to read several:"
