@@ -575,7 +575,8 @@ func newNextCmd() *cobra.Command {
 			"that has arrived, and a start date that has passed, are noted on stderr\n" +
 			"(`note: N due (M OVERDUE), K past the start date`), never folded into the\n" +
 			"rows. -e <epic> reads one epic explicitly (strict — no\n" +
-			"unfiled carve-out) and --all-epics ignores the scope entirely; a board with\n" +
+			"unfiled carve-out), with ls's stderr notes on the open members the repo\n" +
+			"scope hides, and --all-epics ignores the scope entirely; a board with\n" +
 			"no epics at all is not participating and behaves classically. Use --repo to\n" +
 			"restrict to a repo (a unique short name works) and --label to AND a tag\n" +
 			"filter on top. An empty result is healthy (nothing to pick up right now) and\n" +
@@ -649,22 +650,26 @@ func newNextCmd() *cobra.Command {
 				return err
 			}
 			hintUnmatchedIDs(a, o)
-			// A draft handed to this read's repo (an assignee repo and no
-			// repos) is in the read, not hidden by its scope.
-			hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
-				drafts, err := a.Next(d)
-				return slices.DeleteFunc(drafts, func(t core.Task) bool { return o.AssignedHere(&t) }), err
-			}, lsDraftsRemedy)
+			if o.Epic != "" {
+				hintHiddenByRepo(cmd, a, o)
+			} else {
+				// A draft handed to this read's repo (an assignee repo and no
+				// repos) is in the read, not hidden by its scope.
+				hintHiddenDrafts(o, func(d app.QueryOpts) ([]core.Task, error) {
+					drafts, err := a.Next(d)
+					return slices.DeleteFunc(drafts, func(t core.Task) bool { return o.AssignedHere(&t) }), err
+				}, lsDraftsRemedy)
+			}
 			hintCapped(len(tasks), f.limit, "", func() (int, error) {
 				u := o
 				u.Limit = 0
 				all, err := a.Next(u)
 				return len(all), err
 			})
-			hintEpicScope(a, o, tasks)
-			hintOutsideNextLanes(a, o, tasks)
-			noteHeldByStart(held)
-			hintWorkedElsewhere(a, o)
+			hintEpicScope(cmd, a, o, tasks)
+			hintOutsideNextLanes(cmd, a, o, tasks)
+			noteHeldByStart(cmd, held)
+			hintWorkedElsewhere(cmd, a, o)
 			hintDue(a, o)
 			// "nothing actionable" is a healthy empty result -> exit 0 (same as
 			// ls/revisit). --json/--ndjson attach a reason per task.
@@ -751,7 +756,8 @@ func newBriefCmd() *cobra.Command {
 			"-e <epic> orients on one epic, active or not: next reads it as `next -e` does,\n" +
 			"every section of tasks holds its members alone, `active_epics` is that epic\n" +
 			"whatever its lane, and `revisit` counts that epic alone. `drafts` and `lint`\n" +
-			"stay the board's.\n" +
+			"stay the board's. stderr counts the open members the repo scope hides, as\n" +
+			"`ls -e` does.\n" +
 			"\n" +
 			"Each section keeps the contract of the command it summarizes. They follow, one\n" +
 			"paragraph per --json key, in the order the read prints them.\n" +
@@ -846,10 +852,11 @@ func newBriefCmd() *cobra.Command {
 			}
 			printBrief(a, b, scope)
 			// next's own notes, in its order, for what no section says.
-			noteHiddenByFocus(focusHidden(b.NextHiddenByFocus))
-			noteOutsideNextLanes(a, b.NextOutside, b.NextOutsideStartAhead)
-			noteHeldByStart(b.NextHeldByStart)
-			noteWorkedElsewhere(o, b.NextElsewhere)
+			noteHiddenByRepo(cmd, o, b.HiddenByRepo)
+			noteHiddenByFocus(cmd, focusHidden(b.NextHiddenByFocus))
+			noteOutsideNextLanes(cmd, a, b.NextOutside, b.NextOutsideStartAhead)
+			noteHeldByStart(cmd, b.NextHeldByStart)
+			noteWorkedElsewhere(cmd, o, b.NextElsewhere)
 			return nil
 		},
 	}

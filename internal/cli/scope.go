@@ -140,7 +140,7 @@ const fixEpicLanes = "fix the table first: `furrow lint` says what is wrong, `fu
 //
 // It is quiet whenever the scope did not engage (-e, --all-epics, an epic-less
 // board), so the classic read stays byte-identical.
-func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
+func hintEpicScope(cmd *cobra.Command, a *app.App, o app.QueryOpts, tasks []core.Task) {
 	focus, err := a.NextFocus(o)
 	if err != nil || !focus.Scope.Engaged {
 		return
@@ -171,7 +171,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 		}
 		return
 	}
-	noteHiddenByFocus(hidden)
+	noteHiddenByFocus(cmd, hidden)
 	for _, h := range focus.Halted {
 		is := h.Says
 		if h.Waiting != nil {
@@ -189,7 +189,7 @@ func hintEpicScope(a *app.App, o app.QueryOpts, tasks []core.Task) {
 // so it is neither named as one nor offered for the move. It speaks only when next printed no row — beside
 // rows the lanes are the listing's plain meaning — and names the read that
 // lists exactly the tasks it counted.
-func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
+func hintOutsideNextLanes(cmd *cobra.Command, a *app.App, o app.QueryOpts, tasks []core.Task) {
 	if len(tasks) > 0 {
 		return
 	}
@@ -197,11 +197,11 @@ func hintOutsideNextLanes(a *app.App, o app.QueryOpts, tasks []core.Task) {
 	if err != nil {
 		return
 	}
-	noteOutsideNextLanes(a, lanes, startAhead)
+	noteOutsideNextLanes(cmd, a, lanes, startAhead)
 }
 
 // noteOutsideNextLanes prints app.NextOutsideLanes' count, for next and brief.
-func noteOutsideNextLanes(a *app.App, lanes []app.LaneCount, startAhead int) {
+func noteOutsideNextLanes(cmd *cobra.Command, a *app.App, lanes []app.LaneCount, startAhead int) {
 	if len(lanes) == 0 {
 		return
 	}
@@ -213,7 +213,7 @@ func noteOutsideNextLanes(a *app.App, lanes []app.LaneCount, startAhead int) {
 		names[i] = l.Lane
 		counts[i] = fmt.Sprintf("%s %d", l.Lane, l.N)
 	}
-	list := "furrow next --lanes " + core.ShellQuote(strings.Join(names, ","))
+	list := sameFilters(cmd, "next", nextFilters...) + " --lanes " + core.ShellQuote(strings.Join(names, ","))
 	if startAhead > 0 {
 		list += " -q '-start:>+0d'"
 	}
@@ -233,16 +233,16 @@ func noteOutsideNextLanes(a *app.App, lanes []app.LaneCount, startAhead int) {
 // shorter next without being told (a read never narrows silently), and the
 // focus being quiet because its actionable members were handed on has a
 // stated reason. The remedy is the read that lists them where they belong.
-func hintWorkedElsewhere(a *app.App, o app.QueryOpts) {
+func hintWorkedElsewhere(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
 	n, err := a.NextWorkedElsewhere(o)
 	if err != nil {
 		return
 	}
-	noteWorkedElsewhere(o, n)
+	noteWorkedElsewhere(cmd, o, n)
 }
 
 // noteWorkedElsewhere prints app.NextWorkedElsewhere's count, for next and brief.
-func noteWorkedElsewhere(o app.QueryOpts, n int) {
+func noteWorkedElsewhere(cmd *cobra.Command, o app.QueryOpts, n int) {
 	if n == 0 {
 		return
 	}
@@ -250,7 +250,7 @@ func noteWorkedElsewhere(o app.QueryOpts, n int) {
 	if repo == "" {
 		repo = o.ScopeRepo
 	}
-	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — furrow ls -q 'is:actionable has:assignee-repo'\n", n, repo)
+	fmt.Fprintf(errOut, "note: %d actionable task(s) of %s left to another repo's next (their assignee repo) — %s -q 'is:actionable has:assignee-repo'\n", n, repo, sameFilters(cmd, "ls", lsFilters...))
 }
 
 // focusHidden words app.FocusHidden. The two counts were one number worded "in
@@ -275,10 +275,44 @@ func (h focusHidden) tasks() string {
 
 // noteHiddenByFocus says how many actionable tasks next leaves out for the
 // active-epic scope, for next and brief.
-func noteHiddenByFocus(h focusHidden) {
+func noteHiddenByFocus(cmd *cobra.Command, h focusHidden) {
 	if h.total() > 0 {
-		fmt.Fprintf(errOut, "note: %s by the active-epic scope — furrow next --all-epics\n", h.tasks())
+		fmt.Fprintf(errOut, "note: %s by the active-epic scope — %s --all-epics\n", h.tasks(), sameFilters(cmd, "next", nextFilters...))
 	}
+}
+
+// nextFilters is every flag of `next` that decides which tasks it lists. -n and
+// the output flags are left out: the line a note names lists what it counted.
+var nextFilters = []string{"epic", "label", "repo", allReposFlag, "all-epics", "lanes", "query"}
+
+// lsFilters is the ones of them that `ls` has too, with the same meaning.
+var lsFilters = []string{"epic", "label", "repo", allReposFlag, "query"}
+
+// sameFilters is `furrow <read>` with those of the named flags that the running
+// read (next or brief) was given, their values as typed. A note counts under the
+// read's filters, so the line it names keeps them: a bare `furrow next --lanes
+// inbox` listed more tasks than the note of a `next -e` had counted (t-dwnn).
+func sameFilters(cmd *cobra.Command, read string, names ...string) string {
+	line := "furrow " + read
+	for _, name := range names {
+		f := cmd.Flags().Lookup(name)
+		if f == nil || !f.Changed {
+			continue
+		}
+		flag := "--" + name
+		if f.Shorthand != "" {
+			flag = "-" + f.Shorthand
+		}
+		switch vals, err := cmd.Flags().GetStringArray(name); {
+		case err == nil:
+			for _, v := range vals {
+				line += " " + flag + " " + core.ShellQuote(v)
+			}
+		case f.Value.String() == "true":
+			line += " " + flag
+		}
+	}
+	return line
 }
 
 // String is the count as the parenthesis of the no-active-epic notes.
@@ -310,8 +344,47 @@ func hintHiddenDrafts(o app.QueryOpts, count func(app.QueryOpts) ([]core.Task, e
 	d := o
 	d.Repo, d.ScopeRepo, d.Drafts, d.Limit = "", "", true, 0
 	if hidden, err := count(d); err == nil && len(hidden) > 0 {
-		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", len(hidden), remedy, draftRepoRemedy)
+		noteHiddenDrafts(len(hidden), remedy)
 	}
+}
+
+// hintHiddenByRepo is `ls -e`'s note on what the repo scope hides, for `next -e`.
+func hintHiddenByRepo(cmd *cobra.Command, a *app.App, o app.QueryOpts) {
+	h, err := a.NextHiddenByRepo(o)
+	if err != nil {
+		return
+	}
+	noteHiddenByRepo(cmd, o, h)
+}
+
+// noteHiddenByRepo prints app.NextHiddenByRepo's counts, for next and brief. The
+// read it names is ls, which lists what it counted: next would leave out the ones
+// that are not actionable.
+func noteHiddenByRepo(cmd *cobra.Command, o app.QueryOpts, h app.RepoHidden) {
+	if h.Drafts > 0 {
+		noteHiddenDrafts(h.Drafts, lsDraftsRemedy)
+	}
+	if h.Outside > 0 {
+		list := sameFilters(cmd, "ls", "epic", "label", "query")
+		if len(o.Lanes) > 0 {
+			list += " --lane " + core.ShellQuote(strings.Join(o.Lanes, ","))
+		}
+		noteOutsideRepo(h.Outside, "task(s)", o, list+" --all-repos")
+	}
+}
+
+// noteHiddenDrafts and noteOutsideRepo are the two notes on what a repo scope
+// hides: the drafts, and the tasks of other repos.
+func noteHiddenDrafts(n int, remedy string) {
+	fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", n, remedy, draftRepoRemedy)
+}
+
+func noteOutsideRepo(n int, what string, o app.QueryOpts, remedy string) {
+	repo := o.Repo
+	if repo == "" {
+		repo = o.ScopeRepo
+	}
+	fmt.Fprintf(errOut, "note: %d %s outside %s hidden — %s\n", n, what, repo, remedy)
 }
 
 // lsDraftsRemedy is the read that lists the board's drafts, as the notes on
@@ -355,29 +428,26 @@ func hintLsHidden(o app.QueryOpts, list func(app.QueryOpts) ([]core.Task, error)
 	drafts, outside, closed := 0, 0, 0
 	for i := range whole {
 		t := &whole[i]
-		isClosed := o.OpenOnly && t.Closed != nil
+		isClosed, hidden := o.OpenOnly && t.Closed != nil, o.HidesByRepo(t)
 		switch {
-		case repo != "" && len(t.Repos) == 0:
-			if !isClosed {
-				drafts++
-			}
-		case repo != "" && !core.HasRepo(t.Repos, repo):
-			if !isClosed {
-				outside++
-			}
+		case hidden && isClosed:
+		case hidden && len(t.Repos) == 0:
+			drafts++
+		case hidden:
+			outside++
 		case isClosed:
 			closed++
 		}
 	}
 	if drafts > 0 {
-		fmt.Fprintf(errOut, "note: %d draft(s) hidden — %s%s\n", drafts, lsDraftsRemedy, draftRepoRemedy)
+		noteHiddenDrafts(drafts, lsDraftsRemedy)
 	}
 	if outside > 0 {
 		what := "task(s)"
 		if o.Archived {
 			what = "archived task(s)"
 		}
-		fmt.Fprintf(errOut, "note: %d %s outside %s hidden — furrow ls ... --all-repos\n", outside, what, repo)
+		noteOutsideRepo(outside, what, o, "furrow ls ... --all-repos")
 	}
 	if closed > 0 {
 		fmt.Fprintf(errOut, "note: %d closed task(s) hidden — furrow ls ... --all\n", closed)
@@ -572,9 +642,9 @@ func (c *count) wait() { <-c.done }
 // noteHeldByStart is the note `next` and `brief` print for the tasks a start
 // date still ahead keeps out of next (App.NextAndHeld), naming the read that
 // lists the tasks with such a date, whatever their lane.
-func noteHeldByStart(n int) {
+func noteHeldByStart(cmd *cobra.Command, n int) {
 	if n > 0 {
-		fmt.Fprintf(errOut, "note: %d task(s) held back by a start date still ahead — furrow ls -q 'start:>+0d'\n", n)
+		fmt.Fprintf(errOut, "note: %d task(s) held back by a start date still ahead — %s -q 'start:>+0d'\n", n, sameFilters(cmd, "ls", lsFilters...))
 	}
 }
 

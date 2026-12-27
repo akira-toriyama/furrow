@@ -75,6 +75,9 @@ type BriefData struct {
 	NextOutside           []LaneCount
 	NextOutsideStartAhead int
 	NextElsewhere         int
+	// HiddenByRepo is what the repo scope keeps out of every section of a read of
+	// one epic (NextHiddenByRepo).
+	HiddenByRepo RepoHidden
 	// NextHidden is what the cap dropped, grouped per lane in [lanes].order
 	// with the ids — the total alone once misled: the picks follow canonical
 	// order, whose lane order puts in-progress after ready, so a board with -n
@@ -156,6 +159,10 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 	}
 	total := len(nextTasks)
 	elsewhere, err := a.workedElsewhereIn(idx, scope, no)
+	if err != nil {
+		return nil, err
+	}
+	byRepo, err := a.hiddenByRepoIn(idx, no)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +332,7 @@ func (a *App) Brief(o QueryOpts, nextLimit, staleDays int) (*BriefData, error) {
 		NextOutside:           outsideLanes,
 		NextOutsideStartAhead: startAhead,
 		NextElsewhere:         elsewhere,
+		HiddenByRepo:          byRepo,
 
 		NextHidden:   hidden,
 		Delegated:    delegated,
