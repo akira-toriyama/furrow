@@ -672,8 +672,8 @@ func newRevisitCmd() *cobra.Command {
 			"  effort-unset  `furrow set <id> --effort <n>`.\n" +
 			"  stale         no update in [revisit].stale_days, and no start date ahead:\n" +
 			"                `furrow note <id> \"still waiting\"`.\n" +
-			"  dep-done      a dep is done, one signal for each; the task may still wait on\n" +
-			"                others. It stays until `furrow tidy --done-deps` drops the dep.\n" +
+			"  dep-done      every dep of it is done, so it can go to ready. It stays until\n" +
+			"                `furrow tidy --done-deps` drops the deps.\n" +
 			"\n" +
 			"Done and parked lanes are not read, except the parked lanes that\n" +
 			"[revisit].watch_lanes names. A task there has only dep-done and stale, and it\n" +

@@ -118,10 +118,10 @@ ignore_lanes = ["icebox", "bin"]
 # this many days without an update. 0 turns stale off, and no other signal.
 stale_days = 30
 # The parked lanes (in [lanes].terminal, and not the done lane) that revisit
-# watches too, for a wait that may be over. It lists a task there when a dep is
-# done (dep-done), and when it is stale. Stale stays quiet while a start or due
-# date that counts in that lane is still ahead, or while the task waits for a
-# dep that revisit reads. If the wait goes on, say so with
+# watches too, for a wait that may be over. It lists a task there when all its
+# deps are done (dep-done), and when it is stale. Stale stays quiet while a start
+# or due date that counts in that lane is still ahead, or while the task waits
+# for a dep that revisit reads. If the wait goes on, say so with
 # ` + "`furrow note <id> \"still waiting\"`" + `: that is an update, so stale is quiet for
 # stale_days more. ` + "`furrow lint`" + ` reads the same lanes for reconcile-gap.
 # Unset: no parked lane is watched.
