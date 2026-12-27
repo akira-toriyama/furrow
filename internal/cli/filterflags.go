@@ -137,18 +137,18 @@ func wantUsage(name, usage string) filterFlag { return filterFlag{name: name, us
 // The canonical usage lines — the best wording of what were 2-4 divergent
 // spellings each.
 const (
-	usageLane     = "filter by lane (OR; comma-separated or repeated --lane, e.g. --lane inbox,backlog or --lane inbox --lane backlog)"
-	usageLabel    = "filter by label (OR; comma-separated or repeated -l, e.g. -l bug,urgent or -l bug -l urgent); a pure tag that ANDs with the board scope"
-	usageRepo     = "filter by repo (owner/repo or a unique short name) instead of the board's repo scope"
+	usageLane     = "only tasks in one of these lanes (comma-separated or repeated)"
+	usageLabel    = "only what has one of these labels (comma-separated or repeated)"
+	usageRepo     = "read this repo (owner/repo or a unique short name) instead of the board's repo scope"
 	usageAllRepos = "lift the board's repo scope: the whole board"
 	usageEpicLane = "filter by epic lane, a closed one too (OR; comma-separated or repeated --lane)"
-	usageEpic     = "only that epic's members (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
-	usageOneEpic  = "read one epic explicitly, active or not (id, unique id prefix, or unique title substring; strict — no unfiled carve-out)"
+	usageEpic     = "only the members of this epic (id, unique id prefix, or unique title substring)"
+	usageOneEpic  = "only the members of this epic, active or not (id, unique id prefix, or unique title substring)"
 	usageEpics    = "read only this epic (id, unique id prefix, or unique title substring); repeat -e to read several"
 	usageLimit    = "max rows (0 = all)"
-	usageArchived = "read from the archive store (.furrow/archive/) instead of the hot board"
-	usageSince    = "only tasks updated on/after this date (YYYY-MM-DD or RFC3339)"
-	usageUntil    = "only tasks updated on/before this date (YYYY-MM-DD includes the whole day, or RFC3339)"
+	usageArchived = "read the archive (.furrow/archive/) instead of the board"
+	usageSince    = "only tasks updated on or after this date (YYYY-MM-DD or RFC3339)"
+	usageUntil    = "only tasks updated on or before this date"
 )
 
 // addFilterFlags registers the selected shared flags on cmd, storing values in

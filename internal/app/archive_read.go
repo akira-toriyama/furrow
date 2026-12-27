@@ -22,6 +22,7 @@ func (a *App) archiveStore() (*fsstore.Store, error) {
 	}
 	arc := fsstore.New(filepath.Join(a.Dir, "archive"), a.Cfg.Lanes, a.Cfg.IDPrefix, a.Cfg.EpicIDPrefix, a.Cfg.IDWidth)
 	arc.Inside(a.Dir) // an archive/ that links out of the board is refused, not followed
+	arc.AskWayOut(func() string { return midRebaseWayOut(a.Dir) })
 	if a.CopyOf != "" {
 		arc.RefuseWrites(worktreeCopyErr("write", a.Dir, a.CopyOf))
 	}

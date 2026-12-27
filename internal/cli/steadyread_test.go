@@ -34,9 +34,8 @@ func markPull(t *testing.T, text string) {
 // the pull and runs again: one answer, the right one, and nothing of the
 // first run on either stream.
 //
-// bite-exempt: pins the read run again as it shipped (furrow is unchanged).
-// What changed the test later was its own race — a read could run a third
-// time — and the source before that fix passes it too.
+// bite-exempt: pins the read run again as it shipped. The base passes it too,
+// but for a rare third run (app's TestAReadSeesAPullThatEndsAsItAsksForTheLock).
 func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 	initStore(t)
 	id := addTask(t, "read across a pull")
@@ -50,7 +49,7 @@ func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 	for _, args := range [][]string{{"show", id}, {"ls"}, {"--json", "ls"}} {
 		want := mustRun(t, args...)
 		opened := 0
-		var sync *dirlock.Lock
+		pulled := make(chan struct{})
 		testReadOpened = func() {
 			opened++
 			if opened > 1 {
@@ -58,21 +57,20 @@ func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 			}
 			// The sync takes its turn at the board, marks its pull, and git
 			// leaves a conflict in the shard until the sync has merged it.
-			var err error
-			if sync, err = dirlock.Acquire(context.Background(), store, 0); err != nil {
+			sync, err := dirlock.Acquire(context.Background(), store, 0)
+			if err != nil {
 				t.Fatal(err)
 			}
 			markPull(t, "pulling 1 1\n")
 			if err := os.WriteFile(shard, []byte("<<<<<<< Updated upstream\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// The merge, then the mark that says the pull is over is replaced
+			// The merge, then the mark that says the pull is over, replaced
 			// whole as markPulling does (markPull empties it first, and a read
-			// waits beside this). The sync's turn is kept until the read is
-			// done: let go here, a read that met the running mark could find
-			// the lock free a moment later, take that mark for one a dead sync
-			// left, and run a third time — right, but not this test's case.
+			// waits beside this), then the end of the sync's turn.
 			time.AfterFunc(100*time.Millisecond, func() {
+				defer close(pulled)
+				defer sync.Release()
 				_ = os.WriteFile(shard, whole, 0o600)
 				staged := filepath.Join(store, ".local", "pulling.staged")
 				if err := os.WriteFile(staged, []byte("pulled 1 1\n"), 0o600); err != nil {
@@ -86,7 +84,7 @@ func TestAReadRunsAgainWhenAPullBeganUnderIt(t *testing.T) {
 		}
 		stdout, stderr, code := runSplit(t, args...)
 		testReadOpened = nil
-		sync.Release()
+		<-pulled
 		if code != 0 || stdout != want || !strings.Contains(stdout, "read across a pull") {
 			t.Errorf("%v = exit %d, stdout %q; want what it prints with no pull, once: %q", args, code, stdout, want)
 		}

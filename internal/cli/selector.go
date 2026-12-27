@@ -52,8 +52,8 @@ const selectionHelp = "A selection: -q '<query>' names the tasks instead of ids.
 	"tasks} and more."
 
 // addSelectorFlags registers the selection flags on a write command. The usage
-// of -q names no part of the grammar, only the help that holds it: the reads'
-// own text (addQueryFlag) is long, and three writes would each repeat it.
+// of -q names no part of the grammar, only the help that holds it, as the
+// reads' own does (addQueryFlag).
 func addSelectorFlags(cmd *cobra.Command, s *writeSelector) {
 	cmd.Flags().StringArrayVarP(&s.query, "query", "q", nil,
 		"select the tasks with a typed query instead of ids, e.g. 'label:bug lane:inbox' (repeated -q ANDs the queries; the grammar: furrow ls --help)")

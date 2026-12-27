@@ -72,6 +72,7 @@ var sharedFlagWordings = map[string]int{
 	"all":       2,                                                                                // closed tasks / closed epics
 	"all-repos": 3,                                                                                // a read, a write selection, archive's sweep
 	"anchor":    2,                                                                                // epic add declares the day, epic set moves it
+	"archived":  2,                                                                                // a read of the archive; show's, which --backlinks excludes
 	"body":      2,                                                                                // add / epic add seed it, edit replaces it
 	"due":       2, "effort": 2, "follows": 2, "priority": 2, "repeat": 2, "start": 2, "value": 2, // add declares, set changes
 	"epic":    5, // add, set, the member filter, next's and brief's one epic, epic search's epics

@@ -83,9 +83,9 @@ func (k Key) dotted() string {
 }
 
 // BoardKeys is the settable-key vocabulary of a BOARD config.toml, derived by
-// reflection from the same raw decode struct Load reads (TopLevelKeys is in
-// turn derived from it): one registration, so the writer can never accept a
-// key the reader ignores (or reject one it honors).
+// reflection from the same raw decode struct Load reads: one registration, so
+// the writer can never accept a key the reader ignores (or reject one it
+// honors), and `furrow vocab config-keys` lists a new key with no second one.
 func BoardKeys() []Key { return structKeys(reflect.TypeOf(raw{})) }
 
 // UserEntryKeys is the settable-key vocabulary of one [[board]] entry of the
@@ -131,6 +131,16 @@ func tableKeys(t reflect.Type, table string) []Key {
 		}
 	}
 	return keys
+}
+
+// tomlName is a field's toml key: its tag cut at the first option, ok false
+// for an untagged or `toml:"-"` field.
+func tomlName(f reflect.StructField) (string, bool) {
+	tag, _, _ := strings.Cut(f.Tag.Get("toml"), ",")
+	if tag == "" || tag == "-" {
+		return "", false
+	}
+	return tag, true
 }
 
 func kindOf(t reflect.Type) KeyKind {
@@ -183,7 +193,8 @@ func ResolveKey(keys []Key, dotted string) (Key, string, bool) {
 	return Key{}, "", false
 }
 
-// KeyVocabulary renders the dotted spellings for a candidates array.
+// KeyVocabulary is the keys as `config set` takes them, for a candidates array
+// and for `furrow vocab config-keys`.
 func KeyVocabulary(keys []Key) []string {
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {

@@ -183,6 +183,10 @@ type App struct {
 	// as it found it (steady.go).
 	reading  bool
 	readMark string
+	// askingLock, when set, runs just before a read asks whether anybody holds
+	// the board lock (lockHeldNow): how the tests have a pull or a write end
+	// between that and what the read had seen of it. Production never sets it.
+	askingLock func()
 }
 
 // ctxSleep waits d during Sync's transient-retry backoff, returning early with
@@ -280,6 +284,7 @@ func openAt(dir string) (*App, error) {
 		return nil, core.Validationf("config", "%v", err)
 	}
 	st := fsstore.New(dir, cfg.Lanes, cfg.IDPrefix, cfg.EpicIDPrefix, cfg.IDWidth)
+	st.AskWayOut(func() string { return midRebaseWayOut(dir) })
 	return &App{Store: st, Cfg: cfg, Clock: core.SystemClock(), Dir: dir, Warnings: warn, Loc: cfg.DueTimezone}, nil
 }
 
