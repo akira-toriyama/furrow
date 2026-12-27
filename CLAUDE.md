@@ -53,7 +53,7 @@ cobra の CLI がこれを動かす。Go 製で、クロスプラットフォー
 ```sh
 go build ./...                          # compile (use GOTOOLCHAIN=local on Go 1.27+)
 go test ./...                           # all packages
-sh scripts/repin-vendorhash.sh            # after go.mod/go.sum change: re-derive flake.nix vendorHash (needs nix)
+sh scripts/repin-vendorhash.sh            # after go.mod/go.sum/import change: re-derive flake.nix vendorHash (needs nix)
 ./run.sh ls --json                      # build + run a subcommand
 ```
 

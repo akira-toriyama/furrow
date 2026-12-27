@@ -1,18 +1,20 @@
 {
   # furrow — `nix run github:akira-toriyama/furrow` or `nix profile install`.
   #
-  # vendorHash pins the vendored go modules; when go.mod/go.sum change, run
-  # `sh scripts/repin-vendorhash.sh` (= set it back to pkgs.lib.fakeHash, run
-  # `nix build`, paste the hash nix prints ("got: sha256-..."), and refresh the
-  # stamp below to the new go.sum's sha256).
-  # The stamp is what lets CI catch a forgotten re-pin without running nix
-  # (scripts/check-version-lockstep.sh compares it against the real go.sum —
-  # #127 changed go.sum without re-pinning, and every nix build after it failed
-  # on a hash mismatch until the audit that added this guard noticed).
-  # It sees go.sum alone: moving flake.lock changed the hash too, go.sum as it
-  # was (t-s6qr), so after a flake.lock move run the script with --force.
+  # vendorHash pins the vendored go modules. After a change to go.mod or go.sum,
+  # the first import of a package or the removal of its last one, run
+  # `sh scripts/repin-vendorhash.sh`: it derives the hash with nix, and writes
+  # it and the two stamps below.
+  # The stamps let CI catch a forgotten re-pin without running nix: #127 changed
+  # go.sum without one, and every nix build failed on a hash mismatch until an
+  # audit noticed. The go.sum stamp alone does not see an import. `go mod vendor`
+  # copies only the packages that are imported, so the first import of one whose
+  # module go.sum already has changes the hash and not go.sum (#755 did it with
+  # golang.org/x/text/unicode/norm). The modules.txt stamp sees that. The script's
+  # --check, which the ci job runs, compares both.
   #
   # go.sum sha256: e251d133a7ff33455be5fd6e97beccedf8183f73480c5440a4e9ea38e9bac89e
+  # vendor/modules.txt sha256: a76d5b00d47579fcf65bba952a637a709783663a01807afe7ceac6e15a342947
   description = "Clonable, git-native plain-text task tracker — an alternative to GitHub Projects/Issues (per-task JSON shards + markdown bodies)";
 
   inputs = {
