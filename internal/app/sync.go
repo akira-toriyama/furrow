@@ -989,6 +989,7 @@ func (s *syncRun) refuseLostMeta() error {
 // sync that sends nothing (sendsNothing): the damage came from upstream, and
 // sync is how the repair another clone pushes arrives. Refused, that checkout
 // was told to restore from git a file whose last commit is the damaged one.
+// One that also has something to send is refused, and told of --pull-only.
 func (s *syncRun) refuseUnreadable() error {
 	for _, st := range s.a.boardStores() {
 		err := st.loadRefusal()
@@ -1002,6 +1003,7 @@ func (s *syncRun) refuseUnreadable() error {
 		if s.turned {
 			outcome = "this sync stopped before its push, and what it committed is intact in this checkout"
 		}
+		outcome += ". If the damage came from upstream, `furrow sync --pull-only` brings the repair once another clone has pushed it"
 		const why = ". Sync refuses a board that its reads refuse, so that no commit or push of it reaches another clone: "
 		if ce := core.AsError(err); ce != nil {
 			c := *ce

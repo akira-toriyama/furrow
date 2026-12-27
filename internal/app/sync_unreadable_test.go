@@ -78,7 +78,7 @@ func TestSyncRefusesABoardItsReadsRefuse(t *testing.T) {
 			p, err := a.Sync(context.Background(), SyncOpts{})
 			fe := core.AsError(err)
 			if fe == nil || fe.Kind != want.Kind || fe.Code != want.Code || fe.Subject != want.Subject ||
-				!strings.HasPrefix(fe.Msg, want.Msg) || !strings.HasSuffix(fe.Msg, "nothing was committed, pulled or pushed") {
+				!strings.HasPrefix(fe.Msg, want.Msg) || !strings.Contains(fe.Msg, "nothing was committed, pulled or pushed") {
 				t.Fatalf("sync = %+v\nwant the read's refusal %+v, then what sync did not do", err, want)
 			}
 			if p.Committed || p.Pulled || p.Pushed {
@@ -194,7 +194,7 @@ func TestSyncBringsTheRepairOfABoardItsReadsRefuse(t *testing.T) {
 					t.Fatal(err)
 				}
 				if p, err := openBoard(t, cloneB).Sync(context.Background(), SyncOpts{}); core.AsError(err) == nil ||
-					core.AsError(err).Kind != want.Kind || p.Committed || p.Pulled || p.Pushed {
+					core.AsError(err).Kind != want.Kind || !strings.Contains(err.Error(), "`furrow sync --pull-only`") || p.Committed || p.Pulled || p.Pushed {
 					t.Fatalf("a sync with a file to commit = %v (progress %+v), want the read's refusal %v", err, p, want)
 				}
 				gittest.RunGit(t, git, cloneB, "checkout", "--", ".furrow/config.toml")
