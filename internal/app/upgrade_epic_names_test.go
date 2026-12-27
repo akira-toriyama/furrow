@@ -23,8 +23,9 @@ func v13EpicShard(id, title string) string {
 // was gone from the board at exit 0, with the preview silent. An id every
 // write refuses — held twice, none, one that names a path — is refused before
 // the first write, in the preview as with --yes, and the refusal names the id
-// or each file. An id held twice names the copy to remove and no `furrow
-// lint`, which refuses the board until it is upgraded (t-knwc).
+// or each file. An id held twice names the copy to remove, or the other epic
+// to give an id of its own, and no `furrow lint`, which refuses the board
+// until it is upgraded (t-knwc).
 func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -34,8 +35,13 @@ func TestUpgradeRefusesAnEpicIDEveryWriteRefuses(t *testing.T) {
 	}{
 		{"a copy that kept its id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("e-0001", "first"),
+			"epics/e-0009.json": v13EpicShard("e-0001", "first"),
+		}, "e-0001", "duplicate epic id e-0001 in epics/e-0001.json and epics/e-0009.json (id e-0001) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove epics/e-0009.json, a copy of the shard kept"},
+		// Another epic, which removing the file would lose (t-2jx4).
+		{"another epic under the id", map[string]string{
+			"epics/e-0001.json": v13EpicShard("e-0001", "first"),
 			"epics/e-0009.json": v13EpicShard("e-0001", "second"),
-		}, "e-0001", "duplicate epic id e-0001 in epics/e-0001.json and epics/e-0009.json (id e-0001) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove epics/e-0009.json, or write an id of its own in it"},
+		}, "e-0001", "repair by hand: write the id \"e-0009\" (its file's name) in epics/e-0009.json: it holds another epic, which removing the file would lose"},
 		{"no id", map[string]string{
 			"epics/e-0001.json": v13EpicShard("", "first"),
 		}, "e-0001", "epic shard with no id: epics/e-0001.json"},

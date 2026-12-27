@@ -164,8 +164,9 @@ type Epic struct {
 	// extras: the unknown-key passthrough's carrier — passthrough.go states
 	// the contract once; Task's comment carries the MarshalJSON rule.
 	extras extras
-	// misfiled is Task's: read from a shard named for another id.
-	misfiled bool
+	// misfiled is Task's: the shard it was read from, where that is named
+	// for another id.
+	misfiled string
 }
 
 // EpicLanes is the board's epic lane vocabulary and the roles furrow reads the

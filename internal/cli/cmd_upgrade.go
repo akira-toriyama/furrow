@@ -123,10 +123,11 @@ func newUpgradeCmd() *cobra.Command {
 			"work runs `furrow upgrade --yes` itself before its next `furrow sync`.\n\n" +
 			"A board that already declares the layout is still checked for shards left\n" +
 			"in the older shape, and those are converted the same way. They get there\n" +
-			"after the flag day: an unpushed write an older furrow made, a branch cut\n" +
-			"before the upgrade and merged after it, or an upgrade killed part-way\n" +
-			"(run `furrow upgrade --yes` again to finish it). `furrow lint` reports each\n" +
-			"one as the error shard-outdated until then.\n\n" +
+			"after the flag day: an unpushed write an older furrow made, or a branch cut\n" +
+			"before the upgrade and merged after it. `furrow lint` reports each one as\n" +
+			"the error shard-outdated until then. An upgrade stopped part-way has not\n" +
+			"raised the version yet (it is written last), so every read refuses the\n" +
+			"board until `furrow upgrade --yes` is run again.\n\n" +
 			"--json is one report, {from_schema, to_schema, dry_run, pending, applied,\n" +
 			"stores, active_over_limit, undefined_meta}: `dry_run` says this run is a preview (no --yes),\n" +
 			"`pending` that a store is behind and this run did not convert it (re-run with\n" +
@@ -216,11 +217,17 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		fmt.Fprint(out, "\nmeta keys config.toml does not define, on the epics that hold them:\n")
 		for _, u := range undefined {
 			fmt.Fprintf(out, "  %s  %d: %s\n", u.Key, len(u.Epics), strings.Join(u.Epics, ", "))
+			remove := app.MetaWriteCommands(app.RmMetaFlag(u.Key), nil, u.Epics)[0]
+			if !config.MetaKeyDefinable(u.Key) {
+				fmt.Fprintf(out, "    remove it (a key with \"=\" or \".\" cannot be defined): %s\n", remove)
+				continue
+			}
+			fmt.Fprintf(out, "    define it: %s\n", app.MetaDefineCommand(u.Key, "string"))
+			fmt.Fprintf(out, "    or remove it: %s\n", remove)
 		}
 		fmt.Fprint(out, "The upgrade does not stop on this, and the values stay. `--meta` refuses such\n")
 		fmt.Fprint(out, "a key and `furrow lint` warns unknown-meta-key until config.toml defines it\n")
-		fmt.Fprint(out, "(`furrow config set meta.<key>.type string`) or it is removed\n")
-		fmt.Fprint(out, "(`furrow epic set <id> --rm-meta <key>`).\n")
+		fmt.Fprint(out, "or it is removed: the commands under each key, run after the upgrade.\n")
 	}
 	if !rep.Applied {
 		fmt.Fprint(out, "\nin a shard: an epic's `pinned` goes, and `next` treats an epic that held it like\n")
@@ -232,7 +239,7 @@ func printUpgradeHuman(rep *app.UpgradeReport, standalone bool) {
 		if !flagDay {
 			fmt.Fprintf(out, "\nThe board already declares schema v%d, so this is no flag day: the shards above\n", rep.To)
 			fmt.Fprint(out, "reached it in the older shape afterwards (an unpushed write an older furrow made,\n")
-			fmt.Fprint(out, "a branch merged after the upgrade, or an upgrade killed part-way);\n")
+			fmt.Fprint(out, "or a branch merged after the upgrade);\n")
 			fmt.Fprint(out, "`furrow lint --code shard-outdated` names each one.\n")
 			fmt.Fprint(out, "\npreview — re-run with --yes to apply\n")
 			return

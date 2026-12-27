@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"slices"
@@ -35,6 +36,7 @@ type Shards[T any] struct {
 	Dir, Noun string
 	// ID and Title read the two fields a refusal names a record by.
 	ID, Title func(*T) string
+	setID     func(*T, string) // writes the id, for a comparison without it (sameRecord)
 
 	canon func(*T) // the form a shard holds a record in
 	// note keeps on the record what its shard held that the canonical form
@@ -43,7 +45,7 @@ type Shards[T any] struct {
 	// false); nil for a kind with nothing to keep.
 	note     func(rec *T, read bool)
 	extras   func(*T) *extras // the record's parked keys (passthrough.go)
-	misfiled func(*T) *bool   // read from a shard named for another id (NoteFile)
+	misfiled func(*T) *string // the shard it was read from, named for another id (NoteFile)
 	known    []string         // the keys this binary knows
 }
 
@@ -54,19 +56,21 @@ var (
 		Dir: "tasks", Noun: "task",
 		ID:       func(t *Task) string { return t.ID },
 		Title:    func(t *Task) string { return t.Title },
+		setID:    func(t *Task, id string) { t.ID = id },
 		canon:    canonicalizeTask,
 		note:     noteTaskShard,
 		extras:   func(t *Task) *extras { return &t.extras },
-		misfiled: func(t *Task) *bool { return &t.misfiled },
+		misfiled: func(t *Task) *string { return &t.misfiled },
 		known:    taskKnownKeys,
 	}
 	EpicShards = Shards[Epic]{
 		Dir: "epics", Noun: "epic",
 		ID:       func(e *Epic) string { return e.ID },
 		Title:    func(e *Epic) string { return e.Title },
+		setID:    func(e *Epic, id string) { e.ID = id },
 		canon:    canonicalizeEpic,
 		extras:   func(e *Epic) *extras { return &e.extras },
-		misfiled: func(e *Epic) *bool { return &e.misfiled },
+		misfiled: func(e *Epic) *string { return &e.misfiled },
 		known:    epicKnownKeys,
 	}
 	ShardDirs = []string{TaskShards.Dir, EpicShards.Dir}
@@ -76,9 +80,25 @@ var (
 // <Dir>/<stem>.json. The store owns this path; callers never assemble it.
 func (k Shards[T]) Path(stem string) string { return k.Dir + "/" + stem + ".json" }
 
-// NoteFile keeps on rec, read from the shard named stem, whether that shard is
-// named for another id than rec's (Misfiled). Not on disk.
-func (k Shards[T]) NoteFile(rec *T, stem string) { *k.misfiled(rec) = k.ID(rec) != stem }
+// NoteFile keeps on rec, read from the shard named stem, the shard where it
+// is named for another id than rec's (Misfiled, File). Not on disk.
+func (k Shards[T]) NoteFile(rec *T, stem string) {
+	*k.misfiled(rec) = ""
+	if k.ID(rec) != stem {
+		*k.misfiled(rec) = k.Path(stem)
+	}
+}
+
+// File is the shard rec was read from, as a message names it: <Dir>/<id>.json,
+// or the name of the file where that is another (NoteFile). A finding about
+// what a shard holds names the file it is in: one built from the id named a
+// file that was not there, or the copy that had not said it (t-2jx4).
+func (k Shards[T]) File(rec *T) string {
+	if f := *k.misfiled(rec); f != "" {
+		return f
+	}
+	return k.Path(k.ID(rec))
+}
 
 // Misfiled reports that rec was read from a shard named for another id (false
 // for a record no shard was read for). It is what the one rule of every lookup
@@ -88,11 +108,16 @@ func (k Shards[T]) NoteFile(rec *T, stem string) { *k.misfiled(rec) = k.ID(rec) 
 // the last of them. A task read and an epic read handed out different copies,
 // the first file by name and the last, and neither was the file named for the
 // id, the one a reader opens (t-knwc).
-func (k Shards[T]) Misfiled(rec *T) bool { return *k.misfiled(rec) }
+func (k Shards[T]) Misfiled(rec *T) bool { return *k.misfiled(rec) != "" }
 
 // ShardName is one shard as a store holds it: the name of its file without
-// .json, and the id of the record in it.
-type ShardName struct{ Stem, ID string }
+// .json, the id of the record in it, and the shard's bytes, which tell a hand
+// copy from another record under the id (nil where they were not read, which
+// tells nothing).
+type ShardName struct {
+	Stem, ID string
+	Data     []byte
+}
 
 // Misnamed reports a shard whose file is not named for the id it holds: a
 // hand copy that kept its id, a shard renamed by hand, or a shard with no id.
@@ -237,26 +262,33 @@ func (k Shards[T]) checkIDs(ids []string, title func(i int) string, held func() 
 	if err != nil {
 		return err
 	}
-	return k.duplicateErr(dups, at, cased)
+	return k.duplicateErr(dups, at, cased, func(id string) bool { return count[foldID(id)] > 0 })
 }
 
 // duplicateErr is checkIDs' refusal of an id two records hold: dups is one
 // spelling of each such id, at the shards that hold them, as the save met
-// them, and cased whether an id is held in two letter cases. The refusal
-// names every file and what to do by hand to each one that is not named for
-// its id but the one kept — and nothing else: `furrow upgrade` asks this of a
-// board that `furrow lint` refuses to read until it is upgraded, where a
+// them, cased whether an id is held in two letter cases, and taken whether
+// an id is a record's. The refusal names every file and what to do by hand to
+// each one but the one kept — and nothing else: `furrow upgrade` asks this of
+// a board that `furrow lint` refuses to read until it is upgraded, where a
 // pointer to lint led back to the refusal (t-knwc).
-func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error {
+//
+// What to do to a file depends on what it holds, which the refusal reads
+// (sameRecord): a copy of the record kept is removed; any other record is
+// given an id of its own, since removing it would lose it — in two letter
+// cases of one id that is most often another record, whose id was written
+// over (t-knwc's measured loss). The refusal said "remove" to both, and Claude
+// Code runs what a refusal says (t-2jx4).
+func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool, taken func(id string) bool) error {
 	why := "a save keeps one shard per id and DELETES the rest, so nothing was written"
 	if cased {
 		// Two files on a disk that tells case apart, and one on macOS's
 		// default disk, where a save of either writes over the other.
 		why = "an id is the same id in any letter case, and " + why
 	}
-	// One spelling of each id, the one a shard is named for where one is, and
-	// the files that hold it: those named for their id first, then in the
-	// order of the files' names, which a store reads them in (x-a-2.json first).
+	// The files that hold each id: those named for their id first, then in
+	// the order of the files' names, which a store reads them in (x-a-2.json
+	// first).
 	slices.SortStableFunc(at, func(a, b ShardName) int {
 		if a.Misnamed() != b.Misnamed() {
 			if a.Misnamed() {
@@ -269,6 +301,7 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 	type group struct {
 		id    string
 		files []ShardName
+		keep  int // the file a repair keeps (keptShard)
 	}
 	var groups []group
 	for _, n := range at {
@@ -292,24 +325,28 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 			"duplicate %s id%s %s — %s; repair the extra shard by hand (give it its own id, or remove the file) — `furrow lint` flags every duplicate",
 			k.Noun, plural, strings.Join(dups, ", "), why)
 	}
+	for i := range groups {
+		groups[i].keep = keptShard(groups[i].files)
+		groups[i].id = groups[i].files[groups[i].keep].ID
+	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].id < groups[j].id })
-	var held, extra []string
+	var held, copies, own []string
 	for _, g := range groups {
+		keep := g.keep
 		files := make([]string, len(g.files))
-		// Kept: the file named for the id, else the last, the copy a lookup
-		// reads (Misfiled) and the next save files under the id. Naming every
-		// copy of an id no file is named for said to remove them all.
-		keep := 0
-		if g.files[0].Misnamed() {
-			keep = len(g.files) - 1
-		}
 		for i, n := range g.files {
 			files[i] = k.Path(n.Stem)
 			if n.Misnamed() {
 				files[i] += " (id " + n.ID + ")"
-				if i != keep {
-					extra = append(extra, k.Path(n.Stem))
-				}
+			}
+			switch {
+			case i == keep:
+			case k.sameRecord(n, g.files[keep]):
+				copies = append(copies, k.Path(n.Stem))
+			case idShaped(n.Stem, g.id) && !taken(n.Stem):
+				own = append(own, fmt.Sprintf("write the id %q (its file's name) in %s", n.Stem, k.Path(n.Stem)))
+			default:
+				own = append(own, "write an id of its own in "+k.Path(n.Stem))
 			}
 		}
 		held = append(held, g.id+" in "+joinAnd(files))
@@ -318,14 +355,88 @@ func (k Shards[T]) duplicateErr(dups []string, at []ShardName, cased bool) error
 	if len(groups) > 1 {
 		plural = "s"
 	}
-	fix := "remove one of them, or write an id of its own in it"
-	if len(extra) == 1 {
-		fix = "remove " + extra[0] + ", or write an id of its own in it"
-	} else if len(extra) > 1 {
-		fix = "remove each of " + joinAnd(extra) + ", or write an id of its own in it"
+	var fix []string
+	switch len(own) {
+	case 0:
+	case 1:
+		fix = append(fix, own[0]+": it holds another "+k.Noun+", which removing the file would lose")
+	default:
+		fix = append(fix, joinAnd(own)+": each holds another "+k.Noun+", which removing the file would lose")
+	}
+	switch len(copies) {
+	case 0:
+	case 1:
+		fix = append(fix, "remove "+copies[0]+", a copy of the shard kept")
+	default:
+		fix = append(fix, "remove each of "+joinAnd(copies)+", copies of the shards kept")
 	}
 	return Validationf(groups[0].id, "duplicate %s id%s %s — %s; repair by hand: %s",
-		k.Noun, plural, strings.Join(held, "; "), why, fix)
+		k.Noun, plural, strings.Join(held, "; "), why, strings.Join(fix, "; "))
+}
+
+// keptShard is the file of one id that a repair keeps, of files ordered as
+// duplicateErr orders them: the id in lower case where a file holds it so,
+// since that is the spelling the id pattern takes (but for a prefix the board
+// sets in capitals) and a save files under, and of those the one named for the
+// id, else the last — the copy a lookup reads (Misfiled) and the next save
+// files under the id. Kept as the last file alone, an id held in upper case by
+// the last file came out of the repair as tasks/T-ABC.json, which lint
+// reports, its body under the other name (t-2jx4).
+func keptShard(files []ShardName) int {
+	lower := func(n ShardName) bool { return n.ID == foldID(n.ID) }
+	if !slices.ContainsFunc(files, lower) {
+		lower = func(ShardName) bool { return true }
+	}
+	keep := -1
+	for i, n := range files {
+		if !lower(n) {
+			continue
+		}
+		if !n.Misnamed() {
+			return i
+		}
+		keep = i
+	}
+	return keep
+}
+
+// idShaped reports that stem, a file's name, has the shape of id: id's prefix
+// (up to its last dash), then digits and lower-case letters alone, as the id
+// patterns ask. A copy's own name (t-abc-copy, "t-abc 2") written as its id is
+// one lint reports as id-pattern, and no command changes an id.
+func idShaped(stem, id string) bool {
+	suffix, ok := strings.CutPrefix(stem, id[:strings.LastIndex(id, "-")+1])
+	return ok && suffix != "" && !strings.ContainsFunc(suffix, func(r rune) bool {
+		return (r < '0' || r > '9') && (r < 'a' || r > 'z')
+	})
+}
+
+// sameRecord reports that a and b hold one record, its id's letter case
+// aside: a hand copy, which every save has refused to file beside its
+// original since. A copy whose original a pull or an edit by hand has changed
+// is another record here, and is kept. Shards whose bytes were not read are
+// not the same.
+func (k Shards[T]) sameRecord(a, b ShardName) bool {
+	ca := k.content(a.Data)
+	return ca != nil && bytes.Equal(ca, k.content(b.Data))
+}
+
+// content is a shard's record in its canonical encoding, with no id; nil for
+// bytes not read, or not a record.
+func (k Shards[T]) content(data []byte) []byte {
+	if data == nil {
+		return nil
+	}
+	rec, err := k.Unmarshal(data)
+	if err != nil {
+		return nil
+	}
+	k.setID(rec, "")
+	canon, err := k.Marshal(rec)
+	if err != nil {
+		return nil
+	}
+	return canon
 }
 
 // joinAnd joins items as a sentence lists them: "a", "a and b", "a, b and c".
@@ -455,7 +566,7 @@ func (idx *Index) ShardNames() []ShardName {
 	for _, stem := range idx.SeenStems() {
 		data, _ := idx.Seen(stem)
 		if t, err := UnmarshalTask(data); err == nil {
-			names = append(names, ShardName{Stem: stem, ID: t.ID})
+			names = append(names, ShardName{Stem: stem, ID: t.ID, Data: data})
 		}
 	}
 	return names

@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestCheckSaveRefusesTheSameForBothKinds(t *testing.T) {
 		names   string // what the refusal must name; %dir is the kind's directory
 	}{
 		{name: "every shard is named for its id", ids: []string{"x-a", "x-b"},
-			held: []ShardName{{"x-a", "x-a"}, {"x-b", "x-b"}}},
+			held: []ShardName{{"x-a", "x-a", nil}, {"x-b", "x-b", nil}}},
 		{name: "a new record, on a store that holds nothing", ids: []string{"x-a"}},
 		{name: "a record with no id that no shard holds", ids: []string{"x-a", ""},
 			refused: true, subject: "", names: `%noun with no id ("titled ")`},
@@ -32,19 +33,19 @@ func TestCheckSaveRefusesTheSameForBothKinds(t *testing.T) {
 		{name: "one id on two records", ids: []string{"x-b", "x-a", "x-b"},
 			refused: true, subject: "x-b", names: "duplicate %noun id x-b"},
 		{name: "a shard that lost its id", ids: []string{""},
-			held:    []ShardName{{"x-a", ""}},
+			held:    []ShardName{{"x-a", "", nil}},
 			refused: true, subject: "x-a", names: "%dir/x-a.json"},
 		{name: "a shard whose id names a path", ids: []string{"../x"},
-			held:    []ShardName{{"x-a", "../x"}},
+			held:    []ShardName{{"x-a", "../x", nil}},
 			refused: true, subject: "x-a", names: "%dir/x-a.json (id ../x)"},
 		{name: "a shard under another name, its id unique", ids: []string{"x-b", "x-a"},
-			held: []ShardName{{"x-b", "x-b"}, {"x-stray", "x-a"}}},
+			held: []ShardName{{"x-b", "x-b", nil}, {"x-stray", "x-a", nil}}},
 		{name: "two shards that hold each other's id", ids: []string{"x-a", "x-b"},
-			held: []ShardName{{"x-a", "x-b"}, {"x-b", "x-a"}}},
+			held: []ShardName{{"x-a", "x-b", nil}, {"x-b", "x-a", nil}}},
 		// A case-folding disk (macOS's default) files the two as one shard: a
 		// save of one wrote over the other, at exit 0 (t-knwc).
 		{name: "one id in two letter cases", ids: []string{"x-a", "X-A", "x-c"},
-			held:    []ShardName{{"x-a", "x-a"}, {"x-b", "X-A"}, {"x-c", "x-c"}},
+			held:    []ShardName{{"x-a", "x-a", nil}, {"x-b", "X-A", nil}, {"x-c", "x-c", nil}},
 			refused: true, subject: "x-a",
 			names: "duplicate %noun id x-a in %dir/x-a.json and %dir/x-b.json (id X-A) — an id is the same id in any letter case"},
 		{name: "one id in two letter cases, no shard read", ids: []string{"x-a", "X-A"},
@@ -97,28 +98,56 @@ func run[T any](t *testing.T, k Shards[T], mk func(id string) *T, rows []struct 
 // can refuse ahead of its first write what every save of the kind will: it
 // names the files, and lets a misnamed shard with a unique id through.
 func TestCheckHeldRefusesWhatEverySaveRefuses(t *testing.T) {
+	// rec is the bytes of a shard holding id and title: the same for a copy.
+	rec := func(id, title string) []byte { return []byte(fmt.Sprintf("{\"id\": %q, \"title\": %q}\n", id, title)) }
 	for _, row := range []struct {
 		held  []ShardName
 		names string // "" for no refusal
 	}{
-		{held: []ShardName{{"x-a", "x-a"}, {"x-stray", "x-b"}}},
-		{held: []ShardName{{"x-a", "x-a"}, {"x-copy", "x-a"}}, names: "duplicate %noun id x-a"},
+		{held: []ShardName{{"x-a", "x-a", nil}, {"x-stray", "x-b", nil}}},
+		{held: []ShardName{{"x-a", "x-a", nil}, {"x-copy", "x-a", nil}}, names: "duplicate %noun id x-a"},
 		// The refusal names the copy and the repair a board on an older
 		// layout, which lint refuses to read, takes: `upgrade` asks this of
 		// one, and its pointer to lint led back to itself (t-knwc).
-		{held: []ShardName{{"x-a", "x-a"}, {"x-copy", "x-a"}},
-			names: "x-a in %dir/x-a.json and %dir/x-copy.json (id x-a) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove %dir/x-copy.json, or write an id of its own in it"},
-		{held: []ShardName{{"x-copy", "x-a"}, {"x-a", "x-a"}, {"x-b", "X-A"}},
-			names: "repair by hand: remove each of %dir/x-b.json and %dir/x-copy.json, or"},
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-copy", "x-a", rec("x-a", "victim")}},
+			names: "x-a in %dir/x-a.json and %dir/x-copy.json (id x-a) — a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove %dir/x-copy.json, a copy of the shard kept"},
+		// A file that holds another record is given an id of its own, its
+		// file's name where no record holds that: removing it would lose
+		// the record whose id was written over (t-2jx4). With bytes that
+		// were not read, nothing says it is a copy.
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-b", "X-A", rec("X-A", "other")}},
+			names: "repair by hand: write the id \"x-b\" (its file's name) in %dir/x-b.json: it holds another %noun, which removing the file would lose"},
+		{held: []ShardName{{"x-a", "x-a", nil}, {"x-copy", "x-a", nil}},
+			names: "repair by hand: write the id \"x-copy\" (its file's name) in %dir/x-copy.json: it holds another %noun"},
+		{held: []ShardName{{"x-copy", "x-a", rec("x-a", "victim")}, {"x-a", "x-a", rec("x-a", "victim")}, {"x-b", "X-A", rec("X-A", "other")}},
+			names: "repair by hand: write the id \"x-b\" (its file's name) in %dir/x-b.json: it holds another %noun, which removing the file would lose; remove %dir/x-copy.json, a copy of the shard kept"},
+		// A file's name that is no id to write, or an id a record holds. A
+		// name of another shape than the id's is lint's id-pattern once it is
+		// the id, and no command changes an id.
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-a-copy", "x-a", rec("x-a", "other")}},
+			names: "repair by hand: write an id of its own in %dir/x-a-copy.json: it holds another %noun"},
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"x-a copy", "x-a", rec("x-a", "other")}},
+			names: "repair by hand: write an id of its own in %dir/x-a copy.json: it holds another %noun"},
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"X-A", "X-A", rec("X-A", "other")}},
+			names: "repair by hand: write an id of its own in %dir/X-A.json: it holds another %noun"},
+		// The same record in another letter case is a copy too.
+		{held: []ShardName{{"x-a", "x-a", rec("x-a", "victim")}, {"X-A", "X-A", rec("X-A", "victim")}},
+			names: "repair by hand: remove %dir/X-A.json, a copy of the shard kept"},
 		// No file is named for the id: the last, the copy a read hands out,
 		// is kept, and the next save files it under the id.
-		{held: []ShardName{{"x-copy", "x-a"}, {"x-moved", "x-a"}},
-			names: "repair by hand: remove %dir/x-copy.json, or write an id of its own in it"},
+		{held: []ShardName{{"x-copy", "x-a", rec("x-a", "v")}, {"x-moved", "x-a", rec("x-a", "v")}},
+			names: "repair by hand: remove %dir/x-copy.json, a copy of the shard kept"},
 		// Last by the file's name, as a store reads: x-old-2.json, then x-old.json.
-		{held: []ShardName{{"x-old", "x-a"}, {"x-old-2", "x-a"}},
-			names: "repair by hand: remove %dir/x-old-2.json, or write an id of its own in it"},
-		{held: []ShardName{{"x-a", ""}}, names: "%noun shard with no id: %dir/x-a.json"},
-		{held: []ShardName{{"x-a", "../x"}}, names: "%noun shard whose id names a path: %dir/x-a.json (id ../x)"},
+		{held: []ShardName{{"x-old", "x-a", rec("x-a", "v")}, {"x-old-2", "x-a", rec("x-a", "v")}},
+			names: "repair by hand: remove %dir/x-old-2.json, a copy of the shard kept"},
+		// ...but in lower case where a file holds the id so: kept in upper
+		// case, the id came out of the repair as the file X-A.json (t-2jx4).
+		{held: []ShardName{{"x-copy", "x-a", rec("x-a", "v")}, {"x-moved", "X-A", rec("X-A", "v")}},
+			names: "x-a in %dir/x-copy.json (id x-a) and %dir/x-moved.json (id X-A) — an id is the same id in any letter case, and a save keeps one shard per id and DELETES the rest, so nothing was written; repair by hand: remove %dir/x-moved.json, a copy of the shard kept"},
+		{held: []ShardName{{"x-copy", "x-a", rec("x-a", "victim")}, {"x-moved", "X-A", rec("X-A", "other")}},
+			names: "repair by hand: write the id \"x-moved\" (its file's name) in %dir/x-moved.json: it holds another %noun"},
+		{held: []ShardName{{"x-a", "", nil}}, names: "%noun shard with no id: %dir/x-a.json"},
+		{held: []ShardName{{"x-a", "../x", nil}}, names: "%noun shard whose id names a path: %dir/x-a.json (id ../x)"},
 	} {
 		for _, k := range []interface {
 			CheckHeld([]ShardName) error
@@ -165,7 +194,7 @@ func TestCheckSaveAsksForTheHeldShardsOnlyWhenItNeedsThem(t *testing.T) {
 // finding names it by its blank id (DropIDless).
 func TestIDProblemsAreTheSameForBothKinds(t *testing.T) {
 	pattern := regexp.MustCompile(`^x-[a-z]+$`)
-	held := func() []ShardName { return []ShardName{{"x-gone", ""}, {"x-a", "x-a"}} }
+	held := func() []ShardName { return []ShardName{{"x-gone", "", nil}, {"x-a", "x-a", nil}} }
 	ids := []string{"x-a", "", "X-BAD", "x-a", "x-a", "x-b", "X-B"}
 	want := []string{
 		"empty-id||%noun has an empty id (%dir/x-gone.json)",
