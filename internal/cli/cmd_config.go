@@ -49,11 +49,11 @@ func newConfigSetCmd() *cobra.Command {
 		Use:   "set <key> <value>",
 		Short: "Set one config key — the board's config.toml, or --user for the user-level file",
 		Long: "Set one key of a config file. Comments, order and every other byte stay.\n\n" +
-			"  furrow config set lanes.default ready\n" +
+			"  furrow config set due.timezone Asia/Tokyo\n" +
 			"  furrow config set next.lanes ready,in-progress      # a list\n" +
 			"  furrow config set lint.severity.due-overdue error\n" +
-			"  furrow config set due.timezone Asia/Tokyo\n" +
-			"  furrow config set --user --board projects autocommit true\n\n" +
+			"  furrow config set --user --board projects autocommit true\n" +
+			"  furrow vocab config-keys                            # every key of a board\n\n" +
 			"The file is the .furrow/config.toml of the board that every other command uses.\n" +
 			"With --user it is ~/.config/furrow/config.toml, and the key is one of a\n" +
 			"[[board]] entry. --board picks the entry by its path or scope, or by a part that\n" +
