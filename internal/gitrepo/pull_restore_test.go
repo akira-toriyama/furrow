@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -304,5 +305,227 @@ func TestSnapshotMissingAfterAPullThatWentThrough(t *testing.T) {
 
 	if got, err := r.SnapshotMissing(ctx, PullStart{Head: start.Head, Onto: start.Onto}); err != nil || got != nil {
 		t.Errorf("SnapshotMissing with no snapshot = %v, %v; want nothing", got, err)
+	}
+}
+
+// What stood where upstream adds a file before the pull is this checkout's,
+// whatever it holds: an empty file, upstream's own text and the beginning of it
+// were each taken for a write of git's and removed, when git had refused to
+// begin for another reason and had written nothing (t-w2zk). The list a pull
+// takes before its rebase is what tells them from a file git left half written,
+// which holds the same and still goes.
+func TestRestorePullLeavesWhatStoodInTheWayBeforeThePull(t *testing.T) {
+	ctx := context.Background()
+	for name, inTheWay := range map[string]string{
+		"an empty file":               "",
+		"upstream's text":             "upstream's new file\n",
+		"the beginning of upstream's": "upstream's",
+		"a text of its own":           "this checkout's\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			git, clone, r, start := tornClone(t)
+			put(t, clone, map[string]string{"new.txt": inTheWay})
+			var err error
+			if start.InTheWay, err = r.InTheWay(ctx, start.Head, start.Onto); err != nil || !reflect.DeepEqual(start.InTheWay, []string{"new.txt"}) {
+				t.Fatalf("InTheWay = %v, %v; want new.txt, the one path upstream adds that holds something", start.InTheWay, err)
+			}
+			// What git had written of upstream's when it stopped, beside it.
+			put(t, clone, map[string]string{"mod.txt": upstreamMod[:23]})
+
+			done, err := r.RestorePull(ctx, start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"mod.txt"}; !reflect.DeepEqual(done.Restored, want) || len(done.Kept) != 0 {
+				t.Errorf("RestorePull = %+v; want Restored %v, and the file in the way neither restored nor named", done, want)
+			}
+			if got, err := os.ReadFile(filepath.Join(clone, "new.txt")); err != nil || string(got) != inTheWay {
+				t.Errorf("new.txt = %q, %v; want it as it was, %q", got, err, inTheWay)
+			}
+			assertTree(t, git, clone, map[string]string{"mod.txt": before["mod.txt"]}, statusBefore+"?? new.txt\n")
+		})
+	}
+}
+
+// A pull whose record has no such list is one nobody can tell this checkout's
+// files in: every file where upstream adds one stays, and is named.
+func TestRestorePullOfAnUnlistedPullRemovesNoFileUpstreamAdded(t *testing.T) {
+	ctx := context.Background()
+	_, clone, r, start := tornClone(t)
+	start.Unlisted = true
+	put(t, clone, map[string]string{"mod.txt": upstreamMod, "new.txt": ""})
+
+	done, err := r.RestorePull(ctx, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(done.Restored, []string{"mod.txt"}) || !reflect.DeepEqual(done.Kept, []string{"new.txt"}) {
+		t.Errorf("RestorePull = %+v; want mod.txt restored and new.txt kept", done)
+	}
+	if _, err := os.Stat(filepath.Join(clone, "new.txt")); err != nil {
+		t.Errorf("new.txt is gone: %v", err)
+	}
+}
+
+// git checks nothing out when upstream has nothing this checkout lacks. The
+// two tips then differ in this checkout's own commits, and a file one of them
+// removed read as one upstream had added: an untracked file put there since
+// was removed when the rebase failed, for any reason at all (t-w2zk).
+func TestRestorePullWritesNothingOfAnUpstreamThatIsBehind(t *testing.T) {
+	ctx := context.Background()
+	git, clone, r, start := tornClone(t)
+	gittest.RunGit(t, git, clone, "rm", "-q", "gone.txt")
+	gittest.RunGit(t, git, clone, "commit", "-qm", "this checkout removes a file")
+	put(t, clone, map[string]string{"gone.txt": ""})
+	snapshot, err := r.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.TrimSpace(gittest.RunGit(t, git, clone, "rev-parse", "HEAD"))
+	behind := PullStart{Branch: "main", Head: head, Onto: strings.TrimSpace(gittest.RunGit(t, git, clone, "merge-base", head, start.Onto)), Snapshot: snapshot}
+	// The autostash took the uncommitted changes away, and did not come back.
+	put(t, clone, map[string]string{"dirty.txt": "base of dirty.txt\nline 2\nline 3\n"})
+
+	done, err := r.RestorePull(ctx, behind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(done.Restored, []string{"dirty.txt"}) || len(done.Kept) != 0 {
+		t.Errorf("RestorePull = %+v; want the uncommitted change put back, and nothing else", done)
+	}
+	if got, err := os.ReadFile(filepath.Join(clone, "gone.txt")); err != nil || len(got) != 0 {
+		t.Errorf("gone.txt = %q, %v; want this checkout's untracked file as it was", got, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(clone, "dirty.txt")); string(got) != dirtyText {
+		t.Errorf("dirty.txt = %q; want the uncommitted edit back", got)
+	}
+}
+
+// linkedClone is a clone whose upstream adds dir/new.txt and dir/sub/deep.txt,
+// with the PullStart of the pull that would bring them. No file is dirty.
+func linkedClone(t *testing.T) (clone string, r *Repo, start PullStart) {
+	t.Helper()
+	git := gittest.GitOrSkip(t)
+	ctx := context.Background()
+	origin := t.TempDir()
+	gittest.RunGit(t, git, origin, "init", "-q", "--bare", "-b", "main")
+	seed := initRepo(t, git)
+	put(t, seed, map[string]string{"base.txt": "base\n"})
+	gittest.RunGit(t, git, seed, "add", "-A")
+	gittest.RunGit(t, git, seed, "commit", "-qm", "base")
+	gittest.RunGit(t, git, seed, "remote", "add", "origin", origin)
+	gittest.RunGit(t, git, seed, "push", "-q", "-u", "origin", "main")
+	clone = filepath.Join(t.TempDir(), "b")
+	gittest.RunGit(t, git, filepath.Dir(clone), "clone", "-q", origin, clone)
+	if err := os.MkdirAll(filepath.Join(seed, "dir", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, seed, map[string]string{"dir/new.txt": "upstream's new file\n", "dir/sub/deep.txt": "upstream's deep file\n"})
+	gittest.RunGit(t, git, seed, "add", "-A")
+	gittest.RunGit(t, git, seed, "commit", "-qm", "upstream")
+	gittest.RunGit(t, git, seed, "push", "-q")
+	r, err := Open(ctx, clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Fetch(ctx, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	ends := r.UpstreamRebaseEnds(ctx, "@{u}")
+	return clone, r, PullStart{Branch: "main", Head: ends.Tip, Onto: ends.Onto}
+}
+
+// git writes no file beyond a link: it removes the link first. A file found
+// through one is another directory's, and RestorePull removed it there when it
+// was empty or began as upstream's does (t-79qd, and t-w2zk for a rebase git
+// did not begin). No list is needed to know that, and none is given here.
+func TestRestorePullLooksAtNoFileBeyondALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a symbolic link")
+	}
+	ctx := context.Background()
+	for name, linked := range map[string]string{"the directory upstream adds": "dir", "a directory under it": "dir/sub"} {
+		t.Run(name, func(t *testing.T) {
+			clone, r, start := linkedClone(t)
+			elsewhere := t.TempDir()
+			files := map[string]string{"new.txt": "", "deep.txt": "upstream's", "sub/deep.txt": ""}
+			if err := os.MkdirAll(filepath.Join(elsewhere, "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			put(t, elsewhere, files)
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(clone, linked)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, filepath.Join(clone, linked)); err != nil {
+				t.Fatal(err)
+			}
+			if there, err := r.InTheWay(ctx, start.Head, start.Onto); err != nil || len(there) != 0 {
+				t.Errorf("InTheWay = %v, %v; want none: what is beyond a link stands at no path of this checkout", there, err)
+			}
+
+			done, err := r.RestorePull(ctx, start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(done.Restored)+len(done.Kept) != 0 {
+				t.Errorf("RestorePull = %+v; want nothing restored and nothing named", done)
+			}
+			for path, want := range files {
+				if got, err := os.ReadFile(filepath.Join(elsewhere, path)); err != nil || string(got) != want {
+					t.Errorf("%s beyond the link = %q, %v; want it as it was, %q", path, got, err, want)
+				}
+			}
+		})
+	}
+}
+
+// InTheWay is every path upstream adds that holds something, a directory
+// included, and none that holds nothing.
+func TestInTheWayListsWhatStandsWhereUpstreamAddsAFile(t *testing.T) {
+	ctx := context.Background()
+	clone, r, start := linkedClone(t)
+	if there, err := r.InTheWay(ctx, start.Head, start.Onto); err != nil || len(there) != 0 {
+		t.Fatalf("InTheWay = %v, %v; want none in a clone that has no such file", there, err)
+	}
+	// A directory where upstream adds a file, and nothing where it adds the other.
+	if err := os.MkdirAll(filepath.Join(clone, "dir", "new.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if there, err := r.InTheWay(ctx, start.Head, start.Onto); err != nil || !reflect.DeepEqual(there, []string{"dir/new.txt"}) {
+		t.Errorf("InTheWay = %v, %v; want dir/new.txt alone", there, err)
+	}
+	// A file where upstream adds a directory holds no path under it.
+	put(t, clone, map[string]string{"dir/sub": "a file\n"})
+	if there, err := r.InTheWay(ctx, start.Head, start.Onto); err != nil || !reflect.DeepEqual(there, []string{"dir/new.txt"}) {
+		t.Errorf("InTheWay = %v, %v; want dir/new.txt alone: dir/sub is a file, and dir/sub/deep.txt no path in it", there, err)
+	}
+	if _, err := r.InTheWay(ctx, start.Head, "no-such-commit"); err == nil {
+		t.Error("InTheWay of a commit git does not have = nil; want the failure, so that no pull begins without its list")
+	}
+}
+
+// UnmergedSides tells a file one side removed from one both sides changed.
+func TestUnmergedSidesTellsWhichSideHasAFile(t *testing.T) {
+	ctx := context.Background()
+	git, clone, r, _ := tornClone(t)
+	if sides := r.UnmergedSides(ctx); len(sides) != 0 {
+		t.Fatalf("UnmergedSides = %v; want none before any merge", sides)
+	}
+	gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+	// Removed here and changed upstream, changed here and removed upstream, and
+	// one line changed on both sides.
+	if err := os.Remove(filepath.Join(clone, "mod.txt")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, clone, map[string]string{"gone.txt": "edited here\n", "both.txt": bothText})
+	stash := strings.TrimSpace(gittest.RunGit(t, git, clone, "stash", "create"))
+	gittest.RunGit(t, git, clone, "reset", "-q", "--hard")
+	gittest.RunGit(t, git, clone, "rebase", "-q", "@{u}")
+	if out, err := runStash(git, clone, "apply", stash); err == nil {
+		t.Fatalf("git stash apply went through, want three conflicts: %s", out)
+	}
+	want := map[string]Sides{"mod.txt": {Ours: true}, "gone.txt": {Theirs: true}, "both.txt": {Ours: true, Theirs: true}}
+	if got := r.UnmergedSides(ctx); !reflect.DeepEqual(got, want) {
+		t.Errorf("UnmergedSides = %v, want %v", got, want)
 	}
 }

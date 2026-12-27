@@ -376,3 +376,97 @@ func TestSyncRefusesToCommitNewBodyWithConflictMarkers(t *testing.T) {
 		t.Fatalf("an untracked body is committed with no opt-in, so it must be guarded too; got %v (progress %+v)", err, p)
 	}
 }
+
+// A conflict over a file one side removed has no markers, and not both
+// versions to choose from. The message named two commands for every unmerged
+// file, and each is refused by git for one of the two shapes: the file removed
+// here is not in the stash to `git checkout <entry> -- <path>`, and the one
+// upstream removed is not in HEAD to `git checkout HEAD -- <path>` (t-w2zk).
+// Each shape now has the `git rm` and the `git add` that go through, and each
+// is run here.
+func TestAStrandedConflictOverAFileOneSideRemovedNamesWhatGoesThrough(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		here            string // "" removes notes.md in B, uncommitted
+		upstream        string // "" removes it in A, pushed
+		said            string // the sentence for this shape
+		first, instead  string // the command it names for these files, and the other way
+		refused         string // the command the message named before, which git refuses here
+		afterFirst      string // notes.md after the first command, "" for no file
+		afterTheInstead string
+	}{
+		{name: "removed here, changed upstream", upstream: "from A\n",
+			said:  "You had removed notes.md, which HEAD has changed since, and the working tree holds HEAD's version, with no markers",
+			first: "rm", instead: "add", refused: "stash@{0}", afterFirst: "", afterTheInstead: "from A\n"},
+		{name: "changed here, removed upstream", here: "from B\n",
+			said:  "You had changed notes.md, which HEAD has removed since, and the working tree holds your version, with no markers",
+			first: "add", instead: "rm", refused: "HEAD", afterFirst: "from B\n", afterTheInstead: ""},
+	} {
+		for _, way := range []string{"the command named first", "the one named instead"} {
+			t.Run(tc.name+", "+way, func(t *testing.T) {
+				t.Parallel()
+				git, cloneA, cloneB := setupClones(t)
+				ctx := context.Background()
+				seedTrackedFile(t, git, cloneA, cloneB, "notes.md", "base\n")
+				seedTrackedFile(t, git, cloneA, cloneB, "both.md", "base\n")
+				for clone, content := range map[string]string{cloneA: tc.upstream, cloneB: tc.here} {
+					if content == "" {
+						if err := os.Remove(filepath.Join(clone, "notes.md")); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					writeFiles(t, clone, map[string]string{"notes.md": content})
+				}
+				// A file both sides changed besides, which does get markers.
+				writeFiles(t, cloneA, map[string]string{"both.md": "from A\n"})
+				writeFiles(t, cloneB, map[string]string{"both.md": "from B\n"})
+				gittest.RunGit(t, git, cloneA, "commit", "-qam", "A's side")
+				gittest.RunGit(t, git, cloneA, "push", "-q")
+
+				_, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{})
+				fe := core.AsError(err)
+				if fe == nil || fe.Kind != core.KindSyncStashStranded {
+					t.Fatalf("Sync = %v; want sync-stash-stranded", err)
+				}
+				top := core.ShellQuote(strings.TrimSpace(gittest.RunGit(t, git, cloneB, "rev-parse", "--show-toplevel")))
+				for _, want := range []string{
+					"Resolve the conflict markers in both.md and `git -C " + top + " add` each file",
+					tc.said + ": `git -C " + top + " " + tc.first + " -- notes.md` ",
+					"and `git -C " + top + " " + tc.instead + " -- <path>` ",
+					"After that, drop the copy with `git -C " + top + " stash drop 'stash@{0}'`, then re-run furrow sync",
+				} {
+					if !strings.Contains(fe.Msg, want) {
+						t.Errorf("the message must carry %q: %s", want, fe.Msg)
+					}
+				}
+				// What the message named for every file before.
+				refused := exec.Command(git, "checkout", tc.refused, "--", "notes.md") //nolint:gosec // the test's own git
+				refused.Dir = cloneB
+				if out, err := refused.CombinedOutput(); err == nil || !strings.Contains(string(out), "did not match any file") {
+					t.Fatalf("git checkout %s -- notes.md = %v, %s; want it refused, the state this message is for", tc.refused, err, out)
+				}
+
+				// The way out it names.
+				command, want := tc.first, tc.afterFirst
+				if way != "the command named first" {
+					command, want = tc.instead, tc.afterTheInstead
+				}
+				gittest.RunGit(t, git, cloneB, command, "--", "notes.md")
+				gittest.RunGit(t, git, cloneB, "checkout", "stash@{0}", "--", "both.md")
+				gittest.RunGit(t, git, cloneB, "stash", "drop", "-q", "stash@{0}")
+				if p, err := openBoard(t, cloneB).Sync(ctx, SyncOpts{}); err != nil || !p.Complete {
+					t.Fatalf("Sync after the way out = %+v, %v; want it through", p, err)
+				}
+				got, err := os.ReadFile(filepath.Join(cloneB, "notes.md"))
+				if (want == "") != os.IsNotExist(err) || string(got) != want {
+					t.Errorf("notes.md = %q, %v; want %q", got, err, want)
+				}
+				if got := readFile(t, cloneB, "both.md"); got != "from B\n" {
+					t.Errorf("both.md = %q; want this checkout's version", got)
+				}
+			})
+		}
+	}
+}
