@@ -135,8 +135,7 @@ func TestCLIAddAssigneeRepoRefusesAnEmptyOrUnknownValue(t *testing.T) {
 func TestAddHelpStatesTheAssigneeRepoFlag(t *testing.T) {
 	help := strings.Join(strings.Fields(mustRun(t, "add", "--help")), " ")
 	for _, w := range []string{
-		"--assignee-repo <repo> names the repo that works the task yourself",
-		"replaces that derivation",
+		"--assignee-repo names another repo to work it",
 		"`-r <repo> --assignee-repo <repo>` files a wish for another repo to act on",
 		"draft, assignee_repo, epic",
 	} {
